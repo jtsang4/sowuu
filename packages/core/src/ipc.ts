@@ -1,0 +1,160 @@
+import * as fs from "node:fs";
+import * as http from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sha256 } from "./blobs.ts";
+import { Core } from "./core.ts";
+
+/**
+ * How the command line, MCP and the desktop app reach the core of this device: HTTP over a Unix
+ * socket, or a named pipe on Windows. Only the same user can open it, so there is no token.
+ */
+export function socketPath(home: string): string {
+  if (process.platform === "win32") return `\\\\.\\pipe\\sowuu-${sha256(home).slice(0, 16)}`;
+  const path = join(home, "daemon.sock");
+  // The system limits these paths to about 100 bytes.
+  if (Buffer.byteLength(path) < 100) return path;
+  return join(tmpdir(), `sowuu-${sha256(home).slice(0, 16)}.sock`);
+}
+
+/** Methods of the core that other processes may call. */
+const METHODS = [
+  "status",
+  "dismissNotice",
+  "list",
+  "groups",
+  "search",
+  "read",
+  "history",
+  "readRevision",
+  "restore",
+  "write",
+  "remove",
+  "resolve",
+  "fetch",
+  "scan",
+  "restoreMissing",
+  "configure",
+  "connect",
+  "join",
+  "sync",
+  "invite",
+  "renewRecoveryCode",
+  "devices",
+  "revoke",
+  "disconnect",
+] as const satisfies readonly (keyof Core)[];
+
+type Method = (typeof METHODS)[number];
+type Remote<F> = F extends (...args: infer A) => infer R
+  ? (...args: A) => Promise<Awaited<R>>
+  : never;
+/** The core, called from another process. */
+export type Client = { [M in Method]: Remote<Core[M]> };
+
+const isMethod = (name: string): name is Method => (METHODS as readonly string[]).includes(name);
+
+export type CoreEvent = { type: "change"; uris: string[] } | { type: "status" };
+
+export async function serve(core: Core, onShutdown: () => void): Promise<http.Server> {
+  const path = socketPath(core.home);
+  const server = http.createServer((request, response) => {
+    void handle(core, request, response, onShutdown).catch((error: unknown) => {
+      if (!response.headersSent) response.writeHead(500, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: (error as Error).message }));
+    });
+  });
+  // The core holds the lock on its home, so a socket that is still there is left over.
+  if (process.platform !== "win32") fs.rmSync(path, { force: true });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(path, resolve);
+  });
+  if (process.platform !== "win32") fs.chmodSync(path, 0o600);
+  return server;
+}
+
+async function handle(
+  core: Core,
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  onShutdown: () => void,
+): Promise<void> {
+  const name = (request.url ?? "/").slice(1);
+  if (name === "events") {
+    response.writeHead(200, { "content-type": "application/x-ndjson" });
+    const send = (event: CoreEvent) => response.write(`${JSON.stringify(event)}\n`);
+    const onChange = (uris: string[]) => send({ type: "change", uris });
+    const onStatus = () => send({ type: "status" });
+    core.events.on("change", onChange).on("status", onStatus);
+    request.on("close", () => core.events.off("change", onChange).off("status", onStatus));
+    send({ type: "status" });
+    return;
+  }
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  let result: unknown = null;
+  if (name === "shutdown") setImmediate(onShutdown);
+  else if (isMethod(name)) {
+    const text = Buffer.concat(chunks).toString();
+    const params = text ? (JSON.parse(text) as unknown) : undefined;
+    result = await (core[name] as (params: unknown) => unknown).call(core, params);
+  } else throw new Error(`Unknown method: ${name}. Restart Sowuu after an update.`);
+  response.writeHead(200, { "content-type": "application/json" });
+  response.end(JSON.stringify(result ?? null));
+}
+
+/** Nobody listens, or the process is just exiting. */
+const GONE = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"]);
+
+export class NotRunningError extends Error {
+  constructor() {
+    super("Sowuu is not running");
+  }
+}
+
+export function call(home: string, method: string, params?: unknown): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      { socketPath: socketPath(home), path: `/${method}`, method: "POST" },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("error", reject);
+        response.on("end", () => {
+          const body = JSON.parse(Buffer.concat(chunks).toString()) as { error?: string };
+          if (response.statusCode === 200) resolve(body);
+          else reject(new Error(body.error));
+        });
+      },
+    );
+    request.on("error", (error: NodeJS.ErrnoException) => {
+      reject(GONE.has(error.code ?? "") ? new NotRunningError() : error);
+    });
+    request.end(params === undefined ? "" : JSON.stringify(params));
+  });
+}
+
+export function createClient(home: string): Client {
+  const client: Record<string, unknown> = {};
+  for (const method of METHODS) client[method] = (params?: unknown) => call(home, method, params);
+  return client as unknown as Client;
+}
+
+/** Calls back for every event until the connection closes. */
+export function subscribe(home: string, onEvent: (event: CoreEvent) => void): Promise<void> {
+  return new Promise((resolve) => {
+    const request = http.request({ socketPath: socketPath(home), path: "/events" }, (response) => {
+      let buffer = "";
+      response.setEncoding("utf8");
+      response.on("data", (text: string) => {
+        const lines = (buffer + text).split("\n");
+        buffer = lines.pop() as string;
+        for (const line of lines) onEvent(JSON.parse(line) as CoreEvent);
+      });
+      response.on("close", resolve);
+    });
+    request.on("error", () => resolve());
+    request.end();
+  });
+}

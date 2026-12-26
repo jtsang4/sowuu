@@ -1,0 +1,151 @@
+import { execFile, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import * as fs from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
+
+// Real processes, real sockets, real files: what a user has after installing the package.
+const CLI = join(import.meta.dirname, "../dist/main.mjs");
+const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-e2e-"));
+const run = promisify(execFile);
+
+class Device {
+  readonly home: string;
+  readonly root: string;
+  constructor(name: string) {
+    this.home = join(dir, name, "home");
+    this.root = join(dir, name, "context");
+  }
+  get env() {
+    return { ...process.env, SOWUU_HOME: this.home, SOWUU_ACTOR: "tester" };
+  }
+  async cli(...args: string[]): Promise<string> {
+    const { stdout } = await run(process.execPath, [CLI, ...args], { env: this.env });
+    return stdout.trim();
+  }
+  async json<T>(...args: string[]): Promise<T> {
+    return JSON.parse(await this.cli("--json", ...args)) as T;
+  }
+  write(file: string, content: string): void {
+    fs.mkdirSync(dirname(join(this.root, file)), { recursive: true });
+    fs.writeFileSync(join(this.root, file), content);
+  }
+  read(file: string): string | null {
+    const path = join(this.root, file);
+    return fs.existsSync(path) ? fs.readFileSync(path, "utf8") : null;
+  }
+}
+
+const laptop = new Device("laptop");
+const devbox = new Device("devbox");
+let server: ChildProcess;
+let port = 0;
+let token = "";
+
+async function startServer(): Promise<void> {
+  const args = [CLI, "server", "--data", join(dir, "server"), "--port", String(port)];
+  server = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "inherit"] });
+  let output = "";
+  for await (const chunk of server.stdout!) {
+    output += String(chunk);
+    const match = /127\.0\.0\.1:(\d+)[\s\S]*space: (\S+)\n/.exec(output);
+    if (!match) continue;
+    [port, token] = [Number(match[1]), match[2] as string];
+    return;
+  }
+  throw new Error(`The server did not start: ${output}`);
+}
+
+const eventually = (check: () => void | Promise<void>) =>
+  vi.waitFor(check, { timeout: 20_000, interval: 100 });
+
+beforeAll(async () => {
+  await startServer();
+  await laptop.cli("init", "--root", laptop.root, "--name", "Laptop");
+  await laptop.cli("connect", `http://127.0.0.1:${port}`, "--token", token);
+  const { invite } = await laptop.json<{ invite: string }>("invite");
+  await devbox.cli("join", invite, "--root", devbox.root, "--name", "Dev Box");
+});
+
+afterAll(async () => {
+  server.kill();
+  await Promise.all([laptop, devbox].map((device) => device.cli("daemon", "stop")));
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+
+test("files written on one device appear on the other, both ways", async () => {
+  laptop.write("personal/note/plan/index.md", "# Plan\n\nfrom the laptop\n");
+  await eventually(() => {
+    expect(devbox.read("personal/note/plan/index.md")).toContain("from the laptop");
+  });
+  devbox.write("personal/note/reply/index.md", "# Reply\n\nsee sowuu://personal/note/plan\n");
+  await eventually(() => {
+    expect(laptop.read("personal/note/LIST.md")).toContain("[Reply](reply/index.md)");
+  });
+  expect(await laptop.cli("read", "sowuu://personal/note/plan")).toContain(
+    "referred to by: sowuu://personal/note/reply Reply",
+  );
+  expect(await devbox.cli("search", "laptop")).toContain("sowuu://personal/note/plan");
+});
+
+test("work continues offline, survives a killed process and arrives later", async () => {
+  server.kill();
+  laptop.write("personal/note/offline/index.md", "# Written offline\n");
+  await eventually(async () => {
+    const status = await laptop.json<{ spaces: { state: string; unsent: number }[] }>("status");
+    expect(status.spaces[0]).toMatchObject({ state: "offline", unsent: 1 });
+  });
+  const pid = (await laptop.json<{ pid: number }>("status")).pid;
+  process.kill(pid, "SIGKILL");
+  laptop.write("personal/note/later/index.md", "# Written while nothing was running\n");
+  await laptop.cli("status");
+  await startServer();
+  await eventually(() => {
+    expect(devbox.read("personal/note/offline/index.md")).toContain("offline");
+    expect(devbox.read("personal/note/later/index.md")).toContain("nothing was running");
+  });
+});
+
+test("an agent without file access works through MCP", async () => {
+  const child = spawn(process.execPath, [CLI, "mcp"], {
+    env: devbox.env,
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const answers = new Map<number, { result: { content: { text: string }[]; isError?: boolean } }>();
+  let buffer = "";
+  child.stdout.on("data", (chunk: Buffer) => {
+    const lines = (buffer + chunk.toString()).split("\n");
+    buffer = lines.pop() as string;
+    for (const line of lines) {
+      const message = JSON.parse(line);
+      if (message.id) answers.set(message.id, message);
+    }
+  });
+  let id = 0;
+  const request = async (method: string, params: object) => {
+    const mine = ++id;
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: mine, method, params })}\n`);
+    await eventually(() => expect(answers.has(mine)).toBe(true));
+    return answers.get(mine)!.result;
+  };
+  const tool = async (name: string, args: object) =>
+    (await request("tools/call", { name, arguments: args })).content[0]!.text;
+  await request("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "test-agent", version: "1" },
+  });
+  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+
+  expect(await tool("overview", {})).toContain("sowuu://personal/note (4)");
+  expect(await tool("search", { query: "laptop" })).toContain("sowuu://personal/note/plan");
+  expect(await tool("read", { uri: "sowuu://personal/note/plan" })).toContain("from the laptop");
+  await tool("write", { uri: "sowuu://personal/note/mcp", content: "# By an agent\n" });
+  await eventually(() =>
+    expect(laptop.read("personal/note/mcp/index.md")).toContain("By an agent"),
+  );
+  expect(await devbox.cli("history", "sowuu://personal/note/mcp")).toContain("test-agent");
+  child.kill();
+});

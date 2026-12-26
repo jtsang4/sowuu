@@ -5,7 +5,7 @@
   "scripts": {
     "check": "vp check && pnpm -r run typecheck",
     "fmt": "vp fmt",
-    "test": "vp test run",
+    "test": "pnpm build && vp test run",
     "build": "pnpm --filter sowuu build"
   },
   "devDependencies": {

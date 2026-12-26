@@ -201,6 +201,24 @@ export class Store {
     return rows.map(summary);
   }
 
+  count(): number {
+    const sql = "SELECT count(*) AS n FROM resources WHERE deleted = 0 AND kind != 'system'";
+    return this.db.get<{ n: number }>(sql)!.n;
+  }
+
+  /** The directories that directly hold resources. */
+  groups(): { path: string; count: number }[] {
+    return this.db.all(
+      `SELECT rtrim(rtrim(path, replace(path, '/', '')), '/') AS path, count(*) AS count
+       FROM resources WHERE deleted = 0 AND kind != 'system' GROUP BY 1 ORDER BY 1`,
+    );
+  }
+
+  conflicted(): ResourceSummary[] {
+    const sql = "SELECT * FROM resources WHERE deleted = 0 AND conflicts > 0 ORDER BY path";
+    return this.db.all<ResourceRow>(sql).map(summary);
+  }
+
   search(query: string, options: { prefix?: string; limit?: number } = {}) {
     const terms = query.trim().split(/\s+/).filter(Boolean);
     if (terms.length === 0) return [];
@@ -459,6 +477,25 @@ export class Store {
       });
     }
     this.db.setKv("paused", undefined);
+  }
+
+  /** Looks only at the resources these files belong to. Returns false when a full scan is needed. */
+  scanFiles(files: Iterable<string>): boolean {
+    if (this.paused() || !this.#rootIsPresent()) return false;
+    const paths = new Set<string>();
+    for (const file of files) {
+      const segments = file.split("/");
+      let depth = segments.length;
+      while (depth > 0 && !this.#isResource(segments.slice(0, depth).join("/"))) depth--;
+      if (depth === 0 && segments.length > 1) return false;
+      if (depth > 0) paths.add(segments.slice(0, depth).join("/"));
+    }
+    return [...paths].every((path) => this.#absorb(path) !== "missing");
+  }
+
+  #isResource(path: string): boolean {
+    if (!isResourcePath(path)) return false;
+    return this.row(path) !== undefined || fs.existsSync(join(this.dirOf(path), INDEX));
   }
 
   paused(): Paused | undefined {
@@ -963,7 +1000,7 @@ export class Store {
         .map((key) => `${key}: ${meta[key] as string}`);
       if (r.conflicts > 0) status.push("CONFLICT");
       const id = r.path.slice(group.length + 1);
-      const date = new Date(r.updated).toISOString().slice(0, 10);
+      const date = localDate(r.updated);
       const title = r.title.replace(/[[\]\n]/g, " ").slice(0, 160);
       return `- [${title}](${id}/${INDEX}) ${[date, ...status].join(" · ")}`;
     });
@@ -1026,6 +1063,12 @@ function summary(row: ResourceRow): ResourceSummary {
 function contentTime(meta: Values): number | null {
   const time = typeof meta.date === "string" ? Date.parse(meta.date) : Number.NaN;
   return Number.isNaN(time) ? null : time;
+}
+
+function localDate(time: number): string {
+  const d = new Date(time);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
 function snippet(body: string, terms: string[]): string {

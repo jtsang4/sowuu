@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Commit, SealedDevice } from "@sowuu/server/protocol";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
-import type { FileEntry, Revision } from "../model.ts";
+import type { Revision } from "../model.ts";
 import { allFiles, chunksOf } from "../model.ts";
 import { fileNameProblem, isResourcePath } from "../names.ts";
 import type { Device, ResourceRow, Store } from "../store.ts";
@@ -24,14 +24,12 @@ export const membershipSchema = z.object({
 export type SpaceMembership = z.infer<typeof membershipSchema>;
 
 const HASH = z.string().regex(/^[0-9a-f]{64}$/);
-const fileSchema = z
-  .object({
-    path: z.string().refine((path) => fileNameProblem(path) === null, "Unsafe file name"),
-    size: z.number().int().nonnegative(),
-    hash: HASH,
-    chunks: z.array(HASH).optional(),
-  })
-  .transform((file) => file as FileEntry);
+const fileSchema = z.object({
+  path: z.string().refine((path) => fileNameProblem(path) === null, "Unsafe file name"),
+  size: z.number().int().nonnegative(),
+  hash: HASH,
+  chunks: z.array(HASH).optional(),
+});
 const revisionSchema = z.object({
   id: z.string(),
   path: z.string().refine((path) => isResourcePath(path), "Unsafe resource path"),
@@ -302,12 +300,7 @@ export class SpaceSync {
       crypto.hideName(keyring, "resource", data.path) === commit.resource;
     if (!consistent) throw new Error("Its content does not match its address");
     // Devices may call the same space by different local names.
-    const { origin, ...rest } = data;
-    return {
-      ...rest,
-      path: `${name}/${data.path.split("/").slice(1).join("/")}`,
-      ...(origin && { origin: origin as NonNullable<Revision["origin"]> }),
-    };
+    return { ...data, path: `${name}/${data.path.split("/").slice(1).join("/")}` };
   }
 
   /** Downloads what this device wants of a revision and does not have yet. */

@@ -156,6 +156,8 @@ export class SpaceApi {
       signal,
     });
     if (!response.ok || !response.body) throw await errorFrom(response);
+    // Whatever happened while disconnected went unnoticed.
+    onChange();
     // The server pings every 25 seconds. Silence means the connection is dead.
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
