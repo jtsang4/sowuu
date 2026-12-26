@@ -649,7 +649,8 @@ program.hook("postAction", (_, command) => {
   if (!KEEPS_RUNNING.has(`${command.parent?.name()} ${command.name()}`)) process.exit(0);
 });
 
-program.parseAsync().catch((error: unknown) => {
+// Explicit, because inside the desktop app the runtime is Electron and the library would guess wrong.
+program.parseAsync(process.argv.slice(2), { from: "user" }).catch((error: unknown) => {
   console.error((error as Error).message);
   process.exit(1);
 });

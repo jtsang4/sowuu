@@ -1,0 +1,81 @@
+import { execFile, spawn } from "node:child_process";
+import * as fs from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { _electron } from "playwright";
+import type { ElectronApplication, Page } from "playwright";
+
+const APP = join(import.meta.dirname, "..");
+const CLI = join(APP, "../../packages/cli/dist/main.mjs");
+const run = promisify(execFile);
+
+/** Two devices of one person and their server, all in one temporary directory. */
+export class Demo {
+  readonly dir = fs.mkdtempSync(join(tmpdir(), "sowuu-app-"));
+  readonly #cleanups: (() => unknown)[] = [];
+
+  root = (device: string) => join(this.dir, device, "Context");
+  home = (device: string) => join(this.dir, device, "home");
+
+  async cli(device: string, ...args: string[]): Promise<string> {
+    const env = { ...process.env, SOWUU_HOME: this.home(device), SOWUU_ACTOR: "claude-code" };
+    const { stdout } = await run(process.execPath, [CLI, ...args], { env });
+    return stdout.trim();
+  }
+
+  write(device: string, file: string, content: string | Uint8Array): void {
+    const target = join(this.root(device), file);
+    fs.mkdirSync(dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+  }
+
+  read(device: string, file: string): string {
+    return fs.readFileSync(join(this.root(device), file), "utf8");
+  }
+
+  async startServer(): Promise<{ url: string; token: string }> {
+    const args = [CLI, "server", "--data", join(this.dir, "server"), "--port", "0"];
+    const server = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "inherit"] });
+    this.#cleanups.push(() => server.kill());
+    let output = "";
+    for await (const chunk of server.stdout) {
+      output += String(chunk);
+      const match = /127\.0\.0\.1:(\d+)[\s\S]*space: (\S+)\n/.exec(output);
+      if (match) return { url: `http://127.0.0.1:${match[1]}`, token: match[2] as string };
+    }
+    throw new Error(`The server did not start: ${output}`);
+  }
+
+  /** Opens the real app as this device. `SOWUU_APP` tests a packaged one. */
+  async open(
+    device: string,
+    options: { language?: string; dark?: boolean } = {},
+  ): Promise<{ app: ElectronApplication; page: Page }> {
+    const packaged = process.env.SOWUU_APP;
+    const app = await _electron.launch({
+      executablePath: packaged ?? (createRequire(import.meta.url)("electron") as string),
+      args: [
+        ...(packaged ? [] : [APP]),
+        `--user-data-dir=${join(this.dir, device, "app")}`,
+        `--lang=${options.language ?? "en"}`,
+        ...(process.env.CI && process.platform === "linux" ? ["--no-sandbox"] : []),
+      ],
+      env: { ...(process.env as Record<string, string>), SOWUU_HOME: this.home(device) },
+      colorScheme: options.dark ? "dark" : "light",
+    });
+    this.#cleanups.push(() => app.close().catch(() => {}));
+    return { app, page: await app.firstWindow() };
+  }
+
+  async close(): Promise<void> {
+    for (const cleanup of this.#cleanups.reverse()) await cleanup();
+    for (const name of fs.readdirSync(this.dir)) {
+      if (fs.existsSync(join(this.home(name), "config.json"))) {
+        await this.cli(name, "daemon", "stop").catch(() => {});
+      }
+    }
+    fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}

@@ -15,6 +15,7 @@
     "description": "Tasks that you and your agents share. Two agents cannot claim the same one.",
     "api": 1,
     "backend": "src/backend.ts",
+    "ui": "src/ui.tsx",
     "owns": [
       "todo",
       "project"

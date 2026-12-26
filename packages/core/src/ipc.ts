@@ -3,7 +3,7 @@ import * as http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sha256 } from "./blobs.ts";
-import { Core } from "./core.ts";
+import type { Core } from "./core.ts";
 
 /**
  * How the command line, MCP and the desktop app reach the core of this device: HTTP over a Unix
@@ -27,6 +27,7 @@ const METHODS = [
   "read",
   "history",
   "readRevision",
+  "readConflict",
   "restore",
   "write",
   "remove",
@@ -130,6 +131,10 @@ export class NotRunningError extends Error {
   constructor() {
     super("Sowuu is not running");
   }
+}
+
+export function isRemoteMethod(name: string): boolean {
+  return isMethod(name);
 }
 
 export function call(home: string, method: string, params?: unknown): Promise<unknown> {

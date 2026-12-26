@@ -250,6 +250,13 @@ export class Core {
     return entry ? (this.store.blobs.read(entry)?.toString("utf8") ?? null) : null;
   }
 
+  /** Text of one file in the version that lost a conflict. */
+  readConflict({ uri, conflict, file }: { uri: string; conflict: string; file: string }) {
+    const copy = this.store.head(pathOf(uri))?.conflicts.find((c) => c.id === conflict);
+    const entry = copy?.files.find((f) => f.path === file);
+    return entry ? (this.store.blobs.read(entry)?.toString("utf8") ?? null) : null;
+  }
+
   restore({ uri, revision, actor }: { uri: string; revision: string; actor?: string }): void {
     this.store.restore(pathOf(uri), revision, actor ?? null);
   }

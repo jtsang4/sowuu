@@ -150,6 +150,7 @@ export class Actions {
             type: row.type,
             title: row.title,
             revision: row.head,
+            updated: row.updated,
             meta: JSON.parse(row.meta) as Values,
           });
         }

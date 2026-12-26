@@ -1,0 +1,116 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { homedir, hostname, userInfo } from "node:os";
+import { join } from "node:path";
+import { defaultHome, readConfig } from "@sowuu/core/config";
+import { call, NotRunningError, subscribe } from "@sowuu/core/ipc";
+import type { CoreEvent } from "@sowuu/core/ipc";
+import { app } from "electron";
+import type { AppState, SetUpRequest } from "../bridge.ts";
+
+/** The command line program that comes with the app. It contains the core. */
+const CLI = app.isPackaged
+  ? join(process.resourcesPath, "core", "main.mjs")
+  : join(app.getAppPath(), "../../packages/cli/dist/main.mjs");
+
+/** What people and agents run. Its directory can be added to PATH. */
+export const COMMAND = app.isPackaged
+  ? join(process.resourcesPath, "bin", process.platform === "win32" ? "sowuu.cmd" : "sowuu")
+  : "sowuu";
+
+export const home = defaultHome();
+
+/** Keeps the background process running and passes its events on. It outlives the window and the app. */
+export class CoreConnection {
+  state: AppState = { phase: "starting" };
+  readonly #onEvent: (event: CoreEvent) => void;
+  readonly #onState: (state: AppState) => void;
+  #env: Promise<NodeJS.ProcessEnv> | undefined;
+
+  constructor(onEvent: (event: CoreEvent) => void, onState: (state: AppState) => void) {
+    this.#onEvent = onEvent;
+    this.#onState = onState;
+  }
+
+  #set(state: AppState): void {
+    this.state = state;
+    this.#onState(state);
+  }
+
+  async start(): Promise<void> {
+    if (!readConfig(home)) {
+      this.#set({
+        phase: "new",
+        defaultRoot: join(homedir(), "Context"),
+        defaultName: hostname().replace(/\.(local|lan|home)$/i, ""),
+      });
+      return;
+    }
+    this.#set({ phase: "starting" });
+    try {
+      const { version } = await this.#status();
+      if (app.isPackaged && version !== app.getVersion()) await this.#cli("daemon", "restart");
+      this.#set({ phase: "ready" });
+      void this.#follow();
+    } catch (error) {
+      this.#set({ phase: "failed", message: (error as Error).message });
+    }
+  }
+
+  async #status(): Promise<{ version: string }> {
+    try {
+      return (await call(home, "status")) as { version: string };
+    } catch (error) {
+      if (!(error instanceof NotRunningError)) throw error;
+      await this.#cli("daemon", "start");
+      return (await call(home, "status")) as { version: string };
+    }
+  }
+
+  async #follow(): Promise<void> {
+    await subscribe(home, this.#onEvent);
+    // The process ended: an update from the command line, a crash, or the user stopped it.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await this.start();
+  }
+
+  async setUp({ root, name, invite }: SetUpRequest): Promise<void> {
+    const options = ["--root", root, "--name", name];
+    await (invite ? this.#cli("join", invite, ...options) : this.#cli("init", ...options));
+    await this.start();
+  }
+
+  async #cli(...args: string[]): Promise<void> {
+    this.#env ??= loginShellEnv();
+    const env = { ...(await this.#env), SOWUU_HOME: home, ELECTRON_RUN_AS_NODE: "1" };
+    await new Promise<void>((resolve, reject) => {
+      execFile(process.execPath, [CLI, ...args], { env, timeout: 120_000 }, (error, _, stderr) => {
+        if (error) reject(new Error(stderr.trim() || error.message));
+        else resolve();
+      });
+    });
+  }
+}
+
+/**
+ * An app opened from the Dock does not see what the user's shell sets, such as the token that
+ * `.npmrc` refers to or the path to Git. This asks the shell once.
+ */
+function loginShellEnv(): Promise<NodeJS.ProcessEnv> {
+  if (process.platform === "win32" || process.env.TERM) return Promise.resolve(process.env);
+  const shell = process.env.SHELL ?? userInfo().shell ?? "/bin/sh";
+  const mark = randomUUID();
+  const command = `printf '%s' ${mark}; /usr/bin/env -0; printf '%s' ${mark}`;
+  return new Promise((resolve) => {
+    const options = { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 };
+    execFile(shell, ["-ilc", command], options, (_, stdout) => {
+      const text = stdout.split(mark)[1];
+      if (!text) return resolve(process.env);
+      const pairs = text.split("\0").filter(Boolean);
+      const env = Object.fromEntries(
+        pairs.map((pair) => [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)]),
+      );
+      resolve({ ...process.env, ...env });
+    });
+  });
+}

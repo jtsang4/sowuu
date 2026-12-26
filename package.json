@@ -6,7 +6,7 @@
     "check": "vp check && pnpm -r run typecheck",
     "fmt": "vp fmt",
     "test": "pnpm build && vp test run",
-    "build": "pnpm --filter sowuu build"
+    "build": "pnpm --filter sowuu --filter @sowuu/desktop build"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

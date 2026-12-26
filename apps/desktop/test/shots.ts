@@ -1,0 +1,147 @@
+/** Takes pictures of every screen: `node test/shots.ts <directory> [language] [dark]` */
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { Demo } from "./demo.ts";
+
+const [out = "shots", language = "en", dark] = process.argv.slice(2);
+fs.mkdirSync(out, { recursive: true });
+const demo = new Demo();
+const pairs = (input: Record<string, string | string[]>) =>
+  Object.entries(input).map(([k, v]) => `${k}=${String(v)}`);
+const zh = language.startsWith("zh");
+
+try {
+  const { url, token } = await demo.startServer();
+  const { page } = await demo.open("MacBook", { language, dark: dark === "dark" });
+  page.on("console", (m) => m.type() === "error" && console.log("console:", m.text()));
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  const shot = async (name: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(out, `${name}.png`) });
+  };
+  await page.getByRole("tab").first().waitFor();
+  await shot("01-welcome");
+  await page.getByRole("tab").nth(1).click();
+  await shot("02-welcome-join");
+  await page.getByRole("tab").first().click();
+  await page.locator("input").nth(0).fill(demo.root("MacBook"));
+  await page.locator("input").nth(1).fill("MacBook");
+  await page.locator("button[type=submit]").click();
+  await page.getByRole("listbox").waitFor();
+  await page.waitForTimeout(1200);
+  await shot("03-empty");
+
+  const cli = (...args: string[]) => demo.cli("MacBook", ...args);
+  await cli("connect", url, "--token", token);
+  const { invite } = JSON.parse(await cli("--json", "invite")) as { invite: string };
+  await demo.cli("devbox", "join", invite, "--root", demo.root("devbox"), "--name", "Dev Box");
+  const create = async (title: string, input: Record<string, string | string[]>) =>
+    (
+      JSON.parse(await cli("--json", "act", "todo", "create", ...pairs({ title, ...input }))) as {
+        uri: string;
+      }
+    ).uri;
+  const project = JSON.parse(await cli("--json", "act", "project", "create", "title=Sowuu")) as {
+    uri: string;
+  };
+  const first = await create(
+    zh ? "冲突时保留两份，并提示用户合并" : "Keep both copies on conflict and ask the user",
+    {
+      project: project.uri,
+      due: "2026-12-30",
+      tags: ["sync"],
+      description: zh
+        ? "两台离线设备修改了同一行时，不能丢掉任何一方。\n\n- 正文按行合并\n- 合不了就保留两份\n\n参考 [设计说明](sowuu://personal/note/design)。"
+        : "When two offline devices change the same line, neither edit may be lost.\n\n- Merge the text line by line\n- Keep both copies if that fails\n\nSee the [design note](sowuu://personal/note/design).",
+    },
+  );
+  await create(zh ? "服务器支持 S3 存储" : "Store encrypted blobs in S3", { project: project.uri });
+  const third = await create(
+    zh ? "给 Linux 设备写安装说明" : "Write install notes for Linux devices",
+    {
+      due: "2026-12-20",
+    },
+  );
+  const fourth = await create(zh ? "选定应用图标" : "Choose an application icon", {});
+  await cli("act", first, "claim");
+  await cli(
+    "act",
+    first,
+    "note",
+    ...pairs({
+      text: zh ? "已确认：删除副本目录即视为解决。" : "Confirmed: deleting the copy resolves it.",
+    }),
+  );
+  await cli("act", fourth, "done");
+  await cli("act", third, "done");
+  await cli("act", third, "reopen");
+  demo.write(
+    "MacBook",
+    "personal/note/design/index.md",
+    zh
+      ? '# 同步设计说明\n\n服务器只保存密文，每个资源只有一个当前版本。\n\n## 提交\n\n设备提交时带上自己看到的版本。服务器发现已过期就拒绝，设备合并后重试。\n\n```ts\nconst result = await commit({ base, revision });\nif (result === "behind") await merge();\n```\n\n| 情况 | 结果 |\n| --- | --- |\n| 改了不同的行 | 自动合并 |\n| 改了同一行 | 保留两份 |\n\n> 时钟不参与判断，设备时间不准也不会丢内容。\n\n![示意图](files/flow.svg)\n'
+      : '# Sync design\n\nThe server stores only ciphertext and one current version of each resource.\n\n## Commit\n\nA device sends the version it has seen. If that is stale, the server refuses, and the device merges and tries again.\n\n```ts\nconst result = await commit({ base, revision });\nif (result === "behind") await merge();\n```\n\n| Case | Result |\n| --- | --- |\n| Different lines changed | Merged |\n| Same line changed | Both kept |\n\n> Clocks play no part, so a wrong clock cannot lose content.\n\n![Flow](files/flow.svg)\n',
+  );
+  demo.write(
+    "MacBook",
+    "personal/note/design/files/flow.svg",
+    `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="90"><g fill="none" stroke="#17694c" stroke-width="2"><rect x="5" y="25" width="110" height="40" rx="6"/><rect x="185" y="25" width="110" height="40" rx="6"/><rect x="365" y="25" width="110" height="40" rx="6"/><path d="M115 45h70M295 45h70"/></g></svg>`,
+  );
+  await page.waitForTimeout(2500);
+  const sidebar = page.getByRole("navigation");
+  await sidebar.getByRole("button", { name: zh ? "全部" : "Everything" }).click();
+  await page.getByRole("option", { name: zh ? /同步设计说明/ : /Sync design/ }).click();
+  await shot("04-reader");
+  await page.getByRole("option", { name: zh ? /保留两份/ : /Keep both/ }).click();
+  await shot("05-task");
+  await sidebar
+    .getByRole("button", { name: zh ? "任务" : "Tasks", exact: true })
+    .first()
+    .click();
+  await shot("06-board");
+
+  // The same line changes on both devices while one is offline.
+  await demo.cli("devbox", "daemon", "stop");
+  demo.write(
+    "MacBook",
+    "personal/note/design/index.md",
+    demo
+      .read("MacBook", "personal/note/design/index.md")
+      .replace(/^# .*/, zh ? "# 同步设计" : "# How sync works"),
+  );
+  await page.waitForTimeout(1500);
+  demo.write(
+    "devbox",
+    "personal/note/design/index.md",
+    demo
+      .read("devbox", "personal/note/design/index.md")
+      .replace(/^# .*/, zh ? "# 多设备同步" : "# Sync between devices"),
+  );
+  await demo.cli("devbox", "status");
+  await page.waitForTimeout(2500);
+  await sidebar.getByRole("button", { name: zh ? "全部" : "Everything" }).click();
+  await page.getByRole("option").first().click();
+  await shot("07-conflict");
+  await page.getByRole("button", { name: zh ? "更多" : "More", exact: true }).click();
+  await shot("08-menu");
+  await page.getByRole("menuitem", { name: zh ? "历史版本" : "Versions" }).click();
+  await shot("09-versions");
+  await page.keyboard.press("Escape");
+  await page
+    .getByRole("searchbox")
+    .or(page.getByLabel(zh ? "搜索" : "Search"))
+    .first()
+    .fill(zh ? "设备" : "device");
+  await shot("10-search");
+  await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
+  await shot("11-sources");
+  for (const [i, name] of ["sources", "extensions", "sync", "device"].entries()) {
+    await page.getByRole("tab").nth(i).click();
+    await shot(`12-${name}`);
+  }
+  await page.getByRole("tab").nth(2).click();
+  await page.getByRole("button", { name: zh ? "添加设备" : "Add a device" }).click();
+  await shot("13-invite");
+} finally {
+  await demo.close();
+}

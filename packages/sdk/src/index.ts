@@ -33,6 +33,8 @@ export interface Resource {
   type: string;
   title: string;
   revision: string;
+  /** Milliseconds. When the content happened, or else when it last changed. */
+  updated: number;
   meta: Values;
   body: string;
   /** Absolute directory of the resource on this device. */
@@ -40,7 +42,10 @@ export interface Resource {
   files: { path: string; size: number }[];
 }
 
-export type ResourceSummary = Pick<Resource, "uri" | "type" | "title" | "revision" | "meta">;
+export type ResourceSummary = Pick<
+  Resource,
+  "uri" | "type" | "title" | "revision" | "updated" | "meta"
+>;
 
 /** One upstream item. `version` changes whenever the item has to be fetched again. */
 export interface UpstreamItem {
