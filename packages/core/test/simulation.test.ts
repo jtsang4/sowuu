@@ -46,20 +46,27 @@ const relativeTo = (dir: string, file: string) => file.slice(dir.length + 1).rep
 const isFile = (file: string) => fs.lstatSync(file).isFile();
 const tokensIn = (text: string) => text.match(/<t\d+>/g) ?? [];
 
+function textOf(file: string): string {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return "(unreadable)";
+  }
+}
+
 /** Everything visible in the context directory, apart from generated lists. */
 function visible(store: Store): Record<string, string> {
-  const files = fs.readdirSync(store.root, { recursive: true, withFileTypes: true });
-  const entries = files
-    .filter((f) => f.isFile() && !["LIST.md", "README.md", ".sowuu"].includes(f.name))
-    .map((f) => join(f.parentPath, f.name))
-    .map((file) => [relativeTo(store.root, file), fs.readFileSync(file, "utf8")]);
-  return Object.fromEntries(entries.toSorted(([a], [b]) => (a! < b! ? -1 : 1)));
+  const files = entriesOf(store.root)
+    .filter(isFile)
+    .filter((file) => !["LIST.md", "README.md", ".sowuu"].includes(basename(file)))
+    .map((file) => [relativeTo(store.root, file), textOf(file)]);
+  return Object.fromEntries(files.toSorted(([a], [b]) => (a! < b! ? -1 : 1)));
 }
 
 /**
  * Several machines edit, delete, resolve, lose the network and crash at random. Files change while
  * Sowuu writes, cannot be read for a while, change the case of their names, and turn into directories.
- * The disk goes away and comes back. Every edit adds a unique token and nobody removes one, so a token
+ * The disk goes away and comes back, and a machine leaves out a type for a while. Every edit adds a unique token and nobody removes one, so a token
  * that is missing at the end is lost user content.
  */
 async function simulate(seed: number): Promise<void> {
@@ -68,6 +75,7 @@ async function simulate(seed: number): Promise<void> {
   for (const name of ["laptop", "desktop", "devbox"]) await world.add(name);
   const paths = ["personal/todo/a", "personal/todo/b", "personal/note/c"];
   const deleted = new Set<string>();
+  const leftOut = new Set<Machine>();
   const tokens = new Map<string, string[]>(paths.map((p) => [p, []]));
   let count = 0;
 
@@ -86,7 +94,10 @@ async function simulate(seed: number): Promise<void> {
   /** The name that a file has on this machine now, whatever its case. */
   const spelled = (m: Machine, file: string) => {
     const known = entriesOf(m.store.root).map((f) => relativeTo(m.store.root, f));
-    return known.find((f) => f.toLowerCase() === file.toLowerCase()) ?? file;
+    return file.split("/").reduce((above, name) => {
+      const path = above ? `${above}/${name}` : name;
+      return known.find((f) => f.toLowerCase() === path.toLowerCase()) ?? path;
+    }, "");
   };
   /** People cannot edit what they cannot open. */
   const ifPossible = (work: () => void) => {
@@ -128,7 +139,7 @@ async function simulate(seed: number): Promise<void> {
   const reshape = (m: Machine) => {
     const path = pick(paths);
     if (read(m.store, `${path}/index.md`) === null) return;
-    const draft = join(m.store.dirOf(path), "draft");
+    const draft = join(m.store.root, spelled(m, `${path}/draft`));
     if (!fs.existsSync(draft)) fs.writeFileSync(draft, "draft\n");
     const wasFile = isFile(draft);
     const text = (wasFile ? [draft] : entriesOf(draft).filter(isFile))
@@ -176,6 +187,11 @@ async function simulate(seed: number): Promise<void> {
       write(m.store, `${path}/index.md`, `${index}\nmerged ${found.join("")}\n`);
       fs.rmSync(dir, { recursive: true });
     }
+  };
+  /** Leaves out notes, or takes them back. Files that someone puts there meanwhile are kept. */
+  const changePolicy = (m: Machine) => {
+    m.store.applyPolicy(m.store.policy.exclude ? {} : { exclude: ["note"] });
+    leftOut.add(m);
   };
   const sync = async (m: Machine) => {
     const unreliable = chance(0.4);
@@ -228,8 +244,10 @@ async function simulate(seed: number): Promise<void> {
       "lock",
       "unlock",
       "disk",
+      "policy",
     ]);
     if (action === "disk") swapDisk(m);
+    else if (action === "policy") changePolicy(m);
     else if (isAway(m) && !["scan", "sync", "restart"].includes(action)) continue;
     else if (action === "edit") ifPossible(() => edit(m));
     else if (action === "reshape") ifPossible(() => reshape(m));
@@ -260,6 +278,7 @@ async function simulate(seed: number): Promise<void> {
   for (const m of world.machines) {
     if (isAway(m)) swapDisk(m);
     unlock(m.store.root);
+    if (m.store.policy.exclude) changePolicy(m);
   }
   await world.settle();
 
@@ -271,7 +290,10 @@ async function simulate(seed: number): Promise<void> {
     expect(m.store.problems()).toEqual([]);
     m.store.collectGarbage();
     for (const path of paths) {
-      for (const revision of m.store.history(path)) {
+      const head = m.store.head(path);
+      // Attachments of what passed by while a type was left out were never downloaded.
+      const all = m.store.history(path);
+      for (const revision of leftOut.has(m) ? all.filter((r) => r.id === head?.id) : all) {
         for (const entry of allFiles(revision)) expect(m.store.blobs.read(entry)).not.toBeNull();
       }
     }
