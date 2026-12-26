@@ -122,6 +122,8 @@ export interface TypeDefinition {
   /** Resource path prefix, for example `todo`. Resources live at `<prefix>/<random id>`. */
   id: string;
   title: string;
+  /** Name for many of them, for example "Tasks". */
+  plural?: string;
   description?: string;
   /** Frontmatter fields, listed in `LIST.md` when `list` is set. */
   fields?: Record<string, Field & { list?: boolean }>;

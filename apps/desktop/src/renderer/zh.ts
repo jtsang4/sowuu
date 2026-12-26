@@ -45,6 +45,10 @@ export default {
   "Through a server of your own that only sees encrypted content.":
     "通过你自己的服务器同步，服务器只能看到密文。",
 
+  Notes: "笔记",
+  Projects: "项目",
+  Board: "看板",
+
   // Reader
   "This no longer exists": "内容已不存在",
   "Copy address": "复制地址",
@@ -61,7 +65,8 @@ export default {
   Source: "来源",
   "No longer exists at the source": "来源处已删除，本地保留",
   "Pulled, read-only": "自动同步而来，只读",
-  Notes: "备注",
+  "Added notes": "备注",
+  "Marked lines are new in this version": "标色的行是这个版本新增的",
   Files: "文件",
   "Offline. Another device may have been first.": "当前离线，可能已有其他设备先领取。",
   "It changed meanwhile. Copy your text and edit again.":

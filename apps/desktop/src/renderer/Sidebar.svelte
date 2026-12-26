@@ -28,6 +28,13 @@
       group.count += count;
       if (rest.length > 0) group.children.push({ prefix: path, label: rest.join(" / "), count });
     }
+    // What all of them share says nothing: `claude-code / macbook` is `macbook` without Codex.
+    for (const { children } of Object.values(found)) {
+      const shared = children[0]?.label.split(" / ")[0];
+      if (children.length < 2 || !children.every((c) => c.label.startsWith(`${shared} / `)))
+        continue;
+      for (const child of children) child.label = child.label.slice(`${shared} / `.length);
+    }
     return Object.values(found);
   });
   const total = $derived(top.reduce((n, g) => n + g.count, 0));

@@ -17,6 +17,18 @@ const TASKS: [english: string, chinese: string][] = [
   ["Translate the onboarding emails", "翻译新用户引导邮件"],
   ["Stop the flaky checkout test from failing", "解决结账测试时好时坏的问题"],
   ["Summarise what changed in the tax rules", "总结税务规则的变化"],
+  ["Show the order history on the account page", "在账户页显示历史订单"],
+  ["Replace the deprecated image library", "替换已弃用的图片处理库"],
+  ["Check the heat pump quotes against each other", "对比几份热泵报价"],
+  ["Make the date picker work with the keyboard", "让日期选择器支持键盘操作"],
+  ["Explain the memory growth in the worker", "解释工作进程内存增长的原因"],
+  ["Write release notes from the merged changes", "根据已合并的改动写发布说明"],
+  ["Add a dark mode to the documentation site", "给文档站加上深色模式"],
+  ["Split the billing module in two", "把计费模块拆成两部分"],
+  ["Prepare questions for the architecture review", "准备架构评审的问题"],
+  ["Set up a certificate that renews itself", "配置能自动续期的证书"],
+  ["Clean up the feature flags nobody uses", "清理没人使用的功能开关"],
+  ["Outline a talk about local-first software", "列出本地优先软件演讲的提纲"],
 ];
 const PROJECTS = ["storefront", "sowuu", "home-server", "billing-api", "writing"];
 const TOOLS = ["Bash", "Read", "Edit", "Grep", "Write"];
@@ -32,10 +44,11 @@ export function writeSessions(dir: string, chinese: boolean, today = Date.now())
     const day = today - ago * DAY;
     const weekend = [0, 6].includes(new Date(day).getDay());
     // Some weeks are busy and some are holidays.
-    const mood = 0.5 + 0.5 * Math.sin(ago / 17) + 0.4 * Math.sin(ago / 5);
+    const holiday = ago > 180 && ago < 196;
+    const mood = holiday ? 0 : 0.85 + 0.45 * Math.sin(ago / 17) + 0.3 * Math.sin(ago / 5);
     const sessions = Math.floor(Math.max(0, mood) * random() * (weekend ? 2 : 6));
     for (let n = 0; n < sessions; n++) {
-      const [english, translated] = pick(TASKS);
+      const [english, translated] = TASKS[(written * 11) % TASKS.length] as [string, string];
       const project = pick(PROJECTS);
       const start = day - Math.floor(random() * 6 * 3_600_000) - 3_600_000;
       const lines: object[] = [];

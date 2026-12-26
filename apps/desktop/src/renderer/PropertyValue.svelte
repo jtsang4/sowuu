@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Json } from "@sowuu/sdk";
-  import { fullDate, t } from "@sowuu/ui";
+  import { fullDate, longDay, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import Self from "./PropertyValue.svelte";
 
@@ -18,6 +18,8 @@
   <a href={text} class="text-accent hover:underline">{linked.data?.title ?? text}</a>
 {:else if /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(text)}
   {fullDate(Date.parse(text))}
+{:else if /^\d{4}-\d\d-\d\d$/.test(text)}
+  {longDay(Date.parse(`${text}T00:00`))}
 {:else if /[\\/]/.test(text)}
   <span class="font-mono text-small">{text}</span>
 {:else}

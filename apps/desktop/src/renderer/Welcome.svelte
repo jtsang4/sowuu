@@ -18,7 +18,7 @@
 </script>
 
 <div class="flex h-full">
-  <div class="stage drag flex w-[46%] flex-col justify-between p-12 pt-16 text-white">
+  <div class="stage drag flex w-[46%] flex-col justify-between p-12 text-white">
     <svg class="field-of-cores" aria-hidden="true">
       <pattern id="cores" width="28" height="28" patternUnits="userSpaceOnUse">
         <circle cx="14" cy="14" r="1.4" fill="#93a5ff" />
@@ -92,7 +92,12 @@
     position: relative;
     overflow: hidden;
     background:
-      radial-gradient(60% 45% at 30% 28%, rgb(68 88 255 / 55%), transparent 70%),
+      radial-gradient(
+        circle at 114px 138px,
+        rgb(84 104 255 / 62%),
+        rgb(68 88 255 / 22%) 32%,
+        transparent 62%
+      ),
       linear-gradient(#151a28, #07090d);
   }
   .field-of-cores {
@@ -100,11 +105,11 @@
     inset: 0;
     width: 100%;
     height: 100%;
-    opacity: 0.35;
-    mask: linear-gradient(200deg, black, transparent 60%);
+    opacity: 0.6;
+    mask: radial-gradient(circle at 114px 138px, black, transparent 78%);
   }
   .mark {
-    margin-left: -8px;
+    margin: 16px 0 0 -8px;
     --accent-fill: #fff;
     color: #93a5ff;
   }

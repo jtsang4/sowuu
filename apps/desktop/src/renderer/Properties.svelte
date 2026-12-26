@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isStatus, StatusMark, t } from "@sowuu/ui";
+  import { isStatus, STATUS_NAME, StatusMark, t } from "@sowuu/ui";
   import PropertyValue from "./PropertyValue.svelte";
   import type { FullResource } from "./resource.ts";
 
@@ -20,7 +20,9 @@
         <dt class="text-small text-faint">{label(key)}</dt>
         <dd class="mt-0.5 flex min-w-0 items-center gap-1.5 truncate select-text">
           {#if key === "status" && isStatus(value)}<StatusMark status={value} size={14} />{/if}
-          <PropertyValue {value} />
+          <PropertyValue
+            value={key === "status" && isStatus(value) ? (STATUS_NAME[value] ?? value) : value}
+          />
         </dd>
       </div>
     {/each}

@@ -65,7 +65,7 @@ test("shows what an agent writes, with images, and can take back a deletion", as
 });
 
 test("the task board of an extension creates and completes tasks", async () => {
-  await sidebar("Tasks").click();
+  await sidebar("Board").click();
   await page.getByLabel("Add a task").fill("Ship it");
   await page.keyboard.press("Enter");
   const column = (name: string) => page.getByRole("region", { name });

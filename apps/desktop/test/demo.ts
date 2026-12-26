@@ -19,8 +19,21 @@ export class Demo {
   root = (device: string) => join(this.dir, device, "Context");
   home = (device: string) => join(this.dir, device, "home");
 
+  /** Where Claude Code would keep its sessions on this device. */
+  sessions = (device: string) => join(this.dir, device, "claude/projects");
+
+  /** Never the real sessions of whoever runs this. */
+  #env(device: string): Record<string, string> {
+    return {
+      ...(process.env as Record<string, string>),
+      SOWUU_HOME: this.home(device),
+      CLAUDE_CONFIG_DIR: join(this.dir, device, "claude"),
+      CODEX_HOME: join(this.dir, device, "codex"),
+    };
+  }
+
   async cli(device: string, ...args: string[]): Promise<string> {
-    const env = { ...process.env, SOWUU_HOME: this.home(device), SOWUU_ACTOR: "claude-code" };
+    const env = { ...this.#env(device), SOWUU_ACTOR: "claude-code" };
     const { stdout } = await run(process.execPath, [CLI, ...args], { env });
     return stdout.trim();
   }
@@ -62,7 +75,7 @@ export class Demo {
         `--lang=${options.language ?? "en"}`,
         ...(process.env.CI && process.platform === "linux" ? ["--no-sandbox"] : []),
       ],
-      env: { ...(process.env as Record<string, string>), SOWUU_HOME: this.home(device) },
+      env: this.#env(device),
       colorScheme: options.dark ? "dark" : "light",
     });
     this.#cleanups.push(() => app.close().catch(() => {}));

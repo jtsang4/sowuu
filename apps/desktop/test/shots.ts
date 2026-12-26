@@ -14,6 +14,7 @@ const zh = language.startsWith("zh");
 try {
   const { url, token } = await demo.startServer();
   const { page } = await demo.open("MacBook", { language, dark: dark === "dark" });
+  page.setDefaultTimeout(8000);
   page.on("console", (m) => m.type() === "error" && console.log("console:", m.text()));
   page.on("pageerror", (e) => console.log("pageerror:", e.message));
   const shot = async (name: string) => {
@@ -88,15 +89,8 @@ try {
     "personal/note/design/files/flow.svg",
     `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="90"><g fill="none" stroke="#17694c" stroke-width="2"><rect x="5" y="25" width="110" height="40" rx="6"/><rect x="185" y="25" width="110" height="40" rx="6"/><rect x="365" y="25" width="110" height="40" rx="6"/><path d="M115 45h70M295 45h70"/></g></svg>`,
   );
-  const sessions = join(demo.dir, "sessions");
-  const written = writeSessions(sessions, zh);
-  await cli(
-    "sub",
-    "add",
-    "agent-sessions/claude-code",
-    `directory=${sessions}`,
-    "keepOriginal=false",
-  );
+  const written = writeSessions(demo.sessions("MacBook"), zh);
+  await cli("sub", "add", "agent-sessions/claude-code", "keepOriginal=false");
   const started = Date.now();
   while (
     JSON.parse(await cli("--json", "ls", "agent-session", "--limit", "5000")).length < written
@@ -133,12 +127,14 @@ try {
   await page.getByRole("option", { name: zh ? /保留两份/ : /Keep both/ }).click();
   await shot("05-task");
   await sidebar
-    .getByRole("button", { name: zh ? "任务" : "Tasks", exact: true })
+    .getByRole("button", { name: zh ? "看板" : "Board", exact: true })
     .first()
     .click();
   await shot("06-board");
 
   // The same line changes on both devices while one is offline.
+  const arrived = join(demo.root("devbox"), "personal/note/design/index.md");
+  for (let n = 0; n < 80 && !fs.existsSync(arrived); n++) await page.waitForTimeout(100);
   await demo.cli("devbox", "daemon", "stop");
   demo.write(
     "MacBook",

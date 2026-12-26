@@ -23,7 +23,7 @@ user's devices. Read and edit it with ordinary file tools.
 
 - Create \`<space>/<type>/<new id>/index.md\` to add a note or any other resource you write yourself.
   Use lowercase letters, digits and hyphens in directory names.
-- Refer to other resources by address, for example \`sowuu://personal/project/lanesh\`.
+- Refer to other resources by address, for example \`sowuu://personal/project/website\`.
 - Content pulled from other services is read-only: edits are moved aside and the original is restored.
   To comment on it, create your own note that refers to it.
 - Use \`sowuu act <address> <action>\` for state changes such as claiming a task, so that two agents

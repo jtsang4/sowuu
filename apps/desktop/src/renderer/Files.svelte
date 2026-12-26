@@ -13,7 +13,7 @@
 
 {#if notes.length > 0}
   <section class="mt-12">
-    <h2 class="mb-3 text-small text-faint">{t("Notes")}</h2>
+    <h2 class="mb-3 text-small text-faint">{t("Added notes")}</h2>
     <ol class="space-y-3">
       {#each notes as { path } (path)}
         <li><Note uri={resource.uri} revision={resource.revision} file={path} /></li>

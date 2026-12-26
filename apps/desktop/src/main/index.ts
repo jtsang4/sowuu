@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readConfig } from "@sowuu/core/config";
@@ -10,8 +10,10 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeTheme,
   net,
   protocol,
+  screen,
   shell,
 } from "electron";
 import type { AppEvent, SetUpRequest } from "../bridge.ts";
@@ -24,6 +26,20 @@ protocol.registerSchemesAsPrivileged([
   { scheme: FILES, privileges: { standard: true, stream: true } },
 ]);
 
+/** Where the window was when it was closed. */
+const PLACE = join(app.getPath("userData"), "window.json");
+
+function lastPlace(): Partial<Electron.Rectangle> {
+  try {
+    const place = JSON.parse(readFileSync(PLACE, "utf8")) as Electron.Rectangle;
+    const { x, y, width, height } = screen.getDisplayMatching(place).workArea;
+    const visible = place.x < x + width - 80 && place.x + place.width > x + 80;
+    return visible && place.y >= y && place.y < y + height - 80 ? place : {};
+  } catch {
+    return {};
+  }
+}
+
 let window: BrowserWindow | null = null;
 const send = (event: AppEvent) => window?.webContents.send("event", event);
 const core = new CoreConnection(send, (state) => send({ type: "state", state }));
@@ -32,9 +48,12 @@ function createWindow(): void {
   window = new BrowserWindow({
     width: 1240,
     height: 800,
+    ...lastPlace(),
     minWidth: 760,
     minHeight: 480,
     show: false,
+    // Until the page is there. The same as `--frame`.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#08090c" : "#eef0f4",
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     trafficLightPosition: { x: 16, y: 18 },
     webPreferences: {
@@ -44,6 +63,9 @@ function createWindow(): void {
     },
   });
   window.once("ready-to-show", () => window?.show());
+  window.on("close", () => {
+    if (window) writeFileSync(PLACE, JSON.stringify(window.getNormalBounds()));
+  });
   window.on("closed", () => (window = null));
   const { webContents } = window;
   // The window shows only this app. Text pulled from elsewhere must not navigate it.

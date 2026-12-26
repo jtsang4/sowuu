@@ -18,6 +18,10 @@
 </svg>
 
 <style>
+  svg {
+    /* The arms reach over the edge while they turn. */
+    overflow: visible;
+  }
   g,
   circle {
     transform-box: view-box;

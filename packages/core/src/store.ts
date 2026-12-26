@@ -231,9 +231,9 @@ export class Store {
     const first = this.db.get<{ first: number | null }>(
       `SELECT min(updated) AS first FROM resources WHERE ${live}`,
     );
-    const latest = this.db.all<{ path: string; title: string; type: string; data: string }>(
-      `SELECT r.path, r.title, r.type, v.data FROM resources r JOIN revisions v ON v.id = r.head
-       WHERE ${live} ORDER BY json_extract(v.data, '$.time') DESC LIMIT 12`,
+    const latest = this.db.all<ResourceRow & { data: string }>(
+      `SELECT r.path, r.title, r.type, r.updated, v.data FROM resources r JOIN revisions v ON v.id = r.head
+       WHERE ${live} ORDER BY r.updated DESC LIMIT 12`,
     );
     return {
       first: first?.first ?? null,
@@ -243,9 +243,9 @@ export class Store {
          FROM resources WHERE ${live} AND updated > ? GROUP BY 1, 2`,
         Date.now() - 372 * 86_400_000,
       ),
-      latest: latest.map(({ path, data, ...rest }) => {
-        const { time, actor, device } = JSON.parse(data) as Revision;
-        return { uri: uriOf(path), ...rest, time, actor, device };
+      latest: latest.map(({ path, title, type, updated, data }) => {
+        const { actor, device } = JSON.parse(data) as Revision;
+        return { uri: uriOf(path), title, type, time: updated, actor, device };
       }),
     };
   }
@@ -1115,6 +1115,8 @@ function snippet(body: string, terms: string[]): string {
   const start = Math.max(0, at - 60);
   const text = body
     .slice(start, at + 140)
+    // Marks at the start of a line are layout, not text.
+    .replace(/^[ \t]*(#{1,6}|>|[-*+])[ \t]+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
   return `${start > 0 ? "…" : ""}${text}${at + 140 < body.length ? "…" : ""}`;

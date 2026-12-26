@@ -176,14 +176,20 @@
     inset: auto 0 0;
     height: 1px;
     background: var(--line);
+    opacity: 0;
     animation: appear linear both;
-    animation-timeline: scroll();
+    /* Through a property, or the minifier merges it into the shorthand, which is not valid. */
+    --page: scroll();
+    animation-timeline: var(--page);
     animation-range: 0 24px;
   }
 }
 @keyframes appear {
   from {
     opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 

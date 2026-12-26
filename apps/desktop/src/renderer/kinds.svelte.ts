@@ -5,13 +5,17 @@ import { live } from "./core.svelte.ts";
 const humanize = (segment: string) =>
   t(segment.charAt(0).toUpperCase() + segment.slice(1).replaceAll("-", " "));
 
+/** Kinds that need no extension. */
+const PLAIN: Record<string, string> = { note: "Notes" };
+
 /** Names for kinds of content, from the extensions that define them. */
 export function kindNames(): (type: string) => string {
   const types = live("types");
   return (type) => {
     const [kind = "", ...rest] = type.split("/");
-    const title = types.data?.find((x) => x.id === kind)?.title;
-    return [title ? t(title) : humanize(kind), ...rest].join(" / ");
+    const known = types.data?.find((x) => x.id === kind);
+    const name = known?.plural ?? known?.title ?? PLAIN[kind];
+    return [name ? t(name) : humanize(kind), ...rest].join(" / ");
   };
 }
 

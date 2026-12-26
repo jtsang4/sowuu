@@ -17,5 +17,5 @@ addTranslations({
 });
 
 export default defineUi((ctx) => {
-  ctx.page({ id: "board", title: "Tasks", mount: fromSvelte(Board) });
+  ctx.page({ id: "board", title: "Board", mount: fromSvelte(Board) });
 });

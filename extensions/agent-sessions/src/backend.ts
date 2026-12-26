@@ -140,5 +140,6 @@ function sourceFor(agent: Agent, device: string): SourceDefinition {
 }
 
 export default defineBackend((ctx) => {
+  ctx.type({ id: "agent-session", title: "Agent session", plural: "Agent sessions" });
   for (const agent of AGENTS) ctx.source(sourceFor(agent, ctx.device.slug));
 });

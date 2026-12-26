@@ -24,5 +24,15 @@ export const STATUS_COLOR: Record<string, string> = {
   archived: "var(--faint)",
 };
 
+/** What people read instead of the stored value. English, for `t`. */
+export const STATUS_NAME: Record<string, string> = {
+  open: "Open",
+  doing: "In progress",
+  done: "Done",
+  canceled: "Canceled",
+  active: "Active",
+  archived: "Archived",
+};
+
 export const isStatus = (value: unknown): value is string =>
   typeof value === "string" && value in STATUS_COLOR;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { MarkedToken, Token } from "marked";
+  import Code from "./Code.svelte";
   import Self from "./Tokens.svelte";
 
   const { tokens = [], base }: { tokens?: Token[]; base: string } = $props();
@@ -27,7 +28,7 @@
       <Self tokens={token.tokens} {base} />
     </svelte:element>
   {:else if token.type === "code"}
-    <pre><code>{token.text}</code></pre>
+    <Code text={token.text} language={token.lang} />
   {:else if token.type === "codespan"}
     <code>{plain(token.text)}</code>
   {:else if token.type === "strong"}

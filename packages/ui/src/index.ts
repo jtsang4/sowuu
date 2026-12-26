@@ -1,4 +1,5 @@
 export { default as Button } from "./Button.svelte";
+export { default as Code } from "./Code.svelte";
 export { default as ConfirmButton } from "./ConfirmButton.svelte";
 export { default as Dialog } from "./Dialog.svelte";
 export { default as FieldsForm } from "./FieldsForm.svelte";

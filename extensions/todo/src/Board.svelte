@@ -126,12 +126,11 @@
   }
   .columns {
     display: grid;
+    flex: 1;
     grid-template-columns: repeat(3, minmax(200px, 1fr));
     gap: 14px;
-    align-items: start;
   }
   section {
-    min-height: 220px;
     padding: 12px 8px 8px;
     border-radius: var(--radius-large);
     background: var(--sunken);

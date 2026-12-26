@@ -52,9 +52,9 @@
         </p>
       </header>
       <Setup empty={total === 0} />
-      {#if total > 0}
-        <figure class="mt-9">
-          <Lattice days={overview.data.days} {only} {nameOf} />
+      <figure class="mt-9">
+        <Lattice days={overview.data.days} {only} {nameOf} />
+        {#if total > 0}
           <figcaption class="-mx-3 mt-4 flex flex-wrap gap-1">
             {#each kinds as [kind, n] (kind)}
               <button
@@ -73,8 +73,8 @@
               </button>
             {/each}
           </figcaption>
-        </figure>
-      {/if}
+        {/if}
+      </figure>
       <div class="mt-11">
         {#if conflicts.length + problems.length > 0}
           <Section title={t("Needs attention")}>

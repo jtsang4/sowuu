@@ -28,6 +28,7 @@ export default defineBackend((ctx) => {
   ctx.type({
     id: "project",
     title: "Project",
+    plural: "Projects",
     fields: { status: { type: "enum", options: ["active", "archived"], list: true } },
     create: {
       input: {
@@ -57,6 +58,7 @@ export default defineBackend((ctx) => {
   ctx.type({
     id: "todo",
     title: "Task",
+    plural: "Tasks",
     fields: {
       status: { type: "enum", options: STATUS, list: true },
       assignee: { type: "string", list: true },

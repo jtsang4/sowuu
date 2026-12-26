@@ -1,4 +1,5 @@
-<!-- One core for each day of the past year. Its area shows how much that day left behind. -->
+<!-- One core for each day of the past year. Its area shows how much that day left
+  behind, and its colour what most of it was. -->
 <script lang="ts">
   import { count, kindColor, longDay, t } from "@sowuu/ui";
 
@@ -29,7 +30,9 @@
         if (date > today) return null;
         const found = kinds[date.toLocaleDateString("sv")] ?? [];
         const shown = only ? found.filter(({ type }) => type === only) : found;
-        return { date, kinds: found, size: shown.reduce((sum, { count: n }) => sum + n, 0) };
+        const size = shown.reduce((sum, { count: n }) => sum + n, 0);
+        const most = shown.toSorted((a, b) => b.count - a.count)[0]?.type ?? "";
+        return { date, kinds: found, size, most };
       }),
     );
   });
@@ -76,7 +79,7 @@
               cx={x * CELL + CELL / 2}
               cy={TOP + y * CELL + CELL / 2}
               r={radius(cell.size)}
-              fill={cell.size ? (only ? kindColor(only) : "var(--series-1)") : "var(--line-strong)"}
+              fill={cell.size ? kindColor(cell.most) : "var(--line-strong)"}
             />
           {/if}
         {/each}
