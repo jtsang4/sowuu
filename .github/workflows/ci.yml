@@ -28,3 +28,6 @@ jobs:
         run: pnpm vp test run
       - if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum pnpm vp test run
+      - name: Sync through MinIO
+        if: runner.os == 'Linux'
+        run: SOWUU_TEST_MINIO=1 pnpm vp test run packages/core/test/s3.test.ts
