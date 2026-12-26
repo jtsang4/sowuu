@@ -124,6 +124,9 @@ write or upload is not finished.
   whole directory is missing, Sowuu records no deletions. It asks the user first.
 - Only one process works on the files. The app, the command line, and MCP all talk to it, and it keeps
   running when the app closes.
+- The app contains the command line program with its dependencies and runs it in place of Node.js. So
+  a computer with the app needs nothing else, for people, agents, or compiling extensions. An
+  AppImage is there only while its window is open, so the background process opens it a second time.
 
 ## 5. Sync
 
@@ -334,7 +337,7 @@ records who acted.
 A simulation runs several devices that edit, delete, resolve conflicts, lose the connection, and crash
 at random. At the end, all devices must have the same files, and every piece of text that was written
 must still be there, in the resource or in a conflict copy. Other tests use real processes, a real
-server, and the real app window.
+server, and the real app window. The same tests run against the packaged app on each system.
 
 ## References
 

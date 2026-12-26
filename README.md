@@ -1,6 +1,11 @@
-# Sowuu
-
-Personal context for any AI agent: plain files on your disk, with history, synced between your devices.
+<p align="center">
+  <img src="docs/images/icon.svg" width="112" alt="" />
+</p>
+<h1 align="center">Sowuu</h1>
+<p align="center">
+  Personal context for any AI agent: plain files on your disk, with history, synced between your
+  devices.
+</p>
 
 - Every resource is a directory with an `index.md`. Any agent can read, search and edit it.
 - Every change is kept. When two devices disagree, both versions stay until someone merges them.
@@ -9,14 +14,26 @@ Personal context for any AI agent: plain files on your disk, with history, synce
 
 Early development. [docs/design.md](docs/design.md) describes the design and current state.
 
-## Try it
+## Install
 
-Needs Node.js 24.15 or newer and pnpm 10 or newer.
+There is no release yet. Until then, build it yourself with Node.js 24.15 or newer and pnpm 10:
 
 ```sh
-pnpm install && pnpm build && npm link ./packages/cli
-sowuu init                                  # creates ~/Context
+pnpm install && pnpm build
+pnpm --filter @sowuu/desktop run package    # the app for this computer, in apps/desktop/release
+npm link ./packages/cli                     # or only the command line program
 ```
+
+The app contains the `sowuu` command and needs no Node.js:
+
+| System                 | Command                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| macOS                  | `ln -s /Applications/Sowuu.app/Contents/Resources/bin/sowuu /usr/local/bin/` |
+| Windows                | Add `%LOCALAPPDATA%\Programs\Sowuu\resources\bin` to `PATH`                  |
+| Debian, Ubuntu (`deb`) | `sowuu` is installed with the app                                            |
+| Linux (`AppImage`)     | `ln -s /path/to/Sowuu.AppImage ~/.local/bin/sowuu`                           |
+
+Set up a device in the app, or with `sowuu init`, which creates `~/Context`.
 
 Sync between devices:
 
