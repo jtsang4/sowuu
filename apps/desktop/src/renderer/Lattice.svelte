@@ -57,64 +57,67 @@
   }
 </script>
 
-<div class="relative">
-  <svg
-    viewBox="0 0 {WIDTH} {HEIGHT}"
-    class="block w-full"
-    role="img"
-    aria-label={t("{n} in the past year", { n: sizes.reduce((a, b) => a + b, 0) })}
-    {onpointermove}
-    onpointerleave={() => (at = null)}
-  >
-    {#each weeks as week, x (x)}
-      <g class="enter" style:animation-delay="{x * 5}ms">
-        {#if week[0] && week[0].date.getDate() <= 7 && x < WEEKS - 2}
-          <text x={x * CELL + 3} y="8" class="fill-faint text-[9.5px]">
-            {month.format(week[0].date)}
-          </text>
-        {/if}
-        {#each week as cell, y (y)}
-          {#if cell}
-            <circle
-              cx={x * CELL + CELL / 2}
-              cy={TOP + y * CELL + CELL / 2}
-              r={radius(cell.size)}
-              fill={cell.size ? kindColor(cell.most) : "var(--line-strong)"}
-            />
-          {/if}
-        {/each}
-      </g>
-    {/each}
-    {#if at}
-      <circle
-        cx={at.week * CELL + CELL / 2}
-        cy={TOP + at.day * CELL + CELL / 2}
-        r="7.6"
-        fill="none"
-        stroke="var(--ink)"
-        stroke-width="1.2"
-      />
-    {/if}
-  </svg>
-  {#if at && pointed}
-    <div
-      class={[
-        "pointer-events-none absolute z-10 min-w-40 rounded-[10px] bg-raised px-3 py-2 shadow-float",
-        flipped && "-translate-x-full",
-      ]}
-      style:left="{((at.week + (flipped ? -0.2 : 1.2)) / WEEKS) * 100}%"
-      style:top="{((TOP + at.day * CELL) / HEIGHT) * 100}%"
+<!-- In a narrow window the older months are cut off, so that the rest stays readable. -->
+<div class="flex justify-end overflow-x-clip">
+  <div class="relative w-full min-w-170 shrink-0">
+    <svg
+      viewBox="0 0 {WIDTH} {HEIGHT}"
+      class="block w-full"
+      role="img"
+      aria-label={t("{n} in the past year", { n: sizes.reduce((a, b) => a + b, 0) })}
+      {onpointermove}
+      onpointerleave={() => (at = null)}
     >
-      <p class="font-medium">{longDay(pointed.date.getTime())}</p>
-      {#each pointed.kinds as { type, count: n } (type)}
-        <p class="mt-1 flex items-center gap-2 text-small text-muted">
-          <span class="size-1.5 rounded-full bg-(--dot)" style:--dot={kindColor(type)}></span>
-          <span class="flex-1">{nameOf(type)}</span>
-          <span class="data text-ink">{count(n)}</span>
-        </p>
-      {:else}
-        <p class="text-small text-muted">{t("Nothing on this day")}</p>
+      {#each weeks as week, x (x)}
+        <g class="enter" style:animation-delay="{x * 5}ms">
+          {#if week[0] && week[0].date.getDate() <= 7 && x < WEEKS - 2}
+            <text x={x * CELL + 3} y="8" class="fill-faint text-[9.5px]">
+              {month.format(week[0].date)}
+            </text>
+          {/if}
+          {#each week as cell, y (y)}
+            {#if cell}
+              <circle
+                cx={x * CELL + CELL / 2}
+                cy={TOP + y * CELL + CELL / 2}
+                r={radius(cell.size)}
+                fill={cell.size ? kindColor(cell.most) : "var(--line-strong)"}
+              />
+            {/if}
+          {/each}
+        </g>
       {/each}
-    </div>
-  {/if}
+      {#if at}
+        <circle
+          cx={at.week * CELL + CELL / 2}
+          cy={TOP + at.day * CELL + CELL / 2}
+          r="7.6"
+          fill="none"
+          stroke="var(--ink)"
+          stroke-width="1.2"
+        />
+      {/if}
+    </svg>
+    {#if at && pointed}
+      <div
+        class={[
+          "pointer-events-none absolute z-10 min-w-40 rounded-[10px] bg-raised px-3 py-2 shadow-float",
+          flipped && "-translate-x-full",
+        ]}
+        style:left="{((at.week + (flipped ? -0.2 : 1.2)) / WEEKS) * 100}%"
+        style:top="{((TOP + at.day * CELL) / HEIGHT) * 100}%"
+      >
+        <p class="font-medium">{longDay(pointed.date.getTime())}</p>
+        {#each pointed.kinds as { type, count: n } (type)}
+          <p class="mt-1 flex items-center gap-2 text-small text-muted">
+            <span class="size-1.5 rounded-full bg-(--dot)" style:--dot={kindColor(type)}></span>
+            <span class="flex-1">{nameOf(type)}</span>
+            <span class="data text-ink">{count(n)}</span>
+          </p>
+        {:else}
+          <p class="text-small text-muted">{t("Nothing on this day")}</p>
+        {/each}
+      </div>
+    {/if}
+  </div>
 </div>
