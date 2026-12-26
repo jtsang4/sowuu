@@ -5,8 +5,9 @@ import { DatabaseSync } from "node:sqlite";
 import type { FileContent } from "@sowuu/sdk";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
+import { PROBLEMS } from "./messages.ts";
 import type { Revision } from "./model.ts";
-import { INDEX, isSystemPath, isWithin, pathOf, uriOf } from "./names.ts";
+import { INDEX, isSpaceName, isSystemPath, isWithin, pathOf, uriOf } from "./names.ts";
 import { Actions } from "./extensions/actions.ts";
 import { Processors } from "./extensions/processors.ts";
 import { ExtensionManager } from "./extensions/manager.ts";
@@ -124,6 +125,7 @@ export class Core {
       }
     });
     this.store.events.on("notice", () => this.events.emit("status"));
+    this.store.events.on("problems", () => this.events.emit("status"));
   }
 
   async start(): Promise<void> {
@@ -230,6 +232,7 @@ export class Core {
       conflicts: this.store.conflicted(),
       problems: this.store.problems(),
       notices: this.store.notices(),
+      savedEdits: this.store.savedEdits(),
       spaces: [...this.#spaces.values()].map((runner): SpaceStatus => runner.status()),
     };
   }
@@ -318,6 +321,8 @@ export class Core {
     actor?: string;
   }) {
     const path = contentPath(uri);
+    // Files may have been edited a moment ago.
+    this.store.refresh(path);
     const head = this.store.head(path);
     if (head && !head.deleted && head.kind !== "authored") {
       throw new Error(
@@ -353,7 +358,9 @@ export class Core {
     if (runner)
       await runner.exclusively(async () => {
         const current = this.store.head(path);
-        if (current) await runner.space.fetchContent(current);
+        if (!current) return;
+        const { lacking } = await runner.space.fetchContent(current);
+        if (lacking.length > 0) throw new Error(PROBLEMS.unavailable);
       });
     this.store.refresh(path);
   }
@@ -482,6 +489,9 @@ export class Core {
   }
 
   #assertUnconnected(name: string): void {
+    if (!isSpaceName(name)) {
+      throw new Error("A space name has only lowercase letters, digits and hyphens");
+    }
     if (this.#spaces.has(name)) throw new Error(`The space "${name}" is already connected`);
     const cloud = /(^|[\\/])(Mobile Documents|CloudStorage|Dropbox|OneDrive|Google Drive)([\\/]|$)/;
     if (cloud.test(this.store.root)) {

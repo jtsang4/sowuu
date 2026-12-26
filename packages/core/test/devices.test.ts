@@ -1,8 +1,9 @@
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { call, serve, socketPath } from "../src/ipc.ts";
-import { eventually, startCore, startServer, tempDir } from "./helpers.ts";
+import { eventually, files, openStore, startCore, startServer, tempDir } from "./helpers.ts";
 
 const NOTE = "sowuu://personal/note/one";
 const write = (text: string) => ({ uri: NOTE, files: { "index.md": text } });
@@ -56,6 +57,34 @@ test("devices with the same name stay apart, and a receiving one claims nothing"
   await two.act({ target: uri, action: "claim", actor: "codex" });
   await eventually(() => {
     expect(one.read({ uri })?.meta.assignee).toBe(`codex@${two.store.device.slug}`);
+  });
+});
+
+test("the core starts and saves other files while one is still being written", async () => {
+  const dir = tempDir();
+  const root = join(dir, "laptop-context");
+  // Sowuu only accepts a new directory, so it has to know this one first.
+  openStore(dir, "laptop", { root, home: join(dir, "laptop") }).close();
+  const log = join(root, "personal/note/log/log.txt");
+  files(join(root, "personal/note/log"), {
+    "index.md": "log\n",
+    "log.txt": "x".repeat(20_000_000),
+  });
+  const append = `const { appendFileSync } = require("node:fs");
+    setInterval(() => appendFileSync(${JSON.stringify(log)}, "line\\n"), 1);`;
+  const writer = spawn(process.execPath, ["-e", append]);
+  onTestFinished(() => void writer.kill());
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const core = await startCore(dir, "laptop");
+  files(join(root, "personal/note/one"), { "index.md": "typed\n" });
+  await eventually(() => expect(core.read({ uri: NOTE })?.body).toBe("typed\n"));
+  const reported = "personal/note/log/log.txt";
+  expect(core.status().problems.map((p) => p.path)).toEqual([reported]);
+  writer.kill();
+  // Without another event for this file.
+  await eventually(() => {
+    expect(core.status().problems).toEqual([]);
+    expect(core.read({ uri: "personal/note/log" })?.files).toHaveLength(2);
   });
 });
 

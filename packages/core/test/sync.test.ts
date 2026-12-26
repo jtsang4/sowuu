@@ -3,10 +3,16 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SyncServer } from "@sowuu/server";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import { copyName } from "../src/store.ts";
 import { Api, SpaceApi } from "../src/sync/api.ts";
-import { createSigningKeys, parseInvite, recoverySecret } from "../src/sync/crypto.ts";
-import { joinSpace, SpaceSync } from "../src/sync/space.ts";
-import { read, write } from "./helpers.ts";
+import {
+  createSigningKeys,
+  formatInvite,
+  parseInvite,
+  recoverySecret,
+} from "../src/sync/crypto.ts";
+import { createSpace, joinSpace, SpaceSync } from "../src/sync/space.ts";
+import { read, savedEdits, write } from "./helpers.ts";
 import { World } from "./sync-helpers.ts";
 
 const TODO = "personal/todo/k3f9x2";
@@ -165,7 +171,7 @@ test("a mirror restores the synced version and keeps the edit aside", async () =
   write(b.store, `${TODO}/index.md`, "local\n");
   await world.settle();
   expect(read(b.store, `${TODO}/index.md`)).toBe("truth\n");
-  expect(b.store.notices()[0]?.kind).toBe("edit-reverted");
+  expect(b.store.notices()[0]?.kind).toBe("mirror");
 });
 
 test("an unfinished upload can be cleaned up without touching live content", async () => {
@@ -350,6 +356,213 @@ test("the server rejects oversized chunks and keeps event streams live behind pr
   }
 });
 
+const NOTE = "personal/note/n";
+
+async function twoMachines(text = "x\n", policy = {}) {
+  const world = new World();
+  const [a, b] = [await world.add("laptop"), await world.add("desktop", policy)];
+  write(a.store, `${NOTE}/index.md`, text);
+  await world.settle();
+  return { world, a, b };
+}
+
+test("a directory can become a file, and a file and a directory with one name are both kept", async () => {
+  const { world, a, b } = await twoMachines();
+  write(a.store, `${NOTE}/draft/one.md`, "one\n");
+  await world.settle();
+  fs.rmSync(join(a.store.dirOf(NOTE), "draft"), { recursive: true });
+  write(a.store, `${NOTE}/draft`, "a file\n");
+  await world.settle();
+  expect(read(b.store, `${NOTE}/draft`)).toBe("a file\n");
+
+  write(a.store, `${NOTE}/plan`, "file\n");
+  write(b.store, `${NOTE}/plan/one.md`, "in a directory\n");
+  await world.settle();
+  const [copy] = a.store.head(NOTE)!.conflicts;
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/plan`)).toBe("file\n");
+    const lost = `${NOTE}/conflicts/${copyName(copy!)}/plan/one.md`;
+    expect(read(store, lost)).toBe("in a directory\n");
+    expect(store.problems()).toEqual([]);
+  }
+});
+
+test("a directory that changes only its case is renamed everywhere", async () => {
+  const { world, a, b } = await twoMachines();
+  write(a.store, `${NOTE}/Docs/one.md`, "one\n");
+  await world.settle();
+  // Something that Sowuu ignores keeps the directory from disappearing.
+  write(b.store, `${NOTE}/Docs/.DS_Store`, "");
+  const dir = a.store.dirOf(NOTE);
+  fs.renameSync(join(dir, "Docs"), join(dir, "docs"));
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(store.head(NOTE)!.files.map((f) => f.path)).toEqual(["docs/one.md", "index.md"]);
+    expect(fs.readdirSync(store.dirOf(NOTE))).toContain("docs");
+  }
+  expect(a.store.history(NOTE)).toHaveLength(3);
+});
+
+test("edits next to a missing index.md are saved", async () => {
+  const { world, a, b } = await twoMachines();
+  write(a.store, `${NOTE}/notes.md`, "old\n");
+  await world.settle();
+  const dir = b.store.dirOf(NOTE);
+  fs.renameSync(join(dir, "index.md"), join(dir, "README.md"));
+  write(b.store, `${NOTE}/notes.md`, "an afternoon of work\n");
+  await b.store.scan();
+  expect(b.store.problems()).toMatchObject([{ path: NOTE }]);
+  write(a.store, `${NOTE}/index.md`, "changed\n");
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/notes.md`)).toBe("an afternoon of work\n");
+    expect(read(store, `${NOTE}/README.md`)).toBe("x\n");
+    expect(read(store, `${NOTE}/index.md`)).toBe("changed\n");
+    expect(store.problems()).toEqual([]);
+  }
+});
+
+test("a merge in progress stays in place, and moves aside when another device resolves it", async () => {
+  const { world, a, b } = await twoMachines();
+  write(a.store, `${NOTE}/index.md`, "from a\n");
+  write(b.store, `${NOTE}/index.md`, "from b\n");
+  await a.cycle();
+  await world.settle();
+  const [conflict] = b.store.head(NOTE)!.conflicts;
+  const copy = `${NOTE}/conflicts/${copyName(conflict!)}/index.md`;
+  write(b.store, copy, "from b, and a\n");
+  write(a.store, `${NOTE}/other.md`, "unrelated\n");
+  await world.settle();
+  expect(read(b.store, copy)).toBe("from b, and a\n");
+  expect(b.store.problems()).toMatchObject([{ path: copy }]);
+
+  a.store.resolveConflict(NOTE, conflict!.id, "copy", null);
+  await world.settle();
+  expect(read(b.store, `${NOTE}/index.md`)).toBe("from b\n");
+  expect(savedEdits(b.store)).toEqual({ [copy]: "from b, and a\n" });
+  expect(b.store.problems()).toEqual([]);
+});
+
+test("files written where a type is left out are reported and stay", async () => {
+  const { a, b } = await twoMachines("one\n", { exclude: ["note"] });
+  write(b.store, `${NOTE}/index.md`, "one, continued\n");
+  write(b.store, "personal/note/fresh/index.md", "new\n");
+  write(a.store, `${NOTE}/index.md`, "two\n");
+  await a.cycle();
+  await b.cycle();
+  await b.cycle();
+  expect(b.store.problems().map((p) => p.path)).toEqual(["personal/note/fresh", NOTE]);
+  expect(read(b.store, `${NOTE}/index.md`)).toBe("one, continued\n");
+  // Once the type is back, the files count.
+  b.store.applyPolicy({});
+  await b.cycle();
+  await a.cycle();
+  expect(read(a.store, "personal/note/fresh/index.md")).toBe("new\n");
+  expect(JSON.stringify(b.store.head(NOTE)!.conflicts)).toContain("index.md");
+});
+
+test("attachments that are wanted but not there hold nothing back and arrive later", async () => {
+  const { world, a, b } = await twoMachines("x\n", { maxFileSize: 1000 });
+  write(a.store, `${NOTE}/big.bin`, Buffer.alloc(5000, 7));
+  await world.settle();
+  b.store.applyPolicy({});
+  b.store.put(NOTE, {
+    ...Object.fromEntries(b.store.head(NOTE)!.files.map((f) => [f.path, f])),
+    "index.md": "typed on b\n",
+  });
+  write(b.store, "personal/note/typed/index.md", "also typed\n");
+  await b.store.scan();
+  expect(b.store.problems()).toEqual([]);
+  expect(b.store.head(NOTE)!.files).toHaveLength(2);
+  await b.cycle();
+  await a.cycle();
+  expect(read(a.store, `${NOTE}/index.md`)).toBe("typed on b\n");
+  expect(read(a.store, "personal/note/typed/index.md")).toBe("also typed\n");
+  expect(fs.statSync(join(b.store.dirOf(NOTE), "big.bin")).size).toBe(5000);
+});
+
+test("what cannot be sent to a new server is reported, and the rest is sent", async () => {
+  const { world, a, b } = await twoMachines("x\n", { maxFileSize: 1000 });
+  write(a.store, `${NOTE}/big.bin`, Buffer.alloc(5000, 7));
+  for (let i = 0; i < 9; i++) write(a.store, `personal/todo/t${i}/index.md`, `${i}\n`);
+  await world.settle();
+  const other = new World();
+  const options = { device: b.store.device, signing: createSigningKeys(), fetch: other.fetch };
+  const token = other.server.accessToken;
+  const { membership } = await createSpace("http://server", token, "personal", options);
+  b.store.enterSpace("personal", membership.space);
+  const sync = new SpaceSync(b.store, membership, other.fetch);
+  await sync.sync();
+  expect(sync.status().unsent).toBe(1);
+  expect(b.store.problems()).toMatchObject([{ path: NOTE }]);
+  write(b.store, `${NOTE}/big.bin`, Buffer.alloc(5000, 7));
+  await b.store.scan();
+  await sync.sync();
+  expect(sync.status().unsent).toBe(0);
+  expect(b.store.problems()).toEqual([]);
+});
+
+test("damaged content on the server is reported and does not stop later changes", async () => {
+  const { world, a, b } = await twoMachines();
+  const blobs = () =>
+    fs
+      .readdirSync(join(world.dir, "server/blobs"), { recursive: true, withFileTypes: true })
+      .filter((f) => f.isFile())
+      .map((f) => join(f.parentPath, f.name));
+  const damage = async (path: string, file: string) => {
+    const before = new Set(blobs());
+    write(a.store, `${path}/${file}`, `content of ${path}/${file}\n`);
+    await a.cycle();
+    const [fresh] = blobs().filter((f) => !before.has(f));
+    const intact = fs.readFileSync(fresh!);
+    fs.writeFileSync(fresh!, Buffer.alloc(200, 1));
+    return () => fs.writeFileSync(fresh!, intact);
+  };
+  const repairs = [await damage("personal/note/p", "index.md"), await damage(NOTE, "a.png")];
+  write(a.store, "personal/note/q/index.md", "fine\n");
+  await a.cycle();
+  await b.cycle();
+  expect(read(b.store, "personal/note/q/index.md")).toBe("fine\n");
+  expect(b.store.problems().map((p) => p.path)).toEqual([NOTE, "personal/note/p"]);
+  // The intact files of a resource are there, and an edit of them is sent.
+  write(b.store, `${NOTE}/index.md`, "edited on b\n");
+  await b.cycle();
+  await a.cycle();
+  expect(read(a.store, `${NOTE}/index.md`)).toBe("edited on b\n");
+  expect(read(a.store, `${NOTE}/a.png`)).not.toBeNull();
+
+  for (const repair of repairs) repair();
+  b.restart();
+  await b.cycle();
+  expect(read(b.store, "personal/note/p/index.md")).toContain("content of");
+  expect(read(b.store, `${NOTE}/a.png`)).toContain("content of");
+  expect(b.sync.status().rejected).toEqual([]);
+  expect(b.store.problems()).toEqual([]);
+});
+
+test("a revision that this device already replaced is refused when the server sends it again", async () => {
+  for (const kind of ["authored", "synced"] as const) {
+    const world = new World();
+    const [a, b] = [await world.add("laptop"), await world.add("desktop")];
+    a.store.put(NOTE, { "index.md": "one\n" }, { kind });
+    await world.settle();
+    const [old] = (
+      await new SpaceApi(new Api("http://server", world.fetch), b.membership).changes(0)
+    ).commits;
+    a.store.put(NOTE, { "index.md": "two\n" }, { kind });
+    await world.settle();
+    b.store.collectGarbage();
+    const replay = async (url: string, init?: RequestInit) =>
+      url.includes("/changes?after=2")
+        ? Response.json({ commits: [{ ...old, seq: 3 }], more: false })
+        : world.fetch(url, init);
+    const sync = new SpaceSync(b.store, b.membership, replay);
+    await sync.sync();
+    expect(read(b.store, `${NOTE}/index.md`), kind).toBe("two\n");
+    expect(sync.status().rejected).toHaveLength(1);
+  }
+});
+
 test("removing a device ends its connection and its invitations", async () => {
   const world = new World();
   const [a, b] = [await world.add("laptop"), await world.add("stolen")];
@@ -362,6 +575,25 @@ test("removing a device ends its connection and its invitations", async () => {
   const options = { device: b.store.device, signing: createSigningKeys(), fetch: world.fetch };
   await expect(joinSpace(invite, options)).rejects.toThrow("already used");
   await expect(joinSpace(kept, options)).resolves.toBeDefined();
+});
+
+test("an action that lost to another device is taken back without edits made meanwhile", async () => {
+  const { world, a, b } = await twoMachines("---\nstatus: open\n---\ntext\n");
+  const claim = (name: string) => ({ "index.md": `---\nstatus: ${name}\n---\ntext\n` });
+  a.store.put(NOTE, claim("a"), { actor: "a" });
+  await a.sync.sync();
+  b.store.put(NOTE, claim("b"), { actor: "b" });
+  world.fault = (when, url) => {
+    if (when === "before" && url.endsWith("/commits")) {
+      write(b.store, `${NOTE}/notes.md`, "typed during the request\n");
+    }
+  };
+  expect(await b.sync.sendFirst(NOTE)).toBe(false);
+  world.fault = () => {};
+  expect(b.store.read(NOTE)?.meta.status).toBe("open");
+  await world.settle();
+  expect(read(a.store, `${NOTE}/notes.md`)).toBe("typed during the request\n");
+  expect(a.store.read(NOTE)?.meta.status).toBe("a");
 });
 
 test("a server database of an earlier version is upgraded", async () => {
@@ -379,4 +611,12 @@ test("a server database of an earlier version is upgraded", async () => {
   await expect(
     joinSpace(invite, { device, signing: createSigningKeys(), fetch }),
   ).resolves.toBeDefined();
+});
+
+test("a space has a name that works as a directory", () => {
+  const invite = { server: "https://example.com", secret: Buffer.alloc(32) };
+  expect(parseInvite(formatInvite({ ...invite, name: "work" })).name).toBe("work");
+  for (const name of ["..", ".", "", "a/b", "A", "conflicts"]) {
+    expect(() => parseInvite(formatInvite({ ...invite, name })), name).toThrow("invitation");
+  }
 });

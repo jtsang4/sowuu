@@ -232,4 +232,57 @@ export default {
     "本机删除了它，但另一台设备修改过，已保留修改后的版本。",
   "Deleted on another device but changed here. The changed version was kept.":
     "另一台设备删除了它，但本机修改过，已保留修改后的版本。",
+  "Content from an extension is read-only. The edit was moved to saved-edits.":
+    "扩展提供的内容是只读的，你的修改已移到 saved-edits。",
+  "This device only mirrors. The edit was moved to saved-edits.":
+    "本机只做镜像，你的修改已移到 saved-edits。",
+  "A file that is not in the history was in the way. It was moved to saved-edits.":
+    "有一个不在历史中的文件占用了位置，已移到 saved-edits。",
+  "The context directory is not available. Nothing is treated as deleted.":
+    "找不到内容目录。没有任何内容被当作已删除。",
+  "Many resources disappeared at once. Confirm before the deletion is recorded.":
+    "一次消失了很多资源。请先确认，再记录为删除。",
+  "Refused a change from the server.": "已拒绝服务器发来的一处修改。",
+  "Use <space>/<type>/<id> with lowercase letters, digits and hyphens.":
+    "请使用 <空间>/<类型>/<标识>，只含小写字母、数字和连字符。",
+  "Not saved: index.md is missing.": "未保存：缺少 index.md。",
+  "index.md is missing. Sowuu keeps its last version.":
+    "缺少 index.md。Sowuu 保留了它的上一个版本。",
+  "Not saved: extensions and settings cannot be changed through files.":
+    "未保存：不能通过文件修改扩展和设置。",
+  "Not saved: this location belongs to an extension.": "未保存：这个位置属于某个扩展。",
+  "Not saved: this device leaves this type out.": "未保存：本机不保留这个类型。",
+  "Not saved: other resources are above or below it.": "未保存：它的上级或下级目录是另一个资源。",
+  "Not on this disk: another resource is above or below it.":
+    "未写入本机磁盘：它的上级或下级目录是另一个资源。",
+  "Not on this disk: its name does not work next to the others.":
+    "未写入本机磁盘：它的名称无法与其他文件并存。",
+  "Not saved: merge it into the resource itself, then delete the copy.":
+    "未保存：请把它合并到资源本身，然后删除这份副本。",
+  "Not finished: the disk is full. Sowuu tries again.": "未完成：磁盘已满。Sowuu 会重试。",
+  "Not finished: there is no permission. Sowuu tries again.": "未完成：没有权限。Sowuu 会重试。",
+  "Not finished: a file is still being written. Sowuu tries again.":
+    "未完成：有文件仍在写入。Sowuu 会重试。",
+  "The list cannot be written.": "无法写入列表。",
+  "Its content is not on this device, so it cannot be uploaded.": "内容不在本机，无法上传。",
+  "The server does not accept it, for example because it is too large.":
+    "服务器不接受它，例如因为它太大。",
+  "The server has no intact copy of its content.": "服务器上没有它的完整内容。",
+  "Not saved: the path is too long": "未保存：路径太长",
+  "Not saved: the name is not in Unicode NFC form": "未保存：名称不是 Unicode NFC 形式",
+  "Not saved: the path is not relative": "未保存：路径不是相对路径",
+  'Not saved: the name contains one of < > : " | ? * \\':
+    '未保存：名称含有 < > : " | ? * \\ 中的字符',
+  "Not saved: the name ends with a dot or a space": "未保存：名称以点或空格结尾",
+  "Not saved: the name is reserved on Windows": "未保存：名称是 Windows 的保留名称",
+  "Not saved: the name marks a hidden or temporary file": "未保存：名称表示隐藏文件或临时文件",
+  "Not saved: the directory conflicts is for the other versions of a conflict":
+    "未保存：conflicts 目录只用于存放冲突的其他版本",
+  "Not saved: another name differs from it only by case or accents":
+    "未保存：另一个名称与它只有大小写或重音形式不同",
+  "Not saved: a file and a directory have the same name": "未保存：有文件和目录同名",
+  "Not saved: links are not followed": "未保存：Sowuu 不跟随链接",
+  "Not saved: there is no permission to read it": "未保存：没有读取权限",
+  "Not saved: it is still being written": "未保存：仍在写入",
+  "Not saved: it cannot be read": "未保存：无法读取",
 } satisfies Record<string, string>;

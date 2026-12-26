@@ -1,10 +1,11 @@
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { CHUNK } from "../src/blobs.ts";
-import { isResourcePath, safeId } from "../src/names.ts";
+import { fileNameProblem, isResourcePath, safeFileName, safeId } from "../src/names.ts";
 import { copyName } from "../src/store.ts";
-import { openStore, read, tempDir, write } from "./helpers.ts";
+import { openStore, read, savedEdits, tempDir, write } from "./helpers.ts";
 
 const NOTE = "personal/note/a1";
 
@@ -38,8 +39,8 @@ test("synced content is restored and the edit is kept aside", async () => {
   await store.scan();
   expect(read(store, `${path}/index.md`)).toBe("# Meeting\n");
   const [notice] = store.notices();
-  const saved = /moved to (.*)$/.exec(notice!.message)![1]!;
-  expect(fs.readFileSync(join(saved, "index.md"), "utf8")).toBe("# Changed by mistake\n");
+  expect(notice).toMatchObject({ kind: "read-only", path });
+  expect(savedEdits(store)).toEqual({ [`${path}/index.md`]: "# Changed by mistake\n" });
 });
 
 test("one missing directory is a deletion, a mass disappearance is not", async () => {
@@ -101,12 +102,10 @@ test("unusable names are reported instead of failing on another device", async (
   write(store, `${NOTE}/${"x".repeat(240)}.txt`, "x");
   write(store, "personal/note/Bad_Name/index.md", "x");
   await store.scan();
-  expect(
-    store
-      .problems()
-      .map((p) => p.path)
-      .sort(),
-  ).toEqual([NOTE, "personal/note/Bad_Name"].sort());
+  expect(store.problems().map((p) => p.path)).toEqual([
+    "personal/note/Bad_Name",
+    `${NOTE}/${"x".repeat(240)}.txt`,
+  ]);
   expect(store.read(NOTE)?.files.map((f) => f.path)).toEqual(["index.md"]);
 });
 
@@ -163,3 +162,168 @@ test("any text becomes an ID that is valid, stable and its own", () => {
   expect(new Set(ids).size).toBe(8);
   for (const id of ids) expect(isResourcePath(`personal/x/${id}`)).toBe(true);
 });
+
+const canLock = process.platform !== "win32" && process.getuid?.() !== 0;
+
+test.runIf(canLock)("what cannot be read is reported, kept, and holds nothing back", async () => {
+  const store = openStore(tempDir());
+  write(store, `${NOTE}/index.md`, "a\n");
+  write(store, `${NOTE}/file.md`, "text\n");
+  write(store, `${NOTE}/dir/one.md`, "one\n");
+  await store.scan();
+  const locked = ["file.md", "dir"].map((name) => join(store.dirOf(NOTE), name));
+  for (const file of locked) fs.chmodSync(file, 0);
+  write(store, `${NOTE}/index.md`, "a, changed\n");
+  write(store, "personal/note/z/index.md", "z\n");
+  await store.scan();
+  expect(store.problems().map((p) => p.path)).toEqual([`${NOTE}/dir`, `${NOTE}/file.md`]);
+  expect(store.list()).toHaveLength(2);
+  expect(store.read(NOTE)).toMatchObject({ body: "a, changed\n" });
+  expect(store.read(NOTE)?.files).toHaveLength(3);
+
+  for (const file of locked) fs.chmodSync(file, 0o700);
+  await store.scan();
+  expect(store.problems()).toEqual([]);
+  expect(store.history(NOTE)).toHaveLength(2);
+});
+
+test("an unfinished write is reported and completed later", async () => {
+  const store = openStore(tempDir());
+  store.put(NOTE, { "index.md": "one\n" });
+  const original = store.blobs.exportFile.bind(store.blobs);
+  store.blobs.exportFile = () => {
+    throw Object.assign(new Error("full"), { code: "ENOSPC" });
+  };
+  store.put(NOTE, { "index.md": "two\n" });
+  expect(store.problems()).toMatchObject([
+    { path: NOTE, message: expect.stringContaining("full") },
+  ]);
+  expect([...store.unfinished]).toEqual([NOTE]);
+  expect(store.read(NOTE)?.body).toBe("two\n");
+  store.blobs.exportFile = original;
+  await store.scan();
+  expect(read(store, `${NOTE}/index.md`)).toBe("two\n");
+  expect(store.problems()).toEqual([]);
+  expect(store.unfinished.size).toBe(0);
+});
+
+test("an edit of synced content between a crash and the next start is kept aside", async () => {
+  const dir = tempDir();
+  let store = openStore(dir);
+  const path = "personal/feed/x";
+  const put = (text: string) =>
+    store.put(path, { "index.md": text, "big.bin": text }, { kind: "synced" });
+  put("one\n");
+  const original = store.blobs.exportFile.bind(store.blobs);
+  store.blobs.exportFile = (entry, temp) => {
+    if (entry.path === "index.md") throw new Error("stopped");
+    original(entry, temp);
+  };
+  put("two\n");
+  store.close();
+  store = openStore(dir);
+  write(store, `${path}/index.md`, "one, and my remark\n");
+  await store.scan();
+  expect(read(store, `${path}/index.md`)).toBe("two\n");
+  expect(savedEdits(store)).toEqual({ [`${path}/index.md`]: "one, and my remark\n" });
+});
+
+test("a linked directory is reported, and nothing is read or changed through it", async () => {
+  const dir = tempDir();
+  const store = openStore(dir);
+  const outside = join(dir, "project");
+  fs.mkdirSync(outside);
+  fs.writeFileSync(join(outside, "index.md"), "my project\n");
+  store.put("personal/note/b2", { "index.md": "note\n" });
+  const link = (path: string) => fs.symlinkSync(outside, store.dirOf(path), "junction");
+  link(NOTE);
+  await store.scan();
+  store.scanFiles([NOTE]);
+  expect(store.row(NOTE)).toBeUndefined();
+  expect(store.problems()).toMatchObject([{ path: NOTE }]);
+
+  fs.rmSync(store.dirOf("personal/note/b2"), { recursive: true });
+  link("personal/note/b2");
+  await store.scan();
+  store.put("personal/note/b2", { "index.md": "changed\n" });
+  store.delete("personal/note/b2");
+  expect(fs.readFileSync(join(outside, "index.md"), "utf8")).toBe("my project\n");
+  expect(fs.readdirSync(outside)).toEqual(["index.md"]);
+});
+
+test("an index.md above other resources is reported and leaves them alone", async () => {
+  const store = openStore(tempDir());
+  write(store, "personal/note/work/a/index.md", "a\n");
+  write(store, "personal/note/work/b/index.md", "b\n");
+  await store.scan();
+  write(store, "personal/note/work/index.md", "all about work\n");
+  await store.scan();
+  await store.scan();
+  expect(store.problems()).toMatchObject([{ path: "personal/note/work" }]);
+  expect(store.list()).toHaveLength(2);
+  expect(() => store.put("personal/note/work", { "index.md": "x" })).toThrow("inside each other");
+  expect(read(store, "personal/note/work/index.md")).toBe("all about work\n");
+});
+
+test("names that cannot exist side by side everywhere are refused or reported", async () => {
+  const store = openStore(tempDir());
+  const clash = { "index.md": "x\n", "files/Photo.jpg": "1", "files/photo.jpg": "2" };
+  expect(() => store.put(NOTE, clash)).toThrow("only by case");
+  expect(() => store.put(NOTE, { "index.md": "x", a: "1", "a/b": "2" })).toThrow("same name");
+  expect(() => store.put(NOTE, { "index.md": "x", "conflicts/a.md": "1" })).toThrow("conflicts");
+
+  // Only some disks can hold these.
+  write(store, `${NOTE}/index.md`, "x\n");
+  write(store, `${NOTE}/Caf\u00e9.md`, "first\n");
+  await store.scan();
+  for (const name of ["caf\u00e9.md", "Cafe\u0301.md"]) write(store, `${NOTE}/${name}`, "second\n");
+  const names = fs.readdirSync(store.dirOf(NOTE)).filter((name) => name !== "index.md");
+  await store.scan();
+  expect(store.head(NOTE)?.files.map((f) => f.path)).toHaveLength(2);
+  expect(store.problems()).toHaveLength(names.length - 1);
+  expect(fs.readdirSync(store.dirOf(NOTE))).toHaveLength(names.length + 1);
+  if (names.length > 1) expect(read(store, `${NOTE}/Caf\u00e9.md`)).toBe("first\n");
+});
+
+test("names that Windows reserves are refused", () => {
+  for (const name of ["COM1", "com\u00b9.txt", "LPT\u00b3", "nul .md", "CONIN$"]) {
+    expect(fileNameProblem(`files/${name}`), name).not.toBeNull();
+    expect(fileNameProblem(safeFileName(name)), name).toBeNull();
+  }
+});
+
+test("a cleaned file name is one that Sowuu saves", async () => {
+  const store = openStore(tempDir());
+  const names = [".env.example", "draft.tmp", "a:b/c?.txt", "Thumbs.db", "..."].map(safeFileName);
+  const files = Object.fromEntries(names.map((name) => [`files/${name}`, name]));
+  store.put(NOTE, { "index.md": "x\n", ...files });
+  await store.scan();
+  expect(store.history(NOTE)).toHaveLength(1);
+  expect(store.problems()).toEqual([]);
+});
+
+test.runIf(process.platform !== "win32")(
+  "a disk that takes only a part of a file is an error",
+  () => {
+    const dir = tempDir();
+    const script = join(dir, "write.mjs");
+    const blobs = join(import.meta.dirname, "../src/blobs.ts");
+    fs.writeFileSync(
+      script,
+      `import { existsSync } from "node:fs";
+     const { Blobs } = await import(${JSON.stringify(blobs)});
+     const store = new Blobs(${JSON.stringify(join(dir, "blobs"))});
+     const entry = store.putFile("big.bin", Buffer.alloc(${CHUNK * 6}));
+     const target = ${JSON.stringify(join(dir, "out.bin"))};
+     let result = "written";
+     try { store.exportFile(entry, target); } catch (error) { result = error.code; }
+     console.log(result, existsSync(target));`,
+    );
+    // No file can grow beyond the limit, which lies inside a piece.
+    const command = 'ulimit -f 17000; exec "$0" --no-warnings "$1"';
+    const output = execFileSync("sh", ["-c", command, process.execPath, script], {
+      encoding: "utf8",
+    });
+    expect(output.trim()).toBe("EFBIG false");
+  },
+);

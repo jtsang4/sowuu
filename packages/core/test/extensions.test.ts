@@ -11,7 +11,16 @@ import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import type { CoreOptions } from "../src/core.ts";
 import { Settings } from "../src/settings.ts";
-import { commitAll, eventually, files, startCore, startServer, tempDir } from "./helpers.ts";
+import {
+  commitAll,
+  eventually,
+  files,
+  read,
+  startCore,
+  startServer,
+  tempDir,
+  write,
+} from "./helpers.ts";
 
 const feed = (name: string, version: string, extra: object = {}) => ({
   name,
@@ -433,4 +442,58 @@ test("looking at a Git extension runs nothing from it and ignores its settings f
   await inspect("leaks", leak, "1.0.0", {});
   expect(requests.length).toBeGreaterThan(0);
   expect(requests.filter((path) => !path.startsWith("/chosen-by-the-user/"))).toEqual([]);
+});
+
+const JOB = `export default (ctx) => {
+  ctx.type({
+    id: "job", title: "Job", plural: "Jobs",
+    create: { input: {}, run: () => ({ title: "t", body: "b" }) },
+    actions: { finish: { title: "Finish", run: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return { set: { status: "done" } };
+    } } },
+  });
+  ctx.source({
+    id: "ticks", title: "Ticks", interval: 3600, relation: "own", writes: "job",
+    changes: () => ({ items: [{ id: "t" + Date.now(), version: "1" }] }),
+    fetch: () => ({ title: "t", body: "b" }),
+  });
+}`;
+
+test("files edited a moment ago or during an action survive it, and a wrong clock delays nothing", async () => {
+  const dir = tempDir();
+  files(join(dir, "builtin/job"), {
+    "package.json": {
+      ...{ name: "job", version: "1.0.0", type: "module" },
+      sowuu: { title: "Job", api: 1, backend: "index.ts", owns: ["job"] },
+    },
+    "index.ts": JOB,
+  });
+  const options = { builtinDir: join(dir, "builtin") };
+  const core = await startCore(dir, "one", options);
+  const uri = "personal/job/a";
+  core.write({ uri, files: { "index.md": "text\n", "notes.md": "old\n" } });
+  write(core.store, `${uri}/notes.md`, "new\n");
+  write(core.store, `${uri}/photo.png`, "PNG");
+  core.write({ uri, files: { "index.md": "see photo.png\n" } });
+  expect(read(core.store, `${uri}/notes.md`)).toBe("new\n");
+  expect(read(core.store, `${uri}/photo.png`)).toBe("PNG");
+
+  const acting = core.act({ target: uri, action: "finish" });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  write(core.store, `${uri}/notes.md`, "typed while it ran\n");
+  await acting;
+  expect(read(core.store, `${uri}/notes.md`)).toBe("typed while it ran\n");
+  expect(core.read({ uri })?.meta.status).toBe("done");
+
+  const { id } = core.subscribe({ extension: "job", source: "ticks" });
+  await eventually(() => expect(core.listSubscriptions()[0]!.state.lastRun).not.toBeNull());
+  const { state } = core.listSubscriptions()[0]!;
+  const inAYear = Date.now() + 365 * 86_400_000;
+  core.store.db.setKv(`subscription:${id}`, { ...state, lastRun: inAYear });
+  core.updateSubscription({ id, enabled: false });
+  core.updateSubscription({ id, enabled: true });
+  await eventually(() => {
+    expect(core.listSubscriptions()[0]!.state.lastRun).toBeLessThan(inAYear);
+  });
 });

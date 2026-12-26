@@ -186,7 +186,9 @@ export class Subscriptions {
       };
       this.#jobs.set(id, job);
       const { lastRun } = this.#state(id);
-      const due = lastRun ? lastRun + subscription.interval * 1000 - Date.now() : 0;
+      const now = Date.now();
+      // A last run in the future means that the clock was wrong then.
+      const due = lastRun && lastRun <= now ? lastRun + subscription.interval * 1000 - now : 0;
       this.#schedule(id, job, found.source.watches ? 0 : Math.max(0, due));
       if (found.source.watches) this.#watch(id, job, found);
     }

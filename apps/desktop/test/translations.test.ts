@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
+import { NOTICES, notSaved, PROBLEMS, REASONS } from "@sowuu/core/messages";
 import zh from "../src/renderer/zh.ts";
 
 const DIR = join(import.meta.dirname, "../src/renderer");
@@ -13,6 +14,15 @@ test("every text in the window has a Chinese translation", () => {
   }
   expect(used.size).toBeGreaterThan(100);
   expect([...used].filter((text) => !(text in zh))).toEqual([]);
+});
+
+test("every problem and notice of the core has a Chinese translation", () => {
+  const texts = [
+    ...Object.values(PROBLEMS),
+    ...Object.values(NOTICES),
+    ...Object.values(REASONS).map(notSaved),
+  ];
+  expect(texts.filter((text) => !(text in zh))).toEqual([]);
 });
 
 test("the extensions that come with Sowuu bring their own", () => {

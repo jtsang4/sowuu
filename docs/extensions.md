@@ -160,9 +160,10 @@ Put unchanged data from a service in `original/` and attachments in `files/`. Te
 agents read only `index.md`, so put everything worth finding into `body`.
 
 File names must work on every system. A name that contains one of `< > : " | ? * \`, that ends with a
-dot or a space, or that Windows reserves makes the whole resource fail. Clean file names from
-a service before you use them. Do not use names that start with a dot or end with `.tmp`, `.part`, or
-`~`. Sowuu treats such files as leftovers of other programs and can drop them.
+dot or a space, or that Windows reserves makes the whole resource fail. So do two names that differ
+only by case, a file with the same name as a directory, names that mark hidden or temporary files,
+such as `.env` or `a.tmp`, and the directory `conflicts`. Clean file names from a service with
+`ctx.safeFileName(name)`.
 
 Some frontmatter fields have a meaning to Sowuu:
 

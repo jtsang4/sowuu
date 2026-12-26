@@ -30,10 +30,16 @@ export class Machine {
     this.sync = new SpaceSync(this.store, membership, this.world.fetch);
   }
 
-  /** Closes and opens the store again, as after a crash. */
+  /** Stops the process: nothing more reaches the database, and nothing finishes. */
+  kill(): never {
+    this.store.db.close();
+    throw new Error("killed");
+  }
+
+  /** Opens the store again, after closing it unless it was killed. */
   restart(): void {
     const { policy } = this.store;
-    this.store.close();
+    if (this.store.db.sql.isOpen) this.store.close();
     this.store = openStore(this.dir, `${this.name}-device`, { policy });
     this.connect(this.membership);
   }

@@ -3,8 +3,10 @@ import type { Commit, SealedDevice } from "@sowuu/server/protocol";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
 import type { Revision } from "../model.ts";
+import type { FileEntry } from "../model.ts";
 import { allFiles, chunksOf } from "../model.ts";
-import { fileNameProblem, isResourcePath } from "../names.ts";
+import { fileNameProblem, INDEX, isResourcePath } from "../names.ts";
+import { NOTICES, PROBLEMS } from "../messages.ts";
 import type { Device, ResourceRow, Store } from "../store.ts";
 import { Api, ApiError, SpaceApi } from "./api.ts";
 import type { Fetch } from "./api.ts";
@@ -63,6 +65,18 @@ const deviceRecordSchema = z.object({ name: z.string(), slug: z.string(), public
 export type DeviceRecord = z.infer<typeof deviceRecordSchema>;
 
 const PARALLEL = 8;
+/** Content that the server cannot deliver is asked for again after this time. */
+const RETRY = 10 * 60_000;
+
+/** One object cannot be sent or received as it is. The others can. */
+class ContentError extends Error {}
+
+/** What is wrong with one resource, or null when the error concerns the whole connection. */
+function problemOf(error: unknown): string | null {
+  if (error instanceof ContentError) return error.message;
+  const isDeclined = error instanceof ApiError && [400, 413].includes(error.status);
+  return isDeclined ? PROBLEMS.declined : null;
+}
 
 /** Works on several items at once. After a failure it waits for running work, so none outlives the call. */
 async function each<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
@@ -166,7 +180,9 @@ export class SpaceSync {
   readonly #store: Store;
   readonly #api: SpaceApi;
   readonly #key: string;
-  #retried = false;
+  #retried = 0;
+  /** When content that this device wants was last asked for in vain, by resource and revision. */
+  readonly #lacking = new Map<string, { revision: string; time: number }>();
   #devices = new Map<string, DeviceRecord>();
 
   constructor(store: Store, membership: SpaceMembership, fetch?: Fetch) {
@@ -198,10 +214,10 @@ export class SpaceSync {
   /** Receives, merges and sends until neither side has anything new. */
   async sync(): Promise<void> {
     await this.#settle();
-    this.#retryRejected();
+    await this.#retryRejected();
     for (let round = 0; round < 20; round++) {
       await this.#pull();
-      if (!this.sends || (await this.#push())) return;
+      if (!this.sends || (await this.#push())) return this.#complete();
     }
     throw new Error("Other devices keep changing the same content. Trying again later.");
   }
@@ -223,33 +239,27 @@ export class SpaceSync {
 
   /** Sends one change without merging. When another device was first, takes the change back. */
   async sendFirst(path: string): Promise<boolean> {
+    const sent = this.#store.row(path)?.head;
     if (await this.#send(path)) return true;
-    this.#store.undoUnsent(path);
+    if (sent) this.#store.undo(path, sent);
     return false;
   }
 
   // Receiving
 
   async #pull(): Promise<void> {
-    let retries = 0;
     for (;;) {
       const { commits, more } = await this.#api.changes(this.#cursor);
-      try {
-        for (const commit of commits) {
-          await this.#receive(commit);
-          this.#store.db.setKv(`${this.#key}:cursor`, commit.seq);
-        }
-      } catch (error) {
-        // The content of a revision that was just replaced may already be gone. Its successor is
-        // in the next answer.
-        if (error instanceof ApiError && error.status === 404 && retries++ < 5) continue;
-        throw error;
+      let isBehind = more;
+      for (const commit of commits) {
+        if ((await this.#receive(commit)) === "replaced") isBehind = true;
+        this.#store.db.setKv(`${this.#key}:cursor`, commit.seq);
       }
-      if (!more) return;
+      if (!isBehind) return;
     }
   }
 
-  async #receive(commit: Commit): Promise<void> {
+  async #receive(commit: Commit): Promise<"replaced" | void> {
     // Looked up first: a network failure here must not count as a bad commit.
     const sender = await this.#device(commit.device);
     let revision: Revision;
@@ -259,25 +269,43 @@ export class SpaceSync {
       this.#reject(commit, (error as Error).message);
       return;
     }
-    const row = this.#store.row(revision.path);
-    if (row?.server === revision.id) return;
-    if (row?.head !== revision.id) await this.fetchContent(revision);
+    const { path } = revision;
+    const row = this.#store.row(path);
+    if (row?.server === revision.id) return this.#reject(commit, null);
+    if (this.#store.isSuperseded(path, revision.id)) {
+      return this.#reject(commit, "It is older than what this device already received");
+    }
+    const lacking = row?.head === revision.id ? [] : (await this.fetchContent(revision)).lacking;
+    // The content of a revision that was just replaced may be gone. Its successor follows.
+    if (lacking.length > 0 && !(await this.#find(commit))) return "replaced";
+    const index = revision.files.find((f) => f.path === INDEX);
+    if (index && lacking.includes(index)) {
+      this.#store.reportSync(path, PROBLEMS.unavailable);
+      return this.#reject(commit, PROBLEMS.unavailable);
+    }
     this.#rememberUploaded(revision);
     this.#store.integrate(revision);
+    this.#store.reportSync(path, null);
     this.#reject(commit, null);
+  }
+
+  /** Asks for a commit again. Undefined when the server has replaced it since. */
+  async #find({ resource, seq }: Pick<Commit, "resource" | "seq">): Promise<Commit | undefined> {
+    const { commits } = await this.#api.changes(seq - 1);
+    return commits.find((c) => c.seq === seq && c.resource === resource);
   }
 
   #rejected(): Rejected {
     return this.#store.db.kv<Rejected>(`${this.#key}:rejected`) ?? {};
   }
 
-  #reject({ resource, seq }: Commit, message: string | null): void {
+  #reject({ resource, seq }: Pick<Commit, "resource" | "seq">, message: string | null): void {
     const rejected = this.#rejected();
     if (message === null && !(resource in rejected)) return;
     if (message === null) delete rejected[resource];
     else {
       if (rejected[resource]?.message !== message) {
-        this.#store.notice("rejected", null, `Refused a change from the server. ${message}`);
+        this.#store.notice("rejected", null, NOTICES.refused);
       }
       rejected[resource] = { seq, message };
     }
@@ -285,11 +313,14 @@ export class SpaceSync {
   }
 
   /** What could not be read before may be readable now, for example after an update. */
-  #retryRejected(): void {
-    if (this.#retried) return;
-    this.#retried = true;
-    const earliest = Math.min(...Object.values(this.#rejected()).map((r) => r.seq - 1));
-    if (earliest < this.#cursor) this.#store.db.setKv(`${this.#key}:cursor`, earliest);
+  async #retryRejected(): Promise<void> {
+    if (Date.now() - this.#retried < RETRY) return;
+    for (const [resource, { seq }] of Object.entries(this.#rejected())) {
+      const commit = await this.#find({ resource, seq });
+      if (commit) await this.#receive(commit);
+      else this.#reject({ resource, seq }, null);
+    }
+    this.#retried = Date.now();
   }
 
   #decode(commit: Commit, sender: DeviceRecord | undefined): Revision {
@@ -307,26 +338,63 @@ export class SpaceSync {
       crypto.hideName(keyring, "resource", data.path) === commit.resource;
     if (!consistent) throw new Error("Its content does not match its address");
     // Devices may call the same space by different local names.
-    return { ...data, path: `${name}/${data.path.split("/").slice(1).join("/")}` };
+    const path = `${name}/${data.path.split("/").slice(1).join("/")}`;
+    if (!isResourcePath(path)) throw new Error("Its address is not valid");
+    return { ...data, path };
   }
 
-  /** Downloads what this device wants of a revision and does not have yet. */
-  async fetchContent(revision: Revision): Promise<void> {
-    const wanted = new Set<string>();
-    for (const entry of allFiles(revision)) {
-      if (!this.#store.wantsContent(revision.path, entry)) continue;
-      for (const hash of this.#store.blobs.missing(entry)) wanted.add(hash);
-    }
-    await each([...wanted], async (hash) => {
-      const id = this.#blobId(revision.path, hash);
-      const content = crypto.open(
-        this.membership.keyring,
-        `blob|${id}`,
-        await this.#api.download(id),
-      );
-      if (sha256(content) !== hash) throw new Error("Downloaded content does not match its hash");
+  /**
+   * Downloads what this device wants of a revision and does not have yet. Returns the number of
+   * new pieces, and the files that the server cannot deliver intact.
+   */
+  async fetchContent(revision: Revision): Promise<{ fetched: number; lacking: FileEntry[] }> {
+    const wanted = allFiles(revision).filter((f) => this.#store.wantsContent(revision.path, f));
+    const missing = new Set(wanted.flatMap((f) => this.#store.blobs.missing(f)));
+    let fetched = 0;
+    await each([...missing], async (hash) => {
+      const content = await this.#download(this.#blobId(revision.path, hash));
+      if (!content || sha256(content) !== hash) return;
       this.#store.blobs.put(content);
+      fetched++;
     });
+    if (fetched === missing.size) return { fetched, lacking: [] };
+    return { fetched, lacking: wanted.filter((f) => this.#store.blobs.missing(f).length > 0) };
+  }
+
+  /** Returns null when the server has no intact copy. */
+  async #download(id: string): Promise<Buffer | null> {
+    let sealed: Uint8Array;
+    try {
+      sealed = await this.#api.download(id);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+    try {
+      return crypto.open(this.membership.keyring, `blob|${id}`, sealed);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Downloads what the server could not deliver before, or what this device wants only now. */
+  async #complete(): Promise<void> {
+    const incomplete = this.#store.incomplete(this.membership.name);
+    for (const path of this.#lacking.keys()) {
+      if (incomplete.some((r) => r.path === path)) continue;
+      this.#lacking.delete(path);
+      this.#store.reportSync(path, null);
+    }
+    for (const revision of incomplete) {
+      const { path, id } = revision;
+      const last = this.#lacking.get(path);
+      if (last?.revision === id && Date.now() - last.time < RETRY) continue;
+      const { fetched, lacking } = await this.fetchContent(revision);
+      if (lacking.length === 0) this.#lacking.delete(path);
+      else this.#lacking.set(path, { revision: id, time: Date.now() });
+      this.#store.reportSync(path, lacking.length > 0 ? PROBLEMS.unavailable : null);
+      if (fetched > 0) this.#store.refresh(path);
+    }
   }
 
   // Sending
@@ -335,7 +403,15 @@ export class SpaceSync {
   async #push(): Promise<boolean> {
     let complete = true;
     await each(this.#store.unsent(this.membership.name), async ({ path }) => {
-      if (!(await this.#send(path))) complete = false;
+      try {
+        if (await this.#send(path)) this.#store.reportSync(path, null);
+        // What the server has instead cannot be merged while this device refuses it.
+        else if (!(this.#resourceId(path) in this.#rejected())) complete = false;
+      } catch (error) {
+        const message = problemOf(error);
+        if (message === null) throw error;
+        this.#store.reportSync(path, message);
+      }
     });
     return complete;
   }
@@ -348,7 +424,7 @@ export class SpaceSync {
     // Intermediate local revisions stay local. The server gets one change on top of what it has.
     const revision: Revision = { ...head, path: canonicalPath(path), parent: row.server, device };
     const ids = {
-      resource: crypto.hideName(keyring, "resource", revision.path),
+      resource: this.#resourceId(path),
       revision: revision.id,
       parent: revision.parent,
       device,
@@ -395,7 +471,7 @@ export class SpaceSync {
     await each(unknown, async (id) => {
       if (missing.has(id)) {
         const content = this.#store.blobs.get(blobs.get(id) as string);
-        if (!content) throw new Error(`Content of ${revision.path} is not on this device`);
+        if (!content) throw new ContentError(PROBLEMS.absent);
         await this.#api.upload(id, crypto.seal(this.membership.keyring, `blob|${id}`, content));
       }
       this.#markUploaded(id);
@@ -415,6 +491,10 @@ export class SpaceSync {
   #blobIds(revision: Revision): Map<string, string> {
     const hashes = allFiles(revision).flatMap(chunksOf);
     return new Map(hashes.map((hash) => [this.#blobId(revision.path, hash), hash]));
+  }
+
+  #resourceId(path: string): string {
+    return crypto.hideName(this.membership.keyring, "resource", canonicalPath(path));
   }
 
   /** Includes the address, so the server cannot see that two resources share content. */

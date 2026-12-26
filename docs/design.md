@@ -68,9 +68,14 @@ An address is the same as a path. `sowuu://personal/todo/k3f9x2` is the director
   place, and there are no symbolic links.
 
 Paths use lowercase letters, digits, and hyphens. File names must work on macOS, Linux, and Windows:
-Unicode NFC, no reserved characters or names, and no two names that differ only by case. Sowuu checks
-this when content is written, not when another device fails to download it. It reports files that it
-does not save.
+Unicode NFC, no reserved characters or names, and no two names that differ only by case. A file and a
+directory cannot have the same name. The same rules apply to files found on disk, to what an extension
+writes, and to the result of a merge. Sowuu checks them when content is written, not when another
+device fails to download it. It reports files that it does not save.
+
+**Limit.** A resource cannot be inside another one. When two devices create such a pair while offline,
+both sync, but a disk holds only the first. The other one is reported there and can still be read and
+searched.
 
 ### Who may change what
 
@@ -114,12 +119,22 @@ write or upload is not finished.
 | Files differ                              | A local change on top of the recorded revision                                  |
 | A file is missing and recorded as skipped | Not a deletion                                                                  |
 | A file is missing and was here before     | The user deleted it                                                             |
+| Something is there but cannot be read     | Not a deletion. Reported, and everything else is saved                          |
+| Only `index.md` is missing                | Not a deletion. Reported, and Sowuu keeps its last version                      |
 | A write was not finished                  | Sowuu stopped in the middle. It completes the write, and keeps edits made since |
 
 - Sowuu waits until a file is quiet before it reads it. File events only say where to look. A full
   scan every five minutes finds what they missed.
-- Before Sowuu replaces files, it first records what is on disk. An edit made a moment ago is
-  therefore merged, not overwritten.
+- A new version is marked as not yet written in the same step that makes it current. A crash, a full
+  disk, or an unplugged disk at any moment therefore never makes old files look like edits.
+- **Sowuu replaces or deletes a file only when its content is in the history.** It first records what is
+  on disk, so an edit made a moment ago is merged. It looks at each file again right before it replaces
+  it. What it cannot save, such as an edit on a mirror, moves to `saved-edits` in Sowuu's own directory,
+  with a notice.
+- A problem belongs to one resource. Sowuu reports it, goes on with the others, and tries again until
+  the problem is gone.
+- Links are not followed, not even for the directory of a resource. Nothing outside the context
+  directory is read, sent, or changed.
 - When more than ten resources and more than a fifth of all resources disappear at once, or when the
   whole directory is missing, Sowuu records no deletions. It asks the user first.
 - Only one process works on the files. The app, the command line, and MCP all talk to it, and it keeps
@@ -127,6 +142,9 @@ write or upload is not finished.
 - The app contains the command line program with its dependencies and runs it in place of Node.js. So
   a computer with the app needs nothing else, for people, agents, or compiling extensions. An
   AppImage is there only while its window is open, so the background process opens it a second time.
+
+**Limit.** Between the last look at a file and its replacement there is a very short moment in which
+another program can still save it. No system offers a way to close this gap for ordinary files.
 
 ## 5. Sync
 
@@ -143,6 +161,11 @@ To receive, a device asks for everything after the last position it has processe
 says only that something changed, so a missed message loses nothing. The device checks signature,
 address, and hashes. It writes attachments first and `index.md` last.
 
+One damaged object does not hold up the others. A device refuses a revision that it cannot check, or
+that it had already replaced with a newer one. It goes on with the next revision and asks for the
+refused one again later. When only an attachment is missing or damaged on the server, the device takes
+the rest of the resource and reports the attachment.
+
 ### Conflicts
 
 | Two devices                                                | Result                                                               |
@@ -154,6 +177,9 @@ address, and hashes. It writes attachments first and `index.md` last.
 | Changed different metadata fields                          | Both changes                                                         |
 | Changed the same field                                     | The change that reaches the server last                              |
 | Added to the same list field, such as tags                 | All additions                                                        |
+| Added comments to the metadata                             | All comments. One can move to the end of the metadata                |
+| Made a file and a directory with the same name             | Both versions are kept                                               |
+| Changed the case of a name                                 | The new name                                                         |
 | Deleted and changed the same file or resource              | The change. For a resource, the user gets a notice                   |
 | Pulled or computed the same synced or derived resource     | The one that reaches the server last                                 |
 | Ran the same exclusive action, such as claiming a task     | The first one. The other device runs the action again and can refuse |
@@ -184,7 +210,8 @@ result is marked as tentative.
 
 Each device chooses what it keeps:
 
-- It can exclude types. Their files then leave its disk, but `sowuu search` still finds them.
+- It can exclude types. Their files then leave its disk, but `sowuu search` still finds them. Files that
+  someone puts there anyway stay where they are and are reported, not saved.
 - It can skip large attachments. They are listed with their size, and `sowuu fetch` downloads them.
   Sowuu does not create empty placeholder files.
 - It can send and receive, only receive, or mirror. A mirror also undoes local edits and keeps them
@@ -339,7 +366,8 @@ records who acted.
 ## 11. How the guarantees are tested
 
 A simulation runs several devices that edit, delete, resolve conflicts, lose the connection, and crash
-at random. At the end, all devices must have the same files, and every piece of text that was written
+at random. Files become directories, change the case of their names, cannot be read for a while, and
+change while Sowuu writes. The context directory goes away and comes back. At the end, all devices must have the same files, and every piece of text that was written
 must still be there, in the resource or in a conflict copy. Other tests use real processes, a real
 server, and the real app window. The same tests run against the packaged app on each system.
 

@@ -137,6 +137,7 @@ program
         for (const n of s.notices.slice(0, 10)) {
           lines.push(`${ago(n.time)}: ${n.path ? `sowuu://${n.path}: ` : ""}${n.message}`);
         }
+        if (s.savedEdits) lines.push(`Edits that were moved aside: ${s.savedEdits}`);
         return lines.join("\n");
       });
     }),

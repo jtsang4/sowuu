@@ -39,7 +39,8 @@ export class Blobs {
     if (fs.existsSync(target) && fs.statSync(target).size === content.length) return hash;
     fs.mkdirSync(join(this.#dir, hash.slice(0, 2)), { recursive: true });
     const temp = `${target}.${randomId(6)}`;
-    fs.writeFileSync(temp, content);
+    // The name must not exist before the content does, not even after a power failure.
+    fs.writeFileSync(temp, content, { flush: true });
     fs.renameSync(temp, target);
     return hash;
   }
@@ -119,7 +120,8 @@ export class Blobs {
       for (const hash of chunksOf(entry)) {
         const chunk = this.get(hash);
         if (!chunk) throw new Error(`Content of ${entry.path} is not on this device`);
-        fs.writeSync(fd, chunk);
+        // Unlike `writeSync`, this fails when the disk takes only a part.
+        fs.writeFileSync(fd, chunk);
       }
       fs.closeSync(fd);
     } catch (error) {

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { DiskStorage, listen, SyncServer } from "@sowuu/server";
 import { onTestFinished, vi } from "vite-plus/test";
 import { createConfig } from "../src/config.ts";
@@ -43,6 +43,22 @@ export function write(store: Store, file: string, content: string | Uint8Array):
 export function read(store: Store, file: string): string | null {
   const target = join(store.root, file);
   return fs.existsSync(target) ? fs.readFileSync(target, "utf8") : null;
+}
+
+/** Files that were moved aside, by resource and file. */
+export function savedEdits(store: Store): Record<string, string> {
+  const dir = join(store.home, "saved-edits");
+  if (!fs.existsSync(dir)) return {};
+  const entries = fs.readdirSync(dir, { recursive: true, withFileTypes: true });
+  const files = entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+  return Object.fromEntries(
+    files.map((file) => {
+      // `<space>/<type>/<id>/<random>/<file>`. The types in these tests have one segment or two.
+      const segments = file.slice(dir.length + 1).split(sep);
+      const random = segments.findIndex((s) => /^[0-9a-z]{6}$/.test(s) && s.length === 6);
+      return [segments.toSpliced(random, 1).join("/"), fs.readFileSync(file, "utf8")];
+    }),
+  );
 }
 
 export const eventually = <T>(check: () => T | Promise<T>) =>

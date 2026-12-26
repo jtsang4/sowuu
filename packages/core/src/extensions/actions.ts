@@ -112,6 +112,7 @@ export class Actions {
     if (!process) throw new Error(`The extension for "${title}" is not running`);
     const call = { type: type.id, action, resource, input, actor };
     const result = await process.call("act", call);
+    this.#store.refresh(path);
     if (this.#store.row(path)?.head !== resource.revision) {
       // Someone edited it while the extension was thinking.
       return this.#run(type, { title, when }, action, path, input, actor);

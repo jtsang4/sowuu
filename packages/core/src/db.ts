@@ -10,8 +10,9 @@ CREATE INDEX revisions_path ON revisions(path);
 
 -- head:     revision this device considers current
 -- server:   last server revision that head builds on. Differs from head while there is something to send
--- disk:     revision the files on disk came from
--- writing:  revision being written to disk; survives a crash so half-written files are not taken for edits
+-- disk:     revision the files on disk came from. Null while nothing of the resource is there
+-- writing:  revision that still has to be written to disk. It is set together with head, so files that are
+--           not there yet are never taken for edits
 -- inflight: revision sent to the server whose answer has not arrived
 CREATE TABLE resources (
   path TEXT PRIMARY KEY,
@@ -39,7 +40,6 @@ CREATE TABLE upstream (path TEXT PRIMARY KEY, version TEXT NOT NULL) STRICT;
 -- Which revision of a resource each processor of an extension has seen.
 CREATE TABLE processed (processor TEXT NOT NULL, path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY (processor, path)) STRICT, WITHOUT ROWID;
 CREATE TABLE uploaded (space TEXT NOT NULL, blob TEXT NOT NULL, PRIMARY KEY (space, blob)) STRICT, WITHOUT ROWID;
-CREATE TABLE problems (path TEXT PRIMARY KEY, message TEXT NOT NULL) STRICT;
 CREATE TABLE notices (
   id INTEGER PRIMARY KEY, time INTEGER NOT NULL, path TEXT, kind TEXT NOT NULL,
   message TEXT NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0
@@ -47,6 +47,15 @@ CREATE TABLE notices (
 CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE VIRTUAL TABLE search USING fts5(path UNINDEXED, title, body, tokenize = 'trigram');
 PRAGMA user_version = 1;
+`;
+
+/** Added since, for stores that exist already. */
+const ADDITIONS = `
+-- Revisions whose content is gone, so that a server cannot offer them as new.
+CREATE TABLE IF NOT EXISTS superseded (id TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
+DROP TABLE IF EXISTS problems;
+-- Head and disk differ without a mark only after an earlier version was interrupted.
+UPDATE resources SET writing = head WHERE writing IS NULL AND disk != head AND kind != 'system';
 `;
 
 export class Db {
@@ -64,6 +73,7 @@ export class Db {
         "This data was created by a newer version of Sowuu. Update Sowuu to open it.",
       );
     }
+    this.sql.exec(ADDITIONS);
   }
 
   #statement(sql: string) {
