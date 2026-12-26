@@ -1,482 +1,343 @@
-# Sowuu 设计
+# Design of Sowuu
 
-这份文档说明系统要达到什么目标、为什么这样设计。实现与设计不一致时，在同一次提交里更新本文。当前进度见[第 9 节](#9-阶段与验收)。
+Sowuu keeps a person's context as ordinary files and syncs them between that person's devices with
+end-to-end encryption. Context is what an agent needs to know: earlier agent sessions, tasks, notes,
+articles, or anything else. Any agent that can read files can use it.
 
-已经确定的事项：
+This document says what the system guarantees, why it works this way, and where its limits are.
+A change that alters the behaviour updates this document too. [Section 10](#10-what-is-not-built-yet)
+lists what is not built yet. To write an extension, read [extensions.md](extensions.md).
 
-- 核心用 TypeScript 和 Node.js，可以脱离界面独立运行；桌面端用 Electron 和 React。
-- 个人空间默认端到端加密，因此服务器不能搜索或显示内容。
-- 无法确定怎样合并时，两个版本都保留，并提示用户。
-- 没有图形界面的设备是一等公民：安装一个命令即可加入，设备上的 Agent 得到同样的目录、命令行和 MCP。
+## 1. Principles
 
-## 1. 定位
+1. **Local first.** Each device has complete files and works without a connection.
+2. **Nothing the user wrote gets lost.** When it is unclear how to combine two versions, Sowuu keeps
+   both and asks.
+3. **A missing file is not a deletion.** It can also mean an unplugged disk or a skipped download.
+4. **The server cannot read anything.** It stores sealed data and decides the order of changes.
+5. **Clocks decide nothing.** Times are for display and for sorting lists.
+6. **Devices without a screen are equal.** One command adds a server or a NAS, and its agents get the
+   same files, command line, and MCP tools.
+7. **The core stays small.** It stores, keeps history, syncs, and runs extensions. Extensions decide
+   where content comes from, which types exist, and how they look.
+8. **Official extensions get no special access.** They use `@sowuu/sdk` and `@sowuu/ui` only. If one
+   of them needs more, the public interface is wrong.
 
-一个本地优先的平台，用来保存、同步个人上下文，并交给任意 Agent 使用。
+## 2. Terms
 
-- 平台负责：资源存储、修订历史、多设备同步、扩展的安装与运行、Agent 接入。
-- 扩展负责：从哪里获取内容、有哪些资源类型、怎样加工、怎样展示。
-- 平台自身不做智能加工。
-- 官方扩展只使用公开接口。如果官方扩展需要走后门，说明接口设计有问题。
+| Term         | Meaning                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------ |
+| Resource     | One piece of content with a fixed address. On disk it is a directory                                   |
+| Revision     | One complete change of a resource, which can be viewed and restored                                    |
+| Space        | A group of resources with its own encryption key. At present only one exists for each user, `personal` |
+| Device       | A machine that runs Sowuu                                                                              |
+| Extension    | An npm package that adds sources, types, processors, pages, or viewers                                 |
+| Subscription | A source with parameters, for example "this feed, every hour"                                          |
 
-## 2. 核心概念
+## 3. Resources
 
-| 概念 | 含义                                                      |
-| ---- | --------------------------------------------------------- |
-| 资源 | 一份有固定地址的内容，在磁盘上是一个目录                  |
-| 修订 | 资源的一次完整变更，可查看、可恢复                        |
-| 空间 | 一组资源的归属，决定存在哪里、谁能访问                    |
-| 设备 | 运行客户端的机器，可以没有界面，例如 NAS                  |
-| 扩展 | 一个 npm 包或 Git 仓库，可同时扩展后端和界面              |
-| 订阅 | 某个数据源加一组参数，例如“Telegram 频道 foo，每小时检查” |
+### Addresses and files
 
-## 3. 资源
-
-### 3.1 目录与地址
-
-地址和路径一一对应：`sowuu://personal/lark/meeting/abc123` 对应 `~/Context/personal/lark/meeting/abc123/`。
+An address is the same as a path. `sowuu://personal/todo/k3f9x2` is the directory
+`~/Context/personal/todo/k3f9x2/`.
 
 ```text
 ~/Context/
-  README.md                      # 给 Agent 看：有什么、怎么找、怎么改
-  personal/                      # 空间
-    todo/
-      LIST.md                    # 平台生成：标题、状态、路径
+  README.md                         explains the directory to agents
+  personal/                         space
+    todo/                           type
+      LIST.md                       generated: title, date, status
       k3f9x2/
-        index.md                 # 入口：元信息 + 正文
-        notes/2026-12-27-a1.md
-        files/mockup.png
-    lark/meeting/abc123/
-      index.md                   # 可读文本
-      original/response.json     # 上游原始数据
-      files/slide-1.png
-    agent-session/codex/macbook/019e413c/
+        index.md                    metadata and text
+        notes/2026-12-27T101500-3fa9.md
+    agent-session/codex/laptop/019e413c-…/
       index.md
-      original/rollout.jsonl.zst
+      original/session.jsonl.zst    unchanged data from the source
 ```
 
-规则：
-
-1. 每个资源都是目录，必有 `index.md`。纯文本资源也一样，以后加图片时地址不变。
-2. `original/` 保存未经加工的原始数据。`index.md` 保证普通文本搜索能搜到内容。
-3. 地址不含标题、项目等会变的东西。
-4. **自写资源用随机短 ID，不用递增编号。** 两台离线设备会同时创建出“12 号 todo”。
-5. 资源类型目录下由平台生成 `LIST.md`，弥补短 ID 不可读的问题。它只是列表，不需要模型。
-6. 扩展决定资源粒度。频道这类内容按天写入多个文件，单条消息用 `sowuu://…/foo#12345` 引用。
-
-### 3.2 元信息与引用
-
-```yaml
----
-uri: sowuu://personal/todo/k3f9x2
-type: todo
-title: 修复登录超时
-status: open
-project: sowuu://personal/project/lanesh
-refs:
-  - sowuu://personal/lark/meeting/abc123
----
-```
-
-- 资源只有一个位置，聚合靠引用字段查询，不使用软链接。
-- 正文中可以引用任意 URI，反向引用由平台建立。
-
-### 3.3 谁可以改
-
-| 来源           | 谁可以改     | 被直接修改时                           |
-| -------------- | ------------ | -------------------------------------- |
-| 从外部同步来的 | 只有对应扩展 | 恢复原内容，改动另存，不静默丢弃       |
-| 在这里写的     | 用户和 Agent | 稍等文件稳定后保存为新修订             |
-| 自动加工的     | 只有对应扩展 | 下次生成时覆盖；修改前的版本留在历史中 |
-
-对同步内容的补充写成独立笔记，再引用原资源。
-
-**限制**：直接改文件时，平台只知道是哪台设备改的，无法可靠判断是哪个 Agent。需要准确归属的操作，例如认领 todo，应通过 MCP 或 CLI。
-
-## 4. 多设备同步
-
-### 4.1 目标和原则
-
-1. 每台设备都有完整可用的本地文件，离线照常读写。
-2. 任何自动处理都不能让用户内容无法找回。拿不准时保留两份，不猜测。
-3. “本地没有这个文件”不等于“用户删除了它”。
-4. 服务器只负责保存和排序，不需要读懂内容。
-5. 不用设备时钟判断哪份内容更新。
-
-### 4.2 不同内容怎样同步
-
-| 内容                     | 规则                                                       |
-| ------------------------ | ---------------------------------------------------------- |
-| 自写资源                 | 所有设备都可改，双向同步                                   |
-| 外部同步来的资源         | **一个订阅只由一台指定设备拉取**，其他设备通过同步获得结果 |
-| Agent 会话               | 每台设备只收集自己的；地址中包含设备，因此互不冲突         |
-| 加工结果                 | 默认由一台设备生成并同步，避免重复消耗模型额度             |
-| 扩展列表、版本、普通设置 | 同步；各设备自行安装代码                                   |
-| 账号凭证                 | 默认不同步，存入系统钥匙串                                 |
-| 本地搜索数据库           | 不同步，各设备自行重建                                     |
-
-因此飞书或推特凭证只需配置在负责拉取的设备上。更换负责设备时，两台设备可能短暂同时拉取；同一地址以上游版本较新者为准，不作为用户冲突处理。
-
-### 4.3 本地记录
-
-每台设备为每个资源记录：
-
-- 磁盘上的文件来自哪个修订，以及每个文件的内容校验值。
-- 哪些文件是用户选择不下载的。
-- 尚未完成的上传、下载和写入操作。只有真正完成后才移除，程序中途退出后可以继续。
-
-由此可以区分四种容易混淆的情况：
-
-| 看到的现象                 | 判断                         |
-| -------------------------- | ---------------------------- |
-| 文件与记录的修订一致       | 没有本地修改，可以安全更新   |
-| 文件与记录的修订不同       | 本地修改，基于记录的那个修订 |
-| 文件不存在，记录为“未下载” | 不是删除，不上传任何变更     |
-| 文件不存在，之前确实在本地 | 用户删除                     |
-
-同步程序自己写入的文件也会触发文件监听。通过比较校验值识别，避免被当成新修改再次上传。
-
-如果短时间内有大量文件消失，或整个目录不可访问，应暂停同步并询问，不传播删除。
-
-### 4.4 提交与接收
-
-一次提交对应**一个资源的一次完整变更**。
-
-上传：
-
-1. 等文件稳定后生成修订，记录它基于哪个修订。
-2. 先上传加密后的文件，支持断点续传。
-3. 再提交修订。服务器在一个事务内检查：所基于的修订仍是最新，才接受并分配序号。
-4. 如果已有更新的修订，返回最新修订，由客户端在本地合并后重新提交。
-5. 每次提交带固定编号。网络中断后重试，不会产生两个修订。
-
-接收：
-
-1. 实时连接只通知“有新修订”。设备按自己记录的序号拉取，所以漏掉通知也不会漏内容。
-2. 下载到临时位置并校验。
-3. 覆盖前再次检查磁盘文件，确认没有刚发生的本地修改。有则先保存为本地修订，再进入合并。
-4. 先写附件，最后写 `index.md`。
-5. 全部写入成功后，才更新记录。
-
-### 4.5 冲突
-
-| 情况                                       | 处理                                   |
-| ------------------------------------------ | -------------------------------------- |
-| 改了同一资源的不同文件                     | 两边都保留                             |
-| 改了同一文本的不同位置，且共同旧版本仍可用 | 三方合并                               |
-| 改了同一处文本，或一边删除另一边修改同一行 | 保留两个版本，提示处理                 |
-| 找不到共同旧版本                           | 不自动合并，保留两个版本               |
-| 改了不同字段                               | 按字段合并                             |
-| 改了同一字段                               | 服务器后收到的生效，另一个值留在历史中 |
-| 图片等二进制文件                           | 保留两个版本，由用户选择               |
-| 一边删除资源，一边修改                     | 保留修改并提示                         |
-| 两边同时认领 todo                          | 联网时由服务器裁决；离线认领只算暂定   |
-
-保留两个版本时，资源目录中显示服务器版本，另一版放在 `conflicts/<设备>-<修订>/`。未合并的版本也会上传，因此任何一台设备都能处理冲突。`conflicts/` 由平台管理，不算资源正文的修改；`LIST.md` 和 `sowuu status` 会标出有冲突的资源，也可以让 Agent 协助合并。
-
-冲突未解决前，两个版本以及它们的共同旧版本不参与清理。
-
-不采用 CRDT。用户和 Agent 主要通过普通工具整体写入文件，平台看不到逐字操作，CRDT 的优势发挥不出来。以后若做多人实时编辑，再为正文单独考虑。
-
-### 4.6 选择性同步
-
-- 每台设备按空间、资源类型和订阅选择内容。
-- 大文件可以不下载。附件的名称和大小属于资源元信息，在所有设备上相同；是否已下载只记在本机，可用 `sowuu status` 查看、`sowuu fetch <uri>` 下载。不创建假的空文件，也不因此改动 `index.md`。
-- `index.md` 始终同步，避免 Agent 搜不到却不知道原因。
-- 停止同步某类内容，只影响本设备。要从服务器删除，必须单独操作。
-- 设备有三种模式：双向；只接收，本地修改留在本机；镜像，恢复成服务器版本。后两种适合 CI 和服务器。
-
-### 4.7 文件名
-
-不同系统对大小写、保留名称和 Unicode 写法的处理不同。在**写入时**就检查，而不是等另一台设备下载失败：
-
-- 资源路径只使用小写字母、数字和连字符。
-- 附件名统一为 Unicode NFC 写法，禁止 Windows 保留字符与名称，同一目录中不允许仅大小写不同的两个文件。
-- 上游文件名不合规时，保存为安全名称，原名写入元信息。
-
-### 4.8 加密
-
-个人空间默认端到端加密。
-
-- 每个空间使用随机生成的密钥加密内容。用户的恢复码只用来保护这把密钥，因此更换恢复码不必重新加密全部数据。
-- 新设备由已有设备扫码批准，或用恢复码加入。
-- 每台设备有自己的签名密钥。每次提交都签名，其他设备因此能验证是谁提交的。
-- 资源地址、修订、所基于的修订、文件名和内容**绑定在一起加密**。服务器把一个文件的内容换到另一个地址下，客户端会发现。
-- 文件校验值放在加密内容中，服务器看不到。代价是服务器不能跨资源去重；客户端仍可避免重复上传自己已知的文件。
-- 服务器用由密钥计算出的不透明标识区分资源，不显示标题、路径和扩展名。
-- 每份加密数据标明格式版本，新旧格式可以共存。以后升级加密，不需要清空服务器和历史。
-
-服务器仍然知道设备、上传时间、大致大小和同一资源的修改次数。恶意服务器还可以隐瞒最新修改；两台设备直接比对时才能发现。这些限制需要写入文档。
-
-本地文件不加密，依赖系统的磁盘加密。Agent 需要直接读取它们。
-
-### 4.9 历史、清理与备份
-
-- 自写资源默认长期保留历史；同步来的内容和加工结果可设置较短期限。
-- 历史占用空间单独显示，并能预览清理后会失去什么。
-- 清理只移除没有被当前版本、未解决冲突或保留期内历史引用的内容。
-- 同步不是备份：误删也会同步。提供导出，或定期备份到另一位置。
-
-### 4.10 状态与排查
-
-- 每个资源可查看：已同步、等待上传、有冲突、只在本地、已跳过及其原因。
-- 提供统一的冲突列表、最近删除列表和同步日志。日志在重启后保留，不记录正文和凭证。
-- 检测 `~/Context` 是否位于 iCloud、Dropbox 等同步目录中，有则拒绝启用同步并说明原因。
-- 桌面应用和无界面客户端连接同一个本地核心，同一目录不会同时运行两套同步程序。
-
-### 4.11 服务器
-
-- 不配置服务器时，所有内容只在本机。
-- 服务器保存加密内容和修订次序。先支持本地磁盘和 S3 兼容存储。
-- 需要全天拉取、接收 webhook 或给云端 Agent 提供 MCP 时，在 NAS 或 VPS 上运行无界面客户端。它是用户信任的一台设备，持有密钥。
-
-### 4.12 与 Obsidian Sync 的对照
-
-| 方面                                             | Obsidian Sync                                          | 这里                                     |
-| ------------------------------------------------ | ------------------------------------------------------ | ---------------------------------------- |
-| 本地完整文件、离线可用、版本历史                 | 有                                                     | 采用                                     |
-| 每台设备选择内容；无界面客户端；只接收和镜像模式 | 有                                                     | 采用                                     |
-| 同步单位                                         | 单个文件                                               | 一个资源的完整变更                       |
-| Markdown 冲突                                    | 默认自动合并，可能产生重复文字；也可生成冲突文件       | 有共同旧版本且不重叠才合并，否则保留两份 |
-| 图片等其他文件冲突                               | 最近修改的生效                                         | 保留两份                                 |
-| 两台设备几分钟内新建同名笔记                     | 可能直接采用远端版本，本地版本需从恢复功能中找回       | 自写资源使用随机 ID；其他情况保留两份    |
-| 按需下载                                         | 与第三方按需下载的网盘混用时，未下载的文件会被当成删除 | 明确记录“未下载”                         |
-| 内容与路径绑定                                   | 没有，已在文档中说明                                   | 有                                       |
-| 内容校验值                                       | 确定性加密，便于服务器去重                             | 服务器不可见                             |
-| 升级加密                                         | 需重建远端仓库，并失去版本历史                         | 新旧格式共存                             |
-| 共享                                             | 所有成员共用密码，权限基本相同                         | 按设备授权，见第 5 节                    |
-| 自建服务器                                       | 不支持                                                 | 支持                                     |
-| 同步日志                                         | 关闭应用后丢失                                         | 保留                                     |
-
-Obsidian 官方同步代码不公开。以上依据官方文档和审计报告。另外阅读了一个第三方客户端（obsync）的代码：其上传消息中没有“基于哪个版本”的字段，路径和扩展名分开发送，扩展名为明文。这只能说明该客户端的行为，不能据此断定官方客户端和服务器的全部细节。
-
-## 5. 空间与信息共享
-
-- 个人空间和团队空间使用同一套同步机制，区别只是成员和权限。
-- 一个客户端可以同时连接多个空间，它们可以位于不同服务器。
-- 内容不会自动跨空间流动，必须主动发布。
-
-团队共享信息有三种方式：
-
-| 方式         | 适合                             | 说明                                           |
-| ------------ | -------------------------------- | ---------------------------------------------- |
-| 共享订阅     | 公开信息源                       | 订阅属于团队空间，由一台指定设备拉取，全员可读 |
-| 发布单条内容 | 私人账号中的内容、值得推荐的文章 | 复制到团队空间，保留来源和推荐人，可附评论     |
-| 只读空间     | 某人长期整理的一组信息           | 其他人可以关注，不能修改                       |
-
-每个订阅标明“我的”或“我关注的”，扩展给出默认值，用户可以修改。这个标记会写进资源元信息，让 Agent 区分用户自己的经历与别人的观点。
-
-团队空间的权限和密钥：
-
-- 角色先分为管理者、可编辑、只读。服务器检查写入权限，客户端再根据签名核对一次。
-- 空间密钥分别授权给每台成员设备，成员之间不共用密码。
-- 移除成员后更换密钥，之后的内容他无法读取。他已经下载的内容无法收回，界面需要说明这一点。
-
-共享时不传递凭证。团队资源引用私人资源时，他人只看到“无权访问”。由私人内容加工出的结果，发布前必须由用户确认。
-
-## 6. 扩展
-
-### 6.1 安装来源
-
-| 来源        | 示例                                                    |
-| ----------- | ------------------------------------------------------- |
-| npm         | `npm:@someone/sowuu-telegram@1.2.0`                     |
-| 私有 npm 源 | `npm:@company/sowuu-crm`，按 scope 匹配源               |
-| Git         | `git:git@github.com:me/sowuu-x.git#v0.3.0`              |
-| 本地目录    | `file:/path/to/extension`，仅用于开发，不同步到其他设备 |
-
-私有 npm 源：
-
-- 读取用户已有的 `.npmrc`，包括按 scope 配置的源和凭证。
-- 也可以在客户端中配置源，令牌存入系统钥匙串。
-- 从桌面图标启动的应用通常拿不到终端里的环境变量，`.npmrc` 中的 `${NPM_TOKEN}` 会因此失效。做法是启动时读取一次用户登录 shell 的环境变量；读取失败时在界面中说明。
-- 客户端自带 npm，不要求用户先安装 Node.js。
-
-Git：
-
-- 使用系统 Git，因此沿用已有的 SSH 密钥和凭证管理。
-- 分支或标签在安装时解析为确切提交，并记录下来。
-- 支持仓库中的子目录：`git:git@github.com:me/extensions.git:packages/telegram#v0.3.0`，方便一个仓库放多个扩展。
-- 有运行时依赖时必须提交 lockfile，平台按 lockfile 安装。
-
-共同规则：
-
-- 平台负责编译 TypeScript 入口，Git 仓库不必提交构建产物。
-- 不运行依赖的安装脚本。需要编译原生模块的扩展，第一版不支持。
-- 锁定确切版本和内容校验值，各设备安装同一版本。
-- 默认手动更新。更新前显示当前版本、目标版本和差异链接；用户确认后，只安装刚才看到的那个版本。权限有变化时要求重新确认。
-- 新版本先在临时目录下载、校验和编译，全部成功后才切换。失败时旧版本继续运行。
-- 卸载扩展不删除它收集的资源，用户可以另行清理。
-- 某台设备没有权限访问私有源时，只影响扩展在该设备上的运行，不影响读取已同步的内容。
-
-### 6.2 包结构
-
-```text
-sowuu-lark/
-  package.json
-  src/backend/       # 在独立进程中运行
-  src/ui/            # 在客户端界面中运行
-  src/shared/        # 两边共用的类型和数据校验，不能引用上面两者
-```
-
-```json
-{
-  "name": "@me/sowuu-lark",
-  "version": "1.0.0",
-  "sowuu": {
-    "requires": { "core": "^1.0", "app": "^1.0" },
-    "backend": "./src/backend/index.ts",
-    "ui": "./src/ui/index.tsx",
-    "owns": ["lark/meeting", "lark/doc"],
-    "permissions": {
-      "network": ["open.feishu.cn"],
-      "secrets": ["lark-token"],
-      "read": ["lark/*"]
-    }
-  }
-}
-```
-
-`requires` 分别声明对核心和界面的版本要求，因为无界面设备和桌面端可能不同步升级。
-
-`owns` 是扩展独占的地址范围。两个扩展声明同一范围时，后安装的不能启用。
-
-### 6.3 可以扩展什么
-
-| 扩展点   | 作用                     | 例子                       |
-| -------- | ------------------------ | -------------------------- |
-| 数据源   | 从外部获取资源           | 飞书、Telegram、Agent 会话 |
-| 资源类型 | 定义字段、校验和操作     | todo 的状态、认领          |
-| 加工     | 读取资源，生成新的资源   | 索引、近期关注             |
-| 界面     | 页面、资源查看器、设置页 | 看板、会话阅读器           |
-
-### 6.4 数据源接口
-
-```ts
-export default defineBackend((ctx) => {
-  ctx.source({
-    id: "meeting",
-    params: z.object({ account: z.string() }),
-    defaultInterval: "1h",
-    relation: "own", // 或 "followed"
-
-    // 哪些内容变了？只返回标识和上游版本。
-    async changes({ params, cursor, signal }) {
-      return { items: [{ id, version }], deleted: [], nextCursor };
-    },
-
-    // 仅当版本与本地不同，平台才会调用。
-    async fetch({ id, params, signal }) {
-      return {
-        title,
-        index: markdown,
-        files: { "original/response.json": raw, "files/slide-1.png": image },
-      };
-    },
-
-    // 可选：长连接或文件监听。只通知平台“该检查了”。
-    async watch({ notify, signal }) {},
-  });
-});
-```
-
-职责划分：
-
-- 扩展判断上游有什么变化、怎样获取，并处理登录、限流、过期和历史补齐。
-- 平台负责定时、重试、并发、写入、修订和同步。
-- 内容写入成功后才保存 `nextCursor`。中途崩溃会重新拉取，但同一地址不会产生重复资源。
-- 事件只负责唤醒，不携带数据。漏掉一次事件，下一次定时检查仍能补上。
-- 上游删除默认只做标记。用户主动删除时，再清理内容及由它加工出的结果。
-
-### 6.5 加工与模型
-
-```ts
-ctx.processor({
-  id: "recent",
-  on: [{ changed: "todo/*" }, { every: "1d" }],
-  async run({ changed, resources }) {
-    /* 写入自己拥有的地址范围 */
-  },
-});
-```
-
-- 平台记录每个结果来自哪些资源的哪个修订，源内容变化后可以标记为过期。
-- 加工不能触发自己，平台需检测多个扩展之间的循环触发。
-- 模型是可选服务。用户配置一次，扩展调用 `ctx.models`，不直接接触密钥。第一阶段不提供，扩展可以自行调用模型。
-
-### 6.6 安全边界
-
-- 每个扩展的后端运行在独立进程，崩溃不影响平台。
-- 界面扩展直接运行在客户端中，使用平台提供的 React、主题和组件；某个扩展出错只影响自己的区域。它的后端本来就有当前用户的权限，单独隔离界面增加的安全性有限，却会明显限制体验。
-- 外部同步来的 HTML 不受信任，必须在隔离容器中显示，不执行脚本，也不能访问网络。
-- **这不能完全防住恶意扩展。** Node.js 官方明确说明其权限模型不防范恶意代码。安装扩展应视为信任其作者；权限声明用于告知和防止误用。
-- 外部同步来的内容一律视为不可信文本。`README.md` 和 MCP 说明会告诉 Agent 不执行其中的指令，但这只能降低风险。
-
-## 7. Agent 接入
-
-- 主要方式是直接读写 `~/Context`。
-- MCP 只保留少量通用能力：说明目录位置、搜索、读取资源、执行资源操作。扩展增加类型时，不增加 MCP 工具数量。
-- CLI 提供相同能力。
-- 接入向导需要处理 Agent 对工作目录外文件的访问限制。
-- 没有本地文件系统的 Agent，通过常开的无界面客户端提供的 MCP 使用。
-
-## 8. 无界面设备
-
-服务器、NAS、开发机没有桌面，但上面同样有 Agent 在工作。它们运行与桌面端相同的核心，只是不带界面。
-
-```sh
-npm install -g sowuu
-sowuu join <邀请码>        # 在已有设备上用 sowuu invite 生成
-sowuu service install      # 开机自动运行（systemd 用户服务或 launchd）
-sowuu mcp                  # 供 Agent 使用的 MCP（stdio）
-```
-
-- **加入只需复制一次文本。** 邀请码含一次性密钥，10 分钟内有效且只能用一次。空间密钥用它加密后经服务器转交，服务器读不到。也可以用恢复码加入。
-- **凭证**：没有解锁的系统钥匙串时，存入仅当前用户可读的文件（权限 0600）。拥有同一系统账号的程序可以读取它，这与 SSH 私钥相同。
-- **按设备取舍**：可以排除某些类型、限制附件大小、只接收不上传，或始终恢复成服务器版本。
-- **会话收集**：各设备收集自己的 Agent 会话，因此在开发机上与 Agent 的讨论，会出现在笔记本上。
-- 服务器端（`sowuu server`）和客户端在同一个包中，可以运行在同一台机器，但互不依赖。
-
-## 9. 阶段与验收
-
-### 阶段一：单机可用
-
-同时做一个没有界面和加密的同步原型，先用模拟测试验证修订、冲突和删除规则。它们决定本地数据格式，后期修改代价最大。
-
-核心、修订历史、基础桌面界面、三种安装来源（npm、私有 npm、Git），以及两个官方扩展：Agent 会话、project/todo。
-
-- 从私有 npm 源和私有 Git 仓库各安装一个扩展并正常运行。
-- Agent 只用普通文件工具，就能找到压缩过的旧 Codex 会话内容。
-- 拉取途中强制退出，重启后没有遗漏和重复。
-
-### 阶段二：多设备同步
-
-服务器、加密、冲突处理、选择性同步。
-
-- **自动模拟测试**：用多台虚拟设备随机编辑、删除、断网、重试和中途退出。每次结束后，各设备内容必须一致，每份用户写过的内容都能在当前版本、冲突或历史中找到，已删除的资源不会无故恢复。
-- 两台设备离线修改同一 todo，恢复联网后没有内容丢失。
-- 未下载的大文件、断开的外接磁盘和切换选择性同步，都不会触发远端删除。
-- 篡改服务器数据，将两个资源的内容互换，客户端能够发现并拒绝。
-- 在 A 上安装的扩展，B 能自动装上同一版本。
-- B 没有飞书凭证，也能读取 A 拉取的会议。
-- 检查服务器磁盘，看不到明文正文、标题、路径和扩展名。
-
-### 阶段三：开放扩展
-
-飞书、Telegram、推特扩展，加工接口，界面扩展，公开 SDK 和文档。
-
-- 不修改平台代码，就能完成这三个数据源。
-- 找一位不熟悉平台的开发者（或一个新的 Agent），只看文档写出可用扩展。
-
-### 阶段四：团队空间
-
-成员与权限、共享订阅、发布内容、todo 协作。
-
-## 参考
-
-- [Obsidian Sync 冲突处理](https://obsidian.md/help/sync/troubleshoot)、[同步设置](https://obsidian.md/help/sync/settings)、[安全说明](https://obsidian.md/help/sync/security)
-- [Obsidian Sync 常见问题](https://obsidian.md/help/sync/faq)、[无界面客户端](https://obsidian.md/help/sync/headless)、[共享](https://obsidian.md/help/sync/collaborate)、[加密升级](https://obsidian.md/help/sync/migrate)
-- [Trail of Bits 对 Obsidian Sync 的审计报告](https://obsidian.md/files/security/2025-Obsidian-TrailofBits-Sync-Audit.pdf)、[Obsidian 的说明](https://obsidian.md/blog/cure53-tob-sync-audits/)
-- [Self-hosted LiveSync 冲突处理规范](https://github.com/vrtmrz/obsidian-livesync/blob/main/docs/specs_conflict_resolution.md)、[obsync](https://github.com/bpauli/obsync)
-- [Node.js 权限模型](https://nodejs.org/api/permissions.html)
-- [npm 12 的 Git 依赖与安装脚本变更](https://github.com/orgs/community/discussions/198547)
-- Paseo：[插件入门](https://paseo.sh/docs/plugins.md)、[插件接口](https://paseo.sh/docs/reference/plugins.md)、[源码](https://github.com/getpaseo/paseo)
+- Every resource is a directory with an `index.md`, even when it holds only text. An attachment can
+  then be added later without a new address.
+- `index.md` has metadata as YAML frontmatter, then Markdown. Address and type follow from the path,
+  so they are not repeated in the file, where they could become wrong.
+- `original/` holds raw data. `index.md` holds everything that a text search should find.
+- An address contains nothing that can change, such as a title or a project.
+- New resources get a random ID. With numbers, two offline devices would both create task 12.
+- `LIST.md` in each type directory makes the random IDs readable. It contains no summary, so it needs
+  no model.
+- Resources refer to each other by address. Sowuu keeps an index of backlinks. A resource has one
+  place, and there are no symbolic links.
+
+Paths use lowercase letters, digits, and hyphens. File names must work on macOS, Linux, and Windows:
+Unicode NFC, no reserved characters or names, and no two names that differ only by case. Sowuu checks
+this when content is written, not when another device fails to download it. It reports files that it
+does not save.
+
+### Who may change what
+
+| Kind     | Written by                  | When someone edits the files directly                             |
+| -------- | --------------------------- | ----------------------------------------------------------------- |
+| Authored | The user and their agents   | The edit becomes a new revision                                   |
+| Synced   | The extension that pulls it | The original comes back. The edit is moved aside, with a notice   |
+| Derived  | The extension that made it  | The same as for synced content                                    |
+| System   | Sowuu                       | Not possible. System resources are never written to the directory |
+
+Remarks about synced content belong in a note that refers to it.
+
+System resources are the list of extensions and the subscriptions. They sync like other resources but
+stay out of the context directory. An agent that can edit files must not be able to install code on
+all devices.
+
+**Limit.** For a direct edit, Sowuu knows the device but not the agent. Actions through the command
+line or MCP record who acted.
+
+### History
+
+Each change is a revision with all files, so any earlier version can come back. Restoring creates
+a new revision. Authored resources keep all revisions. For synced and derived resources, only the
+current version is worth keeping, because the source holds the rest.
+
+**Limit.** History belongs to a device. A device sends one change on top of what the server has, not
+each step in between. It receives only the latest revision of each resource. A new device therefore
+starts without old versions.
+
+**Sync is not a backup.** A deletion syncs too. Its history stays only on devices that saw the content.
+
+## 4. What a device knows
+
+Files change while Sowuu is not looking. To interpret what it finds, each device records for each
+resource which revision its files came from, the hash of each file, which files it skipped, and which
+write or upload is not finished.
+
+| Found on disk                             | Meaning                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------- |
+| Files match the recorded revision         | No local change. Safe to replace                                                |
+| Files differ                              | A local change on top of the recorded revision                                  |
+| A file is missing and recorded as skipped | Not a deletion                                                                  |
+| A file is missing and was here before     | The user deleted it                                                             |
+| A write was not finished                  | Sowuu stopped in the middle. It completes the write, and keeps edits made since |
+
+- Sowuu waits until a file is quiet before it reads it. File events only say where to look. A full
+  scan every five minutes finds what they missed.
+- Before Sowuu replaces files, it first records what is on disk. An edit made a moment ago is
+  therefore merged, not overwritten.
+- When more than ten resources and more than a fifth of all resources disappear at once, or when the
+  whole directory is missing, Sowuu records no deletions. It asks the user first.
+- Only one process works on the files. The app, the command line, and MCP all talk to it, and it keeps
+  running when the app closes.
+
+## 5. Sync
+
+### Commit and receive
+
+One commit is one complete change of one resource.
+
+To send, a device uploads the content first, in pieces of 4 MiB, then the revision. The revision names
+the server revision that it builds on. The server accepts it only if that is still the latest one.
+Otherwise, the device receives the newer revision, merges, and tries again. Each revision has a fixed
+ID, so a repeated request after a lost answer does not create a second change.
+
+To receive, a device asks for everything after the last position it has processed. The live connection
+says only that something changed, so a missed message loses nothing. The device checks signature,
+address, and hashes. It writes attachments first and `index.md` last.
+
+### Conflicts
+
+| Two devices                                                | Result                                                               |
+| ---------------------------------------------------------- | -------------------------------------------------------------------- |
+| Changed different files                                    | Both changes                                                         |
+| Changed different lines of a text                          | Merged                                                               |
+| Changed the same or neighbouring lines, or a binary file   | Both versions are kept                                               |
+| Changed the same file, and the common version is not known | Both versions are kept                                               |
+| Changed different metadata fields                          | Both changes                                                         |
+| Changed the same field                                     | The change that reaches the server last                              |
+| Added to the same list field, such as tags                 | All additions                                                        |
+| Deleted and changed the same file or resource              | The change. For a resource, the user gets a notice                   |
+| Pulled or computed the same synced or derived resource     | The one that reaches the server last                                 |
+| Ran the same exclusive action, such as claiming a task     | The first one. The other device runs the action again and can refuse |
+
+When both versions are kept, the version from the server stays in place, and the other one appears in
+`conflicts/<device>-<revision>/` inside the resource. The copies are part of the revision, so
+they reach every device, and any device can resolve the conflict. To resolve it, a person or an agent
+merges the text and deletes that directory. The app and `sowuu resolve` can also pick one version.
+Until then, `LIST.md` and `sowuu status` mark the resource.
+
+Sowuu does not use CRDTs. They need to see single edits, and here people and agents write whole files
+with ordinary tools.
+
+An exclusive action asks the server who was first. Without a connection it still works, but the
+result is marked as tentative.
+
+### What syncs
+
+| Content                                           | Rule                                                                                           |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Authored resources                                | All devices can change them                                                                    |
+| Content from a service                            | One device pulls it, and the others receive the result. Only that device needs the credentials |
+| Data of each device, such as sessions             | Each device pulls its own. The address contains the device                                     |
+| Derived content                                   | One device computes it, so that the work and its cost occur once                               |
+| Installed extensions and subscriptions            | Sync. Each device downloads the code itself                                                    |
+| Extensions from a local directory                 | Stay on the device                                                                             |
+| Credentials, search index, settings of the device | Stay on the device                                                                             |
+
+Each device chooses what it keeps:
+
+- It can exclude types. Their files then leave its disk, but `sowuu search` still finds them.
+- It can skip large attachments. They are listed with their size, and `sowuu fetch` downloads them.
+  Sowuu does not create empty placeholder files.
+- It can send and receive, only receive, or mirror. A mirror also undoes local edits and keeps them
+  aside.
+
+None of these choices deletes anything on other devices.
+
+**Limit.** Sowuu refuses to connect when the context directory is inside iCloud Drive, Dropbox,
+OneDrive, or Google Drive. Two sync programs on the same files would undo each other's work. It
+recognises these services by common directory names, so others can go unnoticed.
+
+## 6. Encryption
+
+- Each space has random keys. All content, file names, addresses, and device names are sealed
+  with them.
+- Each sealed object is bound to its place: a revision to its resource, its parent, and its
+  device, and content to its resource. If a server swaps two objects, the client refuses them.
+- Each device signs its commits. Other devices check that a known device wrote them.
+- The server tells resources and content apart by keyed hashes. It cannot see that two resources
+  hold the same content. The price is that it cannot store such content only once.
+- Every sealed object names its format version and its key. New formats and keys can exist next to
+  old ones, so an upgrade never requires an empty server.
+
+A new device joins with an invitation or the recovery code. An invitation is a text that works once,
+for ten minutes. It contains a secret that opens the keys, which the server stores sealed. The
+recovery code does the same without a time limit. The user can replace the recovery code without
+encrypting the content again. Without any device and without this code, the content is lost.
+
+**What the server still learns:** the number of devices, when each one connects and sends, the
+approximate size of content, and how often a resource changes.
+
+**What a malicious server can still do:** hide changes or delete data. It cannot forge or read them.
+
+**Removing a device** stops its access to the server. It keeps the files and the keys that it already
+has. The keys do not change yet, so this does not protect against someone who has the device and
+also gets data from the server.
+
+**Local files are not encrypted**, because agents read them directly. Use the disk encryption of the
+system.
+
+Credentials and space keys are in one file that only the user can read (mode 0600), like an SSH key.
+They are not in the system keychain. A server has no unlocked keychain. On macOS, access belongs to an
+exact program, so a background process would lose it with each update of Node.js.
+
+## 7. Server
+
+The server is optional. It is part of the same program (`sowuu server`) and stores content on a local
+disk or in S3-compatible storage. It has an access token for creating a space. After that, each
+device has its own token.
+
+The server never acts on content. Something that must run all day, such as a frequent source, runs on
+a device without a screen. That device holds the keys, so the user must trust it. The server need not
+be trusted with content.
+
+`sowuu service install` starts the background process with the system, through systemd or launchd.
+
+## 8. Extensions
+
+### Installation
+
+An extension comes from npm, a private registry, Git, or a local directory.
+
+- **Same code everywhere.** The version is locked by an integrity hash or a commit. For npm, the
+  lockfile of all dependencies syncs too. A device that cannot reach the source still receives the
+  content.
+- **Source, not build output.** Sowuu compiles TypeScript and Svelte itself. An extension then fits
+  the app that runs it, and what the author publishes is what a reader can inspect.
+- **No install scripts.** Installation and compilation run no code of the package. Packages that must
+  compile native code do not work.
+- **The user confirms each installation and update**, after seeing the version, paths, and
+  permissions. A new version must compile before it replaces the old one.
+- npm comes with Sowuu and reads the user's `.npmrc`. Git is the one of the system. Existing access to
+  private registries and repositories works without new settings. The app reads the environment of the
+  login shell, because a program that starts from an icon does not have variables such as `NPM_TOKEN`.
+- Removing an extension keeps the content that it collected.
+
+### Contract
+
+`@sowuu/sdk` contains only types and two small functions. The manifest names the version of the
+contract (`api: 1`). One number replaces version ranges for the core and the app, because authors
+should not have to follow the versions of either.
+
+- **Sources** say what changed and return content. Sowuu handles the schedule, retries, and storage.
+  It saves the position of a source only after all content before it is stored. A crash can repeat
+  work, but it does not lose or duplicate content.
+- **Upstream deletions are only marked.** What the user deletes does not come back.
+- **Types** describe how to create a resource, and which actions it has. An action can have a condition
+  (`when`), which decides when the app offers it, and can be `exclusive`.
+- **Inputs are plain data**, not a schema library. The same description crosses the process boundary,
+  checks input, makes a form, and tells an agent what to enter.
+- **Processors** write resources from other resources. A processor does not react to its own output,
+  and Sowuu stops a circle between several extensions after 60 runs in ten minutes.
+- **Pages and viewers** fill an element of the window (`Mount`). The contract knows no
+  framework. The app and `@sowuu/ui` use Svelte 5, and Sowuu compiles Svelte for extensions with its
+  own copy, so that they do not depend on a matching version.
+- **No model access.** Sowuu has no interface to language models and never sends content to one. An
+  extension can call a model itself.
+
+### Trust
+
+**Installing an extension means trusting its author.** It runs with the rights of the user on each
+device. The backend has its own process, so a crash stays there, but this is not a sandbox. Node.js
+states that its permission model does not protect against malicious code. Sowuu therefore shows the
+declared permissions but does not claim to enforce them. It enforces only `owns`, the paths that
+an extension writes, because that prevents accidents between extensions.
+
+Pages run in the window of the app. The backend of an extension already has all rights, so isolating
+its page would add little safety and make pages worse.
+
+Content from outside is never trusted:
+
+- The app shows Markdown without raw HTML, and loads images only from the resource itself.
+- The window cannot load anything from the network and never navigates away.
+- `README.md` and the MCP server tell agents not to follow instructions in pulled content. This
+  reduces the risk of prompt injection but does not remove it.
+
+## 9. Access for agents
+
+- **Files** are the main way. An agent searches, reads, and writes `~/Context` with its own tools.
+- **MCP** (`sowuu mcp`) is for agents that cannot reach the directory. It has five general tools:
+  `overview`, `search`, `read`, `write`, and `act`. Extensions add types and actions, not tools, so
+  the list that an agent has to read stays short.
+- **The command line** offers the same and more, with `--json` for programs.
+
+Changes of state, such as claiming a task, should use an action. Only an action can be exclusive, and it
+records who acted.
+
+## 10. What is not built yet
+
+- **Shared spaces.** The plan is that a team space uses the same sync, with roles for managing,
+  editing, and reading. Content moves between spaces only when someone publishes it. Credentials are
+  never shared. When a member leaves, the keys change for later content.
+- **New keys after removing a device.** The format supports it, but nothing does it.
+- **Cleaning up history** on a device, showing how much space it takes, and a list of deleted resources.
+- **Old versions from the server.** The server keeps the revisions of authored resources, but devices
+  cannot ask for them.
+- **Backup and export.** For now, back up the context directory with other tools.
+- **MCP over the network**, for agents that do not run on one of the user's devices.
+- **Stale marks for derived content.** Sowuu does not record which revisions a result came from.
+- **Sources for services** such as chat and meetings. The extensions that come with Sowuu cover agent
+  sessions, projects, and tasks.
+- **Starting with the system on Windows.** `sowuu daemon run` can be added to the Task Scheduler by hand.
+
+## 11. How the guarantees are tested
+
+A simulation runs several devices that edit, delete, resolve conflicts, lose the connection, and crash
+at random. At the end, all devices must have the same files, and every piece of text that was written
+must still be there, in the resource or in a conflict copy. Other tests use real processes, a real
+server, and the real app window.
+
+## References
+
+- Obsidian Sync informed several choices: [conflicts](https://obsidian.md/help/sync/troubleshoot),
+  [security](https://obsidian.md/help/sync/security), and its
+  [audit](https://obsidian.md/files/security/2025-Obsidian-TrailofBits-Sync-Audit.pdf). Sowuu
+  differs on purpose. It keeps both versions when a merge is not certain, binds content to its
+  address, and hides content hashes from the server.
+- [Conflict rules of Self-hosted LiveSync](https://github.com/vrtmrz/obsidian-livesync/blob/main/docs/specs_conflict_resolution.md)
+- [Node.js permission model](https://nodejs.org/api/permissions.html)
