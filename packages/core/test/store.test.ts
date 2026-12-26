@@ -273,6 +273,13 @@ test("an index.md above other resources is reported and leaves them alone", asyn
   expect(read(store, "personal/note/work/index.md")).toBe("all about work\n");
 });
 
+test("files outside any resource are reported, except those that guide agents", async () => {
+  const store = openStore(tempDir());
+  for (const file of ["AGENTS.md", "idea.md", "personal/CLAUDE.md"]) write(store, file, "x\n");
+  await store.scan();
+  expect(store.problems().map((p) => p.path)).toEqual(["idea.md", "personal/CLAUDE.md"]);
+});
+
 test("names that cannot exist side by side everywhere are refused or reported", async () => {
   const store = openStore(tempDir());
   const clash = { "index.md": "x\n", "files/Photo.jpg": "1", "files/photo.jpg": "2" };

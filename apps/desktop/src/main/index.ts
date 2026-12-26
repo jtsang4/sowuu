@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readConfig } from "@sowuu/core/config";
 import { call, isRemoteMethod } from "@sowuu/core/ipc";
@@ -85,8 +85,12 @@ function openLink(url: string): void {
 
 function contextPath(path: string): string | null {
   const root = readConfig(home)?.root;
-  if (!root || !existsSync(path)) return null;
-  const [real, base] = [realpathSync(path), realpathSync(root)];
+  return root ? pathWithin(root, path) : null;
+}
+
+function pathWithin(dir: string, path: string): string | null {
+  if (!existsSync(dir) || !existsSync(path)) return null;
+  const [real, base] = [realpathSync(path), realpathSync(dir)];
   return real === base || real.startsWith(base + sep) ? real : null;
 }
 
@@ -115,7 +119,9 @@ handle("chooseDirectory", async () => {
   return filePaths[0] ?? null;
 });
 handle("openPath", (path: string) => {
-  const allowed = contextPath(path);
+  // What a problem is about may not be on this disk. Then its directory shows where it would be.
+  while (!existsSync(path) && dirname(path) !== path) path = dirname(path);
+  const allowed = contextPath(path) ?? pathWithin(join(home, "saved-edits"), path);
   if (allowed) shell.showItemInFolder(allowed);
 });
 handle("openLink", openLink);

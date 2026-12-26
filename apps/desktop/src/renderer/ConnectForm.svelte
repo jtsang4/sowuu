@@ -20,7 +20,7 @@
 <Section
   title={t("Connect your devices")}
   hint={t(
-    "Sync runs through a server of your own, started with `sowuu server`. It stores only encrypted content.",
+    "Sync runs through a server of your own, started with sowuu server. It stores only encrypted content.",
   )}
 >
   <Tabs

@@ -55,4 +55,4 @@ export const NOTICES = {
   refused: "Refused a change from the server.",
 } as const;
 
-export const notSaved = (reason: Reason) => `Not saved: ${reason}`;
+export const notSaved = (reason: Reason) => `Not saved: ${reason}.`;

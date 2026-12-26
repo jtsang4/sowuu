@@ -44,6 +44,7 @@ An address is the same as a path. `sowuu://personal/todo/k3f9x2` is the director
 ```text
 ~/Context/
   README.md                         explains the directory to agents
+  AGENTS.md, CLAUDE.md              your own, optional. They stay on this device
   personal/                         space
     todo/                           type
       LIST.md                       generated: title, date, status
@@ -72,6 +73,7 @@ Unicode NFC, no reserved characters or names, and no two names that differ only 
 directory cannot have the same name. The same rules apply to files found on disk, to what an extension
 writes, and to the result of a merge. Sowuu checks them when content is written, not when another
 device fails to download it. It reports files that it does not save, also those outside of any resource.
+Only `README.md`, `AGENTS.md`, and `CLAUDE.md` in the root of the context directory are left alone.
 
 **Limit.** A resource cannot be inside another one. When two devices create such a pair while offline,
 both sync, but a disk holds only the first. The other one is reported there and can still be read and

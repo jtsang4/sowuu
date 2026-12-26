@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ago, Button, count, Glyph, kindColor, longDay, Row, Rows, Section, t } from "@sowuu/ui";
+  import { ago, count, Glyph, kindColor, longDay, Section, t } from "@sowuu/ui";
+  import Attention from "./Attention.svelte";
   import { live } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
   import Lattice from "./Lattice.svelte";
@@ -38,7 +39,7 @@
 <main class="min-w-0 flex-1 overflow-y-auto">
   <div class="drag h-10"></div>
   {#if overview.data && status.data && groups.data}
-    {const { conflicts, problems, paused } = $derived(status.data)}
+    {const { paused } = $derived(status.data)}
     <div class="mx-auto max-w-[944px] px-6 pb-16 @2xl:px-12">
       <header class="enter">
         <h1 class="wide text-[32px]/[38px] font-semibold @2xl:text-display">
@@ -93,21 +94,7 @@
         {/if}
       </figure>
       <div class="mt-11">
-        {#if conflicts.length + problems.length > 0}
-          <Section title={t("Needs attention")}>
-            <Rows>
-              {#each conflicts as item (item.uri)}
-                <Row title={item.title} detail={t("Two versions")}>
-                  {#snippet icon()}<Glyph kind={item.type} />{/snippet}
-                  <Button onclick={() => navigation.open(item.uri)}>{t("Compare")}</Button>
-                </Row>
-              {/each}
-              {#each problems as problem (problem.path)}
-                <Row title={problem.path} detail={t(problem.message)} />
-              {/each}
-            </Rows>
-          </Section>
-        {/if}
+        <Attention status={status.data} />
         {#if overview.data.latest.length > 0}
           <Section title={t("Latest changes")}>
             <ol class="-mx-3">

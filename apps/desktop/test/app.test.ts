@@ -1,12 +1,13 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
-import type { Page } from "playwright";
+import type { ElectronApplication, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { Demo } from "./demo.ts";
 
 // The real window over the real background process, server and files.
 const demo = new Demo();
 const errors: string[] = [];
+let app: ElectronApplication;
 let page: Page;
 const NOTE = "personal/note/design";
 
@@ -18,7 +19,7 @@ const sidebar = (name: string) =>
   page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${name}`) });
 
 beforeAll(async () => {
-  ({ page } = await demo.open("MacBook"));
+  ({ app, page } = await demo.open("MacBook"));
   page.setDefaultTimeout(process.env.CI ? 20_000 : 6000);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -157,6 +158,20 @@ test("the task board of an extension creates and completes tasks", async () => {
   await column("Done").getByText("Ship it").waitFor();
   const [task] = JSON.parse(await demo.cli("MacBook", "--json", "ls", "todo"));
   expect(task).toMatchObject({ title: "Ship it", meta: { status: "done" } });
+});
+
+test("shows where a file is that had to be moved aside", async () => {
+  await app.evaluate(({ shell }) => {
+    shell.showItemInFolder = (path) => void Object.assign(globalThis, { shown: path });
+  });
+  demo.write("MacBook", "personal/note/LIST.md", "My own list\n");
+  demo.write("MacBook", `${NOTE}/index.md`, "# Design\n\nOne line\n");
+  await page.getByRole("button", { name: "Only on this device" }).click();
+  await button("Show").click();
+  const shown = () => app.evaluate(() => (globalThis as { shown?: string }).shown);
+  await eventually(async () => {
+    expect(await shown()).toMatch(/saved-edits[\\/]personal[\\/]note$/);
+  });
 });
 
 test("connects to a server, adds a device and settles a conflict", async () => {

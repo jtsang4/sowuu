@@ -190,8 +190,8 @@ export default {
     "请在十分钟内把它粘贴到另一台设备的 Sowuu 中。它只能使用一次。",
   "On a server without a screen, run:": "在没有图形界面的服务器上运行：",
   "Connect your devices": "连接你的设备",
-  "Sync runs through a server of your own, started with `sowuu server`. It stores only encrypted content.":
-    "同步通过你自己用 `sowuu server` 启动的服务器进行。它只保存加密后的内容。",
+  "Sync runs through a server of your own, started with sowuu server. It stores only encrypted content.":
+    "同步通过你自己用 sowuu server 启动的服务器进行。它只保存加密后的内容。",
   "First device": "第一台设备",
   "Access token": "访问令牌",
   Invitation: "邀请",
@@ -292,21 +292,21 @@ export default {
   "The server does not accept it, for example because it is too large.":
     "服务器不接受它，例如因为它太大。",
   "The server has no intact copy of its content.": "服务器上没有它的完整内容。",
-  "Not saved: the path is too long": "未保存：路径太长",
-  "Not saved: the name is not in Unicode NFC form": "未保存：名称不是 Unicode NFC 形式",
-  "Not saved: the path is not relative": "未保存：路径不是相对路径",
-  'Not saved: the name contains one of < > : " | ? * \\':
-    '未保存：名称含有 < > : " | ? * \\ 中的字符',
-  "Not saved: the name ends with a dot or a space": "未保存：名称以点或空格结尾",
-  "Not saved: the name is reserved on Windows": "未保存：名称是 Windows 的保留名称",
-  "Not saved: the name marks a hidden or temporary file": "未保存：名称表示隐藏文件或临时文件",
-  "Not saved: the directory conflicts is for the other versions of a conflict":
-    "未保存：conflicts 目录只用于存放冲突的其他版本",
-  "Not saved: another name differs from it only by case or accents":
-    "未保存：另一个名称与它只有大小写或重音形式不同",
-  "Not saved: a file and a directory have the same name": "未保存：有文件和目录同名",
-  "Not saved: links are not followed": "未保存：Sowuu 不跟随链接",
-  "Not saved: there is no permission to read it": "未保存：没有读取权限",
-  "Not saved: it is still being written": "未保存：仍在写入",
-  "Not saved: it cannot be read": "未保存：无法读取",
+  "Not saved: the path is too long.": "未保存：路径太长。",
+  "Not saved: the name is not in Unicode NFC form.": "未保存：名称不是 Unicode NFC 形式。",
+  "Not saved: the path is not relative.": "未保存：路径不是相对路径。",
+  'Not saved: the name contains one of < > : " | ? * \\.':
+    '未保存：名称含有 < > : " | ? * \\ 中的字符。',
+  "Not saved: the name ends with a dot or a space.": "未保存：名称以点或空格结尾。",
+  "Not saved: the name is reserved on Windows.": "未保存：名称是 Windows 的保留名称。",
+  "Not saved: the name marks a hidden or temporary file.": "未保存：名称表示隐藏文件或临时文件。",
+  "Not saved: the directory conflicts is for the other versions of a conflict.":
+    "未保存：conflicts 目录只用于存放冲突的其他版本。",
+  "Not saved: another name differs from it only by case or accents.":
+    "未保存：另一个名称与它只有大小写或重音形式不同。",
+  "Not saved: a file and a directory have the same name.": "未保存：有文件和目录同名。",
+  "Not saved: links are not followed.": "未保存：Sowuu 不跟随链接。",
+  "Not saved: there is no permission to read it.": "未保存：没有读取权限。",
+  "Not saved: it is still being written.": "未保存：仍在写入。",
+  "Not saved: it cannot be read.": "未保存：无法读取。",
 } satisfies Record<string, string>;
