@@ -10,6 +10,7 @@ export { default as Logo } from "./Logo.svelte";
 export { default as Markdown } from "./Markdown.svelte";
 export { default as Menu } from "./Menu.svelte";
 export type { MenuItem } from "./Menu.svelte";
+export { default as Problem } from "./Problem.svelte";
 export { default as Row } from "./Row.svelte";
 export { default as Rows } from "./Rows.svelte";
 export { default as Section } from "./Section.svelte";

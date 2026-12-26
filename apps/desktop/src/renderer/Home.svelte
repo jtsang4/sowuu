@@ -4,6 +4,7 @@
   import { kindNames } from "./kinds.svelte.ts";
   import Lattice from "./Lattice.svelte";
   import { navigation } from "./navigation.svelte.ts";
+  import Paused from "./Paused.svelte";
   import Setup from "./Setup.svelte";
 
   const overview = live("overview");
@@ -37,7 +38,7 @@
 <main class="min-w-0 flex-1 overflow-y-auto">
   <div class="drag h-10"></div>
   {#if overview.data && status.data && groups.data}
-    {const { conflicts, problems } = $derived(status.data)}
+    {const { conflicts, problems, paused } = $derived(status.data)}
     <div class="mx-auto max-w-[944px] px-6 pb-16 @2xl:px-12">
       <header class="enter">
         <h1 class="wide text-[32px]/[38px] font-semibold @2xl:text-display">
@@ -51,9 +52,25 @@
             : t("What you add stays here, whichever agent you use next.")}
         </p>
       </header>
+      {#if paused}
+        <div class="mt-8"><Paused {paused} /></div>
+      {/if}
       <Setup empty={total === 0} />
       <figure class="mt-9">
-        <Lattice days={overview.data.days} {only} {nameOf} />
+        <Lattice
+          days={overview.data.days}
+          {only}
+          {nameOf}
+          onopen={(day) => {
+            const prefix = groups.data?.find(({ path }) => path.split("/")[1] === only)?.path;
+            navigation.go({
+              name: "browse",
+              prefix: prefix?.split("/").slice(0, 2).join("/") ?? "",
+              uri: null,
+              day,
+            });
+          }}
+        />
         {#if total > 0}
           <figcaption class="-mx-3 mt-4 flex flex-wrap gap-1">
             {#each kinds as [kind, n] (kind)}

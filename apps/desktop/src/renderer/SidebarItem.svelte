@@ -27,6 +27,6 @@
   {/if}
   <span class="min-w-0 flex-1 truncate" title={icon ? undefined : label}>{label}</span>
   {#if total !== undefined}
-    <span class="data font-normal text-faint">{count(total)}</span>
+    <span class={["data font-normal", active ? "text-muted" : "text-faint"]}>{count(total)}</span>
   {/if}
 </button>

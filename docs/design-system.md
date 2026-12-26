@@ -26,17 +26,17 @@ file from it. On a 100 unit grid the arms are 13 units wide and the core has a r
 All values are custom properties in `packages/ui/src/styles.css`, defined once for light and dark
 with `light-dark()`.
 
-| Token                         | Use                                                                    |
-| ----------------------------- | ---------------------------------------------------------------------- |
-| `--frame`                     | The window behind the sheet                                            |
-| `--paper`                     | The sheet that holds content                                           |
-| `--raised`                    | Cards, fields, menus and dialogs                                       |
-| `--sunken`                    | Wells: code, quotes, columns                                           |
-| `--ink`, `--muted`, `--faint` | Text, secondary text, labels. All reach a contrast of 4.5 on `--paper` |
-| `--line`, `--line-strong`     | Hairlines, outlines of fields                                          |
-| `--hover`, `--select`         | Backgrounds for what is pointed at and what is chosen                  |
-| `--accent`, `--accent-fill`   | Blue text, blue surfaces                                               |
-| `--ok`, `--warn`, `--danger`  | States. Always together with words or a shape                          |
+| Token                         | Use                                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `--frame`                     | The window behind the sheet                                                                                               |
+| `--paper`                     | The sheet that holds content                                                                                              |
+| `--raised`                    | Cards, fields, menus and dialogs                                                                                          |
+| `--sunken`                    | Wells: code, quotes, columns                                                                                              |
+| `--ink`, `--muted`, `--faint` | Text, secondary text, labels. All reach a contrast of 4.5, also on `--frame` and `--sunken`. On `--select`, use `--muted` |
+| `--line`, `--line-strong`     | Hairlines, outlines of fields                                                                                             |
+| `--hover`, `--select`         | Backgrounds for what is pointed at and what is chosen                                                                     |
+| `--accent`, `--accent-fill`   | Blue text, blue surfaces                                                                                                  |
+| `--ok`, `--warn`, `--danger`  | States. Always together with words or a shape                                                                             |
 
 Blue marks what the user can act on or has chosen. It is never decoration.
 
@@ -88,9 +88,12 @@ Beauty that delays reading is a fault.
 ## Components
 
 `@sowuu/ui` contains them: `Button`, `ConfirmButton`, `IconButton`, `Switch`, `Tabs`, `Menu`,
-`Dialog`, `Labeled`, `FieldsForm`, `Section`, `Rows`, `Row`, `StatusMark`, `Glyph`, `Logo`, `Markdown`.
+`Dialog`, `Labeled`, `FieldsForm`, `Section`, `Rows`, `Row`, `Problem`, `StatusMark`, `Glyph`, `Logo`, `Markdown`.
 
 - One primary button for each decision. Destructive actions ask first, or offer to undo.
+- What somebody typed is never thrown away without a question. A form shows why it failed beside its
+  fields and keeps them. What is shown only once closes with its own button (`required`).
+- Everything works from the keyboard, and the focus goes where the user goes.
 - A message says what happened and what the user can do. No praise and no exclamation marks.
 - `StatusMark` shows progress by shape: dashed, half, full.
 

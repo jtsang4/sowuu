@@ -1,6 +1,17 @@
 <script lang="ts">
   import type { Client } from "@sowuu/core/ipc";
-  import { ago, Button, Dialog, FieldsForm, Row, Rows, Section, Switch, t } from "@sowuu/ui";
+  import {
+    ago,
+    Button,
+    ConfirmButton,
+    Dialog,
+    FieldsForm,
+    Row,
+    Rows,
+    Section,
+    Switch,
+    t,
+  } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
 
   type Source = Awaited<ReturnType<Client["sources"]>>[number];
@@ -67,7 +78,13 @@
                 {t("Pull here instead")}
               </Button>
             {/if}
-            <Button kind="ghost" onclick={() => unsubscribe.run(item.id)}>{t("Remove")}</Button>
+            <ConfirmButton
+              kind="ghost"
+              label={t("Remove")}
+              question={t("Remove {device}?", { device: nameOf(item) })}
+              consequence={t("Nothing new arrives. What it brought in stays.")}
+              onconfirm={() => unsubscribe.run(item.id)}
+            />
             <Switch
               checked={item.enabled}
               label={t("Active")}
@@ -100,6 +117,7 @@
       fields={source.params ?? {}}
       submit={t("Add")}
       busy={subscribe.busy}
+      error={subscribe.error}
       onsubmit={(params) =>
         subscribe.run({ extension: source.extension, source: source.id, params })
       }

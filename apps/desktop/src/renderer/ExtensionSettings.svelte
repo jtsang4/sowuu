@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ExtensionInfo, InstallPlan } from "@sowuu/core/extensions/manager";
-  import { Button, Dialog, Row, Rows, Section, Switch, t } from "@sowuu/ui";
+  import { Button, ConfirmButton, Dialog, Problem, Row, Rows, Section, Switch, t } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
   import Credentials from "./Credentials.svelte";
   import InstallQuestion from "./InstallQuestion.svelte";
@@ -12,9 +12,12 @@
   let signIn = $state.raw<ExtensionInfo | null>(null);
   let plan = $state.raw<InstallPlan | null>(null);
 
-  const inspect = new Task(async () => {
-    plan = await call("inspectExtension", { source: source.trim() });
-  });
+  const inspect = new Task(
+    async () => {
+      plan = await call("inspectExtension", { source: source.trim() });
+    },
+    { inForm: true },
+  );
   const update = new Task(async (id: string) => {
     plan = await call("findExtensionUpdate", { id });
     if (!plan) toast(t("Already up to date"));
@@ -54,6 +57,7 @@
 >
   <form
     class="flex gap-2"
+    oninput={() => (inspect.error = null)}
     onsubmit={(event) => {
       event.preventDefault();
       void inspect.run();
@@ -70,6 +74,7 @@
       {inspect.busy ? t("Downloading…") : t("Continue")}
     </Button>
   </form>
+  <div class="mt-3 empty:hidden"><Problem text={inspect.error} /></div>
 </Section>
 <Section title={t("Installed")}>
   <Rows>
@@ -106,7 +111,17 @@
           <Button kind="ghost" onclick={() => reload.run(item.id)}>{t("Reload")}</Button>
         {/if}
         {#if item.origin !== "builtin"}
-          <Button kind="ghost" onclick={() => remove.run(item.id)}>{t("Remove")}</Button>
+          <ConfirmButton
+            kind="ghost"
+            label={t("Remove")}
+            question={t("Remove {device}?", { device: t(item.title) })}
+            consequence={
+              item.origin === "local"
+                ? t("What it brought in stays. Its directory is not touched.")
+                : t("It stops on all your devices. What it brought in stays.")
+            }
+            onconfirm={() => remove.run(item.id)}
+          />
         {/if}
         {#if item.origin !== "local"}
           <Switch

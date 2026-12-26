@@ -1,4 +1,5 @@
 import type { Client } from "@sowuu/core/ipc";
+import { t } from "@sowuu/ui";
 import type { AppEvent, AppState } from "../bridge.ts";
 import { toast } from "./toasts.svelte.ts";
 
@@ -78,22 +79,30 @@ export function live<M extends keyof Client>(
   return new Live(method, input, every);
 }
 
-/** Something the user asked for: `busy` while it runs, and a message when it fails. */
+/**
+ * Something the user asked for: `busy` while it runs, and a message when it fails. A form shows
+ * `error` beside its fields instead.
+ */
 export class Task<A extends unknown[]> {
   busy = $state(false);
+  error = $state<string | null>(null);
   readonly #run: (...args: A) => Promise<unknown>;
+  readonly #inForm: boolean;
 
-  constructor(run: (...args: A) => Promise<unknown>) {
+  constructor(run: (...args: A) => Promise<unknown>, options: { inForm?: boolean } = {}) {
     this.#run = run;
+    this.#inForm = options.inForm ?? false;
   }
 
   run = async (...args: A): Promise<void> => {
     if (this.busy) return;
     this.busy = true;
+    this.error = null;
     try {
       await this.#run(...args);
     } catch (error) {
-      toast((error as Error).message, { kind: "error" });
+      this.error = (error as Error).message;
+      if (!this.#inForm) toast(t(this.error), { kind: "error" });
     } finally {
       this.busy = false;
     }

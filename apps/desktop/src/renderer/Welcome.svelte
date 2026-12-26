@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Labeled, Logo, t, Tabs } from "@sowuu/ui";
+  import { Button, Labeled, Logo, Problem, t, Tabs } from "@sowuu/ui";
   import { untrack } from "svelte";
   import type { AppState } from "../bridge.ts";
   import { Task } from "./core.svelte.ts";
@@ -9,11 +9,13 @@
   let root = $state(untrack(() => defaults.defaultRoot));
   let name = $state(untrack(() => defaults.defaultName));
   let invite = $state("");
-  const setUp = new Task(() =>
-    window.sowuu.setUp({ root, name, ...(mode === "join" && { invite: invite.trim() }) }),
+  const setUp = new Task(
+    () => window.sowuu.setUp({ root, name, ...(mode === "join" && { invite: invite.trim() }) }),
+    { inForm: true },
   );
   const choose = async () => {
     root = (await window.sowuu.chooseDirectory()) ?? root;
+    setUp.error = null;
   };
 </script>
 
@@ -35,6 +37,7 @@
   <div class="drag flex flex-1 items-center justify-center overflow-y-auto bg-paper p-10">
     <form
       class="no-drag enter w-full max-w-sm [animation-delay:120ms]"
+      oninput={() => (setUp.error = null)}
       onsubmit={(event) => {
         event.preventDefault();
         void setUp.run();
@@ -50,7 +53,7 @@
       />
       <p class="mt-5 text-lead text-muted">
         {mode === "start"
-          ? t("Sowuu keeps it as ordinary files on this device. Any agent can read and edit them.")
+          ? t("Your tasks, notes and conversations with agents, as ordinary files on this device.")
           : t("Everything you have elsewhere arrives here, and changes flow both ways.")}
       </p>
       <div class="mt-6 space-y-5">
@@ -80,6 +83,7 @@
           <input required bind:value={name} class="field" />
         </Labeled>
       </div>
+      <div class="mt-5 empty:hidden"><Problem text={setUp.error} /></div>
       <Button kind="primary" type="submit" class="mt-7 h-9 w-full" disabled={setUp.busy}>
         {setUp.busy ? t("Setting up…") : mode === "join" ? t("Join") : t("Create")}
       </Button>

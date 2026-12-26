@@ -24,8 +24,7 @@
   }
   g,
   circle {
-    transform-box: view-box;
-    transform-origin: 50% 50%;
+    transform-origin: 50px 50px;
   }
   circle {
     fill: var(--accent-fill);

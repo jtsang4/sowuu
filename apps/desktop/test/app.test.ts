@@ -31,8 +31,12 @@ afterAll(async () => {
 });
 
 test("sets up this device and writes notes as files", async () => {
-  await page.getByLabel("Context directory").fill(demo.root("MacBook"));
+  fs.writeFileSync(join(demo.dir, "taken"), "");
+  await page.getByLabel("Context directory").fill(join(demo.dir, "taken"));
   await page.getByLabel("Name of this device").fill("MacBook");
+  await button("Create").click();
+  await page.getByRole("alert").getByText("There is a file").waitFor();
+  await page.getByLabel("Context directory").fill(demo.root("MacBook"));
   await button("Create").click();
 
   await sidebar("Everything").click();
@@ -64,12 +68,91 @@ test("shows what an agent writes, with images, and can take back a deletion", as
   await eventually(() => expect(demo.read("MacBook", `${NOTE}/index.md`)).toContain("One line"));
 });
 
+test("search opens what was found, and the page takes the focus", async () => {
+  await sidebar("Overview").click();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("one line");
+  await page.getByRole("dialog").getByRole("option", { name: "Design" }).waitFor();
+  await page.keyboard.press("Enter");
+  const title = page.getByRole("heading", { name: "Design", level: 1 });
+  await eventually(async () =>
+    expect(await title.evaluate((node) => node === document.activeElement)).toBe(true),
+  );
+});
+
+test("keeps unsaved text, and merges or asks when somebody else was faster", async () => {
+  const file = `${NOTE}/index.md`;
+  const text = page.getByLabel("Text", { exact: true });
+  const edit = async () => {
+    await button("More").click();
+    await page.getByRole("menuitem", { name: "Edit text" }).click();
+    await eventually(async () => expect(await text.inputValue()).toContain("# Design"));
+  };
+  demo.write("MacBook", file, "# Design\n\nOne line\n\nTwo\n\nThree\n");
+  await page.locator("main").getByText("Three").waitFor();
+  await edit();
+  await eventually(async () =>
+    expect(await text.evaluate((node) => node === document.activeElement)).toBe(true),
+  );
+  await text.fill("# Design\n\nOne line of mine\n\nTwo\n\nThree\n");
+  await entry("First note").click();
+  await page.locator("main").getByText("Written in the window").waitFor();
+  await entry("Design").click();
+  expect(await text.inputValue()).toContain("One line of mine");
+
+  demo.write("MacBook", file, "# Design\n\nOne line\n\nTwo\n\nThree of an agent\n");
+  await eventually(async () =>
+    expect(await demo.cli("MacBook", "history", NOTE)).toMatch(/(.*\n){2}/),
+  );
+  await button("Save").click();
+  await eventually(() =>
+    expect(demo.read("MacBook", file)).toBe(
+      "# Design\n\nOne line of mine\n\nTwo\n\nThree of an agent\n",
+    ),
+  );
+
+  await edit();
+  await text.fill("# Design\n\nMine again\n");
+  demo.write("MacBook", file, "# Design\n\nTheirs\n");
+  await eventually(async () => expect(await demo.cli("MacBook", "read", NOTE)).toContain("Theirs"));
+  await button("Save").click();
+  await page.getByText("Somebody else changed the same lines").waitFor();
+  expect(demo.read("MacBook", file)).toContain("Theirs");
+  await button("Keep theirs").click();
+  await text.waitFor({ state: "detached" });
+  expect(demo.read("MacBook", file)).toContain("Theirs");
+  expect(await demo.cli("MacBook", "history", NOTE)).toMatch(/(.*\n){4}/);
+  demo.write("MacBook", file, "# Design\n\nOne line\n");
+});
+
+test("a day of the overview opens what happened then", async () => {
+  await sidebar("Overview").click();
+  await page.getByRole("button", { name: /in the past year/ }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await page.getByRole("status").getByText("Notes").waitFor();
+  await page.keyboard.press("Enter");
+  await entry("Design").waitFor();
+  await page.getByRole("heading", { name: String(new Date().getFullYear()) }).waitFor();
+});
+
 test("the task board of an extension creates and completes tasks", async () => {
   await sidebar("Board").click();
   await page.getByLabel("Add a task").fill("Ship it");
   await page.keyboard.press("Enter");
   const column = (name: string) => page.getByRole("region", { name });
   await column("Open").getByText("Ship it").waitFor();
+  await page.getByRole("checkbox", { name: /Ship it/ }).click();
+  await column("Done").getByText("Ship it").waitFor();
+  const move = async (presses: number, to: string) => {
+    await page.getByRole("button", { name: "Move: Ship it" }).focus();
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < presses; i++) await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await column(to).getByText("Ship it").waitFor();
+  };
+  await move(1, "In progress");
+  await move(0, "Open");
   await page.getByRole("checkbox", { name: /Ship it/ }).click();
   await column("Done").getByText("Ship it").waitFor();
   const [task] = JSON.parse(await demo.cli("MacBook", "--json", "ls", "todo"));
@@ -79,9 +162,15 @@ test("the task board of an extension creates and completes tasks", async () => {
 test("connects to a server, adds a device and settles a conflict", async () => {
   const { url, token } = await demo.startServer();
   await page.getByRole("button", { name: "Only on this device" }).click();
-  await page.getByLabel("Server address").fill(url);
+  await page.getByLabel("Server address").fill("http://127.0.0.1:9");
   await page.getByLabel("Access token").fill(token);
   await button("Connect").click();
+  await page.getByRole("alert").getByText("No server answers").waitFor();
+  await page.getByLabel("Server address").fill(url);
+  await button("Connect").click();
+  await page.getByText("Your recovery code").waitFor();
+  await page.mouse.click(5, 300);
+  await page.keyboard.press("Escape");
   await button("I have saved it").click();
   await button("Add a device").click();
   const invite = await page.getByText(/^sowuu-invite-/).textContent();
@@ -97,8 +186,8 @@ test("connects to a server, adds a device and settles a conflict", async () => {
   await demo.cli("devbox", "sync");
   await page.getByRole("button", { name: "Needs attention: 1" }).click();
   await button("Compare").click();
-  await page.getByText("dev-box changed this at the same time").waitFor();
-  await button("Use the version from dev-box").click();
+  await page.getByText("Dev Box changed this at the same time").waitFor();
+  await button("Use the version from Dev Box").click();
   await eventually(() => {
     for (const device of ["MacBook", "devbox"]) {
       expect(demo.read(device, `${NOTE}/index.md`)).toContain("Line from the devbox");

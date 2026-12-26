@@ -64,16 +64,16 @@ export class CoreConnection {
   }
 
   async start(): Promise<void> {
-    if (!readConfig(home)) {
-      this.#set({
-        phase: "new",
-        defaultRoot: join(homedir(), "Context"),
-        defaultName: hostname().replace(/\.(local|lan|home)$/i, ""),
-      });
-      return;
-    }
-    this.#set({ phase: "starting" });
     try {
+      if (!readConfig(home)) {
+        this.#set({
+          phase: "new",
+          defaultRoot: join(homedir(), "Context"),
+          defaultName: hostname().replace(/\.(local|lan|home)$/i, ""),
+        });
+        return;
+      }
+      this.#set({ phase: "starting" });
       linkCommand();
       const { version } = await this.#status();
       if (app.isPackaged && version !== app.getVersion()) await this.#cli(["daemon", "restart"]);

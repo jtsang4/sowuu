@@ -36,6 +36,12 @@ const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(
 const day = format({ month: "short", day: "numeric" });
 const dayOfYear = format({ year: "numeric", month: "short", day: "numeric" });
 const clock = format({ hour: "2-digit", minute: "2-digit", hour12: false });
+const second = format({
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
 const full = format({ dateStyle: "medium", timeStyle: "short" });
 const month = format({ month: "long" });
 const monthOfYear = format({ year: "numeric", month: "long" });
@@ -49,6 +55,12 @@ export function shortDate(ms: number): string {
   const date = new Date(ms);
   if (today(date)) return clock.format(date);
   return (thisYear(date) ? day : dayOfYear).format(date);
+}
+
+/** Tells versions apart that were made within a minute. */
+export function exactTime(ms: number): string {
+  const date = new Date(ms);
+  return (today(date) ? second : full).format(date);
 }
 
 export const fullDate = (ms: number): string => full.format(ms);

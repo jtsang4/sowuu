@@ -10,9 +10,11 @@
     question: string;
     consequence: string;
     onconfirm: () => void;
+    /** On the button that does it, when `label` would not say what happens. */
+    confirm?: string;
     kind?: ButtonKind;
   }
-  const { label, question, consequence, onconfirm, kind }: Props = $props();
+  const { label, question, consequence, onconfirm, confirm = label, kind }: Props = $props();
   let asking = $state(false);
 </script>
 
@@ -29,7 +31,7 @@
           onconfirm();
         }}
       >
-        {label}
+        {confirm}
       </Button>
     </div>
   </Dialog>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ResourceSummary } from "@sowuu/sdk";
-  import { shortDate, StatusMark, t } from "@sowuu/ui";
+  import { Menu, shortDate, StatusMark, t } from "@sowuu/ui";
+  import type { MenuItem } from "@sowuu/ui";
   import { statusOf, text } from "./tasks.svelte.ts";
 
   interface Props {
@@ -10,8 +11,10 @@
     dragging: boolean;
     ondrag: (uri: string | null) => void;
     ontoggle: () => void;
+    /** Where else it can go, for those who don't drag. */
+    moves: MenuItem[];
   }
-  const { task, project, dragging, ondrag, ontoggle }: Props = $props();
+  const { task, project, dragging, ondrag, ontoggle, moves }: Props = $props();
   const status = $derived(statusOf(task));
   const done = $derived(status === "done");
   const due = $derived(text(task.meta, "due"));
@@ -52,10 +55,20 @@
       </span>
     {/if}
   </a>
+  <div class="move">
+    <Menu label="{t('Move')}: {task.title}" items={moves}>
+      <svg viewBox="0 0 16 16" width="16" fill="currentColor">
+        <circle cx="4" cy="8" r="1.1" />
+        <circle cx="8" cy="8" r="1.1" />
+        <circle cx="12" cy="8" r="1.1" />
+      </svg>
+    </Menu>
+  </div>
 </article>
 
 <style>
   article {
+    position: relative;
     display: flex;
     gap: 9px;
     margin-bottom: 6px;
@@ -70,6 +83,18 @@
     box-shadow:
       0 0 0 1px var(--line-strong),
       0 2px 6px rgb(0 0 0 / 6%);
+  }
+  .move {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    border-radius: 7px;
+    background: var(--raised);
+    opacity: 0;
+  }
+  article:hover .move,
+  .move:focus-within {
+    opacity: 1;
   }
   .dragging {
     opacity: 0.4;

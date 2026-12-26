@@ -8,8 +8,9 @@
     /** Shows a single kind. */
     only: string | null;
     nameOf: (type: string) => string;
+    onopen: (day: string) => void;
   }
-  const { days, only, nameOf }: Props = $props();
+  const { days, only, nameOf, onopen }: Props = $props();
 
   const WEEKS = 53;
   const CELL = 16;
@@ -28,11 +29,12 @@
         const date = new Date(today);
         date.setDate(today.getDate() - weekday + day - (WEEKS - 1 - week) * 7);
         if (date > today) return null;
-        const found = kinds[date.toLocaleDateString("sv")] ?? [];
+        const name = date.toLocaleDateString("sv");
+        const found = kinds[name] ?? [];
         const shown = only ? found.filter(({ type }) => type === only) : found;
         const size = shown.reduce((sum, { count: n }) => sum + n, 0);
         const most = shown.toSorted((a, b) => b.count - a.count)[0]?.type ?? "";
-        return { date, kinds: found, size, most };
+        return { date, name, kinds: found, size, most };
       }),
     );
   });
@@ -55,51 +57,79 @@
     if (!weeks[week]?.[day]) at = null;
     else if (at?.week !== week || at.day !== day) at = { week, day };
   }
+  const MOVES: Record<string, [weeks: number, days: number]> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+  function onkeydown(event: KeyboardEvent) {
+    const [week, day] = MOVES[event.key] ?? [];
+    if (week === undefined || day === undefined || !at) return;
+    event.preventDefault();
+    const next = (at.week + week) * 7 + at.day + day;
+    const place = { week: Math.floor(next / 7), day: next % 7 };
+    if (weeks[place.week]?.[place.day]) at = place;
+  }
+  /** The keyboard starts today. */
+  function onfocus(event: FocusEvent & { currentTarget: Element }) {
+    if (!event.currentTarget.matches(":focus-visible")) return;
+    at = { week: WEEKS - 1, day: (new Date().getDay() + 6) % 7 };
+  }
+  function open() {
+    if (pointed && pointed.size > 0) onopen(pointed.name);
+  }
 </script>
 
 <!-- In a narrow window the older months are cut off, so that the rest stays readable. -->
 <div class="flex justify-end overflow-x-clip">
   <div class="relative w-full min-w-170 shrink-0">
-    <svg
-      viewBox="0 0 {WIDTH} {HEIGHT}"
-      class="block w-full"
-      role="img"
+    <button
+      type="button"
+      class="block w-full outline-none"
       aria-label={t("{n} in the past year", { n: sizes.reduce((a, b) => a + b, 0) })}
       {onpointermove}
+      {onkeydown}
+      {onfocus}
+      onclick={open}
       onpointerleave={() => (at = null)}
+      onblur={() => (at = null)}
     >
-      {#each weeks as week, x (x)}
-        <g class="enter" style:animation-delay="{x * 5}ms">
-          {#if week[0] && week[0].date.getDate() <= 7 && x < WEEKS - 2}
-            <text x={x * CELL + 3} y="8" class="fill-faint text-[9.5px]">
-              {month.format(week[0].date)}
-            </text>
-          {/if}
-          {#each week as cell, y (y)}
-            {#if cell}
-              <circle
-                cx={x * CELL + CELL / 2}
-                cy={TOP + y * CELL + CELL / 2}
-                r={radius(cell.size)}
-                fill={cell.size ? kindColor(cell.most) : "var(--line-strong)"}
-              />
+      <svg viewBox="0 0 {WIDTH} {HEIGHT}" class="block w-full" aria-hidden="true">
+        {#each weeks as week, x (x)}
+          <g class="enter" style:animation-delay="{x * 5}ms">
+            {#if week[0] && week[0].date.getDate() <= 7 && x < WEEKS - 2}
+              <text x={x * CELL + 3} y="8" class="fill-faint text-[9.5px]">
+                {month.format(week[0].date)}
+              </text>
             {/if}
-          {/each}
-        </g>
-      {/each}
-      {#if at}
-        <circle
-          cx={at.week * CELL + CELL / 2}
-          cy={TOP + at.day * CELL + CELL / 2}
-          r="7.6"
-          fill="none"
-          stroke="var(--ink)"
-          stroke-width="1.2"
-        />
-      {/if}
-    </svg>
+            {#each week as cell, y (y)}
+              {#if cell}
+                <circle
+                  cx={x * CELL + CELL / 2}
+                  cy={TOP + y * CELL + CELL / 2}
+                  r={radius(cell.size)}
+                  fill={cell.size ? kindColor(cell.most) : "var(--line-strong)"}
+                />
+              {/if}
+            {/each}
+          </g>
+        {/each}
+        {#if at}
+          <circle
+            cx={at.week * CELL + CELL / 2}
+            cy={TOP + at.day * CELL + CELL / 2}
+            r="7.6"
+            fill="none"
+            stroke="var(--ink)"
+            stroke-width="1.2"
+          />
+        {/if}
+      </svg>
+    </button>
     {#if at && pointed}
       <div
+        role="status"
         class={[
           "pointer-events-none absolute z-10 min-w-40 rounded-[10px] bg-raised px-3 py-2 shadow-float",
           flipped && "-translate-x-full",

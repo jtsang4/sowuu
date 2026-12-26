@@ -116,7 +116,7 @@ type Entry = {
 } & (
   | { state: "starting" | "disabled" }
   | { state: "failed"; error: string }
-  | { state: "running"; running: Running }
+  | { state: "running"; running: Running; page?: Promise<string> }
 );
 
 const NOTHING: Contributions = { sources: [], types: [], processors: [] };
@@ -191,11 +191,18 @@ export class ExtensionManager {
     return this.#entries.get(id)?.wanted.processors ?? false;
   }
 
+  /** Compiled once for each start, however often a window asks while the device is busy. */
   async ui(id: string): Promise<string> {
     const entry = this.#entries.get(id);
     const ui = entry?.package?.manifest.ui;
     if (entry?.state !== "running" || !ui || !entry.dir) throw new Error(`"${id}" has no page`);
-    return buildUi(entry.dir, ui);
+    entry.page ??= buildUi(entry.dir, ui);
+    try {
+      return await entry.page;
+    } catch (error) {
+      entry.page = undefined;
+      throw error;
+    }
   }
 
   ownsSetting(path: string): boolean {

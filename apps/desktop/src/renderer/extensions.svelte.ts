@@ -15,7 +15,6 @@ export interface Viewer {
   mount: Mount<ViewerProps>;
 }
 interface Loaded {
-  build: string;
   pages: Page[];
   viewers: Viewer[];
 }
@@ -38,10 +37,10 @@ export const host: UiHost = {
   },
 };
 
-async function load(id: string, build: string): Promise<Loaded> {
+async function load(id: string): Promise<Loaded> {
   const code = await call("extensionUi", { id });
   const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
-  const loaded: Loaded = { build, pages: [], viewers: [] };
+  const loaded: Loaded = { pages: [], viewers: [] };
   try {
     const module = (await import(/* @vite-ignore */ url)) as { default: UiSetup };
     const context: UiContext = {
@@ -57,14 +56,16 @@ async function load(id: string, build: string): Promise<Loaded> {
 
 /** Pages and viewers of the running extensions, loaded again whenever their code changes. */
 class ExtensionUi {
-  #loaded = $state.raw(new Map<string, Loaded>());
-  readonly pages = $derived([...this.#loaded.values()].flatMap((x) => x.pages));
-  readonly viewers = $derived([...this.#loaded.values()].flatMap((x) => x.viewers));
+  #loaded = $state.raw<Loaded[]>([]);
+  readonly pages = $derived(this.#loaded.flatMap((x) => x.pages));
+  readonly viewers = $derived(this.#loaded.flatMap((x) => x.viewers));
 
   follow(): void {
     const extensions = live("listExtensions");
     const wanted = $derived((extensions.data ?? []).filter((e) => e.hasUi));
     const translated = new Set<string>();
+    /** By extension and build. A change of the status meanwhile must not start it again. */
+    const loading = new Map<string, Promise<Loaded>>();
     let turn = 0;
     $effect.pre(() => {
       for (const { id, build, translations } of extensions.data ?? []) {
@@ -76,22 +77,22 @@ class ExtensionUi {
     });
     $effect(() => {
       const mine = ++turn;
-      const before = this.#loaded;
-      const jobs = wanted.map(async ({ id, title, build }) => {
-        const present = before.get(id);
-        if (present?.build === build) return [id, present] as const;
-        try {
-          return [id, await load(id, build)] as const;
-        } catch (error) {
-          toast(`${t(title)}: ${(error as Error).message}`, { kind: "error" });
-          const nothing: Loaded = { build, pages: [], viewers: [] };
-          return [id, nothing] as const;
+      const keys = wanted.map(({ id, title, build }) => {
+        const key = `${id}|${build}`;
+        if (!loading.has(key)) {
+          const job = load(id).catch((error: unknown): Loaded => {
+            toast(`${t(title)}: ${(error as Error).message}`, { kind: "error" });
+            return { pages: [], viewers: [] };
+          });
+          loading.set(key, job);
         }
+        return key;
       });
-      void Promise.all(jobs).then((entries) => {
+      for (const key of loading.keys()) if (!keys.includes(key)) loading.delete(key);
+      void Promise.all(loading.values()).then((loaded) => {
         const same =
-          entries.length === before.size && entries.every(([k, v]) => before.get(k) === v);
-        if (mine === turn && !same) this.#loaded = new Map(entries);
+          loaded.length === this.#loaded.length && loaded.every((x, i) => x === this.#loaded[i]);
+        if (mine === turn && !same) this.#loaded = loaded;
       });
     });
   }

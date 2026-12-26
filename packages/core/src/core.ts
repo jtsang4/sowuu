@@ -7,6 +7,7 @@ import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
 import { PROBLEMS } from "./messages.ts";
 import type { Revision } from "./model.ts";
+import { mergeDocument } from "./merge.ts";
 import { INDEX, isSpaceName, isSystemPath, isWithin, pathOf, uriOf } from "./names.ts";
 import { Actions } from "./extensions/actions.ts";
 import { Processors } from "./extensions/processors.ts";
@@ -244,8 +245,12 @@ export class Core {
 
   // Resources
 
-  list({ prefix = "", limit = 200 }: { prefix?: string; limit?: number }) {
-    return this.store.list(prefix, { limit });
+  /** `day` is a local date, such as `2027-01-31`. */
+  list({ prefix = "", limit = 200, day }: { prefix?: string; limit?: number; day?: string }) {
+    if (!day) return this.store.list(prefix, { limit });
+    const [from, to] = [new Date(`${day}T00:00`), new Date(`${day}T00:00`)];
+    to.setDate(to.getDate() + 1);
+    return this.store.list(prefix, { limit, between: [from.getTime(), to.getTime()] });
   }
 
   groups() {
@@ -272,6 +277,7 @@ export class Core {
       conflicts: head.conflicts.map((c) => ({
         id: c.id,
         device: c.device,
+        time: this.store.revision(c.id)?.time ?? null,
         dir: join(resource.dir, "conflicts", copyName(c)),
         files: c.files.map((f) => f.path),
       })),
@@ -310,14 +316,19 @@ export class Core {
     this.store.restore(contentPath(uri), revision, actor ?? null);
   }
 
-  /** Creates or replaces files of a resource the user writes. Other files stay as they are. */
+  /**
+   * Creates or replaces files of a resource the user writes. Other files stay as they are. With
+   * `base`, the revision the text was written on, changes made since then are kept or refused.
+   */
   write({
     uri,
     files,
+    base,
     actor,
   }: {
     uri: string;
     files: Record<string, FileContent>;
+    base?: string;
     actor?: string;
   }) {
     const path = contentPath(uri);
@@ -330,7 +341,15 @@ export class Core {
       );
     }
     const current = Object.fromEntries((head?.files ?? []).map((f) => [f.path, f]));
-    const revision = this.store.put(path, { ...current, ...files }, { actor: actor ?? null });
+    const written = { ...files };
+    const mine = files[INDEX];
+    if (base && typeof mine === "string" && head && !head.deleted && head.id !== base) {
+      const [from, theirs] = [base, head.id].map((id) => this.readRevision({ uri, revision: id }));
+      const merged = from == null || theirs == null ? null : mergeDocument(from, mine, theirs);
+      if (merged === null) throw new Error("It changed meanwhile, in the same lines");
+      written[INDEX] = merged;
+    }
+    const revision = this.store.put(path, { ...current, ...written }, { actor: actor ?? null });
     return { uri: uriOf(path), revision: revision.id };
   }
 
