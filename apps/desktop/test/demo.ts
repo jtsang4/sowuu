@@ -78,7 +78,10 @@ export class Demo {
       env: this.#env(device),
       colorScheme: options.dark ? "dark" : "light",
     });
-    this.#cleanups.push(() => app.close().catch(() => {}));
+    // On Windows the background process inherits the output of the app. Playwright waits for that to
+    // end, and the background process outlives the app on purpose.
+    const exited = new Promise((resolve) => app.process().once("exit", resolve));
+    this.#cleanups.push(() => Promise.race([exited, app.close().catch(() => {})]));
     return { app, page: await app.firstWindow() };
   }
 
