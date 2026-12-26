@@ -7,7 +7,7 @@ Personal context for any AI agent: plain files on your disk, with history, synce
 - Sync is optional, runs through your own server, and is end-to-end encrypted.
 - Machines without a screen take part like any other device.
 
-Early development. [docs/design.md](docs/design.md) describes the design and current state (in Chinese).
+Early development. [docs/design.md](docs/design.md) describes the design and current state.
 
 ## Try it
 
@@ -34,24 +34,95 @@ Agents work with the files in `~/Context` directly. Those that cannot reach the 
 claude mcp add --scope user sowuu -- sowuu mcp
 ```
 
-## Extensions
+## What it is
 
-Everything that brings content in, or gives it behaviour, is an extension. Two come with Sowuu:
-conversations with coding agents, and projects with tasks.
+Sowuu keeps what you and your agents need to remember: agent sessions, tasks, notes, and anything
+that an extension brings in. It is Markdown with attachments in one directory, `~/Context`, so you
+can read it without Sowuu.
+
+## How it works
+
+- Each piece of content is a directory with an `index.md` and a fixed address, such as
+  `sowuu://personal/todo/k3f9x2`.
+- A background process saves every change as a version that you can restore.
+- If you connect a server, the process encrypts each change and sends it to your other devices. The
+  server cannot read the content or its names.
+- When two devices change the same lines, both versions stay until you or an agent merges them.
+- Extensions pull content from other places and add types, actions, and pages. Sessions of Claude Code
+  and Codex, projects, and tasks come with Sowuu.
+
+[docs/design.md](docs/design.md) has the guarantees, the reasons, and the limits.
+
+## Use from agents
+
+**Files.** Tell the agent about `~/Context`. Its `README.md` explains the layout. Each type has
+a `LIST.md`, and a text search finds the rest. An agent can edit and create files directly.
+
+**MCP.** Agents that cannot reach the directory use five tools: `overview`, `search`, `read`, `write`,
+and `act`. For Claude Code:
 
 ```sh
-sowuu sub sources                           # what can be pulled
-sowuu sub add agent-sessions/codex          # on all your devices, each its own sessions
+claude mcp add --scope user sowuu -- sowuu mcp
+```
+
+**Command line.** Every command prints JSON with `--json`.
+
+```sh
+sowuu search login timeout
+sowuu read sowuu://personal/todo/k3f9x2
+sowuu types                                 # what can be created and done
 sowuu act todo create title="Fix the login"
 sowuu act sowuu://personal/todo/k3f9x2 claim
 ```
 
-Install more from npm (with the registries and tokens in your `.npmrc`), from Git, or from a directory:
+Use an action to claim a task. When devices are connected, only one agent gets it.
+
+## Extensions
 
 ```sh
-sowuu ext add @me/sowuu-crm
+sowuu sub add agent-sessions/codex          # keep your Codex sessions, on each of your devices
+sowuu ext add @me/sowuu-crm                 # npm, with the registries in your .npmrc
 sowuu ext add "git:git@github.com:me/extensions.git:packages/telegram#v0.3.0"
-sowuu ext add ./my-extension
+sowuu ext add ./my-extension                # a directory, on this device only
 ```
 
-An extension runs with your user's rights on each of your devices. Install only what you trust.
+An extension runs with all rights of your user, on each of your devices. Install only what you trust.
+
+[docs/extensions.md](docs/extensions.md) shows how to write and publish one.
+
+## What is not finished
+
+Sowuu is in early development. Formats and commands can still change, so keep a backup.
+
+- `@sowuu/sdk` is not on npm. Extensions work without it, but editors need it for types.
+- There are no spaces for teams. One person and their devices share one space.
+- Removing a device stops its access but does not change the encryption keys.
+- Old versions do not sync. A new device receives only the present version of each resource.
+- There is no cleanup of old versions, no export, and no list of deleted resources.
+- MCP works only on a device that runs Sowuu, not over the network.
+- On Windows, `sowuu service install` does not work.
+
+## Develop
+
+Needs Node.js 24.15 or newer and pnpm 10.
+
+```sh
+pnpm install
+pnpm check    # format, lint, types
+pnpm build    # the command line program, then the desktop app
+pnpm test     # builds first, and includes a simulation of several devices
+```
+
+| Directory         | Content                                                               |
+| ----------------- | --------------------------------------------------------------------- |
+| `packages/core`   | Files, history, conflicts, encryption, sync, and running extensions   |
+| `packages/server` | The sync server                                                       |
+| `packages/cli`    | The `sowuu` command, with the background process and MCP              |
+| `packages/sdk`    | The contract for extensions                                           |
+| `packages/ui`     | Design system and components, [explained here](docs/design-system.md) |
+| `apps/desktop`    | The desktop app                                                       |
+| `extensions`      | Extensions that come with Sowuu                                       |
+| `examples`        | Examples from the extension guide                                     |
+
+Tests use temporary directories. To try a build without touching your own context, set `SOWUU_HOME`
+to a new directory and run `sowuu init --root <another new directory>`.

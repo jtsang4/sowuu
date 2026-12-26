@@ -1,0 +1,21 @@
+{
+  "name": "json-feed",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@sowuu/sdk": "workspace:*"
+  },
+  "sowuu": {
+    "title": "JSON feeds",
+    "description": "Keeps the articles of websites that publish a JSON feed.",
+    "api": 1,
+    "backend": "index.ts",
+    "owns": [
+      "feed"
+    ]
+  }
+}

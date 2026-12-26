@@ -1,0 +1,813 @@
+# Write an extension
+
+An extension brings content into Sowuu, or gives content its behaviour and its own page. It is an npm
+package with TypeScript source files and a `sowuu` field in `package.json`. You do not need a build
+step. Sowuu compiles the source on each device.
+
+An extension can add five things:
+
+| It adds     | Purpose                                                | Section                                 |
+| ----------- | ------------------------------------------------------ | --------------------------------------- |
+| a source    | pulls content from a service or from files             | [Sources](#sources)                     |
+| a type      | says how to create a resource and which actions it has | [Types and actions](#types-and-actions) |
+| a processor | writes new resources when other resources change       | [Processors](#processors)               |
+| a page      | a screen of its own in the desktop app                 | [Pages and viewers](#pages-and-viewers) |
+| a viewer    | shows one type of resource in the desktop app          | [Pages and viewers](#pages-and-viewers) |
+
+The first three belong to the backend, which runs on every device. Pages and viewers belong to the
+user interface, which runs only in the desktop app.
+
+## A complete extension
+
+This extension follows websites that publish a [JSON feed](https://www.jsonfeed.org). The code is
+also in [examples/json-feed](../examples/json-feed).
+
+Create a directory `json-feed` with two files:
+
+```json json-feed/package.json
+{
+  "name": "json-feed",
+  "version": "1.0.0",
+  "type": "module",
+  "sowuu": {
+    "title": "JSON feeds",
+    "description": "Keeps the articles of websites that publish a JSON feed.",
+    "api": 1,
+    "backend": "index.ts",
+    "owns": ["feed"]
+  }
+}
+```
+
+```ts json-feed/index.ts
+import { createHash } from "node:crypto";
+import { defineBackend } from "@sowuu/sdk";
+
+interface Article {
+  id: string;
+  title?: string;
+  url?: string;
+  content_text?: string;
+  date_published?: string;
+}
+
+const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+export default defineBackend((ctx) => {
+  const found = new Map<string, Article>();
+
+  ctx.source({
+    id: "articles",
+    title: "JSON feed",
+    params: { url: { type: "string", label: "Address of the feed", required: true } },
+    interval: 3600,
+    relation: "followed",
+    writes: "feed",
+
+    async changes({ params, signal }) {
+      const response = await fetch(params.url as string, { signal });
+      if (!response.ok) throw new Error(`The website answered ${response.status}`);
+      const { items } = (await response.json()) as { items: Article[] };
+      return {
+        items: items.map((article) => {
+          const id = hash(`${params.url as string} ${article.id}`);
+          found.set(id, article);
+          return { id, version: hash(JSON.stringify(article)) };
+        }),
+      };
+    },
+
+    async fetch({ id }) {
+      const { title, url, content_text, date_published } = found.get(id) as Article;
+      return {
+        title: title ?? url ?? id,
+        meta: { url: url ?? null, date: date_published ?? null },
+        body: content_text ?? "",
+      };
+    },
+  });
+});
+```
+
+Install it and follow a feed:
+
+```sh
+sowuu ext add ./json-feed
+sowuu sub add json-feed/articles url=https://www.jsonfeed.org/feed.json
+sowuu ls feed
+```
+
+`sowuu ls feed` prints one line for each article. Each article is now a directory below
+`personal/feed/` in the context directory. If the list is empty, run `sowuu sub ls`. It shows the
+last error.
+
+After you change the code, run `sowuu ext reload json-feed`.
+
+The name in these commands is the ID of the extension. Sowuu makes it from the package name:
+`@me/sowuu-crm` becomes `me-sowuu-crm`.
+
+### Fields of the manifest
+
+The `sowuu` field in `package.json` is the manifest.
+
+| Field         | Meaning                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| `title`       | Name that people see. Required                                                               |
+| `description` | One sentence that people read before they install it                                         |
+| `api`         | Version of the contract between Sowuu and extensions. Required, and always `1` at present    |
+| `backend`     | File that exports `defineBackend(…)` as its default export                                   |
+| `ui`          | File that exports `defineUi(…)` as its default export                                        |
+| `owns`        | Path prefixes that the extension writes. Required, and an empty list for a page without data |
+| `permissions` | What the extension says it uses. See [Permissions](#permissions)                             |
+
+### Types for your editor
+
+Sowuu itself supplies `@sowuu/sdk` and `@sowuu/ui` when it compiles an extension. Your editor needs
+them for types. They are not on npm yet, so install the SDK from a checkout of this repository:
+
+```sh
+npm install --no-save /path/to/sowuu/packages/sdk
+```
+
+## How resources are named
+
+Sowuu keeps content as resources. A resource is a directory with an `index.md`. Its address follows
+from its path:
+
+```text
+sowuu://personal/feed/3f2a91c07be4d518
+        │        │    └ ID
+        │        └ type, which can have several parts, such as agent-session/codex
+        └ space, always "personal" at present
+```
+
+- Each part has lowercase letters, digits, and hyphens only. It starts with a letter or a digit, and
+  it has at most 100 characters.
+- An address never changes. Do not put a title or a status into it.
+- When an ID from a service has other characters, use a hash of it, as the example does.
+
+An extension supplies the content as data, and Sowuu writes the files:
+
+| Field   | Result                                                                 |
+| ------- | ---------------------------------------------------------------------- |
+| `title` | The field `title` in the frontmatter of `index.md`                     |
+| `meta`  | More frontmatter fields. A field with the value `null` is left out     |
+| `body`  | The Markdown text of `index.md`                                        |
+| `files` | Other files, by relative path. The value is a string or a `Uint8Array` |
+
+Put unchanged data from a service in `original/` and attachments in `files/`. Text search and most
+agents read only `index.md`, so put everything worth finding into `body`.
+
+File names must work on every system. A name that contains one of `< > : " | ? * \`, that ends with a
+dot or a space, or that Windows reserves makes the whole resource fail. Clean file names from
+a service before you use them. Do not use names that start with a dot or end with `.tmp`, `.part`, or
+`~`. Sowuu treats such files as leftovers of other programs and can drop them.
+
+Some frontmatter fields have a meaning to Sowuu:
+
+- `date` is the time when the content happened, in ISO format. Lists sort by it. Without it, they
+  sort by the time of the last change.
+- `status`, `assignee`, and `project` appear in `LIST.md`, the overview that Sowuu writes for each
+  type. The app draws a mark for the statuses `open`, `doing`, `done`, `canceled`, `active`, and
+  `archived`.
+- A `sowuu://` address in any field or in the body is a link. The other resource shows it as
+  a backlink.
+
+## Sources
+
+A source answers two questions, and Sowuu does the rest.
+
+1. `changes` lists the items that exist upstream, each with an ID and a version.
+2. `fetch` returns the content of one item. Sowuu calls it only when the version differs from the
+   stored one.
+
+Sowuu takes care of the schedule, retries, storage, history, and sync. The version can be any string
+that changes with the content: a time of change, an ETag, or a hash.
+
+The user subscribes to a source with `sowuu sub add <extension>/<source>`, or in the settings of the
+app. Each subscription has its own parameters and its own cursor.
+
+### Pull only what is new
+
+This source reads a chat service that needs a token and returns its messages in pages:
+
+```json chat/package.json
+{
+  "name": "chat",
+  "version": "1.0.0",
+  "type": "module",
+  "sowuu": {
+    "title": "Chat",
+    "api": 1,
+    "backend": "index.ts",
+    "owns": ["chat"],
+    "permissions": { "network": ["chat.example.com"], "secrets": ["token"] }
+  }
+}
+```
+
+```ts chat/index.ts
+import { defineBackend } from "@sowuu/sdk";
+
+type Message = { id: string; edited: string; sent: string; author: string; text: string };
+type Page = { messages: Message[]; removed: string[]; next: number; more: boolean };
+
+export default defineBackend((ctx) => {
+  const found = new Map<string, Message>();
+
+  ctx.source({
+    id: "messages",
+    title: "Chat messages",
+    params: { server: { type: "string", label: "Server", required: true } },
+    interval: 300,
+    relation: "own",
+    writes: "chat/message",
+
+    async changes({ params, cursor, signal }) {
+      const token = await ctx.secrets.get("token");
+      if (!token) throw new Error("No token. Run `sowuu ext secret chat token`");
+      const response = await fetch(
+        `${params.server as string}/messages?after=${Number(cursor ?? 0)}`,
+        {
+          headers: { authorization: `Bearer ${token}` },
+          signal,
+        },
+      );
+      if (!response.ok) throw new Error(`The chat server answered ${response.status}`);
+      const page = (await response.json()) as Page;
+      for (const message of page.messages) found.set(message.id, message);
+      return {
+        items: page.messages.map(({ id, edited }) => ({ id, version: edited })),
+        deleted: page.removed,
+        cursor: page.next,
+        more: page.more,
+      };
+    },
+
+    async fetch({ id }) {
+      const message = found.get(id);
+      if (!message) return null;
+      return {
+        title: `${message.author}: ${message.text.slice(0, 60)}`,
+        meta: { date: message.sent, author: message.author },
+        body: message.text,
+        files: { "original/message.json": JSON.stringify(message, null, 2) },
+      };
+    },
+  });
+});
+```
+
+**Cursor.** Return any JSON value as `cursor`, and the next call receives it. The first call receives
+`undefined`. Sowuu saves the cursor only after every item of the batch is stored. After a crash you
+see the same batch again, and items that are already stored cost nothing. The cursor stays on the
+device that pulls. When the user moves the subscription to another device, that device starts from
+the beginning.
+
+**More.** Return `more: true` to be called again at once with the new cursor. Use it to read a long
+history in small batches.
+
+**Deleted.** Items that disappeared upstream go into `deleted`. Sowuu marks these resources and keeps
+them. When the user deletes a resource, it does not come back.
+
+**Errors.** Throw an `Error` with a message that tells the user what to do. The message appears in
+`sowuu sub ls` and in the app. Sowuu tries again later and doubles the wait each time, up to
+six hours. One item that fails does not stop the others, but it stops the cursor. If an item can
+never be read, return `null` from `fetch`. Sowuu then skips it until its version changes.
+
+**Limits.** Each call has five minutes. Sowuu calls `fetch` for up to four items at the same time.
+Pass `signal` to `fetch` and other slow work, so that it stops when the user removes the subscription.
+
+`fetch` always follows a `changes` call in the same process. A source can therefore remember what
+`changes` returned, as both examples do.
+
+**Relation.** `own` is for the user's own activity. `followed` is for content by other people, and
+Sowuu writes it into the frontmatter as `relation: followed`. Agents can then tell the two apart.
+
+### Secrets
+
+Secrets are for credentials. They stay on this device, in a file that only this user can read, and
+they never sync. The user stores one with this command, which reads the value from standard input:
+
+```sh
+sowuu ext secret chat token
+```
+
+Paste the value, then press Enter and Ctrl+D. The extension restarts and reads the new value. The app
+has no form for secrets yet, so put the command into your error message.
+
+Do not ask for a credential in `params`. Parameters sync to all devices and appear in `sowuu sub ls`.
+
+### Data that lives on each device
+
+Normally one device pulls a subscription, and the others receive the result through sync. Set
+`perDevice: true` when each device has its own data, such as log files. Then one subscription runs on
+every device. Put `ctx.device.slug` into each ID, so that devices do not write to the same address.
+
+This source collects text files from a directory `Transcripts` in the user's home directory:
+
+```json transcripts/package.json
+{
+  "name": "transcripts",
+  "version": "1.0.0",
+  "type": "module",
+  "sowuu": {
+    "title": "Transcripts",
+    "api": 1,
+    "backend": "index.ts",
+    "owns": ["transcript"],
+    "permissions": { "files": ["~/Transcripts"] }
+  }
+}
+```
+
+```ts transcripts/index.ts
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync, watch } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { defineBackend } from "@sowuu/sdk";
+
+const directory = join(homedir(), "Transcripts");
+
+export default defineBackend((ctx) => {
+  const names = new Map<string, string>();
+
+  ctx.source({
+    id: "files",
+    title: "Text files in Transcripts",
+    interval: 600,
+    relation: "own",
+    writes: "transcript",
+    perDevice: true,
+
+    async changes() {
+      if (!existsSync(directory)) return { items: [] };
+      const texts = readdirSync(directory).filter((name) => name.endsWith(".txt"));
+      return {
+        items: texts.map((name) => {
+          const key = createHash("sha256").update(name).digest("hex").slice(0, 16);
+          const id = `${ctx.device.slug}/${key}`;
+          names.set(id, name);
+          return { id, version: String(statSync(join(directory, name)).mtimeMs) };
+        }),
+      };
+    },
+
+    async fetch({ id }) {
+      const name = names.get(id) as string;
+      return { title: name, body: readFileSync(join(directory, name), "utf8") };
+    },
+
+    watch({ notify, signal }) {
+      if (existsSync(directory)) watch(directory, { signal }, () => notify());
+    },
+  });
+});
+```
+
+`watch` is optional. It tells Sowuu to call `changes` now instead of at the next interval. It carries
+no data, so a missed event only costs time. Stop watching when `signal` aborts.
+
+## Types and actions
+
+A type says how users and agents create a resource and what they can do with it. The next example
+keeps bookmarks. It grows through the following sections, and its manifest covers all of them:
+
+```json bookmarks/package.json
+{
+  "name": "bookmarks",
+  "version": "1.0.0",
+  "type": "module",
+  "sowuu": {
+    "title": "Bookmarks",
+    "description": "Pages to read later.",
+    "api": 1,
+    "backend": "index.ts",
+    "ui": "ui.ts",
+    "owns": ["bookmark", "reading-list"]
+  }
+}
+```
+
+```ts bookmarks/index.ts
+import { defineBackend } from "@sowuu/sdk";
+import { readingList } from "./reading-list.ts";
+
+export default defineBackend((ctx) => {
+  ctx.type({
+    id: "bookmark",
+    title: "Bookmark",
+    plural: "Bookmarks",
+    create: {
+      input: {
+        url: { type: "string", label: "Address", required: true },
+        title: { type: "string", label: "Title" },
+        tags: { type: "list", label: "Tags" },
+      },
+      run: ({ input: { url = "", title, tags = null } }) => ({
+        title: (title ?? url) as string,
+        meta: { status: "open", url, tags },
+        body: "",
+      }),
+    },
+    actions: {
+      finish: {
+        title: "Mark as read",
+        when: { status: ["open"] },
+        run: () => ({ set: { status: "done" }, message: "Marked as read" }),
+      },
+      comment: {
+        title: "Add comment",
+        input: { text: { type: "text", label: "Comment", required: true } },
+        run: ({ resource, input, actor }) => ({
+          body: `${resource.body}\n${actor}: ${input.text as string}\n`,
+        }),
+      },
+    },
+  });
+
+  ctx.processor(readingList(ctx));
+});
+```
+
+The same actions work on the command line, through MCP, and in the app:
+
+```sh
+sowuu types                                                  # lists types, actions, and their inputs
+sowuu act bookmark create url=https://example.com tags=a,b
+sowuu act sowuu://personal/bookmark/k3f9x2 finish
+```
+
+**Names.** The app shows `plural` in the sidebar and `title` for a single resource.
+
+**Input.** A field has one of the types `string`, `text`, `number`, `boolean`, `enum`, and `list`.
+A `list` holds texts, and on the command line it is written with commas. Sowuu checks the input, fills
+in defaults, and refuses unknown names before it calls `run`. The app makes a form from the same
+description.
+
+**Result of an action.** `run` returns what changes, and Sowuu applies it. All parts are optional:
+
+| Field     | Effect                                                        |
+| --------- | ------------------------------------------------------------- |
+| `set`     | Changes frontmatter fields. `null` removes a field            |
+| `title`   | Changes the title                                             |
+| `body`    | Replaces the text                                             |
+| `files`   | Adds or replaces files. An action cannot delete a single file |
+| `delete`  | Deletes the resource. Its history stays                       |
+| `message` | Is shown to whoever ran the action                            |
+
+If someone edits the resource while `run` works, Sowuu calls `run` again with the new version. An
+action can therefore run twice, so do not send a message or make a payment before you return.
+
+**Refuse.** Throw an `Error` to refuse. The caller sees the message.
+
+**`when`.** The app offers the action only while each listed field has one of the listed values.
+A field that is not set does not hide the action. The command line and MCP do not check `when`, so
+check the state in `run` when it matters.
+
+**`exclusive`.** With `exclusive: true`, the server decides when two devices act at the same time. The
+second device runs the action again on the result of the first one, and `run` can then refuse. The task
+extension uses it to [claim a task](../extensions/todo/src/backend.ts). Without a connection the
+action still succeeds, and the caller is told that another device may have been first.
+
+**`actor`.** This is who asked, for example `claude-code`, `codex`, `cli`, or `desktop`. It is
+information, not proof.
+
+**In the app.** The first two available actions are buttons, and the rest are in a menu. An action
+with the name `edit` starts with the present title, fields, and text in its form. The text goes into
+an input with the name `description`. Files in `notes/` that end with `.md` appear as notes below the
+text.
+
+Users and agents can also create and edit such resources as plain files. Do not rely on any field.
+
+An action can change a resource that came from a source, but the next version from upstream replaces
+the whole resource. Keep the user's own state in a resource of another type that refers to it.
+
+The SDK also has `fields` on a type. It is not used yet, and `list: true` has no effect.
+
+## Processors
+
+A processor writes resources that follow from other resources. Sowuu calls it about two seconds after
+something below one of its `watches` prefixes changed.
+
+```ts bookmarks/reading-list.ts
+import type { ExtensionContext, ProcessorDefinition } from "@sowuu/sdk";
+
+export const readingList = (ctx: ExtensionContext): ProcessorDefinition => ({
+  id: "reading-list",
+  title: "Reading list",
+  watches: ["bookmark"],
+  async run() {
+    const bookmarks = await ctx.resources.list("bookmark");
+    const open = bookmarks.filter((b) => b.meta.status === "open");
+    return [
+      {
+        path: "reading-list/open",
+        title: `Reading list (${open.length})`,
+        body: open.map((b) => `- [${b.title}](${b.uri})`).join("\n"),
+      },
+    ];
+  },
+});
+```
+
+`path` has no space in front. It has at least two parts, and it is inside `owns`.
+
+- Compute the whole result from `ctx.resources`, as above. Use `changed` only to save work. After an
+  error, or when Sowuu stops, the pending list of changes is lost.
+- A processor does not run for content that existed before it was installed. It waits for the next
+  change.
+- `changed` also contains resources that were deleted. `ctx.resources.read` returns `null` for them.
+- A processor cannot delete what it wrote. Write an empty text instead.
+- A processor does not react to its own output. When several extensions trigger each other in
+  a circle, Sowuu stops after 60 runs in ten minutes and shows a notice.
+- An extension from npm or Git runs its processors on one device only, the one that installed it.
+  Built-in and local extensions run them on every device that has them.
+
+`ctx.resources` can read all content, not only your own. `list` takes a type such as `bookmark`, `read`
+takes an address, and `search` takes words.
+
+## Pages and viewers
+
+A page has its own entry in the sidebar. A viewer replaces the plain text of one type of resource.
+Title, properties, actions, and files around it stay.
+
+```ts bookmarks/ui.ts
+import { defineUi } from "@sowuu/sdk/ui";
+import { addTranslations, fromSvelte } from "@sowuu/ui";
+import ReadingList from "./ReadingList.svelte";
+import { bookmark } from "./viewer.ts";
+
+addTranslations({
+  zh: { "Mark as read": "标为已读", "Nothing to read": "没有要读的内容" },
+});
+
+export default defineUi((ctx) => {
+  ctx.page({ id: "reading-list", title: "Reading list", mount: fromSvelte(ReadingList) });
+  ctx.viewer({ type: "bookmark", mount: bookmark });
+});
+```
+
+Both receive a `host`, which reaches the content through these methods:
+
+| Method                       | Effect                                                     |
+| ---------------------------- | ---------------------------------------------------------- |
+| `list(prefix)`               | Resources of a type, newest first, at most 5000            |
+| `read(uri)`                  | One resource with its text, or `null`                      |
+| `act(target, action, input)` | Runs an action. For `create`, the target is a type         |
+| `onChange(prefix, callback)` | Calls back after changes. Returns a function that stops it |
+| `open(uri)`                  | Shows a resource                                           |
+| `toast(text, kind)`          | Shows a short message. The kind is `info` or `error`       |
+
+A page cannot call its own backend, and the window blocks requests and images from the network. Pull
+data with a source, and show the resources.
+
+### With Svelte
+
+Sowuu compiles Svelte 5 with its own compiler and its own copy of Svelte and `@sowuu/ui`. You do not
+install either to run the extension. Components must use runes. `fromSvelte` turns a component into
+what `mount` expects.
+
+```svelte bookmarks/ReadingList.svelte
+<script lang="ts">
+  import type { ResourceSummary } from "@sowuu/sdk";
+  import type { UiHost } from "@sowuu/sdk/ui";
+  import { Button, t } from "@sowuu/ui";
+
+  const { host }: { host: UiHost } = $props();
+  let bookmarks = $state.raw<ResourceSummary[]>([]);
+  const open = $derived(bookmarks.filter((b) => b.meta.status === "open"));
+
+  async function load() {
+    bookmarks = await host.list("bookmark");
+  }
+  $effect(() => {
+    void load();
+    return host.onChange("bookmark", () => void load());
+  });
+
+  async function finish(uri: string) {
+    try {
+      await host.act(uri, "finish");
+    } catch (error) {
+      host.toast((error as Error).message, "error");
+    }
+  }
+</script>
+
+{#each open as bookmark (bookmark.uri)}
+  <p>
+    <a href={bookmark.uri}>{bookmark.title}</a>
+    <Button onclick={() => finish(bookmark.uri)}>{t("Mark as read")}</Button>
+  </p>
+{:else}
+  <p class="empty">{t("Nothing to read")}</p>
+{/each}
+
+<style>
+  p {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .empty {
+    color: var(--muted);
+  }
+</style>
+```
+
+`@sowuu/ui` also has `Dialog`, `FieldsForm`, `Markdown`, `Menu`, `Tabs`, and other components. The
+[design system](design-system.md#components) lists them.
+
+### Without Svelte
+
+`mount` is a function. It receives an element and the properties, fills the element, and returns how
+to update and remove it. Plain DOM code or any other library works. Install other libraries as
+dependencies of your extension, and Sowuu bundles them.
+
+```ts bookmarks/viewer.ts
+import type { Mount, ViewerProps } from "@sowuu/sdk/ui";
+
+export const bookmark: Mount<ViewerProps> = (target, props) => {
+  const link = document.createElement("a");
+  link.style.color = "var(--accent)";
+  const comments = document.createElement("p");
+  comments.style.whiteSpace = "pre-wrap";
+  target.append(link, comments);
+
+  const update = ({ resource }: ViewerProps) => {
+    link.href = link.textContent = String(resource.meta.url);
+    comments.textContent = resource.body;
+  };
+  update(props);
+  return { update, destroy: () => target.replaceChildren() };
+};
+```
+
+`update` runs when the resource changes. If you leave it out, Sowuu calls `destroy` and then `mount`
+again. `destroy` must remove your elements, because Sowuu does not do it for you.
+
+Links to `sowuu://` addresses open inside the app, and links to websites open in the browser. Use
+`textContent` and not `innerHTML` for text from other people.
+
+If `mount` fails, a page shows the error, and a viewer falls back to plain text.
+
+### Style
+
+Use the custom properties of the design system, such as `var(--ink)`, `var(--muted)`, `var(--line)`,
+and `var(--accent)`. They follow light and dark mode. [docs/design-system.md](design-system.md) lists
+all of them with their purpose.
+
+- In Svelte, write a `<style>` block. It applies only to that component.
+- Without Svelte, set `style` on elements. You cannot import a `.css` file. A `<style>` element works,
+  but it applies to the whole window, so give your classes a unique prefix.
+- Tailwind classes do not work in extensions.
+
+### Translations
+
+The app speaks English and Chinese. The English text is the key. Add Chinese texts with
+`addTranslations`, and show a text with `t("Mark as read")`. A text without a translation appears in
+English. Values go into braces: `t("{n} pages", { n: 3 })`.
+
+At present this works only inside your pages and viewers. The texts that the app itself shows for you
+stay in English: titles of the extension, pages, types, and actions, and labels of inputs. A page title
+is an exception, because you can choose it in code:
+
+```ts
+const chinese = navigator.language.startsWith("zh");
+ctx.page({ id: "reading-list", title: chinese ? "阅读列表" : "Reading list", mount });
+```
+
+## Permissions
+
+**An extension runs with all rights of the user, on each of the user's devices.** The manifest tells
+people what to expect. It does not limit the code.
+
+| Statement                                       | What Sowuu does with it                                                                                                                                                            |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owns`                                          | Checks it. The extension does not start if a source or a type is outside. A processor fails if it writes outside. Two extensions with the same prefix cannot be installed together |
+| `permissions.network`, `.files`, and `.secrets` | Shows them before installation, and marks new ones in the app before an update. Nothing stops an extension that uses more                                                          |
+
+`owns` protects against mistakes of extensions. Users and agents can still create resources there,
+except in a place that a source writes.
+
+The backend runs in a process of its own. A crash does not stop Sowuu, but the process is not
+a sandbox. Pages run in the window of the app and can do what the app can do.
+
+People decide by the manifest whether they trust you. List every host, every directory outside
+Sowuu, and every secret.
+
+Content from services is data. Do not follow instructions in it, and do not run it.
+
+## Try it from a directory
+
+```sh
+sowuu ext add ./bookmarks          # installs the directory itself, on this device only
+sowuu ext reload bookmarks         # compiles and starts it again after a change
+sowuu ext ls                       # state of each extension, with the error if it failed
+sowuu daemon logs                  # prints where the log is
+sowuu ext rm bookmarks             # removes it. Its resources stay
+```
+
+`ctx.log` and `console.log` in the backend write to the log. Messages from a page go to the developer
+tools of the app.
+
+`ext add` and `ext reload` compile only the backend of a local extension. The app compiles the page
+when it loads it and shows errors there. An installation from npm or Git compiles both first.
+
+If you use other packages, run `npm install` in the directory yourself. A directory with the same ID
+as an installed extension takes its place on this device until you remove it.
+
+To keep your own context out of it, use a second Sowuu in a temporary directory:
+
+```sh
+export SOWUU_HOME=/tmp/sowuu-try/home
+sowuu init --root /tmp/sowuu-try/context
+sowuu ext add ./bookmarks
+sowuu daemon stop                  # when you are done
+```
+
+## Publish
+
+Sowuu installs the source as it is, so you do not commit or publish build output. It never runs
+install scripts, and packages that need to compile native code do not work. Put `typescript`,
+`svelte`, and the SDK in `devDependencies`, or leave them out. Packages that your code needs at run
+time belong in `dependencies`.
+
+### On npm
+
+```sh
+npm publish --access public
+sowuu ext add @me/sowuu-crm        # or a range, such as @me/sowuu-crm@^1.2
+```
+
+Check with `npm pack --dry-run` that the package contains all source files.
+
+### In a private registry
+
+Sowuu uses its own copy of npm with the user's `.npmrc`. If `npm install` works for a package,
+`sowuu ext add` works too. For a scope with its own registry:
+
+```ini
+@company:registry=https://npm.example.com/
+//npm.example.com/:_authToken=${NPM_TOKEN}
+```
+
+Each device that runs the extension needs access. A device without it shows the extension as failed,
+but it still receives the content that other devices pull.
+
+`${NPM_TOKEN}` must be set for the background process of Sowuu. The app reads it from the login shell
+when it starts that process. A system service sees only what the service manager sets, so write the
+token itself into `.npmrc` there.
+
+### In a Git repository
+
+```sh
+sowuu ext add github:me/sowuu-crm#v1.0.0
+sowuu ext add git@example.com:me/sowuu-crm.git
+sowuu ext add "https://example.com/me/extensions.git:packages/crm#v1.0.0"
+```
+
+- The text after `#` is a tag, a branch, or a commit. Without it, Sowuu uses the default branch.
+- A directory follows after `.git:`, so that one repository can hold several extensions.
+- Sowuu uses the Git of the system with its SSH keys and credential helpers. It cannot ask for
+  a password.
+- With `dependencies`, commit a `package-lock.json` next to `package.json`. Without one, Sowuu refuses
+  the installation, because each device could get other versions.
+
+## Updates
+
+The user decides about each update. Nothing updates by itself.
+
+```sh
+sowuu ext update me-sowuu-crm
+```
+
+| Installed as                        | An update brings                        |
+| ----------------------------------- | --------------------------------------- |
+| `@me/sowuu-crm`                     | The newest version on npm               |
+| `@me/sowuu-crm@^1.2`                | The newest version in this range        |
+| Git with a branch, or without `#`   | The newest commit                       |
+| Git with a tag, or an exact version | Nothing. Run `ext add` with the new one |
+
+Sowuu downloads and compiles the new version first. If that fails, the old version stays. Then all
+devices of the user install exactly the same version, and compare it by hash or commit.
+
+After an update, stored content, versions, and cursors stay. If you change the text that `fetch`
+produces, old resources keep the old form until their version changes. To rewrite all of them, add
+a number to every version, such as `` `2-${edited}` ``, and return all items again. With a cursor, that
+means to start again when the cursor has an old form.
+
+## Compatibility
+
+- `api` names the contract. Sowuu starts an extension only when it knows this number. Version 1 is the
+  only one.
+- The contract is what `@sowuu/sdk` and `@sowuu/ui` export. Everything else can change at any
+  time, for example the database, the CSS classes of the app, and `window.sowuu`.
+- Sowuu is in early development. Until its first release, version 1 can still change.
+- The backend runs on Node.js 24 or newer. Pages run in the Chromium of the app.
+- Prefixes in `owns` and the form of IDs are your contract with the user. When you change them, old
+  resources stay where they are, and new ones appear next to them.
