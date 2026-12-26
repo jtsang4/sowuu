@@ -23,6 +23,7 @@ const METHODS = [
   "dismissNotice",
   "list",
   "groups",
+  "overview",
   "search",
   "read",
   "history",

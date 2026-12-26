@@ -1,0 +1,111 @@
+<script lang="ts">
+  import { Button, Labeled, Logo, t, Tabs } from "@sowuu/ui";
+  import { untrack } from "svelte";
+  import type { AppState } from "../bridge.ts";
+  import { Task } from "./core.svelte.ts";
+
+  const { defaults }: { defaults: AppState & { phase: "new" } } = $props();
+  let mode = $state<"start" | "join">("start");
+  let root = $state(untrack(() => defaults.defaultRoot));
+  let name = $state(untrack(() => defaults.defaultName));
+  let invite = $state("");
+  const setUp = new Task(() =>
+    window.sowuu.setUp({ root, name, ...(mode === "join" && { invite: invite.trim() }) }),
+  );
+  const choose = async () => {
+    root = (await window.sowuu.chooseDirectory()) ?? root;
+  };
+</script>
+
+<div class="flex h-full">
+  <div class="stage drag flex w-[46%] flex-col justify-between p-12 pt-16 text-white">
+    <svg class="field-of-cores" aria-hidden="true">
+      <pattern id="cores" width="28" height="28" patternUnits="userSpaceOnUse">
+        <circle cx="14" cy="14" r="1.4" fill="#93a5ff" />
+      </pattern>
+      <rect width="100%" height="100%" fill="url(#cores)" />
+    </svg>
+    <span class="mark relative"><Logo size={148} motion="turn" /></span>
+    <h1
+      class="wide enter relative text-display font-semibold text-balance whitespace-pre-line [animation-delay:250ms]"
+    >
+      {t("Agents change. Your context stays.")}
+    </h1>
+  </div>
+  <div class="drag flex flex-1 items-center justify-center overflow-y-auto bg-paper p-10">
+    <form
+      class="no-drag enter w-full max-w-sm [animation-delay:120ms]"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void setUp.run();
+      }}
+    >
+      <Tabs
+        value={mode}
+        onchange={(value) => (mode = value)}
+        items={[
+          ["start", t("Start here")],
+          ["join", t("Join my other devices")],
+        ]}
+      />
+      <p class="mt-5 text-lead text-muted">
+        {mode === "start"
+          ? t("Sowuu keeps it as ordinary files on this device. Any agent can read and edit them.")
+          : t("Everything you have elsewhere arrives here, and changes flow both ways.")}
+      </p>
+      <div class="mt-6 space-y-5">
+        {#if mode === "join"}
+          <Labeled
+            label={t("Invitation")}
+            hint={t("On a connected device, open Settings, Sync, and choose Add a device.")}
+          >
+            <textarea
+              required
+              rows="3"
+              bind:value={invite}
+              placeholder="sowuu-invite-…"
+              class="field font-mono text-small"
+            ></textarea>
+          </Labeled>
+        {/if}
+        <div class="flex items-end gap-2">
+          <div class="flex-1">
+            <Labeled label={t("Context directory")}>
+              <input required bind:value={root} class="field" />
+            </Labeled>
+          </div>
+          <Button class="h-[31px]" onclick={choose}>{t("Choose…")}</Button>
+        </div>
+        <Labeled label={t("Name of this device")}>
+          <input required bind:value={name} class="field" />
+        </Labeled>
+      </div>
+      <Button kind="primary" type="submit" class="mt-7 h-9 w-full" disabled={setUp.busy}>
+        {setUp.busy ? t("Setting up…") : mode === "join" ? t("Join") : t("Create")}
+      </Button>
+    </form>
+  </div>
+</div>
+
+<style>
+  .stage {
+    position: relative;
+    overflow: hidden;
+    background:
+      radial-gradient(60% 45% at 30% 28%, rgb(68 88 255 / 55%), transparent 70%),
+      linear-gradient(#151a28, #07090d);
+  }
+  .field-of-cores {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0.35;
+    mask: linear-gradient(200deg, black, transparent 60%);
+  }
+  .mark {
+    margin-left: -8px;
+    --accent-fill: #fff;
+    color: #93a5ff;
+  }
+</style>

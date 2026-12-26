@@ -1,22 +1,39 @@
-import type { ComponentType, ReactNode } from "react";
 import type { Resource, ResourceSummary, Values } from "./index.ts";
 
 /** Host services available to extension UI. All of them go through the local core. */
 export interface UiHost {
+  /** Resources of a type such as `todo`, or below a prefix such as `personal/todo`. */
   list(prefix: string): Promise<ResourceSummary[]>;
   read(uri: string): Promise<Resource | null>;
+  /** `target` is a resource, or a type for the action `create`. */
   act(target: string, action: string, input?: Values): Promise<{ uri: string; message?: string }>;
   open(uri: string): void;
+  toast(text: string, kind?: "info" | "error"): void;
   /** Runs the callback when resources below a prefix change. Returns an unsubscribe function. */
   onChange(prefix: string, callback: () => void): () => void;
 }
 
+/**
+ * Fills an element of the window, with whatever the extension likes: plain DOM code, or a library.
+ * `fromSvelte` from `@sowuu/ui` makes one from a Svelte component. Links to `sowuu://` addresses
+ * and websites work without further code.
+ */
+export type Mount<Props> = (target: HTMLElement, props: Props) => Mounted<Props>;
+
+export interface Mounted<Props> {
+  /** Called with new properties. Without it, the element is emptied and mounted again. */
+  update?(props: Props): void;
+  destroy(): void;
+}
+
+export type PageProps = { host: UiHost };
+export type ViewerProps = { host: UiHost; resource: Resource };
+
 export interface UiContext {
-  page(page: { id: string; title: string; component: ComponentType<{ host: UiHost }> }): void;
-  viewer(viewer: {
-    type: string;
-    component: ComponentType<{ host: UiHost; resource: Resource; fallback: ReactNode }>;
-  }): void;
+  /** A page of its own, listed in the sidebar. */
+  page(page: { id: string; title: string; mount: Mount<PageProps> }): void;
+  /** Shows the text of resources of one type instead of plain Markdown. */
+  viewer(viewer: { type: string; mount: Mount<ViewerProps> }): void;
 }
 
 export type UiSetup = (ctx: UiContext) => void;

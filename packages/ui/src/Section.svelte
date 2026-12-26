@@ -1,0 +1,23 @@
+<!-- A titled part of a page. -->
+<script lang="ts">
+  import type { Snippet } from "svelte";
+
+  interface Props {
+    title: string;
+    hint?: string;
+    action?: Snippet;
+    children?: Snippet;
+  }
+  const { title, hint, action, children }: Props = $props();
+</script>
+
+<section class="mt-11 first:mt-0">
+  <div class="flex items-start justify-between gap-6">
+    <div>
+      <h2 class="wide text-lead font-semibold">{title}</h2>
+      {#if hint}<p class="mt-0.5 max-w-lg text-muted">{hint}</p>{/if}
+    </div>
+    {@render action?.()}
+  </div>
+  {#if children}<div class="mt-3.5">{@render children()}</div>{/if}
+</section>

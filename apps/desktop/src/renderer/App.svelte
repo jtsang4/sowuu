@@ -1,0 +1,40 @@
+<script lang="ts">
+  import { Button, Logo, t } from "@sowuu/ui";
+  import { app } from "./core.svelte.ts";
+  import { navigation } from "./navigation.svelte.ts";
+  import Toasts from "./Toasts.svelte";
+  import Welcome from "./Welcome.svelte";
+  import Workspace from "./Workspace.svelte";
+
+  $effect(() => app.follow());
+
+  /** Links work the same wherever they are: in texts, in extension pages and in the app itself. */
+  function followLink(event: MouseEvent) {
+    const link = (event.target as Element).closest?.("a[href]");
+    if (!link) return;
+    event.preventDefault();
+    const href = link.getAttribute("href") as string;
+    if (href.startsWith("sowuu://")) navigation.open(href);
+    else void window.sowuu.openLink(href);
+  }
+</script>
+
+<svelte:document onclick={followLink} />
+
+{#if app.state.phase === "ready"}
+  <Workspace />
+{:else if app.state.phase === "new"}
+  <Welcome defaults={app.state} />
+{:else if app.state.phase === "failed"}
+  <div class="drag flex h-full flex-col items-center justify-center gap-3 px-10 text-center">
+    <Logo size={44} />
+    <h1 class="wide mt-3 text-title font-semibold">{t("Sowuu could not start")}</h1>
+    <p class="no-drag max-w-lg text-muted select-text">{app.state.message}</p>
+    <Button onclick={() => location.reload()}>{t("Try again")}</Button>
+  </div>
+{:else}
+  <div class="drag flex h-full items-center justify-center">
+    <span class="enter [animation-delay:300ms]"><Logo size={44} motion="busy" /></span>
+  </div>
+{/if}
+<Toasts />

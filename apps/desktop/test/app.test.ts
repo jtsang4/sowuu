@@ -11,15 +11,15 @@ let page: Page;
 const NOTE = "personal/note/design";
 
 const eventually = (check: () => void | Promise<void>) =>
-  vi.waitFor(check, { timeout: 20_000, interval: 100 });
+  vi.waitFor(check, { timeout: process.env.CI ? 20_000 : 8000, interval: 100 });
 const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const entry = (name: string) => page.getByRole("option", { name });
 const sidebar = (name: string) =>
-  page.getByRole("navigation").getByRole("button", { name, exact: true });
+  page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${name}`) });
 
 beforeAll(async () => {
   ({ page } = await demo.open("MacBook"));
-  page.setDefaultTimeout(20_000);
+  page.setDefaultTimeout(process.env.CI ? 20_000 : 6000);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
@@ -35,6 +35,7 @@ test("sets up this device and writes notes as files", async () => {
   await page.getByLabel("Name of this device").fill("MacBook");
   await button("Create").click();
 
+  await sidebar("Everything").click();
   await button("New Note").click();
   await page.getByLabel("Title").fill("First note");
   await page.getByLabel("Text").fill("Written in the window");

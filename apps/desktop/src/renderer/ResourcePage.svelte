@@ -1,0 +1,147 @@
+<script lang="ts">
+  import { Copy, Ellipsis } from "@lucide/svelte";
+  import type { Values } from "@sowuu/sdk";
+  import { Button, Dialog, FieldsForm, IconButton, Markdown, Menu, t } from "@sowuu/ui";
+  import type { MenuItem } from "@sowuu/ui";
+  import Backlinks from "./Backlinks.svelte";
+  import Conflict from "./Conflict.svelte";
+  import { call, live, Task } from "./core.svelte.ts";
+  import Editor from "./Editor.svelte";
+  import { extensionUi, host } from "./extensions.svelte.ts";
+  import Files from "./Files.svelte";
+  import History from "./History.svelte";
+  import Mounted from "./Mounted.svelte";
+  import Properties from "./Properties.svelte";
+  import type { FullResource } from "./resource.ts";
+  import { toast } from "./toasts.svelte.ts";
+
+  const { resource }: { resource: FullResource } = $props();
+  const uri = $derived(resource.uri);
+  let editing = $state(false);
+  let history = $state(false);
+  let asking = $state<string | null>(null);
+
+  const isA = (id: string) => resource.type === id || resource.type.startsWith(`${id}/`);
+  const types = live("types");
+  const type = $derived(types.data?.find((x) => isA(x.id)));
+  const viewer = $derived(extensionUi.viewers.find((v) => isA(v.type)));
+  /** What makes sense in the present state. A field that is not set rules nothing out. */
+  const actions = $derived(
+    Object.entries(type?.actions ?? {}).filter(([, { when = {} }]) =>
+      Object.entries(when).every(([field, values]) => {
+        const value = resource.meta[field];
+        return value === undefined || values.includes(value);
+      }),
+    ),
+  );
+  const asked = $derived(asking === null ? undefined : type?.actions[asking]);
+
+  const act = new Task(async (action: string, input?: Values) => {
+    const result = await call("act", { target: uri, action, input, actor: "desktop" });
+    asking = null;
+    if (result.tentative) toast(t("Offline. Another device may have been first."));
+    else if (result.message) toast(t(result.message));
+  });
+  const remove = new Task(async () => {
+    const { uri: target, revision } = resource;
+    await call("remove", { uri: target, actor: "desktop" });
+    const undo = () => void call("restore", { uri: target, revision, actor: "desktop" });
+    toast(t("Deleted"), { undo });
+  });
+  const choose = (name: string) => {
+    if (type?.actions[name]?.input) asking = name;
+    else void act.run(name);
+  };
+  const menu = $derived<MenuItem[]>([
+    ...actions.slice(2).map(([name, { title }]) => ({ label: t(title), run: () => choose(name) })),
+    ...(resource.kind === "authored"
+      ? [{ label: t("Edit text"), run: () => (editing = true) }]
+      : []),
+    { label: t("Versions"), run: () => (history = true) },
+    { label: t("Show files"), run: () => void window.sowuu.openPath(resource.dir) },
+    { label: t("Delete"), danger: true, run: () => void remove.run() },
+  ]);
+
+  // The title stands above the text, so the heading it came from is not shown again.
+  const text = $derived.by(() => {
+    const [line, heading] = /^\s*#[ \t]+(.+?)[ \t#]*(?:\n|$)/.exec(resource.body) ?? [];
+    return line && heading === resource.title ? resource.body.slice(line.length) : resource.body;
+  });
+  const trail = $derived(uri.slice("sowuu://".length).split("/"));
+</script>
+
+<main class="min-w-0 flex-1 overflow-y-auto">
+  <header
+    class="drag under-scroll sticky top-0 z-2 flex h-13 items-center justify-end gap-2 bg-paper px-4"
+  >
+    <button
+      type="button"
+      title={t("Copy address")}
+      onclick={() => {
+        void window.sowuu.copy(uri);
+        toast(t("Address copied"));
+      }}
+      class="no-drag group data mr-auto flex h-7 min-w-0 items-center gap-1.5 rounded-[7px] px-2 text-faint transition-colors duration-120 hover:bg-hover hover:text-ink"
+    >
+      <span class="truncate">
+        {#each trail as segment, i (i)}
+          {#if i > 0}<span class="px-1 opacity-50">/</span>{/if}{segment}
+        {/each}
+      </span>
+      <Copy size={11} class="shrink-0 opacity-0 group-hover:opacity-100" />
+    </button>
+    {#each actions.slice(0, 2) as [name, { title, description }] (name)}
+      <Button
+        title={description && t(description)}
+        disabled={act.busy}
+        onclick={() => choose(name)}
+      >
+        {t(title)}
+      </Button>
+    {/each}
+    <Menu label={t("More")} items={menu}><Ellipsis size={16} strokeWidth={1.6} /></Menu>
+  </header>
+  <article class="enter mx-auto max-w-[46rem] px-10 pt-5 pb-20">
+    <h1 class="wide text-title font-semibold text-balance select-text">{resource.title}</h1>
+    <Properties {resource} />
+    {#each resource.conflicts as conflict (conflict.id)}
+      <Conflict {uri} revision={resource.revision} {conflict} />
+    {/each}
+    <div class="mt-7">
+      {#if editing}
+        <Editor {resource} onclose={() => (editing = false)} />
+      {:else if viewer}
+        <Mounted mount={viewer.mount} props={{ host, resource }} fallback={plain} />
+      {:else}
+        {@render plain()}
+      {/if}
+    </div>
+    <Files {resource} />
+    <Backlinks links={resource.backlinks} />
+  </article>
+</main>
+
+{#snippet plain()}
+  {#if text.trim()}<Markdown {text} {uri} />{/if}
+{/snippet}
+
+{#if asked?.input && asking}
+  <Dialog title={t(asked.title)} onclose={() => (asking = null)}>
+    <FieldsForm
+      fields={asked.input}
+      initial={
+        asking === "edit"
+          ? { ...resource.meta, title: resource.title, description: resource.body.trim() }
+          : undefined
+      }
+      submit={t("Save")}
+      busy={act.busy}
+      onsubmit={(input) => act.run(asking as string, input)}
+    />
+  </Dialog>
+{/if}
+{#if history}
+  <Dialog title={t("Versions")} onclose={() => (history = false)} wide>
+    <History {uri} ondone={() => (history = false)} />
+  </Dialog>
+{/if}

@@ -1,0 +1,376 @@
+@import "tailwindcss";
+@import "@fontsource-variable/mona-sans/wdth.css";
+@import "@fontsource-variable/geist-mono/wght.css";
+@source "./";
+
+/*
+ * Design tokens. docs/design-system.md explains them. Extension pages may use every `--name`
+ * below; the Tailwind names in `@theme` are for this repository only.
+ */
+@theme inline {
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+
+  --text-micro: 11px;
+  --text-micro--line-height: 16px;
+  --text-small: 12px;
+  --text-small--line-height: 17px;
+  --text-base: 13px;
+  --text-base--line-height: 19px;
+  --text-lead: 15px;
+  --text-lead--line-height: 23px;
+  --text-title: 26px;
+  --text-title--line-height: 32px;
+  --text-display: 44px;
+  --text-display--line-height: 48px;
+
+  --color-frame: var(--frame);
+  --color-paper: var(--paper);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-hover: var(--hover);
+  --color-select: var(--select);
+  --color-accent: var(--accent);
+  --color-accent-fill: var(--accent-fill);
+  --color-on-accent: var(--on-accent);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+
+  --shadow-raised: var(--shadow-1);
+  --shadow-float: var(--shadow-2);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+:root {
+  color-scheme: light dark;
+
+  --sans:
+    "Mona Sans Variable", -apple-system, "PingFang SC", "Segoe UI Variable Text",
+    "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+  --mono:
+    "Geist Mono Variable", ui-monospace, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC",
+    monospace;
+
+  --frame: light-dark(#eef0f4, #08090c);
+  --paper: light-dark(#ffffff, #0f1116);
+  --raised: light-dark(#ffffff, #181b22);
+  --sunken: light-dark(#f5f6f9, #0a0c10);
+  --ink: light-dark(#0b0e14, #eceef3);
+  --muted: light-dark(#555d6b, #a0a8b6);
+  --faint: light-dark(#6e7685, #7a8292);
+  --line: light-dark(#e4e7ed, #20242d);
+  --line-strong: light-dark(#ccd1db, #363c49);
+  --hover: light-dark(rgb(11 14 20 / 5%), rgb(255 255 255 / 6%));
+  --select: light-dark(rgb(47 69 245 / 9%), rgb(108 132 255 / 17%));
+  --accent: light-dark(#2438e0, #96a8ff);
+  --accent-fill: light-dark(#2f45f5, #4458ff);
+  --on-accent: #ffffff;
+  --ok: light-dark(#0b8a80, #35c2b4);
+  --warn: light-dark(#9a5b00, #eab04e);
+  --warn-soft: light-dark(#fff7e8, #211b10);
+  --danger: light-dark(#c62638, #ff8088);
+
+  /* Kinds of content, in this order. Checked for colour vision deficiency in both modes. */
+  --series-1: light-dark(#2f45f5, #6c84ff);
+  --series-2: light-dark(#0fa3a0, #1fa8a2);
+  --series-3: light-dark(#d9890b, #d08a1e);
+  --series-4: light-dark(#c2418c, #c95a9c);
+  --series-5: light-dark(#5b8def, #4c97e0);
+  --series-6: light-dark(#7a9a1e, #7f9a2a);
+
+  --radius: 7px;
+  --radius-large: 12px;
+  --shadow-1: 0 0 0 1px var(--line), 0 1px 2px light-dark(rgb(11 14 20 / 5%), rgb(0 0 0 / 40%));
+  --shadow-2:
+    0 0 0 1px light-dark(rgb(11 14 20 / 8%), rgb(255 255 255 / 9%)),
+    0 2px 6px light-dark(rgb(11 14 20 / 6%), rgb(0 0 0 / 40%)),
+    0 16px 40px -8px light-dark(rgb(11 14 20 / 20%), rgb(0 0 0 / 70%));
+  --quick: 120ms;
+  --calm: 220ms;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--frame);
+    color: var(--ink);
+    font: 13px / 19px var(--sans);
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    overflow: hidden;
+  }
+  button {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent-fill);
+    outline-offset: 1px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--accent-fill) 28%, transparent);
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    background-clip: padding-box;
+    border: 3px solid transparent;
+    border-radius: 5px;
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+@utility drag {
+  -webkit-app-region: drag;
+}
+@utility no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Headings use the wide cut of the same family. */
+@utility wide {
+  font-stretch: 112%;
+  letter-spacing: -0.022em;
+}
+
+/* Numbers, addresses and times: what machines share with people. */
+@utility data {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Movement uses only opacity and transform, once, and never loops while nothing happens. */
+@utility enter {
+  animation: enter var(--calm) var(--ease-out) backwards;
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+/* For a sticky header inside a scrolling page: a hairline appears once something is beneath it. */
+@utility under-scroll {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: var(--line);
+    animation: appear linear both;
+    animation-timeline: scroll();
+    animation-range: 0 24px;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* Native dialogs and menus. They leave the page by themselves, without a script. */
+@utility overlay {
+  opacity: 0;
+  scale: 0.975;
+  transition:
+    opacity 140ms ease-out,
+    scale 200ms var(--ease-out),
+    display 140ms allow-discrete,
+    overlay 140ms allow-discrete;
+  &:is([open], :popover-open) {
+    opacity: 1;
+    scale: 1;
+    @starting-style {
+      opacity: 0;
+      scale: 0.975;
+    }
+  }
+  &::backdrop {
+    background: light-dark(rgb(11 14 20 / 22%), rgb(0 0 0 / 55%));
+    opacity: 0;
+    transition:
+      opacity 140ms ease-out,
+      display 140ms allow-discrete,
+      overlay 140ms allow-discrete;
+  }
+  &[open]::backdrop {
+    opacity: 1;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
+@utility field {
+  width: 100%;
+  border-radius: var(--radius);
+  background: var(--raised);
+  padding: 6px 10px;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  outline: none;
+  transition: box-shadow var(--quick);
+  user-select: text;
+  &::placeholder {
+    color: var(--faint);
+  }
+  &:focus {
+    box-shadow:
+      inset 0 0 0 1.5px var(--accent-fill),
+      0 0 0 3px var(--select);
+  }
+}
+
+/* Long texts */
+.prose {
+  font-size: 15px;
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+  user-select: text;
+
+  > * + * {
+    margin-top: 0.95em;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-weight: 620;
+    font-stretch: 108%;
+    letter-spacing: -0.012em;
+    line-height: 1.35;
+    margin-top: 1.9em;
+  }
+  h1 {
+    font-size: 1.32em;
+  }
+  h2 {
+    font-size: 1.16em;
+  }
+  h3,
+  h4 {
+    font-size: 1em;
+  }
+  :is(h1, h2, h3, h4) + * {
+    margin-top: 0.55em;
+  }
+  > :first-child {
+    margin-top: 0;
+  }
+  ul,
+  ol {
+    padding-left: 1.35em;
+  }
+  ul {
+    list-style: disc;
+  }
+  ol {
+    list-style: decimal;
+  }
+  li + li {
+    margin-top: 0.25em;
+  }
+  li::marker {
+    color: var(--faint);
+  }
+  li > p {
+    display: inline;
+  }
+  strong {
+    font-weight: 620;
+  }
+  a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  a:hover {
+    text-decoration-color: currentcolor;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: var(--sunken);
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px var(--line);
+    padding: 0.1em 0.35em;
+  }
+  pre {
+    background: var(--sunken);
+    border-radius: 9px;
+    box-shadow: inset 0 0 0 1px var(--line);
+    padding: 0.9em 1.1em;
+    overflow-x: auto;
+    line-height: 1.6;
+  }
+  pre code {
+    background: none;
+    box-shadow: none;
+    padding: 0;
+    overflow-wrap: normal;
+  }
+  blockquote {
+    border-left: 2px solid var(--line-strong);
+    color: var(--muted);
+    padding-left: 1em;
+  }
+  img {
+    border-radius: 9px;
+    max-width: 100%;
+  }
+  hr {
+    border-color: var(--line);
+    margin-block: 2em;
+  }
+  table {
+    border-collapse: collapse;
+    display: block;
+    font-size: 0.9em;
+    overflow-x: auto;
+  }
+  th {
+    color: var(--muted);
+    font-weight: 500;
+  }
+  th,
+  td {
+    border-bottom: 1px solid var(--line);
+    padding: 0.5em 1.6em 0.5em 0;
+    text-align: left;
+    vertical-align: top;
+  }
+  input[type="checkbox"] {
+    accent-color: var(--accent-fill);
+    margin-right: 0.4em;
+  }
+}

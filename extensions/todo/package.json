@@ -4,18 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc -p ."
+    "typecheck": "svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings"
   },
   "devDependencies": {
     "@sowuu/sdk": "workspace:*",
-    "@types/react": "19.3.4"
+    "@sowuu/ui": "workspace:*",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2"
   },
   "sowuu": {
     "title": "Projects and tasks",
     "description": "Tasks that you and your agents share. Two agents cannot claim the same one.",
     "api": 1,
     "backend": "src/backend.ts",
-    "ui": "src/ui.tsx",
+    "ui": "src/ui.ts",
     "owns": [
       "todo",
       "project"

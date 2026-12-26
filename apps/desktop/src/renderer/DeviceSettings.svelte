@@ -1,0 +1,109 @@
+<script lang="ts">
+  import type { Client } from "@sowuu/core/ipc";
+  import { Button, Glyph, Row, Rows, Section, Switch, t } from "@sowuu/ui";
+  import CopyBox from "./CopyBox.svelte";
+  import { call, live, Task } from "./core.svelte.ts";
+  import { kindNames } from "./kinds.svelte.ts";
+
+  const status = live("status");
+  const groups = live("groups");
+  const nameOf = kindNames();
+  const configure = new Task((change: Parameters<Client["configure"]>[0]) =>
+    call("configure", change),
+  );
+  const policy = $derived(status.data?.policy ?? {});
+  const mode = $derived(policy.mirror ? "mirror" : status.data?.receiveOnly ? "receive" : "full");
+  const excluded = $derived(policy.exclude ?? []);
+  const kinds = $derived(
+    [
+      ...new Set([...(groups.data ?? []).map((g) => g.path.split("/")[1] as string), ...excluded]),
+    ].sort(),
+  );
+  const MODES = [
+    ["full", t("Send and receive"), t("The usual choice")],
+    ["receive", t("Receive only"), t("Changes made here stay here")],
+    ["mirror", t("Mirror"), t("Changes made here are undone and kept aside")],
+  ] as const;
+  const { cli } = window.sowuu;
+  const command = `${/\s/.test(cli) ? JSON.stringify(cli) : cli} mcp`;
+</script>
+
+{#if status.data}
+  {const { root, device } = $derived(status.data)}
+  <Section title={device.name}>
+    <Rows>
+      <Row title={t("Context directory")}>
+        {#snippet detail()}<span class="font-mono select-text">{root}</span>{/snippet}
+        <Button onclick={() => void window.sowuu.openPath(root)}>{t("Show")}</Button>
+      </Row>
+    </Rows>
+  </Section>
+  <Section title={t("Agents without file access")} hint={t("Add this command as an MCP server")}>
+    <CopyBox text={command} />
+  </Section>
+  <Section title={t("Sync mode")}>
+    {#each MODES as [id, label, hint] (id)}
+      <label class="flex items-start gap-3 py-1.5">
+        <input
+          type="radio"
+          name="mode"
+          checked={mode === id}
+          class="mt-[3px] accent-accent-fill"
+          onchange={() =>
+            configure.run({
+              policy: { ...policy, mirror: id === "mirror" },
+              receiveOnly: id !== "full",
+            })
+          }
+        />
+        <span>
+          <span class="block font-medium">{label}</span>
+          <span class="block text-small text-muted">{hint}</span>
+        </span>
+      </label>
+    {/each}
+  </Section>
+  {#if kinds.length > 0}
+    <Section
+      title={t("Keep on this device")}
+      hint={t("What you turn off is removed only from this disk. It stays on your other devices.")}
+    >
+      <Rows>
+        {#each kinds as kind (kind)}
+          <Row title={nameOf(kind)}>
+            {#snippet icon()}<Glyph {kind} />{/snippet}
+            <Switch
+              checked={!excluded.includes(kind)}
+              label={nameOf(kind)}
+              onchange={(on) => {
+                const rest = excluded.filter((x) => x !== kind);
+                void configure.run({
+                  policy: { ...policy, exclude: on ? rest : [...rest, kind] },
+                });
+              }}
+            />
+          </Row>
+        {/each}
+      </Rows>
+    </Section>
+  {/if}
+  <Section title={t("Large attachments")} hint={t("Larger files are listed but not downloaded.")}>
+    <div class="w-52">
+      <select
+        class="field"
+        value={String(policy.maxFileSize ?? "")}
+        aria-label={t("Large attachments")}
+        onchange={(event) =>
+          configure.run({
+            policy: { ...policy, maxFileSize: Number(event.currentTarget.value) || undefined },
+          })
+        }
+      >
+        <option value="">{t("Download everything")}</option>
+        {#each [10, 50, 200, 1000] as size (size)}
+          <option value={String(size * 1_000_000)}>{t("Up to {n} MB", { n: size })}</option>
+        {/each}
+      </select>
+    </div>
+  </Section>
+{/if}

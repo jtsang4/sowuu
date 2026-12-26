@@ -1,0 +1,94 @@
+<!-- A form for inputs that an extension describes. -->
+<script lang="ts">
+  import type { Field, Fields, Json, Values } from "@sowuu/sdk";
+  import { untrack } from "svelte";
+  import Button from "./Button.svelte";
+  import { t } from "./i18n.ts";
+  import Labeled from "./Labeled.svelte";
+  import Switch from "./Switch.svelte";
+
+  interface Props {
+    fields: Fields;
+    /** Present values when something is edited. Clearing one of them removes it. */
+    initial?: Values;
+    submit: string;
+    busy?: boolean;
+    onsubmit: (values: Values) => void;
+  }
+  const { fields, initial = {}, submit, busy = false, onsubmit }: Props = $props();
+
+  const values: Values = $state(
+    untrack(() => {
+      const defaults = Object.entries(fields).map(([name, f]) => [name, f.default ?? ""]);
+      return { ...Object.fromEntries(defaults), ...initial };
+    }),
+  );
+  const textOf = (value: Json | undefined) =>
+    Array.isArray(value)
+      ? value.map(String).join(", ")
+      : typeof value === "object" || value === undefined
+        ? ""
+        : String(value);
+  const labelOf = (name: string, field: Field) => t(field.label ?? name);
+
+  function send(event: SubmitEvent) {
+    event.preventDefault();
+    const known = Object.entries($state.snapshot(values)).filter(
+      ([name, value]) => name in fields && (value !== "" || initial[name]),
+    );
+    onsubmit(Object.fromEntries(known.map(([name, v]) => [name, v === "" ? null : v])));
+  }
+</script>
+
+<form class="space-y-4" onsubmit={send}>
+  {#each Object.entries(fields) as [name, field], index (name)}
+    {const label = $derived(labelOf(name, field))}
+    {const hint = $derived(field.description && t(field.description))}
+    {#if field.type === "boolean"}
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <div class="font-medium">{label}</div>
+          {#if hint}<div class="text-small text-muted">{hint}</div>{/if}
+        </div>
+        <Switch checked={values[name] === true} onchange={(on) => (values[name] = on)} {label} />
+      </div>
+    {:else}
+      <Labeled {label} {hint}>
+        {#if field.type === "text"}
+          <textarea
+            rows="5"
+            class="field"
+            required={field.required}
+            value={textOf(values[name])}
+            oninput={(event) => (values[name] = event.currentTarget.value)}
+          ></textarea>
+        {:else if field.type === "enum"}
+          <select
+            class="field"
+            required={field.required}
+            value={textOf(values[name])}
+            onchange={(event) => (values[name] = event.currentTarget.value)}
+          >
+            {#if !field.required}<option value=""></option>{/if}
+            {#each field.options ?? [] as option (option)}
+              <option value={option}>{t(option)}</option>
+            {/each}
+          </select>
+        {:else}
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            class="field"
+            type={field.type === "number" ? "number" : "text"}
+            autofocus={index === 0}
+            required={field.required}
+            value={textOf(values[name])}
+            oninput={(event) => (values[name] = event.currentTarget.value)}
+          />
+        {/if}
+      </Labeled>
+    {/if}
+  {/each}
+  <div class="flex justify-end pt-1">
+    <Button kind="primary" type="submit" disabled={busy}>{submit}</Button>
+  </div>
+</form>

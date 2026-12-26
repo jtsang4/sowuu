@@ -1,0 +1,95 @@
+import { randomUUID } from "node:crypto";
+import * as fs from "node:fs";
+import { join } from "node:path";
+
+const TASKS: [english: string, chinese: string][] = [
+  ["Fix the race when two devices upload the same chunk", "修复两台设备同时上传同一分块的竞态"],
+  ["Make the import resume after a network failure", "导入在断网后能够继续"],
+  ["Explain how the invoice totals are rounded", "解释发票合计的取整方式"],
+  ["Move the settings page to the new form components", "把设置页迁移到新的表单组件"],
+  ["Find out why the nightly backup takes four hours", "查明夜间备份为什么要四个小时"],
+  ["Write a migration for the renamed customer column", "为改名的客户字段写数据迁移"],
+  ["Review the retry policy of the payment client", "评审支付客户端的重试策略"],
+  ["Plan a week in Lisbon with two rainy days", "规划里斯本一周行程，其中两天下雨"],
+  ["Reduce the size of the Linux container image", "缩小 Linux 容器镜像"],
+  ["Draft the announcement for the 2.0 release", "起草 2.0 版本的发布公告"],
+  ["Compare three ways to store search indexes", "比较三种保存搜索索引的方式"],
+  ["Translate the onboarding emails", "翻译新用户引导邮件"],
+  ["Stop the flaky checkout test from failing", "解决结账测试时好时坏的问题"],
+  ["Summarise what changed in the tax rules", "总结税务规则的变化"],
+];
+const PROJECTS = ["storefront", "sowuu", "home-server", "billing-api", "writing"];
+const TOOLS = ["Bash", "Read", "Edit", "Grep", "Write"];
+const DAY = 86_400_000;
+
+/** A year of agent sessions, as Claude Code would have left them. The same on every run. */
+export function writeSessions(dir: string, chinese: boolean, today = Date.now()): number {
+  let seed = 7;
+  const random = () => ((seed = (seed * 48271) % 2147483647) - 1) / 2147483646;
+  const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)] as T;
+  let written = 0;
+  for (let ago = 340; ago >= 0; ago--) {
+    const day = today - ago * DAY;
+    const weekend = [0, 6].includes(new Date(day).getDay());
+    // Some weeks are busy and some are holidays.
+    const mood = 0.5 + 0.5 * Math.sin(ago / 17) + 0.4 * Math.sin(ago / 5);
+    const sessions = Math.floor(Math.max(0, mood) * random() * (weekend ? 2 : 6));
+    for (let n = 0; n < sessions; n++) {
+      const [english, translated] = pick(TASKS);
+      const project = pick(PROJECTS);
+      const start = day - Math.floor(random() * 6 * 3_600_000) - 3_600_000;
+      const lines: object[] = [];
+      const say = (type: "user" | "assistant", content: object[]) =>
+        lines.push({
+          type,
+          timestamp: new Date(start + lines.length * 60_000).toISOString(),
+          cwd: `/home/me/code/${project}`,
+          message: { role: type, content, ...(type === "assistant" && { model: "claude-opus" }) },
+        });
+      const text = (value: string) => ({ type: "text", text: value });
+      say("user", [
+        text(
+          chinese
+            ? `${translated}。先找到原因，再动手改。`
+            : `${english}. Find the cause before you change anything.`,
+        ),
+      ]);
+      say("assistant", [
+        text(
+          chinese
+            ? "我先看一下现有的实现和最近的改动。"
+            : "I will look at the present code and its recent changes first.",
+        ),
+        ...Array.from({ length: 2 + Math.floor(random() * 7) }, () => ({
+          type: "tool_use",
+          name: pick(TOOLS),
+          input: { path: `src/${pick(["upload", "queue", "client", "index"])}.ts` },
+        })),
+        text(
+          chinese
+            ? "原因找到了：两处写入共用同一个临时文件名，后完成的会覆盖先完成的。\n\n1. 临时文件名加入随机后缀\n2. 写完后再原子改名\n\n```ts\nconst temporary = `${target}.${randomUUID()}`;\nawait writeFile(temporary, bytes);\nawait rename(temporary, target);\n```"
+            : "The cause: two writers share one temporary file name, so the slower one overwrites the faster one.\n\n1. Give every temporary file a random suffix\n2. Rename it only when it is complete\n\n```ts\nconst temporary = `${target}.${randomUUID()}`;\nawait writeFile(temporary, bytes);\nawait rename(temporary, target);\n```",
+        ),
+      ]);
+      say("user", [text(chinese ? "可以，再补一个测试。" : "Good. Add a test for it too.")]);
+      say("assistant", [
+        { type: "tool_use", name: "Write", input: { path: "test/upload.test.ts" } },
+        { type: "tool_use", name: "Bash", input: { command: "pnpm test" } },
+        text(
+          chinese
+            ? "测试先失败、修复后通过，共 **41** 项全部通过。"
+            : "The test failed before the fix and passes now. All **41** tests pass.",
+        ),
+      ]);
+      const target = join(dir, project);
+      fs.mkdirSync(target, { recursive: true });
+      const title = { aiTitle: chinese ? translated : english };
+      const file = join(target, `${randomUUID()}.jsonl`);
+      fs.writeFileSync(file, [title, ...lines].map((line) => JSON.stringify(line)).join("\n"));
+      const time = new Date(start + lines.length * 60_000);
+      fs.utimesSync(file, time, time);
+      written++;
+    }
+  }
+  return written;
+}

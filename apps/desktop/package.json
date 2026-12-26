@@ -7,26 +7,21 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "typecheck": "tsc -p ."
+    "typecheck": "svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings"
   },
   "devDependencies": {
-    "@base-ui/react": "1.10.0",
+    "@lucide/svelte": "1.96.0",
     "@sowuu/core": "workspace:*",
     "@sowuu/sdk": "workspace:*",
+    "@sowuu/ui": "workspace:*",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
     "@tailwindcss/vite": "4.3.5",
-    "@tanstack/react-query": "5.108.10",
-    "@types/react": "19.3.4",
-    "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "6.4.0",
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
-    "lucide-react": "1.96.0",
     "playwright": "1.66.1",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "react-markdown": "10.1.0",
-    "remark-gfm": "^4.0.1",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2",
     "tailwindcss": "4.3.5",
     "vite": "8.4.6"
   },

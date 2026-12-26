@@ -6,14 +6,18 @@ const { version } = JSON.parse(readFileSync(new URL("package.json", import.meta.
 export default defineConfig({
   pack: {
     entry: { main: "src/main.ts", worker: "../core/src/extensions/worker.ts" },
-    copy: ["agent-sessions", "todo"].flatMap((name) => [
-      { from: `../../extensions/${name}/package.json`, to: `dist/extensions/${name}` },
-      { from: `../../extensions/${name}/src`, to: `dist/extensions/${name}` },
-    ]),
+    copy: [
+      // Extension pages are compiled against it when they are opened.
+      { from: "../ui/src", to: "dist", rename: "ui" },
+      ...["agent-sessions", "todo"].flatMap((name) => [
+        { from: `../../extensions/${name}/package.json`, to: `dist/extensions/${name}` },
+        { from: `../../extensions/${name}/src`, to: `dist/extensions/${name}` },
+      ]),
+    ],
     format: "esm",
     platform: "node",
     target: "node24",
-    deps: { neverBundle: ["esbuild", "npm"], alwaysBundle: [/.*/], onlyBundle: false },
+    deps: { neverBundle: ["esbuild", "npm", /^svelte/], alwaysBundle: [/.*/], onlyBundle: false },
     define: { __SOWUU_VERSION__: JSON.stringify(version) },
     outputOptions: { banner: "#!/usr/bin/env node" },
   },

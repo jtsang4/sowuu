@@ -1,0 +1,135 @@
+import type { Client } from "@sowuu/core/ipc";
+import type { AppEvent, AppState } from "../bridge.ts";
+import { toast } from "./toasts.svelte.ts";
+
+type Result<M extends keyof Client> = Awaited<ReturnType<Client[M]>>;
+type Input<M extends keyof Client> = Parameters<Client[M]>[0];
+
+export function call<M extends keyof Client>(method: M, params?: Input<M>): Promise<Result<M>> {
+  return window.sowuu.call(method, ...([params] as Parameters<Client[M]>));
+}
+
+/** Answers that change with the content. All others change with the status. */
+const CONTENT = new Set<string>(["list", "groups", "overview", "search", "read", "history"]);
+
+/** The last answers, so that a view that was open before appears complete at once. */
+const recent = new Map<string, unknown>();
+function remember(key: string, value: unknown): void {
+  recent.delete(key);
+  recent.set(key, value);
+  if (recent.size > 40) recent.delete(recent.keys().next().value as string);
+}
+
+const watchers = new Set<{ method: string; refresh: () => void }>();
+
+class Live<M extends keyof Client> {
+  /** `undefined` until the first answer. While new input is answered, the previous answer stays. */
+  data = $state.raw<Result<M> | undefined>();
+
+  constructor(method: M, input: () => Input<M> | null, every?: number) {
+    $effect(() => {
+      const params = input();
+      if (params === null) return;
+      const key = JSON.stringify([method, params]);
+      if (recent.has(key)) this.data = recent.get(key) as Result<M>;
+      let stopped = false;
+      let running = false;
+      let again = false;
+      const refresh = async () => {
+        if (running) {
+          again = true;
+          return;
+        }
+        running = true;
+        try {
+          const answer = await call(method, params);
+          if (stopped) return;
+          remember(key, answer);
+          this.data = answer;
+        } catch (error) {
+          console.warn(`${method}: ${(error as Error).message}`);
+        } finally {
+          running = false;
+          if (again && !stopped) {
+            again = false;
+            void refresh();
+          }
+        }
+      };
+      const watcher = { method, refresh: () => void refresh() };
+      watchers.add(watcher);
+      const timer = every ? setInterval(watcher.refresh, every) : undefined;
+      void refresh();
+      return () => {
+        stopped = true;
+        watchers.delete(watcher);
+        clearInterval(timer);
+      };
+    });
+  }
+}
+
+/** A core method as live data: asked again whenever the core reports a change. `null` waits. */
+export function live<M extends keyof Client>(
+  method: M,
+  input: () => Input<M> | null = () => undefined as Input<M>,
+  every?: number,
+): Live<M> {
+  return new Live(method, input, every);
+}
+
+/** Something the user asked for: `busy` while it runs, and a message when it fails. */
+export class Task<A extends unknown[]> {
+  busy = $state(false);
+  readonly #run: (...args: A) => Promise<unknown>;
+
+  constructor(run: (...args: A) => Promise<unknown>) {
+    this.#run = run;
+  }
+
+  run = async (...args: A): Promise<void> => {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await this.#run(...args);
+    } catch (error) {
+      toast((error as Error).message, { kind: "error" });
+    } finally {
+      this.busy = false;
+    }
+  };
+}
+
+type Listener = (uris: string[]) => void;
+const listeners = new Set<Listener>();
+
+export function onResourceChange(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+const refreshWhere = (test: (method: string) => boolean) => {
+  for (const { method, refresh } of watchers) if (test(method)) refresh();
+};
+
+class App {
+  state = $state.raw<AppState>({ phase: "starting" });
+
+  /** Starts to listen. Returns a function that stops it. */
+  follow(): () => void {
+    void window.sowuu.state().then((state) => (this.state = state));
+    return window.sowuu.onEvent((event: AppEvent) => {
+      if (event.type === "change") {
+        for (const listener of listeners) listener(event.uris);
+        refreshWhere((method) => CONTENT.has(method));
+      } else if (event.type === "status") {
+        refreshWhere((method) => !CONTENT.has(method));
+      } else {
+        this.state = event.state;
+        if (event.state.phase === "ready") refreshWhere(() => true);
+      }
+    });
+  }
+}
+
+export const app = new App();

@@ -214,6 +214,42 @@ export class Store {
     );
   }
 
+  /** When content came to be, by local day and type, and what changed last. */
+  overview(): {
+    first: number | null;
+    days: { day: string; type: string; count: number }[];
+    latest: {
+      uri: string;
+      title: string;
+      type: string;
+      time: number;
+      actor: string | null;
+      device: string;
+    }[];
+  } {
+    const live = "deleted = 0 AND kind != 'system'";
+    const first = this.db.get<{ first: number | null }>(
+      `SELECT min(updated) AS first FROM resources WHERE ${live}`,
+    );
+    const latest = this.db.all<{ path: string; title: string; type: string; data: string }>(
+      `SELECT r.path, r.title, r.type, v.data FROM resources r JOIN revisions v ON v.id = r.head
+       WHERE ${live} ORDER BY json_extract(v.data, '$.time') DESC LIMIT 12`,
+    );
+    return {
+      first: first?.first ?? null,
+      days: this.db.all(
+        `SELECT date(updated / 1000, 'unixepoch', 'localtime') AS day,
+           substr(type || '/', 1, instr(type || '/', '/') - 1) AS type, count(*) AS count
+         FROM resources WHERE ${live} AND updated > ? GROUP BY 1, 2`,
+        Date.now() - 372 * 86_400_000,
+      ),
+      latest: latest.map(({ path, data, ...rest }) => {
+        const { time, actor, device } = JSON.parse(data) as Revision;
+        return { uri: uriOf(path), ...rest, time, actor, device };
+      }),
+    };
+  }
+
   conflicted(): ResourceSummary[] {
     const sql = "SELECT * FROM resources WHERE deleted = 0 AND conflicts > 0 ORDER BY path";
     return this.db.all<ResourceRow>(sql).map(summary);

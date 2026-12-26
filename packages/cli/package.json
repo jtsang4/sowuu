@@ -15,7 +15,9 @@
   },
   "dependencies": {
     "esbuild": "0.28.2",
-    "npm": "12.2.3"
+    "marked": "18.4.4",
+    "npm": "12.2.3",
+    "svelte": "5.63.0"
   },
   "devDependencies": {
     "@modelcontextprotocol/server": "2.6.0",

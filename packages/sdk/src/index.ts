@@ -111,6 +111,8 @@ export interface ActionDefinition {
   title: string;
   description?: string;
   input?: Fields;
+  /** Offered only while the frontmatter has one of these values, for example `{ status: ["open"] }`. */
+  when?: Record<string, readonly Json[]>;
   /** The server decides between devices that act at the same time, as when claiming a task. */
   exclusive?: boolean;
   run(call: ActionCall): ActionResult | Promise<ActionResult>;

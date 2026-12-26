@@ -1,0 +1,21 @@
+<script lang="ts">
+  import { Glyph, t } from "@sowuu/ui";
+  import type { FullResource } from "./resource.ts";
+
+  const { links }: { links: FullResource["backlinks"] } = $props();
+</script>
+
+{#if links.length > 0}
+  <section class="mt-12">
+    <h2 class="mb-1.5 text-small text-faint">{t("Referred to by")}</h2>
+    {#each links as link (link.uri)}
+      <a
+        href={link.uri}
+        class="-mx-2.5 flex h-8 items-center gap-2.5 rounded-lg px-2.5 transition-colors duration-120 hover:bg-hover"
+      >
+        <span class="text-muted"><Glyph kind={link.uri.split("/")[3] ?? ""} /></span>
+        <span class="truncate">{link.title}</span>
+      </a>
+    {/each}
+  </section>
+{/if}

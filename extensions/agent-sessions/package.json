@@ -4,16 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc -p ."
+    "typecheck": "svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings"
   },
   "devDependencies": {
-    "@sowuu/sdk": "workspace:*"
+    "@sowuu/sdk": "workspace:*",
+    "@sowuu/ui": "workspace:*",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2"
   },
   "sowuu": {
     "title": "Agent sessions",
     "description": "Keeps the conversations you have with Claude Code and Codex on each of your devices.",
     "api": 1,
     "backend": "src/backend.ts",
+    "ui": "src/ui.ts",
     "owns": [
       "agent-session"
     ],

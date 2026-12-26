@@ -4,15 +4,38 @@
   behaviour diverges from it.
 - `packages/core/src/store.ts` owns files, history and conflicts. `packages/core/src/sync` owns
   encryption and the exchange with a server. `packages/server` only sees sealed data.
-- `packages/sdk` is the public contract for extensions. Official extensions in `extensions/` must not
-  use anything else.
+- `packages/sdk` is the public contract for extensions, and `packages/ui` the design system that the
+  desktop app and extension pages share. Official extensions in `extensions/` must not use anything
+  else.
 
 ```sh
 pnpm install
 pnpm check    # format, lint, types
+pnpm build    # the command line program, then the desktop app; tests of the app need it
 pnpm test     # includes a simulation of several devices that edit, crash and go offline at random
 SIMULATION_SEED=189 SIMULATION_RUNS=1 SIMULATION_TRACE=1 pnpm test simulation   # replay one run
 ```
 
 Changes to `store.ts` or `sync/` need a longer simulation: `SIMULATION_RUNS=400 pnpm test simulation`.
+
+## User interface
+
+The app is written in Svelte 5 with runes. Models know older Svelte better, so rely on the official
+tools instead of memory:
+
+- Load the skills `svelte-code-writer` and `svelte-core-bestpractices` in `.agents/skills` first.
+- Look things up with the MCP server `svelte` in `.mcp.json`, or on the command line:
+  `pnpm exec svelte-mcp get-documentation '$derived,snippet'`.
+- `pnpm check:svelte [files]` runs the official autofixer over all components. Issues fail the check,
+  suggestions are for you to judge.
+
+Read `docs/design-system.md` before changing how something looks. Use its tokens and the components
+of `@sowuu/ui`, and look at the result:
+
+```sh
+node apps/desktop/test/shots.ts <directory> [en|zh-CN] [dark]   # pictures of every screen
+```
+
+Every text goes through `t()` and has a Chinese translation in `zh.ts`; a test checks that.
+
 Do not commit host names, credentials or paths from a developer's machine.

@@ -207,6 +207,10 @@ export class Core {
     return this.store.groups();
   }
 
+  overview() {
+    return this.store.overview();
+  }
+
   search({ query, prefix, limit }: { query: string; prefix?: string; limit?: number }) {
     return this.store.search(query, { prefix, limit });
   }

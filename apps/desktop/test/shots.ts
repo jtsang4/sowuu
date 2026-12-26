@@ -2,6 +2,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { Demo } from "./demo.ts";
+import { writeSessions } from "./sessions.ts";
 
 const [out = "shots", language = "en", dark] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
@@ -27,7 +28,7 @@ try {
   await page.locator("input").nth(0).fill(demo.root("MacBook"));
   await page.locator("input").nth(1).fill("MacBook");
   await page.locator("button[type=submit]").click();
-  await page.getByRole("listbox").waitFor();
+  await page.getByRole("navigation").waitFor();
   await page.waitForTimeout(1200);
   await shot("03-empty");
 
@@ -87,10 +88,47 @@ try {
     "personal/note/design/files/flow.svg",
     `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="90"><g fill="none" stroke="#17694c" stroke-width="2"><rect x="5" y="25" width="110" height="40" rx="6"/><rect x="185" y="25" width="110" height="40" rx="6"/><rect x="365" y="25" width="110" height="40" rx="6"/><path d="M115 45h70M295 45h70"/></g></svg>`,
   );
-  await page.waitForTimeout(2500);
+  const sessions = join(demo.dir, "sessions");
+  const written = writeSessions(sessions, zh);
+  await cli(
+    "sub",
+    "add",
+    "agent-sessions/claude-code",
+    `directory=${sessions}`,
+    "keepOriginal=false",
+  );
+  const started = Date.now();
+  while (
+    JSON.parse(await cli("--json", "ls", "agent-session", "--limit", "5000")).length < written
+  ) {
+    if (Date.now() - started > 60_000) throw new Error("The sessions were not imported");
+    await page.waitForTimeout(200);
+  }
+  console.log(`${written} sessions imported in ${Date.now() - started} ms`);
+  await page.mouse.move(0, 0);
+  await shot("04-home");
+  const lattice = await page.locator("figure svg").boundingBox();
+  if (lattice)
+    await page.mouse.move(lattice.x + lattice.width * 0.7, lattice.y + lattice.height * 0.5);
+  await shot("04-home-hover");
+  await page.keyboard.press("ControlOrMeta+k");
+  await shot("04-palette");
+  await page.getByRole("combobox").fill(zh ? "备份" : "backup");
+  await shot("04-palette-search");
+  await page.keyboard.press("Escape");
   const sidebar = page.getByRole("navigation");
   await sidebar.getByRole("button", { name: zh ? "全部" : "Everything" }).click();
+  await page
+    .getByRole("option", { name: zh ? /竞态/ : /race when/ })
+    .first()
+    .click();
+  await shot("04-session");
+  await page
+    .getByLabel(zh ? "在“全部”中搜索" : "Search in Everything")
+    .fill(zh ? "同步设计" : "sync design");
   await page.getByRole("option", { name: zh ? /同步设计说明/ : /Sync design/ }).click();
+  await page.keyboard.press("Escape");
+  await page.getByLabel(zh ? "在“全部”中搜索" : "Search in Everything").fill("");
   await shot("04-reader");
   await page.getByRole("option", { name: zh ? /保留两份/ : /Keep both/ }).click();
   await shot("05-task");
@@ -128,9 +166,7 @@ try {
   await shot("09-versions");
   await page.keyboard.press("Escape");
   await page
-    .getByRole("searchbox")
-    .or(page.getByLabel(zh ? "搜索" : "Search"))
-    .first()
+    .getByLabel(zh ? "在“全部”中搜索" : "Search in Everything")
     .fill(zh ? "设备" : "device");
   await shot("10-search");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();

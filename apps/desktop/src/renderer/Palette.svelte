@@ -1,0 +1,128 @@
+<!-- Search over everything, from anywhere. Without words it offers places to go. -->
+<script lang="ts">
+  import { Search } from "@lucide/svelte";
+  import { Glyph, shortDate, t } from "@sowuu/ui";
+  import { live } from "./core.svelte.ts";
+  import { extensionUi } from "./extensions.svelte.ts";
+  import Highlight from "./Highlight.svelte";
+  import { navigation } from "./navigation.svelte.ts";
+  import type { View } from "./navigation.svelte.ts";
+
+  const { onclose }: { onclose: () => void } = $props();
+
+  let query = $state("");
+  const words = $derived(query.trim());
+  /** The chosen row. Typing starts again at the first. */
+  let at = $derived((void words, 0));
+  let dialog: HTMLDialogElement;
+
+  const setting = (section: (View & { name: "settings" })["section"], name: string) => ({
+    icon: "other",
+    title: `${t("Settings")}: ${t(name)}`,
+    view: { name: "settings", section } satisfies View,
+  });
+  const places = $derived<{ icon: string; title: string; view: View }[]>([
+    { icon: "home", title: t("Overview"), view: { name: "home" } },
+    ...extensionUi.pages.map((page) => ({
+      icon: page.id,
+      title: t(page.title),
+      view: { name: "page", id: page.id } satisfies View,
+    })),
+    { icon: "everything", title: t("Everything"), view: { name: "browse", prefix: "", uri: null } },
+    setting("sources", "Sources"),
+    setting("extensions", "Extensions"),
+    setting("sync", "Sync"),
+    setting("device", "This device"),
+  ]);
+  const found = live("search", () => (words ? { query: words, limit: 30 } : null));
+  const size = $derived(words ? (found.data?.length ?? 0) : places.length);
+
+  function choose(index: number) {
+    const place = places[index];
+    const resource = found.data?.[index];
+    if (words ? !resource : !place) return;
+    dialog.close();
+    if (words) navigation.open(resource!.uri);
+    else navigation.go(place!.view);
+  }
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === "Enter" && !event.isComposing) choose(at);
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    at = Math.max(0, Math.min(size - 1, at + (event.key === "ArrowDown" ? 1 : -1)));
+    document.getElementById(`choice-${at}`)?.scrollIntoView({ block: "nearest" });
+  }
+</script>
+
+<dialog
+  bind:this={dialog}
+  {@attach (node) => node.showModal()}
+  {onclose}
+  onclick={(event) => {
+    if (event.target === event.currentTarget) dialog.close();
+  }}
+  aria-label={t("Search")}
+  class="overlay mx-auto mt-[13vh] max-h-[62vh] w-[min(40rem,92vw)] flex-col overflow-hidden rounded-2xl bg-raised text-ink shadow-float outline-none open:flex"
+>
+  <label class="flex h-13 shrink-0 items-center gap-3 px-4.5 text-faint">
+    <Search size={17} strokeWidth={1.6} />
+    <!-- svelte-ignore a11y_autofocus -->
+    <input
+      autofocus
+      bind:value={query}
+      {onkeydown}
+      role="combobox"
+      aria-expanded="true"
+      aria-controls="choices"
+      aria-activedescendant="choice-{at}"
+      aria-label={t("Search everything")}
+      placeholder={t("Search everything")}
+      class="flex-1 bg-transparent text-lead text-ink outline-none select-text placeholder:text-faint"
+    />
+    <kbd class="data">esc</kbd>
+  </label>
+  <div id="choices" role="listbox" class="min-h-0 overflow-y-auto border-t border-line p-2">
+    {#if words}
+      {#each found.data ?? [] as item, i (item.uri)}
+        {@render choice(i, item.type, item)}
+      {:else}
+        {#if found.data}<p class="py-8 text-center text-muted">{t("Nothing here")}</p>{/if}
+      {/each}
+    {:else}
+      {#each places as place, i (place.title)}
+        {@render choice(i, place.icon, place)}
+      {/each}
+    {/if}
+  </div>
+</dialog>
+
+{#snippet choice(
+  i: number,
+  icon: string,
+  item: { title: string; snippet?: string; updated?: number },
+)}
+  <button
+    id="choice-{i}"
+    type="button"
+    role="option"
+    aria-selected={i === at}
+    tabindex="-1"
+    onpointermove={() => (at = i)}
+    onclick={() => choose(i)}
+    class={[
+      "flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left",
+      i === at && "bg-select",
+    ]}
+  >
+    <span class="mt-[1.5px] text-muted"><Glyph kind={icon} /></span>
+    <span class="min-w-0 flex-1">
+      <span class="block truncate"><Highlight text={item.title} {words} /></span>
+      {#if item.snippet}
+        <span class="block truncate text-small text-muted">
+          <Highlight text={item.snippet} {words} />
+        </span>
+      {/if}
+    </span>
+    {#if item.updated}<span class="data mt-px text-faint">{shortDate(item.updated)}</span>{/if}
+  </button>
+{/snippet}

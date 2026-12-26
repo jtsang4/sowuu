@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "svelte": { "command": "pnpm", "args": ["exec", "svelte-mcp"] }
+  }
+}

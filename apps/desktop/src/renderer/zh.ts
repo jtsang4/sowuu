@@ -16,12 +16,34 @@ export default {
   Resources: "资源",
   "Nothing here": "没有内容",
   "Show more": "显示更多",
-  "Your context is empty. Start with the conversations you already have with agents.":
-    "这里还没有内容。可以先导入你和 Agent 已有的对话。",
-  "Choose sources": "选择来源",
   "New {type}": "新建{type}",
   Create: "创建",
   Text: "正文",
+
+  // Overview
+  Overview: "概览",
+  Library: "资料库",
+  "Search everything": "搜索全部内容",
+  "Search in {name}": "在“{name}”中搜索",
+  "Choose something to read": "选择一项内容来阅读",
+  Today: "今天",
+  Yesterday: "昨天",
+  "Past week": "过去一周",
+  "Nothing here yet": "这里还是空的",
+  "{n} pieces of context": "{n} 份上下文",
+  "Kept since {date}, for whichever agent you use next.":
+    "自 {date}起保存至今，换用任何 Agent 都不会丢。",
+  "What you add stays here, whichever agent you use next.":
+    "你存进来的内容一直都在，换用任何 Agent 都不会丢。",
+  "Latest changes": "最近变化",
+  "{n} in the past year": "过去一年共 {n} 份",
+  "Nothing on this day": "这一天没有内容",
+  "Bring in the conversations you already have with agents": "导入你和 Agent 已有的对话",
+  "Claude Code and Codex, from this device. They stay readable after the agent deletes them.":
+    "读取本机的 Claude Code 和 Codex 会话。即使 Agent 清理了记录，这里仍可查阅。",
+  "Connect your other devices": "连接你的其他设备",
+  "Through a server of your own that only sees encrypted content.":
+    "通过你自己的服务器同步，服务器只能看到密文。",
 
   // Reader
   "This no longer exists": "内容已不存在",
@@ -55,6 +77,11 @@ export default {
   "This version's text is not on this device": "本机没有这个版本的正文",
   "Restore this version": "恢复此版本",
   "Show the rest ({n} characters)": "显示其余 {n} 个字符",
+
+  // Welcome
+  "Agents change. Your context stays.": "Agent 会换，\n上下文一直在。",
+  "Everything you have elsewhere arrives here, and changes flow both ways.":
+    "其他设备上的内容会同步到这里，两边的修改相互同步。",
 
   // Settings
   Sources: "来源",

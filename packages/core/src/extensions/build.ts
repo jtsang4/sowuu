@@ -1,9 +1,7 @@
-import { join } from "node:path";
-import { build } from "esbuild";
-import type { Plugin } from "esbuild";
-
-/** Libraries the desktop app shares with extension pages. Two copies of React cannot work together. */
-const SHARED = ["react", "react/jsx-runtime", "react-dom"];
+import * as fs from "node:fs";
+import { basename, join } from "node:path";
+import { build, transform } from "esbuild";
+import type { BuildOptions, BuildResult, Plugin } from "esbuild";
 
 const SDK: Record<string, string> = {
   "@sowuu/sdk": "export const defineBackend = (setup) => setup;",
@@ -19,18 +17,62 @@ const sdk: Plugin = {
   },
 };
 
-const shared: Plugin = {
-  name: "sowuu-shared",
+const HERE = import.meta.dirname;
+/** Source of `@sowuu/ui`: a copy next to the built program, or the package in this repository. */
+const UI_LIBRARY =
+  [join(HERE, "ui"), join(HERE, "../../../ui/src")].find((dir) => fs.existsSync(dir)) ?? "";
+
+/**
+ * Compiles Svelte with the host's compiler. Components, runtime and `@sowuu/ui` are the host's too,
+ * so an extension always fits the version of the app it runs in.
+ */
+const svelte: Plugin = {
+  name: "sowuu-svelte",
   setup(b) {
-    b.onResolve({ filter: /^react(-dom|\/jsx-runtime)?$/ }, ({ path }) => ({
-      path,
-      namespace: "shared",
-    }));
-    b.onLoad({ filter: /.*/, namespace: "shared" }, ({ path }) => ({
-      contents: `module.exports = globalThis.__sowuuShared[${JSON.stringify(path)}];`,
-    }));
+    b.onResolve({ filter: /^@sowuu\/ui$/ }, () => ({ path: join(UI_LIBRARY, "index.ts") }));
+    b.onResolve({ filter: /^(svelte|marked)(\/|$)/ }, ({ path, kind, pluginData }) =>
+      pluginData === "host"
+        ? undefined
+        : b.resolve(path, {
+            kind,
+            resolveDir: path.startsWith("marked") ? UI_LIBRARY : HERE,
+            pluginData: "host",
+          }),
+    );
+    b.onLoad({ filter: /\.svelte$/ }, async ({ path }) => {
+      const { compile } = await import("svelte/compiler");
+      const source = fs.readFileSync(path, "utf8");
+      return compiled(path, () =>
+        compile(source, {
+          filename: path,
+          name: basename(path, ".svelte").replace(/\W/g, "_"),
+          generate: "client",
+          css: "injected",
+          runes: path.includes("node_modules") ? undefined : true,
+        }),
+      );
+    });
+    b.onLoad({ filter: /\.svelte\.[jt]s$/ }, async ({ path }) => {
+      const { compileModule } = await import("svelte/compiler");
+      const source = fs.readFileSync(path, "utf8");
+      const { code } = await transform(source, {
+        loader: path.endsWith("ts") ? "ts" : "js",
+        target: "esnext",
+      });
+      return compiled(path, () => compileModule(code, { filename: path, generate: "client" }));
+    });
   },
 };
+
+function compiled(file: string, run: () => { js: { code: string } }) {
+  try {
+    return { contents: run().js.code, loader: "js" as const };
+  } catch (error) {
+    const { message, start } = error as Error & { start?: { line: number; column: number } };
+    const location = start ? { file, line: start.line, column: start.column } : { file };
+    return { errors: [{ text: message.split("\n")[0] as string, location }] };
+  }
+}
 
 /** Compiles an extension's TypeScript, so authors need not commit build output. */
 export async function buildBackend(packageDir: string, entry: string, outfile: string) {
@@ -40,6 +82,7 @@ export async function buildBackend(packageDir: string, entry: string, outfile: s
     platform: "node",
     target: "node24",
     plugins: [sdk],
+    sourcemap: "inline",
     // CommonJS dependencies call `require` for Node's own modules.
     banner: {
       js: 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);',
@@ -53,23 +96,17 @@ export async function buildUi(packageDir: string, entry: string): Promise<string
     write: false,
     platform: "browser",
     target: "chrome150",
+    conditions: ["svelte", "browser", "production"],
     jsx: "automatic",
-    plugins: [sdk, shared],
+    minify: true,
+    plugins: [sdk, svelte],
   });
   return outputFiles?.[0]?.text ?? "";
 }
 
-export const SHARED_UI_MODULES: readonly string[] = SHARED;
-
-async function run(options: Parameters<typeof build>[0]) {
+async function run(options: BuildOptions): Promise<BuildResult> {
   try {
-    return await build({
-      bundle: true,
-      format: "esm",
-      logLevel: "silent",
-      sourcemap: "inline",
-      ...options,
-    });
+    return await build({ bundle: true, format: "esm", logLevel: "silent", ...options });
   } catch (error) {
     const { errors } = error as {
       errors?: { text: string; location?: { file: string; line: number } }[];

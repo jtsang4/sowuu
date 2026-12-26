@@ -1,0 +1,19 @@
+<script lang="ts">
+  import { t } from "@sowuu/ui";
+  import { extensionUi, host } from "./extensions.svelte.ts";
+  import Mounted from "./Mounted.svelte";
+
+  const { id }: { id: string } = $props();
+  const page = $derived(extensionUi.pages.find((p) => p.id === id));
+  const given = { host };
+</script>
+
+<main class="flex min-w-0 flex-1 flex-col">
+  <div class="drag h-10 shrink-0"></div>
+  {#if page}
+    <h1 class="wide enter px-10 pb-5 text-title font-semibold">{t(page.title)}</h1>
+    <div class="min-h-0 flex-1 overflow-auto px-10 pb-10">
+      {#key page}<Mounted mount={page.mount} props={given} />{/key}
+    </div>
+  {/if}
+</main>

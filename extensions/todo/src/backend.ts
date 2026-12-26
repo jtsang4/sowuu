@@ -15,8 +15,12 @@ const details: Fields = {
 const optional = (fields: Fields): Fields =>
   Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, { ...v, required: false }]));
 
+const OPEN = ["open", "doing"];
+const CLOSED = ["done", "canceled"];
+
 const moveTo = (status: string, title: string): ActionDefinition => ({
   title,
+  when: { status: OPEN },
   run: () => ({ set: { status }, message: `Now ${status}` }),
 });
 
@@ -37,8 +41,16 @@ export default defineBackend((ctx) => {
       }),
     },
     actions: {
-      archive: { title: "Archive", run: () => ({ set: { status: "archived" } }) },
-      reopen: { title: "Reopen", run: () => ({ set: { status: "active" } }) },
+      archive: {
+        title: "Archive",
+        when: { status: ["active"] },
+        run: () => ({ set: { status: "archived" } }),
+      },
+      reopen: {
+        title: "Reopen",
+        when: { status: ["archived"] },
+        run: () => ({ set: { status: "active" } }),
+      },
     },
   });
 
@@ -65,6 +77,7 @@ export default defineBackend((ctx) => {
     actions: {
       claim: {
         title: "Claim",
+        when: { status: ["open"] },
         description: "Take the task, so that nobody else works on it",
         exclusive: true,
         run({ resource: { meta }, actor }) {
@@ -80,6 +93,7 @@ export default defineBackend((ctx) => {
       },
       release: {
         title: "Release",
+        when: { status: ["doing"] },
         description: "Give the task back",
         run: () => ({ set: { status: "open", assignee: null }, message: "Released" }),
       },
@@ -87,6 +101,7 @@ export default defineBackend((ctx) => {
       cancel: moveTo("canceled", "Cancel"),
       reopen: {
         title: "Reopen",
+        when: { status: CLOSED },
         run: () => ({ set: { status: "open", assignee: null }, message: "Now open" }),
       },
       edit: {
