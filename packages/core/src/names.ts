@@ -1,11 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { Reason } from "./messages.ts";
+import { REASONS } from "./messages.ts";
 
 export const URI_PREFIX = "sowuu://";
 export const INDEX = "index.md";
 export const LIST = "LIST.md";
 export const CONFLICTS = "conflicts";
 
-const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+/** Windows also reserves the superscript digits, and ignores what follows a dot. */
+const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³]) *(\..*)?$/i;
 const SEGMENT = /^[a-z0-9][a-z0-9-]{0,99}$/;
 // eslint-disable-next-line no-control-regex
 const UNSAFE = /[<>:"|?*\\\u0000-\u001f]/;
@@ -18,6 +21,11 @@ export function isResourcePath(path: string, minSegments = 3): boolean {
     path.length <= 400 &&
     segments.every((s) => SEGMENT.test(s) && !RESERVED.test(s) && s !== CONFLICTS)
   );
+}
+
+/** The first segment of every path, and so the name of a directory. */
+export function isSpaceName(name: string): boolean {
+  return !name.includes("/") && isResourcePath(name, 1);
 }
 
 export function uriOf(path: string): string {
@@ -48,27 +56,80 @@ export function isWithin(path: string, prefix: string): boolean {
 }
 
 /** Returns why a file name cannot be stored on every supported system, or null when it can. */
-export function fileNameProblem(path: string): string | null {
-  if (path.length > 240) return "the path is too long";
-  if (path !== path.normalize("NFC")) return "the name is not in Unicode NFC form";
+export function fileNameProblem(path: string): Reason | null {
+  if (path.length > 240) return REASONS.long;
+  if (path !== path.normalize("NFC")) return REASONS.form;
   for (const segment of path.split("/")) {
-    if (segment === "" || segment === "." || segment === "..") return "the path is not relative";
-    if (UNSAFE.test(segment)) return 'the name contains one of < > : " | ? * \\';
-    if (/[. ]$/.test(segment)) return "the name ends with a dot or a space";
-    if (RESERVED.test(segment)) return "the name is reserved on Windows";
+    if (segment === "" || segment === "." || segment === "..") return REASONS.relative;
+    if (UNSAFE.test(segment)) return REASONS.character;
+    if (/[. ]$/.test(segment)) return REASONS.end;
+    if (RESERVED.test(segment)) return REASONS.windows;
   }
   return null;
 }
 
+/** The same, for a file that would not count as content once it is on the disk. */
+export function contentNameProblem(path: string): Reason | null {
+  const segments = path.split("/");
+  if (segments.some(isIgnored)) return REASONS.ignored;
+  if (fold(segments[0] as string) === CONFLICTS) return REASONS.conflicts;
+  return fileNameProblem(path);
+}
+
+/** Names with the same result are the same file on macOS or Windows. */
+export function fold(name: string): string {
+  return name.normalize("NFC").toLowerCase();
+}
+
+/** Decides which files can exist side by side on every supported system. */
+export class NameSet {
+  readonly #names = new Map<string, { name: string; isFile: boolean }>();
+
+  /** Adds a file, or returns why it cannot exist next to those added before. */
+  add(path: string): Reason | null {
+    const segments = path.split("/");
+    const keys = segments.map((_, i) => fold(segments.slice(0, i + 1).join("/")));
+    for (const [i, key] of keys.entries()) {
+      const known = this.#names.get(key);
+      if (!known) break;
+      if (known.name !== segments[i]) return REASONS.twin;
+      if (known.isFile || i === segments.length - 1) return REASONS.directory;
+    }
+    for (const [i, key] of keys.entries()) {
+      this.#names.set(key, { name: segments[i] as string, isFile: i === segments.length - 1 });
+    }
+    return null;
+  }
+}
+
+/** How each file and directory of a set is spelled, by its folded path. */
+export type Spelling = Map<string, string>;
+
+export function spellingOf(paths: Iterable<string>): Spelling {
+  const spelling: Spelling = new Map();
+  for (const path of paths) spell(path, (key, name) => (spelling.set(key, name), name));
+  return spelling;
+}
+
+/** Changes the case of names in a path. `choose` gets the folded path of each one. */
+export function spell(path: string, choose: (key: string, name: string) => string): string {
+  const segments = path.split("/");
+  return segments
+    .map((name, i) => choose(fold(segments.slice(0, i + 1).join("/")), name))
+    .join("/");
+}
+
 /** Turns an upstream file name into one every supported system accepts. */
 export function safeFileName(name: string): string {
-  const cleaned = name
+  let cleaned = name
     .normalize("NFC")
     .replace(new RegExp(UNSAFE, "g"), "_")
     .replace(/\//g, "_")
-    .replace(/[. ]+$/, "")
-    .slice(0, 120);
-  return cleaned === "" || RESERVED.test(cleaned) ? `_${cleaned}` : cleaned;
+    .slice(0, 120)
+    .replace(/[. ]+$/, "");
+  if (cleaned === "" || RESERVED.test(cleaned) || isIgnored(cleaned)) cleaned = `_${cleaned}`;
+  // Some endings mark temporary files, whatever comes before them.
+  return isIgnored(cleaned) ? `${cleaned}_` : cleaned;
 }
 
 /** An ID for any text. The same text always gives the same one, and similar texts differ. */

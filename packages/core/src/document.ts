@@ -1,5 +1,5 @@
 import type { Json, Values } from "@sowuu/sdk";
-import { Document, isMap, parseDocument as parseYaml } from "yaml";
+import { Document, isMap, isScalar, Lexer, parseDocument as parseYaml } from "yaml";
 
 /** `index.md`: optional YAML frontmatter followed by Markdown. */
 export interface MarkdownDocument {
@@ -9,35 +9,49 @@ export interface MarkdownDocument {
 
 const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?:\r?\n)?---[ \t]*(?:\r?\n|$)/;
 
+/** Frontmatter as it is written: `1.10` and `007` stay what they are, because nothing is a number. */
+const AS_WRITTEN = { schema: "failsafe" } as const;
+
 interface Split {
   yaml: Document;
   body: string;
 }
 
-/** Returns null when the frontmatter is not a valid YAML mapping. */
-export function split(text: string): Split | null {
+function frontmatter(text: string): { source: string; body: string } | null {
   const match = FRONTMATTER.exec(text);
-  if (!match) return { yaml: new Document({}), body: text };
-  const yaml = parseYaml(match[1] ?? "");
+  return match && { source: match[1] ?? "", body: text.slice(match[0].length) };
+}
+
+/** For changing fields. Returns null when the frontmatter is not a valid YAML mapping. */
+export function split(text: string): Split | null {
+  const parts = frontmatter(text);
+  if (!parts) return { yaml: new Document({}, AS_WRITTEN), body: text };
+  const yaml = parseYaml(parts.source, AS_WRITTEN) as unknown as Document;
   if (yaml.errors.length > 0) return null;
-  if (yaml.contents === null) return { yaml: new Document({}), body: text.slice(match[0].length) };
-  if (!isMap(yaml.contents)) return null;
-  return { yaml: yaml as unknown as Document, body: text.slice(match[0].length) };
+  yaml.contents ??= new Document({}, AS_WRITTEN).contents;
+  return isMap(yaml.contents) ? { yaml, body: parts.body } : null;
 }
 
 export function join({ yaml, body }: Split): string {
-  if (isMap(yaml.contents) && yaml.contents.items.length === 0) return body;
+  const isEmpty = isMap(yaml.contents) && yaml.contents.items.length === 0;
+  if (isEmpty && !yaml.comment && !yaml.commentBefore) return body;
   return `---\n${yaml.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}`;
 }
 
-export function metaOf(yaml: Document): Values {
-  // JSON round trip: YAML dates and other rich values become plain JSON.
-  return JSON.parse(JSON.stringify(yaml.toJS() ?? {})) as Values;
-}
-
 export function parse(text: string): MarkdownDocument {
-  const parts = split(text);
-  return parts ? { meta: metaOf(parts.yaml), body: parts.body } : { meta: {}, body: text };
+  const parts = frontmatter(text);
+  if (!parts) return { meta: {}, body: text };
+  const yaml = parseYaml(parts.source);
+  if (yaml.errors.length > 0) return { meta: {}, body: text };
+  if (yaml.contents === null) return { meta: {}, body: parts.body };
+  if (!isMap(yaml.contents)) return { meta: {}, body: text };
+  try {
+    // JSON round trip: YAML dates and other rich values become plain JSON.
+    return { meta: JSON.parse(JSON.stringify(yaml.toJS() ?? {})) as Values, body: parts.body };
+  } catch {
+    // References that lead nowhere, or that would grow without end.
+    return { meta: {}, body: text };
+  }
 }
 
 export function format(meta: Values, body: string): string {
@@ -54,9 +68,23 @@ export function update(text: string, set: Values, body?: string): string {
     throw new Error("index.md has invalid frontmatter. Fix it before changing its fields.");
   for (const [key, value] of Object.entries(set)) {
     if (value === null) parts.yaml.delete(key);
-    else parts.yaml.set(key, value);
+    // Written and read again, so that the text "123" gets the quotes it needs.
+    else setField(parts.yaml, key, parseYaml(new Document(value).toString(), AS_WRITTEN).contents);
   }
   return join({ yaml: parts.yaml, body: body ?? parts.body });
+}
+
+/** Replaces the value of a field and keeps the comment behind it. */
+export function setField(yaml: Document, key: string, value: unknown): void {
+  const before = yaml.get(key, true);
+  if (isScalar(before) && isScalar(value)) value.comment ??= before.comment;
+  yaml.set(key, value);
+}
+
+/** The comments in the frontmatter, each with its `#`. */
+export function commentsIn(text: string): string[] {
+  const { source = "" } = frontmatter(text) ?? {};
+  return [...new Lexer().lex(source)].filter((token) => token.startsWith("#"));
 }
 
 export function titleOf(doc: MarkdownDocument, fallback: string): string {

@@ -13,6 +13,7 @@ import {
 } from "node:crypto";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { z } from "zod";
+import { isSpaceName } from "../names.ts";
 
 /**
  * Sealed format, version 1:
@@ -183,7 +184,11 @@ export function recoverySecret(code: string): Buffer {
 }
 
 const INVITE_PREFIX = "sowuu-invite-";
-const inviteSchema = z.object({ u: z.url({ protocol: /^https?$/ }), n: z.string(), k: z.string() });
+const inviteSchema = z.object({
+  u: z.url({ protocol: /^https?$/ }),
+  n: z.string().refine(isSpaceName),
+  k: z.string(),
+});
 
 export interface Invite {
   server: string;

@@ -1,10 +1,12 @@
 import { isUtf8 } from "node:buffer";
-import type { Json, Values } from "@sowuu/sdk";
+import type { Json } from "@sowuu/sdk";
 import { diff3Merge } from "node-diff3";
-import { join, metaOf, sameJson, split } from "./document.ts";
+import type { Document } from "yaml";
+import { isSeq } from "yaml";
+import { commentsIn, join, sameJson, setField, split } from "./document.ts";
 import type { ConflictCopy, FileEntry, Revision, Snapshot } from "./model.ts";
 import { sameSnapshot } from "./model.ts";
-import { INDEX } from "./names.ts";
+import { INDEX, NameSet, spell, spellingOf } from "./names.ts";
 
 export interface MergeIo {
   /** Returns null when the content is no longer available. */
@@ -38,12 +40,23 @@ export function mergeRevisions(
   // Only one extension writes these, so the later write is a newer pull, not a second opinion.
   if (ours.kind === "synced" || ours.kind === "derived") return { snapshot: ours, notes: [] };
 
-  const b = byPath(base?.files ?? []);
-  const o = byPath(ours.files);
-  const t = byPath(theirs.files);
   const files: FileEntry[] = [];
   const lost: FileEntry[] = [];
   const lostBase: FileEntry[] = [];
+  const respell = commonSpelling(base?.files ?? [], ours.files, theirs.files);
+  /** A second file under the same name comes from a store that could still tell their case apart. */
+  const byPath = (list: readonly FileEntry[], twins: FileEntry[]) => {
+    const map = new Map<string, FileEntry>();
+    for (const file of list) {
+      const path = respell(file.path);
+      if (map.has(path)) twins.push(file);
+      else map.set(path, { ...file, path });
+    }
+    return map;
+  };
+  const b = byPath(base?.files ?? [], lostBase);
+  const o = byPath(ours.files, lost);
+  const t = byPath(theirs.files, lost);
   for (const path of new Set([...t.keys(), ...o.keys()])) {
     const [inBase, inOurs, inTheirs] = [b.get(path), o.get(path), t.get(path)];
     if (inOurs?.hash === inTheirs?.hash || inOurs?.hash === inBase?.hash) {
@@ -63,19 +76,17 @@ export function mergeRevisions(
     }
   }
 
-  // Two names that differ only by case cannot coexist on macOS and Windows.
-  const seen = new Map<string, FileEntry>();
-  for (const file of [...files].sort((x, y) => Number(t.has(y.path)) - Number(t.has(x.path)))) {
-    const key = file.path.toLowerCase();
-    if (seen.has(key)) lost.push(file);
-    else seen.set(key, file);
-  }
+  // One side may have made a directory where the other made a file.
+  const names = new NameSet();
+  const possible = [...files]
+    .sort((x, y) => Number(t.has(y.path)) - Number(t.has(x.path)))
+    .filter((file) => names.add(file.path) === null || !lost.push(file));
 
   const conflicts = mergeConflictSets(base?.conflicts ?? [], ours.conflicts, theirs.conflicts);
   if (lost.length > 0) {
     conflicts.push({ id: ours.id, device: oursDevice, files: lost, base: lostBase });
   }
-  const snapshot: Snapshot = { ...theirs, files: sortFiles([...seen.values()]), conflicts };
+  const snapshot: Snapshot = { ...theirs, files: sortFiles(possible), conflicts };
   return { snapshot, notes: lost.length > 0 ? ["kept-both"] : [] };
 }
 
@@ -83,8 +94,14 @@ export function sortFiles(files: FileEntry[]): FileEntry[] {
   return files.sort((x, y) => (x.path < y.path ? -1 : 1));
 }
 
-function byPath(files: readonly FileEntry[]): Map<string, FileEntry> {
-  return new Map(files.map((f) => [f.path, f]));
+/** Renaming `Docs` to `docs` is a change like any other: the side that did it decides. */
+function commonSpelling(...sides: (readonly FileEntry[])[]): (path: string) => string {
+  const [base, ours, theirs] = sides.map((files) => spellingOf(files.map((f) => f.path)));
+  return (path) =>
+    spell(path, (key, name) => {
+      const [before, mine, other] = [base!.get(key), ours!.get(key), theirs!.get(key)];
+      return (other === before ? mine : other) ?? other ?? mine ?? name;
+    });
 }
 
 /** A conflict disappears once either side has resolved it. */
@@ -135,27 +152,54 @@ export function mergeText(base: string, ours: string, theirs: string): string | 
 
 /** Frontmatter merges per field and never conflicts; the body merges as text. */
 export function mergeDocument(base: string, ours: string, theirs: string): string | null {
+  try {
+    return mergeFields(base, ours, theirs);
+  } catch {
+    // Valid YAML can still refer to parts that only one side has.
+    return mergeText(base, ours, theirs);
+  }
+}
+
+function mergeFields(base: string, ours: string, theirs: string): string | null {
   const [b, o, t] = [split(base), split(ours), split(theirs)];
   if (!b || !o || !t) return mergeText(base, ours, theirs);
   const body = mergeText(b.body, o.body, t.body);
   if (body === null) return null;
-  const [inBase, inOurs, inTheirs] = [metaOf(b.yaml), metaOf(o.yaml), metaOf(t.yaml)];
-  for (const key of new Set([...Object.keys(inBase), ...Object.keys(inOurs)])) {
-    if (sameJson(inOurs[key], inBase[key])) continue;
-    const value = mergeValue(key, inBase, inOurs, inTheirs);
-    if (value === undefined) t.yaml.delete(key);
-    else if (!sameJson(value, inTheirs[key])) t.yaml.set(key, value);
+  const head = (text: string, part: { body: string }) =>
+    text.slice(0, -part.body.length || undefined);
+  if (head(ours, o) === head(base, b)) return head(theirs, t) + body;
+  if (head(theirs, t) === head(base, b)) return head(ours, o) + body;
+  const [inBase, inOurs, inTheirs] = [fields(b.yaml), fields(o.yaml), fields(t.yaml)];
+  for (const key of new Set([...inBase.keys(), ...inOurs.keys()])) {
+    if (sameJson(inOurs.get(key), inBase.get(key))) continue;
+    if (!inOurs.has(key)) t.yaml.delete(key);
+    else if (!sameJson(inOurs.get(key), inTheirs.get(key))) {
+      setField(t.yaml, key, mergeField(key, b.yaml, o.yaml, t.yaml));
+    }
   }
+  const merged = join({ yaml: t.yaml, body });
+  // A comment belongs to no field, so none of the rules above saves it.
+  const kept = new Set([...commentsIn(base), ...commentsIn(merged)]);
+  const added = [ours, theirs].flatMap(commentsIn).filter((comment) => !kept.has(comment));
+  if (added.length === 0) return merged;
+  const text = [t.yaml.comment, ...added.map((comment) => comment.slice(1))];
+  t.yaml.comment = text.filter((part) => part != null).join("\n");
   return join({ yaml: t.yaml, body });
 }
 
+function fields(yaml: Document): Map<string, Json> {
+  return new Map(Object.entries((yaml.toJS() ?? {}) as Record<string, Json>));
+}
+
 /** Our change reaches the server last, so it wins. Lists such as tags keep both sides' additions. */
-function mergeValue(key: string, base: Values, ours: Values, theirs: Values): Json | undefined {
-  const [b, o, t] = [base[key] ?? [], ours[key], theirs[key]];
-  if (!Array.isArray(b) || !Array.isArray(o) || !Array.isArray(t)) return o;
+function mergeField(key: string, base: Document, ours: Document, theirs: Document): unknown {
+  const [b, o, t] = [base, ours, theirs].map((yaml) => yaml.get(key, true));
+  if (!isSeq(o) || !isSeq(t) || (b !== undefined && !isSeq(b))) return o;
   const has = (list: Json[], item: Json) => list.some((x) => sameJson(x, item));
-  return [
-    ...t.filter((x) => has(o, x) || !has(b, x)),
-    ...o.filter((x) => !has(t, x) && !has(b, x)),
+  const [inBase, inOurs, inTheirs] = [b?.toJSON() ?? [], o.toJSON(), t.toJSON()] as Json[][];
+  o.items = [
+    ...t.items.filter((_, i) => has(inOurs!, inTheirs![i]!) || !has(inBase!, inTheirs![i]!)),
+    ...o.items.filter((_, i) => !has(inTheirs!, inOurs![i]!) && !has(inBase!, inOurs![i]!)),
   ];
+  return o;
 }

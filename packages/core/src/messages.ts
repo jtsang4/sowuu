@@ -1,0 +1,57 @@
+/**
+ * What Sowuu tells the user about their content. The app translates these texts as a whole, so they
+ * contain no names or numbers. The path that comes with each one says what it is about.
+ */
+
+/** Why a file cannot be saved as it is. */
+export const REASONS = {
+  long: "the path is too long",
+  form: "the name is not in Unicode NFC form",
+  relative: "the path is not relative",
+  character: 'the name contains one of < > : " | ? * \\',
+  end: "the name ends with a dot or a space",
+  windows: "the name is reserved on Windows",
+  ignored: "the name marks a hidden or temporary file",
+  conflicts: "the directory conflicts is for the other versions of a conflict",
+  twin: "another name differs from it only by case or accents",
+  directory: "a file and a directory have the same name",
+  link: "links are not followed",
+  permission: "there is no permission to read it",
+  changing: "it is still being written",
+  unreadable: "it cannot be read",
+} as const;
+export type Reason = (typeof REASONS)[keyof typeof REASONS];
+
+export const PROBLEMS = {
+  address: "Use <space>/<type>/<id> with lowercase letters, digits and hyphens.",
+  noIndex: "Not saved: index.md is missing.",
+  indexKept: "index.md is missing. Sowuu keeps its last version.",
+  system: "Not saved: extensions and settings cannot be changed through files.",
+  reserved: "Not saved: this location belongs to an extension.",
+  excluded: "Not saved: this device leaves this type out.",
+  above: "Not saved: other resources are above or below it.",
+  inside: "Not on this disk: another resource is above or below it.",
+  name: "Not on this disk: its name does not work next to the others.",
+  copy: "Not saved: merge it into the resource itself, then delete the copy.",
+  full: "Not finished: the disk is full. Sowuu tries again.",
+  denied: "Not finished: there is no permission. Sowuu tries again.",
+  busy: "Not finished: a file is still being written. Sowuu tries again.",
+  list: "The list cannot be written.",
+  absent: "Its content is not on this device, so it cannot be uploaded.",
+  declined: "The server does not accept it, for example because it is too large.",
+  unavailable: "The server has no intact copy of its content.",
+} as const;
+
+export const NOTICES = {
+  "kept-both": "Two devices changed the same content. Both versions were kept.",
+  "delete-undone": "Deleted here but changed on another device. The changed version was kept.",
+  "edit-restored": "Deleted on another device but changed here. The changed version was kept.",
+  "read-only": "Content from an extension is read-only. The edit was moved to saved-edits.",
+  mirror: "This device only mirrors. The edit was moved to saved-edits.",
+  "in-the-way": "A file that is not in the history was in the way. It was moved to saved-edits.",
+  "root-missing": "The context directory is not available. Nothing is treated as deleted.",
+  "many-deletions": "Many resources disappeared at once. Confirm before the deletion is recorded.",
+  refused: "Refused a change from the server.",
+} as const;
+
+export const notSaved = (reason: Reason) => `Not saved: ${reason}`;

@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { update } from "../src/document.ts";
+import { parse, update } from "../src/document.ts";
 import { mergeDocument, mergeText } from "../src/merge.ts";
 
 const base =
@@ -14,7 +14,7 @@ test("fields merge separately and the last writer wins only on the same field", 
   expect(merged).toContain("# keep me");
   expect(merged).toMatch(/status: done/);
   expect(merged).toMatch(/assignee: me/);
-  expect(merged).toMatch(/tags:\n  - b\n  - d\n  - c\n/);
+  expect(merged).toContain("tags: [ b, d, c ]");
 });
 
 test("separate body changes merge and overlapping ones do not", () => {
@@ -35,4 +35,30 @@ test("two updates of an extension do not mix", () => {
     `---\nenabled: ${enabled}\ninstalled:\n  spec: git:https://example.com/x.git\n  version: ${version}\n  commit: ${commit}\n---\n`;
   const merged = mergeDocument(row("1", "a"), row("2", "b"), row("1", "c", false));
   expect(merged).toBe(row("2", "b", false));
+});
+
+test("a merge keeps comments, and values as they are written", () => {
+  const before = "---\nstatus: open\n---\ntext\n";
+  const theirs = before.replace("open", "doing");
+  const extra = "version: 1.10\nphone: 0123456789\norder: 12345678901234567890";
+  const ours = before.replace("open", `open\n# Ask before closing this\n${extra}`);
+  const merged = mergeDocument(before, ours, theirs)!;
+  expect(merged).toContain("status: doing");
+  expect(merged).toContain("# Ask before closing this");
+  for (const line of extra.split("\n")) expect(merged).toContain(line);
+  expect(update(ours, { phone: "0123" })).toContain('phone: "0123"');
+});
+
+test("frontmatter with references cannot break a merge or a scan", () => {
+  const before = "---\na: 1\nb: 2\n---\none\n\ntwo\n";
+  const ours = before.replace("a: 1", "z: &x [1]\na: *x");
+  const theirs = before.replace("b: 2", "b: 3").replace("two", "2");
+  const merged = mergeDocument(before, ours, theirs);
+  expect(merged === null || merged.includes("*x")).toBe(true);
+  const levels = Array.from(
+    { length: 12 },
+    (_, i) => `l${i + 1}: &l${i + 1} [*l${i}, *l${i}, *l${i}]`,
+  );
+  const endless = `---\nl0: &l0 [x, x, x]\n${levels.join("\n")}\n---\ntext\n`;
+  expect(parse(endless).body).toContain("text");
 });
