@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { allFiles } from "../src/model.ts";
 import { copyName } from "../src/store.ts";
@@ -28,22 +28,39 @@ function random(seed: number) {
 
 class Unplugged extends Error {}
 
+/** Files and directories below a directory. What cannot be read counts as empty. */
+function entriesOf(dir: string): string[] {
+  let names: fs.Dirent[] = [];
+  try {
+    names = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    // Made unreadable by the simulation, or not there.
+  }
+  return names.flatMap((e) => {
+    const path = join(dir, e.name);
+    return e.isDirectory() ? [path, ...entriesOf(path)] : [path];
+  });
+}
+
+const relativeTo = (dir: string, file: string) => file.slice(dir.length + 1).replaceAll(sep, "/");
+const isFile = (file: string) => fs.lstatSync(file).isFile();
+const tokensIn = (text: string) => text.match(/<t\d+>/g) ?? [];
+
 /** Everything visible in the context directory, apart from generated lists. */
 function visible(store: Store): Record<string, string> {
   const files = fs.readdirSync(store.root, { recursive: true, withFileTypes: true });
   const entries = files
     .filter((f) => f.isFile() && !["LIST.md", "README.md", ".sowuu"].includes(f.name))
     .map((f) => join(f.parentPath, f.name))
-    .map((file) => [
-      file.slice(store.root.length + 1).replaceAll(sep, "/"),
-      fs.readFileSync(file, "utf8"),
-    ]);
+    .map((file) => [relativeTo(store.root, file), fs.readFileSync(file, "utf8")]);
   return Object.fromEntries(entries.toSorted(([a], [b]) => (a! < b! ? -1 : 1)));
 }
 
 /**
- * Several machines edit, delete, resolve, lose the network and crash at random. Every edit adds a
- * unique token and nobody removes one, so a token that is missing at the end is lost user content.
+ * Several machines edit, delete, resolve, lose the network and crash at random. Files change while
+ * Sowuu writes, cannot be read for a while, change the case of their names, and turn into directories.
+ * The disk goes away and comes back. Every edit adds a unique token and nobody removes one, so a token
+ * that is missing at the end is lost user content.
  */
 async function simulate(seed: number): Promise<void> {
   const { chance, pick } = random(seed);
@@ -54,12 +71,39 @@ async function simulate(seed: number): Promise<void> {
   const tokens = new Map<string, string[]>(paths.map((p) => [p, []]));
   let count = 0;
 
-  const edit = (m: Machine) => {
-    const path = pick(paths);
+  const isAway = (m: Machine) => fs.existsSync(`${m.store.root}-away`);
+  /** Unplugs the disk with the context directory or plugs it in again. An empty directory can remain. */
+  const swapDisk = (m: Machine) => {
+    const { root } = m.store;
+    if (isAway(m)) {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.renameSync(`${root}-away`, root);
+    } else {
+      fs.renameSync(root, `${root}-away`);
+      if (chance(0.5)) fs.mkdirSync(root);
+    }
+  };
+  /** The name that a file has on this machine now, whatever its case. */
+  const spelled = (m: Machine, file: string) => {
+    const known = entriesOf(m.store.root).map((f) => relativeTo(m.store.root, f));
+    return known.find((f) => f.toLowerCase() === file.toLowerCase()) ?? file;
+  };
+  /** People cannot edit what they cannot open. */
+  const ifPossible = (work: () => void) => {
+    try {
+      work();
+    } catch (error) {
+      const { code = "" } = error as NodeJS.ErrnoException;
+      if (!["EACCES", "EPERM", "EISDIR", "ENOTDIR", "ENOENT"].includes(code)) throw error;
+    }
+  };
+
+  const edit = (m: Machine, path = pick(paths)) => {
     const token = `<t${++count}>`;
-    const file = `${path}/${pick(["index.md", "index.md", "index.md", "notes/n.md", "files/x.bin"])}`;
-    const current = read(m.store, file);
+    const names = ["index.md", "index.md", "index.md", "notes/n.md", "files/x.bin", "draft"];
+    const file = spelled(m, `${path}/${pick(names)}`);
     if (!file.endsWith("index.md") && read(m.store, `${path}/index.md`) === null) return;
+    const current = read(m.store, file);
     if (file.endsWith(".bin")) {
       write(m.store, file, `${current ?? "\0"}${token}`);
     } else {
@@ -77,8 +121,45 @@ async function simulate(seed: number): Promise<void> {
   const remove = (m: Machine) => {
     const path = pick(paths);
     if (!fs.existsSync(m.store.dirOf(path))) return;
-    fs.rmSync(m.store.dirOf(path), { recursive: true });
     deleted.add(path);
+    fs.rmSync(m.store.dirOf(path), { recursive: true });
+  };
+  /** Turns a file into a directory with the same name, or back. The text moves along. */
+  const reshape = (m: Machine) => {
+    const path = pick(paths);
+    if (read(m.store, `${path}/index.md`) === null) return;
+    const draft = join(m.store.dirOf(path), "draft");
+    if (!fs.existsSync(draft)) fs.writeFileSync(draft, "draft\n");
+    const wasFile = isFile(draft);
+    const text = (wasFile ? [draft] : entriesOf(draft).filter(isFile))
+      .map((f) => fs.readFileSync(f, "utf8"))
+      .join("");
+    fs.rmSync(draft, { recursive: true });
+    if (wasFile) fs.mkdirSync(draft);
+    fs.writeFileSync(wasFile ? join(draft, "one.md") : draft, text);
+  };
+  const changeCase = (m: Machine) => {
+    const inside = paths.flatMap((path) => entriesOf(m.store.dirOf(path)));
+    const files = inside.filter((f) => !/index\.md$|conflicts/.test(f));
+    if (files.length === 0) return;
+    const file = pick(files);
+    const name = basename(file);
+    const other = name === name.toLowerCase() ? name.toUpperCase() : name.toLowerCase();
+    if (process.platform === "linux" && fs.existsSync(join(dirname(file), other))) return;
+    fs.renameSync(file, join(dirname(file), other));
+  };
+  const lock = (m: Machine) => {
+    const inside = paths.flatMap((path) => entriesOf(m.store.dirOf(path)));
+    if (inside.length > 0) fs.chmodSync(pick(inside), 0);
+  };
+  const unlock = (dir: string) => {
+    if (!fs.existsSync(dir)) return;
+    fs.chmodSync(dir, 0o755);
+    for (const name of fs.readdirSync(dir)) {
+      const file = join(dir, name);
+      if (isFile(file)) fs.chmodSync(file, 0o644);
+      else unlock(file);
+    }
   };
   /** What an agent does: copy the other version's text over, then delete its directory. */
   const resolve = (m: Machine) => {
@@ -90,7 +171,7 @@ async function simulate(seed: number): Promise<void> {
       const lost = copy.files.map((f) =>
         read(m.store, `${path}/conflicts/${copyName(copy)}/${f.path}`),
       );
-      const found = lost.join("").match(/<t\d+>/g) ?? [];
+      const found = tokensIn(lost.join(""));
       const index = read(m.store, `${path}/index.md`) ?? "";
       write(m.store, `${path}/index.md`, `${index}\nmerged ${found.join("")}\n`);
       fs.rmSync(dir, { recursive: true });
@@ -101,21 +182,31 @@ async function simulate(seed: number): Promise<void> {
     world.fault = () => {
       if (unreliable && chance(0.15)) throw new Unplugged();
     };
-    if (chance(0.15)) {
-      const original = m.store.blobs.exportFile.bind(m.store.blobs);
-      m.store.blobs.exportFile = (entry, temp) => {
-        if (chance(0.3)) throw new Unplugged();
+    const trouble = pick(["none", "none", "none", "disk", "edits", "crash"]);
+    const { blobs, db } = m.store;
+    if (trouble === "disk" || trouble === "edits") {
+      const original = blobs.exportFile.bind(blobs);
+      blobs.exportFile = (entry, temp) => {
+        if (trouble === "disk" && chance(0.3)) throw new Unplugged();
         original(entry, temp);
+        const path = relativeTo(m.store.root, temp).split("/").slice(0, 3).join("/");
+        if (trouble === "edits" && chance(0.7)) ifPossible(() => edit(m, path));
       };
+    }
+    if (trouble === "crash") {
+      const run = db.run.bind(db);
+      db.run = (sql, ...params) => (chance(0.02) ? m.kill() : run(sql, ...params));
     }
     try {
       await m.cycle();
     } catch (error) {
-      if (!(error instanceof Unplugged)) throw error;
-      if (chance(0.5)) m.restart();
+      const wasKilled = !db.sql.isOpen;
+      if (!wasKilled && !(error instanceof Unplugged)) throw error;
+      if (wasKilled || chance(0.5)) m.restart();
     } finally {
       world.fault = () => {};
-      delete (m.store.blobs as Partial<Store["blobs"]>).exportFile;
+      delete (blobs as Partial<typeof blobs>).exportFile;
+      delete (db as Partial<typeof db>).run;
     }
   };
 
@@ -132,13 +223,24 @@ async function simulate(seed: number): Promise<void> {
       "restart",
       "resolve",
       "remove",
+      "reshape",
+      "case",
+      "lock",
+      "unlock",
+      "disk",
     ]);
-    if (action === "edit") edit(m);
+    if (action === "disk") swapDisk(m);
+    else if (isAway(m) && !["scan", "sync", "restart"].includes(action)) continue;
+    else if (action === "edit") ifPossible(() => edit(m));
+    else if (action === "reshape") ifPossible(() => reshape(m));
+    else if (action === "case") ifPossible(() => changeCase(m));
+    else if (action === "lock") lock(m);
+    else if (action === "unlock") unlock(m.store.root);
     else if (action === "scan") await m.store.scan();
     else if (action === "sync") await sync(m);
     else if (action === "restart") m.restart();
-    else if (action === "resolve") resolve(m);
-    else if (chance(0.2)) remove(m);
+    else if (action === "resolve") ifPossible(() => resolve(m));
+    else if (chance(0.2)) ifPossible(() => remove(m));
     if (step % 10 === 9) {
       m.store.collectGarbage();
       await world.server.collectGarbage(Date.now() + 48 * 3600_000);
@@ -154,6 +256,10 @@ async function simulate(seed: number): Promise<void> {
       });
       console.log(`${step} ${m.name} ${action} [${heads.join(", ")}]${changed.join("")}`);
     }
+  }
+  for (const m of world.machines) {
+    if (isAway(m)) swapDisk(m);
+    unlock(m.store.root);
   }
   await world.settle();
 
