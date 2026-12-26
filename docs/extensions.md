@@ -766,8 +766,8 @@ Check with `npm pack --dry-run` that the package contains all source files.
 
 ### In a private registry
 
-Sowuu uses its own copy of npm with the user's `.npmrc`. If `npm install` works for a package,
-`sowuu ext add` works too. For a scope with its own registry:
+Sowuu uses its own copy of npm with the `.npmrc` in the user's home directory. If `npm install` works
+with it, `sowuu ext add` works too. An `.npmrc` inside an extension has no effect. For a scope with its own registry:
 
 ```ini
 @company:registry=https://npm.example.com/

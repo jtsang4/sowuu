@@ -261,7 +261,8 @@ An extension comes from npm, a private registry, Git, or a local directory.
 - **The user confirms each installation and update**, after seeing the version, paths, and
   permissions. A new version must compile before it replaces the old one.
 - npm comes with Sowuu and reads the user's `.npmrc`. Git is the one of the system. Existing access to
-  private registries and repositories works without new settings. The app reads the environment of the
+  private registries and repositories works without new settings. Sowuu ignores an `.npmrc` inside an
+  extension, because it could name programs to run or send tokens elsewhere. The app reads the environment of the
   login shell, because a program that starts from an icon does not have variables such as `NPM_TOKEN`.
 - Removing an extension keeps the content that it collected.
 

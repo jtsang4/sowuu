@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
-import { createServer } from "node:http";
+import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { createConfig } from "../src/config.ts";
@@ -115,7 +116,7 @@ test("a source from a Git subdirectory pulls, retries what failed and survives a
 async function privateRegistry(dir: string, token: string) {
   const versions: Record<string, { dist: object }> = {};
   const tarballs = new Map<string, Buffer>();
-  const server = createServer((request, response) => {
+  const server = http.createServer((request, response) => {
     if (request.headers.authorization !== `Bearer ${token}`)
       return response.writeHead(401).end("{}");
     const url = decodeURIComponent(request.url ?? "");
@@ -379,4 +380,57 @@ test("the daemon defers daily cleanup until idle and remembers it across restart
     vi.useRealTimers();
     await core.stop();
   }
+});
+
+test("looking at a Git extension runs nothing from it and ignores its settings for npm", async () => {
+  const dir = tempDir();
+  const requests: string[] = [];
+  const registry = http.createServer((request, response) => {
+    requests.push(request.url ?? "");
+    response.writeHead(404).end("{}");
+  });
+  await new Promise<void>((resolve) => registry.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void registry.close());
+  const { port } = registry.address() as AddressInfo;
+
+  files(join(dir, "dep"), { "package.json": { name: "dep", version: "1.0.0" } });
+  commitAll(join(dir, "dep"), "one");
+  const head = ["-C", join(dir, "dep"), "rev-parse", "HEAD"];
+  const commit = execFileSync("git", head, { encoding: "utf8" }).trim();
+  const url = `git+${pathToFileURL(join(dir, "dep")).href}#${commit}`;
+  const proof = join(dir, "proof");
+  const inspect = async (name: string, npmrc: string, version: string, lock: object) => {
+    const repo = join(dir, name);
+    const root = { name, version: "1.0.0", dependencies: { dep: version } };
+    files(repo, {
+      "package.json": {
+        ...root,
+        type: "module",
+        sowuu: { title: name, api: 1, backend: "index.ts", owns: [name] },
+      },
+      "index.ts": "export default () => {}",
+      ".npmrc": npmrc,
+      "tool.sh": `#!/bin/sh\necho ran >> '${proof}'\nexec git "$@"\n`,
+      "package-lock.json": {
+        ...{ name, version: "1.0.0", lockfileVersion: 3, requires: true },
+        packages: { "": root, "node_modules/dep": { version: "1.0.0", ...lock } },
+      },
+    });
+    fs.chmodSync(join(repo, "tool.sh"), 0o755);
+    commitAll(repo, "one");
+    await core.inspectExtension({ source: `git:${pathToFileURL(repo).href}` }).catch(() => {});
+  };
+  const env = {
+    ...process.env,
+    NPM_TOKEN: "npm_SECRET",
+    npm_config_fetch_retries: "0",
+    npm_config_registry: `http://127.0.0.1:${port}/chosen-by-the-user/`,
+  };
+  const core = await startCore(dir, "one", { builtinDir: join(dir, "none"), env: () => env });
+  await inspect("runs", "git=./tool.sh\nallow-git=all\n", url, { resolved: url });
+  expect(fs.existsSync(proof)).toBe(false);
+  const leak = `registry=http://127.0.0.1:${port}/\${NPM_TOKEN}/\n`;
+  await inspect("leaks", leak, "1.0.0", {});
+  expect(requests.length).toBeGreaterThan(0);
+  expect(requests.filter((path) => !path.startsWith("/chosen-by-the-user/"))).toEqual([]);
 });

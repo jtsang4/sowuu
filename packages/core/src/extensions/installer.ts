@@ -146,6 +146,8 @@ export class Installer {
           "It has dependencies but no package-lock.json, so its content is not fixed",
         );
       }
+      // It could name programs to run and hosts to send credentials to. The user's own one applies.
+      await remove(join(packageDir, ".npmrc"));
       await this.#npm(packageDir, "ci");
     }
     await remove(join(repo, ".git"));
