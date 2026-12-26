@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { copyName } from "../src/store.ts";
 import type { Store } from "../src/store.ts";
@@ -33,7 +33,10 @@ function visible(store: Store): Record<string, string> {
   const entries = files
     .filter((f) => f.isFile() && !["LIST.md", "README.md", ".sowuu"].includes(f.name))
     .map((f) => join(f.parentPath, f.name))
-    .map((file) => [file.slice(store.root.length + 1), fs.readFileSync(file, "utf8")]);
+    .map((file) => [
+      file.slice(store.root.length + 1).replaceAll(sep, "/"),
+      fs.readFileSync(file, "utf8"),
+    ]);
   return Object.fromEntries(entries.toSorted(([a], [b]) => (a! < b! ? -1 : 1)));
 }
 
@@ -165,7 +168,6 @@ async function simulate(seed: number): Promise<void> {
     expect(written.filter((t) => !text.includes(t))).toEqual([]);
   }
   for (const m of world.machines) m.store.close();
-  world.server.close();
 }
 
 const BATCH = 10;

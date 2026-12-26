@@ -16,12 +16,17 @@ export function openStore(
   name = "laptop",
   options: Partial<StoreOptions> = {},
 ): Store {
-  return new Store({
+  const store = new Store({
     root: join(dir, "context"),
     home: join(dir, "home"),
     device: { id: name, name, slug: name },
     ...options,
   });
+  // Windows does not delete a directory while a file in it is open.
+  onTestFinished(() => {
+    if (store.db.sql.isOpen) store.db.close();
+  });
+  return store;
 }
 
 export function write(store: Store, file: string, content: string | Uint8Array): void {

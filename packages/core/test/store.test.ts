@@ -97,7 +97,7 @@ test("a crash while replacing files does not look like an edit", async () => {
 test("unusable names are reported instead of failing on another device", async () => {
   const store = openStore(tempDir());
   write(store, `${NOTE}/index.md`, "# ok\n");
-  write(store, `${NOTE}/what?.txt`, "x");
+  write(store, `${NOTE}/${"x".repeat(240)}.txt`, "x");
   write(store, "personal/note/Bad_Name/index.md", "x");
   await store.scan();
   expect(

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { onTestFinished } from "vite-plus/test";
 import { DiskStorage, SyncServer } from "@sowuu/server";
 import { Store } from "../src/store.ts";
 import type { DiskPolicy } from "../src/store.ts";
@@ -53,6 +54,10 @@ export class World {
   fault: Fault = () => {};
   machines: Machine[] = [];
   recoveryCode = "";
+
+  constructor() {
+    onTestFinished(() => this.server.close());
+  }
 
   readonly fetch = async (url: string, init?: RequestInit): Promise<Response> => {
     this.fault("before", url);
