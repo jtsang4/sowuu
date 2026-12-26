@@ -69,6 +69,12 @@ importers:
         specifier: 8.4.6
         version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
+  examples/json-feed:
+    devDependencies:
+      '@sowuu/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+
   extensions/agent-sessions:
     devDependencies:
       '@sowuu/sdk':

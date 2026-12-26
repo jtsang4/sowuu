@@ -1,0 +1,182 @@
+import { execFile } from "node:child_process";
+import * as fs from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { createClient } from "@sowuu/core/ipc";
+import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
+
+// Installs every example of docs/extensions.md as a reader would, and checks what the text says.
+const REPOSITORY = join(import.meta.dirname, "../../..");
+const CLI = join(import.meta.dirname, "../dist/main.mjs");
+const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-guide-"));
+const home = join(dir, "sowuu");
+const root = join(dir, "context");
+const run = promisify(execFile);
+const env = {
+  ...process.env,
+  SOWUU_HOME: home,
+  SOWUU_ACTOR: "tester",
+  HOME: dir,
+  USERPROFILE: dir,
+};
+
+async function cli(...args: string[]): Promise<string> {
+  return (await run(process.execPath, [CLI, ...args], { env })).stdout.trim();
+}
+const json = async <T>(...args: string[]) => JSON.parse(await cli("--json", ...args)) as T;
+const eventually = <T>(check: () => T | Promise<T>) =>
+  vi.waitFor(check, { timeout: 20_000, interval: 100 });
+
+interface Listed {
+  uri: string;
+  title: string;
+  meta: Record<string, unknown>;
+}
+
+/** Code blocks with a file name after the language, such as "ts chat/index.ts". */
+const guide = fs.readFileSync(join(REPOSITORY, "docs/extensions.md"), "utf8");
+const examples = new Map(
+  Array.from(guide.matchAll(/^```\w+ (\S+)\r?\n([\s\S]*?)^```/gm), (m) => [m[1]!, m[2]!]),
+);
+
+/** The answers of the services that the examples talk to. */
+const answers = new Map<string, unknown>();
+const requests: string[] = [];
+const service = createServer((request, response) => {
+  requests.push(`${request.url} ${request.headers.authorization ?? ""}`.trim());
+  const answer = answers.get(request.url ?? "");
+  response.writeHead(answer ? 200 : 404).end(JSON.stringify(answer ?? null));
+});
+let url = "";
+
+beforeAll(async () => {
+  await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+  url = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
+  for (const [file, text] of examples) {
+    fs.mkdirSync(dirname(join(dir, "extensions", file)), { recursive: true });
+    fs.writeFileSync(join(dir, "extensions", file), text);
+  }
+  await cli("init", "--root", root, "--name", "Laptop");
+});
+afterAll(async () => {
+  await cli("daemon", "stop");
+  service.close();
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+test("the first example is the one in examples/ and follows a feed", async () => {
+  const example = join(REPOSITORY, "examples/json-feed");
+  const read = (file: string) => fs.readFileSync(join(example, file), "utf8");
+  expect(examples.get("json-feed/index.ts")).toBe(read("index.ts").replaceAll("\r\n", "\n"));
+  const { sowuu } = JSON.parse(examples.get("json-feed/package.json")!);
+  expect(sowuu).toEqual(JSON.parse(read("package.json")).sowuu);
+
+  const item = { id: "https://example.com/1", title: "First", url: "https://example.com/1" };
+  answers.set("/feed.json", { items: [{ ...item, content_text: "Hello" }] });
+  await cli("ext", "add", example, "--yes");
+  await cli("sub", "add", "json-feed/articles", `url=${url}/feed.json`);
+  const [article] = await eventually(async () => {
+    const list = await json<Listed[]>("ls", "feed");
+    expect(list).toHaveLength(1);
+    return list;
+  });
+  expect(article!.uri).toMatch(/^sowuu:\/\/personal\/feed\/[0-9a-f]{16}$/);
+  const index = join(root, article!.uri.slice("sowuu://".length), "index.md");
+  expect(fs.readFileSync(index, "utf8")).toBe(
+    "---\ntitle: First\nrelation: followed\nurl: https://example.com/1\n---\nHello\n",
+  );
+
+  answers.set("/feed.json", { items: [{ ...item, content_text: "Changed" }] });
+  const [subscription] = await json<{ id: string }[]>("sub", "ls");
+  await cli("sub", "run", subscription!.id);
+  expect(await cli("read", article!.uri)).toContain("Changed");
+});
+
+test("the chat example asks for its token, then reads all pages and only once", async () => {
+  await cli("ext", "add", join(dir, "extensions/chat"), "--yes");
+  await cli("sub", "add", "chat/messages", `server=${url}`);
+  await eventually(async () => {
+    expect(await cli("sub", "ls")).toContain("No token. Run `sowuu ext secret chat token`");
+  });
+
+  const message = (id: string) => ({
+    id,
+    edited: "1",
+    sent: "2026-01-02T03:04:05Z",
+    author: "Ann",
+    text: `Text ${id}`,
+  });
+  answers.set("/messages?after=0", {
+    messages: [message("m1")],
+    removed: [],
+    next: 1,
+    more: true,
+  });
+  answers.set("/messages?after=1", {
+    messages: [message("m2")],
+    removed: [],
+    next: 2,
+    more: false,
+  });
+  answers.set("/messages?after=2", { messages: [], removed: ["m1"], next: 2, more: false });
+  const secret = run(process.execPath, [CLI, "ext", "secret", "chat", "token"], { env });
+  secret.child.stdin!.end("t0ken\n");
+  await secret;
+
+  const subscriptions = await json<{ id: string; extension: string }[]>("sub", "ls");
+  const { id } = subscriptions.find((s) => s.extension === "chat")!;
+  await cli("sub", "run", id);
+  const list = await json<Listed[]>("ls", "chat");
+  expect(list.map((m) => m.title).sort()).toEqual(["Ann: Text m1", "Ann: Text m2"]);
+  expect(list[0]!.meta).toMatchObject({ date: "2026-01-02T03:04:05Z" });
+  expect(requests).toContain("/messages?after=1 Bearer t0ken");
+  await cli("sub", "run", id);
+  expect(requests.at(-1)).toBe("/messages?after=2 Bearer t0ken");
+  expect(await json("read", "sowuu://personal/chat/message/m1")).toMatchObject({
+    origin: { goneUpstream: true },
+  });
+});
+
+test("the transcripts example notices a new file on this device", async () => {
+  fs.mkdirSync(join(dir, "Transcripts"));
+  await cli("ext", "add", join(dir, "extensions/transcripts"), "--yes");
+  await cli("sub", "add", "transcripts/files");
+  // The interval is ten minutes, so only the watcher can explain a quick arrival.
+  await eventually(async () => {
+    const subscriptions = await json<{ extension: string; state: { lastRun: number | null } }[]>(
+      "sub",
+      "ls",
+    );
+    expect(subscriptions.find((s) => s.extension === "transcripts")!.state.lastRun).not.toBeNull();
+  });
+  fs.writeFileSync(join(dir, "Transcripts/Call.txt"), "We agreed on Friday.");
+  await eventually(async () => {
+    const [file] = await json<Listed[]>("ls", "transcript");
+    expect(file).toMatchObject({ title: "Call.txt" });
+    expect(file!.uri).toMatch(/^sowuu:\/\/personal\/transcript\/laptop\/[0-9a-f]{16}$/);
+  });
+});
+
+test("the bookmarks example has actions, a processor and pages that compile", async () => {
+  await cli("ext", "add", join(dir, "extensions/bookmarks"), "--yes");
+  const create = ["act", "bookmark", "create", "url=https://example.com"];
+  await expect(cli("act", "bookmark", "create")).rejects.toThrow('"url" is required');
+  const { uri } = await json<{ uri: string }>(...create, "tags=a,b");
+  expect(await json("read", uri)).toMatchObject({
+    title: "https://example.com",
+    meta: { status: "open", tags: ["a", "b"] },
+  });
+  const list = "sowuu://personal/reading-list/open";
+  await eventually(async () => expect(await cli("read", list)).toContain(uri));
+
+  await cli("act", uri, "comment", "text=Good");
+  expect(await cli("read", uri)).toContain("tester: Good");
+  expect(await cli("act", uri, "finish")).toContain("Marked as read");
+  await eventually(async () => expect(await cli("read", list)).toContain("Reading list (0)"));
+
+  const page = await createClient(home).extensionUi({ id: "bookmarks" });
+  expect(page).toContain("Nothing to read");
+});
