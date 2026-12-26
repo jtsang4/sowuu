@@ -1,0 +1,434 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { Hono } from "hono";
+import type { Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { HTTPException } from "hono/http-exception";
+import { streamSSE } from "hono/streaming";
+import type { z } from "zod";
+import * as protocol from "./protocol.ts";
+import type { BlobStorage } from "./storage.ts";
+
+const SCHEMA = `
+CREATE TABLE spaces (id TEXT PRIMARY KEY, seq INTEGER NOT NULL) STRICT;
+CREATE TABLE devices (
+  space TEXT NOT NULL, id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, record TEXT NOT NULL,
+  joined INTEGER NOT NULL, last_seen INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (space, id)
+) STRICT;
+CREATE TABLE grants (
+  id TEXT PRIMARY KEY, space TEXT NOT NULL, auth_hash TEXT NOT NULL, sealed_keys TEXT NOT NULL,
+  expires INTEGER
+) STRICT;
+CREATE TABLE commits (
+  space TEXT NOT NULL, seq INTEGER NOT NULL, resource TEXT NOT NULL, revision TEXT NOT NULL,
+  parent TEXT, device TEXT NOT NULL, payload TEXT NOT NULL, signature TEXT NOT NULL,
+  latest INTEGER NOT NULL,
+  PRIMARY KEY (space, seq), UNIQUE (space, revision)
+) STRICT;
+CREATE UNIQUE INDEX commits_latest ON commits(space, resource) WHERE latest = 1;
+CREATE INDEX commits_feed ON commits(space, seq) WHERE latest = 1;
+CREATE INDEX commits_resource ON commits(space, resource);
+CREATE TABLE blobs (
+  space TEXT NOT NULL, id TEXT NOT NULL, size INTEGER NOT NULL, added INTEGER NOT NULL,
+  PRIMARY KEY (space, id)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE refs (
+  space TEXT NOT NULL, revision TEXT NOT NULL, blob TEXT NOT NULL,
+  PRIMARY KEY (space, revision, blob)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX refs_blob ON refs(space, blob);
+PRAGMA user_version = 1;
+`;
+
+/** Clients send content in pieces of 4 MiB plus a small header. */
+const MAX_BLOB = 5 * 1024 * 1024;
+const MAX_JSON = 32 * 1024 * 1024;
+const PAGE = 200;
+/** Uploaded content whose commit has not arrived is kept this long. */
+const ORPHAN_AGE = 24 * 3600_000;
+
+export interface ServerOptions {
+  dataDir: string;
+  storage: BlobStorage;
+}
+
+const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
+
+function sameHash(a: string, b: string): boolean {
+  return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+}
+
+/** Stores sealed revisions and decides their order. It cannot read what it stores. */
+export class SyncServer {
+  readonly app = new Hono();
+  readonly #db: DatabaseSync;
+  readonly #storage: BlobStorage;
+  readonly #tokenFile: string;
+  #collecting: Promise<unknown> = Promise.resolve();
+  readonly #listeners = new Map<string, Set<(seq: number) => void>>();
+
+  constructor({ dataDir, storage }: ServerOptions) {
+    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    this.#storage = storage;
+    this.#db = new DatabaseSync(join(dataDir, "server.db"), { timeout: 5000 });
+    this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
+    const version = this.#db.prepare("PRAGMA user_version").get() as { user_version: number };
+    if (version.user_version === 0) this.#db.exec(SCHEMA);
+    this.#tokenFile = join(dataDir, "access-token");
+    if (!fs.existsSync(this.#tokenFile)) {
+      fs.writeFileSync(this.#tokenFile, randomBytes(24).toString("base64url"), { mode: 0o600 });
+    }
+    this.#routes();
+  }
+
+  /** Allows creating spaces. Devices that join an existing space do not need it. */
+  get accessToken(): string {
+    return fs.readFileSync(this.#tokenFile, "utf8").trim();
+  }
+
+  close(): void {
+    this.#db.close();
+  }
+
+  #get<T>(sql: string, ...args: (string | number | null)[]): T | undefined {
+    return this.#db.prepare(sql).get(...args) as T | undefined;
+  }
+
+  #all<T>(sql: string, ...args: (string | number | null)[]): T[] {
+    return this.#db.prepare(sql).all(...args) as T[];
+  }
+
+  #run(sql: string, ...args: (string | number | null)[]): void {
+    this.#db.prepare(sql).run(...args);
+  }
+
+  #transaction<T>(body: () => T): T {
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = body();
+      this.#db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  #routes(): void {
+    const { app } = this;
+    app.onError((error, c) => {
+      if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
+      console.error(error);
+      return c.json({ error: "Internal error" }, 500);
+    });
+    app.use("*", (c, next) =>
+      bodyLimit({ maxSize: c.req.method === "PUT" ? MAX_BLOB : MAX_JSON })(c, next),
+    );
+    app.get("/v1", (c) => c.json({ service: "sowuu", protocol: 1 }));
+
+    app.post("/v1/spaces", async (c) => {
+      const token = bearer(c);
+      if (!sameHash(sha256(token), sha256(this.accessToken))) deny(401, "Wrong access token");
+      const { space, device, recovery } = await body(c, protocol.createSpaceSchema);
+      return c.json(
+        this.#transaction(() => {
+          if (this.#get("SELECT 1 FROM spaces WHERE id = ?", space)) deny(409, "Space exists");
+          this.#run("INSERT INTO spaces VALUES (?, 0)", space);
+          this.#addGrant(space, recovery);
+          return this.#addDevice(space, device);
+        }),
+      );
+    });
+
+    app.post("/v1/grants/open", async (c) => {
+      const grant = this.#grant(await body(c, protocol.openGrantSchema));
+      const opened: protocol.OpenedGrant = { space: grant.space, sealedKeys: grant.sealed_keys };
+      return c.json(opened);
+    });
+
+    app.post("/v1/join", async (c) => {
+      const request = await body(c, protocol.joinSchema);
+      return c.json(
+        this.#transaction(() => {
+          const grant = this.#grant(request);
+          if (grant.expires !== null) this.#run("DELETE FROM grants WHERE id = ?", grant.id);
+          return this.#addDevice(grant.space, request.device);
+        }),
+      );
+    });
+
+    const space = new Hono<{ Variables: { device: string; space: string } }>();
+    space.use("*", async (c, next) => {
+      const device = this.#get<{ id: string; space: string }>(
+        "SELECT id, space FROM devices WHERE token_hash = ? AND revoked = 0",
+        sha256(bearer(c)),
+      );
+      if (!device || device.space !== c.req.param("space")) deny(401, "This device has no access");
+      this.#run(
+        "UPDATE devices SET last_seen = ? WHERE space = ? AND id = ?",
+        Date.now(),
+        device.space,
+        device.id,
+      );
+      c.set("device", device.id);
+      c.set("space", device.space);
+      await next();
+    });
+
+    space.post("/grants", async (c) => {
+      const grant = await body(c, protocol.grantSchema);
+      if (grant.expiresIn === undefined) {
+        // A new recovery code replaces the old one.
+        this.#run("DELETE FROM grants WHERE space = ? AND expires IS NULL", c.get("space"));
+      }
+      this.#addGrant(c.get("space"), grant);
+      return c.json({});
+    });
+
+    space.get("/devices", (c) => {
+      const rows = this.#all<Record<string, string | number>>(
+        "SELECT id, record, joined, last_seen AS lastSeen, revoked FROM devices WHERE space = ?",
+        c.get("space"),
+      );
+      return c.json({ devices: rows.map((r) => ({ ...r, revoked: r.revoked === 1 })) });
+    });
+
+    space.delete("/devices/:id", (c) => {
+      this.#run(
+        "UPDATE devices SET revoked = 1 WHERE space = ? AND id = ?",
+        c.get("space"),
+        c.req.param("id"),
+      );
+      return c.json({});
+    });
+
+    space.get("/changes", (c) => {
+      const after = Number(c.req.query("after") ?? 0);
+      if (!Number.isSafeInteger(after)) deny(400, "Invalid cursor");
+      const commits = this.#all<protocol.Commit>(
+        `SELECT seq, resource, revision, parent, device, payload, signature FROM commits
+         WHERE space = ? AND latest = 1 AND seq > ? ORDER BY seq LIMIT ?`,
+        c.get("space"),
+        after,
+        PAGE,
+      );
+      const changes: protocol.Changes = { commits, more: commits.length === PAGE };
+      return c.json(changes);
+    });
+
+    space.get("/revisions/:id", (c) => {
+      const row = this.#get<{ seq: number }>(
+        "SELECT seq FROM commits WHERE space = ? AND revision = ?",
+        c.get("space"),
+        c.req.param("id"),
+      );
+      return row ? c.json(row) : c.json({ error: "Unknown revision" }, 404);
+    });
+
+    space.post("/commits", async (c) => {
+      const commit = await body(c, protocol.commitSchema);
+      const missing = this.#missing(c.get("space"), commit.blobs);
+      if (missing.length > 0) return c.json({ missing }, 422);
+      const result = this.#transaction(() => this.#commit(c.get("space"), c.get("device"), commit));
+      if (result.status === "behind") return c.json(result, 409);
+      for (const listener of this.#listeners.get(c.get("space")) ?? []) listener(result.seq);
+      return c.json(result);
+    });
+
+    space.post("/blobs/missing", async (c) => {
+      const { blobs } = await body(c, protocol.commitSchema.pick({ blobs: true }));
+      const result: protocol.MissingBlobs = { missing: this.#missing(c.get("space"), blobs) };
+      return c.json(result);
+    });
+
+    space.put("/blobs/:id", async (c) => {
+      const id = c.req.param("id");
+      if (!protocol.deviceSchema.shape.id.safeParse(id).success) deny(400, "Invalid content ID");
+      const content = new Uint8Array(await c.req.arrayBuffer());
+      // The collector may be deleting an earlier copy of the same content.
+      await this.#collecting;
+      await this.#storage.put(`${c.get("space")}/${id}`, content);
+      this.#run(
+        "INSERT OR REPLACE INTO blobs VALUES (?, ?, ?, ?)",
+        c.get("space"),
+        id,
+        content.length,
+        Date.now(),
+      );
+      return c.json({});
+    });
+
+    space.get("/blobs/:id", async (c) => {
+      const id = c.req.param("id");
+      if (this.#missing(c.get("space"), [id]).length > 0) deny(404, "No such content");
+      const content = await this.#storage.get(`${c.get("space")}/${id}`);
+      if (!content) deny(404, "No such content");
+      return c.body(content as Uint8Array<ArrayBuffer>, 200, {
+        "content-type": "application/octet-stream",
+      });
+    });
+
+    // Tells devices that something changed. They read the change itself from `/changes`.
+    space.get("/events", (c) =>
+      streamSSE(c, async (stream) => {
+        const key = c.get("space");
+        const listeners = this.#listeners.get(key) ?? new Set();
+        this.#listeners.set(key, listeners);
+        const listener = (seq: number) => void stream.writeSSE({ data: String(seq) });
+        listeners.add(listener);
+        try {
+          while (!stream.aborted) {
+            await stream.writeSSE({ event: "ping", data: "" });
+            await stream.sleep(25_000);
+          }
+        } finally {
+          listeners.delete(listener);
+        }
+      }),
+    );
+
+    app.route("/v1/spaces/:space", space);
+  }
+
+  #missing(space: string, blobs: string[]): string[] {
+    const statement = this.#db.prepare("SELECT 1 FROM blobs WHERE space = ? AND id = ?");
+    return [...new Set(blobs)].filter((id) => !statement.get(space, id));
+  }
+
+  #grant({ id, auth }: z.infer<typeof protocol.openGrantSchema>) {
+    const grant = this.#get<{
+      id: string;
+      space: string;
+      auth_hash: string;
+      sealed_keys: string;
+      expires: number | null;
+    }>("SELECT * FROM grants WHERE id = ?", id);
+    const valid =
+      grant &&
+      sameHash(grant.auth_hash, sha256(Buffer.from(auth, "base64"))) &&
+      (grant.expires === null || grant.expires > Date.now());
+    if (!valid) deny(403, "This code is wrong, expired or already used");
+    return grant;
+  }
+
+  #addGrant(space: string, grant: protocol.Grant): void {
+    this.#run("DELETE FROM grants WHERE expires < ?", Date.now());
+    this.#run(
+      "INSERT INTO grants VALUES (?, ?, ?, ?, ?)",
+      grant.id,
+      space,
+      grant.authHash,
+      grant.sealedKeys,
+      grant.expiresIn === undefined ? null : Date.now() + grant.expiresIn * 1000,
+    );
+  }
+
+  #addDevice(space: string, device: protocol.SealedDevice): protocol.Membership {
+    const token = randomBytes(32).toString("base64url");
+    const now = Date.now();
+    this.#run(
+      "INSERT INTO devices VALUES (?, ?, ?, ?, ?, ?, 0)",
+      space,
+      device.id,
+      sha256(token),
+      device.record,
+      now,
+      now,
+    );
+    return { space, token };
+  }
+
+  #commit(space: string, device: string, commit: protocol.NewCommit): protocol.CommitResult {
+    // The answer to an earlier attempt may have been lost, so a repeated commit succeeds again.
+    const repeated = this.#get<{ seq: number }>(
+      "SELECT seq FROM commits WHERE space = ? AND revision = ?",
+      space,
+      commit.revision,
+    );
+    if (repeated) return { status: "accepted", seq: repeated.seq };
+    const latest = this.#get<{ revision: string }>(
+      "SELECT revision FROM commits WHERE space = ? AND resource = ? AND latest = 1",
+      space,
+      commit.resource,
+    );
+    if ((latest?.revision ?? null) !== commit.parent) return { status: "behind" };
+
+    this.#run("UPDATE spaces SET seq = seq + 1 WHERE id = ?", space);
+    const { seq } = this.#get<{ seq: number }>("SELECT seq FROM spaces WHERE id = ?", space)!;
+    if (latest) {
+      this.#run(
+        "UPDATE commits SET latest = 0 WHERE space = ? AND revision = ?",
+        space,
+        latest.revision,
+      );
+    }
+    this.#run(
+      "INSERT INTO commits VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
+      space,
+      seq,
+      commit.resource,
+      commit.revision,
+      commit.parent,
+      device,
+      commit.payload,
+      commit.signature,
+    );
+    for (const blob of new Set(commit.blobs)) {
+      this.#run("INSERT INTO refs VALUES (?, ?, ?)", space, commit.revision, blob);
+    }
+    if (commit.transient) {
+      const old = "SELECT revision FROM commits WHERE space = ? AND resource = ? AND latest = 0";
+      this.#run(
+        `DELETE FROM refs WHERE space = ? AND revision IN (${old})`,
+        space,
+        space,
+        commit.resource,
+      );
+      this.#run(
+        "DELETE FROM commits WHERE space = ? AND resource = ? AND latest = 0",
+        space,
+        commit.resource,
+      );
+    }
+    return { status: "accepted", seq };
+  }
+
+  /** Deletes content that no stored revision refers to. */
+  collectGarbage(now = Date.now()): Promise<number> {
+    const run = this.#collecting.then(() => this.#deleteOrphans(now));
+    this.#collecting = run.catch(() => {});
+    return run;
+  }
+
+  async #deleteOrphans(now: number): Promise<number> {
+    const orphans = this.#all<{ space: string; id: string }>(
+      `SELECT space, id FROM blobs b WHERE added < ?
+         AND NOT EXISTS (SELECT 1 FROM refs r WHERE r.space = b.space AND r.blob = b.id)`,
+      now - ORPHAN_AGE,
+    );
+    for (const { space, id } of orphans) {
+      this.#run("DELETE FROM blobs WHERE space = ? AND id = ?", space, id);
+      await this.#storage.delete(`${space}/${id}`);
+    }
+    return orphans.length;
+  }
+}
+
+function deny(status: 400 | 401 | 403 | 404 | 409, message: string): never {
+  throw new HTTPException(status, { message });
+}
+
+function bearer(c: Context): string {
+  const match = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "");
+  if (!match) deny(401, "Missing access token");
+  return match[1] as string;
+}
+
+async function body<T extends z.ZodType>(c: Context, schema: T): Promise<z.output<T>> {
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) deny(400, `Invalid request: ${parsed.error.issues[0]?.message ?? ""}`);
+  return parsed.data;
+}

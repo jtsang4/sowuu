@@ -1,0 +1,24 @@
+{
+  "name": "@sowuu/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@sowuu/sdk": "workspace:*",
+    "esbuild": "0.28.2",
+    "node-diff3": "4.0.0",
+    "npm": "12.2.3",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@sowuu/server": "workspace:*"
+  }
+}

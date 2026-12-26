@@ -1,0 +1,86 @@
+import { join } from "node:path";
+import { DiskStorage, SyncServer } from "@sowuu/server";
+import { Store } from "../src/store.ts";
+import type { DiskPolicy } from "../src/store.ts";
+import { parseInvite } from "../src/sync/crypto.ts";
+import { createSpace, joinSpace, SpaceSync } from "../src/sync/space.ts";
+import type { SpaceMembership } from "../src/sync/space.ts";
+import { openStore, tempDir } from "./helpers.ts";
+
+export type Fault = (when: "before" | "after", url: string) => void;
+
+export class Machine {
+  store: Store;
+  sync!: SpaceSync;
+  readonly dir: string;
+  readonly name: string;
+  readonly world: World;
+  membership!: SpaceMembership;
+
+  constructor(world: World, name: string, policy: DiskPolicy = {}) {
+    this.world = world;
+    this.name = name;
+    this.dir = join(world.dir, name);
+    this.store = openStore(this.dir, `${name}-device`, { policy });
+  }
+
+  connect(membership: SpaceMembership): void {
+    this.membership = membership;
+    this.sync = new SpaceSync(this.store, membership, this.world.fetch);
+  }
+
+  /** Closes and opens the store again, as after a crash. */
+  restart(): void {
+    const { policy } = this.store;
+    this.store.close();
+    this.store = openStore(this.dir, `${this.name}-device`, { policy });
+    this.connect(this.membership);
+  }
+
+  async cycle(): Promise<void> {
+    await this.store.scan();
+    await this.sync.sync();
+    this.store.flush();
+  }
+}
+
+export class World {
+  readonly dir = tempDir();
+  readonly server = new SyncServer({
+    dataDir: join(this.dir, "server"),
+    storage: new DiskStorage(join(this.dir, "server/blobs")),
+  });
+  fault: Fault = () => {};
+  machines: Machine[] = [];
+  recoveryCode = "";
+
+  readonly fetch = async (url: string, init?: RequestInit): Promise<Response> => {
+    this.fault("before", url);
+    const response = await this.server.app.request(url, init);
+    this.fault("after", url);
+    return response;
+  };
+
+  async add(name: string, policy?: DiskPolicy): Promise<Machine> {
+    const machine = new Machine(this, name, policy);
+    const { device } = machine.store;
+    const options = { device, fetch: this.fetch };
+    const first = this.machines[0];
+    if (first) {
+      const invite = parseInvite(await first.sync.invite());
+      machine.connect(await joinSpace(invite, options));
+    } else {
+      const token = this.server.accessToken;
+      const created = await createSpace("http://server", token, "personal", options);
+      this.recoveryCode = created.recoveryCode;
+      machine.connect(created.membership);
+    }
+    this.machines.push(machine);
+    return machine;
+  }
+
+  /** Runs every machine until nothing moves. */
+  async settle(): Promise<void> {
+    for (let round = 0; round < 3; round++) for (const m of this.machines) await m.cycle();
+  }
+}

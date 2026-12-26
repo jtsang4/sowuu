@@ -1,0 +1,19 @@
+{
+  "name": "@sowuu/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./protocol": "./src/protocol.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@hono/node-server": "2.2.0",
+    "aws4fetch": "1.0.20",
+    "hono": "5.0.6",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,115 @@
+import { DatabaseSync } from "node:sqlite";
+
+const SCHEMA = `
+CREATE TABLE revisions (
+  id TEXT PRIMARY KEY,
+  path TEXT NOT NULL,
+  data TEXT NOT NULL
+) STRICT;
+CREATE INDEX revisions_path ON revisions(path);
+
+-- head:     revision this device considers current
+-- server:   last server revision that head builds on. Differs from head while there is something to send
+-- disk:     revision the files on disk came from
+-- writing:  revision being written to disk; survives a crash so half-written files are not taken for edits
+-- inflight: revision sent to the server whose answer has not arrived
+CREATE TABLE resources (
+  path TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  deleted INTEGER NOT NULL,
+  head TEXT NOT NULL,
+  server TEXT,
+  disk TEXT,
+  writing TEXT,
+  inflight TEXT,
+  skipped TEXT NOT NULL DEFAULT '[]',
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  meta TEXT NOT NULL,
+  conflicts INTEGER NOT NULL DEFAULT 0,
+  updated INTEGER NOT NULL
+) STRICT;
+CREATE INDEX resources_type ON resources(type);
+CREATE INDEX resources_unsent ON resources(path) WHERE server IS NOT head;
+
+CREATE TABLE links (source TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (source, target)) STRICT, WITHOUT ROWID;
+CREATE INDEX links_target ON links(target);
+CREATE TABLE file_cache (path TEXT PRIMARY KEY, stat TEXT NOT NULL, entry TEXT NOT NULL) STRICT;
+CREATE TABLE upstream (path TEXT PRIMARY KEY, version TEXT NOT NULL) STRICT;
+CREATE TABLE uploaded (space TEXT NOT NULL, blob TEXT NOT NULL, PRIMARY KEY (space, blob)) STRICT, WITHOUT ROWID;
+CREATE TABLE problems (path TEXT PRIMARY KEY, message TEXT NOT NULL) STRICT;
+CREATE TABLE notices (
+  id INTEGER PRIMARY KEY, time INTEGER NOT NULL, path TEXT, kind TEXT NOT NULL,
+  message TEXT NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+CREATE VIRTUAL TABLE search USING fts5(path UNINDEXED, title, body, tokenize = 'trigram');
+PRAGMA user_version = 1;
+`;
+
+export class Db {
+  readonly sql: DatabaseSync;
+  readonly #prepared = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
+  #depth = 0;
+
+  constructor(file: string) {
+    this.sql = new DatabaseSync(file, { timeout: 5000 });
+    this.sql.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+    const { user_version } = this.get<{ user_version: number }>("PRAGMA user_version")!;
+    if (user_version === 0) this.sql.exec(SCHEMA);
+    else if (user_version > 1) {
+      throw new Error(
+        "This data was created by a newer version of Sowuu. Update Sowuu to open it.",
+      );
+    }
+  }
+
+  #statement(sql: string) {
+    let statement = this.#prepared.get(sql);
+    if (!statement) this.#prepared.set(sql, (statement = this.sql.prepare(sql)));
+    return statement;
+  }
+
+  run(sql: string, ...params: (string | number | null)[]): number {
+    return Number(this.#statement(sql).run(...params).changes);
+  }
+
+  get<T>(sql: string, ...params: (string | number | null)[]): T | undefined {
+    return this.#statement(sql).get(...params) as T | undefined;
+  }
+
+  all<T>(sql: string, ...params: (string | number | null)[]): T[] {
+    return this.#statement(sql).all(...params) as T[];
+  }
+
+  /** Nested calls join the outer transaction. The callback must be synchronous. */
+  transaction<T>(body: () => T): T {
+    if (this.#depth > 0) return body();
+    this.sql.exec("BEGIN IMMEDIATE");
+    this.#depth++;
+    try {
+      const result = body();
+      this.sql.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.sql.exec("ROLLBACK");
+      throw error;
+    } finally {
+      this.#depth--;
+    }
+  }
+
+  kv<T>(key: string): T | undefined {
+    const row = this.get<{ value: string }>("SELECT value FROM kv WHERE key = ?", key);
+    return row && (JSON.parse(row.value) as T);
+  }
+
+  setKv(key: string, value: unknown): void {
+    if (value === undefined) this.run("DELETE FROM kv WHERE key = ?", key);
+    else this.run("INSERT OR REPLACE INTO kv VALUES (?, ?)", key, JSON.stringify(value));
+  }
+
+  close(): void {
+    this.sql.close();
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "name": "sowuu",
+  "version": "0.0.0",
+  "description": "Personal context for any AI agent: local files, synced across your devices",
+  "bin": {
+    "sowuu": "./dist/main.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "scripts": {
+    "build": "vp pack",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "npm": "12.2.3"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "@sowuu/core": "workspace:*",
+    "@sowuu/server": "workspace:*",
+    "commander": "15.1.0",
+    "zod": "4.6.7"
+  },
+  "engines": {
+    "node": ">=24.15.0"
+  }
+}
