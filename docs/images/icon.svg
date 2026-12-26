@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B202C"/><stop offset="1" stop-color="#06080C"/></linearGradient>
+<linearGradient id="hi" gradientUnits="userSpaceOnUse" x1="80" y1="20" x2="22" y2="52"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#A9BBFF"/></linearGradient>
+<linearGradient id="lo" gradientUnits="userSpaceOnUse" x1="78" y1="48" x2="20" y2="80"><stop offset="0" stop-color="#6E8CFF"/><stop offset="1" stop-color="#2A3DF5"/></linearGradient>
+<linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".4" stop-color="#fff" stop-opacity=".02"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#4C6BFF" stop-opacity=".55"/><stop offset="1" stop-color="#4C6BFF" stop-opacity="0"/></radialGradient>
+<filter id="shadow" filterUnits="userSpaceOnUse" x="-13" y="-13" width="126" height="126"><feDropShadow dx="0" dy="1.46" stdDeviation="1.7" flood-color="#000" flood-opacity=".5"/></filter></defs><rect width="100" height="100" rx="22.5" fill="url(#bg)"/><circle cx="50" cy="50" r="34" fill="url(#glow)"/><g fill="none" stroke-width="13"><path d="M78 24H50A26 26 0 0 0 24 50V54" stroke="url(#hi)"/><path d="M22 76H50A26 26 0 0 0 76 50V46" stroke="url(#lo)"/></g><circle cx="50" cy="50" r="12" fill="#fff"/><rect x=".5" y=".5" width="99" height="99" rx="22" fill="none" stroke="url(#edge)"/></svg>
