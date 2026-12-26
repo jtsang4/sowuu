@@ -1,0 +1,23 @@
+name: Package the app and test the result
+description: Builds the installers for this system and runs the end-to-end tests with the packaged app
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: pnpm --filter @sowuu/desktop run package
+      env:
+        # Allows the local signature that macOS needs. Pull requests get no certificate.
+        CSC_FOR_PULL_REQUEST: "true"
+    - shell: bash
+      run: |
+        cd apps/desktop/release
+        case $RUNNER_OS in
+          Linux) app=$(echo linux*-unpacked/sowuu-desktop) command=$(echo linux*-unpacked/resources/bin/sowuu) ;;
+          macOS) app=$(echo mac*/Sowuu.app/Contents/MacOS/Sowuu) command=$(echo mac*/Sowuu.app/Contents/Resources/bin/sowuu) ;;
+          Windows) app=$(echo win*-unpacked/Sowuu.exe) command=$(echo win*-unpacked/resources/bin/sowuu.cmd) ;;
+        esac
+        release=$(pwd -W 2>/dev/null || pwd)
+        export SOWUU_APP="$release/$app" SOWUU_COMMAND="$release/$command"
+        cd ../../..
+        [ "$RUNNER_OS" = Linux ] && display="xvfb-run --auto-servernum" || display=
+        $display pnpm vp test run apps/desktop/test/app.test.ts packages/cli/test/installed.test.ts

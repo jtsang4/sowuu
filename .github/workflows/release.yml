@@ -1,0 +1,121 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    needs: check
+    strategy:
+      matrix:
+        os:
+          - macos-latest
+          - macos-26-intel
+          - windows-latest
+          - windows-11-arm
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with: { version: 10 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter sowuu --filter @sowuu/desktop exec npm pkg set version="${GITHUB_REF_NAME#v}"
+      - run: pnpm build
+      - name: Prepare signing
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$CERTIFICATE" ]; then
+            echo "::warning::There is no certificate, so macOS will warn about this app."
+            exit
+          fi
+          base64 --decode <<< "$CERTIFICATE" > "$RUNNER_TEMP/certificate.p12"
+          {
+            echo "CSC_LINK=$RUNNER_TEMP/certificate.p12"
+            echo "CSC_KEY_PASSWORD=$CERTIFICATE_PASSWORD"
+          } >> "$GITHUB_ENV"
+          if [ -z "$NOTARY_KEY" ]; then
+            echo "::warning::There is no notarisation key, so macOS will warn about this app."
+            exit
+          fi
+          echo "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          {
+            echo "APPLE_API_KEY=$RUNNER_TEMP/notary.p8"
+            echo "APPLE_API_KEY_ID=$NOTARY_KEY_ID"
+            echo "APPLE_API_ISSUER=$NOTARY_ISSUER_ID"
+          } >> "$GITHUB_ENV"
+      - uses: ./.github/actions/package
+      - name: Ask macOS whether it accepts the app
+        if: env.APPLE_API_KEY
+        run: spctl --assess --type execute --verbose apps/desktop/release/mac*/Sowuu.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            apps/desktop/release/Sowuu-*
+            !apps/desktop/release/*.blockmap
+          if-no-files-found: error
+
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: files, merge-multiple: true }
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd files
+          sha256sum Sowuu-* | tee SHA256SUMS.txt
+          [[ $GITHUB_REF_NAME == *-* ]] && prerelease=true || prerelease=false
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --prerelease="$prerelease"
+          gh release upload "$GITHUB_REF_NAME" --clobber Sowuu-* SHA256SUMS.txt
+
+  npm:
+    needs: package
+    if: vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with: { version: 10 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      - name: Set the version and the address that npm compares with this repository
+        run: >-
+          pnpm --filter sowuu exec npm pkg set
+          version="${GITHUB_REF_NAME#v}"
+          repository.type=git
+          repository.url="git+https://github.com/$GITHUB_REPOSITORY.git"
+      - run: pnpm --filter sowuu build
+      - run: pnpm --filter sowuu pack --pack-destination "$RUNNER_TEMP"
+      # It becomes public when a maintainer approves it on npmjs.com.
+      - name: Hand the package to npm for approval
+        run: |
+          [[ $GITHUB_REF_NAME == *-* ]] && tag=next || tag=latest
+          pnpm --filter sowuu exec npm stage publish "$RUNNER_TEMP"/sowuu-*.tgz --access public --tag "$tag"
