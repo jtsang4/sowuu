@@ -86,6 +86,10 @@
             project={project ? "" : (names.get(text(task.meta, "project")) ?? "")}
             dragging={dragged === task.uri}
             ondrag={(uri) => (dragged = uri)}
+            moves={COLUMNS.filter(({ status }) => status !== column.status).map((to) => ({
+              label: t("Move to {column}", { column: t(to.title) }),
+              run: () => tasks.move(task.uri, to.status),
+            }))}
             ontoggle={() => tasks.move(task.uri, column.status === "done" ? "open" : "done")}
           />
         {/each}
@@ -127,8 +131,13 @@
   .columns {
     display: grid;
     flex: 1;
-    grid-template-columns: repeat(3, minmax(200px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px;
+  }
+  @container (width < 33rem) {
+    .columns {
+      grid-template-columns: 1fr;
+    }
   }
   section {
     padding: 12px 8px 8px;

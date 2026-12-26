@@ -74,15 +74,24 @@ export default {
   "Marked lines are new in this version": "标色的行是这个版本新增的",
   Files: "文件",
   "Offline. Another device may have been first.": "当前离线，可能已有其他设备先领取。",
-  "It changed meanwhile. Copy your text and edit again.":
-    "编辑期间内容已变化。请复制你的文字，再重新编辑。",
+  "Somebody else changed the same lines": "有人同时改了相同的几行",
+  "Take what you need from the other text, or choose one. Both stay in Versions.":
+    "可以从对方的文字中取用需要的部分，也可以直接选一个。历史版本会保留两者。",
+  "Changed meanwhile": "期间的修改",
+  "Your text": "你的文字",
+  "Keep theirs": "保留对方的",
+  "Save mine": "保存我的",
+  "Discard what you wrote?": "放弃你写的内容？",
+  "If you only leave this page, your text stays here until you come back.":
+    "如果只是离开这个页面，你的文字会保留到你回来。",
+  Discard: "放弃",
   "{device} changed this at the same time": "{device} 同时修改了这份内容",
   "Both versions were kept. Choose one, or merge the files yourself and delete the copy.":
     "两个版本都已保留。选择其中一个，或自行合并文件后删除副本。",
   "Keep the current version": "保留当前版本",
   "Use the version from {device}": "使用 {device} 的版本",
   Current: "当前版本",
-  "Other version": "另一版本",
+  "Current version": "当前版本",
   Deleted: "已删除",
   "This version's text is not on this device": "本机没有这个版本的正文",
   "Restore this version": "恢复此版本",
@@ -148,6 +157,14 @@ export default {
     "一次消失了 {n} 项，例如 {sample}。这是你有意删除的吗？",
   "Put them back": "恢复文件",
   "Delete them everywhere": "在所有设备上删除",
+  "Delete {n} resources on all devices?": "在所有设备上删除 {n} 项内容？",
+  "Each device keeps its earlier versions, but the files disappear.":
+    "各设备仍保留历史版本，但文件会消失。",
+  "It stops on all your devices. What it brought in stays.":
+    "它会在你的所有设备上停用，已导入的内容仍会保留。",
+  "What it brought in stays. Its directory is not touched.":
+    "已导入的内容仍会保留，扩展目录不受影响。",
+  "Nothing new arrives. What it brought in stays.": "不再获取新内容，已导入的内容仍会保留。",
   "Synced {time}": "同步于{time}",
   Server: "服务器",
   "It stores only encrypted content and cannot read names or text.":
@@ -203,8 +220,14 @@ export default {
 
   // First start
   "Your context, for every agent": "你的上下文，供每个 Agent 使用",
-  "Sowuu keeps it as ordinary files on this device. Any agent can read and edit them.":
-    "Sowuu 把它保存为本机上的普通文件，任何 Agent 都能读写。",
+  "Your tasks, notes and conversations with agents, as ordinary files on this device.":
+    "你的任务、笔记和与 Agent 的对话，都是本机上的普通文件。",
+  "You have no permission to write to this directory": "没有这个目录的写入权限",
+  "There is a file where the directory should be": "这个位置已经有一个同名文件",
+  "No server answers at this address": "这个地址没有服务器响应",
+  "There is no Sowuu server at this address": "这个地址上没有 Sowuu 服务器",
+  "This is not a complete invitation. Copy it again from the other device.":
+    "邀请内容不完整，请从另一台设备重新复制。",
   "Start here": "从本机开始",
   "Join my other devices": "加入我的其他设备",
   "On a connected device, open Settings, Sync, and choose Add a device.":

@@ -44,7 +44,7 @@
   const mac = window.sowuu.platform === "darwin";
 </script>
 
-<nav class="flex w-58 shrink-0 flex-col">
+<nav class="flex w-46 shrink-0 flex-col min-[860px]:w-58">
   <div class={["drag flex h-13 shrink-0 items-center justify-end px-2.5", mac && "pl-20"]}>
     {#if !mac}
       <span class="mr-auto ml-2"><Logo size={20} /></span>

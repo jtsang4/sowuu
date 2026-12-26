@@ -48,14 +48,23 @@ export class Tasks {
     return this.#act("todo", "create", { title, ...(project && { project }) });
   }
 
+  async #each(uri: string, actions: string[]): Promise<void> {
+    for (const action of actions) if (!(await this.#act(uri, action))) return;
+  }
+
   move(uri: string, status: Status): void {
     const task = this.list?.find((x) => x.uri === uri);
     if (!task || statusOf(task) === status) return;
+    const closed = !["open", "doing"].includes(statusOf(task));
     // Taking a task goes through "claim", which refuses when somebody else already has it.
-    const action = { open: "reopen", doing: "claim", done: "done" }[status];
+    const actions = {
+      open: [closed ? "reopen" : "release"],
+      doing: closed ? ["reopen", "claim"] : ["claim"],
+      done: ["done"],
+    }[status];
     // Shown at once. The next answer corrects it if the move is refused.
     const moved = { ...task, meta: { ...task.meta, status } };
     this.list = (this.list ?? []).map((x) => (x === task ? moved : x));
-    void this.#act(uri, action);
+    void this.#each(uri, actions);
   }
 }

@@ -1,3 +1,4 @@
+import type { ResourceSummary } from "@sowuu/sdk";
 import { t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
 
@@ -18,6 +19,13 @@ export function kindNames(): (type: string) => string {
     return [name ? t(name) : humanize(kind), ...rest].join(" / ");
   };
 }
+
+/** What tells items with the same title apart: who has a task, or where a session took place. */
+export const detailOf = ({ meta }: ResourceSummary): string =>
+  [meta.assignee, meta.directory]
+    .filter((value) => typeof value === "string")
+    .map((value) => value.split(/[\\/]/).at(-1))
+    .join(" · ");
 
 /** Matching pieces of a text, for marking what was searched. */
 export function split(text: string, words: string): { text: string; found: boolean }[] {

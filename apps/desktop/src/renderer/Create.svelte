@@ -23,17 +23,24 @@
     const text = `# ${title as string}\n\n${(description as string | undefined) ?? ""}\n`;
     return call("write", { uri, files: { "index.md": text }, actor: "desktop" });
   }
-  const create = new Task(async (input: Values) => {
+  const send = async (input: Values) => {
     const target = type && `${space}/${type.id}`;
     const { uri } = target
       ? await call("act", { target, action: "create", input, actor: "desktop" })
       : await writeNote(input);
     creating = false;
     onopen(uri);
-  });
+  };
+  const create = new Task(send, { inForm: true });
 </script>
 
-<IconButton {label} onclick={() => (creating = true)}>
+<IconButton
+  {label}
+  onclick={() => {
+    create.error = null;
+    creating = true;
+  }}
+>
   <Plus size={16} strokeWidth={1.6} />
 </IconButton>
 {#if creating}
@@ -42,6 +49,7 @@
       fields={type?.create?.input ?? NOTE}
       submit={t("Create")}
       busy={create.busy}
+      error={create.error}
       onsubmit={create.run}
     />
   </Dialog>

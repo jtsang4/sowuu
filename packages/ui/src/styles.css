@@ -66,7 +66,7 @@
   --sunken: light-dark(#f5f6f9, #0a0c10);
   --ink: light-dark(#0b0e14, #eceef3);
   --muted: light-dark(#555d6b, #a0a8b6);
-  --faint: light-dark(#6e7685, #7a8292);
+  --faint: light-dark(#646c7b, #858d9d);
   --line: light-dark(#e4e7ed, #20242d);
   --line-strong: light-dark(#ccd1db, #363c49);
   --hover: light-dark(rgb(11 14 20 / 5%), rgb(255 255 255 / 6%));
@@ -74,9 +74,10 @@
   --accent: light-dark(#2438e0, #96a8ff);
   --accent-fill: light-dark(#2f45f5, #4458ff);
   --on-accent: #ffffff;
-  --ok: light-dark(#0b8a80, #35c2b4);
+  --ok: light-dark(#0a7d74, #35c2b4);
   --warn: light-dark(#9a5b00, #eab04e);
   --warn-soft: light-dark(#fff7e8, #211b10);
+  --warn-line: color-mix(in srgb, var(--warn) 25%, transparent);
   --danger: light-dark(#c62638, #ff8088);
 
   /* Kinds of content, in this order. Checked for colour vision deficiency in both modes. */
@@ -200,6 +201,7 @@
   ::before,
   ::after {
     animation-duration: 1ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
   }

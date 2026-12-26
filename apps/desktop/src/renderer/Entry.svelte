@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { ResourceSummary } from "@sowuu/sdk";
-  import { Glyph, isStatus, shortDate, StatusMark } from "@sowuu/ui";
+  import { Glyph, isStatus, shortDate, StatusMark, t } from "@sowuu/ui";
   import Highlight from "./Highlight.svelte";
+  import { detailOf } from "./kinds.svelte.ts";
 
   interface Props {
     item: ResourceSummary & { snippet?: string };
@@ -10,13 +11,6 @@
     onclick: () => void;
   }
   const { item, words, selected, onclick }: Props = $props();
-
-  const detail = $derived(
-    [item.meta.assignee, item.meta.directory]
-      .filter((value) => typeof value === "string")
-      .map((value) => (value as string).split(/[\\/]/).at(-1))
-      .join(" · "),
-  );
 </script>
 
 <button
@@ -28,7 +22,9 @@
   {onclick}
   class={[
     "flex w-full gap-2.5 rounded-lg px-3 py-2 text-left",
-    selected ? "bg-select" : "hover:bg-hover",
+    selected
+      ? "bg-select -outline-offset-2 outline-accent-fill group-focus-visible/list:outline-2"
+      : "hover:bg-hover",
   ]}
 >
   <span class="mt-[1.5px] text-faint">
@@ -47,7 +43,10 @@
     {/if}
     <span class="mt-px flex items-baseline gap-2 text-small text-faint">
       <span class="data">{shortDate(item.updated)}</span>
-      <span class="truncate">{detail}</span>
+      {#if item.conflicted}
+        <span class="font-medium whitespace-nowrap text-warn">{t("Two versions")}</span>
+      {/if}
+      <span class="truncate">{detailOf(item)}</span>
     </span>
   </span>
 </button>

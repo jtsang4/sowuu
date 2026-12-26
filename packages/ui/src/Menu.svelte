@@ -35,9 +35,11 @@
   style="position-anchor: --{id}"
   class="menu overlay m-0 min-w-44 rounded-[10px] bg-raised p-1 text-ink shadow-float outline-none"
 >
-  {#each items as item (item.label)}
+  {#each items as item, i (item.label)}
+    <!-- svelte-ignore a11y_autofocus -->
     <button
       type="button"
+      autofocus={i === 0}
       role="menuitem"
       popovertarget={id}
       popovertargetaction="hide"

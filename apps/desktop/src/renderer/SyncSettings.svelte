@@ -4,6 +4,7 @@
   import CopyBox from "./CopyBox.svelte";
   import { call, live } from "./core.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
+  import Paused from "./Paused.svelte";
   import SpaceSettings from "./SpaceSettings.svelte";
 
   const status = live("status");
@@ -13,29 +14,7 @@
 
 {#if status.data}
   {const { paused, conflicts, problems, spaces, notices, device } = $derived(status.data)}
-  {#if paused}
-    {const missing = $derived(paused.reason === "root-missing")}
-    <Section
-      title={missing ? t("The context directory is missing") : t("Many resources disappeared")}
-      hint={
-        missing
-          ? t("Nothing is treated as deleted. Reconnect the disk, or restore the files here.")
-          : t("{n} at once, for example {sample}. Was that on purpose?", {
-              n: paused.count,
-              sample: paused.sample[0] ?? "",
-            })
-      }
-    >
-      <Button kind="primary" onclick={() => void call("restoreMissing")}>
-        {t("Put them back")}
-      </Button>
-      {#if !missing}
-        <Button kind="danger" onclick={() => void call("scan", { confirmDeletions: true })}>
-          {t("Delete them everywhere")}
-        </Button>
-      {/if}
-    </Section>
-  {/if}
+  {#if paused}<Paused {paused} />{/if}
   {#if conflicts.length + problems.length > 0}
     <Section title={t("Needs attention")}>
       <Rows>
@@ -75,7 +54,7 @@
 {/if}
 
 {#if recovery !== null}
-  <Dialog title={t("Your recovery code")} onclose={() => (recovery = null)}>
+  <Dialog title={t("Your recovery code")} onclose={() => (recovery = null)} required>
     <div class="space-y-4">
       <CopyBox text={recovery} />
       <p class="text-muted">

@@ -13,12 +13,14 @@
   import Mounted from "./Mounted.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import Properties from "./Properties.svelte";
+  import { tick, untrack } from "svelte";
+  import { draftOf } from "./drafts.ts";
   import type { FullResource } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
   const { resource }: { resource: FullResource } = $props();
   const uri = $derived(resource.uri);
-  let editing = $state(false);
+  let editing = $state(untrack(() => draftOf(resource.uri) !== null));
   let history = $state(false);
   let asking = $state<string | null>(null);
 
@@ -46,9 +48,19 @@
   const remove = new Task(async () => {
     const { uri: target, revision } = resource;
     await call("remove", { uri: target, actor: "desktop" });
-    const undo = () => void call("restore", { uri: target, revision, actor: "desktop" });
-    toast(t("Deleted"), { undo });
+    const undo = async () => {
+      await call("restore", { uri: target, revision, actor: "desktop" });
+      navigation.open(target);
+    };
+    toast(t("Deleted"), { undo: () => void undo() });
+    navigation.close();
+    await tick();
+    document.getElementById("list")?.focus();
   });
+  function leaveEditor() {
+    editing = false;
+    heading.focus();
+  }
   const choose = (name: string) => {
     if (type?.actions[name]?.input) asking = name;
     else void act.run(name);
@@ -68,6 +80,7 @@
     const [line, heading] = /^\s*#[ \t]+(.+?)[ \t#]*(?:\n|$)/.exec(resource.body) ?? [];
     return line && heading === resource.title ? resource.body.slice(line.length) : resource.body;
   });
+  let heading: HTMLElement;
   const trail = $derived(uri.slice("sowuu://".length).split("/"));
 </script>
 
@@ -123,9 +136,14 @@
   </header>
   <article class="enter mx-auto max-w-[46rem] px-6 pt-5 pb-20 @2xl:px-10">
     <h1
+      bind:this={heading}
+      {@attach (node) => {
+        if (untrack(() => navigation.arrived(uri))) node.focus();
+      }}
+      tabindex="-1"
       title={resource.title}
       class={[
-        "wide line-clamp-3 font-semibold text-balance select-text",
+        "wide line-clamp-3 font-semibold text-balance outline-none select-text",
         resource.title.length > 60 ? "text-heading" : "text-title",
       ]}
     >
@@ -137,7 +155,7 @@
     {/each}
     <div class="mt-7">
       {#if editing}
-        <Editor {resource} onclose={() => (editing = false)} />
+        <Editor {resource} onclose={leaveEditor} />
       {:else if viewer}
         <Mounted mount={viewer.mount} props={{ host, resource }} fallback={plain} />
       {:else}
@@ -164,6 +182,7 @@
       }
       submit={t("Save")}
       busy={act.busy}
+      error={act.error}
       onsubmit={(input) => act.run(asking as string, input)}
     />
   </Dialog>

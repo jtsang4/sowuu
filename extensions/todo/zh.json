@@ -17,6 +17,8 @@
   "Give the task back": "把任务放回待办",
   "In progress": "进行中",
   "Mark as done": "标记为完成",
+  "Move": "移动",
+  "Move to {column}": "移到“{column}”",
   "Note added": "已添加备注",
   "Now canceled": "已取消",
   "Now done": "已完成",

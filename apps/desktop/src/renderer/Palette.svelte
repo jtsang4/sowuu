@@ -4,6 +4,7 @@
   import { Glyph, shortDate, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { extensionUi } from "./extensions.svelte.ts";
+  import { detailOf } from "./kinds.svelte.ts";
   import Highlight from "./Highlight.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import type { View } from "./navigation.svelte.ts";
@@ -46,7 +47,11 @@
     else navigation.go(place!.view);
   }
   function onkeydown(event: KeyboardEvent) {
-    if (event.key === "Enter" && !event.isComposing) choose(at);
+    if (event.key === "Enter" && !event.isComposing) {
+      // Closing gives the focus back to a button, which must not receive this key.
+      event.preventDefault();
+      choose(at);
+    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     at = Math.max(0, Math.min(size - 1, at + (event.key === "ArrowDown" ? 1 : -1)));
@@ -84,7 +89,7 @@
   <div id="choices" role="listbox" class="min-h-0 overflow-y-auto border-t border-line p-2">
     {#if words}
       {#each found.data ?? [] as item, i (item.uri)}
-        {@render choice(i, item.type, item)}
+        {@render choice(i, item.type, { ...item, detail: detailOf(item) })}
       {:else}
         {#if found.data}<p class="py-8 text-center text-muted">{t("Nothing here")}</p>{/if}
       {/each}
@@ -99,7 +104,7 @@
 {#snippet choice(
   i: number,
   icon: string,
-  item: { title: string; snippet?: string; updated?: number },
+  item: { title: string; snippet?: string; updated?: number; detail?: string },
 )}
   <button
     id="choice-{i}"
@@ -123,6 +128,11 @@
         </span>
       {/if}
     </span>
-    {#if item.updated}<span class="data mt-px text-faint">{shortDate(item.updated)}</span>{/if}
+    {#if item.updated}
+      <span class={["mt-px max-w-40 text-right", i === at ? "text-muted" : "text-faint"]}>
+        <span class="data block">{shortDate(item.updated)}</span>
+        <span class="block truncate text-small">{item.detail}</span>
+      </span>
+    {/if}
   </button>
 {/snippet}

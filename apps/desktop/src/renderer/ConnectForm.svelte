@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Labeled, Section, t, Tabs } from "@sowuu/ui";
+  import { Button, Labeled, Problem, Section, t, Tabs } from "@sowuu/ui";
   import { call, Task } from "./core.svelte.ts";
 
   const { onrecovery }: { onrecovery: (code: string) => void } = $props();
@@ -9,11 +9,12 @@
   const secretName = $derived(
     { new: t("Access token"), join: t("Invitation"), recover: t("Recovery code") }[mode],
   );
-  const connect = new Task(async () => {
+  const send = async () => {
     if (mode === "join") await call("join", { invite: secret });
     else if (mode === "recover") await call("join", { server, recoveryCode: secret });
     else onrecovery((await call("connect", { server, token: secret.trim() })).recoveryCode);
-  });
+  };
+  const connect = new Task(send, { inForm: true });
 </script>
 
 <Section
@@ -24,7 +25,10 @@
 >
   <Tabs
     value={mode}
-    onchange={(value) => (mode = value)}
+    onchange={(value) => {
+      mode = value;
+      connect.error = null;
+    }}
     items={[
       ["new", t("First device")],
       ["join", t("Invitation")],
@@ -33,6 +37,7 @@
   />
   <form
     class="mt-5 max-w-md space-y-5"
+    oninput={() => (connect.error = null)}
     onsubmit={(event) => {
       event.preventDefault();
       void connect.run();
@@ -55,6 +60,7 @@
     >
       <input required bind:value={secret} class="field font-mono text-small" />
     </Labeled>
+    <Problem text={connect.error} />
     <Button kind="primary" type="submit" disabled={connect.busy}>
       {connect.busy ? t("Connecting…") : t("Connect")}
     </Button>

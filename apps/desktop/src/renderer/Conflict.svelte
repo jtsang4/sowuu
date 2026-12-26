@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Button, t } from "@sowuu/ui";
+  import { Button, exactTime, t } from "@sowuu/ui";
   import Compare from "./Compare.svelte";
-  import { call, Task } from "./core.svelte.ts";
+  import { call, live, Task } from "./core.svelte.ts";
   import type { FullResource } from "./resource.ts";
 
   interface Props {
@@ -13,12 +13,25 @@
   const resolve = new Task((use: "current" | "copy") =>
     call("resolve", { uri, conflict: conflict.id, use, actor: "desktop" }),
   );
-  const device = $derived(conflict.device);
+  const devices = live("devices", () => ({}));
+  const device = $derived(
+    devices.data?.find(({ slug }) => slug === conflict.device)?.name ?? conflict.device,
+  );
+  const titles = $derived<[string, string]>([
+    t("Current version"),
+    [device, conflict.time && exactTime(conflict.time)].filter(Boolean).join(" · "),
+  ]);
+  /** With several files, the buttons stand below all of them. */
+  const single = $derived(conflict.files.length === 1);
 </script>
 
-<section
-  class="mt-6 rounded-xl bg-warn-soft p-4 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--warn)_25%,transparent)]"
->
+{#snippet choose(side: number)}
+  <Button disabled={resolve.busy} onclick={() => resolve.run(side === 0 ? "current" : "copy")}>
+    {side === 0 ? t("Keep the current version") : t("Use the version from {device}", { device })}
+  </Button>
+{/snippet}
+
+<section class="mt-6 rounded-xl bg-warn-soft p-4 shadow-[inset_0_0_0_1px_var(--warn-line)]">
   <h2 class="font-semibold text-warn">
     {t("{device} changed this at the same time", { device })}
   </h2>
@@ -26,16 +39,22 @@
     {t("Both versions were kept. Choose one, or merge the files yourself and delete the copy.")}
   </p>
   {#each conflict.files as file (file)}
-    <Compare {uri} {revision} conflict={conflict.id} {file} />
+    <Compare
+      {uri}
+      {revision}
+      conflict={conflict.id}
+      {file}
+      {titles}
+      action={single ? choose : undefined}
+    />
   {/each}
   <div class="mt-3.5 flex flex-wrap gap-2">
-    <Button disabled={resolve.busy} onclick={() => resolve.run("current")}>
-      {t("Keep the current version")}
-    </Button>
-    <Button disabled={resolve.busy} onclick={() => resolve.run("copy")}>
-      {t("Use the version from {device}", { device })}
-    </Button>
-    <Button kind="ghost" onclick={() => void window.sowuu.openPath(conflict.dir)}>
+    {#if !single}{@render choose(0)}{@render choose(1)}{/if}
+    <Button
+      kind="ghost"
+      class={single ? "-ml-2.5" : undefined}
+      onclick={() => void window.sowuu.openPath(conflict.dir)}
+    >
       {t("Show files")}
     </Button>
   </div>

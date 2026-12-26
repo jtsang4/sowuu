@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Search } from "@lucide/svelte";
   import type { ResourceSummary } from "@sowuu/sdk";
-  import { Button, monthName, t } from "@sowuu/ui";
+  import { Button, longDay, monthName, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import Create from "./Create.svelte";
   import Entry from "./Entry.svelte";
@@ -18,15 +18,18 @@
   /** Grows with "Show more" and starts again in another list. */
   let limit = $derived((void view.prefix, PAGE));
   const words = $derived(query.trim());
-  const listed = live("list", () => (words ? null : { prefix: view.prefix, limit }));
+  const listed = live("list", () =>
+    words ? null : { prefix: view.prefix, limit, ...(view.day && { day: view.day }) },
+  );
   const found = live("search", () =>
     words ? { query: words, prefix: view.prefix, limit: 100 } : null,
   );
   const items = $derived<Item[] | undefined>(words ? found.data : listed.data);
   const nameOf = kindNames();
-  const title = $derived(
+  const place = $derived(
     view.prefix === "" ? t("Everything") : nameOf(view.prefix.split("/").slice(1).join("/")),
   );
+  const title = $derived(view.day ? longDay(Date.parse(`${view.day}T00:00`)) : place);
   let input: HTMLInputElement;
 
   const DAY = 86_400_000;
@@ -40,13 +43,16 @@
   const periods = $derived.by(() => {
     const groups: { name: string; items: Item[] }[] = [];
     for (const item of items ?? []) {
-      const name = words ? "" : period(item.updated);
+      const name = words || view.day ? "" : period(item.updated);
       const last = groups.at(-1);
       if (last?.name === name) last.items.push(item);
       else groups.push({ name, items: [item] });
     }
     return groups;
   });
+
+  /** It shows the focus of the list, if it is in there. */
+  const selected = $derived(items?.some((item) => item.uri === view.uri));
 
   const select = (uri: string) => navigation.go({ ...view, uri });
   function onkeydown(event: KeyboardEvent) {
@@ -86,15 +92,20 @@
       bind:this={input}
       bind:value={query}
       {onkeydown}
-      placeholder={t("Search in {name}", { name: title })}
-      aria-label={t("Search in {name}", { name: title })}
+      placeholder={t("Search in {name}", { name: place })}
+      aria-label={t("Search in {name}", { name: place })}
       class="w-full bg-transparent text-ink outline-none select-text placeholder:text-faint"
     />
   </label>
   <div
-    class="min-h-0 flex-1 overflow-y-auto px-2 pb-3 outline-none"
+    id="list"
+    class={[
+      "group/list min-h-0 flex-1 overflow-y-auto rounded-lg px-2 pb-3",
+      selected ? "outline-none" : "focus-visible:-outline-offset-2",
+    ]}
     tabindex="0"
     role="listbox"
+    aria-activedescendant={view.uri}
     aria-label={t("Resources")}
     {onkeydown}
   >

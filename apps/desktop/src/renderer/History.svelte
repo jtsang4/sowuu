@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ago, Button, fullDate, t } from "@sowuu/ui";
+  import { ago, Button, exactTime, t } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
 
   const { uri, ondone }: { uri: string; ondone: () => void } = $props();
@@ -38,7 +38,7 @@
       <li>
         <button
           type="button"
-          title={fullDate(version.time)}
+          title={ago(version.time)}
           onclick={() => (chosen = version.id)}
           class={[
             "block w-full rounded-lg px-2.5 py-1.5 text-left",
@@ -46,7 +46,7 @@
           ]}
         >
           <span class="flex justify-between gap-2">
-            {ago(version.time)}
+            <span class="tabular-nums">{exactTime(version.time)}</span>
             {#if i === 0}<span class="text-small text-faint">{t("Current")}</span>{/if}
           </span>
           <span class="data block truncate text-muted">
