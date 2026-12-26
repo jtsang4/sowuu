@@ -175,7 +175,8 @@ export class Store {
   }
 
   #flushContent(): void {
-    this.#flushing ??= setTimeout(() => {
+    if (this.#flushing) return;
+    this.#flushing = setTimeout(() => {
       void (async () => {
         if (!this.db.sql.isOpen) return;
         const pending = this.db.all<{ hash: string }>("SELECT hash FROM unflushed");
@@ -766,7 +767,7 @@ export class Store {
 
   /** A space that is no longer connected has no problems with a server. */
   forgetSyncProblems(space: string): void {
-    for (const path of [...this.#problems.sync.keys()]) {
+    for (const path of this.#problems.sync.keys()) {
       if (isWithin(path, space)) this.reportSync(path, null);
     }
   }

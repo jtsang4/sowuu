@@ -753,15 +753,16 @@ test("edits made while a write has to wait are merged once, and in their order",
 test("an object that the server cannot read does not stop later changes", async () => {
   const { a, b, world } = await twoMachines();
   const { storage } = world;
-  const { put, get } = storage;
+  const put = storage.put.bind(storage);
+  const get = storage.get.bind(storage);
   const unreadable = new Set<string>();
-  storage.put = (key, content) => (unreadable.add(key), put.call(storage, key, content));
+  storage.put = (key, content) => (unreadable.add(key), put(key, content));
   write(a.store, `${NOTE}/pic.png`, "pic\n");
   await a.cycle();
   storage.put = put;
   storage.get = async (key) => {
     if (unreadable.has(key)) throw Object.assign(new Error("i/o error"), { code: "EIO" });
-    return get.call(storage, key);
+    return get(key);
   };
   write(a.store, "personal/note/later/index.md", "fine\n");
   await a.cycle();

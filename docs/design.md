@@ -148,6 +148,10 @@ write or upload is not finished.
   a computer with the app needs nothing else, for people, agents, or compiling extensions. An
   AppImage is there only while its window is open, so the background process opens it a second time.
 
+**Limit.** When the path of Sowuu's own directory is very long, its socket has to be in the directory for
+temporary files. If the system cleans that directory, the background process must be ended and
+started again.
+
 **Limit.** Between the last look at a file and its replacement there is a very short moment in which
 another program can still save it. No system offers a way to close this gap for ordinary files.
 

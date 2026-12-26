@@ -421,7 +421,10 @@ test("looking at a Git extension runs nothing from it and ignores its settings f
       ".npmrc": npmrc,
       "tool.sh": `#!/bin/sh\necho ran >> '${proof}'\nexec git "$@"\n`,
       "package-lock.json": {
-        ...{ name, version: "1.0.0", lockfileVersion: 3, requires: true },
+        name,
+        version: "1.0.0",
+        lockfileVersion: 3,
+        requires: true,
         packages: { "": root, "node_modules/dep": { version: "1.0.0", ...lock } },
       },
     });
@@ -464,7 +467,9 @@ test("files edited a moment ago or during an action survive it, and a wrong cloc
   const dir = tempDir();
   files(join(dir, "builtin/job"), {
     "package.json": {
-      ...{ name: "job", version: "1.0.0", type: "module" },
+      name: "job",
+      version: "1.0.0",
+      type: "module",
       sowuu: { title: "Job", api: 1, backend: "index.ts", owns: ["job"] },
     },
     "index.ts": JOB,
