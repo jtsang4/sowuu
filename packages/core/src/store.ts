@@ -174,14 +174,15 @@ export class Store {
     if (this.db.kv("root") !== this.root) this.#adoptRoot();
   }
 
+  /** Waits until no more content arrives, because flushing slows everything else down. */
   #flushContent(): void {
-    if (this.#flushing) return;
+    if (this.#flushing) return void this.#flushing.refresh();
     this.#flushing = setTimeout(() => {
+      this.#flushing = undefined;
       void (async () => {
         if (!this.db.sql.isOpen) return;
         const pending = this.db.all<{ hash: string }>("SELECT hash FROM unflushed");
         const flushed = await this.blobs.flush(pending.map((p) => p.hash));
-        this.#flushing = undefined;
         if (!this.db.sql.isOpen) return;
         this.db.run(
           "DELETE FROM unflushed WHERE hash IN (SELECT value FROM json_each(?))",
