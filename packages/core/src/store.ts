@@ -346,11 +346,14 @@ export class Store {
     this.#commitAndWrite(path, { ...head, deleted: true, files: [], conflicts: [] }, actor);
   }
 
-  markGone(path: string): void {
+  /** Records whether the item still exists upstream. */
+  markGone(path: string, gone = true): void {
+    const { origin, deleted } = this.head(path) ?? {};
+    if (!origin || deleted || Boolean(origin.goneUpstream) === gone) return;
     this.#absorb(path);
-    const head = this.head(path);
-    if (!head || head.deleted || !head.origin || head.origin.goneUpstream) return;
-    this.#commitAndWrite(path, { ...head, origin: { ...head.origin, goneUpstream: true } }, null);
+    const { goneUpstream: _, ...rest } = origin;
+    const next = gone ? { ...rest, goneUpstream: true } : rest;
+    this.#commitAndWrite(path, { ...(this.head(path) as Revision), origin: next }, null);
   }
 
   /** Makes an earlier revision current again, as a new revision. */
@@ -388,6 +391,19 @@ export class Store {
   }
 
   // Sync
+
+  /** Another space knows nothing of what the previous one accepted. */
+  enterSpace(name: string, id: string): void {
+    this.db.transaction(() => {
+      if (this.db.kv(`space:${name}`) !== id) {
+        this.db.run(
+          "UPDATE resources SET server = NULL, inflight = NULL WHERE path LIKE ? || '/%'",
+          name,
+        );
+      }
+      this.db.setKv(`space:${name}`, id);
+    });
+  }
 
   unsent(space: string): ResourceRow[] {
     return this.db.all<ResourceRow>(

@@ -29,3 +29,10 @@ test("updating fields keeps the rest of the file", () => {
     "---\ntitle: Fix login # keep me\nstatus: done\n---\none\ntwo\nthree\nfour\n",
   );
 });
+
+test("two updates of an extension do not mix", () => {
+  const row = (version: string, commit: string, enabled = true) =>
+    `---\nenabled: ${enabled}\ninstalled:\n  spec: git:https://example.com/x.git\n  version: ${version}\n  commit: ${commit}\n---\n`;
+  const merged = mergeDocument(row("1", "a"), row("2", "b"), row("1", "c", false));
+  expect(merged).toBe(row("2", "b", false));
+});

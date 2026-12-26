@@ -8,16 +8,18 @@ import { readConfig, Secrets, writeConfig } from "./config.ts";
 import type { Revision } from "./model.ts";
 import { INDEX, isSystemPath, isWithin, pathOf, uriOf } from "./names.ts";
 import { Actions } from "./extensions/actions.ts";
+import { Processors } from "./extensions/processors.ts";
 import { ExtensionManager } from "./extensions/manager.ts";
 import type { HostApi } from "./extensions/protocol.ts";
 import { Subscriptions } from "./extensions/subscriptions.ts";
 import { copyName, Store } from "./store.ts";
 import type { DiskPolicy, Notice } from "./store.ts";
-import { parseInvite, recoverySecret } from "./sync/crypto.ts";
+import { createSigningKeys, parseInvite, recoverySecret } from "./sync/crypto.ts";
+import type { SigningKeys } from "./sync/crypto.ts";
 import { SyncRunner } from "./sync/runner.ts";
 import type { SpaceStatus } from "./sync/runner.ts";
 import { createSpace, joinSpace, membershipSchema, SpaceSync } from "./sync/space.ts";
-import type { SpaceMembership } from "./sync/space.ts";
+import type { ConnectOptions, SpaceMembership } from "./sync/space.ts";
 import { VERSION } from "./version.ts";
 import { Watcher } from "./watcher.ts";
 
@@ -46,6 +48,7 @@ export interface CoreOptions {
 }
 
 const SPACE_SECRET = "space:";
+const SIGNING_SECRET = "signing";
 
 export class NotSetUpError extends Error {
   constructor() {
@@ -70,6 +73,7 @@ export class Core {
   readonly extensions: ExtensionManager;
   readonly subscriptions: Subscriptions;
   readonly actions: Actions;
+  readonly processors: Processors;
   readonly events = new EventEmitter<CoreEvents>();
   readonly #lock: DatabaseSync;
   readonly #watcher: Watcher;
@@ -96,6 +100,7 @@ export class Core {
       host: (extension) => this.#hostFor(extension),
       onChange: () => {
         this.subscriptions.reconcile();
+        this.processors.kick();
         this.events.emit("status");
       },
       ...options,
@@ -106,12 +111,13 @@ export class Core {
     this.actions = new Actions(this.store, this.extensions, (path, change) =>
       this.#exclusively(path, change),
     );
+    this.processors = new Processors(this.store, this.extensions);
     this.#watcher = new Watcher(this.store);
     this.store.events.on("change", (paths) => {
       this.events.emit("change", paths.map(uriOf));
       if (paths.some((p) => this.extensions.ownsSetting(p))) void this.extensions.reconcile();
       else if (paths.some((p) => this.subscriptions.ownsSetting(p))) this.subscriptions.reconcile();
-      this.actions.onChange(paths);
+      this.processors.kick();
       for (const runner of this.#spaces.values()) {
         if (runner.status().unsent > 0) runner.kick();
       }
@@ -129,21 +135,25 @@ export class Core {
   }
 
   async stop(): Promise<void> {
-    this.actions.stop();
     await this.subscriptions.stop();
+    const processing = this.processors.stop();
     await this.extensions.stop();
+    await processing;
     await this.#watcher.stop();
     await Promise.all([...this.#spaces.values()].map((runner) => runner.stop()));
     this.store.close();
     this.#lock.close();
   }
 
-  /** Places that only a source or a processor may fill. */
+  /** Places that only a source or a processor may fill: no type there can be created by people. */
   #isReserved(path: string): boolean {
     const bare = path.split("/").slice(1).join("/");
-    return this.extensions
-      .running()
-      .some((e) => e.contributions.sources.some((s) => isWithin(bare, s.writes)));
+    return this.extensions.running().some(({ package: { manifest }, contributions }) => {
+      const { sources, types } = contributions;
+      if (sources.some((s) => isWithin(bare, s.writes))) return true;
+      const owned = manifest.owns.some((o) => isWithin(bare, o));
+      return owned && !types.some((type) => type.create && isWithin(bare, type.id));
+    });
   }
 
   #hostFor(extension: string): HostApi {
@@ -160,6 +170,9 @@ export class Core {
   async #exclusively<T>(path: string, change: () => Promise<T>) {
     const runner = this.#runnerFor(path);
     if (!runner) return { value: await change(), result: "accepted" as const };
+    if (!runner.space.sends) {
+      throw new Error("This device only receives changes, so other devices would not see this.");
+    }
     return runner.exclusively(async () => {
       try {
         await runner.space.sync();
@@ -349,8 +362,13 @@ export class Core {
   enableExtension({ id, enabled }: { id: string; enabled: boolean }) {
     return this.extensions.setEnabled(id, enabled);
   }
-  removeExtension({ id }: { id: string }) {
-    return this.extensions.remove(id);
+  async removeExtension({ id }: { id: string }): Promise<void> {
+    await this.extensions.remove(id);
+    this.processors.forget(id);
+  }
+  /** Makes this device the one that runs the extension's processors. */
+  processHere({ id }: { id: string }) {
+    return this.extensions.processHere(id);
   }
   reloadExtension({ id }: { id: string }) {
     return this.extensions.reload(id);
@@ -423,7 +441,15 @@ export class Core {
     return runner;
   }
 
+  #identity(): ConnectOptions {
+    const stored = this.secrets.get(SIGNING_SECRET);
+    const signing = stored ? (JSON.parse(stored) as SigningKeys) : createSigningKeys();
+    if (!stored) this.secrets.set(SIGNING_SECRET, JSON.stringify(signing));
+    return { device: this.store.device, signing };
+  }
+
   #remember(membership: SpaceMembership): SyncRunner {
+    this.store.enterSpace(membership.name, membership.space);
     this.secrets.set(SPACE_SECRET + membership.name, JSON.stringify(membership));
     return this.#connect(membership);
   }
@@ -446,7 +472,7 @@ export class Core {
   async connect(request: { server: string; token: string; space?: string }) {
     const { server, token, space = "personal" } = request;
     this.#assertUnconnected(space);
-    const options = { device: this.store.device };
+    const options = this.#identity();
     const { membership, recoveryCode } = await createSpace(server, token, space, options);
     this.#remember(membership);
     return { recoveryCode };
@@ -464,9 +490,21 @@ export class Core {
             secret: recoverySecret(request.recoveryCode),
           };
     this.#assertUnconnected(invite.name);
-    const membership = await joinSpace(invite, { device: this.store.device });
-    this.#remember(membership);
+    const membership = await joinSpace(invite, this.#identity());
+    const runner = this.#remember(membership);
+    await this.#ensureOwnSlug(runner);
     return { space: membership.name, server: membership.server };
+  }
+
+  /** Two laptops are easily called the same. Their content must not end up in one place. */
+  async #ensureOwnSlug(runner: SyncRunner): Promise<void> {
+    const { device } = this.store;
+    const others = (await runner.space.devices()).filter((d) => d.id !== device.id);
+    if (!others.some((d) => d.slug === device.slug)) return;
+    device.slug = `${device.slug}-${device.id.slice(0, 4)}`;
+    this.#config = { ...this.#config, device };
+    writeConfig(this.home, this.#config);
+    await this.extensions.restart();
   }
 
   async sync(): Promise<void> {

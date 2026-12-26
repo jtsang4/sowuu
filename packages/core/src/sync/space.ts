@@ -103,6 +103,8 @@ function sealDevice(
 
 export interface ConnectOptions {
   device: Device;
+  /** The device keeps its keys, so that it can leave a space and join it again. */
+  signing: crypto.SigningKeys;
   fetch?: Fetch;
 }
 
@@ -111,13 +113,12 @@ export async function createSpace(
   server: string,
   accessToken: string,
   name: string,
-  { device, fetch }: ConnectOptions,
+  { device, signing, fetch }: ConnectOptions,
 ): Promise<{ membership: SpaceMembership; recoveryCode: string }> {
   const api = new Api(server, fetch);
   await api.check();
   const space = randomBytes(16).toString("base64url");
   const keyring = crypto.createKeyring();
-  const signing = crypto.createSigningKeys();
   const recoveryCode = crypto.createRecoveryCode();
   const secret = crypto.recoverySecret(recoveryCode);
   const { id, authHash } = crypto.accessOf(secret);
@@ -133,14 +134,13 @@ export async function createSpace(
 /** Joins with the secret from an invitation or a recovery code. */
 export async function joinSpace(
   { server, name, secret }: crypto.Invite,
-  { device, fetch }: ConnectOptions,
+  { device, signing, fetch }: ConnectOptions,
 ): Promise<SpaceMembership> {
   const api = new Api(server, fetch);
   await api.check();
   const { id, auth } = crypto.accessOf(secret);
   const { space, sealedKeys } = await api.openGrant({ id, auth });
   const keyring = crypto.openKeyring(secret, space, sealedKeys);
-  const signing = crypto.createSigningKeys();
   const { token } = await api.join({
     id,
     auth,
@@ -438,7 +438,7 @@ export class SpaceSync {
         const plain = crypto.open(keyring, `device|${space}|${id}`, sealed);
         const known = deviceRecordSchema.parse(JSON.parse(plain.toString()));
         this.#devices.set(id, known);
-        devices.push({ id, name: known.name, ...rest });
+        devices.push({ id, name: known.name, slug: known.slug, ...rest });
       } catch {
         // Added by someone without the space key. Its commits will be refused.
       }

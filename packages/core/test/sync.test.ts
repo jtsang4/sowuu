@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vite-plus/test";
-import { recoverySecret } from "../src/sync/crypto.ts";
+import { createSigningKeys, recoverySecret } from "../src/sync/crypto.ts";
 import { joinSpace, SpaceSync } from "../src/sync/space.ts";
 import { read, write } from "./helpers.ts";
 import { World } from "./sync-helpers.ts";
@@ -69,7 +69,7 @@ test("an invitation works once, a recovery code repeatedly, a removed device not
   await a.cycle();
   const secret = recoverySecret(world.recoveryCode.toLowerCase());
   const device = { id: "phone-device", name: "Phone", slug: "phone" };
-  const options = { device, fetch: world.fetch };
+  const options = { device, signing: createSigningKeys(), fetch: world.fetch };
   await joinSpace({ server: "http://server", name: "personal", secret }, options);
   await expect(
     joinSpace({ server: "http://server", name: "personal", secret: Buffer.alloc(32) }, options),

@@ -125,8 +125,6 @@ export interface TypeDefinition {
   /** Name for many of them, for example "Tasks". */
   plural?: string;
   description?: string;
-  /** Frontmatter fields, listed in `LIST.md` when `list` is set. */
-  fields?: Record<string, Field & { list?: boolean }>;
   /** Omit when users cannot create this type directly. */
   create?: {
     input: Fields;
@@ -135,9 +133,13 @@ export interface TypeDefinition {
   actions?: Record<string, ActionDefinition>;
 }
 
-export interface ProcessorOutput extends ResourceContent {
-  /** Resource path. It must be inside the manifest's `owns`. */
-  path: string;
+/** `path` is a resource path inside the manifest's `owns`. */
+export type ProcessorOutput =
+  | (ResourceContent & { path: string; deleted?: false })
+  | { path: string; deleted: true };
+
+export interface ChangedResource extends ResourceSummary {
+  deleted: boolean;
 }
 
 export interface ProcessorDefinition {
@@ -145,7 +147,11 @@ export interface ProcessorDefinition {
   title: string;
   /** Resource path prefixes whose changes trigger a run. */
   watches: readonly string[];
-  run(call: { changed: ResourceSummary[]; signal: AbortSignal }): Promise<ProcessorOutput[]>;
+  /**
+   * Gets what changed since the last run that succeeded, up to 200 resources at a time. The first
+   * runs get everything that is already there.
+   */
+  run(call: { changed: ChangedResource[]; signal: AbortSignal }): Promise<ProcessorOutput[]>;
 }
 
 export interface ExtensionContext {

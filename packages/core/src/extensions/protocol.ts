@@ -1,6 +1,7 @@
 import type {
   ActionDefinition,
   ActionResult,
+  ChangedResource,
   Changes,
   Fields,
   Json,
@@ -56,7 +57,7 @@ export interface WorkerApi {
     input: Values;
     actor: string;
   }): ActionResult;
-  process(call: { processor: string; changed: ResourceSummary[] }): ProcessorOutput[];
+  process(call: { processor: string; changed: ChangedResource[] }): ProcessorOutput[];
 }
 
 /** Calls from the extension's process to Sowuu. */

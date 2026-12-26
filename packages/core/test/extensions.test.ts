@@ -4,32 +4,11 @@ import * as fs from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { DiskStorage, listen, SyncServer } from "@sowuu/server";
-import { expect, onTestFinished, test, vi } from "vite-plus/test";
-import { createConfig } from "../src/config.ts";
-import { Core } from "../src/core.ts";
+import { expect, onTestFinished, test } from "vite-plus/test";
+import { z } from "zod";
 import type { CoreOptions } from "../src/core.ts";
-import { tempDir } from "./helpers.ts";
-
-const eventually = <T>(check: () => T | Promise<T>) =>
-  vi.waitFor(check, { timeout: 30_000, interval: 50 });
-
-async function startCore(dir: string, name: string, options: CoreOptions = {}): Promise<Core> {
-  const home = join(dir, name);
-  createConfig(home, { root: join(dir, `${name}-context`), name });
-  const core = new Core(home, options);
-  onTestFinished(() => core.stop());
-  await core.start();
-  await core.extensions.reconcile();
-  return core;
-}
-
-function files(dir: string, content: Record<string, string | object>): void {
-  for (const [name, text] of Object.entries(content)) {
-    fs.mkdirSync(join(dir, name, ".."), { recursive: true });
-    fs.writeFileSync(join(dir, name), typeof text === "string" ? text : JSON.stringify(text));
-  }
-}
+import { Settings } from "../src/settings.ts";
+import { commitAll, eventually, files, startCore, startServer, tempDir } from "./helpers.ts";
 
 const feed = (name: string, version: string, extra: object = {}) => ({
   name,
@@ -46,9 +25,13 @@ export default defineBackend((ctx) => {
     id: "items", title: "Items", interval: 3600, relation: "followed", writes: "feed",
     params: { file: { type: "string", required: true } },
     async changes({ params }) {
-      const all = JSON.parse(await readFile(params.file as string, "utf8")) as Record<string, string>;
+      const all = JSON.parse(await readFile(params.file as string, "utf8")) as Record<string, string | null>;
       if ("crash" in all) process.exit(1);
-      return { items: Object.entries(all).map(([id, text]) => ({ id, version: text })) };
+      const ids = Object.keys(all);
+      return {
+        items: ids.filter((id) => all[id]).map((id) => ({ id, version: all[id] as string })),
+        deleted: ids.filter((id) => !all[id]),
+      };
     },
     async fetch({ id, version }) {
       if (version === "broken") throw new Error("upstream is broken");
@@ -56,13 +39,6 @@ export default defineBackend((ctx) => {
     },
   });
 });`;
-
-function commitAll(repo: string, message: string): void {
-  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" });
-  if (!fs.existsSync(join(repo, ".git"))) git("init", "-q", "-b", "main");
-  git("add", "-A");
-  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", message);
-}
 
 test("a source from a Git subdirectory pulls, retries what failed and survives a crash", async () => {
   const dir = tempDir();
@@ -100,6 +76,15 @@ test("a source from a Git subdirectory pulls, retries what failed and survives a
   expect(await core.runSubscription({ id })).toMatchObject({ error: null });
   expect(core.read({ uri: "sowuu://personal/feed/b" })?.body).toBe("fixed\n");
   expect(core.history({ uri: "sowuu://personal/feed/a" })).toHaveLength(2);
+
+  // What disappears upstream stays here with a mark, until it is back.
+  const gone = () => core.read({ uri: "sowuu://personal/feed/b" })?.origin?.goneUpstream;
+  fs.writeFileSync(file, JSON.stringify({ a: "two", b: null }));
+  await core.runSubscription({ id });
+  expect(gone()).toBe(true);
+  fs.writeFileSync(file, JSON.stringify({ a: "two", b: "fixed" }));
+  await core.runSubscription({ id });
+  expect(gone()).toBeUndefined();
 
   // What the user deleted does not come back.
   core.remove({ uri: "sowuu://personal/feed/a" });
@@ -176,13 +161,7 @@ test("a private npm extension follows the user to another device in the same ver
     }),
   });
 
-  const server = new SyncServer({
-    dataDir: join(dir, "server"),
-    storage: new DiskStorage(join(dir, "server/blobs")),
-  });
-  const running = await listen(server, { port: 0, hostname: "127.0.0.1" });
-  onTestFinished(() => running.close());
-  const url = `http://127.0.0.1:${running.port}`;
+  const server = await startServer(dir);
 
   const [laptop, devbox] = await Promise.all([
     startCore(dir, "laptop", npm("s3cret")),
@@ -194,7 +173,7 @@ test("a private npm extension follows the user to another device in the same ver
   expect(fs.existsSync(join(dir, "pwned"))).toBe(false);
   registry.publish("1.1.0", FEED_SOURCE);
 
-  await laptop.connect({ server: url, token: server.accessToken });
+  await laptop.connect(server);
   await devbox.join({ invite: await laptop.invite() });
   await eventually(() => {
     expect(devbox.listExtensions().find((e) => e.id === "corp-feed")).toMatchObject({
@@ -256,8 +235,9 @@ test("a private npm extension follows the user to another device in the same ver
   });
 });
 
-test("a local extension with a processor derives content without triggering itself", async () => {
+test("a processor catches up with what it missed and does not trigger itself", async () => {
   const dir = tempDir();
+  const broken = join(dir, "broken");
   files(join(dir, "digest"), {
     "package.json": {
       name: "digest",
@@ -265,30 +245,83 @@ test("a local extension with a processor derives content without triggering itse
       sowuu: { title: "Digest", api: 1, backend: "index.ts", owns: ["digest"] },
     },
     "index.ts": `
+import { existsSync } from "node:fs";
 import { defineBackend } from "@sowuu/sdk";
 export default defineBackend((ctx) => ctx.processor({
   id: "titles", title: "Titles", watches: ["note", "digest"],
-  async run() {
-    const notes = await ctx.resources.list("note");
-    return [{ path: "digest/notes/latest", title: "Notes", body: notes.map((n) => n.title).sort().join(", ") }];
+  async run({ changed }) {
+    if (existsSync(${JSON.stringify(broken)})) throw new Error("no answer");
+    return changed.map((c) => {
+      const path = "digest/of/" + c.uri.split("/").at(-1);
+      return c.deleted ? { path, deleted: true } : { path, title: "Digest", body: c.title.toUpperCase() };
+    });
   },
 }));`,
   });
   const core = await startCore(dir, "laptop");
+  const digest = (id: string) => core.read({ uri: `sowuu://personal/digest/of/${id}` })?.body;
+  const note = (id: string, title: string) =>
+    core.write({ uri: `sowuu://personal/note/${id}`, files: { "index.md": `# ${title}\n` } });
+  note("old", "Before");
   const plan = await core.inspectExtension({ source: `file:${join(dir, "digest")}` });
   await core.installExtension(plan);
-  core.write({ uri: "sowuu://personal/note/one", files: { "index.md": "# One\n" } });
-  core.write({ uri: "sowuu://personal/note/two", files: { "index.md": "# Two\n" } });
+  await eventually(() => expect(digest("old")).toBe("BEFORE\n"));
+
+  fs.writeFileSync(broken, "");
+  note("new", "After");
+  core.remove({ uri: "sowuu://personal/note/old" });
   await eventually(() => {
-    expect(core.read({ uri: "sowuu://personal/digest/notes/latest" })?.body).toBe("One, Two\n");
+    expect(core.status().notices.map((n) => n.message)).toEqual([
+      "digest/titles failed: no answer",
+    ]);
   });
-  expect(() =>
-    core.write({ uri: "sowuu://personal/digest/notes/latest", files: { "index.md": "x" } }),
-  ).toThrow("read-only");
+  fs.rmSync(broken);
+  await core.reloadExtension({ id: "digest" });
+  await eventually(() => {
+    expect(digest("new")).toBe("AFTER\n");
+    expect(digest("old")).toBeUndefined();
+  });
+
+  const uri = "sowuu://personal/digest/of/new";
+  expect(() => core.write({ uri, files: { "index.md": "x" } })).toThrow("read-only");
+  files(core.store.root, { "personal/digest/of/mine/index.md": "x" });
+  await core.scan();
+  expect(core.status().problems).toMatchObject([{ path: "personal/digest/of/mine" }]);
   await new Promise((resolve) => setTimeout(resolve, 2500));
-  expect(core.history({ uri: "sowuu://personal/digest/notes/latest" })).toHaveLength(1);
-  await core.removeExtension({ id: "digest" });
-  expect(core.read({ uri: "sowuu://personal/digest/notes/latest" })).not.toBeNull();
+  expect(core.history({ uri })).toHaveLength(1);
+});
+
+test("an extension cannot pass for another one or take what belongs to it", async () => {
+  const dir = tempDir();
+  const repo = (name: string, extra: object) => {
+    const at = join(dir, name);
+    files(at, {
+      "package.json": feed(name, "1.0.0", extra),
+      "src/index.ts": FEED_SOURCE,
+    });
+    commitAll(at, "one");
+    fs.renameSync(at, `${at}.git`);
+    return `git:file://${at}.git#main`;
+  };
+  const core = await startCore(dir, "laptop");
+  await expect(core.inspectExtension({ source: repo("todo", {}) })).rejects.toThrow(
+    "comes with Sowuu",
+  );
+  await expect(
+    core.inspectExtension({ source: repo("other", { owns: ["todo/mine"] }) }),
+  ).rejects.toThrow("already belongs");
+
+  // Both arrive at once, as they can from two devices.
+  const settings = new Settings<object>(core.store, "extension", z.any());
+  for (const name of ["one", "two"]) {
+    const spec = repo(name, {});
+    const commit = execFileSync("git", ["-C", join(dir, `${name}.git`), "rev-parse", "HEAD"]);
+    const installed = { spec, version: "1.0.0", commit: commit.toString().trim() };
+    settings.set(name, { enabled: true, installed });
+  }
+  await core.extensions.reconcile();
+  const both = core.listExtensions().filter((e) => ["one", "two"].includes(e.id));
+  expect(both.map((e) => e.state).sort()).toEqual(["failed", "running"]);
 });
 
 test("whoever can only write content cannot install code or change what is installed", async () => {

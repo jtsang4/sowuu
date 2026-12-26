@@ -18,16 +18,27 @@ import type { Contributions, HostApi } from "./protocol.ts";
 import { formatSpec, parseSpec } from "./spec.ts";
 import type { Spec } from "./spec.ts";
 
-const installedSchema = z.object({
-  spec: z.string(),
-  version: z.string(),
-  integrity: z.string().optional(),
-  commit: z.string().optional(),
+/** One row for each extension that was installed, and for each built-in one that was turned off. */
+const rowSchema = z.object({
   enabled: z.boolean().default(true),
+  /**
+   * One value, so that a merge of two updates takes all of it from one device. `lockfile` names a
+   * file of the row after its content, so the files of both updates can exist until the next one.
+   */
+  installed: z
+    .object({
+      spec: z.string(),
+      version: z.string(),
+      integrity: z.string().optional(),
+      commit: z.string().optional(),
+      lockfile: z.string().optional(),
+    })
+    .optional(),
   /** Processors run on one device only, or every device would repeat the same work. */
   processorsOn: z.string().optional(),
 });
-type Installed = z.infer<typeof installedSchema>;
+type Row = z.infer<typeof rowSchema>;
+type Installed = NonNullable<Row["installed"]>;
 
 const BUILTIN_DIR = fileURLToPath(
   new URL(
@@ -51,6 +62,9 @@ export interface ExtensionInfo {
   owns: string[];
   permissions: NonNullable<ExtensionManifest["permissions"]>;
   hasUi: boolean;
+  /** Device that runs the processors, or null when each device runs its own. */
+  processorsOn: string | null;
+  hasProcessors: boolean;
   /** Changes with the code, so that a page knows when to load it again. */
   build: string;
 }
@@ -86,6 +100,7 @@ interface Wanted {
   source: string;
   enabled: boolean;
   processors: boolean;
+  processorsOn: string | null;
   /** Changes when the extension has to be started again. */
   key: string;
   locate(): Promise<string>;
@@ -112,7 +127,7 @@ export interface ManagerOptions {
 export class ExtensionManager {
   readonly #options: ManagerOptions;
   readonly #installer: Installer;
-  readonly #settings: Settings<Installed>;
+  readonly #settings: Settings<Row>;
   readonly #entries = new Map<string, Entry>();
   readonly #plans = new Map<
     string,
@@ -124,7 +139,7 @@ export class ExtensionManager {
   constructor(options: ManagerOptions) {
     this.#options = options;
     this.#installer = new Installer(options.dir, options.env?.());
-    this.#settings = new Settings(options.store, "extension", installedSchema);
+    this.#settings = new Settings(options.store, "extension", rowSchema);
   }
 
   // State
@@ -147,6 +162,8 @@ export class ExtensionManager {
         owns: manifest?.owns ?? [],
         permissions: manifest?.permissions ?? {},
         hasUi: state === "running" && manifest?.ui !== undefined,
+        processorsOn: wanted.processorsOn,
+        hasProcessors: state === "running" && entry.running.contributions.processors.length > 0,
         build: entry.build ?? "",
       };
     });
@@ -187,6 +204,7 @@ export class ExtensionManager {
     const token = randomId(12);
     const { id, name, manifest } = found;
     try {
+      this.#checkIdentity(found, spec);
       this.#checkOwnership(id, manifest);
     } catch (error) {
       if (staged) this.#installer.discard(staged.dir);
@@ -239,15 +257,15 @@ export class ExtensionManager {
       const { lockfile, ...lock } = staged.lock;
       const dir = this.#installer.activate(staged);
       this.#rememberDir(id, lock, dir);
+      const file = lockfile && `lock-${sha256(lockfile).slice(0, 12)}.json`;
       this.#settings.set(
         id,
         {
-          spec: formatSpec(spec),
-          ...lock,
           enabled: true,
+          installed: { spec: formatSpec(spec), ...lock, ...(file && { lockfile: file }) },
           processorsOn: this.#settings.get(id)?.processorsOn ?? this.#options.store.device.id,
         },
-        lockfile ? { "package-lock.json": lockfile } : {},
+        file ? { [file]: lockfile } : {},
       );
       this.#setLocal(id, null);
     } else if (spec.type === "file") {
@@ -259,11 +277,11 @@ export class ExtensionManager {
 
   /** Returns null when the newest allowed version is already installed. */
   async findUpdate(id: string): Promise<InstallPlan | null> {
-    const row = this.#settings.get(id);
-    if (!row) throw new Error("Only extensions from npm or Git can be updated");
-    const plan = await this.inspect(row.spec);
+    const current = this.#settings.get(id)?.installed;
+    if (!current) throw new Error("Only extensions from npm or Git can be updated");
+    const plan = await this.inspect(current.spec);
     const lock = this.#plans.get(plan.token)?.staged?.lock;
-    if (lock?.integrity === row.integrity && lock?.commit === row.commit) {
+    if (lock?.integrity === current.integrity && lock?.commit === current.commit) {
       this.cancel(plan.token);
       return null;
     }
@@ -274,9 +292,21 @@ export class ExtensionManager {
     const entry = this.#entries.get(id);
     if (!entry) throw new Error(`No extension "${id}"`);
     if (entry.wanted.origin === "local") throw new Error("Remove a local extension instead");
-    const row = this.#settings.get(id) ?? { spec: entry.wanted.source, version: "" };
-    this.#settings.set(id, { ...row, enabled }, this.#files(id));
+    this.#change(id, { enabled });
     await this.reconcile();
+  }
+
+  async processHere(id: string): Promise<void> {
+    if (!this.#settings.get(id)?.installed) throw new Error(`"${id}" already runs on each device`);
+    this.#change(id, { processorsOn: this.#options.store.device.id });
+    await this.reconcile();
+  }
+
+  #change(id: string, change: Partial<Row>): void {
+    const row = this.#settings.get(id) ?? { enabled: true };
+    const name = row.installed?.lockfile;
+    const lockfile = name && this.#settings.file(id, name);
+    this.#settings.set(id, { ...row, ...change }, lockfile ? { [name]: lockfile } : {});
   }
 
   /** Resources written by the extension stay. */
@@ -297,13 +327,14 @@ export class ExtensionManager {
     await this.reconcile();
   }
 
-  #info(id: string): ExtensionInfo {
-    return this.list().find((e) => e.id === id) as ExtensionInfo;
+  /** Starts all extensions again, for example after something they were told at start changed. */
+  async restart(): Promise<void> {
+    for (const entry of this.#entries.values()) entry.wanted.key = "";
+    await this.reconcile();
   }
 
-  #files(id: string): Record<string, string> {
-    const lockfile = this.#settings.file(id, "package-lock.json");
-    return lockfile ? { "package-lock.json": lockfile } : {};
+  #info(id: string): ExtensionInfo {
+    return this.list().find((e) => e.id === id) as ExtensionInfo;
   }
 
   #local(): Record<string, string> {
@@ -340,20 +371,23 @@ export class ExtensionManager {
         source: `builtin:${name}`,
         enabled,
         processors: true,
+        processorsOn: null,
         key: `${version}|${enabled}`,
         locate: () => Promise.resolve(dir),
       });
     }
     for (const [id, row] of rows) {
-      if (row.spec.startsWith("builtin:")) continue;
+      const { installed, enabled, processorsOn = null } = row;
+      if (!installed) continue;
       add({
         id,
         origin: "installed",
-        source: row.spec,
-        enabled: row.enabled,
-        processors: row.processorsOn === store.device.id,
-        key: `${lockKey(row)}|${row.enabled}`,
-        locate: () => this.#download(id, row),
+        source: installed.spec,
+        enabled,
+        processors: processorsOn === store.device.id,
+        processorsOn,
+        key: `${lockKey(installed)}|${enabled}`,
+        locate: () => this.#download(id, installed),
       });
     }
     for (const [id, dir] of Object.entries(this.#local())) {
@@ -363,6 +397,7 @@ export class ExtensionManager {
         source: `file:${dir}`,
         enabled: true,
         processors: true,
+        processorsOn: null,
         key: dir,
         locate: () => Promise.resolve(dir),
       });
@@ -371,15 +406,17 @@ export class ExtensionManager {
   }
 
   /** The version chosen on whichever device installed it, downloaded here if necessary. */
-  async #download(id: string, row: Installed): Promise<string> {
+  async #download(id: string, installed: Installed): Promise<string> {
     const known = this.#options.store.db.kv<{ key: string; dir: string }>(`extensionDir:${id}`);
-    if (known?.key === lockKey(row) && fs.existsSync(known.dir)) return known.dir;
-    const spec = parseSpec(row.spec);
-    if (spec.type !== "npm" && spec.type !== "git") throw new Error(`Cannot install ${row.spec}`);
-    const lockfile = this.#settings.file(id, "package-lock.json");
-    const staged = await this.#installer.stage(spec, { ...row, lockfile });
+    if (known?.key === lockKey(installed) && fs.existsSync(known.dir)) return known.dir;
+    const spec = parseSpec(installed.spec);
+    if (spec.type !== "npm" && spec.type !== "git") {
+      throw new Error(`Cannot install ${installed.spec}`);
+    }
+    const lockfile = installed.lockfile && this.#settings.file(id, installed.lockfile);
+    const staged = await this.#installer.stage(spec, { ...installed, lockfile });
     const dir = this.#installer.activate(staged);
-    this.#rememberDir(id, row, dir);
+    this.#rememberDir(id, installed, dir);
     return dir;
   }
 
@@ -424,6 +461,8 @@ export class ExtensionManager {
       }
       entry = { ...entry, package: found, dir };
       this.#checkOwnership(id, found.manifest);
+      // From here on what it owns is taken, also for those that start at the same time.
+      this.#entries.set(id, entry);
       const running = await this.#launch(found, dir);
       const build = sha256(`${wanted.key}|${Date.now()}`).slice(0, 12);
       this.#entries.set(id, { ...entry, state: "running", running, build });
@@ -469,14 +508,25 @@ export class ExtensionManager {
     if (Date.now() - started > 60_000) void this.reconcile();
   }
 
+  /** IDs come from package names, so a stranger's package could pass for an update. */
+  #checkIdentity({ id, name }: ExtensionPackage, { type }: Spec): void {
+    const current = this.#entries.get(id);
+    // People who work on an extension run their copy instead of the installed one.
+    if (!current || type === "file") return;
+    if (current.wanted.origin === "builtin") {
+      throw new Error(`"${name}" is the name of an extension that comes with Sowuu`);
+    }
+    if (current.package && current.package.name !== name) {
+      throw new Error(`"${name}" is too similar to "${current.package.name}", which is installed`);
+    }
+  }
+
   #checkOwnership(id: string, manifest: ExtensionManifest): void {
-    for (const other of this.#entries.values()) {
-      if (other.wanted.id === id || other.state !== "running") continue;
-      for (const theirs of other.running.package.manifest.owns) {
+    for (const { wanted, state, package: other } of this.#entries.values()) {
+      if (wanted.id === id || !other || (state !== "running" && state !== "starting")) continue;
+      for (const theirs of other.manifest.owns) {
         const clash = manifest.owns.find((o) => isWithin(o, theirs) || isWithin(theirs, o));
-        if (clash) {
-          throw new Error(`"${clash}" already belongs to ${other.running.package.manifest.title}`);
-        }
+        if (clash) throw new Error(`"${clash}" already belongs to ${other.manifest.title}`);
       }
     }
   }

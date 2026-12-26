@@ -335,7 +335,7 @@ export class Subscriptions {
   ): Promise<void> {
     const { db } = this.#store;
     const known = db.get<{ version: string }>("SELECT version FROM upstream WHERE path = ?", path);
-    if (known?.version === item.version) return;
+    if (known?.version === item.version) return this.#store.markGone(path, false);
     // The user deleted it here. New upstream activity does not bring it back.
     if (this.#store.row(path)?.deleted) return;
     const content = await running.process!.call(

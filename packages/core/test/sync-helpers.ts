@@ -3,7 +3,7 @@ import { onTestFinished } from "vite-plus/test";
 import { DiskStorage, SyncServer } from "@sowuu/server";
 import { Store } from "../src/store.ts";
 import type { DiskPolicy } from "../src/store.ts";
-import { parseInvite } from "../src/sync/crypto.ts";
+import { createSigningKeys, parseInvite } from "../src/sync/crypto.ts";
 import { createSpace, joinSpace, SpaceSync } from "../src/sync/space.ts";
 import type { SpaceMembership } from "../src/sync/space.ts";
 import { openStore, tempDir } from "./helpers.ts";
@@ -69,7 +69,7 @@ export class World {
   async add(name: string, policy?: DiskPolicy): Promise<Machine> {
     const machine = new Machine(this, name, policy);
     const { device } = machine.store;
-    const options = { device, fetch: this.fetch };
+    const options = { device, signing: createSigningKeys(), fetch: this.fetch };
     const first = this.machines[0];
     if (first) {
       const invite = parseInvite(await first.sync.invite());

@@ -36,6 +36,8 @@ CREATE TABLE links (source TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (sou
 CREATE INDEX links_target ON links(target);
 CREATE TABLE file_cache (path TEXT PRIMARY KEY, stat TEXT NOT NULL, entry TEXT NOT NULL) STRICT;
 CREATE TABLE upstream (path TEXT PRIMARY KEY, version TEXT NOT NULL) STRICT;
+-- Which revision of a resource each processor of an extension has seen.
+CREATE TABLE processed (processor TEXT NOT NULL, path TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY (processor, path)) STRICT, WITHOUT ROWID;
 CREATE TABLE uploaded (space TEXT NOT NULL, blob TEXT NOT NULL, PRIMARY KEY (space, blob)) STRICT, WITHOUT ROWID;
 CREATE TABLE problems (path TEXT PRIMARY KEY, message TEXT NOT NULL) STRICT;
 CREATE TABLE notices (

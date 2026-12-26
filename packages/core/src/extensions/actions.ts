@@ -1,6 +1,6 @@
-import type { ActionResult, ResourceSummary, Values } from "@sowuu/sdk";
+import type { ActionResult, Values } from "@sowuu/sdk";
 import { format, update } from "../document.ts";
-import { INDEX, isResourcePath, isWithin, pathOf, randomId, uriOf } from "../names.ts";
+import { INDEX, isWithin, pathOf, randomId, uriOf } from "../names.ts";
 import type { Store } from "../store.ts";
 import { validate } from "./fields.ts";
 import type { ExtensionManager } from "./manager.ts";
@@ -24,14 +24,11 @@ export type Exclusively = <T>(
   change: () => Promise<T>,
 ) => Promise<{ value: T; result: "accepted" | "behind" | "offline" }>;
 
-/** Runs the actions that extensions define for their resource types, and their processors. */
+/** Runs the actions that extensions define for their resource types. */
 export class Actions {
   readonly #store: Store;
   readonly #manager: ExtensionManager;
   readonly #exclusively: Exclusively;
-  readonly #pending = new Map<string, Map<string, ResourceSummary>>();
-  readonly #runs = new Map<string, number[]>();
-  #timer: NodeJS.Timeout | undefined;
 
   constructor(store: Store, manager: ExtensionManager, exclusively: Exclusively) {
     this.#store = store;
@@ -128,79 +125,5 @@ export class Actions {
       { ...files, ...result.files, [INDEX]: update(text, set, result.body) },
       { actor },
     );
-  }
-
-  // Processors
-
-  /** Collects changes and runs the processors that watch them a moment later. */
-  onChange(paths: string[]): void {
-    for (const { id, contributions } of this.#manager.running()) {
-      if (!this.#manager.processesHere(id)) continue;
-      for (const processor of contributions.processors) {
-        for (const path of paths) {
-          const row = this.#store.row(path);
-          const bare = path.split("/").slice(1).join("/");
-          if (!row || !processor.watches.some((w) => isWithin(bare, w))) continue;
-          if (this.#store.head(path)?.origin?.extension === id) continue;
-          const key = `${id}\0${processor.id}`;
-          const changed = this.#pending.get(key) ?? new Map<string, ResourceSummary>();
-          this.#pending.set(key, changed);
-          changed.set(path, {
-            uri: uriOf(path),
-            type: row.type,
-            title: row.title,
-            revision: row.head,
-            updated: row.updated,
-            meta: JSON.parse(row.meta) as Values,
-          });
-        }
-      }
-    }
-    if (this.#pending.size > 0) {
-      this.#timer ??= setTimeout(() => {
-        this.#timer = undefined;
-        void this.#process();
-      }, 2000);
-    }
-  }
-
-  async #process(): Promise<void> {
-    const pending = [...this.#pending];
-    this.#pending.clear();
-    for (const [key, changed] of pending) {
-      const [id, processor] = key.split("\0") as [string, string];
-      const running = this.#manager.get(id);
-      if (!running?.process) continue;
-      // Extensions can trigger each other in a circle, which nobody would notice until the bill.
-      const recent = (this.#runs.get(key) ?? []).filter((t) => t > Date.now() - 600_000);
-      if (recent.length >= 60) {
-        this.#store.notice("processor", null, `${id}/${processor} ran too often and was paused.`);
-        continue;
-      }
-      this.#runs.set(key, [...recent, Date.now()]);
-      try {
-        const outputs = await running.process.call("process", {
-          processor,
-          changed: [...changed.values()],
-        });
-        for (const { path, title, meta, body, files } of outputs) {
-          const owned = running.package.manifest.owns.some((o) => isWithin(path, o));
-          const full = `${SPACE}/${path}`;
-          if (!owned || !isResourcePath(full)) throw new Error(`It may not write ${path}`);
-          this.#store.put(
-            full,
-            { ...files, [INDEX]: format({ title, ...meta }, body) },
-            { kind: "derived", origin: { extension: id } },
-          );
-        }
-      } catch (error) {
-        const reason = (error as Error).message;
-        this.#store.notice("processor", null, `${id}/${processor} failed: ${reason}`);
-      }
-    }
-  }
-
-  stop(): void {
-    clearTimeout(this.#timer);
   }
 }

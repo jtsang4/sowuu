@@ -30,6 +30,7 @@
           untrack(() => {
             if (mounted.update) return mounted.update(next);
             mounted.destroy();
+            target.replaceChildren();
             mounted = create(target, next);
           });
         });

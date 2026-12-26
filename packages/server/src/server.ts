@@ -329,8 +329,9 @@ export class SyncServer {
   #addDevice(space: string, device: protocol.SealedDevice): protocol.Membership {
     const token = randomBytes(32).toString("base64url");
     const now = Date.now();
+    // A device that left the space, or was removed, comes back under its own ID.
     this.#run(
-      "INSERT INTO devices VALUES (?, ?, ?, ?, ?, ?, 0)",
+      "INSERT OR REPLACE INTO devices VALUES (?, ?, ?, ?, ?, ?, 0)",
       space,
       device.id,
       sha256(token),
