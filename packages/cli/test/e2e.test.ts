@@ -21,9 +21,13 @@ class Device {
   get env() {
     return { ...process.env, SOWUU_HOME: this.home, SOWUU_ACTOR: "tester" };
   }
-  async cli(...args: string[]): Promise<string> {
-    const { stdout } = await run(process.execPath, [CLI, ...args], { env: this.env });
-    return stdout.trim();
+  cli(...args: string[]): Promise<string> {
+    return this.type("", ...args);
+  }
+  async type(input: string, ...args: string[]): Promise<string> {
+    const running = run(process.execPath, [CLI, ...args], { env: this.env });
+    running.child.stdin!.on("error", () => {}).end(input);
+    return (await running).stdout.trim();
   }
   async json<T>(...args: string[]): Promise<T> {
     return JSON.parse(await this.cli("--json", ...args)) as T;
@@ -66,7 +70,8 @@ beforeAll(async () => {
   await laptop.cli("init", "--root", laptop.root, "--name", "Laptop");
   await laptop.cli("connect", `http://127.0.0.1:${port}`, "--token", token);
   const { invite } = await laptop.json<{ invite: string }>("invite");
-  await devbox.cli("join", invite, "--root", devbox.root, "--name", "Dev Box");
+  // Not as an argument, which other users of the computer could see.
+  await devbox.type(`${invite}\n`, "join", "--root", devbox.root, "--name", "Dev Box");
 });
 
 afterAll(async () => {

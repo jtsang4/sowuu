@@ -19,6 +19,21 @@ const program = new Command("sowuu")
   .option("--json", "print JSON")
   .configureHelp({ showGlobalOptions: true });
 
+/**
+ * Other users of a computer can see the arguments of its programs, so an invitation can also come from
+ * the standard input.
+ */
+async function askForInvitation(): Promise<string> {
+  const input = createInterface({ input: process.stdin });
+  if (process.stdin.isTTY) process.stderr.write("Invitation: ");
+  try {
+    for await (const line of input) if (line.trim()) return line.trim();
+  } finally {
+    input.close();
+  }
+  throw new Error("Pass an invitation, or both --server and --recovery");
+}
+
 /** Lets history tell which agent made a change, as far as the environment reveals it. */
 function actor(): string {
   const { env } = process;
@@ -503,17 +518,20 @@ program
 setupOptions(
   program
     .command("join [invitation]")
-    .description("Connect this device to an existing space")
+    .description(
+      "Connect this device to an existing space. Asks for the invitation when it is not given",
+    )
     .option("--server <url>", "with --recovery")
     .option("--recovery <code>", "use the recovery code instead of an invitation"),
 ).action(
   async (
-    invite: string | undefined,
+    argument: string | undefined,
     flags: SetupFlags & { server?: string; recovery?: string },
   ) => {
-    if (!invite && !(flags.server && flags.recovery)) {
+    if (Boolean(flags.server) !== Boolean(flags.recovery)) {
       throw new Error("Pass an invitation, or both --server and --recovery");
     }
+    const invite = flags.recovery ? argument : (argument ?? (await askForInvitation()));
     createConfig(home, flags);
     const client = await connect(home);
     const joined = await client.join(

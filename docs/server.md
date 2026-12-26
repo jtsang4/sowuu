@@ -53,8 +53,9 @@ sowuu connect "$SYNC_URL" --token "$TOKEN"
 sowuu invite
 ```
 
-On another device, run `sowuu join "$INVITATION"` with the complete invitation within ten minutes.
-It works once. Run `sowuu sync` and check that the same file appears on both devices.
+On another device, run `sowuu join` within ten minutes and paste the complete invitation when it asks.
+It works once. A script can pass it through standard input. `sowuu join "$INVITATION"` also works, but
+other users of that computer can see it in the list of processes. Run `sowuu sync` and check that the same file appears on both devices.
 
 For a headless client, run `sowuu service install` after joining. This starts the daemon now and at
 login. On Linux, run `loginctl enable-linger` if you want it to keep running after logout and start

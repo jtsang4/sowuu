@@ -76,7 +76,7 @@ export class CoreConnection {
     try {
       linkCommand();
       const { version } = await this.#status();
-      if (app.isPackaged && version !== app.getVersion()) await this.#cli("daemon", "restart");
+      if (app.isPackaged && version !== app.getVersion()) await this.#cli(["daemon", "restart"]);
       this.#set({ phase: "ready" });
       void this.#follow();
     } catch (error) {
@@ -89,7 +89,7 @@ export class CoreConnection {
       return (await call(home, "status")) as { version: string };
     } catch (error) {
       if (!(error instanceof NotRunningError)) throw error;
-      await this.#cli("daemon", "start");
+      await this.#cli(["daemon", "start"]);
       return (await call(home, "status")) as { version: string };
     }
   }
@@ -103,18 +103,22 @@ export class CoreConnection {
 
   async setUp({ root, name, invite }: SetUpRequest): Promise<void> {
     const options = ["--root", root, "--name", name];
-    await (invite ? this.#cli("join", invite, ...options) : this.#cli("init", ...options));
+    // Not as an argument: other users of the computer can see those.
+    await this.#cli([invite ? "join" : "init", ...options], invite);
     await this.start();
   }
 
-  async #cli(...args: string[]): Promise<void> {
+  async #cli(args: string[], input = ""): Promise<void> {
     this.#env ??= loginShellEnv();
     const env = { ...(await this.#env), SOWUU_HOME: home, ELECTRON_RUN_AS_NODE: "1" };
     await new Promise<void>((resolve, reject) => {
-      execFile(...commandLine(args), { env, timeout: 120_000 }, (error, _, stderr) => {
+      const options = { env, timeout: 120_000 };
+      const child = execFile(...commandLine(args), options, (error, _, stderr) => {
         if (error) reject(new Error(stderr.trim() || error.message));
         else resolve();
       });
+      // It fails when the program ends without reading it. The exit code tells more than that.
+      child.stdin?.on("error", () => {}).end(input);
     });
   }
 }

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as http from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { sha256 } from "./blobs.ts";
 import type { Core } from "./core.ts";
 
@@ -14,7 +14,25 @@ export function socketPath(home: string): string {
   const path = join(home, "daemon.sock");
   // The system limits these paths to about 100 bytes.
   if (Buffer.byteLength(path) < 100) return path;
-  return join(tmpdir(), `sowuu-${sha256(home).slice(0, 16)}.sock`);
+  // Everyone can write to the directory for temporary files, so the socket gets one of its own.
+  const name = `sowuu-${process.getuid?.()}-${sha256(home).slice(0, 16)}`;
+  return join(tmpdir(), name, "sock");
+}
+
+/** Whether another user could have made or could open the directory of the socket. */
+function isPrivate(dir: string): boolean {
+  const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+  if (!stat) return false;
+  return stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o077) === 0;
+}
+
+/** The socket to connect to. Nobody runs behind one that another user made. */
+function trustedSocket(home: string): string {
+  const path = socketPath(home);
+  if (process.platform === "win32" || dirname(path) === home || isPrivate(dirname(path))) {
+    return path;
+  }
+  throw new NotRunningError();
 }
 
 /** Methods of the core that other processes may call. */
@@ -87,7 +105,14 @@ export async function serve(core: Core, onShutdown: () => void): Promise<http.Se
     });
   });
   // The core holds the lock on its home, so a socket that is still there is left over.
-  if (process.platform !== "win32") fs.rmSync(path, { force: true });
+  if (process.platform !== "win32") {
+    const dir = dirname(path);
+    if (dir !== core.home) {
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { mode: 0o700 });
+      if (!isPrivate(dir)) throw new Error(`Another user has access to ${dir}. Remove it first.`);
+    }
+    fs.rmSync(path, { force: true });
+  }
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(path, resolve);
@@ -144,7 +169,7 @@ export function call(home: string, method: string, params?: unknown): Promise<un
     const reject = (error: NodeJS.ErrnoException) =>
       rejectWith(GONE.has(error.code ?? "") ? new NotRunningError() : error);
     const request = http.request(
-      { socketPath: socketPath(home), path: `/${method}`, method: "POST" },
+      { socketPath: trustedSocket(home), path: `/${method}`, method: "POST" },
       (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -170,16 +195,19 @@ export function createClient(home: string): Client {
 /** Calls back for every event until the connection closes. */
 export function subscribe(home: string, onEvent: (event: CoreEvent) => void): Promise<void> {
   return new Promise((resolve) => {
-    const request = http.request({ socketPath: socketPath(home), path: "/events" }, (response) => {
-      let buffer = "";
-      response.setEncoding("utf8");
-      response.on("data", (text: string) => {
-        const lines = (buffer + text).split("\n");
-        buffer = lines.pop() as string;
-        for (const line of lines) onEvent(JSON.parse(line) as CoreEvent);
-      });
-      response.on("close", resolve);
-    });
+    const request = http.request(
+      { socketPath: trustedSocket(home), path: "/events" },
+      (response) => {
+        let buffer = "";
+        response.setEncoding("utf8");
+        response.on("data", (text: string) => {
+          const lines = (buffer + text).split("\n");
+          buffer = lines.pop() as string;
+          for (const line of lines) onEvent(JSON.parse(line) as CoreEvent);
+        });
+        response.on("close", resolve);
+      },
+    );
     request.on("error", () => resolve());
     request.end();
   });

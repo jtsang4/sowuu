@@ -1,4 +1,7 @@
-import { expect, test } from "vite-plus/test";
+import * as fs from "node:fs";
+import { dirname, join } from "node:path";
+import { expect, onTestFinished, test } from "vite-plus/test";
+import { call, serve, socketPath } from "../src/ipc.ts";
 import { eventually, startCore, startServer, tempDir } from "./helpers.ts";
 
 const NOTE = "sowuu://personal/note/one";
@@ -55,3 +58,27 @@ test("devices with the same name stay apart, and a receiving one claims nothing"
     expect(one.read({ uri })?.meta.assignee).toBe(`codex@${two.store.device.slug}`);
   });
 });
+
+test.runIf(process.platform !== "win32")(
+  "a socket outside the home directory is private",
+  async () => {
+    const dir = join(tempDir(), "long-".repeat(20));
+    const core = await startCore(dir, "laptop");
+    const place = dirname(socketPath(core.home));
+    expect(place.startsWith(dir)).toBe(false);
+    const server = await serve(core, () => {});
+    const stop = () => new Promise((resolve) => server.close(resolve));
+    onTestFinished(async () => {
+      if (server.listening) await stop();
+      fs.rmSync(place, { recursive: true, force: true });
+    });
+    expect(fs.statSync(place).mode & 0o777).toBe(0o700);
+    await expect(call(core.home, "status")).resolves.toMatchObject({ resources: 0 });
+
+    // Someone else could have made it.
+    fs.chmodSync(place, 0o777);
+    await expect(call(core.home, "status")).rejects.toThrow("not running");
+    await stop();
+    await expect(serve(core, () => {})).rejects.toThrow("Another user");
+  },
+);

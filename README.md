@@ -41,7 +41,7 @@ Sync between devices:
 sowuu server --host 0.0.0.0                 # on a machine the others can reach; put HTTPS in front
 sowuu connect https://sync.example.com --token <access token>   # first device
 sowuu invite                                # first device: prints an invitation
-sowuu join <invitation>                     # each further device
+sowuu join                                  # each further device: asks for the invitation
 sowuu service install                       # keep it running after a restart
 ```
 
