@@ -25,7 +25,7 @@ CREATE TABLE grants (
 CREATE TABLE commits (
   space TEXT NOT NULL, seq INTEGER NOT NULL, resource TEXT NOT NULL, revision TEXT NOT NULL,
   parent TEXT, device TEXT NOT NULL, payload TEXT NOT NULL, signature TEXT NOT NULL,
-  latest INTEGER NOT NULL,
+  latest INTEGER NOT NULL, transient INTEGER NOT NULL,
   PRIMARY KEY (space, seq), UNIQUE (space, revision)
 ) STRICT;
 CREATE UNIQUE INDEX commits_latest ON commits(space, resource) WHERE latest = 1;
@@ -40,7 +40,7 @@ CREATE TABLE refs (
   PRIMARY KEY (space, revision, blob)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX refs_blob ON refs(space, blob);
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 `;
 
 /** Clients send content in pieces of 4 MiB plus a small header. */
@@ -68,6 +68,7 @@ export class SyncServer {
   readonly #storage: BlobStorage;
   readonly #tokenFile: string;
   #collecting: Promise<unknown> = Promise.resolve();
+  readonly #pending = new Map<string, Promise<void>>();
   readonly #listeners = new Map<string, Set<(seq: number) => void>>();
 
   constructor({ dataDir, storage }: ServerOptions) {
@@ -76,7 +77,16 @@ export class SyncServer {
     this.#db = new DatabaseSync(join(dataDir, "server.db"), { timeout: 5000 });
     this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
     const version = this.#db.prepare("PRAGMA user_version").get() as { user_version: number };
-    if (version.user_version === 0) this.#db.exec(SCHEMA);
+    if (version.user_version === 0) this.#transaction(() => this.#db.exec(SCHEMA));
+    else if (version.user_version === 1) {
+      // Older servers did not record which revisions may be discarded.
+      this.#transaction(() =>
+        this.#db.exec(
+          "ALTER TABLE commits ADD COLUMN transient INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 2;",
+        ),
+      );
+    } else if (version.user_version > 2)
+      throw new Error("This database needs a newer Sowuu server");
     this.#tokenFile = join(dataDir, "access-token");
     if (!fs.existsSync(this.#tokenFile)) {
       fs.writeFileSync(this.#tokenFile, randomBytes(24).toString("base64url"), { mode: 0o600 });
@@ -112,7 +122,7 @@ export class SyncServer {
       this.#db.exec("COMMIT");
       return result;
     } catch (error) {
-      this.#db.exec("ROLLBACK");
+      if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
       throw error;
     }
   }
@@ -122,6 +132,10 @@ export class SyncServer {
     app.onError((error, c) => {
       if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
       console.error(error);
+      const { code, errcode } = error as NodeJS.ErrnoException & { errcode?: number };
+      if (code === "ENOSPC" || (code === "ERR_SQLITE_ERROR" && errcode === 13)) {
+        return c.json({ error: "The server disk is full" }, 507);
+      }
       return c.json({ error: "Internal error" }, 500);
     });
     app.use("*", (c, next) =>
@@ -180,11 +194,12 @@ export class SyncServer {
 
     space.post("/grants", async (c) => {
       const grant = await body(c, protocol.grantSchema);
-      if (grant.expiresIn === undefined) {
-        // A new recovery code replaces the old one.
-        this.#run("DELETE FROM grants WHERE space = ? AND expires IS NULL", c.get("space"));
-      }
-      this.#addGrant(c.get("space"), grant);
+      this.#transaction(() => {
+        if (grant.expiresIn === undefined) {
+          this.#run("DELETE FROM grants WHERE space = ? AND expires IS NULL", c.get("space"));
+        }
+        this.#addGrant(c.get("space"), grant);
+      });
       return c.json({});
     });
 
@@ -207,15 +222,24 @@ export class SyncServer {
 
     space.get("/changes", (c) => {
       const after = Number(c.req.query("after") ?? 0);
-      if (!Number.isSafeInteger(after)) deny(400, "Invalid cursor");
-      const commits = this.#all<protocol.Commit>(
-        `SELECT seq, resource, revision, parent, device, payload, signature FROM commits
+      if (!Number.isSafeInteger(after) || after < 0) deny(400, "Invalid cursor");
+      const rows = this.#db
+        .prepare(
+          `SELECT seq, resource, revision, parent, device, payload, signature FROM commits
          WHERE space = ? AND latest = 1 AND seq > ? ORDER BY seq LIMIT ?`,
-        c.get("space"),
-        after,
-        PAGE,
-      );
-      const changes: protocol.Changes = { commits, more: commits.length === PAGE };
+        )
+        .iterate(c.get("space"), after, PAGE + 1);
+      const changes: protocol.Changes = { commits: [], more: false };
+      let bytes = 0;
+      for (const row of rows) {
+        const commit = row as unknown as protocol.Commit;
+        bytes += commit.payload.length + commit.signature.length;
+        if (changes.commits.length === PAGE || (changes.commits.length > 0 && bytes > MAX_JSON)) {
+          changes.more = true;
+          break;
+        }
+        changes.commits.push(commit);
+      }
       return c.json(changes);
     });
 
@@ -248,16 +272,22 @@ export class SyncServer {
       const id = c.req.param("id");
       if (!protocol.deviceSchema.shape.id.safeParse(id).success) deny(400, "Invalid content ID");
       const content = new Uint8Array(await c.req.arrayBuffer());
-      // The collector may be deleting an earlier copy of the same content.
-      await this.#collecting;
-      await this.#storage.put(`${c.get("space")}/${id}`, content);
-      this.#run(
-        "INSERT OR REPLACE INTO blobs VALUES (?, ?, ?, ?)",
-        c.get("space"),
-        id,
-        content.length,
-        Date.now(),
-      );
+      const space = c.get("space");
+      const key = `${space}/${id}`;
+      while (this.#pending.has(key)) await this.#pending.get(key);
+      if (this.#missing(space, [id]).length === 0) return c.json({});
+      // A negative size keeps interrupted puts and deletes discoverable, but not committable.
+      this.#run("INSERT OR REPLACE INTO blobs VALUES (?, ?, -1, ?)", space, id, Date.now());
+      await this.#track(key, async () => {
+        await this.#storage.put(key, content);
+        this.#run(
+          "UPDATE blobs SET size = ?, added = ? WHERE space = ? AND id = ?",
+          content.length,
+          Date.now(),
+          space,
+          id,
+        );
+      });
       return c.json({});
     });
 
@@ -272,29 +302,55 @@ export class SyncServer {
     });
 
     // Tells devices that something changed. They read the change itself from `/changes`.
-    space.get("/events", (c) =>
-      streamSSE(c, async (stream) => {
+    space.get("/events", (c) => {
+      c.header("X-Accel-Buffering", "no");
+      return streamSSE(c, async (stream) => {
         const key = c.get("space");
         const listeners = this.#listeners.get(key) ?? new Set();
         this.#listeners.set(key, listeners);
-        const listener = (seq: number) => void stream.writeSSE({ data: String(seq) });
+        let latest: number | undefined;
+        let wake: (() => void) | undefined;
+        const listener = (seq: number) => {
+          latest = seq;
+          wake?.();
+        };
         listeners.add(listener);
+        stream.onAbort(() => wake?.());
         try {
           while (!stream.aborted) {
-            await stream.writeSSE({ event: "ping", data: "" });
-            await stream.sleep(25_000);
+            const next = Promise.withResolvers<void>();
+            wake = next.resolve;
+            const seq = latest;
+            latest = undefined;
+            await stream.writeSSE(seq ? { data: String(seq) } : { event: "ping", data: "" });
+            const timer = setTimeout(wake, 25_000);
+            await next.promise;
+            clearTimeout(timer);
           }
         } finally {
           listeners.delete(listener);
+          if (!listeners.size) this.#listeners.delete(key);
         }
-      }),
-    );
+      });
+    });
 
     app.route("/v1/spaces/:space", space);
   }
 
+  async #track(key: string, work: () => Promise<void>): Promise<void> {
+    const operation = work();
+    this.#pending.set(key, operation);
+    try {
+      await operation;
+    } finally {
+      this.#pending.delete(key);
+    }
+  }
+
   #missing(space: string, blobs: string[]): string[] {
-    const statement = this.#db.prepare("SELECT 1 FROM blobs WHERE space = ? AND id = ?");
+    const statement = this.#db.prepare(
+      "SELECT 1 FROM blobs WHERE space = ? AND id = ? AND size >= 0",
+    );
     return [...new Set(blobs)].filter((id) => !statement.get(space, id));
   }
 
@@ -366,7 +422,7 @@ export class SyncServer {
       );
     }
     this.#run(
-      "INSERT INTO commits VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
+      "INSERT INTO commits VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
       space,
       seq,
       commit.resource,
@@ -375,12 +431,24 @@ export class SyncServer {
       device,
       commit.payload,
       commit.signature,
+      Number(commit.transient),
     );
     for (const blob of new Set(commit.blobs)) {
       this.#run("INSERT INTO refs VALUES (?, ?, ?)", space, commit.revision, blob);
     }
     if (commit.transient) {
-      const old = "SELECT revision FROM commits WHERE space = ? AND resource = ? AND latest = 0";
+      const old =
+        "SELECT revision FROM commits WHERE space = ? AND resource = ? AND latest = 0 AND transient = 1";
+      // A slow reader may have just received the previous revision, even if it was uploaded years ago.
+      this.#run(
+        `UPDATE blobs SET added = ? WHERE space = ? AND id IN
+           (SELECT blob FROM refs WHERE space = ? AND revision IN (${old}))`,
+        Date.now(),
+        space,
+        space,
+        space,
+        commit.resource,
+      );
       this.#run(
         `DELETE FROM refs WHERE space = ? AND revision IN (${old})`,
         space,
@@ -388,7 +456,7 @@ export class SyncServer {
         commit.resource,
       );
       this.#run(
-        "DELETE FROM commits WHERE space = ? AND resource = ? AND latest = 0",
+        "DELETE FROM commits WHERE space = ? AND resource = ? AND latest = 0 AND transient = 1",
         space,
         commit.resource,
       );
@@ -409,11 +477,22 @@ export class SyncServer {
          AND NOT EXISTS (SELECT 1 FROM refs r WHERE r.space = b.space AND r.blob = b.id)`,
       now - ORPHAN_AGE,
     );
+    const claim = this.#db.prepare(
+      `UPDATE blobs SET size = -1 WHERE space = ? AND id = ? AND added < ?
+         AND NOT EXISTS (SELECT 1 FROM refs WHERE space = blobs.space AND blob = blobs.id)`,
+    );
+    let deleted = 0;
     for (const { space, id } of orphans) {
-      this.#run("DELETE FROM blobs WHERE space = ? AND id = ?", space, id);
-      await this.#storage.delete(`${space}/${id}`);
+      const key = `${space}/${id}`;
+      // A commit or upload can have arrived during the previous delete.
+      if (this.#pending.has(key) || !claim.run(space, id, now - ORPHAN_AGE).changes) continue;
+      await this.#track(key, async () => {
+        await this.#storage.delete(key);
+        this.#run("DELETE FROM blobs WHERE space = ? AND id = ?", space, id);
+      });
+      deleted++;
     }
-    return orphans.length;
+    return deleted;
   }
 }
 

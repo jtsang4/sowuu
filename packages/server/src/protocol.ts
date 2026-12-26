@@ -40,7 +40,7 @@ export const commitSchema = z.object({
   payload: base64,
   signature: base64,
   blobs: z.array(opaque).max(100_000),
-  /** Older revisions of this resource need not be kept. */
+  /** A later transient revision may replace this one and release its content. */
   transient: z.boolean(),
 });
 

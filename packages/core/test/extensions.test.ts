@@ -290,3 +290,36 @@ export default defineBackend((ctx) => ctx.processor({
   await core.removeExtension({ id: "digest" });
   expect(core.read({ uri: "sowuu://personal/digest/notes/latest" })).not.toBeNull();
 });
+
+test("the daemon defers daily cleanup until idle and remembers it across restarts", async () => {
+  const dir = tempDir();
+  const home = join(dir, "home");
+  createConfig(home, { root: join(dir, "root"), name: "device" });
+  const start = async () => {
+    const core = new Core(home, { builtinDir: join(dir, "empty") });
+    await core.start();
+    return core;
+  };
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  let core = await start();
+  try {
+    const collect = vi.spyOn(core.store, "collectGarbage");
+    expect(collect).not.toHaveBeenCalled();
+    const busy = vi.spyOn(core.subscriptions, "busy", "get").mockReturnValue(true);
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(collect).not.toHaveBeenCalled();
+    busy.mockRestore();
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(collect).toHaveBeenCalledOnce();
+    await core.stop();
+    core = await start();
+    const again = vi.spyOn(core.store, "collectGarbage");
+    vi.advanceTimersByTime(23 * 3600_000);
+    expect(again).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(3600_000);
+    expect(again).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    await core.stop();
+  }
+});

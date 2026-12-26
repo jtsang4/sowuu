@@ -120,6 +120,7 @@ export class Store {
   readonly events = new EventEmitter<{ change: [paths: string[]]; notice: [Notice] }>();
   policy: DiskPolicy;
   readonly #isReserved: (path: string) => boolean;
+  #scans = 0;
   #changed = new Set<string>();
   #flush: NodeJS.Timeout | undefined;
 
@@ -476,8 +477,21 @@ export class Store {
 
   // Disk
 
+  get scanning(): boolean {
+    return this.#scans > 0;
+  }
+
   /** Finds changes made directly in the context directory. */
   async scan(options: { confirmDeletions?: boolean } = {}): Promise<void> {
+    this.#scans++;
+    try {
+      await this.#scan(options);
+    } finally {
+      this.#scans--;
+    }
+  }
+
+  async #scan(options: { confirmDeletions?: boolean }): Promise<void> {
     if (!this.#rootIsPresent()) {
       this.#pause({ reason: "root-missing", count: 0, sample: [] });
       return;
@@ -1056,12 +1070,21 @@ export class Store {
       this.db.run(
         `DELETE FROM revisions WHERE id IN (
            SELECT v.id FROM revisions v JOIN resources r ON r.path = v.path
-           WHERE r.kind IN ('synced', 'derived') AND v.id != r.head AND v.id IS NOT r.server
+           WHERE r.kind IN ('synced', 'derived') AND json_extract(v.data, '$.kind') IN ('synced', 'derived')
+             AND v.id != r.head AND v.id IS NOT r.server
              AND v.id IS NOT r.disk AND v.id IS NOT r.writing AND v.id IS NOT r.inflight)`,
       );
-      for (const { data } of this.db.all<{ data: string }>("SELECT data FROM revisions")) {
-        for (const entry of allFiles(JSON.parse(data) as Revision)) {
+      for (const { data } of this.db.sql.prepare("SELECT data FROM revisions").iterate()) {
+        for (const entry of allFiles(JSON.parse(data as string) as Revision)) {
           for (const hash of chunksOf(entry)) keep.add(hash);
+        }
+      }
+      // An interrupted scan can cache a file before the revision that would keep it exists.
+      for (const { path, entry } of this.db.sql
+        .prepare("SELECT path, entry FROM file_cache")
+        .iterate()) {
+        if (chunksOf(JSON.parse(entry as string) as FileEntry).some((hash) => !keep.has(hash))) {
+          this.db.run("DELETE FROM file_cache WHERE path = ?", path as string);
         }
       }
     });

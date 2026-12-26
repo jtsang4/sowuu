@@ -68,6 +68,7 @@ export class Core {
   readonly #watcher: Watcher;
   readonly #spaces = new Map<string, SyncRunner>();
   #config: Config;
+  #maintenance: NodeJS.Timeout | undefined;
 
   constructor(home: string, options: CoreOptions = {}) {
     const config = readConfig(home);
@@ -119,9 +120,29 @@ export class Core {
       const secret = this.secrets.get(SPACE_SECRET + name) as string;
       this.#connect(membershipSchema.parse(JSON.parse(secret)));
     }
+    this.#maintenance = setInterval(() => this.#collect(), 10 * 60_000).unref();
+  }
+
+  #collect(): void {
+    if (
+      this.store.scanning ||
+      this.subscriptions.busy ||
+      [...this.#spaces.values()].some((r) => r.busy)
+    )
+      return;
+    try {
+      const now = Date.now();
+      const last = this.store.db.kv<number>("lastCollection") ?? 0;
+      if (last <= now && now - last < 24 * 3600_000) return;
+      this.store.collectGarbage();
+      this.store.db.setKv("lastCollection", now);
+    } catch (error) {
+      console.error("Could not clean up local storage", error);
+    }
   }
 
   async stop(): Promise<void> {
+    clearInterval(this.#maintenance);
     this.actions.stop();
     await this.subscriptions.stop();
     await this.extensions.stop();
@@ -307,7 +328,12 @@ export class Core {
     const head = this.store.head(path);
     if (!head) throw new Error("No such resource");
     this.store.pin(path);
-    await this.#runnerFor(path)?.space.fetchContent(head);
+    const runner = this.#runnerFor(path);
+    if (runner)
+      await runner.exclusively(async () => {
+        const current = this.store.head(path);
+        if (current) await runner.space.fetchContent(current);
+      });
     this.store.refresh(path);
   }
 

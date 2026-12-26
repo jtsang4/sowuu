@@ -47,10 +47,8 @@ export class Machine {
 
 export class World {
   readonly dir = tempDir();
-  readonly server = new SyncServer({
-    dataDir: join(this.dir, "server"),
-    storage: new DiskStorage(join(this.dir, "server/blobs")),
-  });
+  readonly storage = new DiskStorage(join(this.dir, "server/blobs"));
+  readonly server = new SyncServer({ dataDir: join(this.dir, "server"), storage: this.storage });
   fault: Fault = () => {};
   machines: Machine[] = [];
   recoveryCode = "";
