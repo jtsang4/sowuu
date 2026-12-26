@@ -1,0 +1,127 @@
+# Run a Sowuu sync server
+
+Run one server per data directory. It stores encrypted files and orders revisions. Only a device
+with the space key can read the files. A headless client is such a device, so run it on a machine
+you trust.
+
+## Start
+
+From the repository root with Docker Compose v2, run
+
+```sh
+docker compose up --build -d --wait
+curl -fsS http://127.0.0.1:7411/v1
+docker compose exec -T server cat /data/access-token
+```
+
+The server runs as a non-root user. Compose binds the port to loopback and keeps `/data` in a
+named volume. The health check expects the HTTP service to answer. Check a real file transfer
+to verify storage.
+
+With the [CLI](../README.md#try-it), you can also run it directly. Set `DATA` to a private,
+persistent directory on a local disk. In another terminal, read `$DATA/access-token`.
+
+```sh
+sowuu server --data "$DATA" --no-print-token
+```
+
+Keep the token private. It allows someone to create a new space. The CLI prints it on startup
+unless you use `--no-print-token`. The container prints only its location.
+
+## HTTPS and devices
+
+Use a reverse proxy on the same host. Expose only HTTPS. For Apache, enable `ssl`, `proxy` and
+`proxy_http`. Add these directives inside the site's TLS virtual host with its certificate and key.
+
+```apache
+LimitRequestBody 33554432
+ProxyPass / http://127.0.0.1:7411/ timeout=150
+ProxyPassReverse / http://127.0.0.1:7411/
+```
+
+Preserve the path and Authorization header. Disable response buffering for event streams.
+The server sends a ping every 25 seconds. Allow 32 MiB for JSON requests. Each encrypted file
+chunk fits in 5 MiB. A revision can reference up to 100,000 chunks.
+
+On the first device, set `SYNC_URL` to the HTTPS origin and `TOKEN` to the server token. Save the
+recovery code printed by `connect` separately from your backups.
+
+```sh
+curl -fsS "$SYNC_URL/v1"
+sowuu init
+sowuu connect "$SYNC_URL" --token "$TOKEN"
+sowuu invite
+```
+
+On another device, run `sowuu join "$INVITATION"` with the complete invitation within ten minutes.
+It works once. Run `sowuu sync` and check that the same file appears on both devices.
+
+For a headless client, run `sowuu service install` after joining. This starts the daemon now and at
+login. On Linux, run `loginctl enable-linger` if you want it to keep running after logout and start
+at boot. Reinstall the service if Node or the CLI moves. `sowuu service uninstall` stops the service
+and leaves your data in place.
+
+## Use S3 for file chunks
+
+Before starting, create a bucket. Grant read, write and delete access to a dedicated prefix.
+Export these variables in the shell that runs Compose or the CLI. Keep them outside the repository.
+Use the same settings on every start, update and restore.
+
+| Variable                     | Value                                                                  |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `SOWUU_S3_URL`               | HTTPS endpoint including the bucket, without a query string            |
+| `SOWUU_S3_ACCESS_KEY_ID`     | Access key ID                                                          |
+| `SOWUU_S3_SECRET_ACCESS_KEY` | Secret access key                                                      |
+| `SOWUU_S3_REGION`            | Signing region required by the provider, defaults to `auto`            |
+| `SOWUU_S3_PREFIX`            | Optional literal prefix such as `sowuu/`, including the trailing slash |
+
+The database and token stay on disk. Changing the settings does not move existing objects.
+Keep the server clock accurate for request signatures and invitation expiry. If storage goes
+offline, devices keep local changes and retry. Check server logs for the storage response code.
+
+## Back up, restore and update
+
+Back up the whole data directory with the server stopped. With S3, take a matching snapshot of
+the bucket prefix before restarting. Keep both parts together in a private location. Set `BACKUP`
+to a new archive path outside the repository.
+
+```sh
+umask 077
+docker compose stop server
+docker compose run --rm -T --no-deps --entrypoint tar server -C /data -cf - . > "$BACKUP"
+# Take the S3 snapshot here if applicable.
+docker compose start server
+```
+
+For a restore, keep the original server stopped. Use an empty volume in a fresh Compose project.
+Restore the matching S3 objects first. For a CLI installation, use `tar -C "$DATA" -cf "$BACKUP" .`
+to back up and `tar -C "$DATA" -xf "$BACKUP"` in an empty directory to restore.
+
+```sh
+docker compose build
+docker compose run --rm -T --no-deps --entrypoint tar server -C /data -xf - < "$BACKUP"
+docker compose up -d --wait
+```
+
+Check the restored copy on an isolated address with a fresh device and
+`sowuu join --server "$SYNC_URL" --recovery "$RECOVERY_CODE"`. Verify a file and an attachment.
+An older backup may be behind existing devices' sync cursors. Save newer local files separately
+and reconcile them before switching devices over.
+
+To update, take a backup, check out the desired version in the same directory, then run
+`docker compose up --build -d --wait` and check `/v1` again. Keep the project name and volume.
+`docker compose down -v` deletes the data volume.
+
+## Retention and privacy
+
+Devices keep the history they have seen for authored files. They clean up superseded imports and
+derived files about once a day when idle. The server checks hourly for chunks left unreferenced
+for over 24 hours. Monitor disk and bucket usage. Authored history can grow indefinitely.
+Keep independent backups of device files too. Deletions sync, and a fresh device gets the latest
+revision of each resource.
+
+The server sees device and space IDs, timing, approximate sizes, revision order, and which
+encrypted chunks a revision uses. It can tell when the same resource changes. It cannot read
+device names, paths, titles, file contents or plaintext checksums. Devices verify signatures
+and encrypted data. A server can still withhold changes. Compare devices directly if you suspect
+missing data.

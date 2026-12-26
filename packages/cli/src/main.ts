@@ -9,8 +9,7 @@ import { Command } from "commander";
 import { runDaemon } from "./daemon.ts";
 import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
 import { describeTypes, runMcp } from "./mcp.ts";
-import { runServer } from "./server.ts";
-import type { ServerFlags } from "./server.ts";
+import { serverCommand } from "./server.ts";
 import { installService, uninstallService } from "./service.ts";
 
 const home = defaultHome();
@@ -476,22 +475,12 @@ sub
 
 // Sync
 
-program
-  .command("server")
-  .description("Run a sync server. It stores only encrypted content")
-  .option(
-    "--data <directory>",
-    "",
-    process.env.SOWUU_SERVER_DATA ?? join(homedir(), ".sowuu-server"),
-  )
-  .option("--port <port>", "", process.env.PORT ?? "7411")
-  .option("--host <address>", "", "127.0.0.1")
-  .action((flags: ServerFlags) => runServer(flags));
+program.addCommand(serverCommand);
 
 program
   .command("connect <server>")
   .description("Start syncing this device's context through a server")
-  .requiredOption("--token <token>", "access token printed by `sowuu server`")
+  .requiredOption("--token <token>", "access token from the server data directory")
   .action(
     withClient(async (client, server: string, { token }: { token: string }) => {
       const result = await client.connect({ server, token });
