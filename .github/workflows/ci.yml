@@ -31,3 +31,6 @@ jobs:
       - name: Sync through MinIO
         if: runner.os == 'Linux'
         run: SOWUU_TEST_MINIO=1 pnpm vp test run packages/core/test/s3.test.ts
+      - name: Restart the daemon under systemd
+        if: runner.os == 'Linux'
+        run: bash scripts/test-systemd.sh

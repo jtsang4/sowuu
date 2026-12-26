@@ -620,7 +620,8 @@ const daemon = program.command("daemon").description("Control the background pro
 daemon
   .command("run")
   .description("Run in the foreground")
-  .action(() => runDaemon(home));
+  .option("--home <directory>", "Sowuu data directory", home)
+  .action((flags: { home: string }) => runDaemon(resolve(flags.home)));
 daemon.command("start").action(async () => {
   if (!(await isRunning(home))) await startDaemon(home);
 });
@@ -640,9 +641,13 @@ const service = program.command("service").description("Start Sowuu with the sys
 setupOptions(service.command("install")).action(async (flags: SetupFlags) => {
   createConfig(home, flags);
   await stopDaemon(home);
-  print(null, () => installService(home));
+  const message = await installService(home);
+  print({ message }, () => message);
 });
-service.command("uninstall").action(() => print(null, () => uninstallService(home)));
+service.command("uninstall").action(() => {
+  const message = uninstallService(home);
+  print({ message }, () => message);
+});
 
 const KEEPS_RUNNING = new Set(["sowuu mcp", "sowuu server", "daemon run"]);
 program.hook("postAction", (_, command) => {

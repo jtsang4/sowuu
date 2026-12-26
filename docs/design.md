@@ -427,7 +427,7 @@ ctx.processor({
 ```sh
 npm install -g sowuu
 sowuu join <邀请码>        # 在已有设备上用 sowuu invite 生成
-sowuu service install      # 开机自动运行（systemd 用户服务或 launchd）
+sowuu service install      # 登录时自动运行（systemd 用户服务、launchd 或 Windows 计划任务）
 sowuu mcp                  # 供 Agent 使用的 MCP（stdio）
 ```
 
