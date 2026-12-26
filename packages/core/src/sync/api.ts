@@ -7,6 +7,7 @@ import type {
   MissingBlobs,
   NewCommit,
   OpenedGrant,
+  Place,
   SealedDevice,
 } from "@sowuu/server/protocol";
 
@@ -91,14 +92,8 @@ export class SpaceApi {
   }
 
   /** `newest` lets the server notice that it was restored from an older backup. */
-  changes({
-    seq,
-    newest,
-  }: {
-    seq: number;
-    newest?: { seq: number; revision: string };
-  }): Promise<Changes> {
-    const known = newest ? `&newest=${newest.seq}&revision=${newest.revision}` : "";
+  changes({ seq, newest }: { seq: number; newest?: Place }): Promise<Changes> {
+    const known = newest ? `&newest=${newest.seq}&mark=${newest.mark}` : "";
     return this.#json(`/changes?after=${seq}${known}`);
   }
 

@@ -177,6 +177,32 @@ test.each([true, false])("devices send what a restored server lost (%s)", async 
   }
 });
 
+test("a restored server that gives a revision its old number again is noticed", async () => {
+  const { world, a, b } = await twoMachines("one\n");
+  const backup = join(world.dir, "backup");
+  fs.cpSync(join(world.dir, "server"), backup, { recursive: true });
+  const [second, third, late] = ["second", "third", "late"].map((id) => `personal/note/${id}`);
+  for (const path of [second!, third!]) {
+    write(a.store, `${path}/index.md`, "text\n");
+    await a.cycle();
+  }
+  await world.settle();
+
+  const server = new SyncServer({
+    dataDir: backup,
+    storage: new DiskStorage(join(backup, "blobs")),
+  });
+  onTestFinished(() => server.close());
+  const fetch = async (url: string, init?: RequestInit) => server.app.request(url, init);
+  for (const m of [a, b]) m.sync = new SpaceSync(m.store, m.membership, fetch);
+  write(a.store, `${late}/index.md`, "late\n");
+  await a.store.scan();
+  a.store.startOver("personal", a.membership.space);
+  for (const path of [late!, third!]) expect(await a.sync.sendFirst(path, null)).toBe(true);
+  await world.settle();
+  expect(read(b.store, `${late}/index.md`)).toBe("late\n");
+});
+
 test("a deleted resource that the user puts back has the attachments that were never here", async () => {
   const { world, a, b } = await twoMachines("x\n", { maxFileSize: 10 });
   write(a.store, `${NOTE}/big.txt`, "a large attachment\n");

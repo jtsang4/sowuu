@@ -188,7 +188,8 @@ test("two devices resume multi-chunk S3 sync after interruption, outage and serv
   await push.sync();
   await running.stop();
   const legacy = new DatabaseSync(join(data, "server.db"));
-  legacy.exec("ALTER TABLE commits DROP COLUMN transient; ALTER TABLE grants DROP COLUMN device;");
+  legacy.exec(`ALTER TABLE commits DROP COLUMN transient; ALTER TABLE grants DROP COLUMN device;
+    DROP TABLE marks;`);
   legacy.exec("PRAGMA user_version = 1;");
   legacy.close();
   const restarted = await start(secret);

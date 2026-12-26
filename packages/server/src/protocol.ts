@@ -45,7 +45,15 @@ export const commitSchema = z.object({
 });
 
 export type NewCommit = z.infer<typeof commitSchema>;
-export type Commit = Omit<NewCommit, "blobs" | "transient"> & { seq: number; device: string };
+/**
+ * The place of a commit in the order of the server. The mark is random: a server that was restored from
+ * a backup gives numbers again, but never the same mark.
+ */
+export interface Place {
+  seq: number;
+  mark: string;
+}
+export type Commit = Omit<NewCommit, "blobs" | "transient"> & Place & { device: string };
 export type Grant = z.infer<typeof grantSchema>;
 export type SealedDevice = z.infer<typeof deviceSchema>;
 
@@ -65,7 +73,7 @@ export interface Changes {
   /** The server lacks the newest commit that the device knows of: it was restored from a backup. */
   isRestored?: boolean;
 }
-export type CommitResult = { status: "accepted"; seq: number } | { status: "behind" };
+export type CommitResult = ({ status: "accepted" } & Place) | { status: "behind" };
 export interface MissingBlobs {
   missing: string[];
 }

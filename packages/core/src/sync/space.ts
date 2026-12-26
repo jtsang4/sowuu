@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Commit, SealedDevice } from "@sowuu/server/protocol";
+import type { Commit, Place, SealedDevice } from "@sowuu/server/protocol";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
 import type { Revision } from "../model.ts";
@@ -174,7 +174,7 @@ interface Position {
   /** Every commit up to this number was received. */
   seq: number;
   /** The newest commit that this device knows the server has, its own included. */
-  newest?: { seq: number; revision: string };
+  newest?: Place;
 }
 
 type Rejected = Record<string, { seq: number; message: string }>;
@@ -203,11 +203,11 @@ export class SpaceSync {
     return this.#store.db.kv<Position>(`${this.#key}:position`) ?? { seq: 0 };
   }
 
-  #remember(newest: { seq: number; revision: string }, received = false): void {
+  #remember({ seq, mark }: Place, received = false): void {
     const before = this.#position;
     const position: Position = {
-      seq: received ? newest.seq : before.seq,
-      newest: newest.seq > (before.newest?.seq ?? 0) ? newest : before.newest,
+      seq: received ? seq : before.seq,
+      newest: seq > (before.newest?.seq ?? 0) ? { seq, mark } : before.newest,
     };
     this.#store.db.setKv(`${this.#key}:position`, position);
   }
@@ -273,7 +273,7 @@ export class SpaceSync {
       let isBehind = more;
       for (const commit of commits) {
         if ((await this.#receive(commit)) === "replaced") isBehind = true;
-        this.#remember({ seq: commit.seq, revision: commit.revision }, true);
+        this.#remember(commit, true);
       }
       if (!isBehind) return;
     }
@@ -466,7 +466,7 @@ export class SpaceSync {
       this.#store.db.run("UPDATE resources SET inflight = ? WHERE path = ?", head.id, path);
       const result = await this.#api.commit(commit);
       if (result.status === "accepted") {
-        this.#remember({ seq: result.seq, revision: head.id });
+        this.#remember(result);
         this.#store.markAccepted(path, head.id);
         return true;
       }

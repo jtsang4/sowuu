@@ -40,13 +40,20 @@ CREATE TABLE refs (
   PRIMARY KEY (space, revision, blob)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX refs_blob ON refs(space, blob);
-PRAGMA user_version = 3;
+CREATE TABLE marks (
+  space TEXT NOT NULL, seq INTEGER NOT NULL, mark TEXT NOT NULL, PRIMARY KEY (space, seq)
+) STRICT, WITHOUT ROWID;
+PRAGMA user_version = 4;
 `;
 
 /** What each version added to the one before, starting with the first. */
 const UPGRADES = [
   "ALTER TABLE commits ADD COLUMN transient INTEGER NOT NULL DEFAULT 0;",
   "ALTER TABLE grants ADD COLUMN device TEXT;",
+  `CREATE TABLE marks (
+     space TEXT NOT NULL, seq INTEGER NOT NULL, mark TEXT NOT NULL, PRIMARY KEY (space, seq)
+   ) STRICT, WITHOUT ROWID;
+   INSERT INTO marks SELECT space, seq, hex(randomblob(9)) FROM commits;`,
 ];
 
 /** Clients send content in pieces of 4 MiB plus a small header. */
@@ -232,14 +239,13 @@ export class SyncServer {
     space.get("/changes", (c) => {
       const after = Number(c.req.query("after") ?? 0);
       if (!Number.isSafeInteger(after) || after < 0) deny(400, "Invalid cursor");
-      if (
-        this.#wasRestored(c.get("space"), Number(c.req.query("newest")), c.req.query("revision"))
-      ) {
+      if (this.#wasRestored(c.get("space"), Number(c.req.query("newest")), c.req.query("mark"))) {
         return c.json({ commits: [], more: false, isRestored: true } satisfies protocol.Changes);
       }
       const rows = this.#db
         .prepare(
-          `SELECT seq, resource, revision, parent, device, payload, signature FROM commits
+          `SELECT seq, mark, resource, revision, parent, device, payload, signature
+         FROM commits JOIN marks USING (space, seq)
          WHERE space = ? AND latest = 1 AND seq > ? ORDER BY seq LIMIT ?`,
         )
         .iterate(c.get("space"), after, PAGE + 1);
@@ -361,17 +367,14 @@ export class SyncServer {
     }
   }
 
-  /** Whether this database is older than the one in which `revision` had the number `seq`. */
-  #wasRestored(space: string, seq: number, revision: string | undefined): boolean {
-    if (revision === undefined) return false;
-    const { seq: newest } = this.#get<{ seq: number }>(
-      "SELECT seq FROM spaces WHERE id = ?",
-      space,
-    )!;
-    const sql = "SELECT revision FROM commits WHERE space = ? AND seq = ?";
-    const known = this.#get<{ revision: string }>(sql, space, seq);
-    // Superseded imports are discarded, so a missing row alone says nothing.
-    return seq > newest || (known !== undefined && known.revision !== revision);
+  /** Whether this database is older than the one in which the number `seq` had this mark. */
+  #wasRestored(space: string, seq: number, mark: string | undefined): boolean {
+    return mark !== undefined && this.#mark(space, seq) !== mark;
+  }
+
+  #mark(space: string, seq: number): string | undefined {
+    const sql = "SELECT mark FROM marks WHERE space = ? AND seq = ?";
+    return this.#get<{ mark: string }>(sql, space, seq)?.mark;
   }
 
   #isMember(space: string, device: string): boolean {
@@ -439,7 +442,9 @@ export class SyncServer {
       space,
       commit.revision,
     );
-    if (repeated) return { status: "accepted", seq: repeated.seq };
+    if (repeated) {
+      return { status: "accepted", ...repeated, mark: this.#mark(space, repeated.seq)! };
+    }
     const latest = this.#get<{ revision: string }>(
       "SELECT revision FROM commits WHERE space = ? AND resource = ? AND latest = 1",
       space,
@@ -496,7 +501,9 @@ export class SyncServer {
         commit.resource,
       );
     }
-    return { status: "accepted", seq };
+    const mark = randomBytes(9).toString("base64url");
+    this.#run("INSERT INTO marks VALUES (?, ?, ?)", space, seq, mark);
+    return { status: "accepted", seq, mark };
   }
 
   /** Deletes content that no stored revision refers to. */

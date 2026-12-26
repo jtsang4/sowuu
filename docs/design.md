@@ -64,7 +64,7 @@ An address is the same as a path. `sowuu://personal/todo/k3f9x2` is the director
 - An address contains nothing that can change, such as a title or a project.
 - New resources get a random ID. With numbers, two offline devices would both create task 12.
 - `LIST.md` in each type directory makes the random IDs readable. It contains no summary, so it needs
-  no model.
+  no model. Sowuu writes it again as soon as something else changes it.
 - Resources refer to each other by address. Sowuu keeps an index of backlinks. A resource has one
   place, and there are no symbolic links.
 
@@ -174,8 +174,9 @@ Otherwise, the device receives the newer revision, merges, and tries again. Each
 ID, so a repeated request after a lost answer does not create a second change.
 
 To receive, a device asks for everything after the last position it has processed. It also names the
-newest change it knows of. A server that was restored from a backup and lacks this change says so, and
-the device compares everything again and sends what is missing. The live connection
+newest change it knows of, by its number and by a random mark that the server gave it. A server that was
+restored from a backup does not have this mark at this number. It says so, and the device compares
+everything again and sends what is missing. The live connection
 says only that something changed, so a missed message loses nothing. The device checks signature,
 address, and hashes. It writes attachments first and `index.md` last.
 
