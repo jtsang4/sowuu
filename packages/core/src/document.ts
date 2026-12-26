@@ -7,7 +7,8 @@ export interface MarkdownDocument {
   body: string;
 }
 
-const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?:\r?\n)?---[ \t]*(?:\r?\n|$)/;
+/** It ends at the first line that is just `---`, which can be the second line of the file. */
+const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)??---[ \t]*(?:\r?\n|$)/;
 
 /** Frontmatter as it is written: `1.10` and `007` stay what they are, because nothing is a number. */
 const AS_WRITTEN = { schema: "failsafe" } as const;

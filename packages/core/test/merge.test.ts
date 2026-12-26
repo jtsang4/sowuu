@@ -62,3 +62,9 @@ test("frontmatter with references cannot break a merge or a scan", () => {
   const endless = `---\nl0: &l0 [x, x, x]\n${levels.join("\n")}\n---\ntext\n`;
   expect(parse(endless).body).toContain("text");
 });
+
+test("only a line of its own ends the frontmatter", () => {
+  const text = "---\ntitle: Plan ---\nnote: |\n  one\n  ---\n  two\nstatus: open\n---\nbody\n---\n";
+  expect(update(text, { status: "done" })).toBe(text.replace("open", "done"));
+  expect(parse("---\n---\nbody\n---\n")).toEqual({ meta: {}, body: "body\n---\n" });
+});
