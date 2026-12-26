@@ -43,7 +43,11 @@ export function readConfig(home: string): Config | null {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
-  return configSchema.parse(JSON.parse(text));
+  try {
+    return configSchema.parse(JSON.parse(text));
+  } catch (error) {
+    throw new Error(`${configFile(home)} is damaged`, { cause: error });
+  }
 }
 
 export function writeConfig(home: string, config: Config): void {
@@ -60,8 +64,28 @@ export function createConfig(home: string, options: { root?: string; name?: stri
     policy: {},
     receiveOnly: false,
   };
+  prepareRoot(config.root);
   writeConfig(home, config);
   return config;
+}
+
+/** A directory that cannot be used must be known before it is remembered. */
+function prepareRoot(root: string): void {
+  const probe = join(root, `.sowuu-${randomId(6)}.tmp`);
+  try {
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(probe, "");
+    fs.rmSync(probe);
+  } catch (error) {
+    const { code = "", message } = error as NodeJS.ErrnoException;
+    if (["EACCES", "EPERM", "EROFS"].includes(code)) {
+      throw new Error("You have no permission to write to this directory", { cause: error });
+    }
+    if (["ENOTDIR", "EEXIST"].includes(code)) {
+      throw new Error("There is a file where the directory should be", { cause: error });
+    }
+    throw new Error(message, { cause: error });
+  }
 }
 
 /** Replaces a file at once and keeps it readable by this user only. */

@@ -191,13 +191,20 @@ export class Store {
   }
 
   /** Live resources below a prefix. The prefix may omit the space: `todo` or `personal/todo`. */
-  list(prefix = "", options: { limit?: number; system?: boolean } = {}): ResourceSummary[] {
+  list(
+    prefix = "",
+    options: { limit?: number; system?: boolean; between?: [from: number, to: number] } = {},
+  ): ResourceSummary[] {
+    const [from, to] = options.between ?? [0, Number.MAX_SAFE_INTEGER];
     const rows = this.db.all<ResourceRow>(
       `SELECT * FROM resources WHERE deleted = 0 AND (kind = 'system') = ?
          AND (? = '' OR path = ? OR path LIKE ? || '/%' OR type = ? OR type LIKE ? || '/%')
+         AND updated >= ? AND updated < ?
        ORDER BY updated DESC, path LIMIT ?`,
       options.system ? 1 : 0,
       ...([prefix, prefix, prefix, prefix, prefix] as const),
+      from,
+      to,
       options.limit ?? -1,
     );
     return rows.map(summary);
@@ -276,13 +283,13 @@ export class Store {
         : "SELECT path, title, body, 0 AS score FROM search";
     const rows = this.db.all<ResourceRow & { body: string }>(
       `SELECT r.*, s.body AS body FROM (${hits}) s JOIN resources r ON r.path = s.path
-       WHERE ${within} ${shortSql} ORDER BY s.score, r.updated DESC LIMIT ?`,
+       WHERE ${within} ${shortSql} ORDER BY round(s.score), r.updated DESC LIMIT ?`,
       ...(long.length > 0 ? [match] : []),
       ...scope,
       ...short,
       limit,
     );
-    return rows.map((r) => ({ ...summary(r), snippet: snippet(r.body, terms) }));
+    return rows.map((r) => ({ ...summary(r), snippet: snippet(r.body, r.title, terms) }));
   }
 
   read(address: string): Resource | null {
@@ -1138,6 +1145,7 @@ function summary(row: ResourceRow): ResourceSummary {
     title: row.title,
     revision: row.head,
     updated: row.updated,
+    ...(row.conflicts > 0 && { conflicted: true }),
     meta: JSON.parse(row.meta) as Values,
   };
 }
@@ -1154,16 +1162,19 @@ function localDate(time: number): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
-function snippet(body: string, terms: string[]): string {
+/** The text around the first match. Most texts begin with their title, which is shown beside it. */
+function snippet(text: string, title: string, terms: string[]): string {
+  const found = text.slice(0, title.length + 100).indexOf(title);
+  const body = found < 0 ? text : text.slice(found + title.length).replace(/^[\s.,;:]+/, "");
   const lower = body.toLowerCase();
   const hits = terms.map((t) => lower.indexOf(t.toLowerCase())).filter((at) => at >= 0);
   const at = hits.length > 0 ? Math.min(...hits) : 0;
   const start = Math.max(0, at - 60);
-  const text = body
+  const part = body
     .slice(start, at + 140)
     // Marks at the start of a line are layout, not text.
     .replace(/^[ \t]*(#{1,6}|>|[-*+])[ \t]+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
-  return `${start > 0 ? "…" : ""}${text}${at + 140 < body.length ? "…" : ""}`;
+  return `${start > 0 ? "…" : ""}${part}${at + 140 < body.length ? "…" : ""}`;
 }

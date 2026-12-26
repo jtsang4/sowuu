@@ -56,8 +56,11 @@ export class Api {
   }
 
   async check(): Promise<void> {
-    const info = await this.json<{ service?: string }>("/v1");
-    if (info.service !== "sowuu") throw new Error(`${this.#server} is not a Sowuu server`);
+    const response = await this.request("/v1").catch((error: unknown) => {
+      throw new Error("No server answers at this address", { cause: error });
+    });
+    const info = (await response.json().catch(() => ({}))) as { service?: string };
+    if (info.service !== "sowuu") throw new Error("There is no Sowuu server at this address");
   }
 
   createSpace(token: string, request: { space: string; device: SealedDevice; recovery: Grant }) {
