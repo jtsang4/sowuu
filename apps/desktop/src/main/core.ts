@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
-import { join } from "node:path";
-import { defaultHome, readConfig } from "@sowuu/core/config";
+import { dirname, join } from "node:path";
+import { appImage, defaultHome, readConfig } from "@sowuu/core/config";
 import { call, NotRunningError, subscribe } from "@sowuu/core/ipc";
 import type { CoreEvent } from "@sowuu/core/ipc";
 import { app } from "electron";
@@ -13,12 +14,23 @@ const CLI = app.isPackaged
   ? join(process.resourcesPath, "core", "main.mjs")
   : join(app.getAppPath(), "../../packages/cli/dist/main.mjs");
 
-/** What people and agents run. Its directory can be added to PATH. */
-export const COMMAND = app.isPackaged
-  ? join(process.resourcesPath, "bin", process.platform === "win32" ? "sowuu.cmd" : "sowuu")
-  : "sowuu";
-
 export const home = defaultHome();
+const image = appImage();
+
+/** What people and agents run. Its directory can be added to PATH. */
+export const COMMAND = image
+  ? join(home, "bin", "sowuu")
+  : app.isPackaged
+    ? join(process.resourcesPath, "bin", process.platform === "win32" ? "sowuu.cmd" : "sowuu")
+    : "sowuu";
+
+/** Files inside an AppImage have no lasting path. Called by this name, it acts as the command. */
+function linkCommand(): void {
+  if (!image) return;
+  mkdirSync(dirname(COMMAND), { recursive: true, mode: 0o700 });
+  rmSync(COMMAND, { force: true });
+  symlinkSync(image, COMMAND);
+}
 
 /**
  * On Linux, Chromium leaves its files and sockets open in the programs it starts. The background
@@ -62,6 +74,7 @@ export class CoreConnection {
     }
     this.#set({ phase: "starting" });
     try {
+      linkCommand();
       const { version } = await this.#status();
       if (app.isPackaged && version !== app.getVersion()) await this.#cli("daemon", "restart");
       this.#set({ phase: "ready" });

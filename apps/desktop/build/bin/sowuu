@@ -1,0 +1,8 @@
+#!/bin/sh
+# The command line program, run by the app itself in place of Node.js. Links to this file work too.
+file=$(readlink -f "$0")
+case $file in
+  */Contents/Resources/bin/sowuu) app=${file%/Resources/bin/sowuu}/MacOS/Sowuu ;;
+  *) app=${file%/resources/bin/sowuu}/sowuu-desktop ;;
+esac
+ELECTRON_RUN_AS_NODE=1 exec "$app" "${file%/bin/sowuu}/core/main.mjs" "$@"

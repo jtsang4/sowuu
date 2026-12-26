@@ -2,11 +2,14 @@
   "name": "@sowuu/desktop",
   "version": "0.0.0",
   "private": true,
+  "description": "Personal context for any AI agent: local files, synced across your devices",
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "icons": "electron scripts/icons.ts",
+    "package": "electron-builder --publish never",
     "typecheck": "svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings"
   },
   "devDependencies": {
@@ -25,5 +28,6 @@
     "tailwindcss": "4.3.5",
     "vite": "8.4.6"
   },
+  "desktopName": "sowuu-desktop.desktop",
   "productName": "Sowuu"
 }

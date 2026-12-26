@@ -3,11 +3,15 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { call, createClient, NotRunningError } from "@sowuu/core/ipc";
 import type { Client } from "@sowuu/core/ipc";
-import { NotSetUpError, readConfig } from "@sowuu/core";
+import { appImage, NotSetUpError, readConfig } from "@sowuu/core";
 
-/** The command that runs this program again: Node.js, or the desktop app acting as Node.js. */
+/**
+ * The command that runs this program again: Node.js, or the desktop app acting as Node.js. The app
+ * needs `ELECTRON_RUN_AS_NODE` for that.
+ */
 export function selfCommand(...args: string[]): [string, string[]] {
-  return [process.execPath, [process.argv[1] as string, ...args]];
+  const image = appImage();
+  return image ? [image, args] : [process.execPath, [process.argv[1] as string, ...args]];
 }
 
 export function logFile(home: string): string {

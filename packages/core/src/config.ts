@@ -23,6 +23,16 @@ export function defaultHome(): string {
   return resolve(process.env.SOWUU_HOME ?? join(homedir(), ".sowuu"));
 }
 
+/**
+ * The AppImage this program runs from. Its content is only there while the process that opened it
+ * lives, so whatever must outlive that process has to open the AppImage again.
+ */
+export function appImage(): string | null {
+  const { APPIMAGE, APPDIR } = process.env;
+  // A program started by another AppImage inherits its variables.
+  return APPIMAGE && APPDIR && process.execPath.startsWith(`${APPDIR}/`) ? APPIMAGE : null;
+}
+
 const configFile = (home: string) => join(home, "config.json");
 
 export function readConfig(home: string): Config | null {

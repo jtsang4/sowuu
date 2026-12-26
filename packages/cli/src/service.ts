@@ -18,7 +18,11 @@ const xml = (text: string) =>
 
 export function describeService(home: string, platform = process.platform): Service {
   const [command, args] = selfCommand("daemon", "run");
-  const env = { SOWUU_HOME: home, PATH: process.env.PATH ?? "" };
+  const env = {
+    SOWUU_HOME: home,
+    PATH: process.env.PATH ?? "",
+    ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
+  };
   if (platform === "linux") {
     const quote = (text: string) =>
       `"${text.replace(/[\\"]/g, "\\$&").replaceAll("%", "%%").replaceAll("\n", "\\n").replaceAll("\r", "\\r")}"`;
@@ -87,7 +91,10 @@ ${Object.entries(env)
 }
 
 export function windowsTask(home: string, sid: string): Service {
-  const [command, args] = selfCommand("daemon", "run");
+  // A task cannot set variables, so the app is started by the script that tells it to be Node.js.
+  const [command, args] = process.versions.electron
+    ? [join(dirname(process.execPath), "resources/bin/sowuu.cmd"), ["daemon", "run"]]
+    : selfCommand("daemon", "run");
   const name = `${LABEL}-${sid}`;
   const file = join(home, "daemon-task.xml");
   const parameters = [...args, "--home", home].map((a) => `"${xml(a)}"`).join(" ");
