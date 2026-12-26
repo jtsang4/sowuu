@@ -21,7 +21,7 @@ cp -RL packages/cli/node_modules/esbuild "$dir/node_modules/"
 cd "$dir"
 home="$dir/home/data % \$"
 as_user() {
-  sudo -H -u "$user" env XDG_RUNTIME_DIR="/run/user/$uid" SOWUU_HOME="$home" "$@"
+  sudo -H -u "$user" env -u XDG_CONFIG_HOME XDG_RUNTIME_DIR="/run/user/$uid" SOWUU_HOME="$home" "$@"
 }
 unit() { as_user systemctl --user "$@" sowuu.service; }
 service() { as_user "$dir/node" "$dir/main.mjs" service "$@"; }

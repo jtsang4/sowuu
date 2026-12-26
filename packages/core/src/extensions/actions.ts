@@ -105,7 +105,7 @@ export class Actions {
     for (const [field, values] of Object.entries(when)) {
       const value = resource.meta[field];
       if (value !== undefined && !values.includes(value)) {
-        throw new Error(`"${title}" is not possible while ${field} is ${String(value)}`);
+        throw new Error(`"${title}" is not possible while ${field} is ${JSON.stringify(value)}`);
       }
     }
     const process = this.#manager.get(type.extension)?.process;

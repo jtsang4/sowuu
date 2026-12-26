@@ -40,8 +40,7 @@ export class Installer {
     // Downloads that were interrupted by a restart.
     if (fs.existsSync(dir)) {
       for (const name of fs.readdirSync(dir)) {
-        if (name.startsWith("staging-"))
-          fs.rmSync(join(dir, name), { recursive: true, force: true });
+        if (name.startsWith("staging-")) this.discard(join(dir, name));
       }
     }
   }
@@ -60,8 +59,9 @@ export class Installer {
     }
   }
 
+  /** What cannot be deleted now is deleted at the next start. */
   discard(dir: string): void {
-    fs.rmSync(dir, { recursive: true, force: true });
+    remove(dir).catch(() => {});
   }
 
   /** Moves a staged download to its final place and returns the package directory there. */
@@ -82,7 +82,15 @@ export class Installer {
     if (!fs.existsSync(dir)) return;
     for (const name of fs.readdirSync(dir)) {
       const version = join(dir, name);
-      if (!keep || !keep.startsWith(version)) this.discard(version);
+      if (keep?.startsWith(version)) continue;
+      // The same version may be installed again before all its files are gone.
+      const doomed = join(this.#dir, `staging-${randomId(8)}`);
+      try {
+        fs.renameSync(version, doomed);
+        this.discard(doomed);
+      } catch {
+        // Windows refuses while something uses the files.
+      }
     }
   }
 
@@ -140,7 +148,7 @@ export class Installer {
       }
       await this.#npm(packageDir, "ci");
     }
-    fs.rmSync(join(repo, ".git"), { recursive: true, force: true });
+    await remove(join(repo, ".git"));
     return { dir, packageDir, package: found, lock: { version: found.version, commit } };
   }
 
@@ -195,6 +203,11 @@ export class Installer {
       });
     });
   }
+}
+
+/** Files of Git are read-only. On Windows, `rmSync` of Electron's Node.js does not delete those. */
+function remove(dir: string): Promise<void> {
+  return fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
 /** URLs in error messages may contain tokens. */
