@@ -5,7 +5,7 @@
 <script lang="ts">
   import { marked } from "marked";
   import Button from "./Button.svelte";
-  import { count, t } from "./i18n.ts";
+  import { count, t } from "./i18n.svelte.ts";
   import Tokens from "./Tokens.svelte";
 
   interface Props {

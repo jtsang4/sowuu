@@ -1,6 +1,6 @@
 <script lang="ts">
   import { highlight } from "./highlight.ts";
-  import { t } from "./i18n.ts";
+  import { t } from "./i18n.svelte.ts";
 
   const { text, language = "" }: { text: string; language?: string } = $props();
   const tokens = $derived(highlight(text, language));

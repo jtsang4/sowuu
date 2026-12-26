@@ -1,0 +1,20 @@
+{
+  "1 step": "1 个步骤",
+  "Agent": "Agent",
+  "Agent session": "Agent 对话",
+  "Agent sessions": "Agent 对话",
+  "Compressed, including tool output. Without it only the readable text is kept.": "压缩保存，包含工具输出。不开启则只保留可读文字。",
+  "Date": "日期",
+  "Device": "设备",
+  "Directory": "目录",
+  "Keep the complete original": "保留完整原文",
+  "Keeps the conversations you have with Claude Code and Codex on each of your devices.": "保存你在每台设备上与 Claude Code 和 Codex 的对话。",
+  "Model": "模型",
+  "Only when the sessions are not in the usual place": "仅当对话不在默认位置时填写",
+  "Updated": "更新于",
+  "You": "你",
+  "Your Claude Code conversations, searchable from every device and agent": "你的 Claude Code 对话，可在每台设备上搜索，也可供每个 Agent 查阅",
+  "Your Codex conversations, searchable from every device and agent": "你的 Codex 对话，可在每台设备上搜索，也可供每个 Agent 查阅",
+  "Your messages": "你的消息",
+  "{n} steps": "{n} 个步骤"
+}

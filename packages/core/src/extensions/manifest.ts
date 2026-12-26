@@ -17,6 +17,7 @@ const manifestSchema = z.object({
   owns: z.array(
     z.string().refine((path) => isResourcePath(path, 1) && !/^system(\/|$)/.test(path)),
   ),
+  translations: z.record(z.string(), entry).optional(),
   permissions: z
     .object({
       network: z.array(z.string()).optional(),
@@ -40,6 +41,20 @@ export interface ExtensionPackage {
   version: string;
   manifest: ExtensionManifest;
   dependencies: Record<string, string>;
+}
+
+/** Texts per language. A broken file costs only the translation. */
+export function readTranslations(dir: string, { translations = {} }: ExtensionManifest) {
+  const result: Record<string, Record<string, string>> = {};
+  for (const [language, file] of Object.entries(translations)) {
+    try {
+      const json: unknown = JSON.parse(readFileSync(join(dir, file), "utf8"));
+      result[language] = z.record(z.string(), z.string()).parse(json);
+    } catch (error) {
+      console.error(`Cannot read ${file} of the extension in ${dir}`, error);
+    }
+  }
+  return result;
 }
 
 export function readPackage(dir: string): ExtensionPackage {

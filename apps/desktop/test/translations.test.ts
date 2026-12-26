@@ -14,3 +14,26 @@ test("every text in the window has a Chinese translation", () => {
   expect(used.size).toBeGreaterThan(100);
   expect([...used].filter((text) => !(text in zh))).toEqual([]);
 });
+
+test("the extensions that come with Sowuu bring their own", () => {
+  const extensions = join(import.meta.dirname, "../../../extensions");
+  for (const name of fs.readdirSync(extensions)) {
+    const dir = join(extensions, name);
+    const texts = JSON.parse(fs.readFileSync(join(dir, "zh.json"), "utf8")) as object;
+    const { sowuu } = JSON.parse(fs.readFileSync(join(dir, "package.json"), "utf8"));
+    const used = new Set<string>([sowuu.title, sowuu.description]);
+    for (const file of fs.readdirSync(join(dir, "src"))) {
+      const source = fs.readFileSync(join(dir, "src", file), "utf8");
+      const patterns = [
+        /\bt\(\s*"((?:[^"\\]|\\.)*)"/g,
+        /\b(?:title|plural|label|description|message): "((?:[^"\\]|\\.)*)"/g,
+      ];
+      for (const pattern of patterns) {
+        for (const [, text] of source.matchAll(pattern)) used.add(text!);
+      }
+    }
+    const names = ["Claude Code", "Codex"];
+    const missing = [...used].filter((x) => !(x in texts) && !(x in zh) && !names.includes(x));
+    expect(missing, name).toEqual([]);
+  }
+});

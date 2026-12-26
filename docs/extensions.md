@@ -110,15 +110,16 @@ The name in these commands is the ID of the extension. Sowuu makes it from the p
 
 The `sowuu` field in `package.json` is the manifest.
 
-| Field         | Meaning                                                                                      |
-| ------------- | -------------------------------------------------------------------------------------------- |
-| `title`       | Name that people see. Required                                                               |
-| `description` | One sentence that people read before they install it                                         |
-| `api`         | Version of the contract between Sowuu and extensions. Required, and always `1` at present    |
-| `backend`     | File that exports `defineBackend(…)` as its default export                                   |
-| `ui`          | File that exports `defineUi(…)` as its default export                                        |
-| `owns`        | Path prefixes that the extension writes. Required, and an empty list for a page without data |
-| `permissions` | What the extension says it uses. See [Permissions](#permissions)                             |
+| Field          | Meaning                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| `title`        | Name that people see. Required                                                               |
+| `description`  | One sentence that people read before they install it                                         |
+| `api`          | Version of the contract between Sowuu and extensions. Required, and always `1` at present    |
+| `backend`      | File that exports `defineBackend(…)` as its default export                                   |
+| `ui`           | File that exports `defineUi(…)` as its default export                                        |
+| `owns`         | Path prefixes that the extension writes. Required, and an empty list for a page without data |
+| `translations` | A JSON file for each language, see [Translations](#translations)                             |
+| `permissions`  | What the extension says it uses. See [Permissions](#permissions)                             |
 
 ### Types for your editor
 
@@ -281,20 +282,26 @@ Pass `signal` to `fetch` and other slow work, so that it stops when the user rem
 `fetch` always follows a `changes` call in the same process. A source can therefore remember what
 `changes` returned, as both examples do.
 
+**IDs.** `id` becomes a part of the address, so it can contain only lowercase letters, digits, and
+hyphens. `ctx.safeId(text)` makes such an ID from any text, for example from a URL. The same text always
+gives the same ID. `ctx.safeFileName(name)` does the same for the name of an attachment.
+
 **Relation.** `own` is for the user's own activity. `followed` is for content by other people, and
 Sowuu writes it into the frontmatter as `relation: followed`. Agents can then tell the two apart.
 
 ### Secrets
 
 Secrets are for credentials. They stay on this device, in a file that only this user can read, and
-they never sync. The user stores one with this command, which reads the value from standard input:
+they never sync. List their names in `permissions.secrets`. The app then asks for them after the
+installation, and later under **Credentials** in the settings. On a device without a screen, this
+command reads the value from standard input:
 
 ```sh
 sowuu ext secret chat token
 ```
 
-Paste the value, then press Enter and Ctrl+D. The extension restarts and reads the new value. The app
-has no form for secrets yet, so put the command into your error message.
+Paste the value, then press Enter and Ctrl+D. In both cases the extension restarts and reads the new
+value. Put the command into your error message, because it works everywhere.
 
 Do not ask for a credential in `params`. Parameters sync to all devices and appear in `sowuu sub ls`.
 
@@ -385,6 +392,7 @@ keeps bookmarks. It grows through the following sections, and its manifest cover
     "api": 1,
     "backend": "index.ts",
     "ui": "ui.ts",
+    "translations": { "zh": "zh.json" },
     "owns": ["bookmark", "reading-list"]
   }
 }
@@ -462,9 +470,9 @@ action can therefore run twice, so do not send a message or make a payment befor
 
 **Refuse.** Throw an `Error` to refuse. The caller sees the message.
 
-**`when`.** The app offers the action only while each listed field has one of the listed values.
-A field that is not set does not hide the action. The command line and MCP do not check `when`, so
-check the state in `run` when it matters.
+**`when`.** The action is possible only while each listed field has one of the listed values. The app
+does not offer it otherwise, and Sowuu refuses it before `run` when someone tries. A field that is not
+set does not prevent the action.
 
 **`exclusive`.** With `exclusive: true`, the server decides when two devices act at the same time. The
 second device runs the action again on the result of the first one, and `run` can then refuse. The task
@@ -543,10 +551,9 @@ import { defineUi } from "@sowuu/sdk/ui";
 import { addTranslations, fromSvelte } from "@sowuu/ui";
 import ReadingList from "./ReadingList.svelte";
 import { bookmark } from "./viewer.ts";
+import zh from "./zh.json" with { type: "json" };
 
-addTranslations({
-  zh: { "Mark as read": "标为已读", "Nothing to read": "没有要读的内容" },
-});
+addTranslations({ zh });
 
 export default defineUi((ctx) => {
   ctx.page({ id: "reading-list", title: "Reading list", mount: fromSvelte(ReadingList) });
@@ -673,18 +680,24 @@ all of them with their purpose.
 
 ### Translations
 
-The app speaks English and Chinese. The English text is the key. Add Chinese texts with
-`addTranslations`, and show a text with `t("Mark as read")`. A text without a translation appears in
-English. Values go into braces: `t("{n} pages", { n: 3 })`.
+The app speaks English and Chinese. The English text is the key. Put the Chinese texts into one file:
 
-At present this works only inside your pages and viewers. The texts that the app itself shows for you
-stay in English: titles of the extension, pages, types, and actions, and labels of inputs. A page title
-is an exception, because you can choose it in code:
-
-```ts
-const chinese = navigator.language.startsWith("zh");
-ctx.page({ id: "reading-list", title: chinese ? "阅读列表" : "Reading list", mount });
+```json bookmarks/zh.json
+{
+  "Bookmark": "书签",
+  "Bookmarks": "书签",
+  "Mark as read": "标为已读",
+  "Nothing to read": "没有要读的内容",
+  "Reading list": "阅读列表"
+}
 ```
+
+- `"translations": { "zh": "zh.json" }` in the manifest covers what the app shows for you: titles of the
+  extension, pages, types, and actions, labels of inputs, and messages of actions.
+- `addTranslations({ zh })` covers your own pages and viewers. Show a text there with
+  `t("Mark as read")`. Values go into braces: `t("{n} pages", { n: 3 })`.
+
+A text without a translation appears in English.
 
 ## Permissions
 
@@ -696,8 +709,8 @@ people what to expect. It does not limit the code.
 | `owns`                                          | Checks it. The extension does not start if a source or a type is outside. A processor fails if it writes outside. Two extensions with the same prefix cannot be installed together |
 | `permissions.network`, `.files`, and `.secrets` | Shows them before installation, and marks new ones in the app before an update. Nothing stops an extension that uses more                                                          |
 
-`owns` protects against mistakes of extensions. Users and agents can still create resources there,
-except in a place that a source writes.
+`owns` protects against mistakes of extensions. Users and agents can create resources there only when a
+type of yours has `create`.
 
 The backend runs in a process of its own. A crash does not stop Sowuu, but the process is not
 a sandbox. Pages run in the window of the app and can do what the app can do.

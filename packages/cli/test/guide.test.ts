@@ -175,8 +175,17 @@ test("the bookmarks example has actions, a processor and pages that compile", as
   await cli("act", uri, "comment", "text=Good");
   expect(await cli("read", uri)).toContain("tester: Good");
   expect(await cli("act", uri, "finish")).toContain("Marked as read");
+  await expect(cli("act", uri, "finish")).rejects.toThrow("is not possible while status is");
   await eventually(async () => expect(await cli("read", list)).toContain("Reading list (0)"));
 
-  const page = await createClient(home).extensionUi({ id: "bookmarks" });
+  const client = createClient(home);
+  const page = await client.extensionUi({ id: "bookmarks" });
   expect(page).toContain("Nothing to read");
+  const info = async () => (await client.listExtensions()).find((e) => e.id === "bookmarks");
+  expect((await info())?.translations.zh).toMatchObject({ Bookmarks: "书签" });
+
+  // The author hears of a mistake in a page at once.
+  fs.appendFileSync(join(dir, "extensions/bookmarks/ui.ts"), "const = 1;");
+  await cli("ext", "reload", "bookmarks");
+  expect(await info()).toMatchObject({ state: "failed" });
 });

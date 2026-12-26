@@ -1,12 +1,15 @@
 <script lang="ts">
-  import type { InstallPlan } from "@sowuu/core/extensions/manager";
+  import type { ExtensionInfo, InstallPlan } from "@sowuu/core/extensions/manager";
   import { Button, Dialog, Row, Rows, Section, Switch, t } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
+  import Credentials from "./Credentials.svelte";
   import InstallQuestion from "./InstallQuestion.svelte";
   import { toast } from "./toasts.svelte.ts";
 
   const extensions = live("listExtensions");
   let source = $state("");
+  /** The extension whose credentials are being entered. */
+  let signIn = $state.raw<ExtensionInfo | null>(null);
   let plan = $state.raw<InstallPlan | null>(null);
 
   const inspect = new Task(async () => {
@@ -21,6 +24,8 @@
     plan = null;
     source = "";
     if (installed.error) toast(installed.error, { kind: "error" });
+    const present = await call("listSecrets", { extension: installed.id });
+    if (installed.permissions.secrets?.some((name) => !present.includes(name))) signIn = installed;
   });
   const enable = new Task((id: string, enabled: boolean) =>
     call("enableExtension", { id, enabled }),
@@ -86,6 +91,9 @@
             </span>
           {/if}
         {/snippet}
+        {#if item.permissions.secrets?.length}
+          <Button kind="ghost" onclick={() => (signIn = item)}>{t("Credentials")}</Button>
+        {/if}
         {#if item.origin === "installed"}
           <Button kind="ghost" disabled={update.busy} onclick={() => update.run(item.id)}>
             {t("Update")}
@@ -112,6 +120,18 @@
   </Rows>
 </Section>
 
+{#if signIn}
+  <Dialog
+    title={t("Credentials for {name}", { name: t(signIn.title) })}
+    onclose={() => (signIn = null)}
+  >
+    <Credentials
+      extension={signIn.id}
+      names={signIn.permissions.secrets ?? []}
+      onclose={() => (signIn = null)}
+    />
+  </Dialog>
+{/if}
 {#if plan}
   {const present = $derived(plan)}
   <Dialog

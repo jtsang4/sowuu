@@ -46,8 +46,6 @@ export default {
     "通过你自己的服务器同步，服务器只能看到密文。",
 
   Notes: "笔记",
-  Projects: "项目",
-  Board: "看板",
 
   // Reader
   "This no longer exists": "内容已不存在",
@@ -62,6 +60,10 @@ export default {
   Save: "保存",
   Cancel: "取消",
   Close: "关闭",
+  Credentials: "登录凭据",
+  "Credentials for {name}": "{name} 的登录凭据",
+  "They stay on this device and are never synced.": "凭据只保存在本机，不会同步。",
+  "Saved. Enter a new one to replace it.": "已保存。输入新内容可替换。",
   "Run here": "改由本机运行",
   "Works in the background on {device}": "后台工作在 {device} 上运行",
   "another device": "另一台设备",
@@ -216,60 +218,12 @@ export default {
   "This page failed: {message}": "页面出错：{message}",
 
   // Official extensions
-  "Agent sessions": "Agent 对话",
-  "Agent session": "Agent 对话",
-  "Keeps the conversations you have with Claude Code and Codex on each of your devices.":
-    "保存你在每台设备上与 Claude Code 和 Codex 的对话。",
-  "Your Claude Code conversations, searchable from every device and agent":
-    "你的 Claude Code 对话，可在每台设备上搜索，也可供每个 Agent 查阅",
-  "Your Codex conversations, searchable from every device and agent":
-    "你的 Codex 对话，可在每台设备上搜索，也可供每个 Agent 查阅",
-  Directory: "目录",
-  "Only when the sessions are not in the usual place": "仅当对话不在默认位置时填写",
-  "Keep the complete original": "保留完整原文",
-  "Compressed, including tool output. Without it only the readable text is kept.":
-    "压缩保存，包含工具输出。不开启则只保留可读文字。",
-  "Projects and tasks": "项目与任务",
-  "Tasks that you and your agents share. Two agents cannot claim the same one.":
-    "你和 Agent 共用的任务。两个 Agent 不会领到同一个。",
-  Tasks: "任务",
-  Task: "任务",
-  Project: "项目",
   Note: "笔记",
   Title: "标题",
-  Description: "描述",
-  "Address of a project": "项目的地址",
-  Due: "截止日期",
-  "Date, such as 2027-01-31": "日期，例如 2027-01-31",
-  Tags: "标签",
-  Status: "状态",
-  Assignee: "负责人",
-  Archive: "归档",
-  Reopen: "重新打开",
-  Claim: "领取",
-  "Take the task, so that nobody else works on it": "领取任务，避免他人重复处理",
-  Release: "放弃领取",
-  "Give the task back": "把任务放回待办",
-  Released: "已放弃领取",
-  Complete: "完成",
-  Edit: "编辑",
-  "Add note": "添加备注",
-  "Record progress or a finding without changing the description": "记录进展或发现，不改动描述",
-  "Note added": "已添加备注",
-  "Now open": "已重新打开",
-  "Now done": "已完成",
-  "Now canceled": "已取消",
   open: "待办",
   doing: "进行中",
   done: "已完成",
-  canceled: "已取消",
   active: "进行中",
-  archived: "已归档",
-  Agent: "Agent",
-  Device: "设备",
-  Date: "日期",
-  Updated: "更新于",
-  Model: "模型",
 
   // Events
   "Two devices changed the same content. Both versions were kept.":

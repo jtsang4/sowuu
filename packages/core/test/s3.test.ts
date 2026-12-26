@@ -79,7 +79,7 @@ async function bucket() {
   await once(http, "listening");
   const { port } = http.address() as AddressInfo;
   const url = `http://${host}:${port}/bucket/`;
-  if (!process.env.SOWUU_TEST_MINIO) {
+  if (!process.env.SOWUU_TEST_S3) {
     onTestFinished(() => void http.close());
     return {
       url,
@@ -96,27 +96,19 @@ async function bucket() {
     "-p",
     `${host}:${port}:9000`,
     "-e",
-    `MINIO_ROOT_USER=${access}`,
+    `RUSTFS_ACCESS_KEY=${access}`,
     "-e",
-    `MINIO_ROOT_PASSWORD=${secret}`,
-    "quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z",
-    "server",
-    "/data",
+    `RUSTFS_SECRET_KEY=${secret}`,
+    "rustfs/rustfs:1.1.0",
   );
   onTestFinished(() => void docker("rm", "-fv", id));
   const ready = () =>
-    vi.waitFor(
-      async () => expect((await fetch(`http://${host}:${port}/minio/health/ready`)).ok).toBe(true),
-      { timeout: 15_000 },
-    );
+    vi.waitFor(async () => expect((await fetch(`http://${host}:${port}/health`)).ok).toBe(true), {
+      timeout: 15_000,
+    });
   await ready();
-  docker(
-    "exec",
-    id,
-    "sh",
-    "-ec",
-    'mc alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; mc mb local/bucket',
-  );
+  const signature = ["--aws-sigv4", `aws:amz:${region}:s3`, "--user", `${access}:${secret}`];
+  execFileSync("curl", ["-fsS", "-X", "PUT", ...signature, url.replace(/\/$/, "")]);
   return {
     url,
     outage: async (down: boolean) => {

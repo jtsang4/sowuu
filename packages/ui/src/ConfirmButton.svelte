@@ -3,7 +3,7 @@
   import Button from "./Button.svelte";
   import type { ButtonKind } from "./Button.svelte";
   import Dialog from "./Dialog.svelte";
-  import { t } from "./i18n.ts";
+  import { t } from "./i18n.svelte.ts";
 
   interface Props {
     label: string;

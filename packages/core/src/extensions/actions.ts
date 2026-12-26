@@ -93,7 +93,7 @@ export class Actions {
 
   async #run(
     type: TypeInfo & { extension: string },
-    { title }: ActionInfo,
+    { title, when = {} }: ActionInfo,
     action: string,
     path: string,
     input: Values,
@@ -102,13 +102,19 @@ export class Actions {
     this.#store.refresh(path);
     const resource = this.#store.read(path);
     if (!resource) throw new Error(`No resource at ${uriOf(path)}`);
+    for (const [field, values] of Object.entries(when)) {
+      const value = resource.meta[field];
+      if (value !== undefined && !values.includes(value)) {
+        throw new Error(`"${title}" is not possible while ${field} is ${String(value)}`);
+      }
+    }
     const process = this.#manager.get(type.extension)?.process;
     if (!process) throw new Error(`The extension for "${title}" is not running`);
     const call = { type: type.id, action, resource, input, actor };
     const result = await process.call("act", call);
     if (this.#store.row(path)?.head !== resource.revision) {
       // Someone edited it while the extension was thinking.
-      return this.#run(type, { title }, action, path, input, actor);
+      return this.#run(type, { title, when }, action, path, input, actor);
     }
     this.#apply(path, result, actor);
     return { uri: uriOf(path), message: result.message ?? null };

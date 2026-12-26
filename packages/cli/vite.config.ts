@@ -10,7 +10,7 @@ export default defineConfig({
       // Extension pages are compiled against it when they are opened.
       { from: "../ui/src", to: "dist", rename: "ui" },
       ...["agent-sessions", "todo"].flatMap((name) => [
-        { from: `../../extensions/${name}/package.json`, to: `dist/extensions/${name}` },
+        { from: `../../extensions/${name}/{package,zh}.json`, to: `dist/extensions/${name}` },
         { from: `../../extensions/${name}/src`, to: `dist/extensions/${name}` },
       ]),
     ],

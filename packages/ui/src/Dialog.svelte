@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { t } from "./i18n.ts";
+  import { t } from "./i18n.svelte.ts";
   import IconButton from "./IconButton.svelte";
 
   interface Props {

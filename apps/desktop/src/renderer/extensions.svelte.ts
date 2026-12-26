@@ -1,6 +1,7 @@
 import { toast } from "./toasts.svelte.ts";
 import type { Mount, PageProps, UiContext, UiHost, UiSetup, ViewerProps } from "@sowuu/sdk/ui";
-import { t } from "@sowuu/ui";
+import { addTranslations, t } from "@sowuu/ui";
+import { untrack } from "svelte";
 import { call, live, onResourceChange } from "./core.svelte.ts";
 import { navigation } from "./navigation.svelte.ts";
 
@@ -63,7 +64,16 @@ class ExtensionUi {
   follow(): void {
     const extensions = live("listExtensions");
     const wanted = $derived((extensions.data ?? []).filter((e) => e.hasUi));
+    const translated = new Set<string>();
     let turn = 0;
+    $effect.pre(() => {
+      for (const { id, build, translations } of extensions.data ?? []) {
+        const key = `${id}|${build}`;
+        if (translated.has(key)) continue;
+        translated.add(key);
+        untrack(() => addTranslations(translations));
+      }
+    });
     $effect(() => {
       const mine = ++turn;
       const before = this.#loaded;

@@ -1,26 +1,28 @@
 const chinese = navigator.language.toLowerCase().startsWith("zh");
-const dictionary: Record<string, string> = chinese
-  ? {
-      Add: "添加",
-      Cancel: "取消",
-      Close: "关闭",
-      Copied: "已复制",
-      Copy: "复制",
-      Active: "活跃",
-      Archived: "已归档",
-      Canceled: "已取消",
-      Done: "已完成",
-      "In progress": "进行中",
-      Open: "待办",
-      "Show the rest ({n} characters)": "显示其余 {n} 个字符",
-      Undo: "撤销",
-      "just now": "刚刚",
-    }
-  : {};
+let dictionary = $state.raw<Record<string, string>>(
+  chinese
+    ? {
+        Add: "添加",
+        Cancel: "取消",
+        Close: "关闭",
+        Copied: "已复制",
+        Copy: "复制",
+        Active: "活跃",
+        Archived: "已归档",
+        Canceled: "已取消",
+        Done: "已完成",
+        "In progress": "进行中",
+        Open: "待办",
+        "Show the rest ({n} characters)": "显示其余 {n} 个字符",
+        Undo: "撤销",
+        "just now": "刚刚",
+      }
+    : {},
+);
 
-/** English text is its own key. Later calls add to earlier ones, so extensions bring their own. */
-export function addTranslations(languages: { zh: Record<string, string> }): void {
-  if (chinese) Object.assign(dictionary, languages.zh);
+/** English text is its own key. What is there already stays, so an extension cannot rename the app. */
+export function addTranslations(languages: Record<string, Record<string, string>>): void {
+  if (chinese && languages.zh) dictionary = { ...languages.zh, ...dictionary };
 }
 
 /** Missing translations fall back to English. */

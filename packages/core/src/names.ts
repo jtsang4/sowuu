@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 export const URI_PREFIX = "sowuu://";
 export const INDEX = "index.md";
@@ -69,6 +69,13 @@ export function safeFileName(name: string): string {
     .replace(/[. ]+$/, "")
     .slice(0, 120);
   return cleaned === "" || RESERVED.test(cleaned) ? `_${cleaned}` : cleaned;
+}
+
+/** An ID for any text. The same text always gives the same one, and similar texts differ. */
+export function safeId(text: string): string {
+  if (SEGMENT.test(text) && !RESERVED.test(text) && text !== CONFLICTS) return text;
+  const hash = createHash("sha256").update(text).digest("hex").slice(0, 10);
+  return `${slug(text)}-${hash}`;
 }
 
 export function slug(text: string, fallback = "x"): string {

@@ -6,6 +6,7 @@ import type {
   SourceDefinition,
   TypeDefinition,
 } from "@sowuu/sdk";
+import { safeFileName, safeId } from "../names.ts";
 import { Peer } from "./protocol.ts";
 import type { Contributions, HostApi, Message, WorkerApi, WorkerInit } from "./protocol.ts";
 
@@ -70,6 +71,8 @@ async function start({ bundle, device }: WorkerInit): Promise<Contributions> {
   const context: ExtensionContext = {
     device,
     log: (message) => void host("log", String(message)),
+    safeId,
+    safeFileName,
     secrets: { get: (name) => host("secret", name) },
     resources: {
       list: (prefix) => host("list", prefix),

@@ -11,7 +11,7 @@ import { VERSION } from "../version.ts";
 import { buildBackend, buildUi } from "./build.ts";
 import { Installer } from "./installer.ts";
 import type { Lock, Staged } from "./installer.ts";
-import { readPackage } from "./manifest.ts";
+import { readPackage, readTranslations } from "./manifest.ts";
 import type { ExtensionPackage } from "./manifest.ts";
 import { ExtensionProcess } from "./process.ts";
 import type { Contributions, HostApi } from "./protocol.ts";
@@ -62,6 +62,7 @@ export interface ExtensionInfo {
   owns: string[];
   permissions: NonNullable<ExtensionManifest["permissions"]>;
   hasUi: boolean;
+  translations: Record<string, Record<string, string>>;
   /** Device that runs the processors, or null when each device runs its own. */
   processorsOn: string | null;
   hasProcessors: boolean;
@@ -106,7 +107,13 @@ interface Wanted {
   locate(): Promise<string>;
 }
 
-type Entry = { wanted: Wanted; package?: ExtensionPackage; dir?: string; build?: string } & (
+type Entry = {
+  wanted: Wanted;
+  package?: ExtensionPackage;
+  dir?: string;
+  build?: string;
+  translations?: ExtensionInfo["translations"];
+} & (
   | { state: "starting" | "disabled" }
   | { state: "failed"; error: string }
   | { state: "running"; running: Running }
@@ -162,6 +169,7 @@ export class ExtensionManager {
         owns: manifest?.owns ?? [],
         permissions: manifest?.permissions ?? {},
         hasUi: state === "running" && manifest?.ui !== undefined,
+        translations: entry.translations ?? {},
         processorsOn: wanted.processorsOn,
         hasProcessors: state === "running" && entry.running.contributions.processors.length > 0,
         build: entry.build ?? "",
@@ -455,14 +463,18 @@ export class ExtensionManager {
     try {
       const dir = await wanted.locate();
       const found = readPackage(dir);
+      const translations = readTranslations(dir, found.manifest);
       if (!wanted.enabled) {
-        this.#entries.set(id, { wanted, state: "disabled", package: found, dir });
+        this.#entries.set(id, { wanted, state: "disabled", package: found, dir, translations });
         return;
       }
-      entry = { ...entry, package: found, dir };
+      entry = { ...entry, package: found, dir, translations };
       this.#checkOwnership(id, found.manifest);
       // From here on what it owns is taken, also for those that start at the same time.
       this.#entries.set(id, entry);
+      // Others were compiled when they were installed. This one changes while its author works on it.
+      const { ui } = found.manifest;
+      if (wanted.origin === "local" && ui) await buildUi(dir, ui);
       const running = await this.#launch(found, dir);
       const build = sha256(`${wanted.key}|${Date.now()}`).slice(0, 12);
       this.#entries.set(id, { ...entry, state: "running", running, build });
@@ -500,8 +512,14 @@ export class ExtensionManager {
   #onExit(id: string, running: Running, started: number): void {
     const entry = this.#entries.get(id);
     if (this.#stopped || entry?.state !== "running" || entry.running !== running) return;
-    const { wanted, dir } = entry;
-    const failed = { wanted, dir, package: running.package, state: "failed" as const };
+    const { wanted, dir, translations } = entry;
+    const failed = {
+      wanted,
+      dir,
+      translations,
+      package: running.package,
+      state: "failed" as const,
+    };
     this.#entries.set(id, { ...failed, error: "It stopped unexpectedly. See the log." });
     this.#options.onChange();
     // Once is bad luck. Stopping again right away is a bug that a restart does not fix.

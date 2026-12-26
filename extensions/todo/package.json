@@ -18,6 +18,9 @@
     "api": 1,
     "backend": "src/backend.ts",
     "ui": "src/ui.ts",
+    "translations": {
+      "zh": "zh.json"
+    },
     "owns": [
       "todo",
       "project"

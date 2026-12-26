@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { CHUNK } from "../src/blobs.ts";
+import { isResourcePath, safeId } from "../src/names.ts";
 import { copyName } from "../src/store.ts";
 import { openStore, read, tempDir, write } from "./helpers.ts";
 
@@ -147,4 +148,18 @@ test("pruning imports protects pending writes, the last server copy and an uncon
     expect(store.revision(revision.id)).toEqual(revision);
     expect(store.blobs.read(revision.files[0]!)).not.toBeNull();
   }
+});
+
+test("any text becomes an ID that is valid, stable and its own", () => {
+  const texts = [
+    "abc-1",
+    "ABC-1",
+    "https://example.com/a?b=1",
+    "https://example.com/a?b=2",
+    "会议",
+  ];
+  const ids = [...texts, "con", "conflicts", "a".repeat(300)].map(safeId);
+  expect(ids[0]).toBe("abc-1");
+  expect(new Set(ids).size).toBe(8);
+  for (const id of ids) expect(isResourcePath(`personal/x/${id}`)).toBe(true);
 });

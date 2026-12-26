@@ -111,7 +111,7 @@ export interface ActionDefinition {
   title: string;
   description?: string;
   input?: Fields;
-  /** Offered only while the frontmatter has one of these values, for example `{ status: ["open"] }`. */
+  /** Possible only while the frontmatter has one of these values, for example `{ status: ["open"] }`. */
   when?: Record<string, readonly Json[]>;
   /** The server decides between devices that act at the same time, as when claiming a task. */
   exclusive?: boolean;
@@ -158,6 +158,13 @@ export interface ExtensionContext {
   /** This device. `slug` is safe to use inside resource paths. */
   device: { id: string; name: string; slug: string };
   log(message: string): void;
+  /**
+   * Turns any text, such as an upstream ID or a URL, into an ID for a resource. The same text always
+   * gives the same ID, and different texts give different ones.
+   */
+  safeId(text: string): string;
+  /** Turns an upstream file name into one that every system accepts. */
+  safeFileName(name: string): string;
   /** Credentials stay on this device and are never synced. */
   secrets: { get(name: string): Promise<string | undefined> };
   resources: {
@@ -184,7 +191,12 @@ export interface ExtensionManifest {
   api: 1;
   backend?: string;
   ui?: string;
-  /** Resource path prefixes only this extension may write. */
+  /**
+   * Resource path prefixes of this extension. No other extension writes there. People and agents only
+   * create resources there when one of its types has `create`.
+   */
   owns: string[];
+  /** A JSON file per language, such as `{ "zh": "zh.json" }`. Its keys are the English texts. */
+  translations?: Record<string, string>;
   permissions?: { network?: string[]; secrets?: string[]; files?: string[] };
 }

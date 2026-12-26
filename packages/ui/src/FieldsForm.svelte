@@ -3,7 +3,7 @@
   import type { Field, Fields, Json, Values } from "@sowuu/sdk";
   import { untrack } from "svelte";
   import Button from "./Button.svelte";
-  import { t } from "./i18n.ts";
+  import { t } from "./i18n.svelte.ts";
   import Labeled from "./Labeled.svelte";
   import Switch from "./Switch.svelte";
 
