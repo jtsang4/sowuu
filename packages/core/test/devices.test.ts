@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, onTestFinished, test } from "vite-plus/test";
-import { call, serve, socketPath } from "../src/ipc.ts";
+import { call, serve, socketPath, subscribe } from "../src/ipc.ts";
 import { eventually, files, openStore, startCore, startServer, tempDir } from "./helpers.ts";
 
 const NOTE = "sowuu://personal/note/one";
@@ -107,7 +107,13 @@ test.runIf(process.platform !== "win32")(
     // Someone else could have made it.
     fs.chmodSync(place, 0o777);
     await expect(call(core.home, "status")).rejects.toThrow("not running");
+    await subscribe(core.home, () => expect.unreachable());
     await stop();
     await expect(serve(core, () => {})).rejects.toThrow("Another user");
+
+    // The system can clean the directory for temporary files.
+    fs.rmSync(place, { recursive: true });
+    await expect(call(core.home, "status")).rejects.toThrow("not running");
+    await subscribe(core.home, () => expect.unreachable());
   },
 );

@@ -26,13 +26,11 @@ function isPrivate(dir: string): boolean {
   return stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o077) === 0;
 }
 
-/** The socket to connect to. Nobody runs behind one that another user made. */
-function trustedSocket(home: string): string {
+/** The socket to connect to. There is none if its directory is missing or another user made it. */
+function trustedSocket(home: string): string | undefined {
   const path = socketPath(home);
-  if (process.platform === "win32" || dirname(path) === home || isPrivate(dirname(path))) {
-    return path;
-  }
-  throw new NotRunningError();
+  const isSafe = process.platform === "win32" || dirname(path) === home || isPrivate(dirname(path));
+  return isSafe ? path : undefined;
 }
 
 /** Methods of the core that other processes may call. */
@@ -165,11 +163,13 @@ export function isRemoteMethod(name: string): boolean {
 }
 
 export function call(home: string, method: string, params?: unknown): Promise<unknown> {
+  const path = trustedSocket(home);
+  if (!path) return Promise.reject(new NotRunningError());
   return new Promise((resolve, rejectWith) => {
     const reject = (error: NodeJS.ErrnoException) =>
       rejectWith(GONE.has(error.code ?? "") ? new NotRunningError() : error);
     const request = http.request(
-      { socketPath: trustedSocket(home), path: `/${method}`, method: "POST" },
+      { socketPath: path, path: `/${method}`, method: "POST" },
       (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -192,22 +192,21 @@ export function createClient(home: string): Client {
   return client as unknown as Client;
 }
 
-/** Calls back for every event until the connection closes. */
+/** Calls back for every event until the connection closes, or at once if there is nobody to reach. */
 export function subscribe(home: string, onEvent: (event: CoreEvent) => void): Promise<void> {
+  const path = trustedSocket(home);
+  if (!path) return Promise.resolve();
   return new Promise((resolve) => {
-    const request = http.request(
-      { socketPath: trustedSocket(home), path: "/events" },
-      (response) => {
-        let buffer = "";
-        response.setEncoding("utf8");
-        response.on("data", (text: string) => {
-          const lines = (buffer + text).split("\n");
-          buffer = lines.pop() as string;
-          for (const line of lines) onEvent(JSON.parse(line) as CoreEvent);
-        });
-        response.on("close", resolve);
-      },
-    );
+    const request = http.request({ socketPath: path, path: "/events" }, (response) => {
+      let buffer = "";
+      response.setEncoding("utf8");
+      response.on("data", (text: string) => {
+        const lines = (buffer + text).split("\n");
+        buffer = lines.pop() as string;
+        for (const line of lines) onEvent(JSON.parse(line) as CoreEvent);
+      });
+      response.on("close", resolve);
+    });
     request.on("error", () => resolve());
     request.end();
   });
