@@ -1,7 +1,11 @@
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
-  test: { include: ["{packages,extensions,apps}/**/test/**/*.test.ts"], testTimeout: 60_000, hookTimeout: 60_000 },
+  test: {
+    include: ["{packages,extensions,apps}/**/test/**/*.test.ts"],
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+  },
   fmt: { printWidth: 100, ignorePatterns: ["pnpm-lock.yaml"] },
   lint: { ignorePatterns: ["dist", "out"], options: { typeAware: true } },
 });
