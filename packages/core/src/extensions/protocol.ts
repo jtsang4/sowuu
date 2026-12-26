@@ -1,0 +1,147 @@
+import type {
+  ActionDefinition,
+  ActionResult,
+  Changes,
+  Fields,
+  Json,
+  ProcessorDefinition,
+  ProcessorOutput,
+  Resource,
+  ResourceContent,
+  ResourceSummary,
+  SourceDefinition,
+  TypeDefinition,
+  Values,
+} from "@sowuu/sdk";
+
+/** What an extension registered, without its functions. */
+export interface SourceInfo extends Omit<SourceDefinition, "changes" | "fetch" | "watch"> {
+  watches: boolean;
+}
+export type ActionInfo = Omit<ActionDefinition, "run">;
+export interface TypeInfo extends Omit<TypeDefinition, "create" | "actions"> {
+  create: { input: Fields } | null;
+  actions: Record<string, ActionInfo>;
+}
+export type ProcessorInfo = Omit<ProcessorDefinition, "run">;
+
+export interface Contributions {
+  sources: SourceInfo[];
+  types: TypeInfo[];
+  processors: ProcessorInfo[];
+}
+
+export interface WorkerInit {
+  bundle: string;
+  device: { id: string; name: string; slug: string };
+}
+
+/** Calls from Sowuu to the extension's process. */
+export interface WorkerApi {
+  start(init: WorkerInit): Contributions;
+  changes(call: { source: string; params: Values; cursor: Json | undefined }): Changes;
+  fetch(call: {
+    source: string;
+    params: Values;
+    id: string;
+    version: string;
+  }): ResourceContent | null;
+  /** Runs until cancelled. */
+  watch(call: { source: string; params: Values; token: string }): void;
+  create(call: { type: string; input: Values; actor: string }): ResourceContent;
+  act(call: {
+    type: string;
+    action: string;
+    resource: Resource;
+    input: Values;
+    actor: string;
+  }): ActionResult;
+  process(call: { processor: string; changed: ResourceSummary[] }): ProcessorOutput[];
+}
+
+/** Calls from the extension's process to Sowuu. */
+export interface HostApi {
+  log(message: string): void;
+  notify(token: string): void;
+  secret(name: string): string | undefined;
+  list(prefix: string): ResourceSummary[];
+  read(uri: string): Resource | null;
+  search(call: { query: string; limit?: number }): ResourceSummary[];
+}
+
+export type Message =
+  | { type: "call"; id: number; method: string; params: unknown }
+  | { type: "result"; id: number; value: unknown }
+  | { type: "error"; id: number; message: string }
+  | { type: "cancel"; id: number };
+
+/** The same small call protocol in both directions, over Node's channel between processes. */
+export class Peer {
+  readonly #send: (message: Message) => void;
+  readonly #handle: (method: string, params: unknown, signal: AbortSignal) => unknown;
+  readonly #waiting = new Map<
+    number,
+    { resolve: (v: unknown) => void; reject: (e: Error) => void }
+  >();
+  readonly #running = new Map<number, AbortController>();
+  #next = 0;
+
+  constructor(
+    send: (message: Message) => void,
+    handle: (method: string, params: unknown, signal: AbortSignal) => unknown,
+  ) {
+    this.#send = send;
+    this.#handle = handle;
+  }
+
+  call(method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
+    const id = this.#next++;
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        this.#waiting.delete(id);
+        this.#send({ type: "cancel", id });
+        reject(signal?.reason as Error);
+      };
+      if (signal?.aborted) return reject(signal.reason as Error);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const settle =
+        <T>(done: (value: T) => void) =>
+        (value: T) => {
+          signal?.removeEventListener("abort", onAbort);
+          done(value);
+        };
+      this.#waiting.set(id, { resolve: settle(resolve), reject: settle(reject) });
+      this.#send({ type: "call", id, method, params });
+    });
+  }
+
+  async receive(message: Message): Promise<void> {
+    if (message.type === "cancel") {
+      this.#running.get(message.id)?.abort();
+    } else if (message.type === "call") {
+      const { id, method, params } = message;
+      const controller = new AbortController();
+      this.#running.set(id, controller);
+      try {
+        const value = await this.#handle(method, params, controller.signal);
+        if (!controller.signal.aborted) this.#send({ type: "result", id, value });
+      } catch (error) {
+        const text = error instanceof Error ? error.message : String(error);
+        if (!controller.signal.aborted) this.#send({ type: "error", id, message: text });
+      } finally {
+        this.#running.delete(id);
+      }
+    } else {
+      const waiting = this.#waiting.get(message.id);
+      this.#waiting.delete(message.id);
+      if (message.type === "result") waiting?.resolve(message.value);
+      else waiting?.reject(new Error(message.message));
+    }
+  }
+
+  close(reason: Error): void {
+    for (const { reject } of this.#waiting.values()) reject(reason);
+    this.#waiting.clear();
+    for (const controller of this.#running.values()) controller.abort();
+  }
+}

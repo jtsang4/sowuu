@@ -1,0 +1,27 @@
+{
+  "name": "agent-sessions",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@sowuu/sdk": "workspace:*"
+  },
+  "sowuu": {
+    "title": "Agent sessions",
+    "description": "Keeps the conversations you have with Claude Code and Codex on each of your devices.",
+    "api": 1,
+    "backend": "src/backend.ts",
+    "owns": [
+      "agent-session"
+    ],
+    "permissions": {
+      "files": [
+        "~/.claude/projects",
+        "~/.codex/sessions"
+      ]
+    }
+  }
+}

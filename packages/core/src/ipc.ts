@@ -43,6 +43,25 @@ const METHODS = [
   "devices",
   "revoke",
   "disconnect",
+  "listExtensions",
+  "inspectExtension",
+  "cancelExtension",
+  "installExtension",
+  "findExtensionUpdate",
+  "enableExtension",
+  "removeExtension",
+  "reloadExtension",
+  "extensionUi",
+  "setSecret",
+  "listSecrets",
+  "sources",
+  "listSubscriptions",
+  "subscribe",
+  "updateSubscription",
+  "unsubscribe",
+  "runSubscription",
+  "types",
+  "act",
 ] as const satisfies readonly (keyof Core)[];
 
 type Method = (typeof METHODS)[number];
@@ -114,7 +133,9 @@ export class NotRunningError extends Error {
 }
 
 export function call(home: string, method: string, params?: unknown): Promise<unknown> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve, rejectWith) => {
+    const reject = (error: NodeJS.ErrnoException) =>
+      rejectWith(GONE.has(error.code ?? "") ? new NotRunningError() : error);
     const request = http.request(
       { socketPath: socketPath(home), path: `/${method}`, method: "POST" },
       (response) => {
@@ -128,9 +149,7 @@ export function call(home: string, method: string, params?: unknown): Promise<un
         });
       },
     );
-    request.on("error", (error: NodeJS.ErrnoException) => {
-      reject(GONE.has(error.code ?? "") ? new NotRunningError() : error);
-    });
+    request.on("error", reject);
     request.end(params === undefined ? "" : JSON.stringify(params));
   });
 }

@@ -5,7 +5,11 @@ const { version } = JSON.parse(readFileSync(new URL("package.json", import.meta.
 
 export default defineConfig({
   pack: {
-    entry: ["src/main.ts"],
+    entry: { main: "src/main.ts", worker: "../core/src/extensions/worker.ts" },
+    copy: ["agent-sessions", "todo"].flatMap((name) => [
+      { from: `../../extensions/${name}/package.json`, to: `dist/extensions/${name}` },
+      { from: `../../extensions/${name}/src`, to: `dist/extensions/${name}` },
+    ]),
     format: "esm",
     platform: "node",
     target: "node24",

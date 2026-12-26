@@ -1,0 +1,70 @@
+/** A conversation as readable Markdown. */
+export interface Session {
+  title: string;
+  started: string | null;
+  updated: string | null;
+  directory: string | null;
+  model: string | null;
+  turns: number;
+  text: string;
+}
+
+const MAX_TOOL_INPUT = 300;
+
+/** Collects what people search for later: both sides' words, and one line per tool call. */
+export class Transcript {
+  title: string | null = null;
+  directory: string | null = null;
+  model: string | null = null;
+  #firstPrompt: string | null = null;
+  #started: string | null = null;
+  #updated: string | null = null;
+  #turns = 0;
+  #speaker: string | null = null;
+  readonly #parts: string[] = [];
+
+  at(timestamp: unknown): void {
+    if (typeof timestamp !== "string") return;
+    this.#started ??= timestamp;
+    this.#updated = timestamp;
+  }
+
+  say(speaker: "User" | "Assistant", text: string): void {
+    const clean = text.trim();
+    if (!clean) return;
+    this.#turns++;
+    if (speaker === "User") this.#firstPrompt ??= clean;
+    if (this.#speaker !== speaker) this.#parts.push(`## ${speaker}`);
+    this.#speaker = speaker;
+    this.#parts.push(clean);
+  }
+
+  tool(name: string, input: unknown): void {
+    const text = typeof input === "string" ? input : JSON.stringify(input ?? "");
+    const line = text.replace(/\s+/g, " ").trim();
+    const short = line.length > MAX_TOOL_INPUT ? `${line.slice(0, MAX_TOOL_INPUT)}…` : line;
+    if (this.#speaker !== "Assistant") this.#parts.push("## Assistant");
+    this.#speaker = "Assistant";
+    this.#parts.push(`> ${name}: ${short}`);
+  }
+
+  finish(): Session {
+    const title = (this.title ?? this.#firstPrompt ?? "Untitled session")
+      .replace(/\s+/g, " ")
+      .trim();
+    return {
+      title: title.length > 100 ? `${title.slice(0, 99)}…` : title,
+      started: this.#started,
+      updated: this.#updated,
+      directory: this.directory,
+      model: this.model,
+      turns: this.#turns,
+      text: this.#parts.join("\n\n"),
+    };
+  }
+}
+
+export type Json = Record<string, unknown>;
+
+export const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);

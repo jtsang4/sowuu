@@ -33,3 +33,25 @@ Agents work with the files in `~/Context` directly. Those that cannot reach the 
 ```sh
 claude mcp add --scope user sowuu -- sowuu mcp
 ```
+
+## Extensions
+
+Everything that brings content in, or gives it behaviour, is an extension. Two come with Sowuu:
+conversations with coding agents, and projects with tasks.
+
+```sh
+sowuu sub sources                           # what can be pulled
+sowuu sub add agent-sessions/codex          # on all your devices, each its own sessions
+sowuu act todo create title="Fix the login"
+sowuu act sowuu://personal/todo/k3f9x2 claim
+```
+
+Install more from npm (with the registries and tokens in your `.npmrc`), from Git, or from a directory:
+
+```sh
+sowuu ext add @me/sowuu-crm
+sowuu ext add "git:git@github.com:me/extensions.git:packages/telegram#v0.3.0"
+sowuu ext add ./my-extension
+```
+
+An extension runs with your user's rights on each of your devices. Install only what you trust.

@@ -1,0 +1,23 @@
+{
+  "name": "todo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@sowuu/sdk": "workspace:*",
+    "@types/react": "19.3.4"
+  },
+  "sowuu": {
+    "title": "Projects and tasks",
+    "description": "Tasks that you and your agents share. Two agents cannot claim the same one.",
+    "api": 1,
+    "backend": "src/backend.ts",
+    "owns": [
+      "todo",
+      "project"
+    ]
+  }
+}

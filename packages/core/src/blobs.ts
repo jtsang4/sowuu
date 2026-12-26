@@ -108,6 +108,12 @@ export class Blobs {
 
   /** Throws when a piece is missing, and leaves no partial file behind. */
   exportFile(entry: FileEntry, temp: string): void {
+    const [first, ...rest] = chunksOf(entry) as [string, ...string[]];
+    if (rest.length === 0 && this.get(first)) {
+      // On file systems that can, the copy shares its disk space with the stored piece.
+      fs.copyFileSync(this.#path(first), temp, fs.constants.COPYFILE_FICLONE);
+      return;
+    }
     const fd = fs.openSync(temp, "w");
     try {
       for (const hash of chunksOf(entry)) {

@@ -18,6 +18,21 @@ importers:
         specifier: 1.12.0
         version: 1.12.0(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/ui@5.1.2(vitest@5.1.2))(esbuild@0.28.2)(typescript@7.1.2)(yaml@2.9.1)
 
+  extensions/agent-sessions:
+    devDependencies:
+      '@sowuu/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+
+  extensions/todo:
+    devDependencies:
+      '@sowuu/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+
   packages/cli:
     dependencies:
       esbuild:
@@ -33,6 +48,9 @@ importers:
       '@sowuu/core':
         specifier: workspace:*
         version: link:../core
+      '@sowuu/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@sowuu/server':
         specifier: workspace:*
         version: link:../server

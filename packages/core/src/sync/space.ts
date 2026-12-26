@@ -221,6 +221,13 @@ export class SpaceSync {
     });
   }
 
+  /** Sends one change without merging. When another device was first, takes the change back. */
+  async sendFirst(path: string): Promise<boolean> {
+    if (await this.#send(path)) return true;
+    this.#store.undoUnsent(path);
+    return false;
+  }
+
   // Receiving
 
   async #pull(): Promise<void> {

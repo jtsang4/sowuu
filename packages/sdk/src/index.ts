@@ -136,8 +136,6 @@ export interface ProcessorDefinition {
   title: string;
   /** Resource path prefixes whose changes trigger a run. */
   watches: readonly string[];
-  /** Also run every N seconds. */
-  interval?: number;
   run(call: { changed: ResourceSummary[]; signal: AbortSignal }): Promise<ProcessorOutput[]>;
 }
 

@@ -7,6 +7,10 @@ import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
 import type { Revision } from "./model.ts";
 import { INDEX, isWithin, pathOf, uriOf } from "./names.ts";
+import { Actions } from "./extensions/actions.ts";
+import { ExtensionManager } from "./extensions/manager.ts";
+import type { HostApi } from "./extensions/protocol.ts";
+import { Subscriptions } from "./extensions/subscriptions.ts";
 import { copyName, Store } from "./store.ts";
 import type { DiskPolicy, Notice } from "./store.ts";
 import { parseInvite, recoverySecret } from "./sync/crypto.ts";
@@ -34,6 +38,13 @@ export interface RevisionSummary {
   available: boolean;
 }
 
+export interface CoreOptions {
+  /** Where the extensions that come with Sowuu are. */
+  builtinDir?: string;
+  /** Environment for npm and Git. The desktop app passes that of a login shell. */
+  env?: () => NodeJS.ProcessEnv;
+}
+
 const SPACE_SECRET = "space:";
 
 export class NotSetUpError extends Error {
@@ -49,13 +60,16 @@ export class Core {
   readonly home: string;
   readonly store: Store;
   readonly secrets: Secrets;
+  readonly extensions: ExtensionManager;
+  readonly subscriptions: Subscriptions;
+  readonly actions: Actions;
   readonly events = new EventEmitter<CoreEvents>();
   readonly #lock: DatabaseSync;
   readonly #watcher: Watcher;
   readonly #spaces = new Map<string, SyncRunner>();
   #config: Config;
 
-  constructor(home: string) {
+  constructor(home: string, options: CoreOptions = {}) {
     const config = readConfig(home);
     if (!config) throw new NotSetUpError();
     this.home = home;
@@ -67,10 +81,30 @@ export class Core {
       home,
       device: config.device,
       policy: config.policy,
+      isReserved: (path) => this.#isReserved(path),
     });
+    this.extensions = new ExtensionManager({
+      store: this.store,
+      dir: join(home, "extensions"),
+      host: (extension) => this.#hostFor(extension),
+      onChange: () => {
+        this.subscriptions.reconcile();
+        this.events.emit("status");
+      },
+      ...options,
+    });
+    this.subscriptions = new Subscriptions(this.store, this.extensions, () =>
+      this.events.emit("status"),
+    );
+    this.actions = new Actions(this.store, this.extensions, (path, change) =>
+      this.#exclusively(path, change),
+    );
     this.#watcher = new Watcher(this.store);
     this.store.events.on("change", (paths) => {
       this.events.emit("change", paths.map(uriOf));
+      if (paths.some((p) => this.extensions.ownsSetting(p))) void this.extensions.reconcile();
+      else if (paths.some((p) => this.subscriptions.ownsSetting(p))) this.subscriptions.reconcile();
+      this.actions.onChange(paths);
       for (const runner of this.#spaces.values()) {
         if (runner.status().unsent > 0) runner.kick();
       }
@@ -79,6 +113,7 @@ export class Core {
   }
 
   async start(): Promise<void> {
+    void this.extensions.reconcile();
     await this.#watcher.start();
     for (const name of this.secrets.names(SPACE_SECRET)) {
       const secret = this.secrets.get(SPACE_SECRET + name) as string;
@@ -87,10 +122,55 @@ export class Core {
   }
 
   async stop(): Promise<void> {
+    this.actions.stop();
+    await this.subscriptions.stop();
+    await this.extensions.stop();
     await this.#watcher.stop();
     await Promise.all([...this.#spaces.values()].map((runner) => runner.stop()));
     this.store.close();
     this.#lock.close();
+  }
+
+  /** Places that only a source or a processor may fill. */
+  #isReserved(path: string): boolean {
+    const bare = path.split("/").slice(1).join("/");
+    return this.extensions
+      .running()
+      .some((e) => e.contributions.sources.some((s) => isWithin(bare, s.writes)));
+  }
+
+  #hostFor(extension: string): HostApi {
+    return {
+      log: (message) => console.log(`${new Date().toISOString()} [${extension}] ${message}`),
+      notify: (token) => this.subscriptions.notify(token),
+      secret: (name) => this.secrets.get(`extension:${extension}:${name}`),
+      list: (prefix) => this.store.list(prefix),
+      read: (uri) => this.store.read(uri),
+      search: ({ query, limit }) => this.store.search(query, { limit }),
+    };
+  }
+
+  async #exclusively<T>(path: string, change: () => Promise<T>) {
+    const runner = this.#runnerFor(path);
+    if (!runner) return { value: await change(), result: "accepted" as const };
+    return runner.exclusively(async () => {
+      try {
+        await runner.space.sync();
+      } catch {
+        return { value: await change(), result: "offline" as const };
+      }
+      const value = await change();
+      try {
+        const first = await runner.space.sendFirst(path);
+        return { value, result: first ? ("accepted" as const) : ("behind" as const) };
+      } catch {
+        return { value, result: "offline" as const };
+      }
+    });
+  }
+
+  #runnerFor(path: string): SyncRunner | undefined {
+    return [...this.#spaces.values()].find((r) => isWithin(path, r.space.membership.name));
   }
 
   // Overview
@@ -216,8 +296,7 @@ export class Core {
     const head = this.store.head(path);
     if (!head) throw new Error("No such resource");
     this.store.pin(path);
-    const runner = [...this.#spaces.values()].find((r) => isWithin(path, r.space.membership.name));
-    await runner?.space.fetchContent(head);
+    await this.#runnerFor(path)?.space.fetchContent(head);
     this.store.refresh(path);
   }
 
@@ -230,6 +309,72 @@ export class Core {
   restoreMissing(): void {
     this.store.restoreMissing();
     this.events.emit("status");
+  }
+
+  // Extensions
+
+  listExtensions() {
+    return this.extensions.list();
+  }
+  inspectExtension({ source }: { source: string }) {
+    return this.extensions.inspect(source);
+  }
+  cancelExtension({ token }: { token: string }): void {
+    this.extensions.cancel(token);
+  }
+  installExtension({ token }: { token: string }) {
+    return this.extensions.install(token);
+  }
+  findExtensionUpdate({ id }: { id: string }) {
+    return this.extensions.findUpdate(id);
+  }
+  enableExtension({ id, enabled }: { id: string; enabled: boolean }) {
+    return this.extensions.setEnabled(id, enabled);
+  }
+  removeExtension({ id }: { id: string }) {
+    return this.extensions.remove(id);
+  }
+  reloadExtension({ id }: { id: string }) {
+    return this.extensions.reload(id);
+  }
+  extensionUi({ id }: { id: string }) {
+    return this.extensions.ui(id);
+  }
+
+  /** Stores a credential for an extension on this device only. `null` removes it. */
+  async setSecret(request: { extension: string; name: string; value: string | null }) {
+    const { extension, name, value } = request;
+    this.secrets.set(`extension:${extension}:${name}`, value);
+    await this.extensions.reload(extension);
+  }
+  listSecrets({ extension }: { extension: string }): string[] {
+    return this.secrets.names(`extension:${extension}:`);
+  }
+
+  sources() {
+    return this.subscriptions.sources();
+  }
+  listSubscriptions() {
+    return this.subscriptions.list();
+  }
+  subscribe(request: Parameters<Subscriptions["add"]>[0]) {
+    return this.subscriptions.add(request);
+  }
+  updateSubscription({ id, ...change }: { id: string } & Parameters<Subscriptions["update"]>[1]) {
+    this.subscriptions.update(id, change);
+  }
+  unsubscribe({ id }: { id: string }): void {
+    this.subscriptions.remove(id);
+  }
+  runSubscription({ id }: { id: string }) {
+    return this.subscriptions.run(id);
+  }
+
+  types() {
+    return this.actions.types();
+  }
+  act(request: Parameters<Actions["act"]>[0]) {
+    return this.actions.act(request);
   }
 
   // This device

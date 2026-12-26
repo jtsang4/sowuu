@@ -1,3 +1,4 @@
+import type { Fields } from "@sowuu/sdk";
 import type { Client } from "@sowuu/core/ipc";
 import { INDEX, VERSION } from "@sowuu/core";
 import { McpServer } from "@modelcontextprotocol/server";
@@ -7,6 +8,28 @@ import { z } from "zod";
 const MAX_TEXT = 60_000;
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
+
+/** One line per action: `todo claim`, `todo create title*, project`. A star marks required input. */
+export function describeTypes(types: Awaited<ReturnType<Client["types"]>>): string {
+  const inputs = (fields: Fields = {}) =>
+    Object.entries(fields)
+      .map(
+        ([name, f]) =>
+          `${name}${f.required ? "*" : ""}${f.options ? `=${f.options.join("|")}` : ""}`,
+      )
+      .join(", ");
+  return types
+    .flatMap((t) => [
+      ...(t.create ? [`${t.id} create  ${inputs(t.create.input)}`] : []),
+      ...Object.entries(t.actions).map(([name, a]) => {
+        return `${t.id} ${name}  ${inputs(a.input)}  ${a.description ?? a.title}`.replace(
+          / {3,}/,
+          "  ",
+        );
+      }),
+    ])
+    .join("\n");
+}
 
 /** Few, general tools. Extensions add types and actions, not tools. */
 export async function runMcp(client: Client): Promise<void> {
@@ -106,6 +129,28 @@ export async function runMcp(client: Client): Promise<void> {
     async ({ uri, content }) => {
       const saved = await client.write({ uri, files: { [INDEX]: content }, actor: actor() });
       return text(`Saved ${saved.uri}`);
+    },
+  );
+
+  server.registerTool(
+    "act",
+    {
+      description:
+        "Runs an action on a resource, such as claiming a task, or `create` on a type. Call without `action` to list types and their actions with inputs. Prefer this to editing status fields: it stops two agents from claiming the same task.",
+      inputSchema: z.object({
+        target: z
+          .string()
+          .optional()
+          .describe("Resource address, or a type such as `todo` for `create`"),
+        action: z.string().optional(),
+        input: z.record(z.string(), z.json()).optional(),
+      }),
+    },
+    async ({ target, action, input }) => {
+      if (!target || !action) return text(describeTypes(await client.types()));
+      const result = await client.act({ target, action, input, actor: actor() });
+      const warning = result.tentative ? " (offline: another device may have been first)" : "";
+      return text(`${result.message ?? "Done"}${warning}\n${result.uri}`);
     },
   );
 

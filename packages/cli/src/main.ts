@@ -1,12 +1,14 @@
 import { writeSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { createConfig, defaultHome, readConfig, VERSION } from "@sowuu/core";
+import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { Command } from "commander";
 import { runDaemon } from "./daemon.ts";
 import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
-import { runMcp } from "./mcp.ts";
+import { describeTypes, runMcp } from "./mcp.ts";
 import { runServer } from "./server.ts";
 import type { ServerFlags } from "./server.ts";
 import { installService, uninstallService } from "./service.ts";
@@ -45,6 +47,17 @@ function writeAll(text: string): void {
       if (code !== "EAGAIN") throw error;
     }
   }
+}
+
+/** `name=value` arguments. Values stay text; the core converts them to the declared type. */
+function pairs(args: string[]): Record<string, string> {
+  return Object.fromEntries(
+    args.map((arg) => {
+      const at = arg.indexOf("=");
+      if (at < 1) throw new Error(`Write input as name=value, not "${arg}"`);
+      return [arg.slice(0, at), arg.slice(at + 1)];
+    }),
+  );
 }
 
 const withClient =
@@ -237,6 +250,230 @@ program
   .description("Put back files that went missing while deletions were paused")
   .action(withClient(async (client) => client.restoreMissing()));
 
+// Actions and extensions
+
+program
+  .command("types")
+  .description("List what can be created and done, with inputs")
+  .action(
+    withClient(async (client) => {
+      const types = await client.types();
+      print(types, () => describeTypes(types));
+    }),
+  );
+
+program
+  .command("act <target> <action> [input...]")
+  .description("Run an action, such as `act sowuu://personal/todo/k3f9x2 claim`")
+  .addHelpText("after", "\nInput is given as name=value. `create` takes a type, such as `todo`.")
+  .action(
+    withClient(async (client, target: string, action: string, input: string[]) => {
+      const result = await client.act({ target, action, input: pairs(input), actor: actor() });
+      print(result, () =>
+        [
+          result.uri,
+          result.message ?? "",
+          result.tentative ? "Offline: another device may have been first." : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    }),
+  );
+
+const ext = program.command("ext").description("Manage extensions");
+ext
+  .command("ls")
+  .description("List extensions")
+  .action(
+    withClient(async (client) => {
+      const list = await client.listExtensions();
+      print(list, () =>
+        list
+          .map(
+            (e) =>
+              `${e.id}  ${e.version}  ${e.state}  ${e.source}${e.error ? `\n    ${e.error}` : ""}`,
+          )
+          .join("\n"),
+      );
+    }),
+  );
+
+async function installPlan(client: Client, plan: InstallPlan, yes?: boolean): Promise<void> {
+  const permissions = Object.entries(plan.permissions).map(([k, v]) => `  ${k}: ${v?.join(", ")}`);
+  const about = [
+    `${plan.title}  ${plan.name} ${plan.version}${plan.commit ? ` (${plan.commit.slice(0, 10)})` : ""}`,
+    plan.description,
+    plan.installed ? `Installed now: ${plan.installed}` : "",
+    `Writes to: ${plan.owns.join(", ") || "nothing"}`,
+    ...(permissions.length > 0 ? ["Says it uses:", ...permissions] : []),
+    "It runs with all of your user's rights, here and on your other devices. Install it only if you trust its author.",
+  ];
+  console.error(about.filter(Boolean).join("\n"));
+  if (!yes) {
+    const readline = createInterface({ input: process.stdin, output: process.stderr });
+    const answer = await readline.question("Install? [y/N] ");
+    readline.close();
+    if (!/^y(es)?$/i.test(answer.trim())) {
+      await client.cancelExtension({ token: plan.token });
+      return;
+    }
+  }
+  const installed = await client.installExtension({ token: plan.token });
+  if (installed.state === "failed") throw new Error(installed.error ?? "It did not start");
+  print(installed, () => `Installed ${installed.id} ${installed.version}`);
+}
+
+ext
+  .command("add <source>")
+  .description("Install from npm, Git or a directory")
+  .addHelpText(
+    "after",
+    `
+Sources:
+  @me/sowuu-crm@^1.2                                  npm, with the registries in your .npmrc
+  git:git@example.com:me/ext.git:packages/crm#v1.0    Git, optionally a directory and a version
+  ./my-extension                                      a directory, on this device only`,
+  )
+  .option("-y, --yes", "do not ask")
+  .action(
+    withClient(async (client, source: string, { yes }: { yes?: boolean }) => {
+      const absolute = /^\.{0,2}[\\/]/.test(source) ? resolve(source) : source;
+      await installPlan(client, await client.inspectExtension({ source: absolute }), yes);
+    }),
+  );
+ext
+  .command("update <id>")
+  .description("Install the newest version the source allows")
+  .option("-y, --yes", "do not ask")
+  .action(
+    withClient(async (client, id: string, { yes }: { yes?: boolean }) => {
+      const plan = await client.findExtensionUpdate({ id });
+      if (plan) await installPlan(client, plan, yes);
+      else print(null, () => "Already up to date");
+    }),
+  );
+ext
+  .command("rm <id>")
+  .description("Remove an extension. What it collected stays")
+  .action(withClient(async (client, id: string) => client.removeExtension({ id })));
+for (const [name, enabled] of [
+  ["enable", true],
+  ["disable", false],
+] as const) {
+  ext
+    .command(`${name} <id>`)
+    .description(`${enabled ? "Turn on" : "Turn off"} on all devices`)
+    .action(withClient(async (client, id: string) => client.enableExtension({ id, enabled })));
+}
+ext
+  .command("reload <id>")
+  .description("Compile and start again, for development")
+  .action(withClient(async (client, id: string) => client.reloadExtension({ id })));
+ext
+  .command("secret <id> <name>")
+  .description("Store a credential on this device. Reads the value from standard input")
+  .option("--remove")
+  .action(
+    withClient(async (client, extension: string, name: string, flags: { remove?: boolean }) => {
+      let value = "";
+      if (!flags.remove) for await (const chunk of process.stdin) value += String(chunk);
+      await client.setSecret({ extension, name, value: flags.remove ? null : value.trim() });
+    }),
+  );
+
+const sub = program.command("sub").description("Manage what is pulled from other services");
+sub
+  .command("sources")
+  .description("List what extensions can pull")
+  .action(
+    withClient(async (client) => {
+      const sources = await client.sources();
+      print(sources, () =>
+        sources
+          .map((s) => {
+            const names = Object.entries(s.params ?? {}).map(
+              ([n, f]) => `${n}${f.required ? "*" : ""}`,
+            );
+            return `${s.extension}/${s.id}  ${names.join(", ")}\n    ${s.description ?? s.title}`;
+          })
+          .join("\n"),
+      );
+    }),
+  );
+sub
+  .command("add <source> [params...]")
+  .description("Subscribe, for example `sub add agent-sessions/codex`")
+  .option("--every <seconds>", "how often to check")
+  .action(
+    withClient(async (client, name: string, params: string[], flags: { every?: string }) => {
+      const [extension = "", source = ""] = name.split("/");
+      const created = await client.subscribe({
+        extension,
+        source,
+        params: pairs(params),
+        interval: flags.every ? Number(flags.every) : undefined,
+      });
+      print(created, () => `Subscribed: ${created.id}`);
+    }),
+  );
+sub
+  .command("ls")
+  .description("List subscriptions")
+  .action(
+    withClient(async (client) => {
+      const list = await client.listSubscriptions();
+      print(list, () =>
+        list
+          .map((s) => {
+            const where = s.here ? "" : "  (another device)";
+            const when = s.state.lastRun ? `checked ${ago(s.state.lastRun)}` : "not checked yet";
+            const status = s.enabled ? (s.state.running ? "running" : when) : "paused";
+            const error = s.state.error ? `\n    ${s.state.error}` : "";
+            return `${s.id}  ${s.extension}/${s.source}  ${JSON.stringify(s.params)}  ${status}${where}${error}`;
+          })
+          .join("\n"),
+      );
+    }),
+  );
+sub
+  .command("run <id>")
+  .description("Check now")
+  .action(
+    withClient(async (client, id: string) => {
+      const state = await client.runSubscription({ id });
+      print(state, () => `${state.stored} stored so far`);
+    }),
+  );
+sub
+  .command("set <id>")
+  .description("Change a subscription")
+  .option("--every <seconds>")
+  .option("--pause")
+  .option("--resume")
+  .option("--here", "pull on this device from now on")
+  .action(
+    withClient(
+      async (
+        client,
+        id: string,
+        flags: { every?: string; pause?: boolean; resume?: boolean; here?: boolean },
+      ) => {
+        await client.updateSubscription({
+          id,
+          ...(flags.every && { interval: Number(flags.every) }),
+          ...(flags.pause && { enabled: false }),
+          ...(flags.resume && { enabled: true }),
+          ...(flags.here && { device: "here" as const }),
+        });
+      },
+    ),
+  );
+sub
+  .command("rm <id>")
+  .description("Unsubscribe. What was already pulled stays")
+  .action(withClient(async (client, id: string) => client.unsubscribe({ id })));
+
 // Sync
 
 program
@@ -407,9 +644,9 @@ setupOptions(service.command("install")).action(async (flags: SetupFlags) => {
 });
 service.command("uninstall").action(() => print(null, () => uninstallService(home)));
 
-const KEEPS_RUNNING = new Set(["mcp", "server", "run"]);
+const KEEPS_RUNNING = new Set(["sowuu mcp", "sowuu server", "daemon run"]);
 program.hook("postAction", (_, command) => {
-  if (!KEEPS_RUNNING.has(command.name())) process.exit(0);
+  if (!KEEPS_RUNNING.has(`${command.parent?.name()} ${command.name()}`)) process.exit(0);
 });
 
 program.parseAsync().catch((error: unknown) => {

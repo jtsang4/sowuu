@@ -72,6 +72,22 @@ export class SyncRunner {
     return this.#running;
   }
 
+  /** Runs work that must not overlap with a sync. */
+  async exclusively<T>(work: () => Promise<T>): Promise<T> {
+    while (this.#running) await this.#running.catch(() => {});
+    const result = work();
+    this.#running = result
+      .then(
+        () => {},
+        () => {},
+      )
+      .finally(() => {
+        this.#running = undefined;
+        this.kick();
+      });
+    return result;
+  }
+
   async #run(): Promise<void> {
     this.#set("syncing", this.#error);
     try {
