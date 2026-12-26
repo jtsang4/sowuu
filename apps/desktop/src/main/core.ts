@@ -20,6 +20,20 @@ export const COMMAND = app.isPackaged
 
 export const home = defaultHome();
 
+/**
+ * On Linux, Chromium leaves its files and sockets open in the programs it starts. The background
+ * process would hold the locks and the display connection of an app that is long closed.
+ */
+const CLOSE_INHERITED =
+  'for fd in /proc/self/fd/*; do fd=${fd##*/}; [ "$fd" -gt 2 ] && eval "exec $fd>&-"; done; exec "$@"';
+
+function commandLine(args: string[]): [string, string[]] {
+  const command = [process.execPath, CLI, ...args];
+  return process.platform === "linux"
+    ? ["bash", ["-c", CLOSE_INHERITED, "sowuu", ...command]]
+    : [process.execPath, command.slice(1)];
+}
+
 /** Keeps the background process running and passes its events on. It outlives the window and the app. */
 export class CoreConnection {
   state: AppState = { phase: "starting" };
@@ -84,7 +98,7 @@ export class CoreConnection {
     this.#env ??= loginShellEnv();
     const env = { ...(await this.#env), SOWUU_HOME: home, ELECTRON_RUN_AS_NODE: "1" };
     await new Promise<void>((resolve, reject) => {
-      execFile(process.execPath, [CLI, ...args], { env, timeout: 120_000 }, (error, _, stderr) => {
+      execFile(...commandLine(args), { env, timeout: 120_000 }, (error, _, stderr) => {
         if (error) reject(new Error(stderr.trim() || error.message));
         else resolve();
       });

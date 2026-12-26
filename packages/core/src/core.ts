@@ -6,7 +6,7 @@ import type { FileContent } from "@sowuu/sdk";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
 import type { Revision } from "./model.ts";
-import { INDEX, isWithin, pathOf, uriOf } from "./names.ts";
+import { INDEX, isSystemPath, isWithin, pathOf, uriOf } from "./names.ts";
 import { Actions } from "./extensions/actions.ts";
 import { ExtensionManager } from "./extensions/manager.ts";
 import type { HostApi } from "./extensions/protocol.ts";
@@ -53,6 +53,13 @@ export class NotSetUpError extends Error {
       "Sowuu is not set up on this device. Run `sowuu init`, or `sowuu join` with an invitation.",
     );
   }
+}
+
+/** The path of something that people and agents may change. Settings have methods of their own. */
+function contentPath(uri: string): string {
+  const path = pathOf(uri);
+  if (isSystemPath(path)) throw new Error("Extensions and settings cannot be changed as content.");
+  return path;
 }
 
 /** One device's complete Sowuu, without any user interface. */
@@ -262,7 +269,7 @@ export class Core {
   }
 
   restore({ uri, revision, actor }: { uri: string; revision: string; actor?: string }): void {
-    this.store.restore(pathOf(uri), revision, actor ?? null);
+    this.store.restore(contentPath(uri), revision, actor ?? null);
   }
 
   /** Creates or replaces files of a resource the user writes. Other files stay as they are. */
@@ -275,7 +282,7 @@ export class Core {
     files: Record<string, FileContent>;
     actor?: string;
   }) {
-    const path = pathOf(uri);
+    const path = contentPath(uri);
     const head = this.store.head(path);
     if (head && !head.deleted && head.kind !== "authored") {
       throw new Error(
@@ -288,7 +295,7 @@ export class Core {
   }
 
   remove({ uri, actor }: { uri: string; actor?: string }): void {
-    this.store.delete(pathOf(uri), actor ?? null);
+    this.store.delete(contentPath(uri), actor ?? null);
   }
 
   resolve(request: {
@@ -298,7 +305,7 @@ export class Core {
     actor?: string;
   }): void {
     const { uri, conflict, use, actor } = request;
-    this.store.resolveConflict(pathOf(uri), conflict, use, actor ?? null);
+    this.store.resolveConflict(contentPath(uri), conflict, use, actor ?? null);
   }
 
   /** Downloads attachments that this device skipped because of their size. */

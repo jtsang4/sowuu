@@ -28,7 +28,7 @@ export class Settings<T extends object> {
 
   all(): Map<string, T> {
     const result = new Map<string, T>();
-    for (const { uri, meta } of this.#store.list(this.#prefix, { includeSystem: true })) {
+    for (const { uri, meta } of this.#store.list(this.#prefix, { system: true })) {
       const row = this.#schema.safeParse(meta);
       if (row.success) result.set(pathOf(uri).slice(this.#prefix.length + 1), row.data);
     }

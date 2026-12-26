@@ -15,6 +15,7 @@ import {
   INDEX,
   isIgnored,
   isResourcePath,
+  isSystemPath,
   isWithin,
   LIST,
   pathOf,
@@ -189,12 +190,12 @@ export class Store {
   }
 
   /** Live resources below a prefix. The prefix may omit the space: `todo` or `personal/todo`. */
-  list(prefix = "", options: { limit?: number; includeSystem?: boolean } = {}): ResourceSummary[] {
+  list(prefix = "", options: { limit?: number; system?: boolean } = {}): ResourceSummary[] {
     const rows = this.db.all<ResourceRow>(
-      `SELECT * FROM resources WHERE deleted = 0 AND (? = 1 OR kind != 'system')
+      `SELECT * FROM resources WHERE deleted = 0 AND (kind = 'system') = ?
          AND (? = '' OR path = ? OR path LIKE ? || '/%' OR type = ? OR type LIKE ? || '/%')
        ORDER BY updated DESC, path LIMIT ?`,
-      options.includeSystem ? 1 : 0,
+      options.system ? 1 : 0,
       ...([prefix, prefix, prefix, prefix, prefix] as const),
       options.limit ?? -1,
     );
@@ -325,8 +326,10 @@ export class Store {
     });
     this.#absorb(path);
     const head = this.head(path);
+    const kind = options.kind ?? head?.kind ?? "authored";
+    if (isSystemPath(path) !== (kind === "system")) throw new Error(`Not allowed: ${path}`);
     const snapshot: Snapshot = {
-      kind: options.kind ?? head?.kind ?? "authored",
+      kind,
       deleted: false,
       files: sortFiles(entries),
       conflicts: head?.conflicts ?? [],
@@ -697,6 +700,10 @@ export class Store {
     }
     if (!row) {
       if (!found.has(INDEX)) return "none";
+      if (isSystemPath(path)) {
+        this.#problem(path, "Not saved: extensions and settings cannot be changed through files.");
+        return "none";
+      }
       if (this.#isReserved(path)) {
         this.#problem(path, "Not saved: this location belongs to an extension.");
         return "none";

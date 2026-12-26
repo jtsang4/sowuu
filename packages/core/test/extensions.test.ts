@@ -290,3 +290,25 @@ export default defineBackend((ctx) => ctx.processor({
   await core.removeExtension({ id: "digest" });
   expect(core.read({ uri: "sowuu://personal/digest/notes/latest" })).not.toBeNull();
 });
+
+test("whoever can only write content cannot install code or change what is installed", async () => {
+  const dir = tempDir();
+  files(join(dir, "feed"), { "package.json": feed("feed", "1.0.0"), "src/index.ts": FEED_SOURCE });
+  const core = await startCore(dir, "laptop");
+  const { token } = await core.inspectExtension({ source: join(dir, "feed") });
+  await core.installExtension({ token });
+  const uri = "sowuu://personal/system/extension/feed";
+  const other = "personal/system/extension/other";
+  const row = "---\nsource: git:https://example.com/other.git\nenabled: true\n---\n";
+
+  expect(() => core.write({ uri: `sowuu://${other}`, files: { "index.md": row } })).toThrow();
+  expect(() => core.write({ uri, files: { "index.md": row } })).toThrow();
+  expect(() => core.remove({ uri })).toThrow();
+  files(core.store.root, { [`${other}/index.md`]: row });
+  await core.scan();
+  expect(core.status().problems).toMatchObject([{ path: other }]);
+  await core.extensions.reconcile();
+  expect(core.listExtensions().map((e) => e.id)).not.toContain("other");
+  await core.removeExtension({ id: "feed" });
+  expect(() => core.write({ uri, files: { "index.md": row } })).toThrow();
+});

@@ -34,6 +34,11 @@ export function pathOf(uri: string): string {
   return path;
 }
 
+/** Sowuu's own settings, such as which extensions run. Only Sowuu itself may write there. */
+export function isSystemPath(path: string): boolean {
+  return path.split("/")[1] === "system";
+}
+
 export function typeOf(path: string): string {
   return path.split("/").slice(1, -1).join("/");
 }
