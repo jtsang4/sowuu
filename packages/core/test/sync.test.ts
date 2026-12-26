@@ -13,7 +13,7 @@ import {
 } from "../src/sync/crypto.ts";
 import { createSpace, joinSpace, SpaceSync } from "../src/sync/space.ts";
 import { read, savedEdits, write } from "./helpers.ts";
-import { World } from "./sync-helpers.ts";
+import { full, NOTE, twoMachines, World } from "./sync-helpers.ts";
 
 const TODO = "personal/todo/k3f9x2";
 
@@ -356,16 +356,6 @@ test("the server rejects oversized chunks and keeps event streams live behind pr
   }
 });
 
-const NOTE = "personal/note/n";
-
-async function twoMachines(text = "x\n", policy = {}) {
-  const world = new World();
-  const [a, b] = [await world.add("laptop"), await world.add("desktop", policy)];
-  write(a.store, `${NOTE}/index.md`, text);
-  await world.settle();
-  return { world, a, b };
-}
-
 test("a directory can become a file, and a file and a directory with one name are both kept", async () => {
   const { world, a, b } = await twoMachines();
   write(a.store, `${NOTE}/draft/one.md`, "one\n");
@@ -547,13 +537,13 @@ test("a revision that this device already replaced is refused when the server se
     a.store.put(NOTE, { "index.md": "one\n" }, { kind });
     await world.settle();
     const [old] = (
-      await new SpaceApi(new Api("http://server", world.fetch), b.membership).changes(0)
+      await new SpaceApi(new Api("http://server", world.fetch), b.membership).changes({ seq: 0 })
     ).commits;
     a.store.put(NOTE, { "index.md": "two\n" }, { kind });
     await world.settle();
     b.store.collectGarbage();
     const replay = async (url: string, init?: RequestInit) =>
-      url.includes("/changes?after=2")
+      url.includes("/changes?after=2&")
         ? Response.json({ commits: [{ ...old, seq: 3 }], more: false })
         : world.fetch(url, init);
     const sync = new SpaceSync(b.store, b.membership, replay);
@@ -582,13 +572,13 @@ test("an action that lost to another device is taken back without edits made mea
   const claim = (name: string) => ({ "index.md": `---\nstatus: ${name}\n---\ntext\n` });
   a.store.put(NOTE, claim("a"), { actor: "a" });
   await a.sync.sync();
-  b.store.put(NOTE, claim("b"), { actor: "b" });
+  const { id } = b.store.put(NOTE, claim("b"), { actor: "b" });
   world.fault = (when, url) => {
     if (when === "before" && url.endsWith("/commits")) {
       write(b.store, `${NOTE}/notes.md`, "typed during the request\n");
     }
   };
-  expect(await b.sync.sendFirst(NOTE)).toBe(false);
+  expect(await b.sync.sendFirst(NOTE, id)).toBe(false);
   world.fault = () => {};
   expect(b.store.read(NOTE)?.meta.status).toBe("open");
   await world.settle();
@@ -607,8 +597,6 @@ test("a space has a name that works as a directory", () => {
 /** All current files, to be stored again. */
 const entriesOf = (store: Store) =>
   Object.fromEntries(store.head(NOTE)!.files.map((f) => [f.path, f]));
-const full = () => Object.assign(new Error("full"), { code: "ENOSPC" });
-
 test("leaving out a type deletes nothing elsewhere, even when it stops half way", async () => {
   const { a, b, world } = await twoMachines();
   write(a.store, `${NOTE}/a.txt`, "a\n");
@@ -941,73 +929,3 @@ test("a type that is left out during a first write leaves nothing behind", async
   await world.settle();
   for (const m of [a, b]) expect(read(m.store, `${path}/a.txt`)).toBeNull();
 });
-
-test("a crash at any step of moving an edit aside loses neither the edit nor its notice", async () => {
-  for (let at = 1, isDone = false; !isDone; at++) {
-    const { b, world } = await twoMachines("x\n", { mirror: true });
-    write(b.store, `${NOTE}/index.md`, "mine\n");
-    const { db } = b.store;
-    const run = db.run.bind(db);
-    let step = 0;
-    db.run = (sql, ...params) => (++step === at ? b.kill() : run(sql, ...params));
-    await b.cycle().catch(() => {});
-    isDone = step < at;
-    if (!isDone) b.restart();
-    else db.run = run;
-    await world.settle();
-    expect(read(b.store, `${NOTE}/index.md`)).toBe("x\n");
-    expect(Object.values(savedEdits(b.store)), `step ${at}`).toEqual(["mine\n"]);
-    expect(b.store.notices().map((n) => n.kind)).toEqual(["mirror"]);
-  }
-});
-
-test("a write that stops at any step is told apart from the edits that follow", async () => {
-  for (let at = 1, isDone = false; !isDone; at++) {
-    const { a, b, world } = await twoMachines("one\n\n\ntwo\n");
-    for (const name of ["a.txt", "Docs/r.txt", "old.txt", "gone.txt"]) {
-      write(a.store, `${NOTE}/${name}`, "1\n");
-    }
-    await world.settle();
-    const there = a.store.dirOf(NOTE);
-    write(a.store, `${NOTE}/a.txt`, "2\n");
-    write(a.store, `${NOTE}/new.txt`, "new\n");
-    write(a.store, `${NOTE}/index.md`, "one\n\n\ntwo, a\n");
-    fs.rmSync(join(there, "old.txt"));
-    fs.renameSync(join(there, "Docs"), join(there, "docs"));
-    await a.cycle();
-    const { db } = b.store;
-    const run = db.run.bind(db);
-    let step = 0;
-    db.run = (sql, ...params) => (++step === at ? b.kill() : run(sql, ...params));
-    await b.cycle().catch(() => {});
-    isDone = step < at;
-    db.run = run;
-
-    // A newer version takes some of it back, and arrives before anything can be written.
-    write(a.store, `${NOTE}/a.txt`, "1\n");
-    write(a.store, `${NOTE}/old.txt`, "1\n");
-    fs.rmSync(join(there, "new.txt"));
-    await a.cycle();
-    b.restart();
-    const { blobs } = b.store;
-    const original = blobs.exportFile.bind(blobs);
-    blobs.exportFile = () => {
-      throw full();
-    };
-    await b.cycle();
-    const text = read(b.store, `${NOTE}/index.md`)!;
-    write(b.store, `${NOTE}/index.md`, text.replace("one", "one, b"));
-    fs.rmSync(join(b.store.dirOf(NOTE), "gone.txt"));
-    await b.cycle();
-    blobs.exportFile = original;
-    await world.settle();
-    for (const m of [a, b]) {
-      const names = fs.readdirSync(m.store.dirOf(NOTE)).toSorted();
-      expect(names, `step ${at}`).toEqual(["a.txt", "docs", "index.md", "old.txt"]);
-      expect(read(m.store, `${NOTE}/a.txt`), `step ${at}`).toBe("1\n");
-      expect(read(m.store, `${NOTE}/index.md`), `step ${at}`).toBe("one, b\n\n\ntwo, a\n");
-      expect(m.store.head(NOTE)!.conflicts).toEqual([]);
-      expect(m.store.problems()).toEqual([]);
-    }
-  }
-}, 60_000);

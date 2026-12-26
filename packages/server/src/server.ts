@@ -232,6 +232,11 @@ export class SyncServer {
     space.get("/changes", (c) => {
       const after = Number(c.req.query("after") ?? 0);
       if (!Number.isSafeInteger(after) || after < 0) deny(400, "Invalid cursor");
+      if (
+        this.#wasRestored(c.get("space"), Number(c.req.query("newest")), c.req.query("revision"))
+      ) {
+        return c.json({ commits: [], more: false, isRestored: true } satisfies protocol.Changes);
+      }
       const rows = this.#db
         .prepare(
           `SELECT seq, resource, revision, parent, device, payload, signature FROM commits
@@ -354,6 +359,19 @@ export class SyncServer {
     } finally {
       this.#pending.delete(key);
     }
+  }
+
+  /** Whether this database is older than the one in which `revision` had the number `seq`. */
+  #wasRestored(space: string, seq: number, revision: string | undefined): boolean {
+    if (revision === undefined) return false;
+    const { seq: newest } = this.#get<{ seq: number }>(
+      "SELECT seq FROM spaces WHERE id = ?",
+      space,
+    )!;
+    const sql = "SELECT revision FROM commits WHERE space = ? AND seq = ?";
+    const known = this.#get<{ revision: string }>(sql, space, seq);
+    // Superseded imports are discarded, so a missing row alone says nothing.
+    return seq > newest || (known !== undefined && known.revision !== revision);
   }
 
   #isMember(space: string, device: string): boolean {

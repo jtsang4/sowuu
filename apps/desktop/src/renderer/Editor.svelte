@@ -10,7 +10,7 @@
   const uri = untrack(() => resource.uri);
   const draft = draftOf(uri);
   /** The version the user started from. The core merges what others changed since then. */
-  const base = draft?.base ?? untrack(() => resource.revision);
+  let base = $state(draft?.base ?? untrack(() => resource.revision));
   const original = live("readRevision", () => ({ uri, revision: base }));
   let text = $state<string | null>(draft?.text ?? null);
   /** The version with other text in the same lines, so that the user has to choose. */
@@ -33,13 +33,11 @@
     close();
   });
   const save = new Task(async (over: string) => {
+    const saved = text ?? "";
+    let revision: string;
     try {
-      await call("write", {
-        uri,
-        files: { "index.md": text ?? "" },
-        base: over,
-        actor: "desktop",
-      });
+      const files = { "index.md": saved };
+      ({ revision } = await call("write", { uri, files, base: over, actor: "desktop" }));
     } catch (error) {
       // Asked again, because news of a change may still be on its way to this window.
       const now = await call("read", { uri });
@@ -47,7 +45,11 @@
       rival = now.revision;
       return;
     }
-    close();
+    if (text === saved) return close();
+    // The user went on typing. What they see builds on the saved text, unless others added to that.
+    rival = null;
+    if ((await call("readRevision", { uri, revision })) === saved) base = revision;
+    keepDraft(uri, { base, text: text ?? "" });
   });
 </script>
 

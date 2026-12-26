@@ -54,7 +54,7 @@ export class Watcher {
     try {
       this.#watcher = fs.watch(this.#store.root, { recursive: true }, (_, file) => {
         if (file === null) this.#full = true;
-        else if (/(^|[\\/])(LIST\.md|\.[^\\/]*)$/.test(file)) return;
+        else if (/(^|[\\/])\.[^\\/]*$/.test(file)) return;
         else this.#touched.add(file.replaceAll("\\", "/"));
         this.#schedule(QUIET);
       });

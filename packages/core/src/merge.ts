@@ -174,7 +174,12 @@ function mergeFields(base: string, ours: string, theirs: string): string | null 
     if (sameJson(inOurs.get(key), inBase.get(key))) continue;
     if (!inOurs.has(key)) t.yaml.delete(key);
     else if (!sameJson(inOurs.get(key), inTheirs.get(key))) {
-      setField(t.yaml, key, mergeField(key, b.yaml, o.yaml, t.yaml));
+      const isOurs = sameJson(inTheirs.get(key), inBase.get(key));
+      setField(
+        t.yaml,
+        key,
+        isOurs ? o.yaml.get(key, true) : mergeField(key, b.yaml, o.yaml, t.yaml),
+      );
     }
   }
   const merged = join({ yaml: t.yaml, body });

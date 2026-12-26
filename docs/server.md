@@ -106,8 +106,8 @@ docker compose up -d --wait
 
 Check the restored copy on an isolated address with a fresh device and
 `sowuu join --server "$SYNC_URL" --recovery "$RECOVERY_CODE"`. Verify a file and an attachment.
-An older backup may be behind existing devices' sync cursors. Save newer local files separately
-and reconcile them before switching devices over.
+Devices notice that a restored server lacks changes they know of. They compare everything again and
+send what is missing. Devices that joined after the backup have to join again.
 
 To update, take a backup, check out the desired version in the same directory, then run
 `docker compose up --build -d --wait` and check `/v1` again. Keep the project name and volume.

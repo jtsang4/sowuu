@@ -62,6 +62,8 @@ export interface Changes {
   /** Latest revision of each resource that changed after the cursor, in server order. */
   commits: Commit[];
   more: boolean;
+  /** The server lacks the newest commit that the device knows of: it was restored from a backup. */
+  isRestored?: boolean;
 }
 export type CommitResult = { status: "accepted"; seq: number } | { status: "behind" };
 export interface MissingBlobs {

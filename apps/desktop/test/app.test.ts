@@ -113,6 +113,20 @@ test("keeps unsaved text, and merges or asks when somebody else was faster", asy
   );
 
   await edit();
+  await text.fill("# Design\n\nSaved");
+  await text.evaluate((node: HTMLTextAreaElement) => {
+    const keys = { key: "s", ctrlKey: true, bubbles: true };
+    node.dispatchEvent(new KeyboardEvent("keydown", keys));
+    node.value += " and typed on";
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await eventually(() => expect(demo.read("MacBook", file)).toMatch(/Saved$/));
+  expect(await text.inputValue()).toMatch(/Saved and typed on$/);
+  await eventually(() => button("Save").click({ timeout: 500 }));
+  await text.waitFor({ state: "detached" });
+  expect(demo.read("MacBook", file)).toMatch(/Saved and typed on$/);
+
+  await edit();
   await text.fill("# Design\n\nMine again\n");
   demo.write("MacBook", file, "# Design\n\nTheirs\n");
   await eventually(async () => expect(await demo.cli("MacBook", "read", NOTE)).toContain("Theirs"));

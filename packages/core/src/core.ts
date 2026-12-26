@@ -10,6 +10,7 @@ import type { Revision } from "./model.ts";
 import { mergeDocument } from "./merge.ts";
 import { INDEX, isSpaceName, isSystemPath, isWithin, pathOf, uriOf } from "./names.ts";
 import { Actions } from "./extensions/actions.ts";
+import type { Change } from "./extensions/actions.ts";
 import { Processors } from "./extensions/processors.ts";
 import { ExtensionManager } from "./extensions/manager.ts";
 import type { HostApi } from "./extensions/protocol.ts";
@@ -192,9 +193,9 @@ export class Core {
     };
   }
 
-  async #exclusively<T>(path: string, change: () => Promise<T>) {
+  async #exclusively(path: string, change: () => Promise<Change>) {
     const runner = this.#runnerFor(path);
-    if (!runner) return { value: await change(), result: "accepted" as const };
+    if (!runner) return { ...(await change()), result: "accepted" as const };
     if (!runner.space.sends) {
       throw new Error("This device only receives changes, so other devices would not see this.");
     }
@@ -202,14 +203,14 @@ export class Core {
       try {
         await runner.space.sync();
       } catch {
-        return { value: await change(), result: "offline" as const };
+        return { ...(await change()), result: "offline" as const };
       }
       const value = await change();
       try {
-        const first = await runner.space.sendFirst(path);
-        return { value, result: first ? ("accepted" as const) : ("behind" as const) };
+        const first = await runner.space.sendFirst(path, value.revision);
+        return { ...value, result: first ? ("accepted" as const) : ("behind" as const) };
       } catch {
-        return { value, result: "offline" as const };
+        return { ...value, result: "offline" as const };
       }
     });
   }
@@ -332,24 +333,33 @@ export class Core {
     actor?: string;
   }) {
     const path = contentPath(uri);
-    // Files may have been edited a moment ago.
-    this.store.refresh(path);
-    const head = this.store.head(path);
-    if (head && !head.deleted && head.kind !== "authored") {
-      throw new Error(
-        "This content comes from an extension and is read-only. Write a note instead.",
-      );
-    }
-    const current = Object.fromEntries((head?.files ?? []).map((f) => [f.path, f]));
-    const written = { ...files };
-    const mine = files[INDEX];
-    if (base && typeof mine === "string" && head && !head.deleted && head.id !== base) {
-      const [from, theirs] = [base, head.id].map((id) => this.readRevision({ uri, revision: id }));
-      const merged = from == null || theirs == null ? null : mergeDocument(from, mine, theirs);
-      if (merged === null) throw new Error("It changed meanwhile, in the same lines");
-      written[INDEX] = merged;
-    }
-    const revision = this.store.put(path, { ...current, ...written }, { actor: actor ?? null });
+    const revision = this.store.put(
+      path,
+      (head) => {
+        if (head && !head.deleted && head.kind !== "authored") {
+          throw new Error(
+            "This content comes from an extension and is read-only. Write a note instead.",
+          );
+        }
+        const started = base ? this.store.revision(base) : null;
+        // Whoever continues a text that was deleted meanwhile keeps its attachments too.
+        const current = head?.deleted && started?.path === path ? started : head;
+        const written = { ...files };
+        const mine = files[INDEX];
+        if (base && typeof mine === "string" && head && !head.deleted && head.id !== base) {
+          const versions = [base, head.id].map((id) => this.readRevision({ uri, revision: id }));
+          const [from, theirs] = versions;
+          const merged = from == null || theirs == null ? null : mergeDocument(from, mine, theirs);
+          if (merged === null) throw new Error("It changed meanwhile, in the same lines");
+          written[INDEX] = merged;
+        }
+        return {
+          ...Object.fromEntries((current?.files ?? []).map((f) => [f.path, f])),
+          ...written,
+        };
+      },
+      { actor: actor ?? null },
+    );
     return { uri: uriOf(path), revision: revision.id };
   }
 

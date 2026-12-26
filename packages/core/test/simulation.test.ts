@@ -4,7 +4,7 @@ import { expect, test } from "vite-plus/test";
 import { allFiles } from "../src/model.ts";
 import { copyName } from "../src/store.ts";
 import type { Store } from "../src/store.ts";
-import { read, write } from "./helpers.ts";
+import { read, savedEdits, write } from "./helpers.ts";
 import { World } from "./sync-helpers.ts";
 import type { Machine } from "./sync-helpers.ts";
 
@@ -44,7 +44,7 @@ function entriesOf(dir: string): string[] {
 
 const relativeTo = (dir: string, file: string) => file.slice(dir.length + 1).replaceAll(sep, "/");
 const isFile = (file: string) => fs.lstatSync(file).isFile();
-const tokensIn = (text: string) => text.match(/<t\d+>/g) ?? [];
+const tokensIn = (text: string): string[] => text.match(/<t\d+>/g) ?? [];
 
 function textOf(file: string): string {
   try {
@@ -66,8 +66,9 @@ function visible(store: Store): Record<string, string> {
 /**
  * Several machines edit, delete, resolve, lose the network and crash at random. Files change while
  * Sowuu writes, cannot be read for a while, change the case of their names, and turn into directories.
- * The disk goes away and comes back, and a machine leaves out a type for a while. Every edit adds a unique token and nobody removes one, so a token
- * that is missing at the end is lost user content.
+ * The app, agents and exclusive actions write at the same time. The disk goes away and comes back, and
+ * a machine leaves out a type or large files for a while. Every edit adds a unique token, so one that
+ * nobody removed and that is missing at the end is lost user content.
  */
 async function simulate(seed: number): Promise<void> {
   const { chance, pick } = random(seed);
@@ -76,6 +77,10 @@ async function simulate(seed: number): Promise<void> {
   const paths = ["personal/todo/a", "personal/todo/b", "personal/note/c"];
   const deleted = new Set<string>();
   const leftOut = new Set<Machine>();
+  /** Tokens in files that were deleted, and of actions that were taken back. */
+  const mayGo = new Set<string>();
+  /** Resolving copies text by hand. Without it, no text may appear twice either. */
+  const resolves = seed % 2 === 1;
   const tokens = new Map<string, string[]>(paths.map((p) => [p, []]));
   let count = 0;
 
@@ -124,7 +129,8 @@ async function simulate(seed: number): Promise<void> {
       );
       const start = lines.indexOf("---", 1) + 1;
       const at = pick(lines.map((_, i) => i).filter((i) => i >= start && lines[i] !== ""));
-      lines[at] += token;
+      if (at === undefined) lines.unshift(token);
+      else lines[at] += token;
       if (chance(0.3) && start > 0) lines[1] = `status: ${pick(["open", "doing", "done"])}`;
       write(m.store, file, lines.join("\n"));
     }
@@ -149,6 +155,50 @@ async function simulate(seed: number): Promise<void> {
     fs.rmSync(draft, { recursive: true });
     if (wasFile) fs.mkdirSync(draft);
     fs.writeFileSync(wasFile ? join(draft, "one.md") : draft, text);
+  };
+  const removeFile = (m: Machine) => {
+    const inside = paths.flatMap((path) => entriesOf(m.store.dirOf(path)));
+    const files = inside.filter((f) => isFile(f) && !/index\.md$|conflicts/.test(f));
+    if (files.length === 0) return;
+    const file = pick(files);
+    for (const t of tokensIn(fs.readFileSync(file, "utf8"))) mayGo.add(t);
+    fs.rmSync(file);
+  };
+  /** The app or an agent through MCP replaces index.md on top of what is there now. */
+  const apiWrite = (m: Machine, path = pick(paths)) => {
+    m.store.refresh(path);
+    const head = m.store.head(path);
+    if (!head || head.deleted) return null;
+    const token = `<t${++count}>`;
+    const revision = m.store.put(
+      path,
+      (now) => {
+        const files = Object.fromEntries(now!.files.map((f) => [f.path, f]));
+        const text = files["index.md"] ? m.store.blobs.read(files["index.md"])!.toString() : "";
+        return { ...files, "index.md": `${text.trimEnd()}${token}\n` };
+      },
+      { actor: "x" },
+    );
+    tokens.get(path)!.push(token);
+    return { token, revision: revision.id };
+  };
+  /** An action that counts only when no other device was first. */
+  const exclusive = async (m: Machine) => {
+    await m.sync.sync();
+    if (chance(0.5)) await pick(world.machines).cycle();
+    if (chance(0.4) && !isAway(m)) ifPossible(() => edit(m));
+    const path = pick(paths);
+    const change = apiWrite(m, path);
+    if (!change) return;
+    for (const other of chance(0.5) ? world.machines.filter((o) => o !== m) : []) {
+      if (!isAway(other)) ifPossible(() => edit(other, path));
+      await other.cycle();
+    }
+    world.fault = (when) => {
+      if (when === "before" && chance(0.3) && !isAway(m)) ifPossible(() => edit(m, path));
+    };
+    if (!(await m.sync.sendFirst(path, change.revision))) mayGo.add(change.token);
+    world.fault = () => {};
   };
   const changeCase = (m: Machine) => {
     const inside = paths.flatMap((path) => entriesOf(m.store.dirOf(path)));
@@ -189,17 +239,21 @@ async function simulate(seed: number): Promise<void> {
       fs.rmSync(dir, { recursive: true });
     }
   };
-  /** Leaves out notes, or takes them back. Files that someone puts there meanwhile are kept. */
+  /** Leaves out notes or large files, or takes them back. Files that someone puts there meanwhile are kept. */
   const changePolicy = (m: Machine) => {
-    m.store.applyPolicy(m.store.policy.exclude ? {} : { exclude: ["note"] });
+    const isLimited = Object.keys(m.store.policy).length > 0;
+    m.store.applyPolicy(isLimited ? {} : pick([{ exclude: ["note"] }, { maxFileSize: 12 }]));
     leftOut.add(m);
   };
   const sync = async (m: Machine) => {
     const unreliable = chance(0.4);
+    const typing = chance(0.4);
     world.fault = () => {
+      if (typing && chance(0.15) && !isAway(m)) ifPossible(() => edit(m));
+      if (typing && chance(0.05) && !isAway(m)) apiWrite(m);
       if (unreliable && chance(0.15)) throw new Unplugged();
     };
-    const trouble = pick(["none", "none", "none", "disk", "edits", "crash"]);
+    const trouble = pick(["none", "none", "none", "disk", "edits", "crash", "late", "late"]);
     const { blobs, db } = m.store;
     if (trouble === "disk" || trouble === "edits") {
       const original = blobs.exportFile.bind(blobs);
@@ -208,6 +262,20 @@ async function simulate(seed: number): Promise<void> {
         original(entry, temp);
         const path = relativeTo(m.store.root, temp).split("/").slice(0, 3).join("/");
         if (trouble === "edits" && chance(0.7)) ifPossible(() => edit(m, path));
+      };
+    }
+    if (trouble === "late") {
+      const run = db.run.bind(db);
+      let busy = false;
+      db.run = (sql, ...params) => {
+        // One entry: the file was just put in its place.
+        const isDone = sql.includes("INTO shown") && JSON.parse(String(params[2])).length === 1;
+        if (!busy && isDone && chance(0.3)) {
+          busy = true;
+          ifPossible(() => edit(m, String(params[0])));
+          busy = false;
+        }
+        return run(sql, ...params);
       };
     }
     if (trouble === "crash") {
@@ -246,7 +314,13 @@ async function simulate(seed: number): Promise<void> {
       "unlock",
       "disk",
       "policy",
+      "file",
+      "file",
+      "api",
+      "api",
+      "exclusive",
     ]);
+    if (action === "resolve" && !resolves) continue;
     if (action === "disk") swapDisk(m);
     else if (action === "policy") changePolicy(m);
     else if (isAway(m) && !["scan", "sync", "restart"].includes(action)) continue;
@@ -258,6 +332,9 @@ async function simulate(seed: number): Promise<void> {
     else if (action === "scan") await m.store.scan();
     else if (action === "sync") await sync(m);
     else if (action === "restart") m.restart();
+    else if (action === "file") ifPossible(() => removeFile(m));
+    else if (action === "api") apiWrite(m);
+    else if (action === "exclusive") await exclusive(m);
     else if (action === "resolve") ifPossible(() => resolve(m));
     else if (chance(0.2)) ifPossible(() => remove(m));
     if (step % 10 === 9) {
@@ -279,7 +356,8 @@ async function simulate(seed: number): Promise<void> {
   for (const m of world.machines) {
     if (isAway(m)) swapDisk(m);
     unlock(m.store.root);
-    if (m.store.policy.exclude) changePolicy(m);
+    unlock(join(m.store.home, "saved-edits"));
+    if (Object.keys(m.store.policy).length > 0) changePolicy(m);
   }
   await world.settle();
 
@@ -305,7 +383,18 @@ async function simulate(seed: number): Promise<void> {
       .filter(([file]) => file.startsWith(`${path}/`))
       .map(([, content]) => content)
       .join("\n");
-    expect(written.filter((t) => !text.includes(t))).toEqual([]);
+    const aside = world.machines.map((m) => JSON.stringify(savedEdits(m.store))).join("");
+    const isKept = (t: string) => mayGo.has(t) || text.includes(t) || aside.includes(t);
+    expect(written.filter((t) => !isKept(t))).toEqual([]);
+    if (!resolves) {
+      for (const [file, content] of Object.entries(expected)) {
+        const all = tokensIn(content);
+        expect(
+          all.filter((t, i) => all.indexOf(t) !== i),
+          `twice in ${file}`,
+        ).toEqual([]);
+      }
+    }
   }
   for (const m of world.machines) m.store.close();
 }

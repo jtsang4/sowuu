@@ -1,6 +1,7 @@
 import type { ActionResult, Values } from "@sowuu/sdk";
 import { format, update } from "../document.ts";
 import { INDEX, isWithin, pathOf, randomId, uriOf } from "../names.ts";
+import type { Revision } from "../model.ts";
 import type { Store } from "../store.ts";
 import { validate } from "./fields.ts";
 import type { ExtensionManager } from "./manager.ts";
@@ -15,14 +16,20 @@ export interface ActionOutcome {
   tentative: boolean;
 }
 
+export interface Change {
+  message: string | null;
+  /** What the action changed. Null when it changed nothing. */
+  revision: string | null;
+}
+
 /**
  * Runs a change on the newest version and lets the server accept only the first of several devices.
  * `behind` means that another device was first and the change has been taken back.
  */
-export type Exclusively = <T>(
+export type Exclusively = (
   path: string,
-  change: () => Promise<T>,
-) => Promise<{ value: T; result: "accepted" | "behind" | "offline" }>;
+  change: () => Promise<Change>,
+) => Promise<Change & { result: "accepted" | "behind" | "offline" }>;
 
 /** Runs the actions that extensions define for their resource types. */
 export class Actions {
@@ -62,11 +69,12 @@ export class Actions {
     }
     const valid = validate(definition.input ?? {}, input);
     const run = () => this.#run(type, definition, action, path, valid, actor);
-    if (!definition.exclusive) return { ...(await run()), tentative: false };
+    const uri = uriOf(path);
+    if (!definition.exclusive) return { uri, message: (await run()).message, tentative: false };
 
     for (let attempt = 0; attempt < 5; attempt++) {
-      const { value, result } = await this.#exclusively(path, run);
-      if (result !== "behind") return { ...value, tentative: result === "offline" };
+      const { message, result } = await this.#exclusively(path, run);
+      if (result !== "behind") return { uri, message, tentative: result === "offline" };
     }
     throw new Error("Other devices keep changing this resource. Try again.");
   }
@@ -98,7 +106,7 @@ export class Actions {
     path: string,
     input: Values,
     actor: string,
-  ): Promise<Omit<ActionOutcome, "tentative">> {
+  ): Promise<Change> {
     this.#store.refresh(path);
     const resource = this.#store.read(path);
     if (!resource) throw new Error(`No resource at ${uriOf(path)}`);
@@ -117,19 +125,21 @@ export class Actions {
       // Someone edited it while the extension was thinking.
       return this.#run(type, { title, when }, action, path, input, actor);
     }
-    this.#apply(path, result, actor);
-    return { uri: uriOf(path), message: result.message ?? null };
+    const head = this.#apply(path, result, actor);
+    const revision = head && head.actor === actor && head.id !== resource.revision ? head.id : null;
+    return { message: result.message ?? null, revision };
   }
 
-  #apply(path: string, result: ActionResult, actor: string): void {
+  #apply(path: string, result: ActionResult, actor: string): Revision | null {
     if (result.delete) return this.#store.delete(path, actor);
-    const head = this.#store.head(path)!;
-    const files = Object.fromEntries(head.files.map((f) => [f.path, f]));
-    const text = this.#store.blobs.read(files[INDEX]!)!.toString("utf8");
     const set = { ...result.set, ...(result.title !== undefined && { title: result.title }) };
-    this.#store.put(
+    return this.#store.put(
       path,
-      { ...files, ...result.files, [INDEX]: update(text, set, result.body) },
+      (head) => {
+        const files = Object.fromEntries((head as Revision).files.map((f) => [f.path, f]));
+        const text = this.#store.blobs.read(files[INDEX]!)!.toString("utf8");
+        return { ...files, ...result.files, [INDEX]: update(text, set, result.body) };
+      },
       { actor },
     );
   }

@@ -170,6 +170,13 @@ export interface SyncStatus {
   rejected: { resource: string; message: string }[];
 }
 
+interface Position {
+  /** Every commit up to this number was received. */
+  seq: number;
+  /** The newest commit that this device knows the server has, its own included. */
+  newest?: { seq: number; revision: string };
+}
+
 type Rejected = Record<string, { seq: number; message: string }>;
 
 /** Keeps one local space and its encrypted copy on a server in step. */
@@ -192,13 +199,22 @@ export class SpaceSync {
     this.#key = `sync:${membership.space}`;
   }
 
-  get #cursor(): number {
-    return this.#store.db.kv<number>(`${this.#key}:cursor`) ?? 0;
+  get #position(): Position {
+    return this.#store.db.kv<Position>(`${this.#key}:position`) ?? { seq: 0 };
+  }
+
+  #remember(newest: { seq: number; revision: string }, received = false): void {
+    const before = this.#position;
+    const position: Position = {
+      seq: received ? newest.seq : before.seq,
+      newest: newest.seq > (before.newest?.seq ?? 0) ? newest : before.newest,
+    };
+    this.#store.db.setKv(`${this.#key}:position`, position);
   }
 
   status(): SyncStatus {
     return {
-      cursor: this.#cursor,
+      cursor: this.#position.seq,
       unsent: this.sends ? this.#store.unsent(this.membership.name).length : 0,
       rejected: Object.entries(this.#rejected()).map(([resource, r]) => ({
         resource,
@@ -237,11 +253,10 @@ export class SpaceSync {
     });
   }
 
-  /** Sends one change without merging. When another device was first, takes the change back. */
-  async sendFirst(path: string): Promise<boolean> {
-    const sent = this.#store.row(path)?.head;
+  /** Sends without merging. When another device was first, takes back the given change. */
+  async sendFirst(path: string, change: string | null): Promise<boolean> {
     if (await this.#send(path)) return true;
-    if (sent) this.#store.undo(path, sent);
+    if (change) this.#store.undo(path, change);
     return false;
   }
 
@@ -249,11 +264,16 @@ export class SpaceSync {
 
   async #pull(): Promise<void> {
     for (;;) {
-      const { commits, more } = await this.#api.changes(this.#cursor);
+      const { commits, more, isRestored } = await this.#api.changes(this.#position);
+      if (isRestored) {
+        // The server came back from a backup and lacks changes that it had before.
+        this.#store.startOver(this.membership.name, this.membership.space);
+        continue;
+      }
       let isBehind = more;
       for (const commit of commits) {
         if ((await this.#receive(commit)) === "replaced") isBehind = true;
-        this.#store.db.setKv(`${this.#key}:cursor`, commit.seq);
+        this.#remember({ seq: commit.seq, revision: commit.revision }, true);
       }
       if (!isBehind) return;
     }
@@ -291,7 +311,7 @@ export class SpaceSync {
 
   /** Asks for a commit again. Undefined when the server has replaced it since. */
   async #find({ resource, seq }: Pick<Commit, "resource" | "seq">): Promise<Commit | undefined> {
-    const { commits } = await this.#api.changes(seq - 1);
+    const { commits } = await this.#api.changes({ seq: seq - 1 });
     return commits.find((c) => c.seq === seq && c.resource === resource);
   }
 
@@ -446,6 +466,7 @@ export class SpaceSync {
       this.#store.db.run("UPDATE resources SET inflight = ? WHERE path = ?", head.id, path);
       const result = await this.#api.commit(commit);
       if (result.status === "accepted") {
+        this.#remember({ seq: result.seq, revision: head.id });
         this.#store.markAccepted(path, head.id);
         return true;
       }

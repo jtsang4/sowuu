@@ -6,7 +6,7 @@ import type { DiskPolicy } from "../src/store.ts";
 import { createSigningKeys, parseInvite } from "../src/sync/crypto.ts";
 import { createSpace, joinSpace, SpaceSync } from "../src/sync/space.ts";
 import type { SpaceMembership } from "../src/sync/space.ts";
-import { openStore, tempDir } from "./helpers.ts";
+import { openStore, tempDir, write } from "./helpers.ts";
 
 export type Fault = (when: "before" | "after", url: string) => void;
 
@@ -93,3 +93,16 @@ export class World {
     for (let round = 0; round < 3; round++) for (const m of this.machines) await m.cycle();
   }
 }
+
+export const NOTE = "personal/note/n";
+
+/** Two devices with the same note. */
+export async function twoMachines(text = "x\n", policy: DiskPolicy = {}) {
+  const world = new World();
+  const [a, b] = [await world.add("laptop"), await world.add("desktop", policy)];
+  write(a.store, `${NOTE}/index.md`, text);
+  await world.settle();
+  return { world, a, b };
+}
+
+export const full = () => Object.assign(new Error("full"), { code: "ENOSPC" });

@@ -297,7 +297,8 @@ test("names that cannot exist side by side everywhere are refused or reported", 
   expect(store.head(NOTE)?.files.map((f) => f.path)).toHaveLength(2);
   expect(store.problems()).toHaveLength(names.length - 1);
   expect(fs.readdirSync(store.dirOf(NOTE))).toHaveLength(names.length + 1);
-  if (names.length > 1) expect(read(store, `${NOTE}/Caf\u00e9.md`)).toBe("first\n");
+  const isExact = names.includes("caf\u00e9.md") && names.includes("Caf\u00e9.md");
+  if (isExact) expect(read(store, `${NOTE}/Caf\u00e9.md`)).toBe("first\n");
 });
 
 test("names that Windows reserves are refused", () => {

@@ -103,6 +103,11 @@ test("a source from a Git subdirectory pulls, retries what failed and survives a
   fs.writeFileSync(file, JSON.stringify({ a: "three", b: "fixed" }));
   await core.runSubscription({ id });
   expect(core.read({ uri: "sowuu://personal/feed/a" })).toBeNull();
+  fs.rmSync(core.store.dirOf("personal/feed/b"), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ a: "three", b: "new" }));
+  await core.runSubscription({ id });
+  await core.scan();
+  expect(core.read({ uri: "sowuu://personal/feed/b" })).toBeNull();
 
   fs.writeFileSync(file, JSON.stringify({ crash: "" }));
   await expect(core.runSubscription({ id })).rejects.toThrow("process stopped");

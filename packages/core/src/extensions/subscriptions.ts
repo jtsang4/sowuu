@@ -350,6 +350,7 @@ export class Subscriptions {
       { signal },
     );
     signal.throwIfAborted();
+    if (this.#store.wasRemoved(path)) return;
     if (content) {
       const meta = {
         title: content.title,

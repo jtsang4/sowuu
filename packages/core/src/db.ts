@@ -114,6 +114,16 @@ export class Db {
     }
   }
 
+  /** Makes sure that everything stored so far survives a power failure. Transactions alone do not. */
+  flush(): void {
+    this.sql.exec("PRAGMA synchronous = FULL");
+    try {
+      this.setKv("flushed", Date.now());
+    } finally {
+      this.sql.exec("PRAGMA synchronous = NORMAL");
+    }
+  }
+
   kv<T>(key: string): T | undefined {
     const row = this.get<{ value: string }>("SELECT value FROM kv WHERE key = ?", key);
     return row && (JSON.parse(row.value) as T);

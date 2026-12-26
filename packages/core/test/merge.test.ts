@@ -68,3 +68,10 @@ test("only a line of its own ends the frontmatter", () => {
   expect(update(text, { status: "done" })).toBe(text.replace("open", "done"));
   expect(parse("---\n---\nbody\n---\n")).toEqual({ meta: {}, body: "body\n---\n" });
 });
+
+test("a list in another order stays so when another field changes elsewhere", () => {
+  const text = (steps: string, status: string) =>
+    `---\nsteps: [${steps}]\nstatus: ${status}\n---\nx\n`;
+  const merged = mergeDocument(text("a, b", "open"), text("b, a", "open"), text("a, b", "done"));
+  expect(merged).toBe(text("b, a", "done").replace("[b, a]", "[ b, a ]"));
+});

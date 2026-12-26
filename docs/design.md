@@ -74,6 +74,8 @@ directory cannot have the same name. The same rules apply to files found on disk
 writes, and to the result of a merge. Sowuu checks them when content is written, not when another
 device fails to download it. It reports files that it does not save, also those outside of any resource.
 Only `README.md`, `AGENTS.md`, and `CLAUDE.md` in the root of the context directory are left alone.
+Hidden files and names that mark temporary files (`~`, `.tmp`, `.swp`, `.part`, `.crdownload`) are
+never content, and Sowuu does not report them.
 
 **Limit.** A resource cannot be inside another one. When two devices create such a pair while offline,
 both sync, but a disk holds only the first. The other one is reported there and can still be read and
@@ -142,6 +144,9 @@ write or upload is not finished.
   the problem is gone.
 - Links are not followed, not even for the directory of a resource. Nothing outside the context
   directory is read, sent, or changed.
+- When the user puts back the files of a missing directory, the new one gets another ID. If the old
+  disk returns, Sowuu pauses instead of taking its old files for edits. Then only text that is in no
+  version counts, as the other side of a conflict.
 - When more than ten resources and more than a fifth of all resources disappear at once, or when the
   whole directory is missing, Sowuu records no deletions. It asks the user first.
 - Only one process works on the files. The app, the command line, and MCP all talk to it, and it keeps
@@ -168,7 +173,9 @@ the server revision that it builds on. The server accepts it only if that is sti
 Otherwise, the device receives the newer revision, merges, and tries again. Each revision has a fixed
 ID, so a repeated request after a lost answer does not create a second change.
 
-To receive, a device asks for everything after the last position it has processed. The live connection
+To receive, a device asks for everything after the last position it has processed. It also names the
+newest change it knows of. A server that was restored from a backup and lacks this change says so, and
+the device compares everything again and sends what is missing. The live connection
 says only that something changed, so a missed message loses nothing. The device checks signature,
 address, and hashes. It writes attachments first and `index.md` last.
 
@@ -379,8 +386,9 @@ records who acted.
 
 A simulation runs several devices that edit, delete, resolve conflicts, lose the connection, and crash
 at random. Files become directories, change the case of their names, cannot be read for a while, and
-change while Sowuu writes. The context directory goes away and comes back. At the end, all devices must have the same files, and every piece of text that was written
-must still be there, in the resource or in a conflict copy. Other tests use real processes, a real
+change while Sowuu writes and right after it. The context directory goes away and comes back. The app
+and agents write at the same time. At the end, all devices must have the same files, and every piece of
+text that was written must still be there: in the resource, in a conflict copy, or in `saved-edits`. Other tests use real processes, a real
 server, and the real app window. The same tests run against the packaged app on each system.
 
 ## References

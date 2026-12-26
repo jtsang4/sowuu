@@ -89,6 +89,8 @@ export interface Paused {
   sample: string[];
 }
 
+type Files = Record<string, FileContent | FileEntry>;
+
 export interface WriteOptions {
   kind?: Kind;
   actor?: string | null;
@@ -405,9 +407,18 @@ export class Store {
 
   // Changing
 
-  /** Replaces the whole content of a resource. Returns the new head. */
-  put(path: string, files: Record<string, FileContent | FileEntry>, options: WriteOptions = {}) {
+  /**
+   * Replaces the whole content of a resource. Returns the new head. Whoever keeps some of the files
+   * passes a function: the head it gets has the edits that were made on the disk a moment ago.
+   */
+  put(
+    path: string,
+    content: Files | ((head: Revision | null) => Files),
+    options: WriteOptions = {},
+  ) {
     if (!isResourcePath(path)) throw new Error(`Not a valid resource path: ${path}`);
+    const state = this.#absorb(path);
+    const files = typeof content === "function" ? content(this.head(path)) : content;
     if (!(INDEX in files)) throw new Error("A resource needs an index.md");
     const names = new NameSet();
     const entries = Object.entries(files).map(([name, content]) => {
@@ -417,7 +428,6 @@ export class Store {
       if (typeof content === "string") return this.blobs.putFile(name, Buffer.from(content));
       return content instanceof Uint8Array ? this.blobs.putFile(name, content) : content;
     });
-    const state = this.#absorb(path);
     const head = this.head(path);
     const other = !head || head.deleted ? this.#overlapping(path) : undefined;
     if (other) throw new Error(`${uriOf(path)} and ${uriOf(other)} cannot be inside each other`);
@@ -437,11 +447,18 @@ export class Store {
     return this.#commitAndWrite(path, snapshot, options.actor ?? null);
   }
 
-  delete(path: string, actor: string | null = null): void {
+  delete(path: string, actor: string | null = null): Revision | null {
     this.#absorb(path);
     const head = this.head(path);
-    if (!head || head.deleted) return;
-    this.#commitAndWrite(path, { ...head, deleted: true, files: [], conflicts: [] }, actor);
+    if (!head || head.deleted) return head;
+    return this.#commitAndWrite(path, { ...head, deleted: true, files: [], conflicts: [] }, actor);
+  }
+
+  /** Whether the user deleted the files a moment ago. The next scan records it. */
+  wasRemoved(path: string): boolean {
+    const row = this.row(path);
+    if (!row?.disk || row.deleted || row.writing || fs.existsSync(this.dirOf(path))) return false;
+    return this.#rootIsPresent();
   }
 
   /** Records whether the item still exists upstream. */
@@ -504,14 +521,22 @@ export class Store {
 
   /** Another space knows nothing of what the previous one accepted. */
   enterSpace(name: string, id: string): void {
+    if (this.db.kv(`space:${name}`) === id) return;
     this.db.transaction(() => {
-      if (this.db.kv(`space:${name}`) !== id) {
-        this.db.run(
-          "UPDATE resources SET server = NULL, inflight = NULL WHERE path LIKE ? || '/%'",
-          name,
-        );
-      }
+      this.startOver(name, id);
       this.db.setKv(`space:${name}`, id);
+    });
+  }
+
+  /** Forgets what the server has, so that the next sync compares everything again. */
+  startOver(name: string, id: string): void {
+    this.db.transaction(() => {
+      this.db.run(
+        "UPDATE resources SET server = NULL, inflight = NULL WHERE path LIKE ? || '/%'",
+        name,
+      );
+      this.db.run("DELETE FROM uploaded WHERE space = ?", id);
+      for (const key of ["position", "rejected"]) this.db.setKv(`sync:${id}:${key}`, undefined);
     });
   }
 
@@ -656,7 +681,7 @@ export class Store {
     const places = new Map<string, string>();
     this.#findResources("", found, places);
     const live = this.db.all<ResourceRow>(
-      "SELECT * FROM resources WHERE deleted = 0 AND kind != 'system'",
+      "SELECT * FROM resources WHERE (deleted = 0 OR writing IS NOT NULL) AND kind != 'system'",
     );
     const present = live.filter((r) => r.disk).length;
     const missing: string[] = [];
@@ -701,7 +726,7 @@ export class Store {
       const above = segments.map((_, i) => segments.slice(0, i + 1).join("/"));
       const path = above.find((p) => this.#isResource(p));
       if (path) for (const p of above) if (p === path || this.#isHere(this.row(p))) paths.add(p);
-      if (path) continue;
+      if (path || segments.at(-1) === LIST) continue;
       if (segments.length > 1) return false;
     }
     return [...paths].every((path) => this.#attempt(path, () => this.#absorb(path)) !== "missing");
@@ -719,11 +744,19 @@ export class Store {
 
   /** Puts back every file that went missing while deletions were paused. */
   restoreMissing(): void {
-    fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(join(this.root, MARKER), this.#rootId());
     const rows = this.db.all<ResourceRow>(
       "SELECT * FROM resources WHERE deleted = 0 AND kind != 'system'",
     );
+    if (!this.#rootIsPresent()) {
+      // With a new ID, the old directory is not taken for this one when its disk comes back.
+      this.db.setKv("rootId", randomId(20));
+      this.db.transaction(() => rows.forEach(({ path }) => this.#expectAnyVersion(path)));
+      fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(join(this.root, MARKER), this.#rootId());
+      for (const { path } of rows) this.#settle(path);
+      this.db.setKv("paused", undefined);
+      return;
+    }
     const missing = rows.filter(
       ({ path }) =>
         !fs.existsSync(this.dirOf(path)) ||
@@ -985,13 +1018,19 @@ export class Store {
       return "none";
     }
     const before = row?.disk ? (this.revision(row.disk) as Revision) : null;
-    const recorded = before?.files ?? [];
+    const recorded = [...(before?.files ?? [])];
     const { files, unusable, inner } = this.#read(
       path,
       recorded.map((f) => f.path),
     );
     const isEmpty = files.size === 0 && unusable.size === 0;
     const skipped = new Set(JSON.parse(row?.skipped ?? "[]") as string[]);
+    if (row?.deleted && !row.writing) {
+      for (const f of this.#neverHere(row, files)) {
+        recorded.push(f);
+        skipped.add(f.path);
+      }
+    }
     const hidden = [...unusable.keys(), ...inner];
     const isHidden = (rel: string) => hidden.some((place) => covers(place, rel));
     const gone = recorded.filter(
@@ -1098,6 +1137,19 @@ export class Store {
     this.#recordDisk(path, snapshot, head?.id ?? null, stillSkipped);
     const isResolved = snapshot.conflicts.length !== (head?.conflicts.length ?? 0);
     return isExcluded || isResolved ? "behind" : "ok";
+  }
+
+  /**
+   * The user can put back the directory of a deleted resource, but not the files that this device
+   * never had. Those return with it.
+   */
+  #neverHere(row: ResourceRow, files: Map<string, FileEntry>): FileEntry[] {
+    const { parent } = this.revision(row.head) as Revision;
+    const before = parent ? (this.revision(parent)?.files ?? []) : [];
+    if (!before.some((f) => files.get(f.path)?.hash === f.hash)) return [];
+    const isTaken = (rel: string) =>
+      [...files.keys()].some((f) => covers(f, rel) || covers(rel, f));
+    return before.filter((f) => this.blobs.missing(f).length > 0 && !isTaken(f.path));
   }
 
   /** Why nothing of a resource is on this disk, or why something there is not taken in. */
@@ -1242,6 +1294,30 @@ export class Store {
   }
 
   /**
+   * Nobody knows which version the files show, for example on a disk that was away for a while. Only
+   * what no version has counts as an edit, and it does not say which version it was made on.
+   */
+  #expectAnyVersion(path: string): void {
+    const possible = new Map<string, Shown>();
+    const revisions = this.db.all<{ data: string }>(
+      "SELECT data FROM revisions WHERE path = ?",
+      path,
+    );
+    for (const { data } of revisions) {
+      for (const [rel, entry] of filesOf(JSON.parse(data) as Revision)) {
+        const shown = possible.get(fold(rel)) ?? [null];
+        if (shown.some((e) => e?.hash === entry.hash && e.path === rel)) continue;
+        possible.set(fold(rel), [...shown, { ...entry, path: rel }]);
+      }
+    }
+    for (const [file, shown] of possible) this.#setShown(path, file, shown);
+    this.db.run(
+      "UPDATE resources SET disk = NULL, skipped = '[]', writing = head WHERE path = ?",
+      path,
+    );
+  }
+
+  /**
    * Changes one file on the disk. It is recorded before and after, so whatever interrupts it, a later
    * look can tell this change from one by the user. `also` is stored in the same step as the record.
    */
@@ -1362,6 +1438,8 @@ export class Store {
     const why =
       head.kind === "authored" ? (this.policy.mirror ? "mirror" : "in-the-way") : "read-only";
     this.#setAside(path, edited, why, shown);
+    // After a power failure, a file that was replaced must not look like an edit of an older version.
+    if (stale.length > 0) this.db.flush();
     for (const rel of stale) {
       if (wanted.has(rel)) continue;
       const file = this.dirOf(`${path}/${rel}`);
@@ -1374,6 +1452,7 @@ export class Store {
       const target = this.dirOf(`${path}/${rel}`);
       this.#makeDirOf(path, rel, shown);
       const temp = join(dirname(target), `.sowuu-${randomId(8)}.tmp`);
+      let isOurs = false;
       try {
         this.blobs.exportFile(entry, temp);
         const current = fs.lstatSync(target, { throwIfNoEntry: false });
@@ -1382,11 +1461,18 @@ export class Store {
         } else if (current && !(stale.includes(rel) && this.#isAsRead(path, rel))) {
           return this.#wasEdited(isFinal);
         }
-        this.#change(path, shown, rel, entry, () => fs.renameSync(temp, target));
+        const placed = contentKey(temp);
+        let stat = "";
+        this.#change(path, shown, rel, entry, () => {
+          fs.renameSync(temp, target);
+          stat = statKey(target);
+        });
+        isOurs = placed === contentKey(target) && stat === statKey(target);
+        if (isOurs) this.#remember(`${path}/${rel}`, stat, { ...entry, path: rel });
+        else this.unfinished.add(path);
       } finally {
         fs.rmSync(temp, { force: true });
       }
-      this.#remember(`${path}/${rel}`, statKey(target), { ...entry, path: rel });
     }
     this.#markWritten(path, isAway ? null : head.id, skipped);
     if (row.writing || isAway) this.#touch(path);
@@ -1800,6 +1886,12 @@ function moveTo(from: string, to: string): void {
 function statKey(file: string): string {
   const s = fs.lstatSync(file, { bigint: true });
   return `${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.ino}`;
+}
+
+/** Without the time of the rename itself. */
+function contentKey(file: string): string {
+  const s = fs.lstatSync(file, { bigint: true });
+  return `${s.size}:${s.mtimeNs}:${s.ino}`;
 }
 
 function summary(row: ResourceRow): ResourceSummary {

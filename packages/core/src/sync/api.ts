@@ -90,8 +90,16 @@ export class SpaceApi {
     return this.#api.json<T>(this.#base + path, { ...init, token: this.#token });
   }
 
-  changes(after: number): Promise<Changes> {
-    return this.#json(`/changes?after=${after}`);
+  /** `newest` lets the server notice that it was restored from an older backup. */
+  changes({
+    seq,
+    newest,
+  }: {
+    seq: number;
+    newest?: { seq: number; revision: string };
+  }): Promise<Changes> {
+    const known = newest ? `&newest=${newest.seq}&revision=${newest.revision}` : "";
+    return this.#json(`/changes?after=${seq}${known}`);
   }
 
   async commit(
