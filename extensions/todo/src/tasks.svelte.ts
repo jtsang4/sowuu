@@ -13,6 +13,9 @@ export class Tasks {
   list = $state.raw<ResourceSummary[] | null>(null);
   projects = $state.raw<ResourceSummary[]>([]);
   readonly #host: UiHost;
+  /** One change after the other, because each builds on the state the one before left. */
+  #work: Promise<unknown> = Promise.resolve();
+  #waiting = 0;
 
   constructor(host: UiHost) {
     this.#host = host;
@@ -24,32 +27,37 @@ export class Tasks {
   }
 
   async #load(): Promise<void> {
+    // Until all changes are made, the board shows where they lead.
+    if (this.#waiting > 0) return;
     const [tasks, projects] = await Promise.all([
       this.#host.list("todo"),
       this.#host.list("project"),
     ]);
+    if (this.#waiting > 0) return;
     this.list = tasks;
     this.projects = projects;
   }
 
-  async #act(target: string, action: string, input?: Values): Promise<boolean> {
-    try {
-      await this.#host.act(target, action, input);
-      return true;
-    } catch (error) {
-      this.#host.toast((error as Error).message, "error");
-      return false;
-    } finally {
-      await this.#load();
-    }
+  async #act(target: string, actions: string[], input?: Values): Promise<boolean> {
+    this.#waiting++;
+    const work = this.#work.then(async () => {
+      try {
+        for (const action of actions) await this.#host.act(target, action, input);
+        return true;
+      } catch (error) {
+        this.#host.toast((error as Error).message, "error");
+        return false;
+      }
+    });
+    this.#work = work;
+    const done = await work;
+    this.#waiting--;
+    await this.#load();
+    return done;
   }
 
   add(title: string, project: string): Promise<boolean> {
-    return this.#act("todo", "create", { title, ...(project && { project }) });
-  }
-
-  async #each(uri: string, actions: string[]): Promise<void> {
-    for (const action of actions) if (!(await this.#act(uri, action))) return;
+    return this.#act("todo", ["create"], { title, ...(project && { project }) });
   }
 
   move(uri: string, status: Status): void {
@@ -65,6 +73,6 @@ export class Tasks {
     // Shown at once. The next answer corrects it if the move is refused.
     const moved = { ...task, meta: { ...task.meta, status } };
     this.list = (this.list ?? []).map((x) => (x === task ? moved : x));
-    void this.#each(uri, actions);
+    void this.#act(uri, actions);
   }
 }

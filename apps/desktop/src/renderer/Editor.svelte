@@ -41,8 +41,10 @@
         actor: "desktop",
       });
     } catch (error) {
-      if (resource.revision === over) throw error;
-      rival = resource.revision;
+      // Asked again, because news of a change may still be on its way to this window.
+      const now = await call("read", { uri });
+      if (!now || now.revision === over) throw error;
+      rival = now.revision;
       return;
     }
     close();
