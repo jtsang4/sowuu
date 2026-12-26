@@ -20,7 +20,7 @@ CREATE TABLE devices (
 ) STRICT;
 CREATE TABLE grants (
   id TEXT PRIMARY KEY, space TEXT NOT NULL, auth_hash TEXT NOT NULL, sealed_keys TEXT NOT NULL,
-  expires INTEGER
+  expires INTEGER, device TEXT
 ) STRICT;
 CREATE TABLE commits (
   space TEXT NOT NULL, seq INTEGER NOT NULL, resource TEXT NOT NULL, revision TEXT NOT NULL,
@@ -40,8 +40,14 @@ CREATE TABLE refs (
   PRIMARY KEY (space, revision, blob)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX refs_blob ON refs(space, blob);
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 `;
+
+/** What each version added to the one before, starting with the first. */
+const UPGRADES = [
+  "ALTER TABLE commits ADD COLUMN transient INTEGER NOT NULL DEFAULT 0;",
+  "ALTER TABLE grants ADD COLUMN device TEXT;",
+];
 
 /** Clients send content in pieces of 4 MiB plus a small header. */
 const MAX_BLOB = 5 * 1024 * 1024;
@@ -69,24 +75,21 @@ export class SyncServer {
   readonly #tokenFile: string;
   #collecting: Promise<unknown> = Promise.resolve();
   readonly #pending = new Map<string, Promise<void>>();
-  readonly #listeners = new Map<string, Set<(seq: number) => void>>();
+  readonly #listeners = new Map<string, Set<(seq?: number) => void>>();
 
   constructor({ dataDir, storage }: ServerOptions) {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     this.#storage = storage;
     this.#db = new DatabaseSync(join(dataDir, "server.db"), { timeout: 5000 });
     this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
-    const version = this.#db.prepare("PRAGMA user_version").get() as { user_version: number };
-    if (version.user_version === 0) this.#transaction(() => this.#db.exec(SCHEMA));
-    else if (version.user_version === 1) {
-      // Older servers did not record which revisions may be discarded.
-      this.#transaction(() =>
-        this.#db.exec(
-          "ALTER TABLE commits ADD COLUMN transient INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 2;",
-        ),
-      );
-    } else if (version.user_version > 2)
-      throw new Error("This database needs a newer Sowuu server");
+    const { user_version: version } = this.#get<{ user_version: number }>("PRAGMA user_version")!;
+    const newest = UPGRADES.length + 1;
+    if (version > newest) throw new Error("This database needs a newer Sowuu server");
+    if (version === 0) this.#transaction(() => this.#db.exec(SCHEMA));
+    else if (version < newest) {
+      const upgrades = [...UPGRADES.slice(version - 1), `PRAGMA user_version = ${newest};`];
+      this.#transaction(() => this.#db.exec(upgrades.join("\n")));
+    }
     this.#tokenFile = join(dataDir, "access-token");
     if (!fs.existsSync(this.#tokenFile)) {
       fs.writeFileSync(this.#tokenFile, randomBytes(24).toString("base64url"), { mode: 0o600 });
@@ -151,7 +154,7 @@ export class SyncServer {
         this.#transaction(() => {
           if (this.#get("SELECT 1 FROM spaces WHERE id = ?", space)) deny(409, "Space exists");
           this.#run("INSERT INTO spaces VALUES (?, 0)", space);
-          this.#addGrant(space, recovery);
+          this.#addGrant(space, device.id, recovery);
           return this.#addDevice(space, device);
         }),
       );
@@ -198,7 +201,7 @@ export class SyncServer {
         if (grant.expiresIn === undefined) {
           this.#run("DELETE FROM grants WHERE space = ? AND expires IS NULL", c.get("space"));
         }
-        this.#addGrant(c.get("space"), grant);
+        this.#addGrant(c.get("space"), c.get("device"), grant);
       });
       return c.json({});
     });
@@ -212,11 +215,17 @@ export class SyncServer {
     });
 
     space.delete("/devices/:id", (c) => {
-      this.#run(
-        "UPDATE devices SET revoked = 1 WHERE space = ? AND id = ?",
-        c.get("space"),
-        c.req.param("id"),
-      );
+      const [space, device] = [c.get("space"), c.req.param("id")];
+      this.#transaction(() => {
+        this.#run("UPDATE devices SET revoked = 1 WHERE space = ? AND id = ?", space, device);
+        // It must not come back with an invitation that it made for itself.
+        this.#run(
+          "DELETE FROM grants WHERE space = ? AND device = ? AND expires IS NOT NULL",
+          space,
+          device,
+        );
+      });
+      for (const listener of this.#listeners.get(space) ?? []) listener();
       return c.json({});
     });
 
@@ -310,14 +319,14 @@ export class SyncServer {
         this.#listeners.set(key, listeners);
         let latest: number | undefined;
         let wake: (() => void) | undefined;
-        const listener = (seq: number) => {
-          latest = seq;
+        const listener = (seq?: number) => {
+          latest = seq ?? latest;
           wake?.();
         };
         listeners.add(listener);
         stream.onAbort(() => wake?.());
         try {
-          while (!stream.aborted) {
+          while (!stream.aborted && this.#isMember(key, c.get("device"))) {
             const next = Promise.withResolvers<void>();
             wake = next.resolve;
             const seq = latest;
@@ -347,6 +356,11 @@ export class SyncServer {
     }
   }
 
+  #isMember(space: string, device: string): boolean {
+    const sql = "SELECT 1 FROM devices WHERE space = ? AND id = ? AND revoked = 0";
+    return this.#get(sql, space, device) !== undefined;
+  }
+
   #missing(space: string, blobs: string[]): string[] {
     const statement = this.#db.prepare(
       "SELECT 1 FROM blobs WHERE space = ? AND id = ? AND size >= 0",
@@ -370,15 +384,17 @@ export class SyncServer {
     return grant;
   }
 
-  #addGrant(space: string, grant: protocol.Grant): void {
+  #addGrant(space: string, device: string, grant: protocol.Grant): void {
     this.#run("DELETE FROM grants WHERE expires < ?", Date.now());
     this.#run(
-      "INSERT INTO grants VALUES (?, ?, ?, ?, ?)",
+      `INSERT INTO grants (id, space, auth_hash, sealed_keys, expires, device)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       grant.id,
       space,
       grant.authHash,
       grant.sealedKeys,
       grant.expiresIn === undefined ? null : Date.now() + grant.expiresIn * 1000,
+      device,
     );
   }
 

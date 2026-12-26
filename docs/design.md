@@ -216,10 +216,13 @@ encrypting the content again. Without any device and without this code, the cont
 **What the server still learns:** the number of devices, when each one connects and sends, the
 approximate size of content, and how often a resource changes.
 
-**What a malicious server can still do:** hide changes or delete data. It cannot forge or read them.
+**What a malicious server can still do:** hide changes or delete data. It cannot forge or read them. It
+cannot bring back a version that the device has already seen replaced. A new device cannot notice that
+it gets an old version.
 
-**Removing a device** stops its access to the server. It keeps the files and the keys that it already
-has. The keys do not change yet, so this does not protect against someone who has the device and
+**Removing a device** stops its access to the server and ends the invitations that it made. The recovery
+code stays valid. Replace it when the removed device may know it. The device keeps the files and the keys
+that it already has. The keys do not change yet, so this does not protect against someone who has the device and
 also gets data from the server.
 
 **Local files are not encrypted**, because agents read them directly. Use the disk encryption of the

@@ -120,6 +120,12 @@ for over 24 hours. Monitor disk and bucket usage. Authored history can grow inde
 Keep independent backups of device files too. Deletions sync, and a fresh device gets the latest
 revision of each resource.
 
+`sowuu devices --remove` ends the access of a device at once, including open connections and unused
+invitations that it made. Run `sowuu recovery-code` as well if the device may know the recovery code.
+
+When a stored chunk is damaged or missing, devices report the resource that needs it and continue with
+everything else. They ask for the chunk again about every ten minutes, so restoring it is enough.
+
 The server sees device and space IDs, timing, approximate sizes, revision order, and which
 encrypted chunks a revision uses. It can tell when the same resource changes. It cannot read
 device names, paths, titles, file contents or plaintext checksums. Devices verify signatures

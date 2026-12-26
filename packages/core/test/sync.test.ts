@@ -1,9 +1,10 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, test, vi } from "vite-plus/test";
+import { SyncServer } from "@sowuu/server";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { Api, SpaceApi } from "../src/sync/api.ts";
-import { createSigningKeys, recoverySecret } from "../src/sync/crypto.ts";
+import { createSigningKeys, parseInvite, recoverySecret } from "../src/sync/crypto.ts";
 import { joinSpace, SpaceSync } from "../src/sync/space.ts";
 import { read, write } from "./helpers.ts";
 import { World } from "./sync-helpers.ts";
@@ -347,4 +348,35 @@ test("the server rejects oversized chunks and keeps event streams live behind pr
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("removing a device ends its connection and its invitations", async () => {
+  const world = new World();
+  const [a, b] = [await world.add("laptop"), await world.add("stolen")];
+  const invite = parseInvite(await b.sync.invite());
+  const kept = parseInvite(await a.sync.invite());
+  const listening = b.sync.listen(() => {}, new AbortController().signal);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await a.sync.revoke(b.store.device.id);
+  await listening;
+  const options = { device: b.store.device, signing: createSigningKeys(), fetch: world.fetch };
+  await expect(joinSpace(invite, options)).rejects.toThrow("already used");
+  await expect(joinSpace(kept, options)).resolves.toBeDefined();
+});
+
+test("a server database of an earlier version is upgraded", async () => {
+  const world = new World();
+  const a = await world.add("laptop");
+  const db = new DatabaseSync(join(world.dir, "server/server.db"));
+  db.exec("ALTER TABLE grants DROP COLUMN device; PRAGMA user_version = 2;");
+  db.close();
+  const dataDir = join(world.dir, "server");
+  const upgraded = new SyncServer({ dataDir, storage: world.storage });
+  onTestFinished(() => upgraded.close());
+  const fetch = async (url: string, init?: RequestInit) => upgraded.app.request(url, init);
+  const invite = parseInvite(await new SpaceSync(a.store, a.membership, fetch).invite());
+  const device = { id: "phone-device", name: "phone", slug: "phone" };
+  await expect(
+    joinSpace(invite, { device, signing: createSigningKeys(), fetch }),
+  ).resolves.toBeDefined();
 });
