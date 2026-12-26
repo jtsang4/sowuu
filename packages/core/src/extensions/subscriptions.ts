@@ -70,6 +70,10 @@ export class Subscriptions {
     return this.#settings.owns(path);
   }
 
+  get busy(): boolean {
+    return [...this.#jobs.values()].some((job) => job.run);
+  }
+
   sources() {
     return this.#manager.running().flatMap(({ id, package: p, contributions }) =>
       contributions.sources.map((source) => ({

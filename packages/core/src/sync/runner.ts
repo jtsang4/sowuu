@@ -41,6 +41,10 @@ export class SyncRunner {
     await this.#running?.catch(() => {});
   }
 
+  get busy(): boolean {
+    return this.#running !== undefined;
+  }
+
   status(): SpaceStatus {
     const { name, server } = this.space.membership;
     return {

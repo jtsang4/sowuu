@@ -51,6 +51,10 @@ export class Processors {
     }, delay).unref();
   }
 
+  get busy(): boolean {
+    return this.#work !== undefined;
+  }
+
   async stop(): Promise<void> {
     this.#stopped = true;
     clearTimeout(this.#timer);

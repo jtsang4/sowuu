@@ -4,8 +4,10 @@ import * as fs from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { z } from "zod";
+import { createConfig } from "../src/config.ts";
+import { Core } from "../src/core.ts";
 import type { CoreOptions } from "../src/core.ts";
 import { Settings } from "../src/settings.ts";
 import { commitAll, eventually, files, startCore, startServer, tempDir } from "./helpers.ts";
@@ -344,4 +346,37 @@ test("whoever can only write content cannot install code or change what is insta
   expect(core.listExtensions().map((e) => e.id)).not.toContain("other");
   await core.removeExtension({ id: "feed" });
   expect(() => core.write({ uri, files: { "index.md": row } })).toThrow();
+});
+
+test("the daemon defers daily cleanup until idle and remembers it across restarts", async () => {
+  const dir = tempDir();
+  const home = join(dir, "home");
+  createConfig(home, { root: join(dir, "root"), name: "device" });
+  const start = async () => {
+    const core = new Core(home, { builtinDir: join(dir, "empty") });
+    await core.start();
+    return core;
+  };
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  let core = await start();
+  try {
+    const collect = vi.spyOn(core.store, "collectGarbage");
+    expect(collect).not.toHaveBeenCalled();
+    const busy = vi.spyOn(core.subscriptions, "busy", "get").mockReturnValue(true);
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(collect).not.toHaveBeenCalled();
+    busy.mockRestore();
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(collect).toHaveBeenCalledOnce();
+    await core.stop();
+    core = await start();
+    const again = vi.spyOn(core.store, "collectGarbage");
+    vi.advanceTimersByTime(23 * 3600_000);
+    expect(again).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(3600_000);
+    expect(again).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    await core.stop();
+  }
 });

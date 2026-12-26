@@ -236,7 +236,8 @@ The server never acts on content. Something that must run all day, such as a fre
 a device without a screen. That device holds the keys, so the user must trust it. The server need not
 be trusted with content.
 
-`sowuu service install` starts the background process with the system, through systemd or launchd.
+`sowuu service install` starts the background process when the user logs in, through
+systemd, launchd, or the Windows Task Scheduler.
 
 ## 8. Extensions
 
@@ -272,8 +273,9 @@ should not have to follow the versions of either.
   (`when`), which decides when the app offers it, and can be `exclusive`.
 - **Inputs are plain data**, not a schema library. The same description crosses the process boundary,
   checks input, makes a form, and tells an agent what to enter.
-- **Processors** write resources from other resources. A processor does not react to its own output,
-  and Sowuu stops a circle between several extensions after 60 runs in ten minutes.
+- **Processors** write resources from other resources. Sowuu stores which revision each one has seen,
+  so a processor catches up after an error, a restart, or its installation. It does not react to its
+  own output. When extensions trigger each other in a circle, Sowuu pauses them.
 - **Pages and viewers** fill an element of the window (`Mount`). The contract knows no
   framework. The app and `@sowuu/ui` use Svelte 5, and Sowuu compiles Svelte for extensions with its
   own copy, so that they do not depend on a matching version.
@@ -287,6 +289,9 @@ device. The backend has its own process, so a crash stays there, but this is not
 states that its permission model does not protect against malicious code. Sowuu therefore shows the
 declared permissions but does not claim to enforce them. It enforces only `owns`, the paths that
 an extension writes, because that prevents accidents between extensions.
+
+Writing content is not enough to install code. The list of extensions syncs like content, but only
+Sowuu itself writes below `<space>/system`. It is not in the context directory, and MCP refuses it.
 
 Pages run in the window of the app. The backend of an extension already has all rights, so isolating
 its page would add little safety and make pages worse.
@@ -315,7 +320,7 @@ records who acted.
   editing, and reading. Content moves between spaces only when someone publishes it. Credentials are
   never shared. When a member leaves, the keys change for later content.
 - **New keys after removing a device.** The format supports it, but nothing does it.
-- **Cleaning up history** on a device, showing how much space it takes, and a list of deleted resources.
+- **Showing how much space history takes**, and a list of deleted resources.
 - **Old versions from the server.** The server keeps the revisions of authored resources, but devices
   cannot ask for them.
 - **Backup and export.** For now, back up the context directory with other tools.
@@ -323,7 +328,6 @@ records who acted.
 - **Stale marks for derived content.** Sowuu does not record which revisions a result came from.
 - **Sources for services** such as chat and meetings. The extensions that come with Sowuu cover agent
   sessions, projects, and tasks.
-- **Starting with the system on Windows.** `sowuu daemon run` can be added to the Task Scheduler by hand.
 
 ## 11. How the guarantees are tested
 

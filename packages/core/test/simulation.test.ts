@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { join, sep } from "node:path";
 import { expect, test } from "vite-plus/test";
+import { allFiles } from "../src/model.ts";
 import { copyName } from "../src/store.ts";
 import type { Store } from "../src/store.ts";
 import { read, write } from "./helpers.ts";
@@ -138,6 +139,10 @@ async function simulate(seed: number): Promise<void> {
     else if (action === "restart") m.restart();
     else if (action === "resolve") resolve(m);
     else if (chance(0.2)) remove(m);
+    if (step % 10 === 9) {
+      m.store.collectGarbage();
+      await world.server.collectGarbage(Date.now() + 48 * 3600_000);
+    }
     if (process.env.SIMULATION_TRACE) {
       const after = visible(m.store);
       const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])]
@@ -158,6 +163,12 @@ async function simulate(seed: number): Promise<void> {
   for (const m of world.machines) {
     expect(m.sync.status()).toMatchObject({ unsent: 0, rejected: [] });
     expect(m.store.problems()).toEqual([]);
+    m.store.collectGarbage();
+    for (const path of paths) {
+      for (const revision of m.store.history(path)) {
+        for (const entry of allFiles(revision)) expect(m.store.blobs.read(entry)).not.toBeNull();
+      }
+    }
   }
   for (const [path, written] of tokens) {
     if (deleted.has(path)) continue;

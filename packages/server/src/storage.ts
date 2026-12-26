@@ -1,6 +1,5 @@
 import * as fs from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { randomUUID } from "node:crypto";
 import { AwsClient } from "aws4fetch";
 
 /** Where sealed content is kept. Keys look like `<space>/<blob>`. */
@@ -25,9 +24,14 @@ export class DiskStorage implements BlobStorage {
   async put(key: string, content: Uint8Array): Promise<void> {
     const target = this.#path(key);
     await fs.mkdir(dirname(target), { recursive: true });
-    const temp = `${target}.${randomUUID()}`;
-    await fs.writeFile(temp, content, { flush: true });
-    await fs.rename(temp, target);
+    const temp = `${target}.tmp`;
+    try {
+      await fs.writeFile(temp, content, { flush: true });
+      await fs.rename(temp, target);
+    } catch (error) {
+      await fs.rm(temp, { force: true });
+      throw error;
+    }
   }
 
   async get(key: string): Promise<Uint8Array | null> {
@@ -40,12 +44,14 @@ export class DiskStorage implements BlobStorage {
   }
 
   async delete(key: string): Promise<void> {
-    await fs.rm(this.#path(key), { force: true });
+    const target = this.#path(key);
+    await fs.rm(`${target}.tmp`, { force: true });
+    await fs.rm(target, { force: true });
   }
 }
 
 export interface S3Options {
-  /** Including the bucket, for example `https://s3.eu-central-1.amazonaws.com/my-bucket`. */
+  /** Endpoint including the bucket. */
   url: string;
   accessKeyId: string;
   secretAccessKey: string;
@@ -63,16 +69,33 @@ export class S3Storage implements BlobStorage {
       secretAccessKey: options.secretAccessKey,
       region: options.region ?? "auto",
       service: "s3",
+      retries: 0,
     });
-    this.#base = `${options.url.replace(/\/$/, "")}/${options.prefix ?? ""}`;
+    const base = new URL(options.url);
+    if (
+      !["http:", "https:"].includes(base.protocol) ||
+      base.search ||
+      base.hash ||
+      base.username ||
+      base.password
+    ) {
+      throw new Error("Use an HTTP or HTTPS bucket URL without credentials, query or fragment");
+    }
+    const prefix = (options.prefix ?? "").split("/").map(encodeURIComponent).join("/");
+    this.#base = `${options.url.replace(/\/$/, "")}/${prefix}`;
   }
 
   async #request(method: string, key: string, body?: Uint8Array): Promise<Response> {
     const init = body ? { method, body: body as Uint8Array<ArrayBuffer> } : { method };
-    const response = await this.#client.fetch(this.#base + key, init);
-    if (response.ok || (response.status === 404 && method !== "PUT")) return response;
-    const detail = (await response.text()).slice(0, 300);
-    throw new Error(`Object storage answered ${response.status} to ${method}: ${detail}`);
+    const response = await this.#client.fetch(this.#base + key, {
+      ...init,
+      signal: AbortSignal.timeout(60_000),
+      redirect: "error",
+    });
+    if (response.ok) return response;
+    await response.body?.cancel();
+    if (response.status === 404 && method === "GET") return response;
+    throw new Error(`Object storage answered ${response.status} to ${method}`);
   }
 
   async put(key: string, content: Uint8Array): Promise<void> {

@@ -123,3 +123,28 @@ test("large files are stored in pieces and history can be collected", () => {
   store.refresh(path);
   expect(fs.statSync(join(store.dirOf(path), "original/log.txt")).size).toBe(log.length);
 });
+
+test("pruning imports protects pending writes, the last server copy and an unconfirmed upload", () => {
+  const store = openStore(tempDir());
+  const put = (text: string) => store.put(NOTE, { "index.md": text }, { kind: "synced" });
+  const authored = store.put(NOTE, { "index.md": "authored" });
+  const server = put("server");
+  const sent = put("sent");
+  const writing = put("writing");
+  const before = put("before");
+  const old = put("obsolete");
+  const current = put("unsent");
+  store.db.run(
+    "UPDATE resources SET server = ?, inflight = ?, writing = ?, disk = ?",
+    server.id,
+    sent.id,
+    writing.id,
+    before.id,
+  );
+  expect(store.collectGarbage()).toBe("obsolete".length);
+  expect(store.revision(old.id)).toBeNull();
+  for (const revision of [authored, server, sent, writing, before, current]) {
+    expect(store.revision(revision.id)).toEqual(revision);
+    expect(store.blobs.read(revision.files[0]!)).not.toBeNull();
+  }
+});

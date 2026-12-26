@@ -9,8 +9,7 @@ import { Command } from "commander";
 import { runDaemon } from "./daemon.ts";
 import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
 import { describeTypes, runMcp } from "./mcp.ts";
-import { runServer } from "./server.ts";
-import type { ServerFlags } from "./server.ts";
+import { serverCommand } from "./server.ts";
 import { installService, uninstallService } from "./service.ts";
 
 const home = defaultHome();
@@ -367,6 +366,10 @@ for (const [name, enabled] of [
     .action(withClient(async (client, id: string) => client.enableExtension({ id, enabled })));
 }
 ext
+  .command("process-here <id>")
+  .description("Let this device do the extension's background work instead of another one")
+  .action(withClient(async (client, id: string) => client.processHere({ id })));
+ext
   .command("reload <id>")
   .description("Compile and start again, for development")
   .action(withClient(async (client, id: string) => client.reloadExtension({ id })));
@@ -476,22 +479,12 @@ sub
 
 // Sync
 
-program
-  .command("server")
-  .description("Run a sync server. It stores only encrypted content")
-  .option(
-    "--data <directory>",
-    "",
-    process.env.SOWUU_SERVER_DATA ?? join(homedir(), ".sowuu-server"),
-  )
-  .option("--port <port>", "", process.env.PORT ?? "7411")
-  .option("--host <address>", "", "127.0.0.1")
-  .action((flags: ServerFlags) => runServer(flags));
+program.addCommand(serverCommand);
 
 program
   .command("connect <server>")
   .description("Start syncing this device's context through a server")
-  .requiredOption("--token <token>", "access token printed by `sowuu server`")
+  .requiredOption("--token <token>", "access token from the server data directory")
   .action(
     withClient(async (client, server: string, { token }: { token: string }) => {
       const result = await client.connect({ server, token });
@@ -620,7 +613,8 @@ const daemon = program.command("daemon").description("Control the background pro
 daemon
   .command("run")
   .description("Run in the foreground")
-  .action(() => runDaemon(home));
+  .option("--home <directory>", "Sowuu data directory", home)
+  .action((flags: { home: string }) => runDaemon(resolve(flags.home)));
 daemon.command("start").action(async () => {
   if (!(await isRunning(home))) await startDaemon(home);
 });
@@ -640,9 +634,13 @@ const service = program.command("service").description("Start Sowuu with the sys
 setupOptions(service.command("install")).action(async (flags: SetupFlags) => {
   createConfig(home, flags);
   await stopDaemon(home);
-  print(null, () => installService(home));
+  const message = await installService(home);
+  print({ message }, () => message);
 });
-service.command("uninstall").action(() => print(null, () => uninstallService(home)));
+service.command("uninstall").action(() => {
+  const message = uninstallService(home);
+  print({ message }, () => message);
+});
 
 const KEEPS_RUNNING = new Set(["sowuu mcp", "sowuu server", "daemon run"]);
 program.hook("postAction", (_, command) => {

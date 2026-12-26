@@ -53,6 +53,7 @@ const METHODS = [
   "enableExtension",
   "removeExtension",
   "reloadExtension",
+  "processHere",
   "extensionUi",
   "setSecret",
   "listSecrets",

@@ -27,6 +27,14 @@
   );
   const remove = new Task((id: string) => call("removeExtension", { id }));
   const reload = new Task((id: string) => call("reloadExtension", { id }));
+  const processHere = new Task((id: string) => call("processHere", { id }));
+  const status = live("status");
+  const devices = live("devices", () => ({}));
+  /** The other device that does the background work, if there is one. */
+  const worker = (id: string | null) =>
+    id === null || id === status.data?.device.id
+      ? null
+      : (devices.data?.find((d) => d.id === id)?.name ?? t("another device"));
   const cancel = () => {
     if (plan && !install.busy) void call("cancelExtension", { token: plan.token });
     plan = null;
@@ -70,11 +78,21 @@
           {#if item.origin !== "builtin"}
             <span class="block truncate font-mono text-micro">{item.source}</span>
           {/if}
+          {#if item.hasProcessors && worker(item.processorsOn)}
+            <span class="block">
+              {t("Works in the background on {device}", {
+                device: worker(item.processorsOn) ?? "",
+              })}
+            </span>
+          {/if}
         {/snippet}
         {#if item.origin === "installed"}
           <Button kind="ghost" disabled={update.busy} onclick={() => update.run(item.id)}>
             {t("Update")}
           </Button>
+        {/if}
+        {#if item.hasProcessors && worker(item.processorsOn)}
+          <Button kind="ghost" onclick={() => processHere.run(item.id)}>{t("Run here")}</Button>
         {/if}
         {#if item.origin === "local"}
           <Button kind="ghost" onclick={() => reload.run(item.id)}>{t("Reload")}</Button>

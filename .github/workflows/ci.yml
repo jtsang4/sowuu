@@ -28,3 +28,25 @@ jobs:
         run: pnpm vp test run
       - if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum pnpm vp test run
+      - name: Sync through MinIO
+        if: runner.os == 'Linux'
+        run: SOWUU_TEST_MINIO=1 pnpm vp test run packages/core/test/s3.test.ts
+      - name: Restart the daemon under systemd
+        if: runner.os == 'Linux'
+        run: bash scripts/test-systemd.sh
+      - name: Build and restore the server
+        if: runner.os == 'Linux'
+        run: |
+          umask 077
+          trap 'docker compose down -v --rmi local' EXIT
+          docker compose up --build -d --wait
+          curl -fsS http://127.0.0.1:7411/v1
+          test "$(docker compose exec -T server id -u)" != 0
+          token=$(docker compose exec -T server cat /data/access-token)
+          test -n "$token"
+          docker compose stop server
+          docker compose run --rm -T --no-deps --entrypoint tar server -C /data -cf - . > "$RUNNER_TEMP/server.tar"
+          docker compose down -v
+          docker compose run --rm -T --no-deps --entrypoint tar server -C /data -xf - < "$RUNNER_TEMP/server.tar"
+          docker compose up --build -d --wait
+          test "$(docker compose exec -T server cat /data/access-token)" = "$token"

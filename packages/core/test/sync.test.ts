@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
+import { Api, SpaceApi } from "../src/sync/api.ts";
 import { createSigningKeys, recoverySecret } from "../src/sync/crypto.ts";
 import { joinSpace, SpaceSync } from "../src/sync/space.ts";
 import { read, write } from "./helpers.ts";
@@ -183,4 +184,167 @@ test("an unfinished upload can be cleaned up without touching live content", asy
   await b.cycle();
   expect(read(b.store, `${TODO}/index.md`)).toBe("orphan\n");
   expect(new SpaceSync(b.store, b.membership, world.fetch).status().unsent).toBe(0);
+});
+
+const tomorrow = () => Date.now() + 48 * 3600_000;
+
+test("collection rechecks each orphan after a slow delete and retries failed deletes", async () => {
+  const world = new World();
+  const a = await world.add("laptop");
+  a.store.put(TODO, { "index.md": "one", "two.txt": "two" });
+  world.fault = (when, url) => {
+    if (when === "before" && url.endsWith("/commits")) throw new Error("offline");
+  };
+  await expect(a.cycle()).rejects.toThrow("offline");
+  world.fault = () => {};
+  const remove = world.storage.delete.bind(world.storage);
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  world.storage.delete = async (key) => {
+    started.resolve();
+    await finish.promise;
+    await remove(key);
+  };
+  const collecting = world.server.collectGarbage(tomorrow());
+  await started.promise;
+  const db = new DatabaseSync(join(world.dir, "server/server.db"));
+  const { id } = db.prepare("SELECT id FROM blobs WHERE size >= 0").get() as { id: string };
+  db.close();
+  const { space, server } = a.membership;
+  const api = new SpaceApi(new Api(server, world.fetch), a.membership);
+  const response = await api.commit({
+    resource: "resource1",
+    revision: "revision1",
+    parent: null,
+    blobs: [id],
+    payload: "",
+    signature: "",
+    transient: false,
+  });
+  finish.resolve();
+  expect(response.status).toBe("accepted");
+  expect(await collecting).toBe(1);
+  expect(await world.storage.get(`${space}/${id}`)).not.toBeNull();
+
+  world.storage.delete = async () => {
+    throw new Error("unavailable");
+  };
+  await api.upload("abandoned", Buffer.from("data"));
+  await expect(world.server.collectGarbage(tomorrow())).rejects.toThrow("unavailable");
+  world.storage.delete = remove;
+  expect(await world.server.collectGarbage(tomorrow())).toBe(1);
+  expect(await world.storage.get(`${space}/abandoned`)).toBeNull();
+});
+
+test("a slow reader can finish a replaced import and catch up after its grace period", async () => {
+  const world = new World();
+  const a = await world.add("laptop");
+  const b = await world.add("devbox");
+  const update = async (text: string) => {
+    a.store.put(TODO, { "index.md": text }, { kind: "synced" });
+    await a.cycle();
+  };
+  await update("first");
+  const db = new DatabaseSync(join(world.dir, "server/server.db"));
+  db.exec("UPDATE blobs SET added = 0");
+  db.close();
+  const slow = async (replace: () => Promise<void>) => {
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    let wait = true;
+    const sync = new SpaceSync(b.store, b.membership, async (url, init) => {
+      if (wait && url.includes("/blobs/")) {
+        wait = false;
+        started.resolve();
+        await finish.promise;
+      }
+      return world.fetch(url, init);
+    });
+    const reading = sync.sync();
+    await started.promise;
+    await replace();
+    finish.resolve();
+    await reading;
+  };
+  await slow(async () => {
+    await update("second");
+    expect(await world.server.collectGarbage()).toBe(0);
+  });
+  expect(read(b.store, `${TODO}/index.md`)).toBe("first");
+  await slow(async () => {
+    await update("third");
+    expect(await world.server.collectGarbage(tomorrow())).toBe(2);
+  });
+  expect(read(b.store, `${TODO}/index.md`)).toBe("third");
+});
+
+test("history, unsent edits and both sides of a conflict survive collection", async () => {
+  const world = new World();
+  const a = await world.add("laptop");
+  const b = await world.add("devbox");
+  const original = a.store.put(TODO, { "index.md": "original" });
+  await world.settle();
+  a.store.put(TODO, { "index.md": "first edit" });
+  b.store.put(TODO, { "index.md": "offline edit" });
+  await a.cycle();
+  b.store.collectGarbage();
+  await world.settle();
+  for (const m of [a, b]) {
+    m.store.collectGarbage();
+    const copy = m.store.head(TODO)!.conflicts[0]!;
+    expect(m.store.blobs.read(copy.files[0]!)?.toString()).toBe("offline edit");
+    expect(m.store.blobs.read(copy.base[0]!)?.toString()).toBe("original");
+  }
+  expect(await world.server.collectGarbage(tomorrow())).toBe(0);
+  const c = await world.add("late-device");
+  await c.cycle();
+  expect(c.store.head(TODO)?.conflicts).toHaveLength(1);
+  a.store.restore(TODO, original.id);
+  expect(read(a.store, `${TODO}/index.md`)).toBe("original");
+});
+
+test("a full disk leaves a missing upload that can be retried", async () => {
+  const world = new World();
+  const a = await world.add("laptop");
+  const api = new SpaceApi(new Api(a.membership.server, world.fetch), a.membership);
+  const error = Object.assign(new Error("disk full"), { code: "ENOSPC" });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(world.storage, "put").mockRejectedValueOnce(error);
+  try {
+    await expect(api.upload("retry-me", Buffer.from("content"))).rejects.toMatchObject({
+      status: 507,
+    });
+    expect(log).toHaveBeenCalledWith(error);
+  } finally {
+    log.mockRestore();
+  }
+  expect(await api.missing(["retry-me"])).toEqual(["retry-me"]);
+  await api.upload("retry-me", Buffer.from("content"));
+  expect(Buffer.from(await api.download("retry-me")).toString()).toBe("content");
+});
+
+test("the server rejects oversized chunks and keeps event streams live behind proxies", async () => {
+  const world = new World();
+  const a = await world.add("laptop");
+  const { server, space, token } = a.membership;
+  const api = new SpaceApi(new Api(server, world.fetch), a.membership);
+  await expect(api.upload("oversize", Buffer.alloc(5 * 1024 * 1024 + 1))).rejects.toMatchObject({
+    status: 413,
+  });
+  expect(await api.missing(["oversize"])).toEqual(["oversize"]);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const response = await world.fetch(`${server}/v1/spaces/${space}/events`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(response.headers.get("X-Accel-Buffering")).toBe("no");
+    const reader = response.body!.getReader();
+    const event = async () => new TextDecoder().decode((await reader.read()).value);
+    expect(await event()).toContain("event: ping");
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(await event()).toContain("event: ping");
+    await reader.cancel();
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import { logFile, selfCommand } from "./launch.ts";
+import { isRunning, logFile, selfCommand } from "./launch.ts";
 
 /** Registers the background process with the system, for this user, so that it survives a restart. */
 interface Service {
@@ -12,14 +12,16 @@ interface Service {
   disable: [string, string[]][];
 }
 
-const LABEL = "dev.sowuu.daemon";
+const LABEL = "com.skemind.sowuu.daemon";
+const xml = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-function describeService(home: string): Service {
+export function describeService(home: string, platform = process.platform): Service {
   const [command, args] = selfCommand("daemon", "run");
   const env = { SOWUU_HOME: home, PATH: process.env.PATH ?? "" };
-  if (process.platform === "linux") {
+  if (platform === "linux") {
     const quote = (text: string) =>
-      `"${text.replace(/[\\"]/g, "\\$&").replaceAll("%", "%%").replaceAll("$", "$$$$")}"`;
+      `"${text.replace(/[\\"]/g, "\\$&").replaceAll("%", "%%").replaceAll("\n", "\\n").replaceAll("\r", "\\r")}"`;
     const base = process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
     return {
       file: join(base, "systemd/user/sowuu.service"),
@@ -28,7 +30,7 @@ Description=Sowuu personal context
 After=network-online.target
 
 [Service]
-ExecStart=${[command, ...args].map(quote).join(" ")}
+ExecStart=${[command, ...args].map((arg) => quote(arg).replaceAll("$", "$$$$")).join(" ")}
 ${Object.entries(env)
   .map(([key, value]) => `Environment=${quote(`${key}=${value}`)}`)
   .join("\n")}
@@ -45,8 +47,7 @@ WantedBy=default.target
       disable: [["systemctl", ["--user", "disable", "--now", "sowuu.service"]]],
     };
   }
-  if (process.platform === "darwin") {
-    const xml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+  if (platform === "darwin") {
     const strings = [command, ...args].map((a) => `    <string>${xml(a)}</string>`).join("\n");
     const file = join(homedir(), "Library/LaunchAgents", `${LABEL}.plist`);
     const domain = `gui/${process.getuid?.() ?? 0}`;
@@ -74,34 +75,95 @@ ${Object.entries(env)
       disable: [["launchctl", ["bootout", `${domain}/${LABEL}`]]],
     };
   }
-  throw new Error("Start `sowuu daemon run` from the Task Scheduler on this system.");
+  if (platform === "win32") {
+    const identity = execFileSync("whoami.exe", ["/user", "/fo", "csv", "/nh"], {
+      encoding: "utf8",
+    });
+    const sid = identity.match(/S-1-[0-9-]+/)?.[0];
+    if (!sid) throw new Error("Cannot identify the current Windows user");
+    return windowsTask(home, sid);
+  }
+  throw new Error("Start `sowuu daemon run` from your system's service manager.");
 }
 
-export function installService(home: string): string {
+export function windowsTask(home: string, sid: string): Service {
+  const [command, args] = selfCommand("daemon", "run");
+  const name = `${LABEL}-${sid}`;
+  const file = join(home, "daemon-task.xml");
+  const parameters = [...args, "--home", home].map((a) => `"${xml(a)}"`).join(" ");
+  return {
+    file,
+    content: `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers><LogonTrigger><UserId>${sid}</UserId></LogonTrigger></Triggers>
+  <Principals><Principal id="user">
+    <UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>
+  </Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>
+  </Settings>
+  <Actions Context="user"><Exec>
+    <Command>${xml(command)}</Command><Arguments>${parameters}</Arguments>
+  </Exec></Actions>
+</Task>
+`,
+    enable: [
+      ["schtasks.exe", ["/Create", "/TN", name, "/XML", file, "/F"]],
+      ["schtasks.exe", ["/Run", "/TN", name]],
+    ],
+    disable: [
+      ["schtasks.exe", ["/End", "/TN", name]],
+      ["schtasks.exe", ["/Delete", "/TN", name, "/F"]],
+    ],
+  };
+}
+
+export async function installService(home: string): Promise<string> {
   const service = describeService(home);
-  if (fs.existsSync(service.file)) uninstallService(home);
+  removeService(service);
   fs.mkdirSync(dirname(service.file), { recursive: true });
   fs.mkdirSync(dirname(logFile(home)), { recursive: true });
-  fs.writeFileSync(service.file, service.content);
-  for (const [command, args] of service.enable) execFileSync(command, args, { stdio: "pipe" });
+  if (process.platform === "win32")
+    fs.writeFileSync(service.file, "\ufeff" + service.content, "utf16le");
+  else fs.writeFileSync(service.file, service.content);
+  for (const [command, args] of service.enable) {
+    try {
+      execFileSync(command, args, { stdio: "pipe" });
+    } catch (error) {
+      if (args[0] === "/Create") fs.rmSync(service.file);
+      throw error;
+    }
+  }
   const lines = [`Installed ${service.file}`];
   if (process.platform === "linux" && !lingers()) {
     lines.push("To keep it running while you are logged out: loginctl enable-linger");
   }
-  return lines.join("\n");
+  for (let i = 0; i < 150; i++) {
+    if (await isRunning(home)) return lines.join("\n");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`Installed ${service.file} but the daemon did not answer within 15 seconds`);
 }
 
 export function uninstallService(home: string): string {
-  const { file, disable } = describeService(home);
+  return removeService(describeService(home));
+}
+
+function removeService({ file, disable }: Service): string {
   if (!fs.existsSync(file)) return "No service is installed";
   for (const [command, args] of disable) {
     try {
       execFileSync(command, args, { stdio: "pipe" });
-    } catch {
-      // It was not loaded.
+    } catch (error) {
+      if (command === "systemctl" || args[0] === "/Delete") throw error;
     }
   }
   fs.rmSync(file);
+  if (process.platform === "linux") execFileSync("systemctl", ["--user", "daemon-reload"]);
   return `Removed ${file}`;
 }
 

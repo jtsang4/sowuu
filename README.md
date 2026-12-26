@@ -98,9 +98,8 @@ Sowuu is in early development. Formats and commands can still change, so keep a 
 - There are no spaces for teams. One person and their devices share one space.
 - Removing a device stops its access but does not change the encryption keys.
 - Old versions do not sync. A new device receives only the present version of each resource.
-- There is no cleanup of old versions, no export, and no list of deleted resources.
+- There is no export and no list of deleted resources.
 - MCP works only on a device that runs Sowuu, not over the network.
-- On Windows, `sowuu service install` does not work.
 
 ## Develop
 

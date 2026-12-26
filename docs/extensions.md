@@ -484,7 +484,8 @@ Users and agents can also create and edit such resources as plain files. Do not 
 An action can change a resource that came from a source, but the next version from upstream replaces
 the whole resource. Keep the user's own state in a resource of another type that refers to it.
 
-The SDK also has `fields` on a type. It is not used yet, and `list: true` has no effect.
+`LIST.md` shows the fields `status`, `assignee`, and `project` of each resource. Use these names when
+they fit, so that agents see the state without opening each file.
 
 ## Processors
 
@@ -514,15 +515,19 @@ export const readingList = (ctx: ExtensionContext): ProcessorDefinition => ({
 
 `path` has no space in front. It has at least two parts, and it is inside `owns`.
 
-- Compute the whole result from `ctx.resources`, as above. Use `changed` only to save work. After an
-  error, or when Sowuu stops, the pending list of changes is lost.
-- A processor does not run for content that existed before it was installed. It waits for the next
-  change.
-- `changed` also contains resources that were deleted. `ctx.resources.read` returns `null` for them.
-- A processor cannot delete what it wrote. Write an empty text instead.
+- `run` gets `changed`, up to 200 resources that are new or different since its last success. When a
+  result depends on single resources, work through this list. When it depends on all of them, as above,
+  compute it from `ctx.resources`.
+- The first runs get everything that already exists. If each resource costs money, for example because
+  you call a model, look at `updated` and skip what is old.
+- When `run` throws, Sowuu tries again with the same changes, after 30 seconds and then less often. The
+  same happens after a restart, so a resource can come twice but is never left out.
+- `changed` also contains resources that were deleted, with `deleted: true`. To delete what you wrote for
+  them, return `{ path, deleted: true }`.
 - A processor does not react to its own output. When several extensions trigger each other in
-  a circle, Sowuu stops after 60 runs in ten minutes and shows a notice.
-- An extension from npm or Git runs its processors on one device only, the one that installed it.
+  a circle, Sowuu pauses the processor and shows a notice.
+- An extension from npm or Git runs its processors on one device only, the one that installed it. The
+  user can choose another device with `sowuu ext process-here`. That device starts from the beginning.
   Built-in and local extensions run them on every device that has them.
 
 `ctx.resources` can read all content, not only your own. `list` takes a type such as `bookmark`, `read`
@@ -648,7 +653,7 @@ export const bookmark: Mount<ViewerProps> = (target, props) => {
 ```
 
 `update` runs when the resource changes. If you leave it out, Sowuu calls `destroy` and then `mount`
-again. `destroy` must remove your elements, because Sowuu does not do it for you.
+again.
 
 Links to `sowuu://` addresses open inside the app, and links to websites open in the browser. Use
 `textContent` and not `innerHTML` for text from other people.
