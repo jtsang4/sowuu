@@ -246,6 +246,7 @@ export default {
   "Use <space>/<type>/<id> with lowercase letters, digits and hyphens.":
     "请使用 <空间>/<类型>/<标识>，只含小写字母、数字和连字符。",
   "Not saved: index.md is missing.": "未保存：缺少 index.md。",
+  "Not saved: it is not in the directory of a resource.": "未保存：它不在任何资源的目录里。",
   "index.md is missing. Sowuu keeps its last version.":
     "缺少 index.md。Sowuu 保留了它的上一个版本。",
   "Not saved: extensions and settings cannot be changed through files.":

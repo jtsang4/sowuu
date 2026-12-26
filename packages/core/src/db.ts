@@ -12,7 +12,8 @@ CREATE INDEX revisions_path ON revisions(path);
 -- server:   last server revision that head builds on. Differs from head while there is something to send
 -- disk:     revision the files on disk came from. Null while nothing of the resource is there
 -- writing:  revision that still has to be written to disk. It is set together with head, so files that are
---           not there yet are never taken for edits
+--           not there yet are never taken for edits. Or 'partial': the same, and Sowuu took files away
+--           or has to put some back, so one that is absent is never taken for deleted
 -- inflight: revision sent to the server whose answer has not arrived
 CREATE TABLE resources (
   path TEXT PRIMARY KEY,

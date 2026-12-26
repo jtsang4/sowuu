@@ -367,7 +367,8 @@ export class SpaceSync {
     try {
       sealed = await this.#api.download(id);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return null;
+      // 500: the server is there, but cannot read this object.
+      if (error instanceof ApiError && [404, 500].includes(error.status)) return null;
       throw error;
     }
     try {

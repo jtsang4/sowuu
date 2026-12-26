@@ -570,6 +570,7 @@ export class Core {
     await this.#runner(space).stop();
     this.#spaces.delete(space);
     this.secrets.set(SPACE_SECRET + space, null);
+    this.store.forgetSyncProblems(space);
     this.events.emit("status");
   }
 }

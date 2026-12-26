@@ -344,3 +344,57 @@ test("content that a power failure damaged is stored again from the file", async
   expect(pending()).toHaveLength(1);
   await eventually(() => expect(pending()).toHaveLength(0));
 });
+
+test("a directory that was a resource can become a part of another one", async () => {
+  const store = openStore(tempDir());
+  const work = "personal/note/work";
+  write(store, `${work}/part/index.md`, "part\n");
+  await store.scan();
+  const away = join(store.home, "away");
+  fs.renameSync(store.dirOf(`${work}/part`), away);
+  write(store, `${work}/index.md`, "whole\n");
+  await store.scan();
+  await store.scan();
+  fs.renameSync(away, store.dirOf(`${work}/part`));
+  await store.scan();
+  expect(store.head(work)?.files.map((f) => f.path)).toEqual(["index.md", "part/index.md"]);
+});
+
+test("a file outside of any resource is reported", async () => {
+  const store = openStore(tempDir());
+  write(store, `${NOTE}/index.md`, "x\n");
+  for (const file of ["idea.md", "personal/idea.md", "personal/note/idea.md"]) {
+    write(store, file, "x\n");
+  }
+  await store.scan();
+  store.flush();
+  await store.scan();
+  const places = store.problems().map((p) => p.path);
+  expect(places).toEqual(["idea.md", "personal/idea.md", "personal/note/idea.md"]);
+  for (const file of places) fs.rmSync(join(store.root, file));
+  await store.scan();
+  expect(store.problems()).toEqual([]);
+});
+
+test.runIf(canLock)("a list that could not be written is written later", async () => {
+  const store = openStore(tempDir());
+  store.put(NOTE, { "index.md": "x\n" });
+  store.flush();
+  const list = join(store.root, "personal/note/LIST.md");
+  fs.chmodSync(list, 0);
+  store.put(NOTE, { "index.md": "# new title\n" });
+  store.flush();
+  expect(store.problems().map((p) => p.path)).toEqual(["personal/note/LIST.md"]);
+  fs.chmodSync(list, 0o600);
+  await store.scan();
+  expect(read(store, "personal/note/LIST.md")).toContain("new title");
+  expect(store.problems()).toEqual([]);
+
+  const outside = join(store.home, "outside.md");
+  fs.rmSync(list);
+  fs.symlinkSync(outside, list);
+  store.put(NOTE, { "index.md": "# newer title\n" });
+  store.flush();
+  expect(read(store, "personal/note/LIST.md")).toContain("newer title");
+  expect(fs.existsSync(outside)).toBe(false);
+});

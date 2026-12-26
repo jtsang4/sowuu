@@ -25,6 +25,7 @@ export type Reason = (typeof REASONS)[keyof typeof REASONS];
 export const PROBLEMS = {
   address: "Use <space>/<type>/<id> with lowercase letters, digits and hyphens.",
   noIndex: "Not saved: index.md is missing.",
+  loose: "Not saved: it is not in the directory of a resource.",
   indexKept: "index.md is missing. Sowuu keeps its last version.",
   system: "Not saved: extensions and settings cannot be changed through files.",
   reserved: "Not saved: this location belongs to an extension.",

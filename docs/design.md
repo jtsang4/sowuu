@@ -71,11 +71,11 @@ Paths use lowercase letters, digits, and hyphens. File names must work on macOS,
 Unicode NFC, no reserved characters or names, and no two names that differ only by case. A file and a
 directory cannot have the same name. The same rules apply to files found on disk, to what an extension
 writes, and to the result of a merge. Sowuu checks them when content is written, not when another
-device fails to download it. It reports files that it does not save.
+device fails to download it. It reports files that it does not save, also those outside of any resource.
 
 **Limit.** A resource cannot be inside another one. When two devices create such a pair while offline,
 both sync, but a disk holds only the first. The other one is reported there and can still be read and
-searched.
+searched. Pairs from earlier versions of Sowuu stay on the disk, and each resource keeps to its own files.
 
 ### Who may change what
 
@@ -118,15 +118,20 @@ write or upload is not finished.
 | Files match the recorded revision         | No local change. Safe to replace                                                |
 | Files differ                              | A local change on top of the recorded revision                                  |
 | A file is missing and recorded as skipped | Not a deletion                                                                  |
+| A file has the name of a skipped one      | A new file. Both versions are kept                                              |
 | A file is missing and was here before     | The user deleted it                                                             |
 | Something is there but cannot be read     | Not a deletion. Reported, and everything else is saved                          |
 | Only `index.md` is missing                | Not a deletion. Reported, and Sowuu keeps its last version                      |
 | A write was not finished                  | Sowuu stopped in the middle. It completes the write, and keeps edits made since |
+| The whole directory is missing then       | It comes back, with a notice if the user deleted it                             |
 
 - Sowuu waits until a file is quiet before it reads it. File events only say where to look. A full
   scan every five minutes finds what they missed.
 - A new version is marked as not yet written in the same step that makes it current. A crash, a full
   disk, or an unplugged disk at any moment therefore never makes old files look like edits.
+- Before Sowuu takes files away, or puts missing ones back, it records that. Until it is done, a file
+  that is missing never counts as deleted by the user. An edit made meanwhile is merged once and becomes
+  the basis for the next one.
 - **Sowuu replaces or deletes a file only when its content is in the history.** It first records what is
   on disk, so an edit made a moment ago is merged. It looks at each file again right before it replaces
   it. What it cannot save, such as an edit on a mirror, moves to `saved-edits` in Sowuu's own directory,
@@ -164,7 +169,8 @@ address, and hashes. It writes attachments first and `index.md` last.
 One damaged object does not hold up the others. A device refuses a revision that it cannot check, or
 that it had already replaced with a newer one. It goes on with the next revision and asks for the
 refused one again later. When only an attachment is missing or damaged on the server, the device takes
-the rest of the resource and reports the attachment.
+the rest of the resource and reports the attachment. The same holds for an object that the server
+cannot read.
 
 ### Conflicts
 
@@ -212,7 +218,7 @@ Each device chooses what it keeps:
 
 - It can exclude types. Their files then leave its disk, but `sowuu search` still finds them. Files that
   someone puts there anyway stay where they are and are reported, not saved.
-- It can skip large attachments. They are listed with their size, and `sowuu fetch` downloads them.
+- It can skip large attachments, but not `index.md`. They are listed with their size, and `sowuu fetch` downloads them.
   Sowuu does not create empty placeholder files.
 - It can send and receive, only receive, or mirror. A mirror also undoes local edits and keeps them
   aside.
