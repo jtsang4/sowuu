@@ -110,7 +110,7 @@ interface OnDisk {
   inner: Set<string>;
 }
 
-/** What can be on the disk in the place of one file. Null stands for nothing. */
+/** What can be on the disk in the place of one file, the oldest first. Null stands for nothing. */
 type Shown = (FileEntry | null)[];
 
 /** Where a problem was noticed. Each place reports again as long as the problem lasts. */
@@ -184,15 +184,16 @@ export class Store {
       "SELECT * FROM resources WHERE disk IS NOT head AND kind != 'system'",
     );
     this.db.transaction(() => {
-      for (const { path, disk, writing, head } of rows) {
-        const possible = new Map<string, Shown>();
-        for (const id of disk ? [disk, writing, head] : []) {
+      for (const row of rows) {
+        const { path, disk, writing, head } = row;
+        const possible = this.#shown(row, disk ? this.revision(disk) : null);
+        for (const id of [writing, head]) {
           for (const [rel, entry] of filesOf(id ? this.revision(id) : null)) {
             const known = possible.get(fold(rel)) ?? [null];
             possible.set(fold(rel), [...known, { ...entry, path: rel }]);
           }
         }
-        for (const [file, shown] of possible) this.#setShown(path, file, shown);
+        for (const [file, shown] of possible) this.#setShown(path, file, [...shown, null]);
       }
       this.db.setKv("recordsShown", true);
     });
@@ -1007,7 +1008,7 @@ export class Store {
       if (why || (isNew && isEmpty)) {
         const isSilent = isEmpty && why !== PROBLEMS.inside;
         this.#report(path, isSilent ? [] : [{ path, message: why as string }, ...problems]);
-        return "none";
+        return row?.writing ? "behind" : "none";
       }
     }
 
@@ -1016,10 +1017,7 @@ export class Store {
     const unresolved = (from: Snapshot | null) =>
       (from?.conflicts ?? []).filter((copy) => {
         const dir = `${CONFLICTS}/${copyName(copy)}`;
-        return (
-          there.some((rel) => isWithin(rel, dir) || isWithin(dir, rel)) ||
-          copy.files.every((f) => skipped.has(`${dir}/${f.path}`))
-        );
+        return isInUse(dir, there) || copy.files.every((f) => skipped.has(`${dir}/${f.path}`));
       });
     const content = [...files.values()].filter((f) => !isCopy(f.path));
     const head = row ? (this.revision(row.head) as Revision) : null;
@@ -1032,7 +1030,7 @@ export class Store {
     );
     if (row && head && (row.writing || !before || isUnseen)) {
       this.#report(path, problems);
-      this.#mergeUnwritten(row, head, before, files, isHidden);
+      this.#mergeUnwritten(row, head, before, files, hidden);
       return "behind";
     }
     const isExcluded = this.#isExcluded(path);
@@ -1071,19 +1069,30 @@ export class Store {
         problems.push({ path: `${path}/${rel}`, message: PROBLEMS.copy });
       }
     }
-    for (const rel of this.#layout(snapshot, inner).refused) {
+    const layout = this.#layout(snapshot, inner);
+    for (const rel of layout.refused) {
       if (hidden.some((p) => covers(p, rel)) && fs.existsSync(this.dirOf(`${path}/${rel}`)))
         continue;
       problems.push({ path: `${path}/${rel}`, message: PROBLEMS.name });
     }
     this.#report(path, problems);
 
+    const isForeign = (rel: string) => [...inner].some((place) => covers(place, rel));
+    const foreign = recorded.map((f) => f.path).filter((rel) => isForeign(rel));
     if (head && sameSnapshot(snapshot, head)) {
-      return isExcluded || (lacksIndex && !isEditable) ? "behind" : "ok";
+      if (foreign.some((rel) => !skipped.has(rel))) {
+        const all = JSON.stringify([...new Set([...skipped, ...foreign])]);
+        this.db.run("UPDATE resources SET skipped = ? WHERE path = ?", all, path);
+      }
+      // What had no place before may have one now.
+      const isComplete = [...skipped].every((rel) => layout.skipped.includes(rel));
+      return isExcluded || !isComplete || (lacksIndex && !isEditable) ? "behind" : "ok";
     }
     if (!isEditable) return "behind";
     const stillSkipped = [...skipped].filter(isCopy);
-    for (const k of kept) if (k.isSkipped) stillSkipped.push(k.entry.path);
+    for (const { entry, isSkipped } of kept) {
+      if (isSkipped || isForeign(entry.path)) stillSkipped.push(entry.path);
+    }
     this.#recordDisk(path, snapshot, head?.id ?? null, stillSkipped);
     const isResolved = snapshot.conflicts.length !== (head?.conflicts.length ?? 0);
     return isExcluded || isResolved ? "behind" : "ok";
@@ -1114,13 +1123,13 @@ export class Store {
     head: Revision,
     before: Revision | null,
     files: Map<string, FileEntry>,
-    isHidden: (rel: string) => boolean,
+    hidden: string[],
   ): void {
     const { path } = head;
     const shown = this.#shown(row, before);
     const wasThere = (rel: string) =>
       shown.get(fold(rel))?.every((entry) => entry !== null) ?? false;
-    const isThere = [...files.keys()];
+    const isHidden = (rel: string) => hidden.some((place) => covers(place, rel));
     const places = [...shown.values()].flatMap((s) => s.find((entry) => entry) ?? []);
     const isDeleted = files.size === 0 && !places.some((f) => isHidden(f.path));
     if (isDeleted && !head.deleted && places.some((f) => wasThere(f.path))) {
@@ -1144,8 +1153,8 @@ export class Store {
       if (isShown(shown, file, current.get(key))) basis.push(file);
       else {
         isEdited = true;
-        // Of two versions, the older one: at worst, both texts are kept.
-        const edited = shown.get(key)?.find((entry) => entry);
+        // Of two states, the older one: at worst, both texts are kept.
+        const edited = shown.get(key)?.[0];
         if (edited) basis.push(edited);
       }
     }
@@ -1170,7 +1179,7 @@ export class Store {
     const resolved: ConflictCopy[] = [];
     for (const copy of copies.values()) {
       const dir = `${CONFLICTS}/${copyName(copy)}`;
-      if (isHidden(dir) || isThere.some((rel) => isWithin(rel, dir))) open.push(copy);
+      if (isInUse(dir, [...files.keys(), ...hidden])) open.push(copy);
       else if (copy.files.some((f) => wasThere(`${dir}/${f.path}`))) resolved.push(copy);
     }
     isEdited ||= resolved.some((copy) => head.conflicts.some((c) => c.id === copy.id));
@@ -1232,7 +1241,7 @@ export class Store {
 
   /**
    * Changes one file on the disk. It is recorded before and after, so whatever interrupts it, a later
-   * look can tell this change from one by the user.
+   * look can tell this change from one by the user. `also` is stored in the same step as the record.
    */
   #change(
     path: string,
@@ -1240,15 +1249,19 @@ export class Store {
     rel: string,
     next: FileEntry | null,
     work: () => void,
+    also?: () => void,
   ): void {
     const key = fold(rel);
     const before = shown.get(key) ?? [null];
-    const record = (entries: Shown) => {
-      this.db.transaction(() => this.#setShown(path, key, entries));
+    const record = (entries: Shown, more?: () => void) => {
+      this.db.transaction(() => {
+        this.#setShown(path, key, entries);
+        more?.();
+      });
       shown.set(key, entries);
     };
     const after = next && { ...next, path: rel };
-    record([...before, after]);
+    record([...before, after], also);
     try {
       work();
     } catch (error) {
@@ -1313,13 +1326,12 @@ export class Store {
     if (!this.#rootIsPresent() || this.#isLinked(path)) return true;
     const before = row.disk ? (this.revision(row.disk) as Revision) : null;
     const isHere = before !== null && !before.deleted;
-    const isAway =
-      this.#isExcluded(path) || (!head.deleted && !isHere && !!this.#overlapping(path));
-    if (isAway && !before) {
+    const isAway = this.#isExcluded(path) || (!isHere && !!this.#overlapping(path));
+    const shown = this.#shown(row, before);
+    if (isAway && shown.size === 0) {
       this.#markWritten(path, null, []);
       return true;
     }
-    const shown = this.#shown(row, before);
     const known = [...shown.values()].flatMap((s) => s.flatMap((entry) => entry?.path ?? []));
     const { files, unusable, inner } = this.#read(path, known);
     const target = isAway ? { ...head, files: [], conflicts: [] } : head;
@@ -1340,6 +1352,7 @@ export class Store {
       if (wanted.get(rel)?.hash === file.hash) wanted.delete(rel);
       else if (isShown(shown, file, wanted.get(rel) && rel)) stale.push(rel);
       else if (isCopy(rel) && isOpenConflict(rel, before, target)) wanted.delete(rel);
+      else if (isAway && !before) continue;
       else if (!isFinal && !isCopy(rel) && this.#acceptsEdits(row, head)) return false;
       else edited.set(rel, this.dirOf(`${path}/${rel}`));
     }
@@ -1427,16 +1440,35 @@ export class Store {
   ): void {
     if (files.size === 0) return;
     const dir = join(this.home, ASIDE, ...path.split("/"), randomId(6));
-    let isLitter = true;
-    for (const [rel, file] of files) {
-      isLitter &&= holdsOnlyIgnored(file);
-      const target = join(dir, ...rel.split("/"));
-      fs.mkdirSync(dirname(target), { recursive: true });
-      if (shown) this.#change(path, shown, rel, null, () => moveTo(file, target));
-      else moveTo(file, target);
-      this.db.run("DELETE FROM file_cache WHERE path = ?", `${path}/${rel}`);
+    const isLitter = [...files.values()].every(holdsOnlyIgnored);
+    let notice: Notice | undefined;
+    // Stored before the file moves, so that a crash cannot leave a move that nobody hears of.
+    const tell = () => {
+      if (!isLitter) notice ??= this.#addNotice(why, path, NOTICES[why]);
+    };
+    let moved = 0;
+    try {
+      for (const [rel, file] of files) {
+        const target = join(dir, ...rel.split("/"));
+        fs.mkdirSync(dirname(target), { recursive: true });
+        const move = () => moveTo(file, target);
+        if (shown) this.#change(path, shown, rel, null, move, tell);
+        else {
+          tell();
+          move();
+        }
+        moved++;
+        this.db.run("DELETE FROM file_cache WHERE path = ?", `${path}/${rel}`);
+      }
+    } catch (error) {
+      if (notice && moved === 0) {
+        this.db.run("DELETE FROM notices WHERE id = ?", notice.id);
+        notice = undefined;
+      }
+      throw error;
+    } finally {
+      if (notice) this.events.emit("notice", notice);
     }
-    if (!isLitter) this.notice(why, path, NOTICES[why]);
   }
 
   // Bookkeeping
@@ -1524,6 +1556,10 @@ export class Store {
   }
 
   notice(kind: string, path: string | null, message: string): void {
+    this.events.emit("notice", this.#addNotice(kind, path, message));
+  }
+
+  #addNotice(kind: string, path: string | null, message: string): Notice {
     const time = Date.now();
     this.db.run(
       "INSERT INTO notices (time, path, kind, message) VALUES (?, ?, ?, ?)",
@@ -1533,7 +1569,7 @@ export class Store {
       message,
     );
     const { id } = this.db.get<{ id: number }>("SELECT last_insert_rowid() AS id")!;
-    this.events.emit("notice", { id, time, path, kind, message });
+    return { id, time, path, kind, message };
   }
 
   notices(): Notice[] {
@@ -1707,6 +1743,11 @@ function isOpenConflict(rel: string, before: Snapshot | null, after: Snapshot): 
   if (after.conflicts.some((c) => copyName(c) === name)) return true;
   const isResolved = before?.conflicts.some((c) => copyName(c) === name);
   return !isResolved && after.conflicts.length > 0;
+}
+
+/** Whether something is in a directory, or in its place. */
+function isInUse(dir: string, places: string[]): boolean {
+  return places.some((rel) => isWithin(rel, dir) || isWithin(dir, rel));
 }
 
 /** Whether something at `place` hides the file at `rel`. */

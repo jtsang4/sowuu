@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vite-plus/test";
 import { copyName } from "../src/store.ts";
+import type { Store } from "../src/store.ts";
 import { Api, SpaceApi } from "../src/sync/api.ts";
 import {
   createSigningKeys,
@@ -603,6 +604,9 @@ test("a space has a name that works as a directory", () => {
   }
 });
 
+/** All current files, to be stored again. */
+const entriesOf = (store: Store) =>
+  Object.fromEntries(store.head(NOTE)!.files.map((f) => [f.path, f]));
 const full = () => Object.assign(new Error("full"), { code: "ENOSPC" });
 
 test("leaving out a type deletes nothing elsewhere, even when it stops half way", async () => {
@@ -708,6 +712,13 @@ test("resources inside each other in the store of an earlier version all survive
   expect(b.store.problems().map((p) => p.path)).toEqual([`${work}/a/new.txt`]);
   expect(read(a.store, `${work}/a/index.md`)).toBe("a, changed there\n");
   expect(read(a.store, `${work}/a/new.txt`)).toBe("new\n");
+
+  a.store.delete(`${work}/a`);
+  await world.settle();
+  for (const m of [a, b]) {
+    expect(read(m.store, `${work}/a/index.md`)).toBe("a, changed there\n");
+    expect(m.store.problems()).toEqual([]);
+  }
 });
 
 test("changes that arrive while the disk is unplugged resolve no conflict", async () => {
@@ -794,6 +805,20 @@ test("nothing with the name of an attachment that is not here replaces it", asyn
   expect(read(a.store, `${NOTE}/draft`)).toBe("a long draft\n");
   expect(read(a.store, `${dir}/plan.txt`)).toBe("short\n");
   expect(read(a.store, `${dir}/draft/one.md`)).toBe("one\n");
+
+  // The same while an earlier version of Sowuu left a write unfinished.
+  a.store.resolveConflict(NOTE, copy!.id, "current", null);
+  await world.settle();
+  const older = b.store.row(NOTE)!.disk;
+  a.store.put(NOTE, { ...entriesOf(a.store), "index.md": "x2\n" });
+  await world.settle();
+  b.store.db.run("UPDATE resources SET disk = ?, writing = head", older);
+  b.store.db.setKv("recordsShown", undefined);
+  b.restart();
+  write(b.store, `${NOTE}/plan.txt`, "short\n");
+  await world.settle();
+  expect(read(a.store, `${NOTE}/plan.txt`)).toBe("a long plan\n");
+  expect(a.store.head(NOTE)!.conflicts).toHaveLength(1);
 });
 
 test("what a waiting write already put on the disk is not taken for an edit", async () => {
@@ -865,3 +890,124 @@ test("a deletion here is not undone silently", async () => {
   await b.store.scan({ confirmDeletions: true });
   expect(b.store.list()).toEqual([]);
 });
+
+test.runIf(process.platform !== "win32")(
+  "a conflict copy that cannot be read while a write waits is not resolved",
+  async () => {
+    const { a, b, world } = await twoMachines();
+    write(a.store, `${NOTE}/index.md`, "from a\n");
+    write(b.store, `${NOTE}/index.md`, "from b\n");
+    await world.settle();
+    const [copy] = b.store.head(NOTE)!.conflicts;
+    const file = join(b.store.dirOf(NOTE), "conflicts", copyName(copy!), "index.md");
+    const { blobs } = b.store;
+    const original = blobs.exportFile.bind(blobs);
+    blobs.exportFile = () => {
+      throw full();
+    };
+    write(a.store, `${NOTE}/other.txt`, "other\n");
+    await a.cycle();
+    await b.cycle();
+    fs.chmodSync(file, 0);
+    await b.cycle();
+    fs.chmodSync(file, 0o600);
+    blobs.exportFile = original;
+    await world.settle();
+    for (const m of [a, b]) expect(m.store.head(NOTE)!.conflicts).toEqual([copy]);
+    expect(savedEdits(b.store)).toEqual({});
+  },
+);
+
+test("a type that is left out during a first write leaves nothing behind", async () => {
+  const { a, b, world } = await twoMachines();
+  const path = "personal/note/second";
+  const { blobs } = b.store;
+  const original = blobs.exportFile.bind(blobs);
+  blobs.exportFile = (entry, temp) => {
+    if (entry.path === "index.md") throw full();
+    original(entry, temp);
+  };
+  write(a.store, `${path}/index.md`, "new\n");
+  write(a.store, `${path}/a.txt`, "a\n");
+  await a.cycle();
+  await b.cycle();
+  expect(read(b.store, `${path}/a.txt`)).toBe("a\n");
+  b.store.applyPolicy({ exclude: ["note"] });
+  expect(fs.existsSync(b.store.dirOf(path))).toBe(false);
+  blobs.exportFile = original;
+  fs.rmSync(join(a.store.dirOf(path), "a.txt"));
+  await world.settle();
+  b.store.applyPolicy({});
+  await world.settle();
+  for (const m of [a, b]) expect(read(m.store, `${path}/a.txt`)).toBeNull();
+});
+
+test("a crash at any step of moving an edit aside loses neither the edit nor its notice", async () => {
+  for (let at = 1, isDone = false; !isDone; at++) {
+    const { b, world } = await twoMachines("x\n", { mirror: true });
+    write(b.store, `${NOTE}/index.md`, "mine\n");
+    const { db } = b.store;
+    const run = db.run.bind(db);
+    let step = 0;
+    db.run = (sql, ...params) => (++step === at ? b.kill() : run(sql, ...params));
+    await b.cycle().catch(() => {});
+    isDone = step < at;
+    if (!isDone) b.restart();
+    else db.run = run;
+    await world.settle();
+    expect(read(b.store, `${NOTE}/index.md`)).toBe("x\n");
+    expect(Object.values(savedEdits(b.store)), `step ${at}`).toEqual(["mine\n"]);
+    expect(b.store.notices().map((n) => n.kind)).toEqual(["mirror"]);
+  }
+});
+
+test("a write that stops at any step is told apart from the edits that follow", async () => {
+  for (let at = 1, isDone = false; !isDone; at++) {
+    const { a, b, world } = await twoMachines("one\n\n\ntwo\n");
+    for (const name of ["a.txt", "Docs/r.txt", "old.txt", "gone.txt"]) {
+      write(a.store, `${NOTE}/${name}`, "1\n");
+    }
+    await world.settle();
+    const there = a.store.dirOf(NOTE);
+    write(a.store, `${NOTE}/a.txt`, "2\n");
+    write(a.store, `${NOTE}/new.txt`, "new\n");
+    write(a.store, `${NOTE}/index.md`, "one\n\n\ntwo, a\n");
+    fs.rmSync(join(there, "old.txt"));
+    fs.renameSync(join(there, "Docs"), join(there, "docs"));
+    await a.cycle();
+    const { db } = b.store;
+    const run = db.run.bind(db);
+    let step = 0;
+    db.run = (sql, ...params) => (++step === at ? b.kill() : run(sql, ...params));
+    await b.cycle().catch(() => {});
+    isDone = step < at;
+    db.run = run;
+
+    // A newer version takes some of it back, and arrives before anything can be written.
+    write(a.store, `${NOTE}/a.txt`, "1\n");
+    write(a.store, `${NOTE}/old.txt`, "1\n");
+    fs.rmSync(join(there, "new.txt"));
+    await a.cycle();
+    b.restart();
+    const { blobs } = b.store;
+    const original = blobs.exportFile.bind(blobs);
+    blobs.exportFile = () => {
+      throw full();
+    };
+    await b.cycle();
+    const text = read(b.store, `${NOTE}/index.md`)!;
+    write(b.store, `${NOTE}/index.md`, text.replace("one", "one, b"));
+    fs.rmSync(join(b.store.dirOf(NOTE), "gone.txt"));
+    await b.cycle();
+    blobs.exportFile = original;
+    await world.settle();
+    for (const m of [a, b]) {
+      const names = fs.readdirSync(m.store.dirOf(NOTE)).toSorted();
+      expect(names, `step ${at}`).toEqual(["a.txt", "docs", "index.md", "old.txt"]);
+      expect(read(m.store, `${NOTE}/a.txt`), `step ${at}`).toBe("1\n");
+      expect(read(m.store, `${NOTE}/index.md`), `step ${at}`).toBe("one, b\n\n\ntwo, a\n");
+      expect(m.store.head(NOTE)!.conflicts).toEqual([]);
+      expect(m.store.problems()).toEqual([]);
+    }
+  }
+}, 60_000);
