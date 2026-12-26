@@ -414,3 +414,20 @@ test.runIf(canLock)("a list that could not be written is written later", async (
   expect(read(store, "personal/note/LIST.md")).toContain("newer title");
   expect(fs.existsSync(outside)).toBe(false);
 });
+
+test("the generated list comes back when only the list was changed", async () => {
+  const store = openStore(tempDir());
+  const list = "personal/note/LIST.md";
+  write(store, `${NOTE}/index.md`, "# First\n");
+  await store.scan();
+  store.flush();
+
+  write(store, list, "my own\n");
+  expect(store.scanFiles([list, "personal/LIST.md"])).toBe(true);
+  expect(read(store, list)).toContain("[First](a1/index.md)");
+  expect(Object.values(savedEdits(store))).toEqual(["my own\n"]);
+
+  fs.rmSync(join(store.root, list));
+  await store.scan();
+  expect(read(store, list)).toContain("[First](a1/index.md)");
+});

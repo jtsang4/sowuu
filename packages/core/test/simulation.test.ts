@@ -140,7 +140,8 @@ async function simulate(seed: number): Promise<void> {
     const path = pick(paths);
     if (!fs.existsSync(m.store.dirOf(path))) return;
     deleted.add(path);
-    fs.rmSync(m.store.dirOf(path), { recursive: true });
+    // All of it or nothing. Without only its index.md, a resource waits for the user, not for sync.
+    fs.renameSync(m.store.dirOf(path), join(m.dir, `trash-${++count}`));
   };
   /** Turns a file into a directory with the same name, or back. The text moves along. */
   const reshape = (m: Machine) => {
@@ -355,8 +356,7 @@ async function simulate(seed: number): Promise<void> {
   }
   for (const m of world.machines) {
     if (isAway(m)) swapDisk(m);
-    unlock(m.store.root);
-    unlock(join(m.store.home, "saved-edits"));
+    unlock(m.dir);
     if (Object.keys(m.store.policy).length > 0) changePolicy(m);
   }
   await world.settle();
