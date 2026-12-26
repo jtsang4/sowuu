@@ -683,23 +683,31 @@ test("a conflict copy whose content is late is reported, arrives, and cannot be 
 test("resources inside each other in the store of an earlier version all survive", async () => {
   const { a, b, world } = await twoMachines();
   const work = "personal/note/work";
-  write(a.store, `${work}/a/index.md`, "a\n");
-  write(a.store, `${work}/b/index.md`, "b\n");
-  await a.store.scan();
+  write(b.store, `${work}/a/index.md`, "a\n");
+  await b.store.scan();
   // Earlier versions took in a resource above others, with their files as its own.
-  a.store.db.run("UPDATE resources SET disk = NULL WHERE path LIKE ?", `${work}/%`);
-  write(a.store, `${work}/index.md`, "all\n");
-  await a.store.scan();
-  a.store.db.run("UPDATE resources SET disk = head WHERE path LIKE ?", `${work}/%`);
-  expect(a.store.head(work)?.files).toHaveLength(3);
-  a.restart();
-  a.store.put(work, { "index.md": "all, and more\n" });
-  write(a.store, `${work}/a/index.md`, "a, changed\n");
-  expect(a.store.scanFiles([`${work}/a/index.md`])).toBe(true);
+  b.store.db.run("UPDATE resources SET disk = NULL WHERE path = ?", `${work}/a`);
+  write(b.store, `${work}/index.md`, "all\n");
+  await b.store.scan();
+  b.store.db.run("UPDATE resources SET disk = head WHERE path = ?", `${work}/a`);
+  expect(b.store.head(work)?.files).toHaveLength(2);
+  b.restart();
+  // The other device has only the outer one on its disk.
+  a.store.applyPolicy({ exclude: ["note/work/a"] });
   await world.settle();
-  expect(b.store.list().map((r) => r.uri)).toHaveLength(4);
-  expect(a.store.read(`${work}/a`)?.body).toBe("a, changed\n");
-  expect(read(a.store, `${work}/index.md`)).toBe("all, and more\n");
+  b.store.restoreMissing();
+
+  write(a.store, `${work}/index.md`, "all, and more\n");
+  write(a.store, `${work}/a/index.md`, "a, changed there\n");
+  write(a.store, `${work}/a/new.txt`, "new\n");
+  write(b.store, `${work}/a/index.md`, "a, changed here\n");
+  expect(b.store.scanFiles([`${work}/a/index.md`])).toBe(true);
+  await world.settle();
+  expect(b.store.read(`${work}/a`)?.body).toBe("a, changed here\n");
+  expect(read(b.store, `${work}/index.md`)).toBe("all, and more\n");
+  expect(b.store.problems().map((p) => p.path)).toEqual([`${work}/a/new.txt`]);
+  expect(read(a.store, `${work}/a/index.md`)).toBe("a, changed there\n");
+  expect(read(a.store, `${work}/a/new.txt`)).toBe("new\n");
 });
 
 test("changes that arrive while the disk is unplugged resolve no conflict", async () => {
@@ -771,14 +779,89 @@ test("an object that the server cannot read does not stop later changes", async 
   expect(b.store.problems().map((p) => p.path)).toEqual([NOTE]);
 });
 
-test("a file with the name of an attachment that is not here does not replace it", async () => {
+test("nothing with the name of an attachment that is not here replaces it", async () => {
   const { a, b, world } = await twoMachines("x\n", { maxFileSize: 10 });
   write(a.store, `${NOTE}/plan.txt`, "a long plan\n");
+  write(a.store, `${NOTE}/draft`, "a long draft\n");
   await world.settle();
   expect(read(b.store, `${NOTE}/plan.txt`)).toBeNull();
   write(b.store, `${NOTE}/plan.txt`, "short\n");
+  write(b.store, `${NOTE}/draft/one.md`, "one\n");
   await world.settle();
   const [copy] = a.store.head(NOTE)!.conflicts;
+  const dir = `${NOTE}/conflicts/${copyName(copy!)}`;
   expect(read(a.store, `${NOTE}/plan.txt`)).toBe("a long plan\n");
-  expect(read(a.store, `${NOTE}/conflicts/${copyName(copy!)}/plan.txt`)).toBe("short\n");
+  expect(read(a.store, `${NOTE}/draft`)).toBe("a long draft\n");
+  expect(read(a.store, `${dir}/plan.txt`)).toBe("short\n");
+  expect(read(a.store, `${dir}/draft/one.md`)).toBe("one\n");
+});
+
+test("what a waiting write already put on the disk is not taken for an edit", async () => {
+  const { a, b, world } = await twoMachines();
+  write(a.store, `${NOTE}/a.txt`, "1\n");
+  await world.settle();
+  const { blobs } = b.store;
+  const original = blobs.exportFile.bind(blobs);
+  blobs.exportFile = (entry, temp) => {
+    if (entry.path === "index.md") throw full();
+    original(entry, temp);
+  };
+  write(a.store, `${NOTE}/a.txt`, "2\n");
+  write(a.store, `${NOTE}/new.txt`, "new\n");
+  write(a.store, `${NOTE}/index.md`, "from a\n");
+  await a.cycle();
+  await b.cycle();
+  expect(read(b.store, `${NOTE}/new.txt`)).toBe("new\n");
+  // Taken back there, before this disk can show it.
+  write(a.store, `${NOTE}/a.txt`, "1\n");
+  fs.rmSync(join(a.store.dirOf(NOTE), "new.txt"));
+  await a.cycle();
+  fs.renameSync(b.store.root, `${b.store.root}-away`);
+  await b.cycle();
+  fs.renameSync(`${b.store.root}-away`, b.store.root);
+  write(b.store, `${NOTE}/other.txt`, "from b\n");
+  await b.cycle();
+  blobs.exportFile = original;
+  await world.settle();
+  for (const m of [a, b]) {
+    expect(read(m.store, `${NOTE}/a.txt`)).toBe("1\n");
+    expect(read(m.store, `${NOTE}/new.txt`)).toBeNull();
+    expect(read(m.store, `${NOTE}/other.txt`)).toBe("from b\n");
+    expect(m.store.head(NOTE)!.conflicts).toEqual([]);
+  }
+});
+
+test("an edit counts even when it equals a version that this disk never showed", async () => {
+  const text = (status: string) => `---\nstatus: ${status}\n---\nx\n`;
+  const { a, b, world } = await twoMachines(text("todo"));
+  fs.renameSync(b.store.root, `${b.store.root}-away`);
+  for (const status of ["done", "blocked"]) {
+    write(a.store, `${NOTE}/index.md`, text(status));
+    await a.cycle();
+    await b.cycle();
+  }
+  fs.renameSync(`${b.store.root}-away`, b.store.root);
+  write(b.store, `${NOTE}/index.md`, text("done"));
+  await world.settle();
+  for (const m of [a, b]) expect(m.store.read(NOTE)?.meta.status).toBe("done");
+});
+
+test("a deletion here is not undone silently", async () => {
+  const { a, b, world } = await twoMachines();
+  for (let i = 0; i < 30; i++) write(a.store, `personal/note/m${i}/index.md`, `# ${i}\n`);
+  await world.settle();
+  fs.rmSync(b.store.dirOf(NOTE), { recursive: true });
+  write(a.store, `${NOTE}/index.md`, "changed\n");
+  await a.cycle();
+  // The change arrives before anyone looks at the disk.
+  await b.sync.sync();
+  expect(read(b.store, `${NOTE}/index.md`)).toBe("changed\n");
+  expect(b.store.notices().map((n) => n.kind)).toEqual(["delete-undone"]);
+
+  fs.rmSync(join(b.store.root, "personal"), { recursive: true });
+  await b.store.scan();
+  expect(b.store.paused()?.reason).toBe("many-deletions");
+  b.store.applyPolicy({ maxFileSize: 1_000_000 });
+  await b.store.scan({ confirmDeletions: true });
+  expect(b.store.list()).toEqual([]);
 });

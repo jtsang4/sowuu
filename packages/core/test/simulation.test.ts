@@ -105,7 +105,8 @@ async function simulate(seed: number): Promise<void> {
       work();
     } catch (error) {
       const { code = "" } = error as NodeJS.ErrnoException;
-      if (!["EACCES", "EPERM", "EISDIR", "ENOTDIR", "ENOENT"].includes(code)) throw error;
+      if (!["EACCES", "EPERM", "EISDIR", "ENOTDIR", "ENOENT", "ENOTEMPTY"].includes(code))
+        throw error;
     }
   };
 

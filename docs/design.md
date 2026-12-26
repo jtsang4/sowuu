@@ -129,9 +129,9 @@ write or upload is not finished.
   scan every five minutes finds what they missed.
 - A new version is marked as not yet written in the same step that makes it current. A crash, a full
   disk, or an unplugged disk at any moment therefore never makes old files look like edits.
-- Before Sowuu takes files away, or puts missing ones back, it records that. Until it is done, a file
-  that is missing never counts as deleted by the user. An edit made meanwhile is merged once and becomes
-  the basis for the next one.
+- Sowuu records each file that it changes, before and after the change. So when something interrupts a
+  write, it can still tell its own half-finished work from an edit or a deletion by the user. An edit
+  made meanwhile is merged once and becomes the basis for the next one.
 - **Sowuu replaces or deletes a file only when its content is in the history.** It first records what is
   on disk, so an edit made a moment ago is merged. It looks at each file again right before it replaces
   it. What it cannot save, such as an edit on a mirror, moves to `saved-edits` in Sowuu's own directory,

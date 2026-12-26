@@ -106,13 +106,16 @@ interface OnDisk {
   files: Map<string, FileEntry>;
   /** What is there but cannot be saved. It is never taken for deleted. */
   unusable: Map<string, Reason>;
+  /** Places in the directory that belong to other resources. */
+  inner: Set<string>;
 }
+
+/** What can be on the disk in the place of one file. Null stands for nothing. */
+type Shown = (FileEntry | null)[];
 
 /** Where a problem was noticed. Each place reports again as long as the problem lasts. */
 type Noticed = "scan" | "list" | "sync";
 
-/** In place of the revision that is being written: files can be absent because of Sowuu itself. */
-const PARTIAL = "partial";
 const MARKER = ".sowuu";
 const README_FILE = "README.md";
 const ASIDE = "saved-edits";
@@ -172,6 +175,27 @@ export class Store {
     for (const { hash } of unflushed) this.blobs.get(hash);
     if (unflushed.length > 0) this.#flushContent();
     if (this.db.kv("root") !== this.root) this.#adoptRoot();
+    if (!this.db.kv("recordsShown")) this.#recordShown();
+  }
+
+  /** Earlier versions did not record what a write that was interrupted had put on the disk. */
+  #recordShown(): void {
+    const rows = this.db.all<ResourceRow>(
+      "SELECT * FROM resources WHERE disk IS NOT head AND kind != 'system'",
+    );
+    this.db.transaction(() => {
+      for (const { path, disk, writing, head } of rows) {
+        const possible = new Map<string, Shown>();
+        for (const id of disk ? [disk, writing, head] : []) {
+          for (const [rel, entry] of filesOf(id ? this.revision(id) : null)) {
+            const known = possible.get(fold(rel)) ?? [null];
+            possible.set(fold(rel), [...known, { ...entry, path: rel }]);
+          }
+        }
+        for (const [file, shown] of possible) this.#setShown(path, file, shown);
+      }
+      this.db.setKv("recordsShown", true);
+    });
   }
 
   /** Waits until no more content arrives, because flushing slows everything else down. */
@@ -390,7 +414,7 @@ export class Store {
       if (typeof content === "string") return this.blobs.putFile(name, Buffer.from(content));
       return content instanceof Uint8Array ? this.blobs.putFile(name, content) : content;
     });
-    this.#absorb(path);
+    const state = this.#absorb(path);
     const head = this.head(path);
     const other = !head || head.deleted ? this.#overlapping(path) : undefined;
     if (other) throw new Error(`${uriOf(path)} and ${uriOf(other)} cannot be inside each other`);
@@ -403,7 +427,10 @@ export class Store {
       conflicts: head?.conflicts ?? [],
       ...(options.origin ? { origin: options.origin } : head?.origin && { origin: head.origin }),
     };
-    if (head && sameSnapshot(head, snapshot)) return head;
+    if (head && sameSnapshot(head, snapshot)) {
+      if (state === "missing") this.#settle(path);
+      return head;
+    }
     return this.#commitAndWrite(path, snapshot, options.actor ?? null);
   }
 
@@ -418,7 +445,7 @@ export class Store {
   markGone(path: string, gone = true): void {
     const { origin, deleted } = this.head(path) ?? {};
     if (!origin || deleted || Boolean(origin.goneUpstream) === gone) return;
-    this.#absorb(path);
+    if (this.#absorb(path) === "missing") return;
     const { goneUpstream: _, ...rest } = origin;
     const next = gone ? { ...rest, goneUpstream: true } : rest;
     this.#commitAndWrite(path, { ...(this.head(path) as Revision), origin: next }, null);
@@ -461,13 +488,13 @@ export class Store {
     const change = this.revision(revisionId);
     const before = change?.parent ? this.revision(change.parent) : null;
     if (!change || !before) return;
-    this.#absorb(path);
+    const state = this.#absorb(path);
     const head = this.head(path) as Revision;
     this.db.transaction(() => {
       if (head.id === change.id) this.#setHead(before);
       else this.#merge(change, head, before);
     });
-    this.#settle(path);
+    this.#show(path, state);
   }
 
   // Sync
@@ -496,7 +523,7 @@ export class Store {
   integrate(theirs: Revision): void {
     const { path } = theirs;
     // Without this, an edit is merged later, when the files are written.
-    this.#attempt(path, () => this.#absorb(path));
+    const state = this.#attempt(path, () => this.#absorb(path));
     const row = this.row(path);
     this.db.transaction(() => {
       this.#insertRevision(theirs);
@@ -514,7 +541,7 @@ export class Store {
         path,
       );
     });
-    this.#settle(path);
+    this.#show(path, state);
   }
 
   /** Whether the server already replaced this revision with the one this device builds on. */
@@ -581,8 +608,8 @@ export class Store {
 
   /** Takes in what is on disk and writes the current version, for example after a download. */
   refresh(path: string): void {
-    this.#absorb(path);
-    if (this.row(path)) this.#settle(path);
+    const state = this.#absorb(path);
+    if (this.row(path)) this.#show(path, state);
   }
 
   /** Current versions with files that this device wants, but could not write without their content. */
@@ -694,17 +721,22 @@ export class Store {
     const rows = this.db.all<ResourceRow>(
       "SELECT * FROM resources WHERE deleted = 0 AND kind != 'system'",
     );
-    this.db.transaction(() => rows.forEach(({ path }) => this.#markPartial(path)));
-    for (const { path } of rows) this.#attempt(path, () => this.#absorb(path));
+    const missing = rows.filter(
+      ({ path }) =>
+        !fs.existsSync(this.dirOf(path)) ||
+        this.#attempt(path, () => this.#absorb(path)) === "missing",
+    );
+    this.db.transaction(() => missing.forEach(({ path }) => this.#expectNothing(path)));
+    for (const { path } of missing) this.#settle(path);
     this.db.setKv("paused", undefined);
   }
 
   /** Applies a changed disk policy. Files leave this device only when they hold no local change. */
   applyPolicy(policy: DiskPolicy): void {
     const rows = this.db.all<ResourceRow>("SELECT * FROM resources WHERE deleted = 0");
-    for (const { path } of rows) this.#attempt(path, () => this.#absorb(path));
+    const states = rows.map(({ path }) => this.#attempt(path, () => this.#absorb(path)));
     this.policy = policy;
-    for (const { path } of rows) this.#settle(path);
+    for (const [i, { path }] of rows.entries()) this.#show(path, states[i]);
   }
 
   #rootIsPresent(): boolean {
@@ -801,7 +833,7 @@ export class Store {
     const unusable = new Map<string, Reason>();
     const paths: string[] = [];
     // Earlier versions allowed a resource inside another one. Each keeps to its own files.
-    const inner = new Set(this.#below(path).map((p) => p.slice(path.length + 1)));
+    const inner = this.#inner(path);
     const walk = (dir: string, prefix: string) => {
       let entries: fs.Dirent[];
       try {
@@ -846,7 +878,13 @@ export class Store {
       if (reason === REASONS.changing) this.unfinished.add(path);
       if (reason) unusable.set(rel, reason);
     }
-    return { files, unusable };
+    return { files, unusable, inner };
+  }
+
+  /** What belongs to other resources: their directories and the lists of them. */
+  #inner(path: string): Set<string> {
+    const dirs = this.#below(path).map((p) => p.slice(path.length + 1));
+    return new Set(dirs.flatMap((dir) => [dir, dir.replace(/[^/]*$/, LIST)]));
   }
 
   #hash(path: string, rel: string): FileEntry {
@@ -916,6 +954,12 @@ export class Store {
     return "ok";
   }
 
+  /** The same after a change that the user did not make here. What they deleted returns with a notice. */
+  #show(path: string, state: "ok" | "missing" | "none" | undefined): void {
+    if (state !== "missing") this.#settle(path);
+    else if (this.row(path)?.writing) this.#attempt(path, () => this.#absorb(path));
+  }
+
   /** Brings the disk to the head. A failure is reported and tried again with the next scan. */
   #settle(path: string): void {
     this.#attempt(path, () => {
@@ -939,18 +983,20 @@ export class Store {
     }
     const before = row?.disk ? (this.revision(row.disk) as Revision) : null;
     const recorded = before?.files ?? [];
-    const { files, unusable } = this.#read(
+    const { files, unusable, inner } = this.#read(
       path,
       recorded.map((f) => f.path),
     );
     const isEmpty = files.size === 0 && unusable.size === 0;
     const skipped = new Set(JSON.parse(row?.skipped ?? "[]") as string[]);
-    const isHidden = (rel: string) => [...unusable.keys()].some((u) => covers(u, rel));
+    const hidden = [...unusable.keys(), ...inner];
+    const isHidden = (rel: string) => hidden.some((place) => covers(place, rel));
     const gone = recorded.filter(
       ({ path: rel }) => !files.has(rel) && !skipped.has(rel) && !isHidden(rel),
     );
     // A disk that is unplugged looks as if everything had been deleted.
-    if (row && (isEmpty || gone.length > 0) && !this.#rootIsPresent()) return "behind";
+    if (row && (row.writing || isEmpty || gone.length > 0) && !this.#rootIsPresent())
+      return "behind";
     const problems = [...unusable].map(([rel, reason]) => ({
       path: rel ? `${path}/${rel}` : path,
       message: notSaved(reason),
@@ -978,22 +1024,15 @@ export class Store {
     const content = [...files.values()].filter((f) => !isCopy(f.path));
     const head = row ? (this.revision(row.head) as Revision) : null;
     // Whoever wrote a file with the name of one that was never here cannot have changed that one.
-    const unseen = new Set(content.map((f) => f.path).filter((rel) => skipped.has(rel)));
-    if (row && head && (row.writing || !before || unseen.size > 0)) {
+    const known = new Set(recorded.map((f) => `${f.hash} ${f.path}`));
+    const isUnseen = [...skipped].some((rel) =>
+      content.some(
+        (f) => !known.has(`${f.hash} ${f.path}`) && (covers(rel, f.path) || covers(f.path, rel)),
+      ),
+    );
+    if (row && head && (row.writing || !before || isUnseen)) {
       this.#report(path, problems);
-      if (!this.#acceptsEdits(row, head)) return "behind";
-      const isMeant = row.writing !== PARTIAL;
-      if (isMeant && isEmpty && gone.length > 0 && !head.deleted) {
-        this.notice("delete-undone", path, NOTICES["delete-undone"]);
-        this.#markPartial(path);
-      } else {
-        const conflicts = isMeant ? unresolved(before) : (before?.conflicts ?? []);
-        const seen = before && {
-          ...before,
-          files: recorded.filter((f) => !unseen.has(f.path) || files.get(f.path)?.hash === f.hash),
-        };
-        this.#mergeUnwritten(head, seen, content, isMeant ? gone : [], conflicts);
-      }
+      this.#mergeUnwritten(row, head, before, files, isHidden);
       return "behind";
     }
     const isExcluded = this.#isExcluded(path);
@@ -1032,7 +1071,9 @@ export class Store {
         problems.push({ path: `${path}/${rel}`, message: PROBLEMS.copy });
       }
     }
-    for (const rel of this.#layout(snapshot).refused) {
+    for (const rel of this.#layout(snapshot, inner).refused) {
+      if (hidden.some((p) => covers(p, rel)) && fs.existsSync(this.dirOf(`${path}/${rel}`)))
+        continue;
       problems.push({ path: `${path}/${rel}`, message: PROBLEMS.name });
     }
     this.#report(path, problems);
@@ -1064,39 +1105,79 @@ export class Store {
   }
 
   /**
-   * The disk shows `before`, `head`, or something in between. Anything else there was edited since,
-   * most likely on top of `before`, and is merged on that basis. What is on disk then becomes the
-   * basis for the next edit, so nothing is merged twice while the write has to wait.
+   * Finds what the user changed while the head was not on the disk yet, and merges it. Only what
+   * differs from what Sowuu itself put there counts. What is on disk then becomes the basis for the
+   * next edit, so nothing is merged twice while the write has to wait.
    */
   #mergeUnwritten(
+    row: ResourceRow,
     head: Revision,
     before: Revision | null,
-    content: FileEntry[],
-    gone: FileEntry[],
-    conflicts: ConflictCopy[],
+    files: Map<string, FileEntry>,
+    isHidden: (rel: string) => boolean,
   ): void {
     const { path } = head;
-    const later = this.db.all<{ data: string }>(
-      `SELECT data FROM revisions WHERE path = ?
-         AND rowid > coalesce((SELECT rowid FROM revisions WHERE id = ?), 0)`,
-      path,
-      before?.id ?? null,
+    const shown = this.#shown(row, before);
+    const wasThere = (rel: string) =>
+      shown.get(fold(rel))?.every((entry) => entry !== null) ?? false;
+    const isThere = [...files.keys()];
+    const places = [...shown.values()].flatMap((s) => s.find((entry) => entry) ?? []);
+    const isDeleted = files.size === 0 && !places.some((f) => isHidden(f.path));
+    if (isDeleted && !head.deleted && places.some((f) => wasThere(f.path))) {
+      if (!this.policy.mirror) this.notice("delete-undone", path, NOTICES["delete-undone"]);
+      this.#expectNothing(path);
+      return;
+    }
+    if (!this.#acceptsEdits(row, head)) return;
+
+    // `basis` is what the user had in front of them, `ours` what they made of it.
+    const current = new Map(head.files.map((f) => [fold(f.path), f.path]));
+    const basis: FileEntry[] = [];
+    const ours: FileEntry[] = [];
+    const seen = new Set<string>();
+    let isEdited = false;
+    for (const file of files.values()) {
+      if (isCopy(file.path)) continue;
+      const key = fold(file.path);
+      seen.add(key);
+      ours.push(file);
+      if (isShown(shown, file, current.get(key))) basis.push(file);
+      else {
+        isEdited = true;
+        // Of two versions, the older one: at worst, both texts are kept.
+        const edited = shown.get(key)?.find((entry) => entry);
+        if (edited) basis.push(edited);
+      }
+    }
+    const waiting = new Set<string>();
+    for (const file of places) {
+      const key = fold(file.path);
+      if (isCopy(file.path) || seen.has(key)) continue;
+      if (isHidden(file.path) || file.path === INDEX) {
+        waiting.add(key);
+        basis.push(file);
+        ours.push(file);
+      } else if (wasThere(file.path)) {
+        basis.push(file);
+        isEdited ||= current.has(key);
+      }
+    }
+    // Deleting a copy's directory is how files-only tools report that they merged it.
+    const copies = new Map(
+      [...(before?.conflicts ?? []), ...head.conflicts].map((copy) => [copy.id, copy]),
     );
-    const shown = [head, before, ...later.map((r) => JSON.parse(r.data) as Revision)];
-    const known = new Set(shown.flatMap((r) => r?.files ?? []).map((f) => `${f.hash} ${f.path}`));
-    const isEdited = content.some((f) => !known.has(`${f.hash} ${f.path}`));
-    const current = new Set(head.files.map((f) => f.path));
-    const deleted = new Set(
-      gone.map((f) => f.path).filter((rel) => rel !== INDEX && current.has(rel)),
-    );
-    const isResolved = conflicts.length !== (before?.conflicts.length ?? 0);
-    if (!isEdited && deleted.size === 0 && !isResolved) return;
+    const open: ConflictCopy[] = [];
+    const resolved: ConflictCopy[] = [];
+    for (const copy of copies.values()) {
+      const dir = `${CONFLICTS}/${copyName(copy)}`;
+      if (isHidden(dir) || isThere.some((rel) => isWithin(rel, dir))) open.push(copy);
+      else if (copy.files.some((f) => wasThere(`${dir}/${f.path}`))) resolved.push(copy);
+    }
+    isEdited ||= resolved.some((copy) => head.conflicts.some((c) => c.id === copy.id));
+    if (!isEdited || (head.deleted && !ours.some((f) => f.path === INDEX))) return;
+
     const names = new NameSet();
-    const files = [...content, ...(before?.files ?? []).filter((f) => !deleted.has(f.path))].filter(
-      (f) => names.add(f.path) === null,
-    );
-    if (head.deleted && !files.some((f) => f.path === INDEX)) return;
-    const ours: Revision = {
+    const mine: Revision = {
       ...(before ?? head),
       id: randomId(20),
       parent: before?.id ?? null,
@@ -1105,25 +1186,76 @@ export class Store {
       actor: null,
       time: Date.now(),
       deleted: false,
-      files: sortFiles(files),
-      conflicts,
+      files: sortFiles(ours.filter((f) => names.add(f.path) === null)),
+      conflicts: open,
     };
     this.db.transaction(() => {
-      this.#insertRevision(ours);
-      this.#merge(before, ours, head);
-      const skipped = JSON.parse(this.row(path)?.skipped ?? "[]") as string[];
-      this.db.run(
-        "UPDATE resources SET disk = ?, skipped = ? WHERE path = ?",
-        ours.id,
-        JSON.stringify(skipped.filter((rel) => content.every((f) => f.path !== rel))),
-        path,
-      );
+      this.#insertRevision(mine);
+      this.#merge({ ...mine, files: basis, conflicts: [...open, ...resolved] }, mine, head);
+      this.db.run("UPDATE resources SET disk = ?, skipped = '[]' WHERE path = ?", mine.id, path);
+      for (const key of shown.keys()) if (!waiting.has(key)) this.#setShown(path, key, []);
     });
   }
 
-  /** From here until the write is complete, a file that is absent was not deleted by the user. */
-  #markPartial(path: string): void {
-    this.db.run("UPDATE resources SET writing = ? WHERE path = ?", PARTIAL, path);
+  /** What Sowuu left on the disk, by folded file name, without what it could not write. */
+  #shown(row: ResourceRow, before: Revision | null): Map<string, Shown> {
+    const skipped = new Set(JSON.parse(row.skipped) as string[]);
+    const shown = new Map<string, Shown>();
+    for (const [rel, entry] of filesOf(before)) {
+      if (!skipped.has(rel)) shown.set(fold(rel), [{ ...entry, path: rel }]);
+    }
+    const rows = this.db.all<{ file: string; entries: string }>(
+      "SELECT file, entries FROM shown WHERE path = ?",
+      row.path,
+    );
+    for (const { file, entries } of rows) shown.set(file, JSON.parse(entries) as Shown);
+    return shown;
+  }
+
+  #setShown(path: string, file: string, entries: Shown): void {
+    if (entries.length === 0) {
+      this.db.run("DELETE FROM shown WHERE path = ? AND file = ?", path, file);
+      return;
+    }
+    const sql = "INSERT OR REPLACE INTO shown VALUES (?, ?, ?)";
+    this.db.run(sql, path, file, JSON.stringify(entries));
+    this.db.run("UPDATE resources SET writing = head WHERE path = ? AND writing IS NULL", path);
+  }
+
+  /** The files are absent, and that is known. They will be written again. */
+  #expectNothing(path: string): void {
+    const row = this.row(path) as ResourceRow;
+    const before = row.disk ? this.revision(row.disk) : null;
+    for (const file of this.#shown(row, before).keys()) this.#setShown(path, file, [null]);
+    this.db.run("UPDATE resources SET writing = head WHERE path = ?", path);
+  }
+
+  /**
+   * Changes one file on the disk. It is recorded before and after, so whatever interrupts it, a later
+   * look can tell this change from one by the user.
+   */
+  #change(
+    path: string,
+    shown: Map<string, Shown>,
+    rel: string,
+    next: FileEntry | null,
+    work: () => void,
+  ): void {
+    const key = fold(rel);
+    const before = shown.get(key) ?? [null];
+    const record = (entries: Shown) => {
+      this.db.transaction(() => this.#setShown(path, key, entries));
+      shown.set(key, entries);
+    };
+    const after = next && { ...next, path: rel };
+    record([...before, after]);
+    try {
+      work();
+    } catch (error) {
+      record(before);
+      throw error;
+    }
+    record([after]);
   }
 
   #recordDisk(path: string, snapshot: Snapshot, parent: string | null, skipped: string[]): void {
@@ -1134,22 +1266,28 @@ export class Store {
   }
 
   #markWritten(path: string, disk: string | null, skipped: string[]): void {
-    this.db.run(
-      "UPDATE resources SET disk = ?, writing = NULL, skipped = ? WHERE path = ?",
-      disk,
-      JSON.stringify(skipped),
-      path,
-    );
+    this.db.transaction(() => {
+      this.db.run("DELETE FROM shown WHERE path = ?", path);
+      this.db.run(
+        "UPDATE resources SET disk = ?, writing = NULL, skipped = ? WHERE path = ?",
+        disk,
+        JSON.stringify(skipped),
+        path,
+      );
+    });
   }
 
   /** Which files of a revision can be on this disk. Conflict copies come first, `index.md` last. */
-  #layout({ files, conflicts }: Snapshot) {
+  #layout({ files, conflicts }: Snapshot, inner: Set<string>) {
     const copies = conflicts.flatMap(copyFiles);
     const index = files.filter((f) => f.path === INDEX);
     const others = files.filter((f) => f.path !== INDEX);
     const names = new NameSet();
+    const isTaken = (rel: string) => [...inner].some((place) => covers(place, rel));
     const refused = [
-      ...[...index, ...others].filter((f) => contentNameProblem(f.path) ?? names.add(f.path)),
+      ...[...index, ...others].filter(
+        (f) => isTaken(f.path) || (contentNameProblem(f.path) ?? names.add(f.path)),
+      ),
       ...copies.map(([path]) => ({ path })).filter((f) => names.add(f.path)),
     ].map((f) => f.path);
     const wanted = new Map(copies);
@@ -1181,57 +1319,55 @@ export class Store {
       this.#markWritten(path, null, []);
       return true;
     }
-    const known = new Map([
-      ...(before?.conflicts ?? []).flatMap(copyFiles),
-      ...(before?.files ?? []).map((f) => [f.path, f] as const),
-    ]);
-    const { files, unusable } = this.#read(path, known.keys());
+    const shown = this.#shown(row, before);
+    const known = [...shown.values()].flatMap((s) => s.flatMap((entry) => entry?.path ?? []));
+    const { files, unusable, inner } = this.#read(path, known);
     const target = isAway ? { ...head, files: [], conflicts: [] } : head;
-    const { wanted, skipped } = this.#layout(target);
+    const { wanted, skipped } = this.#layout(target, inner);
 
     for (const [rel, reason] of unusable) {
       if (reason === REASONS.twin) continue;
-      const affected = [...known.keys(), ...wanted.keys()].filter((p) => covers(rel, p));
-      if (affected.every((p) => known.get(p)?.hash === wanted.get(p)?.hash)) {
+      const affected = [...known, ...wanted.keys()].filter((p) => covers(rel, p));
+      const isDone = (p: string) =>
+        (shown.get(fold(p)) ?? [null]).every((entry) => entry?.hash === wanted.get(p)?.hash);
+      if (affected.every(isDone)) {
         for (const p of affected) wanted.delete(p);
       } else if (UNREADABLE.has(reason)) throw new Error(notSaved(reason));
     }
     const stale: string[] = [];
     const edited = new Map<string, string>();
-    for (const [rel, { hash }] of files) {
-      if (wanted.get(rel)?.hash === hash) wanted.delete(rel);
-      else if (known.get(rel)?.hash === hash) stale.push(rel);
+    for (const [rel, file] of files) {
+      if (wanted.get(rel)?.hash === file.hash) wanted.delete(rel);
+      else if (isShown(shown, file, wanted.get(rel) && rel)) stale.push(rel);
       else if (isCopy(rel) && isOpenConflict(rel, before, target)) wanted.delete(rel);
       else if (!isFinal && !isCopy(rel) && this.#acceptsEdits(row, head)) return false;
-      else if (this.#isStored(path, hash)) stale.push(rel);
       else edited.set(rel, this.dirOf(`${path}/${rel}`));
     }
 
     const why =
       head.kind === "authored" ? (this.policy.mirror ? "mirror" : "in-the-way") : "read-only";
-    this.#setAside(path, edited, why);
-    const leaving = stale.filter((rel) => !wanted.has(rel));
-    if (leaving.length > 0) this.#markPartial(path);
-    for (const rel of leaving) {
+    this.#setAside(path, edited, why, shown);
+    for (const rel of stale) {
+      if (wanted.has(rel)) continue;
       const file = this.dirOf(`${path}/${rel}`);
       if (!this.#isAsRead(path, rel)) return this.#wasEdited(isFinal);
-      fs.rmSync(file);
+      this.#change(path, shown, rel, null, () => fs.rmSync(file));
       this.db.run("DELETE FROM file_cache WHERE path = ?", `${path}/${rel}`);
     }
     removeEmptyDirs(this.dirOf(path));
     for (const [rel, entry] of wanted) {
       const target = this.dirOf(`${path}/${rel}`);
-      this.#makeDirOf(path, rel);
+      this.#makeDirOf(path, rel, shown);
       const temp = join(dirname(target), `.sowuu-${randomId(8)}.tmp`);
       try {
         this.blobs.exportFile(entry, temp);
         const current = fs.lstatSync(target, { throwIfNoEntry: false });
-        if (current && !current.isFile())
-          this.#setAside(path, new Map([[rel, target]]), "in-the-way");
-        else if (current && !(stale.includes(rel) && this.#isAsRead(path, rel))) {
+        if (current && !current.isFile()) {
+          this.#setAside(path, new Map([[rel, target]]), "in-the-way", shown);
+        } else if (current && !(stale.includes(rel) && this.#isAsRead(path, rel))) {
           return this.#wasEdited(isFinal);
         }
-        fs.renameSync(temp, target);
+        this.#change(path, shown, rel, entry, () => fs.renameSync(temp, target));
       } finally {
         fs.rmSync(temp, { force: true });
       }
@@ -1253,13 +1389,8 @@ export class Store {
     return fs.existsSync(file) && this.#cached(key)?.stat === statKey(file);
   }
 
-  #isStored(path: string, hash: string): boolean {
-    const sql = "SELECT 1 FROM revisions WHERE path = ? AND instr(data, ?) > 0 LIMIT 1";
-    return this.db.get(sql, path, hash) !== undefined;
-  }
-
   /** Creates the directories above a file, with the case they have in the history. */
-  #makeDirOf(path: string, rel: string): void {
+  #makeDirOf(path: string, rel: string, shown: Map<string, Shown>): void {
     const inside = rel.split("/").slice(0, -1);
     const above = path.split("/");
     let dir = this.root;
@@ -1274,7 +1405,8 @@ export class Store {
       if (stat?.isDirectory()) continue;
       if (stat) {
         const at = relative(this.dirOf(path), dir) || name;
-        this.#setAside(path, new Map([[at.startsWith("..") ? name : at, dir]]), "in-the-way");
+        const files = new Map([[at.startsWith("..") ? name : at, dir]]);
+        this.#setAside(path, files, "in-the-way", shown);
       }
       fs.mkdirSync(dir);
     }
@@ -1287,16 +1419,21 @@ export class Store {
   }
 
   /** Moves files that are not in the history out of the way, to `saved-edits`. */
-  #setAside(path: string, files: Map<string, string>, why: keyof typeof NOTICES): void {
+  #setAside(
+    path: string,
+    files: Map<string, string>,
+    why: keyof typeof NOTICES,
+    shown?: Map<string, Shown>,
+  ): void {
     if (files.size === 0) return;
-    this.#markPartial(path);
     const dir = join(this.home, ASIDE, ...path.split("/"), randomId(6));
     let isLitter = true;
     for (const [rel, file] of files) {
       isLitter &&= holdsOnlyIgnored(file);
       const target = join(dir, ...rel.split("/"));
       fs.mkdirSync(dirname(target), { recursive: true });
-      moveTo(file, target);
+      if (shown) this.#change(path, shown, rel, null, () => moveTo(file, target));
+      else moveTo(file, target);
       this.db.run("DELETE FROM file_cache WHERE path = ?", `${path}/${rel}`);
     }
     if (!isLitter) this.notice(why, path, NOTICES[why]);
@@ -1362,7 +1499,7 @@ export class Store {
         `INSERT INTO resources (path, kind, deleted, head, writing, type, title, meta, conflicts, updated)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (path) DO UPDATE SET kind = excluded.kind, deleted = excluded.deleted,
-           head = excluded.head, writing = iif(writing = '${PARTIAL}', writing, excluded.writing), title = excluded.title, meta = excluded.meta,
+           head = excluded.head, writing = excluded.writing, title = excluded.title, meta = excluded.meta,
            conflicts = excluded.conflicts, updated = excluded.updated`,
         path,
         revision.kind,
@@ -1541,6 +1678,23 @@ export function copyName(copy: ConflictCopy): string {
 /** Where the files of a conflict copy are in the resource directory. */
 function copyFiles(copy: ConflictCopy): [string, FileEntry][] {
   return copy.files.map((f) => [`${CONFLICTS}/${copyName(copy)}/${f.path}`, f]);
+}
+
+/** All files that a revision puts on the disk, with their places in the resource directory. */
+function filesOf(revision: Snapshot | null): [string, FileEntry][] {
+  const files = (revision?.files ?? []).map((f): [string, FileEntry] => [f.path, f]);
+  return [...files, ...(revision?.conflicts ?? []).flatMap(copyFiles)];
+}
+
+/**
+ * Whether Sowuu itself put this file there. `target` is the name in the version that is being written,
+ * which can differ by case from the one that the content had before.
+ */
+function isShown(shown: Map<string, Shown>, file: FileEntry, target: string | undefined): boolean {
+  const known = shown.get(fold(file.path)) ?? [];
+  return known.some(
+    (entry) => entry?.hash === file.hash && [entry.path, target].includes(file.path),
+  );
 }
 
 function isCopy(rel: string): boolean {

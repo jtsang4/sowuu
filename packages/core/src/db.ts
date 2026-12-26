@@ -12,8 +12,7 @@ CREATE INDEX revisions_path ON revisions(path);
 -- server:   last server revision that head builds on. Differs from head while there is something to send
 -- disk:     revision the files on disk came from. Null while nothing of the resource is there
 -- writing:  revision that still has to be written to disk. It is set together with head, so files that are
---           not there yet are never taken for edits. Or 'partial': the same, and Sowuu took files away
---           or has to put some back, so one that is absent is never taken for deleted
+--           not there yet are never taken for edits
 -- inflight: revision sent to the server whose answer has not arrived
 CREATE TABLE resources (
   path TEXT PRIMARY KEY,
@@ -56,9 +55,10 @@ const ADDITIONS = `
 CREATE TABLE IF NOT EXISTS superseded (id TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
 -- Pieces of content that a power failure could still damage.
 CREATE TABLE IF NOT EXISTS unflushed (hash TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
+-- Files that Sowuu changed since the revision in resources.disk was complete: what can be there now.
+-- That is one entry, or two while a file is being replaced. The entry null stands for no file.
+CREATE TABLE IF NOT EXISTS shown (path TEXT NOT NULL, file TEXT NOT NULL, entries TEXT NOT NULL, PRIMARY KEY (path, file)) STRICT, WITHOUT ROWID;
 DROP TABLE IF EXISTS problems;
--- Head and disk differ without a mark only after an earlier version was interrupted.
-UPDATE resources SET writing = 'partial' WHERE writing IS NULL AND disk != head AND kind != 'system';
 `;
 
 export class Db {

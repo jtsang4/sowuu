@@ -71,12 +71,16 @@ test("a crash while replacing files does not look like an edit", async () => {
   const dir = tempDir();
   let store = openStore(dir);
   store.put(NOTE, { "index.md": "old\n", "files/a.txt": "old a\n", "files/b.txt": "old b\n" });
+  const { blobs } = store;
+  const original = blobs.exportFile.bind(blobs);
+  blobs.exportFile = (entry, temp) => {
+    if (entry.path === "files/b.txt") throw new Error("stopped");
+    original(entry, temp);
+  };
   store.put(NOTE, { "index.md": "new\n", "files/a.txt": "new a\n", "files/b.txt": "new b\n" });
   const [head, before] = store.history(NOTE);
-  // The state after stopping between a.txt and b.txt, plus an edit the user made meanwhile.
-  write(store, `${NOTE}/files/b.txt`, "old b\n");
-  write(store, `${NOTE}/index.md`, "old\n");
-  store.db.run("UPDATE resources SET disk = ?, writing = ?", before!.id, head!.id);
+  expect(read(store, `${NOTE}/files/a.txt`)).toBe("new a\n");
+  expect(read(store, `${NOTE}/files/b.txt`)).toBe("old b\n");
   store.close();
 
   store = openStore(dir);
@@ -85,9 +89,13 @@ test("a crash while replacing files does not look like an edit", async () => {
   expect(read(store, `${NOTE}/index.md`)).toBe("new\n");
   expect(read(store, `${NOTE}/files/b.txt`)).toBe("new b\n");
 
+  // An earlier version of Sowuu stopped at the same point, and the user made an edit meanwhile.
   store.db.run("UPDATE resources SET disk = ?, writing = ?", before!.id, head!.id);
+  store.db.setKv("recordsShown", undefined);
   write(store, `${NOTE}/index.md`, "user text\n");
   write(store, `${NOTE}/files/b.txt`, "old b\n");
+  store.close();
+  store = openStore(dir);
   await store.scan();
   // The edit was made on top of the old version, so it must not silently replace the new one.
   const [copy] = store.head(NOTE)!.conflicts;
