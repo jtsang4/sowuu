@@ -29,6 +29,12 @@
     top: 45vh;
     height: 0;
   }
+  /* Narrower than this, there is no room beside the text. */
+  @container (max-width: 42rem) {
+    nav {
+      display: none;
+    }
+  }
   ol {
     position: absolute;
     right: -34px;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Copy, Ellipsis } from "@lucide/svelte";
+  import { ArrowLeft, Copy, Ellipsis, Lock } from "@lucide/svelte";
   import type { Values } from "@sowuu/sdk";
   import { Button, Dialog, FieldsForm, IconButton, Markdown, Menu, t } from "@sowuu/ui";
   import type { MenuItem } from "@sowuu/ui";
@@ -11,6 +11,7 @@
   import Files from "./Files.svelte";
   import History from "./History.svelte";
   import Mounted from "./Mounted.svelte";
+  import { navigation } from "./navigation.svelte.ts";
   import Properties from "./Properties.svelte";
   import type { FullResource } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
@@ -74,6 +75,13 @@
   <header
     class="drag under-scroll sticky top-0 z-2 flex h-13 items-center justify-end gap-2 bg-paper px-4"
   >
+    <IconButton
+      label={t("Back to the list")}
+      class="no-drag @3xl:hidden"
+      onclick={() => navigation.close()}
+    >
+      <ArrowLeft size={16} strokeWidth={1.6} />
+    </IconButton>
     <button
       type="button"
       title={t("Copy address")}
@@ -90,6 +98,18 @@
       </span>
       <Copy size={11} class="shrink-0 opacity-0 group-hover:opacity-100" />
     </button>
+    {#if resource.origin?.source}
+      <span
+        class="no-drag shrink-0 px-1 text-faint"
+        title={
+          resource.origin.goneUpstream
+            ? t("Read-only. It no longer exists at the source.")
+            : t("Read-only. It is updated from its source.")
+        }
+      >
+        <Lock size={13} strokeWidth={1.6} />
+      </span>
+    {/if}
     {#each actions.slice(0, 2) as [name, { title, description }] (name)}
       <Button
         title={description && t(description)}
@@ -101,8 +121,16 @@
     {/each}
     <Menu label={t("More")} items={menu}><Ellipsis size={16} strokeWidth={1.6} /></Menu>
   </header>
-  <article class="enter mx-auto max-w-[46rem] px-10 pt-5 pb-20">
-    <h1 class="wide text-title font-semibold text-balance select-text">{resource.title}</h1>
+  <article class="enter mx-auto max-w-[46rem] px-6 pt-5 pb-20 @2xl:px-10">
+    <h1
+      title={resource.title}
+      class={[
+        "wide line-clamp-3 font-semibold text-balance select-text",
+        resource.title.length > 60 ? "text-heading" : "text-title",
+      ]}
+    >
+      {resource.title}
+    </h1>
     <Properties {resource} />
     {#each resource.conflicts as conflict (conflict.id)}
       <Conflict {uri} revision={resource.revision} {conflict} />

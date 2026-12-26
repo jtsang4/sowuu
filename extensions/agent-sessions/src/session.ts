@@ -11,6 +11,16 @@ export interface Session {
 
 const MAX_TOOL_INPUT = 300;
 
+/** A line that a tool which runs agents adds below what was said: `<some-message id="…"/>`. */
+const ENVELOPE = /\s*<[a-z]+-[a-z-]+(?:\s+[\w-]+="[^"]*")+\s*\/>\s*$/;
+
+/** What a prompt looks like without the marks of Markdown. */
+const plain = (text: string) =>
+  text
+    .replace(/^\s*(?:#+|>|[-*])\s+/gm, "")
+    .replace(/\*\*|`/g, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1");
+
 /** Collects what people search for later: both sides' words, and one line per tool call. */
 export class Transcript {
   title: string | null = null;
@@ -30,7 +40,7 @@ export class Transcript {
   }
 
   say(speaker: "User" | "Assistant", text: string): void {
-    const clean = text.trim();
+    const clean = (speaker === "User" ? text.replace(ENVELOPE, "") : text).trim();
     if (!clean) return;
     this.#turns++;
     if (speaker === "User") this.#firstPrompt ??= clean;
@@ -49,7 +59,7 @@ export class Transcript {
   }
 
   finish(): Session {
-    const title = (this.title ?? this.#firstPrompt ?? "Untitled session")
+    const title = plain(this.title ?? this.#firstPrompt ?? "Untitled session")
       .replace(/\s+/g, " ")
       .trim();
     return {

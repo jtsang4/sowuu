@@ -14,7 +14,7 @@ test("Codex: keeps the conversation and leaves out injected context and tool out
     message("user", "# AGENTS.md instructions for /work"),
     message(
       "user",
-      "<environment_context>\n<cwd>/work</cwd>\n</environment_context>\nFix the login",
+      "<environment_context>\n<cwd>/work</cwd>\n</environment_context>\n## Fix the `login`",
     ),
     {
       type: "response_item",
@@ -22,10 +22,13 @@ test("Codex: keeps the conversation and leaves out injected context and tool out
     },
     { type: "response_item", payload: { type: "function_call_output", output: "secret listing" } },
     message("assistant", "Done."),
+    message("user", 'Thanks\n\n<some-message kind="agent" id="1"/>'),
   ]);
-  expect(session).toMatchObject({ title: "Fix the login", directory: "/work", turns: 2 });
+  expect(session).toMatchObject({ title: "Fix the login", directory: "/work", turns: 3 });
   expect(session.started).toBe("2026-12-01T09:00:00Z");
-  expect(session.text).toBe("## User\n\nFix the login\n\n## Assistant\n\n> shell: ls -l\n\nDone.");
+  expect(session.text).toBe(
+    "## User\n\n## Fix the `login`\n\n## Assistant\n\n> shell: ls -l\n\nDone.\n\n## User\n\nThanks",
+  );
 });
 
 test("Claude Code: skips side conversations and hidden messages, prefers the given title", () => {

@@ -13,8 +13,8 @@
   const label = (key: string) => t(key.charAt(0).toUpperCase() + key.slice(1));
 </script>
 
-{#if entries.length > 0 || resource.origin?.source}
-  <dl class="mt-5 flex flex-wrap gap-x-9 gap-y-3 border-y border-line py-3.5">
+{#if entries.length > 0}
+  <dl class="mt-5 flex flex-wrap gap-x-8 gap-y-3 border-y border-line py-3.5">
     {#each entries as [key, value] (key)}
       <div class="min-w-0">
         <dt class="text-small text-faint">{label(key)}</dt>
@@ -26,15 +26,5 @@
         </dd>
       </div>
     {/each}
-    {#if resource.origin?.source}
-      <div>
-        <dt class="text-small text-faint">{t("Source")}</dt>
-        <dd class="mt-0.5">
-          {resource.origin.goneUpstream
-            ? t("No longer exists at the source")
-            : t("Pulled, read-only")}
-        </dd>
-      </div>
-    {/if}
   </dl>
 {/if}

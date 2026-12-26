@@ -21,7 +21,9 @@
 {:else if /^\d{4}-\d\d-\d\d$/.test(text)}
   {longDay(Date.parse(`${text}T00:00`))}
 {:else if /[\\/]/.test(text)}
-  <span class="font-mono text-small">{text}</span>
+  <span class="truncate font-mono text-small" title={text}>
+    {text.replace(/^(\/Users|\/home|[A-Z]:\\Users)[\\/][^\\/]+/, "~")}
+  </span>
 {:else}
   {t(text)}
 {/if}

@@ -55,6 +55,7 @@ in both modes. Colour never carries meaning alone: there is a name or a shape ne
 | --------- | ------------- | --------------------------------------------------- |
 | `display` | 44 / 48       | One sentence on the overview and the welcome screen |
 | `title`   | 26 / 32       | Title of a resource or page                         |
+| `heading` | 19 / 27       | A title as long as a sentence                       |
 | `lead`    | 15 / 23       | Introductions, section headings, long text          |
 | `base`    | 13 / 19       | Interface                                           |
 | `small`   | 12 / 17       | Labels and details                                  |

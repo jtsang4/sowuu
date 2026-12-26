@@ -11,8 +11,8 @@
 <main class="flex min-w-0 flex-1 flex-col">
   <div class="drag h-10 shrink-0"></div>
   {#if page}
-    <h1 class="wide enter px-10 pb-5 text-title font-semibold">{t(page.title)}</h1>
-    <div class="flex min-h-0 flex-1 flex-col overflow-auto px-10 pb-8">
+    <h1 class="wide enter px-6 @2xl:px-10 pb-5 text-title font-semibold">{t(page.title)}</h1>
+    <div class="flex min-h-0 flex-1 flex-col overflow-auto px-6 @2xl:px-10 pb-8">
       {#key page}<Mounted mount={page.mount} props={given} />{/key}
     </div>
   {/if}

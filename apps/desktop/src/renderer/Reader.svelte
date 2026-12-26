@@ -10,7 +10,12 @@
 {#if resource.data}
   <ResourcePage resource={resource.data} />
 {:else}
-  <main class="drag flex min-w-0 flex-1 items-center justify-center text-faint">
+  <main
+    class={[
+      "drag min-w-0 flex-1 items-center justify-center text-faint @3xl:flex",
+      uri === null ? "hidden" : "flex",
+    ]}
+  >
     {#if uri === null}
       {t("Choose something to read")}
     {:else if resource.data === null}

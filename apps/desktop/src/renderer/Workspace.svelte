@@ -26,7 +26,9 @@
 
 <div class="flex h-full">
   <Sidebar onsearch={() => (searching = true)} />
-  <div class="my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-paper shadow-raised">
+  <div
+    class="@container my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-paper shadow-raised"
+  >
     {#if view.name === "home"}
       <Home />
     {:else if view.name === "browse"}

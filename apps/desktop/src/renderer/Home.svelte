@@ -38,9 +38,9 @@
   <div class="drag h-10"></div>
   {#if overview.data && status.data && groups.data}
     {const { conflicts, problems } = $derived(status.data)}
-    <div class="mx-auto max-w-[944px] px-12 pb-16">
+    <div class="mx-auto max-w-[944px] px-6 pb-16 @2xl:px-12">
       <header class="enter">
-        <h1 class="wide text-display font-semibold">
+        <h1 class="wide text-[32px]/[38px] font-semibold @2xl:text-display">
           {total === 0 ? t("Nothing here yet") : t("{n} pieces of context", { n: count(total) })}
         </h1>
         <p class="mt-2 text-lead text-muted">
@@ -103,7 +103,7 @@
                   >
                     <span class="text-muted"><Glyph kind={change.type} /></span>
                     <span class="min-w-0 flex-1 truncate">{change.title}</span>
-                    <span class="data max-w-56 truncate text-muted">
+                    <span class="data hidden max-w-56 truncate text-muted @2xl:block">
                       {authorOf(change.actor, change.device)}
                     </span>
                     <span class="w-24 shrink-0 text-right text-small text-faint">

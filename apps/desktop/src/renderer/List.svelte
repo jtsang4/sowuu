@@ -67,7 +67,13 @@
   }}
 />
 
-<section class="flex w-[21.5rem] shrink-0 flex-col border-r border-line">
+<!-- In a narrow window there is room for the list or for what was chosen, not for both. -->
+<section
+  class={[
+    "w-full shrink-0 flex-col border-line @3xl:flex @3xl:w-72 @3xl:border-r @4xl:w-[21.5rem]",
+    view.uri ? "hidden" : "flex",
+  ]}
+>
   <header class="drag flex shrink-0 items-center gap-2 px-5 pt-4 pb-2.5">
     <h1 class="wide min-w-0 flex-1 truncate text-lead font-semibold">{title}</h1>
     <Create prefix={view.prefix} onopen={select} />

@@ -25,6 +25,11 @@ class Navigation {
     this.#at = Math.min(this.#stack.length - 1, Math.max(0, this.#at + by));
   }
 
+  /** Back from a resource to the list it is in. */
+  close(): void {
+    if (this.view.name === "browse") this.go({ ...this.view, uri: null });
+  }
+
   /** Shows a resource, in the present list if it belongs there. */
   open = (uri: string): void => {
     const path = uri.replace(/^sowuu:\/\//, "").replace(/#.*$/, "");
