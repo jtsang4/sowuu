@@ -10,7 +10,7 @@ import { afterAll, expect, test } from "vite-plus/test";
 const COMMAND = process.env.SOWUU_COMMAND ?? "";
 const run = promisify(execFile);
 const windows = process.platform === "win32";
-const dir = fs.mkdtempSync(join(tmpdir(), "sowuu installed "));
+const dir = COMMAND && fs.mkdtempSync(join(tmpdir(), "sowuu installed "));
 const home = join(dir, "home");
 
 function environment(): NodeJS.ProcessEnv {
@@ -76,7 +76,8 @@ function writeExtension(repo: string): void {
 }
 
 afterAll(async () => {
-  if (COMMAND) await sowuu("daemon", "stop");
+  if (!COMMAND) return;
+  await sowuu("daemon", "stop");
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
