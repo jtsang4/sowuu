@@ -15,9 +15,11 @@ export function sha256(data: Uint8Array | string): string {
 /** Local content store. A piece is addressed by the hash of its content and verified on every read. */
 export class Blobs {
   readonly #dir: string;
+  readonly #beforePut: (hash: string) => void;
 
-  constructor(dir: string) {
+  constructor(dir: string, beforePut: (hash: string) => void = () => {}) {
     this.#dir = dir;
+    this.#beforePut = beforePut;
     fs.mkdirSync(dir, { recursive: true });
   }
 
@@ -39,10 +41,33 @@ export class Blobs {
     if (fs.existsSync(target) && fs.statSync(target).size === content.length) return hash;
     fs.mkdirSync(join(this.#dir, hash.slice(0, 2)), { recursive: true });
     const temp = `${target}.${randomId(6)}`;
-    // The name must not exist before the content does, not even after a power failure.
-    fs.writeFileSync(temp, content, { flush: true });
+    this.#beforePut(hash);
+    fs.writeFileSync(temp, content);
     fs.renameSync(temp, target);
     return hash;
+  }
+
+  /**
+   * Makes sure that pieces survive a power failure, and returns those that do. Flushing each one as it
+   * is written would make the first import of a few thousand files take many times longer.
+   */
+  async flush(hashes: readonly string[]): Promise<string[]> {
+    const queue = hashes.values();
+    const flushed: string[] = [];
+    const worker = async () => {
+      for (const hash of queue) {
+        try {
+          // Windows only flushes what is open for writing.
+          const file = await fs.promises.open(this.#path(hash), "r+");
+          await file.sync().finally(() => file.close());
+          flushed.push(hash);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") flushed.push(hash);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker));
+    return flushed;
   }
 
   /** Returns null when the piece is missing or damaged. */

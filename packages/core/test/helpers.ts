@@ -12,7 +12,7 @@ import type { StoreOptions } from "../src/store.ts";
 
 export function tempDir(): string {
   const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-test-"));
-  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   return dir;
 }
 

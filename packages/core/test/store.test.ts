@@ -5,7 +5,7 @@ import { expect, test } from "vite-plus/test";
 import { CHUNK } from "../src/blobs.ts";
 import { fileNameProblem, isResourcePath, safeFileName, safeId } from "../src/names.ts";
 import { copyName } from "../src/store.ts";
-import { openStore, read, savedEdits, tempDir, write } from "./helpers.ts";
+import { eventually, openStore, read, savedEdits, tempDir, write } from "./helpers.ts";
 
 const NOTE = "personal/note/a1";
 
@@ -327,3 +327,20 @@ test.runIf(process.platform !== "win32")(
     expect(output.trim()).toBe("EFBIG false");
   },
 );
+
+test("content that a power failure damaged is stored again from the file", async () => {
+  const dir = tempDir();
+  let store = openStore(dir);
+  store.put(NOTE, { "index.md": "text\n" });
+  const { hash } = store.head(NOTE)!.files[0]!;
+  store.close();
+  fs.writeFileSync(join(store.home, "blobs", hash.slice(0, 2), hash), "\0\0\0\0\0");
+  store = openStore(dir);
+  expect(store.blobs.has(hash)).toBe(false);
+  await store.scan();
+  expect(store.read(NOTE)?.body).toBe("text\n");
+  expect(store.history(NOTE)).toHaveLength(1);
+  const pending = () => store.db.all("SELECT * FROM unflushed");
+  expect(pending()).toHaveLength(1);
+  await eventually(() => expect(pending()).toHaveLength(0));
+});

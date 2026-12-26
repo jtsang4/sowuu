@@ -53,9 +53,11 @@ PRAGMA user_version = 1;
 const ADDITIONS = `
 -- Revisions whose content is gone, so that a server cannot offer them as new.
 CREATE TABLE IF NOT EXISTS superseded (id TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
+-- Pieces of content that a power failure could still damage.
+CREATE TABLE IF NOT EXISTS unflushed (hash TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
 DROP TABLE IF EXISTS problems;
 -- Head and disk differ without a mark only after an earlier version was interrupted.
-UPDATE resources SET writing = head WHERE writing IS NULL AND disk != head AND kind != 'system';
+UPDATE resources SET writing = 'partial' WHERE writing IS NULL AND disk != head AND kind != 'system';
 `;
 
 export class Db {

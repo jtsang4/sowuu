@@ -149,6 +149,7 @@ export class Store {
   #scans = 0;
   #changed = new Set<string>();
   #flush: NodeJS.Timeout | undefined;
+  #flushing: NodeJS.Timeout | undefined;
 
   constructor(options: StoreOptions) {
     this.root = options.root;
@@ -158,8 +159,33 @@ export class Store {
     this.#isReserved = options.isReserved ?? (() => false);
     fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
     this.db = new Db(join(this.home, "state.db"));
-    this.blobs = new Blobs(join(this.home, "blobs"));
+    this.blobs = new Blobs(join(this.home, "blobs"), (hash) => {
+      this.db.run("INSERT OR IGNORE INTO unflushed VALUES (?)", hash);
+      this.#flushContent();
+    });
+    // After a power failure, a piece can have its name and size but not its content. Reading it
+    // removes it then, and the next scan stores the file again.
+    const unflushed = this.db.all<{ hash: string }>("SELECT hash FROM unflushed");
+    for (const { hash } of unflushed) this.blobs.get(hash);
+    if (unflushed.length > 0) this.#flushContent();
     if (this.db.kv("root") !== this.root) this.#adoptRoot();
+  }
+
+  #flushContent(): void {
+    this.#flushing ??= setTimeout(() => {
+      void (async () => {
+        if (!this.db.sql.isOpen) return;
+        const pending = this.db.all<{ hash: string }>("SELECT hash FROM unflushed");
+        const flushed = await this.blobs.flush(pending.map((p) => p.hash));
+        this.#flushing = undefined;
+        if (!this.db.sql.isOpen) return;
+        this.db.run(
+          "DELETE FROM unflushed WHERE hash IN (SELECT value FROM json_each(?))",
+          JSON.stringify(flushed),
+        );
+        if (this.db.get("SELECT 1 FROM unflushed LIMIT 1")) this.#flushContent();
+      })();
+    }, 1000).unref();
   }
 
   #adoptRoot(): void {
