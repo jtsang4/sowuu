@@ -45,12 +45,6 @@ sowuu join <invitation>                     # each further device
 sowuu service install                       # keep it running after a restart
 ```
 
-Agents work with the files in `~/Context` directly. Those that cannot reach the directory use MCP:
-
-```sh
-claude mcp add --scope user sowuu -- sowuu mcp
-```
-
 ## What it is
 
 Sowuu keeps what you and your agents need to remember: agent sessions, tasks, notes, and anything
