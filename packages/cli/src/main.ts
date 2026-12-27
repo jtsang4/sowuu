@@ -190,7 +190,11 @@ program
           for (const r of space.rejected) lines.push(`  refused ${r.resource}: ${r.message}`);
         }
         if (s.spaces.length === 0)
-          lines.push("Only on this device. See `sowuu connect` and `sowuu join`.");
+          lines.push(
+            trial
+              ? `The trial space of ${trial.dir}`
+              : "Only on this device. See `sowuu connect` and `sowuu join`.",
+          );
         if (s.paused?.reason === "root-missing") lines.push(`PAUSED: ${s.root} is not available.`);
         if (s.paused?.reason === "many-deletions") {
           lines.push(
@@ -523,6 +527,8 @@ ext
     withClient(async (client, extension: string, name: string, flags: { remove?: boolean }) => {
       const value = flags.remove ? null : await askForSecret(name);
       await client.setSecret({ extension, name, value });
+      const done = { extension, name, stored: value !== null };
+      print(done, () => `${done.stored ? "Stored" : "Removed"} "${name}" on this device`);
     }),
   );
 
@@ -616,6 +622,12 @@ function describePulling(s: Subscriptions[number]): string {
   return `by ${describeCollectors(s)}${s.here ? checked : ""}`;
 }
 
+/** A source also runs by itself, so finding nothing can be a surprise. */
+const describePulled = (r: { new: number | null; since: number | null }) =>
+  r.new
+    ? `${r.new} new or changed`
+    : `Nothing new${r.since ? `, last checked ${ago(r.since)}` : ""}`;
+
 sub
   .command("run [id]")
   .description("Check now and wait. Without an ID, all that this device collects")
@@ -627,12 +639,13 @@ sub
       );
       const results = await Promise.all(
         (id ? [id] : all.map((s) => s.id)).map(async (id) => {
-          const before = all.find((s) => s.id === id)?.state.stored ?? 0;
+          const before = all.find((s) => s.id === id)?.state;
+          const since = before?.lastRun ?? null;
           try {
             const { stored } = await client.runSubscription({ id });
-            return { id, stored, new: stored - before, error: null };
+            return { id, new: stored - (before?.stored ?? 0), since, error: null };
           } catch (error) {
-            return { id, stored: null, new: null, error: (error as Error).message };
+            return { id, new: null, since, error: (error as Error).message };
           }
         }),
       );
@@ -640,9 +653,7 @@ sub
       print(results, () =>
         results.length === 0
           ? "There is no subscription. See `sowuu sub sources`."
-          : results
-              .map((r) => `${r.id}  ${r.error ?? `${r.new} new or changed, ${r.stored} in total`}`)
-              .join("\n"),
+          : results.map((r) => `${r.id}  ${r.error ?? describePulled(r)}`).join("\n"),
       );
       if (failed) throw new Error("Not everything could be pulled");
     }),
@@ -910,7 +921,9 @@ function addTrialCommands(trial: Trial): void {
   program.hook("preAction", async (_, command) => {
     const [name] = command.parent === program ? [command.name()] : [command.parent!.name()];
     if (OUTSIDE.has(name)) {
-      throw new Error(`\`${name}\` does not belong to the trial space. Run it without \`dev\`.`);
+      throw new Error(
+        `\`${name}\` is not possible in the trial space, which is a single device without a server`,
+      );
     }
     if (name === "reset" || `${name} ${command.name()}` === "daemon stop") return;
     ({ id, error: broken } = await prepare(trial));

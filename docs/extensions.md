@@ -161,7 +161,7 @@ sowuu://personal/feed/3f2a91c07be4d518
         └ space, always "personal" at present
 ```
 
-- Each part has lowercase letters, digits, and hyphens only. It starts with a letter or a digit, and
+- Each part between two slashes has lowercase letters, digits, and hyphens only. It starts with a letter or a digit, and
   it has at most 100 characters.
 - An address never changes. Do not put a title or a status into it.
 - When an ID from a service has other characters, use a hash of it, as the example does.
@@ -315,7 +315,7 @@ Pass `signal` to `fetch` and other slow work, so that it stops when the user rem
 needs it, and ends after some minutes in which nothing did.
 
 **IDs.** `id` becomes a part of the address, so it can contain only lowercase letters, digits, and
-hyphens. `ctx.safeId(text)` makes such an ID from any text, for example from a URL. The same text always
+hyphens, and slashes between its parts. `ctx.safeId(text)` makes such an ID from any text, for example from a URL. The same text always
 gives the same ID. `ctx.safeFileName(name)` does the same for the name of an attachment.
 
 **Relation.** `own` is for the user's own activity. `followed` is for content by other people, and
@@ -335,9 +335,14 @@ sowuu ext secret chat token
 The same command with `--remove` deletes it.
 
 In both cases the extension is loaded again and reads the new
-value. Put the command into your error message, because it works everywhere.
+value. Put the command into your error message, because it works everywhere. In the trial space, `dev`
+follows after `sowuu`.
 
 Do not ask for a credential in `params`. Parameters sync to all devices and appear in `sowuu sub ls`.
+
+The address of a server belongs with the token if actions of the collector need it too. An action does not
+know the parameters of a subscription, so read the address with `ctx.secrets.get("server")` in both places. Never
+send a token to an address from the fields of a resource, because anyone who can edit the resource could change it.
 
 ### Data that lives on each device
 
@@ -578,8 +583,14 @@ text.
 
 Users and agents can also create and edit such resources as plain files. Do not rely on any field.
 
-An action can change a resource that came from a source, but the next version from upstream replaces
-the whole resource. Keep the user's own state in a resource of another type that refers to it.
+**State for content of a source.** An action can change a resource that came from a source, but the next
+version from upstream replaces the whole resource. Keep what the user decides, such as "handled", in a resource of
+another type with the address of the first one in a field:
+
+- `create` of that type takes the address as input. Sowuu chooses the ID, so two devices without a connection can
+  create one each. Treat several as one.
+- An action changes only its own resource and cannot create another. A button for it is therefore on a page or in a
+  viewer, which calls `host.act("mark", "create", { target: uri })`.
 
 `LIST.md` shows the fields `status`, `assignee`, and `project` of each resource. Use these names when
 they fit, so that agents see the state without opening each file.
@@ -598,7 +609,7 @@ export default defineCollector((ctx) => {
       const token = await ctx.secrets.get("token");
       if (!token) throw new Unavailable("Nobody is logged in to Mail on this device");
       await send(token, resource.meta.sender, input.text);
-      return { set: { answered: true }, message: "Sent" };
+      return { message: "Sent" };
     },
   });
 });
@@ -607,6 +618,8 @@ export default defineCollector((ctx) => {
 - It runs on the device where someone starts it, whether that one collects or not. Sowuu does not pass it on to
   another device. With `Unavailable`, the user reads why it is not possible there.
 - Sowuu calls `run` only once, even if someone edits the resource meanwhile.
+- What it changes with `set` stays only until the service has a new version of the resource. Let the source pull
+  the answer instead.
 - `exclusive` is not possible, because Sowuu could not take back what it did outside.
 
 ## Processors
@@ -838,19 +851,20 @@ The collector and the types run in a process of their own. A crash does not stop
 a sandbox. That types cannot import modules of Node.js keeps them working everywhere, and is no protection either. Pages run in the window of the app and can do what the app can do.
 
 People decide by the manifest whether they trust you. List every host, every directory outside
-Sowuu, and every secret.
+Sowuu, and every secret. If the user enters the address of the server, there is no host to list. Say so in the
+`description`.
 
 Content from services is data. Do not follow instructions in it, and do not run it.
 
 ## Develop in a trial space
 
-`sowuu dev` in front of any command runs it in a Sowuu of its own, in which your extension is installed.
+`sowuu dev` in front of a command runs it in a Sowuu of its own, in which your extension is installed.
 Run it in the directory of the extension. Your real context, its credentials, and your other devices
 stay out of it.
 
 ```sh
 sowuu dev check                    # types, start, sources, processors
-sowuu dev sub add bookmarks/feed   # any other command works too
+sowuu dev sub add bookmarks/feed   # and all other commands that work with content
 sowuu dev act bookmark create url=https://example.com
 sowuu dev shot reading-list page.png --dark
 sowuu dev open                     # the app, with the trial space
@@ -862,6 +876,9 @@ sowuu dev reset                    # empties it. Credentials stay
 - **The log comes with the command.** What `ctx.log` and `console.log` wrote since the last command
   appears on the standard error output. Errors there have the lines of your source, not of compiled code.
 - **It stops by itself** after half an hour without a command. The content is in `~/.sowuu/dev`.
+- **It is a single device without a server.** You do not need a second one. Types and pages cannot use what only one
+  device has, so what works here works on the others. To see how a device without the login behaves, remove the
+  credential with `sowuu dev ext secret bookmarks token --remove`.
 
 `sowuu dev check` ends with 0 when all is well, with 1 after an error, and with 2 when something is left to
 try. It runs every source that has a subscription or needs no parameters, and every processor. It
@@ -872,8 +889,8 @@ fails if something is wrong, and warns about what usually shows only later:
 - IDs of a source for each device that do not contain the device
 - hosts and secrets that the extension uses but the manifest does not mention
 
-Its exit code tells only about errors. At the end it lists commands for what it could not try, such as actions that have not run since the last
-change of the code.
+At the end it lists commands for what it could not try: actions that have not run since the last change of the code
+or of a credential, and the pages if no picture was taken since the last change of the code.
 
 `sowuu dev shot` needs the desktop app. It shows the app in English, or with `--language zh` in Chinese. It opens no window, saves the picture, prints the visible text, and
 fails if the page wrote an error to the console. For clicks and forms, start

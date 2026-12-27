@@ -50,6 +50,10 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
     report.warnings.push("The manifest has no `description`. People read it before they install");
   }
   const { sources, types, processors } = extension.contributions;
+  // The author renamed or removed a source, such as the one that a new extension begins with.
+  for (const { id: old, extension: owner, source } of parts.subscriptions.list()) {
+    if (owner === id && !sources.some((s) => s.id === source)) parts.subscriptions.remove(old);
+  }
   const params: Values[] = [];
   for (const source of sources)
     params.push(...(await checkSource(source, extension, parts, report)));
@@ -145,8 +149,8 @@ async function checkSource(
       report.errors.push(`Source ${name}: ${message}`);
     }
     if (report.errors.length === before) {
-      const count = subscriptions.list().find((s) => s.id === subscription.id)?.state.stored;
-      report.passed.push(`Source ${name} pulled ${count ?? 0} resources into ${source.writes}`);
+      const { length } = store.list(`${SPACE}/${source.writes}`);
+      report.passed.push(`Source ${name} works. ${source.writes} has ${length} resources`);
     }
   }
   return tried.map((s) => s.params);

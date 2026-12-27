@@ -33,7 +33,7 @@ const AUTHOR_FILES = join(
 const COPY = ".sowuu";
 const NOT_SOURCE = new Set(["node_modules", ".git", COPY]);
 
-/** Commands that would leave the trial space, or that make no sense in it. */
+/** The trial space is one device without a server, and nothing may lead from it to the real context. */
 export const OUTSIDE = new Set(
   "init server service connect join invite devices recovery-code sync disconnect".split(" "),
 );
@@ -112,6 +112,10 @@ interface State {
   source?: string;
   /** How much of the log the author has seen. */
   seen?: number;
+  /** The source that the last picture shows. */
+  pictured?: string;
+  /** Files of pictures, which can be in the directory of the extension without belonging to it. */
+  pictures?: string[];
 }
 const stateFile = ({ home }: Trial) => join(home, "trial.json");
 
@@ -137,9 +141,11 @@ function* sourceFiles(dir: string): Generator<string> {
 }
 
 /** Changes with every file of the extension, and when a package manager has run. */
-function fingerprint(dir: string): string {
-  const packages = join(dir, "node_modules");
-  const files = [...sourceFiles(dir), ...(fs.existsSync(packages) ? [packages] : [])];
+function fingerprint(trial: Trial): string {
+  const { pictures = [] } = readState(trial);
+  const packages = join(trial.dir, "node_modules");
+  const files = [...sourceFiles(trial.dir)].filter((file) => !pictures.includes(file));
+  if (fs.existsSync(packages)) files.push(packages);
   const parts = files.map((file) => {
     const { mtimeMs, size } = fs.statSync(file);
     return `${file}|${mtimeMs}|${size}`;
@@ -158,7 +164,7 @@ export async function prepare(trial: Trial): Promise<{ id: string; error: string
   if ((await isRunning(home)) && (await client.status()).version !== VERSION) {
     await stopDaemon(home);
   }
-  const source = fingerprint(dir);
+  const source = fingerprint(trial);
   let isCurrent = readState(trial).source === source;
   if (!(await isRunning(home))) {
     await startDaemon(home);
@@ -217,13 +223,21 @@ export async function reset({ home, root }: Trial): Promise<void> {
 // Checking
 
 export async function checkAll(trial: Trial, client: Client, id: string): Promise<CheckReport> {
-  const [report, types] = await Promise.all([client.checkExtension({ id }), checkTypes(trial.dir)]);
+  const [report, types, all] = await Promise.all([
+    client.checkExtension({ id }),
+    checkTypes(trial.dir),
+    client.listExtensions(),
+  ]);
+  const { source, pictured } = readState(trial);
+  // Only the app can run them, and only a look at them shows whether they are right.
+  const isUnseen = all.find((e) => e.id === id)?.hasUi && pictured !== source;
+  const untried = [...report.untried, ...(isUnseen ? ["shot <page or address> page.png"] : [])];
   return {
     ...report,
     passed: [...report.passed, ...(types.passed ?? [])],
     errors: [...report.errors, ...(types.errors ?? [])],
     warnings: [...report.warnings, ...(types.warnings ?? [])],
-    untried: report.untried.map((command) => `sowuu dev ${command}`),
+    untried: untried.map((command) => `sowuu dev ${command}`),
   };
 }
 
@@ -342,6 +356,9 @@ export async function takePicture(trial: Trial, id: string, picture: Picture): P
   const request = { ...picture, target: full(picture.target, id), file: resolve(picture.file) };
   fs.mkdirSync(dirname(request.file), { recursive: true });
   fs.rmSync(request.file, { force: true });
+  const { source, pictures = [] } = readState(trial);
+  const actual = join(fs.realpathSync(dirname(request.file)), basename(request.file));
+  saveState(trial, { pictures: [...new Set([...pictures, actual])] });
   const { command, args, env } = appCommand(trial, { SOWUU_SHOT: JSON.stringify(request) }, [
     `--lang=${picture.language}`,
   ]);
@@ -356,7 +373,10 @@ export async function takePicture(trial: Trial, id: string, picture: Picture): P
       }
       const result = JSON.parse(answer.slice(mark.length)) as { text: string; errors: string[] };
       if (result.errors.length > 0) reject(new Error(result.errors.join("\n")));
-      else done(result.text);
+      else {
+        saveState(trial, { pictured: source });
+        done(result.text);
+      }
     });
   });
 }

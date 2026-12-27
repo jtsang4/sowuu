@@ -247,11 +247,15 @@ test(
       );
     fs.writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "sample", sowuu }));
     write('target.textContent = "From the page";');
-    const file = join(demo.dir, "page.png");
+    const file = join(dir, "page.png");
     const shot = (target: string) => demo.dev(dir, "shot", target, file);
     try {
       expect(await shot("hello")).toContain("From the page");
       expect(fs.readFileSync(file).subarray(1, 4).toString()).toBe("PNG");
+      // Nothing is left to try, and neither the picture nor its removal counts as a change.
+      expect(await demo.dev(dir, "check")).toContain("sample works");
+      fs.rmSync(file);
+      expect(await demo.dev(dir, "check")).toContain("sample works");
       await expect(shot("other")).rejects.toThrow("Pages: todo/board, sample/hello");
       write('throw new Error("No luck");');
       await expect(shot("hello")).rejects.toThrow("No luck");

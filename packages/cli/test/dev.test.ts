@@ -70,12 +70,12 @@ test("a new extension works at once and leaves the user's own context alone", as
   const { out } = await dev(extension, "--json", "ls", "star-list");
   const [{ uri }] = JSON.parse(out) as [{ uri: string }];
   expect((await dev(extension, "read", uri)).out).toContain("This is the item");
-  expect((await dev(extension, "sub", "run")).out).toContain("0 new or changed, 1 in total");
+  expect((await dev(extension, "sub", "run")).out).toContain("Nothing new, last checked just now");
   expect(fs.existsSync(join(home, "config.json"))).toBe(false);
   expect(fs.existsSync(join(extension, ".sowuu/docs/extensions.md"))).toBe(true);
 
   const connect = await dev(extension, "connect", "https://example.com", "--token", "x");
-  expect(connect.log).toContain("does not belong to the trial space");
+  expect(connect.log).toContain("is not possible in the trial space");
   expect((await dev(dir, "check")).log).toContain("There is no extension in this directory");
   expect((await run(dir, ["ext", "new", "star-list"])).log).toContain("is not empty");
 });
@@ -129,7 +129,12 @@ test("changes apply by themselves, and mistakes are reported where they are", as
 
   edit(index, (text) => text.replace('id: "example"', 'id: "other"'));
   const orphan = await dev(extension, "sub", "run");
-  expect(orphan.out).toMatch(/has no source "example" any more.*sub rm \w+/);
+  expect(orphan.out).toMatch(/has no source "example" any more.*sowuu dev sub rm \w+/);
+  // The next check leaves nothing behind that fails from now on.
+  await dev(extension, "check");
+  const { out: rest } = await dev(extension, "sub", "ls");
+  expect(rest).toContain("mistakes/other");
+  expect(rest).not.toContain("mistakes/example");
 
   fs.appendFileSync(index, "const = 1;\n");
   const broken = await dev(extension, "ls");
@@ -141,7 +146,8 @@ test("changes apply by themselves, and mistakes are reported where they are", as
 test("credentials survive a reset, and the content does not", async () => {
   const extension = await create("reset-me");
   await dev(extension, "check");
-  await run(extension, ["dev", "ext", "secret", "reset-me", "token"], "t0ken\n");
+  const stored = await run(extension, ["dev", "ext", "secret", "reset-me", "token"], "t0ken\n");
+  expect(stored.out).toBe('Stored "token" on this device');
   expect((await dev(extension, "ls", "reset-me")).out).not.toBe("");
   await dev(extension, "reset");
   expect((await dev(extension, "ls", "reset-me")).out).toBe("");
@@ -194,7 +200,11 @@ test("the types for pages fit the examples of the guide, and actions have to be 
   const created = await dev(extension, "act", "bookmark", "create", "url=https://example.com");
   await dev(extension, "act", created.out, "comment", "text=Good");
   await dev(extension, "act", created.out, "finish");
-  expect((await dev(extension, "check")).out).toContain("bookmarks works");
+  const { out } = await dev(extension, "check");
+  // Only the app can show the page.
+  expect(out.match(/^untried .*$/gm)).toEqual([
+    "untried  sowuu dev shot <page or address> page.png",
+  ]);
 
   edit(join(extension, "ReadingList.svelte"), (text) => text.replace("host.act(", "host.akt("));
   const check = await dev(extension, "check");

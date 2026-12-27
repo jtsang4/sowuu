@@ -270,7 +270,7 @@ export class Subscriptions {
         throw new Error(`The extension "${info.extension}" is not ready: ${why}`);
       }
       throw new Error(
-        `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`sub rm ${id}\``,
+        `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`sowuu ${process.env.SOWUU_DEV ? "dev " : ""}sub rm ${id}\``,
       );
     }
     await this.#execute(id, job);
