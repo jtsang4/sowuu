@@ -2,6 +2,7 @@
   "name": "todo",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "typecheck": "svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings"

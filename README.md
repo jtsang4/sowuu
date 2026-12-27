@@ -136,3 +136,7 @@ pnpm test     # builds first, and includes a simulation of several devices
 
 Tests use temporary directories. To try a build without touching your own context, set `SOWUU_HOME`
 to a new directory and run `sowuu init --root <another new directory>`.
+
+## License
+
+[MIT](LICENSE)

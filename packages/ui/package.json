@@ -2,6 +2,7 @@
   "name": "@sowuu/ui",
   "version": "0.0.0",
   "description": "Components and design tokens of Sowuu, also for extension pages",
+  "license": "MIT",
   "type": "module",
   "svelte": "./src/index.ts",
   "exports": {

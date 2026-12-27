@@ -2,6 +2,7 @@
   "name": "sowuu",
   "version": "0.0.0",
   "description": "Personal context for any AI agent: local files, synced across your devices",
+  "license": "MIT",
   "bin": {
     "sowuu": "./dist/main.mjs"
   },
