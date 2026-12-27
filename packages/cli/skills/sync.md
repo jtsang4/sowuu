@@ -51,6 +51,22 @@ sowuu sync                                                # waits until everythi
 
 Ask the user before you connect, join, remove a device, or disconnect.
 
+## Extensions on several devices
+
+Extensions from npm or Git and all subscriptions apply to every device. Credentials do not, so give them to each device
+that needs them, with `sowuu ext secret`. For most sources one device pulls and the others receive the content.
+
+```sh
+sowuu sub ls                            # which device pulls, and what does not work there
+sowuu sub set <id> --here               # pull here instead. Changes nothing if this device cannot
+sowuu sub add <source> --also           # pull here too, for example with another account
+sowuu sub set <id> --pause-here         # data of each device: leave this one out
+sowuu ext disable <id> --here           # do not run an extension on this device
+sowuu ext process-here <id>             # do the background work of an extension here
+sowuu config --ask-extensions yes       # ask before running what another device installed
+sowuu ext approve <id>                  # the user's answer. Do not give it for them
+```
+
 ## Repair
 
 | What you see                      | What to do                                                                                    |
@@ -60,6 +76,7 @@ Ask the user before you connect, join, remove a device, or disconnect.
 | `PAUSED: … resources disappeared` | Ask the user. `sowuu undelete` brings them back, `sowuu scan --confirm-deletions` confirms it |
 | `Conflict: …`                     | See `sowuu skill context`                                                                     |
 | A source shows an error           | `sowuu sub ls` has the message. `sowuu sub run <id>` tries again                              |
+| `Attention: …`                    | Something of an extension needs the user. The line says on which device, and what to do       |
 | An extension failed               | `sowuu ext ls` has the message                                                                |
 | Something else                    | `sowuu daemon logs` prints where the log is                                                   |
 

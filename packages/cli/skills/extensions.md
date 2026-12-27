@@ -33,7 +33,9 @@ find out:
 - **How much there is.** Pull a long history in batches with `cursor` and `more`, and respect the
   limits of the service.
 - **Which text is worth finding.** Search and agents read only `index.md`, so it belongs into `body`.
-- **Where it runs.** Data that every device has for itself, such as log files, needs `perDevice`.
+- **Where it runs.** The user can have several devices, and the extension is on all of them. Data that every device
+  has for itself, such as log files, needs `perDevice`. A login or a program that a device lacks is
+  `Unavailable`, not an `Error`. Content that depends on the account has the account in its ID.
 
 ## Work in the trial space
 
@@ -80,6 +82,7 @@ sowuu dev ext secret my-extension token
 - A check must not send, delete, or buy anything. Actions can run twice.
 - State all hosts, directories, and secrets in `permissions`. People decide by them.
 - Errors tell the user what to do, for example which command stores the token.
+- Two devices that pull the same item store the same content, so leave out the time of the check and the device.
 - Paths work on macOS, Windows, and Linux. Use `node:path` and `node:os`.
 
 ## Done
@@ -87,7 +90,7 @@ sowuu dev ext secret my-extension token
 1. `sowuu dev check` shows no error, no warning that you cannot explain, and nothing untried.
 2. You read some real resources with `sowuu dev read` and the text is complete and readable.
 3. A second `sowuu dev sub run` stores nothing new.
-4. Without a credential, or with a wrong one, `sowuu dev sub run` prints a helpful message.
+4. Without a credential, or with a wrong one, `sowuu dev sub run` prints a helpful message, and the code throws `Unavailable`.
 5. You looked at the pictures of every page from `sowuu dev shot`, also with `--dark`, and in the language of
    the user.
 

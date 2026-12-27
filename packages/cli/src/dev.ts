@@ -7,6 +7,7 @@ import { appImage, createConfig, defaultHome, VERSION } from "@sowuu/core";
 import { sha256 } from "@sowuu/core/blobs";
 import type { CheckReport } from "@sowuu/core/extensions/check";
 import { createClient } from "@sowuu/core/ipc";
+import type { ExtensionInfo } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { slug } from "@sowuu/core/names";
 import { isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
@@ -170,7 +171,7 @@ export async function prepare(trial: Trial): Promise<{ id: string; error: string
   // The author gave it another name.
   for (const old of local) if (old.id !== plan.id) await client.removeExtension({ id: old.id });
   const present = local.find((e) => e.id === plan.id);
-  let info = present;
+  let info: Pick<ExtensionInfo, "state" | "error"> | undefined = present;
   if (!present) info = await client.installExtension({ token: plan.token });
   else {
     await client.cancelExtension({ token: plan.token });

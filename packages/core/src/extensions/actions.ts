@@ -68,6 +68,8 @@ export class Actions {
     const type = this.#typeOf(path);
     const definition = type?.actions[action];
     if (!type || !definition) {
+      const absent = type ? undefined : this.#absent(path);
+      if (absent) throw new Error(absent);
       const known = Object.keys(type?.actions ?? {}).join(", ") || "none";
       throw new Error(`No action "${action}" for ${target}. Available: ${known}`);
     }
@@ -90,13 +92,24 @@ export class Actions {
       .sort((a, b) => b.id.length - a.id.length)[0];
   }
 
+  /** The resource is here, but the extension that knows what to do with it is not active. */
+  #absent(path: string): string | undefined {
+    const bare = path.split("/").slice(1).join("/");
+    const owner = this.#manager
+      .list()
+      .find((e) => e.state !== "running" && e.owns.some((o) => isWithin(bare, o) || path === o));
+    if (!owner) return undefined;
+    return `The extension "${owner.title}" is not active on this device: ${this.#manager.explain(owner.id)}`;
+  }
+
   #creatable(target: string): (TypeInfo & { extension: string }) | undefined {
     return this.types().find((t) => target === t.id || target.endsWith(`/${t.id}`));
   }
 
   async #create(target: string, input: Values, actor: string): Promise<ActionOutcome> {
     const type = this.#creatable(target);
-    if (!type?.create) throw new Error(`"${target}" is not a type that can be created`);
+    if (!type?.create)
+      throw new Error(this.#absent(target) ?? `"${target}" is not a type that can be created`);
     const space = target === type.id ? SPACE : target.slice(0, -type.id.length - 1);
     const valid = validate(type.create.input, input);
     const process = this.#manager.get(type.extension)?.process;

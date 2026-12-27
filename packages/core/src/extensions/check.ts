@@ -1,3 +1,4 @@
+import { Unavailable } from "@sowuu/sdk";
 import type { Fields, Values } from "@sowuu/sdk";
 import { INDEX, isResourcePath, uriOf } from "../names.ts";
 import type { Store } from "../store.ts";
@@ -135,7 +136,13 @@ async function checkSource(
     try {
       await checkSubscription(subscription, source, running, { store, subscriptions }, report);
     } catch (error) {
-      report.errors.push(`Source ${name}: ${(error as Error).message}`);
+      const { message } = error as Error;
+      if (error instanceof Unavailable) {
+        report.warnings.push(`Source ${name} says that this device cannot pull it: ${message}`);
+        report.untried.push(`sub run ${subscription.id}`);
+        continue;
+      }
+      report.errors.push(`Source ${name}: ${message}`);
     }
     if (report.errors.length === before) {
       const count = subscriptions.list().find((s) => s.id === subscription.id)?.state.stored;

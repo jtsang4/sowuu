@@ -84,7 +84,10 @@ export interface SourceDefinition {
   relation: "own" | "followed";
   /** Resource path prefix written by this source. It must be inside the manifest's `owns`. */
   writes: string;
-  /** Subscribe on every device automatically, for data that lives on each device. */
+  /**
+   * Subscribe on every device automatically, for data that lives on each device. A device without such
+   * data returns no items.
+   */
   perDevice?: boolean;
   changes(call: SourceCall & { cursor: Json | undefined }): Promise<Changes>;
   /** Called only when the stored version differs. Return `null` to skip the item. */
@@ -184,6 +187,17 @@ export interface ExtensionContext {
   source(definition: SourceDefinition): void;
   type(definition: TypeDefinition): void;
   processor(definition: ProcessorDefinition): void;
+}
+
+/**
+ * Throw it when this device cannot do something, although another one might: nobody is logged in here,
+ * a program is missing, or it is the wrong system. The message says what the user can do about it.
+ *
+ * Sowuu does not treat it as a failure. It shows the message, tries again at the usual interval, and does
+ * not let the user move a subscription to such a device.
+ */
+export class Unavailable extends Error {
+  override name = "Unavailable";
 }
 
 export type BackendSetup = (ctx: ExtensionContext) => void | Promise<void>;

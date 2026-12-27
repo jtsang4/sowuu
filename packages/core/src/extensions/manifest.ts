@@ -27,10 +27,14 @@ const manifestSchema = z.object({
     .optional(),
 }) satisfies z.ZodType<ExtensionManifest>;
 
+const platforms = z.union([z.string().transform((one) => [one]), z.array(z.string())]).default([]);
+
 const packageSchema = z.object({
   name: z.string(),
   version: z.string().default("0.0.0"),
   dependencies: z.record(z.string(), z.string()).default({}),
+  os: platforms,
+  cpu: platforms,
   sowuu: manifestSchema,
 });
 
@@ -41,6 +45,28 @@ export interface ExtensionPackage {
   version: string;
   manifest: ExtensionManifest;
   dependencies: Record<string, string>;
+  /** As npm defines them, for example `["darwin"]` or `["!win32"]`. */
+  os: string[];
+  cpu: string[];
+}
+
+/** It cannot run on this system, which is not the fault of anyone. */
+export class UnsupportedError extends Error {
+  constructor({ os, cpu }: { os: string[]; cpu: string[] }) {
+    const names: Record<string, string> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
+    const list = (values: string[]) =>
+      values.map((v) => (v.startsWith("!") ? `not ${name(v.slice(1))}` : name(v))).join(", ");
+    const name = (value: string) => names[value] ?? value;
+    super(`It is only for ${[list(os), list(cpu)].filter(Boolean).join(" with ")}`);
+  }
+}
+
+export function checkPlatform({ os, cpu }: Pick<ExtensionPackage, "os" | "cpu">): void {
+  const fits = (rules: string[], value: string) =>
+    !rules.includes(`!${value}`) &&
+    (rules.every((rule) => rule.startsWith("!")) || rules.includes(value) || rules.includes("any"));
+  if (!fits(os, process.platform) || !fits(cpu, process.arch))
+    throw new UnsupportedError({ os, cpu });
 }
 
 /** Texts per language. A broken file costs only the translation. */
@@ -67,7 +93,11 @@ export function readPackage(dir: string): ExtensionPackage {
   if (!(json as { sowuu?: unknown }).sowuu) {
     throw new Error('This package is not a Sowuu extension: package.json has no "sowuu" field');
   }
-  if ((json as { sowuu: { api?: unknown } }).sowuu.api !== 1) {
+  const { api } = (json as { sowuu: { api?: unknown } }).sowuu;
+  if (typeof api === "number" && api > 1) {
+    throw new Error("This extension needs a newer version of Sowuu. Update Sowuu on this device");
+  }
+  if (api !== 1) {
     throw new Error("This extension needs another version of Sowuu");
   }
   const parsed = packageSchema.safeParse(json);

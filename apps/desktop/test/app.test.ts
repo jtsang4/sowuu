@@ -228,30 +228,35 @@ test("connects to a server, adds a device and settles a conflict", async () => {
   });
 });
 
-test("takes pictures of the pages of an extension for its author", async () => {
-  const dir = join(demo.dir, "sample");
-  fs.mkdirSync(dir);
-  const sowuu = { title: "Sample", api: 1, ui: "ui.ts", owns: [] };
-  const write = (code: string) =>
-    fs.writeFileSync(
-      join(dir, "ui.ts"),
-      `import { defineUi } from "@sowuu/sdk/ui";
+// It starts the app three times, which takes a slow machine in CI more than a minute.
+test(
+  "takes pictures of the pages of an extension for its author",
+  { timeout: 180_000 },
+  async () => {
+    const dir = join(demo.dir, "sample");
+    fs.mkdirSync(dir);
+    const sowuu = { title: "Sample", api: 1, ui: "ui.ts", owns: [] };
+    const write = (code: string) =>
+      fs.writeFileSync(
+        join(dir, "ui.ts"),
+        `import { defineUi } from "@sowuu/sdk/ui";
        export default defineUi((ctx) => ctx.page({ id: "hello", title: "Hello", mount: (target) => {
          ${code}
          return { destroy() {} };
        } }));`,
-    );
-  fs.writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "sample", sowuu }));
-  write('target.textContent = "From the page";');
-  const file = join(demo.dir, "page.png");
-  const shot = (target: string) => demo.dev(dir, "shot", target, file);
-  try {
-    expect(await shot("hello")).toContain("From the page");
-    expect(fs.readFileSync(file).subarray(1, 4).toString()).toBe("PNG");
-    await expect(shot("other")).rejects.toThrow("Pages: todo/board, sample/hello");
-    write('throw new Error("No luck");');
-    await expect(shot("hello")).rejects.toThrow("No luck");
-  } finally {
-    await demo.dev(dir, "daemon", "stop");
-  }
-});
+      );
+    fs.writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "sample", sowuu }));
+    write('target.textContent = "From the page";');
+    const file = join(demo.dir, "page.png");
+    const shot = (target: string) => demo.dev(dir, "shot", target, file);
+    try {
+      expect(await shot("hello")).toContain("From the page");
+      expect(fs.readFileSync(file).subarray(1, 4).toString()).toBe("PNG");
+      await expect(shot("other")).rejects.toThrow("Pages: todo/board, sample/hello");
+      write('throw new Error("No luck");');
+      await expect(shot("hello")).rejects.toThrow("No luck");
+    } finally {
+      await demo.dev(dir, "daemon", "stop");
+    }
+  },
+);

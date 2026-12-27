@@ -21,9 +21,12 @@ import { Actions } from "./extensions/actions.ts";
 import type { Change } from "./extensions/actions.ts";
 import { Processors } from "./extensions/processors.ts";
 import { checkExtension } from "./extensions/check.ts";
-import { ExtensionManager } from "./extensions/manager.ts";
+import { ExtensionManager, NOBODY } from "./extensions/manager.ts";
 import type { HostApi } from "./extensions/protocol.ts";
 import { Subscriptions } from "./extensions/subscriptions.ts";
+import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
+import { DeviceReports } from "./reports.ts";
+import type { DeviceReport, Trouble } from "./reports.ts";
 import { copyName, Store } from "./store.ts";
 import type { DiskPolicy, Notice } from "./store.ts";
 import { createSigningKeys, parseInvite, recoverySecret } from "./sync/crypto.ts";
@@ -52,6 +55,20 @@ export interface RevisionSummary {
   available: boolean;
 }
 
+/** The same trouble on another device. */
+export interface Elsewhere extends Trouble {
+  device: string;
+}
+
+/** Something of an extension that does not work and that only the user can repair. */
+export interface Need extends Trouble {
+  subject: "extension" | "subscription";
+  id: string;
+  title: string;
+  /** Name of the device where it does not work, or null for this one. */
+  device: string | null;
+}
+
 export interface CoreOptions {
   /** Where the extensions that come with Sowuu are. */
   builtinDir?: string;
@@ -61,6 +78,7 @@ export interface CoreOptions {
 
 const SPACE_SECRET = "space:";
 const SIGNING_SECRET = "signing";
+const LONGEST_GOODBYE = 5000;
 
 export class NotSetUpError extends Error {
   constructor() {
@@ -86,6 +104,7 @@ export class Core {
   readonly subscriptions: Subscriptions;
   readonly actions: Actions;
   readonly processors: Processors;
+  readonly #reports: DeviceReports;
   readonly events = new EventEmitter<CoreEvents>();
   readonly #lock: DatabaseSync;
   readonly #watcher: Watcher;
@@ -109,6 +128,7 @@ export class Core {
     });
     this.extensions = new ExtensionManager({
       store: this.store,
+      asks: () => this.#config.askExtensions,
       dir: join(home, "extensions"),
       host: (extension) => this.#hostFor(extension),
       onChange: () => {
@@ -125,6 +145,12 @@ export class Core {
       this.#exclusively(path, change),
     );
     this.processors = new Processors(this.store, this.extensions);
+    this.#reports = new DeviceReports(
+      this.store,
+      () => this.#report(),
+      () => [...this.#spaces.values()].some((runner) => runner.space.sends),
+    );
+    this.events.on("status", () => this.#reports.touch());
     this.#watcher = new Watcher(this.store);
     this.store.events.on("change", (paths) => {
       this.events.emit("change", paths.map(uriOf));
@@ -132,7 +158,9 @@ export class Core {
       else if (paths.some((p) => this.subscriptions.ownsSetting(p))) this.subscriptions.reconcile();
       this.processors.kick();
       for (const runner of this.#spaces.values()) {
-        if (runner.status().unsent > 0) runner.kick();
+        if (runner.space.sends && this.store.unsent(runner.space.membership.name).length > 0) {
+          runner.kick();
+        }
       }
     });
     this.store.events.on("notice", () => this.events.emit("status"));
@@ -170,6 +198,7 @@ export class Core {
 
   async stop(): Promise<void> {
     clearInterval(this.#maintenance);
+    this.#reports.stop();
     await this.subscriptions.stop();
     const processing = this.processors.stop();
     await this.extensions.stop();
@@ -238,6 +267,8 @@ export class Core {
       device: this.store.device,
       policy: this.store.policy,
       receiveOnly: this.#config.receiveOnly,
+      askExtensions: this.#config.askExtensions,
+      needs: this.#needs(),
       resources: this.store.count(),
       paused: this.store.paused() ?? null,
       conflicts: this.store.conflicted(),
@@ -421,7 +452,15 @@ export class Core {
   // Extensions
 
   listExtensions() {
-    return this.extensions.list();
+    const others = [...this.#others().values()];
+    return this.extensions.list().map((extension) => ({
+      ...extension,
+      processorsOn: extension.processorsOn && this.#present(extension.processorsOn),
+      elsewhere: others.flatMap(({ name, extensions }): Elsewhere[] => {
+        const trouble = extensions[extension.id];
+        return trouble ? [{ device: name, ...trouble }] : [];
+      }),
+    }));
   }
   inspectExtension({ source }: { source: string }) {
     return this.extensions.inspect(source);
@@ -435,8 +474,12 @@ export class Core {
   findExtensionUpdate({ id }: { id: string }) {
     return this.extensions.findUpdate(id);
   }
-  enableExtension({ id, enabled }: { id: string; enabled: boolean }) {
-    return this.extensions.setEnabled(id, enabled);
+  /** With `here`, only on this device. */
+  enableExtension({ id, enabled, here }: { id: string; enabled: boolean; here?: boolean }) {
+    return this.extensions.setEnabled(id, enabled, here);
+  }
+  approveExtension({ id }: { id: string }) {
+    return this.extensions.approve(id);
   }
   async removeExtension({ id }: { id: string }): Promise<void> {
     await this.extensions.remove(id);
@@ -475,14 +518,125 @@ export class Core {
     return this.subscriptions.sources();
   }
   listSubscriptions() {
-    return this.subscriptions.list();
+    const others = this.#others();
+    return this.subscriptions.list().map((subscription) => ({
+      ...subscription,
+      device: this.#present(subscription.device),
+      /** Name of the one device that pulls, if this device knows it. */
+      deviceName:
+        subscription.device === this.store.device.id
+          ? this.store.device.name
+          : (others.get(subscription.device)?.name ?? null),
+      elsewhere: [...others].flatMap(([device, { name, subscriptions }]): Elsewhere[] => {
+        const trouble = subscriptions[subscription.id];
+        const isMeant = subscription.device === "*" || subscription.device === device;
+        return trouble && isMeant ? [{ device: name, ...trouble }] : [];
+      }),
+    }));
+  }
+
+  /** What the other devices said last. Without a connection it would only get older. */
+  #others(): Map<string, DeviceReport> {
+    return this.#spaces.size > 0 ? this.#reports.others() : new Map();
+  }
+
+  /** Whoever stopped syncing does nothing for the others any more. */
+  #present(device: string): string {
+    return this.#others().get(device)?.left ? NOBODY : device;
+  }
+
+  /** What does not work here, for the other devices. */
+  #report(): DeviceReport {
+    const { name } = this.store.device;
+    const report: DeviceReport = {
+      name,
+      platform: process.platform,
+      version: VERSION,
+      left: false,
+      extensions: {},
+      subscriptions: {},
+    };
+    const said = (message: string | null) => (message ? { message } : {});
+    for (const { id, error, enabled } of this.extensions.list()) {
+      const kind = this.extensions.whyNot(id);
+      if (enabled && kind && kind !== "starting") report.extensions[id] = { kind, ...said(error) };
+    }
+    for (const { extension, error, unavailable } of this.processors.troubles()) {
+      report.extensions[extension] = {
+        kind: unavailable ? "unavailable" : "error",
+        message: error,
+      };
+    }
+    for (const subscription of this.subscriptions.list()) {
+      const trouble = this.#troubleOf(subscription);
+      if (trouble) report.subscriptions[subscription.id] = trouble;
+    }
+    return report;
+  }
+
+  #troubleOf(subscription: SubscriptionInfo): Trouble | null {
+    const { enabled, here, pausedHere, blocked, state } = subscription;
+    if (!enabled || !here) return null;
+    if (pausedHere) return { kind: "paused" };
+    if (blocked) {
+      // Off on all devices is a decision and no trouble.
+      const extension = this.extensions.list().find((e) => e.id === subscription.extension);
+      return extension?.enabled === false ? null : { kind: blocked };
+    }
+    if (!state.error || (!state.unavailable && state.failures < 2)) return null;
+    return { kind: state.unavailable ? "unavailable" : "error", message: state.error };
+  }
+
+  #needs(): Need[] {
+    const others = this.#others();
+    const needs: Need[] = this.extensions
+      .list()
+      .filter((e) => e.state === "waiting")
+      .map(({ id, title }) => ({ subject: "extension", id, title, device: null, kind: "waiting" }));
+    const processing = this.processors.troubles();
+    for (const { id, title, processorsOn, hasProcessors } of this.extensions.list()) {
+      if (!hasProcessors) continue;
+      const about = { subject: "extension", id, title } as const;
+      const device = processorsOn && this.#present(processorsOn);
+      if (device === NOBODY) needs.push({ ...about, device: null, kind: "nobody" });
+      const mine = processing.find((p) => p.extension === id);
+      if (mine) {
+        const kind = mine.unavailable ? "unavailable" : "error";
+        needs.push({ ...about, device: null, kind, message: mine.error });
+      }
+      const other = device && others.get(device);
+      const theirs = other && other.extensions[id];
+      if (other && theirs) needs.push({ ...about, device: other.name, ...theirs });
+    }
+    for (const subscription of this.subscriptions.list()) {
+      const { id, title, enabled, here } = subscription;
+      const device = this.#present(subscription.device);
+      if (!enabled) continue;
+      const about = { subject: "subscription", id, title } as const;
+      if (device === NOBODY) needs.push({ ...about, device: null, kind: "nobody" });
+      const mine = here && this.#troubleOf(subscription);
+      // Each device has its own data here, and one that has none or leaves it out is no problem.
+      if (mine && (device !== "*" || mine.kind === "error")) {
+        needs.push({ ...about, device: null, ...mine });
+      }
+      const other = others.get(device);
+      const theirs = other?.subscriptions[id];
+      if (other && theirs) needs.push({ ...about, device: other.name, ...theirs });
+    }
+    return needs;
   }
   async subscribe(request: Parameters<Subscriptions["add"]>[0]) {
     if (!this.extensions.get(request.extension)) await this.extensions.started();
-    return this.subscriptions.add(request);
+    const info = this.subscriptions.add(request);
+    // The same one exists, but whoever pulled it is gone.
+    const isOrphan = !info.here && this.#present(info.device) === NOBODY;
+    const { id } = isOrphan ? this.subscriptions.take(info.id) : info;
+    return this.listSubscriptions().find((s) => s.id === id) as ReturnType<
+      Core["listSubscriptions"]
+    >[number];
   }
   updateSubscription({ id, ...change }: { id: string } & Parameters<Subscriptions["update"]>[1]) {
-    this.subscriptions.update(id, change);
+    return this.subscriptions.update(id, change);
   }
   unsubscribe({ id }: { id: string }): void {
     this.subscriptions.remove(id);
@@ -502,13 +656,23 @@ export class Core {
 
   // This device
 
-  configure({ policy, receiveOnly }: { policy?: DiskPolicy; receiveOnly?: boolean }): void {
+  configure({
+    policy,
+    receiveOnly,
+    askExtensions,
+  }: {
+    policy?: DiskPolicy;
+    receiveOnly?: boolean;
+    askExtensions?: boolean;
+  }): void {
     this.#config = {
       ...this.#config,
       ...(policy && { policy }),
       ...(receiveOnly !== undefined && { receiveOnly }),
+      ...(askExtensions !== undefined && { askExtensions }),
     };
     writeConfig(this.home, this.#config);
+    if (askExtensions !== undefined) void this.extensions.recheck();
     if (policy) this.store.applyPolicy(policy);
     for (const runner of this.#spaces.values()) {
       runner.space.sends = !this.#config.receiveOnly;
@@ -610,20 +774,34 @@ export class Core {
     return this.#runner(space).space.renewRecoveryCode();
   }
 
-  devices({ space }: { space?: string } = {}) {
-    return this.#runner(space).space.devices();
+  async devices({ space }: { space?: string } = {}) {
+    const devices = await this.#runner(space).space.devices();
+    const reports = this.#others().set(this.store.device.id, this.#report());
+    return devices.map((device) => {
+      const { platform = null, version = null } = reports.get(device.id) ?? {};
+      return { ...device, platform, version };
+    });
   }
 
   async revoke({ device, space }: { device: string; space?: string }): Promise<void> {
     await this.#runner(space).space.revoke(device);
+    this.subscriptions.release(device);
+    this.extensions.release(device);
+    this.#reports.forget(device);
   }
 
   /** Stops syncing on this device. Local files stay. */
   async disconnect({ space = "personal" }: { space?: string } = {}): Promise<void> {
-    await this.#runner(space).stop();
+    const runner = this.#runner(space);
+    this.#reports.leave();
+    // Without a connection the others only learn it when the user removes this device there.
+    const limit = new Promise((resolve) => setTimeout(resolve, LONGEST_GOODBYE).unref());
+    await Promise.race([runner.now().catch(() => {}), limit]);
+    await runner.stop();
     this.#spaces.delete(space);
     this.secrets.set(SPACE_SECRET + space, null);
     this.store.forgetSyncProblems(space);
+    this.#reports.resume();
     this.events.emit("status");
   }
 }

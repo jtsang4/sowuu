@@ -123,6 +123,8 @@ sowuu ext add ./my-extension                # a directory, on this device only
 ```
 
 An extension runs with all rights of your user, on each of your devices. Install only what you trust.
+`sowuu ext disable <id> --here` keeps one off a device, and `sowuu config --ask-extensions yes` makes a device ask
+before it runs what another one installed.
 
 To write one, ask your agent, for example: "Write a Sowuu extension that keeps my starred GitHub
 repositories." With the skill above, it knows how to. Or begin yourself:

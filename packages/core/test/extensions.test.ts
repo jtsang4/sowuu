@@ -592,8 +592,8 @@ test("files edited a moment ago or during an action survive it, and a wrong cloc
   const { state } = core.listSubscriptions()[0]!;
   const inAYear = Date.now() + 365 * 86_400_000;
   core.store.db.setKv(`subscription:${id}`, { ...state, lastRun: inAYear });
-  core.updateSubscription({ id, enabled: false });
-  core.updateSubscription({ id, enabled: true });
+  await core.updateSubscription({ id, enabled: false });
+  await core.updateSubscription({ id, enabled: true });
   await eventually(() => {
     expect(core.listSubscriptions()[0]!.state.lastRun).toBeLessThan(inAYear);
   });

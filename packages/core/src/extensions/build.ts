@@ -4,7 +4,8 @@ import { build, transform } from "esbuild";
 import type { BuildOptions, BuildResult, Plugin } from "esbuild";
 
 const SDK: Record<string, string> = {
-  "@sowuu/sdk": "export const defineBackend = (setup) => setup;",
+  "@sowuu/sdk": `export const defineBackend = (setup) => setup;
+export class Unavailable extends Error { name = "Unavailable"; }`,
   "@sowuu/sdk/ui": "export const defineUi = (setup) => setup;",
 };
 

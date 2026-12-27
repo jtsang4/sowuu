@@ -1,3 +1,4 @@
+import { Unavailable } from "@sowuu/sdk";
 import type {
   ActionDefinition,
   ActionResult,
@@ -84,7 +85,7 @@ export interface HostApi {
 export type Message =
   | { type: "call"; id: number; method: string; params: unknown }
   | { type: "result"; id: number; value: unknown }
-  | { type: "error"; id: number; message: string }
+  | { type: "error"; id: number; message: string; unavailable?: boolean }
   | { type: "cancel"; id: number };
 
 /** `fetch failed` says nothing. The reason is in the cause. */
@@ -147,7 +148,10 @@ export class Peer {
         if (!controller.signal.aborted) this.#send({ type: "result", id, value });
       } catch (error) {
         const text = describeError(error);
-        if (!controller.signal.aborted) this.#send({ type: "error", id, message: text });
+        // Each side has its own copy of the class.
+        const unavailable = (error as Error | undefined)?.name === "Unavailable";
+        if (!controller.signal.aborted)
+          this.#send({ type: "error", id, message: text, unavailable });
       } finally {
         this.#running.delete(id);
       }
@@ -155,7 +159,10 @@ export class Peer {
       const waiting = this.#waiting.get(message.id);
       this.#waiting.delete(message.id);
       if (message.type === "result") waiting?.resolve(message.value);
-      else waiting?.reject(new Error(message.message));
+      else {
+        const { message: text, unavailable } = message;
+        waiting?.reject(unavailable ? new Unavailable(text) : new Error(text));
+      }
     }
   }
 

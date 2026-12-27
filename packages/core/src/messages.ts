@@ -55,4 +55,21 @@ export const NOTICES = {
   refused: "Refused a change from the server.",
 } as const;
 
+/** Why an extension, or something that it does, does not work on a device. */
+export const TROUBLES = {
+  error: "It failed",
+  unavailable: "It cannot run there",
+  off: "The extension is turned off",
+  waiting: "The extension waits for your approval",
+  unsupported: "The extension does not support this system",
+  failed: "The extension did not start",
+  missing: "The extension is not installed",
+  "no-source": "The extension no longer offers this",
+  paused: "Paused",
+  nobody: "No device does this now. The one that did was removed or left",
+} as const;
+
+/** In front of the reason. */
+export const CANNOT_PULL = "This device cannot pull it: ";
+
 export const notSaved = (reason: Reason) => `Not saved: ${reason}.`;

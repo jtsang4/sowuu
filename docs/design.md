@@ -92,7 +92,7 @@ searched. Pairs from earlier versions of Sowuu stay on the disk, and each resour
 
 Remarks about synced content belong in a note that refers to it.
 
-System resources are the list of extensions and the subscriptions. They sync like other resources but
+System resources are the list of extensions, the subscriptions, and the reports of the devices. They sync like other resources but
 stay out of the context directory. An agent that can edit files must not be able to install code on
 all devices.
 
@@ -201,7 +201,8 @@ cannot read.
 | Made a file and a directory with the same name             | Both versions are kept                                               |
 | Changed the case of a name                                 | The new name                                                         |
 | Deleted and changed the same file or resource              | The change. For a resource, the user gets a notice                   |
-| Pulled or computed the same synced or derived resource     | The one that reaches the server last                                 |
+| Pulled or computed the same synced or derived resource     | The one that was pulled or computed last, whichever arrives first    |
+| Deleted a synced resource, and pulled a newer version      | It stays deleted                                                     |
 | Ran the same exclusive action, such as claiming a task     | The first one. The other device runs the action again and can refuse |
 
 When both versions are kept, the version from the server stays in place, and the other one appears in
@@ -227,6 +228,22 @@ result is marked as tentative.
 | Installed extensions and subscriptions            | Sync. Each device downloads the code itself                                                    |
 | Extensions from a local directory                 | Stay on the device                                                                             |
 | Credentials, search index, settings of the device | Stay on the device                                                                             |
+
+An extension is on every device, but not every device can do its work: a login, a program, or the network
+is missing, or the user does not want it there.
+
+- An extension reports with `Unavailable` that a device cannot do something. This is no failure.
+- One device is responsible for each subscription and for the processors of each extension. Another one takes
+  over only when the user says so, never by itself, because it could be logged in with another account. It
+  has to show first that it can pull.
+- A device that is removed or leaves gives up its work. The others then ask the user for a new one.
+- Two devices that subscribed to the same before they were connected both go on, for the same reason. The user sees both
+  and can remove one. Data of each device is the exception: these entries count as one.
+- Each device writes a report as a system resource: its name, system, version, and what does not work. The others
+  show it. Reports do not count as unsent changes, and repeated errors do not create new versions.
+- An extension can be off on one device. This, and what the user approved, stays on the device.
+- When extensions from two devices write to the same place, all devices run the same one: first those that come with Sowuu,
+  then local ones, then by ID.
 
 Each device chooses what it keeps:
 
@@ -357,6 +374,10 @@ device. The backend has its own process, so a crash stays there, but this is not
 states that its permission model does not protect against malicious code. Sowuu therefore shows the
 declared permissions but does not claim to enforce them. It enforces only `owns`, the paths that
 an extension writes, because that prevents accidents between extensions.
+
+An extension that one device installs also runs on the others. That is convenient between a laptop and a desktop, and less
+so on a server with access to more. A device can therefore ask first. It then waits for
+approval of each extension from another device, and again when its source changes or when an update states a new permission.
 
 Writing content is not enough to install code. The list of extensions syncs like content, but only
 Sowuu itself writes below `<space>/system`. It is not in the context directory, and MCP refuses it.

@@ -15,6 +15,7 @@ import { SyncRunner } from "../src/sync/runner.ts";
 import { createSpace, joinSpace, SpaceSync } from "../src/sync/space.ts";
 import { read, savedEdits, write } from "./helpers.ts";
 import { full, NOTE, twoMachines, World } from "./sync-helpers.ts";
+import type { Machine } from "./sync-helpers.ts";
 
 const TODO = "personal/todo/k3f9x2";
 
@@ -945,4 +946,46 @@ test("news that arrives while a sync is ending is not put off until the next che
   onTestFinished(() => runner.stop());
   await runner.now();
   await vi.waitFor(() => expect(syncs).toBe(2), { timeout: 2000 });
+});
+
+test("of two pulls of the same content the newer one stays, whichever device connects last", async () => {
+  const { world, a, b } = await twoMachines();
+  const path = "personal/mail/one";
+  const pull = async (m: Machine, text: string, kind: "synced" | "derived" = "synced") => {
+    m.store.put(path, { "index.md": text }, { kind, origin: { extension: "mail" } });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  const both = (text: string | null) => {
+    for (const m of [a, b]) {
+      expect(read(m.store, `${path}/index.md`)).toBe(text);
+      expect(m.store.conflicted()).toEqual([]);
+    }
+  };
+  for (const kind of ["synced", "derived"] as const) {
+    await pull(a, `from the ${kind} past\n`, kind);
+    await pull(b, `${kind} today\n`, kind);
+    await b.cycle();
+    // The laptop was away and only now sends what it pulled first.
+    await a.cycle();
+    await world.settle();
+    both(`${kind} today\n`);
+
+    await pull(b, `${kind} early\n`, kind);
+    await pull(a, `${kind} late\n`, kind);
+    await b.cycle();
+    await a.cycle();
+    await world.settle();
+    both(`${kind} late\n`);
+  }
+
+  // What the user deleted stays deleted, whichever device hears of it first.
+  await pull(a, "again\n");
+  await world.settle();
+  a.store.delete(path);
+  await pull(b, "newer upstream\n");
+  await b.cycle();
+  await a.cycle();
+  await world.settle();
+  both(null);
+  expect(a.store.notices()).toEqual([]);
 });

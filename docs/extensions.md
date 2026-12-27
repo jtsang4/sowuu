@@ -219,7 +219,7 @@ This source reads a chat service that needs a token and returns its messages in 
 ```
 
 ```ts chat/index.ts
-import { defineBackend } from "@sowuu/sdk";
+import { defineBackend, Unavailable } from "@sowuu/sdk";
 
 type Message = { id: string; edited: string; sent: string; author: string; text: string };
 type Page = { messages: Message[]; removed: string[]; next: number; more: boolean };
@@ -237,7 +237,7 @@ export default defineBackend((ctx) => {
 
     async changes({ params, cursor, signal }) {
       const token = await ctx.secrets.get("token");
-      if (!token) throw new Error("No token. Run `sowuu ext secret chat token`");
+      if (!token) throw new Unavailable("No token. Run `sowuu ext secret chat token`");
       const response = await fetch(
         `${params.server as string}/messages?after=${Number(cursor ?? 0)}`,
         {
@@ -245,6 +245,9 @@ export default defineBackend((ctx) => {
           signal,
         },
       );
+      if (response.status === 401) {
+        throw new Unavailable("The token has expired. Run `sowuu ext secret chat token`");
+      }
       if (!response.ok) throw new Error(`The chat server answered ${response.status}`);
       const page = (await response.json()) as Page;
       for (const message of page.messages) found.set(message.id, message);
@@ -329,7 +332,8 @@ Do not ask for a credential in `params`. Parameters sync to all devices and appe
 
 Normally one device pulls a subscription, and the others receive the result through sync. Set
 `perDevice: true` when each device has its own data, such as log files. Then one subscription runs on
-every device. Put `ctx.device.slug` into each ID, so that devices do not write to the same address.
+every device. Begin each ID with `ctx.device.slug`, so that devices do not write to the same address. Sowuu
+refuses IDs without it. The user can pause such a subscription on single devices.
 
 This source collects text files from a directory `Transcripts` in the user's home directory:
 
@@ -395,6 +399,58 @@ export default defineBackend((ctx) => {
 
 `watch` is optional. It tells Sowuu to call `changes` now instead of at the next interval. It carries
 no data, so a missed event only costs time. Stop watching when `signal` aborts.
+
+### Devices that cannot do it
+
+An extension from npm or Git runs on all devices of the user, but they are not equal. A login, a program, or
+an app exists on one and not on another, and a server cannot reach what is only in the home network. Say
+so with `Unavailable` instead of `Error`:
+
+```ts
+import { Unavailable } from "@sowuu/sdk";
+
+throw new Unavailable("Nobody is logged in to Mail. Open the app and log in");
+```
+
+|                                   | `Error`                          | `Unavailable`                         |
+| --------------------------------- | -------------------------------- | ------------------------------------- |
+| Meaning                           | It should have worked            | This device cannot, another one might |
+| Next attempt                      | Later each time, up to six hours | At the usual interval                 |
+| Shown on the user's other devices | After it failed twice            | At once                               |
+| `sowuu dev check`                 | An error                         | A warning, and something untried      |
+
+It works in `changes`, `fetch`, `run` of a processor, `create`, and actions. Do not throw it while the extension
+starts, because then its pages and actions are missing too. With `perDevice`, a device without such data
+is normal: return no items.
+
+Sowuu does the rest:
+
+- One device pulls a subscription. Before the user moves it to another one, Sowuu calls `changes` there. If
+  that fails, the subscription stays where it was.
+- Every device sees what does not work on the others, so an expired login on a server gets noticed.
+- When the user removes the device that pulls, nobody pulls until they choose another one. Sowuu tells them.
+
+If the extension works only on some systems, use the field `os` of npm, and `cpu` in the same way. Other devices then
+show it as not supported and still receive the content:
+
+```json
+{ "os": ["darwin"] }
+```
+
+### When devices write the same
+
+Each address should have one writer. Sowuu cannot rule out two: the user can pull with two devices on
+purpose, or a device that was offline goes on with work that another one has taken over. No conflict
+copies appear for content of sources and processors. The version that was pulled or computed last stays, as
+a whole, and what the user deleted stays deleted. This works well when you follow three rules:
+
+- **The same item gives the same content.** Leave out the time of the check, the name of the device, and
+  everything random. Then a second pull changes nothing.
+- **Content that depends on the account has the account in its ID**, for example
+  `ctx.safeId(account)` in front. Otherwise two logins overwrite each other.
+- **What people edit is not content of a source.** Create it with a [type](#types-and-actions). Sowuu merges
+  their edits and keeps both versions if it has to. For an action that only one device may win, such as
+  claiming a task, set `exclusive`.
 
 ## Types and actions
 
@@ -731,16 +787,19 @@ A text without a translation appears in English.
 **An extension runs with all rights of the user, on each of the user's devices.** The manifest tells
 people what to expect. It does not limit the code.
 
-| Statement                                       | What Sowuu does with it                                                                                                                                                            |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `owns`                                          | Checks it. The extension does not start if a source or a type is outside. A processor fails if it writes outside. Two extensions with the same prefix cannot be installed together |
-| `permissions.network`, `.files`, and `.secrets` | Shows them before installation, and marks new ones in the app before an update. Nothing stops an extension that uses more                                                          |
+| Statement                                       | What Sowuu does with it                                                                                                                                                                                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `owns`                                          | Checks it. The extension does not start if a source or a type is outside. A processor fails if it writes outside. Two extensions with the same prefix cannot run together. If two devices each installed one, the same one runs everywhere |
+| `permissions.network`, `.files`, and `.secrets` | Shows them before installation, and marks new ones in the app before an update. Nothing stops an extension that uses more                                                                                                                  |
 
 `owns` protects against mistakes of extensions. Users and agents can create resources there only when a
 type of yours has `create`.
 
 The backend runs in a process of its own. A crash does not stop Sowuu, but the process is not
 a sandbox. Pages run in the window of the app and can do what the app can do.
+
+A device can ask before it runs what another one installed: `sowuu config --ask-extensions yes`. It asks again
+when an update states a permission that is new.
 
 People decide by the manifest whether they trust you. List every host, every directory outside
 Sowuu, and every secret.

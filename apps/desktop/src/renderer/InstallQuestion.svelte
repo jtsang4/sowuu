@@ -3,12 +3,14 @@
   import { Button, t } from "@sowuu/ui";
 
   interface Props {
-    plan: InstallPlan;
+    plan: Omit<InstallPlan, "token" | "id" | "name">;
+    /** Another device installed it, and this one asks before it runs here too. */
+    isApproval?: boolean;
     busy: boolean;
     oncancel: () => void;
     onconfirm: () => void;
   }
-  const { plan, busy, oncancel, onconfirm }: Props = $props();
+  const { plan, isApproval = false, busy, oncancel, onconfirm }: Props = $props();
 </script>
 
 <div class="space-y-4">
@@ -35,7 +37,9 @@
           <span
             class={[
               "mr-2",
-              plan.installed && plan.added.includes(`${kind}: ${name}`) && "font-medium text-warn",
+              (plan.installed || isApproval) &&
+                plan.added.includes(`${kind}: ${name}`) &&
+                "font-medium text-warn",
             ]}
           >
             {name}
@@ -45,14 +49,18 @@
     {/each}
   </dl>
   <p class="rounded-lg bg-warn-soft px-3.5 py-2.5">
-    {t(
-      "It runs with all of your user's rights, here and on your other devices. Install it only if you trust its author.",
-    )}
+    {isApproval
+      ? t(
+          "It runs with all of your user's rights on this device. Allow it only if you trust its author.",
+        )
+      : t(
+          "It runs with all of your user's rights, here and on your other devices. Install it only if you trust its author.",
+        )}
   </p>
   <div class="flex justify-end gap-2">
     <Button onclick={oncancel}>{t("Cancel")}</Button>
     <Button kind="primary" disabled={busy} onclick={onconfirm}>
-      {plan.installed ? t("Update") : t("Install")}
+      {isApproval ? t("Allow") : plan.installed ? t("Update") : t("Install")}
     </Button>
   </div>
 </div>

@@ -63,6 +63,20 @@
       </label>
     {/each}
   </Section>
+  <Section title={t("Extensions from your other devices")}>
+    <Rows>
+      <Row
+        title={t("Ask before they run here")}
+        detail={t("Also when an update declares that it uses something new")}
+      >
+        <Switch
+          checked={status.data.askExtensions}
+          label={t("Ask before they run here")}
+          onchange={(askExtensions) => configure.run({ askExtensions })}
+        />
+      </Row>
+    </Rows>
+  </Section>
   {#if kinds.length > 0}
     <Section
       title={t("Keep on this device")}

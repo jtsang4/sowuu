@@ -109,7 +109,7 @@ const peer = new Peer(
       const isRefusal =
         (method === "act" || method === "create") &&
         error instanceof Error &&
-        error.constructor === Error;
+        (error.constructor === Error || error.name === "Unavailable");
       if (inTrial && !signal.aborted && !isRefusal)
         console.error(`${method} failed: ${trace(error)}`);
       throw error;

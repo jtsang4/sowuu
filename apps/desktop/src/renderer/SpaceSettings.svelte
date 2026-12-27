@@ -14,6 +14,7 @@
 
   // The server does not announce it when a device joins.
   const devices = live("devices", () => ({}), 3000);
+  const SYSTEMS: Record<string, string> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
   let invitation = $state<string | null>(null);
   const invite = new Task(async () => {
     invitation = await call("invite", {});
@@ -57,16 +58,21 @@
     {#each (devices.data ?? []).filter((d) => !d.revoked) as device (device.id)}
       <Row
         title={device.name}
-        detail={
-          device.id === here ? t("This device") : t("Seen {time}", { time: ago(device.lastSeen) })
-        }
+        detail={[
+          device.id === here ? t("This device") : t("Seen {time}", { time: ago(device.lastSeen) }),
+          ...(device.version
+            ? [`${SYSTEMS[device.platform ?? ""] ?? device.platform} · Sowuu ${device.version}`]
+            : []),
+        ].join(" · ")}
       >
         {#if device.id !== here}
           <ConfirmButton
             kind="danger"
             label={t("Remove")}
             question={t("Remove {device}?", { device: device.name })}
-            consequence={t("It stops receiving changes. What it already has stays on its disk.")}
+            consequence={t(
+              "It stops receiving changes. What it already has stays on its disk. Sources that only it pulled stop until you choose another device.",
+            )}
             onconfirm={() => revoke.run(device.id)}
           />
         {/if}

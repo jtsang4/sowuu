@@ -2,6 +2,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { Demo } from "./demo.ts";
+import { writeMail } from "./mail.ts";
 import { writeSessions } from "./sessions.ts";
 
 const [out = "shots", language = "en", dark] = process.argv.slice(2);
@@ -171,6 +172,36 @@ try {
     await page.getByRole("tab").nth(i).click();
     await shot(`12-${name}`);
   }
+
+  // The other device has a login that this one lacks, and then loses it.
+  await cli("config", "--ask-extensions", "yes");
+  await demo.cli("devbox", "ext", "disable", "agent-sessions", "--here");
+  const mail = writeMail(demo.dir, zh);
+  await demo.cli("devbox", "ext", "add", mail.source, "--yes");
+  await demo.cli("devbox", "sub", "add", "mail/starred");
+  await demo.cli("devbox", "sub", "run");
+  mail.logOut();
+  // It fails, as it should.
+  await demo.cli("devbox", "sub", "run").catch(() => {});
+  await page.getByRole("tab").nth(1).click();
+  await page.getByRole("button", { name: zh ? "查看" : "Review" }).click();
+  await shot("14-approve");
+  await page.getByRole("button", { name: zh ? "允许" : "Allow", exact: true }).click();
+  await page.waitForTimeout(5000);
+  await shot("15-extensions-elsewhere");
+  await page.getByRole("tab").nth(0).click();
+  await shot("15-sources-elsewhere");
+  await page.getByRole("button", { name: zh ? "改由本机拉取" : "Pull here instead" }).click();
+  await page.waitForTimeout(800);
+  await shot("15-sources-refused");
+  await page.getByRole("tab").nth(2).click();
+  await shot("15-devices");
+  await sidebar
+    .getByRole("button", { name: zh ? "概览" : "Overview" })
+    .first()
+    .click();
+  await shot("15-home-needs");
+  await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
   await page.getByRole("tab").nth(2).click();
   await page.getByRole("button", { name: zh ? "添加设备" : "Add a device" }).click();
   await shot("13-invite");

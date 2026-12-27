@@ -1,3 +1,4 @@
+import { Unavailable } from "@sowuu/sdk";
 import type { ChangedResource, ProcessorOutput, Values } from "@sowuu/sdk";
 import { format } from "../document.ts";
 import { checkOutputs } from "./answers.ts";
@@ -19,6 +20,8 @@ const RAN = "processorRan:";
 interface Progress {
   failures: number;
   error: string | null;
+  /** This device cannot do it, for example because nobody is logged in. */
+  unavailable: boolean;
   retryAt: number;
   since: number;
   repeats: Map<string, number>;
@@ -53,6 +56,19 @@ export class Processors {
       if (this.#work) return this.kick();
       this.#work = this.#runAll().finally(() => (this.#work = undefined));
     }, delay).unref();
+  }
+
+  /** What does not work here, for each processor that failed more than once or cannot run here. */
+  troubles(): { extension: string; error: string; unavailable: boolean }[] {
+    return this.#manager.running().flatMap(({ id }) => {
+      const running = this.#manager.get(id) as Running;
+      return [...(this.#progress.get(running)?.values() ?? [])].flatMap(
+        ({ error, unavailable, failures }) =>
+          error !== null && (unavailable || failures > 1)
+            ? [{ extension: id, error, unavailable }]
+            : [],
+      );
+    });
   }
 
   /** Whether it has ever been given something. */
@@ -117,11 +133,13 @@ export class Processors {
           if (processor.interval) this.kick(this.#untilNext(key, processor.interval));
           progress.failures = 0;
           progress.error = null;
+          progress.unavailable = false;
         } catch (error) {
           if (this.#stopped) return;
           // It was stopped on purpose, and its successor starts with a clean slate.
           if (this.#manager.get(running.id) !== running) continue;
           progress.error = (error as Error).message;
+          progress.unavailable = error instanceof Unavailable;
           if (progress.failures === 0) {
             this.#store.notice("processor", null, `${key} failed: ${progress.error}`);
           }
@@ -149,6 +167,7 @@ export class Processors {
     const progress = all.get(processor) ?? {
       failures: 0,
       error: null,
+      unavailable: false,
       retryAt: 0,
       since: Date.now(),
       repeats: new Map(),

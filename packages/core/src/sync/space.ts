@@ -4,6 +4,7 @@ import { z } from "zod";
 import { sha256 } from "../blobs.ts";
 import type { Revision } from "../model.ts";
 import type { FileEntry } from "../model.ts";
+import { isPulled } from "../merge.ts";
 import { allFiles, chunksOf } from "../model.ts";
 import { fileNameProblem, INDEX, isResourcePath } from "../names.ts";
 import { NOTICES, PROBLEMS } from "../messages.ts";
@@ -215,7 +216,12 @@ export class SpaceSync {
   status(): SyncStatus {
     return {
       cursor: this.#position.seq,
-      unsent: this.sends ? this.#store.unsent(this.membership.name).length : 0,
+      // What the device says about itself is nothing that the user waits for.
+      unsent: this.sends
+        ? this.#store
+            .unsent(this.membership.name)
+            .filter(({ path }) => !path.startsWith(`${this.membership.name}/system/device/`)).length
+        : 0,
       rejected: Object.entries(this.#rejected()).map(([resource, r]) => ({
         resource,
         message: r.message,
@@ -459,7 +465,7 @@ export class SpaceSync {
       payload: payload.toString("base64"),
       signature: crypto.signContent(signing.privateKey, payload),
       blobs: [...this.#blobIds(head).keys()],
-      transient: head.kind === "synced" || head.kind === "derived",
+      transient: isPulled(head),
     };
     for (let attempt = 0; attempt < 3; attempt++) {
       await this.#uploadContent(head);

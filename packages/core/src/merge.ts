@@ -30,15 +30,22 @@ const MAX_TEXT = 4 * 1024 * 1024;
 export function mergeRevisions(
   base: Snapshot | null,
   ours: Revision,
-  theirs: Snapshot,
+  theirs: Revision,
   oursDevice: string,
   io: MergeIo,
 ): MergeResult {
   if (sameSnapshot(ours, theirs)) return { snapshot: theirs, notes: [] };
+  if (isPulled(ours) && isPulled(theirs)) {
+    // What the user deleted does not come back because the service has a newer version.
+    if (ours.kind === "synced" && ours.deleted !== theirs.deleted) {
+      return { snapshot: ours.deleted ? ours : theirs, notes: [] };
+    }
+    // Nobody wrote either version by hand. A device that was away for days must not bring back what it
+    // had pulled before.
+    return { snapshot: ours.time >= theirs.time ? ours : theirs, notes: [] };
+  }
   if (ours.deleted) return { snapshot: theirs, notes: ["delete-undone"] };
   if (theirs.deleted) return { snapshot: ours, notes: ["edit-restored"] };
-  // Only one extension writes these, so the later write is a newer pull, not a second opinion.
-  if (ours.kind === "synced" || ours.kind === "derived") return { snapshot: ours, notes: [] };
 
   const files: FileEntry[] = [];
   const lost: FileEntry[] = [];
@@ -88,6 +95,11 @@ export function mergeRevisions(
   }
   const snapshot: Snapshot = { ...theirs, files: sortFiles(possible), conflicts };
   return { snapshot, notes: lost.length > 0 ? ["kept-both"] : [] };
+}
+
+/** Written by an extension and not by a person or an agent. */
+export function isPulled({ kind }: Pick<Snapshot, "kind">): boolean {
+  return kind === "synced" || kind === "derived";
 }
 
 export function sortFiles(files: FileEntry[]): FileEntry[] {

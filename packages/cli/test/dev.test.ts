@@ -152,6 +152,20 @@ test("credentials survive a reset, and the content does not", async () => {
     ),
   );
   expect((await dev(extension, "check")).log).toContain("t0ken");
+
+  // What this device cannot do is no mistake of the extension, but it is not proven either.
+  edit(join(extension, "index.ts"), (text) =>
+    text
+      .replace("defineBackend }", "defineBackend, Unavailable }")
+      .replace(
+        "async changes() {",
+        'async changes() {\n      throw new Unavailable("Log in first");',
+      ),
+  );
+  const check = await dev(extension, "check");
+  expect(check.out).toContain("this device cannot pull it: Log in first");
+  expect(check.out).toContain("sub run ");
+  expect(check.code).toBe(2);
 });
 
 test("the types for pages fit the examples of the guide, and actions have to be tried", async () => {

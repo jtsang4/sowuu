@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { sha256 } from "../blobs.ts";
 import { randomId } from "../names.ts";
 import type { ExtensionPackage } from "./manifest.ts";
-import { readPackage } from "./manifest.ts";
+import { readPackage, UnsupportedError } from "./manifest.ts";
 import type { Spec } from "./spec.ts";
 
 /** Exactly what was installed, so that another device can install the same. */
@@ -200,6 +200,8 @@ export class Installer {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
           return reject(new Error(`${command} is not installed`));
         }
+        const wanted = /EBADPLATFORM[\s\S]*?wanted (\{.*?\}) \(current/.exec(stderr)?.[1];
+        if (wanted) return reject(unsupported(wanted));
         const detail = hideCredentials(stderr.trim().split("\n").slice(0, 6).join("\n"));
         reject(new Error(detail || `${command} failed`));
       });
@@ -210,6 +212,11 @@ export class Installer {
 /** Files of Git are read-only. On Windows, `rmSync` of Electron's Node.js does not delete those. */
 function remove(dir: string): Promise<void> {
   return fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
+
+function unsupported(wanted: string): Error {
+  const { os = [], cpu = [] } = JSON.parse(wanted) as Record<string, string | string[]>;
+  return new UnsupportedError({ os: [os].flat(), cpu: [cpu].flat() });
 }
 
 /** URLs in error messages may contain tokens. */

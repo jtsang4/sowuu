@@ -67,6 +67,7 @@ const METHODS = [
   "installExtension",
   "findExtensionUpdate",
   "enableExtension",
+  "approveExtension",
   "removeExtension",
   "reloadExtension",
   "checkExtension",
