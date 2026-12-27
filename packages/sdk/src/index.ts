@@ -37,6 +37,8 @@ export interface Resource {
   updated: number;
   /** Two versions could not be merged and wait for a decision. */
   conflicted?: boolean;
+  /** It no longer exists where it was pulled from. Sowuu keeps it. */
+  gone?: boolean;
   meta: Values;
   body: string;
   /** Absolute directory of the resource on this device. */
@@ -46,7 +48,7 @@ export interface Resource {
 
 export type ResourceSummary = Pick<
   Resource,
-  "uri" | "type" | "title" | "revision" | "updated" | "conflicted" | "meta"
+  "uri" | "type" | "title" | "revision" | "updated" | "conflicted" | "gone" | "meta"
 >;
 
 /** One upstream item. `version` changes whenever the item has to be fetched again. */

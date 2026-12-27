@@ -27,7 +27,7 @@ interface Result {
 function run(cwd: string, args: string[], input = ""): Promise<Result> {
   return new Promise((resolve) => {
     const child = execFile(process.execPath, [CLI, ...args], { cwd, env }, (error, out, log) =>
-      resolve({ code: error ? 1 : 0, out: out.trim(), log: log.trim() }),
+      resolve({ code: error ? Number(error.code) : 0, out: out.trim(), log: log.trim() }),
     );
     child.stdin!.end(input);
   });
@@ -127,6 +127,10 @@ test("changes apply by themselves, and mistakes are reported where they are", as
   expect(wrong.out).toContain("`items.0.version`: Invalid input: expected string");
   expect(wrong.out).toContain("Type 'number' is not assignable to type 'string'");
 
+  edit(index, (text) => text.replace('id: "example"', 'id: "other"'));
+  const orphan = await dev(extension, "sub", "run");
+  expect(orphan.out).toMatch(/has no source "example" any more.*sub rm \w+/);
+
   fs.appendFileSync(index, "const = 1;\n");
   const broken = await dev(extension, "ls");
   expect(broken.code).toBe(1);
@@ -168,6 +172,7 @@ test("the types for pages fit the examples of the guide, and actions have to be 
   const first = await dev(extension, "check");
   expect(first.out).toContain("The types are correct");
   expect(first.out).toContain("sowuu dev act bookmark create url=…");
+  expect(first.code).toBe(2);
   expect(first.out).toContain("Processor reading-list was not tried");
 
   const created = await dev(extension, "act", "bookmark", "create", "url=https://example.com");

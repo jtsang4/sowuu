@@ -279,8 +279,15 @@ the beginning.
 **More.** Return `more: true` to be called again at once with the new cursor. Use it to read a long
 history in small batches.
 
-**Deleted.** Items that disappeared upstream go into `deleted`. Sowuu marks these resources and keeps
-them. When the user deletes a resource, it does not come back.
+**Text.** `body` is Markdown with tables, task lists, and links by reference. The app shows the common elements
+of HTML in it, without attributes, scripts, and styles, so a README or a newsletter needs no
+conversion. Tags that HTML does not know appear as text. Images come only from files of the resource. An image from
+the network appears as its description, so save important ones with `files`. Agents read the text as you
+wrote it. Convert it to plain Markdown if most of it is HTML.
+
+**Deleted.** Items that disappeared upstream go into `deleted`. Sowuu keeps these resources and marks
+them: they have `gone: true` in lists, on pages, and with `--json`, and `sowuu read` says so. A page that shows
+only what still exists leaves them out with `filter((r) => !r.gone)`. When the user deletes a resource, it does not come back.
 
 **Errors.** Throw an `Error` with a message that tells the user what to do. The message appears in
 `sowuu sub ls` and in the app. Sowuu tries again later and doubles the wait each time, up to
@@ -310,6 +317,8 @@ command asks for the value and does not show it. A script can pass it through th
 ```sh
 sowuu ext secret chat token
 ```
+
+The same command with `--remove` deletes it.
 
 In both cases the extension restarts and reads the new
 value. Put the command into your error message, because it works everywhere.
@@ -461,6 +470,8 @@ sowuu act sowuu://personal/bookmark/k3f9x2 finish
 **Names.** The app shows `plural` in the sidebar and `title` for a single resource.
 
 **Input.** A field has one of the types `string`, `text`, `number`, `boolean`, `enum`, and `list`.
+A type without `create` is useful too: it gives the resources of a source a name for people and actions.
+
 A `list` holds texts, and on the command line it is written with commas. Sowuu checks the input, fills
 in defaults, and refuses unknown names before it calls `run`. The app makes a form from the same
 description.
@@ -579,16 +590,16 @@ export default defineUi((ctx) => {
 
 Both receive a `host`, which reaches the content through these methods:
 
-| Method                       | Effect                                                     |
-| ---------------------------- | ---------------------------------------------------------- |
-| `list(prefix)`               | Resources of a type, newest first, at most 5000            |
-| `read(uri)`                  | One resource with its text, or `null`                      |
-| `act(target, action, input)` | Runs an action. For `create`, the target is a type         |
-| `onChange(prefix, callback)` | Calls back after changes. Returns a function that stops it |
-| `open(uri)`                  | Shows a resource                                           |
-| `toast(text, kind)`          | Shows a short message. The kind is `info` or `error`       |
+| Method                       | Effect                                                                              |
+| ---------------------------- | ----------------------------------------------------------------------------------- |
+| `list(prefix)`               | Resources of a type or below a path such as `feed/news`, newest first, at most 5000 |
+| `read(uri)`                  | One resource with its text, or `null`                                               |
+| `act(target, action, input)` | Runs an action. For `create`, the target is a type                                  |
+| `onChange(prefix, callback)` | Calls back after changes. Returns a function that stops it                          |
+| `open(uri)`                  | Shows a resource                                                                    |
+| `toast(text, kind)`          | Shows a short message. The kind is `info` or `error`                                |
 
-A page cannot call its own backend, and the window blocks requests and images from the network. Pull
+The app shows the `title` of a page above it, so a page does not repeat it. A page cannot call its own backend, and the window blocks requests and images from the network. Pull
 data with a source, and show the resources.
 
 ### With Svelte
@@ -757,7 +768,8 @@ sowuu dev reset                    # empties it. Credentials stay
   appears on the standard error output. Errors there have the lines of your source, not of compiled code.
 - **It stops by itself** after half an hour without a command. The content is in `~/.sowuu/dev`.
 
-`sowuu dev check` runs every source that has a subscription or needs no parameters, and every processor. It
+`sowuu dev check` ends with 0 when all is well, with 1 after an error, and with 2 when something is left to
+try. It runs every source that has a subscription or needs no parameters, and every processor. It
 fails if something is wrong, and warns about what usually shows only later:
 
 - versions that change although the content does not, so that each check saves everything again

@@ -136,7 +136,7 @@ test("the chat example asks for its token, then reads all pages and only once", 
   await cli("sub", "run", id);
   expect(requests.at(-1)).toBe("/messages?after=2 Bearer t0ken");
   expect(await json("read", "sowuu://personal/chat/message/m1")).toMatchObject({
-    origin: { goneUpstream: true },
+    gone: true,
   });
 });
 

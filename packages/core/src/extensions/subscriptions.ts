@@ -155,7 +155,12 @@ export class Subscriptions {
       if (!info) throw new Error("No such subscription");
       if (!info.enabled) throw new Error("This subscription is paused");
       if (!info.here) throw new Error("Another device pulls this subscription");
-      throw new Error(`The extension "${info.extension}" is not running`);
+      if (!this.#manager.get(info.extension)) {
+        throw new Error(`The extension "${info.extension}" is not running`);
+      }
+      throw new Error(
+        `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`sub rm ${id}\``,
+      );
     }
     await this.#execute(id, job);
     return this.#state(id);

@@ -23,11 +23,9 @@ execFileSync(
 
 fs.mkdirSync(join(target, "docs"));
 for (const name of ["extensions.md", "design-system.md"]) {
-  const text = fs
-    .readFileSync(join(packages, "../docs", name), "utf8")
-    .replaceAll("](../extensions/", "](../examples/");
-  fs.writeFileSync(join(target, "docs", name), text);
+  fs.writeFileSync(join(target, "docs", name), guide(name, "../"));
 }
+fs.copyFileSync(join(ui, "src/styles.css"), join(target, "types/ui/styles.css"));
 
 /** Topics of `sowuu skill`: how to work, and the documentation for those who need more. */
 const skills = join(target, "../skills");
@@ -42,7 +40,20 @@ const guides = {
   server: ["server.md", "Run a sync server with HTTPS, S3, backups, and updates"],
 };
 for (const [topic, [file, description]] of Object.entries(guides)) {
-  const text = fs.readFileSync(join(packages, "../docs", file as string), "utf8");
+  const text = guide(file as string, ".sowuu/");
   fs.writeFileSync(join(skills, `${topic}.md`), `---\ndescription: ${description}\n---\n\n${text}`);
 }
 fs.cpSync(join(target, "../extensions"), join(target, "examples"), { recursive: true });
+fs.cpSync(join(packages, "../examples"), join(target, "examples"), {
+  recursive: true,
+  filter: (file) => !file.includes("node_modules"),
+});
+
+/** Documentation whose links also work in the directory of an extension. `copy` leads to `.sowuu`. */
+function guide(name: string, copy: string): string {
+  return fs
+    .readFileSync(join(packages, "../docs", name), "utf8")
+    .replace(/\]\(\.\.\/(?:extensions|examples)\//g, `](${copy}examples/`)
+    .replaceAll("](../README.md", "](https://github.com/jtsang4/sowuu")
+    .replaceAll("`packages/ui/src/styles.css`", "`.sowuu/types/ui/styles.css`");
+}

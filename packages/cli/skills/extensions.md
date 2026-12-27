@@ -17,7 +17,7 @@ sowuu ext new my-extension && cd my-extension
 
 Read the complete guide, which fits the installed version: `.sowuu/docs/extensions.md` in that directory, or
 `sowuu skill extension-guide`. `.sowuu/docs/design-system.md` covers pages, and `.sowuu/examples` has two
-extensions that come with Sowuu. If `.sowuu` is missing, `sowuu dev check` writes it. Do not edit files in
+extensions that come with Sowuu and the one from the guide. If `.sowuu` is missing, `sowuu dev check` writes it. Do not edit files in
 it.
 
 Settle these points first. Look at the real service or files, and ask the user only for what you cannot
@@ -57,8 +57,8 @@ sowuu dev reset                           # start with an empty space. Credentia
 `shot` saves a picture and prints the text of the page. It needs the desktop app. The extensions that come
 with Sowuu, for tasks and agent sessions, are in the trial space too.
 
-- `sowuu dev check` ends with an error only while something is wrong. So also read its warnings, and run
-  the commands that it lists as untried. Changed code has to be tried again.
+- `sowuu dev check` ends with 1 after an error and with 2 while something is untried. Run the commands that it
+  lists, and read its warnings too. Changed code has to be tried again.
 - Test difficult parsing with `node --test`. Put it into a file that imports `@sowuu/sdk` only with
   `import type`, because only Sowuu can supply that package at run time.
 - To test errors of a service, or without an account, start a small local server and pass its address as

@@ -223,7 +223,9 @@ program
         prefix: prefix.replace(/^sowuu:\/\//, "").replace(/\/$/, ""),
         limit: Number(limit),
       });
-      print(list, () => list.map((r) => `${r.uri}  ${r.title}`).join("\n"));
+      print(list, () =>
+        list.map((r) => `${r.uri}  ${r.title}${r.gone ? "  (gone at its source)" : ""}`).join("\n"),
+      );
       if (list.length === 0) console.error("Nothing found.");
     }),
   );
@@ -264,6 +266,7 @@ program
         return [
           `# ${r.title}`,
           r.dir,
+          ...(r.gone ? ["It no longer exists at its source. Sowuu keeps it."] : []),
           ...meta,
           ...files.map((f) => `file: ${f.path} (${f.size} bytes)`),
           ...r.backlinks.map((b) => `referred to by: ${b.uri} ${b.title}`),
@@ -488,7 +491,7 @@ ext
 ext
   .command("secret <id> <name>")
   .description("Store a credential on this device. Asks for it, or reads the standard input")
-  .option("--remove")
+  .option("--remove", "delete the stored one")
   .action(
     withClient(async (client, extension: string, name: string, flags: { remove?: boolean }) => {
       const value = flags.remove ? null : await askForSecret(name);
@@ -836,6 +839,7 @@ function addTrialCommands(trial: Trial): void {
         const report = await checkAll(trial, client, id);
         print(report, () => describeReport(report));
         if (report.errors.length > 0) await finish(1);
+        else if (report.untried.length > 0) await finish(2);
       }),
     );
   program

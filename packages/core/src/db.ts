@@ -61,6 +61,13 @@ CREATE TABLE IF NOT EXISTS shown (path TEXT NOT NULL, file TEXT NOT NULL, entrie
 DROP TABLE IF EXISTS problems;
 `;
 
+/** `gone`: the item no longer exists at its source. Programs without the column still work with it. */
+const GONE = `
+ALTER TABLE resources ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
+UPDATE resources SET gone = 1
+WHERE head IN (SELECT id FROM revisions WHERE json_extract(data, '$.origin.goneUpstream'));
+`;
+
 export class Db {
   readonly sql: DatabaseSync;
   readonly #prepared = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
@@ -77,6 +84,8 @@ export class Db {
       );
     }
     this.sql.exec(ADDITIONS);
+    const columns = this.all<{ name: string }>("PRAGMA table_info(resources)");
+    if (!columns.some(({ name }) => name === "gone")) this.transaction(() => this.sql.exec(GONE));
   }
 
   #statement(sql: string) {

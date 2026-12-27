@@ -90,7 +90,11 @@ test("a source from a Git subdirectory pulls, retries what failed and survives a
   expect(core.history({ uri: "sowuu://personal/feed/a" })).toHaveLength(2);
 
   // What disappears upstream stays here with a mark, until it is back.
-  const gone = () => core.read({ uri: "sowuu://personal/feed/b" })?.origin?.goneUpstream;
+  const gone = () => {
+    const flag = core.read({ uri: "sowuu://personal/feed/b" })?.gone;
+    expect(core.list({ prefix: "feed" }).find((r) => r.uri.endsWith("/b"))?.gone).toBe(flag);
+    return flag;
+  };
   fs.writeFileSync(file, JSON.stringify({ a: "two", b: null }));
   await core.runSubscription({ id });
   expect(gone()).toBe(true);

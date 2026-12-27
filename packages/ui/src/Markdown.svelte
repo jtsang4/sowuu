@@ -1,10 +1,11 @@
 <!--
-  Markdown without `innerHTML`: every token becomes an element, and raw HTML in the text is shown
-  as text. Images load only from the resource itself. The app opens links, wherever they are.
+  Markdown without `innerHTML`: every token becomes an element, also those of the HTML in the text.
+  Images load only from the resource itself. The app opens links, wherever they are.
 -->
 <script lang="ts">
   import { marked } from "marked";
   import Button from "./Button.svelte";
+  import { linkDefinitions } from "./html.ts";
   import { count, t } from "./i18n.svelte.ts";
   import Tokens from "./Tokens.svelte";
 
@@ -21,7 +22,10 @@
     if (all || text.length <= FIRST) return text.length;
     return Math.max(text.lastIndexOf("\n", FIRST), FIRST / 2);
   });
-  const tokens = $derived(marked.lexer(text.slice(0, cut), { gfm: true }));
+  const shown = $derived(
+    cut < text.length ? `${text.slice(0, cut)}\n\n${linkDefinitions(text.slice(cut))}` : text,
+  );
+  const tokens = $derived(marked.lexer(shown, { gfm: true }));
   const base = $derived(uri.replace("sowuu://", "sowuu-file://"));
 </script>
 

@@ -26,17 +26,17 @@ file from it. On a 100 unit grid the arms are 13 units wide and the core has a r
 All values are custom properties in `packages/ui/src/styles.css`, defined once for light and dark
 with `light-dark()`.
 
-| Token                         | Use                                                                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `--frame`                     | The window behind the sheet                                                                                               |
-| `--paper`                     | The sheet that holds content                                                                                              |
-| `--raised`                    | Cards, fields, menus and dialogs                                                                                          |
-| `--sunken`                    | Wells: code, quotes, columns                                                                                              |
-| `--ink`, `--muted`, `--faint` | Text, secondary text, labels. All reach a contrast of 4.5, also on `--frame` and `--sunken`. On `--select`, use `--muted` |
-| `--line`, `--line-strong`     | Hairlines, outlines of fields                                                                                             |
-| `--hover`, `--select`         | Backgrounds for what is pointed at and what is chosen                                                                     |
-| `--accent`, `--accent-fill`   | Blue text, blue surfaces                                                                                                  |
-| `--ok`, `--warn`, `--danger`  | States. Always together with words or a shape                                                                             |
+| Token                                      | Use                                                                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `--frame`                                  | The window behind the sheet                                                                                               |
+| `--paper`                                  | The sheet that holds content                                                                                              |
+| `--raised`                                 | Cards, fields, menus and dialogs                                                                                          |
+| `--sunken`                                 | Wells: code, quotes, columns                                                                                              |
+| `--ink`, `--muted`, `--faint`              | Text, secondary text, labels. All reach a contrast of 4.5, also on `--frame` and `--sunken`. On `--select`, use `--muted` |
+| `--line`, `--line-strong`                  | Hairlines, outlines of fields                                                                                             |
+| `--hover`, `--select`                      | Backgrounds for what is pointed at and what is chosen                                                                     |
+| `--accent`, `--accent-fill`, `--on-accent` | Blue text, blue surfaces, text on them                                                                                    |
+| `--ok`, `--warn`, `--danger`               | States. Always together with words or a shape. `--warn-soft` and `--warn-line` are the surface and outline of a warning   |
 
 Blue marks what the user can act on or has chosen. It is never decoration.
 
@@ -49,6 +49,7 @@ in both modes. Colour never carries meaning alone: there is a name or a shape ne
 
 - **Mona Sans** for everything people wrote. Headings use its wide cut through the `wide` utility.
 - **Geist Mono** for what machines share with people: numbers, addresses, times, commands (`data`).
+- In a `<style>` block they are `var(--sans)`, which everything inherits, and `var(--mono)`.
 - Chinese uses the system's own face, so that nothing has to load.
 
 | Name      | Size and line | Use                                                 |
@@ -63,8 +64,8 @@ in both modes. Colour never carries meaning alone: there is a name or a shape ne
 
 ## Space and shape
 
-Distances are multiples of 4 px. Controls are 28 to 34 px high. Corners are 7 px on controls, 9 px on
-cards, 12 px on the sheet and other large surfaces, so that inner corners stay smaller than outer
+Distances are multiples of 4 px. Controls are 28 to 34 px high. Corners are 7 px on controls (`--radius`), 9 px on
+cards, 12 px (`--radius-large`) on the sheet and other large surfaces, so that inner corners stay smaller than outer
 ones. Depth comes from a hairline with a soft shadow (`--shadow-1`), and `--shadow-2` for what floats.
 
 ## Motion
@@ -87,8 +88,23 @@ Beauty that delays reading is a fault.
 
 ## Components
 
-`@sowuu/ui` contains them: `Button`, `ConfirmButton`, `IconButton`, `Switch`, `Tabs`, `Menu`,
-`Dialog`, `Labeled`, `FieldsForm`, `Section`, `Rows`, `Row`, `Problem`, `StatusMark`, `Glyph`, `Logo`, `Markdown`.
+`@sowuu/ui` contains them. Their types describe the properties.
+
+| Component               | Use                                                           |
+| ----------------------- | ------------------------------------------------------------- |
+| `Button`, `IconButton`  | Actions, with words or with only an icon                      |
+| `ConfirmButton`         | Asks before it does something that cannot be taken back       |
+| `Switch`                | On or off, at once                                            |
+| `Tabs`                  | One of a few choices that change what is shown                |
+| `Menu`                  | More actions behind one button                                |
+| `Dialog`                | A question or a form above the page                           |
+| `FieldsForm`, `Labeled` | A form for the `input` of an action, one field with its label |
+| `Section`               | A titled part of a page                                       |
+| `Rows`, `Row`           | Settings or things that belong together, inside one frame     |
+| `Problem`               | Why something failed, beside the form it belongs to           |
+| `StatusMark`, `Glyph`   | How far something is, the icon of a kind of content           |
+| `Markdown`              | The text of a resource, as the app shows it                   |
+| `Logo`                  | The mark of Sowuu                                             |
 
 - One primary button for each decision. Destructive actions ask first, or offer to undo.
 - What somebody typed is never thrown away without a question. A form shows why it failed beside its

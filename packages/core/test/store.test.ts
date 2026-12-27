@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 import { CHUNK } from "../src/blobs.ts";
+import { Db } from "../src/db.ts";
 import { fileNameProblem, isResourcePath, safeFileName, safeId } from "../src/names.ts";
 import { copyName } from "../src/store.ts";
 import { eventually, openStore, read, savedEdits, tempDir, write } from "./helpers.ts";
@@ -430,4 +431,25 @@ test("the generated list comes back when only the list was changed", async () =>
   fs.rmSync(join(store.root, list));
   await store.scan();
   expect(read(store, list)).toContain("[First](a1/index.md)");
+});
+
+test("a store from before Sowuu listed what is gone gets the marks", () => {
+  const file = join(tempDir(), "state.db");
+  const before = new Db(file);
+  const add = (path: string, origin: object) => {
+    before.run("INSERT INTO revisions VALUES (?, ?, ?)", path, path, JSON.stringify({ origin }));
+    before.run(
+      `INSERT INTO resources (path, kind, deleted, head, type, title, meta, updated)
+       VALUES (?, 'synced', 0, ?, 'feed', '', '{}', 0)`,
+      path,
+      path,
+    );
+  };
+  add("personal/feed/a", { extension: "feed", goneUpstream: true });
+  add("personal/feed/b", { extension: "feed" });
+  before.sql.exec("ALTER TABLE resources DROP COLUMN gone");
+  before.sql.close();
+  const db = new Db(file);
+  onTestFinished(() => db.sql.close());
+  expect(db.all("SELECT gone FROM resources ORDER BY path")).toEqual([{ gone: 1 }, { gone: 0 }]);
 });

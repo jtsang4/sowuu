@@ -72,6 +72,7 @@ export interface ResourceRow {
   title: string;
   meta: string;
   conflicts: number;
+  gone: number;
   updated: number;
 }
 
@@ -1638,11 +1639,11 @@ export class Store {
     const title = titleOf(doc, path.split("/").at(-1) as string);
     this.db.transaction(() => {
       this.db.run(
-        `INSERT INTO resources (path, kind, deleted, head, writing, type, title, meta, conflicts, updated)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO resources (path, kind, deleted, head, writing, type, title, meta, conflicts, gone, updated)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (path) DO UPDATE SET kind = excluded.kind, deleted = excluded.deleted,
            head = excluded.head, writing = excluded.writing, title = excluded.title, meta = excluded.meta,
-           conflicts = excluded.conflicts, updated = excluded.updated`,
+           conflicts = excluded.conflicts, gone = excluded.gone, updated = excluded.updated`,
         path,
         revision.kind,
         Number(revision.deleted),
@@ -1652,6 +1653,7 @@ export class Store {
         title,
         JSON.stringify(doc.meta),
         revision.conflicts.length,
+        Number(revision.origin?.goneUpstream ?? false),
         contentTime(doc.meta) ?? revision.time,
       );
       this.db.run("DELETE FROM search WHERE path = ?", path);
@@ -1923,6 +1925,7 @@ function summary(row: ResourceRow): ResourceSummary {
     revision: row.head,
     updated: row.updated,
     ...(row.conflicts > 0 && { conflicted: true }),
+    ...(row.gone > 0 && { gone: true }),
     meta: JSON.parse(row.meta) as Values,
   };
 }

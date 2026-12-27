@@ -388,6 +388,27 @@
     text-align: left;
     vertical-align: top;
   }
+  summary {
+    font-weight: 620;
+  }
+  details > :not(summary) {
+    margin-top: 0.55em;
+  }
+  dt {
+    font-weight: 620;
+  }
+  dd {
+    padding-left: 1.35em;
+  }
+  figcaption,
+  caption,
+  small {
+    color: var(--muted);
+    font-size: 0.86em;
+  }
+  div > :is(p, ul, ol, table, pre, blockquote, details) + * {
+    margin-top: 0.95em;
+  }
   input[type="checkbox"] {
     accent-color: var(--accent-fill);
     margin-right: 0.4em;

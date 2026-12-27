@@ -245,9 +245,13 @@ async function checkTypes(dir: string): Promise<Partial<CheckReport>> {
   if (!program) {
     const svelte = usesSvelte ? " svelte svelte-check @sveltejs/ts-content-mapper" : "";
     const packages = `typescript @types/node${svelte}`;
-    return {
-      warnings: [`Types were not checked. Run \`npm install --save-dev ${packages}\` in ${dir}`],
+    const manifest = fs.readFileSync(join(dir, "package.json"), "utf8");
+    const { devDependencies = {} } = JSON.parse(manifest) as {
+      devDependencies?: Record<string, string>;
     };
+    const isListed = packages.split(" ").every((name) => name in devDependencies);
+    const install = isListed ? "npm install" : `npm install --save-dev ${packages}`;
+    return { warnings: [`Types were not checked. Run \`${install}\` in ${dir}`] };
   }
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
   return new Promise((done) => {
