@@ -1,7 +1,7 @@
 # Releasing
 
 A tag starts a release. GitHub builds the app for macOS, Windows and Linux, each for Intel/AMD (x64)
-and ARM (arm64), tests each build, and puts the files into a **draft** release. Nothing is public
+and ARM (arm64), tests the builds, and puts the files into a **draft** release. Nothing is public
 until you publish the draft.
 
 ## Make a release
@@ -17,10 +17,14 @@ until you publish the draft.
    ```
 
 3. Wait for the workflow **Release** on the Actions page.
-4. Open the draft on the Releases page. Install one file and try it. Edit the notes.
-5. Click **Publish release**.
+4. Look at the job **apple-silicon**, which tests the app for Macs with Apple silicon. The draft does not
+   wait for it. GitHub has too few of these Macs and cancels the job when it gets none. Then use
+   **Re-run failed jobs**, or test the file from the draft on such a Mac, as shown
+   [below](#build-and-test-on-your-own-computer).
+5. Open the draft on the Releases page. Install one file and try it. Edit the notes.
+6. Click **Publish release**.
    After the first release, replace the text about building it yourself in `README.md` with a link.
-6. If publishing to npm is on, open **Staged Packages** in your account on npmjs.com and approve the
+7. If publishing to npm is on, open **Staged Packages** in your account on npmjs.com and approve the
    new version. npm asks for your second factor.
 
 A version with a hyphen, such as `v0.2.0-beta.1`, becomes a pre-release on GitHub and gets the tag
@@ -107,8 +111,9 @@ pnpm --filter @sowuu/desktop run package                 # for this system
 pnpm --filter @sowuu/desktop run package --mac --x64     # for another architecture
 ```
 
-The result is in `apps/desktop/release`. The build does not use a certificate from your keychain. Test
-the packaged app with the end-to-end tests:
+The result is in `apps/desktop/release`. On macOS, set `CSC_NAME` to the name of a certificate
+in your keychain to sign the app, and `APPLE_KEYCHAIN_PROFILE` to a profile of `notarytool` to notarise
+it. Test the packaged app with the end-to-end tests:
 
 ```sh
 app=$PWD/apps/desktop/release/mac-arm64/Sowuu.app/Contents

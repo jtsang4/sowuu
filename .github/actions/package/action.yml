@@ -1,10 +1,21 @@
 name: Package the app and test the result
 description: Builds the installers for this system and runs the end-to-end tests with the packaged app
+inputs:
+  options:
+    description: Options for electron-builder, such as the architectures. By default, that of this computer
+    default: ""
 runs:
   using: composite
   steps:
     - shell: bash
-      run: pnpm --filter @sowuu/desktop run package
+      run: |
+        log=$RUNNER_TEMP/package.log
+        for attempt in 1 2 3; do
+          pnpm --filter @sowuu/desktop run package ${{ inputs.options }} 2>&1 | tee "$log" && exit
+          # The connection to Apple can break while it checks the app.
+          grep -q "Failed to notarize" "$log" || exit 1
+        done
+        exit 1
       env:
         # Allows the local signature that macOS needs. Pull requests get no certificate.
         CSC_FOR_PULL_REQUEST: "true"
@@ -13,7 +24,9 @@ runs:
         cd apps/desktop/release
         case $RUNNER_OS in
           Linux) app=$(echo linux*-unpacked/sowuu-desktop) command=$(echo linux*-unpacked/resources/bin/sowuu) ;;
-          macOS) app=$(echo mac*/Sowuu.app/Contents/MacOS/Sowuu) command=$(echo mac*/Sowuu.app/Contents/Resources/bin/sowuu) ;;
+          macOS)
+            [ "$(uname -m)" = arm64 ] && app=mac-arm64 || app=mac
+            command=$app/Sowuu.app/Contents/Resources/bin/sowuu app=$app/Sowuu.app/Contents/MacOS/Sowuu ;;
           Windows) app=$(echo win*-unpacked/Sowuu.exe) command=$(echo win*-unpacked/resources/bin/sowuu.cmd) ;;
         esac
         release=$(pwd -W 2>/dev/null || pwd)
