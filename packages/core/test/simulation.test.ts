@@ -401,13 +401,18 @@ async function simulate(seed: number): Promise<void> {
 
 const BATCH = 10;
 for (let first = FIRST_SEED; first < FIRST_SEED + RUNS; first += BATCH) {
-  test(`machines converge without losing edits, seeds from ${first}`, async () => {
-    for (let seed = first; seed < Math.min(first + BATCH, FIRST_SEED + RUNS); seed++) {
-      try {
-        await simulate(seed);
-      } catch (error) {
-        throw new Error(`Seed ${seed}: ${(error as Error).message}`, { cause: error });
+  // Half a minute on Windows in CI, and twice that when the computer there is busy.
+  test(
+    `machines converge without losing edits, seeds from ${first}`,
+    { timeout: 180_000 },
+    async () => {
+      for (let seed = first; seed < Math.min(first + BATCH, FIRST_SEED + RUNS); seed++) {
+        try {
+          await simulate(seed);
+        } catch (error) {
+          throw new Error(`Seed ${seed}: ${(error as Error).message}`, { cause: error });
+        }
       }
-    }
-  });
+    },
+  );
 }

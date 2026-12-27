@@ -27,7 +27,8 @@ function load(): Preferences {
 // A picture for the author of an extension shows what the author asked for.
 let current = process.env.SOWUU_SHOT ? DEFAULTS : load();
 const given = app.commandLine.getSwitchValue("lang");
-// For what Chromium itself says, such as why a field is not valid. It can only change at the start.
+// For what Chromium itself says, such as why a field is not valid. It can only change at the start, and
+// not on Linux, where Chromium follows the system.
 if (current.language !== "system") app.commandLine.appendSwitch("lang", current.language);
 
 export const preferences = (): Preferences => current;

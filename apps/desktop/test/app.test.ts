@@ -227,7 +227,8 @@ test("follows the chosen appearance and size, and remembers them", async () => {
   const reason = await studio.page
     .getByLabel("本机名称")
     .evaluate((input: HTMLInputElement) => ((input.value = ""), input.validationMessage));
-  expect(reason).toMatch(/填写/);
+  // On Linux, Chromium only asks the system for this.
+  if (process.platform !== "linux") expect(reason).toMatch(/填写/);
   await studio.page.getByRole("button", { name: "English" }).click();
   await studio.page.getByRole("button", { name: "Create" }).waitFor();
   await studio.app.close();
