@@ -8,7 +8,11 @@
   const given = { host };
 </script>
 
-<main class="flex min-w-0 flex-1 flex-col">
+<main
+  class="flex min-w-0 flex-1 flex-col"
+  data-shown={page?.id ?? (extensionUi.ready ? "" : undefined)}
+  data-pages={extensionUi.pages.map((p) => p.id).join(", ")}
+>
   <div class="drag h-10 shrink-0"></div>
   {#if page}
     <h1 class="wide enter px-6 @2xl:px-10 pb-5 text-title font-semibold">{t(page.title)}</h1>

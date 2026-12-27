@@ -12,6 +12,10 @@
   extensionUi.follow();
   let searching = $state(false);
   const view = $derived(navigation.view);
+  void window.sowuu.target().then((target) => {
+    if (target?.startsWith("sowuu://")) navigation.open(target);
+    else if (target) navigation.go({ name: "page", id: target });
+  });
 
   function onkeydown(event: KeyboardEvent) {
     if (!(event.metaKey || event.ctrlKey)) return;

@@ -1,0 +1,27 @@
+{
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "description": "{{title}} for Sowuu",
+  "type": "module",
+  "scripts": {
+    "check": "sowuu dev check"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.1.0"
+  },
+  "sowuu": {
+    "title": "{{title}}",
+    "description": "Say in one sentence what this extension brings into Sowuu.",
+    "api": 1,
+    "backend": "index.ts",
+    "owns": [
+      "{{id}}"
+    ],
+    "permissions": {
+      "network": [],
+      "files": [],
+      "secrets": []
+    }
+  }
+}

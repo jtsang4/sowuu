@@ -57,6 +57,8 @@ async function load(id: string): Promise<Loaded> {
 /** Pages and viewers of the running extensions, loaded again whenever their code changes. */
 class ExtensionUi {
   #loaded = $state.raw<Loaded[]>([]);
+  /** Whether the pages and viewers of all extensions are there. */
+  ready = $state(false);
   readonly pages = $derived(this.#loaded.flatMap((x) => x.pages));
   readonly viewers = $derived(this.#loaded.flatMap((x) => x.viewers));
 
@@ -81,6 +83,7 @@ class ExtensionUi {
         const key = `${id}|${build}`;
         if (!loading.has(key)) {
           const job = load(id).catch((error: unknown): Loaded => {
+            console.error(error);
             toast(`${t(title)}: ${(error as Error).message}`, { kind: "error" });
             return { pages: [], viewers: [] };
           });
@@ -92,7 +95,9 @@ class ExtensionUi {
       void Promise.all(loading.values()).then((loaded) => {
         const same =
           loaded.length === this.#loaded.length && loaded.every((x, i) => x === this.#loaded[i]);
-        if (mine === turn && !same) this.#loaded = loaded;
+        if (mine !== turn) return;
+        if (!same) this.#loaded = loaded;
+        this.ready = extensions.data?.every((e) => e.state !== "starting") ?? false;
       });
     });
   }

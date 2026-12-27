@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import type { Server } from "node:http";
 import { Core, defaultHome } from "@sowuu/core";
 import { serve } from "@sowuu/core/ipc";
 
@@ -12,7 +14,23 @@ export async function runDaemon(home = defaultHome()): Promise<void> {
     void core.stop().then(() => process.exit(0));
   };
   process.on("SIGINT", stop).on("SIGTERM", stop);
-  await serve(core, stop);
+  const server = await serve(core, stop);
+  if (process.env.SOWUU_DEV === "1") stopWhenIdle(server, home, stop);
   await core.start();
   console.log(`${new Date().toISOString()} Sowuu is running for ${core.store.root}`);
+}
+
+const IDLE = 30 * 60_000;
+
+/** Nobody remembers to stop the trial space of an extension. */
+function stopWhenIdle(server: Server, home: string, stop: () => void): void {
+  let last = Date.now();
+  server.on("request", () => (last = Date.now()));
+  setInterval(() => {
+    // The app keeps a connection open.
+    server.getConnections((_, count) => {
+      if (count > 0) last = Date.now();
+      if (Date.now() - last > IDLE || !existsSync(home)) stop();
+    });
+  }, 60_000).unref();
 }

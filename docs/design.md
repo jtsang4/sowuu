@@ -336,6 +336,20 @@ should not have to follow the versions of either.
 - **No model access.** Sowuu has no interface to language models and never sends content to one. An
   extension can call a model itself.
 
+### Development
+
+Most extensions will be written by an agent that starts without knowledge of Sowuu, on a computer that
+holds the user's real context.
+
+- **The trial space** (`sowuu dev`) is a second Sowuu with its own directories and process. An agent can
+  try unfinished code there without asking, and cannot damage real content.
+- **One command tells whether it works.** `sowuu dev check` runs what the extension offers. It looks for
+  mistakes that otherwise show only after days, and it says what it could not try.
+- **Everything an author needs comes with the program**: guide, types, examples, and a way of working. It
+  needs no checkout and always fits the installed version. The skill in `skills/sowuu` therefore only
+  names the command `sowuu skill`, which prints the present instructions.
+- **Answers of an extension are checked** before anything is stored, and the error names the wrong field.
+
 ### Trust
 
 **Installing an extension means trusting its author.** It runs with the rights of the user on each

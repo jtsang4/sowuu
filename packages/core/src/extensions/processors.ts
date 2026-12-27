@@ -1,5 +1,6 @@
 import type { ChangedResource, ProcessorOutput, Values } from "@sowuu/sdk";
 import { format } from "../document.ts";
+import { checkOutputs } from "./answers.ts";
 import { INDEX, isResourcePath, isWithin, uriOf } from "../names.ts";
 import type { ResourceRow, Store } from "../store.ts";
 import type { ExtensionManager, Running } from "./manager.ts";
@@ -15,6 +16,7 @@ const MAX_BACKOFF = 3600_000;
 /** How one processor is doing in one process of its extension. */
 interface Progress {
   failures: number;
+  error: string | null;
   retryAt: number;
   since: number;
   repeats: Map<string, number>;
@@ -51,6 +53,21 @@ export class Processors {
     }, delay).unref();
   }
 
+  /** Runs the processors of one extension now. Returns the errors by processor. */
+  async runNow(running: Running): Promise<Map<string, string>> {
+    const { processors } = running.contributions;
+    while (this.#work) await this.#work;
+    for (const { id } of processors) this.#progressOf(running, id).retryAt = 0;
+    this.#work = this.#runAll().finally(() => (this.#work = undefined));
+    await this.#work;
+    return new Map(
+      processors.flatMap(({ id }) => {
+        const { error } = this.#progressOf(running, id);
+        return error === null ? [] : [[id, error] as const];
+      }),
+    );
+  }
+
   get busy(): boolean {
     return this.#work !== undefined;
   }
@@ -79,13 +96,15 @@ export class Processors {
         try {
           while (!this.#stopped && (await this.#runOnce(running, processor, progress)));
           progress.failures = 0;
+          progress.error = null;
         } catch (error) {
           if (this.#stopped) return;
           // It was stopped on purpose, and its successor starts with a clean slate.
           if (this.#manager.get(running.id) !== running) continue;
+          progress.error = (error as Error).message;
           const name = `${running.id}/${processor.id}`;
           if (progress.failures === 0) {
-            this.#store.notice("processor", null, `${name} failed: ${(error as Error).message}`);
+            this.#store.notice("processor", null, `${name} failed: ${progress.error}`);
           }
           const backoff = Math.min(MAX_BACKOFF, 30_000 * 2 ** progress.failures++);
           progress.retryAt = Date.now() + backoff;
@@ -100,6 +119,7 @@ export class Processors {
     this.#progress.set(running, all);
     const progress = all.get(processor) ?? {
       failures: 0,
+      error: null,
       retryAt: 0,
       since: Date.now(),
       repeats: new Map(),
@@ -122,10 +142,11 @@ export class Processors {
     const changed = rows.filter((row) => !own(row));
     if (changed.length > 0) {
       this.#countRepeats(changed, progress);
-      const outputs = await running.process!.call("process", {
+      const answer = await running.process!.call("process", {
         processor: id,
         changed: changed.map(changedResource),
       });
+      const outputs = checkOutputs(answer);
       if (this.#stopped) return false;
       for (const output of outputs) this.#save(running, output);
     }

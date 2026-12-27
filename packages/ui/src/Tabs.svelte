@@ -1,11 +1,15 @@
 <!-- One of a few choices that change what is shown. -->
 <script lang="ts" generics="T extends string">
-  interface Props {
+  // Not an interface: the types for authors of extensions could not name one that depends on T.
+  const {
+    value,
+    items,
+    onchange,
+  }: {
     value: T;
     items: readonly (readonly [T, string])[];
     onchange: (value: T) => void;
-  }
-  const { value, items, onchange }: Props = $props();
+  } = $props();
 
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;

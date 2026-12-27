@@ -1,4 +1,6 @@
+import { subscribe } from "node:diagnostics_channel";
 import { pathToFileURL } from "node:url";
+import { inspect } from "node:util";
 import type {
   BackendSetup,
   ExtensionContext,
@@ -8,13 +10,31 @@ import type {
 } from "@sowuu/sdk";
 import { safeFileName, safeId } from "../names.ts";
 import { Peer } from "./protocol.ts";
-import type { Contributions, HostApi, Message, WorkerApi, WorkerInit } from "./protocol.ts";
+import type {
+  Contributions,
+  HostApi,
+  Message,
+  Observed,
+  WorkerApi,
+  WorkerInit,
+} from "./protocol.ts";
 
 /** Entry point of the process that runs one extension's backend. */
 
 const sources = new Map<string, SourceDefinition>();
 const types = new Map<string, TypeDefinition>();
 const processors = new Map<string, ProcessorDefinition>();
+
+const hosts = new Set<string>();
+const secrets = new Set<string>();
+const acted = new Set<string>();
+subscribe("undici:request:create", (message) => {
+  const { origin } = (message as { request: { origin?: string | URL } }).request;
+  if (origin) hosts.add(new URL(origin).hostname);
+});
+subscribe("http.client.request.created", (message) => {
+  hosts.add((message as { request: { host: string } }).request.host);
+});
 
 type Handlers = {
   [M in keyof WorkerApi]: (
@@ -45,22 +65,50 @@ const handlers: Handlers = {
       await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
     }
   },
-  create({ type, input, actor }) {
+  async create({ type, input, actor }) {
     const { create } = find(types, type);
     if (!create) throw new Error(`"${type}" cannot be created directly`);
-    return create.run({ input, actor });
+    const content = await create.run({ input, actor });
+    acted.add(`${type} create`);
+    return content;
   },
-  act({ type, action, ...call }) {
+  async act({ type, action, ...call }) {
     const definition = find(types, type).actions?.[action];
     if (!definition) throw new Error(`"${type}" has no action "${action}"`);
-    return definition.run(call);
+    const result = await definition.run(call);
+    acted.add(`${type} ${action}`);
+    return result;
   },
   process: ({ processor, changed }, signal) => find(processors, processor).run({ changed, signal }),
+  observed: (): Observed => ({ hosts: [...hosts], secrets: [...secrets], actions: [...acted] }),
 };
+
+/** While its author works on it, the log shows where in the source an error came from. */
+const inTrial = process.env.SOWUU_DEV === "1";
+if (inTrial) process.setSourceMapsEnabled(true);
+
+/** Without the frames of Sowuu and Node.js, which tell the author nothing. */
+function trace(error: unknown): string {
+  const own = import.meta.dirname.replaceAll("\\", "/");
+  return inspect(error)
+    .split("\n")
+    .filter(
+      (line) =>
+        !line.replaceAll("\\", "/").includes(own) && !/ \(?node:(internal|events)/.test(line),
+    )
+    .join("\n");
+}
 
 const peer = new Peer(
   (message) => process.send?.(message),
-  (method, params, signal) => handlers[method as keyof Handlers](params as never, signal),
+  async (method, params, signal) => {
+    try {
+      return await handlers[method as keyof Handlers](params as never, signal);
+    } catch (error) {
+      if (inTrial && !signal.aborted) console.error(`${method} failed: ${trace(error)}`);
+      throw error;
+    }
+  },
 );
 
 function host<M extends keyof HostApi>(method: M, params: Parameters<HostApi[M]>[0]) {
@@ -73,7 +121,12 @@ async function start({ bundle, device }: WorkerInit): Promise<Contributions> {
     log: (message) => void host("log", String(message)),
     safeId,
     safeFileName,
-    secrets: { get: (name) => host("secret", name) },
+    secrets: {
+      get(name) {
+        secrets.add(name);
+        return host("secret", name);
+      },
+    },
     resources: {
       list: (prefix) => host("list", prefix),
       read: (uri) => host("read", uri),

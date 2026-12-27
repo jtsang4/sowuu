@@ -1,0 +1,221 @@
+import { execFile } from "node:child_process";
+import * as fs from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, expect, test } from "vite-plus/test";
+
+// Works on extensions the way an agent does that knows only the installed program.
+const REPOSITORY = join(import.meta.dirname, "../../..");
+const CLI = join(import.meta.dirname, "../dist/main.mjs");
+const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "sowuu-dev-")));
+const home = join(dir, "home");
+const env = {
+  ...process.env,
+  SOWUU_HOME: home,
+  SOWUU_ACTOR: "tester",
+  HOME: dir,
+  USERPROFILE: dir,
+};
+const trials: string[] = [];
+
+interface Result {
+  code: number;
+  out: string;
+  log: string;
+}
+function run(cwd: string, args: string[], input = ""): Promise<Result> {
+  return new Promise((resolve) => {
+    const child = execFile(process.execPath, [CLI, ...args], { cwd, env }, (error, out, log) =>
+      resolve({ code: error ? 1 : 0, out: out.trim(), log: log.trim() }),
+    );
+    child.stdin!.end(input);
+  });
+}
+const dev = (cwd: string, ...args: string[]) => run(cwd, ["dev", ...args]);
+
+/** Packages that `npm install` would bring. */
+function link(extension: string, from: string, ...names: string[]): void {
+  const require = createRequire(join(REPOSITORY, from, "package.json"));
+  for (const name of names) {
+    const target = join(extension, "node_modules", name);
+    fs.mkdirSync(dirname(target), { recursive: true });
+    fs.symlinkSync(dirname(require.resolve(`${name}/package.json`)), target, "junction");
+  }
+}
+
+async function create(name: string): Promise<string> {
+  const { code } = await run(dir, ["ext", "new", name]);
+  expect(code).toBe(0);
+  const extension = join(dir, name);
+  trials.push(extension);
+  link(extension, ".", "typescript", "@types/node");
+  return extension;
+}
+const edit = (file: string, change: (text: string) => string) =>
+  fs.writeFileSync(file, change(fs.readFileSync(file, "utf8")));
+
+afterAll(async () => {
+  await Promise.all(trials.map((extension) => dev(extension, "daemon", "stop")));
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+test("a new extension works at once and leaves the user's own context alone", async () => {
+  const extension = await create("star-list");
+  const check = await dev(extension, "check");
+  expect(check.out).toContain("The types are correct");
+  expect(check.out).toContain("star-list works");
+  expect(check.code).toBe(0);
+
+  const { out } = await dev(extension, "--json", "ls", "star-list");
+  const [{ uri }] = JSON.parse(out) as [{ uri: string }];
+  expect((await dev(extension, "read", uri)).out).toContain("This is the item");
+  expect((await dev(extension, "sub", "run")).out).toContain("0 new or changed, 1 in total");
+  expect(fs.existsSync(join(home, "config.json"))).toBe(false);
+  expect(fs.existsSync(join(extension, ".sowuu/docs/extensions.md"))).toBe(true);
+
+  const connect = await dev(extension, "connect", "https://example.com", "--token", "x");
+  expect(connect.log).toContain("does not belong to the trial space");
+  expect((await dev(dir, "check")).log).toContain("There is no extension in this directory");
+  expect((await run(dir, ["ext", "new", "star-list"])).log).toContain("is not empty");
+});
+
+test("changes apply by themselves, and mistakes are reported where they are", async () => {
+  const extension = await create("mistakes");
+  const index = join(extension, "index.ts");
+  await dev(extension, "check");
+
+  // Several mistakes that otherwise show only after days.
+  edit(index, (text) =>
+    text
+      .replace('version: "1"', "version: String(Math.random())")
+      .replace(
+        "async fetch({ id }) {",
+        'async fetch({ id }) {\n      await ctx.secrets.get("key");',
+      )
+      .replace("`This is the item ${id}.`", '""'),
+  );
+  const warned = await dev(extension, "check");
+  expect(warned.code).toBe(0);
+  expect(warned.out).toContain("had another version a moment later");
+  expect(warned.out).toContain("have no text");
+  expect(warned.out).toContain('the secret "key", which is missing');
+
+  edit(index, (text) =>
+    text.replace(
+      "async changes() {",
+      'async changes() {\n      console.log("looking");\n      explode();',
+    ),
+  );
+  fs.appendFileSync(index, '\nfunction explode() {\n  throw new Error("Out of order");\n}\n');
+  const failed = await dev(extension, "sub", "run");
+  expect(failed.code).toBe(1);
+  expect(failed.out).toContain("Out of order");
+  expect(failed.log).toContain("[mistakes] looking");
+  const line =
+    fs
+      .readFileSync(index, "utf8")
+      .split("\n")
+      .findIndex((l) => l.includes("throw")) + 1;
+  expect(failed.log).toContain(`index.ts:${line}:`);
+  // Nobody wants to read the same log twice.
+  expect((await dev(extension, "ls")).log).not.toContain("looking");
+
+  edit(index, (text) => text.replace("explode();", 'return { items: [{ id: "a", version: 1 }] };'));
+  const wrong = await dev(extension, "check");
+  expect(wrong.code).toBe(1);
+  expect(wrong.out).toContain("`items.0.version`: Invalid input: expected string");
+  expect(wrong.out).toContain("Type 'number' is not assignable to type 'string'");
+
+  fs.appendFileSync(index, "const = 1;\n");
+  const broken = await dev(extension, "ls");
+  expect(broken.code).toBe(1);
+  expect(broken.log).toMatch(/does not compile.*index\.ts:\d+/);
+  expect((await dev(extension, "check")).out).toContain("mistakes has errors");
+});
+
+test("credentials survive a reset, and the content does not", async () => {
+  const extension = await create("reset-me");
+  await dev(extension, "check");
+  await run(extension, ["dev", "ext", "secret", "reset-me", "token"], "t0ken\n");
+  expect((await dev(extension, "ls", "reset-me")).out).not.toBe("");
+  await dev(extension, "reset");
+  expect((await dev(extension, "ls", "reset-me")).out).toBe("");
+  edit(join(extension, "index.ts"), (text) =>
+    text.replace(
+      "async changes() {",
+      'async changes() {\n      ctx.log(await ctx.secrets.get("token") ?? "none");',
+    ),
+  );
+  expect((await dev(extension, "check")).log).toContain("t0ken");
+});
+
+test("the types for pages fit the examples of the guide, and actions have to be tried", async () => {
+  const guide = fs.readFileSync(join(REPOSITORY, "docs/extensions.md"), "utf8");
+  for (const [, file, text] of guide.matchAll(/^```\w+ (bookmarks\/\S+)\r?\n([\s\S]*?)^```/gm)) {
+    fs.mkdirSync(join(dir, "bookmarks"), { recursive: true });
+    fs.writeFileSync(join(dir, file!), text!);
+  }
+  const extension = join(dir, "bookmarks");
+  trials.push(extension);
+  expect((await dev(extension, "check")).out).toContain("Create tsconfig.json");
+  fs.copyFileSync(
+    join(REPOSITORY, "packages/cli/author/template/tsconfig.json"),
+    join(extension, "tsconfig.json"),
+  );
+  link(extension, ".", "typescript", "@types/node", "@sveltejs/ts-content-mapper");
+  link(extension, "packages/ui", "svelte", "svelte-check");
+  const first = await dev(extension, "check");
+  expect(first.out).toContain("The types are correct");
+  expect(first.out).toContain("sowuu dev act bookmark create url=…");
+
+  const created = await dev(extension, "act", "bookmark", "create", "url=https://example.com");
+  await dev(extension, "act", created.out, "comment", "text=Good");
+  await dev(extension, "act", created.out, "finish");
+  expect((await dev(extension, "check")).out).toContain("bookmarks works");
+
+  edit(join(extension, "ReadingList.svelte"), (text) => text.replace("host.act(", "host.akt("));
+  const check = await dev(extension, "check");
+  expect(check.code).toBe(1);
+  expect(check.out).toContain("Property 'akt' does not exist");
+});
+
+test("the skill leads to topics that exist, and those only to commands that exist", async () => {
+  const topics = JSON.parse((await run(dir, ["--json", "skill"])).out) as {
+    name: string;
+    description: string;
+  }[];
+  expect(topics.every((topic) => topic.description)).toBe(true);
+  const skill = fs.readFileSync(join(REPOSITORY, "skills/sowuu/SKILL.md"), "utf8");
+  const named = Array.from(skill.matchAll(/\| `([a-z-]+)` +\|/g), (m) => m[1]!);
+  expect(named).toHaveLength(3);
+
+  const texts = await Promise.all(topics.map((topic) => run(dir, ["skill", topic.name])));
+  for (const [i, { out }] of texts.entries()) {
+    expect(out).toMatch(/^\[sowuu:skill\] /);
+    expect(out.endsWith(`[sowuu:skill] end of ${topics[i]!.name}`)).toBe(true);
+  }
+  expect(topics.map((topic) => topic.name)).toEqual(expect.arrayContaining(named));
+
+  const commands = new Set<string>();
+  for (const text of [skill, ...texts.map((t) => t.out)]) {
+    // In a block at the start of a line, and in a sentence between backquotes.
+    for (const [, words] of text.matchAll(/(?:^|`|\| )sowuu ((?:[a-z][a-z-]*(?=[ `\n]) ?)+)/gm)) {
+      commands.add(words!.trim().replace(/^dev /, ""));
+    }
+  }
+  const usage = async (...words: string[]) => (await run(dir, [...words, "--help"])).out;
+  const groups = ["ext", "sub", "daemon", "service"];
+  const unknown = await Promise.all(
+    [...commands].map(async (command) => {
+      const [name = "", second = ""] = command.split(" ");
+      // These exist only in a trial space.
+      if (["check", "shot", "open", "reset", "dev"].includes(name)) return [];
+      const words = groups.includes(name) && second ? [name, second] : [name];
+      const isKnown = (await usage(...words)).startsWith(`Usage: sowuu ${words.join(" ")}`);
+      return isKnown ? [] : [command];
+    }),
+  );
+  expect(commands.size).toBeGreaterThan(20);
+  expect(unknown.flat()).toEqual([]);
+});

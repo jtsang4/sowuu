@@ -1,9 +1,10 @@
 import type { Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
-import { format } from "../document.ts";
+import { format, sameJson } from "../document.ts";
 import { INDEX, isResourcePath, isWithin, randomId } from "../names.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
+import { checkChanges, checkContent } from "./answers.ts";
 import { validate } from "./fields.ts";
 import type { ExtensionManager, Running } from "./manager.ts";
 import type { SourceInfo } from "./protocol.ts";
@@ -298,7 +299,7 @@ export class Subscriptions {
     const call = { source: source.id, params: subscription.params };
     for (;;) {
       const cursor = this.#store.db.kv<Json>(`cursor:${id}`);
-      const changes = await process.call("changes", { ...call, cursor }, { signal });
+      const changes = checkChanges(await process.call("changes", { ...call, cursor }, { signal }));
       const pathFor = (item: string) => {
         const path = `${SPACE}/${source.writes}/${item}`;
         const owned = extension.manifest.owns.some((o) => isWithin(path, `${SPACE}/${o}`));
@@ -328,6 +329,9 @@ export class Subscriptions {
       }
       if (changes.cursor !== undefined) this.#store.db.setKv(`cursor:${id}`, changes.cursor);
       if (!changes.more) return;
+      if (sameJson(changes.cursor ?? cursor, cursor)) {
+        throw new Error("The source asks to be called again without a new cursor");
+      }
     }
   }
 
@@ -352,6 +356,7 @@ export class Subscriptions {
     signal.throwIfAborted();
     if (this.#store.wasRemoved(path)) return;
     if (content) {
+      checkContent(content, "`fetch` of the source");
       const meta = {
         title: content.title,
         ...(relation === "followed" && { relation }),

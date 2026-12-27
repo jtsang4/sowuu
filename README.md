@@ -100,6 +100,19 @@ sowuu act sowuu://personal/todo/k3f9x2 claim
 
 Use an action to claim a task. When devices are connected, only one agent gets it.
 
+### Skill for agents
+
+A [skill](skills/sowuu/SKILL.md) teaches agents when to use Sowuu. Install it for Claude Code, Codex, and
+others with one of these:
+
+```sh
+npx skills add jtsang4/sowuu
+bunx skills add jtsang4/sowuu
+```
+
+It is short and hardly ever changes. The instructions themselves come from `sowuu skill`, so they always
+fit the installed version.
+
 ## Extensions
 
 ```sh
@@ -111,13 +124,21 @@ sowuu ext add ./my-extension                # a directory, on this device only
 
 An extension runs with all rights of your user, on each of your devices. Install only what you trust.
 
-[docs/extensions.md](docs/extensions.md) shows how to write and publish one.
+To write one, ask your agent, for example: "Write a Sowuu extension that keeps my starred GitHub
+repositories." With the skill above, it knows how to. Or begin yourself:
+
+```sh
+sowuu ext new my-extension                  # with a guide, types, and a working source
+cd my-extension
+sowuu dev check                             # runs it in a trial space, apart from your own context
+```
+
+[docs/extensions.md](docs/extensions.md) shows how to write, try, and publish one.
 
 ## What is not finished
 
 Sowuu is in early development. Formats and commands can still change, so keep a backup.
 
-- `@sowuu/sdk` is not on npm. Extensions work without it, but editors need it for types.
 - There are no spaces for teams. One person and their devices share one space.
 - Removing a device stops its access but does not change the encryption keys.
 - Old versions do not sync. A new device receives only the present version of each resource.
@@ -145,6 +166,7 @@ pnpm test     # builds first, and includes a simulation of several devices
 | `apps/desktop`    | The desktop app                                                       |
 | `extensions`      | Extensions that come with Sowuu                                       |
 | `examples`        | Examples from the extension guide                                     |
+| `skills`          | The skill that people install for their agents                        |
 
 Tests use temporary directories. To try a build without touching your own context, set `SOWUU_HOME`
 to a new directory and run `sowuu init --root <another new directory>`.

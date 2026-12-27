@@ -18,6 +18,7 @@ const bridge: Bridge = {
     return () => ipcRenderer.off("event", listener);
   },
   state: () => invoke("state"),
+  target: () => invoke("target"),
   setUp: (request) => invoke("setUp", request),
   chooseDirectory: () => invoke("chooseDirectory"),
   openPath: (path) => invoke("openPath", path),

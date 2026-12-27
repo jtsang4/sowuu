@@ -12,6 +12,8 @@ export interface Bridge {
   onEvent(callback: (event: AppEvent) => void): () => void;
   /** `new`: this device has not been set up. */
   state(): Promise<AppState>;
+  /** What `sowuu dev open` or `sowuu dev shot` wants to see: a resource, or a page of an extension. */
+  target(): Promise<string | null>;
   setUp(request: SetUpRequest): Promise<void>;
   chooseDirectory(): Promise<string | null>;
   openPath(path: string): Promise<void>;

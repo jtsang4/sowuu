@@ -76,7 +76,9 @@ export class CoreConnection {
       this.#set({ phase: "starting" });
       linkCommand();
       const { version } = await this.#status();
-      if (app.isPackaged && version !== app.getVersion()) await this.#cli(["daemon", "restart"]);
+      // The command that started the trial space of an extension also decides about its version.
+      const isMine = app.isPackaged && process.env.SOWUU_DEV !== "1";
+      if (isMine && version !== app.getVersion()) await this.#cli(["daemon", "restart"]);
       this.#set({ phase: "ready" });
       void this.#follow();
     } catch (error) {

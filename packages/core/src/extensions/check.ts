@@ -1,0 +1,198 @@
+import type { Fields, Values } from "@sowuu/sdk";
+import { INDEX, isResourcePath, uriOf } from "../names.ts";
+import type { Store } from "../store.ts";
+import { checkChanges } from "./answers.ts";
+import type { ExtensionManager, Running } from "./manager.ts";
+import type { Processors } from "./processors.ts";
+import type { SourceInfo } from "./protocol.ts";
+import type { SubscriptionInfo, Subscriptions } from "./subscriptions.ts";
+
+export interface CheckReport {
+  id: string;
+  /** What works, in words. */
+  passed: string[];
+  /** What is wrong and has to be repaired. */
+  errors: string[];
+  /** What is allowed but probably a mistake. */
+  warnings: string[];
+  /** Commands that would try what this check could not. */
+  untried: string[];
+}
+
+interface Parts {
+  store: Store;
+  manager: ExtensionManager;
+  subscriptions: Subscriptions;
+  processors: Processors;
+}
+
+const SPACE = "personal";
+const SAMPLE = 20;
+
+/**
+ * Runs whatever an extension offers and looks for the mistakes that only show later: versions that
+ * change on each check, cursors that stand still, or hosts that the manifest does not mention. It writes
+ * resources, so it is meant for a trial space.
+ */
+export async function checkExtension(id: string, parts: Parts): Promise<CheckReport> {
+  const report: CheckReport = { id, passed: [], errors: [], warnings: [], untried: [] };
+  const info = parts.manager.list().find((e) => e.id === id);
+  const running = parts.manager.get(id);
+  if (!info) throw new Error(`No extension "${id}"`);
+  if (!running) {
+    report.errors.push(info.error ?? "It is not running");
+    return report;
+  }
+  report.passed.push("It compiles and starts");
+  if (!info.description) {
+    report.warnings.push("The manifest has no `description`. People read it before they install");
+  }
+  const { sources, types, processors } = running.contributions;
+  const params: Values[] = [];
+  for (const source of sources) params.push(...(await checkSource(source, running, parts, report)));
+
+  if (processors.length > 0) {
+    const failed = await parts.processors.runNow(running);
+    for (const { id: name } of processors) {
+      const error = failed.get(name);
+      if (error) report.errors.push(`Processor ${name}: ${error}`);
+      else report.passed.push(`Processor ${name} runs`);
+    }
+  }
+
+  const { hosts, secrets, actions } = running.process
+    ? await running.process.call("observed", null)
+    : { hosts: [], secrets: [], actions: [] };
+  const done = new Set(actions);
+  for (const type of types) {
+    const inputs: [string, Fields][] = Object.entries(type.actions).map(([name, action]) => [
+      name,
+      action.input ?? {},
+    ]);
+    if (type.create) inputs.unshift(["create", type.create.input]);
+    for (const [name, fields] of inputs) {
+      const target = name === "create" ? type.id : `<address of a ${type.id}>`;
+      if (done.has(`${type.id} ${name}`)) report.passed.push(`Action ${type.id} ${name} ran`);
+      else report.untried.push(`act ${target} ${name}${required(fields)}`);
+    }
+  }
+
+  const { permissions = {} } = running.package.manifest;
+  const given = JSON.stringify(params);
+  for (const host of hosts) {
+    const isStated = (permissions.network ?? []).some((rule) =>
+      rule.startsWith("*.") ? host.endsWith(rule.slice(1)) : hostOf(rule) === host,
+    );
+    // Whoever subscribes chose this address.
+    if (isStated || given.includes(host)) continue;
+    report.warnings.push(`It contacted ${host}, which is missing in \`permissions.network\``);
+  }
+  for (const name of secrets) {
+    if (permissions.secrets?.includes(name)) continue;
+    report.warnings.push(
+      `It asked for the secret "${name}", which is missing in \`permissions.secrets\``,
+    );
+  }
+  return report;
+}
+
+const hostOf = (rule: string) => rule.replace(/^\w+:\/\//, "").replace(/[:/].*$/, "");
+
+/** The inputs that have to be given, as they are written on the command line. */
+const required = (fields: Fields) =>
+  Object.entries(fields)
+    .filter(([, field]) => field.required && field.default === undefined)
+    .map(([name]) => ` ${name}=…`)
+    .join("");
+
+/** Returns the parameters it was tried with. */
+async function checkSource(
+  source: SourceInfo,
+  running: Running,
+  { store, subscriptions }: Parts,
+  report: CheckReport,
+): Promise<Values[]> {
+  const name = `${running.id}/${source.id}`;
+  const mine = () =>
+    subscriptions
+      .list()
+      .filter((s) => s.extension === running.id && s.source === source.id && s.enabled && s.here);
+  if (mine().length === 0) {
+    const missing = required(source.params ?? {});
+    if (missing) {
+      report.untried.push(`sub add ${name}${missing}`);
+      return [];
+    }
+    subscriptions.add({ extension: running.id, source: source.id });
+  }
+  const tried = mine();
+  for (const subscription of tried) {
+    const before = report.errors.length;
+    try {
+      await checkSubscription(subscription, source, running, { store, subscriptions }, report);
+    } catch (error) {
+      report.errors.push(`Source ${name}: ${(error as Error).message}`);
+    }
+    if (report.errors.length === before) {
+      const count = subscriptions.list().find((s) => s.id === subscription.id)?.state.stored;
+      report.passed.push(`Source ${name} pulled ${count ?? 0} resources into ${source.writes}`);
+    }
+  }
+  return tried.map((s) => s.params);
+}
+
+async function checkSubscription(
+  { id, params }: SubscriptionInfo,
+  source: SourceInfo,
+  running: Running,
+  { store, subscriptions }: Pick<Parts, "store" | "subscriptions">,
+  { errors, warnings }: CheckReport,
+): Promise<void> {
+  const name = `Source ${running.id}/${source.id}`;
+  const ask = async () => {
+    const call = { source: source.id, params, cursor: undefined };
+    return checkChanges(await running.process!.call("changes", call));
+  };
+  const first = await ask();
+  const versions = new Map(first.items.map((item) => [item.id, item.version]));
+  if (versions.size < first.items.length) {
+    errors.push(`${name}: \`changes\` returns the same ID more than once`);
+  }
+  const invalid = first.items.find((i) => !isResourcePath(`${SPACE}/${source.writes}/${i.id}`));
+  if (invalid) {
+    errors.push(`${name}: "${invalid.id}" is not a valid ID. \`ctx.safeId(text)\` makes one`);
+    return;
+  }
+  await subscriptions.run(id);
+
+  const changed = (await ask()).items.filter(
+    (item) => versions.has(item.id) && versions.get(item.id) !== item.version,
+  );
+  if (changed.length > 0) {
+    warnings.push(
+      `${name}: ${changed.length} of ${versions.size} items had another version a moment later, for ` +
+        `example ${changed[0]!.id}. If they did not change, each check fetches and saves them again`,
+    );
+  }
+  if (first.items.length === 0) {
+    warnings.push(`${name} found no items, so \`fetch\` was not tried`);
+    return;
+  }
+  const stored = first.items.slice(0, SAMPLE).flatMap((item) => {
+    const resource = store.read(uriOf(`${SPACE}/${source.writes}/${item.id}`));
+    return resource ? [resource] : [];
+  });
+  if (stored.length === 0) warnings.push(`${name}: \`fetch\` skipped each of the first items`);
+  const empty = stored.filter((r) => !r.body.trim());
+  if (empty.length > 0) {
+    warnings.push(
+      `${name}: ${empty.length} of ${stored.length} resources have no text, for example ` +
+        `${empty[0]!.uri}. Search and agents read only ${INDEX}`,
+    );
+  }
+  const undated = stored.find(
+    ({ meta: { date } }) =>
+      date !== undefined && (typeof date !== "string" || Number.isNaN(Date.parse(date))),
+  );
+  if (undated) warnings.push(`${name}: the \`date\` of ${undated.uri} is not in ISO format`);
+}

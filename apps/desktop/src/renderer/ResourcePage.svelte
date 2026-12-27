@@ -84,7 +84,7 @@
   const trail = $derived(uri.slice("sowuu://".length).split("/"));
 </script>
 
-<main class="min-w-0 flex-1 overflow-y-auto">
+<main class="min-w-0 flex-1 overflow-y-auto" data-shown={extensionUi.ready ? uri : undefined}>
   <header
     class="drag under-scroll sticky top-0 z-2 flex h-13 items-center justify-end gap-2 bg-paper px-4"
   >

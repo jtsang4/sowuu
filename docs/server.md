@@ -18,7 +18,7 @@ The server runs as a non-root user. Compose binds the port to loopback and keeps
 named volume. The health check expects the HTTP service to answer. Check a real file transfer
 to verify storage.
 
-With the [CLI](../README.md#try-it), you can also run it directly. Set `DATA` to a private,
+With the [CLI](../README.md#install), you can also run it directly. Set `DATA` to a private,
 persistent directory on a local disk. In another terminal, read `$DATA/access-token`.
 
 ```sh

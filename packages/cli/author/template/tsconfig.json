@@ -1,0 +1,4 @@
+{
+  "extends": "./.sowuu/tsconfig.json",
+  "include": ["**/*.ts", "**/*.svelte"]
+}

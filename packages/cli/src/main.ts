@@ -1,23 +1,71 @@
 import { writeSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { Writable } from "node:stream";
 import { createConfig, defaultHome, readConfig, VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { Command } from "commander";
 import { runDaemon } from "./daemon.ts";
+import {
+  checkAll,
+  createExtension,
+  describeReport,
+  findTrial,
+  newLog,
+  openApp,
+  OUTSIDE,
+  prepare,
+  reset,
+  takePicture,
+} from "./dev.ts";
+import type { Trial } from "./dev.ts";
 import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
 import { describeTypes, runMcp } from "./mcp.ts";
 import { serverCommand } from "./server.ts";
+import { describeSkill, readSkills } from "./skills.ts";
 import { checkServiceProgram, installService, uninstallService } from "./service.ts";
 
-const home = defaultHome();
-const program = new Command("sowuu")
-  .description("Personal context for any AI agent: local files, synced across your devices")
+const DEV_HELP = `
+In front of any other command, \`dev\` runs it in a space of its own, in which only the extension in
+the present directory is installed. Your real context stays untouched. Changed code is compiled and
+started again by itself, and the log of the extension appears on the standard error output.
+
+  sowuu dev check                            types, start, sources, and processors
+  sowuu dev sub add my-extension/source      subscribe, then: sowuu dev sub run
+  sowuu dev ls my-type                       what arrived
+  sowuu dev act my-type create title=Test    run an action
+  sowuu dev shot my-page page.png            take a picture of a page
+
+\`sowuu ext new <directory>\` makes an extension with a guide for people and agents.`;
+
+const args = process.argv.slice(2);
+const devAt = args.findIndex((arg) => !arg.startsWith("-"));
+const isDev = args[devAt] === "dev";
+if (isDev) args.splice(devAt, 1);
+const trial = isDev ? findTrial(process.cwd()) : null;
+if (isDev && (!trial || args.length === 0)) {
+  const wantsHelp = args.every((arg) => arg.startsWith("-"));
+  console.error(
+    wantsHelp
+      ? DEV_HELP.trim()
+      : "There is no extension in this directory. See `sowuu dev --help`.",
+  );
+  process.exit(wantsHelp ? 0 : 1);
+}
+
+const home = trial?.home ?? defaultHome();
+const program = new Command(trial ? "sowuu dev" : "sowuu")
+  .description(
+    trial
+      ? `The trial space of the extension in ${trial.dir}`
+      : "Personal context for any AI agent: local files, synced across your devices",
+  )
   .version(VERSION)
   .option("--json", "print JSON")
   .configureHelp({ showGlobalOptions: true });
+if (trial) program.addHelpText("after", DEV_HELP);
 
 /**
  * Other users of a computer can see the arguments of its programs, so an invitation can also come from
@@ -40,6 +88,21 @@ function actor(): string {
   if (env.SOWUU_ACTOR) return env.SOWUU_ACTOR;
   if (env.CLAUDECODE) return "claude-code";
   return Object.keys(env).some((key) => key.startsWith("CODEX_")) ? "codex" : "cli";
+}
+
+/** A terminal does not show what is typed or pasted. */
+async function askForSecret(name: string): Promise<string> {
+  let value = "";
+  if (process.stdin.isTTY) {
+    const output = new Writable({ write: (_, _encoding, done) => done() });
+    const input = createInterface({ input: process.stdin, output, terminal: true });
+    process.stderr.write(`Value of "${name}" (it stays hidden): `);
+    value = await input.question("");
+    input.close();
+    process.stderr.write("\n");
+  } else for await (const chunk of process.stdin) value += String(chunk);
+  if (!value.trim()) throw new Error("There was no value");
+  return value.trim();
 }
 
 function print(data: unknown, human: () => string): void {
@@ -296,7 +359,25 @@ program
     }),
   );
 
-const ext = program.command("ext").description("Manage extensions");
+const ext = program.command("ext").description("Manage extensions, or write one");
+ext
+  .command("new <directory>")
+  .description("Write a new extension, with a guide for people and agents in AGENTS.md")
+  .option("--title <title>", "name that people see")
+  .action((directory: string, { title }: { title?: string }) => {
+    const dir = createExtension(directory, title);
+    print({ dir }, () =>
+      [
+        `Created ${dir}`,
+        "",
+        `  cd ${directory}`,
+        "  npm install        # types for the editor. pnpm and Bun work too",
+        "  sowuu dev check    # runs it, apart from your own context",
+        "",
+        "Read AGENTS.md there next. It says how to write, try, and finish the extension.",
+      ].join("\n"),
+    );
+  });
 ext
   .command("ls")
   .description("List extensions")
@@ -388,16 +469,21 @@ ext
 ext
   .command("reload <id>")
   .description("Compile and start again, for development")
-  .action(withClient(async (client, id: string) => client.reloadExtension({ id })));
+  .action(
+    withClient(async (client, id: string) => {
+      const info = await client.reloadExtension({ id });
+      if (info.state === "failed") throw new Error(info.error ?? "It did not start");
+      print(info, () => `Running ${info.id} ${info.version}`);
+    }),
+  );
 ext
   .command("secret <id> <name>")
-  .description("Store a credential on this device. Reads the value from standard input")
+  .description("Store a credential on this device. Asks for it, or reads the standard input")
   .option("--remove")
   .action(
     withClient(async (client, extension: string, name: string, flags: { remove?: boolean }) => {
-      let value = "";
-      if (!flags.remove) for await (const chunk of process.stdin) value += String(chunk);
-      await client.setSecret({ extension, name, value: flags.remove ? null : value.trim() });
+      const value = flags.remove ? null : await askForSecret(name);
+      await client.setSecret({ extension, name, value });
     }),
   );
 
@@ -456,12 +542,31 @@ sub
     }),
   );
 sub
-  .command("run <id>")
-  .description("Check now")
+  .command("run [id]")
+  .description("Check now and wait. Without an ID, all that this device pulls")
   .action(
-    withClient(async (client, id: string) => {
-      const state = await client.runSubscription({ id });
-      print(state, () => `${state.stored} stored so far`);
+    withClient(async (client, id: string | undefined) => {
+      const all = (await client.listSubscriptions()).filter((s) => s.enabled && s.here);
+      const results = await Promise.all(
+        (id ? [id] : all.map((s) => s.id)).map(async (id) => {
+          const before = all.find((s) => s.id === id)?.state.stored ?? 0;
+          try {
+            const { stored } = await client.runSubscription({ id });
+            return { id, stored, new: stored - before, error: null };
+          } catch (error) {
+            return { id, stored: null, new: null, error: (error as Error).message };
+          }
+        }),
+      );
+      const failed = results.some((r) => r.error);
+      print(results, () =>
+        results.length === 0
+          ? "There is no subscription. See `sowuu sub sources`."
+          : results
+              .map((r) => `${r.id}  ${r.error ?? `${r.new} new or changed, ${r.stored} in total`}`)
+              .join("\n"),
+      );
+      if (failed) throw new Error("Not everything could be pulled");
     }),
   );
 sub
@@ -624,6 +729,22 @@ program
 // Running
 
 program
+  .command("skill [topic]")
+  .description("Print instructions for agents that fit this version. Without a topic, list them")
+  .action((topic: string | undefined) => {
+    const skills = readSkills();
+    if (!topic) {
+      return print(
+        skills.map(({ name, description }) => ({ name, description })),
+        () => skills.map((s) => `${s.name}\n    ${s.description}`).join("\n"),
+      );
+    }
+    const skill = skills.find((s) => s.name === topic);
+    if (!skill) throw new Error(`No topic "${topic}". See \`sowuu skill\`.`);
+    print(skill, () => describeSkill(skill));
+  });
+
+program
   .command("mcp")
   .description("Serve MCP on standard input and output, for agents")
   .action(withClient((client) => runMcp(client)));
@@ -662,13 +783,88 @@ service.command("uninstall").action(() => {
   print({ message }, () => message);
 });
 
-const KEEPS_RUNNING = new Set(["sowuu mcp", "sowuu server", "daemon run"]);
-program.hook("postAction", (_, command) => {
-  if (!KEEPS_RUNNING.has(`${command.parent?.name()} ${command.name()}`)) process.exit(0);
+if (trial) addTrialCommands(trial);
+else {
+  program
+    .command("dev [command...]")
+    .description("Try the extension in this directory, apart from your own context")
+    .addHelpText("after", DEV_HELP);
+}
+
+function addTrialCommands(trial: Trial): void {
+  let id = "";
+  let broken: string | null = null;
+  // The other commands are of no use while the extension does not run.
+  const WORKS_WHEN_BROKEN = new Set(["check", "daemon", "ext"]);
+  program.hook("preAction", async (_, command) => {
+    const [name] = command.parent === program ? [command.name()] : [command.parent!.name()];
+    if (OUTSIDE.has(name)) {
+      throw new Error(`\`${name}\` does not belong to the trial space. Run it without \`dev\`.`);
+    }
+    if (name === "reset" || `${name} ${command.name()}` === "daemon stop") return;
+    ({ id, error: broken } = await prepare(trial));
+    if (broken && !WORKS_WHEN_BROKEN.has(name)) throw new Error(broken);
+  });
+
+  program
+    .command("check")
+    .description("Compile the extension, check its types, and run its sources and processors")
+    .action(
+      withClient(async (client) => {
+        const report = await checkAll(trial, client, id);
+        print(report, () => describeReport(report));
+        if (report.errors.length > 0) await finish(1);
+      }),
+    );
+  program
+    .command("reset")
+    .description("Empty the trial space. Credentials stay")
+    .action(() => reset(trial));
+  program
+    .command("shot <target> <file>")
+    .description("Take a picture of a page or a resource in the desktop app, and print its text")
+    .option("--dark", "in dark mode")
+    .option("--language <code>", "`en` or `zh`", "en")
+    .option("--size <width>x<height>", "of the window", "1240x800")
+    .action(
+      async (
+        target: string,
+        file: string,
+        flags: { dark?: boolean; language: string; size: string },
+      ) => {
+        const [width = 0, height = 0] = flags.size.split("x").map(Number);
+        if (!(width >= 300 && height >= 200)) throw new Error("Write the size as 1240x800");
+        const { dark = false, language } = flags;
+        const picture = { target, file, width, height, dark, language };
+        const text = await takePicture(trial, id, picture);
+        print({ file, text }, () => `${file}\n\n${text}`);
+      },
+    );
+  program
+    .command("open [target]")
+    .description("Open the desktop app with the trial space")
+    .option("--debug-port <port>", "lets Playwright and other tools drive it through CDP")
+    .action((target: string | undefined, flags: { debugPort?: string }) =>
+      openApp(trial, id, target, flags.debugPort),
+    );
+}
+
+/** Ends the program, because open connections would keep it alive. */
+async function finish(code: number): Promise<never> {
+  const log = trial && (await newLog(trial));
+  if (log) console.error(log);
+  process.exit(code);
+}
+
+const KEEPS_RUNNING = new Set(["mcp", "server", "run"]);
+program.hook("postAction", async (_, command) => {
+  const isTop = command.parent === program;
+  if (KEEPS_RUNNING.has(command.name()) && (isTop || command.parent?.name() === "daemon")) return;
+  await finish(0);
 });
 
 // Explicit, because inside the desktop app the runtime is Electron and the library would guess wrong.
-program.parseAsync(process.argv.slice(2), { from: "user" }).catch((error: unknown) => {
+program.parseAsync(args, { from: "user" }).catch(async (error: unknown) => {
   console.error((error as Error).message);
-  process.exit(1);
+  await finish(1);
 });

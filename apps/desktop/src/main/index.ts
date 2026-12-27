@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { readConfig } from "@sowuu/core/config";
 import { call, isRemoteMethod } from "@sowuu/core/ipc";
@@ -40,6 +41,17 @@ function lastPlace(): Partial<Electron.Rectangle> {
   }
 }
 
+/** What `sowuu dev shot` asks for. It gets a picture, and the user sees no window. */
+interface Shot {
+  target: string;
+  file: string;
+  width: number;
+  height: number;
+  dark: boolean;
+}
+const shot = process.env.SOWUU_SHOT ? (JSON.parse(process.env.SOWUU_SHOT) as Shot) : null;
+if (shot) nativeTheme.themeSource = shot.dark ? "dark" : "light";
+
 let window: BrowserWindow | null = null;
 const send = (event: AppEvent) => window?.webContents.send("event", event);
 const core = new CoreConnection(send, (state) => send({ type: "state", state }));
@@ -48,9 +60,9 @@ function createWindow(): void {
   window = new BrowserWindow({
     width: 1240,
     height: 800,
-    ...lastPlace(),
-    minWidth: 760,
-    minHeight: 480,
+    ...(shot ? { width: shot.width, height: shot.height, useContentSize: true } : lastPlace()),
+    minWidth: shot ? 300 : 760,
+    minHeight: shot ? 200 : 480,
     show: false,
     // Until the page is there. The same as `--frame`.
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#08090c" : "#eef0f4",
@@ -60,9 +72,10 @@ function createWindow(): void {
       preload: join(import.meta.dirname, "../preload/index.cjs"),
       sandbox: true,
       additionalArguments: [`--sowuu-cli=${COMMAND}`],
+      backgroundThrottling: !shot,
     },
   });
-  window.once("ready-to-show", () => window?.show());
+  if (!shot) window.once("ready-to-show", () => window?.show());
   window.on("close", () => {
     if (window) writeFileSync(PLACE, JSON.stringify(window.getNormalBounds()));
   });
@@ -77,6 +90,39 @@ function createWindow(): void {
   const dev = process.env.ELECTRON_RENDERER_URL;
   if (dev) void window.loadURL(dev);
   else void window.loadFile(join(import.meta.dirname, "../renderer/index.html"));
+}
+
+/** Waits until the target is there and nothing moves any more, then prints the result for the caller. */
+async function takeShot({ target, file }: Shot, { webContents }: BrowserWindow): Promise<void> {
+  const errors: string[] = [];
+  webContents.on("console-message", ({ level, message }) => {
+    if (level === "error") errors.push(message);
+  });
+  // An empty mark means that the target does not exist.
+  const read = `(() => {
+    const main = document.querySelector("[data-shown]");
+    const { shown = null, pages = "" } = main?.dataset ?? {};
+    return { shown, pages, text: main?.innerText ?? "" };
+  })()`;
+  let [text, same] = ["", 0];
+  const end = Date.now() + 15_000;
+  for (;;) {
+    await sleep(200);
+    const now = (await webContents.executeJavaScript(read)) as Record<string, string | null>;
+    if (now.shown === "") {
+      errors.unshift(`There is no "${target}".${now.pages ? ` Pages: ${now.pages}` : ""}`);
+      break;
+    }
+    same = now.shown === target && now.text === text ? same + 1 : 0;
+    text = now.text ?? "";
+    if (same === 4) break;
+    if (Date.now() > end) {
+      errors.unshift(`"${target}" did not appear, or it keeps changing`);
+      break;
+    }
+  }
+  writeFileSync(file, (await webContents.capturePage(undefined, { stayHidden: true })).toPNG());
+  process.stdout.write(`SOWUU-SHOT ${JSON.stringify({ text, errors })}\n`, () => app.exit(0));
 }
 
 function openLink(url: string): void {
@@ -110,6 +156,7 @@ handle("call", (method: string, params: unknown) => {
   return call(home, method, params);
 });
 handle("state", () => core.state);
+handle("target", () => shot?.target ?? process.env.SOWUU_SHOW ?? null);
 handle("setUp", (request: SetUpRequest) => core.setUp(request));
 handle("chooseDirectory", async () => {
   const options = { properties: ["openDirectory", "createDirectory"] as const };
@@ -133,6 +180,7 @@ if (app.requestSingleInstanceLock()) {
     window?.focus();
   });
   void app.whenReady().then(() => {
+    if (shot) app.dock?.hide();
     protocol.handle(FILES, (request) => {
       const { root } = readConfig(home) ?? {};
       const url = new URL(request.url);
@@ -150,6 +198,7 @@ if (app.requestSingleInstanceLock()) {
       );
     } else Menu.setApplicationMenu(null);
     createWindow();
+    if (shot && window) void takeShot(shot, window);
     void core.start();
     app.on("activate", () => {
       if (!window) createWindow();

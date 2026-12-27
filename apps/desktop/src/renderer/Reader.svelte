@@ -11,6 +11,7 @@
   <ResourcePage resource={resource.data} />
 {:else}
   <main
+    data-shown={resource.data === null ? "" : undefined}
     class={[
       "drag min-w-0 flex-1 items-center justify-center text-faint @3xl:flex",
       uri === null ? "hidden" : "flex",

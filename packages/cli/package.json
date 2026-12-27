@@ -11,7 +11,7 @@
   ],
   "type": "module",
   "scripts": {
-    "build": "vp pack",
+    "build": "vp pack && node scripts/author-files.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

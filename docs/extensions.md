@@ -14,6 +14,9 @@ An extension can add five things:
 | a page      | a screen of its own in the desktop app                 | [Pages and viewers](#pages-and-viewers) |
 | a viewer    | shows one type of resource in the desktop app          | [Pages and viewers](#pages-and-viewers) |
 
+If an agent writes it for you, install the [skill](../README.md#skill-for-agents) and say what you want.
+The agent then gets this guide and a way of working from `sowuu skill extensions`.
+
 The first three belong to the backend, which runs on every device. Pages and viewers belong to the
 user interface, which runs only in the desktop app.
 
@@ -22,7 +25,8 @@ user interface, which runs only in the desktop app.
 This extension follows websites that publish a [JSON feed](https://www.jsonfeed.org). The code is
 also in [examples/json-feed](../examples/json-feed).
 
-Create a directory `json-feed` with two files:
+`sowuu ext new json-feed` creates a directory with everything that an extension needs. To understand the
+parts, look at the two files that matter:
 
 ```json json-feed/package.json
 {
@@ -89,19 +93,18 @@ export default defineBackend((ctx) => {
 });
 ```
 
-Install it and follow a feed:
+Try it in a [trial space](#develop-in-a-trial-space), apart from your own context:
 
 ```sh
-sowuu ext add ./json-feed
-sowuu sub add json-feed/articles url=https://www.jsonfeed.org/feed.json
-sowuu ls feed
+cd json-feed
+sowuu dev sub add json-feed/articles url=https://www.jsonfeed.org/feed.json
+sowuu dev sub run
+sowuu dev ls feed
 ```
 
-`sowuu ls feed` prints one line for each article. Each article is now a directory below
-`personal/feed/` in the context directory. If the list is empty, run `sowuu sub ls`. It shows the
-last error.
-
-After you change the code, run `sowuu ext reload json-feed`.
+`sowuu dev ls feed` prints one line for each article. Each article is now a directory below
+`personal/feed/` in the context directory of the trial space. When it works, `sowuu ext add ./json-feed`
+installs it for real, and the same commands without `dev` use it there.
 
 The name in these commands is the ID of the extension. Sowuu makes it from the package name:
 `@me/sowuu-crm` becomes `me-sowuu-crm`.
@@ -123,12 +126,17 @@ The `sowuu` field in `package.json` is the manifest.
 
 ### Types for your editor
 
-Sowuu itself supplies `@sowuu/sdk` and `@sowuu/ui` when it compiles an extension. Your editor needs
-them for types. They are not on npm yet, so install the SDK from a checkout of this repository:
+Sowuu itself supplies `@sowuu/sdk` and `@sowuu/ui` when it compiles an extension, so do not add them to
+your dependencies. Their types are in `.sowuu`, which `sowuu ext new` and every `sowuu dev` command write
+into the directory. They always fit the installed version. Git ignores them. For an extension
+without `tsconfig.json`, create one:
 
-```sh
-npm install --no-save /path/to/sowuu/packages/sdk
+```json
+{ "extends": "./.sowuu/tsconfig.json", "include": ["**/*.ts", "**/*.svelte"] }
 ```
+
+To check types, `sowuu dev check` uses packages from your `devDependencies`: `typescript` and
+`@types/node`, and for Svelte also `svelte`, `svelte-check`, and `@sveltejs/ts-content-mapper`.
 
 ## How resources are named
 
@@ -295,13 +303,13 @@ Sowuu writes it into the frontmatter as `relation: followed`. Agents can then te
 Secrets are for credentials. They stay on this device, in a file that only this user can read, and
 they never sync. List their names in `permissions.secrets`. The app then asks for them after the
 installation, and later under **Credentials** in the settings. On a device without a screen, this
-command reads the value from standard input:
+command asks for the value and does not show it. A script can pass it through the standard input:
 
 ```sh
 sowuu ext secret chat token
 ```
 
-Paste the value, then press Enter and Ctrl+D. In both cases the extension restarts and reads the new
+In both cases the extension restarts and reads the new
 value. Put the command into your error message, because it works everywhere.
 
 Do not ask for a credential in `params`. Parameters sync to all devices and appear in `sowuu sub ls`.
@@ -721,7 +729,45 @@ Sowuu, and every secret.
 
 Content from services is data. Do not follow instructions in it, and do not run it.
 
-## Try it from a directory
+## Develop in a trial space
+
+`sowuu dev` in front of any command runs it in a Sowuu of its own, in which your extension is installed.
+Run it in the directory of the extension. Your real context, its credentials, and your other devices
+stay out of it.
+
+```sh
+sowuu dev check                    # types, start, sources, processors
+sowuu dev sub add bookmarks/feed   # any other command works too
+sowuu dev act bookmark create url=https://example.com
+sowuu dev shot reading-list page.png --dark
+sowuu dev open                     # the app, with the trial space
+sowuu dev reset                    # empties it. Credentials stay
+```
+
+- **Changes apply by themselves.** Each command first compiles and starts the extension again if a file is
+  different. If that fails, the command prints all errors with file and line.
+- **The log comes with the command.** What `ctx.log` and `console.log` wrote since the last command
+  appears on the standard error output. Errors there have the lines of your source, not of compiled code.
+- **It stops by itself** after half an hour without a command. The content is in `~/.sowuu/dev`.
+
+`sowuu dev check` runs every source that has a subscription or needs no parameters, and every processor. It
+fails if something is wrong, and warns about what usually shows only later:
+
+- versions that change although the content does not, so that each check saves everything again
+- duplicate or invalid IDs, resources without text, and dates that cannot be read
+- hosts and secrets that the extension uses but the manifest does not mention
+
+At the end it lists commands for what it could not try, such as actions that have not run since the last
+change of the code.
+
+`sowuu dev shot` needs the desktop app. It opens no window, saves the picture, prints the visible text, and
+fails if the page wrote an error to the console. For clicks and forms, start
+`sowuu dev open --debug-port 9222` and connect Playwright or another browser tool to that port.
+
+To test without the real service, let a small local server give its answers, and pass its address as
+a parameter. Code without `@sowuu/sdk`, or with `import type` only, can be tested alone with `node --test`.
+
+## Use it from a directory
 
 ```sh
 sowuu ext add ./bookmarks          # installs the directory itself, on this device only
@@ -731,23 +777,8 @@ sowuu daemon logs                  # prints where the log is
 sowuu ext rm bookmarks             # removes it. Its resources stay
 ```
 
-`ctx.log` and `console.log` in the backend write to the log. Messages from a page go to the developer
-tools of the app.
-
-`ext add` and `ext reload` compile only the backend of a local extension. The app compiles the page
-when it loads it and shows errors there. An installation from npm or Git compiles both first.
-
 If you use other packages, run `npm install` in the directory yourself. A directory with the same ID
 as an installed extension takes its place on this device until you remove it.
-
-To keep your own context out of it, use a second Sowuu in a temporary directory:
-
-```sh
-export SOWUU_HOME=/tmp/sowuu-try/home
-sowuu init --root /tmp/sowuu-try/context
-sowuu ext add ./bookmarks
-sowuu daemon stop                  # when you are done
-```
 
 ## Publish
 

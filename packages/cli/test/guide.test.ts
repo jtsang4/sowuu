@@ -186,6 +186,6 @@ test("the bookmarks example has actions, a processor and pages that compile", as
 
   // The author hears of a mistake in a page at once.
   fs.appendFileSync(join(dir, "extensions/bookmarks/ui.ts"), "const = 1;");
-  await cli("ext", "reload", "bookmarks");
+  await expect(cli("ext", "reload", "bookmarks")).rejects.toThrow("does not compile");
   expect(await info()).toMatchObject({ state: "failed" });
 });

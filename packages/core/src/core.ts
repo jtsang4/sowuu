@@ -12,6 +12,7 @@ import { INDEX, isSpaceName, isSystemPath, isWithin, pathOf, uriOf } from "./nam
 import { Actions } from "./extensions/actions.ts";
 import type { Change } from "./extensions/actions.ts";
 import { Processors } from "./extensions/processors.ts";
+import { checkExtension } from "./extensions/check.ts";
 import { ExtensionManager } from "./extensions/manager.ts";
 import type { HostApi } from "./extensions/protocol.ts";
 import { Subscriptions } from "./extensions/subscriptions.ts";
@@ -435,6 +436,11 @@ export class Core {
   }
   reloadExtension({ id }: { id: string }) {
     return this.extensions.reload(id);
+  }
+  /** Tries everything the extension offers. Only for a trial space, because it writes resources. */
+  checkExtension({ id }: { id: string }) {
+    const { store, extensions: manager, subscriptions, processors } = this;
+    return checkExtension(id, { store, manager, subscriptions, processors });
   }
   async extensionUi({ id }: { id: string }) {
     if (!this.extensions.get(id)) await this.extensions.started();

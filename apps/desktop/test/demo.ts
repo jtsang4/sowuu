@@ -38,6 +38,18 @@ export class Demo {
     return stdout.trim();
   }
 
+  /** `sowuu dev` in the directory of an extension, with the same app as `open`. */
+  async dev(cwd: string, ...args: string[]): Promise<string> {
+    const packaged = process.env.SOWUU_APP;
+    const env = {
+      ...this.#env("author"),
+      SOWUU_APP: packaged ?? (createRequire(import.meta.url)("electron") as string),
+      ...(!packaged && { SOWUU_APP_DIR: APP }),
+      ...(process.env.CI && { ELECTRON_DISABLE_SANDBOX: "1" }),
+    };
+    return (await run(process.execPath, [CLI, "dev", ...args], { cwd, env })).stdout.trim();
+  }
+
   write(device: string, file: string, content: string | Uint8Array): void {
     const target = join(this.root(device), file);
     fs.mkdirSync(dirname(target), { recursive: true });

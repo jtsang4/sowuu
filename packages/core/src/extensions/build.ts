@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { build, transform } from "esbuild";
 import type { BuildOptions, BuildResult, Plugin } from "esbuild";
 
@@ -76,9 +76,11 @@ function compiled(file: string, run: () => { js: { code: string } }) {
 
 /** Compiles an extension's TypeScript, so authors need not commit build output. */
 export async function buildBackend(packageDir: string, entry: string, outfile: string) {
+  fs.mkdirSync(dirname(outfile), { recursive: true });
   await run({
     entryPoints: [join(packageDir, entry)],
-    outfile,
+    // The source map has relative paths, which a link in between would make wrong.
+    outfile: join(fs.realpathSync(dirname(outfile)), basename(outfile)),
     platform: "node",
     target: "node24",
     plugins: [sdk],
@@ -111,9 +113,11 @@ async function run(options: BuildOptions): Promise<BuildResult> {
     const { errors } = error as {
       errors?: { text: string; location?: { file: string; line: number } }[];
     };
-    const [first] = errors ?? [];
-    if (!first) throw error;
-    const at = first.location ? `${first.location.file}:${first.location.line}: ` : "";
-    throw new Error(`The extension does not compile. ${at}${first.text}`, { cause: error });
+    if (!errors?.length) throw error;
+    const lines = errors.slice(0, 10).map(({ text, location }) => {
+      return location ? `${location.file}:${location.line}: ${text}` : text;
+    });
+    if (errors.length > lines.length) lines.push(`and ${errors.length - lines.length} more`);
+    throw new Error(`The extension does not compile. ${lines.join("\n")}`, { cause: error });
   }
 }

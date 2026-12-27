@@ -7,5 +7,5 @@ export default defineConfig({
     hookTimeout: 60_000,
   },
   fmt: { printWidth: 100, ignorePatterns: ["pnpm-lock.yaml"] },
-  lint: { ignorePatterns: ["dist", "out"], options: { typeAware: true } },
+  lint: { ignorePatterns: ["dist", "out", "packages/cli/author"], options: { typeAware: true } },
 });

@@ -340,10 +340,12 @@ export class ExtensionManager {
   }
 
   /** Compiles and starts an extension again, for example after editing a local one. */
-  async reload(id: string): Promise<void> {
+  async reload(id: string): Promise<ExtensionInfo> {
     const entry = this.#entries.get(id);
-    if (entry) entry.wanted.key = "";
+    if (!entry) throw new Error(`No extension "${id}"`);
+    entry.wanted.key = "";
     await this.reconcile();
+    return this.#info(id);
   }
 
   /** Starts all extensions again, for example after something they were told at start changed. */

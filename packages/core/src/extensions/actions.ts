@@ -3,6 +3,7 @@ import { format, update } from "../document.ts";
 import { INDEX, isWithin, pathOf, randomId, uriOf } from "../names.ts";
 import type { Revision } from "../model.ts";
 import type { Store } from "../store.ts";
+import { checkContent, checkResult } from "./answers.ts";
 import { validate } from "./fields.ts";
 import type { ExtensionManager } from "./manager.ts";
 import type { ActionInfo, TypeInfo } from "./protocol.ts";
@@ -99,7 +100,8 @@ export class Actions {
     const space = target === type.id ? SPACE : target.slice(0, -type.id.length - 1);
     const valid = validate(type.create.input, input);
     const process = this.#manager.get(type.extension)?.process;
-    const content = await process!.call("create", { type: type.id, input: valid, actor });
+    const answer = await process!.call("create", { type: type.id, input: valid, actor });
+    const content = checkContent(answer, `\`create\` of "${type.id}"`);
     const path = `${space}/${type.id}/${randomId(6)}`;
     const text = format({ title: content.title, ...content.meta }, content.body);
     this.#store.put(path, { ...content.files, [INDEX]: text }, { kind: "authored", actor });
@@ -126,7 +128,7 @@ export class Actions {
     const process = this.#manager.get(type.extension)?.process;
     if (!process) throw new Error(`The extension for "${title}" is not running`);
     const call = { type: type.id, action, resource, input, actor };
-    const result = await process.call("act", call);
+    const result = checkResult(await process.call("act", call), `The action "${action}"`);
     this.#store.refresh(path);
     if (this.#store.row(path)?.head !== resource.revision) {
       // Someone edited it while the extension was thinking.

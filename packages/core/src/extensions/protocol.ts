@@ -58,6 +58,17 @@ export interface WorkerApi {
     actor: string;
   }): ActionResult;
   process(call: { processor: string; changed: ChangedResource[] }): ProcessorOutput[];
+  /** What the extension has done since it started, for `sowuu dev check`. */
+  observed(call: null): Observed;
+}
+
+export interface Observed {
+  /** Hosts that it contacted. */
+  hosts: string[];
+  /** Secrets that it asked for. */
+  secrets: string[];
+  /** Actions that ran without an error, such as `todo claim`. */
+  actions: string[];
 }
 
 /** Calls from the extension's process to Sowuu. */
@@ -75,6 +86,14 @@ export type Message =
   | { type: "result"; id: number; value: unknown }
   | { type: "error"; id: number; message: string }
   | { type: "cancel"; id: number };
+
+/** `fetch failed` says nothing. The reason is in the cause. */
+export function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const { message, cause } = error;
+  const reason = cause instanceof Error ? describeError(cause) : "";
+  return reason && !message.includes(reason) ? `${message}: ${reason}` : message;
+}
 
 /** The same small call protocol in both directions, over Node's channel between processes. */
 export class Peer {
@@ -127,7 +146,7 @@ export class Peer {
         const value = await this.#handle(method, params, controller.signal);
         if (!controller.signal.aborted) this.#send({ type: "result", id, value });
       } catch (error) {
-        const text = error instanceof Error ? error.message : String(error);
+        const text = describeError(error);
         if (!controller.signal.aborted) this.#send({ type: "error", id, message: text });
       } finally {
         this.#running.delete(id);

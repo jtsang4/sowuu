@@ -2,6 +2,7 @@
   import type { ExtensionInfo, InstallPlan } from "@sowuu/core/extensions/manager";
   import { Button, ConfirmButton, Dialog, Problem, Row, Rows, Section, Switch, t } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
+  import CopyBox from "./CopyBox.svelte";
   import Credentials from "./Credentials.svelte";
   import InstallQuestion from "./InstallQuestion.svelte";
   import { toast } from "./toasts.svelte.ts";
@@ -133,6 +134,21 @@
       </Row>
     {/each}
   </Rows>
+</Section>
+<Section
+  title={t("Write your own")}
+  hint={t(
+    "Give this to your coding agent, and say what you want. It tries everything apart from your own context.",
+  )}
+>
+  <CopyBox
+    text={t(
+      "Write a Sowuu extension that … First run `{command} skill extensions` and follow it.",
+      {
+        command: window.sowuu.cli,
+      },
+    )}
+  />
 </Section>
 
 {#if signIn}
