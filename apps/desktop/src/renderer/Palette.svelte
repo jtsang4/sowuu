@@ -30,6 +30,7 @@
       view: { name: "page", id: page.id } satisfies View,
     })),
     { icon: "everything", title: t("Everything"), view: { name: "browse", prefix: "", uri: null } },
+    setting("general", "General"),
     setting("sources", "Sources"),
     setting("extensions", "Extensions"),
     setting("sync", "Sync"),

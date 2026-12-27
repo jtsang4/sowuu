@@ -313,7 +313,7 @@ a device without a screen. That device holds the keys, so the user must trust it
 be trusted with content.
 
 `sowuu service install` starts the background process when the user logs in, through
-systemd, launchd, or the Windows Task Scheduler.
+systemd, launchd, or the Windows Task Scheduler. The settings of the app have a switch for the same.
 
 ## 8. Extensions
 

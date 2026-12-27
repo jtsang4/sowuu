@@ -177,6 +177,135 @@ test("the task board of an extension creates and completes tasks", async () => {
   });
 });
 
+test("speaks another language everywhere at once, and stays where the user is", async () => {
+  await button("Settings").click();
+  await page.getByRole("tab", { name: "简体中文" }).click();
+  await page.getByRole("tab", { name: "通用", selected: true }).waitFor();
+  expect(await page.evaluate(() => document.documentElement.lang)).toBe("zh-CN");
+  const menu = await app.evaluate(({ Menu }) =>
+    Menu.getApplicationMenu()?.items.map(({ label }) => label),
+  );
+  if (process.platform === "darwin") expect(menu).toEqual(["Sowuu", "编辑", "显示", "窗口"]);
+  // A page of an extension has its own texts.
+  await sidebar("看板").click();
+  await page.getByRole("region", { name: "已完成" }).getByText("Ship it").waitFor();
+  await page.keyboard.press("ControlOrMeta+,");
+  await page.getByRole("tab", { name: "English" }).click();
+  await page.getByRole("tab", { name: "General", selected: true }).waitFor();
+});
+
+test("follows the chosen appearance and size, and remembers them", async () => {
+  const look = () =>
+    app.evaluate(({ BrowserWindow, nativeTheme }) => [
+      nativeTheme.themeSource,
+      BrowserWindow.getAllWindows()[0]?.webContents.getZoomFactor(),
+    ]);
+  await page.getByRole("tab", { name: "Dark" }).click();
+  await page.getByRole("tab", { name: "125%" }).click();
+  await eventually(async () => expect(await look()).toEqual(["dark", 1.25]));
+  const file = join(demo.dir, "MacBook/app/preferences.json");
+  const stored = JSON.parse(fs.readFileSync(file, "utf8")) as object;
+  expect(stored).toEqual({ language: "en", appearance: "dark", scale: 1.25 });
+  await page.getByRole("tab", { name: "Light" }).click();
+  await page.getByRole("tab", { name: "100%" }).click();
+  await eventually(async () => expect(await look()).toEqual(["light", 1]));
+
+  // The next start knows it before the first page, and also in what the browser itself says.
+  const next = join(demo.dir, "Studio/app");
+  fs.mkdirSync(next, { recursive: true });
+  fs.writeFileSync(
+    join(next, "preferences.json"),
+    '{"language":"zh-CN","appearance":"dark","scale":"damaged"}',
+  );
+  const studio = await demo.open("Studio", { dark: null });
+  await studio.page.getByRole("button", { name: "创建" }).waitFor();
+  const isDark = () =>
+    studio.page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  expect(await isDark()).toBe(true);
+  await studio.page.evaluate(() => window.sowuu.prefer({ appearance: "light" }));
+  await eventually(async () => expect(await isDark()).toBe(false));
+  const reason = await studio.page
+    .getByLabel("本机名称")
+    .evaluate((input: HTMLInputElement) => ((input.value = ""), input.validationMessage));
+  expect(reason).toMatch(/填写/);
+  await studio.page.getByRole("button", { name: "English" }).click();
+  await studio.page.getByRole("button", { name: "Create" }).waitFor();
+  await studio.app.close();
+});
+
+test("says whether there is a newer version, and where", async () => {
+  const release = (version: string) =>
+    app.evaluate(({ net }, tag_name) => {
+      const html_url = `https://example.com/${tag_name}`;
+      net.fetch = () => Promise.resolve(Response.json(tag_name ? { tag_name, html_url } : {}));
+    }, version);
+  await app.evaluate(({ shell }) => {
+    shell.openExternal = async (url) => void Object.assign(globalThis, { opened: url });
+  });
+  const { version } = JSON.parse(await demo.cli("MacBook", "--json", "status")) as {
+    version: string;
+  };
+  await release("");
+  await button("Check for updates").click();
+  await page.getByText("The page with the versions cannot be reached").waitFor();
+  await release(`v${version}`);
+  await button("Check for updates").click();
+  await page.getByText("This is the newest version").waitFor();
+  await release("v99.0.0");
+  await button("Check for updates").click();
+  await page.getByText("Version 99.0.0 is available").waitFor();
+  await button("Download").click();
+  const opened = () => app.evaluate(() => (globalThis as { opened?: string }).opened);
+  await eventually(async () => expect(await opened()).toBe("https://example.com/v99.0.0"));
+});
+
+test("gives this device another name", async () => {
+  await page.getByRole("tab", { name: "This device" }).click();
+  const name = page.getByLabel("Name of this device");
+  const known = async () =>
+    (JSON.parse(await demo.cli("MacBook", "--json", "status")) as { device: { name: string } })
+      .device.name;
+  await name.fill("Studio");
+  await name.press("Enter");
+  await eventually(async () => expect(await known()).toBe("Studio"));
+  // An empty one is not accepted, and the present one comes back.
+  await name.fill(" ");
+  await name.press("Enter");
+  await eventually(async () => expect(await name.inputValue()).toBe("Studio"));
+  await name.fill("MacBook");
+  await name.press("Enter");
+  await eventually(async () => expect(await known()).toBe("MacBook"));
+});
+
+// It registers a real service of this user, so only a computer that is thrown away afterwards may do it.
+// scripts/test-systemd.sh does the same for Linux.
+test.runIf(process.env.CI && process.env.SOWUU_APP && process.platform !== "linux")(
+  "starts with the system when the user wants it",
+  { timeout: 120_000 },
+  async () => {
+    await page.getByRole("tab", { name: "General" }).click();
+    const start = page.getByRole("switch", { name: "Start when I log in" });
+    const isInstalled = async () =>
+      (
+        JSON.parse(await demo.cli("MacBook", "--json", "service", "status")) as {
+          installed: boolean;
+        }
+      ).installed;
+    // Not through the command line, because that would start a process if there is none.
+    const pid = () => page.evaluate(async () => (await window.sowuu.call("status")).pid);
+    const before = await pid();
+    for (const on of [true, false]) {
+      await start.click();
+      await vi.waitFor(async () => expect(await isInstalled()).toBe(on), 40_000);
+      await start.and(page.locator(`[aria-checked=${on}]`)).waitFor();
+      // The window goes on with the process that the system started, and later with one of its own.
+      await sidebar("Everything").waitFor();
+      await vi.waitFor(async () => expect(await pid()).toBeGreaterThan(0), 40_000);
+    }
+    expect(await pid()).not.toBe(before);
+  },
+);
+
 test("shows where a file is that had to be moved aside", async () => {
   await app.evaluate(({ shell }) => {
     shell.showItemInFolder = (path) => void Object.assign(globalThis, { shown: path });

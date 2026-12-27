@@ -28,7 +28,7 @@ import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.t
 import { describeTypes, runMcp } from "./mcp.ts";
 import { serverCommand } from "./server.ts";
 import { describeSkill, readSkills } from "./skills.ts";
-import { checkServiceProgram, installService, uninstallService } from "./service.ts";
+import { checkServiceProgram, hasService, installService, uninstallService } from "./service.ts";
 
 const DEV_HELP = `
 In front of any other command, \`dev\` runs it in a space of its own, in which only the extension in
@@ -812,13 +812,15 @@ program
   .action(withClient(async (client) => client.disconnect()));
 
 interface ConfigFlags {
+  name?: string;
   exclude?: string;
   maxFileSize?: string;
   mode?: string;
 }
 program
   .command("config")
-  .description("Choose what this device keeps and sends")
+  .description("Name this device, and choose what it keeps and sends")
+  .option("--name <name>", "what people see as the name of this device")
   .option("--exclude <prefixes>", "comma-separated types to leave off this device")
   .option(
     "--max-file-size <bytes>",
@@ -837,9 +839,10 @@ program
       }
       if (flags.mode) policy.mirror = flags.mode === "mirror";
       const receiveOnly = flags.mode ? flags.mode !== "full" : undefined;
-      await client.configure({ policy, receiveOnly });
+      await client.configure({ policy, receiveOnly, name: flags.name });
       const status = await client.status();
       const result = {
+        name: status.device.name,
         policy: status.policy,
         receiveOnly: status.receiveOnly,
       };
@@ -901,6 +904,12 @@ setupOptions(service.command("install")).action(async (flags: SetupFlags) => {
   await stopDaemon(home);
   const message = await installService(home);
   print({ message }, () => message);
+});
+service.command("status").action(() => {
+  const installed = hasService(home);
+  print({ installed }, () =>
+    installed ? "Sowuu starts with the system" : "Sowuu does not start with the system",
+  );
 });
 service.command("uninstall").action(() => {
   const message = uninstallService(home);

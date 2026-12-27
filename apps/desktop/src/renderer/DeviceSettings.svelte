@@ -30,8 +30,24 @@
 
 {#if status.data}
   {const { root, device } = $derived(status.data)}
-  <Section title={device.name}>
+  <Section title={t("This device")}>
     <Rows>
+      <Row title={t("Name")} detail={t("Your other devices show it too")}>
+        <input
+          class="field max-w-56"
+          aria-label={t("Name of this device")}
+          value={device.name}
+          onkeydown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+          onchange={async (event) => {
+            const input = event.currentTarget;
+            const name = input.value.trim();
+            if (name) await configure.run({ name });
+            input.value = status.data?.device.name ?? name;
+          }}
+        />
+      </Row>
       <Row title={t("Context directory")}>
         {#snippet detail()}<span class="font-mono select-text">{root}</span>{/snippet}
         <Button onclick={() => void window.sowuu.openPath(root)}>{t("Show")}</Button>

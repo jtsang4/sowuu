@@ -165,6 +165,16 @@ export async function installService(home: string): Promise<string> {
   throw new Error(`Installed ${service.file} but the daemon did not answer within 15 seconds`);
 }
 
+/** Whether Sowuu starts with the system, for this home and not for another one of the same user. */
+export function hasService(home: string): boolean {
+  const { file, content } = describeService(home);
+  if (!fs.existsSync(file)) return false;
+  // The file of Windows is inside the home.
+  if (process.platform === "win32") return true;
+  const line = content.split("\n").find((text) => text.includes("SOWUU_HOME")) as string;
+  return fs.readFileSync(file, "utf8").includes(line);
+}
+
 export function uninstallService(home: string): string {
   return removeService(describeService(home));
 }

@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { appImage, createConfig, defaultHome, VERSION } from "@sowuu/core";
+import { appImage, createConfig, defaultHome, RELEASES, VERSION } from "@sowuu/core";
 import { sha256 } from "@sowuu/core/blobs";
 import type { CheckReport } from "@sowuu/core/extensions/check";
 import { createClient } from "@sowuu/core/ipc";
@@ -322,7 +322,7 @@ function findApp(): string {
   const found = places.find((path) => path && fs.existsSync(path));
   if (found) return found;
   throw new Error(
-    "This needs the desktop app: https://github.com/jtsang4/sowuu/releases/latest\n" +
+    `This needs the desktop app: ${RELEASES}\n` +
       "If it is installed in another place, set SOWUU_APP to its program.",
   );
 }

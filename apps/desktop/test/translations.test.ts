@@ -4,12 +4,15 @@ import { expect, test } from "vite-plus/test";
 import { NOTICES, notSaved, PROBLEMS, REASONS, TROUBLES } from "@sowuu/core/messages";
 import zh from "../src/renderer/zh.ts";
 
-const DIR = join(import.meta.dirname, "../src/renderer");
+const DIR = join(import.meta.dirname, "../src");
 
 test("every text in the window has a Chinese translation", () => {
   const used = new Set<string>();
-  for (const name of fs.readdirSync(DIR).filter((n) => /\.(svelte|ts)$/.test(n))) {
-    const source = fs.readFileSync(join(DIR, name), "utf8");
+  const files = ["renderer", "main"].flatMap((part) =>
+    fs.globSync(join(DIR, part, "*.{svelte,ts}")),
+  );
+  for (const file of files) {
+    const source = fs.readFileSync(file, "utf8");
     for (const [, text] of source.matchAll(/\bt\(\s*"((?:[^"\\]|\\.)*)"/g)) used.add(text!);
   }
   expect(used.size).toBeGreaterThan(100);

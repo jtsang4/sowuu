@@ -1,0 +1,111 @@
+<!-- How the app looks and runs on this device. -->
+<script lang="ts">
+  import { Button, Row, Rows, Section, Switch, t, Tabs } from "@sowuu/ui";
+  import type { Preferences } from "../bridge.ts";
+  import { app, live, Task } from "./core.svelte.ts";
+
+  const status = live("status");
+  const chosen = $derived(app.preferences);
+  const prefer = new Task((change: Partial<Preferences>) => window.sowuu.prefer(change));
+
+  /** `undefined` until it is known. */
+  let starts = $state<boolean | null | undefined>();
+  const ask = async () => (starts = await window.sowuu.startsWithSystem());
+  void ask().catch(() => (starts = null));
+  const start = new Task(async (on: boolean) => {
+    // At once, because the system takes a moment.
+    starts = on;
+    await window.sowuu.setStartsWithSystem(on).finally(ask);
+  });
+
+  let newest = $state.raw<{ version: string; url: string } | null>(null);
+  const check = new Task(async () => (newest = await window.sowuu.newestVersion()));
+  const version = $derived(status.data?.version);
+  const isNewest = $derived(newest?.version === version);
+</script>
+
+<Section title={t("Interface")}>
+  <Rows>
+    <Row title={t("Language")}>
+      <Tabs
+        value={chosen.language}
+        onchange={(language) => prefer.run({ language })}
+        items={[
+          ["system", t("System")],
+          ["en", "English"],
+          ["zh-CN", "简体中文"],
+        ]}
+      />
+    </Row>
+    <Row title={t("Appearance")}>
+      <Tabs
+        value={chosen.appearance}
+        onchange={(appearance) => prefer.run({ appearance })}
+        items={[
+          ["system", t("System")],
+          ["light", t("Light")],
+          ["dark", t("Dark")],
+        ]}
+      />
+    </Row>
+    <Row title={t("Size")}>
+      <Tabs
+        value={String(chosen.scale)}
+        onchange={(scale) => prefer.run({ scale: Number(scale) })}
+        items={[
+          ["0.9", "90%"],
+          ["1", "100%"],
+          ["1.1", "110%"],
+          ["1.25", "125%"],
+        ]}
+      />
+    </Row>
+  </Rows>
+</Section>
+<Section title={t("In the background")}>
+  <Rows>
+    <Row
+      title={t("Start when I log in")}
+      detail={
+        starts === null
+          ? t("Only an installed app can start with the system")
+          : t("Collects and syncs after a restart, even if this window stays closed")
+      }
+    >
+      {#if starts !== null}
+        <Switch checked={starts ?? false} label={t("Start when I log in")} onchange={start.run} />
+      {/if}
+    </Row>
+  </Rows>
+</Section>
+<Section title={t("About")}>
+  <Rows>
+    <Row
+      title="Sowuu {version ?? ''}"
+      detail={
+        newest === null
+          ? undefined
+          : isNewest
+            ? t("This is the newest version")
+            : t("Version {version} is available", { version: newest.version })
+      }
+    >
+      {#if newest && !isNewest}
+        {const { url } = $derived(newest)}
+        <Button kind="primary" onclick={() => void window.sowuu.openLink(url)}>
+          {t("Download")}
+        </Button>
+      {:else}
+        <Button disabled={check.busy} onclick={check.run}>
+          {check.busy ? t("Checking…") : t("Check for updates")}
+        </Button>
+      {/if}
+    </Row>
+    <Row
+      title={t("Log")}
+      detail={t("What Sowuu does in the background, for when something goes wrong")}
+    >
+      <Button onclick={() => void window.sowuu.showLog()}>{t("Show")}</Button>
+    </Row>
+  </Rows>
+</Section>

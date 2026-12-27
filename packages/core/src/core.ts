@@ -693,9 +693,18 @@ export class Core {
 
   // This device
 
-  configure({ policy, receiveOnly }: { policy?: DiskPolicy; receiveOnly?: boolean }): void {
+  configure(change: { policy?: DiskPolicy; receiveOnly?: boolean; name?: string }): void {
+    const { policy, receiveOnly } = change;
+    const { device } = this.store;
+    if (change.name !== undefined) {
+      const name = change.name.trim();
+      if (!name) throw new Error("A device needs a name");
+      // Only for people. Its ID, and the slug in addresses, stay as they are.
+      device.name = name;
+    }
     this.#config = {
       ...this.#config,
+      device,
       ...(policy && { policy }),
       ...(receiveOnly !== undefined && { receiveOnly }),
     };
@@ -805,8 +814,10 @@ export class Core {
     const devices = await this.#runner(space).space.devices();
     const reports = this.#others().set(this.store.device.id, this.#report());
     return devices.map((device) => {
-      const { platform = null, version = null, left = false } = reports.get(device.id) ?? {};
-      return { ...device, platform, version, left };
+      const report = reports.get(device.id);
+      const { platform = null, version = null, left = false } = report ?? {};
+      // The server only knows the name that the device had when it joined.
+      return { ...device, name: report?.name ?? device.name, platform, version, left };
     });
   }
 

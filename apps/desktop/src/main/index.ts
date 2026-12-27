@@ -4,21 +4,23 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { readConfig } from "@sowuu/core/config";
 import { call, isRemoteMethod } from "@sowuu/core/ipc";
+import { RELEASES } from "@sowuu/core/version";
 import {
   app,
   BrowserWindow,
   clipboard,
   dialog,
   ipcMain,
-  Menu,
   nativeTheme,
   net,
   protocol,
   screen,
   shell,
 } from "electron";
-import type { AppEvent, SetUpRequest } from "../bridge.ts";
+import type { AppEvent, Preferences, SetUpRequest } from "../bridge.ts";
 import { COMMAND, CoreConnection, home } from "./core.ts";
+import { showMenu } from "./menu.ts";
+import { locale, nextScale, preferences, setPreferences } from "./preferences.ts";
 
 /** Serves attachments of resources, so that images show without giving the window file access. */
 const FILES = "sowuu-file";
@@ -50,13 +52,46 @@ interface Shot {
   dark: boolean;
 }
 const shot = process.env.SOWUU_SHOT ? (JSON.parse(process.env.SOWUU_SHOT) as Shot) : null;
-if (shot) nativeTheme.themeSource = shot.dark ? "dark" : "light";
-
 let window: BrowserWindow | null = null;
 const send = (event: AppEvent) => window?.webContents.send("event", event);
 const core = new CoreConnection(send, (state) => send({ type: "state", state }));
 
+/** The middle of the bar at the top, where macOS puts its buttons. */
+const buttonsAt = (scale: number) => ({ x: 16, y: Math.round(26 * scale - 8) });
+
+/** Applies what the user chose about the look. */
+function applyPreferences(): void {
+  const { appearance, scale } = preferences();
+  nativeTheme.themeSource = shot ? (shot.dark ? "dark" : "light") : appearance;
+  showMenu({
+    settings: () => {
+      const show = () => send({ type: "settings" });
+      if (window) return show();
+      createWindow();
+      window!.webContents.once("did-finish-load", show);
+    },
+    scale: (step) => prefer({ scale: nextScale(step) }),
+  });
+  if (!window) return;
+  window.setBackgroundColor(background());
+  window.webContents.setZoomFactor(scale);
+  if (process.platform === "darwin") window.setWindowButtonPosition(buttonsAt(scale));
+}
+
+function prefer(change: Partial<Preferences>): void {
+  const before = locale();
+  setPreferences(change);
+  applyPreferences();
+  // Pages of extensions, too, read the language only when they are loaded.
+  if (locale() !== before) window?.webContents.reload();
+  else send({ type: "preferences", preferences: preferences() });
+}
+
+/** Until the page is there. The same as `--frame`. */
+const background = () => (nativeTheme.shouldUseDarkColors ? "#08090c" : "#eef0f4");
+
 function createWindow(): void {
+  const { scale } = preferences();
   window = new BrowserWindow({
     width: 1240,
     height: 800,
@@ -64,13 +99,13 @@ function createWindow(): void {
     minWidth: shot ? 300 : 760,
     minHeight: shot ? 200 : 480,
     show: false,
-    // Until the page is there. The same as `--frame`.
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#08090c" : "#eef0f4",
+    backgroundColor: background(),
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
-    trafficLightPosition: { x: 16, y: 18 },
+    trafficLightPosition: buttonsAt(scale),
     webPreferences: {
       preload: join(import.meta.dirname, "../preload/index.cjs"),
       sandbox: true,
+      zoomFactor: scale,
       additionalArguments: [`--sowuu-cli=${COMMAND}`],
       backgroundThrottling: !shot,
     },
@@ -86,6 +121,14 @@ function createWindow(): void {
   webContents.setWindowOpenHandler(({ url }) => {
     openLink(url);
     return { action: "deny" };
+  });
+  // macOS has a menu for it.
+  webContents.on("before-input-event", (event, { type, control, alt, key }) => {
+    const step = ({ "=": 1, "+": 1, "-": -1, "0": 0 } as const)[key];
+    if (process.platform === "darwin" || type !== "keyDown" || !control || alt) return;
+    if (step === undefined) return;
+    event.preventDefault();
+    prefer({ scale: nextScale(step) });
   });
   const dev = process.env.ELECTRON_RENDERER_URL;
   if (dev) void window.loadURL(dev);
@@ -164,6 +207,22 @@ handle("call", (method: string, params: unknown) => {
   if (!isRemoteMethod(method)) throw new Error(`Unknown method: ${method}`);
   return call(home, method, params);
 });
+ipcMain.on("look", (event) => {
+  event.returnValue = { preferences: preferences(), locale: locale() };
+});
+handle("prefer", prefer);
+handle("startsWithSystem", () => core.startsWithSystem());
+handle("setStartsWithSystem", (on: boolean) => core.setStartsWithSystem(on));
+handle("newestVersion", async () => {
+  try {
+    const answer = await net.fetch(RELEASES.replace("github.com/", "api.github.com/repos/"));
+    const release = (await answer.json()) as { tag_name: string; html_url: string };
+    return { version: release.tag_name.replace(/^v/, ""), url: release.html_url };
+  } catch (error) {
+    throw new Error("The page with the versions cannot be reached", { cause: error });
+  }
+});
+handle("showLog", () => shell.showItemInFolder(join(home, "logs", "daemon.log")));
 handle("state", () => core.state);
 handle("target", () => shot?.target ?? process.env.SOWUU_SHOW ?? null);
 handle("setUp", (request: SetUpRequest) => core.setUp(request));
@@ -196,16 +255,7 @@ if (app.requestSingleInstanceLock()) {
       const path = root && contextPath(join(root, url.host, decodeURIComponent(url.pathname)));
       return path ? net.fetch(pathToFileURL(path).href) : new Response(null, { status: 404 });
     });
-    if (process.platform === "darwin") {
-      Menu.setApplicationMenu(
-        Menu.buildFromTemplate([
-          { role: "appMenu" },
-          { role: "editMenu" },
-          { role: "viewMenu" },
-          { role: "windowMenu" },
-        ]),
-      );
-    } else Menu.setApplicationMenu(null);
+    applyPreferences();
     createWindow();
     if (shot && window) void takeShot(shot, window);
     void core.start();

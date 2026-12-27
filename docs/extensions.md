@@ -834,6 +834,10 @@ The app speaks English and Chinese. The English text is the key. Put the Chinese
 
 A text without a translation appears in English.
 
+The user can choose another language than that of the system. `@sowuu/ui` exports the one in effect as `locale`, for
+example for `Intl.DateTimeFormat`. Without that package, read `document.documentElement.lang`, not
+`navigator.language`. When the user changes it, the app loads your pages again.
+
 ## Permissions
 
 **An extension runs with all rights of the user.** The collector does so on the devices that the user chose,

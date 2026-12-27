@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Labeled, Logo, Problem, t, Tabs } from "@sowuu/ui";
+  import { Button, Labeled, locale, Logo, Problem, t, Tabs } from "@sowuu/ui";
   import { untrack } from "svelte";
   import type { AppState } from "../bridge.ts";
   import { Task } from "./core.svelte.ts";
@@ -13,6 +13,9 @@
     () => window.sowuu.setUp({ root, name, ...(mode === "join" && { invite: invite.trim() }) }),
     { inForm: true },
   );
+  const other = locale.startsWith("zh")
+    ? ({ id: "en", name: "English" } as const)
+    : ({ id: "zh-CN", name: "简体中文" } as const);
   const choose = async () => {
     root = (await window.sowuu.chooseDirectory()) ?? root;
     setUp.error = null;
@@ -34,7 +37,15 @@
       {t("Agents change. Your context stays.")}
     </h1>
   </div>
-  <div class="drag flex flex-1 items-center justify-center overflow-y-auto bg-paper p-10">
+  <div class="drag relative flex flex-1 items-center justify-center overflow-y-auto bg-paper p-10">
+    <Button
+      kind="ghost"
+      class="absolute top-3 right-3"
+      lang={other.id}
+      onclick={() => void window.sowuu.prefer({ language: other.id })}
+    >
+      {other.name}
+    </Button>
     <form
       class="no-drag enter w-full max-w-sm [animation-delay:120ms]"
       oninput={() => (setUp.error = null)}

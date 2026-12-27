@@ -121,7 +121,7 @@
     <IconButton
       label={t("Settings")}
       class={view.name === "settings" ? "bg-select text-ink" : undefined}
-      onclick={() => navigation.go({ name: "settings", section: "sources" })}
+      onclick={() => navigation.go({ name: "settings", section: "general" })}
     >
       <Settings2 size={15} strokeWidth={1.6} />
     </IconButton>

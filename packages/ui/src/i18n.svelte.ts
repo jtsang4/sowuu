@@ -1,4 +1,7 @@
-const chinese = navigator.language.toLowerCase().startsWith("zh");
+/** What the user chose, or the language of the system. It stays the same while the page is there. */
+export const locale: string =
+  globalThis.document?.documentElement.lang || globalThis.navigator.language;
+const chinese = locale.toLowerCase().startsWith("zh");
 let dictionary = $state.raw<Record<string, string>>(
   chinese
     ? {
@@ -31,7 +34,6 @@ export function t(text: string, values: Record<string, string | number> = {}): s
   return template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
 }
 
-const locale = navigator.language;
 const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, options);
 const day = format({ month: "short", day: "numeric" });
 const dayOfYear = format({ year: "numeric", month: "short", day: "numeric" });

@@ -1,7 +1,7 @@
 <!-- One core for each day of the past year. Its area shows how much that day left
   behind, and its colour what most of it was. -->
 <script lang="ts">
-  import { count, kindColor, longDay, t } from "@sowuu/ui";
+  import { count, kindColor, locale, longDay, t } from "@sowuu/ui";
 
   interface Props {
     days: { day: string; type: string; count: number }[];
@@ -18,7 +18,7 @@
   const WIDTH = WEEKS * CELL;
   const HEIGHT = TOP + 7 * CELL;
 
-  const month = new Intl.DateTimeFormat(navigator.language, { month: "short" });
+  const month = new Intl.DateTimeFormat(locale, { month: "short" });
   const weeks = $derived.by(() => {
     const kinds = Object.groupBy(days, ({ day }) => day);
     const today = new Date();

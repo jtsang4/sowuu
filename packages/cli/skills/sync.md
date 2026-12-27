@@ -19,7 +19,8 @@ The background process starts by itself with the first command, and syncs from t
 run through `npx` or `bunx`. In a container, let `sowuu daemon run` be the main process.
 
 Keys, settings, and history are in `~/.sowuu`. `SOWUU_HOME` names another place, for example for a second,
-independent Sowuu on the same computer.
+independent Sowuu on the same computer. `sowuu config --name <name>` changes the name that people see for
+this device.
 
 Subscribe only to what the user wants to have. The context directory must not be inside iCloud, Dropbox, or
 another synced directory.

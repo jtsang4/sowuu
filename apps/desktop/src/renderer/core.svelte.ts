@@ -1,7 +1,8 @@
 import type { Client } from "@sowuu/core/ipc";
 import { CANNOT_ACT } from "@sowuu/core/messages";
 import { t } from "@sowuu/ui";
-import type { AppEvent, AppState } from "../bridge.ts";
+import type { AppEvent, AppState, Preferences } from "../bridge.ts";
+import { navigation } from "./navigation.svelte.ts";
 import { toast } from "./toasts.svelte.ts";
 
 type Result<M extends keyof Client> = Awaited<ReturnType<Client[M]>>;
@@ -131,6 +132,7 @@ const refreshWhere = (test: (method: string) => boolean) => {
 
 class App {
   state = $state.raw<AppState>({ phase: "starting" });
+  preferences = $state.raw<Preferences>(window.sowuu.preferences);
 
   /** Starts to listen. Returns a function that stops it. */
   follow(): () => void {
@@ -141,6 +143,10 @@ class App {
         refreshWhere((method) => CONTENT.has(method));
       } else if (event.type === "status") {
         refreshWhere((method) => !CONTENT.has(method));
+      } else if (event.type === "preferences") {
+        this.preferences = event.preferences;
+      } else if (event.type === "settings") {
+        navigation.go({ name: "settings", section: "general" });
       } else {
         this.state = event.state;
         if (event.state.phase === "ready") refreshWhere(() => true);

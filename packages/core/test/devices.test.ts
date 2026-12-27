@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, onTestFinished, test } from "vite-plus/test";
+import { readConfig } from "../src/config.ts";
 import { call, serve, socketPath, subscribe } from "../src/ipc.ts";
 import { eventually, files, openStore, startCore, startServer, tempDir } from "./helpers.ts";
 
@@ -58,6 +59,17 @@ test("devices with the same name stay apart, and a receiving one claims nothing"
   await eventually(() => {
     expect(one.read({ uri })?.meta.assignee).toBe(`codex@${two.store.device.slug}`);
   });
+
+  // Another name tells them apart. What is in addresses stays.
+  const { slug } = two.store.device;
+  two.configure({ name: " Studio " });
+  expect(() => two.configure({ name: " " })).toThrow("needs a name");
+  await eventually(async () => {
+    expect(one.status().devices.map(({ name }) => name)).toEqual(["MacBook", "Studio"]);
+    expect((await one.devices()).map(({ name }) => name).sort()).toEqual(["MacBook", "Studio"]);
+  });
+  expect(two.store.device.slug).toBe(slug);
+  expect(readConfig(two.home)?.device).toMatchObject({ name: "Studio", slug });
 });
 
 test("the core starts and saves other files while one is still being written", async () => {

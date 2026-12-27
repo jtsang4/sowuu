@@ -14,6 +14,9 @@ const CLI = app.isPackaged
   ? join(process.resourcesPath, "core", "main.mjs")
   : join(app.getAppPath(), "../../packages/cli/dist/main.mjs");
 
+/** Not while Sowuu is developed, and not in the trial space of an extension. */
+const INSTALLED = app.isPackaged && process.env.SOWUU_DEV !== "1";
+
 export const home = defaultHome();
 const image = appImage();
 
@@ -52,6 +55,8 @@ export class CoreConnection {
   readonly #onEvent: (event: CoreEvent) => void;
   readonly #onState: (state: AppState) => void;
   #env: Promise<NodeJS.ProcessEnv> | undefined;
+  /** The system starts or stops the background process meanwhile, so the app must not do it too. */
+  #handover: Promise<unknown> | null = null;
 
   constructor(onEvent: (event: CoreEvent) => void, onState: (state: AppState) => void) {
     this.#onEvent = onEvent;
@@ -77,8 +82,11 @@ export class CoreConnection {
       linkCommand();
       const { version } = await this.#status();
       // The command that started the trial space of an extension also decides about its version.
-      const isMine = app.isPackaged && process.env.SOWUU_DEV !== "1";
-      if (isMine && version !== app.getVersion()) await this.#cli(["daemon", "restart"]);
+      if (INSTALLED && version !== app.getVersion()) {
+        // The program may have another path now. That of an AppImage contains the version.
+        const command = (await this.startsWithSystem()) ? "service install" : "daemon restart";
+        await this.#cli(command.split(" "));
+      }
       this.#set({ phase: "ready" });
       void this.#follow();
     } catch (error) {
@@ -100,7 +108,25 @@ export class CoreConnection {
     await subscribe(home, this.#onEvent);
     // The process ended: an update from the command line, a crash, or the user stopped it.
     await new Promise((resolve) => setTimeout(resolve, 500));
+    await this.#handover?.catch(() => {});
     await this.start();
+  }
+
+  /** Whether the background process starts when the user logs in. */
+  async startsWithSystem(): Promise<boolean | null> {
+    if (!INSTALLED) return null;
+    const answer = await this.#cli(["--json", "service", "status"]);
+    return (JSON.parse(answer) as { installed: boolean }).installed;
+  }
+
+  async setStartsWithSystem(on: boolean): Promise<void> {
+    if (!INSTALLED) throw new Error("This copy of Sowuu is not installed");
+    this.#handover = this.#cli(["service", on ? "install" : "uninstall"]);
+    try {
+      await this.#handover;
+    } finally {
+      this.#handover = null;
+    }
   }
 
   async setUp({ root, name, invite }: SetUpRequest): Promise<void> {
@@ -110,14 +136,14 @@ export class CoreConnection {
     await this.start();
   }
 
-  async #cli(args: string[], input = ""): Promise<void> {
+  async #cli(args: string[], input = ""): Promise<string> {
     this.#env ??= loginShellEnv();
     const env = { ...(await this.#env), SOWUU_HOME: home, ELECTRON_RUN_AS_NODE: "1" };
-    await new Promise<void>((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const options = { env, timeout: 120_000 };
-      const child = execFile(...commandLine(args), options, (error, _, stderr) => {
+      const child = execFile(...commandLine(args), options, (error, stdout, stderr) => {
         if (error) reject(new Error(stderr.trim() || error.message));
-        else resolve();
+        else resolve(stdout);
       });
       // It fails when the program ends without reading it. The exit code tells more than that.
       child.stdin?.on("error", () => {}).end(input);

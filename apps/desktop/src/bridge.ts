@@ -1,10 +1,30 @@
 import type { Client, CoreEvent } from "@sowuu/core/ipc";
 
+/** How the app looks on this device. */
+export interface Preferences {
+  language: "system" | "en" | "zh-CN";
+  appearance: "system" | "light" | "dark";
+  /** Of the whole window. 1 is the normal size. */
+  scale: number;
+}
+
 /** What the window can ask of the app. Everything else goes through the core's own methods. */
 export interface Bridge {
   platform: NodeJS.Platform;
   /** The command line program that comes with the app. */
   cli: string;
+  /** When the page was loaded. An event tells about changes. */
+  preferences: Preferences;
+  /** The language in effect, such as `zh-CN`. The page is loaded again when it changes. */
+  locale: string;
+  prefer(change: Partial<Preferences>): Promise<void>;
+  /** `null`: this copy of the app cannot start with the system, because it is not installed. */
+  startsWithSystem(): Promise<boolean | null>;
+  setStartsWithSystem(on: boolean): Promise<void>;
+  /** The newest version that people can download. */
+  newestVersion(): Promise<{ version: string; url: string }>;
+  /** Shows the file in which the background process writes what it does. */
+  showLog(): Promise<void>;
   call<M extends keyof Client>(
     method: M,
     ...params: Parameters<Client[M]>
@@ -21,7 +41,12 @@ export interface Bridge {
   copy(text: string): Promise<void>;
 }
 
-export type AppEvent = CoreEvent | { type: "state"; state: AppState };
+export type AppEvent =
+  | CoreEvent
+  | { type: "state"; state: AppState }
+  | { type: "preferences"; preferences: Preferences }
+  /** From the menu of the system. */
+  | { type: "settings" };
 
 export type AppState =
   | { phase: "new"; defaultRoot: string; defaultName: string }

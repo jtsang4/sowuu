@@ -76,7 +76,8 @@ export class Demo {
   /** Opens the real app as this device. `SOWUU_APP` tests a packaged one. */
   async open(
     device: string,
-    options: { language?: string; dark?: boolean } = {},
+    /** `null`: as the app itself decides. */
+    options: { language?: string; dark?: boolean | null } = {},
   ): Promise<{ app: ElectronApplication; page: Page }> {
     const packaged = process.env.SOWUU_APP;
     const app = await _electron.launch({
@@ -88,7 +89,7 @@ export class Demo {
         ...(process.env.CI && process.platform === "linux" ? ["--no-sandbox"] : []),
       ],
       env: this.#env(device),
-      colorScheme: options.dark ? "dark" : "light",
+      colorScheme: options.dark === null ? null : options.dark ? "dark" : "light",
     });
     // On Windows the background process inherits the output of the app. Playwright waits for that to
     // end, and the background process outlives the app on purpose.

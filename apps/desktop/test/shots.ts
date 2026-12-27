@@ -167,8 +167,7 @@ try {
     .fill(zh ? "设备" : "device");
   await shot("10-search");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
-  await shot("11-sources");
-  for (const [i, name] of ["sources", "extensions", "sync", "device"].entries()) {
+  for (const [i, name] of ["general", "sources", "extensions", "sync", "device"].entries()) {
     await page.getByRole("tab").nth(i).click();
     await shot(`12-${name}`);
   }
@@ -176,7 +175,7 @@ try {
   // The other device has a login that this one lacks, and then loses it.
   const mail = writeMail(demo.dir, zh);
   await cli("ext", "add", mail.source, "--yes");
-  await page.getByRole("tab").nth(0).click();
+  await page.getByRole("tab").nth(1).click();
   await page
     .getByRole("button", { name: zh ? "添加" : "Add", exact: true })
     .last()
@@ -212,14 +211,14 @@ try {
   await page.getByRole("dialog").locator("button[type=submit]").click();
   await page.waitForTimeout(3000);
   await shot("15-handover");
-  await page.getByRole("tab").nth(1).click();
+  await page.getByRole("tab").nth(2).click();
   await shot("15-extensions");
   await page.getByPlaceholder("@me/sowuu-crm").fill(mail.source);
   await page.locator("form button[type=submit]").first().click();
   await page.getByRole("dialog").waitFor();
   await shot("15-install");
   await page.keyboard.press("Escape");
-  await page.getByRole("tab").nth(2).click();
+  await page.getByRole("tab").nth(3).click();
   await shot("15-devices");
   await sidebar
     .getByRole("button", { name: zh ? "概览" : "Overview" })
@@ -227,7 +226,7 @@ try {
     .click();
   await shot("15-home-needs");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
-  await page.getByRole("tab").nth(2).click();
+  await page.getByRole("tab").nth(3).click();
   await page.getByRole("button", { name: zh ? "添加设备" : "Add a device" }).click();
   await shot("13-invite");
 } finally {

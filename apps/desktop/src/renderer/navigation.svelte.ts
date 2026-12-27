@@ -1,4 +1,4 @@
-export type SettingsSection = "sources" | "extensions" | "sync" | "device";
+export type SettingsSection = "general" | "sources" | "extensions" | "sync" | "device";
 
 /** Where the user is. Only `browse` has a list beside the page. */
 export type View =
@@ -13,8 +13,15 @@ export type View =
   | { name: "page"; id: string }
   | { name: "settings"; section: SettingsSection };
 
+/** Another language loads the page again. That must not lead the user away. */
+const PLACE = "place";
+const lastPlace = (): View => {
+  const place = sessionStorage.getItem(PLACE);
+  return place ? (JSON.parse(place) as View) : { name: "home" };
+};
+
 class Navigation {
-  #stack = $state.raw<View[]>([{ name: "home" }]);
+  #stack = $state.raw<View[]>([lastPlace()]);
   #at = $state(0);
 
   #arrival: string | null = null;
@@ -28,10 +35,16 @@ class Navigation {
     const kept = this.#stack.slice(0, this.#at + 1).slice(-50);
     this.#stack = [...kept, view];
     this.#at = kept.length;
+    this.#remember();
   }
 
   move(by: number): void {
     this.#at = Math.min(this.#stack.length - 1, Math.max(0, this.#at + by));
+    this.#remember();
+  }
+
+  #remember(): void {
+    sessionStorage.setItem(PLACE, JSON.stringify(this.#stack[this.#at]));
   }
 
   /** Back from a resource to the list it is in. */
