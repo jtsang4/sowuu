@@ -11,7 +11,8 @@
   /** `undefined` until it is known. */
   let starts = $state<boolean | null | undefined>();
   const ask = async () => (starts = await window.sowuu.startsWithSystem());
-  void ask().catch(() => (starts = null));
+  const look = new Task(ask, { inForm: true });
+  void look.run();
   const start = new Task(async (on: boolean) => {
     // At once, because the system takes a moment.
     starts = on;
@@ -66,13 +67,14 @@
   <Rows>
     <Row
       title={t("Start when I log in")}
+      error={look.error}
       detail={
         starts === null
           ? t("Only an installed app can start with the system")
           : t("Collects and syncs after a restart, even if this window stays closed")
       }
     >
-      {#if starts !== null}
+      {#if starts !== null && !look.error}
         <Switch checked={starts ?? false} label={t("Start when I log in")} onchange={start.run} />
       {/if}
     </Row>

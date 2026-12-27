@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { isRunning, isTemporary, logFile, selfCommand } from "./launch.ts";
 
 /** Registers the background process with the system, for this user, so that it survives a restart. */
@@ -13,6 +13,9 @@ interface Service {
 }
 
 const LABEL = "com.skemind.sowuu.daemon";
+/** Git for Windows brings programs with the same names, which can come first in `PATH`. */
+const ofWindows = (program: string) =>
+  win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", program);
 const xml = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
@@ -80,7 +83,7 @@ ${Object.entries(env)
     };
   }
   if (platform === "win32") {
-    const identity = execFileSync("whoami.exe", ["/user", "/fo", "csv", "/nh"], {
+    const identity = execFileSync(ofWindows("whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
       encoding: "utf8",
     });
     const sid = identity.match(/S-1-[0-9-]+/)?.[0];
@@ -119,12 +122,12 @@ export function windowsTask(home: string, sid: string): Service {
 </Task>
 `,
     enable: [
-      ["schtasks.exe", ["/Create", "/TN", name, "/XML", file, "/F"]],
-      ["schtasks.exe", ["/Run", "/TN", name]],
+      [ofWindows("schtasks.exe"), ["/Create", "/TN", name, "/XML", file, "/F"]],
+      [ofWindows("schtasks.exe"), ["/Run", "/TN", name]],
     ],
     disable: [
-      ["schtasks.exe", ["/End", "/TN", name]],
-      ["schtasks.exe", ["/Delete", "/TN", name, "/F"]],
+      [ofWindows("schtasks.exe"), ["/End", "/TN", name]],
+      [ofWindows("schtasks.exe"), ["/Delete", "/TN", name, "/F"]],
     ],
   };
 }
