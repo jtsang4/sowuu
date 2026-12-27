@@ -4,8 +4,11 @@ import { join } from "node:path";
 import { Arch } from "electron-builder";
 import type { Configuration } from "electron-builder";
 
-/** Without a certificate the app gets a local signature, which macOS needs to run it at all. */
-const signed = Boolean(process.env.CSC_LINK);
+/**
+ * `CSC_LINK` is a certificate file, `CSC_NAME` one in the keychain. Without them the app gets a local
+ * signature, which macOS needs to run it at all.
+ */
+const signed = Boolean(process.env.CSC_LINK || process.env.CSC_NAME);
 
 export default {
   appId: "com.skemind.sowuu",

@@ -39,3 +39,9 @@ node apps/desktop/test/shots.ts <directory> [en|zh-CN] [dark]   # pictures of ev
 Every text goes through `t()` and has a Chinese translation in `zh.ts`; a test checks that.
 
 Do not commit host names, credentials or paths from a developer's machine.
+
+## Notes about one computer
+
+`AGENTS.local.md` at the root, to which `CLAUDE.local.md` links, holds what is true only for one
+computer, such as how to sign there. Git ignores both. Read it when it exists, and write such facts
+there, never in tracked files.
