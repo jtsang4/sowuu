@@ -16,13 +16,25 @@ Early development. [docs/design.md](docs/design.md) describes the design and cur
 
 ## Install
 
-There is no release yet. Until then, build it yourself with Node.js 24.15 or newer and pnpm 10:
+**The app** for macOS, Windows and Linux is on the
+[releases page](https://github.com/jtsang4/sowuu/releases/latest), for Intel/AMD (`x64`, `amd64`,
+`x86_64`) and ARM (`arm64`). Windows shows a warning, because the installer is not signed.
+
+**Only the command line program**, for example on a server, needs Node.js 24.15 or newer. Use the
+package manager you like:
 
 ```sh
-pnpm install && pnpm build
-pnpm --filter @sowuu/desktop run package    # the app for this computer, in apps/desktop/release
-npm link ./packages/cli                     # or only the command line program
+npm install -g sowuu
+pnpm add -g sowuu
+bun add -g sowuu
 ```
+
+To try it without installing, put `bunx`, `npx` or `pnpm dlx` in front of each command, as in
+`bunx sowuu init`. `bunx --bun sowuu` needs no Node.js. Install it before you use
+`sowuu service install`, because these caches are emptied later.
+
+After an update, run `sowuu service install` again if you use it, or `sowuu daemon stop`. The next
+command then starts the new version.
 
 The app contains the `sowuu` command and needs no Node.js:
 

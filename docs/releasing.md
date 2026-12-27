@@ -1,8 +1,8 @@
 # Releasing
 
-A tag starts a release. GitHub builds the app for macOS, Windows and Linux, each for Intel/AMD (x64)
-and ARM (arm64), tests the builds, and puts the files into a **draft** release. Nothing is public
-until you publish the draft.
+A tag publishes a release, and nobody has to click anything. GitHub builds the app for macOS, Windows
+and Linux, each for Intel/AMD (x64) and ARM (arm64), and tests the builds. Then it publishes the npm
+package, and last the release on GitHub.
 
 ## Make a release
 
@@ -16,22 +16,15 @@ until you publish the draft.
    git push origin v0.1.0
    ```
 
-3. Wait for the workflow **Release** on the Actions page.
-4. Look at the job **apple-silicon**, which tests the app for Macs with Apple silicon. The draft does not
-   wait for it. GitHub has too few of these Macs and cancels the job when it gets none. Then use
-   **Re-run failed jobs**, or test the file from the draft on such a Mac, as shown
-   [below](#build-and-test-on-your-own-computer).
-5. Open the draft on the Releases page. Install one file and try it. Edit the notes.
-6. Click **Publish release**.
-   After the first release, replace the text about building it yourself in `README.md` with a link.
-7. If publishing to npm is on, open **Staged Packages** in your account on npmjs.com and approve the
-   new version. npm asks for your second factor.
+If a build or a test fails, nothing becomes public. If the reason is outside the code, use **Re-run
+failed jobs**, which skips what is already public. If the code is wrong, fix it and use a new version.
+
+The job **apple-silicon** tests the app for Macs with Apple silicon. GitHub has too few of these Macs and
+cancels the job when it gets none. The release goes on without this test and shows a warning. Then test
+the file on such a Mac, as shown [below](#build-and-test-on-your-own-computer), or re-run the job.
 
 A version with a hyphen, such as `v0.2.0-beta.1`, becomes a pre-release on GitHub and gets the tag
 `next` on npm.
-
-If a job fails for a reason outside the code, use **Re-run failed jobs**. If the code is wrong, delete
-the draft and the tag, fix the code, and use a new version.
 
 To check a download, put `SHA256SUMS.txt` next to it and run
 `shasum -a 256 --check --ignore-missing SHA256SUMS.txt`.
@@ -76,8 +69,8 @@ installed a version.
 
 ## Set up npm
 
-The workflow holds no npm token. npm trusts this repository instead ("trusted publishing"). The
-workflow can only hand over a package. A person approves it.
+The workflow holds no npm token. npm trusts the file `release.yml` of this repository instead ("trusted
+publishing"). So whoever can push a tag here can publish the package.
 
 npm can trust a repository only for a package that exists. So do this once by hand:
 
@@ -95,12 +88,12 @@ npm can trust a repository only for a package that exists. So do this once by ha
 
 3. On npmjs.com, open the package, then **Settings → Trusted Publisher → GitHub Actions**. Enter the
    owner and the name of this repository, and `release.yml` as the workflow. Leave the environment
-   empty. `npm stage publish` is the only action it needs.
+   empty and allow `npm publish`.
 4. In the same settings, choose to require two-factor authentication and to disallow tokens.
 5. In the repository, open **Settings → Secrets and variables → Actions → Variables** and add
    `NPM_PUBLISH` with the value `true`.
 
-From the next tag on, the workflow hands the package to npm. Do not turn on `NPM_PUBLISH` before you
+From the next tag on, the workflow publishes the package. Do not turn on `NPM_PUBLISH` before you
 have pushed the tag of the first version, or npm refuses that version because it exists.
 
 ## Build and test on your own computer
