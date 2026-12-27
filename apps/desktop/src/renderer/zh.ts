@@ -1,6 +1,7 @@
 export default {
   Subscribed: "已订阅",
   "Turned on": "已启用",
+  Disconnected: "已断开",
   "Pull here as well": "本机也拉一份",
   "{device} already pulls this": "{device} 已经在拉取它了",
   "This device cannot pull it: {reason}": "本机拉取不了：{reason}",

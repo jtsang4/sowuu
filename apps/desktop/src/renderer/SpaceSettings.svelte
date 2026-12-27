@@ -59,7 +59,11 @@
       <Row
         title={device.name}
         detail={[
-          device.id === here ? t("This device") : t("Seen {time}", { time: ago(device.lastSeen) }),
+          device.id === here
+            ? t("This device")
+            : device.left
+              ? t("Disconnected")
+              : t("Seen {time}", { time: ago(device.lastSeen) }),
           ...(device.version
             ? [`${SYSTEMS[device.platform ?? ""] ?? device.platform} · Sowuu ${device.version}`]
             : []),

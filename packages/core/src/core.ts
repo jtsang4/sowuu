@@ -778,8 +778,8 @@ export class Core {
     const devices = await this.#runner(space).space.devices();
     const reports = this.#others().set(this.store.device.id, this.#report());
     return devices.map((device) => {
-      const { platform = null, version = null } = reports.get(device.id) ?? {};
-      return { ...device, platform, version };
+      const { platform = null, version = null, left = false } = reports.get(device.id) ?? {};
+      return { ...device, platform, version, left };
     });
   }
 

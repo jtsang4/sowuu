@@ -114,6 +114,7 @@ test("a device without the login keeps what the other one pulls, and cannot take
     expect(inbox(laptop)).toMatchObject({ device: "nobody" });
     expect(laptop.status().needs).toMatchObject([{ id, device: null, kind: "nobody" }]);
   });
+  expect((await laptop.devices()).find((d) => d.name === "server")).toMatchObject({ left: true });
   logIn(dir, "laptop", "laptop again");
   expect(await laptop.subscribe({ extension: "mail", source: "inbox" })).toMatchObject({
     id,

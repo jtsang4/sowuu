@@ -428,11 +428,11 @@ function describeNeed({ subject, id, title, device, ...trouble }: Need): string 
   const advice =
     trouble.kind === "waiting"
       ? `See \`sowuu ext ls\`, then \`sowuu ext approve ${id}\``
-      : subject === "subscription" && (device !== null || trouble.kind === "nobody")
-        ? `Repair it there, or pull here with \`sowuu sub set ${id} --here\``
-        : subject === "extension" && (device !== null || trouble.kind === "nobody")
-          ? `Repair it there, or do it here with \`sowuu ext process-here ${id}\``
-          : "";
+      : device !== null || trouble.kind === "nobody"
+        ? `${device === null ? "Do" : "Repair it there, or do"} it here with \`sowuu ${
+            subject === "subscription" ? `sub set ${id} --here` : `ext process-here ${id}`
+          }\``
+        : "";
   const where = device === null ? "" : ` on ${device}`;
   const text = `${title}${where}: ${describeTrouble(trouble)}`;
   return `Attention: ${text}${advice && `\n  ${advice}`}`;
@@ -786,7 +786,7 @@ program
             [
               d.id,
               d.name,
-              d.revoked ? "removed" : `seen ${ago(d.lastSeen)}`,
+              d.revoked ? "removed" : d.left ? "left" : `seen ${ago(d.lastSeen)}`,
               ...(d.version && !d.revoked ? [`${d.platform} ${d.version}`] : []),
             ].join("  "),
           )
