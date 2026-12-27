@@ -272,7 +272,7 @@ program
   .description("List what can be created and done, with inputs")
   .action(
     withClient(async (client) => {
-      const types = await client.types();
+      const types = await client.types({ complete: true });
       print(types, () => describeTypes(types));
     }),
   );
@@ -407,7 +407,7 @@ sub
   .description("List what extensions can pull")
   .action(
     withClient(async (client) => {
-      const sources = await client.sources();
+      const sources = await client.sources({ complete: true });
       print(sources, () =>
         sources
           .map((s) => {

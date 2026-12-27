@@ -119,6 +119,9 @@ type Entry = {
   | { state: "running"; running: Running; page?: Promise<string> }
 );
 
+/** The first start after an installation is slow, because the system checks every new program. */
+const LONGEST_START = 30_000;
+
 const NOTHING: Contributions = { sources: [], types: [], processors: [] };
 
 export interface ManagerOptions {
@@ -141,6 +144,7 @@ export class ExtensionManager {
     { spec: Spec; staged: Staged | null; package: ExtensionPackage }
   >();
   #work: Promise<void> = Promise.resolve();
+  readonly #first = Promise.withResolvers<void>();
   #stopped = false;
 
   constructor(options: ManagerOptions) {
@@ -437,8 +441,17 @@ export class ExtensionManager {
 
   /** Makes the running extensions match the settings. Calls run one after another. */
   reconcile(): Promise<void> {
-    this.#work = this.#work.then(() => this.#reconcile()).catch(() => {});
+    this.#work = this.#work
+      .then(() => this.#reconcile())
+      .catch(() => {})
+      .then(() => this.#first.resolve());
     return this.#work;
+  }
+
+  /** Sowuu answers before its extensions run. Whoever misses one waits here before giving up. */
+  started(): Promise<void> {
+    const limit = new Promise<void>((resolve) => setTimeout(resolve, LONGEST_START).unref());
+    return Promise.race([this.#first.promise, limit]);
   }
 
   async #reconcile(): Promise<void> {

@@ -73,10 +73,10 @@ test("a source from a Git subdirectory pulls, retries what failed and survives a
 
   const file = join(dir, "feed.json");
   fs.writeFileSync(file, JSON.stringify({ a: "one", b: "broken" }));
-  expect(() => core.subscribe({ extension: "me-feed", source: "items" })).toThrow(
+  await expect(core.subscribe({ extension: "me-feed", source: "items" })).rejects.toThrow(
     '"file" is required',
   );
-  const { id } = core.subscribe({ extension: "me-feed", source: "items", params: { file } });
+  const { id } = await core.subscribe({ extension: "me-feed", source: "items", params: { file } });
   await expect(core.runSubscription({ id })).rejects.toThrow("b: upstream is broken");
   expect(core.read({ uri: "sowuu://personal/feed/a" })).toMatchObject({
     body: "one\n",
@@ -202,7 +202,7 @@ test("a private npm extension follows the user to another device in the same ver
   // The subscription runs only where it was created. The other device receives the result.
   const file = join(dir, "feed.json");
   fs.writeFileSync(file, JSON.stringify({ a: "from upstream" }));
-  laptop.subscribe({ extension: "corp-feed", source: "items", params: { file } });
+  await laptop.subscribe({ extension: "corp-feed", source: "items", params: { file } });
   await eventually(() => {
     expect(devbox.read({ uri: "sowuu://personal/feed/a" })?.body).toBe("from upstream\n");
     expect(devbox.listSubscriptions()).toMatchObject([{ here: false }]);
@@ -496,7 +496,7 @@ test("files edited a moment ago or during an action survive it, and a wrong cloc
   expect(read(core.store, `${uri}/notes.md`)).toBe("typed while it ran\n");
   expect(core.read({ uri })?.meta.status).toBe("done");
 
-  const { id } = core.subscribe({ extension: "job", source: "ticks" });
+  const { id } = await core.subscribe({ extension: "job", source: "ticks" });
   await eventually(() => expect(core.listSubscriptions()[0]!.state.lastRun).not.toBeNull());
   const { state } = core.listSubscriptions()[0]!;
   const inAYear = Date.now() + 365 * 86_400_000;
@@ -506,4 +506,25 @@ test("files edited a moment ago or during an action survive it, and a wrong cloc
   await eventually(() => {
     expect(core.listSubscriptions()[0]!.state.lastRun).toBeLessThan(inAYear);
   });
+});
+
+test("requests that arrive before the extensions run wait for them", async () => {
+  const dir = tempDir();
+  createConfig(dir, { root: join(dir, "context"), name: "box" });
+  const core = new Core(dir);
+  onTestFinished(() => core.stop());
+  void core.start();
+  const [task, types, sources, page, source] = await Promise.all([
+    core.act({ target: "todo", action: "create", input: { title: "Early" } }),
+    core.types({ complete: true }),
+    core.sources({ complete: true }),
+    core.extensionUi({ id: "todo" }),
+    core.subscribe({ extension: "agent-sessions", source: "codex" }),
+  ]);
+  expect(core.store.read(task.uri)?.title).toBe("Early");
+  expect(types.map((t) => t.id)).toContain("todo");
+  expect(sources.length).toBeGreaterThan(0);
+  expect(page).toContain("Add a task");
+  expect(source.source).toBe("codex");
+  await expect(core.act({ target: "nothing", action: "create" })).rejects.toThrow("not a type");
 });

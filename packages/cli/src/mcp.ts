@@ -147,7 +147,7 @@ export async function runMcp(client: Client): Promise<void> {
       }),
     },
     async ({ target, action, input }) => {
-      if (!target || !action) return text(describeTypes(await client.types()));
+      if (!target || !action) return text(describeTypes(await client.types({ complete: true })));
       const result = await client.act({ target, action, input, actor: actor() });
       const warning = result.tentative ? " (offline: another device may have been first)" : "";
       return text(`${result.message ?? "Done"}${warning}\n${result.uri}`);

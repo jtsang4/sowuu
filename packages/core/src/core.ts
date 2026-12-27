@@ -436,7 +436,8 @@ export class Core {
   reloadExtension({ id }: { id: string }) {
     return this.extensions.reload(id);
   }
-  extensionUi({ id }: { id: string }) {
+  async extensionUi({ id }: { id: string }) {
+    if (!this.extensions.get(id)) await this.extensions.started();
     return this.extensions.ui(id);
   }
 
@@ -450,13 +451,16 @@ export class Core {
     return this.secrets.names(`extension:${extension}:`);
   }
 
-  sources() {
+  /** `complete` waits for extensions that are still starting. */
+  async sources({ complete = false }: { complete?: boolean } = {}) {
+    if (complete) await this.extensions.started();
     return this.subscriptions.sources();
   }
   listSubscriptions() {
     return this.subscriptions.list();
   }
-  subscribe(request: Parameters<Subscriptions["add"]>[0]) {
+  async subscribe(request: Parameters<Subscriptions["add"]>[0]) {
+    if (!this.extensions.get(request.extension)) await this.extensions.started();
     return this.subscriptions.add(request);
   }
   updateSubscription({ id, ...change }: { id: string } & Parameters<Subscriptions["update"]>[1]) {
@@ -469,7 +473,9 @@ export class Core {
     return this.subscriptions.run(id);
   }
 
-  types() {
+  /** `complete` waits for extensions that are still starting. */
+  async types({ complete = false }: { complete?: boolean } = {}) {
+    if (complete) await this.extensions.started();
     return this.actions.types();
   }
   act(request: Parameters<Actions["act"]>[0]) {

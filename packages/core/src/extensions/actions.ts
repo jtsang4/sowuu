@@ -60,6 +60,9 @@ export class Actions {
   }): Promise<ActionOutcome> {
     const { target, action, input = {}, actor = "user" } = request;
     const path = pathOf(target);
+    const isKnown =
+      action === "create" ? this.#creatable(path) : this.#typeOf(path)?.actions[action];
+    if (!isKnown) await this.#manager.started();
     if (action === "create") return this.#create(path, input, actor);
     const type = this.#typeOf(path);
     const definition = type?.actions[action];
@@ -86,8 +89,12 @@ export class Actions {
       .sort((a, b) => b.id.length - a.id.length)[0];
   }
 
+  #creatable(target: string): (TypeInfo & { extension: string }) | undefined {
+    return this.types().find((t) => target === t.id || target.endsWith(`/${t.id}`));
+  }
+
   async #create(target: string, input: Values, actor: string): Promise<ActionOutcome> {
-    const type = this.types().find((t) => target === t.id || target.endsWith(`/${t.id}`));
+    const type = this.#creatable(target);
     if (!type?.create) throw new Error(`"${target}" is not a type that can be created`);
     const space = target === type.id ? SPACE : target.slice(0, -type.id.length - 1);
     const valid = validate(type.create.input, input);

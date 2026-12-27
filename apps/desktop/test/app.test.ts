@@ -170,8 +170,11 @@ test("the task board of an extension creates and completes tasks", async () => {
   await move(0, "Open");
   await page.getByRole("checkbox", { name: /Ship it/ }).click();
   await column("Done").getByText("Ship it").waitFor();
-  const [task] = JSON.parse(await demo.cli("MacBook", "--json", "ls", "todo"));
-  expect(task).toMatchObject({ title: "Ship it", meta: { status: "done" } });
+  // The board shows at once where the moves lead, and makes them one after the other.
+  await eventually(async () => {
+    const [task] = JSON.parse(await demo.cli("MacBook", "--json", "ls", "todo"));
+    expect(task).toMatchObject({ title: "Ship it", meta: { status: "done" } });
+  });
 });
 
 test("shows where a file is that had to be moved aside", async () => {
