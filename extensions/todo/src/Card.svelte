@@ -11,10 +11,9 @@
     dragging: boolean;
     ondrag: (uri: string | null) => void;
     ontoggle: () => void;
-    /** Where else it can go, for those who don't drag. */
-    moves: MenuItem[];
+    menu: MenuItem[];
   }
-  const { task, project, dragging, ondrag, ontoggle, moves }: Props = $props();
+  const { task, project, dragging, ondrag, ontoggle, menu }: Props = $props();
   const status = $derived(statusOf(task));
   const done = $derived(status === "done");
   const due = $derived(text(task.meta, "due"));
@@ -55,8 +54,8 @@
       </span>
     {/if}
   </a>
-  <div class="move">
-    <Menu label="{t('Move')}: {task.title}" items={moves}>
+  <div class="menu">
+    <Menu label="{t('More')}: {task.title}" items={menu}>
       <svg viewBox="0 0 16 16" width="16" fill="currentColor">
         <circle cx="4" cy="8" r="1.1" />
         <circle cx="8" cy="8" r="1.1" />
@@ -84,7 +83,7 @@
       0 0 0 1px var(--line-strong),
       0 2px 6px rgb(0 0 0 / 6%);
   }
-  .move {
+  .menu {
     position: absolute;
     top: 5px;
     right: 5px;
@@ -92,8 +91,8 @@
     background: var(--raised);
     opacity: 0;
   }
-  article:hover .move,
-  .move:focus-within {
+  article:hover .menu,
+  .menu:focus-within {
     opacity: 1;
   }
   .dragging {

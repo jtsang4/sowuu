@@ -421,8 +421,9 @@ export class Core {
     return { uri: uriOf(path), revision: revision.id };
   }
 
-  remove({ uri, actor }: { uri: string; actor?: string }): void {
-    this.store.delete(contentPath(uri), actor ?? null);
+  /** Returns the version from before, for `restore`. */
+  remove({ uri, actor }: { uri: string; actor?: string }): { revision: string | null } {
+    return { revision: this.store.delete(contentPath(uri), actor ?? null)?.parent ?? null };
   }
 
   resolve(request: {

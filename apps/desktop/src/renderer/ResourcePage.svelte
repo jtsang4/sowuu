@@ -15,6 +15,7 @@
   import Properties from "./Properties.svelte";
   import { tick, untrack } from "svelte";
   import { draftOf } from "./drafts.ts";
+  import { remove } from "./remove.ts";
   import type { FullResource } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
@@ -45,14 +46,9 @@
     if (result.tentative) toast(t("Offline. Another device may have been first."));
     else if (result.message) toast(t(result.message));
   });
-  const remove = new Task(async () => {
-    const { uri: target, revision } = resource;
-    await call("remove", { uri: target, actor: "desktop" });
-    const undo = async () => {
-      await call("restore", { uri: target, revision, actor: "desktop" });
-      navigation.open(target);
-    };
-    toast(t("Deleted"), { undo: () => void undo() });
+  const removal = new Task(async () => {
+    const target = uri;
+    await remove(target, () => navigation.open(target));
     navigation.close();
     await tick();
     document.getElementById("list")?.focus();
@@ -72,7 +68,7 @@
       : []),
     { label: t("Versions"), run: () => (history = true) },
     { label: t("Show files"), run: () => void window.sowuu.openPath(resource.dir) },
-    { label: t("Delete"), danger: true, run: () => void remove.run() },
+    { label: t("Delete"), danger: true, run: () => void removal.run() },
   ]);
 
   // The title stands above the text, so the heading it came from is not shown again.

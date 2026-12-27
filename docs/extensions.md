@@ -703,6 +703,7 @@ Both receive a `host`, which reaches the content through these methods:
 | `list(prefix)`               | Resources of a type or below a path such as `feed/news`, newest first, at most 5000 |
 | `read(uri)`                  | One resource with its text, or `null`                                               |
 | `act(target, action, input)` | Runs an action. For `create`, the target is a type                                  |
+| `remove(uri)`                | Deletes a resource. The app says so and offers to undo it                           |
 | `onChange(prefix, callback)` | Calls back after changes. Returns a function that stops it                          |
 | `open(uri)`                  | Shows a resource                                                                    |
 | `toast(text, kind)`          | Shows a short message. The kind is `info` or `error`                                |

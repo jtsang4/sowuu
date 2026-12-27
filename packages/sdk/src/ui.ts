@@ -7,6 +7,8 @@ export interface UiHost {
   read(uri: string): Promise<Resource | null>;
   /** `target` is a resource, or a type for the action `create`. */
   act(target: string, action: string, input?: Values): Promise<{ uri: string; message?: string }>;
+  /** Deletes a resource. The app tells the user and offers to undo it. */
+  remove(uri: string): Promise<void>;
   open(uri: string): void;
   toast(text: string, kind?: "info" | "error"): void;
   /** Runs the callback when resources below a prefix change. Returns an unsubscribe function. */

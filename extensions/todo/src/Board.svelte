@@ -86,10 +86,13 @@
             project={project ? "" : (names.get(text(task.meta, "project")) ?? "")}
             dragging={dragged === task.uri}
             ondrag={(uri) => (dragged = uri)}
-            moves={COLUMNS.filter(({ status }) => status !== column.status).map((to) => ({
-              label: t("Move to {column}", { column: t(to.title) }),
-              run: () => tasks.move(task.uri, to.status),
-            }))}
+            menu={[
+              ...COLUMNS.filter(({ status }) => status !== column.status).map((to) => ({
+                label: t("Move to {column}", { column: t(to.title) }),
+                run: () => tasks.move(task.uri, to.status),
+              })),
+              { label: t("Delete"), danger: true, run: () => tasks.remove(task.uri) },
+            ]}
             ontoggle={() => tasks.move(task.uri, column.status === "done" ? "open" : "done")}
           />
         {/each}

@@ -38,11 +38,11 @@ export class Tasks {
     this.projects = projects;
   }
 
-  async #act(target: string, actions: string[], input?: Values): Promise<boolean> {
+  async #change(make: () => Promise<unknown>): Promise<boolean> {
     this.#waiting++;
     const work = this.#work.then(async () => {
       try {
-        for (const action of actions) await this.#host.act(target, action, input);
+        await make();
         return true;
       } catch (error) {
         this.#host.toast((error as Error).message, "error");
@@ -57,7 +57,13 @@ export class Tasks {
   }
 
   add(title: string, project: string): Promise<boolean> {
-    return this.#act("todo", ["create"], { title, ...(project && { project }) });
+    const input = { title, ...(project && { project }) };
+    return this.#change(() => this.#host.act("todo", "create", input));
+  }
+
+  remove(uri: string): void {
+    this.list = (this.list ?? []).filter((x) => x.uri !== uri);
+    void this.#change(() => this.#host.remove(uri));
   }
 
   move(uri: string, status: Status): void {
@@ -73,6 +79,8 @@ export class Tasks {
     // Shown at once. The next answer corrects it if the move is refused.
     const moved = { ...task, meta: { ...task.meta, status } };
     this.list = (this.list ?? []).map((x) => (x === task ? moved : x));
-    void this.#act(uri, actions);
+    void this.#change(async () => {
+      for (const action of actions) await this.#host.act(uri, action);
+    });
   }
 }

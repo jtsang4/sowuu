@@ -151,7 +151,7 @@ test("a day of the overview opens what happened then", async () => {
   await page.getByRole("heading", { name: String(new Date().getFullYear()) }).waitFor();
 });
 
-test("the task board of an extension creates and completes tasks", async () => {
+test("the task board of an extension creates, completes and deletes tasks", async () => {
   await sidebar("Board").click();
   await page.getByLabel("Add a task").fill("Ship it");
   await page.keyboard.press("Enter");
@@ -160,7 +160,7 @@ test("the task board of an extension creates and completes tasks", async () => {
   await page.getByRole("checkbox", { name: /Ship it/ }).click();
   await column("Done").getByText("Ship it").waitFor();
   const move = async (presses: number, to: string) => {
-    await page.getByRole("button", { name: "Move: Ship it" }).focus();
+    await page.getByRole("button", { name: "More: Ship it" }).focus();
     await page.keyboard.press("Enter");
     for (let i = 0; i < presses; i++) await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
@@ -175,6 +175,18 @@ test("the task board of an extension creates and completes tasks", async () => {
     const [task] = JSON.parse(await demo.cli("MacBook", "--json", "ls", "todo"));
     expect(task).toMatchObject({ title: "Ship it", meta: { status: "done" } });
   });
+
+  const tasks = async () =>
+    (JSON.parse(await demo.cli("MacBook", "--json", "ls", "todo")) as { title: string }[]).length;
+  await page.getByText("Ship it").hover();
+  await page.getByRole("button", { name: "More: Ship it" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await column("Done").getByText("Ship it").waitFor({ state: "detached" });
+  await page.getByRole("status").getByText("Deleted").waitFor();
+  expect(await tasks()).toBe(0);
+  await button("Undo").click();
+  await column("Done").getByText("Ship it").waitFor();
+  expect(await tasks()).toBe(1);
 });
 
 test("speaks another language everywhere at once, and stays where the user is", async () => {

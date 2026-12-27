@@ -4,6 +4,7 @@ import { addTranslations, t } from "@sowuu/ui";
 import { untrack } from "svelte";
 import { call, live, onResourceChange } from "./core.svelte.ts";
 import { navigation } from "./navigation.svelte.ts";
+import { remove } from "./remove.ts";
 
 export interface Page {
   id: string;
@@ -26,6 +27,7 @@ export const host: UiHost = {
     const result = await call("act", { target, action, input, actor: "desktop" });
     return { uri: result.uri, message: result.message ?? undefined };
   },
+  remove: (uri) => remove(uri),
   open: navigation.open,
   toast: (text, kind) => toast(t(text), { kind }),
   onChange(prefix, callback) {

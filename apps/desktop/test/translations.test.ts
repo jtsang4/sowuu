@@ -31,23 +31,30 @@ test("every problem and notice of the core has a Chinese translation", () => {
 
 test("the extensions that come with Sowuu bring their own", () => {
   const extensions = join(import.meta.dirname, "../../../extensions");
+  const ui = join(import.meta.dirname, "../../../packages/ui/src/i18n.svelte.ts");
+  const [, dictionary = ""] = /\? \{(.*?)\n {6}\}/s.exec(fs.readFileSync(ui, "utf8")) ?? [];
+  const shared = [...dictionary.matchAll(/^ +(?:"(.+?)"|(\w+)): "/gm)].map((m) => m[1] ?? m[2]!);
+  expect(shared).toContain("Undo");
   for (const name of fs.readdirSync(extensions)) {
     const dir = join(extensions, name);
     const texts = JSON.parse(fs.readFileSync(join(dir, "zh.json"), "utf8")) as object;
     const { sowuu } = JSON.parse(fs.readFileSync(join(dir, "package.json"), "utf8"));
+    /** What its pages say themselves. They have no access to the texts of the app. */
+    const own = new Set<string>();
     const used = new Set<string>([sowuu.title, sowuu.description]);
     for (const file of fs.readdirSync(join(dir, "src"))) {
       const source = fs.readFileSync(join(dir, "src", file), "utf8");
-      const patterns = [
-        /\bt\(\s*"((?:[^"\\]|\\.)*)"/g,
-        /\b(?:title|plural|label|description|message): "((?:[^"\\]|\\.)*)"/g,
-      ];
-      for (const pattern of patterns) {
-        for (const [, text] of source.matchAll(pattern)) used.add(text!);
-      }
+      const said = source.matchAll(/\bt\(\s*["']((?:[^"'\\]|\\.)*)["']/g);
+      for (const [, text] of said) own.add(text!);
+      const described = /\b(?:title|plural|label|description|message): "((?:[^"\\]|\\.)*)"/g;
+      for (const [, text] of source.matchAll(described)) used.add(text!);
     }
     const names = ["Claude Code", "Codex"];
     const missing = [...used].filter((x) => !(x in texts) && !(x in zh) && !names.includes(x));
     expect(missing, name).toEqual([]);
+    expect(
+      [...own].filter((x) => !(x in texts) && !shared.includes(x)),
+      name,
+    ).toEqual([]);
   }
 });
