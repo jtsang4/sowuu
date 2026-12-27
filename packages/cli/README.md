@@ -7,7 +7,7 @@ This package is the command line program. It needs Node.js 24.15 or newer.
 
 ```sh
 npm install -g sowuu
-sowuu init          # creates ~/Context
+sowuu init          # creates ~/sowuu
 sowuu --help
 ```
 

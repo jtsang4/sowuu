@@ -33,7 +33,7 @@ The app contains the `sowuu` command and needs no Node.js:
 | Debian, Ubuntu (`deb`) | `sowuu` is installed with the app                                            |
 | Linux (`AppImage`)     | `ln -s /path/to/Sowuu.AppImage ~/.local/bin/sowuu`                           |
 
-Set up a device in the app, or with `sowuu init`, which creates `~/Context`.
+Set up a device in the app, or with `sowuu init`, which creates `~/sowuu`.
 
 Sync between devices:
 
@@ -48,7 +48,7 @@ sowuu service install                       # keep it running after a restart
 ## What it is
 
 Sowuu keeps what you and your agents need to remember: agent sessions, tasks, notes, and anything
-that an extension brings in. It is Markdown with attachments in one directory, `~/Context`, so you
+that an extension brings in. It is Markdown with attachments in one directory, `~/sowuu`, so you
 can read it without Sowuu.
 
 ## How it works
@@ -66,7 +66,7 @@ can read it without Sowuu.
 
 ## Use from agents
 
-**Files.** Tell the agent about `~/Context`. Its `README.md` explains the layout. Each type has
+**Files.** Tell the agent about `~/sowuu`. Its `README.md` explains the layout. Each type has
 a `LIST.md`, and a text search finds the rest. An agent can edit and create files directly.
 
 **MCP.** Agents that cannot reach the directory use five tools: `overview`, `search`, `read`, `write`,

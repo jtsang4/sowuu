@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, symlinkSync } from "node:fs";
-import { homedir, hostname, userInfo } from "node:os";
+import { hostname, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import { appImage, defaultHome, readConfig } from "@sowuu/core/config";
+import { appImage, defaultHome, defaultRoot, readConfig } from "@sowuu/core/config";
 import { call, NotRunningError, subscribe } from "@sowuu/core/ipc";
 import type { CoreEvent } from "@sowuu/core/ipc";
 import { app } from "electron";
@@ -68,7 +68,7 @@ export class CoreConnection {
       if (!readConfig(home)) {
         this.#set({
           phase: "new",
-          defaultRoot: join(homedir(), "Context"),
+          defaultRoot: defaultRoot(),
           defaultName: hostname().replace(/\.(local|lan|home)$/i, ""),
         });
         return;

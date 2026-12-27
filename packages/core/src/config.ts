@@ -23,6 +23,9 @@ export function defaultHome(): string {
   return resolve(process.env.SOWUU_HOME ?? join(homedir(), ".sowuu"));
 }
 
+/** Where the context files live unless the user chooses another place. */
+export const defaultRoot = (): string => join(homedir(), "sowuu");
+
 /**
  * The AppImage this program runs from. Its content is only there while the process that opened it
  * lives, so whatever must outlive that process has to open the AppImage again.
@@ -59,7 +62,7 @@ export function createConfig(home: string, options: { root?: string; name?: stri
   if (existing) return existing;
   const name = options.name ?? hostname().replace(/\.(local|lan|home)$/i, "");
   const config: Config = {
-    root: resolve(options.root ?? join(homedir(), "Context")),
+    root: resolve(options.root ?? defaultRoot()),
     device: { id: randomId(20), name, slug: slug(name, "device") },
     policy: {},
     receiveOnly: false,

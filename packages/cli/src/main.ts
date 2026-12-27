@@ -1,8 +1,8 @@
 import { writeSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { createConfig, defaultHome, readConfig, VERSION } from "@sowuu/core";
+import { defaultRoot } from "@sowuu/core/config";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { Command } from "commander";
@@ -90,7 +90,7 @@ const ago = (time: number) => {
 
 const setupOptions = (command: Command) =>
   command
-    .option("--root <directory>", "where the context files live", join(homedir(), "Context"))
+    .option("--root <directory>", "where the context files live", defaultRoot())
     .option("--name <name>", "name of this device");
 type SetupFlags = { root: string; name?: string };
 

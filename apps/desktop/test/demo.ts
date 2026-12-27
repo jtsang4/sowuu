@@ -16,7 +16,7 @@ export class Demo {
   readonly dir = fs.mkdtempSync(join(tmpdir(), "sowuu-app-"));
   readonly #cleanups: (() => unknown)[] = [];
 
-  root = (device: string) => join(this.dir, device, "Context");
+  root = (device: string) => join(this.dir, device, "sowuu");
   home = (device: string) => join(this.dir, device, "home");
 
   /** Where Claude Code would keep its sessions on this device. */

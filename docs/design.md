@@ -39,10 +39,10 @@ lists what is not built yet. To write an extension, read [extensions.md](extensi
 ### Addresses and files
 
 An address is the same as a path. `sowuu://personal/todo/k3f9x2` is the directory
-`~/Context/personal/todo/k3f9x2/`.
+`~/sowuu/personal/todo/k3f9x2/`.
 
 ```text
-~/Context/
+~/sowuu/
   README.md                         explains the directory to agents
   AGENTS.md, CLAUDE.md              your own, optional. They stay on this device
   personal/                         space
@@ -359,7 +359,7 @@ Content from outside is never trusted:
 
 ## 9. Access for agents
 
-- **Files** are the main way. An agent searches, reads, and writes `~/Context` with its own tools.
+- **Files** are the main way. An agent searches, reads, and writes `~/sowuu` with its own tools.
 - **MCP** (`sowuu mcp`) is for agents that cannot reach the directory. It has five general tools:
   `overview`, `search`, `read`, `write`, and `act`. Extensions add types and actions, not tools, so
   the list that an agent has to read stays short.
