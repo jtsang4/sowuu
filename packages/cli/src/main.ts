@@ -594,20 +594,22 @@ sub
   .action(
     withClient(async (client) => {
       const list = await client.listSubscriptions();
-      print(list, () =>
-        list
-          .map((s) => {
-            const lines = [
-              `${s.id}  ${s.extension}/${s.source}  ${JSON.stringify(s.params)}  ${describePulling(s)}`,
-              ...s.collectors.flatMap(({ name, here, trouble }) =>
-                trouble
-                  ? [`    ${here ? "here" : (name ?? "?")}: ${describeTrouble(trouble)}`]
-                  : [],
-              ),
-            ];
-            return lines.join("\n");
-          })
-          .join("\n"),
+      print(
+        list,
+        () =>
+          list
+            .map((s) => {
+              const lines = [
+                `${s.id}  ${s.extension}/${s.source}  ${JSON.stringify(s.params)}  ${describePulling(s)}`,
+                ...s.collectors.flatMap(({ name, here, trouble }) =>
+                  trouble
+                    ? [`    ${here ? "here" : (name ?? "?")}: ${describeTrouble(trouble)}`]
+                    : [],
+                ),
+              ];
+              return lines.join("\n");
+            })
+            .join("\n") || "There is no subscription. See `sowuu sub sources`.",
       );
     }),
   );
