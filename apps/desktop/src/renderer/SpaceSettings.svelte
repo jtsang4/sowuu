@@ -75,7 +75,7 @@
             label={t("Remove")}
             question={t("Remove {device}?", { device: device.name })}
             consequence={t(
-              "It stops receiving changes. What it already has stays on its disk. Sources that only it pulled stop until you choose another device.",
+              "It stops receiving changes. What it already has stays on its disk. Sources that only it collected stop until you choose another device.",
             )}
             onconfirm={() => revoke.run(device.id)}
           />

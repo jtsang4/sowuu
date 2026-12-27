@@ -53,19 +53,20 @@ Ask the user before you connect, join, remove a device, or disconnect.
 
 ## Extensions on several devices
 
-Extensions from npm or Git and all subscriptions apply to every device. Credentials do not, so give them to each device
-that needs them, with `sowuu ext secret`. For most sources one device pulls and the others receive the content.
+The user installs an extension once, and it is on every device. For each source, the user chooses which devices
+collect. The others need no setup: they receive the content and can use it. Data that each device has for itself,
+such as sessions of agents, is collected by all of them, also by those that join later.
 
 ```sh
-sowuu sub ls                            # which device pulls, and what does not work there
-sowuu sub set <id> --here               # pull here instead. Changes nothing if this device cannot
-sowuu sub add <source> --also           # pull here too, for example with another account
-sowuu sub set <id> --pause-here         # data of each device: leave this one out
-sowuu ext disable <id> --here           # do not run an extension on this device
-sowuu ext process-here <id>             # do the background work of an extension here
-sowuu config --ask-extensions yes       # ask before running what another device installed
-sowuu ext approve <id>                  # the user's answer. Do not give it for them
+sowuu sub ls                              # which devices collect, and what does not work there
+sowuu sub add <source> --on "Home server" # another device than this one. Repeat --on for several
+sowuu sub set <id> --on laptop            # the one before goes on until this one has succeeded
+sowuu sub set <id> --on here --on server  # for data of each device: only these, and those that join later
+sowuu ext process-on <id> laptop          # which device does the background work of an extension
 ```
+
+Credentials do not sync. Store them on the device that collects, with `sowuu ext secret` there.
+Let the user decide which device collects, because another one can be logged in with another account.
 
 ## Repair
 

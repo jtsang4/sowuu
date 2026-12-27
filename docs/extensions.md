@@ -4,21 +4,31 @@ An extension brings content into Sowuu, or gives content its behaviour and its o
 package with TypeScript source files and a `sowuu` field in `package.json`. You do not need a build
 step. Sowuu compiles the source on each device.
 
-An extension can add five things:
+An extension has up to three parts, each with a file of its own:
 
-| It adds     | Purpose                                                | Section                                 |
-| ----------- | ------------------------------------------------------ | --------------------------------------- |
-| a source    | pulls content from a service or from files             | [Sources](#sources)                     |
-| a type      | says how to create a resource and which actions it has | [Types and actions](#types-and-actions) |
-| a processor | writes new resources when other resources change       | [Processors](#processors)               |
-| a page      | a screen of its own in the desktop app                 | [Pages and viewers](#pages-and-viewers) |
-| a viewer    | shows one type of resource in the desktop app          | [Pages and viewers](#pages-and-viewers) |
+| Part        | What it does                                               | Where it runs                             |
+| ----------- | ---------------------------------------------------------- | ----------------------------------------- |
+| `collector` | gets content into Sowuu, with whatever the device offers   | only on the devices that the user chooses |
+| `types`     | says what can be created and done with content that exists | on every device                           |
+| `ui`        | shows it in the desktop app                                | on every device with the app              |
+
+This is the most important decision, so make it first. The devices of a user are not equal. A login, a program, or
+a directory exists on one and not on another. Whatever depends on such a thing belongs to the collector.
+Everything else works with synced content, so it is the same everywhere: the user installs the extension
+once, chooses the device that collects, and reads and works on all of them.
+
+They can add these things:
+
+| It adds     | Part        | Purpose                                                | Section                                 |
+| ----------- | ----------- | ------------------------------------------------------ | --------------------------------------- |
+| a source    | `collector` | pulls content from a service or from files             | [Sources](#sources)                     |
+| a processor | `collector` | writes new resources when other resources change       | [Processors](#processors)               |
+| a type      | `types`     | says how to create a resource and which actions it has | [Types and actions](#types-and-actions) |
+| a page      | `ui`        | a screen of its own in the desktop app                 | [Pages and viewers](#pages-and-viewers) |
+| a viewer    | `ui`        | shows one type of resource in the desktop app          | [Pages and viewers](#pages-and-viewers) |
 
 If an agent writes it for you, install the [skill](../README.md#skill-for-agents) and say what you want.
 The agent then gets this guide and a way of working from `sowuu skill extensions`.
-
-The first three belong to the backend, which runs on every device. Pages and viewers belong to the
-user interface, which runs only in the desktop app.
 
 ## A complete extension
 
@@ -37,15 +47,15 @@ parts, look at the two files that matter:
     "title": "JSON feeds",
     "description": "Keeps the articles of websites that publish a JSON feed.",
     "api": 1,
-    "backend": "index.ts",
+    "collector": "collector.ts",
     "owns": ["feed"]
   }
 }
 ```
 
-```ts json-feed/index.ts
+```ts json-feed/collector.ts
 import { createHash } from "node:crypto";
-import { defineBackend } from "@sowuu/sdk";
+import { defineCollector } from "@sowuu/sdk";
 
 interface Article {
   id: string;
@@ -57,7 +67,7 @@ interface Article {
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
-export default defineBackend((ctx) => {
+export default defineCollector((ctx) => {
   const found = new Map<string, Article>();
 
   ctx.source({
@@ -118,7 +128,8 @@ The `sowuu` field in `package.json` is the manifest.
 | `title`        | Name that people see. Required                                                               |
 | `description`  | One sentence that people read before they install it                                         |
 | `api`          | Version of the contract between Sowuu and extensions. Required, and always `1` at present    |
-| `backend`      | File that exports `defineBackend(…)` as its default export                                   |
+| `collector`    | File that exports `defineCollector(…)` as its default export                                 |
+| `types`        | File that exports `defineTypes(…)` as its default export                                     |
 | `ui`           | File that exports `defineUi(…)` as its default export                                        |
 | `owns`         | Path prefixes that the extension writes. Required, and an empty list for a page without data |
 | `translations` | A JSON file for each language, see [Translations](#translations)                             |
@@ -211,20 +222,20 @@ This source reads a chat service that needs a token and returns its messages in 
   "sowuu": {
     "title": "Chat",
     "api": 1,
-    "backend": "index.ts",
+    "collector": "collector.ts",
     "owns": ["chat"],
     "permissions": { "network": ["chat.example.com"], "secrets": ["token"] }
   }
 }
 ```
 
-```ts chat/index.ts
-import { defineBackend, Unavailable } from "@sowuu/sdk";
+```ts chat/collector.ts
+import { defineCollector, Unavailable } from "@sowuu/sdk";
 
 type Message = { id: string; edited: string; sent: string; author: string; text: string };
 type Page = { messages: Message[]; removed: string[]; next: number; more: boolean };
 
-export default defineBackend((ctx) => {
+export default defineCollector((ctx) => {
   const found = new Map<string, Message>();
 
   ctx.source({
@@ -276,8 +287,7 @@ export default defineBackend((ctx) => {
 **Cursor.** Return any JSON value as `cursor`, and the next call receives it. The first call receives
 `undefined`. Sowuu saves the cursor only after every item of the batch is stored. After a crash you
 see the same batch again, and items that are already stored cost nothing. The cursor stays on the
-device that pulls. When the user moves the subscription to another device, that device starts from
-the beginning.
+device that collects. When the user chooses another device, that one starts from the beginning.
 
 **More.** Return `more: true` to be called again at once with the new cursor. Use it to read a long
 history in small batches.
@@ -301,7 +311,8 @@ never be read, return `null` from `fetch`. Sowuu then skips it until its version
 Pass `signal` to `fetch` and other slow work, so that it stops when the user removes the subscription.
 
 `fetch` always follows a `changes` call in the same process. A source can therefore remember what
-`changes` returned, as both examples do.
+`changes` returned, as both examples do. Do not count on more than that. The process starts when something
+needs it, and ends after some minutes in which nothing did.
 
 **IDs.** `id` becomes a part of the address, so it can contain only lowercase letters, digits, and
 hyphens. `ctx.safeId(text)` makes such an ID from any text, for example from a URL. The same text always
@@ -323,17 +334,16 @@ sowuu ext secret chat token
 
 The same command with `--remove` deletes it.
 
-In both cases the extension restarts and reads the new
+In both cases the extension is loaded again and reads the new
 value. Put the command into your error message, because it works everywhere.
 
 Do not ask for a credential in `params`. Parameters sync to all devices and appear in `sowuu sub ls`.
 
 ### Data that lives on each device
 
-Normally one device pulls a subscription, and the others receive the result through sync. Set
-`perDevice: true` when each device has its own data, such as log files. Then one subscription runs on
-every device. Begin each ID with `ctx.device.slug`, so that devices do not write to the same address. Sowuu
-refuses IDs without it. The user can pause such a subscription on single devices.
+The user chooses which devices collect a subscription, usually one. Set `perDevice: true` when each device
+has its own data instead, such as log files. Then all devices collect, also those that join later, and the user can
+leave out single ones. Begin each ID with `ctx.device.slug`, so that devices do not overwrite each other.
 
 This source collects text files from a directory `Transcripts` in the user's home directory:
 
@@ -345,23 +355,23 @@ This source collects text files from a directory `Transcripts` in the user's hom
   "sowuu": {
     "title": "Transcripts",
     "api": 1,
-    "backend": "index.ts",
+    "collector": "collector.ts",
     "owns": ["transcript"],
     "permissions": { "files": ["~/Transcripts"] }
   }
 }
 ```
 
-```ts transcripts/index.ts
+```ts transcripts/collector.ts
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { defineBackend } from "@sowuu/sdk";
+import { defineCollector } from "@sowuu/sdk";
 
 const directory = join(homedir(), "Transcripts");
 
-export default defineBackend((ctx) => {
+export default defineCollector((ctx) => {
   const names = new Map<string, string>();
 
   ctx.source({
@@ -400,11 +410,10 @@ export default defineBackend((ctx) => {
 `watch` is optional. It tells Sowuu to call `changes` now instead of at the next interval. It carries
 no data, so a missed event only costs time. Stop watching when `signal` aborts.
 
-### Devices that cannot do it
+### When a device cannot do it
 
-An extension from npm or Git runs on all devices of the user, but they are not equal. A login, a program, or
-an app exists on one and not on another, and a server cannot reach what is only in the home network. Say
-so with `Unavailable` instead of `Error`:
+The user may choose a device that lacks something: nobody is logged in there, or a program is missing. Say so
+with `Unavailable` instead of `Error`:
 
 ```ts
 import { Unavailable } from "@sowuu/sdk";
@@ -419,19 +428,21 @@ throw new Unavailable("Nobody is logged in to Mail. Open the app and log in");
 | Shown on the user's other devices | After it failed twice            | At once                               |
 | `sowuu dev check`                 | An error                         | A warning, and something untried      |
 
-It works in `changes`, `fetch`, `run` of a processor, `create`, and actions. Do not throw it while the extension
-starts, because then its pages and actions are missing too. With `perDevice`, a device without such data
-is normal: return no items.
+It works in `changes`, `fetch`, `run` of a processor, and [actions of the collector](#actions-that-need-the-device). Do
+not throw it at the top of `defineCollector`, because Sowuu runs that during the installation to learn what the
+extension offers. For the same reason, register the same sources, processors, and actions on every device.
+With `perDevice`, a device without such data is normal: return no items.
 
 Sowuu does the rest:
 
-- One device pulls a subscription. Before the user moves it to another one, Sowuu calls `changes` there. If
-  that fails, the subscription stays where it was.
-- Every device sees what does not work on the others, so an expired login on a server gets noticed.
-- When the user removes the device that pulls, nobody pulls until they choose another one. Sowuu tells them.
+- The settings show for each source which devices collect it, and what does not work there. Every device
+  shows it, so an expired login on a server gets noticed.
+- When the user chooses another device, the one before goes on until the new one has succeeded once.
+- When the device that collects is removed, nobody collects until the user chooses another one. Sowuu tells
+  them.
 
-If the extension works only on some systems, use the field `os` of npm, and `cpu` in the same way. Other devices then
-show it as not supported and still receive the content:
+If the collector works only on some systems, use the field `os` of npm, and `cpu` in the same way. Install the
+extension on such a device. The others can still show and use the content:
 
 ```json
 { "os": ["darwin"] }
@@ -439,22 +450,23 @@ show it as not supported and still receive the content:
 
 ### When devices write the same
 
-Each address should have one writer. Sowuu cannot rule out two: the user can pull with two devices on
-purpose, or a device that was offline goes on with work that another one has taken over. No conflict
-copies appear for content of sources and processors. The version that was pulled or computed last stays, as
+Two devices can collect the same: the user chose both on purpose, or one that was offline goes on for a while.
+No conflict copies appear for content of sources and processors. The version that was pulled or computed last stays, as
 a whole, and what the user deleted stays deleted. This works well when you follow three rules:
 
 - **The same item gives the same content.** Leave out the time of the check, the name of the device, and
   everything random. Then a second pull changes nothing.
 - **Content that depends on the account has the account in its ID**, for example
-  `ctx.safeId(account)` in front. Otherwise two logins overwrite each other.
+  `ctx.safeId(account)` in front. A user with two accounts then chooses both devices and gets both.
 - **What people edit is not content of a source.** Create it with a [type](#types-and-actions). Sowuu merges
   their edits and keeps both versions if it has to. For an action that only one device may win, such as
   claiming a task, set `exclusive`.
 
 ## Types and actions
 
-A type says how users and agents create a resource and what they can do with it. The next example
+A type says how users and agents create a resource and what they can do with it. Types run on every device,
+also without a connection, so their file cannot import modules of Node.js such as `node:fs`. Global functions
+such as `fetch` and `crypto.randomUUID()` work. The next example
 keeps bookmarks. It grows through the following sections, and its manifest covers all of them:
 
 ```json bookmarks/package.json
@@ -466,7 +478,8 @@ keeps bookmarks. It grows through the following sections, and its manifest cover
     "title": "Bookmarks",
     "description": "Pages to read later.",
     "api": 1,
-    "backend": "index.ts",
+    "collector": "collector.ts",
+    "types": "types.ts",
     "ui": "ui.ts",
     "translations": { "zh": "zh.json" },
     "owns": ["bookmark", "reading-list"]
@@ -474,11 +487,10 @@ keeps bookmarks. It grows through the following sections, and its manifest cover
 }
 ```
 
-```ts bookmarks/index.ts
-import { defineBackend } from "@sowuu/sdk";
-import { readingList } from "./reading-list.ts";
+```ts bookmarks/types.ts
+import { defineTypes } from "@sowuu/sdk";
 
-export default defineBackend((ctx) => {
+export default defineTypes((ctx) => {
   ctx.type({
     id: "bookmark",
     title: "Bookmark",
@@ -510,8 +522,6 @@ export default defineBackend((ctx) => {
       },
     },
   });
-
-  ctx.processor(readingList(ctx));
 });
 ```
 
@@ -544,7 +554,8 @@ description.
 | `message` | Is shown to whoever ran the action                            |
 
 If someone edits the resource while `run` works, Sowuu calls `run` again with the new version. An
-action can therefore run twice, so do not send a message or make a payment before you return.
+action can therefore run twice, so it must not send a message or make a payment. An
+[action of the collector](#actions-that-need-the-device) can.
 
 **Refuse.** Throw an `Error` to refuse. The caller sees the message.
 
@@ -554,7 +565,7 @@ set does not prevent the action.
 
 **`exclusive`.** With `exclusive: true`, the server decides when two devices act at the same time. The
 second device runs the action again on the result of the first one, and `run` can then refuse. The task
-extension uses it to [claim a task](../extensions/todo/src/backend.ts). Without a connection the
+extension uses it to [claim a task](../extensions/todo/src/types.ts). Without a connection the
 action still succeeds, and the caller is told that another device may have been first.
 
 **`actor`.** This is who asked, for example `claude-code`, `codex`, `cli`, or `desktop`. It is
@@ -573,29 +584,56 @@ the whole resource. Keep the user's own state in a resource of another type that
 `LIST.md` shows the fields `status`, `assignee`, and `project` of each resource. Use these names when
 they fit, so that agents see the state without opening each file.
 
+### Actions that need the device
+
+To answer a message, an action needs the login of the device. Such an action belongs to the collector. It names
+the type that it is for, and works like the others in the app, on the command line, and through MCP:
+
+```ts
+export default defineCollector((ctx) => {
+  ctx.action("mail", "reply", {
+    title: "Reply",
+    input: { text: { type: "text", label: "Answer", required: true } },
+    async run({ resource, input }) {
+      const token = await ctx.secrets.get("token");
+      if (!token) throw new Unavailable("Nobody is logged in to Mail on this device");
+      await send(token, resource.meta.sender, input.text);
+      return { set: { answered: true }, message: "Sent" };
+    },
+  });
+});
+```
+
+- It runs on the device where someone starts it, whether that one collects or not. Sowuu does not pass it on to
+  another device. With `Unavailable`, the user reads why it is not possible there.
+- Sowuu calls `run` only once, even if someone edits the resource meanwhile.
+- `exclusive` is not possible, because Sowuu could not take back what it did outside.
+
 ## Processors
 
 A processor writes resources that follow from other resources. Sowuu calls it about two seconds after
 something below one of its `watches` prefixes changed.
 
-```ts bookmarks/reading-list.ts
-import type { ExtensionContext, ProcessorDefinition } from "@sowuu/sdk";
+```ts bookmarks/collector.ts
+import { defineCollector } from "@sowuu/sdk";
 
-export const readingList = (ctx: ExtensionContext): ProcessorDefinition => ({
-  id: "reading-list",
-  title: "Reading list",
-  watches: ["bookmark"],
-  async run() {
-    const bookmarks = await ctx.resources.list("bookmark");
-    const open = bookmarks.filter((b) => b.meta.status === "open");
-    return [
-      {
-        path: "reading-list/open",
-        title: `Reading list (${open.length})`,
-        body: open.map((b) => `- [${b.title}](${b.uri})`).join("\n"),
-      },
-    ];
-  },
+export default defineCollector((ctx) => {
+  ctx.processor({
+    id: "reading-list",
+    title: "Reading list",
+    watches: ["bookmark"],
+    async run() {
+      const bookmarks = await ctx.resources.list("bookmark");
+      const open = bookmarks.filter((b) => b.meta.status === "open");
+      return [
+        {
+          path: "reading-list/open",
+          title: `Reading list (${open.length})`,
+          body: open.map((b) => `- [${b.title}](${b.uri})`).join("\n"),
+        },
+      ];
+    },
+  });
 });
 ```
 
@@ -617,9 +655,10 @@ has only lowercase letters, digits, and hyphens: `habit-summary/2026-w52`, not `
   them, return `{ path, deleted: true }`.
 - A processor does not react to its own output. When several extensions trigger each other in
   a circle, Sowuu pauses the processor and shows a notice.
-- An extension from npm or Git runs its processors on one device only, the one that installed it. The
-  user can choose another device with `sowuu ext process-here`. That device starts from the beginning.
-  Built-in and local extensions run them on every device that has them.
+- An extension from npm or Git runs its processors on one device only, or each would do the same work. At first
+  that is the one that installed it. The user can choose another in the settings, or with
+  `sowuu ext process-on`, and that one starts from the beginning. Built-in and local extensions run them on
+  every device that has them.
 
 `ctx.resources` can read all content, not only your own. `list` takes a type such as `bookmark`, `read`
 takes an address, and `search` takes words.
@@ -655,7 +694,7 @@ Both receive a `host`, which reaches the content through these methods:
 | `open(uri)`                  | Shows a resource                                                                    |
 | `toast(text, kind)`          | Shows a short message. The kind is `info` or `error`                                |
 
-The app shows the `title` of a page above it, so a page does not repeat it. A page cannot call its own backend, and the window blocks requests and images from the network. Pull
+The app shows the `title` of a page above it, so a page does not repeat it. A page cannot call the collector, and the window blocks requests and images from the network. Pull
 data with a source, and show the resources.
 
 ### With Svelte
@@ -784,22 +823,19 @@ A text without a translation appears in English.
 
 ## Permissions
 
-**An extension runs with all rights of the user, on each of the user's devices.** The manifest tells
-people what to expect. It does not limit the code.
+**An extension runs with all rights of the user.** The collector does so on the devices that the user chose,
+and types and pages on all of them. The manifest tells people what to expect. It does not limit the code.
 
-| Statement                                       | What Sowuu does with it                                                                                                                                                                                                                    |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `owns`                                          | Checks it. The extension does not start if a source or a type is outside. A processor fails if it writes outside. Two extensions with the same prefix cannot run together. If two devices each installed one, the same one runs everywhere |
-| `permissions.network`, `.files`, and `.secrets` | Shows them before installation, and marks new ones in the app before an update. Nothing stops an extension that uses more                                                                                                                  |
+| Statement                                       | What Sowuu does with it                                                                                                                                                                                                                         |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owns`                                          | Checks it. The extension cannot be installed if a source or a type is outside. A processor fails if it writes outside. Two extensions with the same prefix cannot run together. If two devices each installed one, the same one runs everywhere |
+| `permissions.network`, `.files`, and `.secrets` | Shows them before installation, and marks new ones in the app before an update. Nothing stops an extension that uses more                                                                                                                       |
 
 `owns` protects against mistakes of extensions. Users and agents can create resources there only when a
 type of yours has `create`.
 
-The backend runs in a process of its own. A crash does not stop Sowuu, but the process is not
-a sandbox. Pages run in the window of the app and can do what the app can do.
-
-A device can ask before it runs what another one installed: `sowuu config --ask-extensions yes`. It asks again
-when an update states a permission that is new.
+The collector and the types run in a process of their own. A crash does not stop Sowuu, but the process is not
+a sandbox. That types cannot import modules of Node.js keeps them working everywhere, and is no protection either. Pages run in the window of the app and can do what the app can do.
 
 People decide by the manifest whether they trust you. List every host, every directory outside
 Sowuu, and every secret.
@@ -833,6 +869,7 @@ fails if something is wrong, and warns about what usually shows only later:
 
 - versions that change although the content does not, so that each check saves everything again
 - duplicate or invalid IDs, resources without text, and dates that cannot be read
+- IDs of a source for each device that do not contain the device
 - hosts and secrets that the extension uses but the manifest does not mention
 
 Its exit code tells only about errors. At the end it lists commands for what it could not try, such as actions that have not run since the last
@@ -884,8 +921,8 @@ with it, `sowuu ext add` works too. An `.npmrc` inside an extension has no effec
 //npm.example.com/:_authToken=${NPM_TOKEN}
 ```
 
-Each device that runs the extension needs access. A device without it shows the extension as failed,
-but it still receives the content that other devices pull.
+Each device needs access to use the extension. One without it shows the extension as failed, but still
+receives the content.
 
 `${NPM_TOKEN}` must be set for the background process of Sowuu. The app reads it from the login shell
 when it starts that process. A system service sees only what the service manager sets, so write the
@@ -921,7 +958,7 @@ sowuu ext update me-sowuu-crm
 | Git with a branch, or without `#`   | The newest commit                       |
 | Git with a tag, or an exact version | Nothing. Run `ext add` with the new one |
 
-Sowuu downloads and compiles the new version first. If that fails, the old version stays. Then all
+Sowuu downloads, compiles, and starts the new version first. If that fails, the old version stays. Then all
 devices of the user install exactly the same version, and compare it by hash or commit.
 
 After an update, stored content, versions, and cursors stay. If you change the text that `fetch`
@@ -935,7 +972,10 @@ means to start again when the cursor has an old form.
   only one.
 - The contract is what `@sowuu/sdk` and `@sowuu/ui` export. Everything else can change at any
   time, for example the database, the CSS classes of the app, and `window.sowuu`.
+- Until version 0.3 of Sowuu, the collector and the types were one file, `backend`. To convert such an extension,
+  move `ctx.type` into a file for `types`, and the rest into one for `collector`. An action that needs the device
+  becomes `ctx.action` in the collector.
 - Sowuu is in early development. Until its first release, version 1 can still change.
-- The backend runs on Node.js 24 or newer. Pages run in the Chromium of the app.
+- Collectors and types run on Node.js 24 or newer. Pages run in the Chromium of the app.
 - Prefixes in `owns` and the form of IDs are your contract with the user. When you change them, old
   resources stay where they are, and new ones appear next to them.

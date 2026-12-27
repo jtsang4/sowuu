@@ -59,20 +59,20 @@ test("an exclusive action without a result takes back nothing", async () => {
       name: "job",
       version: "1.0.0",
       type: "module",
-      sowuu: { title: "Job", api: 1, backend: "index.ts", owns: ["job"] },
+      sowuu: { title: "Job", api: 1, types: "types.ts", owns: ["job"] },
     },
-    "index.ts": `import { existsSync, writeFileSync } from "node:fs";
-      export default (ctx) => ctx.type({
-        id: "job", title: "Job", plural: "Jobs",
-        create: { input: {}, run: () => ({ title: "t", body: "b" }) },
-        actions: { check: { title: "Check", exclusive: true, run: async () => {
-          writeFileSync(${JSON.stringify(join(dir, "started"))}, "");
-          while (!existsSync(${JSON.stringify(join(dir, "go"))})) {
-            await new Promise((resolve) => setTimeout(resolve, 20));
-          }
-          return { message: "Nothing to do" };
-        } } },
-      });`,
+    "types.ts": `export default (ctx) => ctx.type({
+      id: "job", title: "Job", plural: "Jobs",
+      create: { input: {}, run: () => ({ title: "t", body: "b" }) },
+      actions: { check: { title: "Check", exclusive: true, run: async () => {
+        const { existsSync, writeFileSync } = process.getBuiltinModule("node:fs");
+        writeFileSync(${JSON.stringify(join(dir, "started"))}, "");
+        while (!existsSync(${JSON.stringify(join(dir, "go"))})) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return { message: "Nothing to do" };
+      } } },
+    });`,
   });
   const options = { builtinDir: join(dir, "builtin") };
   const [one, two] = await Promise.all([

@@ -4,7 +4,8 @@ import { format } from "../document.ts";
 import { checkOutputs } from "./answers.ts";
 import { INDEX, isResourcePath, isWithin, uriOf } from "../names.ts";
 import type { ResourceRow, Store } from "../store.ts";
-import type { ExtensionManager, Running } from "./manager.ts";
+import type { Extension } from "./extension.ts";
+import type { ExtensionManager } from "./manager.ts";
 
 const SPACE = "personal";
 const DELAY = 2000;
@@ -16,7 +17,7 @@ const MAX_BACKOFF = 3600_000;
 /** When a processor with an interval last ran, by `<extension>/<processor>`. */
 const RAN = "processorRan:";
 
-/** How one processor is doing in one process of its extension. */
+/** How one processor is doing since its extension was loaded. */
 interface Progress {
   failures: number;
   error: string | null;
@@ -34,7 +35,7 @@ interface Progress {
 export class Processors {
   readonly #store: Store;
   readonly #manager: ExtensionManager;
-  readonly #progress = new WeakMap<Running, Map<string, Progress>>();
+  readonly #progress = new WeakMap<Extension, Map<string, Progress>>();
   #timer: NodeJS.Timeout | undefined;
   #due = 0;
   #work: Promise<void> | undefined;
@@ -60,9 +61,9 @@ export class Processors {
 
   /** What does not work here, for each processor that failed more than once or cannot run here. */
   troubles(): { extension: string; error: string; unavailable: boolean }[] {
-    return this.#manager.running().flatMap(({ id }) => {
-      const running = this.#manager.get(id) as Running;
-      return [...(this.#progress.get(running)?.values() ?? [])].flatMap(
+    return this.#manager.ready().flatMap((extension) => {
+      const { id } = extension;
+      return [...(this.#progress.get(extension)?.values() ?? [])].flatMap(
         ({ error, unavailable, failures }) =>
           error !== null && (unavailable || failures > 1)
             ? [{ extension: id, error, unavailable }]
@@ -72,24 +73,24 @@ export class Processors {
   }
 
   /** Whether it has ever been given something. */
-  hasWorked(running: Running, processor: string): boolean {
-    const key = `${running.id}/${processor}`;
+  hasWorked(extension: Extension, processor: string): boolean {
+    const key = `${extension.id}/${processor}`;
     return Boolean(this.#store.db.get("SELECT 1 FROM processed WHERE processor = ? LIMIT 1", key));
   }
 
   /** Runs the processors of one extension now. Returns the errors by processor. */
-  async runNow(running: Running): Promise<Map<string, string>> {
-    const { processors } = running.contributions;
+  async runNow(extension: Extension): Promise<Map<string, string>> {
+    const { processors } = extension.contributions;
     while (this.#work) await this.#work;
     for (const { id } of processors) {
-      this.#progressOf(running, id).retryAt = 0;
-      this.#store.db.setKv(`${RAN}${running.id}/${id}`, undefined);
+      this.#progressOf(extension, id).retryAt = 0;
+      this.#store.db.setKv(`${RAN}${extension.id}/${id}`, undefined);
     }
     this.#work = this.#runAll().finally(() => (this.#work = undefined));
     await this.#work;
     return new Map(
       processors.flatMap(({ id }) => {
-        const { error } = this.#progressOf(running, id);
+        const { error } = this.#progressOf(extension, id);
         return error === null ? [] : [[id, error] as const];
       }),
     );
@@ -112,11 +113,11 @@ export class Processors {
   }
 
   async #runAll(): Promise<void> {
-    for (const running of this.#manager.running()) {
-      if (!this.#manager.processesHere(running.id)) continue;
-      for (const processor of running.contributions.processors) {
-        const progress = this.#progressOf(running, processor.id);
-        const key = `${running.id}/${processor.id}`;
+    for (const extension of this.#manager.ready()) {
+      if (!this.#manager.processesHere(extension.id)) continue;
+      for (const processor of extension.contributions.processors) {
+        const progress = this.#progressOf(extension, processor.id);
+        const key = `${extension.id}/${processor.id}`;
         const wait = progress.retryAt - Date.now();
         if (wait > 0) {
           this.kick(wait);
@@ -124,9 +125,9 @@ export class Processors {
         }
         try {
           const wait = this.#untilNext(key, processor.interval);
-          let hasMore = await this.#runOnce(running, processor, progress, wait === 0);
+          let hasMore = await this.#runOnce(extension, processor, progress, wait === 0);
           while (!this.#stopped && hasMore) {
-            hasMore = await this.#runOnce(running, processor, progress, false);
+            hasMore = await this.#runOnce(extension, processor, progress, false);
           }
           if (this.#stopped) return;
           if (wait === 0) this.#store.db.setKv(RAN + key, Date.now());
@@ -137,7 +138,7 @@ export class Processors {
         } catch (error) {
           if (this.#stopped) return;
           // It was stopped on purpose, and its successor starts with a clean slate.
-          if (this.#manager.get(running.id) !== running) continue;
+          if (this.#manager.get(extension.id) !== extension) continue;
           progress.error = (error as Error).message;
           progress.unavailable = error instanceof Unavailable;
           if (progress.failures === 0) {
@@ -161,9 +162,9 @@ export class Processors {
     return Math.min(Math.max(0, Math.max(interval, 10) * 1000 - passed), 24 * 3600_000);
   }
 
-  #progressOf(running: Running, processor: string): Progress {
-    const all = this.#progress.get(running) ?? new Map<string, Progress>();
-    this.#progress.set(running, all);
+  #progressOf(extension: Extension, processor: string): Progress {
+    const all = this.#progress.get(extension) ?? new Map<string, Progress>();
+    this.#progress.set(extension, all);
     const progress = all.get(processor) ?? {
       failures: 0,
       error: null,
@@ -178,26 +179,26 @@ export class Processors {
 
   /** Hands over one batch. Returns whether there may be more. */
   async #runOnce(
-    running: Running,
+    extension: Extension,
     { id, watches }: { id: string; watches: readonly string[] },
     progress: Progress,
     isDue: boolean,
   ): Promise<boolean> {
-    const key = `${running.id}/${id}`;
+    const key = `${extension.id}/${id}`;
     const rows = this.#unseen(key, watches);
     if (rows.length === 0 && !isDue) return false;
     const own = (row: ResourceRow) =>
-      this.#store.revision(row.head)?.origin?.extension === running.id;
+      this.#store.revision(row.head)?.origin?.extension === extension.id;
     const changed = rows.filter((row) => !own(row));
     if (changed.length > 0 || isDue) {
       this.#countRepeats(changed, progress);
-      const answer = await running.process!.call("process", {
+      const answer = await extension.call("collector", "process", {
         processor: id,
         changed: changed.map(changedResource),
       });
       const outputs = checkOutputs(answer);
       if (this.#stopped) return false;
-      for (const output of outputs) this.#save(running, output);
+      for (const output of outputs) this.#save(extension, output);
     }
     this.#store.db.transaction(() => {
       for (const { path, head } of rows) {
@@ -235,7 +236,7 @@ export class Processors {
     }
   }
 
-  #save({ id, package: { manifest } }: Running, output: ProcessorOutput): void {
+  #save({ id, package: { manifest } }: Extension, output: ProcessorOutput): void {
     const full = `${SPACE}/${output.path}`;
     if (!isResourcePath(full)) {
       throw new Error(

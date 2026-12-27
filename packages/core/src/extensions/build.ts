@@ -1,10 +1,12 @@
 import * as fs from "node:fs";
+import { isBuiltin } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { build, transform } from "esbuild";
 import type { BuildOptions, BuildResult, Plugin } from "esbuild";
 
 const SDK: Record<string, string> = {
-  "@sowuu/sdk": `export const defineBackend = (setup) => setup;
+  "@sowuu/sdk": `export const defineCollector = (setup) => setup;
+export const defineTypes = (setup) => setup;
 export class Unavailable extends Error { name = "Unavailable"; }`,
   "@sowuu/sdk/ui": "export const defineUi = (setup) => setup;",
 };
@@ -75,21 +77,45 @@ function compiled(file: string, run: () => { js: { code: string } }) {
   }
 }
 
+/** The two parts of an extension that run outside of its pages. */
+export type Part = "collector" | "types";
+
+const noDevice: Plugin = {
+  name: "sowuu-no-device",
+  setup(b) {
+    b.onResolve({ filter: /.*/ }, ({ path }) =>
+      isBuiltin(path)
+        ? {
+            errors: [
+              {
+                text: `"${path}" is not possible here, because types run on every device. Move what needs it into the collector`,
+              },
+            ],
+          }
+        : undefined,
+    );
+  },
+};
+
 /** Compiles an extension's TypeScript, so authors need not commit build output. */
-export async function buildBackend(packageDir: string, entry: string, outfile: string) {
+export async function buildPart(packageDir: string, part: Part, entry: string, outfile: string) {
   fs.mkdirSync(dirname(outfile), { recursive: true });
   await run({
     entryPoints: [join(packageDir, entry)],
     // The source map has relative paths, which a link in between would make wrong.
     outfile: join(fs.realpathSync(dirname(outfile)), basename(outfile)),
-    platform: "node",
     target: "node24",
-    plugins: [sdk],
     sourcemap: "inline",
-    // CommonJS dependencies call `require` for Node's own modules.
-    banner: {
-      js: 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);',
-    },
+    ...(part === "types"
+      ? { platform: "browser", plugins: [sdk, noDevice] }
+      : {
+          platform: "node",
+          plugins: [sdk],
+          // CommonJS dependencies call `require` for Node's own modules.
+          banner: {
+            js: 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);',
+          },
+        }),
   });
 }
 

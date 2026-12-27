@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { defineBackend } from "@sowuu/sdk";
+import { defineCollector } from "@sowuu/sdk";
 
 interface Article {
   id: string;
@@ -11,7 +11,7 @@ interface Article {
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
-export default defineBackend((ctx) => {
+export default defineCollector((ctx) => {
   const found = new Map<string, Article>();
 
   ctx.source({

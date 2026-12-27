@@ -4,18 +4,10 @@ import type { Store } from "./store.ts";
 
 /** Why something that belongs to an extension does not happen on a device. */
 export const troubleSchema = z.object({
-  kind: z.enum([
-    "error",
-    "unavailable",
-    "off",
-    "waiting",
-    "unsupported",
-    "failed",
-    "missing",
-    "no-source",
-    "paused",
-    "nobody",
-  ]),
+  kind: z
+    .enum(["error", "unavailable", "off", "failed", "missing", "no-source", "nobody"])
+    // Another version of Sowuu may know more of them.
+    .catch("error"),
   /** What the extension said. */
   message: z.string().optional(),
 });

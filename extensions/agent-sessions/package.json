@@ -17,7 +17,8 @@
     "title": "Agent sessions",
     "description": "Keeps the conversations you have with Claude Code and Codex on each of your devices.",
     "api": 1,
-    "backend": "src/backend.ts",
+    "collector": "src/collector.ts",
+    "types": "src/types.ts",
     "ui": "src/ui.ts",
     "translations": {
       "zh": "zh.json"

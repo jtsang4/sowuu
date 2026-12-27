@@ -2,35 +2,30 @@ export default {
   Subscribed: "已订阅",
   "Turned on": "已启用",
   Disconnected: "已断开",
-  "Pull here as well": "本机也拉一份",
-  "{device} already pulls this": "{device} 已经在拉取它了",
-  "This device cannot pull it: {reason}": "本机拉取不了：{reason}",
-  "Pulled by {device}": "由 {device} 拉取",
-  "each device has its own": "每台设备各拉各的",
-  "Off on this device": "在这台设备上已关闭",
-  "Active on this device": "在这台设备上启用",
-  "Pause on all devices": "在所有设备上暂停",
-  "Turn off on all devices": "在所有设备上关闭",
-  "Trying it here…": "正在这台设备上试拉…",
+  "Which devices collect it?": "由哪台设备采集？",
+  "Usually one, where you are logged in. All your devices see the content.":
+    "通常选一台已登录的设备就够了。采集到的内容在所有设备上都能看到。",
+  "Usually one, where you are logged in. The present one goes on until the new one has succeeded.":
+    "通常选一台已登录的设备就够了。换设备时，原来的会继续采集，直到新设备成功一次。",
+  "Each device has its own. Devices that join later collect theirs too, until you leave them out here.":
+    "每台设备各采各的。以后加入的设备也会自动采集自己的内容，不想要的可以在这里取消勾选。",
+  "Stops once {device} has succeeded": "{device} 成功后停止",
+  "Which device does the background work?": "由哪台设备做后台处理？",
+  "One is enough, so that the work and its cost occur only once.":
+    "一台就够了，免得重复处理、重复花费。",
+  "You can use it on all your devices. It collects only on those that you choose for a source.":
+    "装好后，所有设备都能使用。只有你为来源选定的设备才会采集。",
+  "It runs with all of your user's rights. Install it only if you trust its author.":
+    "它拥有你这个用户的全部权限。只在信任作者时安装。",
+  "This device cannot do it": "这台设备做不了",
+  "This device cannot do it: {reason}": "这台设备做不了：{reason}",
+  "Choose at least one device, or pause it": "请至少选择一台设备，或者暂停它",
   "Credentials for this device": "填写这台设备上的凭据",
   "On {device}: {text}": "{device}：{text}",
-  "Another device installed it. It waits for your approval.":
-    "由另一台设备安装，等你同意后才会在这里运行。",
-  Review: "查看",
-  Allow: "允许",
-  "Allow it on this device?": "允许它在这台设备上运行？",
-  "It runs with all of your user's rights on this device. Allow it only if you trust its author.":
-    "它会以你的全部用户权限在这台设备上运行。只在信任作者时才允许。",
-  "Extensions from your other devices": "来自其他设备的扩展",
-  "Ask before they run here": "先问我，再在这里运行",
-  "Also when an update declares that it uses something new": "更新后声明了新的权限时，也会再问一次",
-  "It stops receiving changes. What it already has stays on its disk. Sources that only it pulled stop until you choose another device.":
-    "它不再收到更改，已有内容仍留在它的磁盘上。只由它拉取的来源会停止，直到你换一台设备。",
+  "It stops receiving changes. What it already has stays on its disk. Sources that only it collected stop until you choose another device.":
+    "它不再收到更改，已有内容仍留在它的磁盘上。只由它采集的来源会停止，直到你换一台设备。",
   "It failed": "运行失败",
-  "It cannot run there": "那台设备上无法运行",
   "The extension is turned off": "扩展已关闭",
-  "The extension waits for your approval": "扩展在等你同意",
-  "The extension does not support this system": "扩展不支持这个系统",
   "The extension did not start": "扩展没能启动",
   "The extension is not installed": "没有安装这个扩展",
   "The extension no longer offers this": "扩展不再提供这个来源",
@@ -101,7 +96,6 @@ export default {
   "Credentials for {name}": "{name} 的登录凭据",
   "They stay on this device and are never synced.": "凭据只保存在本机，不会同步。",
   "Saved. Enter a new one to replace it.": "已保存。输入新内容可替换。",
-  "Run here": "改由本机运行",
   "Works in the background on {device}": "后台工作在 {device} 上运行",
   "another device": "另一台设备",
   "Back to the list": "返回列表",
@@ -150,7 +144,6 @@ export default {
   "Checked {time}": "检查于{time}",
   "Not checked yet": "尚未检查",
   "Check now": "立即检查",
-  "Pull here instead": "改由本机拉取",
   Remove: "移除",
   "Nothing yet.": "暂无。",
   Available: "可添加",
@@ -175,8 +168,6 @@ export default {
   network: "网络",
   secrets: "密钥",
   files: "文件",
-  "It runs with all of your user's rights, here and on your other devices. Install it only if you trust its author.":
-    "扩展会以你的用户权限在本机和你的其他设备上运行。请只安装你信任的作者的扩展。",
   Copy: "复制",
   Copied: "已复制",
   "Needs attention": "需要处理",
@@ -257,7 +248,6 @@ export default {
   "Up to {n} MB": "不超过 {n} MB",
 
   // First start
-  "Your context, for every agent": "你的上下文，供每个 Agent 使用",
   "Your tasks, notes and conversations with agents, as ordinary files on this device.":
     "你的任务、笔记和与 Agent 的对话，都是本机上的普通文件。",
   "You have no permission to write to this directory": "没有这个目录的写入权限",

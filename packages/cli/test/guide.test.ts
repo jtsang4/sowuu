@@ -70,7 +70,9 @@ afterAll(async () => {
 test("the first example is the one in examples/ and follows a feed", async () => {
   const example = join(REPOSITORY, "examples/json-feed");
   const read = (file: string) => fs.readFileSync(join(example, file), "utf8");
-  expect(examples.get("json-feed/index.ts")).toBe(read("index.ts").replaceAll("\r\n", "\n"));
+  expect(examples.get("json-feed/collector.ts")).toBe(
+    read("collector.ts").replaceAll("\r\n", "\n"),
+  );
   const { sowuu } = JSON.parse(examples.get("json-feed/package.json")!);
   expect(sowuu).toEqual(JSON.parse(read("package.json")).sowuu);
 

@@ -174,26 +174,51 @@ try {
   }
 
   // The other device has a login that this one lacks, and then loses it.
-  await cli("config", "--ask-extensions", "yes");
-  await demo.cli("devbox", "ext", "disable", "agent-sessions", "--here");
   const mail = writeMail(demo.dir, zh);
-  await demo.cli("devbox", "ext", "add", mail.source, "--yes");
-  await demo.cli("devbox", "sub", "add", "mail/starred");
+  await cli("ext", "add", mail.source, "--yes");
+  await page.getByRole("tab").nth(0).click();
+  await page
+    .getByRole("button", { name: zh ? "添加" : "Add", exact: true })
+    .last()
+    .click();
+  await page.getByRole("dialog").getByLabel("Dev Box").check();
+  await page
+    .getByRole("dialog")
+    .getByLabel(/MacBook/)
+    .uncheck();
+  await shot("14-add-source");
+  await page.getByRole("dialog").locator("button[type=submit]").click();
+  await page.waitForTimeout(4000);
   await demo.cli("devbox", "sub", "run");
+  await page.waitForTimeout(2500);
+  await shot("15-sources-both");
   mail.logOut();
   // It fails, as it should.
   await demo.cli("devbox", "sub", "run").catch(() => {});
-  await page.getByRole("tab").nth(1).click();
-  await page.getByRole("button", { name: zh ? "查看" : "Review" }).click();
-  await shot("14-approve");
-  await page.getByRole("button", { name: zh ? "允许" : "Allow", exact: true }).click();
   await page.waitForTimeout(5000);
-  await shot("15-extensions-elsewhere");
-  await page.getByRole("tab").nth(0).click();
-  await shot("15-sources-elsewhere");
-  await page.getByRole("button", { name: zh ? "改由本机拉取" : "Pull here instead" }).click();
-  await page.waitForTimeout(800);
-  await shot("15-sources-refused");
+  await shot("15-sources-trouble");
+  const change = page.getByRole("button", { name: zh ? "设备" : "Devices", exact: true });
+  await change.first().click();
+  await shot("15-choose-each");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await change.last().click();
+  await page.getByRole("dialog").getByLabel("Dev Box").uncheck();
+  await page
+    .getByRole("dialog")
+    .getByLabel(/MacBook/)
+    .check();
+  await shot("15-choose-one");
+  await page.getByRole("dialog").locator("button[type=submit]").click();
+  await page.waitForTimeout(3000);
+  await shot("15-handover");
+  await page.getByRole("tab").nth(1).click();
+  await shot("15-extensions");
+  await page.getByPlaceholder("@me/sowuu-crm").fill(mail.source);
+  await page.locator("form button[type=submit]").first().click();
+  await page.getByRole("dialog").waitFor();
+  await shot("15-install");
+  await page.keyboard.press("Escape");
   await page.getByRole("tab").nth(2).click();
   await shot("15-devices");
   await sidebar

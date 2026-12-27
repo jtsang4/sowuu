@@ -17,7 +17,7 @@
     "title": "Projects and tasks",
     "description": "Tasks that you and your agents share. Two agents cannot claim the same one.",
     "api": 1,
-    "backend": "src/backend.ts",
+    "types": "src/types.ts",
     "ui": "src/ui.ts",
     "translations": {
       "zh": "zh.json"

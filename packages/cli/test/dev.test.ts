@@ -82,7 +82,7 @@ test("a new extension works at once and leaves the user's own context alone", as
 
 test("changes apply by themselves, and mistakes are reported where they are", async () => {
   const extension = await create("mistakes");
-  const index = join(extension, "index.ts");
+  const index = join(extension, "collector.ts");
   await dev(extension, "check");
 
   // Several mistakes that otherwise show only after days.
@@ -117,7 +117,7 @@ test("changes apply by themselves, and mistakes are reported where they are", as
       .readFileSync(index, "utf8")
       .split("\n")
       .findIndex((l) => l.includes("throw")) + 1;
-  expect(failed.log).toContain(`index.ts:${line}:`);
+  expect(failed.log).toContain(`collector.ts:${line}:`);
   // Nobody wants to read the same log twice.
   expect((await dev(extension, "ls")).log).not.toContain("looking");
 
@@ -134,7 +134,7 @@ test("changes apply by themselves, and mistakes are reported where they are", as
   fs.appendFileSync(index, "const = 1;\n");
   const broken = await dev(extension, "ls");
   expect(broken.code).toBe(1);
-  expect(broken.log).toMatch(/does not compile.*index\.ts:\d+/);
+  expect(broken.log).toMatch(/does not compile.*collector\.ts:\d+/);
   expect((await dev(extension, "check")).out).toContain("mistakes has errors");
 });
 
@@ -145,7 +145,7 @@ test("credentials survive a reset, and the content does not", async () => {
   expect((await dev(extension, "ls", "reset-me")).out).not.toBe("");
   await dev(extension, "reset");
   expect((await dev(extension, "ls", "reset-me")).out).toBe("");
-  edit(join(extension, "index.ts"), (text) =>
+  edit(join(extension, "collector.ts"), (text) =>
     text.replace(
       "async changes() {",
       'async changes() {\n      ctx.log(await ctx.secrets.get("token") ?? "none");',
@@ -154,16 +154,18 @@ test("credentials survive a reset, and the content does not", async () => {
   expect((await dev(extension, "check")).log).toContain("t0ken");
 
   // What this device cannot do is no mistake of the extension, but it is not proven either.
-  edit(join(extension, "index.ts"), (text) =>
+  edit(join(extension, "collector.ts"), (text) =>
     text
-      .replace("defineBackend }", "defineBackend, Unavailable }")
+      .replace("defineCollector }", "defineCollector, Unavailable }")
       .replace(
         "async changes() {",
         'async changes() {\n      throw new Unavailable("Log in first");',
       ),
   );
   const check = await dev(extension, "check");
-  expect(check.out).toContain("this device cannot pull it: Log in first");
+  expect(check.out).toContain("this device cannot collect it: Log in first");
+  // The message says what to do. A stack trace would look like a mistake.
+  expect(check.log).not.toContain("Log in first");
   expect(check.out).toContain("sub run ");
   expect(check.code).toBe(2);
 });

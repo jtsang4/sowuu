@@ -14,7 +14,8 @@
     "title": "{{title}}",
     "description": "Say in one sentence what this extension brings into Sowuu.",
     "api": 1,
-    "backend": "index.ts",
+    "collector": "collector.ts",
+    "types": "types.ts",
     "owns": [
       "{{id}}"
     ],

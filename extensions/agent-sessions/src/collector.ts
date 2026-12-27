@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { zstdCompress, zstdDecompress } from "node:zlib";
-import { defineBackend } from "@sowuu/sdk";
+import { defineCollector } from "@sowuu/sdk";
 import type { Fields, SourceDefinition } from "@sowuu/sdk";
 import { parseClaude } from "./claude.ts";
 import { parseCodex } from "./codex.ts";
@@ -139,7 +139,6 @@ function sourceFor(agent: Agent, device: string): SourceDefinition {
   };
 }
 
-export default defineBackend((ctx) => {
-  ctx.type({ id: "agent-session", title: "Agent session", plural: "Agent sessions" });
+export default defineCollector((ctx) => {
   for (const agent of AGENTS) ctx.source(sourceFor(agent, ctx.device.slug));
 });

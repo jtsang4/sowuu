@@ -2,28 +2,26 @@ import { subscribe } from "node:diagnostics_channel";
 import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import type {
-  BackendSetup,
-  ExtensionContext,
+  ActionDefinition,
+  CollectorContext,
+  CollectorSetup,
   ProcessorDefinition,
   SourceDefinition,
   TypeDefinition,
+  TypesContext,
+  TypesSetup,
 } from "@sowuu/sdk";
 import { safeFileName, safeId } from "../names.ts";
 import { Peer } from "./protocol.ts";
-import type {
-  Contributions,
-  HostApi,
-  Message,
-  Observed,
-  WorkerApi,
-  WorkerInit,
-} from "./protocol.ts";
+import type { Contributions, HostApi, Message, Observed, PartInit, WorkerApi } from "./protocol.ts";
 
-/** Entry point of the process that runs one extension's backend. */
+/** Entry point of the process that runs one extension. Each part is loaded when it is needed. */
 
 const sources = new Map<string, SourceDefinition>();
 const types = new Map<string, TypeDefinition>();
 const processors = new Map<string, ProcessorDefinition>();
+/** Actions of the collector, by type and name. */
+const deviceActions = new Map<string, Map<string, ActionDefinition>>();
 
 const hosts = new Set<string>();
 const secrets = new Set<string>();
@@ -50,7 +48,8 @@ function find<T>(map: Map<string, T>, id: string): T {
 }
 
 const handlers: Handlers = {
-  start,
+  load,
+  describe,
   changes: ({ source, params, cursor }, signal) =>
     find(sources, source).changes({ params, cursor, signal }),
   fetch: ({ source, params, id, version }, signal) =>
@@ -73,7 +72,7 @@ const handlers: Handlers = {
     return content;
   },
   async act({ type, action, ...call }) {
-    const definition = find(types, type).actions?.[action];
+    const definition = deviceActions.get(type)?.get(action) ?? find(types, type).actions?.[action];
     if (!definition) throw new Error(`"${type}" has no action "${action}"`);
     const result = await definition.run(call);
     acted.add(`${type} ${action}`);
@@ -105,11 +104,11 @@ const peer = new Peer(
     try {
       return await handlers[method as keyof Handlers](params as never, signal);
     } catch (error) {
-      // An action refuses with a plain error, and whoever ran it sees the message.
+      // Whoever asked sees the message. Only what the author did not mean to throw needs a trace.
+      const isAction = method === "act" || method === "create";
       const isRefusal =
-        (method === "act" || method === "create") &&
         error instanceof Error &&
-        (error.constructor === Error || error.name === "Unavailable");
+        (error.name === "Unavailable" || (isAction && error.constructor === Error));
       if (inTrial && !signal.aborted && !isRefusal)
         console.error(`${method} failed: ${trace(error)}`);
       throw error;
@@ -121,43 +120,72 @@ function host<M extends keyof HostApi>(method: M, params: Parameters<HostApi[M]>
   return peer.call(method, params) as Promise<ReturnType<HostApi[M]>>;
 }
 
-async function start({ bundle, device }: WorkerInit): Promise<Contributions> {
-  const context: ExtensionContext = {
+async function load({ part, bundle, device }: PartInit): Promise<void> {
+  const common = {
     device,
-    log: (message) => void host("log", String(message)),
+    log: (message: string) => void host("log", String(message)),
     safeId,
     safeFileName,
+    resources: {
+      list: (prefix: string) => host("list", prefix),
+      read: (uri: string) => host("read", uri),
+      search: (query: string, options: { limit?: number } = {}) =>
+        host("search", { query, ...options }),
+    },
+  };
+  const module = (await import(pathToFileURL(bundle).href)) as { default?: unknown };
+  if (typeof module.default !== "function") {
+    const name = part === "types" ? "defineTypes" : "defineCollector";
+    throw new Error(`The file for \`${part}\` must export ${name}(…) as its default export`);
+  }
+  if (part === "types") {
+    const context: TypesContext = {
+      ...common,
+      type: (definition) => void types.set(definition.id, definition),
+    };
+    return (module.default as TypesSetup)(context);
+  }
+  const context: CollectorContext = {
+    ...common,
     secrets: {
       get(name) {
         secrets.add(name);
         return host("secret", name);
       },
     },
-    resources: {
-      list: (prefix) => host("list", prefix),
-      read: (uri) => host("read", uri),
-      search: (query, options = {}) => host("search", { query, ...options }),
-    },
     source: (definition) => void sources.set(definition.id, definition),
-    type: (definition) => void types.set(definition.id, definition),
     processor: (definition) => void processors.set(definition.id, definition),
+    action(type, name, definition) {
+      const others = deviceActions.get(type) ?? new Map<string, ActionDefinition>();
+      deviceActions.set(type, others.set(name, definition));
+    },
   };
-  const module = (await import(pathToFileURL(bundle).href)) as { default?: BackendSetup };
-  if (typeof module.default !== "function") {
-    throw new Error("The backend must export defineBackend(…) as its default export");
-  }
-  await module.default(context);
-  // Only data can cross to the other process.
-  const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-  return plain({
+  return (module.default as CollectorSetup)(context);
+}
+
+function describe(): Contributions {
+  const homeless = [...deviceActions.keys()].find((type) => !types.has(type));
+  if (homeless) throw new Error(`An action is for "${homeless}", but \`types\` does not define it`);
+  const actionsOf = ({ id, actions }: TypeDefinition) => {
+    const ofDevice = [...(deviceActions.get(id) ?? [])];
+    return {
+      ...actions,
+      ...Object.fromEntries(
+        ofDevice.map(([name, a]) => [name, { ...a, byCollector: true, exclusive: false }]),
+      ),
+    };
+  };
+  const all = {
     sources: [...sources.values()].map((s) => ({ ...s, watches: s.watch !== undefined })),
     types: [...types.values()].map((t) => ({
       ...t,
       create: t.create ? { input: t.create.input } : null,
-      actions: t.actions ?? {},
+      actions: actionsOf(t),
     })),
     processors: [...processors.values()],
-  });
+  };
+  // Only data can cross to the other process, so the functions are left out.
+  return JSON.parse(JSON.stringify(all)) as Contributions;
 }
 
 process.on("message", (message) => void peer.receive(message as Message));

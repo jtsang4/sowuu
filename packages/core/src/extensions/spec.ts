@@ -44,12 +44,6 @@ function parseGit(input: string): Spec {
   return { type: "git", url, directory, ref };
 }
 
-/** Where it comes from, whichever version. */
-export function originOf(spec: Spec): string {
-  if (spec.type === "npm") return formatSpec({ ...spec, range: "latest" });
-  return formatSpec(spec.type === "git" ? { ...spec, ref: "HEAD" } : spec);
-}
-
 export function formatSpec(spec: Spec): string {
   switch (spec.type) {
     case "npm":

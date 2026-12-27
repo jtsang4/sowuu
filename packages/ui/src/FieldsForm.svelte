@@ -2,6 +2,7 @@
 <script lang="ts">
   import type { Field, Fields, Json, Values } from "@sowuu/sdk";
   import { untrack } from "svelte";
+  import type { Snippet } from "svelte";
   import Button from "./Button.svelte";
   import { t } from "./i18n.svelte.ts";
   import Labeled from "./Labeled.svelte";
@@ -17,8 +18,10 @@
     /** Why the last attempt failed. */
     error?: string | null;
     onsubmit: (values: Values) => void;
+    /** Inputs of the caller, below the others. */
+    children?: Snippet;
   }
-  const { fields, initial = {}, submit, busy = false, error, onsubmit }: Props = $props();
+  const { fields, initial = {}, submit, busy = false, error, onsubmit, children }: Props = $props();
 
   const values: Values = $state(
     untrack(() => {
@@ -91,6 +94,7 @@
       </Labeled>
     {/if}
   {/each}
+  {@render children?.()}
   <Problem text={error} />
   <div class="flex justify-end pt-1">
     <Button kind="primary" type="submit" disabled={busy}>{submit}</Button>

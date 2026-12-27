@@ -16,11 +16,16 @@ import type {
   Values,
 } from "@sowuu/sdk";
 
+import type { Part } from "./build.ts";
+
 /** What an extension registered, without its functions. */
 export interface SourceInfo extends Omit<SourceDefinition, "changes" | "fetch" | "watch"> {
   watches: boolean;
 }
-export type ActionInfo = Omit<ActionDefinition, "run">;
+export interface ActionInfo extends Omit<ActionDefinition, "run"> {
+  /** The collector does it, so it needs what that needs of a device. */
+  byCollector?: boolean;
+}
 export interface TypeInfo extends Omit<TypeDefinition, "create" | "actions"> {
   create: { input: Fields } | null;
   actions: Record<string, ActionInfo>;
@@ -33,14 +38,17 @@ export interface Contributions {
   processors: ProcessorInfo[];
 }
 
-export interface WorkerInit {
+export interface PartInit {
+  part: Part;
   bundle: string;
   device: { id: string; name: string; slug: string };
 }
 
 /** Calls from Sowuu to the extension's process. */
 export interface WorkerApi {
-  start(init: WorkerInit): Contributions;
+  load(init: PartInit): void;
+  /** What the loaded parts registered. */
+  describe(call: null): Contributions;
   changes(call: { source: string; params: Values; cursor: Json | undefined }): Changes;
   fetch(call: {
     source: string;

@@ -2,28 +2,42 @@ import { Unavailable } from "@sowuu/sdk";
 import type { Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { format, sameJson } from "../document.ts";
-import { CANNOT_PULL, TROUBLES } from "../messages.ts";
 import { INDEX, isResourcePath, isWithin, randomId } from "../names.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { checkChanges, checkContent } from "./answers.ts";
 import { validate } from "./fields.ts";
-import { NOBODY } from "./manager.ts";
-import type { ExtensionManager, NotRunning, Running } from "./manager.ts";
+import type { Extension } from "./extension.ts";
+import type { ExtensionManager, NotReady } from "./manager.ts";
+import type { ExtensionProcess } from "./process.ts";
 import type { SourceInfo } from "./protocol.ts";
 
-const subscriptionSchema = z.object({
-  extension: z.string(),
-  source: z.string(),
-  params: z.record(z.string(), z.json()).default({}),
-  /** The one device that pulls, `*` when every device pulls its own data, or `nobody`. */
-  device: z.string(),
-  /** Seconds between checks. */
-  interval: z.number().min(10),
-  relation: z.enum(["own", "followed"]),
-  enabled: z.boolean().default(true),
-});
+const subscriptionSchema = z.preprocess(
+  upgrade,
+  z.object({
+    extension: z.string(),
+    source: z.string(),
+    params: z.record(z.string(), z.json()).default({}),
+    /** IDs of the devices that collect it. `all` includes those that join later. */
+    devices: z.union([z.literal("all"), z.array(z.string())]),
+    /** Devices that the user left out of `all`. */
+    except: z.array(z.string()).default([]),
+    /** Devices that did it before. They go on until one of `devices` has succeeded. */
+    leaving: z.array(z.string()).default([]),
+    /** Seconds between checks. */
+    interval: z.number().min(10),
+    relation: z.enum(["own", "followed"]),
+    enabled: z.boolean().default(true),
+  }),
+);
 export type Subscription = z.infer<typeof subscriptionSchema>;
+
+/** Until version 0.3 one device was named, or `*` for each of them. */
+function upgrade(row: unknown): unknown {
+  const { device, ...rest } = row as Values;
+  if (typeof device !== "string") return row;
+  return { devices: device === "*" ? "all" : device === "nobody" ? [] : [device], ...rest };
+}
 
 export interface SubscriptionState {
   running: boolean;
@@ -40,19 +54,17 @@ export interface SubscriptionState {
 export interface SubscriptionInfo extends Subscription {
   id: string;
   title: string;
-  /** Whether this device does the pulling. */
+  /** Whether this device collects it. */
   here: boolean;
-  /** Of a subscription that runs on each device: the user turned it off on this one. */
-  pausedHere: boolean;
-  /** Why this device does not pull although it should. */
-  blocked: Exclude<NotRunning, "starting"> | "no-source" | null;
+  /** Why this device does not collect it although it should. */
+  blocked: Exclude<NotReady, "starting"> | "no-source" | null;
   state: SubscriptionState;
 }
 
 const SPACE = "personal";
+const NO_DEVICE = "Choose at least one device, or pause it";
 const PARALLEL = 4;
 const MAX_BACKOFF = 6 * 3600;
-const PAUSED = "subscriptionsPaused";
 
 interface Job {
   key: string;
@@ -63,6 +75,7 @@ interface Job {
   due: number;
   run: Promise<void> | null;
   again: boolean;
+  watching: boolean;
   failures: number;
 }
 
@@ -90,7 +103,7 @@ export class Subscriptions {
   }
 
   sources() {
-    return this.#manager.running().flatMap(({ id, package: p, contributions }) =>
+    return this.#manager.ready().flatMap(({ id, package: p, contributions }) =>
       contributions.sources.map((source) => ({
         ...source,
         extension: id,
@@ -100,16 +113,16 @@ export class Subscriptions {
   }
 
   list(): SubscriptionInfo[] {
-    const paused = this.#paused();
-    return [...this.#all()].map(([id, s]) => ({
+    const list = this.#all().map(([id, s]) => ({
       ...s,
       id,
       title: this.#find(s)?.source.title ?? `${s.extension}/${s.source}`,
       here: this.#isHere(s),
-      pausedHere: paused.includes(id),
       blocked: this.#blocked(s),
       state: this.#state(id),
     }));
+    // Not by the last change, or a row would move while the user works on it.
+    return list.sort((a, b) => a.title.localeCompare(b.title, "en") || (a.id < b.id ? -1 : 1));
   }
 
   /**
@@ -119,7 +132,7 @@ export class Subscriptions {
   #all(): [string, Subscription][] {
     const all = [...this.#settings.all()];
     return all.filter(
-      ([id, s]) => s.device !== "*" || !all.some(([other, o]) => other < id && isSame(s, o)),
+      ([id, s]) => s.devices !== "all" || !all.some(([other, o]) => other < id && isSame(s, o)),
     );
   }
 
@@ -130,25 +143,16 @@ export class Subscriptions {
     return reason ?? (this.#find(subscription) ? null : "no-source");
   }
 
-  #paused(): string[] {
-    return this.#store.db.kv<string[]>(PAUSED) ?? [];
-  }
-
-  #setPaused(id: string, paused: boolean): void {
-    const others = this.#paused().filter((x) => x !== id);
-    this.#store.db.setKv(PAUSED, paused ? [...others, id] : others);
-  }
-
   add(request: {
     extension: string;
     source: string;
     params?: Values;
     interval?: number;
     relation?: "own" | "followed";
-    /** Pull here although another device pulls the same, for example with another account. */
-    also?: boolean;
+    /** IDs of the devices that collect it. This one unless said otherwise. */
+    devices?: string[];
   }): SubscriptionInfo {
-    const { extension, source: name, params = {}, also = false } = request;
+    const { extension, source: name, params = {} } = request;
     const found = this.#find({ extension, source: name });
     if (!found) {
       const reason = this.#manager.whyNot(extension);
@@ -157,25 +161,29 @@ export class Subscriptions {
     }
     const { source } = found;
     const valid = validate(source.params ?? {}, params);
+    const devices = request.devices ?? [this.#store.device.id];
+    if (devices.length === 0) throw new Error(NO_DEVICE);
     const same = this.list().find(
-      (s) =>
-        s.extension === extension &&
-        s.source === name &&
-        sameJson(s.params, valid) &&
-        (s.here || !also),
+      (s) => s.extension === extension && s.source === name && sameJson(s.params, valid),
     );
     if (same) {
-      if (!same.pausedHere) return same;
-      this.#setPaused(same.id, false);
-      this.reconcile();
-      return { ...same, pausedHere: false };
+      this.#change(same.id, {
+        except: same.except.filter((device) => !devices.includes(device)),
+        ...(same.devices !== "all" && {
+          devices: [...new Set([...same.devices, ...devices])],
+          leaving: same.leaving.filter((device) => !devices.includes(device)),
+        }),
+      });
+      return this.list().find((s) => s.id === same.id) as SubscriptionInfo;
     }
     const id = randomId(8);
     this.#settings.set(id, {
       extension,
       source: name,
       params: valid,
-      device: source.perDevice ? "*" : this.#store.device.id,
+      devices: source.perDevice ? "all" : devices,
+      except: [],
+      leaving: [],
       interval: request.interval ?? source.interval,
       relation: request.relation ?? source.relation,
       enabled: true,
@@ -184,62 +192,54 @@ export class Subscriptions {
     return this.list().find((s) => s.id === id) as SubscriptionInfo;
   }
 
-  /**
-   * `device: "here"` makes this device the one that pulls, if it can. `pausedHere` is for those that run
-   * on each device.
-   */
-  async update(
-    id: string,
-    change: { enabled?: boolean; interval?: number; device?: "here"; pausedHere?: boolean },
-  ): Promise<void> {
-    const before = this.#settings.get(id);
-    if (!before) throw new Error("No such subscription");
-    const { device, pausedHere, ...rest } = change;
-    if (pausedHere !== undefined) {
-      if (before.device !== "*") throw new Error("Only one device pulls this. Pause it instead");
-      this.#setPaused(id, pausedHere);
-    }
-    const moves = device === "here" && !this.#isHere(before);
-    // The device that does it now goes on until this one has shown that it can.
-    if (moves) await this.#tryHere(before);
-    const current = this.#settings.get(id);
-    if (!current) throw new Error("No such subscription");
-    const next = { ...current, ...rest, ...(moves && { device: this.#store.device.id }) };
-    if (!sameJson(next, current)) this.#settings.set(id, subscriptionSchema.parse(next));
-    this.reconcile();
+  update(id: string, change: { enabled?: boolean; interval?: number }): void {
+    this.#change(id, change);
   }
 
-  /** Makes this device the one that pulls, without trying it first. */
-  take(id: string): SubscriptionInfo {
+  /**
+   * Chooses who collects. Devices that did it so far go on until a chosen one has succeeded, because
+   * the new one may need a login first. `known` are all devices the user could choose from.
+   */
+  assign(id: string, chosen: string[], known: string[]): void {
+    const row = this.#row(id);
+    if (chosen.length === 0) throw new Error(NO_DEVICE);
+    if (row.devices === "all") {
+      const unseen = row.except.filter((device) => !known.includes(device));
+      const left = known.filter((device) => !chosen.includes(device));
+      this.#change(id, { except: [...unseen, ...left] });
+      return;
+    }
+    // During a change these are the ones that have shown that they can do it.
+    const proven = (row.leaving.length > 0 ? row.leaving : row.devices).filter((d) =>
+      known.includes(d),
+    );
+    const leaving = proven.some((device) => chosen.includes(device)) ? [] : proven;
+    this.#change(id, { devices: chosen, leaving });
+  }
+
+  #row(id: string): Subscription {
     const row = this.#settings.get(id);
     if (!row) throw new Error("No such subscription");
-    this.#settings.set(id, { ...row, device: this.#store.device.id });
+    return row;
+  }
+
+  #change(id: string, change: Partial<Subscription>): void {
+    const row = this.#row(id);
+    const next = { ...row, ...change };
+    if (sameJson(next, row)) return;
+    this.#settings.set(id, subscriptionSchema.parse(next));
     this.reconcile();
-    return this.list().find((s) => s.id === id) as SubscriptionInfo;
   }
 
-  async #tryHere(subscription: Subscription): Promise<void> {
-    const { extension, source, params } = subscription;
-    try {
-      const found = this.#find(subscription);
-      if (!found?.running.process) {
-        const isRunning = this.#manager.get(extension) !== undefined;
-        throw new Error(isRunning ? TROUBLES["no-source"] : this.#manager.explain(extension));
-      }
-      checkChanges(
-        await found.running.process.call("changes", { source, params, cursor: undefined }),
-      );
-    } catch (error) {
-      const { message } = error as Error;
-      throw new Error(CANNOT_PULL + message, { cause: error });
-    }
-  }
-
-  /** Nobody pulls what a removed device did until the user chooses another one. */
+  /** Nobody collects what only a removed device did until the user chooses another one. */
   release(device: string): void {
-    for (const [id, subscription] of this.#settings.all()) {
-      if (subscription.device === device)
-        this.#settings.set(id, { ...subscription, device: NOBODY });
+    const without = (devices: string[]) => devices.filter((d) => d !== device);
+    for (const [id, { devices, except, leaving }] of this.#settings.all()) {
+      this.#change(id, {
+        devices: devices === "all" ? devices : without(devices),
+        except: without(except),
+        leaving: without(leaving),
+      });
     }
   }
 
@@ -247,10 +247,9 @@ export class Subscriptions {
   remove(id: string): void {
     const removed = this.#settings.get(id);
     for (const [other, s] of this.#settings.all()) {
-      if (removed?.device === "*" && isSame(s, removed)) this.#settings.delete(other);
+      if (removed?.devices === "all" && isSame(s, removed)) this.#settings.delete(other);
     }
     if (this.#settings.get(id)) this.#settings.delete(id);
-    this.#setPaused(id, false);
     this.#store.db.setKv(`cursor:${id}`, undefined);
     this.#store.db.setKv(`subscription:${id}`, undefined);
     this.reconcile();
@@ -258,18 +257,17 @@ export class Subscriptions {
 
   /** Checks now and waits for the result. */
   async run(id: string): Promise<SubscriptionState> {
-    // An extension can run a moment before its subscriptions are told, because others still start.
-    if (!this.#jobs.has(id)) this.reconcile();
+    // The settings and the extensions can be a moment ahead of the jobs.
+    this.reconcile();
     const job = this.#jobs.get(id);
     if (!job) {
       const info = this.list().find((s) => s.id === id);
       if (!info) throw new Error("No such subscription");
       if (!info.enabled) throw new Error("This subscription is paused");
-      if (!info.here) throw new Error("Another device pulls this subscription");
-      if (info.pausedHere) throw new Error("This subscription is paused on this device");
+      if (!info.here) throw new Error("This device does not collect it");
       if (!this.#manager.get(info.extension)) {
         const why = this.#manager.explain(info.extension);
-        throw new Error(`The extension "${info.extension}" is not running: ${why}`);
+        throw new Error(`The extension "${info.extension}" is not ready: ${why}`);
       }
       throw new Error(
         `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`sub rm ${id}\``,
@@ -282,13 +280,13 @@ export class Subscriptions {
   /** Starts and stops jobs after a change of subscriptions or extensions. */
   reconcile(): void {
     const wanted = new Map<string, { key: string; subscription: Subscription; found: Found }>();
-    const paused = this.#paused();
     for (const [id, subscription] of this.#all()) {
       const found = this.#find(subscription);
-      const isWanted = subscription.enabled && this.#isHere(subscription) && !paused.includes(id);
-      if (!isWanted || !found) continue;
-      const pid = this.#processId(found.running);
-      wanted.set(id, { key: `${pid}|${JSON.stringify(subscription)}`, subscription, found });
+      if (!subscription.enabled || !this.#isHere(subscription) || !found) continue;
+      // Who else collects it changes nothing here.
+      const { devices: _, except: __, leaving: ___, ...rest } = subscription;
+      const key = `${found.extension.build}|${JSON.stringify(rest)}`;
+      wanted.set(id, { key, subscription, found });
     }
     for (const [id, job] of this.#jobs) {
       if (wanted.get(id)?.key !== job.key) this.#stop(id, job);
@@ -304,15 +302,18 @@ export class Subscriptions {
         due: Infinity,
         run: null,
         again: false,
+        watching: false,
         failures: 0,
       };
       this.#jobs.set(id, job);
       const { lastRun, error } = this.#state(id);
       const now = Date.now();
-      // Whatever made it start again may have repaired it. A last run in the future means that the
+      // Whatever made it start again may have repaired it, or others wait for it. A last run in the future means that the
       // clock was wrong then.
       const due =
-        lastRun && lastRun <= now && !error ? lastRun + subscription.interval * 1000 - now : 0;
+        lastRun && lastRun <= now && !error && !subscription.leaving.length
+          ? lastRun + subscription.interval * 1000 - now
+          : 0;
       this.#schedule(id, job, found.source.watches ? 0 : Math.max(0, due));
       if (found.source.watches) this.#watch(id, job, found);
     }
@@ -331,27 +332,30 @@ export class Subscriptions {
     await Promise.allSettled(running);
   }
 
-  readonly #processIds = new WeakMap<Running, string>();
-  #processId(running: Running): string {
-    let id = this.#processIds.get(running);
-    if (!id) this.#processIds.set(running, (id = randomId(6)));
-    return id;
-  }
-
   #stop(id: string, job: Job): void {
     clearTimeout(job.timer);
     job.abort.abort(new Error("The subscription changed"));
     this.#jobs.delete(id);
   }
 
-  #isHere({ device }: Subscription): boolean {
-    return device === "*" || device === this.#store.device.id;
+  #isHere({ devices, except, leaving }: Subscription): boolean {
+    const { id } = this.#store.device;
+    if (devices === "all") return !except.includes(id);
+    return devices.includes(id) || leaving.includes(id);
   }
 
-  #find({ extension, source }: Pick<Subscription, "extension" | "source">): Found | undefined {
-    const running = this.#manager.get(extension);
-    const found = running?.contributions.sources.find((s) => s.id === source);
-    return running && found && { running, source: found };
+  #find({ extension: id, source }: Pick<Subscription, "extension" | "source">): Found | undefined {
+    const extension = this.#manager.get(id);
+    const found = extension?.contributions.sources.find((s) => s.id === source);
+    return extension && found && { extension, source: found };
+  }
+
+  /** This device has shown that it can do it, so the ones before it can stop. */
+  #takeOver(id: string): void {
+    const row = this.#settings.get(id);
+    if (row?.leaving.length && row.devices.includes(this.#store.device.id)) {
+      this.#change(id, { leaving: [] });
+    }
   }
 
   #state(id: string): SubscriptionState {
@@ -378,10 +382,12 @@ export class Subscriptions {
     }, wait);
   }
 
-  #watch(id: string, job: Job, { running, source }: Found): void {
+  #watch(id: string, job: Job, { extension, source }: Found): void {
+    job.watching = true;
     const params = { source: source.id, params: job.subscription.params, token: id };
     const options = { timeout: Infinity, signal: job.abort.signal };
-    running.process?.call("watch", params, options).catch((error: Error) => {
+    extension.call("collector", "watch", params, options).catch((error: Error) => {
+      job.watching = false;
       // `changes` says the same.
       if (job.abort.signal.aborted || error instanceof Unavailable) return;
       this.#save(id, { error: `Watching failed: ${error.message}` });
@@ -401,6 +407,12 @@ export class Subscriptions {
         } while (job.again && !job.abort.signal.aborted);
         job.failures = 0;
         this.#save(id, { lastRun: Date.now(), error: null, unavailable: false, failures: 0 });
+        this.#takeOver(id);
+        // The process may have ended in between.
+        const found = this.#find(job.subscription);
+        if (found?.source.watches && !job.watching && !job.abort.signal.aborted) {
+          this.#watch(id, job, found);
+        }
       } catch (error) {
         if (job.abort.signal.aborted) throw error;
         const unavailable = error instanceof Unavailable;
@@ -428,27 +440,24 @@ export class Subscriptions {
   }
 
   async #pull(id: string, job: Job): Promise<void> {
+    const found = this.#find(job.subscription);
+    if (!found) throw new Error("The extension is not ready");
+    await found.extension.with("collector", (process) => this.#pullFrom(process, found, id, job));
+  }
+
+  async #pullFrom(process: ExtensionProcess, found: Found, id: string, job: Job): Promise<void> {
     const { subscription, abort } = job;
     const { signal } = abort;
-    const found = this.#find(subscription);
-    if (!found?.running.process) throw new Error("The extension is not running");
-    const { process, package: extension } = found.running;
-    const { source } = found;
-    const { slug } = this.#store.device;
+    const { extension, source } = found;
     const call = { source: source.id, params: subscription.params };
     for (;;) {
       const cursor = this.#store.db.kv<Json>(`cursor:${id}`);
       const changes = checkChanges(await process.call("changes", { ...call, cursor }, { signal }));
       const pathFor = (item: string) => {
         const path = `${SPACE}/${source.writes}/${item}`;
-        const owned = extension.manifest.owns.some((o) => isWithin(path, `${SPACE}/${o}`));
+        const owned = extension.package.manifest.owns.some((o) => isWithin(path, `${SPACE}/${o}`));
         if (!isResourcePath(path) || !owned)
           throw new Error(`Invalid item ID from source: ${item}`);
-        if (source.perDevice && !names(item, slug)) {
-          throw new Error(
-            `The ID "${item}" does not contain the device, so other devices would overwrite it. Begin it with \`ctx.device.slug\``,
-          );
-        }
         return path;
       };
       const queue = changes.items.values();
@@ -458,7 +467,7 @@ export class Subscriptions {
         for (const item of queue) {
           signal.throwIfAborted();
           try {
-            await this.#storeItem(id, subscription, found, pathFor(item.id), item, signal);
+            await this.#storeItem(process, id, subscription, found, pathFor(item.id), item, signal);
           } catch (error) {
             signal.throwIfAborted();
             if (error instanceof Unavailable) unavailable = error;
@@ -483,9 +492,10 @@ export class Subscriptions {
   }
 
   async #storeItem(
+    process: ExtensionProcess,
     id: string,
-    { params, relation, extension }: Subscription,
-    { running, source }: Found,
+    { params, relation }: Subscription,
+    { extension, source }: Found,
     path: string,
     item: { id: string; version: string },
     signal: AbortSignal,
@@ -495,7 +505,7 @@ export class Subscriptions {
     if (known?.version === item.version) return this.#store.markGone(path, false);
     // The user deleted it here. New upstream activity does not bring it back.
     if (this.#store.row(path)?.deleted) return;
-    const content = await running.process!.call(
+    const content = await process.call(
       "fetch",
       { source: source.id, params, id: item.id, version: item.version },
       { signal },
@@ -512,7 +522,7 @@ export class Subscriptions {
       this.#store.put(
         path,
         { ...content.files, [INDEX]: format(meta, content.body) },
-        { kind: "synced", origin: { extension, source: source.id, relation } },
+        { kind: "synced", origin: { extension: extension.id, source: source.id, relation } },
       );
       this.#save(id, { stored: this.#state(id).stored + 1, lastChange: Date.now() });
     }
@@ -520,23 +530,16 @@ export class Subscriptions {
   }
 }
 
-/** Whether a part of the ID is the device, or begins or ends with it. */
-function names(item: string, device: string): boolean {
-  return item
-    .split("/")
-    .some((part) => `-${part}-`.startsWith(`-${device}-`) || `-${part}-`.endsWith(`-${device}-`));
-}
-
 function isSame(a: Subscription, b: Subscription): boolean {
   return (
     a.extension === b.extension &&
     a.source === b.source &&
-    a.device === b.device &&
+    a.devices === b.devices &&
     sameJson(a.params, b.params)
   );
 }
 
 interface Found {
-  running: Running;
+  extension: Extension;
   source: SourceInfo;
 }

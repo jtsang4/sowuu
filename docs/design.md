@@ -31,7 +31,7 @@ lists what is not built yet. To write an extension, read [extensions.md](extensi
 | Revision     | One complete change of a resource, which can be viewed and restored                                    |
 | Space        | A group of resources with its own encryption key. At present only one exists for each user, `personal` |
 | Device       | A machine that runs Sowuu                                                                              |
-| Extension    | An npm package that adds sources, types, processors, pages, or viewers                                 |
+| Extension    | An npm package with a part that collects content and a part that every device uses                     |
 | Subscription | A source with parameters, for example "this feed, every hour"                                          |
 
 ## 3. Resources
@@ -219,31 +219,37 @@ result is marked as tentative.
 
 ### What syncs
 
-| Content                                           | Rule                                                                                           |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Authored resources                                | All devices can change them                                                                    |
-| Content from a service                            | One device pulls it, and the others receive the result. Only that device needs the credentials |
-| Data of each device, such as sessions             | Each device pulls its own. The address contains the device                                     |
-| Derived content                                   | One device computes it, so that the work and its cost occur once                               |
-| Installed extensions and subscriptions            | Sync. Each device downloads the code itself                                                    |
-| Extensions from a local directory                 | Stay on the device                                                                             |
-| Credentials, search index, settings of the device | Stay on the device                                                                             |
+| Content                                           | Rule                                                                                         |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Authored resources                                | All devices can change them                                                                  |
+| Content from a service                            | The devices that the user chose collect it, usually one. Only they need the credentials      |
+| Data of each device, such as sessions             | Each device collects its own, unless the user leaves it out. The address contains the device |
+| Derived content                                   | One device computes it, so that the work and its cost occur once                             |
+| Installed extensions and subscriptions            | Sync. Each device downloads the code itself                                                  |
+| Extensions from a local directory                 | Stay on the device                                                                           |
+| Credentials, search index, settings of the device | Stay on the device                                                                           |
 
-An extension is on every device, but not every device can do its work: a login, a program, or the network
-is missing, or the user does not want it there.
+**Collecting and using are separate.** Not every device can get content from elsewhere, because a login, a program,
+or the network is missing. Every device can work with content that has arrived. An extension therefore has
+a part that collects, which runs only on the devices that the user chose, and a part that every device runs.
+Most differences between devices then need no rules at all:
 
-- An extension reports with `Unavailable` that a device cannot do something. This is no failure.
-- One device is responsible for each subscription and for the processors of each extension. Another one takes
-  over only when the user says so, never by itself, because it could be logged in with another account. It
-  has to show first that it can pull.
-- A device that is removed or leaves gives up its work. The others then ask the user for a new one.
-- Two devices that subscribed to the same before they were connected both go on, for the same reason. The user sees both
-  and can remove one. Data of each device is the exception: these entries count as one.
-- Each device writes a report as a system resource: its name, system, version, and what does not work. The others
-  show it. Reports do not count as unsent changes, and repeated errors do not create new versions.
-- An extension can be off on one device. This, and what the user approved, stays on the device.
-- When extensions from two devices write to the same place, all devices run the same one: first those that come with Sowuu,
-  then local ones, then by ID.
+- Each subscription has a list of devices that collect. The list syncs, so it can be changed anywhere. For
+  data that each device has for itself, it means "all, except these", which includes devices that join later.
+- When the user chooses another device, the one before goes on until the new one has succeeded once. The new one may
+  need a login first.
+- Sowuu never chooses by itself. Another device could be logged in with another account. When a device is removed or
+  leaves, the others ask the user.
+- Several devices can collect the same. That is not coordinated, because it does no harm: what was pulled last
+  stays, and different accounts have different addresses.
+- `Unavailable` says that a device cannot do something. This is no failure. Each device writes a report as
+  a system resource: its name, system, version, and what does not work. The others show it. Reports do not
+  count as unsent changes, and repeated errors do not create new versions.
+- An action that needs a login runs where someone starts it, or says why it cannot. Passing it on to another device
+  would mean to act there without anyone watching.
+- Two devices that each subscribed to their own data before they were connected have two entries. They count as one.
+- When extensions from two devices write to the same place, all devices use the same one: first those that come with
+  Sowuu, then local ones, then by ID.
 
 Each device chooses what it keeps:
 
@@ -323,7 +329,12 @@ An extension comes from npm, a private registry, Git, or a local directory.
 - **No install scripts.** Installation and compilation run no code of the package. Packages that must
   compile native code do not work.
 - **The user confirms each installation and update**, after seeing the version, paths, and
-  permissions. A new version must compile before it replaces the old one.
+  permissions. A new version must compile and start before it replaces the old one.
+- **What it offers is noted once**, during the installation, and syncs with the list of extensions. The other devices
+  then show its sources and actions without running its collector.
+- **Code runs only when something needs it.** The process of an extension starts with the first call, loads only the
+  part that is needed, and ends after a few minutes without a call. After a crash, the next call starts it again.
+  All calls of one check go to the same process, because a source remembers what it listed.
 - npm comes with Sowuu and reads the user's `.npmrc`. Git is the one of the system. Existing access to
   private registries and repositories works without new settings. Sowuu ignores an `.npmrc` inside an
   extension, because it could name programs to run or send tokens elsewhere. The app reads the environment of the
@@ -332,10 +343,12 @@ An extension comes from npm, a private registry, Git, or a local directory.
 
 ### Contract
 
-`@sowuu/sdk` contains only types and two small functions. The manifest names the version of the
+`@sowuu/sdk` contains only types and a few small functions. The manifest names the version of the
 contract (`api: 1`). One number replaces version ranges for the core and the app, because authors
 should not have to follow the versions of either.
 
+- **Two parts, and pages.** `collector` can use everything that a device has. `types` is compiled for a system
+  without files and programs, so a mistake there shows when the author compiles it, not on the user's server.
 - **Sources** say what changed and return content. Sowuu handles the schedule, retries, and storage.
   It saves the position of a source only after all content before it is stored. A crash can repeat
   work, but it does not lose or duplicate content.
@@ -369,20 +382,16 @@ holds the user's real context.
 
 ### Trust
 
-**Installing an extension means trusting its author.** It runs with the rights of the user on each
-device. The backend has its own process, so a crash stays there, but this is not a sandbox. Node.js
+**Installing an extension means trusting its author.** It runs with the rights of the user: the collector on the
+chosen devices, the rest on all of them. Both have a process apart from Sowuu, so a crash stays there, but this is not a sandbox. Node.js
 states that its permission model does not protect against malicious code. Sowuu therefore shows the
 declared permissions but does not claim to enforce them. It enforces only `owns`, the paths that
 an extension writes, because that prevents accidents between extensions.
 
-An extension that one device installs also runs on the others. That is convenient between a laptop and a desktop, and less
-so on a server with access to more. A device can therefore ask first. It then waits for
-approval of each extension from another device, and again when its source changes or when an update states a new permission.
-
 Writing content is not enough to install code. The list of extensions syncs like content, but only
 Sowuu itself writes below `<space>/system`. It is not in the context directory, and MCP refuses it.
 
-Pages run in the window of the app. The backend of an extension already has all rights, so isolating
+Pages run in the window of the app. The rest of an extension already has all rights, so isolating
 its page would add little safety and make pages worse.
 
 Content from outside is never trusted:

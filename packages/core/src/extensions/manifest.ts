@@ -12,7 +12,8 @@ const manifestSchema = z.object({
   title: z.string().min(1),
   description: z.string().optional(),
   api: z.literal(1),
-  backend: entry.optional(),
+  collector: entry.optional(),
+  types: entry.optional(),
   ui: entry.optional(),
   owns: z.array(
     z.string().refine((path) => isResourcePath(path, 1) && !/^system(\/|$)/.test(path)),
@@ -50,23 +51,17 @@ export interface ExtensionPackage {
   cpu: string[];
 }
 
-/** It cannot run on this system, which is not the fault of anyone. */
-export class UnsupportedError extends Error {
-  constructor({ os, cpu }: { os: string[]; cpu: string[] }) {
-    const names: Record<string, string> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
-    const list = (values: string[]) =>
-      values.map((v) => (v.startsWith("!") ? `not ${name(v.slice(1))}` : name(v))).join(", ");
-    const name = (value: string) => names[value] ?? value;
-    super(`It is only for ${[list(os), list(cpu)].filter(Boolean).join(" with ")}`);
-  }
-}
-
-export function checkPlatform({ os, cpu }: Pick<ExtensionPackage, "os" | "cpu">): void {
+/** Why its collector cannot run on this system, or null when it can. Everything else always can. */
+export function platformProblem({ os, cpu }: Pick<ExtensionPackage, "os" | "cpu">): string | null {
   const fits = (rules: string[], value: string) =>
     !rules.includes(`!${value}`) &&
     (rules.every((rule) => rule.startsWith("!")) || rules.includes(value) || rules.includes("any"));
-  if (!fits(os, process.platform) || !fits(cpu, process.arch))
-    throw new UnsupportedError({ os, cpu });
+  if (fits(os, process.platform) && fits(cpu, process.arch)) return null;
+  const names: Record<string, string> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
+  const name = (value: string) => names[value] ?? value;
+  const list = (rules: string[]) =>
+    rules.map((v) => (v.startsWith("!") ? `not ${name(v.slice(1))}` : name(v))).join(", ");
+  return `It is only for ${[list(os), list(cpu)].filter(Boolean).join(" with ")}`;
 }
 
 /** Texts per language. A broken file costs only the translation. */
@@ -93,12 +88,17 @@ export function readPackage(dir: string): ExtensionPackage {
   if (!(json as { sowuu?: unknown }).sowuu) {
     throw new Error('This package is not a Sowuu extension: package.json has no "sowuu" field');
   }
-  const { api } = (json as { sowuu: { api?: unknown } }).sowuu;
+  const { api, backend } = (json as { sowuu: { api?: unknown; backend?: unknown } }).sowuu;
   if (typeof api === "number" && api > 1) {
     throw new Error("This extension needs a newer version of Sowuu. Update Sowuu on this device");
   }
   if (api !== 1) {
     throw new Error("This extension needs another version of Sowuu");
+  }
+  if (backend !== undefined) {
+    throw new Error(
+      "This extension was written for Sowuu 0.3. Its author has to split `backend` into `collector` and `types`",
+    );
   }
   const parsed = packageSchema.safeParse(json);
   if (!parsed.success) {

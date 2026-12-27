@@ -1,25 +1,22 @@
 <script lang="ts">
   import type { Client } from "@sowuu/core/ipc";
-  import { CANNOT_PULL } from "@sowuu/core/messages";
+  import type { Values } from "@sowuu/sdk";
   import {
-    ago,
     Button,
     ConfirmButton,
     Dialog,
     FieldsForm,
-    Menu,
+    Problem,
     Row,
     Rows,
     Section,
     Switch,
     t,
   } from "@sowuu/ui";
-  import { Ellipsis } from "@lucide/svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import Credentials from "./Credentials.svelte";
-  import Elsewhere from "./Elsewhere.svelte";
-  import { toast } from "./toasts.svelte.ts";
-  import { textOf } from "./troubles.ts";
+  import DeviceChoice from "./DeviceChoice.svelte";
+  import Collectors from "./Collectors.svelte";
 
   type Source = Awaited<ReturnType<Client["sources"]>>[number];
   type Subscription = Awaited<ReturnType<Client["listSubscriptions"]>>[number];
@@ -28,43 +25,54 @@
   const subscriptions = live("listSubscriptions");
   const extensions = live("listExtensions");
   const status = live("status");
-  const isConnected = $derived((status.data?.spaces.length ?? 0) > 0);
-  /** A subscription that should move here, but first needs credentials on this device. */
-  let moving = $state.raw<{ id: string; extension: string; names: string[] } | null>(null);
+  const devices = $derived(status.data?.devices ?? []);
+  const here = $derived(devices.find((d) => d.here)?.id ?? "");
+  /** Credentials that this device needs before it can collect. */
+  let signIn = $state.raw<{ extension: string; names: string[] } | null>(null);
   let adding = $state.raw<Source | null>(null);
+  let moving = $state.raw<Subscription | null>(null);
+  /** IDs of the devices in the open dialog. */
+  let chosen = $state.raw<string[]>([]);
 
-  const subscribe = new Task(async (request: Parameters<Client["subscribe"]>[0]) => {
-    const { here, deviceName } = await call("subscribe", request);
+  const subscribe = new Task(async (source: Source, params?: Values) => {
+    const { extension, id, perDevice } = source;
+    await call("subscribe", {
+      extension,
+      source: id,
+      params,
+      ...(!perDevice && { devices: chosen }),
+    });
     adding = null;
-    if (!here)
-      toast(t("{device} already pulls this", { device: deviceName ?? t("another device") }));
+    if (chosen.includes(here)) await askCredentials(extension);
   });
   const unsubscribe = new Task((id: string) => call("unsubscribe", { id }));
   const run = new Task((id: string) => call("runSubscription", { id }));
-  const update = new Task((change: Parameters<Client["updateSubscription"]>[0]) =>
-    call("updateSubscription", change),
+  const pause = new Task((id: string, enabled: boolean) =>
+    call("updateSubscription", { id, enabled }),
+  );
+  const move = new Task(
+    async ({ id, extension, here: wasHere }: Subscription) => {
+      await call("updateSubscription", { id, devices: chosen });
+      moving = null;
+      if (!wasHere && chosen.includes(here)) await askCredentials(extension);
+    },
+    { inForm: true },
   );
 
   /** Credentials never leave a device, so this one may have none yet. */
-  const pullHere = new Task(async ({ id, extension }: Subscription) => {
-    const { permissions, state } = extensions.data?.find((e) => e.id === extension) ?? {};
-    const present = state === "running" ? await call("listSecrets", { extension }) : [];
-    const names = state === "running" ? (permissions?.secrets ?? []) : [];
-    if (names.some((name) => !present.includes(name))) moving = { id, extension, names };
-    else await tryHere(id);
-  });
-  const tryHere = async (id: string) => {
-    try {
-      await call("updateSubscription", { id, device: "here" });
-    } catch (error) {
-      const reason = (error as Error).message.replace(CANNOT_PULL, "");
-      toast(t("This device cannot pull it: {reason}", { reason: t(reason) }), { kind: "error" });
-    }
-  };
+  async function askCredentials(extension: string) {
+    const names = extensions.data?.find((e) => e.id === extension)?.permissions.secrets ?? [];
+    if (names.length === 0) return;
+    const present = await call("listSecrets", { extension });
+    if (names.some((name) => !present.includes(name))) signIn = { extension, names };
+  }
 
   const add = (source: Source) => {
-    if (Object.values(source.params ?? {}).some((field) => field.required)) adding = source;
-    else void subscribe.run({ extension: source.extension, source: source.id });
+    chosen = [here];
+    const mustChoose = devices.length > 1 && !source.perDevice;
+    const isAsked = Object.values(source.params ?? {}).some((field) => field.required);
+    if (isAsked || mustChoose) adding = source;
+    else void subscribe.run(source);
   };
   /** One that reads the device itself, or has no parameters, needs no second subscription. */
   const available = $derived(
@@ -76,28 +84,6 @@
   );
   const nameOf = ({ title, params }: Subscription) =>
     [t(title), ...Object.values(params).filter((value) => typeof value === "string")].join(" · ");
-  function progressOf(item: Subscription): string {
-    const { enabled, here, pausedHere, blocked, state, device, deviceName } = item;
-    if (!enabled) return t("Paused");
-    if (device === "nobody") return textOf({ kind: "nobody" });
-    if (!here) {
-      return t("Pulled by {device}", { device: deviceName ?? t("another device") });
-    }
-    const progress = pausedHere
-      ? t("Off on this device")
-      : blocked
-        ? textOf({ kind: blocked })
-        : state.running
-          ? t("Checking…")
-          : state.lastRun
-            ? t("Checked {time}", { time: ago(state.lastRun) })
-            : t("Not checked yet");
-    return device === "*" ? `${progress} · ${t("each device has its own")}` : progress;
-  }
-  /** For another account, or a service that shows each device something else. */
-  const alsoHere = ({ extension, source, params }: Subscription) =>
-    subscribe.run({ extension, source, params, also: true });
-  const isEach = ({ device }: Subscription) => device === "*" && isConnected;
 </script>
 
 {#if subscriptions.data && sources.data}
@@ -108,19 +94,22 @@
     {#if subscriptions.data.length > 0}
       <Rows>
         {#each subscriptions.data as item (item.id)}
-          <Row title={nameOf(item)} error={item.here && item.enabled ? item.state.error : null}>
-            {#snippet detail()}
-              {progressOf(item)}
-              {#if item.enabled}<Elsewhere items={item.elsewhere} />{/if}
-            {/snippet}
-            {#if item.here && item.enabled && !item.pausedHere && !item.blocked}
+          <Row title={nameOf(item)}>
+            {#snippet detail()}<Collectors {item} named={devices.length > 1} />{/snippet}
+            {#if item.here && item.enabled && !item.blocked}
               <Button kind="ghost" disabled={item.state.running} onclick={() => run.run(item.id)}>
                 {t("Check now")}
               </Button>
             {/if}
-            {#if !item.here}
-              <Button kind="ghost" disabled={pullHere.busy} onclick={() => pullHere.run(item)}>
-                {pullHere.busy ? t("Trying it here…") : t("Pull here instead")}
+            {#if devices.length > 1 || item.collectors.length === 0}
+              <Button
+                kind={item.collectors.length === 0 ? "plain" : "ghost"}
+                onclick={() => {
+                  chosen = item.collectors.filter((c) => !c.leaving).map((c) => c.id);
+                  moving = item;
+                }}
+              >
+                {t("Devices")}
               </Button>
             {/if}
             <ConfirmButton
@@ -130,39 +119,10 @@
               consequence={t("Nothing new arrives. What it brought in stays.")}
               onconfirm={() => unsubscribe.run(item.id)}
             />
-            {#if !item.here && item.enabled}
-              <Menu
-                label={t("More")}
-                items={[{ label: t("Pull here as well"), run: () => void alsoHere(item) }]}
-              >
-                <Ellipsis size={16} strokeWidth={1.6} />
-              </Menu>
-            {/if}
-            {#if isEach(item) && item.enabled}
-              <Menu
-                label={t("More")}
-                items={[
-                  {
-                    label: t("Pause on all devices"),
-                    run: () => void update.run({ id: item.id, enabled: false }),
-                  },
-                ]}
-              >
-                <Ellipsis size={16} strokeWidth={1.6} />
-              </Menu>
-            {/if}
             <Switch
-              checked={item.enabled && !item.pausedHere}
-              label={isEach(item) ? t("Active on this device") : t("Turned on")}
-              onchange={(on) =>
-                isEach(item) && item.enabled
-                  ? update.run({ id: item.id, pausedHere: !on })
-                  : update.run({
-                      id: item.id,
-                      enabled: on,
-                      ...(on && isEach(item) && { pausedHere: false }),
-                    })
-              }
+              checked={item.enabled}
+              label={t("Turned on")}
+              onchange={(on) => pause.run(item.id, on)}
             />
           </Row>
         {/each}
@@ -184,17 +144,44 @@
   {/if}
 {/if}
 
+{#if signIn}
+  {const { extension, names } = $derived(signIn)}
+  <Dialog title={t("Credentials for this device")} onclose={() => (signIn = null)}>
+    <Credentials {extension} {names} onclose={() => (signIn = null)} />
+  </Dialog>
+{/if}
 {#if moving}
-  {const { id, extension, names } = $derived(moving)}
-  <Dialog title={t("Credentials for this device")} onclose={() => (moving = null)}>
-    <Credentials
-      {extension}
-      {names}
-      onclose={() => {
-        moving = null;
-        void tryHere(id);
+  {const item = $derived(moving)}
+  <Dialog title={nameOf(item)} onclose={() => (moving = null)}>
+    <form
+      class="space-y-4"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void move.run(item);
       }}
-    />
+    >
+      <DeviceChoice
+        question={t("Which devices collect it?")}
+        hint={
+          item.devices === "all"
+            ? t(
+                "Each device has its own. Devices that join later collect theirs too, until you leave them out here.",
+              )
+            : t(
+                "Usually one, where you are logged in. The present one goes on until the new one has succeeded.",
+              )
+        }
+        {devices}
+        bind:chosen
+      />
+      <Problem text={move.error} />
+      <div class="flex justify-end gap-2">
+        <Button onclick={() => (moving = null)}>{t("Cancel")}</Button>
+        <Button kind="primary" type="submit" disabled={move.busy || chosen.length === 0}>
+          {t("Save")}
+        </Button>
+      </div>
+    </form>
   </Dialog>
 {/if}
 {#if adding}
@@ -203,11 +190,18 @@
     <FieldsForm
       fields={source.params ?? {}}
       submit={t("Add")}
-      busy={subscribe.busy}
+      busy={subscribe.busy || chosen.length === 0}
       error={subscribe.error}
-      onsubmit={(params) =>
-        subscribe.run({ extension: source.extension, source: source.id, params })
-      }
-    />
+      onsubmit={(params) => subscribe.run(source, params)}
+    >
+      {#if devices.length > 1 && !source.perDevice}
+        <DeviceChoice
+          question={t("Which devices collect it?")}
+          hint={t("Usually one, where you are logged in. All your devices see the content.")}
+          {devices}
+          bind:chosen
+        />
+      {/if}
+    </FieldsForm>
   </Dialog>
 {/if}

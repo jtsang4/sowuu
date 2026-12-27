@@ -122,9 +122,14 @@ sowuu ext add "git:git@github.com:me/extensions.git:packages/telegram#v0.3.0"
 sowuu ext add ./my-extension                # a directory, on this device only
 ```
 
-An extension runs with all rights of your user, on each of your devices. Install only what you trust.
-`sowuu ext disable <id> --here` keeps one off a device, and `sowuu config --ask-extensions yes` makes a device ask
-before it runs what another one installed.
+You install an extension once, and it is on all your devices. For each source you choose which device collects it,
+for example the one that is logged in. The others need no setup and can read and work on everything:
+
+```sh
+sowuu sub set <id> --on "Home server"       # takes over once it has succeeded there
+```
+
+An extension runs with all rights of your user. Install only what you trust.
 
 To write one, ask your agent, for example: "Write a Sowuu extension that keeps my starred GitHub
 repositories." With the skill above, it knows how to. Or begin yourself:

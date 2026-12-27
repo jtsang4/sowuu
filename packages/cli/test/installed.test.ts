@@ -42,7 +42,7 @@ function writeExtension(repo: string): void {
       name: "greeter",
       version: "1.0.0",
       dependencies: { greeting: "file:greeting.tgz" },
-      sowuu: { title: "Greeter", api: 1, backend: "./index.ts", owns: ["greeting"] },
+      sowuu: { title: "Greeter", api: 1, types: "./index.ts", owns: ["greeting"] },
     },
     "package-lock.json": {
       name: "greeter",
@@ -54,9 +54,9 @@ function writeExtension(repo: string): void {
       },
     },
     "index.ts": `
-      import { defineBackend } from "@sowuu/sdk";
+      import { defineTypes } from "@sowuu/sdk";
       import greet from "greeting";
-      export default defineBackend((ctx) => {
+      export default defineTypes((ctx) => {
         ctx.type({ id: "greeting", title: greet("types") });
       });`,
   };

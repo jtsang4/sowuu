@@ -21,7 +21,7 @@ import { Actions } from "./extensions/actions.ts";
 import type { Change } from "./extensions/actions.ts";
 import { Processors } from "./extensions/processors.ts";
 import { checkExtension } from "./extensions/check.ts";
-import { ExtensionManager, NOBODY } from "./extensions/manager.ts";
+import { EACH, ExtensionManager, NOBODY } from "./extensions/manager.ts";
 import type { HostApi } from "./extensions/protocol.ts";
 import { Subscriptions } from "./extensions/subscriptions.ts";
 import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
@@ -58,6 +58,21 @@ export interface RevisionSummary {
 /** The same trouble on another device. */
 export interface Elsewhere extends Trouble {
   device: string;
+}
+
+/** A device that the user can choose for something. */
+export interface KnownDevice {
+  id: string;
+  /** Null until it has introduced itself. */
+  name: string | null;
+  here: boolean;
+}
+
+/** A device that collects what a subscription is for. */
+export interface Collector extends KnownDevice {
+  /** Only until one of the others has succeeded. */
+  leaving: boolean;
+  trouble: Trouble | null;
 }
 
 /** Something of an extension that does not work and that only the user can repair. */
@@ -128,7 +143,6 @@ export class Core {
     });
     this.extensions = new ExtensionManager({
       store: this.store,
-      asks: () => this.#config.askExtensions,
       dir: join(home, "extensions"),
       host: (extension) => this.#hostFor(extension),
       onChange: () => {
@@ -212,7 +226,7 @@ export class Core {
   /** Places that only a source or a processor may fill: no type there can be created by people. */
   #isReserved(path: string): boolean {
     const bare = path.split("/").slice(1).join("/");
-    return this.extensions.running().some(({ package: { manifest }, contributions }) => {
+    return this.extensions.ready().some(({ package: { manifest }, contributions }) => {
       const { sources, types } = contributions;
       if (sources.some((s) => isWithin(bare, s.writes))) return true;
       const owned = manifest.owns.some((o) => isWithin(bare, o));
@@ -267,7 +281,7 @@ export class Core {
       device: this.store.device,
       policy: this.store.policy,
       receiveOnly: this.#config.receiveOnly,
-      askExtensions: this.#config.askExtensions,
+      devices: this.#devices(),
       needs: this.#needs(),
       resources: this.store.count(),
       paused: this.store.paused() ?? null,
@@ -474,20 +488,18 @@ export class Core {
   findExtensionUpdate({ id }: { id: string }) {
     return this.extensions.findUpdate(id);
   }
-  /** With `here`, only on this device. */
-  enableExtension({ id, enabled, here }: { id: string; enabled: boolean; here?: boolean }) {
-    return this.extensions.setEnabled(id, enabled, here);
-  }
-  approveExtension({ id }: { id: string }) {
-    return this.extensions.approve(id);
+  /** On all devices. */
+  enableExtension({ id, enabled }: { id: string; enabled: boolean }) {
+    return this.extensions.setEnabled(id, enabled);
   }
   async removeExtension({ id }: { id: string }): Promise<void> {
     await this.extensions.remove(id);
     this.processors.forget(id);
   }
-  /** Makes this device the one that runs the extension's processors. */
-  processHere({ id }: { id: string }) {
-    return this.extensions.processHere(id);
+  /** Chooses the device that runs the extension's processors. */
+  processOn({ id, device }: { id: string; device: string }) {
+    this.#assertKnown([device]);
+    return this.extensions.processOn(id, device);
   }
   reloadExtension({ id }: { id: string }) {
     return this.extensions.reload(id);
@@ -518,21 +530,48 @@ export class Core {
     return this.subscriptions.sources();
   }
   listSubscriptions() {
+    return this.subscriptions
+      .list()
+      .map((subscription) => ({ ...subscription, collectors: this.#collectors(subscription) }));
+  }
+
+  #collectors(subscription: SubscriptionInfo): Collector[] {
+    const { id, devices, except, leaving } = subscription;
     const others = this.#others();
-    return this.subscriptions.list().map((subscription) => ({
-      ...subscription,
-      device: this.#present(subscription.device),
-      /** Name of the one device that pulls, if this device knows it. */
-      deviceName:
-        subscription.device === this.store.device.id
-          ? this.store.device.name
-          : (others.get(subscription.device)?.name ?? null),
-      elsewhere: [...others].flatMap(([device, { name, subscriptions }]): Elsewhere[] => {
-        const trouble = subscriptions[subscription.id];
-        const isMeant = subscription.device === "*" || subscription.device === device;
-        return trouble && isMeant ? [{ device: name, ...trouble }] : [];
-      }),
-    }));
+    const chosen =
+      devices === "all"
+        ? this.#devices().flatMap((d) => (except.includes(d.id) ? [] : [d.id]))
+        : [...new Set([...devices, ...leaving])];
+    return chosen.flatMap((device): Collector[] => {
+      const here = device === this.store.device.id;
+      if (!here && this.#present(device) === NOBODY) return [];
+      const report = others.get(device);
+      return [
+        {
+          id: device,
+          name: here ? this.store.device.name : (report?.name ?? null),
+          here,
+          leaving: devices !== "all" && !devices.includes(device),
+          trouble: here ? this.#troubleOf(subscription) : (report?.subscriptions[id] ?? null),
+        },
+      ];
+    });
+  }
+
+  /** This device and the others that the user can choose. It works without a connection. */
+  #devices(): KnownDevice[] {
+    const { id, name } = this.store.device;
+    const others = [...this.#others()].filter(([, { left }]) => !left);
+    return [
+      { id, name, here: true },
+      ...others.map(([id, { name }]) => ({ id, name, here: false })),
+    ];
+  }
+
+  #assertKnown(devices: string[]): void {
+    const known = this.#devices().map(({ id }) => id);
+    const stranger = devices.find((id) => !known.includes(id));
+    if (stranger) throw new Error(`There is no device "${stranger}"`);
   }
 
   /** What the other devices said last. Without a connection it would only get older. */
@@ -557,9 +596,8 @@ export class Core {
       subscriptions: {},
     };
     const said = (message: string | null) => (message ? { message } : {});
-    for (const { id, error, enabled } of this.extensions.list()) {
-      const kind = this.extensions.whyNot(id);
-      if (enabled && kind && kind !== "starting") report.extensions[id] = { kind, ...said(error) };
+    for (const { id, error, state } of this.extensions.list()) {
+      if (state === "failed") report.extensions[id] = { kind: state, ...said(error) };
     }
     for (const { extension, error, unavailable } of this.processors.troubles()) {
       report.extensions[extension] = {
@@ -575,68 +613,67 @@ export class Core {
   }
 
   #troubleOf(subscription: SubscriptionInfo): Trouble | null {
-    const { enabled, here, pausedHere, blocked, state } = subscription;
-    if (!enabled || !here) return null;
-    if (pausedHere) return { kind: "paused" };
-    if (blocked) {
-      // Off on all devices is a decision and no trouble.
-      const extension = this.extensions.list().find((e) => e.id === subscription.extension);
-      return extension?.enabled === false ? null : { kind: blocked };
-    }
+    const { enabled, here, blocked, state } = subscription;
+    // Turning an extension off is a decision and no trouble.
+    if (!enabled || !here || blocked === "off") return null;
+    if (blocked) return { kind: blocked };
     if (!state.error || (!state.unavailable && state.failures < 2)) return null;
     return { kind: state.unavailable ? "unavailable" : "error", message: state.error };
   }
 
   #needs(): Need[] {
     const others = this.#others();
-    const needs: Need[] = this.extensions
-      .list()
-      .filter((e) => e.state === "waiting")
-      .map(({ id, title }) => ({ subject: "extension", id, title, device: null, kind: "waiting" }));
+    const needs: Need[] = [];
     const processing = this.processors.troubles();
-    for (const { id, title, processorsOn, hasProcessors } of this.extensions.list()) {
-      if (!hasProcessors) continue;
+    for (const { id, title, processorsOn } of this.extensions.list()) {
+      if (!processorsOn) continue;
       const about = { subject: "extension", id, title } as const;
-      const device = processorsOn && this.#present(processorsOn);
+      const device = processorsOn === EACH ? EACH : this.#present(processorsOn);
       if (device === NOBODY) needs.push({ ...about, device: null, kind: "nobody" });
       const mine = processing.find((p) => p.extension === id);
       if (mine) {
         const kind = mine.unavailable ? "unavailable" : "error";
         needs.push({ ...about, device: null, kind, message: mine.error });
       }
-      const other = device && others.get(device);
-      const theirs = other && other.extensions[id];
+      const other = others.get(device);
+      const theirs = other?.extensions[id];
       if (other && theirs) needs.push({ ...about, device: other.name, ...theirs });
     }
-    for (const subscription of this.subscriptions.list()) {
-      const { id, title, enabled, here } = subscription;
-      const device = this.#present(subscription.device);
+    for (const { id, title, enabled, devices, collectors } of this.listSubscriptions()) {
       if (!enabled) continue;
       const about = { subject: "subscription", id, title } as const;
-      if (device === NOBODY) needs.push({ ...about, device: null, kind: "nobody" });
-      const mine = here && this.#troubleOf(subscription);
-      // Each device has its own data here, and one that has none or leaves it out is no problem.
-      if (mine && (device !== "*" || mine.kind === "error")) {
-        needs.push({ ...about, device: null, ...mine });
+      if (collectors.length === 0) needs.push({ ...about, device: null, kind: "nobody" });
+      for (const { name, here, leaving, trouble } of collectors) {
+        // Each device has its own data here, and one that has none is no problem.
+        if (!trouble || leaving || (devices === "all" && trouble.kind !== "error")) continue;
+        needs.push({ ...about, device: here ? null : name, ...trouble });
       }
-      const other = others.get(device);
-      const theirs = other?.subscriptions[id];
-      if (other && theirs) needs.push({ ...about, device: other.name, ...theirs });
     }
     return needs;
   }
+  /** `devices` are the IDs of those that collect it. This one unless said otherwise. */
   async subscribe(request: Parameters<Subscriptions["add"]>[0]) {
+    if (request.devices) this.#assertKnown(request.devices);
     if (!this.extensions.get(request.extension)) await this.extensions.started();
-    const info = this.subscriptions.add(request);
-    // The same one exists, but whoever pulled it is gone.
-    const isOrphan = !info.here && this.#present(info.device) === NOBODY;
-    const { id } = isOrphan ? this.subscriptions.take(info.id) : info;
+    const { id } = this.subscriptions.add(request);
     return this.listSubscriptions().find((s) => s.id === id) as ReturnType<
       Core["listSubscriptions"]
     >[number];
   }
-  updateSubscription({ id, ...change }: { id: string } & Parameters<Subscriptions["update"]>[1]) {
-    return this.subscriptions.update(id, change);
+  /** `devices` are the IDs of those that collect it from now on. */
+  updateSubscription(request: {
+    id: string;
+    enabled?: boolean;
+    interval?: number;
+    devices?: string[];
+  }): void {
+    const { id, devices, ...change } = request;
+    if (devices) {
+      this.#assertKnown(devices);
+      const known = this.#devices().map((device) => device.id);
+      this.subscriptions.assign(id, devices, known);
+    }
+    this.subscriptions.update(id, change);
   }
   unsubscribe({ id }: { id: string }): void {
     this.subscriptions.remove(id);
@@ -656,23 +693,13 @@ export class Core {
 
   // This device
 
-  configure({
-    policy,
-    receiveOnly,
-    askExtensions,
-  }: {
-    policy?: DiskPolicy;
-    receiveOnly?: boolean;
-    askExtensions?: boolean;
-  }): void {
+  configure({ policy, receiveOnly }: { policy?: DiskPolicy; receiveOnly?: boolean }): void {
     this.#config = {
       ...this.#config,
       ...(policy && { policy }),
       ...(receiveOnly !== undefined && { receiveOnly }),
-      ...(askExtensions !== undefined && { askExtensions }),
     };
     writeConfig(this.home, this.#config);
-    if (askExtensions !== undefined) void this.extensions.recheck();
     if (policy) this.store.applyPolicy(policy);
     for (const runner of this.#spaces.values()) {
       runner.space.sends = !this.#config.receiveOnly;

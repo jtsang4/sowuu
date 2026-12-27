@@ -12,7 +12,7 @@ export function writeMail(dir: string, zh: boolean) {
     title: zh ? "邮件" : "Mail",
     description: zh ? "收集加了星标的邮件。" : "Keeps the messages that you starred.",
     api: 1,
-    backend: "index.ts",
+    collector: "collector.ts",
     owns: ["mail"],
     permissions: { network: ["mail.example.com"], files: ["~/Library/Mail"] },
   };
@@ -22,10 +22,10 @@ export function writeMail(dir: string, zh: boolean) {
     ? "没有登录邮件，请打开应用并登录"
     : "Nobody is logged in to Mail. Log in there";
   fs.writeFileSync(
-    join(repo, "index.ts"),
+    join(repo, "collector.ts"),
     `import { existsSync } from "node:fs";
-import { defineBackend, Unavailable } from "@sowuu/sdk";
-export default defineBackend((ctx) => ctx.source({
+import { defineCollector, Unavailable } from "@sowuu/sdk";
+export default defineCollector((ctx) => ctx.source({
   id: "starred", title: ${JSON.stringify(zh ? "星标邮件" : "Starred messages")},
   interval: 3600, relation: "own", writes: "mail",
   async changes() {

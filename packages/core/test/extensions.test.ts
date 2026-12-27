@@ -25,14 +25,14 @@ import {
 const feed = (name: string, version: string, extra: object = {}) => ({
   name,
   version,
-  sowuu: { title: "Feed", api: 1, backend: "./src/index.ts", owns: ["feed"], ...extra },
+  sowuu: { title: "Feed", api: 1, collector: "./src/index.ts", owns: ["feed"], ...extra },
 });
 
 /** A source over a JSON file that maps item IDs to texts. */
 const FEED_SOURCE = `
-import { defineBackend } from "@sowuu/sdk";
+import { defineCollector } from "@sowuu/sdk";
 import { readFile } from "node:fs/promises";
-export default defineBackend((ctx) => {
+export default defineCollector((ctx) => {
   ctx.source({
     id: "items", title: "Items", interval: 3600, relation: "followed", writes: "feed",
     params: { file: { type: "string", required: true } },
@@ -69,7 +69,7 @@ test("a source from a Git subdirectory pulls, retries what failed and survives a
   const plan = await core.inspectExtension({ source });
   expect(plan).toMatchObject({ id: "me-feed", version: "1.0.0", owns: ["feed"], installed: null });
   expect(core.listExtensions().map((e) => e.id)).not.toContain("me-feed");
-  expect(await core.installExtension(plan)).toMatchObject({ state: "running", error: null });
+  expect(await core.installExtension(plan)).toMatchObject({ state: "ready", error: null });
 
   const file = join(dir, "feed.json");
   fs.writeFileSync(file, JSON.stringify({ a: "one", b: "broken" }));
@@ -115,9 +115,7 @@ test("a source from a Git subdirectory pulls, retries what failed and survives a
 
   fs.writeFileSync(file, JSON.stringify({ crash: "" }));
   await expect(core.runSubscription({ id })).rejects.toThrow("process stopped");
-  expect(core.listExtensions().find((e) => e.id === "me-feed")).toMatchObject({ state: "failed" });
-  await core.reloadExtension({ id: "me-feed" });
-  expect(core.listExtensions().find((e) => e.id === "me-feed")).toMatchObject({ state: "running" });
+  expect(core.listExtensions().find((e) => e.id === "me-feed")).toMatchObject({ state: "ready" });
 
   // An extension that does not compile never replaces one that works.
   files(join(`${repo}.git`, "packages/feed"), {
@@ -198,7 +196,7 @@ test("a private npm extension follows the user to another device in the same ver
   await devbox.join({ invite: await laptop.invite() });
   await eventually(() => {
     expect(devbox.listExtensions().find((e) => e.id === "corp-feed")).toMatchObject({
-      state: "running",
+      state: "ready",
       version: "1.0.0",
     });
   });
@@ -263,12 +261,12 @@ test("a processor catches up with what it missed and does not trigger itself", a
     "package.json": {
       name: "digest",
       version: "0.0.1",
-      sowuu: { title: "Digest", api: 1, backend: "index.ts", owns: ["digest"] },
+      sowuu: { title: "Digest", api: 1, collector: "index.ts", owns: ["digest"] },
     },
     "index.ts": `
 import { existsSync } from "node:fs";
-import { defineBackend } from "@sowuu/sdk";
-export default defineBackend((ctx) => ctx.processor({
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => ctx.processor({
   id: "titles", title: "Titles", watches: ["note", "digest"],
   async run({ changed }) {
     if (existsSync(${JSON.stringify(broken)})) throw new Error("no answer");
@@ -318,13 +316,13 @@ test("a processor with an interval runs without a change, and again after a paus
     "package.json": {
       name: "clock",
       version: "0.0.1",
-      sowuu: { title: "Clock", api: 1, backend: "index.ts", owns: ["clock"] },
+      sowuu: { title: "Clock", api: 1, collector: "index.ts", owns: ["clock"] },
     },
     "time.txt": "one",
     "index.ts": `
 import { readFileSync } from "node:fs";
-import { defineBackend } from "@sowuu/sdk";
-export default defineBackend((ctx) => ctx.processor({
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => ctx.processor({
   id: "hour", title: "Hour", watches: [], interval: 3600,
   async run({ changed }) {
     ctx.log("asked with " + changed.length);
@@ -365,12 +363,12 @@ test("what a source notices while a pull is ending is not put off until the next
     "package.json": {
       name: "ticker",
       version: "0.0.1",
-      sowuu: { title: "Ticker", api: 1, backend: "index.ts", owns: ["tick"] },
+      sowuu: { title: "Ticker", api: 1, collector: "index.ts", owns: ["tick"] },
     },
     "index.ts": `
-import { defineBackend } from "@sowuu/sdk";
+import { defineCollector } from "@sowuu/sdk";
 let tell, count = 0, told = false;
-export default defineBackend((ctx) => ctx.source({
+export default defineCollector((ctx) => ctx.source({
   id: "ticks", title: "Ticks", interval: 3600, relation: "own", writes: "tick",
   watch({ notify }) { tell = notify; },
   async changes() {
@@ -429,7 +427,7 @@ test("an extension cannot pass for another one or take what belongs to it", asyn
   }
   await core.extensions.reconcile();
   const both = core.listExtensions().filter((e) => ["one", "two"].includes(e.id));
-  expect(both.map((e) => e.state).sort()).toEqual(["failed", "running"]);
+  expect(both.map((e) => e.state).sort()).toEqual(["failed", "ready"]);
 });
 
 test("whoever can only write content cannot install code or change what is installed", async () => {
@@ -511,7 +509,7 @@ test("looking at a Git extension runs nothing from it and ignores its settings f
       "package.json": {
         ...root,
         type: "module",
-        sowuu: { title: name, api: 1, backend: "index.ts", owns: [name] },
+        sowuu: { title: name, api: 1, collector: "index.ts", owns: [name] },
       },
       "index.ts": "export default () => {}",
       ".npmrc": npmrc,
@@ -543,21 +541,19 @@ test("looking at a Git extension runs nothing from it and ignores its settings f
   expect(requests.filter((path) => !path.startsWith("/chosen-by-the-user/"))).toEqual([]);
 });
 
-const JOB = `export default (ctx) => {
-  ctx.type({
+const JOB_TYPES = `export default (ctx) => ctx.type({
     id: "job", title: "Job", plural: "Jobs",
     create: { input: {}, run: () => ({ title: "t", body: "b" }) },
     actions: { finish: { title: "Finish", run: async () => {
       await new Promise((resolve) => setTimeout(resolve, 400));
       return { set: { status: "done" } };
     } } },
-  });
-  ctx.source({
+  })`;
+const JOB_SOURCE = `export default (ctx) => ctx.source({
     id: "ticks", title: "Ticks", interval: 3600, relation: "own", writes: "job",
     changes: () => ({ items: [{ id: "t" + Date.now(), version: "1" }] }),
     fetch: () => ({ title: "t", body: "b" }),
-  });
-}`;
+  })`;
 
 test("files edited a moment ago or during an action survive it, and a wrong clock delays nothing", async () => {
   const dir = tempDir();
@@ -566,9 +562,10 @@ test("files edited a moment ago or during an action survive it, and a wrong cloc
       name: "job",
       version: "1.0.0",
       type: "module",
-      sowuu: { title: "Job", api: 1, backend: "index.ts", owns: ["job"] },
+      sowuu: { title: "Job", api: 1, collector: "source.ts", types: "types.ts", owns: ["job"] },
     },
-    "index.ts": JOB,
+    "source.ts": JOB_SOURCE,
+    "types.ts": JOB_TYPES,
   });
   const options = { builtinDir: join(dir, "builtin") };
   const core = await startCore(dir, "one", options);
@@ -592,8 +589,8 @@ test("files edited a moment ago or during an action survive it, and a wrong cloc
   const { state } = core.listSubscriptions()[0]!;
   const inAYear = Date.now() + 365 * 86_400_000;
   core.store.db.setKv(`subscription:${id}`, { ...state, lastRun: inAYear });
-  await core.updateSubscription({ id, enabled: false });
-  await core.updateSubscription({ id, enabled: true });
+  core.updateSubscription({ id, enabled: false });
+  core.updateSubscription({ id, enabled: true });
   await eventually(() => {
     expect(core.listSubscriptions()[0]!.state.lastRun).toBeLessThan(inAYear);
   });

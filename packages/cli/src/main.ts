@@ -403,14 +403,8 @@ ext
       print(list, () =>
         list
           .flatMap((e) => [
-            `${e.id}  ${e.version}  ${e.state}${e.offHere ? " on this device" : ""}  ${e.source}`,
+            `${e.id}  ${e.version}  ${e.state}  ${e.source}`,
             ...(e.error ? [`    ${e.error}`] : []),
-            ...(e.state === "waiting"
-              ? [
-                  `    ${[e.description, ...e.added].filter(Boolean).join("\n    ")}`,
-                  `    Another device installed it. Let it run here with \`sowuu ext approve ${e.id}\``,
-                ]
-              : []),
             ...describeElsewhere(e.elsewhere),
           ])
           .join("\n"),
@@ -418,21 +412,18 @@ ext
     }),
   );
 
+type Extensions = Awaited<ReturnType<Client["listExtensions"]>>;
 type Subscriptions = Awaited<ReturnType<Client["listSubscriptions"]>>;
 
 const describeTrouble = ({ kind, message }: Trouble) => message ?? TROUBLES[kind];
-const describeElsewhere = (elsewhere: Subscriptions[number]["elsewhere"]) =>
+const describeElsewhere = (elsewhere: Extensions[number]["elsewhere"]) =>
   elsewhere.map((trouble) => `    on ${trouble.device}: ${describeTrouble(trouble)}`);
 
 function describeNeed({ subject, id, title, device, ...trouble }: Need): string {
+  const command = subject === "subscription" ? `sub set ${id} --on` : `ext process-on ${id}`;
+  const choose = `hoose another device with \`sowuu ${command} <device>\``;
   const advice =
-    trouble.kind === "waiting"
-      ? `See \`sowuu ext ls\`, then \`sowuu ext approve ${id}\``
-      : device !== null || trouble.kind === "nobody"
-        ? `${device === null ? "Do" : "Repair it there, or do"} it here with \`sowuu ${
-            subject === "subscription" ? `sub set ${id} --here` : `ext process-here ${id}`
-          }\``
-        : "";
+    trouble.kind === "nobody" ? `C${choose}` : device ? `Repair it there, or c${choose}` : "";
   const where = device === null ? "" : ` on ${device}`;
   const text = `${title}${where}: ${describeTrouble(trouble)}`;
   return `Attention: ${text}${advice && `\n  ${advice}`}`;
@@ -503,40 +494,17 @@ for (const [name, enabled] of [
   ext
     .command(`${name} <id>`)
     .description(`${enabled ? "Turn on" : "Turn off"} on all devices`)
-    .option("--here", "only on this device")
-    .action(
-      withClient(async (client, id: string, { here }: { here?: boolean }) => {
-        await client.enableExtension({ id, enabled, here });
-        const stopped = (await client.listSubscriptions()).filter(
-          (s) => s.extension === id && s.enabled && s.here && s.device !== "*" && s.blocked,
-        );
-        print({ id, enabled, stopped: stopped.map((s) => s.id) }, () =>
-          stopped
-            .map(
-              (s) =>
-                `Nobody pulls ${s.title} now. On another device, run \`sowuu sub set ${s.id} --here\``,
-            )
-            .join("\n"),
-        );
-      }),
-    );
+    .action(withClient(async (client, id: string) => client.enableExtension({ id, enabled })));
 }
 ext
-  .command("approve <id>")
-  .description(
-    "Let an extension run here that another device installed. See `config --ask-extensions`",
-  )
+  .command("process-on <id> <device>")
+  .description("Choose the device that does the extension's background work")
   .action(
-    withClient(async (client, id: string) => {
-      const info = await client.approveExtension({ id });
-      if (info.state === "failed") throw new Error(info.error ?? "It did not start");
-      print(info, () => `Running ${info.id} ${info.version}`);
+    withClient(async (client, id: string, name: string) => {
+      const [device] = await findDevices(client, [name]);
+      await client.processOn({ id, device: device as string });
     }),
   );
-ext
-  .command("process-here <id>")
-  .description("Let this device do the extension's background work instead of another one")
-  .action(withClient(async (client, id: string) => client.processHere({ id })));
 ext
   .command("reload <id>")
   .description("Compile and start again, for development")
@@ -558,7 +526,22 @@ ext
     }),
   );
 
-type SubscribeFlags = { every?: string; also?: boolean };
+type SubscribeFlags = { every?: string; on?: string[] };
+
+const append = (value: string, others: string[] = []) => [...others, value];
+const ON = "device that collects it, by name or ID, or `here`. Repeat it for several";
+
+/** IDs of the devices that the user named. */
+async function findDevices(client: Client, names: string[]): Promise<string[]> {
+  const { devices } = await client.status();
+  return names.map((name) => {
+    const found = devices.filter((d) => (name === "here" ? d.here : [d.id, d.name].includes(name)));
+    if (found.length === 1) return found[0]!.id;
+    const known = devices.map((d) => `  ${d.id}  ${d.name}${d.here ? " (here)" : ""}`).join("\n");
+    const problem = found.length > 1 ? `Several devices have the name` : "There is no device";
+    throw new Error(`${problem} "${name}". Choose one of these:\n${known}`);
+  });
+}
 
 const sub = program.command("sub").description("Manage what is pulled from other services");
 sub
@@ -583,7 +566,7 @@ sub
   .command("add <source> [params...]")
   .description("Subscribe, for example `sub add agent-sessions/codex`")
   .option("--every <seconds>", "how often to check")
-  .option("--also", "even if another device pulls the same, for example with another account")
+  .option("--on <device>", `${ON}. This one unless said otherwise`, append)
   .action(
     withClient(async (client, name: string, params: string[], flags: SubscribeFlags) => {
       const [extension = "", source = ""] = name.split("/");
@@ -592,16 +575,10 @@ sub
         source,
         params: pairs(params),
         interval: flags.every ? Number(flags.every) : undefined,
-        also: flags.also,
+        devices: flags.on && (await findDevices(client, flags.on)),
       });
       print(created, () =>
-        created.here
-          ? `Subscribed: ${created.id}`
-          : [
-              `${created.deviceName ?? "Another device"} already pulls this: ${created.id}`,
-              `Pull here instead with \`sowuu sub set ${created.id} --here\`, or here as well, for example with`,
-              "another account, with `--also`.",
-            ].join("\n"),
+        [`Subscribed: ${created.id}`, `Collected by ${describeCollectors(created)}`].join("\n"),
       );
     }),
   );
@@ -616,9 +593,11 @@ sub
           .map((s) => {
             const lines = [
               `${s.id}  ${s.extension}/${s.source}  ${JSON.stringify(s.params)}  ${describePulling(s)}`,
-              ...(s.here && s.enabled && s.blocked ? [`    ${TROUBLES[s.blocked]}`] : []),
-              ...(s.here && s.state.error ? [`    ${s.state.error}`] : []),
-              ...describeElsewhere(s.elsewhere),
+              ...s.collectors.flatMap(({ name, here, trouble }) =>
+                trouble
+                  ? [`    ${here ? "here" : (name ?? "?")}: ${describeTrouble(trouble)}`]
+                  : [],
+              ),
             ];
             return lines.join("\n");
           })
@@ -626,23 +605,25 @@ sub
       );
     }),
   );
+const describeCollectors = ({ collectors }: Subscriptions[number]) =>
+  collectors
+    .map(({ id, name, leaving }) => `${name ?? id}${leaving ? " (until another one can)" : ""}`)
+    .join(", ") || "no device";
+
 function describePulling(s: Subscriptions[number]): string {
   if (!s.enabled) return "paused";
-  if (s.pausedHere) return "paused on this device";
-  if (s.device === "nobody") return "(no device)";
-  if (!s.here) return `(${s.deviceName ?? "another device"})`;
-  if (s.state.running) return "running";
-  return s.state.lastRun ? `checked ${ago(s.state.lastRun)}` : "not checked yet";
+  const checked = s.state.lastRun ? `, checked here ${ago(s.state.lastRun)}` : "";
+  return `by ${describeCollectors(s)}${s.here ? checked : ""}`;
 }
 
 sub
   .command("run [id]")
-  .description("Check now and wait. Without an ID, all that this device pulls")
+  .description("Check now and wait. Without an ID, all that this device collects")
   .action(
     withClient(async (client, id: string | undefined) => {
       const all = (await client.listSubscriptions()).filter(
         // Whoever turned the extension off does not expect it to pull.
-        (s) => s.enabled && s.here && !s.pausedHere && s.blocked !== "off",
+        (s) => s.enabled && s.here && s.blocked !== "off",
       );
       const results = await Promise.all(
         (id ? [id] : all.map((s) => s.id)).map(async (id) => {
@@ -672,9 +653,7 @@ sub
   .option("--every <seconds>")
   .option("--pause")
   .option("--resume")
-  .option("--here", "pull on this device from now on, if it can")
-  .option("--pause-here", "for data that each device has: leave out this device")
-  .option("--resume-here")
+  .option("--on <device>", `${ON}. Those before go on until one of these has succeeded`, append)
   .action(
     withClient(
       async (
@@ -684,9 +663,7 @@ sub
           every?: string;
           pause?: boolean;
           resume?: boolean;
-          here?: boolean;
-          pauseHere?: boolean;
-          resumeHere?: boolean;
+          on?: string[];
         },
       ) => {
         await client.updateSubscription({
@@ -694,9 +671,7 @@ sub
           ...(flags.every && { interval: Number(flags.every) }),
           ...(flags.pause && { enabled: false }),
           ...(flags.resume && { enabled: true }),
-          ...(flags.here && { device: "here" as const }),
-          ...(flags.pauseHere && { pausedHere: true }),
-          ...(flags.resumeHere && { pausedHere: false }),
+          ...(flags.on && { devices: await findDevices(client, flags.on) }),
         });
       },
     ),
@@ -736,12 +711,11 @@ setupOptions(
       "Connect this device to an existing space. Asks for the invitation when it is not given",
     )
     .option("--server <url>", "with --recovery")
-    .option("--recovery <code>", "use the recovery code instead of an invitation")
-    .option("--ask-extensions", "extensions from your other devices wait here for your approval"),
+    .option("--recovery <code>", "use the recovery code instead of an invitation"),
 ).action(
   async (
     argument: string | undefined,
-    flags: SetupFlags & { server?: string; recovery?: string; askExtensions?: boolean },
+    flags: SetupFlags & { server?: string; recovery?: string },
   ) => {
     if (Boolean(flags.server) !== Boolean(flags.recovery)) {
       throw new Error("Pass an invitation, or both --server and --recovery");
@@ -749,7 +723,6 @@ setupOptions(
     const invite = flags.recovery ? argument : (argument ?? (await askForInvitation()));
     createConfig(home, flags);
     const client = await connect(home);
-    if (flags.askExtensions) await client.configure({ askExtensions: true });
     const joined = await client.join(
       invite ? { invite } : { server: flags.server!, recoveryCode: flags.recovery! },
     );
@@ -829,7 +802,6 @@ interface ConfigFlags {
   exclude?: string;
   maxFileSize?: string;
   mode?: string;
-  askExtensions?: string;
 }
 program
   .command("config")
@@ -838,10 +810,6 @@ program
   .option(
     "--max-file-size <bytes>",
     "list larger attachments without downloading them. 0 removes it",
-  )
-  .option(
-    "--ask-extensions <yes|no>",
-    "whether extensions from your other devices wait here for your approval",
   )
   .option("--mode <mode>", "`full`, `receive` (never upload) or `mirror` (also undo local edits)")
   .action(
@@ -856,14 +824,11 @@ program
       }
       if (flags.mode) policy.mirror = flags.mode === "mirror";
       const receiveOnly = flags.mode ? flags.mode !== "full" : undefined;
-      const { askExtensions: ask } = flags;
-      if (ask && !["yes", "no"].includes(ask)) throw new Error("Write yes or no");
-      await client.configure({ policy, receiveOnly, ...(ask && { askExtensions: ask === "yes" }) });
+      await client.configure({ policy, receiveOnly });
       const status = await client.status();
       const result = {
         policy: status.policy,
         receiveOnly: status.receiveOnly,
-        askExtensions: status.askExtensions,
       };
       print(result, () => JSON.stringify(result, null, 2));
     }),

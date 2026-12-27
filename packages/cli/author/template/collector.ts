@@ -1,6 +1,7 @@
-import { defineBackend } from "@sowuu/sdk";
+import { defineCollector } from "@sowuu/sdk";
 
-export default defineBackend((ctx) => {
+// Gets the content. It runs only on the devices that the user chooses, and can use what they have.
+export default defineCollector((ctx) => {
   // Replace this source. It shows the two questions that every source answers.
   ctx.source({
     id: "example",

@@ -1,0 +1,209 @@
+import { Unavailable } from "@sowuu/sdk";
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { isWithin, randomId } from "../names.ts";
+import { buildPart, buildUi } from "./build.ts";
+import type { Part } from "./build.ts";
+import { platformProblem } from "./manifest.ts";
+import type { ExtensionPackage } from "./manifest.ts";
+import { ExtensionProcess } from "./process.ts";
+import type { Contributions, HostApi, Observed, PartInit, WorkerApi } from "./protocol.ts";
+
+/** An author sees what their extension has done as long as they try it. */
+const IDLE = process.env.SOWUU_DEV === "1" ? null : 5 * 60_000;
+
+export interface ExtensionOptions {
+  package: ExtensionPackage;
+  /** Where the package is. */
+  dir: string;
+  /** For compiled code. */
+  buildDir: string;
+  device: PartInit["device"];
+  host: HostApi;
+  /** Milliseconds without a call after which the process ends, or null for never. */
+  idle?: number | null;
+}
+
+interface Running {
+  process: ExtensionProcess;
+  loaded: Map<Part, Promise<unknown>>;
+}
+
+/**
+ * The code of one extension on this device. Its process starts with the first call, loads only the part
+ * that the call needs, and ends when nobody has called for a while.
+ */
+export class Extension {
+  readonly package: ExtensionPackage;
+  readonly dir: string;
+  /** What it offers, once that is known. */
+  contributions: Contributions = { sources: [], types: [], processors: [] };
+  /** Another one after each reload, so that whoever used the old code knows. */
+  readonly build = randomId(12);
+  readonly #options: ExtensionOptions;
+  readonly #bundles = new Map<Part, Promise<string>>();
+  #page: Promise<string> | undefined;
+  #running: Running | undefined;
+  #calls = 0;
+  #idle: NodeJS.Timeout | undefined;
+  #stopped = false;
+
+  constructor(options: ExtensionOptions) {
+    this.#options = options;
+    this.package = options.package;
+    this.dir = options.dir;
+  }
+
+  /** Finds the mistakes that a compiler can find. */
+  async compile(): Promise<void> {
+    const { ui } = this.package.manifest;
+    await Promise.all([...this.#parts().map((part) => this.#bundle(part)), ui && this.page()]);
+  }
+
+  get id(): string {
+    return this.package.id;
+  }
+
+  get device(): PartInit["device"] {
+    return this.#options.device;
+  }
+
+  /** Loads everything once to see what it offers. */
+  async describe(): Promise<Contributions> {
+    const parts = this.#parts();
+    if (parts.length === 0) return this.contributions;
+    const { owns } = this.package.manifest;
+    const problem = platformProblem(this.package);
+    let offered: Contributions;
+    try {
+      offered = await this.#use(async (running) => {
+        for (const part of parts) await this.#load(running, part);
+        return running.process.call("describe", null);
+      });
+    } catch (error) {
+      if (!problem) throw error;
+      throw new Error(`${problem}. Install it on such a device, then it is on all of them`, {
+        cause: error,
+      });
+    }
+    const prefixes = [...offered.sources.map((s) => s.writes), ...offered.types.map((t) => t.id)];
+    const foreign = prefixes.find((p) => !owns.some((o) => isWithin(p, o)));
+    if (foreign) throw new Error(`It writes "${foreign}" without listing it in "owns"`);
+    return (this.contributions = offered);
+  }
+
+  call<M extends keyof WorkerApi>(
+    part: Part,
+    method: M,
+    params: Parameters<WorkerApi[M]>[0],
+    options: { timeout?: number; signal?: AbortSignal } = {},
+  ): Promise<ReturnType<WorkerApi[M]>> {
+    return this.with(part, (process) => process.call(method, params, options));
+  }
+
+  /**
+   * For several calls that belong together. All of them reach the same process, which remembers between
+   * them what it found. If it crashes, the rest fails instead of asking a new one that knows nothing.
+   */
+  with<T>(part: Part, work: (process: ExtensionProcess) => Promise<T>): Promise<T> {
+    return this.#use(async (running) => {
+      const problem = part === "collector" && platformProblem(this.package);
+      if (problem) throw new Unavailable(problem);
+      await this.#load(running, part);
+      return work(running.process);
+    });
+  }
+
+  /** What it has done since its process started. */
+  async observed(): Promise<Observed> {
+    const nothing = { hosts: [], secrets: [], actions: [] };
+    return (await this.#running?.process.call("observed", null)) ?? nothing;
+  }
+
+  /** Compiled once, however often a window asks while the device is busy. */
+  async page(): Promise<string> {
+    const { ui } = this.package.manifest;
+    if (!ui) throw new Error(`"${this.package.id}" has no page`);
+    this.#page ??= buildUi(this.dir, ui);
+    try {
+      return await this.#page;
+    } catch (error) {
+      this.#page = undefined;
+      throw error;
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.#stopped = true;
+    await this.#end();
+    for (const bundle of this.#bundles.values()) {
+      await bundle.then((file) => fs.rmSync(file, { force: true })).catch(() => {});
+    }
+  }
+
+  #parts(): Part[] {
+    // The collector's actions refer to the types.
+    return (["types", "collector"] as const).filter((part) => this.package.manifest[part]);
+  }
+
+  async #use<T>(work: (running: Running) => Promise<T>): Promise<T> {
+    if (this.#stopped) throw new Error("The extension was stopped");
+    clearTimeout(this.#idle);
+    this.#calls++;
+    try {
+      return await work((this.#running ??= this.#start()));
+    } finally {
+      const { idle = IDLE } = this.#options;
+      if (--this.#calls === 0 && idle !== null) {
+        this.#idle = setTimeout(() => void this.#end(), idle).unref();
+      }
+    }
+  }
+
+  #start(): Running {
+    const process = new ExtensionProcess(this.#options.host);
+    const running: Running = { process, loaded: new Map() };
+    void process.exited.then(() => {
+      if (this.#running === running) this.#running = undefined;
+    });
+    return running;
+  }
+
+  async #end(): Promise<void> {
+    clearTimeout(this.#idle);
+    const running = this.#running;
+    this.#running = undefined;
+    await running?.process.stop();
+  }
+
+  #load(running: Running, part: Part): Promise<unknown> {
+    const { process, loaded } = running;
+    let loading = loaded.get(part);
+    if (!loading) {
+      loading = this.#bundle(part).then((bundle) =>
+        process.call("load", { part, bundle, device: this.device }, { timeout: 30_000 }),
+      );
+      loaded.set(part, loading);
+      // Whatever was wrong may be gone at the next call, but Node.js loads a file only once.
+      loading.catch(() => {
+        if (this.#running === running) this.#running = undefined;
+        void process.stop();
+      });
+    }
+    return loading;
+  }
+
+  /** From the time of the first use, so that a half finished edit does not run by itself. */
+  #bundle(part: Part): Promise<string> {
+    const { id, manifest } = this.package;
+    const entry = manifest[part];
+    if (!entry) return Promise.reject(new Error(`The extension has no \`${part}\``));
+    let bundle = this.#bundles.get(part);
+    if (!bundle) {
+      const file = join(this.#options.buildDir, `${id}-${this.build}-${part}.mjs`);
+      bundle = buildPart(this.dir, part, entry, file).then(() => file);
+      this.#bundles.set(part, bundle);
+    }
+    return bundle;
+  }
+}

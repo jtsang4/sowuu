@@ -1,5 +1,7 @@
+import { Unavailable } from "@sowuu/sdk";
 import type { ActionResult, Values } from "@sowuu/sdk";
 import { format, update } from "../document.ts";
+import { CANNOT_ACT } from "../messages.ts";
 import { INDEX, isWithin, pathOf, randomId, uriOf } from "../names.ts";
 import type { Revision } from "../model.ts";
 import type { Store } from "../store.ts";
@@ -46,7 +48,7 @@ export class Actions {
 
   types(): (TypeInfo & { extension: string })[] {
     return this.#manager
-      .running()
+      .ready()
       .flatMap(({ id, contributions }) =>
         contributions.types.map((t) => ({ ...t, extension: id })),
       );
@@ -97,9 +99,9 @@ export class Actions {
     const bare = path.split("/").slice(1).join("/");
     const owner = this.#manager
       .list()
-      .find((e) => e.state !== "running" && e.owns.some((o) => isWithin(bare, o) || path === o));
+      .find((e) => e.state !== "ready" && e.owns.some((o) => isWithin(bare, o) || path === o));
     if (!owner) return undefined;
-    return `The extension "${owner.title}" is not active on this device: ${this.#manager.explain(owner.id)}`;
+    return `The extension "${owner.title}" is not ready on this device: ${this.#manager.explain(owner.id)}`;
   }
 
   #creatable(target: string): (TypeInfo & { extension: string }) | undefined {
@@ -112,8 +114,9 @@ export class Actions {
       throw new Error(this.#absent(target) ?? `"${target}" is not a type that can be created`);
     const space = target === type.id ? SPACE : target.slice(0, -type.id.length - 1);
     const valid = validate(type.create.input, input);
-    const process = this.#manager.get(type.extension)?.process;
-    const answer = await process!.call("create", { type: type.id, input: valid, actor });
+    const extension = this.#manager.get(type.extension);
+    if (!extension) throw new Error(this.#absent(target));
+    const answer = await extension.call("types", "create", { type: type.id, input: valid, actor });
     const content = checkContent(answer, `\`create\` of "${type.id}"`);
     const path = `${space}/${type.id}/${randomId(6)}`;
     const text = format({ title: content.title, ...content.meta }, content.body);
@@ -123,7 +126,7 @@ export class Actions {
 
   async #run(
     type: TypeInfo & { extension: string },
-    { title, when = {} }: ActionInfo,
+    { title, when = {}, byCollector = false }: ActionInfo,
     action: string,
     path: string,
     input: Values,
@@ -138,13 +141,19 @@ export class Actions {
         throw new Error(`"${title}" is not possible while ${field} is ${JSON.stringify(value)}`);
       }
     }
-    const process = this.#manager.get(type.extension)?.process;
-    if (!process) throw new Error(`The extension for "${title}" is not running`);
+    const extension = this.#manager.get(type.extension);
+    if (!extension) throw new Error(this.#absent(path));
+    const part = byCollector ? "collector" : "types";
     const call = { type: type.id, action, resource, input, actor };
-    const result = checkResult(await process.call("act", call), `The action "${action}"`);
+    const answer = await extension.call(part, "act", call).catch((error: Error) => {
+      if (error instanceof Unavailable) error.message = CANNOT_ACT + error.message;
+      throw error;
+    });
+    const result = checkResult(answer, `The action "${action}"`);
     this.#store.refresh(path);
-    if (this.#store.row(path)?.head !== resource.revision) {
-      // Someone edited it while the extension was thinking.
+    if (!byCollector && this.#store.row(path)?.head !== resource.revision) {
+      // Someone edited it while the extension was thinking. What a collector did outside of Sowuu, such
+      // as sending an answer, must not happen twice.
       return this.#run(type, { title, when }, action, path, input, actor);
     }
     const head = this.#apply(path, result, actor);

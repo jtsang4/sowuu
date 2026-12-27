@@ -85,8 +85,9 @@ export interface SourceDefinition {
   /** Resource path prefix written by this source. It must be inside the manifest's `owns`. */
   writes: string;
   /**
-   * Subscribe on every device automatically, for data that lives on each device. A device without such
-   * data returns no items.
+   * For data that every device has for itself, such as log files. All devices collect their own, also
+   * those that join later, unless the user leaves one out. The IDs must contain `ctx.device.slug`, and a
+   * device without such data returns no items.
    */
   perDevice?: boolean;
   changes(call: SourceCall & { cursor: Json | undefined }): Promise<Changes>;
@@ -166,7 +167,7 @@ export interface ProcessorDefinition {
   run(call: { changed: ChangedResource[]; signal: AbortSignal }): Promise<ProcessorOutput[]>;
 }
 
-export interface ExtensionContext {
+interface Context {
   /** This device. `slug` is safe to use inside resource paths. */
   device: { id: string; name: string; slug: string };
   log(message: string): void;
@@ -177,32 +178,59 @@ export interface ExtensionContext {
   safeId(text: string): string;
   /** Turns an upstream file name into one that every system accepts. */
   safeFileName(name: string): string;
-  /** Credentials stay on this device and are never synced. */
-  secrets: { get(name: string): Promise<string | undefined> };
   resources: {
     list(prefix: string): Promise<ResourceSummary[]>;
     read(uri: string): Promise<Resource | null>;
     search(query: string, options?: { limit?: number }): Promise<ResourceSummary[]>;
   };
-  source(definition: SourceDefinition): void;
+}
+
+/** For the part that every device runs. */
+export interface TypesContext extends Context {
   type(definition: TypeDefinition): void;
-  processor(definition: ProcessorDefinition): void;
 }
 
 /**
- * Throw it when this device cannot do something, although another one might: nobody is logged in here,
- * a program is missing, or it is the wrong system. The message says what the user can do about it.
+ * For the part that depends on a device. It runs only where the user chose, but what it registers is
+ * noted once, when the extension is installed. So register the same on every device.
+ */
+export interface CollectorContext extends Context {
+  /** Credentials stay on this device and are never synced. */
+  secrets: { get(name: string): Promise<string | undefined> };
+  source(definition: SourceDefinition): void;
+  processor(definition: ProcessorDefinition): void;
+  /**
+   * An action that needs something of the device, such as a login to send an answer. It runs on the device
+   * where someone starts it. `type` is one that the other part defines. It cannot be `exclusive`,
+   * because Sowuu could not take back what it did outside.
+   */
+  action(type: string, name: string, definition: Omit<ActionDefinition, "exclusive">): void;
+}
+
+/**
+ * Throw it in a collector when this device cannot do something, although another one might: nobody is
+ * logged in here, or a program is missing. The message says what the user can do about it.
  *
- * Sowuu does not treat it as a failure. It shows the message, tries again at the usual interval, and does
- * not let the user move a subscription to such a device.
+ * Sowuu does not treat it as a failure. It shows the message on all devices and tries again at the usual
+ * interval.
  */
 export class Unavailable extends Error {
   override name = "Unavailable";
 }
 
-export type BackendSetup = (ctx: ExtensionContext) => void | Promise<void>;
+export type TypesSetup = (ctx: TypesContext) => void | Promise<void>;
+export type CollectorSetup = (ctx: CollectorContext) => void | Promise<void>;
 
-export function defineBackend(setup: BackendSetup): BackendSetup {
+/**
+ * What can be done with content that is already there. It runs on every device, so it cannot import
+ * modules of Node.js.
+ */
+export function defineTypes(setup: TypesSetup): TypesSetup {
+  return setup;
+}
+
+/** Gets content into Sowuu, with whatever the device offers: files, programs, logins. */
+export function defineCollector(setup: CollectorSetup): CollectorSetup {
   return setup;
 }
 
@@ -212,7 +240,11 @@ export interface ExtensionManifest {
   description?: string;
   /** Version of this contract the extension was written for. */
   api: 1;
-  backend?: string;
+  /** File with `defineCollector`. It runs only on the devices that the user chooses. */
+  collector?: string;
+  /** File with `defineTypes`. It runs on every device. */
+  types?: string;
+  /** File with `defineUi`. Its pages open on every device. */
   ui?: string;
   /**
    * Resource path prefixes of this extension. No other extension writes there. People and agents only

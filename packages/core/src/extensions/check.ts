@@ -3,7 +3,8 @@ import type { Fields, Values } from "@sowuu/sdk";
 import { INDEX, isResourcePath, uriOf } from "../names.ts";
 import type { Store } from "../store.ts";
 import { checkChanges } from "./answers.ts";
-import type { ExtensionManager, Running } from "./manager.ts";
+import type { Extension } from "./extension.ts";
+import type { ExtensionManager } from "./manager.ts";
 import type { Processors } from "./processors.ts";
 import type { SourceInfo } from "./protocol.ts";
 import type { SubscriptionInfo, Subscriptions } from "./subscriptions.ts";
@@ -38,9 +39,9 @@ const SAMPLE = 20;
 export async function checkExtension(id: string, parts: Parts): Promise<CheckReport> {
   const report: CheckReport = { id, passed: [], errors: [], warnings: [], untried: [] };
   const info = parts.manager.list().find((e) => e.id === id);
-  const running = parts.manager.get(id);
+  const extension = parts.manager.get(id);
   if (!info) throw new Error(`No extension "${id}"`);
-  if (!running) {
+  if (!extension) {
     report.errors.push(info.error ?? "It is not running");
     return report;
   }
@@ -48,16 +49,17 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
   if (!info.description) {
     report.warnings.push("The manifest has no `description`. People read it before they install");
   }
-  const { sources, types, processors } = running.contributions;
+  const { sources, types, processors } = extension.contributions;
   const params: Values[] = [];
-  for (const source of sources) params.push(...(await checkSource(source, running, parts, report)));
+  for (const source of sources)
+    params.push(...(await checkSource(source, extension, parts, report)));
 
   if (processors.length > 0) {
-    const failed = await parts.processors.runNow(running);
+    const failed = await parts.processors.runNow(extension);
     for (const { id: name, watches, interval } of processors) {
       const error = failed.get(name);
       if (error) report.errors.push(`Processor ${name}: ${error}`);
-      else if (!interval && !parts.processors.hasWorked(running, name)) {
+      else if (!interval && !parts.processors.hasWorked(extension, name)) {
         report.warnings.push(
           `Processor ${name} was not tried, because there is nothing below ${watches.join(", ")} yet`,
         );
@@ -65,9 +67,7 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
     }
   }
 
-  const { hosts, secrets, actions } = running.process
-    ? await running.process.call("observed", null)
-    : { hosts: [], secrets: [], actions: [] };
+  const { hosts, secrets, actions } = await extension.observed();
   const done = new Set(actions);
   for (const type of types) {
     const inputs: [string, Fields][] = Object.entries(type.actions).map(([name, action]) => [
@@ -82,7 +82,7 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
     }
   }
 
-  const { permissions = {} } = running.package.manifest;
+  const { permissions = {} } = extension.package.manifest;
   const given = JSON.stringify(params);
   for (const host of hosts) {
     const isStated = (permissions.network ?? []).some((rule) =>
@@ -113,32 +113,32 @@ const required = (fields: Fields) =>
 /** Returns the parameters it was tried with. */
 async function checkSource(
   source: SourceInfo,
-  running: Running,
+  extension: Extension,
   { store, subscriptions }: Parts,
   report: CheckReport,
 ): Promise<Values[]> {
-  const name = `${running.id}/${source.id}`;
+  const name = `${extension.id}/${source.id}`;
   const mine = () =>
     subscriptions
       .list()
-      .filter((s) => s.extension === running.id && s.source === source.id && s.enabled && s.here);
+      .filter((s) => s.extension === extension.id && s.source === source.id && s.enabled && s.here);
   if (mine().length === 0) {
     const missing = required(source.params ?? {});
     if (missing) {
       report.untried.push(`sub add ${name}${missing}`);
       return [];
     }
-    subscriptions.add({ extension: running.id, source: source.id });
+    subscriptions.add({ extension: extension.id, source: source.id });
   }
   const tried = mine();
   for (const subscription of tried) {
     const before = report.errors.length;
     try {
-      await checkSubscription(subscription, source, running, { store, subscriptions }, report);
+      await checkSubscription(subscription, source, extension, { store, subscriptions }, report);
     } catch (error) {
       const { message } = error as Error;
       if (error instanceof Unavailable) {
-        report.warnings.push(`Source ${name} says that this device cannot pull it: ${message}`);
+        report.warnings.push(`Source ${name} says that this device cannot collect it: ${message}`);
         report.untried.push(`sub run ${subscription.id}`);
         continue;
       }
@@ -155,14 +155,14 @@ async function checkSource(
 async function checkSubscription(
   { id, params }: SubscriptionInfo,
   source: SourceInfo,
-  running: Running,
+  extension: Extension,
   { store, subscriptions }: Pick<Parts, "store" | "subscriptions">,
   { errors, warnings }: CheckReport,
 ): Promise<void> {
-  const name = `Source ${running.id}/${source.id}`;
+  const name = `Source ${extension.id}/${source.id}`;
   const ask = async () => {
     const call = { source: source.id, params, cursor: undefined };
-    return checkChanges(await running.process!.call("changes", call));
+    return checkChanges(await extension.call("collector", "changes", call));
   };
   const first = await ask();
   const versions = new Map(first.items.map((item) => [item.id, item.version]));
@@ -201,9 +201,25 @@ async function checkSubscription(
         `${empty[0]!.uri}. Search and agents read only ${INDEX}`,
     );
   }
+  // Only their author can know whether devices with the same IDs collect the same.
+  const { slug } = extension.device;
+  const shared = first.items.find((item) => !names(item.id, slug));
+  if (source.perDevice && shared) {
+    warnings.push(
+      `${name}: every device collects its own, but the ID "${shared.id}" does not say which device it is, so ` +
+        "they would overwrite each other. Begin it with `ctx.device.slug`",
+    );
+  }
   const undated = stored.find(
     ({ meta: { date } }) =>
       date !== undefined && (typeof date !== "string" || Number.isNaN(Date.parse(date))),
   );
   if (undated) warnings.push(`${name}: the \`date\` of ${undated.uri} is not in ISO format`);
+}
+
+/** Whether a part of the ID is the device, or begins or ends with it. */
+function names(item: string, device: string): boolean {
+  return item
+    .split("/")
+    .some((part) => `-${part}-`.startsWith(`-${device}-`) || `-${part}-`.endsWith(`-${device}-`));
 }

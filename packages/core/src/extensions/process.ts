@@ -2,14 +2,14 @@ import { fork } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Peer } from "./protocol.ts";
-import type { Contributions, HostApi, Message, WorkerApi, WorkerInit } from "./protocol.ts";
+import type { HostApi, Message, WorkerApi } from "./protocol.ts";
 
 const FILE = fileURLToPath(
   new URL(import.meta.url.endsWith(".ts") ? "./worker.ts" : "./worker.mjs", import.meta.url),
 );
 const TIMEOUT = 5 * 60_000;
 
-/** One extension's backend, running in its own process so that it cannot take Sowuu down with it. */
+/** Runs the code of one extension, apart from Sowuu so that it cannot take it down. */
 export class ExtensionProcess {
   readonly #child: ChildProcess;
   readonly #peer: Peer;
@@ -42,10 +42,6 @@ export class ExtensionProcess {
       };
       this.#child.once("exit", onExit).once("error", onExit);
     });
-  }
-
-  start(init: WorkerInit): Promise<Contributions> {
-    return this.call("start", init, { timeout: 30_000 });
   }
 
   call<M extends keyof WorkerApi>(

@@ -1,21 +1,10 @@
 <script lang="ts">
-  import { Ellipsis } from "@lucide/svelte";
   import type { ExtensionInfo, InstallPlan } from "@sowuu/core/extensions/manager";
-  import {
-    Button,
-    ConfirmButton,
-    Dialog,
-    Menu,
-    Problem,
-    Row,
-    Rows,
-    Section,
-    Switch,
-    t,
-  } from "@sowuu/ui";
+  import { Button, ConfirmButton, Dialog, Problem, Row, Rows, Section, Switch, t } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
   import CopyBox from "./CopyBox.svelte";
   import Credentials from "./Credentials.svelte";
+  import DeviceChoice from "./DeviceChoice.svelte";
   import Elsewhere from "./Elsewhere.svelte";
   import InstallQuestion from "./InstallQuestion.svelte";
   import { toast } from "./toasts.svelte.ts";
@@ -45,27 +34,30 @@
     const present = await call("listSecrets", { extension: installed.id });
     if (installed.permissions.secrets?.some((name) => !present.includes(name))) signIn = installed;
   });
-  const enable = new Task((id: string, enabled: boolean, here?: boolean) =>
-    call("enableExtension", { id, enabled, here }),
+  const enable = new Task((id: string, enabled: boolean) =>
+    call("enableExtension", { id, enabled }),
   );
-  /** An extension from another device that waits for the user's approval. */
-  let asking = $state.raw<ExtensionInfo | null>(null);
-  const approve = new Task(async (id: string) => {
-    const approved = await call("approveExtension", { id });
-    asking = null;
-    if (approved.error) toast(approved.error, { kind: "error" });
-  });
   const remove = new Task((id: string) => call("removeExtension", { id }));
   const reload = new Task((id: string) => call("reloadExtension", { id }));
-  const processHere = new Task((id: string) => call("processHere", { id }));
   const status = live("status");
-  const devices = live("devices", () => ({}));
-  const isConnected = $derived((status.data?.spaces.length ?? 0) > 0);
-  /** The other device that does the background work, if there is one. */
-  const worker = (id: string | null) =>
-    id === null || id === status.data?.device.id
-      ? null
-      : (devices.data?.find((d) => d.id === id)?.name ?? t("another device"));
+  const devices = $derived(status.data?.devices ?? []);
+  /** The extension whose background work gets another device. */
+  let moving = $state.raw<ExtensionInfo | null>(null);
+  let chosen = $state.raw<string[]>([]);
+  const move = new Task(
+    async (id: string) => {
+      await call("processOn", { id, device: chosen[0] as string });
+      moving = null;
+    },
+    { inForm: true },
+  );
+  /** Where the background work happens, if that is not obvious. */
+  function workOf({ processorsOn: id }: ExtensionInfo): string {
+    if (id === "nobody") return textOf({ kind: "nobody" });
+    if (!id || id === "each" || devices.length < 2) return "";
+    const device = devices.find((d) => d.id === id)?.name ?? t("another device");
+    return t("Works in the background on {device}", { device });
+  }
   const cancel = () => {
     if (plan && !install.busy) void call("cancelExtension", { token: plan.token });
     plan = null;
@@ -111,28 +103,10 @@
           {#if item.origin !== "builtin"}
             <span class="block truncate font-mono text-micro">{item.source}</span>
           {/if}
-          {#if item.enabled && ["waiting", "unsupported"].includes(item.state)}
-            <span class="block">
-              {item.state === "waiting"
-                ? t("Another device installed it. It waits for your approval.")
-                : textOf({ kind: "unsupported" })}
-            </span>
-          {/if}
-          {#if item.enabled}<Elsewhere items={item.elsewhere} />{/if}
-          {#if item.hasProcessors && worker(item.processorsOn)}
-            <span class="block">
-              {item.processorsOn === "nobody"
-                ? textOf({ kind: "nobody" })
-                : t("Works in the background on {device}", {
-                    device: worker(item.processorsOn) ?? "",
-                  })}
-            </span>
-          {/if}
+          {#if item.state !== "disabled"}<Elsewhere items={item.elsewhere} />{/if}
+          {#if workOf(item)}<span class="block">{workOf(item)}</span>{/if}
         {/snippet}
-        {#if item.state === "waiting"}
-          <Button onclick={() => (asking = item)}>{t("Review")}</Button>
-        {/if}
-        {#if item.permissions.secrets?.length && item.state === "running"}
+        {#if item.permissions.secrets?.length && item.state === "ready"}
           <Button kind="ghost" onclick={() => (signIn = item)}>{t("Credentials")}</Button>
         {/if}
         {#if item.origin === "installed"}
@@ -140,8 +114,16 @@
             {t("Update")}
           </Button>
         {/if}
-        {#if item.hasProcessors && worker(item.processorsOn)}
-          <Button kind="ghost" onclick={() => processHere.run(item.id)}>{t("Run here")}</Button>
+        {#if workOf(item)}
+          <Button
+            kind="ghost"
+            onclick={() => {
+              chosen = devices.flatMap(({ id }) => (id === item.processorsOn ? [id] : []));
+              moving = item;
+            }}
+          >
+            {t("Devices")}
+          </Button>
         {/if}
         {#if item.origin === "local"}
           <Button kind="ghost" onclick={() => reload.run(item.id)}>{t("Reload")}</Button>
@@ -160,20 +142,10 @@
           />
         {/if}
         {#if item.origin !== "local"}
-          {#if isConnected && item.enabled}
-            <Menu
-              label={t("More")}
-              items={[
-                { label: t("Turn off on all devices"), run: () => void enable.run(item.id, false) },
-              ]}
-            >
-              <Ellipsis size={16} strokeWidth={1.6} />
-            </Menu>
-          {/if}
           <Switch
-            checked={item.enabled && !item.offHere}
-            label={isConnected ? t("Active on this device") : t("Turned on")}
-            onchange={(on) => enable.run(item.id, on, isConnected && item.enabled)}
+            checked={item.state !== "disabled"}
+            label={t("Turned on")}
+            onchange={(on) => enable.run(item.id, on)}
           />
         {/if}
       </Row>
@@ -208,26 +180,31 @@
     />
   </Dialog>
 {/if}
-{#if asking}
-  {const { id, title, description, version, source, owns, permissions, added } = $derived(asking)}
-  <Dialog title={t("Allow it on this device?")} onclose={() => (asking = null)}>
-    <InstallQuestion
-      plan={{
-        title,
-        description,
-        version,
-        source,
-        owns,
-        permissions,
-        added,
-        installed: null,
-        commit: null,
+{#if moving}
+  {const { id, title } = $derived(moving)}
+  <Dialog title={t(title)} onclose={() => (moving = null)}>
+    <form
+      class="space-y-4"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void move.run(id);
       }}
-      isApproval
-      busy={approve.busy}
-      oncancel={() => (asking = null)}
-      onconfirm={() => approve.run(id)}
-    />
+    >
+      <DeviceChoice
+        single
+        question={t("Which device does the background work?")}
+        hint={t("One is enough, so that the work and its cost occur only once.")}
+        {devices}
+        bind:chosen
+      />
+      <Problem text={move.error} />
+      <div class="flex justify-end gap-2">
+        <Button onclick={() => (moving = null)}>{t("Cancel")}</Button>
+        <Button kind="primary" type="submit" disabled={move.busy || chosen.length === 0}>
+          {t("Save")}
+        </Button>
+      </div>
+    </form>
   </Dialog>
 {/if}
 {#if plan}

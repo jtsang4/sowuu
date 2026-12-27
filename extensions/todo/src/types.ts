@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { defineBackend } from "@sowuu/sdk";
+import { defineTypes } from "@sowuu/sdk";
 import type { ActionDefinition, Fields } from "@sowuu/sdk";
 
 const STATUS = ["open", "doing", "done", "canceled"] as const;
@@ -24,7 +23,7 @@ const moveTo = (status: string, title: string): ActionDefinition => ({
   run: () => ({ set: { status }, message: `Now ${status}` }),
 });
 
-export default defineBackend((ctx) => {
+export default defineTypes((ctx) => {
   ctx.type({
     id: "project",
     title: "Project",
@@ -116,7 +115,7 @@ export default defineBackend((ctx) => {
         run({ input, actor }) {
           // One file per note, so that notes from several devices never conflict.
           const time = new Date().toISOString();
-          const name = `notes/${time.slice(0, 19).replaceAll(":", "")}-${randomUUID().slice(0, 4)}.md`;
+          const name = `notes/${time.slice(0, 19).replaceAll(":", "")}-${crypto.randomUUID().slice(0, 4)}.md`;
           const text = `---\nauthor: ${JSON.stringify(actor)}\ntime: ${time}\n---\n${input.text as string}\n`;
           return { files: { [name]: text }, message: "Note added" };
         },

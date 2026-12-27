@@ -1,4 +1,5 @@
 import type { Client } from "@sowuu/core/ipc";
+import { CANNOT_ACT } from "@sowuu/core/messages";
 import { t } from "@sowuu/ui";
 import type { AppEvent, AppState } from "../bridge.ts";
 import { toast } from "./toasts.svelte.ts";
@@ -79,6 +80,13 @@ export function live<M extends keyof Client>(
   return new Live(method, input, every);
 }
 
+/** What the extension says comes after a beginning that is always the same. */
+function sayError(message: string): string {
+  if (!message.startsWith(CANNOT_ACT)) return t(message);
+  const reason = t(message.slice(CANNOT_ACT.length));
+  return t("This device cannot do it: {reason}", { reason });
+}
+
 /**
  * Something the user asked for: `busy` while it runs, and a message when it fails. A form shows
  * `error` beside its fields instead.
@@ -101,8 +109,8 @@ export class Task<A extends unknown[]> {
     try {
       await this.#run(...args);
     } catch (error) {
-      this.error = (error as Error).message;
-      if (!this.#inForm) toast(t(this.error), { kind: "error" });
+      this.error = sayError((error as Error).message);
+      if (!this.#inForm) toast(this.error, { kind: "error" });
     } finally {
       this.busy = false;
     }

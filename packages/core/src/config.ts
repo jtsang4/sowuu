@@ -16,8 +16,6 @@ const configSchema = z.object({
   policy: policySchema.default({}),
   /** Receive only: local changes stay on this device. */
   receiveOnly: z.boolean().default(false),
-  /** Extensions that another device installed wait here until the user approves them. */
-  askExtensions: z.boolean().default(false),
 });
 export type Config = z.infer<typeof configSchema>;
 
@@ -68,7 +66,6 @@ export function createConfig(home: string, options: { root?: string; name?: stri
     device: { id: randomId(20), name, slug: slug(name, "device") },
     policy: {},
     receiveOnly: false,
-    askExtensions: false,
   };
   prepareRoot(config.root);
   writeConfig(home, config);

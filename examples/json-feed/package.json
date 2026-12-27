@@ -14,7 +14,7 @@
     "title": "JSON feeds",
     "description": "Keeps the articles of websites that publish a JSON feed.",
     "api": 1,
-    "backend": "index.ts",
+    "collector": "collector.ts",
     "owns": [
       "feed"
     ]

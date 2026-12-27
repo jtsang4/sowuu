@@ -4,21 +4,20 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionManifest } from "@sowuu/sdk";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
-import { isDeepStrictEqual } from "node:util";
 import { TROUBLES } from "../messages.ts";
 import { isWithin, randomId } from "../names.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
-import { VERSION } from "../version.ts";
-import { buildBackend, buildUi } from "./build.ts";
+import { Extension } from "./extension.ts";
 import { Installer } from "./installer.ts";
 import type { Lock, Staged } from "./installer.ts";
-import { checkPlatform, readPackage, readTranslations, UnsupportedError } from "./manifest.ts";
+import { readPackage, readTranslations } from "./manifest.ts";
 import type { ExtensionPackage } from "./manifest.ts";
-import { ExtensionProcess } from "./process.ts";
 import type { Contributions, HostApi } from "./protocol.ts";
-import { formatSpec, originOf, parseSpec } from "./spec.ts";
+import { formatSpec, parseSpec } from "./spec.ts";
 import type { Spec } from "./spec.ts";
+
+const offered = z.array(z.looseObject({ id: z.string() })).default([]);
 
 /** One row for each extension that was installed, and for each built-in one that was turned off. */
 const rowSchema = z.object({
@@ -34,13 +33,16 @@ const rowSchema = z.object({
       integrity: z.string().optional(),
       commit: z.string().optional(),
       lockfile: z.string().optional(),
+      /** What it offers, so that other devices know it without running its collector. */
+      offers: z
+        .object({ sources: offered, types: offered, processors: offered })
+        .transform((all) => all as unknown as Contributions)
+        .optional(),
     })
     .optional(),
   /** Processors run on one device only, or every device would repeat the same work. */
   processorsOn: z.string().optional(),
 });
-/** In place of a device that was removed. */
-export const NOBODY = "nobody";
 
 type Row = z.infer<typeof rowSchema>;
 type Installed = NonNullable<Row["installed"]>;
@@ -61,23 +63,19 @@ export interface ExtensionInfo {
   source: string;
   /** `builtin` comes with Sowuu, `local` is a directory on this device only. */
   origin: "builtin" | "installed" | "local";
-  /** Whether it is on at all, on any device. */
-  enabled: boolean;
-  /** Turned off on this device only. */
-  offHere: boolean;
-  /** `waiting` for the user's approval, `unsupported` on this system. */
-  state: "running" | "starting" | "disabled" | "waiting" | "unsupported" | "failed";
-  /** Why it failed or is not supported. */
+  /** `ready` means that its code can run, not that it does at the moment. */
+  state: "ready" | "starting" | "disabled" | "failed";
+  /** Why it failed. */
   error: string | null;
   owns: string[];
   permissions: NonNullable<ExtensionManifest["permissions"]>;
-  /** What it declares beyond what the user approved on this device. */
-  added: string[];
   hasUi: boolean;
   translations: Record<string, Record<string, string>>;
-  /** Device that runs the processors, or null when each device runs its own. */
+  /**
+   * The device that runs its processors, by ID. `each` device does it for extensions that are not
+   * installed for all, and `nobody` after that one was removed. Null when there are no processors.
+   */
   processorsOn: string | null;
-  hasProcessors: boolean;
   /** Changes with the code, so that a page knows when to load it again. */
   build: string;
 }
@@ -99,58 +97,42 @@ export interface InstallPlan {
   added: string[];
 }
 
-export interface Running {
-  id: string;
-  package: ExtensionPackage;
-  process: ExtensionProcess | null;
-  contributions: Contributions;
-}
-
-/** One extension that should run here, wherever the instruction came from. */
+/** One extension that should be here, wherever the instruction came from. */
 interface Wanted {
   id: string;
   origin: ExtensionInfo["origin"];
   source: string;
   enabled: boolean;
-  offHere: boolean;
-  processors: boolean;
-  processorsOn: string | null;
-  /** Changes when the extension has to be started again. */
+  processorsOn: string;
+  /** Changes when the extension has to be loaded again. */
   key: string;
+  offers?: Contributions;
   locate(): Promise<string>;
 }
 
-type Entry = {
+interface Entry {
   wanted: Wanted;
+  /** Once it is on this device. */
   package?: ExtensionPackage;
   dir?: string;
-  build?: string;
   translations?: ExtensionInfo["translations"];
-} & (
-  | { state: "starting" | "disabled" | "waiting" }
-  | { state: "failed" | "unsupported"; error: string }
-  | { state: "running"; running: Running; page?: Promise<string> }
-);
+  extension?: Extension;
+  error?: string;
+}
+
+export const EACH = "each";
+/** In place of a device that was removed. */
+export const NOBODY = "nobody";
 
 /** The first start after an installation is slow, because the system checks every new program. */
 const LONGEST_START = 30_000;
+/** Whoever comes first keeps a place that two extensions claim, the same one on every device. */
+const RANK = ["builtin", "local", "installed"];
 
-const NOTHING: Contributions = { sources: [], types: [], processors: [] };
-
-/** What the user agreed to on this device. A new version may declare less, but not more. */
-interface Approval {
-  origin: string;
-  permissions: string[];
-}
-export type NotRunning = "starting" | "off" | "waiting" | "unsupported" | "failed" | "missing";
-
-const OFF = "extensionsOff";
-const APPROVED = "approvedExtensions";
+export type NotReady = "starting" | "off" | "failed" | "missing";
 
 export interface ManagerOptions {
   store: Store;
-  /** Whether extensions that another device installed need approval here. */
-  asks?: () => boolean;
   dir: string;
   host: (extension: string) => HostApi;
   onChange: () => void;
@@ -158,7 +140,7 @@ export interface ManagerOptions {
   env?: () => NodeJS.ProcessEnv;
 }
 
-/** Installs extensions, keeps their processes running and follows changes made on other devices. */
+/** Installs extensions, gives access to their code, and follows changes made on other devices. */
 export class ExtensionManager {
   readonly #options: ManagerOptions;
   readonly #installer: Installer;
@@ -176,14 +158,17 @@ export class ExtensionManager {
     this.#options = options;
     this.#installer = new Installer(options.dir, options.env?.());
     this.#settings = new Settings(options.store, "extension", rowSchema);
+    // Left behind by a crash.
+    fs.rmSync(this.#buildDir, { recursive: true, force: true });
   }
 
   // State
 
   list(): ExtensionInfo[] {
     return [...this.#entries.values()].map((entry): ExtensionInfo => {
-      const { wanted, state } = entry;
+      const { wanted, extension } = entry;
       const manifest = entry.package?.manifest;
+      const state = this.#stateOf(entry);
       return {
         id: wanted.id,
         name: entry.package?.name ?? wanted.id,
@@ -192,48 +177,54 @@ export class ExtensionManager {
         version: entry.package?.version ?? "",
         source: wanted.source,
         origin: wanted.origin,
-        enabled: wanted.enabled,
-        offHere: wanted.offHere,
         state,
-        error: state === "failed" || state === "unsupported" ? entry.error : null,
+        error: state === "failed" ? this.#errorOf(entry) : null,
         owns: manifest?.owns ?? [],
         permissions: manifest?.permissions ?? {},
-        added: state === "waiting" ? this.#unapproved(entry) : [],
-        hasUi: state === "running" && manifest?.ui !== undefined,
+        hasUi: state === "ready" && manifest?.ui !== undefined,
         translations: entry.translations ?? {},
-        processorsOn: wanted.processorsOn,
-        hasProcessors: state === "running" && entry.running.contributions.processors.length > 0,
-        build: entry.build ?? "",
+        processorsOn: extension?.contributions.processors.length ? wanted.processorsOn : null,
+        build: extension?.build ?? "",
       };
     });
   }
 
-  running(): Running[] {
-    return [...this.#entries.values()].flatMap((e) => (e.state === "running" ? [e.running] : []));
+  /** All that can be used on this device. */
+  ready(): Extension[] {
+    return [...this.#entries.values()].flatMap((entry) =>
+      entry.extension && this.#stateOf(entry) === "ready" ? [entry.extension] : [],
+    );
   }
 
-  get(id: string): Running | undefined {
-    const entry = this.#entries.get(id);
-    return entry?.state === "running" ? entry.running : undefined;
+  get(id: string): Extension | undefined {
+    return this.ready().find((extension) => extension.id === id);
+  }
+
+  #stateOf(entry: Entry): ExtensionInfo["state"] {
+    if (!entry.wanted.enabled) return "disabled";
+    if (this.#errorOf(entry) !== null) return "failed";
+    return entry.extension ? "ready" : "starting";
+  }
+
+  #errorOf(entry: Entry): string | null {
+    const { wanted, package: found } = entry;
+    const rank = ({ origin, id }: Wanted) => `${RANK.indexOf(origin)} ${id}`;
+    const stronger =
+      found &&
+      this.#clashes(wanted.id, found.manifest).find(([other]) => rank(other.wanted) < rank(wanted));
+    return entry.error ?? (stronger ? taken(stronger) : null);
   }
 
   /** Whether processors of this extension run on this device. */
   processesHere(id: string): boolean {
-    return this.#entries.get(id)?.wanted.processors ?? false;
+    const device = this.#entries.get(id)?.wanted.processorsOn;
+    return device === EACH || device === this.#options.store.device.id;
   }
 
-  /** Compiled once for each start, however often a window asks while the device is busy. */
-  async ui(id: string): Promise<string> {
-    const entry = this.#entries.get(id);
-    const ui = entry?.package?.manifest.ui;
-    if (entry?.state !== "running" || !ui || !entry.dir) throw new Error(`"${id}" has no page`);
-    entry.page ??= buildUi(entry.dir, ui);
-    try {
-      return await entry.page;
-    } catch (error) {
-      entry.page = undefined;
-      throw error;
-    }
+  ui(id: string): Promise<string> {
+    const extension = this.get(id);
+    if (!extension) throw new Error(`The extension "${id}" is not ready: ${this.explain(id)}`);
+    return extension.page();
   }
 
   ownsSetting(path: string): boolean {
@@ -250,7 +241,6 @@ export class ExtensionManager {
     const token = randomId(12);
     const { id, name, manifest } = found;
     try {
-      checkPlatform(found);
       this.#checkIdentity(found, spec);
       this.#checkOwnership(id, manifest);
     } catch (error) {
@@ -291,22 +281,27 @@ export class ExtensionManager {
     const { spec, staged, package: found } = plan;
     const { id } = found;
     if (staged) {
-      // Compile before replacing a version that works.
-      const { manifest } = found;
-      const outfile = join(staged.dir, "check.mjs");
-      if (manifest.backend) await buildBackend(staged.packageDir, manifest.backend, outfile);
-      if (manifest.ui) await buildUi(staged.packageDir, manifest.ui);
-      fs.rmSync(outfile, { force: true });
+      // Before it replaces a version that works.
+      const trial = this.#extension(found, staged.packageDir);
+      let offers: Contributions;
+      try {
+        await trial.compile();
+        offers = await trial.describe();
+      } catch (error) {
+        this.#installer.discard(staged.dir);
+        throw error;
+      } finally {
+        await trial.stop();
+      }
       const { lockfile, ...lock } = staged.lock;
       const dir = this.#installer.activate(staged);
       this.#rememberDir(id, lock, dir);
-      this.#approve(id, { origin: originOf(spec), permissions: permissionsOf(manifest) });
       const file = lockfile && `lock-${sha256(lockfile).slice(0, 12)}.json`;
       this.#settings.set(
         id,
         {
           enabled: true,
-          installed: { spec: formatSpec(spec), ...lock, ...(file && { lockfile: file }) },
+          installed: { spec: formatSpec(spec), ...lock, ...(file && { lockfile: file }), offers },
           processorsOn: this.#settings.get(id)?.processorsOn ?? this.#options.store.device.id,
         },
         file ? { [file]: lockfile } : {},
@@ -332,49 +327,30 @@ export class ExtensionManager {
     return plan;
   }
 
-  /** With `here`, only on this device. Otherwise on all of them, and turning on includes this one. */
-  async setEnabled(id: string, enabled: boolean, here = false): Promise<void> {
+  /** On all devices. */
+  async setEnabled(id: string, enabled: boolean): Promise<void> {
     const entry = this.#entries.get(id);
     if (!entry) throw new Error(`No extension "${id}"`);
     if (entry.wanted.origin === "local") throw new Error("Remove a local extension instead");
-    if (here && enabled && !entry.wanted.enabled) {
-      throw new Error("It is off on all devices. Turn it on for all of them");
-    }
-    if (here || enabled) this.#setOff(id, !enabled);
-    if (!here && enabled !== entry.wanted.enabled) this.#change(id, { enabled });
+    this.#change(id, { enabled });
     await this.reconcile();
   }
 
-  /** Lets an extension run here that another device installed or updated. */
-  async approve(id: string): Promise<ExtensionInfo> {
+  /** Why an extension cannot be used here, or null when it can. */
+  whyNot(id: string): NotReady | null {
     const entry = this.#entries.get(id);
-    if (entry?.state !== "waiting" || !entry.package) {
-      throw new Error(`"${id}" does not wait for approval`);
-    }
-    this.#approve(id, approvalOf(entry.wanted, entry.package));
-    return this.reload(id);
-  }
-
-  /** Looks again at those that wait, after the user changed whether they have to. */
-  async recheck(): Promise<void> {
-    for (const entry of this.#entries.values()) {
-      if (entry.state === "waiting") entry.wanted.key = "";
-    }
-    await this.reconcile();
-  }
-
-  /** Why an extension does not run here, or null when it does. */
-  whyNot(id: string): NotRunning | null {
-    const state = this.#entries.get(id)?.state;
-    if (state === "running") return null;
-    return state === "disabled" ? "off" : (state ?? "missing");
+    if (!entry) return "missing";
+    const state = this.#stateOf(entry);
+    return state === "ready" ? null : state === "disabled" ? "off" : state;
   }
 
   /** The same as a sentence. */
   explain(id: string): string {
+    const entry = this.#entries.get(id);
     const reason = this.whyNot(id);
-    const error = this.list().find((e) => e.id === id)?.error;
-    return error ?? (reason && reason !== "starting" ? TROUBLES[reason] : "It is starting");
+    const error = entry && this.#errorOf(entry);
+    if (reason === "failed" && error) return error;
+    return reason && reason !== "starting" ? TROUBLES[reason] : "It is starting";
   }
 
   /** Nobody does the background work of a removed device until the user chooses another one. */
@@ -384,43 +360,10 @@ export class ExtensionManager {
     }
   }
 
-  #kv<T>(name: string, fallback: T): T {
-    return this.#options.store.db.kv<T>(name) ?? fallback;
-  }
-
-  #setOff(id: string, off: boolean): void {
-    const others = this.#kv<string[]>(OFF, []).filter((x) => x !== id);
-    this.#options.store.db.setKv(OFF, off ? [...others, id] : others);
-  }
-
-  #approve(id: string, approval: Approval): void {
-    const all = this.#kv<Record<string, Approval>>(APPROVED, {});
-    if (isDeepStrictEqual(all[id], approval)) return;
-    this.#options.store.db.setKv(APPROVED, { ...all, [id]: approval });
-  }
-
-  /** What is new since the user agreed, or everything when it comes from somewhere else. */
-  #unapproved({ wanted, package: found }: Entry): string[] {
-    if (!found) return [];
-    const { origin, permissions } = approvalOf(wanted, found);
-    const known = this.#kv<Record<string, Approval>>(APPROVED, {})[wanted.id];
-    if (known?.origin !== origin) return permissions;
-    return permissions.filter((p) => !known.permissions.includes(p));
-  }
-
-  #needsApproval(entry: Entry): boolean {
-    const { wanted } = entry;
-    if (wanted.origin !== "installed" || !this.#options.asks?.()) return false;
-    const known = this.#kv<Record<string, Approval>>(APPROVED, {})[wanted.id];
-    return (
-      known?.origin !== originOf(parseSpec(wanted.source)) || this.#unapproved(entry).length > 0
-    );
-  }
-
-  async processHere(id: string): Promise<void> {
+  /** Chooses the device that runs the processors. */
+  async processOn(id: string, device: string): Promise<void> {
     if (!this.#settings.get(id)?.installed) throw new Error(`"${id}" already runs on each device`);
-    if (this.whyNot(id)) throw new Error(`It cannot work here: ${this.explain(id)}`);
-    this.#change(id, { processorsOn: this.#options.store.device.id });
+    this.#change(id, { processorsOn: device });
     await this.reconcile();
   }
 
@@ -476,44 +419,37 @@ export class ExtensionManager {
     this.#options.store.db.setKv(`extensionDir:${id}`, { key: lockKey(lock), dir });
   }
 
-  // Running
+  // Loading
 
   #wanted(): Map<string, Wanted> {
     const wanted = new Map<string, Wanted>();
-    const { store } = this.#options;
     const builtinDir = this.#options.builtinDir ?? BUILTIN_DIR;
     const rows = this.#settings.all();
-    const add = (w: Wanted) => wanted.set(w.id, w);
-    const off = new Set(this.#kv<string[]>(OFF, []));
+    const add = (w: Wanted) => wanted.set(w.id, { ...w, key: `${w.key}|${w.enabled}` });
     for (const name of fs.existsSync(builtinDir) ? fs.readdirSync(builtinDir).sort() : []) {
       const dir = join(builtinDir, name);
       if (!fs.existsSync(join(dir, "package.json"))) continue;
       const { id, version } = readPackage(dir);
-      const enabled = rows.get(id)?.enabled ?? true;
       add({
         id,
         origin: "builtin",
         source: `builtin:${name}`,
-        enabled,
-        offHere: off.has(id),
-        processors: true,
-        processorsOn: null,
-        key: `${version}|${enabled && !off.has(id)}`,
+        enabled: rows.get(id)?.enabled ?? true,
+        processorsOn: EACH,
+        key: version,
         locate: () => Promise.resolve(dir),
       });
     }
-    for (const [id, row] of rows) {
-      const { installed, enabled, processorsOn = null } = row;
+    for (const [id, { installed, enabled, processorsOn = NOBODY }] of rows) {
       if (!installed) continue;
       add({
         id,
         origin: "installed",
         source: installed.spec,
         enabled,
-        offHere: off.has(id),
-        processors: processorsOn === store.device.id,
         processorsOn,
-        key: `${lockKey(installed)}|${enabled && !off.has(id)}`,
+        key: lockKey(installed),
+        offers: installed.offers,
         locate: () => this.#download(id, installed),
       });
     }
@@ -523,9 +459,7 @@ export class ExtensionManager {
         origin: "local",
         source: `file:${dir}`,
         enabled: true,
-        offHere: false,
-        processors: true,
-        processorsOn: null,
+        processorsOn: EACH,
         key: dir,
         locate: () => Promise.resolve(dir),
       });
@@ -548,7 +482,7 @@ export class ExtensionManager {
     return dir;
   }
 
-  /** Makes the running extensions match the settings. Calls run one after another. */
+  /** Makes the loaded extensions match the settings. Calls run one after another. */
   reconcile(): Promise<void> {
     this.#work = this.#work
       .then(() => this.#reconcile())
@@ -557,7 +491,7 @@ export class ExtensionManager {
     return this.#work;
   }
 
-  /** Sowuu answers before its extensions run. Whoever misses one waits here before giving up. */
+  /** Sowuu answers before its extensions are ready. Whoever misses one waits here before giving up. */
   started(): Promise<void> {
     const limit = new Promise<void>((resolve) => setTimeout(resolve, LONGEST_START).unref());
     return Promise.race([this.#first.promise, limit]);
@@ -569,129 +503,59 @@ export class ExtensionManager {
     for (const [id, entry] of this.#entries) {
       if (wanted.get(id)?.key === entry.wanted.key) continue;
       this.#entries.delete(id);
-      if (entry.state === "running") await entry.running.process?.stop();
+      await entry.extension?.stop();
     }
-    const starting: Promise<void>[] = [];
+    const loading: Promise<void>[] = [];
     for (const [id, want] of wanted) {
       const entry = this.#entries.get(id);
-      if (entry) {
-        entry.wanted = want;
-        if (entry.state !== "failed") continue;
-      }
-      starting.push(this.#start(want));
+      if (entry) entry.wanted = want;
+      if (!entry || entry.error !== undefined) loading.push(this.#load(want));
     }
     this.#options.onChange();
-    await Promise.all(starting);
+    await Promise.all(loading);
     this.#options.onChange();
   }
 
-  async #start(wanted: Wanted): Promise<void> {
-    const { id } = wanted;
-    this.#entries.set(id, { wanted, state: "starting" });
-    let entry: Entry = { wanted, state: "starting" };
+  async #load(wanted: Wanted): Promise<void> {
+    const { id, origin, enabled, offers } = wanted;
+    const entry: Entry = { wanted };
+    this.#entries.set(id, entry);
     try {
       const dir = await wanted.locate();
-      const found = readPackage(dir);
-      const translations = readTranslations(dir, found.manifest);
-      entry = { ...entry, package: found, dir, translations };
-      if (!wanted.enabled || wanted.offHere) {
-        this.#entries.set(id, { ...entry, state: "disabled" });
-        return;
+      entry.package = readPackage(dir);
+      entry.translations = readTranslations(dir, entry.package.manifest);
+      if (!enabled) return;
+      const extension = this.#extension(entry.package, dir);
+      try {
+        // Others were compiled when they were installed. This one changes while its author works on it.
+        if (origin === "local") await extension.compile();
+        if (offers) extension.contributions = offers;
+        else await extension.describe();
+      } catch (error) {
+        await extension.stop();
+        throw error;
       }
-      checkPlatform(found);
-      if (this.#needsApproval(entry)) {
-        this.#entries.set(id, { ...entry, state: "waiting" });
-        return;
-      }
-      if (wanted.origin === "installed") this.#approve(id, approvalOf(wanted, found));
-      await this.#claim(entry, found.manifest);
-      // Others were compiled when they were installed. This one changes while its author works on it.
-      const { ui } = found.manifest;
-      if (wanted.origin === "local" && ui) await buildUi(dir, ui);
-      const running = await this.#launch(found, dir);
-      if (this.#entries.get(id) !== entry) {
-        await running.process?.stop();
-        return;
-      }
-      const build = sha256(`${wanted.key}|${Date.now()}`).slice(0, 12);
-      this.#entries.set(id, { ...entry, state: "running", running, build });
-      const started = Date.now();
-      void running.process?.exited.then(() => this.#onExit(id, running, started));
-      if (wanted.origin === "installed") this.#installer.clean(id, dir);
+      entry.extension = extension;
+      if (origin === "installed") this.#installer.clean(id, dir);
+      this.#options.onChange();
     } catch (error) {
-      if (this.#entries.get(id)?.state !== "starting") return;
-      if (!wanted.enabled || wanted.offHere) {
-        // Whoever cannot download it here has turned it off for that reason.
-        this.#entries.set(id, { ...entry, state: "disabled" });
-        return;
-      }
-      const state = error instanceof UnsupportedError ? "unsupported" : "failed";
-      this.#entries.set(id, { ...entry, state, error: (error as Error).message });
+      entry.error = (error as Error).message;
     }
   }
 
-  /**
-   * Two devices can have installed extensions that write to the same place, and then they meet. Every
-   * device has to let the same one run, whichever is ready first.
-   */
-  async #claim(entry: Entry, manifest: ExtensionManifest): Promise<void> {
-    const { id } = entry.wanted;
-    const rank = ({ wanted }: Entry) =>
-      `${["builtin", "local", "installed"].indexOf(wanted.origin)} ${wanted.id}`;
-    const clashes = this.#clashes(id, manifest);
-    const stronger = clashes.find(([other]) => rank(other) < rank(entry));
-    if (stronger) throw taken(stronger[1], stronger[0]);
-    // From here on what it owns is taken, also for those that start at the same time.
-    this.#entries.set(id, entry);
-    for (const [other, place] of clashes) {
-      const error = taken(place, entry).message;
-      this.#entries.set(other.wanted.id, { ...other, state: "failed", error });
-    }
-    await Promise.all(
-      clashes.map(async ([other]) => {
-        if (other.state === "running") await other.running.process?.stop();
-      }),
-    );
+  get #buildDir(): string {
+    return join(this.#options.dir, "build");
   }
 
-  async #launch(found: ExtensionPackage, dir: string): Promise<Running> {
-    const { id, manifest } = found;
-    if (!manifest.backend) return { id, package: found, process: null, contributions: NOTHING };
-    const bundle = join(this.#options.dir, "build", `${id}-${VERSION}-${randomId(6)}.mjs`);
-    await buildBackend(dir, manifest.backend, bundle);
-    const process = new ExtensionProcess(this.#options.host(id));
-    try {
-      const contributions = await process.start({ bundle, device: this.#options.store.device });
-      const prefixes = [
-        ...contributions.sources.map((s) => s.writes),
-        ...contributions.types.map((t) => t.id),
-      ];
-      const foreign = prefixes.find((p) => !manifest.owns.some((o) => isWithin(p, o)));
-      if (foreign) throw new Error(`It writes "${foreign}" without listing it in "owns"`);
-      return { id, package: found, process, contributions };
-    } catch (error) {
-      await process.stop();
-      throw error;
-    } finally {
-      fs.rmSync(bundle, { force: true });
-    }
-  }
-
-  #onExit(id: string, running: Running, started: number): void {
-    const entry = this.#entries.get(id);
-    if (this.#stopped || entry?.state !== "running" || entry.running !== running) return;
-    const { wanted, dir, translations } = entry;
-    const failed = {
-      wanted,
+  #extension(found: ExtensionPackage, dir: string): Extension {
+    const { store, host } = this.#options;
+    return new Extension({
+      package: found,
       dir,
-      translations,
-      package: running.package,
-      state: "failed" as const,
-    };
-    this.#entries.set(id, { ...failed, error: "It stopped unexpectedly. See the log." });
-    this.#options.onChange();
-    // Once is bad luck. Stopping again right away is a bug that a restart does not fix.
-    if (Date.now() - started > 60_000) void this.reconcile();
+      buildDir: this.#buildDir,
+      device: store.device,
+      host: host(found.id),
+    });
   }
 
   /** IDs come from package names, so a stranger's package could pass for an update. */
@@ -709,14 +573,14 @@ export class ExtensionManager {
 
   #checkOwnership(id: string, manifest: ExtensionManifest): void {
     const [clash] = this.#clashes(id, manifest);
-    if (clash) throw taken(clash[1], clash[0]);
+    if (clash) throw new Error(taken(clash));
   }
 
-  /** Active extensions that write to the same places, with the first such place. */
+  /** Extensions that are on and write to the same places, with the first such place. */
   #clashes(id: string, manifest: ExtensionManifest): [Entry, string][] {
     return [...this.#entries.values()].flatMap((entry): [Entry, string][] => {
-      const { wanted, state, package: other } = entry;
-      if (wanted.id === id || !other || (state !== "running" && state !== "starting")) return [];
+      const { wanted, package: other } = entry;
+      if (wanted.id === id || !other || !wanted.enabled) return [];
       const place = manifest.owns.find((mine) =>
         other.manifest.owns.some((theirs) => isWithin(mine, theirs) || isWithin(theirs, mine)),
       );
@@ -728,25 +592,19 @@ export class ExtensionManager {
     this.#stopped = true;
     for (const token of this.#plans.keys()) this.cancel(token);
     await this.#work;
-    await Promise.all(this.running().flatMap((r) => (r.process ? [r.process.stop()] : [])));
+    await Promise.all(
+      [...this.#entries.values()].flatMap(({ extension }) => (extension ? [extension.stop()] : [])),
+    );
   }
 }
 
-function taken(
-  place: string,
-  { package: owner }: { package?: Pick<ExtensionPackage, "manifest"> },
-) {
-  return new Error(`"${place}" already belongs to ${owner?.manifest.title}`);
-}
+const taken = ([{ package: owner }, place]: [Entry, string]) =>
+  `"${place}" already belongs to ${owner?.manifest.title}`;
 
 function permissionsOf(manifest?: ExtensionManifest): string[] {
   return Object.entries(manifest?.permissions ?? {}).flatMap(([kind, values]) =>
     (values ?? []).map((value) => `${kind}: ${value}`),
   );
-}
-
-function approvalOf({ source }: Wanted, { manifest }: ExtensionPackage): Approval {
-  return { origin: originOf(parseSpec(source)), permissions: permissionsOf(manifest) };
 }
 
 function lockKey({ version, integrity, commit }: Pick<Lock, "version" | "integrity" | "commit">) {
