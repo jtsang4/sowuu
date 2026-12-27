@@ -47,6 +47,8 @@ interface Job {
   subscription: Subscription;
   abort: AbortController;
   timer: NodeJS.Timeout | undefined;
+  /** When the timer fires, on the clock of `performance`. */
+  due: number;
   run: Promise<void> | null;
   again: boolean;
   failures: number;
@@ -186,6 +188,7 @@ export class Subscriptions {
         subscription,
         abort,
         timer: undefined,
+        due: Infinity,
         run: null,
         again: false,
         failures: 0,
@@ -252,7 +255,11 @@ export class Subscriptions {
     clearTimeout(job.timer);
     // setTimeout cannot count beyond 24 days.
     const wait = Math.min(delay, 24 * 3600_000);
-    job.timer = setTimeout(() => void this.#execute(id, job).catch(() => {}), wait);
+    job.due = performance.now() + wait;
+    job.timer = setTimeout(() => {
+      job.due = Infinity;
+      void this.#execute(id, job).catch(() => {});
+    }, wait);
   }
 
   #watch(id: string, job: Job, { running, source }: Found): void {
@@ -285,7 +292,8 @@ export class Subscriptions {
         job.run = null;
         const { interval } = job.subscription;
         const backoff = Math.min(interval * 2 ** job.failures, Math.max(interval, MAX_BACKOFF));
-        this.#schedule(id, job, backoff * 1000);
+        // What the source noticed during this run comes sooner.
+        if (performance.now() + backoff * 1000 < job.due) this.#schedule(id, job, backoff * 1000);
         this.#onChange();
       }
     };

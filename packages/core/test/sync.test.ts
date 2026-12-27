@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, test, vi } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { copyName } from "../src/store.ts";
 import type { Store } from "../src/store.ts";
 import { Api, SpaceApi } from "../src/sync/api.ts";
@@ -11,6 +11,7 @@ import {
   parseInvite,
   recoverySecret,
 } from "../src/sync/crypto.ts";
+import { SyncRunner } from "../src/sync/runner.ts";
 import { createSpace, joinSpace, SpaceSync } from "../src/sync/space.ts";
 import { read, savedEdits, write } from "./helpers.ts";
 import { full, NOTE, twoMachines, World } from "./sync-helpers.ts";
@@ -928,4 +929,20 @@ test("a type that is left out during a first write leaves nothing behind", async
   b.store.applyPolicy({});
   await world.settle();
   for (const m of [a, b]) expect(read(m.store, `${path}/a.txt`)).toBeNull();
+});
+
+test("news that arrives while a sync is ending is not put off until the next check", async () => {
+  let syncs = 0;
+  const space = {
+    membership: { name: "personal", server: "" },
+    status: () => ({}),
+    sync: async () => {
+      // The server announces another change after this sync has already asked for changes.
+      if (++syncs === 1) runner.kick(20);
+    },
+  } as unknown as SpaceSync;
+  const runner = new SyncRunner(space, () => {});
+  onTestFinished(() => runner.stop());
+  await runner.now();
+  await vi.waitFor(() => expect(syncs).toBe(2), { timeout: 2000 });
 });

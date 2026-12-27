@@ -359,6 +359,39 @@ export default defineBackend((ctx) => ctx.processor({
   expect(core.history({ uri }).filter((r) => r.available).length).toBeLessThanOrEqual(2);
 });
 
+test("what a source notices while a pull is ending is not put off until the next check", async () => {
+  const dir = tempDir();
+  files(join(dir, "ticker"), {
+    "package.json": {
+      name: "ticker",
+      version: "0.0.1",
+      sowuu: { title: "Ticker", api: 1, backend: "index.ts", owns: ["tick"] },
+    },
+    "index.ts": `
+import { defineBackend } from "@sowuu/sdk";
+let tell, count = 0, told = false;
+export default defineBackend((ctx) => ctx.source({
+  id: "ticks", title: "Ticks", interval: 3600, relation: "own", writes: "tick",
+  watch({ notify }) { tell = notify; },
+  async changes() {
+    count++;
+    if (tell && !told) { told = true; tell(); }
+    return { items: [{ id: "now", version: String(count) }] };
+  },
+  async fetch() { return { title: "Now", body: told + " " + count }; },
+}));`,
+  });
+  const core = await startCore(dir, "laptop");
+  await core.installExtension(await core.inspectExtension({ source: join(dir, "ticker") }));
+  const { id } = await core.subscribe({ extension: "ticker", source: "ticks" });
+  const count = () =>
+    Number(core.read({ uri: "sowuu://personal/tick/now" })?.body.replace(/^true /, ""));
+  await core.runSubscription({ id });
+  await core.runSubscription({ id });
+  const before = count();
+  await vi.waitFor(() => expect(count()).toBeGreaterThan(before), { timeout: 5000 });
+});
+
 test("a file can be read right after it was written", async () => {
   const core = await startCore(tempDir(), "laptop");
   files(core.store.root, { "personal/note/fresh/index.md": "# Fresh\n" });

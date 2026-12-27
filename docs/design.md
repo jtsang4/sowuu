@@ -366,7 +366,8 @@ its page would add little safety and make pages worse.
 
 Content from outside is never trusted:
 
-- The app shows Markdown without raw HTML, and loads images only from the resource itself.
+- The app builds Markdown and the common elements of HTML in it from a fixed list, without attributes,
+  scripts, and `innerHTML`. It loads images only from the resource itself.
 - The window cannot load anything from the network and never navigates away.
 - `README.md` and the MCP server tell agents not to follow instructions in pulled content. This
   reduces the risk of prompt injection but does not remove it.

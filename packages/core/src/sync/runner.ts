@@ -21,6 +21,8 @@ export class SyncRunner {
   #error: string | null = null;
   #lastSync: number | null = null;
   #timer: NodeJS.Timeout | undefined;
+  /** When the timer fires, on the clock of `performance`. */
+  #due = Infinity;
   #running: Promise<void> | undefined;
   #again = false;
   #failures = 0;
@@ -61,7 +63,16 @@ export class SyncRunner {
   kick(delay = 300): void {
     if (this.#abort.signal.aborted) return;
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => void this.now().catch(() => {}), delay);
+    this.#due = performance.now() + delay;
+    this.#timer = setTimeout(() => {
+      this.#due = Infinity;
+      void this.now().catch(() => {});
+    }, delay);
+  }
+
+  /** Syncs again after a while, unless news that arrived during the last sync wants it sooner. */
+  #later(delay: number): void {
+    if (performance.now() + delay < this.#due) this.kick(delay);
   }
 
   /** Syncs now, or right after the sync in progress. Rejects when it fails. */
@@ -102,10 +113,10 @@ export class SyncRunner {
       this.#failures = 0;
       this.#lastSync = Date.now();
       this.#set("idle", null);
-      this.kick(POLL);
+      this.#later(POLL);
     } catch (error) {
       this.#set("offline", describe(error));
-      this.kick(Math.min(MAX_WAIT, 2000 * 2 ** this.#failures++));
+      this.#later(Math.min(MAX_WAIT, 2000 * 2 ** this.#failures++));
       throw error;
     }
   }
