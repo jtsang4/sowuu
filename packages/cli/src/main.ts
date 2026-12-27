@@ -652,7 +652,7 @@ sub
       const failed = results.some((r) => r.error);
       print(results, () =>
         results.length === 0
-          ? "There is no subscription. See `sowuu sub sources`."
+          ? "This device collects nothing. See `sowuu sub ls`."
           : results.map((r) => `${r.id}  ${r.error ?? describePulled(r)}`).join("\n"),
       );
       if (failed) throw new Error("Not everything could be pulled");
