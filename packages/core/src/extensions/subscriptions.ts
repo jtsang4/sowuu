@@ -308,8 +308,8 @@ export class Subscriptions {
       this.#jobs.set(id, job);
       const { lastRun, error } = this.#state(id);
       const now = Date.now();
-      // Whatever made it start again may have repaired it, or others wait for it. A last run in the future means that the
-      // clock was wrong then.
+      // Whatever made it start again may have repaired it, or another device waits for it. A last run in
+      // the future means that the clock was wrong then.
       const due =
         lastRun && lastRun <= now && !error && !subscription.leaving.length
           ? lastRun + subscription.interval * 1000 - now

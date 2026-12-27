@@ -82,6 +82,11 @@
         !subscriptions.data?.some((x) => x.extension === s.extension && x.source === s.id),
     ) ?? [],
   );
+  /** Without those that this device does not know yet, because nobody could see or change them. */
+  const idsOf = ({ collectors }: Subscription) =>
+    collectors.flatMap(({ id, leaving }) =>
+      !leaving && devices.some((d) => d.id === id) ? [id] : [],
+    );
   const nameOf = ({ title, params }: Subscription) =>
     [t(title), ...Object.values(params).filter((value) => typeof value === "string")].join(" · ");
 </script>
@@ -105,7 +110,7 @@
               <Button
                 kind={item.collectors.length === 0 ? "plain" : "ghost"}
                 onclick={() => {
-                  chosen = item.collectors.filter((c) => !c.leaving).map((c) => c.id);
+                  chosen = idsOf(item);
                   moving = item;
                 }}
               >
