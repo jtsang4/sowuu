@@ -38,7 +38,7 @@ preferences. Leave out what the code or its history already says. Never save pas
 
 - For anything else, write `personal/note/<id>/index.md` below the directory of the context. Use lowercase
   letters, digits, and hyphens for the ID. The file starts with a `# Title`. Other files in the same
-  directory are attachments.
+  directory are attachments. A search finds it after a few seconds, or at once after `sowuu scan`.
 - Search before you create, and extend what exists.
 - Refer to other resources by address, for example `[the plan](sowuu://personal/note/plan)`.
 

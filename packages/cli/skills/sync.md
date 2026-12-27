@@ -14,8 +14,12 @@ sowuu sub sources                     # what can be pulled in, such as sessions 
 sowuu sub add agent-sessions/claude-code
 ```
 
-The background process starts by itself when it is needed. `sowuu service install` also starts it when the
-user logs in. For that, `sowuu` has to be installed, not run through `npx` or `bunx`.
+The background process starts by itself with the first command, and syncs from then on.
+`sowuu service install` also starts it when the user logs in. For that, `sowuu` has to be installed, not
+run through `npx` or `bunx`. In a container, let `sowuu daemon run` be the main process.
+
+Keys, settings, and history are in `~/.sowuu`. `SOWUU_HOME` names another place, for example for a second,
+independent Sowuu on the same computer.
 
 Subscribe only to what the user wants to have. The context directory must not be inside iCloud, Dropbox, or
 another synced directory.
@@ -23,7 +27,12 @@ another synced directory.
 ## More devices
 
 Devices meet on a server that the user runs. It stores only encrypted data. `sowuu skill server` explains
-how to run one with HTTPS, S3, and backups.
+how to run one for good, with HTTPS, S3, and backups. This starts one without Docker, for a trial on this
+computer. It writes the token for `connect` into `<directory>/access-token`:
+
+```sh
+sowuu server --data <directory> --host 127.0.0.1 --port 7411 --no-print-token
+```
 
 ```sh
 sowuu connect https://sync.example.com --token <token>    # first device
@@ -55,4 +64,4 @@ Ask the user before you connect, join, remove a device, or disconnect.
 | Something else                    | `sowuu daemon logs` prints where the log is                                                   |
 
 Files stay on the disk through all of this. Never delete `~/.sowuu`, because it holds the keys and the
-history.
+history. If `SOWUU_HOME` is set, they are there.

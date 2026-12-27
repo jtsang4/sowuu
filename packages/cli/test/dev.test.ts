@@ -168,6 +168,7 @@ test("the types for pages fit the examples of the guide, and actions have to be 
   const first = await dev(extension, "check");
   expect(first.out).toContain("The types are correct");
   expect(first.out).toContain("sowuu dev act bookmark create url=…");
+  expect(first.out).toContain("Processor reading-list was not tried");
 
   const created = await dev(extension, "act", "bookmark", "create", "url=https://example.com");
   await dev(extension, "act", created.out, "comment", "text=Good");

@@ -24,7 +24,7 @@ Settle these points first. Look at the real service or files, and ask the user o
 find out:
 
 - **What it adds.** Content from elsewhere is a source. Things that people create and change are a type
-  with actions. Results computed from other resources are a processor. Add a page only if the lists and
+  with actions. Results computed from other resources, or at regular times, are a processor. Add a page only if the lists and
   the reader of Sowuu are not enough.
 - **What one resource is.** Choose the unit that someone would search for and link to, such as
   a conversation and not each message. Its ID must stay the same forever.
@@ -42,20 +42,23 @@ context stays untouched. Changed code is compiled and started again by itself, a
 extension follows on the standard error output. Every command takes `--json`.
 
 ```sh
-npm install                                  # once, for the types. pnpm and Bun work too
-sowuu dev check                              # after each change: types, start, sources, processors
-sowuu dev sub add my-extension/articles             # subscribe. Parameters follow as name=value
-sowuu dev sub run                            # pull now, and print errors
-sowuu dev ls article                          # what arrived
-sowuu dev read <address>                     # one resource, with the path of its files
-sowuu dev types                              # actions and their inputs
+npm install                               # once, for the types. pnpm and Bun work too
+sowuu dev check                           # after each change: types, start, sources, processors
+sowuu dev sub add my-extension/articles   # subscribe. Parameters follow as name=value
+sowuu dev sub run                         # pull now, and print errors
+sowuu dev ls article                      # what arrived
+sowuu dev read <address>                  # one resource, with the path of its files
+sowuu dev types                           # actions and their inputs
 sowuu dev act <type or address> <action> name=value
-sowuu dev shot <page or address> page.png    # a picture and the text of a page. Needs the desktop app
-sowuu dev reset                              # start with an empty space. Credentials stay
+sowuu dev shot <page or address> page.png --language zh --dark
+sowuu dev reset                           # start with an empty space. Credentials stay
 ```
 
-- `sowuu dev check` ends with an error while something is wrong, and lists the commands that try the
-  rest. Run them, then check again.
+`shot` saves a picture and prints the text of the page. It needs the desktop app. The extensions that come
+with Sowuu, for tasks and agent sessions, are in the trial space too.
+
+- `sowuu dev check` ends with an error only while something is wrong. So also read its warnings, and run
+  the commands that it lists as untried. Changed code has to be tried again.
 - Test difficult parsing with `node --test`. Put it into a file that imports `@sowuu/sdk` only with
   `import type`, because only Sowuu can supply that package at run time.
 - To test errors of a service, or without an account, start a small local server and pass its address as
@@ -85,7 +88,8 @@ sowuu dev ext secret my-extension token
 2. You read some real resources with `sowuu dev read` and the text is complete and readable.
 3. A second `sowuu dev sub run` stores nothing new.
 4. Without a credential, or with a wrong one, `sowuu dev sub run` prints a helpful message.
-5. You looked at every page with `sowuu dev shot`, also with `--dark`.
+5. You looked at the pictures of every page from `sowuu dev shot`, also with `--dark`, and in the language of
+   the user.
 
 Then tell the user what it collects, and how to use it for real. Do not run this without being asked,
 because it runs with all rights of the user and writes into their context:

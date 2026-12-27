@@ -308,6 +308,60 @@ export default defineBackend((ctx) => ctx.processor({
   expect(core.history({ uri })).toHaveLength(1);
 });
 
+test("a processor with an interval runs without a change, and again after a pause", async () => {
+  const dir = tempDir();
+  files(join(dir, "clock"), {
+    "package.json": {
+      name: "clock",
+      version: "0.0.1",
+      sowuu: { title: "Clock", api: 1, backend: "index.ts", owns: ["clock"] },
+    },
+    "time.txt": "one",
+    "index.ts": `
+import { readFileSync } from "node:fs";
+import { defineBackend } from "@sowuu/sdk";
+export default defineBackend((ctx) => ctx.processor({
+  id: "hour", title: "Hour", watches: [], interval: 3600,
+  async run({ changed }) {
+    ctx.log("asked with " + changed.length);
+    const body = readFileSync(${JSON.stringify(join(dir, "clock/time.txt"))}, "utf8");
+    return [{ path: "clock/now", title: "Now", body }];
+  },
+}));`,
+  });
+  const core = await startCore(dir, "laptop");
+  const uri = "sowuu://personal/clock/now";
+  await core.installExtension(await core.inspectExtension({ source: join(dir, "clock") }));
+  await eventually(() => expect(core.read({ uri })?.body).toBe("one\n"));
+
+  const log = vi.spyOn(console, "log");
+  onTestFinished(() => log.mockRestore());
+  const runs = () => log.mock.calls.filter(([line]) => String(line).includes("asked with 0"));
+  const passed = (time: number) =>
+    core.store.db.setKv("processorRan:clock/hour", Date.now() - time);
+  passed(1800_000);
+  core.processors.kick(0);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(runs()).toHaveLength(0);
+
+  passed(3601_000);
+  core.processors.kick(0);
+  await eventually(() => expect(runs()).toHaveLength(1));
+  fs.writeFileSync(join(dir, "clock/time.txt"), "two");
+  passed(3601_000);
+  core.processors.kick(0);
+  await eventually(() => expect(core.read({ uri })?.body).toBe("two\n"));
+  // The run in between gave the same text, which is not a version.
+  expect(core.history({ uri }).filter((r) => r.available).length).toBeLessThanOrEqual(2);
+});
+
+test("a file can be read right after it was written", async () => {
+  const core = await startCore(tempDir(), "laptop");
+  files(core.store.root, { "personal/note/fresh/index.md": "# Fresh\n" });
+  expect(core.read({ uri: "sowuu://personal/note/fresh" })?.title).toBe("Fresh");
+  expect(core.read({ uri: "sowuu://personal/note/none" })).toBeNull();
+});
+
 test("an extension cannot pass for another one or take what belongs to it", async () => {
   const dir = tempDir();
   const repo = (name: string, extra: object) => {

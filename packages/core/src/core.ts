@@ -8,7 +8,15 @@ import { readConfig, Secrets, writeConfig } from "./config.ts";
 import { PROBLEMS } from "./messages.ts";
 import type { Revision } from "./model.ts";
 import { mergeDocument } from "./merge.ts";
-import { INDEX, isSpaceName, isSystemPath, isWithin, pathOf, uriOf } from "./names.ts";
+import {
+  INDEX,
+  isResourcePath,
+  isSpaceName,
+  isSystemPath,
+  isWithin,
+  pathOf,
+  uriOf,
+} from "./names.ts";
 import { Actions } from "./extensions/actions.ts";
 import type { Change } from "./extensions/actions.ts";
 import { Processors } from "./extensions/processors.ts";
@@ -268,9 +276,13 @@ export class Core {
   }
 
   read({ uri }: { uri: string }) {
+    const path = pathOf(uri);
+    // Whoever has just written the file asks before the watcher has seen it.
+    if (!this.store.read(uri) && isResourcePath(path) && !isSystemPath(path)) {
+      this.store.refresh(path);
+    }
     const resource = this.store.read(uri);
     if (!resource) return null;
-    const path = pathOf(uri);
     const head = this.store.head(path) as Revision;
     return {
       ...resource,

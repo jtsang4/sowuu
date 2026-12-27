@@ -177,6 +177,8 @@ Some frontmatter fields have a meaning to Sowuu:
 
 - `date` is the time when the content happened, in ISO format. Lists sort by it. Without it, they
   sort by the time of the last change.
+- Extensions run on the user's device, so `new Date()` has the user's time zone. Use it for "today" and
+  "this week". `toISOString()` gives the date in UTC, which can be another day.
 - `status`, `assignee`, and `project` appear in `LIST.md`, the overview that Sowuu writes for each
   type. The app draws a mark for the statuses `open`, `doing`, `done`, `canceled`, `active`, and
   `archived`.
@@ -530,13 +532,18 @@ export const readingList = (ctx: ExtensionContext): ProcessorDefinition => ({
 });
 ```
 
-`path` has no space in front. It has at least two parts, and it is inside `owns`.
+`path` has no space in front. It has at least two parts, and it is inside `owns`. Like every address, it
+has only lowercase letters, digits, and hyphens: `habit-summary/2026-w52`, not `2026-W52`.
 
 - `run` gets `changed`, up to 200 resources that are new or different since its last success. When a
   result depends on single resources, work through this list. When it depends on all of them, as above,
   compute it from `ctx.resources`.
 - The first runs get everything that already exists. If each resource costs money, for example because
   you call a model, look at `updated` and skip what is old.
+- With `interval: 3600`, it also runs every hour when nothing changed, and `changed` is then empty. Use it
+  for results that depend on the time, such as a weekly summary: compute the present week each time, and
+  return the same `path`. Output that did not change creates no new version. When the device was off,
+  it runs as soon as Sowuu starts again.
 - When `run` throws, Sowuu tries again with the same changes, after 30 seconds and then less often. The
   same happens after a restart, so a resource can come twice but is never left out.
 - `changed` also contains resources that were deleted, with `deleted: true`. To delete what you wrote for
@@ -757,10 +764,10 @@ fails if something is wrong, and warns about what usually shows only later:
 - duplicate or invalid IDs, resources without text, and dates that cannot be read
 - hosts and secrets that the extension uses but the manifest does not mention
 
-At the end it lists commands for what it could not try, such as actions that have not run since the last
+Its exit code tells only about errors. At the end it lists commands for what it could not try, such as actions that have not run since the last
 change of the code.
 
-`sowuu dev shot` needs the desktop app. It opens no window, saves the picture, prints the visible text, and
+`sowuu dev shot` needs the desktop app. It shows the app in English, or with `--language zh` in Chinese. It opens no window, saves the picture, prints the visible text, and
 fails if the page wrote an error to the console. For clicks and forms, start
 `sowuu dev open --debug-port 9222` and connect Playwright or another browser tool to that port.
 

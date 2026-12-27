@@ -224,6 +224,7 @@ program
         limit: Number(limit),
       });
       print(list, () => list.map((r) => `${r.uri}  ${r.title}`).join("\n"));
+      if (list.length === 0) console.error("Nothing found.");
     }),
   );
 
@@ -240,6 +241,11 @@ program
         limit: Number(flags.limit),
       });
       print(found, () => found.map((r) => `${r.uri}  ${r.title}\n    ${r.snippet}`).join("\n"));
+      if (found.length === 0) {
+        console.error(
+          "Nothing found. A file from the last seconds may be missing until `sowuu scan`.",
+        );
+      }
     }),
   );
 
@@ -343,7 +349,10 @@ program
 program
   .command("act <target> <action> [input...]")
   .description("Run an action, such as `act sowuu://personal/todo/k3f9x2 claim`")
-  .addHelpText("after", "\nInput is given as name=value. `create` takes a type, such as `todo`.")
+  .addHelpText(
+    "after",
+    "\nInput is given as name=value. `create` takes a type, such as `todo`. `sowuu types` lists all actions and their input.",
+  )
   .action(
     withClient(async (client, target: string, action: string, input: string[]) => {
       const result = await client.act({ target, action, input: pairs(input), actor: actor() });
@@ -691,7 +700,17 @@ program
 program
   .command("sync")
   .description("Sync now and wait for the result")
-  .action(withClient(async (client) => client.sync()));
+  .action(
+    withClient(async (client) => {
+      await client.sync();
+      const { spaces, resources } = await client.status();
+      print({ resources }, () =>
+        spaces.length > 0
+          ? `Synced with ${spaces.map((s) => s.server).join(", ")}. ${resources} resources here`
+          : "This device is not connected to a server. See `sowuu connect` and `sowuu join`.",
+      );
+    }),
+  );
 
 program
   .command("disconnect")
@@ -757,13 +776,16 @@ daemon
   .action((flags: { home: string }) => runDaemon(resolve(flags.home)));
 daemon.command("start").action(async () => {
   if (!(await isRunning(home))) await startDaemon(home);
+  print({ running: true }, () => "The background process is running");
 });
 daemon.command("stop").action(async () => {
-  await stopDaemon(home);
+  const wasRunning = await stopDaemon(home);
+  print({ running: false }, () => (wasRunning ? "Stopped" : "It was not running"));
 });
 daemon.command("restart").action(async () => {
   await stopDaemon(home);
   await startDaemon(home);
+  print({ running: true }, () => "The background process has restarted");
 });
 daemon
   .command("logs")

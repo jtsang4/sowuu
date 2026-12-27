@@ -150,6 +150,11 @@ export interface ProcessorDefinition {
   /** Resource path prefixes whose changes trigger a run. */
   watches: readonly string[];
   /**
+   * Seconds after which it runs again even if nothing changed, for results that depend on the time. Then
+   * `changed` can be empty.
+   */
+  interval?: number;
+  /**
    * Gets what changed since the last run that succeeded, up to 200 resources at a time. The first
    * runs get everything that is already there.
    */

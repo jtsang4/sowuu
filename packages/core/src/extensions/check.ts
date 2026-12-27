@@ -53,10 +53,14 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
 
   if (processors.length > 0) {
     const failed = await parts.processors.runNow(running);
-    for (const { id: name } of processors) {
+    for (const { id: name, watches, interval } of processors) {
       const error = failed.get(name);
       if (error) report.errors.push(`Processor ${name}: ${error}`);
-      else report.passed.push(`Processor ${name} runs`);
+      else if (!interval && !parts.processors.hasWorked(running, name)) {
+        report.warnings.push(
+          `Processor ${name} was not tried, because there is nothing below ${watches.join(", ")} yet`,
+        );
+      } else report.passed.push(`Processor ${name} runs`);
     }
   }
 

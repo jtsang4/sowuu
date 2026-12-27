@@ -105,7 +105,13 @@ const peer = new Peer(
     try {
       return await handlers[method as keyof Handlers](params as never, signal);
     } catch (error) {
-      if (inTrial && !signal.aborted) console.error(`${method} failed: ${trace(error)}`);
+      // An action refuses with a plain error, and whoever ran it sees the message.
+      const isRefusal =
+        (method === "act" || method === "create") &&
+        error instanceof Error &&
+        error.constructor === Error;
+      if (inTrial && !signal.aborted && !isRefusal)
+        console.error(`${method} failed: ${trace(error)}`);
       throw error;
     }
   },

@@ -12,6 +12,8 @@ const WINDOW = 600_000;
 /** Runs for one resource within a window. */
 const MAX_REPEATS = 20;
 const MAX_BACKOFF = 3600_000;
+/** When a processor with an interval last ran, by `<extension>/<processor>`. */
+const RAN = "processorRan:";
 
 /** How one processor is doing in one process of its extension. */
 interface Progress {
@@ -53,11 +55,20 @@ export class Processors {
     }, delay).unref();
   }
 
+  /** Whether it has ever been given something. */
+  hasWorked(running: Running, processor: string): boolean {
+    const key = `${running.id}/${processor}`;
+    return Boolean(this.#store.db.get("SELECT 1 FROM processed WHERE processor = ? LIMIT 1", key));
+  }
+
   /** Runs the processors of one extension now. Returns the errors by processor. */
   async runNow(running: Running): Promise<Map<string, string>> {
     const { processors } = running.contributions;
     while (this.#work) await this.#work;
-    for (const { id } of processors) this.#progressOf(running, id).retryAt = 0;
+    for (const { id } of processors) {
+      this.#progressOf(running, id).retryAt = 0;
+      this.#store.db.setKv(`${RAN}${running.id}/${id}`, undefined);
+    }
     this.#work = this.#runAll().finally(() => (this.#work = undefined));
     await this.#work;
     return new Map(
@@ -81,6 +92,7 @@ export class Processors {
   /** The extension starts over when it is installed again. */
   forget(extension: string): void {
     this.#store.db.run("DELETE FROM processed WHERE processor LIKE ? || '/%'", extension);
+    this.#store.db.run("DELETE FROM kv WHERE key LIKE ? || '/%'", RAN + extension);
   }
 
   async #runAll(): Promise<void> {
@@ -88,13 +100,21 @@ export class Processors {
       if (!this.#manager.processesHere(running.id)) continue;
       for (const processor of running.contributions.processors) {
         const progress = this.#progressOf(running, processor.id);
+        const key = `${running.id}/${processor.id}`;
         const wait = progress.retryAt - Date.now();
         if (wait > 0) {
           this.kick(wait);
           continue;
         }
         try {
-          while (!this.#stopped && (await this.#runOnce(running, processor, progress)));
+          const wait = this.#untilNext(key, processor.interval);
+          let hasMore = await this.#runOnce(running, processor, progress, wait === 0);
+          while (!this.#stopped && hasMore) {
+            hasMore = await this.#runOnce(running, processor, progress, false);
+          }
+          if (this.#stopped) return;
+          if (wait === 0) this.#store.db.setKv(RAN + key, Date.now());
+          if (processor.interval) this.kick(this.#untilNext(key, processor.interval));
           progress.failures = 0;
           progress.error = null;
         } catch (error) {
@@ -102,9 +122,8 @@ export class Processors {
           // It was stopped on purpose, and its successor starts with a clean slate.
           if (this.#manager.get(running.id) !== running) continue;
           progress.error = (error as Error).message;
-          const name = `${running.id}/${processor.id}`;
           if (progress.failures === 0) {
-            this.#store.notice("processor", null, `${name} failed: ${progress.error}`);
+            this.#store.notice("processor", null, `${key} failed: ${progress.error}`);
           }
           const backoff = Math.min(MAX_BACKOFF, 30_000 * 2 ** progress.failures++);
           progress.retryAt = Date.now() + backoff;
@@ -112,6 +131,16 @@ export class Processors {
         }
       }
     }
+  }
+
+  /** Milliseconds until a processor has to run although nothing changed. */
+  #untilNext(key: string, interval: number | undefined): number {
+    if (!interval) return Infinity;
+    const passed = Date.now() - (this.#store.db.kv<number>(RAN + key) ?? 0);
+    // A last run in the future means that the clock was wrong then. setTimeout cannot count beyond
+    // 24 days.
+    if (passed < 0) return 0;
+    return Math.min(Math.max(0, Math.max(interval, 10) * 1000 - passed), 24 * 3600_000);
   }
 
   #progressOf(running: Running, processor: string): Progress {
@@ -133,14 +162,15 @@ export class Processors {
     running: Running,
     { id, watches }: { id: string; watches: readonly string[] },
     progress: Progress,
+    isDue: boolean,
   ): Promise<boolean> {
     const key = `${running.id}/${id}`;
     const rows = this.#unseen(key, watches);
-    if (rows.length === 0) return false;
+    if (rows.length === 0 && !isDue) return false;
     const own = (row: ResourceRow) =>
       this.#store.revision(row.head)?.origin?.extension === running.id;
     const changed = rows.filter((row) => !own(row));
-    if (changed.length > 0) {
+    if (changed.length > 0 || isDue) {
       this.#countRepeats(changed, progress);
       const answer = await running.process!.call("process", {
         processor: id,
@@ -188,8 +218,14 @@ export class Processors {
 
   #save({ id, package: { manifest } }: Running, output: ProcessorOutput): void {
     const full = `${SPACE}/${output.path}`;
-    if (!manifest.owns.some((o) => isWithin(output.path, o)) || !isResourcePath(full)) {
-      throw new Error(`It may not write ${output.path}`);
+    if (!isResourcePath(full)) {
+      throw new Error(
+        `It cannot write "${output.path}". A path has at least two parts, and each has only lowercase ` +
+          "letters, digits, and hyphens",
+      );
+    }
+    if (!manifest.owns.some((o) => isWithin(output.path, o))) {
+      throw new Error(`It cannot write "${output.path}", because \`owns\` does not contain it`);
     }
     if (output.deleted) {
       if (this.#store.head(full)?.origin?.extension === id) this.#store.delete(full);
