@@ -188,7 +188,8 @@ export default {
   "Create a new code": "生成新的恢复码",
   "Within ten minutes, paste this into Sowuu on the other device. It works once.":
     "请在十分钟内把它粘贴到另一台设备的 Sowuu 中。它只能使用一次。",
-  "On a server without a screen, run:": "在没有图形界面的服务器上运行：",
+  "On a server without a screen, run this. pnpm and Bun can install it too.":
+    "在没有图形界面的服务器上运行以下命令。也可以用 pnpm 或 Bun 安装。",
   "Connect your devices": "连接你的设备",
   "Sync runs through a server of your own, started with sowuu server. It stores only encrypted content.":
     "同步通过你自己用 sowuu server 启动的服务器进行。它只保存加密后的内容。",

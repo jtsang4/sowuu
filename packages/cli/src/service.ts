@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import { isRunning, logFile, selfCommand } from "./launch.ts";
+import { isRunning, isTemporary, logFile, selfCommand } from "./launch.ts";
 
 /** Registers the background process with the system, for this user, so that it survives a restart. */
 interface Service {
@@ -127,6 +127,15 @@ export function windowsTask(home: string, sid: string): Service {
       ["schtasks.exe", ["/Delete", "/TN", name, "/F"]],
     ],
   };
+}
+
+/** Call this before anything changes. */
+export function checkServiceProgram(script = process.argv[1] as string): void {
+  if (process.versions.electron || !isTemporary(script)) return;
+  throw new Error(
+    "This copy of sowuu is in a cache that is emptied later, so it cannot start with the system. " +
+      "Install it first with `npm install -g sowuu`, `pnpm add -g sowuu` or `bun add -g sowuu`.",
+  );
 }
 
 export async function installService(home: string): Promise<string> {

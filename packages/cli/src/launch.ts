@@ -11,7 +11,27 @@ import { appImage, NotSetUpError, readConfig } from "@sowuu/core";
  */
 export function selfCommand(...args: string[]): [string, string[]] {
   const image = appImage();
-  return image ? [image, args] : [process.execPath, [process.argv[1] as string, ...args]];
+  return image
+    ? [image, args]
+    : [process.execPath, [lastingPath(process.argv[1] as string), ...args]];
+}
+
+/** pnpm 10 starts a path that has the version in it and that an update removes. */
+export function lastingPath(script: string): string {
+  const link = script.replace(
+    /([\\/])(?:node_modules[\\/])?\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/]sowuu(?=[\\/])/,
+    "$1node_modules$1sowuu",
+  );
+  try {
+    return fs.realpathSync(link) === fs.realpathSync(script) ? link : script;
+  } catch {
+    return script;
+  }
+}
+
+/** Whether bunx, npx, `pnpm dlx` or `yarn dlx` put the program into a cache that is emptied later. */
+export function isTemporary(script: string): boolean {
+  return /[\\/](?:_npx|dlx|dlx-[^\\/]+|\.?bunx-[^\\/]+|xfs-[^\\/]+)[\\/]/.test(script);
 }
 
 export function logFile(home: string): string {

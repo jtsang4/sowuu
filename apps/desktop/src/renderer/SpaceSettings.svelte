@@ -95,7 +95,9 @@
         {t("Within ten minutes, paste this into Sowuu on the other device. It works once.")}
       </p>
       <CopyBox text={invitation} />
-      <p class="pt-2">{t("On a server without a screen, run:")}</p>
+      <p class="pt-2">
+        {t("On a server without a screen, run this. pnpm and Bun can install it too.")}
+      </p>
       <CopyBox text={`npm install -g sowuu\nsowuu join ${invitation}\nsowuu service install`} />
     </div>
   </Dialog>

@@ -10,7 +10,7 @@ import { runDaemon } from "./daemon.ts";
 import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
 import { describeTypes, runMcp } from "./mcp.ts";
 import { serverCommand } from "./server.ts";
-import { installService, uninstallService } from "./service.ts";
+import { checkServiceProgram, installService, uninstallService } from "./service.ts";
 
 const home = defaultHome();
 const program = new Command("sowuu")
@@ -651,6 +651,7 @@ daemon
 
 const service = program.command("service").description("Start Sowuu with the system");
 setupOptions(service.command("install")).action(async (flags: SetupFlags) => {
+  checkServiceProgram();
   createConfig(home, flags);
   await stopDaemon(home);
   const message = await installService(home);
