@@ -41,8 +41,25 @@ const VOID = names("br hr img wbr input source link meta col");
 const HIDDEN = names("script style head title template iframe object svg noscript");
 const KNOWN = new Set([...ELEMENTS, ...Object.keys(SAME), ...TRANSPARENT, ...VOID, ...HIDDEN]);
 
-const PART =
-  /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?\]\]>|<[!?][^>]*>|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<(\/?)([a-z][a-z0-9]*)((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/gi;
+/**
+ * Nothing may look for an end that does not exist from each place where one is missing. That would take
+ * minutes for a text that is made for it.
+ */
+const partsOf = (scriptEnd: string) =>
+  new RegExp(
+    [
+      String.raw`<!--[\s\S]*?(?:-->|$)`,
+      String.raw`<!\[CDATA\[[\s\S]*?(?:\]\]>|$)`,
+      String.raw`<[!?][^<>]*>`,
+      String.raw`<(script|style)\b[^<>]*>[\s\S]*?${scriptEnd}`,
+      String.raw`<(\/?)([a-z][a-z0-9]*)((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>\`]+))?)*)\s*\/?>`,
+    ].join("|"),
+    "gi",
+  );
+/** A block without the end of a script is a script up to its own end, as in a browser. */
+const PART_OF_BLOCK = partsOf(String.raw`(?:<\/\1\s*>|$)`);
+/** Between words, a single tag is something that the author mentions. */
+const PART = partsOf(String.raw`<\/\1\s*>`);
 const ATTRIBUTE = /([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
 
 interface Open {
@@ -81,7 +98,7 @@ export function withoutHtml(tokens: Token[]): Token[] {
     }
     const raw = token.raw.replace(/\n+$/, "");
     let end = 0;
-    for (const match of raw.matchAll(PART)) {
+    for (const match of raw.matchAll(token.block ? PART_OF_BLOCK : PART)) {
       text(raw.slice(end, match.index));
       end = match.index + match[0].length;
       const name = match[3]?.toLowerCase();
