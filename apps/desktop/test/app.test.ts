@@ -257,6 +257,7 @@ test(
       fs.rmSync(file);
       expect(await demo.dev(dir, "check")).toContain("sample works");
       await expect(shot("other")).rejects.toThrow("Pages: todo/board, sample/hello");
+      expect(fs.existsSync(file)).toBe(false);
       write('throw new Error("No luck");');
       await expect(shot("hello")).rejects.toThrow("No luck");
     } finally {

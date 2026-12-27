@@ -11,6 +11,8 @@ const manifest = join(root, "node_modules/@sveltejs/mcp/package.json");
 const { bin } = JSON.parse(readFileSync(manifest, "utf8")) as { bin: Record<string, string> };
 const tool = join(dirname(manifest), Object.values(bin)[0] as string);
 const run = promisify(execFile);
+/** For each component, the tool first downloads a list of documents that checking does not need. */
+const OFFLINE = "data:text/javascript,globalThis.fetch = async () => Response.json({})";
 
 const given = process.argv.slice(2);
 const files = given.length
@@ -19,7 +21,8 @@ const files = given.length
 let failed = 0;
 
 async function check(file: string): Promise<void> {
-  const args = [tool, "svelte-autofixer", join(root, file), "--svelte-version", "5.63.0"];
+  const command = ["svelte-autofixer", join(root, file), "--svelte-version", "5.63.0"];
+  const args = ["--import", OFFLINE, tool, ...command];
   const { stdout } = await run(process.execPath, args);
   // The tool prints an object as JavaScript, not as JSON.
   const { issues, suggestions } = runInNewContext(`(${stdout.slice(stdout.indexOf("{"))})`) as {

@@ -104,12 +104,13 @@ async function takeShot({ target, file }: Shot, { webContents }: BrowserWindow):
     const { shown = null, pages = "" } = main?.dataset ?? {};
     return { shown, pages, text: main?.innerText ?? "" };
   })()`;
-  let [text, same] = ["", 0];
+  let [text, same, exists] = ["", 0, true];
   const end = Date.now() + 15_000;
   for (;;) {
     await sleep(200);
     const now = (await webContents.executeJavaScript(read)) as Record<string, string | null>;
     if (now.shown === "") {
+      exists = false;
       errors.unshift(`There is no "${target}".${now.pages ? ` Pages: ${now.pages}` : ""}`);
       break;
     }
@@ -121,7 +122,15 @@ async function takeShot({ target, file }: Shot, { webContents }: BrowserWindow):
       break;
     }
   }
-  writeFileSync(file, (await webContents.capturePage(undefined, { stayHidden: true })).toPNG());
+  // Without a target, it can end before the window has drawn anything.
+  if (exists) {
+    try {
+      const picture = await webContents.capturePage(undefined, { stayHidden: true });
+      writeFileSync(file, picture.toPNG());
+    } catch (error) {
+      errors.push(`The picture failed: ${(error as Error).message}`);
+    }
+  }
   process.stdout.write(`SOWUU-SHOT ${JSON.stringify({ text, errors })}\n`, () => app.exit(0));
 }
 
