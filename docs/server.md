@@ -36,15 +36,16 @@ pre-release. The image needs a volume at `/data` and listens on port 7411.
 
 ### Coolify
 
-Choose **Docker Compose Empty**, not **Docker Image**. For a single image, Coolify starts the new
+Choose **Docker Compose**, not **Docker Image**. For a single image, Coolify starts the new
 container before it stops the old one, and then two servers use the same data directory.
 
-1. In your project, select **+ New → Docker Compose Empty** and paste this:
+1. In your project, select **New Resource → Docker Compose**, choose the server and paste this:
 
    ```yaml
    services:
      server:
        image: ghcr.io/jtsang4/sowuu-server:latest
+       pull_policy: always
        restart: unless-stopped
        environment:
          - SERVICE_URL_SERVER_7411
@@ -68,9 +69,9 @@ to **Stop containers during archive**, because the volume holds a database, and 
 place. Coolify has no button to restore such an archive, so try that once by hand. With S3 for file
 chunks, the bucket needs a [matching snapshot](#back-up-restore-and-update).
 
-To update, back up the volume, then select **Pull latest and restart**. A newer server may upgrade the
-database, and an older one then refuses to open it. To decide yourself when the version changes, write
-the version instead of `latest`.
+To update, back up the volume, then restart or deploy the service in Coolify. Because of `pull_policy`, it
+gets the newest image each time. A newer server may upgrade the database, and an older one then refuses
+to open it. To decide yourself when the version changes, write the version instead of `latest`.
 
 ## HTTPS and devices
 
