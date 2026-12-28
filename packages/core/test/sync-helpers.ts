@@ -57,12 +57,17 @@ export class Machine {
 export class World {
   readonly dir = tempDir();
   readonly storage = new DiskStorage(join(this.dir, "server/blobs"));
-  readonly server = new SyncServer({ dataDir: join(this.dir, "server"), storage: this.storage });
+  readonly server: SyncServer;
   fault: Fault = () => {};
   machines: Machine[] = [];
   recoveryCode = "";
 
-  constructor() {
+  constructor(page?: number) {
+    this.server = new SyncServer({
+      dataDir: join(this.dir, "server"),
+      storage: this.storage,
+      page,
+    });
     onTestFinished(() => this.server.close());
   }
 
@@ -100,8 +105,8 @@ export class World {
 export const NOTE = "personal/note/n";
 
 /** Two devices with the same note. */
-export async function twoMachines(text = "x\n", policy: DiskPolicy = {}) {
-  const world = new World();
+export async function twoMachines(text = "x\n", policy: DiskPolicy = {}, page?: number) {
+  const world = new World(page);
   const [a, b] = [await world.add("laptop"), await world.add("desktop", policy)];
   write(a.store, `${NOTE}/index.md`, text);
   await world.settle();

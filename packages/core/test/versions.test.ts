@@ -356,8 +356,8 @@ test("a file keeps a field added elsewhere while it was renamed", async () => {
 });
 
 test("a newer format costs one request per page and waits for a restart", async () => {
-  const { world, a, b } = await twoMachines();
-  const paths = Array.from({ length: 401 }, (_, i) => `personal/note/n${i}`);
+  const { world, a, b } = await twoMachines("x", {}, 20);
+  const paths = Array.from({ length: 41 }, (_, i) => `personal/note/n${i}`);
   for (const path of paths) a.store.put(path, { "index.md": "shared" });
   await a.sync.sync();
   await b.sync.sync();
@@ -398,11 +398,11 @@ test("a newer format costs one request per page and waits for a restart", async 
 });
 
 test.each(["offline", "killed"])("a first sync resumes where it stopped (%s)", async (failure) => {
-  const world = new World();
+  const world = new World(20);
   const writer = await world.add("writer");
-  const paths = Array.from({ length: 500 }, (_, i) => `personal/note/n${i}`);
+  const paths = Array.from({ length: 50 }, (_, i) => `personal/note/n${i}`);
   // Each newer revision takes another sequence number and replaces the original in the feed.
-  const newer = new Set([0, 410, 470]);
+  const newer = new Set([0, 41, 47]);
   for (const [i, path] of paths.entries()) {
     writer.store.put(path, { "index.md": path });
     await writer.sync.sendFirst(path, null);
@@ -423,7 +423,7 @@ test.each(["offline", "killed"])("a first sync resumes where it stopped (%s)", a
   let downloads = 0;
   let during = 0;
   world.fault = (when, url) => {
-    if (when !== "before" || !url.includes("/blobs/") || ++downloads !== 450) return;
+    if (when !== "before" || !url.includes("/blobs/") || ++downloads !== 45) return;
     during = receiver.sync.status().cursor;
     if (failure === "killed") receiver.kill();
     throw new Error("offline");
@@ -433,19 +433,19 @@ test.each(["offline", "killed"])("a first sync resumes where it stopped (%s)", a
   const killed = failure === "killed";
   if (killed) receiver.restart();
   const { cursor, rejected } = receiver.sync.status();
-  expect(receiver.store.count()).toBe(449);
-  expect(pages).toEqual([200, 200, 100]);
+  expect(receiver.store.count()).toBe(44);
+  expect(pages).toEqual([20, 20, 10]);
 
   pages.length = 0;
   await receiver.cycle();
   // A restart also asks once for the page containing the saved refusal.
   expect({ during, cursor, refused: rejected.length, pages }).toEqual({
-    during: 401,
-    cursor: killed ? 401 : 453,
+    during: 41,
+    cursor: killed ? 41 : 48,
     refused: killed ? 1 : 2,
-    pages: killed ? [200, 100] : [49],
+    pages: killed ? [20, 10] : [4],
   });
-  expect(receiver.sync.status().cursor).toBe(503);
+  expect(receiver.sync.status().cursor).toBe(53);
   expect(receiver.sync.status().rejected).toHaveLength(newer.size);
   expect(receiver.store.notices().filter((n) => n.kind === "rejected")).toHaveLength(1);
   for (const [i, path] of paths.entries()) {

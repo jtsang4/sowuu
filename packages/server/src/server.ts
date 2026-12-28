@@ -59,13 +59,14 @@ const UPGRADES = [
 /** Clients send content in pieces of 4 MiB plus a small header. */
 const MAX_BLOB = 5 * 1024 * 1024;
 const MAX_JSON = 32 * 1024 * 1024;
-const PAGE = 200;
 /** Uploaded content whose commit has not arrived is kept this long. */
 const ORPHAN_AGE = 24 * 3600_000;
 
 export interface ServerOptions {
   dataDir: string;
   storage: BlobStorage;
+  /** How many changes one answer has at most. */
+  page?: number;
 }
 
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
@@ -80,11 +81,13 @@ export class SyncServer {
   readonly #db: DatabaseSync;
   readonly #storage: BlobStorage;
   readonly #tokenFile: string;
+  readonly #page: number;
   #collecting: Promise<unknown> = Promise.resolve();
   readonly #pending = new Map<string, Promise<void>>();
   readonly #listeners = new Map<string, Set<(seq?: number) => void>>();
 
-  constructor({ dataDir, storage }: ServerOptions) {
+  constructor({ dataDir, storage, page = 200 }: ServerOptions) {
+    this.#page = page;
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     this.#storage = storage;
     this.#db = new DatabaseSync(join(dataDir, "server.db"), { timeout: 5000 });
@@ -255,13 +258,14 @@ export class SyncServer {
          FROM commits JOIN marks USING (space, seq)
          WHERE space = ? AND latest = 1 AND seq > ? ORDER BY seq LIMIT ?`,
         )
-        .iterate(c.get("space"), after, PAGE + 1);
+        .iterate(c.get("space"), after, this.#page + 1);
       const changes: protocol.Changes = { commits: [], more: false };
       let bytes = 0;
       for (const row of rows) {
         const commit = row as unknown as protocol.Commit;
         bytes += commit.payload.length + commit.signature.length;
-        if (changes.commits.length === PAGE || (changes.commits.length > 0 && bytes > MAX_JSON)) {
+        const { length } = changes.commits;
+        if (length === this.#page || (length > 0 && bytes > MAX_JSON)) {
           changes.more = true;
           break;
         }
