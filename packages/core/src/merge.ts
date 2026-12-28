@@ -6,7 +6,7 @@ import { isSeq } from "yaml";
 import { commentsIn, join, sameJson, setField, split } from "./document.ts";
 import type { ConflictCopy, FileEntry, Revision, Snapshot } from "./model.ts";
 import { sameSnapshot } from "./model.ts";
-import { INDEX, NameSet, spell, spellingOf } from "./names.ts";
+import { INDEX, NameSet, spell, spellingOf, typeOf } from "./names.ts";
 
 export interface MergeIo {
   /** Returns null when the content is no longer available. */
@@ -35,7 +35,7 @@ export function mergeRevisions(
   io: MergeIo,
 ): MergeResult {
   if (sameSnapshot(ours, theirs)) return { snapshot: theirs, notes: [] };
-  if (isPulled(ours) && isPulled(theirs)) {
+  if (isAutomatic(ours) && isAutomatic(theirs)) {
     // What the user deleted does not come back because the service has a newer version.
     if (ours.kind === "synced" && ours.deleted !== theirs.deleted) {
       return { snapshot: ours.deleted ? ours : theirs, notes: [] };
@@ -100,6 +100,12 @@ export function mergeRevisions(
 /** Written by an extension and not by a person or an agent. */
 export function isPulled({ kind }: Pick<Snapshot, "kind">): boolean {
   return kind === "synced" || kind === "derived";
+}
+
+/** Nobody edits it, and each version replaces the whole one before. So the last one counts. */
+export function isAutomatic(revision: Pick<Revision, "kind" | "path">): boolean {
+  // Only the device itself writes its report.
+  return isPulled(revision) || typeOf(revision.path) === "system/device";
 }
 
 export function sortFiles(files: FileEntry[]): FileEntry[] {

@@ -5,7 +5,7 @@ import type { FileContent, Resource, ResourceSummary, Values } from "@sowuu/sdk"
 import { Blobs } from "./blobs.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
-import { isPulled, mergeRevisions, sortFiles } from "./merge.ts";
+import { isAutomatic, mergeRevisions, sortFiles } from "./merge.ts";
 import type { Reason } from "./messages.ts";
 import { NOTICES, notSaved, PROBLEMS, REASONS } from "./messages.ts";
 import type { ConflictCopy, FileEntry, Kind, Origin, Revision, Snapshot } from "./model.ts";
@@ -594,8 +594,8 @@ export class Store {
     const { snapshot, notes } = mergeRevisions(base, ours, theirs, this.device.slug, io);
     if (sameSnapshot(snapshot, theirs)) this.#setHead(theirs);
     else {
-      // The next device that compares has to know when it was pulled, not when it was merged.
-      const time = isPulled(snapshot) ? ours.time : undefined;
+      // The next device that compares has to know when it was written, not when it was merged.
+      const time = isAutomatic({ kind: snapshot.kind, path }) ? ours.time : undefined;
       this.#commit(path, snapshot, { parent: theirs.id, merged: ours.id, actor: null }, time);
     }
     for (const note of notes) this.notice(note, path, NOTICES[note]);

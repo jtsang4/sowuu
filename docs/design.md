@@ -202,6 +202,7 @@ cannot read.
 | Changed the case of a name                                 | The new name                                                         |
 | Deleted and changed the same file or resource              | The change. For a resource, the user gets a notice                   |
 | Pulled or computed the same synced or derived resource     | The one that was pulled or computed last, whichever arrives first    |
+| Have different reports of the same device                  | The one that the device wrote last                                   |
 | Deleted a synced resource, and pulled a newer version      | It stays deleted                                                     |
 | Ran the same exclusive action, such as claiming a task     | The first one. The other device runs the action again and can refuse |
 
