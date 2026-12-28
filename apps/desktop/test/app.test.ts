@@ -435,7 +435,10 @@ test("an extension and a source are set up in the settings, here and on the othe
   await tab("Extensions");
   await row("Weather").getByRole("button", { name: "Settings" }).click();
   expect(await dialog.getByLabel("Name of the station").inputValue()).toBe("Roof");
-  expect(await dialog.getByLabel("token").getAttribute("placeholder")).toContain("Saved");
+  // Which credentials there are arrives after the dialog has opened.
+  await eventually(async () =>
+    expect(await dialog.getByLabel("token").getAttribute("placeholder")).toContain("Saved"),
+  );
   await dialog.getByLabel("Unit").selectOption("celsius");
   await save();
   await sidebar("Forecast").click();

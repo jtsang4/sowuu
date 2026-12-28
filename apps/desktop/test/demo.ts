@@ -86,6 +86,8 @@ export class Demo {
         ...(packaged ? [] : [APP]),
         `--user-data-dir=${join(this.dir, device, "app")}`,
         `--lang=${options.language ?? "en"}`,
+        // A window that another one covers draws no frames, and Playwright waits for frames to click.
+        "--disable-backgrounding-occluded-windows",
         ...(process.env.CI && process.platform === "linux" ? ["--no-sandbox"] : []),
       ],
       env: this.#env(device),
