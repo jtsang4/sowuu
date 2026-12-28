@@ -1,9 +1,11 @@
 <script lang="ts">
   import { isStatus, STATUS_NAME, StatusMark, t } from "@sowuu/ui";
+  import { deviceNames } from "./kinds.svelte.ts";
   import PropertyValue from "./PropertyValue.svelte";
   import type { FullResource } from "./resource.ts";
 
   const { resource }: { resource: FullResource } = $props();
+  const devices = deviceNames();
   const HIDDEN = new Set(["title", "type", "uri"]);
   const entries = $derived(
     Object.entries(resource.meta).filter(
@@ -20,9 +22,13 @@
         <dt class="text-small text-faint">{label(key)}</dt>
         <dd class="mt-0.5 flex min-w-0 items-center gap-1.5 truncate select-text">
           {#if key === "status" && isStatus(value)}<StatusMark status={value} size={14} />{/if}
-          <PropertyValue
-            value={key === "status" && isStatus(value) ? (STATUS_NAME[value] ?? value) : value}
-          />
+          {#if key === "device" && typeof value === "string"}
+            {devices.nameOf(value)}
+          {:else}
+            <PropertyValue
+              value={key === "status" && isStatus(value) ? (STATUS_NAME[value] ?? value) : value}
+            />
+          {/if}
         </dd>
       </div>
     {/each}

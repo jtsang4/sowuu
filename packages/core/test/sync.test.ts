@@ -1026,6 +1026,31 @@ test("news that arrives while a sync is ending is not put off until the next che
   await vi.waitFor(() => expect(syncs).toBe(2), { timeout: 2000 });
 });
 
+test("changes that never pause are sent anyway, and a short series only once", async () => {
+  let syncs = 0;
+  const space = {
+    membership: { name: "personal", server: "" },
+    status: () => ({}),
+    sync: async () => {
+      syncs++;
+    },
+  } as unknown as SpaceSync;
+  const runner = new SyncRunner(space, () => {});
+  onTestFinished(() => runner.stop());
+  const write = async (ms: number) => {
+    const end = performance.now() + ms;
+    while (performance.now() < end) {
+      runner.kick();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+  await write(1000);
+  expect(syncs).toBe(0);
+  await vi.waitFor(() => expect(syncs).toBe(1), { timeout: 2000 });
+  await write(7000);
+  expect(syncs).toBe(3);
+});
+
 test("of two pulls of the same content the newer one stays, whichever device connects last", async () => {
   const { world, a, b } = await twoMachines();
   const path = "personal/mail/one";

@@ -5,7 +5,7 @@
   import { live } from "./core.svelte.ts";
   import Create from "./Create.svelte";
   import Entry from "./Entry.svelte";
-  import { kindNames } from "./kinds.svelte.ts";
+  import { detailOf, deviceNames, kindNames } from "./kinds.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
   import type { View } from "./navigation.svelte.ts";
 
@@ -26,6 +26,8 @@
   );
   const items = $derived<Item[] | undefined>(words ? found.data : listed.data);
   const nameOf = kindNames();
+  const devices = deviceNames();
+  const deviceOf = $derived(devices.matters() ? devices.nameOf : undefined);
   const place = $derived(
     view.prefix === "" ? t("Everything") : nameOf(view.prefix.split("/").slice(1).join("/")),
   );
@@ -115,7 +117,13 @@
           <h2 class="sticky top-0 z-1 bg-paper px-3 pt-3 pb-1.5 text-small text-faint">{name}</h2>
         {/if}
         {#each group as item (item.uri)}
-          <Entry {item} {words} selected={item.uri === view.uri} onclick={() => select(item.uri)} />
+          <Entry
+            {item}
+            detail={detailOf(item, deviceOf)}
+            {words}
+            selected={item.uri === view.uri}
+            onclick={() => select(item.uri)}
+          />
         {/each}
       </div>
     {/each}

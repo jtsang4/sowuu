@@ -15,6 +15,8 @@ export type Trouble = z.infer<typeof troubleSchema>;
 
 const reportSchema = z.object({
   name: z.string(),
+  /** As in addresses. Versions until 0.6 do not say it. */
+  slug: z.string().optional(),
   /** As in `process.platform`. */
   platform: z.string(),
   version: z.string(),
@@ -109,6 +111,14 @@ function canonical({ extensions, subscriptions, ...rest }: DeviceReport, message
     Object.entries(troubles)
       .map(([id, { kind, message }]) => [id, kind, messages ? message : null])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
-  const { name, platform, version, left } = rest;
-  return JSON.stringify([name, platform, version, left, list(extensions), list(subscriptions)]);
+  const { name, slug, platform, version, left } = rest;
+  return JSON.stringify([
+    name,
+    slug,
+    platform,
+    version,
+    left,
+    list(extensions),
+    list(subscriptions),
+  ]);
 }

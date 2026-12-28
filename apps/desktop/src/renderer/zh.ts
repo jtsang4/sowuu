@@ -95,6 +95,10 @@ export default {
   "Settings for {name}": "{name} 的设置",
   "For all devices that collect it. What is already there stays as it is.":
     "对所有采集它的设备生效。已有的内容保持不变。",
+  "Update Sowuu on {names} to choose something of its own there.":
+    "先在 {names} 上更新 Sowuu，才能为它单独设置。",
+  "What names a device applies only there, and the rest to all of them. What is already there stays as it is.":
+    "标有设备名的只对那台设备生效，其余对所有采集它的设备生效。已有的内容保持不变。",
   "There is already a subscription with these values": "已有一个相同设置的订阅",
   "They stay on this device and are never synced.": "凭据只保存在本机，不会同步。",
   "Saved. Enter a new one to replace it.": "已保存。输入新内容可替换。",

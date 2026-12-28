@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import type { ElectronApplication, Page } from "playwright";
@@ -457,7 +458,33 @@ test("an extension and a source are set up in the settings, here and on the othe
   await dialog.getByRole("switch", { name: "Short reports" }).click();
   await save();
   await row("Reports · lima").waitFor();
-  await report("devbox", "lima", "Roof celsius s3cret short=true");
+  await report("devbox", "lima", "Roof celsius s3cret short=true built-in");
+
+  // What is right on one device only is asked for each of them by its name, and shown with it.
+  await row("Reports · lima").getByRole("button", { name: "Devices" }).click();
+  await dialog.getByRole("checkbox", { name: "Dev Box" }).check();
+  await save();
+  await row("Reports · lima").getByRole("button", { name: "Settings" }).click();
+  expect(await dialog.getByLabel("Antenna · MacBook").inputValue()).toBe("built-in");
+  await dialog.getByLabel("Antenna · Dev Box").fill("/dev/radio");
+  await save();
+  await row("Reports · lima").getByText("Dev Box · /dev/radio").waitFor();
+  await eventually(async () =>
+    expect(JSON.parse(await demo.cli("devbox", "--json", "sub", "ls"))).toContainEqual(
+      expect.objectContaining({
+        source: "reports",
+        collectors: expect.arrayContaining([
+          expect.objectContaining({ here: true, params: { antenna: "/dev/radio" } }),
+          expect.objectContaining({ here: false, params: { antenna: "built-in" } }),
+        ]) as unknown,
+      }),
+    ),
+  );
+  const [reports] = (
+    JSON.parse(await demo.cli("devbox", "--json", "sub", "ls")) as { id: string; source: string }[]
+  ).filter(({ source }) => source === "reports");
+  await demo.cli("devbox", "sub", "set", reports!.id, "antenna=mast", "--for", "MacBook");
+  await row("Reports · lima").getByText("MacBook · mast").waitFor();
 
   // The other device has the shared settings, also the switch that nobody touched, but not the one of this device.
   const there = async () =>
@@ -466,6 +493,47 @@ test("an extension and a source are set up in the settings, here and on the othe
   await demo.cli("devbox", "ext", "set", "weather", "unit=kelvin", "station=Cellar");
   await sidebar("Forecast").click();
   await page.getByText("Roof in kelvin").waitFor();
+});
+
+test("sessions of two devices, each from its own directory, say which device they are from", async () => {
+  const session = (device: string, prompt: string) => {
+    const dir = join(demo.dir, device, "elsewhere");
+    fs.mkdirSync(join(dir, "project"), { recursive: true });
+    const said = {
+      type: "user",
+      timestamp: new Date(Date.now() - 3_600_000).toISOString(),
+      cwd: "/work/shop",
+      message: { content: prompt },
+    };
+    const file = join(dir, "project", `${randomUUID()}.jsonl`);
+    fs.writeFileSync(file, `${JSON.stringify(said)}\n`);
+    // One that is still going on is looked at later.
+    fs.utimesSync(file, new Date(), new Date(Date.now() - 3_600_000));
+    return dir;
+  };
+  const here = session("MacBook", "Asked on the laptop");
+  const there = session("devbox", "Asked on the server");
+  await sidebar("Settings").click();
+  await page.getByRole("tab", { name: "Sources", exact: true }).click();
+  const source = page
+    .locator("div.min-h-14")
+    .filter({ has: page.getByText(/^\s*Claude Code\s*$/) });
+  await source.getByRole("button", { name: "Add" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Directory · MacBook").fill(here);
+  await dialog.getByLabel("Directory · Dev Box").fill(there);
+  await dialog.getByRole("button", { name: "Add" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await source.getByText(`Dev Box · ${there}`).waitFor();
+
+  await sidebar("Everything").click();
+  await entry("Asked on the laptop").getByText("shop · MacBook").waitFor();
+  await entry("Asked on the server").getByText("shop · Dev Box").waitFor();
+  // The name can change, and the address cannot.
+  await demo.cli("devbox", "config", "--name", "Attic");
+  await entry("Asked on the server").getByText("shop · Attic").waitFor();
+  await entry("Asked on the server").click();
+  await page.locator("main dl").getByText("Attic", { exact: true }).waitFor();
 });
 
 // It starts the app three times, which takes a slow machine in CI more than a minute.

@@ -417,3 +417,235 @@ test("changing what every device collects changes both entries that count as one
     }
   });
 });
+
+/** Collects the names in a directory, which is another one on each device. */
+const FOLDERS = `
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => {
+  const source = (id, writes, perDevice, required) => ctx.source({
+    id, title: id, interval: 3600, relation: "own", writes, perDevice,
+    params: {
+      folder: { type: "string", label: "Folder", perDevice: true, required, ...(!required && { default: "usual" }) },
+      short: { type: "boolean", default: false },
+    },
+    async changes({ params }) {
+      const file = join(DIR, params.folder);
+      const names = existsSync(file) ? readFileSync(file, "utf8").match(/\\w+/g) : [];
+      return { items: names.map((n) => ({ id: perDevice ? ctx.device.slug + "/" + n : n, version: "1" })) };
+    },
+    async fetch({ id, params }) { return { title: id, body: params.folder + " " + params.short }; },
+  });
+  source("sent", "sent", true, false);
+  source("inbox", "mail", false, true);
+});`;
+const folders = (dir: string) => {
+  for (const name of ["usual", "a", "b", "c"]) fs.writeFileSync(join(dir, name), `${name}1`);
+};
+const paths = (core: Core, prefix: string) =>
+  new Set(core.list({ prefix }).map((r) => r.uri.split(`/${prefix}/`)[1]));
+/** What applies on each device, as `core` shows it. */
+const chosen = (core: Core, source = "sent") =>
+  Object.fromEntries(
+    core
+      .listSubscriptions()
+      .find((s) => s.source === source)!
+      .collectors.map(({ name, params }) => [name, params.folder]),
+  );
+
+test("a parameter of each device is seen and changed everywhere, and applies only there", async () => {
+  const dir = tempDir();
+  folders(dir);
+  const [laptop, server] = await Promise.all([startCore(dir, "laptop"), startCore(dir, "server")]);
+  const source = publish(dir, { collector: FOLDERS });
+  // Both chose something before they knew each other, so there are two entries for the same thing.
+  for (const [core, folder] of [
+    [laptop, "a"],
+    [server, "b"],
+  ] as const) {
+    await install(core, source);
+    await core.subscribe({ extension: "mail", source: "sent", params: { folder } });
+  }
+  await laptop.connect(await startServer(dir, "sync"));
+  await server.join({ invite: await laptop.invite() });
+  await met(laptop, server);
+  await eventually(() => {
+    for (const core of [laptop, server]) {
+      expect(core.listSubscriptions()).toMatchObject([{ params: { short: false } }]);
+      expect(chosen(core)).toEqual({ laptop: "a", server: "b" });
+      expect(paths(core, "sent")).toEqual(new Set(["laptop/a1", "server/b1"]));
+    }
+  });
+  const { id } = laptop.listSubscriptions()[0]!;
+  const folder = (value: string) => ({ [idOf(server)]: { folder: value } });
+  laptop.updateSubscription({ id, deviceParams: folder("c") });
+  await eventually(() => {
+    expect(chosen(server)).toEqual({ laptop: "a", server: "c" });
+    expect(paths(laptop, "sent")).toEqual(new Set(["laptop/a1", "server/b1", "server/c1"]));
+  });
+  // A change for all removes the second entry, and what was chosen for single devices stays.
+  laptop.updateSubscription({ id, params: { short: true } });
+  await eventually(() => {
+    for (const core of [laptop, server]) {
+      expect(core.listSubscriptions()).toMatchObject([{ params: { short: true } }]);
+      expect(core.store.list("personal/system/subscription", { system: true })).toHaveLength(1);
+      expect(chosen(core)).toEqual({ laptop: "a", server: "c" });
+    }
+  });
+  server.updateSubscription({ id, params: { folder: "" } });
+  await eventually(() => expect(chosen(laptop)).toEqual({ laptop: "a", server: "usual" }));
+
+  const wrong = (deviceParams: Record<string, Record<string, string>>) => () =>
+    laptop.updateSubscription({ id, deviceParams });
+  expect(wrong({ nobody: { folder: "a" } })).toThrow('no device "nobody"');
+  expect(wrong({ [idOf(server)]: { short: "true" } })).toThrow("the same on all devices");
+  expect(wrong({ [idOf(server)]: { size: "1" } })).toThrow("Unknown input: size");
+
+  await laptop.revoke({ device: idOf(server) });
+  laptop.unsubscribe({ id });
+  const left = laptop.store.list("personal/system/subscription-device", { system: true });
+  expect(left).toEqual([]);
+});
+
+test("a value from when all devices shared it applies until a device gets its own", async () => {
+  const dir = tempDir();
+  folders(dir);
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: FOLDERS }));
+  const { id } = await core.subscribe({ extension: "mail", source: "sent" });
+  expect(chosen(core)).toEqual({ laptop: "usual" });
+  await eventually(() => expect(paths(core, "sent")).toEqual(new Set(["laptop/usual1"])));
+  // As Sowuu 0.6 wrote it.
+  const rows = new Settings(core.store, "subscription", z.record(z.string(), z.json()));
+  rows.set(id, { ...rows.get(id), params: { folder: "a", short: false } });
+  await eventually(() => {
+    expect(chosen(core)).toEqual({ laptop: "a" });
+    expect(paths(core, "sent")).toEqual(new Set(["laptop/usual1", "laptop/a1"]));
+  });
+  core.updateSubscription({ id, params: { short: "true" } });
+  expect(chosen(core)).toEqual({ laptop: "a" });
+  // The default, although the old value is still there for the other devices.
+  core.updateSubscription({ id, params: { folder: "" } });
+  expect(chosen(core)).toEqual({ laptop: "usual" });
+  expect(rows.get(id)?.params).toEqual({ folder: "a", short: true });
+});
+
+test("values of single devices survive an older Sowuu, and offline changes on both sides", async () => {
+  const dir = tempDir();
+  folders(dir);
+  const [laptop, server] = await Promise.all([startCore(dir, "laptop"), startCore(dir, "server")]);
+  const source = publish(dir, { collector: FOLDERS });
+  for (const core of [laptop, server]) await install(core, source);
+  const { id: one } = await laptop.subscribe({ extension: "mail", source: "sent" });
+  await server.subscribe({ extension: "mail", source: "sent", params: { folder: "b" } });
+  // Sowuu 0.6 stored the default too. That is no other choice.
+  const rows = (core: Core) =>
+    new Settings(core.store, "subscription", z.record(z.string(), z.json()));
+  rows(laptop).set(one, { ...rows(laptop).get(one), params: { folder: "usual", short: false } });
+  await laptop.connect(await startServer(dir, "sync"));
+  await server.join({ invite: await laptop.invite() });
+  await met(laptop, server);
+  const agree = (expected: object) =>
+    eventually(() => {
+      for (const core of [laptop, server]) {
+        expect(core.listSubscriptions()).toHaveLength(1);
+        expect(chosen(core)).toEqual(expected);
+      }
+    });
+  await agree({ laptop: "usual", server: "b" });
+  expect(paths(laptop, "sent")).toEqual(new Set(["laptop/usual1", "server/b1"]));
+
+  // The server is away. Here somebody changes what counts for all, and there its own value.
+  const invite = await laptop.invite();
+  await server.disconnect();
+  const { id } = laptop.listSubscriptions()[0]!;
+  laptop.updateSubscription({ id, params: { short: true } });
+  server.updateSubscription({ id: server.listSubscriptions()[0]!.id, params: { folder: "c" } });
+  await server.join({ invite });
+  await met(laptop, server);
+  await agree({ laptop: "usual", server: "c" });
+
+  // An older Sowuu knows nothing of these values when it changes or removes a subscription.
+  laptop.updateSubscription({ id, deviceParams: { [idOf(laptop)]: { folder: "a" } } });
+  await agree({ laptop: "a", server: "c" });
+  const row = rows(laptop).get(id)!;
+  for (const old of rows(laptop).all().keys()) rows(laptop).delete(old);
+  rows(laptop).set("fromolder", { ...row, params: { folder: "usual", short: false } });
+  await agree({ laptop: "a", server: "c" });
+  rows(laptop).delete("fromolder");
+  await eventually(() => expect(server.listSubscriptions()).toEqual([]));
+  await laptop.subscribe({ extension: "mail", source: "sent" });
+  await agree({ laptop: "usual", server: "usual" });
+});
+
+test("a second subscription does not silently replace the value of a device", async () => {
+  const dir = tempDir();
+  folders(dir);
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: FOLDERS }));
+  const add = (source: string, folder: string) =>
+    core.subscribe({ extension: "mail", source, params: { folder } });
+  for (const source of ["inbox", "sent"]) {
+    const { id } = await add(source, "a");
+    await expect(add(source, "b")).rejects.toThrow(`sub set ${id}`);
+    expect((await add(source, "a")).id).toBe(id);
+    expect(chosen(core, source)).toEqual({ laptop: "a" });
+  }
+});
+
+test("a device that lacks a required value of its own says so, and another one can enter it", async () => {
+  const dir = tempDir();
+  folders(dir);
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await install(laptop, publish(dir, { collector: FOLDERS }));
+  await connect();
+  await met(laptop, server);
+  await eventually(() => expect(extension(server)?.state).toBe("ready"));
+  const { id } = await laptop.subscribe({
+    extension: "mail",
+    source: "inbox",
+    params: { folder: "a" },
+  });
+  await eventually(() => expect(paths(laptop, "mail")).toEqual(new Set(["a1"])));
+  laptop.updateSubscription({ id, devices: [idOf(server)] });
+  const trouble = () =>
+    laptop.listSubscriptions()[0]!.collectors.find(({ here }) => !here)?.trouble;
+  await eventually(() =>
+    expect(trouble()).toMatchObject({
+      kind: "unavailable",
+      message: expect.stringContaining(`sub set ${id} folder=… --for "server"`) as string,
+    }),
+  );
+  laptop.updateSubscription({ id, deviceParams: { [idOf(server)]: { folder: "b" } } });
+  await eventually(() => {
+    expect(paths(laptop, "mail")).toEqual(new Set(["a1", "b1"]));
+    expect(trouble()).toBeNull();
+    expect(chosen(laptop, "inbox")).toEqual({ server: "b" });
+  });
+  // It would be stored here and do nothing.
+  expect(() => laptop.updateSubscription({ id, params: { folder: "c" } })).toThrow(
+    "does not collect it",
+  );
+});
+
+test("content that each device has for itself says where it is from", async () => {
+  const dir = tempDir();
+  folders(dir);
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await install(laptop, publish(dir, { collector: FOLDERS }));
+  await laptop.subscribe({ extension: "mail", source: "sent" });
+  await connect();
+  await met(laptop, server);
+  await eventually(() => {
+    const from = laptop.list({ prefix: "sent" }).map((r) => r.meta.device);
+    expect(new Set(from)).toEqual(new Set(["laptop", "server"]));
+  });
+  server.configure({ name: "Home" });
+  await eventually(() =>
+    expect(laptop.status().devices).toMatchObject([
+      { name: "laptop", slug: "laptop" },
+      { name: "Home", slug: "server" },
+    ]),
+  );
+});

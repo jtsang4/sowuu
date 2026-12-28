@@ -4,7 +4,7 @@
   import { Glyph, shortDate, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { extensionUi } from "./extensions.svelte.ts";
-  import { detailOf } from "./kinds.svelte.ts";
+  import { detailOf, deviceNames } from "./kinds.svelte.ts";
   import Highlight from "./Highlight.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import type { View } from "./navigation.svelte.ts";
@@ -36,6 +36,8 @@
     setting("sync", "Sync"),
     setting("device", "This device"),
   ]);
+  const devices = deviceNames();
+  const deviceOf = $derived(devices.matters() ? devices.nameOf : undefined);
   const found = live("search", () => (words ? { query: words, limit: 30 } : null));
   const size = $derived(words ? (found.data?.length ?? 0) : places.length);
 
@@ -90,7 +92,7 @@
   <div id="choices" role="listbox" class="min-h-0 overflow-y-auto border-t border-line p-2">
     {#if words}
       {#each found.data ?? [] as item, i (item.uri)}
-        {@render choice(i, item.type, { ...item, detail: detailOf(item) })}
+        {@render choice(i, item.type, { ...item, detail: detailOf(item, deviceOf) })}
       {:else}
         {#if found.data}<p class="py-8 text-center text-muted">{t("Nothing here")}</p>{/if}
       {/each}

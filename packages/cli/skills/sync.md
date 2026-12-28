@@ -64,6 +64,7 @@ sowuu sub add <source> --on "Home server" # another device than this one. Repeat
 sowuu sub set <id> --on laptop            # the one before goes on until this one has succeeded
 sowuu sub set <id> --on here --on server  # for data of each device: only these, and those that join later
 sowuu sub set <id> name=value             # other parameters. The source starts from the beginning
+sowuu sub set <id> directory=/srv/logs --for "Home server" # a parameter that each device has for itself
 sowuu ext set <id>                        # the settings of an extension. name=value changes them
 sowuu ext process-on <id> laptop          # which device does the background work of an extension
 ```

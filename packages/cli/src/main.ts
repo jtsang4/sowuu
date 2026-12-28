@@ -609,7 +609,7 @@ sub
         sources
           .map((s) => {
             const names = Object.entries(s.params ?? {}).map(
-              ([n, f]) => `${n}${f.required ? "*" : ""}`,
+              ([n, f]) => `${n}${f.required ? "*" : ""}${f.perDevice ? " (per device)" : ""}`,
             );
             return `${s.extension}/${s.id}  ${names.join(", ")}\n    ${s.description ?? s.title}`;
           })
@@ -650,6 +650,11 @@ sub
             .map((s) => {
               const lines = [
                 `${s.id}  ${s.extension}/${s.source}  ${JSON.stringify(s.params)}  ${describePulling(s)}`,
+                ...s.collectors.flatMap(({ name, here, params }) =>
+                  Object.keys(params).length > 0
+                    ? [`    ${here ? "here" : (name ?? "?")}: ${JSON.stringify(params)}`]
+                    : [],
+                ),
                 ...s.collectors.flatMap(({ name, here, trouble }) =>
                   trouble
                     ? [`    ${here ? "here" : (name ?? "?")}: ${describeTrouble(trouble)}`]
@@ -716,6 +721,10 @@ sub
   .option("--pause")
   .option("--resume")
   .option("--on <device>", `${ON}. Those before go on until one of these has succeeded`, append)
+  .option(
+    "--for <device>",
+    "whose value to change, for parameters of each device. This one unless said otherwise",
+  )
   .action(
     withClient(
       async (
@@ -727,11 +736,14 @@ sub
           pause?: boolean;
           resume?: boolean;
           on?: string[];
+          for?: string;
         },
       ) => {
+        const values = params.length > 0 ? pairs(params) : undefined;
+        const [target] = flags.for ? await findDevices(client, [flags.for]) : [];
         await client.updateSubscription({
           id,
-          ...(params.length > 0 && { params: pairs(params) }),
+          ...(values && (target ? { deviceParams: { [target]: values } } : { params: values })),
           ...(flags.every && { interval: Number(flags.every) }),
           ...(flags.pause && { enabled: false }),
           ...(flags.resume && { enabled: true }),

@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { zstdCompress, zstdDecompress } from "node:zlib";
 import { defineCollector } from "@sowuu/sdk";
-import type { Fields, SourceDefinition } from "@sowuu/sdk";
+import type { SourceDefinition } from "@sowuu/sdk";
 import { parseClaude } from "./claude.ts";
 import { parseCodex } from "./codex.ts";
 import type { Session } from "./session.ts";
@@ -46,11 +46,12 @@ const AGENTS: Agent[] = [
   },
 ];
 
-const params: Fields = {
+const params: SourceDefinition["params"] = {
   directory: {
     type: "string",
     label: "Directory",
     description: "Only when the sessions are not in the usual place",
+    perDevice: true,
   },
   keepOriginal: {
     type: "boolean",
@@ -126,7 +127,6 @@ function sourceFor(agent: Agent, device: string): SourceDefinition {
         title: session.title,
         meta: {
           agent: agent.id,
-          device,
           date: session.started,
           updated: session.updated,
           directory: session.directory,

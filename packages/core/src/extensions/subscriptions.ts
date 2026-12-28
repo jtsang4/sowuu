@@ -2,11 +2,13 @@ import { Unavailable } from "@sowuu/sdk";
 import type { Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { format, sameJson } from "../document.ts";
-import { INDEX, isResourcePath, isWithin, randomId } from "../names.ts";
+import { INDEX, isResourcePath, isWithin, randomId, safeId } from "../names.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { checkChanges, checkContent } from "./answers.ts";
-import { amend, validate } from "./fields.ts";
+import { checkOwn, DeviceParams, ownValues, sharedFields, split } from "./device-params.ts";
+import type { SourceFields } from "./device-params.ts";
+import { amend, rejectUnknown, validate } from "./fields.ts";
 import type { Extension } from "./extension.ts";
 import type { ExtensionManager, NotReady } from "./manager.ts";
 import type { ExtensionProcess } from "./process.ts";
@@ -17,6 +19,10 @@ const subscriptionSchema = z.preprocess(
   z.object({
     extension: z.string(),
     source: z.string(),
+    /**
+     * Before a parameter became `perDevice`, all devices shared its value here. It applies on each device
+     * until somebody sets another one there.
+     */
     params: z.record(z.string(), z.json()).default({}),
     /** IDs of the devices that collect it. `all` includes those that join later. */
     devices: z.union([z.literal("all"), z.array(z.string())]),
@@ -54,6 +60,8 @@ export interface SubscriptionState {
 export interface SubscriptionInfo extends Subscription {
   id: string;
   title: string;
+  /** Those that are the same on all devices. `ownParams` has the others. */
+  params: Values;
   /** Whether this device collects it. */
   here: boolean;
   /** Why this device does not collect it although it should. */
@@ -69,6 +77,8 @@ const MAX_BACKOFF = 6 * 3600;
 interface Job {
   key: string;
   subscription: Subscription;
+  /** All that apply on this device. */
+  params: Values;
   abort: AbortController;
   timer: NodeJS.Timeout | undefined;
   /** When the timer fires, on the clock of `performance`. */
@@ -84,6 +94,7 @@ export class Subscriptions {
   readonly #store: Store;
   readonly #manager: ExtensionManager;
   readonly #settings: Settings<Subscription>;
+  readonly #own: DeviceParams;
   readonly #jobs = new Map<string, Job>();
   readonly #onChange: () => void;
 
@@ -92,10 +103,11 @@ export class Subscriptions {
     this.#manager = manager;
     this.#onChange = onChange;
     this.#settings = new Settings(store, "subscription", subscriptionSchema);
+    this.#own = new DeviceParams(store);
   }
 
   ownsSetting(path: string): boolean {
-    return this.#settings.owns(path);
+    return this.#settings.owns(path) || this.#own.owns(path);
   }
 
   get busy(): boolean {
@@ -116,6 +128,7 @@ export class Subscriptions {
     const list = this.#all().map(([id, s]) => ({
       ...s,
       id,
+      params: split(this.#fieldsOf(s), s.params).shared,
       title: this.#find(s)?.source.title ?? `${s.extension}/${s.source}`,
       here: this.#isHere(s),
       blocked: this.#blocked(s),
@@ -132,8 +145,60 @@ export class Subscriptions {
   #all(): [string, Subscription][] {
     const all = [...this.#settings.all()];
     return all.filter(
-      ([id, s]) => s.devices !== "all" || !all.some(([other, o]) => other < id && isSame(s, o)),
+      ([id, s]) =>
+        s.devices !== "all" || !all.some(([other, o]) => other < id && this.#isSame(s, o)),
     );
+  }
+
+  /** The `perDevice` parameters that apply on a device. */
+  ownParams(id: string, device: string): Values {
+    const row = this.#row(id);
+    return ownValues(this.#fieldsOf(row), this.#own.get(ownerOf(id, row), device), row.params);
+  }
+
+  /** IDs of the other entries that count as the same. */
+  #twins(id: string, row: Subscription): string[] {
+    return [...this.#settings.all()].flatMap(([other, s]) =>
+      other !== id && this.#isSame(s, row) ? [other] : [],
+    );
+  }
+
+  #isSame(a: Subscription, b: Subscription): boolean {
+    return a.devices === "all" && b.devices === "all" && this.#isSameSource(a, b);
+  }
+
+  /** Versions until 0.6 stored the default of a parameter that is `perDevice` now, and others do not. */
+  #isSameSource(a: Subscription, b: Subscription): boolean {
+    if (a.extension !== b.extension || a.source !== b.source) return false;
+    const fields = this.#fieldsOf(a);
+    const comparable = ({ params }: Subscription) => ({
+      ...split(fields, params).shared,
+      ...ownValues(fields, {}, params),
+    });
+    return sameJson(comparable(a), comparable(b));
+  }
+
+  #hasOwner(owner: string): boolean {
+    return [...this.#settings.all()].some(([id, row]) => ownerOf(id, row) === owner);
+  }
+
+  #fieldsOf(subscription: Subscription): SourceFields {
+    return this.#find(subscription)?.source.params ?? {};
+  }
+
+  /**
+   * What has no value here and needs one, as a person can repair it. All devices show it, so it names
+   * this one.
+   */
+  #missing(id: string, { source }: Found, params: Values): string | null {
+    const lacking = Object.entries(source.params ?? {}).find(
+      ([name, { required, perDevice }]) => required && perDevice && params[name] === undefined,
+    );
+    if (!lacking) return null;
+    const [name, { label = name }] = lacking;
+    const device = this.#store.device.name;
+    const repair = command(`sub set ${id} ${name}=… --for "${device}"`);
+    return `"${label}" is not set for ${device}. Enter it in the settings, or run \`${repair}\``;
   }
 
   #blocked(subscription: Subscription): SubscriptionInfo["blocked"] {
@@ -146,7 +211,10 @@ export class Subscriptions {
   add(request: {
     extension: string;
     source: string;
+    /** `perDevice` ones apply on each device that is chosen here. */
     params?: Values;
+    /** `perDevice` values by the ID of the device. */
+    deviceParams?: Record<string, Values>;
     interval?: number;
     relation?: "own" | "followed";
     /** IDs of the devices that collect it. This one unless said otherwise. */
@@ -160,13 +228,28 @@ export class Subscriptions {
       throw new Error(`No source "${extension}/${name}"${why}`);
     }
     const { source } = found;
-    const valid = validate(source.params ?? {}, params);
+    const fields = source.params ?? {};
     const devices = request.devices ?? [this.#store.device.id];
     if (devices.length === 0) throw new Error(NO_DEVICE);
+    const { shared, own } = sort(fields, params, devices, request.deviceParams);
+    const valid = validate(sharedFields(fields), shared);
     const same = this.list().find(
       (s) => s.extension === extension && s.source === name && sameJson(s.params, valid),
     );
     if (same) {
+      for (const [device, values] of own) {
+        const collects =
+          same.devices === "all" ? !same.except.includes(device) : same.devices.includes(device);
+        const present = this.ownParams(same.id, device);
+        const after = ownValues(fields, { ...present, ...values }, {});
+        const isOther = Object.keys(present).some((n) => !sameJson(after[n], present[n]));
+        if (collects && isOther) {
+          throw new Error(
+            `It is collected there already, with other values. Change them with \`${command(`sub set ${same.id}`)}\``,
+          );
+        }
+        this.#own.set(ownerOf(same.id, same), device, values);
+      }
       this.#change(same.id, {
         except: same.except.filter((device) => !devices.includes(device)),
         ...(same.devices !== "all" && {
@@ -174,10 +257,11 @@ export class Subscriptions {
           leaving: same.leaving.filter((device) => !devices.includes(device)),
         }),
       });
+      this.reconcile();
       return this.list().find((s) => s.id === same.id) as SubscriptionInfo;
     }
     const id = randomId(8);
-    this.#settings.set(id, {
+    const row: Subscription = {
       extension,
       source: name,
       params: valid,
@@ -187,33 +271,62 @@ export class Subscriptions {
       interval: request.interval ?? source.interval,
       relation: request.relation ?? source.relation,
       enabled: true,
-    });
+    };
+    const owner = ownerOf(id, row);
+    // An older Sowuu that removed the subscription left them behind.
+    if (!this.#hasOwner(owner)) this.#own.forget({ owner });
+    for (const [device, values] of own) this.#own.set(owner, device, values);
+    this.#settings.set(id, row);
     this.reconcile();
     return this.list().find((s) => s.id === id) as SubscriptionInfo;
   }
 
+  /**
+   * An empty value goes back to the default. `perDevice` parameters in `params` apply on `devices`, or
+   * else on this one.
+   */
   update(
     id: string,
-    { params, ...change }: { enabled?: boolean; interval?: number; params?: Values },
+    {
+      params = {},
+      deviceParams = {},
+      devices,
+      ...change
+    }: {
+      enabled?: boolean;
+      interval?: number;
+      params?: Values;
+      deviceParams?: Record<string, Values>;
+      devices?: string[];
+    },
   ): void {
-    if (!params) return this.#change(id, change);
+    if (Object.keys({ ...params, ...deviceParams }).length === 0) return this.#change(id, change);
     const row = this.#row(id);
     const found = this.#find(row);
     if (!found) throw new Error(`The extension "${row.extension}" is not ready`);
-    const next = {
-      ...row,
-      ...change,
-      params: amend(found.source.params ?? {}, row.params, params),
-    };
-    if (sameJson(next.params, row.params)) return this.#change(id, change);
-    const all = [...this.#settings.all()].filter(([other]) => other !== id);
-    const isTwin = (s: Subscription) => row.devices === "all" && isSame(s, row);
-    if (all.some(([, s]) => isSameSource(s, next) && !isTwin(s))) {
-      throw new Error("There is already a subscription with these values");
+    const fields = found.source.params ?? {};
+    const targets = devices ?? [this.#store.device.id];
+    const { shared, own } = sort(fields, params, targets, deviceParams);
+    if (!devices && !this.#isHere(row) && Object.keys(split(fields, params).own).length > 0) {
+      throw new Error("This device does not collect it. Say for which device the value is");
     }
-    // Otherwise the second entry for the same thing would come to light with the old values.
-    for (const [other, s] of all) if (isTwin(s)) this.#settings.delete(other);
+    const next = { ...row, ...change };
+    if (Object.keys(shared).length > 0) {
+      const before = split(fields, row.params);
+      next.params = { ...before.own, ...amend(sharedFields(fields), before.shared, shared) };
+    }
+    if (!sameJson(next.params, row.params)) {
+      const twins = this.#twins(id, row);
+      const isTaken = [...this.#settings.all()].some(
+        ([other, s]) => other !== id && !twins.includes(other) && this.#isSameSource(s, next),
+      );
+      if (isTaken) throw new Error("There is already a subscription with these values");
+      // Otherwise the second entry for the same thing would come to light with the old values.
+      for (const twin of twins) this.#settings.delete(twin);
+    }
+    for (const [device, values] of own) this.#own.set(ownerOf(id, row), device, values);
     this.#change(id, next);
+    this.reconcile();
   }
 
   /**
@@ -253,6 +366,7 @@ export class Subscriptions {
 
   /** Nobody collects what only a removed device did until the user chooses another one. */
   release(device: string): void {
+    this.#own.forget({ device });
     const without = (devices: string[]) => devices.filter((d) => d !== device);
     for (const [id, { devices, except, leaving }] of this.#settings.all()) {
       this.#change(id, {
@@ -266,10 +380,11 @@ export class Subscriptions {
   /** What was already pulled stays. */
   remove(id: string): void {
     const removed = this.#settings.get(id);
-    for (const [other, s] of this.#settings.all()) {
-      if (removed?.devices === "all" && isSame(s, removed)) this.#settings.delete(other);
+    if (removed) {
+      for (const entry of [...this.#twins(id, removed), id]) this.#settings.delete(entry);
+      const owner = ownerOf(id, removed);
+      if (!this.#hasOwner(owner)) this.#own.forget({ owner });
     }
-    if (this.#settings.get(id)) this.#settings.delete(id);
     this.#store.db.setKv(`cursor:${id}`, undefined);
     this.#store.db.setKv(`subscription:${id}`, undefined);
     this.#store.db.setKv(`params:${id}`, undefined);
@@ -291,7 +406,7 @@ export class Subscriptions {
         throw new Error(`The extension "${info.extension}" is not ready: ${why}`);
       }
       throw new Error(
-        `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`sowuu ${process.env.SOWUU_DEV ? "dev " : ""}sub rm ${id}\``,
+        `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`${command(`sub rm ${id}`)}\``,
       );
     }
     await this.#execute(id, job);
@@ -300,24 +415,32 @@ export class Subscriptions {
 
   /** Starts and stops jobs after a change of subscriptions or extensions. */
   reconcile(): void {
-    const wanted = new Map<string, { key: string; subscription: Subscription; found: Found }>();
+    const wanted = new Map<
+      string,
+      Pick<Job, "key" | "subscription" | "params"> & { found: Found }
+    >();
     for (const [id, subscription] of this.#all()) {
       const found = this.#find(subscription);
       if (!subscription.enabled || !this.#isHere(subscription) || !found) continue;
       // Who else collects it changes nothing here.
       const { devices: _, except: __, leaving: ___, ...rest } = subscription;
-      const key = `${found.extension.build}|${JSON.stringify(rest)}`;
-      wanted.set(id, { key, subscription, found });
+      const params = {
+        ...split(found.source.params ?? {}, subscription.params).shared,
+        ...this.ownParams(id, this.#store.device.id),
+      };
+      const key = `${found.extension.build}|${JSON.stringify({ ...rest, params })}`;
+      wanted.set(id, { key, subscription, params, found });
     }
     for (const [id, job] of this.#jobs) {
       if (wanted.get(id)?.key !== job.key) this.#stop(id, job);
     }
-    for (const [id, { key, subscription, found }] of wanted) {
+    for (const [id, { key, subscription, params, found }] of wanted) {
       if (this.#jobs.has(id)) continue;
       const abort = new AbortController();
       const job: Job = {
         key,
         subscription,
+        params,
         abort,
         timer: undefined,
         due: Infinity,
@@ -327,7 +450,7 @@ export class Subscriptions {
         failures: 0,
       };
       this.#jobs.set(id, job);
-      this.#startOver(id, subscription.params);
+      this.#startOver(id, params);
       const { lastRun, error } = this.#state(id);
       const now = Date.now();
       // Whatever made it start again may have repaired it, or another device waits for it. A last run in
@@ -419,9 +542,12 @@ export class Subscriptions {
     }, wait);
   }
 
-  #watch(id: string, job: Job, { extension, source }: Found): void {
+  #watch(id: string, job: Job, found: Found): void {
+    const { extension, source } = found;
+    // The check says it.
+    if (this.#missing(id, found, job.params)) return;
     job.watching = true;
-    const params = { source: source.id, params: job.subscription.params, token: id };
+    const params = { source: source.id, params: job.params, token: id };
     const options = { timeout: Infinity, signal: job.abort.signal };
     extension.call("collector", "watch", params, options).catch((error: Error) => {
       job.watching = false;
@@ -479,14 +605,16 @@ export class Subscriptions {
   async #pull(id: string, job: Job): Promise<void> {
     const found = this.#find(job.subscription);
     if (!found) throw new Error("The extension is not ready");
+    const missing = this.#missing(id, found, job.params);
+    if (missing) throw new Unavailable(missing);
     await found.extension.with("collector", (process) => this.#pullFrom(process, found, id, job));
   }
 
   async #pullFrom(process: ExtensionProcess, found: Found, id: string, job: Job): Promise<void> {
-    const { subscription, abort } = job;
+    const { params, abort } = job;
     const { signal } = abort;
     const { extension, source } = found;
-    const call = { source: source.id, params: subscription.params };
+    const call = { source: source.id, params };
     for (;;) {
       const cursor = this.#store.db.kv<Json>(`cursor:${id}`);
       const changes = checkChanges(await process.call("changes", { ...call, cursor }, { signal }));
@@ -504,7 +632,7 @@ export class Subscriptions {
         for (const item of queue) {
           signal.throwIfAborted();
           try {
-            await this.#storeItem(process, id, subscription, found, pathFor(item.id), item, signal);
+            await this.#storeItem(process, id, job, found, pathFor(item.id), item, signal);
           } catch (error) {
             signal.throwIfAborted();
             if (error instanceof Unavailable) unavailable = error;
@@ -532,7 +660,7 @@ export class Subscriptions {
   async #storeItem(
     process: ExtensionProcess,
     id: string,
-    { params, relation }: Subscription,
+    { params, subscription: { relation } }: Job,
     { extension, source }: Found,
     path: string,
     item: { id: string; version: string },
@@ -555,6 +683,7 @@ export class Subscriptions {
       const meta = {
         title: content.title,
         ...(relation === "followed" && { relation }),
+        ...(source.perDevice && { device: this.#store.device.slug }),
         ...content.meta,
       };
       this.#store.put(
@@ -568,10 +697,31 @@ export class Subscriptions {
   }
 }
 
-const isSame = (a: Subscription, b: Subscription) => a.devices === b.devices && isSameSource(a, b);
+const command = (rest: string) => `sowuu ${process.env.SOWUU_DEV ? "dev " : ""}${rest}`;
 
-const isSameSource = (a: Subscription, b: Subscription) =>
-  a.extension === b.extension && a.source === b.source && sameJson(a.params, b.params);
+/** Which values count for all devices and which for single ones. It checks the latter. */
+function sort(
+  fields: SourceFields,
+  params: Values,
+  devices: string[],
+  deviceParams: Record<string, Values> = {},
+) {
+  rejectUnknown(fields, params);
+  const { shared, own } = split(fields, params);
+  const all: Record<string, Values> = { ...deviceParams };
+  for (const id of devices) all[id] = { ...own, ...all[id] };
+  return {
+    shared,
+    own: Object.entries(all).map(([id, values]) => [id, checkOwn(fields, values)] as const),
+  };
+}
+
+/**
+ * Two entries for data that each device has for itself count as one, whichever of them a device or an
+ * older Sowuu keeps. So their values belong to the source and not to an entry.
+ */
+const ownerOf = (id: string, { devices, extension, source }: Subscription): string =>
+  devices === "all" ? `${extension}/${safeId(source)}` : id;
 
 interface Found {
   extension: Extension;

@@ -160,16 +160,23 @@ async function checkSource(
       report.passed.push(`Source ${name} works. ${source.writes} has ${length} resources`);
     }
   }
-  return tried.map((s) => s.params);
+  return tried.map((s) => paramsHere(s, { store, subscriptions }));
 }
 
-async function checkSubscription(
+const paramsHere = (
   { id, params }: SubscriptionInfo,
+  { store, subscriptions }: Pick<Parts, "store" | "subscriptions">,
+): Values => ({ ...params, ...subscriptions.ownParams(id, store.device.id) });
+
+async function checkSubscription(
+  subscription: SubscriptionInfo,
   source: SourceInfo,
   extension: Extension,
   { store, subscriptions }: Pick<Parts, "store" | "subscriptions">,
   { errors, warnings }: CheckReport,
 ): Promise<void> {
+  const { id } = subscription;
+  const params = paramsHere(subscription, { store, subscriptions });
   const name = `Source ${extension.id}/${source.id}`;
   const ask = async () => {
     const call = { source: source.id, params, cursor: undefined };

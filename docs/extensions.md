@@ -342,7 +342,7 @@ In both cases the extension is loaded again and reads the new
 value. Put the command into your error message, because it works everywhere. In the trial space, `dev`
 follows after `sowuu`.
 
-Do not ask for a credential in `params`. Parameters sync to all devices and appear in `sowuu sub ls`.
+A value that is right on one device only, such as a directory, gets [`perDevice`](#a-value-for-each-device). Do not ask for a credential in `params`. Parameters sync to all devices and appear in `sowuu sub ls`.
 
 The address of a server belongs with the token if actions of the collector need it too. An action does not
 know the parameters of a subscription, so read the address with `ctx.secrets.get("server")` in both places. Never
@@ -353,6 +353,9 @@ send a token to an address from the fields of a resource, because anyone who can
 The user chooses which devices collect a subscription, usually one. Set `perDevice: true` when each device
 has its own data instead, such as log files. Then all devices collect, also those that join later, and the user can
 leave out single ones. Begin each ID with `ctx.device.slug`, so that devices do not overwrite each other.
+
+Sowuu notes in the field `device` of each resource where it is from. The app shows the name of that device in lists
+and with the resource, also after the user has changed the name. `fetch` does not need to return the field.
 
 This source collects text files from a directory `Transcripts` in the user's home directory:
 
@@ -418,6 +421,39 @@ export default defineCollector((ctx) => {
 
 `watch` is optional. It tells Sowuu to call `changes` now instead of at the next interval. It carries
 no data, so a missed event only costs time. Stop watching when `signal` aborts.
+
+### A value for each device
+
+A path is rarely the same on two devices. Mark such a parameter with `perDevice`, whether the source has it too or not:
+
+```ts
+params: {
+  directory: {
+    type: "string",
+    label: "Directory",
+    description: "Only when it is not in the usual place",
+    perDevice: true,
+  },
+  keepOriginal: { type: "boolean", label: "Keep the original", default: true },
+},
+```
+
+The source reads `params.directory` as usual, and gets the value of the device it runs on. The app asks for
+"Directory · MacBook" and "Directory · Home server", one for each device that collects, and shows them in the row of the
+subscription. All of them can be changed on any device, so a server without a screen needs no visit:
+
+```sh
+sowuu sub set <id> directory=/data/logs                    # on this device
+sowuu sub set <id> directory=/srv/logs --for "Home server" # on another one
+```
+
+- The values sync, so that every device can show them. A credential does not belong here either.
+- Two subscriptions that differ only in such values are the same one. So a device cannot collect two directories
+  in this way. If that makes sense, use a `list`, or leave `perDevice` out.
+- When a `required` one is missing on a device, Sowuu does not call the source there, and says on all devices
+  what to enter.
+- When you add `perDevice` to a parameter that exists already, the value that all devices shared stays until somebody
+  changes it for a device.
 
 ### When a device cannot do it
 
@@ -719,12 +755,13 @@ const language = await ctx.settings.get("language");
 
 | Use        | For                                             | Who can read it                      | Syncs                   |
 | ---------- | ----------------------------------------------- | ------------------------------------ | ----------------------- |
-| `params`   | one subscription, such as the address of a feed | the source                           | yes                     |
+| `params`   | one subscription, such as the address of a feed | the source                           | yes, also `perDevice`   |
 | `settings` | the whole extension                             | collector, types, pages, and viewers | yes, unless `perDevice` |
 | `secrets`  | credentials                                     | the collector                        | never                   |
 
 - **`perDevice` is for what is right on one device only**, such as a path. The value stays there, and the other
-  devices have the default until the user sets their own.
+  devices have the default until the user sets their own. For a source, prefer a
+  [parameter with `perDevice`](#a-value-for-each-device): the user sees it for all devices in one place.
 - **Do not decide with a setting which sources, types, processors, or actions to register.** That is
   noted once, when the extension is installed.
 - **A change loads the extension again.** An action that runs at that moment is finished first. A check of a source or a
@@ -1060,6 +1097,8 @@ means to start again when the cursor has an old form.
 - Until version 0.3 of Sowuu, the collector and the types were one file, `backend`. To convert such an extension,
   move `ctx.type` into a file for `types`, and the rest into one for `collector`. An action that needs the device
   becomes `ctx.action` in the collector.
+- Sowuu 0.6 and earlier ignore `perDevice` in `params`. There, all devices share the value. They also do not note the field
+  `device`.
 - `ctx.settings` and `host.settings` do not exist in Sowuu 0.6 and earlier. There, an extension that reads them fails
   when it does so.
 - Sowuu is in early development. Until its first release, version 1 can still change.

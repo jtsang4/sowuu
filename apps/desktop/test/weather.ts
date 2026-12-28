@@ -47,11 +47,15 @@ export default defineCollector((ctx) => ctx.source({
   params: {
     city: { type: "string", label: ${JSON.stringify(say("City", "城市"))}, default: "oslo" },
     short: { type: "boolean", label: ${JSON.stringify(say("Short reports", "精简报告"))}, default: false },
+    antenna: {
+      type: "string", label: ${JSON.stringify(say("Antenna", "天线"))}, perDevice: true, default: "built-in",
+      description: ${JSON.stringify(say("Where it is connected", "它接在哪里"))},
+    },
   },
   async changes({ params }) { return { items: [{ id: String(params.city), version: "1" }] }; },
   async fetch({ id, params }) {
     const [station, unit] = [await ctx.settings.get("station"), await ctx.settings.get("unit")];
-    return { title: id, body: [station, unit, await ctx.secrets.get("token"), "short=" + params.short].join(" ") };
+    return { title: id, body: [station, unit, await ctx.secrets.get("token"), "short=" + params.short, params.antenna].join(" ") };
   },
 }));`,
   );

@@ -15,11 +15,17 @@ export interface Field {
 }
 export type Fields = Record<string, Field>;
 
-/** One setting of an extension. The user changes it in the settings of the app, or with `sowuu ext set`. */
+/**
+ * One setting of an extension, or one parameter of a source. The user changes it in the settings of the
+ * app, or with `sowuu ext set` and `sowuu sub set`.
+ */
 export interface Setting extends Field {
   /**
-   * For a value that is right on one device only, such as the path of a program. It stays there. All
-   * other settings sync to the user's devices.
+   * For a value that is right on one device only, such as the path of a program.
+   *
+   * Such a setting of an extension stays on its device. Such a parameter of a source has a value for each
+   * device that collects. The user sees all of them with the names of the devices, and can change them
+   * anywhere.
    */
   perDevice?: boolean;
 }
@@ -95,7 +101,8 @@ export interface SourceDefinition {
   id: string;
   title: string;
   description?: string;
-  params?: Fields;
+  /** What the user can choose for each subscription. */
+  params?: Record<string, Setting>;
   /** Seconds between checks. */
   interval: number;
   /** `own`: the user's own activity. `followed`: other people's content the user follows. */
@@ -105,7 +112,8 @@ export interface SourceDefinition {
   /**
    * For data that every device has for itself, such as log files. All devices collect their own, also
    * those that join later, unless the user leaves one out. The IDs must contain `ctx.device.slug`, and a
-   * device without such data returns no items.
+   * device without such data returns no items. Sowuu notes in the field `device` where a resource comes
+   * from, and the app shows the name of that device.
    */
   perDevice?: boolean;
   changes(call: SourceCall & { cursor: Json | undefined }): Promise<Changes>;

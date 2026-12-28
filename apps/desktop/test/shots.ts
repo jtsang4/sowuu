@@ -92,7 +92,9 @@ try {
     `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="90"><g fill="none" stroke="#17694c" stroke-width="2"><rect x="5" y="25" width="110" height="40" rx="6"/><rect x="185" y="25" width="110" height="40" rx="6"/><rect x="365" y="25" width="110" height="40" rx="6"/><path d="M115 45h70M295 45h70"/></g></svg>`,
   );
   const written = writeSessions(demo.sessions("MacBook"), zh);
-  await cli("sub", "add", "agent-sessions/claude-code", "keepOriginal=false");
+  const sessions = JSON.parse(
+    await cli("--json", "sub", "add", "agent-sessions/claude-code", "keepOriginal=false"),
+  ) as { id: string };
   const started = Date.now();
   while (
     JSON.parse(await cli("--json", "ls", "agent-session", "--limit", "5000")).length < written
@@ -241,6 +243,24 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await shot("16-sources");
+  await cli("sub", "set", sessions.id, "directory=/srv/claude/projects", "--for", "Dev Box");
+  await page
+    .locator("main")
+    .getByRole("button", { name: zh ? "设置" : "Settings", exact: true })
+    .first()
+    .click();
+  await page.getByRole("dialog").waitFor();
+  await shot("17-each-device");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await shot("17-sources");
+  await sidebar.getByRole("button", { name: zh ? "全部" : "Everything" }).click();
+  await page
+    .getByRole("option", { name: zh ? /竞态/ : /race when/ })
+    .first()
+    .click();
+  await shot("17-session");
+  await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
   await page.getByRole("tab").nth(3).click();
   await shot("15-devices");
   await sidebar

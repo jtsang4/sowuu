@@ -20,12 +20,28 @@ export function kindNames(): (type: string) => string {
   };
 }
 
-/** What tells items with the same title apart: who has a task, or where a session took place. */
-export const detailOf = ({ meta }: ResourceSummary): string =>
-  [meta.assignee, meta.directory]
-    .filter((value) => typeof value === "string")
-    .map((value) => value.split(/[\\/]/).at(-1))
-    .join(" · ");
+/** Names for what the field `device` says, which stays the same when the user changes the name. */
+export function deviceNames(): { nameOf: (slug: string) => string; matters: () => boolean } {
+  const status = live("status");
+  const devices = $derived(status.data?.devices ?? []);
+  return {
+    // A device that is gone has no other name any more.
+    nameOf: (slug) => devices.find((d) => d.slug === slug)?.name ?? slug,
+    matters: () => devices.length > 1,
+  };
+}
+
+/**
+ * What tells items with the same title apart: who has a task, or where a session took place. `nameOf`
+ * is there if the user has several devices.
+ */
+export const detailOf = ({ meta }: ResourceSummary, nameOf?: (slug: string) => string): string =>
+  [
+    ...[meta.assignee, meta.directory]
+      .filter((value) => typeof value === "string")
+      .map((value) => value.split(/[\\/]/).at(-1)),
+    ...(nameOf && typeof meta.device === "string" ? [nameOf(meta.device)] : []),
+  ].join(" · ");
 
 /** Matching pieces of a text, for marking what was searched. */
 export function split(text: string, words: string): { text: string; found: boolean }[] {

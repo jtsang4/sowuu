@@ -1,7 +1,6 @@
 <!-- A form for inputs that an extension describes. -->
 <script lang="ts">
   import type { Fields, Json, Setting, Values } from "@sowuu/sdk";
-  import { untrack } from "svelte";
   import type { Snippet } from "svelte";
   import Button from "./Button.svelte";
   import { t } from "./i18n.svelte.ts";
@@ -24,14 +23,15 @@
   }
   const { fields, initial = {}, submit, busy = false, error, onsubmit, children }: Props = $props();
 
-  const values: Values = $state(
-    untrack(() => {
-      // A switch always shows an answer, so a required one starts with what it shows.
-      const start = (f: Setting) => f.default ?? (f.type === "boolean" && f.required ? false : "");
-      const defaults = Object.entries(fields).map(([name, f]) => [name, start(f)]);
-      return { ...Object.fromEntries(defaults), ...initial };
-    }),
-  );
+  /** Only what was typed here, because the caller can add fields while the form is open. */
+  const entered: Values = $state({});
+  // A switch always shows an answer, so a required one starts with what it shows.
+  const start = (f: Setting) => f.default ?? (f.type === "boolean" && f.required ? false : "");
+  const values = $derived<Values>({
+    ...Object.fromEntries(Object.entries(fields).map(([name, f]) => [name, start(f)])),
+    ...initial,
+    ...entered,
+  });
   const textOf = (value: Json | undefined) =>
     Array.isArray(value)
       ? value.map(String).join(", ")
@@ -65,7 +65,7 @@
           <div class="font-medium">{label}</div>
           {#if hint}<div class="text-small text-muted">{hint}</div>{/if}
         </div>
-        <Switch checked={values[name] === true} onchange={(on) => (values[name] = on)} {label} />
+        <Switch checked={values[name] === true} onchange={(on) => (entered[name] = on)} {label} />
       </div>
     {:else}
       <Labeled {label} {hint}>
@@ -75,14 +75,14 @@
             class="field"
             required={field.required}
             value={textOf(values[name])}
-            oninput={(event) => (values[name] = event.currentTarget.value)}
+            oninput={(event) => (entered[name] = event.currentTarget.value)}
           ></textarea>
         {:else if field.type === "enum"}
           <select
             class="field"
             required={field.required}
             value={textOf(values[name])}
-            onchange={(event) => (values[name] = event.currentTarget.value)}
+            onchange={(event) => (entered[name] = event.currentTarget.value)}
           >
             {#if !field.required}<option value=""></option>{/if}
             {#each field.options ?? [] as option (option)}
@@ -97,7 +97,7 @@
             autofocus={index === 0}
             required={field.required}
             value={textOf(values[name])}
-            oninput={(event) => (values[name] = event.currentTarget.value)}
+            oninput={(event) => (entered[name] = event.currentTarget.value)}
           />
         {/if}
       </Labeled>

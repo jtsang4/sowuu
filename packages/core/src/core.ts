@@ -65,6 +65,11 @@ export interface KnownDevice {
   id: string;
   /** Null until it has introduced itself. */
   name: string | null;
+  /**
+   * How addresses and the field `device` name it. It stays the same when the user changes the name. Null
+   * until it has introduced itself with a Sowuu newer than 0.6, which also knows `perDevice` parameters.
+   */
+  slug: string | null;
   here: boolean;
 }
 
@@ -72,6 +77,8 @@ export interface KnownDevice {
 export interface Collector extends KnownDevice {
   /** Only until one of the others has succeeded. */
   leaving: boolean;
+  /** The values that apply only there. */
+  params: Values;
   trouble: Trouble | null;
 }
 
@@ -578,7 +585,10 @@ export class Core {
         {
           id: device,
           name: here ? this.store.device.name : (report?.name ?? null),
+          slug: here ? this.store.device.slug : (report?.slug ?? null),
           here,
+          // An older Sowuu there would not use them.
+          params: here || report?.slug ? this.subscriptions.ownParams(id, device) : {},
           leaving: devices !== "all" && !devices.includes(device),
           trouble: here ? this.#troubleOf(subscription) : (report?.subscriptions[id] ?? null),
         },
@@ -588,11 +598,11 @@ export class Core {
 
   /** This device and the others that the user can choose. It works without a connection. */
   #devices(): KnownDevice[] {
-    const { id, name } = this.store.device;
+    const { id, name, slug } = this.store.device;
     const others = [...this.#others()].filter(([, { left }]) => !left);
     return [
-      { id, name, here: true },
-      ...others.map(([id, { name }]) => ({ id, name, here: false })),
+      { id, name, slug, here: true },
+      ...others.map(([id, { name, slug = null }]) => ({ id, name, slug, here: false })),
     ];
   }
 
@@ -614,9 +624,10 @@ export class Core {
 
   /** What does not work here, for the other devices. */
   #report(): DeviceReport {
-    const { name } = this.store.device;
+    const { name, slug } = this.store.device;
     const report: DeviceReport = {
       name,
+      slug,
       platform: process.platform,
       version: VERSION,
       left: false,
@@ -681,7 +692,7 @@ export class Core {
   }
   /** `devices` are the IDs of those that collect it. This one unless said otherwise. */
   async subscribe(request: Parameters<Subscriptions["add"]>[0]) {
-    if (request.devices) this.#assertKnown(request.devices);
+    this.#assertKnown([...(request.devices ?? []), ...Object.keys(request.deviceParams ?? {})]);
     if (!this.extensions.get(request.extension)) await this.extensions.started();
     const { id } = this.subscriptions.add(request);
     return this.listSubscriptions().find((s) => s.id === id) as ReturnType<
@@ -694,12 +705,14 @@ export class Core {
     enabled?: boolean;
     interval?: number;
     devices?: string[];
-    /** Those that change. An empty value goes back to the default. */
+    /** Those that change. An empty value goes back to the default. `perDevice` ones apply on `devices`, or else here. */
     params?: Values;
+    /** `perDevice` ones by the ID of the device. */
+    deviceParams?: Record<string, Values>;
   }): void {
     const { id, devices, ...change } = request;
-    if (devices) this.#assertKnown(devices);
-    this.subscriptions.update(id, change);
+    this.#assertKnown([...(devices ?? []), ...Object.keys(change.deviceParams ?? {})]);
+    this.subscriptions.update(id, { ...change, devices });
     if (devices) {
       const known = this.#devices().map((device) => device.id);
       this.subscriptions.assign(id, devices, known);

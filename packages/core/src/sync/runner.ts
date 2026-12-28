@@ -11,6 +11,8 @@ export interface SpaceStatus extends SyncStatus {
 
 const POLL = 5 * 60_000;
 const MAX_WAIT = 60_000;
+/** Changes that never pause are sent at least this often. */
+const MAX_DELAY = 3000;
 
 /** Decides when to sync: at start, when something changes on either side, and now and then. */
 export class SyncRunner {
@@ -23,6 +25,8 @@ export class SyncRunner {
   #timer: NodeJS.Timeout | undefined;
   /** When the timer fires, on the clock of `performance`. */
   #due = Infinity;
+  /** The first of the calls that the timer is for. */
+  #kicked = Infinity;
   #running: Promise<void> | undefined;
   #again = false;
   #failures = 0;
@@ -59,20 +63,34 @@ export class SyncRunner {
     };
   }
 
-  /** Syncs soon. Calls in quick succession lead to one sync. */
+  /**
+   * Syncs soon. Calls in quick succession lead to one sync, which waits for a pause, but not for long:
+   * a program may write all the time.
+   */
   kick(delay = 300): void {
+    const now = performance.now();
+    this.#kicked = Math.min(this.#kicked, now);
+    this.#schedule(Math.min(now + delay, this.#kicked + MAX_DELAY));
+  }
+
+  #schedule(due: number): void {
     if (this.#abort.signal.aborted) return;
     clearTimeout(this.#timer);
-    this.#due = performance.now() + delay;
-    this.#timer = setTimeout(() => {
-      this.#due = Infinity;
-      void this.now().catch(() => {});
-    }, delay);
+    this.#due = due;
+    this.#timer = setTimeout(
+      () => {
+        this.#due = Infinity;
+        this.#kicked = Infinity;
+        void this.now().catch(() => {});
+      },
+      Math.max(0, due - performance.now()),
+    );
   }
 
   /** Syncs again after a while, unless news that arrived during the last sync wants it sooner. */
   #later(delay: number): void {
-    if (performance.now() + delay < this.#due) this.kick(delay);
+    const due = performance.now() + delay;
+    if (due < this.#due) this.#schedule(due);
   }
 
   /** Syncs now, or right after the sync in progress. Rejects when it fails. */

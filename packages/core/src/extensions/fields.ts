@@ -44,7 +44,7 @@ export function checkChange(fields: Fields, change: Values): Values {
   );
 }
 
-function rejectUnknown(fields: Fields, input: Values): void {
+export function rejectUnknown(fields: Fields, input: Values): void {
   const unknown = Object.keys(input).filter((name) => !Object.hasOwn(fields, name));
   if (unknown.length === 0) return;
   const known = Object.keys(fields).join(", ") || "none";

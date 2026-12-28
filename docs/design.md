@@ -92,7 +92,7 @@ searched. Pairs from earlier versions of Sowuu stay on the disk, and each resour
 
 Remarks about synced content belong in a note that refers to it.
 
-System resources are the list of extensions, their settings, the subscriptions, and the reports of the devices. They sync like other resources but
+System resources are the list of extensions, their settings, the subscriptions with the values of single devices, and the reports of the devices. They sync like other resources but
 stay out of the context directory. An agent that can edit files must not be able to install code on
 all devices.
 
@@ -172,7 +172,8 @@ another program can still save it. No system offers a way to close this gap for 
 ### Commit and receive
 
 From the first answer, the background process knows which spaces this device belongs to. Each space
-has one sync loop. It starts after the first scan, so that edits and deletions made while Sowuu was
+has one sync loop. A change waits for a short pause, so that a series of changes leads to one sync, but not longer than
+three seconds, because some programs never pause. The loop starts after the first scan, so that edits and deletions made while Sowuu was
 off are recorded before changes arrive.
 
 One commit is one complete change of one resource.
@@ -259,6 +260,7 @@ result is marked as tentative.
 | Data of each device, such as sessions             | Each device collects its own, unless the user leaves it out. The address contains the device |
 | Derived content                                   | One device computes it, so that the work and its cost occur once                             |
 | Installed extensions and subscriptions            | Sync. Each device downloads the code itself                                                  |
+| Parameters of a source                            | Sync. Those marked as `perDevice`, such as a directory, have a value for each device         |
 | Settings of extensions                            | Sync, except those that the extension marks as `perDevice`, such as the path of a program    |
 | Extensions from a local directory                 | Stay on the device                                                                           |
 | Credentials, search index, settings of the device | Stay on the device                                                                           |
@@ -277,7 +279,7 @@ Most differences between devices then need no rules at all:
 - Several devices can collect the same. That is not coordinated, because it does no harm: what was pulled last
   stays, and different accounts have different addresses.
 - `Unavailable` says that a device cannot do something. This is no failure. Each device writes a report as
-  a system resource: its name, system, version, and what does not work. The others show it. Reports do not
+  a system resource: its name, its short name in addresses, system, version, and what does not work. The others show it. Reports do not
   count as unsent changes, and repeated errors do not create new versions.
 - An action that needs a login runs where someone starts it, or says why it cannot. Passing it on to another device
   would mean to act there without anyone watching.
@@ -399,6 +401,13 @@ should not have to follow the versions of either.
 - **A changed setting loads the extension again**, because it may have read the old value long ago. The process
   before it finishes the actions that run, since one may be sending something. Everything that replaces an
   extension, such as an update, works the same way.
+- **A parameter can have a value for each device** (`perDevice`), because a path is rarely the same on two of them. The
+  values sync, unlike such settings of an extension: the user sees in one place what each device collects, and can
+  correct a server without a screen from elsewhere. Each device has a system resource of its own for them, so an older
+  Sowuu that rewrites the subscription cannot drop them. They do not make a subscription another one. For data that
+  each device has for itself, they belong to the source and not to the entry, because two entries can count as one.
+- **Content that each device has for itself names its device.** Sowuu writes the short name from the address into the
+  field `device`, not the ID, because agents read it too. The reports of the devices say which name belongs to it now.
 - **Other parameters are another source.** When the user changes the parameters of a subscription, each device
   that collects forgets its position and starts at once. What was pulled before stays.
 - **Processors** write resources from other resources. Sowuu stores which revision each one has seen,

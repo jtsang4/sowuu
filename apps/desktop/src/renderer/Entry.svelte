@@ -2,15 +2,16 @@
   import type { ResourceSummary } from "@sowuu/sdk";
   import { Glyph, isStatus, shortDate, StatusMark, t } from "@sowuu/ui";
   import Highlight from "./Highlight.svelte";
-  import { detailOf } from "./kinds.svelte.ts";
 
   interface Props {
     item: ResourceSummary & { snippet?: string };
+    /** What tells it apart from others with the same title. */
+    detail: string;
     words: string;
     selected: boolean;
     onclick: () => void;
   }
-  const { item, words, selected, onclick }: Props = $props();
+  const { item, detail, words, selected, onclick }: Props = $props();
 </script>
 
 <button
@@ -46,7 +47,7 @@
       {#if item.conflicted}
         <span class="font-medium whitespace-nowrap text-warn">{t("Two versions")}</span>
       {/if}
-      <span class="truncate">{detailOf(item)}</span>
+      <span class="truncate">{detail}</span>
     </span>
   </span>
 </button>
