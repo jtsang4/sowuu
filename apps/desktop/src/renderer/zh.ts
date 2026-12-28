@@ -352,6 +352,11 @@ export default {
   "Collects and syncs after a restart, even if this window stays closed":
     "重启电脑后，不打开窗口也会继续采集和同步",
   "Only an installed app can start with the system": "只有安装好的应用才能随系统启动",
+  "Command line": "命令行",
+  "Use sowuu in a terminal": "在终端里使用 sowuu",
+  "Every new terminal window has the command": "新打开的终端窗口都可以使用这个命令",
+  "Add {directory} to PATH, so that a terminal finds the command":
+    "把 {directory} 加入 PATH，终端才能找到这个命令",
   About: "关于",
   "This is the newest version": "已是最新版本",
   "Version {version} is available": "有新版本 {version}",

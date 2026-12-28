@@ -1,8 +1,9 @@
 #!/bin/sh
 # The command line program, run by the app itself in place of Node.js. Links to this file work too.
+# On Windows it is for Git Bash, which does not find `sowuu.cmd` under the name `sowuu`.
 file=$(readlink -f "$0")
-case $file in
-  */Contents/Resources/bin/sowuu) app=${file%/Resources/bin/sowuu}/MacOS/Sowuu ;;
-  *) app=${file%/resources/bin/sowuu}/sowuu-desktop ;;
-esac
+app=${file%/?esources/bin/sowuu}
+for app in "$app/MacOS/Sowuu" "$app/sowuu-desktop" "$app/Sowuu.exe"; do
+  [ -f "$app" ] && break
+done
 ELECTRON_RUN_AS_NODE=1 exec "$app" "${file%/bin/sowuu}/core/main.mjs" "$@"

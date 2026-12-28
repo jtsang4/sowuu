@@ -118,7 +118,7 @@ it. Test the packaged app with the end-to-end tests:
 ```sh
 app=$PWD/apps/desktop/release/mac-arm64/Sowuu.app/Contents
 SOWUU_APP=$app/MacOS/Sowuu SOWUU_COMMAND=$app/Resources/bin/sowuu \
-  pnpm vp test run apps/desktop/test/app.test.ts packages/cli/test/installed.test.ts
+  pnpm vp test run apps/desktop/test/{app,terminal}.test.ts packages/cli/test/installed.test.ts
 ```
 
 After a change to the logo, draw the icon files again: `pnpm --filter @sowuu/desktop icons`.

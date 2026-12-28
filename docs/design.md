@@ -154,6 +154,11 @@ write or upload is not finished.
 - The app contains the command line program with its dependencies and runs it in place of Node.js. So
   a computer with the app needs nothing else, for people, agents, or compiling extensions. An
   AppImage is there only while its window is open, so the background process opens it a second time.
+- After the app is installed, a new terminal finds `sowuu`. On Windows and with the `deb`, the installer
+  sees to that. On macOS and with an AppImage nothing runs at the installation, so the app does it when it
+  starts. It never replaces a `sowuu` that works, and it changes the profile of the shell only when no
+  directory in `PATH` can hold a link. A copy that is not in the applications folder, that serves
+  development, or that has its own `SOWUU_HOME` changes nothing.
 
 **Limit.** When the path of Sowuu's own directory is very long, its socket has to be in the directory for
 temporary files. If the system cleans that directory, the background process must be ended and

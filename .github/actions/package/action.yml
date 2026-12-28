@@ -33,4 +33,4 @@ runs:
         export SOWUU_APP="$release/$app" SOWUU_COMMAND="$release/$command"
         cd ../../..
         [ "$RUNNER_OS" = Linux ] && display="xvfb-run --auto-servernum" || display=
-        $display pnpm vp test run apps/desktop/test/app.test.ts packages/cli/test/installed.test.ts
+        $display pnpm vp test run apps/desktop/test/{app,terminal}.test.ts packages/cli/test/installed.test.ts

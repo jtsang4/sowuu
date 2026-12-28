@@ -21,6 +21,8 @@ export interface Bridge {
   /** `null`: this copy of the app cannot start with the system, because it is not installed. */
   startsWithSystem(): Promise<boolean | null>;
   setStartsWithSystem(on: boolean): Promise<void>;
+  /** Whether a new terminal finds `sowuu`. `null`: this copy of the app does not take care of that. */
+  inTerminal(): Promise<boolean | null>;
   /** The newest version that people can download. */
   newestVersion(): Promise<{ version: string; url: string }>;
   /** Shows the file in which the background process writes what it does. */

@@ -63,8 +63,10 @@ export default {
   },
   win: {
     target: "nsis",
-    extraResources: [{ from: "build/bin/sowuu.cmd", to: "bin/sowuu.cmd" }],
+    extraResources: [{ from: "build/bin", to: "bin", filter: ["sowuu", "sowuu.cmd", "path.ps1"] }],
   },
+  // It adds the command to the PATH of the user. On the other systems the app does that at its start.
+  nsis: { include: "build/installer.nsh" },
   linux: {
     target: ["AppImage", "deb"],
     icon: "build/icon.png",

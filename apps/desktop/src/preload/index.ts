@@ -21,6 +21,7 @@ const bridge: Bridge = {
   prefer: (change) => invoke("prefer", change),
   startsWithSystem: () => invoke("startsWithSystem"),
   setStartsWithSystem: (on) => invoke("setStartsWithSystem", on),
+  inTerminal: () => invoke("inTerminal"),
   newestVersion: () => invoke("newestVersion"),
   showLog: () => invoke("showLog"),
   call: (method, ...params) => invoke("call", method, params[0]),

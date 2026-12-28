@@ -36,14 +36,20 @@ To try it without installing, put `bunx`, `npx` or `pnpm dlx` in front of each c
 After an update, run `sowuu service install` again if you use it, or `sowuu daemon stop`. The next
 command then starts the new version.
 
-The app contains the `sowuu` command and needs no Node.js:
+The app contains the `sowuu` command and needs no Node.js. Every terminal that you open afterwards has it:
 
-| System                 | Command                                                                      |
-| ---------------------- | ---------------------------------------------------------------------------- |
-| macOS                  | `ln -s /Applications/Sowuu.app/Contents/Resources/bin/sowuu /usr/local/bin/` |
-| Windows                | Add `%LOCALAPPDATA%\Programs\Sowuu\resources\bin` to `PATH`                  |
-| Debian, Ubuntu (`deb`) | `sowuu` is installed with the app                                            |
-| Linux (`AppImage`)     | `ln -s /path/to/Sowuu.AppImage ~/.local/bin/sowuu`                           |
+| System                 | When                                                       |
+| ---------------------- | ---------------------------------------------------------- |
+| macOS                  | You opened the app once, from the **Applications** folder  |
+| Windows                | The app is installed. The installer adds it to your `PATH` |
+| Debian, Ubuntu (`deb`) | The app is installed                                       |
+| Linux (`AppImage`)     | You opened the app once                                    |
+
+On macOS and with the `AppImage`, the app links `sowuu` into the first of `~/.local/bin`, `~/bin`, and
+`/usr/local/bin` that is in your `PATH`, that you can write to, and that Homebrew does not use. If there is
+none, it adds `~/.sowuu/bin` to the profile of your shell, such as `~/.zshrc`. It leaves a `sowuu` that you
+have already, such as the one from npm. With `SOWUU_NO_MODIFY_PATH=1` in your environment, nothing is
+changed, and **Settings → General** shows the directory to add yourself.
 
 Set up a device in the app, or with `sowuu init`, which creates `~/sowuu`.
 

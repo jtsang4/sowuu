@@ -19,6 +19,13 @@
     await window.sowuu.setStartsWithSystem(on).finally(ask);
   });
 
+  let inTerminal = $state<boolean | null>(null);
+  const terminal = new Task(async () => (inTerminal = await window.sowuu.inTerminal()), {
+    inForm: true,
+  });
+  void terminal.run();
+  const directory = window.sowuu.cli.replace(/[\\/][^\\/]+$/, "");
+
   let newest = $state.raw<{ version: string; url: string } | null>(null);
   const check = new Task(async () => (newest = await window.sowuu.newestVersion()));
   const version = $derived(status.data?.version);
@@ -80,6 +87,21 @@
     </Row>
   </Rows>
 </Section>
+{#if inTerminal !== null || terminal.error}
+  <Section title={t("Command line")}>
+    <Rows>
+      <Row
+        title={t("Use sowuu in a terminal")}
+        error={terminal.error}
+        detail={
+          inTerminal
+            ? t("Every new terminal window has the command")
+            : t("Add {directory} to PATH, so that a terminal finds the command", { directory })
+        }
+      />
+    </Rows>
+  </Section>
+{/if}
 <Section title={t("About")}>
   <Rows>
     <Row

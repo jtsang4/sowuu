@@ -98,7 +98,7 @@ jobs:
           ditto -xk files/Sowuu-*-mac-arm64.zip app
           export SOWUU_APP=$PWD/app/Sowuu.app/Contents/MacOS/Sowuu
           export SOWUU_COMMAND=$PWD/app/Sowuu.app/Contents/Resources/bin/sowuu
-          pnpm vp test run apps/desktop/test/app.test.ts packages/cli/test/installed.test.ts
+          pnpm vp test run apps/desktop/test/{app,terminal}.test.ts packages/cli/test/installed.test.ts
 
   npm:
     needs: [package, apple-silicon]

@@ -29,7 +29,7 @@ read the file that its first line names.
 
 ## If the command is missing
 
-1. The desktop app contains it:
+1. The desktop app contains it. A terminal that was open before the app was installed does not find it yet:
    - macOS: `/Applications/Sowuu.app/Contents/Resources/bin/sowuu`
    - Windows: `%LOCALAPPDATA%\Programs\Sowuu\resources\bin\sowuu.cmd`
 2. Without the app, it runs from npm with Node.js 24.15 or newer: `npx -y sowuu skill`, or

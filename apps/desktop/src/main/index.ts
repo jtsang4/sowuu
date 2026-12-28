@@ -213,6 +213,7 @@ ipcMain.on("look", (event) => {
 handle("prefer", prefer);
 handle("startsWithSystem", () => core.startsWithSystem());
 handle("setStartsWithSystem", (on: boolean) => core.setStartsWithSystem(on));
+handle("inTerminal", () => core.inTerminal());
 handle("newestVersion", async () => {
   try {
     const answer = await net.fetch(RELEASES.replace("github.com/", "api.github.com/repos/"));
@@ -259,6 +260,8 @@ if (app.requestSingleInstanceLock()) {
     createWindow();
     if (shot && window) void takeShot(shot, window);
     void core.start();
+    // The settings show an error.
+    if (!shot) core.inTerminal().catch(() => {});
     app.on("activate", () => {
       if (!window) createWindow();
     });
