@@ -989,3 +989,17 @@ test("of two pulls of the same content the newer one stays, whichever device con
   both(null);
   expect(a.store.notices()).toEqual([]);
 });
+
+test("a new server's access token cannot be mistaken for an option", () => {
+  const random = vi
+    .spyOn(crypto, "randomBytes")
+    .mockImplementationOnce(() => Buffer.alloc(24, 249));
+  syncBuiltinESMExports();
+  try {
+    const { server } = new World();
+    expect(server.accessToken).toMatch(/^[a-zA-Z0-9_][a-zA-Z0-9_-]{31}$/);
+  } finally {
+    random.mockRestore();
+    syncBuiltinESMExports();
+  }
+});

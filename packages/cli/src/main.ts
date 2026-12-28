@@ -47,6 +47,12 @@ const args = process.argv.slice(2);
 const devAt = args.findIndex((arg) => !arg.startsWith("-"));
 const isDev = args[devAt] === "dev";
 if (isDev) args.splice(devAt, 1);
+// Keep a token such as -Vabc together with its option before Commander reads global flags.
+if (args[devAt] === "connect") {
+  const at = args.indexOf("--token");
+  const token = args[at + 1];
+  if (at >= 0 && token?.startsWith("-")) args.splice(at, 2, `--token=${token}`);
+}
 const trial = isDev ? findTrial(process.cwd()) : null;
 if (isDev && (!trial || args.length === 0)) {
   const wantsHelp = args.every((arg) => arg.startsWith("-"));

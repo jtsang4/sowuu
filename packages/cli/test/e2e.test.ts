@@ -181,3 +181,21 @@ test("status counts refused resources by reason and keeps the details in JSON", 
     await new Promise((resolve) => ipc.close(resolve));
   }
 });
+
+test("connect accepts an existing token beginning with -V and -V still prints the version", async () => {
+  const other = new Device("legacy");
+  await other.cli("init", "--root", other.root, "--name", "Legacy");
+  const file = join(dir, "server/access-token");
+  const saved = fs.readFileSync(file);
+  try {
+    fs.writeFileSync(file, "-Vabc");
+    const version = await other.cli("-V");
+    expect(version).toBe(await other.cli("--version"));
+    const result = await other.cli("connect", `http://127.0.0.1:${port}`, "--token", "-Vabc");
+    expect(result).not.toBe(version);
+    expect(await other.cli("invite")).toMatch(/^sowuu-invite-/);
+  } finally {
+    fs.writeFileSync(file, saved);
+    await other.cli("daemon", "stop");
+  }
+});

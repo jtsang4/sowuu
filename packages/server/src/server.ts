@@ -99,7 +99,12 @@ export class SyncServer {
     }
     this.#tokenFile = join(dataDir, "access-token");
     if (!fs.existsSync(this.#tokenFile)) {
-      fs.writeFileSync(this.#tokenFile, randomBytes(24).toString("base64url"), { mode: 0o600 });
+      // A leading dash looks like an option to older command line clients.
+      let token: string;
+      do {
+        token = randomBytes(24).toString("base64url");
+      } while (token.startsWith("-"));
+      fs.writeFileSync(this.#tokenFile, token, { mode: 0o600 });
     }
     this.#routes();
   }

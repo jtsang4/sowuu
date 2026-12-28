@@ -329,8 +329,9 @@ exact program, so a background process would lose it with each update of Node.js
 ## 7. Server
 
 The server is optional. It is part of the same program (`sowuu server`) and stores content on a local
-disk or in S3-compatible storage. It has an access token for creating a space. After that, each
-device has its own token.
+disk or in S3-compatible storage. It has an access token for creating a space. New access tokens never
+start with a hyphen, which older command line clients can mistake for an option. Existing tokens
+keep working. After joining, each device has its own token.
 
 The server never acts on content. Something that must run all day, such as a frequent source, runs on
 a device without a screen. That device holds the keys, so the user must trust it. The server need not
