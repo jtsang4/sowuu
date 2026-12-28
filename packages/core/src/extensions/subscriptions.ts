@@ -167,7 +167,7 @@ export class Subscriptions {
     return a.devices === "all" && b.devices === "all" && this.#isSameSource(a, b);
   }
 
-  /** Versions until 0.6 stored the default of a parameter that is `perDevice` now, and others do not. */
+  /** Versions until 0.6.0 stored the default of a parameter that is `perDevice` now, and others do not. */
   #isSameSource(a: Subscription, b: Subscription): boolean {
     if (a.extension !== b.extension || a.source !== b.source) return false;
     const fields = this.#fieldsOf(a);
@@ -472,7 +472,7 @@ export class Subscriptions {
     if (before && sameJson(before, params)) return;
     db.transaction(() => {
       db.setKv(`params:${id}`, params);
-      // Versions until 0.6 noted no parameters, and another device can have changed them since. To list
+      // Versions until 0.6.0 noted no parameters, and another device can have changed them since. To list
       // once more costs little, because items that are stored already are not fetched.
       db.setKv(`cursor:${id}`, undefined);
       if (!before) return;

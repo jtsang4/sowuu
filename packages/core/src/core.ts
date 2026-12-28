@@ -67,7 +67,7 @@ export interface KnownDevice {
   name: string | null;
   /**
    * How addresses and the field `device` name it. It stays the same when the user changes the name. Null
-   * until it has introduced itself with a Sowuu newer than 0.6, which also knows `perDevice` parameters.
+   * until it has introduced itself with a Sowuu newer than 0.6.0, which also knows `perDevice` parameters.
    */
   slug: string | null;
   here: boolean;

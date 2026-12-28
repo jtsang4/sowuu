@@ -15,7 +15,7 @@ export type Trouble = z.infer<typeof troubleSchema>;
 
 const reportSchema = z.object({
   name: z.string(),
-  /** As in addresses. Versions until 0.6 do not say it. */
+  /** As in addresses. Versions until 0.6.0 do not say it. */
   slug: z.string().optional(),
   /** As in `process.platform`. */
   platform: z.string(),

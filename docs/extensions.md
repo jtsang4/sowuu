@@ -1097,9 +1097,9 @@ means to start again when the cursor has an old form.
 - Until version 0.3 of Sowuu, the collector and the types were one file, `backend`. To convert such an extension,
   move `ctx.type` into a file for `types`, and the rest into one for `collector`. An action that needs the device
   becomes `ctx.action` in the collector.
-- Sowuu 0.6 and earlier ignore `perDevice` in `params`. There, all devices share the value. They also do not note the field
+- Sowuu 0.6.0 and earlier ignore `perDevice` in `params`. There, all devices share the value. They also do not note the field
   `device`.
-- `ctx.settings` and `host.settings` do not exist in Sowuu 0.6 and earlier. There, an extension that reads them fails
+- `ctx.settings` and `host.settings` do not exist in Sowuu 0.6.0 and earlier. There, an extension that reads them fails
   when it does so.
 - Sowuu is in early development. Until its first release, version 1 can still change.
 - Collectors and types run on Node.js 24 or newer. Pages run in the Chromium of the app.
