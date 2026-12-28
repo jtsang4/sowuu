@@ -316,7 +316,8 @@ function findApp(): string {
     SOWUU_APP ?? own ?? "",
     "/Applications/Sowuu.app/Contents/MacOS/Sowuu",
     join(homedir(), "Applications/Sowuu.app/Contents/MacOS/Sowuu"),
-    join(LOCALAPPDATA, "Programs/Sowuu/Sowuu.exe"),
+    // The installer names the directory after the package of the app.
+    join(LOCALAPPDATA, "Programs/@sowuudesktop/Sowuu.exe"),
     "/opt/Sowuu/sowuu-desktop",
   ];
   const found = places.find((path) => path && fs.existsSync(path));
