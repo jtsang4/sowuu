@@ -28,6 +28,50 @@ sowuu server --data "$DATA" --no-print-token
 Keep the token private. It allows someone to create a new space. The CLI prints it on startup
 unless you use `--no-print-token`. The container prints only its location.
 
+## Run the published image
+
+Every release publishes the server as `ghcr.io/jtsang4/sowuu-server`, for `amd64` and `arm64`. The tag
+is the version without `v`, such as `0.5.0`. `latest` is the newest release and `next` the newest
+pre-release. The image needs a volume at `/data` and listens on port 7411.
+
+### Coolify
+
+Choose **Docker Compose Empty**, not **Docker Image**. For a single image, Coolify starts the new
+container before it stops the old one, and then two servers use the same data directory.
+
+1. In your project, select **+ New → Docker Compose Empty** and paste this:
+
+   ```yaml
+   services:
+     server:
+       image: ghcr.io/jtsang4/sowuu-server:latest
+       restart: unless-stopped
+       environment:
+         - SERVICE_URL_SERVER_7411
+       volumes:
+         - data:/data
+   volumes:
+     data:
+   ```
+
+2. In the settings of `server`, set the domain with the port of the container, such as
+   `https://sync.example.com:7411`. Coolify's proxy adds HTTPS, and devices use the address without
+   the port.
+3. Deploy. Then open the terminal of the container and run `cat /data/access-token`.
+4. Connect the first device as described [below](#https-and-devices).
+
+To keep file chunks in [S3](#use-s3-for-file-chunks), add its variables under `environment`, such as
+`SOWUU_S3_URL=${SOWUU_S3_URL:?}`, and enter the values in Coolify.
+
+Coolify can back up the volume under **Backups → Add backup → Storage backup**. Set **Archive behavior**
+to **Stop containers during archive**, because the volume holds a database, and send a copy to another
+place. Coolify has no button to restore such an archive, so try that once by hand. With S3 for file
+chunks, the bucket needs a [matching snapshot](#back-up-restore-and-update).
+
+To update, back up the volume, then select **Pull latest and restart**. A newer server may upgrade the
+database, and an older one then refuses to open it. To decide yourself when the version changes, write
+the version instead of `latest`.
+
 ## HTTPS and devices
 
 Use a reverse proxy on the same host. Expose only HTTPS. For Apache, enable `ssl`, `proxy` and

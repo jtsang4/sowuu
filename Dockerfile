@@ -12,10 +12,12 @@ COPY packages/cli/src/server.ts packages/cli/src/
 WORKDIR /src/packages/cli
 RUN echo 'import {serverCommand} from "./src/server.ts"; await serverCommand.parseAsync()' | \
     pnpm exec esbuild --bundle --platform=node --format=esm --target=node24 --outfile=/server.mjs
+RUN mkdir /data
 
+# Nothing runs in this stage, so one computer can build it for every architecture.
 FROM node:24-alpine
 COPY --from=build /server.mjs /
-RUN mkdir -m 700 /data && chown node:node /data
+COPY --from=build --chown=node:node --chmod=700 /data /data
 USER node
 VOLUME /data
 EXPOSE 7411

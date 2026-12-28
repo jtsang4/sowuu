@@ -134,12 +134,38 @@ jobs:
           [[ $version == *-* ]] && tag=next || tag=latest
           pnpm --filter sowuu exec npm publish "$RUNNER_TEMP"/sowuu-*.tgz --access public --tag "$tag"
 
+  image:
+    needs: [package, apple-silicon]
+    if: >-
+      !cancelled() && needs.package.result == 'success' && needs.apple-silicon.result != 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish the image of the server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          image=ghcr.io/${GITHUB_REPOSITORY,,}-server
+          [[ $version == *-* ]] && tag=next || tag=latest
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          # The builder that Docker uses by default cannot build for several architectures.
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --push \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$version" \
+            --tag "$image:$version" --tag "$image:$tag" .
+
   # Last, so that nothing is public on GitHub when another part failed.
   release:
-    needs: [package, apple-silicon, npm]
+    needs: [package, apple-silicon, npm, image]
     if: >-
       !cancelled() && needs.package.result == 'success' && needs.apple-silicon.result != 'failure' &&
-      (needs.npm.result == 'success' || needs.npm.result == 'skipped')
+      (needs.npm.result == 'success' || needs.npm.result == 'skipped') &&
+      needs.image.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

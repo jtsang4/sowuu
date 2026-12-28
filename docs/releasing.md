@@ -2,7 +2,7 @@
 
 A tag publishes a release, and nobody has to click anything. GitHub builds the app for macOS, Windows
 and Linux, each for Intel/AMD (x64) and ARM (arm64), and tests the builds. Then it publishes the npm
-package, and last the release on GitHub.
+package and the [image of the server](server.md#run-the-published-image), and last the release on GitHub.
 
 ## Make a release
 
@@ -24,7 +24,7 @@ cancels the job when it gets none. The release goes on without this test and sho
 the file on such a Mac, as shown [below](#build-and-test-on-your-own-computer), or re-run the job.
 
 A version with a hyphen, such as `v0.2.0-beta.1`, becomes a pre-release on GitHub and gets the tag
-`next` on npm.
+`next` on npm and for the image.
 
 To check a download, put `SHA256SUMS.txt` next to it and run
 `shasum -a 256 --check --ignore-missing SHA256SUMS.txt`.
@@ -95,6 +95,13 @@ npm can trust a repository only for a package that exists. So do this once by ha
 
 From the next tag on, the workflow publishes the package. Do not turn on `NPM_PUBLISH` before you
 have pushed the tag of the first version, or npm refuses that version because it exists.
+
+## Set up the image of the server
+
+The workflow publishes the image with its own token, so there is no secret to add. GitHub makes a new
+package private. After the first release with an image, open the package `sowuu-server` on your profile
+under **Packages**, then **Package settings → Change visibility → Public**. Otherwise a server needs a
+login to pull it.
 
 ## Build and test on your own computer
 
