@@ -36,6 +36,7 @@ export const PROBLEMS = {
   inside: "Not on this disk: another resource is above or below it.",
   name: "Not on this disk: its name does not work next to the others.",
   copy: "Not saved: merge it into the resource itself, then delete the copy.",
+  incompleteCopy: "Some files of the conflict copy are not on this device. Review them first.",
   full: "Not finished: the disk is full. Sowuu tries again.",
   denied: "Not finished: there is no permission. Sowuu tries again.",
   busy: "Not finished: a file is still being written. Sowuu tries again.",

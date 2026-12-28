@@ -6,7 +6,7 @@ import type { FileContent, Resource, ResourceSummary, Values } from "@sowuu/sdk"
 import { Blobs } from "./blobs.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
-import { mergeRevisions, sortFiles } from "./merge.ts";
+import { mergeRevisions, remainingCopy, sortFiles } from "./merge.ts";
 import type { Reason } from "./messages.ts";
 import { NOTICES, notSaved, PROBLEMS, REASONS } from "./messages.ts";
 import type { ConflictCopy, FileEntry, Kind, Origin, Revision, Snapshot } from "./model.ts";
@@ -496,10 +496,31 @@ export class Store {
     throw new Error("The content of this version is not on this device");
   }
 
-  /** `ours` keeps the version in place. Otherwise the copy's files replace it. */
+  /** Files this device did not show, by conflict ID. */
+  unshown(head: Revision): Map<string, FileEntry[]> {
+    const missing = new Map<string, FileEntry[]>();
+    if (!head.conflicts.length) return missing;
+    const row = this.row(head.path) as ResourceRow;
+    const before = row.disk === head.id ? head : row.disk ? this.revision(row.disk) : null;
+    const shown = this.#shown(row, before);
+    for (const copy of head.conflicts) {
+      const files = unshownFiles(copy, shown);
+      if (files.length) missing.set(copy.id, files);
+    }
+    return missing;
+  }
+
+  /** `current` keeps the version in place. Otherwise the copy's files replace it. */
   resolveConflict(path: string, conflictId: string, use: "current" | "copy", actor: string | null) {
+    // Taking in a deleted directory can reveal another file under the same copy ID.
+    const check = (head: Revision | null) => {
+      if (head && this.unshown(head).has(conflictId)) throw new Error(PROBLEMS.incompleteCopy);
+    };
+    const before = this.head(path);
+    check(before);
     this.#absorb(path);
     const head = this.head(path);
+    if (head?.id !== before?.id) check(head);
     const copy = head?.conflicts.find((c) => c.id === conflictId);
     if (!head || !copy) throw new Error("No such conflict");
     if (use === "copy") this.#requireContent(copy.files);
@@ -1106,13 +1127,6 @@ export class Store {
       }
     }
 
-    const there = [...files.keys(), ...unusable.keys()];
-    // Deleting a copy's directory is how files-only tools report that they merged it.
-    const unresolved = (from: Snapshot | null) =>
-      (from?.conflicts ?? []).filter((copy) => {
-        const dir = `${CONFLICTS}/${copyName(copy)}`;
-        return isInUse(dir, there) || copy.files.every((f) => skipped.has(`${dir}/${f.path}`));
-      });
     const content = [...files.values()].filter((f) => !isCopy(f.path));
     const head = row ? (this.revision(row.head) as Revision) : null;
     // Whoever wrote a file with the name of one that was never here cannot have changed that one.
@@ -1150,7 +1164,10 @@ export class Store {
       ...(head ?? { kind: "authored" }),
       deleted: false,
       files: sortFiles(withFileFields(recorded, [...content, ...kept.map((k) => k.entry)])),
-      conflicts: unresolved(head),
+      conflicts:
+        row && head?.conflicts.length
+          ? unresolved(head.conflicts, [...files.keys(), ...hidden], this.#shown(row, before))
+          : [],
     };
     const isEditable = !row || !head || isNew || this.#acceptsEdits(row, head);
     const lacksIndex = kept.some(({ entry, isSkipped }) => entry.path === INDEX && !isSkipped);
@@ -1188,7 +1205,7 @@ export class Store {
       if (isSkipped || isForeign(entry.path)) stillSkipped.push(entry.path);
     }
     this.#recordDisk(path, snapshot, head?.id ?? null, stillSkipped);
-    const isResolved = snapshot.conflicts.length !== (head?.conflicts.length ?? 0);
+    const isResolved = head?.conflicts.some((copy, i) => snapshot.conflicts[i] !== copy);
     return isExcluded || isResolved ? "behind" : "ok";
   }
 
@@ -1280,18 +1297,11 @@ export class Store {
         isEdited ||= current.has(key);
       }
     }
-    // Deleting a copy's directory is how files-only tools report that they merged it.
     const copies = new Map(
       [...(before?.conflicts ?? []), ...head.conflicts].map((copy) => [copy.id, copy]),
     );
-    const open: ConflictCopy[] = [];
-    const resolved: ConflictCopy[] = [];
-    for (const copy of copies.values()) {
-      const dir = `${CONFLICTS}/${copyName(copy)}`;
-      if (isInUse(dir, [...files.keys(), ...hidden])) open.push(copy);
-      else if (copy.files.some((f) => wasThere(`${dir}/${f.path}`))) resolved.push(copy);
-    }
-    isEdited ||= resolved.some((copy) => head.conflicts.some((c) => c.id === copy.id));
+    const open = unresolved([...copies.values()], [...files.keys(), ...hidden], shown);
+    isEdited ||= head.conflicts.some((copy) => !open.includes(copy));
     if (!isEdited || (head.deleted && !ours.some((f) => f.path === INDEX))) return;
 
     const names = new NameSet();
@@ -1314,13 +1324,12 @@ export class Store {
     };
     this.db.transaction(() => {
       this.#insertRevision(mine);
-      this.#merge({ ...mine, files: basis, conflicts: [...open, ...resolved] }, mine, head);
+      this.#merge({ ...mine, files: basis, conflicts: [...copies.values()] }, mine, head);
       this.db.run("UPDATE resources SET disk = ?, skipped = '[]' WHERE path = ?", mine.id, path);
       for (const key of shown.keys()) if (!waiting.has(key)) this.#setShown(path, key, []);
       // Nobody can see whether these are there, but Sowuu never wrote them. Later they would look deleted.
-      for (const [rel] of open.flatMap(copyFiles)) {
-        const wasWritten = shown.get(fold(rel))?.some((entry) => entry !== null);
-        if (!wasWritten && !files.has(rel)) this.#setShown(path, fold(rel), [null]);
+      for (const [rel, file] of open.flatMap(copyFiles)) {
+        if (!wasShown(shown, rel, file) && !files.has(rel)) this.#setShown(path, fold(rel), [null]);
       }
     });
   }
@@ -1541,7 +1550,7 @@ export class Store {
       }
     }
     this.#markWritten(path, isAway ? null : head.id, skipped);
-    if (row.writing || isAway) this.#touch(path);
+    if (row.writing || isAway || row.skipped !== JSON.stringify(skipped)) this.#touch(path);
     return true;
   }
 
@@ -1904,6 +1913,24 @@ export function copyName(copy: ConflictCopy): string {
 /** Where the files of a conflict copy are in the resource directory. */
 function copyFiles(copy: ConflictCopy): [string, FileEntry][] {
   return copy.files.map((f) => [`${CONFLICTS}/${copyName(copy)}/${f.path}`, f]);
+}
+
+function wasShown(shown: Map<string, Shown>, rel: string, file: FileEntry): boolean {
+  return (
+    shown.get(fold(rel))?.every((entry) => entry?.path === rel && entry.hash === file.hash) ?? false
+  );
+}
+
+function unshownFiles(copy: ConflictCopy, shown: Map<string, Shown>): FileEntry[] {
+  return copyFiles(copy).flatMap(([rel, file]) => (wasShown(shown, rel, file) ? [] : [file]));
+}
+
+/** Deleting a copy's directory reports a merge of just the files Sowuu put there. */
+function unresolved(copies: ConflictCopy[], places: string[], shown: Map<string, Shown>) {
+  return copies.flatMap((copy) => {
+    if (isInUse(`${CONFLICTS}/${copyName(copy)}`, places)) return [copy];
+    return remainingCopy(copy, unshownFiles(copy, shown));
+  });
 }
 
 /** All files that a revision puts on the disk, with their places in the resource directory. */

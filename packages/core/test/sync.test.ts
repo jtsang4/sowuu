@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import * as fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
@@ -653,6 +655,81 @@ test("index.md is on every disk, however large it is", async () => {
   for (const m of [a, b]) expect(read(m.store, `${NOTE}/index.md`)).toBe(text);
 });
 
+for (const interrupted of [false, true]) {
+  test(`deleting a conflict directory settles only the files shown${interrupted ? " during an interrupted write" : ""}`, async () => {
+    const { a, b, world } = await twoMachines();
+    a.store.put(NOTE, { "index.md": "one", draft: "first" });
+    b.store.put(NOTE, { "index.md": "two", draft: "a longer draft" });
+    await world.settle();
+    const c = await world.add("phone", { maxFileSize: 10 });
+    await c.cycle();
+    const copy = c.store.head(NOTE)!.conflicts[0]!;
+    const dir = `${NOTE}/conflicts/${copyName(copy)}`;
+    expect(read(c.store, `${dir}/index.md`)).toBe("two");
+    expect(read(c.store, `${dir}/draft`)).toBeNull();
+
+    const { blobs } = c.store;
+    const save = blobs.exportFile.bind(blobs);
+    if (interrupted)
+      blobs.exportFile = () => {
+        throw full();
+      };
+    write(a.store, `${NOTE}/other`, "edited");
+    await a.cycle();
+    if (interrupted) await c.cycle();
+    write(c.store, `${NOTE}/index.md`, "one and two");
+    fs.rmSync(c.store.dirOf(dir), { recursive: true });
+    await c.cycle();
+    blobs.exportFile = save;
+    c.restart();
+    await world.settle();
+    for (const { store } of world.machines) {
+      expect(store.head(NOTE)!.conflicts.map((c) => c.files.map((f) => f.path))).toEqual([
+        ["draft"],
+      ]);
+      expect(read(store, `${NOTE}/index.md`)).toBe("one and two");
+    }
+    expect(read(a.store, `${dir}/draft`)).toBe("a longer draft");
+    c.store.pin(NOTE);
+    await world.settle();
+    expect(read(c.store, `${dir}/draft`)).toBe("a longer draft");
+    c.store.resolveConflict(NOTE, copy.id, "copy", null);
+    await world.settle();
+    for (const { store } of world.machines) {
+      expect(store.head(NOTE)!.conflicts).toEqual([]);
+      expect(read(store, `${NOTE}/draft`)).toBe("a longer draft");
+    }
+  });
+}
+
+for (const via of ["disk", "API"]) {
+  test(`deleting a resource via the ${via} keeps the complete conflict copy in history`, async () => {
+    const { a, b, world } = await twoMachines("original", { maxFileSize: 100 });
+    const draft = "x".repeat(101);
+    a.store.put(NOTE, { "index.md": "one", draft });
+    b.store.put(NOTE, { "index.md": "two", draft: "short" });
+    await b.cycle();
+    await world.settle();
+    const last = a.store.head(NOTE)!;
+    const dir = `${NOTE}/conflicts/${copyName(last.conflicts[0]!)}`;
+    expect(read(b.store, `${dir}/index.md`)).toBe("one");
+    expect(read(b.store, `${dir}/draft`)).toBeNull();
+    expect(read(a.store, `${dir}/draft`)).toBe(draft);
+
+    if (via === "disk") fs.rmSync(b.store.dirOf(NOTE), { recursive: true });
+    else b.store.delete(NOTE);
+    await world.settle();
+    for (const { store } of [a, b]) {
+      expect(store.read(NOTE)).toBeNull();
+      expect(fs.existsSync(store.dirOf(NOTE))).toBe(false);
+      expect(store.history(NOTE)[1]).toEqual(last);
+    }
+    const copy = a.store.history(NOTE)[1]!.conflicts[0]!;
+    const contents = copy.files.map((f) => [f.path, a.store.blobs.read(f)?.toString()]);
+    expect(Object.fromEntries(contents)).toEqual({ "index.md": "one", draft });
+  });
+}
+
 test("a conflict copy whose content is late is reported, arrives, and cannot be chosen before", async () => {
   const { a, b, world } = await twoMachines();
   write(a.store, `${NOTE}/index.md`, "from a\n");
@@ -665,6 +742,7 @@ test("a conflict copy whose content is late is reported, arrives, and cannot be 
   expect(a.store.problems().map((p) => p.path)).toEqual([NOTE]);
   const { id } = a.store.head(NOTE)!.conflicts[0]!;
   expect(() => a.store.resolveConflict(NOTE, id, "copy", null)).toThrow("not on this device");
+  expect(() => a.store.resolveConflict(NOTE, id, "current", null)).toThrow("not on this device");
   world.storage.get = get;
   a.restart();
   await world.settle();

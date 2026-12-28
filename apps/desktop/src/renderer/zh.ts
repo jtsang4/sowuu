@@ -119,6 +119,15 @@ export default {
   "{device} changed this at the same time": "{device} 同时修改了这份内容",
   "Both versions were kept. Choose one, or merge the files yourself and delete the copy.":
     "两个版本都已保留。选择其中一个，或自行合并文件后删除副本。",
+  "This device couldn’t show the copy. You can resolve it on another device.":
+    "本机无法显示副本。你可以在其他设备上处理这一冲突。",
+  "Download the missing files before choosing a version.":
+    "请先下载缺少的文件，再选择要保留的版本。",
+  "Merge the files you can see and delete the copy. Files you couldn’t see will stay in conflict.":
+    "合并可见的文件后删除副本。未显示的文件会保留，等你继续处理。",
+  "Not shown on this device: {file}": "本机未显示：{file}",
+  "Some files of the conflict copy are not on this device. Review them first.":
+    "本机缺少冲突副本中的部分文件。请先查看这些文件。",
   "Keep the current version": "保留当前版本",
   "Use the version from {device}": "使用 {device} 的版本",
   Current: "当前版本",

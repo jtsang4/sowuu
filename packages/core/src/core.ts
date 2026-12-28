@@ -329,17 +329,24 @@ export class Core {
     const resource = this.store.read(uri);
     if (!resource) return null;
     const head = this.store.head(path) as Revision;
+    const missing = this.store.unshown(head);
+    const onDisk = missing.size > 0 && this.store.row(path)?.disk != null;
     return {
       ...resource,
       kind: head.kind,
       origin: head.origin ?? null,
-      conflicts: head.conflicts.map((c) => ({
-        id: c.id,
-        device: c.device,
-        time: this.store.revision(c.id)?.time ?? null,
-        dir: join(resource.dir, "conflicts", copyName(c)),
-        files: c.files.map((f) => f.path),
-      })),
+      conflicts: head.conflicts.map((c) => {
+        const unshown = missing.get(c.id) ?? [];
+        return {
+          id: c.id,
+          device: c.device,
+          time: this.store.revision(c.id)?.time ?? null,
+          dir: join(resource.dir, "conflicts", copyName(c)),
+          files: c.files.map((f) => f.path),
+          unshown: unshown.map((f) => f.path),
+          needsDownload: onDisk && unshown.some((f) => this.store.blobs.missing(f).length > 0),
+        };
+      }),
       backlinks: this.store.backlinks(path),
     };
   }

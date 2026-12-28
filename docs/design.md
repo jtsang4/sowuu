@@ -231,9 +231,14 @@ and merges any local edits.
 
 When both versions are kept, the version from the server stays in place, and the other one appears in
 `conflicts/<device>-<revision>/` inside the resource. The copies are part of the revision, so
-they reach every device, and any device can resolve the conflict. To resolve it, a person or an agent
-merges the text and deletes that directory. The app and `sowuu resolve` can also pick one version.
-Until then, `LIST.md` and `sowuu status` mark the resource.
+they reach every device. A person or an agent merges the files and deletes that directory. This
+settles only the files that the device showed. The others stay in the copy, even when another device
+edits the resource meanwhile. The app and `sowuu read` list what is still missing. A device must show
+the whole copy before someone can pick one version in the app or with `sowuu resolve`. Until the
+conflict is settled, `LIST.md` and `sowuu status` mark the resource.
+
+Deleting the whole resource also deletes its conflict copies, including files this device skipped.
+Each device keeps the previous version in its history with the files it had.
 
 Sowuu does not use CRDTs. They need to see single edits, and here people and agents write whole files
 with ordinary tools.

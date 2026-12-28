@@ -11,7 +11,7 @@ user's devices. Read and edit it with ordinary file tools.
 - \`index.md\`: metadata and readable text. Search these files first.
 - \`original/\`: raw upstream data. \`files/\`: attachments.
 - \`conflicts/\`: a version from another device that could not be merged. Merge it into the resource,
-  then delete its directory inside \`conflicts/\`.
+  then delete its directory inside \`conflicts/\`. Files not shown here stay in conflict.
 - \`LIST.md\` in each type directory lists its resources. It is generated.
 
 ## Finding things

@@ -192,12 +192,30 @@ function commonSpelling(...sides: (readonly FileEntry[])[]): (path: string) => s
     });
 }
 
-/** A conflict disappears once either side has resolved it. */
+/** A conflict can be resolved one file at a time on a device that could only show part of it. */
+export function remainingCopy(copy: ConflictCopy, files: FileEntry[]): ConflictCopy[] {
+  if (files.length === copy.files.length) return [copy];
+  if (!files.length) return [];
+  const paths = new Set(files.map((f) => f.path));
+  return [{ ...copy, files, base: copy.base.filter((f) => paths.has(f.path)) }];
+}
+
+/** A file disappears once either side has resolved it. */
 function mergeConflictSets(base: ConflictCopy[], ours: ConflictCopy[], theirs: ConflictCopy[]) {
   const ids = (list: ConflictCopy[]) => new Set(list.map((c) => c.id));
-  const [inBase, inOurs, inTheirs] = [ids(base), ids(ours), ids(theirs)];
+  const [inBase, inTheirs] = [ids(base), ids(theirs)];
+  const inOurs = new Map(ours.map((copy) => [copy.id, copy]));
   return [
-    ...theirs.filter((c) => inOurs.has(c.id) || !inBase.has(c.id)),
+    ...theirs.flatMap((copy) => {
+      if (!inBase.has(copy.id)) return [copy];
+      const mine = inOurs.get(copy.id);
+      if (!mine) return [];
+      const open = new Set(mine.files.map((f) => f.path));
+      return remainingCopy(
+        copy,
+        copy.files.filter((f) => open.has(f.path)),
+      );
+    }),
     ...ours.filter((c) => !inTheirs.has(c.id) && !inBase.has(c.id)),
   ];
 }

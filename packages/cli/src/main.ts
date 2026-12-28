@@ -286,7 +286,11 @@ program
           ...meta,
           ...files.map((f) => `file: ${f.path} (${f.size} bytes)`),
           ...r.backlinks.map((b) => `referred to by: ${b.uri} ${b.title}`),
-          ...r.conflicts.map((c) => `CONFLICT with ${c.device}: ${c.dir}`),
+          ...r.conflicts.flatMap((c) => [
+            `CONFLICT with ${c.device}: ${c.dir}`,
+            ...(c.unshown ?? []).map((file) => `  Not shown on this device: ${file}`),
+            ...(c.needsDownload ? [`  Download with sowuu fetch ${uri}`] : []),
+          ]),
           "",
           r.body,
         ].join("\n");
