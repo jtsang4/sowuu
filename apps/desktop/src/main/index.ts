@@ -148,7 +148,8 @@ async function takeShot({ target, file }: Shot, { webContents }: BrowserWindow):
     return { shown, pages, text: main?.innerText ?? "" };
   })()`;
   let [text, same, exists] = ["", 0, true];
-  const end = Date.now() + 15_000;
+  // A slow computer needs a while to start everything. The caller gives up after a minute.
+  const end = Date.now() + 40_000;
   for (;;) {
     await sleep(200);
     const now = (await webContents.executeJavaScript(read)) as Record<string, string | null>;
