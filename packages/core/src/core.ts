@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { FileContent } from "@sowuu/sdk";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
-import { PROBLEMS } from "./messages.ts";
+import { NOT_RUNNING, PROBLEMS } from "./messages.ts";
 import type { Revision } from "./model.ts";
 import { mergeDocument } from "./merge.ts";
 import {
@@ -124,6 +124,9 @@ export class Core {
   readonly #lock: DatabaseSync;
   readonly #watcher: Watcher;
   readonly #spaces = new Map<string, SyncRunner>();
+  readonly #connecting = new Set<string>();
+  #state: "starting" | "running" | "stopping" = "starting";
+  #firstScan?: Promise<void>;
   #config: Config;
   #maintenance: NodeJS.Timeout | undefined;
 
@@ -171,6 +174,7 @@ export class Core {
       if (paths.some((p) => this.extensions.ownsSetting(p))) void this.extensions.reconcile();
       else if (paths.some((p) => this.subscriptions.ownsSetting(p))) this.subscriptions.reconcile();
       this.processors.kick();
+      if (this.#state !== "running") return;
       for (const runner of this.#spaces.values()) {
         if (runner.space.sends && this.store.unsent(runner.space.membership.name).length > 0) {
           runner.kick();
@@ -179,15 +183,21 @@ export class Core {
     });
     this.store.events.on("notice", () => this.events.emit("status"));
     this.store.events.on("problems", () => this.events.emit("status"));
-  }
-
-  async start(): Promise<void> {
-    void this.extensions.reconcile();
-    await this.#watcher.start();
+    // The daemon serves requests while the first scan is still running.
     for (const name of this.secrets.names(SPACE_SECRET)) {
       const secret = this.secrets.get(SPACE_SECRET + name) as string;
       this.#connect(membershipSchema.parse(JSON.parse(secret)));
     }
+  }
+
+  async start(): Promise<void> {
+    if (this.#firstScan || this.#state === "stopping") return;
+    void this.extensions.reconcile();
+    this.#firstScan = this.#watcher.start();
+    await this.#firstScan;
+    if (this.#state !== "starting") return;
+    this.#state = "running";
+    for (const runner of this.#spaces.values()) runner.start();
     this.#maintenance = setInterval(() => this.#collect(), 10 * 60_000).unref();
   }
 
@@ -211,13 +221,15 @@ export class Core {
   }
 
   async stop(): Promise<void> {
+    this.#state = "stopping";
+    const watching = this.#watcher.stop();
     clearInterval(this.#maintenance);
     this.#reports.stop();
     await this.subscriptions.stop();
     const processing = this.processors.stop();
     await this.extensions.stop();
     await processing;
-    await this.#watcher.stop();
+    await watching;
     await Promise.all([...this.#spaces.values()].map((runner) => runner.stop()));
     this.store.close();
     this.#lock.close();
@@ -248,6 +260,7 @@ export class Core {
   async #exclusively(path: string, change: () => Promise<Change>) {
     const runner = this.#runnerFor(path);
     if (!runner) return { ...(await change()), result: "accepted" as const };
+    await this.#readyForSync();
     if (!runner.space.sends) {
       throw new Error("This device only receives changes, so other devices would not see this.");
     }
@@ -445,6 +458,7 @@ export class Core {
 
   /** Downloads attachments that this device skipped because of their size. */
   async fetch({ uri }: { uri: string }): Promise<void> {
+    await this.#readyForSync();
     const path = pathOf(uri);
     const head = this.store.head(path);
     if (!head) throw new Error("No such resource");
@@ -721,19 +735,25 @@ export class Core {
     if (policy) this.store.applyPolicy(policy);
     for (const runner of this.#spaces.values()) {
       runner.space.sends = !this.#config.receiveOnly;
-      runner.kick();
+      if (this.#state === "running") runner.kick();
     }
     this.events.emit("status");
   }
 
   // Sync
 
+  /** Record offline edits and deletions before any exchange can replace the files. */
+  async #readyForSync(): Promise<void> {
+    await this.#firstScan;
+    if (this.#state !== "running") throw new Error(NOT_RUNNING);
+  }
+
   #connect(membership: SpaceMembership): SyncRunner {
     const space = new SpaceSync(this.store, membership);
     space.sends = !this.#config.receiveOnly;
     const runner = new SyncRunner(space, () => this.events.emit("status"));
     this.#spaces.set(membership.name, runner);
-    runner.start();
+    if (this.#state === "running") runner.start();
     return runner;
   }
 
@@ -745,19 +765,29 @@ export class Core {
   }
 
   #remember(membership: SpaceMembership): SyncRunner {
+    if (this.#state === "stopping") throw new Error(NOT_RUNNING);
     this.store.enterSpace(membership.name, membership.space);
     this.secrets.set(SPACE_SECRET + membership.name, JSON.stringify(membership));
     return this.#connect(membership);
   }
 
-  #assertUnconnected(name: string): void {
+  async #enter<T>(name: string, work: () => Promise<T>): Promise<T> {
+    if (this.#state === "stopping") throw new Error(NOT_RUNNING);
     if (!isSpaceName(name)) {
       throw new Error("A space name has only lowercase letters, digits and hyphens");
     }
-    if (this.#spaces.has(name)) throw new Error(`The space "${name}" is already connected`);
+    if (this.#spaces.has(name) || this.#connecting.has(name)) {
+      throw new Error(`The space "${name}" is already connected`);
+    }
     const cloud = /(^|[\\/])(Mobile Documents|CloudStorage|Dropbox|OneDrive|Google Drive)([\\/]|$)/;
     if (cloud.test(this.store.root)) {
       throw new Error(`${this.store.root} is already synced by another service. Move it first.`);
+    }
+    this.#connecting.add(name);
+    try {
+      return await work();
+    } finally {
+      this.#connecting.delete(name);
     }
   }
 
@@ -770,11 +800,16 @@ export class Core {
   /** Starts syncing a space through a server. The returned recovery code is shown only once. */
   async connect(request: { server: string; token: string; space?: string }) {
     const { server, token, space = "personal" } = request;
-    this.#assertUnconnected(space);
-    const options = this.#identity();
-    const { membership, recoveryCode } = await createSpace(server, token, space, options);
-    this.#remember(membership);
-    return { recoveryCode };
+    return this.#enter(space, async () => {
+      const { membership, recoveryCode } = await createSpace(
+        server,
+        token,
+        space,
+        this.#identity(),
+      );
+      this.#remember(membership);
+      return { recoveryCode };
+    });
   }
 
   async join(
@@ -788,11 +823,12 @@ export class Core {
             name: request.space ?? "personal",
             secret: recoverySecret(request.recoveryCode),
           };
-    this.#assertUnconnected(invite.name);
-    const membership = await joinSpace(invite, this.#identity());
-    const runner = this.#remember(membership);
-    await this.#ensureOwnSlug(runner);
-    return { space: membership.name, server: membership.server };
+    return this.#enter(invite.name, async () => {
+      const membership = await joinSpace(invite, this.#identity());
+      const runner = this.#remember(membership);
+      await this.#ensureOwnSlug(runner);
+      return { space: membership.name, server: membership.server };
+    });
   }
 
   /** Two laptops are easily called the same. Their content must not end up in one place. */
@@ -807,6 +843,7 @@ export class Core {
   }
 
   async sync(): Promise<void> {
+    await this.#readyForSync();
     await this.scan();
     await Promise.all([...this.#spaces.values()].map((runner) => runner.now()));
   }
@@ -839,6 +876,7 @@ export class Core {
 
   /** Stops syncing on this device. Local files stay. */
   async disconnect({ space = "personal" }: { space?: string } = {}): Promise<void> {
+    await this.#readyForSync();
     const runner = this.#runner(space);
     this.#reports.leave();
     // Without a connection the others only learn it when the user removes this device there.

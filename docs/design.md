@@ -171,6 +171,10 @@ another program can still save it. No system offers a way to close this gap for 
 
 ### Commit and receive
 
+From the first answer, the background process knows which spaces this device belongs to. Each space
+has one sync loop. It starts after the first scan, so that edits and deletions made while Sowuu was
+off are recorded before changes arrive.
+
 One commit is one complete change of one resource.
 
 To send, a device uploads the content first, in pieces of 4 MiB, then the revision. The revision names

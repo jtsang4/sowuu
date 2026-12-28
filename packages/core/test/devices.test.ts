@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { dirname, join } from "node:path";
-import { expect, onTestFinished, test } from "vite-plus/test";
-import { readConfig } from "../src/config.ts";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import { Core } from "../src/core.ts";
+import { createConfig, readConfig } from "../src/config.ts";
 import { call, serve, socketPath, subscribe } from "../src/ipc.ts";
 import { eventually, files, openStore, startCore, startServer, tempDir } from "./helpers.ts";
 
@@ -135,3 +136,105 @@ test.runIf(process.platform !== "win32")(
     await subscribe(core.home, () => expect.unreachable());
   },
 );
+
+/** The daemon is listening while its first scan waits for the disk. */
+async function startingDevice() {
+  const dir = tempDir();
+  const home = join(dir, "home");
+  createConfig(home, { root: join(dir, "root"), name: "box" });
+  const server = await startServer(dir);
+  const original = new Core(home);
+  await original.start();
+  const { recoveryCode } = await original.connect(server);
+  await original.stop();
+
+  const core = new Core(home);
+  const resume = Promise.withResolvers<void>();
+  vi.spyOn(core.store, "scan").mockReturnValueOnce(resume.promise);
+  const socket = await serve(core, () => {});
+  const starting = core.start();
+  onTestFinished(async () => {
+    resume.resolve();
+    await starting;
+    await new Promise((done) => socket.close(done));
+    if (core.store.db.sql.isOpen) await core.stop();
+  });
+  return { core, server, recoveryCode, starting, resume: resume.resolve };
+}
+
+test("the first answer already knows the space and sync waits for the scan", async () => {
+  const { core, starting, resume, server, recoveryCode } = await startingDevice();
+  const { home } = core;
+  await expect(call(home, "status")).resolves.toMatchObject({
+    spaces: [{ server: server.server, lastSync: null }],
+  });
+  await expect(call(home, "invite")).resolves.toMatch(/^sowuu-invite-/);
+  await expect(call(home, "connect", server)).rejects.toThrow("already connected");
+  await expect(call(home, "join", { server: server.server, recoveryCode })).rejects.toThrow(
+    "already connected",
+  );
+  core.write(write("offline"));
+  core.store.flush();
+  core.configure({ receiveOnly: false });
+  const syncing = core.sync();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(core.status().spaces).toMatchObject([{ lastSync: null, unsent: 1 }]);
+  resume();
+  await starting;
+  await syncing;
+  expect(core.status().spaces).toMatchObject([{ unsent: 0, error: null }]);
+});
+
+test("stopping during the first scan starts no sync or file watcher", async () => {
+  const request = vi.spyOn(globalThis, "fetch");
+  try {
+    const { core, starting, resume } = await startingDevice();
+    request.mockClear();
+    const stopping = core.stop();
+    await new Promise((resolve) => setImmediate(resolve));
+    resume();
+    await Promise.all([starting, stopping]);
+    expect(request.mock.calls).toHaveLength(0);
+    expect(core.store.db.sql.isOpen).toBe(false);
+  } finally {
+    request.mockRestore();
+  }
+});
+
+test("two simultaneous attempts to connect cannot both claim a space", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "box");
+  const server = await startServer(dir);
+  const first = core.connect(server);
+  await expect(core.connect({ ...server, token: "wrong" })).rejects.toThrow("already connected");
+  await first;
+  expect(core.status().spaces).toHaveLength(1);
+});
+
+test("a file refused by name is listed and cannot be discarded by either choice", async () => {
+  const core = await startCore(tempDir(), "box");
+  const { store } = core;
+  const path = "personal/note/one";
+  const note = store.put(path, { "index.md": "one" });
+  store.integrate(note);
+  const files = ["draft", "DRAFT"].map((name) => store.blobs.putFile(name, Buffer.from(name)));
+  const conflict = "abcdef";
+  store.integrate({
+    ...note,
+    id: "next",
+    parent: note.id,
+    conflicts: [{ id: conflict, device: "laptop", files, base: [] }],
+  });
+  const readCopy = () => core.read({ uri: NOTE })!.conflicts[0]!;
+  expect(readCopy()).toMatchObject({ unshown: ["DRAFT"] });
+  for (const use of ["current", "copy"] as const) {
+    expect(() => core.resolve({ uri: NOTE, conflict, use })).toThrow("not on this device");
+  }
+  fs.rmSync(readCopy().dir, { recursive: true });
+  expect(() => core.resolve({ uri: NOTE, conflict, use: "current" })).toThrow("not on this device");
+  await core.scan();
+  expect(readCopy()).toMatchObject({ files: ["DRAFT"], unshown: [] });
+  expect(fs.readFileSync(join(readCopy().dir, "DRAFT"), "utf8")).toBe("DRAFT");
+  core.resolve({ uri: NOTE, conflict, use: "copy" });
+  expect(fs.readFileSync(join(store.dirOf(path), "DRAFT"), "utf8")).toBe("DRAFT");
+});

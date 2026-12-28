@@ -16,6 +16,7 @@ export class Watcher {
   readonly #store: Store;
   #watcher: fs.FSWatcher | undefined;
   #touched = new Set<string>();
+  readonly #stop = new AbortController();
   #full = false;
   #first = 0;
   #timer: NodeJS.Timeout | undefined;
@@ -33,6 +34,7 @@ export class Watcher {
     this.#full = true;
     this.#running = this.#scan();
     await this.#running;
+    if (this.#stop.signal.aborted) return;
     this.#watch();
     this.#interval = setInterval(() => {
       if (!this.#watcher) this.#watch();
@@ -42,6 +44,7 @@ export class Watcher {
   }
 
   async stop(): Promise<void> {
+    this.#stop.abort();
     clearInterval(this.#interval);
     for (const timer of [this.#timer, this.#retry, this.#settling]) clearTimeout(timer);
     this.#watcher?.close();
@@ -89,7 +92,8 @@ export class Watcher {
     this.#full = false;
     this.#first = 0;
     try {
-      if (full || !this.#store.scanFiles(files)) await this.#store.scan();
+      if (full || !this.#store.scanFiles(files))
+        await this.#store.scan({ signal: this.#stop.signal });
       this.#retryLater();
     } catch (error) {
       console.error("Could not look at the context directory", error);

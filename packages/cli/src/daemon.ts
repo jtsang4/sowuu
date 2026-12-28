@@ -17,7 +17,7 @@ export async function runDaemon(home = defaultHome()): Promise<void> {
   const server = await serve(core, stop);
   if (process.env.SOWUU_DEV === "1") stopWhenIdle(server, home, stop);
   await core.start();
-  console.log(`${new Date().toISOString()} Sowuu is running for ${core.store.root}`);
+  if (!stopping) console.log(`${new Date().toISOString()} Sowuu is running for ${core.store.root}`);
 }
 
 const IDLE = 30 * 60_000;

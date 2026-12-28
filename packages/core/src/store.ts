@@ -124,6 +124,11 @@ interface OnDisk {
 /** What can be on the disk in the place of one file, the oldest first. Null stands for nothing. */
 type Shown = (FileEntry | null)[];
 
+interface ScanOptions {
+  confirmDeletions?: boolean;
+  signal?: AbortSignal;
+}
+
 /** Where a problem was noticed. Each place reports again as long as the problem lasts. */
 type Noticed = "scan" | "list" | "sync";
 
@@ -695,7 +700,7 @@ export class Store {
   }
 
   /** Finds changes made directly in the context directory. */
-  async scan(options: { confirmDeletions?: boolean } = {}): Promise<void> {
+  async scan(options: ScanOptions = {}): Promise<void> {
     this.#scans++;
     try {
       await this.#scan(options);
@@ -704,7 +709,7 @@ export class Store {
     }
   }
 
-  async #scan(options: { confirmDeletions?: boolean }): Promise<void> {
+  async #scan(options: ScanOptions): Promise<void> {
     if (!this.#rootIsPresent()) {
       this.#pause({ reason: "root-missing", count: 0, sample: [] });
       return;
@@ -723,6 +728,7 @@ export class Store {
       if (this.#attempt(path, () => this.#absorb(path)) === "missing") missing.push(path);
       if (Date.now() > pauseAt) {
         await new Promise((resolve) => setImmediate(resolve));
+        if (options.signal?.aborted) return;
         pauseAt = Date.now() + 15;
       }
     }
