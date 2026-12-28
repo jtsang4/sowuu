@@ -13,6 +13,7 @@ import {
 } from "node:crypto";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { z } from "zod";
+import { PROBLEMS } from "../messages.ts";
 import { isSpaceName } from "../names.ts";
 
 /**
@@ -55,9 +56,15 @@ export function seal(keyring: Keyring, context: string, content: Uint8Array): Bu
   return sealWith(keyring.current, spaceKey(keyring, keyring.current), context, content);
 }
 
+export class NewerContent extends Error {
+  constructor() {
+    super(PROBLEMS.newer);
+  }
+}
+
 export function open(keyring: Keyring, context: string, sealed: Uint8Array): Buffer {
   const data = Buffer.from(sealed.buffer, sealed.byteOffset, sealed.byteLength);
-  return openWith(spaceKey(keyring, data.toString("hex", 1, 5)), context, data);
+  return openWith(keyring, context, data);
 }
 
 function spaceKey(keyring: Keyring, id: string): Buffer {
@@ -82,9 +89,11 @@ function sealWith(keyId: string, key: Uint8Array, context: string, content: Uint
   ]);
 }
 
-function openWith(key: Uint8Array, context: string, data: Buffer): Buffer {
-  if (data[0] !== VERSION) throw new Error("This content needs a newer version of Sowuu");
-  if (data.length < HEADER + TAG + 1) throw new Error("The content is damaged");
+function openWith(keys: Keyring | Uint8Array, context: string, data: Buffer): Buffer {
+  if (data[0]! > VERSION) throw new NewerContent();
+  if (data[0] !== VERSION || data.length < HEADER + TAG + 1)
+    throw new Error("The content is damaged");
+  const key = keys instanceof Uint8Array ? keys : spaceKey(keys, data.toString("hex", 1, 5));
   const header = data.subarray(0, HEADER);
   const cipher = createDecipheriv("aes-256-gcm", derive(key, header.subarray(5), "content"), NONCE);
   cipher.setAAD(Buffer.concat([header, Buffer.from(context)]));

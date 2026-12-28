@@ -1,5 +1,6 @@
 <!-- Quiet while all is well, and says what is wrong otherwise. -->
 <script lang="ts">
+  import { refusalsByReason } from "@sowuu/core/messages";
   import { t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
@@ -8,7 +9,8 @@
   const [text, tone] = $derived.by((): [string, string] => {
     if (!status.data) return ["", "bg-faint"];
     const { paused, conflicts, needs, problems, spaces } = status.data;
-    const attention = conflicts.length + needs.length + problems.length;
+    const refused = refusalsByReason(spaces).size;
+    const attention = conflicts.length + needs.length + problems.length + refused;
     if (paused) return [t("Paused"), "bg-danger"];
     if (attention > 0) return [t("Needs attention: {n}", { n: attention }), "bg-warn"];
     const [space] = spaces;

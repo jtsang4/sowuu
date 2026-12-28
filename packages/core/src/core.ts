@@ -447,7 +447,8 @@ export class Core {
       await runner.exclusively(async () => {
         const current = this.store.head(path);
         if (!current) return;
-        const { lacking } = await runner.space.fetchContent(current);
+        const { lacking, newer } = await runner.space.fetchContent(current);
+        if (newer) throw new Error(PROBLEMS.newer);
         if (lacking.length > 0) throw new Error(PROBLEMS.unavailable);
       });
     this.store.refresh(path);

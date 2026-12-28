@@ -2,6 +2,15 @@ import { z } from "zod";
 
 /** Everything the server sees. Names, paths and content are opaque to it. */
 
+export const PROTOCOL = 1;
+export const MIN_PROTOCOL = 1;
+
+export const serverInfoSchema = z.object({
+  service: z.literal("sowuu"),
+  protocol: z.int().nonnegative(),
+  minProtocol: z.int().nonnegative().optional(),
+});
+
 const opaque = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 const base64 = z.base64();
 

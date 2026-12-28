@@ -1,9 +1,12 @@
 import { join } from "node:path";
 import { onTestFinished } from "vite-plus/test";
 import { DiskStorage, SyncServer } from "@sowuu/server";
+import { allFiles, chunksOf } from "../src/model.ts";
+import { randomId } from "../src/names.ts";
 import { Store } from "../src/store.ts";
 import type { DiskPolicy } from "../src/store.ts";
-import { createSigningKeys, parseInvite } from "../src/sync/crypto.ts";
+import { Api, SpaceApi } from "../src/sync/api.ts";
+import { createSigningKeys, hideName, parseInvite, seal, signContent } from "../src/sync/crypto.ts";
 import { createSpace, joinSpace, SpaceSync } from "../src/sync/space.ts";
 import type { SpaceMembership } from "../src/sync/space.ts";
 import { openStore, tempDir, write } from "./helpers.ts";
@@ -106,3 +109,36 @@ export async function twoMachines(text = "x\n", policy: DiskPolicy = {}) {
 }
 
 export const full = () => Object.assign(new Error("full"), { code: "ENOSPC" });
+
+/** A newer device changes the revision, using content already on the server. */
+export async function publish(
+  m: Machine,
+  path: string,
+  fields: Record<string, unknown>,
+  version?: number,
+) {
+  const { space, device, keyring, server, signing } = m.membership;
+  const head = m.store.head(path)!;
+  const address = path.replace(/^personal\//, "space/");
+  const resource = hideName(keyring, "resource", address);
+  const revision = randomId(20);
+  const parent = head.id;
+  const data = { ...head, path: address, id: revision, device, parent, ...fields };
+  const context = `commit|${space}|${resource}|${revision}|${parent}|${device}`;
+  const payload = seal(keyring, context, Buffer.from(JSON.stringify(data)));
+  if (version !== undefined) payload[0] = version;
+  const api = new SpaceApi(new Api(server, m.world.fetch), m.membership);
+  const result = await api.commit({
+    resource,
+    revision,
+    parent,
+    payload: payload.toString("base64"),
+    signature: signContent(signing.privateKey, payload),
+    blobs: allFiles(head)
+      .flatMap(chunksOf)
+      .map((hash) => hideName(keyring, "blob", `${address}\0${hash}`)),
+    transient: false,
+  });
+  if (result.status !== "accepted") throw new Error(result.status);
+  return revision;
+}

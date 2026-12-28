@@ -5,7 +5,7 @@ import { allFiles } from "../src/model.ts";
 import { copyName } from "../src/store.ts";
 import type { Store } from "../src/store.ts";
 import { read, savedEdits, write } from "./helpers.ts";
-import { World } from "./sync-helpers.ts";
+import { publish, World } from "./sync-helpers.ts";
 import type { Machine } from "./sync-helpers.ts";
 
 const RUNS = Number(process.env.SIMULATION_RUNS ?? 60);
@@ -75,6 +75,12 @@ async function simulate(seed: number): Promise<void> {
   const world = new World();
   for (const name of ["laptop", "desktop", "devbox"]) await world.add(name);
   const paths = ["personal/todo/a", "personal/todo/b", "personal/note/c"];
+  const source = world.machines[0]!;
+  const marked = paths[0]!;
+  source.store.put(marked, { "index.md": "one\n\ntwo\n\nthree\n" });
+  await source.cycle();
+  await publish(source, marked, { label: { seed } });
+  await world.settle();
   const deleted = new Set<string>();
   const leftOut = new Set<Machine>();
   /** Tokens in files that were deleted, and of actions that were taken back. */
@@ -287,7 +293,9 @@ async function simulate(seed: number): Promise<void> {
       await m.cycle();
     } catch (error) {
       const wasKilled = !db.sql.isOpen;
-      if (!wasKilled && !(error instanceof Unplugged)) throw error;
+      const offline =
+        error instanceof Unplugged || (error instanceof Error && error.cause instanceof Unplugged);
+      if (!wasKilled && !offline) throw error;
       if (wasKilled || chance(0.5)) m.restart();
     } finally {
       world.fault = () => {};
@@ -365,6 +373,7 @@ async function simulate(seed: number): Promise<void> {
   const expected = visible(first.store);
   for (const m of others) expect(visible(m.store), m.name).toEqual(expected);
   for (const m of world.machines) {
+    expect(m.store.head(marked)).toMatchObject({ label: { seed } });
     expect(m.sync.status()).toMatchObject({ unsent: 0, rejected: [] });
     expect(m.store.problems()).toEqual([]);
     m.store.collectGarbage();

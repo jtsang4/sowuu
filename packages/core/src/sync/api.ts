@@ -10,6 +10,8 @@ import type {
   Place,
   SealedDevice,
 } from "@sowuu/server/protocol";
+import { MIN_PROTOCOL, PROTOCOL, serverInfoSchema } from "@sowuu/server/protocol";
+import { PROBLEMS } from "../messages.ts";
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -24,6 +26,7 @@ export class ApiError extends Error {
 export class Api {
   readonly #server: string;
   readonly #fetch: Fetch;
+  #checked?: Promise<void>;
 
   constructor(server: string, fetcher: Fetch = fetch) {
     this.#server = server.replace(/\/+$/, "");
@@ -31,10 +34,18 @@ export class Api {
   }
 
   async request(path: string, init: RequestInit & { token?: string } = {}): Promise<Response> {
+    await this.check();
     const headers = new Headers(init.headers);
     if (init.token) headers.set("authorization", `Bearer ${init.token}`);
     const signal = init.signal ?? AbortSignal.timeout(120_000);
-    return this.#fetch(`${this.#server}${path}`, { ...init, headers, signal });
+    try {
+      const response = await this.#fetch(`${this.#server}${path}`, { ...init, headers, signal });
+      if (response.status >= 500) this.forgetProtocol();
+      return response;
+    } catch (error) {
+      this.forgetProtocol();
+      throw error;
+    }
   }
 
   async json<T>(
@@ -56,12 +67,30 @@ export class Api {
     return (await response.json()) as T;
   }
 
-  async check(): Promise<void> {
-    const response = await this.request("/v1").catch((error: unknown) => {
+  forgetProtocol(): void {
+    this.#checked = undefined;
+  }
+
+  check(): Promise<void> {
+    return (this.#checked ??= this.#check().catch((error) => {
+      this.forgetProtocol();
+      throw error;
+    }));
+  }
+
+  async #check(): Promise<void> {
+    const response = await this.#fetch(`${this.#server}/v1`, {
+      signal: AbortSignal.timeout(120_000),
+    }).catch((error: unknown) => {
       throw new Error("No server answers at this address", { cause: error });
     });
-    const info = (await response.json().catch(() => ({}))) as { service?: string };
-    if (info.service !== "sowuu") throw new Error("There is no Sowuu server at this address");
+    if (response.status >= 500) throw await errorFrom(response);
+    const info = serverInfoSchema.safeParse(await response.json().catch(() => null));
+    if (!response.ok || !info.success) throw new Error("There is no Sowuu server at this address");
+    // The first servers announced only the one protocol they spoke.
+    const { protocol, minProtocol = protocol } = info.data;
+    if (protocol < MIN_PROTOCOL) throw new Error(PROBLEMS.updateServer);
+    if (minProtocol > PROTOCOL) throw new Error(PROBLEMS.updateDevice);
   }
 
   createSpace(token: string, request: { space: string; device: SealedDevice; recovery: Grant }) {
@@ -156,13 +185,18 @@ export class SpaceApi {
   }
 
   /** Calls back whenever another device may have changed something. Returns when disconnected. */
-  async listen(onChange: () => void, signal: AbortSignal): Promise<void> {
+  listen(onChange: () => void, signal: AbortSignal): Promise<void> {
+    return this.#listen(onChange, signal).finally(() => this.#api.forgetProtocol());
+  }
+
+  async #listen(onChange: () => void, signal: AbortSignal): Promise<void> {
     const response = await this.#api.request(`${this.#base}/events`, {
       token: this.#token,
       signal,
     });
     if (!response.ok || !response.body) throw await errorFrom(response);
-    // Whatever happened while disconnected went unnoticed.
+    // The server may have been updated while we were disconnected.
+    this.#api.forgetProtocol();
     onChange();
     // The server pings every 25 seconds. Silence means the connection is dead.
     const reader = response.body.getReader();

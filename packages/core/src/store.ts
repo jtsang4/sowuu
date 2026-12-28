@@ -1,15 +1,23 @@
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { FileContent, Resource, ResourceSummary, Values } from "@sowuu/sdk";
 import { Blobs } from "./blobs.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
-import { isAutomatic, mergeRevisions, sortFiles } from "./merge.ts";
+import { mergeRevisions, sortFiles } from "./merge.ts";
 import type { Reason } from "./messages.ts";
 import { NOTICES, notSaved, PROBLEMS, REASONS } from "./messages.ts";
 import type { ConflictCopy, FileEntry, Kind, Origin, Revision, Snapshot } from "./model.ts";
-import { allFiles, chunksOf, sameSnapshot } from "./model.ts";
+import {
+  allFiles,
+  chunksOf,
+  matchingFile,
+  originSchema,
+  sameSnapshot,
+  unknownFields,
+} from "./model.ts";
 import {
   CONFLICTS,
   contentNameProblem,
@@ -435,13 +443,13 @@ export class Store {
     if (other) throw new Error(`${uriOf(path)} and ${uriOf(other)} cannot be inside each other`);
     const kind = options.kind ?? head?.kind ?? "authored";
     if (isSystemPath(path) !== (kind === "system")) throw new Error(`Not allowed: ${path}`);
-    const snapshot: Snapshot = {
+    this.#recoverPieces(head, entries);
+    const snapshot = edited(head, {
       kind,
       deleted: false,
       files: sortFiles(entries),
-      conflicts: head?.conflicts ?? [],
-      ...(options.origin ? { origin: options.origin } : head?.origin && { origin: head.origin }),
-    };
+      origin: options.origin,
+    });
     if (head && sameSnapshot(head, snapshot)) {
       if (state === "missing") this.#settle(path);
       return head;
@@ -479,8 +487,8 @@ export class Store {
     if (!old || old.path !== path) throw new Error("No such revision");
     this.#requireContent(old.files);
     this.#absorb(path);
-    const conflicts = this.head(path)?.conflicts ?? [];
-    return this.#commitAndWrite(path, { ...old, conflicts }, actor);
+    const snapshot = edited(this.head(path), old, "restore");
+    return this.#commitAndWrite(path, snapshot, actor);
   }
 
   #requireContent(files: FileEntry[]): void {
@@ -591,11 +599,9 @@ export class Store {
       read: (entry: FileEntry) => this.blobs.read(entry),
       put: (name: string, content: Buffer) => this.blobs.putFile(name, content),
     };
-    const { snapshot, notes } = mergeRevisions(base, ours, theirs, this.device.slug, io);
+    const { snapshot, notes, time } = mergeRevisions(base, ours, theirs, this.device.slug, io);
     if (sameSnapshot(snapshot, theirs)) this.#setHead(theirs);
     else {
-      // The next device that compares has to know when it was written, not when it was merged.
-      const time = isAutomatic({ kind: snapshot.kind, path }) ? ours.time : undefined;
       this.#commit(path, snapshot, { parent: theirs.id, merged: ours.id, actor: null }, time);
     }
     for (const note of notes) this.notice(note, path, NOTICES[note]);
@@ -961,16 +967,40 @@ export class Store {
     return entry;
   }
 
+  /** A skipped file can turn up locally, cut into different pieces. Only its storage changes. */
+  #recoverPieces(revision: Revision | null, files: Iterable<FileEntry>): void {
+    if (!revision) return;
+    const local = new Map<string, FileEntry>();
+    for (const file of files) local.set(file.hash, file);
+    let changed = false;
+    for (const entry of allFiles(revision)) {
+      const file = local.get(entry.hash);
+      if (!file || isDeepStrictEqual(file.chunks, entry.chunks)) continue;
+      if (this.blobs.missing(entry).length === 0 || this.blobs.missing(file).length > 0) continue;
+      if (file.chunks) entry.chunks = file.chunks;
+      else delete entry.chunks;
+      changed = true;
+    }
+    if (changed) {
+      this.db.run(
+        "UPDATE revisions SET data = ? WHERE id = ?",
+        JSON.stringify(revision),
+        revision.id,
+      );
+    }
+  }
+
   #cached(key: string): { stat: string; entry: string } | undefined {
     return this.db.get("SELECT stat, entry FROM file_cache WHERE path = ?", key);
   }
 
-  #remember(key: string, stat: string, entry: FileEntry): void {
+  // Only cache what a read from disk could tell us. A field can change without touching the file.
+  #remember(key: string, stat: string, { path, size, hash, chunks }: FileEntry): void {
     this.db.run(
       "INSERT OR REPLACE INTO file_cache VALUES (?, ?, ?)",
       key,
       stat,
-      JSON.stringify(entry),
+      JSON.stringify({ path, size, hash, chunks }),
     );
   }
 
@@ -1045,6 +1075,7 @@ export class Store {
       path,
       recorded.map((f) => f.path),
     );
+    this.#recoverPieces(before, files.values());
     const isEmpty = files.size === 0 && unusable.size === 0;
     const skipped = new Set(JSON.parse(row?.skipped ?? "[]") as string[]);
     if (row?.deleted && !row.writing) {
@@ -1118,7 +1149,7 @@ export class Store {
     const snapshot: Snapshot = {
       ...(head ?? { kind: "authored" }),
       deleted: false,
-      files: sortFiles([...content, ...kept.map((k) => k.entry)]),
+      files: sortFiles(withFileFields(recorded, [...content, ...kept.map((k) => k.entry)])),
       conflicts: unresolved(head),
     };
     const isEditable = !row || !head || isNew || this.#acceptsEdits(row, head);
@@ -1226,8 +1257,10 @@ export class Store {
       const key = fold(file.path);
       seen.add(key);
       ours.push(file);
-      if (isShown(shown, file, current.get(key))) basis.push(file);
-      else {
+      if (isShown(shown, file, current.get(key))) {
+        const known = shown.get(key)?.find((f) => f?.hash === file.hash);
+        basis.push(known ? { ...known, path: file.path } : file);
+      } else {
         isEdited = true;
         // Of two states, the older one: at worst, both texts are kept.
         const edited = shown.get(key)?.[0];
@@ -1271,7 +1304,12 @@ export class Store {
       actor: null,
       time: Date.now(),
       deleted: false,
-      files: sortFiles(ours.filter((f) => names.add(f.path) === null)),
+      files: sortFiles(
+        withFileFields(
+          basis,
+          ours.filter((f) => names.add(f.path) === null),
+        ),
+      ),
       conflicts: open,
     };
     this.db.transaction(() => {
@@ -1439,6 +1477,7 @@ export class Store {
     }
     const known = [...shown.values()].flatMap((s) => s.flatMap((entry) => entry?.path ?? []));
     const { files, unusable, inner } = this.#read(path, known);
+    this.#recoverPieces(head, files.values());
     const target = isAway ? { ...head, files: [], conflicts: [] } : head;
     const { wanted, skipped } = this.#layout(target, inner);
 
@@ -1597,21 +1636,17 @@ export class Store {
 
   #commit(
     path: string,
-    { kind, deleted, files, conflicts, origin }: Snapshot,
+    snapshot: Snapshot,
     meta: Pick<Revision, "parent" | "merged" | "actor">,
     time = Date.now(),
   ): Revision {
     const revision: Revision = {
+      ...snapshot,
       id: randomId(20),
       path,
       ...meta,
       device: this.device.id,
       time,
-      kind,
-      deleted,
-      files,
-      conflicts,
-      ...(origin && { origin }),
     };
     this.db.transaction(() => {
       this.#insertRevision(revision);
@@ -1801,6 +1836,41 @@ export class Store {
     });
     return this.blobs.collect(keep);
   }
+}
+
+/** Replacing or restoring content keeps the current resource's fields and open conflicts. */
+function edited(
+  head: Revision | null,
+  { kind, deleted, files, origin }: Omit<Snapshot, "conflicts">,
+  mode: "edit" | "restore" = "edit",
+): Snapshot {
+  const source =
+    mode === "restore" && origin ? originSchema.parse(origin) : (origin ?? head?.origin);
+  return {
+    ...head,
+    kind,
+    deleted,
+    files: withFileFields(head?.files ?? [], files, mode),
+    conflicts: head?.conflicts ?? [],
+    ...(source && {
+      origin: { ...Object.fromEntries(unknownFields("origin", head?.origin)), ...source },
+    }),
+  };
+}
+
+/** A scan can recover the bytes, but only the revision knows the other fields of that content. */
+function withFileFields(
+  previous: FileEntry[],
+  files: FileEntry[],
+  mode: "edit" | "restore" = "edit",
+): FileEntry[] {
+  const match = matchingFile(previous);
+  return files.map((file) => {
+    const current = match(file);
+    if (!current) return file;
+    const fields = mode === "edit" ? Object.fromEntries(unknownFields("file", file)) : {};
+    return { ...current, path: file.path, ...fields };
+  });
 }
 
 /** A file changed while it was being read. The next look will see its final content. */

@@ -37,7 +37,7 @@
   hint={t("It stores only encrypted content and cannot read names or text.")}
 >
   <Rows>
-    <Row title={space.server} detail={progress} error={space.error}>
+    <Row title={space.server} detail={progress} error={space.error && t(space.error)}>
       <Button disabled={sync.busy} onclick={sync.run}>{t("Sync now")}</Button>
       <ConfirmButton
         label={t("Disconnect")}

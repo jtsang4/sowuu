@@ -2,11 +2,10 @@ import { randomBytes } from "node:crypto";
 import type { Commit, Place, SealedDevice } from "@sowuu/server/protocol";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
-import type { Revision } from "../model.ts";
-import type { FileEntry } from "../model.ts";
+import type { FileEntry, Revision } from "../model.ts";
 import { isPulled } from "../merge.ts";
-import { allFiles, chunksOf } from "../model.ts";
-import { fileNameProblem, INDEX, isResourcePath } from "../names.ts";
+import { allFiles, chunksOf, REVISION_FORMAT, revisionSchema } from "../model.ts";
+import { INDEX, isResourcePath } from "../names.ts";
 import { NOTICES, PROBLEMS } from "../messages.ts";
 import type { Device, ResourceRow, Store } from "../store.ts";
 import { Api, ApiError, SpaceApi } from "./api.ts";
@@ -26,42 +25,7 @@ export const membershipSchema = z.object({
 });
 export type SpaceMembership = z.infer<typeof membershipSchema>;
 
-const HASH = z.string().regex(/^[0-9a-f]{64}$/);
-const fileSchema = z.object({
-  path: z.string().refine((path) => fileNameProblem(path) === null, "Unsafe file name"),
-  size: z.number().int().nonnegative(),
-  hash: HASH,
-  chunks: z.array(HASH).optional(),
-});
-const revisionSchema = z.object({
-  id: z.string(),
-  path: z.string().refine((path) => isResourcePath(path), "Unsafe resource path"),
-  parent: z.string().nullable(),
-  merged: z.string().nullable(),
-  device: z.string(),
-  actor: z.string().nullable(),
-  time: z.number(),
-  kind: z.enum(["authored", "synced", "derived", "system"]),
-  deleted: z.boolean(),
-  files: z.array(fileSchema),
-  conflicts: z.array(
-    z.object({
-      id: z.string().regex(/^[a-z0-9]{6,64}$/),
-      device: z.string().regex(/^[a-z0-9-]{1,64}$/),
-      files: z.array(fileSchema),
-      base: z.array(fileSchema),
-    }),
-  ),
-  origin: z
-    .object({
-      extension: z.string(),
-      source: z.string().optional(),
-      relation: z.enum(["own", "followed"]).optional(),
-      goneUpstream: z.boolean().optional(),
-    })
-    .optional(),
-});
-
+const formatSchema = z.object({ minFormat: revisionSchema.shape.minFormat });
 const deviceRecordSchema = z.object({ name: z.string(), slug: z.string(), publicKey: z.string() });
 export type DeviceRecord = z.infer<typeof deviceRecordSchema>;
 
@@ -188,7 +152,7 @@ export class SpaceSync {
   readonly #store: Store;
   readonly #api: SpaceApi;
   readonly #key: string;
-  #retried = 0;
+  #retried?: number;
   /** When content that this device wants was last asked for in vain, by resource and revision. */
   readonly #lacking = new Map<string, { revision: string; time: number }>();
   #devices = new Map<string, DeviceRecord>();
@@ -204,12 +168,11 @@ export class SpaceSync {
     return this.#store.db.kv<Position>(`${this.#key}:position`) ?? { seq: 0 };
   }
 
-  #remember({ seq, mark }: Place, received = false): void {
-    const before = this.#position;
-    const position: Position = {
-      seq: received ? seq : before.seq,
-      newest: seq > (before.newest?.seq ?? 0) ? { seq, mark } : before.newest,
-    };
+  /** Remember the server's mark even if we stop before the whole page is processed. */
+  #remember({ seq, mark }: Place): void {
+    const position = this.#position;
+    if (seq <= (position.newest?.seq ?? 0)) return;
+    position.newest = { seq, mark };
     this.#store.db.setKv(`${this.#key}:position`, position);
   }
 
@@ -236,10 +199,9 @@ export class SpaceSync {
   /** Receives, merges and sends until neither side has anything new. */
   async sync(): Promise<void> {
     await this.#settle();
-    await this.#retryRejected();
     for (let round = 0; round < 20; round++) {
-      await this.#pull();
-      if (!this.sends || (await this.#push())) return this.#complete();
+      const rejected = await this.#pull();
+      if (!this.sends || (await this.#push(rejected))) return this.#complete();
     }
     throw new Error("Other devices keep changing the same content. Trying again later.");
   }
@@ -268,51 +230,125 @@ export class SpaceSync {
 
   // Receiving
 
-  async #pull(): Promise<void> {
+  async #pull(): Promise<Rejected> {
+    let cursor = this.#position.seq;
+    const rejected = this.#rejected();
+    const before = Object.values(rejected);
+    const due = this.#retried === undefined || Date.now() - this.#retried >= RETRY;
+    // A restart may bring a reader that understands a newer format.
+    const retry = due
+      ? before
+          .filter((r) => this.#retried === undefined || r.message !== PROBLEMS.newer)
+          .map((r) => r.seq)
+          .sort((a, b) => a - b)
+      : [];
+    let next = 0;
+    const reasons = new Set(before.map((r) => r.message));
     for (;;) {
-      const { commits, more, isRestored } = await this.#api.changes(this.#position);
+      // Each page covers all refusals in its range. Skip the gaps between pages.
+      const seq = next < retry.length ? retry[next]! - 1 : cursor;
+      const { commits, more, isRestored } = await this.#api.changes({
+        seq,
+        newest: this.#position.newest,
+      });
       if (isRestored) {
-        // The server came back from a backup and lacks changes that it had before.
         this.#store.startOver(this.membership.name, this.membership.space);
-        continue;
+        return this.#pull();
       }
+      const last = commits.at(-1);
+      if (last) this.#remember(last);
+      const start = cursor;
+      let changed = false;
       let isBehind = more;
-      for (const commit of commits) {
-        if ((await this.#receive(commit)) === "replaced") isBehind = true;
-        this.#remember(commit, true);
+      try {
+        for (const commit of commits) {
+          const { resource, seq } = commit;
+          // Replaced revisions disappear from the feed. Their successors arrive as new changes.
+          while (next < retry.length && retry[next]! < seq) next++;
+          if (seq <= start) {
+            if (retry[next] !== seq) continue;
+            if (rejected[resource]?.seq !== seq) {
+              next++;
+              continue;
+            }
+          }
+          const message = await this.#receive(commit);
+          if (seq <= start) next++;
+          else {
+            cursor = seq;
+            // Its index might already have been replaced. One more page checks all such changes.
+            if (message === PROBLEMS.unavailable) isBehind = true;
+          }
+          if (message === "replaced") {
+            isBehind = true;
+            continue;
+          }
+          const previous = rejected[resource];
+          if (message === null) {
+            if (!previous) continue;
+            delete rejected[resource];
+          } else {
+            if (previous?.seq === seq && previous.message === message) continue;
+            rejected[resource] = { seq, message };
+          }
+          changed = true;
+        }
+      } finally {
+        // A failed download leaves the rest of this page for the next attempt.
+        if (changed || cursor !== start)
+          this.#saveProgress(cursor, changed ? rejected : null, reasons);
+        if (due && next === retry.length) this.#retried = Date.now();
       }
-      if (!isBehind) return;
+      if (!isBehind) return rejected;
     }
   }
 
-  async #receive(commit: Commit): Promise<"replaced" | void> {
+  /** The cursor must never get ahead of the refusals, even after a crash. */
+  #saveProgress(cursor: number, rejected: Rejected | null, reasons: Set<string>): void {
+    const db = this.#store.db;
+    if (!db.sql.isOpen) return;
+    db.transaction(() => {
+      db.setKv(`${this.#key}:position`, { ...this.#position, seq: cursor });
+      if (!rejected) return;
+      db.setKv(`${this.#key}:rejected`, rejected);
+      for (const { message } of Object.values(rejected)) {
+        if (reasons.has(message)) continue;
+        reasons.add(message);
+        this.#store.notice("rejected", null, NOTICES.refused);
+      }
+    });
+  }
+
+  /** Returns the reason for refusing a change, or null on success. */
+  async #receive(commit: Commit): Promise<string | null> {
     // Looked up first: a network failure here must not count as a bad commit.
     const sender = await this.#device(commit.device);
     let revision: Revision;
     try {
       revision = this.#decode(commit, sender);
     } catch (error) {
-      this.#reject(commit, (error as Error).message);
-      return;
+      return error instanceof crypto.NewerContent ? PROBLEMS.newer : PROBLEMS.invalid;
     }
     const { path } = revision;
     const row = this.#store.row(path);
-    if (row?.server === revision.id) return this.#reject(commit, null);
+    if (row?.server === revision.id) return null;
     if (this.#store.isSuperseded(path, revision.id)) {
-      return this.#reject(commit, "It is older than what this device already received");
+      return PROBLEMS.older;
     }
-    const lacking = row?.head === revision.id ? [] : (await this.fetchContent(revision)).lacking;
-    // The content of a revision that was just replaced may be gone. Its successor follows.
-    if (lacking.length > 0 && !(await this.#find(commit))) return "replaced";
+    const content = row?.head === revision.id ? null : await this.fetchContent(revision);
+    if (content?.newer) return PROBLEMS.newer;
+    const lacking = content?.lacking ?? [];
     const index = revision.files.find((f) => f.path === INDEX);
     if (index && lacking.includes(index)) {
       this.#store.reportSync(path, PROBLEMS.unavailable);
-      return this.#reject(commit, PROBLEMS.unavailable);
+      return PROBLEMS.unavailable;
     }
+    // The content of a revision that was just replaced may be gone. Its successor follows.
+    if (lacking.length > 0 && !(await this.#find(commit))) return "replaced";
     this.#rememberUploaded(revision);
     this.#store.integrate(revision);
     this.#store.reportSync(path, null);
-    this.#reject(commit, null);
+    return null;
   }
 
   /** Asks for a commit again. Undefined when the server has replaced it since. */
@@ -325,30 +361,6 @@ export class SpaceSync {
     return this.#store.db.kv<Rejected>(`${this.#key}:rejected`) ?? {};
   }
 
-  #reject({ resource, seq }: Pick<Commit, "resource" | "seq">, message: string | null): void {
-    const rejected = this.#rejected();
-    if (message === null && !(resource in rejected)) return;
-    if (message === null) delete rejected[resource];
-    else {
-      if (rejected[resource]?.message !== message) {
-        this.#store.notice("rejected", null, NOTICES.refused);
-      }
-      rejected[resource] = { seq, message };
-    }
-    this.#store.db.setKv(`${this.#key}:rejected`, rejected);
-  }
-
-  /** What could not be read before may be readable now, for example after an update. */
-  async #retryRejected(): Promise<void> {
-    if (Date.now() - this.#retried < RETRY) return;
-    for (const [resource, { seq }] of Object.entries(this.#rejected())) {
-      const commit = await this.#find({ resource, seq });
-      if (commit) await this.#receive(commit);
-      else this.#reject({ resource, seq }, null);
-    }
-    this.#retried = Date.now();
-  }
-
   #decode(commit: Commit, sender: DeviceRecord | undefined): Revision {
     const { keyring, space, name } = this.membership;
     const payload = Buffer.from(commit.payload, "base64");
@@ -356,7 +368,13 @@ export class SpaceSync {
       throw new Error("It is not signed by a known device");
     }
     const plain = crypto.open(keyring, commitContext(space, commit), payload);
-    const data = revisionSchema.parse(JSON.parse(plain.toString()));
+    const value = JSON.parse(plain.toString(), (key, item) =>
+      key === "__proto__" ? undefined : item,
+    );
+    const { minFormat = 1 } = formatSchema.parse(value);
+    if (minFormat > REVISION_FORMAT) throw new crypto.NewerContent();
+    const data = revisionSchema.parse(value);
+    if (minFormat === 1) delete data.minFormat;
     const consistent =
       data.id === commit.revision &&
       data.parent === commit.parent &&
@@ -373,22 +391,33 @@ export class SpaceSync {
    * Downloads what this device wants of a revision and does not have yet. Returns the number of
    * new pieces, and the files that the server cannot deliver intact.
    */
-  async fetchContent(revision: Revision): Promise<{ fetched: number; lacking: FileEntry[] }> {
+  async fetchContent(
+    revision: Revision,
+  ): Promise<{ fetched: number; lacking: FileEntry[]; newer?: boolean }> {
     const wanted = allFiles(revision).filter((f) => this.#store.wantsContent(revision.path, f));
     const missing = new Set(wanted.flatMap((f) => this.#store.blobs.missing(f)));
     let fetched = 0;
+    let newer = false;
     await each([...missing], async (hash) => {
       const content = await this.#download(this.#blobId(revision.path, hash));
+      if (content instanceof crypto.NewerContent) {
+        newer = true;
+        return;
+      }
       if (!content || sha256(content) !== hash) return;
       this.#store.blobs.put(content);
       fetched++;
     });
     if (fetched === missing.size) return { fetched, lacking: [] };
-    return { fetched, lacking: wanted.filter((f) => this.#store.blobs.missing(f).length > 0) };
+    return {
+      fetched,
+      newer,
+      lacking: wanted.filter((f) => this.#store.blobs.missing(f).length > 0),
+    };
   }
 
   /** Returns null when the server has no intact copy. */
-  async #download(id: string): Promise<Buffer | null> {
+  async #download(id: string): Promise<Buffer | crypto.NewerContent | null> {
     let sealed: Uint8Array;
     try {
       sealed = await this.#api.download(id);
@@ -399,8 +428,8 @@ export class SpaceSync {
     }
     try {
       return crypto.open(this.membership.keyring, `blob|${id}`, sealed);
-    } catch {
-      return null;
+    } catch (error) {
+      return error instanceof crypto.NewerContent ? error : null;
     }
   }
 
@@ -416,10 +445,13 @@ export class SpaceSync {
       const { path, id } = revision;
       const last = this.#lacking.get(path);
       if (last?.revision === id && Date.now() - last.time < RETRY) continue;
-      const { fetched, lacking } = await this.fetchContent(revision);
+      const { fetched, lacking, newer } = await this.fetchContent(revision);
       if (lacking.length === 0) this.#lacking.delete(path);
-      else this.#lacking.set(path, { revision: id, time: Date.now() });
-      this.#store.reportSync(path, lacking.length > 0 ? PROBLEMS.unavailable : null);
+      else this.#lacking.set(path, { revision: id, time: newer ? Infinity : Date.now() });
+      this.#store.reportSync(
+        path,
+        newer ? PROBLEMS.newer : lacking.length > 0 ? PROBLEMS.unavailable : null,
+      );
       if (fetched > 0) this.#store.refresh(path);
     }
   }
@@ -427,13 +459,14 @@ export class SpaceSync {
   // Sending
 
   /** Returns false when another device was faster and its changes have to be merged first. */
-  async #push(): Promise<boolean> {
+  async #push(rejected: Rejected): Promise<boolean> {
     let complete = true;
     await each(this.#store.unsent(this.membership.name), async ({ path }) => {
+      // Leave local edits pending until we can merge the server's version.
+      if (this.#resourceId(path) in rejected) return;
       try {
         if (await this.#send(path)) this.#store.reportSync(path, null);
-        // What the server has instead cannot be merged while this device refuses it.
-        else if (!(this.#resourceId(path) in this.#rejected())) complete = false;
+        else complete = false;
       } catch (error) {
         const message = problemOf(error);
         if (message === null) throw error;

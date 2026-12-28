@@ -7,7 +7,7 @@ import { defaultRoot } from "@sowuu/core/config";
 import type { Need } from "@sowuu/core/core";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
-import { TROUBLES } from "@sowuu/core/messages";
+import { refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import { Command } from "commander";
 import { runDaemon } from "./daemon.ts";
@@ -187,7 +187,9 @@ program
             space.error ?? (space.lastSync ? `synced ${ago(space.lastSync)}` : "starting");
           const unsent = space.unsent > 0 ? `, ${space.unsent} waiting to upload` : "";
           lines.push(`${space.name}: ${space.state}, ${detail}${unsent}  ${space.server}`);
-          for (const r of space.rejected) lines.push(`  refused ${r.resource}: ${r.message}`);
+        }
+        for (const [message, n] of refusalsByReason(s.spaces)) {
+          lines.push(`  Refused changes to ${n} ${n === 1 ? "resource" : "resources"}: ${message}`);
         }
         if (s.spaces.length === 0)
           lines.push(

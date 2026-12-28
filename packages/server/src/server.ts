@@ -151,7 +151,9 @@ export class SyncServer {
     app.use("*", (c, next) =>
       bodyLimit({ maxSize: c.req.method === "PUT" ? MAX_BLOB : MAX_JSON })(c, next),
     );
-    app.get("/v1", (c) => c.json({ service: "sowuu", protocol: 1 }));
+    app.get("/v1", (c) =>
+      c.json({ service: "sowuu", protocol: protocol.PROTOCOL, minProtocol: protocol.MIN_PROTOCOL }),
+    );
 
     app.post("/v1/spaces", async (c) => {
       const token = bearer(c);

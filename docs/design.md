@@ -191,6 +191,24 @@ refused one again later. When only an attachment is missing or damaged on the se
 the rest of the resource and reports the attachment. The same holds for an object that the server
 cannot read.
 
+### Different versions
+
+A device that cannot read a newer format leaves that resource alone and asks for an update. Other
+resources still sync. It lists how many resources are waiting for each reason. It tries a newer format
+again when it starts, since only an update can help. It reads the refused changes together in pages
+and merges any local edits.
+
+- Add optional fields when an older device can safely carry them along. Fields of a revision and its
+  origin stay with the resource, those of a file with its content. A merge takes the side that changed
+  each field. If both changed it, the larger value in canonical JSON order wins.
+- A file with the same name, hash and extra fields stays the same however it was cut into pieces.
+  A scan keeps the pieces it already has. If those are missing, it keeps the ones read from disk.
+- When ignoring a field or carrying it along would be wrong, raise `minFormat` in the sealed revision.
+  Omit it for format 1. A device checks it before it tries to read the rest.
+- Raise the protocol when the exchange with the server changes incompatibly. Keep accepting the old
+  protocol while it still works. On connection and reconnection, a device checks the range the server
+  announces at `/v1`. Without a common protocol it pauses sync and says which side needs an update.
+
 ### Conflicts
 
 | Two devices                                                | Result                                                               |

@@ -30,6 +30,11 @@ jobs:
         run: pnpm vp test run
       - if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum pnpm vp test run
+      - name: Sync with the previous release
+        if: runner.os == 'Linux'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/previous" sowuu@latest
+          SOWUU_PREVIOUS_COMMAND="$RUNNER_TEMP/previous/node_modules/.bin/sowuu" pnpm vp test run packages/cli/test/previous.test.ts
       - name: Sync through a real S3 server
         if: runner.os == 'Linux'
         run: SOWUU_TEST_S3=1 pnpm vp test run packages/core/test/s3.test.ts

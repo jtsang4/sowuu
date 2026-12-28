@@ -4,6 +4,8 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import type { Core } from "@sowuu/core";
+import { serve } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 
 // Real processes, real sockets, real files: what a user has after installing the package.
@@ -153,4 +155,29 @@ test("an agent without file access works through MCP", async () => {
   );
   expect(await devbox.cli("history", "sowuu://personal/note/mcp")).toContain("test-agent");
   child.kill();
+});
+
+test("status counts refused resources by reason and keeps the details in JSON", async () => {
+  const device = new Device("reader");
+  fs.mkdirSync(device.home, { recursive: true });
+  const status = await laptop.json<ReturnType<Core["status"]>>("status");
+  const rejected = [
+    { resource: "opaque-1", message: "Update this device." },
+    { resource: "opaque-2", message: "Invalid change." },
+    { resource: "opaque-3", message: "Update this device." },
+  ];
+  status.spaces[0]!.rejected = rejected;
+  const core = { home: device.home, status: () => status } as Core;
+  const ipc = await serve(core, () => {});
+  try {
+    expect(await device.json("status")).toMatchObject({ spaces: [{ rejected }] });
+    const text = await device.cli("status");
+    expect(text).not.toContain("opaque-");
+    expect(text.match(/.*Update this device./g)).toEqual([
+      "  Refused changes to 2 resources: Update this device.",
+    ]);
+    expect(text).toContain("Refused changes to 1 resource: Invalid change.");
+  } finally {
+    await new Promise((resolve) => ipc.close(resolve));
+  }
 });

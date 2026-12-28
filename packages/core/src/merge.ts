@@ -3,9 +3,9 @@ import type { Json } from "@sowuu/sdk";
 import { diff3Merge } from "node-diff3";
 import type { Document } from "yaml";
 import { isSeq } from "yaml";
-import { commentsIn, join, sameJson, setField, split } from "./document.ts";
-import type { ConflictCopy, FileEntry, Revision, Snapshot } from "./model.ts";
-import { sameSnapshot } from "./model.ts";
+import { canonical, commentsIn, join, sameJson, setField, split } from "./document.ts";
+import type { ConflictCopy, FieldOwner, FileEntry, Revision, Snapshot } from "./model.ts";
+import { matchingFile, sameSnapshot, unknownFields } from "./model.ts";
 import { INDEX, NameSet, spell, spellingOf, typeOf } from "./names.ts";
 
 export interface MergeIo {
@@ -19,6 +19,8 @@ export type MergeNote = "kept-both" | "delete-undone" | "edit-restored";
 export interface MergeResult {
   snapshot: Snapshot;
   notes: MergeNote[];
+  /** An automatic version keeps the time it was written, even when the merge adds fields. */
+  time?: number;
 }
 
 const MAX_TEXT = 4 * 1024 * 1024;
@@ -35,15 +37,83 @@ export function mergeRevisions(
   io: MergeIo,
 ): MergeResult {
   if (sameSnapshot(ours, theirs)) return { snapshot: theirs, notes: [] };
+  const { snapshot, notes, time } = mergeContent(base, ours, theirs, oursDevice, io);
+  const result = mergeUnknown("revision", base, ours, theirs, snapshot);
+  const origin = snapshot.origin ?? ours.origin ?? theirs.origin;
+  if (origin)
+    result.origin = mergeUnknown("origin", base?.origin, ours.origin, theirs.origin, origin);
+  result.files = mergeEntries(base?.files, ours.files, theirs.files, snapshot.files);
+  result.conflicts = snapshot.conflicts.map((copy) => {
+    const find = (s: Snapshot) => s.conflicts.find((c) => c.id === copy.id);
+    const [b, o, t] = [base && find(base), find(ours), find(theirs)];
+    if (!o || !t) return copy;
+    return {
+      ...mergeUnknown("conflict", b, o, t, copy),
+      files: mergeEntries(b?.files, o.files, t.files, copy.files),
+      base: mergeEntries(b?.base, o.base, t.base, copy.base),
+    };
+  });
+  return { snapshot: result, notes, time };
+}
+
+/** Each field is one JSON value. A tie must have the same answer whichever device merges. */
+function mergeUnknown<T extends object>(
+  kind: FieldOwner,
+  base: object | null | undefined,
+  ours: object | undefined,
+  theirs: object | undefined,
+  chosen: T,
+): T {
+  const b = unknownFields(kind, base);
+  const o = unknownFields(kind, ours);
+  const t = unknownFields(kind, theirs);
+  const result = new Map<string, unknown>(Object.entries(chosen));
+  for (const key of new Set([...o.keys(), ...t.keys()])) {
+    const before = canonical(b.get(key));
+    const mine = canonical(o.get(key));
+    const other = canonical(t.get(key));
+    const winner = other === before || (mine !== before && mine > other) ? o : t;
+    if (winner.has(key)) result.set(key, winner.get(key));
+    else result.delete(key);
+  }
+  return Object.fromEntries(result) as T;
+}
+
+/** Only a side with the same content can say anything about a file. */
+function mergeEntries(
+  base: FileEntry[] | undefined,
+  ours: FileEntry[],
+  theirs: FileEntry[],
+  files: FileEntry[],
+): FileEntry[] {
+  const before = matchingFile(base ?? []);
+  const mine = matchingFile(ours);
+  const other = matchingFile(theirs);
+  return files.map((file) => {
+    const o = mine(file);
+    const t = other(file);
+    if (o && t) return mergeUnknown("file", before(file), o, t, file);
+    return { ...Object.fromEntries(unknownFields("file", o ?? t)), ...file };
+  });
+}
+
+function mergeContent(
+  base: Snapshot | null,
+  ours: Revision,
+  theirs: Revision,
+  oursDevice: string,
+  io: MergeIo,
+): MergeResult {
   if (isAutomatic(ours) && isAutomatic(theirs)) {
     // What the user deleted does not come back because the service has a newer version.
-    if (ours.kind === "synced" && ours.deleted !== theirs.deleted) {
-      return { snapshot: ours.deleted ? ours : theirs, notes: [] };
-    }
+    const deletion = ours.kind === "synced" && ours.deleted !== theirs.deleted;
     // Nobody wrote either version by hand. A device that was away for days must not bring back what it
     // had pulled before.
-    return { snapshot: ours.time >= theirs.time ? ours : theirs, notes: [] };
+    const useOurs = deletion ? ours.deleted : ours.time >= theirs.time;
+    const snapshot = useOurs ? ours : theirs;
+    return { snapshot, notes: [], time: snapshot.time };
   }
+  if (ours.deleted && theirs.deleted) return { snapshot: theirs, notes: [] };
   if (ours.deleted) return { snapshot: theirs, notes: ["delete-undone"] };
   if (theirs.deleted) return { snapshot: ours, notes: ["edit-restored"] };
 

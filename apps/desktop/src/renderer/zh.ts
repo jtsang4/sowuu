@@ -293,6 +293,8 @@ export default {
     "找不到内容目录。没有任何内容被当作已删除。",
   "Many resources disappeared at once. Confirm before the deletion is recorded.":
     "一次消失了很多资源。请先确认，再记录为删除。",
+  "Refused changes to 1 resource": "已拒绝对 1 项内容的修改",
+  "Refused changes to {n} resources": "已拒绝对 {n} 项内容的修改",
   "Refused a change from the server.": "已拒绝服务器发来的一处修改。",
   "Use <space>/<type>/<id> with lowercase letters, digits and hyphens.":
     "请使用 <空间>/<类型>/<标识>，只含小写字母、数字和连字符。",
@@ -319,6 +321,12 @@ export default {
   "Its content is not on this device, so it cannot be uploaded.": "内容不在本机，无法上传。",
   "The server does not accept it, for example because it is too large.":
     "服务器不接受它，例如因为它太大。",
+  "It is older than what this device already received": "这台设备已收到更新的版本。",
+  "This content was made by a newer version of Sowuu. Update Sowuu on this device.":
+    "此内容由较新版本的 Sowuu 创建。请更新此设备上的 Sowuu。",
+  "This change is invalid.": "这处修改无效。",
+  "Update the Sowuu server to resume syncing": "请更新 Sowuu 服务器以恢复同步",
+  "Update Sowuu on this device to resume syncing": "请更新此设备上的 Sowuu 以恢复同步",
   "The server has no intact copy of its content.": "服务器上没有它的完整内容。",
   "Not saved: the path is too long.": "未保存：路径太长。",
   "Not saved: the name is not in Unicode NFC form.": "未保存：名称不是 Unicode NFC 形式。",

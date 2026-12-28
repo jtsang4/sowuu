@@ -1,7 +1,8 @@
 <!-- What Sowuu cannot settle alone. -->
 <script lang="ts">
   import type { Client } from "@sowuu/core/ipc";
-  import { Button, Glyph, Row, Rows, Section, t } from "@sowuu/ui";
+  import { refusalsByReason } from "@sowuu/core/messages";
+  import { Button, count, Glyph, Row, Rows, Section, t } from "@sowuu/ui";
   import { navigation } from "./navigation.svelte.ts";
   import { textOf } from "./troubles.ts";
 
@@ -10,9 +11,10 @@
   }
   const { status }: Props = $props();
   const { conflicts, needs, problems, root } = $derived(status);
+  const rejected = $derived(refusalsByReason(status.spaces));
 </script>
 
-{#if conflicts.length + needs.length + problems.length > 0}
+{#if conflicts.length + needs.length + problems.length + rejected.size > 0}
   <Section title={t("Needs attention")}>
     <Rows>
       {#each conflicts as item (item.uri)}
@@ -41,6 +43,16 @@
             {t("Show")}
           </Button>
         </Row>
+      {/each}
+      {#each rejected as [message, n] (message)}
+        <Row
+          title={
+            n === 1
+              ? t("Refused changes to 1 resource")
+              : t("Refused changes to {n} resources", { n: count(n) })
+          }
+          detail={t(message)}
+        />
       {/each}
       {#each problems as problem (problem.path)}
         <Row title={problem.path} detail={t(problem.message)}>

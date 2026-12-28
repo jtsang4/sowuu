@@ -1,3 +1,5 @@
+import type { SyncStatus } from "./sync/space.ts";
+
 /**
  * What Sowuu tells the user about their content. The app translates these texts as a whole, so they
  * contain no names or numbers. The path that comes with each one says what it is about.
@@ -41,6 +43,11 @@ export const PROBLEMS = {
   absent: "Its content is not on this device, so it cannot be uploaded.",
   declined: "The server does not accept it, for example because it is too large.",
   unavailable: "The server has no intact copy of its content.",
+  older: "It is older than what this device already received",
+  newer: "This content was made by a newer version of Sowuu. Update Sowuu on this device.",
+  invalid: "This change is invalid.",
+  updateServer: "Update the Sowuu server to resume syncing",
+  updateDevice: "Update Sowuu on this device to resume syncing",
 } as const;
 
 export const NOTICES = {
@@ -72,3 +79,12 @@ export const NOT_RUNNING = "Sowuu is not running";
 export const CANNOT_ACT = "This device cannot do it: ";
 
 export const notSaved = (reason: Reason) => `Not saved: ${reason}.`;
+
+/** A refused resource has no readable address. People need the reason and how many are waiting. */
+export function refusalsByReason(spaces: Pick<SyncStatus, "rejected">[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { rejected } of spaces) {
+    for (const { message } of rejected) counts.set(message, (counts.get(message) ?? 0) + 1);
+  }
+  return counts;
+}
