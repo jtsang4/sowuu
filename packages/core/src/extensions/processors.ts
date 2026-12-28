@@ -198,6 +198,8 @@ export class Processors {
       });
       const outputs = checkOutputs(answer);
       if (this.#stopped) return false;
+      // It was removed meanwhile, or its successor does the same with other settings.
+      if (this.#manager.get(extension.id) !== extension) throw new Error("It was replaced");
       for (const output of outputs) this.#save(extension, output);
     }
     this.#store.db.transaction(() => {

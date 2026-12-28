@@ -6,7 +6,7 @@ import { INDEX, isResourcePath, isWithin, randomId } from "../names.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { checkChanges, checkContent } from "./answers.ts";
-import { validate } from "./fields.ts";
+import { amend, validate } from "./fields.ts";
 import type { Extension } from "./extension.ts";
 import type { ExtensionManager, NotReady } from "./manager.ts";
 import type { ExtensionProcess } from "./process.ts";
@@ -192,8 +192,28 @@ export class Subscriptions {
     return this.list().find((s) => s.id === id) as SubscriptionInfo;
   }
 
-  update(id: string, change: { enabled?: boolean; interval?: number }): void {
-    this.#change(id, change);
+  update(
+    id: string,
+    { params, ...change }: { enabled?: boolean; interval?: number; params?: Values },
+  ): void {
+    if (!params) return this.#change(id, change);
+    const row = this.#row(id);
+    const found = this.#find(row);
+    if (!found) throw new Error(`The extension "${row.extension}" is not ready`);
+    const next = {
+      ...row,
+      ...change,
+      params: amend(found.source.params ?? {}, row.params, params),
+    };
+    if (sameJson(next.params, row.params)) return this.#change(id, change);
+    const all = [...this.#settings.all()].filter(([other]) => other !== id);
+    const isTwin = (s: Subscription) => row.devices === "all" && isSame(s, row);
+    if (all.some(([, s]) => isSameSource(s, next) && !isTwin(s))) {
+      throw new Error("There is already a subscription with these values");
+    }
+    // Otherwise the second entry for the same thing would come to light with the old values.
+    for (const [other, s] of all) if (isTwin(s)) this.#settings.delete(other);
+    this.#change(id, next);
   }
 
   /**
@@ -252,6 +272,7 @@ export class Subscriptions {
     if (this.#settings.get(id)) this.#settings.delete(id);
     this.#store.db.setKv(`cursor:${id}`, undefined);
     this.#store.db.setKv(`subscription:${id}`, undefined);
+    this.#store.db.setKv(`params:${id}`, undefined);
     this.reconcile();
   }
 
@@ -306,6 +327,7 @@ export class Subscriptions {
         failures: 0,
       };
       this.#jobs.set(id, job);
+      this.#startOver(id, subscription.params);
       const { lastRun, error } = this.#state(id);
       const now = Date.now();
       // Whatever made it start again may have repaired it, or another device waits for it. A last run in
@@ -318,6 +340,21 @@ export class Subscriptions {
       if (found.source.watches) this.#watch(id, job, found);
     }
     this.#onChange();
+  }
+
+  /** With other parameters a source offers something else, so its position means nothing any more. */
+  #startOver(id: string, params: Values): void {
+    const { db } = this.#store;
+    const before = db.kv<Values>(`params:${id}`);
+    if (before && sameJson(before, params)) return;
+    db.transaction(() => {
+      db.setKv(`params:${id}`, params);
+      // Versions until 0.6 noted no parameters, and another device can have changed them since. To list
+      // once more costs little, because items that are stored already are not fetched.
+      db.setKv(`cursor:${id}`, undefined);
+      if (!before) return;
+      db.setKv(`subscription:${id}`, { ...this.#state(id), lastRun: null, error: null });
+    });
   }
 
   /** Called by an extension whose source noticed something. */
@@ -477,6 +514,7 @@ export class Subscriptions {
       };
       await Promise.all(Array.from({ length: PARALLEL }, worker));
       for (const gone of changes.deleted ?? []) this.#store.markGone(pathFor(gone));
+      signal.throwIfAborted();
       // The cursor moves only when everything before it is stored. A repeated item costs nothing.
       if (unavailable) throw unavailable;
       if (errors.length > 0) {
@@ -530,14 +568,10 @@ export class Subscriptions {
   }
 }
 
-function isSame(a: Subscription, b: Subscription): boolean {
-  return (
-    a.extension === b.extension &&
-    a.source === b.source &&
-    a.devices === b.devices &&
-    sameJson(a.params, b.params)
-  );
-}
+const isSame = (a: Subscription, b: Subscription) => a.devices === b.devices && isSameSource(a, b);
+
+const isSameSource = (a: Subscription, b: Subscription) =>
+  a.extension === b.extension && a.source === b.source && sameJson(a.params, b.params);
 
 interface Found {
   extension: Extension;

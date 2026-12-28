@@ -85,6 +85,7 @@ export interface HostApi {
   log(message: string): void;
   notify(token: string): void;
   secret(name: string): string | undefined;
+  setting(name: string): Json | undefined;
   list(prefix: string): ResourceSummary[];
   read(uri: string): Resource | null;
   search(call: { query: string; limit?: number }): ResourceSummary[];

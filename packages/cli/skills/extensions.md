@@ -36,6 +36,8 @@ find out:
 - **How much there is.** Pull a long history in batches with `cursor` and `more`, and respect the
   limits of the service.
 - **Which text is worth finding.** Search and agents read only `index.md`, so it belongs into `body`.
+- **What the user has to choose.** A value for one subscription is in `params` of the source. A value for the whole
+  extension is in `settings` of the manifest, with `perDevice` if it is a path or something else of one device.
 - **Whose data it is.** If every device has its own, such as log files, the source needs `perDevice`, and the device in its
   IDs. If it depends on the account, put the account into the IDs. A missing login is `Unavailable`, not an `Error`.
 
@@ -54,6 +56,7 @@ sowuu dev ls article                      # what arrived
 sowuu dev read <address>                  # one resource, with the path of its files
 sowuu dev types                           # actions and their inputs
 sowuu dev act <type or address> <action> name=value
+sowuu dev ext set my-extension name=value # its settings. Without values, show them
 sowuu dev shot <page or address> page.png --language zh --dark
 sowuu dev reset                           # start with an empty space. Credentials stay
 ```

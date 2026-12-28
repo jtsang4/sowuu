@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ElectronApplication, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { Demo } from "./demo.ts";
+import { writeWeather } from "./weather.ts";
 
 // The real window over the real background process, server and files.
 const demo = new Demo();
@@ -393,6 +394,75 @@ test("connects to a server, adds a device and settles a conflict", async () => {
       expect(fs.existsSync(join(demo.root(device), NOTE, "conflicts"))).toBe(false);
     }
   });
+});
+
+test("an extension and a source are set up in the settings, here and on the other device", async () => {
+  const { source } = writeWeather(demo.dir);
+  const dialog = page.getByRole("dialog");
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true }).click();
+  /** The title of an extension ends with its version. */
+  const row = (name: string) =>
+    page
+      .locator("div.min-h-14")
+      .filter({ has: page.getByText(new RegExp(`^\\s*${name}( 1\\.0\\.0)?\\s*$`)) });
+  const save = async () => {
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await dialog.waitFor({ state: "detached" });
+  };
+  /** What the collector wrote, once it has arrived there. */
+  const report = async (device: string, city: string, content: string) =>
+    eventually(() =>
+      expect(demo.read(device, `personal/weather/${city}/index.md`)).toContain(content),
+    );
+
+  // What only the user can enter is asked for right after the installation.
+  await sidebar("Settings").click();
+  await tab("Extensions");
+  await page.getByPlaceholder("@me/sowuu-crm").fill(source);
+  await button("Continue").click();
+  await dialog.getByRole("button", { name: "Install" }).click();
+  await dialog.getByRole("heading", { name: "Settings for Weather" }).waitFor();
+  await dialog.getByLabel("Name of the station").fill("Roof");
+  await dialog.getByLabel("Unit").selectOption("kelvin");
+  await dialog.getByLabel("token").fill("s3cret");
+  await dialog.getByText("Only on this device").waitFor();
+  await save();
+
+  // A page of the extension reads them too, and follows a change.
+  await sidebar("Forecast").click();
+  await page.getByText("Roof in kelvin").waitFor();
+  await sidebar("Settings").click();
+  await tab("Extensions");
+  await row("Weather").getByRole("button", { name: "Settings" }).click();
+  expect(await dialog.getByLabel("Name of the station").inputValue()).toBe("Roof");
+  expect(await dialog.getByLabel("token").getAttribute("placeholder")).toContain("Saved");
+  await dialog.getByLabel("Unit").selectOption("celsius");
+  await save();
+  await sidebar("Forecast").click();
+  await page.getByText("Roof in celsius").waitFor();
+
+  // Parameters are asked for although none is required, and can be changed later.
+  await sidebar("Settings").click();
+  await tab("Sources");
+  await row("Reports").getByRole("button", { name: "Add" }).click();
+  expect(await dialog.getByLabel("City").inputValue()).toBe("oslo");
+  await dialog.getByRole("button", { name: "Add" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await report("devbox", "oslo", "Roof celsius s3cret short=false");
+  await row("Reports · oslo").getByRole("button", { name: "Settings" }).click();
+  await dialog.getByLabel("City").fill("lima");
+  await dialog.getByRole("switch", { name: "Short reports" }).click();
+  await save();
+  await row("Reports · lima").waitFor();
+  await report("devbox", "lima", "Roof celsius s3cret short=true");
+
+  // The other device has the shared settings, also the switch that nobody touched, but not the one of this device.
+  const there = async () =>
+    JSON.parse(await demo.cli("devbox", "--json", "ext", "set", "weather")) as object;
+  await eventually(async () => expect(await there()).toEqual({ unit: "celsius", alerts: false }));
+  await demo.cli("devbox", "ext", "set", "weather", "unit=kelvin", "station=Cellar");
+  await sidebar("Forecast").click();
+  await page.getByText("Roof in kelvin").waitFor();
 });
 
 // It starts the app three times, which takes a slow machine in CI more than a minute.

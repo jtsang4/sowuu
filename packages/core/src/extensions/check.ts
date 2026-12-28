@@ -49,6 +49,13 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
   if (!info.description) {
     report.warnings.push("The manifest has no `description`. People read it before they install");
   }
+  const { fields, values } = info.settings;
+  const unset = Object.entries(fields).filter(
+    ([name, field]) => field.required && values[name] === undefined,
+  );
+  if (unset.length > 0) {
+    report.untried.push(`ext set ${id}${unset.map(([name]) => ` ${name}=…`).join("")}`);
+  }
   const { sources, types, processors } = extension.contributions;
   // The author renamed or removed a source, such as the one that a new extension begins with.
   for (const { id: old, extension: owner, source } of parts.subscriptions.list()) {

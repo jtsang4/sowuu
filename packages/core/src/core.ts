@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { FileContent } from "@sowuu/sdk";
+import type { FileContent, Values } from "@sowuu/sdk";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
 import { NOT_RUNNING, PROBLEMS } from "./messages.ts";
@@ -246,7 +246,7 @@ export class Core {
     });
   }
 
-  #hostFor(extension: string): HostApi {
+  #hostFor(extension: string): Omit<HostApi, "setting"> {
     return {
       log: (message) => console.log(`${new Date().toISOString()} [${extension}] ${message}`),
       notify: (token) => this.subscriptions.notify(token),
@@ -537,6 +537,11 @@ export class Core {
     return this.extensions.ui(id);
   }
 
+  /** Changes some settings of an extension. An empty value goes back to the default. */
+  configureExtension({ id, values }: { id: string; values: Values }) {
+    return this.extensions.configure(id, values);
+  }
+
   /** Stores a credential for an extension on this device only. `null` removes it. */
   async setSecret(request: { extension: string; name: string; value: string | null }) {
     const { extension, name, value } = request;
@@ -689,14 +694,16 @@ export class Core {
     enabled?: boolean;
     interval?: number;
     devices?: string[];
+    /** Those that change. An empty value goes back to the default. */
+    params?: Values;
   }): void {
     const { id, devices, ...change } = request;
+    if (devices) this.#assertKnown(devices);
+    this.subscriptions.update(id, change);
     if (devices) {
-      this.#assertKnown(devices);
       const known = this.#devices().map((device) => device.id);
       this.subscriptions.assign(id, devices, known);
     }
-    this.subscriptions.update(id, change);
   }
   unsubscribe({ id }: { id: string }): void {
     this.subscriptions.remove(id);

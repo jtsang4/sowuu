@@ -135,6 +135,8 @@ for example the one that is logged in. The others need no setup and can read and
 sowuu sub set <id> --on "Home server"       # takes over once it has succeeded there
 ```
 
+What an extension lets you set is under **Settings** in its row, or in `sowuu ext set <id>`.
+
 An extension runs with all rights of your user. Install only what you trust.
 
 To write one, ask your agent, for example: "Write a Sowuu extension that keeps my starred GitHub

@@ -90,21 +90,21 @@ Beauty that delays reading is a fault.
 
 `@sowuu/ui` contains them. Their types describe the properties.
 
-| Component               | Use                                                           |
-| ----------------------- | ------------------------------------------------------------- |
-| `Button`, `IconButton`  | Actions, with words or with only an icon                      |
-| `ConfirmButton`         | Asks before it does something that cannot be taken back       |
-| `Switch`                | On or off, at once                                            |
-| `Tabs`                  | One of a few choices that change what is shown                |
-| `Menu`                  | More actions behind one button                                |
-| `Dialog`                | A question or a form above the page                           |
-| `FieldsForm`, `Labeled` | A form for the `input` of an action, one field with its label |
-| `Section`               | A titled part of a page                                       |
-| `Rows`, `Row`           | Settings or things that belong together, inside one frame     |
-| `Problem`               | Why something failed, beside the form it belongs to           |
-| `StatusMark`, `Glyph`   | How far something is, the icon of a kind of content           |
-| `Markdown`              | The text of a resource, as the app shows it                   |
-| `Logo`                  | The mark of Sowuu                                             |
+| Component               | Use                                                            |
+| ----------------------- | -------------------------------------------------------------- |
+| `Button`, `IconButton`  | Actions, with words or with only an icon                       |
+| `ConfirmButton`         | Asks before it does something that cannot be taken back        |
+| `Switch`                | On or off, at once                                             |
+| `Tabs`                  | One of a few choices that change what is shown                 |
+| `Menu`                  | More actions behind one button                                 |
+| `Dialog`                | A question or a form above the page                            |
+| `FieldsForm`, `Labeled` | A form for `input`, `params` or `settings`, one labelled field |
+| `Section`               | A titled part of a page                                        |
+| `Rows`, `Row`           | Settings or things that belong together, inside one frame      |
+| `Problem`               | Why something failed, beside the form it belongs to            |
+| `StatusMark`, `Glyph`   | How far something is, the icon of a kind of content            |
+| `Markdown`              | The text of a resource, as the app shows it                    |
+| `Logo`                  | The mark of Sowuu                                              |
 
 - One primary button for each decision. Destructive actions ask first, or offer to undo.
 - What somebody typed is never thrown away without a question. A form shows why it failed beside its

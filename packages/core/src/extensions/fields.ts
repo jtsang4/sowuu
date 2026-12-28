@@ -2,11 +2,7 @@ import type { Field, Fields, Json, Values } from "@sowuu/sdk";
 
 /** Checks input against its description, fills in defaults and rejects unknown names. */
 export function validate(fields: Fields, input: Values): Values {
-  const unknown = Object.keys(input).filter((name) => !(name in fields));
-  if (unknown.length > 0) {
-    const known = Object.keys(fields).join(", ") || "none";
-    throw new Error(`Unknown input: ${unknown.join(", ")}. Accepted: ${known}`);
-  }
+  rejectUnknown(fields, input);
   const result: Values = {};
   for (const [name, field] of Object.entries(fields)) {
     const value = input[name] ?? field.default;
@@ -21,7 +17,42 @@ export function validate(fields: Fields, input: Values): Values {
   return result;
 }
 
-function check(name: string, field: Field, value: Json): Json {
+/**
+ * The values after some of them changed. Those that `present` still has from another version of the
+ * extension are left out, and an empty value goes back to its default.
+ */
+export function amend(fields: Fields, present: Values, change: Values): Values {
+  const kept = Object.entries(present).filter(([name]) => Object.hasOwn(fields, name));
+  const given = Object.entries(change).map(([name, value]) => [name, value === "" ? null : value]);
+  const all = validate(fields, { ...Object.fromEntries(kept), ...Object.fromEntries(given) });
+  return Object.fromEntries(Object.entries(all).filter(([, value]) => value !== null));
+}
+
+/**
+ * Checks single values and nothing about the others. An empty one becomes `null`, which is possible
+ * only if the field can do without a value.
+ */
+export function checkChange(fields: Fields, change: Values): Values {
+  rejectUnknown(fields, change);
+  return Object.fromEntries(
+    Object.entries(change).map(([name, value]) => {
+      const field = fields[name] as Field;
+      if (value !== null && value !== "") return [name, check(name, field, value)];
+      if (field.required && field.default === undefined) throw new Error(`"${name}" is required`);
+      return [name, null];
+    }),
+  );
+}
+
+function rejectUnknown(fields: Fields, input: Values): void {
+  const unknown = Object.keys(input).filter((name) => !Object.hasOwn(fields, name));
+  if (unknown.length === 0) return;
+  const known = Object.keys(fields).join(", ") || "none";
+  throw new Error(`Unknown input: ${unknown.join(", ")}. Accepted: ${known}`);
+}
+
+/** Converts a value to the type of its field, or says what is wrong with it. */
+export function check(name: string, field: Field, value: Json): Json {
   const fail = (expected: string): never => {
     throw new Error(`"${name}" must be ${expected}`);
   };

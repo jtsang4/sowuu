@@ -1,6 +1,7 @@
 <script lang="ts">
+  import type { ExtensionInfo } from "@sowuu/core/extensions/manager";
   import type { Client } from "@sowuu/core/ipc";
-  import type { Values } from "@sowuu/sdk";
+  import type { Fields, Values } from "@sowuu/sdk";
   import {
     Button,
     ConfirmButton,
@@ -14,7 +15,8 @@
     t,
   } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
-  import Credentials from "./Credentials.svelte";
+  import Configure from "./Configure.svelte";
+  import { changed, isIncomplete } from "./configure.ts";
   import DeviceChoice from "./DeviceChoice.svelte";
   import Collectors from "./Collectors.svelte";
 
@@ -27,10 +29,12 @@
   const status = live("status");
   const devices = $derived(status.data?.devices ?? []);
   const here = $derived(devices.find((d) => d.here)?.id ?? "");
-  /** Credentials that this device needs before it can collect. */
-  let signIn = $state.raw<{ extension: string; names: string[] } | null>(null);
+  /** The extension that lacks something before this device can collect. */
+  let configuring = $state.raw<ExtensionInfo | null>(null);
   let adding = $state.raw<Source | null>(null);
   let moving = $state.raw<Subscription | null>(null);
+  /** The subscription whose parameters are open. */
+  let editing = $state.raw<{ item: Subscription; fields: Fields } | null>(null);
   /** IDs of the devices in the open dialog. */
   let chosen = $state.raw<string[]>([]);
 
@@ -43,7 +47,7 @@
       ...(!perDevice && { devices: chosen }),
     });
     adding = null;
-    if (chosen.includes(here)) await askCredentials(extension);
+    if (chosen.includes(here)) await complete(extension);
   });
   const unsubscribe = new Task((id: string) => call("unsubscribe", { id }));
   const run = new Task((id: string) => call("runSubscription", { id }));
@@ -54,23 +58,30 @@
     async ({ id, extension, here: wasHere }: Subscription) => {
       await call("updateSubscription", { id, devices: chosen });
       moving = null;
-      if (!wasHere && chosen.includes(here)) await askCredentials(extension);
+      if (!wasHere && chosen.includes(here)) await complete(extension);
+    },
+    { inForm: true },
+  );
+
+  const edit = new Task(
+    async ({ item, fields }: NonNullable<typeof editing>, after: Values) => {
+      const params = changed(fields, item.params, after);
+      if (Object.keys(params).length > 0) await call("updateSubscription", { id: item.id, params });
+      editing = null;
     },
     { inForm: true },
   );
 
   /** Credentials never leave a device, so this one may have none yet. */
-  async function askCredentials(extension: string) {
-    const names = extensions.data?.find((e) => e.id === extension)?.permissions.secrets ?? [];
-    if (names.length === 0) return;
-    const present = await call("listSecrets", { extension });
-    if (names.some((name) => !present.includes(name))) signIn = { extension, names };
+  async function complete(id: string) {
+    const extension = extensions.data?.find((e) => e.id === id);
+    if (extension && (await isIncomplete(extension))) configuring = extension;
   }
 
   const add = (source: Source) => {
     chosen = [here];
     const mustChoose = devices.length > 1 && !source.perDevice;
-    const isAsked = Object.values(source.params ?? {}).some((field) => field.required);
+    const isAsked = Object.keys(source.params ?? {}).length > 0;
     if (isAsked || mustChoose) adding = source;
     else void subscribe.run(source);
   };
@@ -82,6 +93,9 @@
         !subscriptions.data?.some((x) => x.extension === s.extension && x.source === s.id),
     ) ?? [],
   );
+  /** What can be changed about a subscription, unless its extension is not ready. */
+  const fieldsOf = ({ extension, source }: Subscription): Fields =>
+    sources.data?.find((s) => s.extension === extension && s.id === source)?.params ?? {};
   /** Without those that this device does not know yet, because nobody could see or change them. */
   const idsOf = ({ collectors }: Subscription) =>
     collectors.flatMap(({ id, leaving }) =>
@@ -104,6 +118,11 @@
             {#if item.here && item.enabled && !item.blocked}
               <Button kind="ghost" disabled={item.state.running} onclick={() => run.run(item.id)}>
                 {t("Check now")}
+              </Button>
+            {/if}
+            {#if Object.keys(fieldsOf(item)).length > 0}
+              <Button kind="ghost" onclick={() => (editing = { item, fields: fieldsOf(item) })}>
+                {t("Settings")}
               </Button>
             {/if}
             {#if devices.length > 1 || item.collectors.length === 0}
@@ -149,10 +168,23 @@
   {/if}
 {/if}
 
-{#if signIn}
-  {const { extension, names } = $derived(signIn)}
-  <Dialog title={t("Credentials for this device")} onclose={() => (signIn = null)}>
-    <Credentials {extension} {names} onclose={() => (signIn = null)} />
+{#if configuring}
+  <Configure extension={configuring} onclose={() => (configuring = null)} />
+{/if}
+{#if editing}
+  {const present = $derived(editing)}
+  <Dialog title={nameOf(present.item)} onclose={() => (editing = null)}>
+    <p class="mb-4 text-muted">
+      {t("For all devices that collect it. What is already there stays as it is.")}
+    </p>
+    <FieldsForm
+      fields={present.fields}
+      initial={present.item.params}
+      submit={t("Save")}
+      busy={edit.busy}
+      error={edit.error}
+      onsubmit={(after) => edit.run(present, after)}
+    />
   </Dialog>
 {/if}
 {#if moving}

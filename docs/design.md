@@ -92,7 +92,7 @@ searched. Pairs from earlier versions of Sowuu stay on the disk, and each resour
 
 Remarks about synced content belong in a note that refers to it.
 
-System resources are the list of extensions, the subscriptions, and the reports of the devices. They sync like other resources but
+System resources are the list of extensions, their settings, the subscriptions, and the reports of the devices. They sync like other resources but
 stay out of the context directory. An agent that can edit files must not be able to install code on
 all devices.
 
@@ -259,6 +259,7 @@ result is marked as tentative.
 | Data of each device, such as sessions             | Each device collects its own, unless the user leaves it out. The address contains the device |
 | Derived content                                   | One device computes it, so that the work and its cost occur once                             |
 | Installed extensions and subscriptions            | Sync. Each device downloads the code itself                                                  |
+| Settings of extensions                            | Sync, except those that the extension marks as `perDevice`, such as the path of a program    |
 | Extensions from a local directory                 | Stay on the device                                                                           |
 | Credentials, search index, settings of the device | Stay on the device                                                                           |
 
@@ -391,6 +392,15 @@ should not have to follow the versions of either.
   (`when`), which decides when the app offers it, and can be `exclusive`.
 - **Inputs are plain data**, not a schema library. The same description crosses the process boundary,
   checks input, makes a form, and tells an agent what to enter.
+- **Settings are declared, not drawn.** The manifest describes them as plain data too, so the app, the command
+  line, and a device without a screen offer the same ones, and Sowuu can check them. The form needs only the manifest and never runs the extension. Only what differs from a default is stored, as a system
+  resource of its own: two devices can change different settings at the same time, and an older Sowuu that
+  rewrites the entry of the extension cannot drop them.
+- **A changed setting loads the extension again**, because it may have read the old value long ago. The process
+  before it finishes the actions that run, since one may be sending something. Everything that replaces an
+  extension, such as an update, works the same way.
+- **Other parameters are another source.** When the user changes the parameters of a subscription, each device
+  that collects forgets its position and starts at once. What was pulled before stays.
 - **Processors** write resources from other resources. Sowuu stores which revision each one has seen,
   so a processor catches up after an error, a restart, or its installation. It does not react to its
   own output. When extensions trigger each other in a circle, Sowuu pauses them.

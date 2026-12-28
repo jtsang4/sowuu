@@ -11,17 +11,19 @@ export interface Page {
   id: string;
   title: string;
   mount: Mount<PageProps>;
+  host: UiHost;
 }
 export interface Viewer {
   type: string;
   mount: Mount<ViewerProps>;
+  host: UiHost;
 }
 interface Loaded {
   pages: Page[];
   viewers: Viewer[];
 }
 
-export const host: UiHost = {
+const shared: Omit<UiHost, "settings"> = {
   list: (prefix) => call("list", { prefix, limit: 5000 }),
   read: (uri) => call("read", { uri }),
   async act(target, action, input = {}) {
@@ -40,15 +42,29 @@ export const host: UiHost = {
   },
 };
 
+/** What the pages and viewers of one extension get. */
+const hostFor = (id: string): UiHost => ({
+  ...shared,
+  settings: {
+    async get(name) {
+      const extension = (await call("listExtensions")).find((e) => e.id === id);
+      const { fields = {}, values = {} } = extension?.settings ?? {};
+      if (!Object.hasOwn(fields, name)) throw new Error(`The manifest has no setting "${name}"`);
+      return values[name];
+    },
+  },
+});
+
 async function load(id: string): Promise<Loaded> {
   const code = await call("extensionUi", { id });
   const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
   const loaded: Loaded = { pages: [], viewers: [] };
   try {
     const module = (await import(/* @vite-ignore */ url)) as { default: UiSetup };
+    const host = hostFor(id);
     const context: UiContext = {
-      page: (page) => loaded.pages.push({ ...page, id: `${id}/${page.id}` }),
-      viewer: (viewer) => loaded.viewers.push(viewer),
+      page: (page) => loaded.pages.push({ ...page, id: `${id}/${page.id}`, host }),
+      viewer: (viewer) => loaded.viewers.push({ ...viewer, host }),
     };
     module.default(context);
   } finally {

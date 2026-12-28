@@ -6,7 +6,7 @@ import { isSeq } from "yaml";
 import { canonical, commentsIn, join, sameJson, setField, split } from "./document.ts";
 import type { ConflictCopy, FieldOwner, FileEntry, Revision, Snapshot } from "./model.ts";
 import { matchingFile, sameSnapshot, unknownFields } from "./model.ts";
-import { INDEX, NameSet, spell, spellingOf, typeOf } from "./names.ts";
+import { INDEX, isSystemPath, NameSet, spell, spellingOf, typeOf } from "./names.ts";
 
 export interface MergeIo {
   /** Returns null when the content is no longer available. */
@@ -144,7 +144,13 @@ function mergeContent(
       // One side deleted the file, the other changed it: keep the change.
       files.push((inOurs ?? inTheirs) as FileEntry);
     } else {
-      const merged = inBase ? mergeFile(inBase, inOurs, inTheirs, io) : null;
+      const merged = inBase
+        ? mergeFile(inBase, inOurs, inTheirs, io)
+        : // Two devices made the same settings before they knew each other. Nobody can settle a conflict
+          // there, so each side adds what the other lacks, and what the server has already wins.
+          isSystemPath(ours.path) && path === INDEX
+          ? mergeFile(null, inTheirs, inOurs, io)
+          : null;
       files.push(merged ?? inTheirs);
       if (!merged) {
         lost.push(inOurs);
@@ -221,12 +227,12 @@ function mergeConflictSets(base: ConflictCopy[], ours: ConflictCopy[], theirs: C
 }
 
 function mergeFile(
-  base: FileEntry,
+  base: FileEntry | null,
   ours: FileEntry,
   theirs: FileEntry,
   io: MergeIo,
 ): FileEntry | null {
-  const texts = [base, ours, theirs].map((entry) => readText(entry, io));
+  const texts = [base, ours, theirs].map((entry) => (entry ? readText(entry, io) : ""));
   const [b, o, t] = texts;
   if (b == null || o == null || t == null) return null;
   const merged = ours.path === INDEX ? mergeDocument(b, o, t) : mergeText(b, o, t);

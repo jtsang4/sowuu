@@ -431,6 +431,29 @@ ext
 type Extensions = Awaited<ReturnType<Client["listExtensions"]>>;
 type Subscriptions = Awaited<ReturnType<Client["listSubscriptions"]>>;
 
+function describeSettings(
+  fields: Extensions[number]["settings"]["fields"],
+  values: Extensions[number]["settings"]["values"],
+): string {
+  return Object.entries(fields)
+    .map(([name, { label, options, required, perDevice }]) => {
+      const value = values[name];
+      const about = [
+        label,
+        options && `one of ${options.join(", ")}`,
+        required && value === undefined && "required",
+        perDevice && "only on this device",
+      ].filter(Boolean);
+      const text = Array.isArray(value)
+        ? value.map(String).join(",")
+        : typeof value === "string"
+          ? value
+          : (JSON.stringify(value) ?? "");
+      return `${name}=${text}${about.length > 0 ? `\n    ${about.join(". ")}` : ""}`;
+    })
+    .join("\n");
+}
+
 const describeTrouble = ({ kind, message }: Trouble) => message ?? TROUBLES[kind];
 const describeElsewhere = (elsewhere: Extensions[number]["elsewhere"]) =>
   elsewhere.map((trouble) => `    on ${trouble.device}: ${describeTrouble(trouble)}`);
@@ -529,6 +552,20 @@ ext
       const info = await client.reloadExtension({ id });
       if (info.state === "failed") throw new Error(info.error ?? "It did not start");
       print(info, () => `Running ${info.id} ${info.version}`);
+    }),
+  );
+ext
+  .command("set <id> [values...]")
+  .description("Change settings, for example `ext set chat language=en`. Without values, show them")
+  .action(
+    withClient(async (client, id: string, args: string[]) => {
+      const info =
+        args.length > 0
+          ? await client.configureExtension({ id, values: pairs(args) })
+          : (await client.listExtensions()).find((e) => e.id === id);
+      if (!info) throw new Error(`No extension "${id}"`);
+      const { fields, values } = info.settings;
+      print(values, () => describeSettings(fields, values) || `"${id}" has no settings`);
     }),
   );
 ext
@@ -673,8 +710,8 @@ sub
     }),
   );
 sub
-  .command("set <id>")
-  .description("Change a subscription")
+  .command("set <id> [params...]")
+  .description("Change a subscription. `name=` goes back to the default of a parameter")
   .option("--every <seconds>")
   .option("--pause")
   .option("--resume")
@@ -684,6 +721,7 @@ sub
       async (
         client,
         id: string,
+        params: string[],
         flags: {
           every?: string;
           pause?: boolean;
@@ -693,6 +731,7 @@ sub
       ) => {
         await client.updateSubscription({
           id,
+          ...(params.length > 0 && { params: pairs(params) }),
           ...(flags.every && { interval: Number(flags.every) }),
           ...(flags.pause && { enabled: false }),
           ...(flags.resume && { enabled: true }),

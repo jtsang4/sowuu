@@ -176,6 +176,42 @@ test("credentials survive a reset, and the content does not", async () => {
   expect(check.code).toBe(2);
 });
 
+test("settings can be tried from the command line, and have to be when they are required", async () => {
+  const extension = await create("with-settings");
+  edit(join(extension, "package.json"), (text) => {
+    const json = JSON.parse(text) as { sowuu: object };
+    const settings = {
+      greeting: { type: "string", label: "Greeting", required: true },
+      loud: { type: "boolean", default: false, perDevice: true },
+    };
+    return JSON.stringify({ ...json, sowuu: { ...json.sowuu, settings } });
+  });
+  edit(join(extension, "collector.ts"), (text) =>
+    text.replace(
+      "async changes() {",
+      `async changes() {
+      const greeting = await ctx.settings.get("greeting");
+      ctx.log(\`says \${String(greeting)} \${String(await ctx.settings.get("loud"))}\`);`,
+    ),
+  );
+  const first = await dev(extension, "check");
+  expect(first).toMatchObject({ code: 2, log: expect.stringContaining("says undefined false") });
+  expect(first.out).toContain("sowuu dev ext set with-settings greeting=…");
+  expect(first.out).toContain("The types are correct");
+
+  const id = "with-settings";
+  expect((await dev(extension, "ext", "set", id)).out).toBe(
+    "greeting=\n    Greeting. required\nloud=false\n    only on this device",
+  );
+  const wrong = await dev(extension, "ext", "set", id, "greeting=Hi", "loud=maybe");
+  expect(wrong).toMatchObject({ code: 1, log: expect.stringContaining("must be true or false") });
+  await dev(extension, "ext", "set", id, "greeting=Hi = there", "loud=true");
+  const { out } = await dev(extension, "--json", "ext", "set", id);
+  expect(JSON.parse(out)).toEqual({ greeting: "Hi = there", loud: true });
+  const second = await dev(extension, "check");
+  expect(second).toMatchObject({ code: 0, log: expect.stringContaining("says Hi = there true") });
+});
+
 test("the types for pages fit the examples of the guide, and actions have to be tried", async () => {
   const guide = fs.readFileSync(join(REPOSITORY, "docs/extensions.md"), "utf8");
   for (const [, file, text] of guide.matchAll(/^```\w+ (bookmarks\/\S+)\r?\n([\s\S]*?)^```/gm)) {

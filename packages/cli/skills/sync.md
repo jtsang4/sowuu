@@ -63,10 +63,12 @@ sowuu sub ls                              # which devices collect, and what does
 sowuu sub add <source> --on "Home server" # another device than this one. Repeat --on for several
 sowuu sub set <id> --on laptop            # the one before goes on until this one has succeeded
 sowuu sub set <id> --on here --on server  # for data of each device: only these, and those that join later
+sowuu sub set <id> name=value             # other parameters. The source starts from the beginning
+sowuu ext set <id>                        # the settings of an extension. name=value changes them
 sowuu ext process-on <id> laptop          # which device does the background work of an extension
 ```
 
-Credentials do not sync. Store them on the device that collects, with `sowuu ext secret` there.
+Settings sync, except those marked `only on this device`. Credentials do not sync. Store them on the device that collects, with `sowuu ext secret` there.
 Let the user decide which device collects, because another one can be logged in with another account.
 
 ## Repair

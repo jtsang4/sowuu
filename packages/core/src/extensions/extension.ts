@@ -47,6 +47,9 @@ export class Extension {
   #calls = 0;
   #idle: NodeJS.Timeout | undefined;
   #stopped = false;
+  /** Until every process that it had is gone. */
+  #ended: Promise<unknown> = Promise.resolve();
+  readonly #finished = Promise.withResolvers<void>();
 
   constructor(options: ExtensionOptions) {
     this.#options = options;
@@ -133,6 +136,16 @@ export class Extension {
     }
   }
 
+  /**
+   * Stops it once the calls that run now are done. Its successor gets all others. One of them may be
+   * sending an answer, and nobody could tell whether that happened.
+   */
+  async retire(): Promise<void> {
+    this.#stopped = true;
+    if (this.#calls > 0) await this.#finished.promise;
+    await this.stop();
+  }
+
   async stop(): Promise<void> {
     this.#stopped = true;
     await this.#end();
@@ -154,8 +167,9 @@ export class Extension {
       return await work((this.#running ??= this.#start()));
     } finally {
       const { idle = IDLE } = this.#options;
-      if (--this.#calls === 0 && idle !== null) {
-        this.#idle = setTimeout(() => void this.#end(), idle).unref();
+      if (--this.#calls === 0) {
+        if (this.#stopped) this.#finished.resolve();
+        else if (idle !== null) this.#idle = setTimeout(() => void this.#end(), idle).unref();
       }
     }
   }
@@ -173,7 +187,8 @@ export class Extension {
     clearTimeout(this.#idle);
     const running = this.#running;
     this.#running = undefined;
-    await running?.process.stop();
+    if (running) this.#ended = Promise.all([this.#ended, running.process.stop()]);
+    await this.#ended;
   }
 
   #load(running: Running, part: Part): Promise<unknown> {

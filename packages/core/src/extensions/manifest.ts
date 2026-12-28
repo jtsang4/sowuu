@@ -3,10 +3,36 @@ import { join } from "node:path";
 import type { ExtensionManifest } from "@sowuu/sdk";
 import { z } from "zod";
 import { isResourcePath, slug } from "../names.ts";
+import { check } from "./fields.ts";
 
 const entry = z
   .string()
   .refine((path) => !path.split(/[\\/]/).includes("..") && !/^[\\/]/.test(path));
+
+const setting = z
+  .object({
+    type: z.enum(["string", "text", "number", "boolean", "enum", "list"]),
+    label: z.string().optional(),
+    description: z.string().optional(),
+    required: z.boolean().optional(),
+    default: z.json().optional(),
+    options: z.array(z.string()).optional(),
+    perDevice: z.boolean().optional(),
+  })
+  .transform((field, ctx) => {
+    if (field.type === "enum" && !field.options?.length) {
+      ctx.addIssue({ code: "custom", message: "An enum needs `options`" });
+      return z.NEVER;
+    }
+    if (field.default === undefined) return field;
+    try {
+      // "false" has to become false, as it does when somebody enters it.
+      return { ...field, default: check("default", field, field.default) };
+    } catch (error) {
+      ctx.addIssue({ code: "custom", message: (error as Error).message });
+      return z.NEVER;
+    }
+  });
 
 const manifestSchema = z.object({
   title: z.string().min(1),
@@ -26,6 +52,8 @@ const manifestSchema = z.object({
       files: z.array(z.string()).optional(),
     })
     .optional(),
+  // They are written as `name=value` on the command line.
+  settings: z.record(z.string().regex(/^[a-z][\w-]*$/i, "Not a valid name"), setting).optional(),
 }) satisfies z.ZodType<ExtensionManifest>;
 
 const platforms = z.union([z.string().transform((one) => [one]), z.array(z.string())]).default([]);

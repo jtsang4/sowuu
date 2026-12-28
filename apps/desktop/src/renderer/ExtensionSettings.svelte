@@ -2,8 +2,9 @@
   import type { ExtensionInfo, InstallPlan } from "@sowuu/core/extensions/manager";
   import { Button, ConfirmButton, Dialog, Problem, Row, Rows, Section, Switch, t } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
+  import Configure from "./Configure.svelte";
+  import { isIncomplete } from "./configure.ts";
   import CopyBox from "./CopyBox.svelte";
-  import Credentials from "./Credentials.svelte";
   import DeviceChoice from "./DeviceChoice.svelte";
   import Elsewhere from "./Elsewhere.svelte";
   import InstallQuestion from "./InstallQuestion.svelte";
@@ -12,8 +13,8 @@
 
   const extensions = live("listExtensions");
   let source = $state("");
-  /** The extension whose credentials are being entered. */
-  let signIn = $state.raw<ExtensionInfo | null>(null);
+  /** The extension whose settings are open. */
+  let configuring = $state.raw<ExtensionInfo | null>(null);
   let plan = $state.raw<InstallPlan | null>(null);
 
   const inspect = new Task(
@@ -31,8 +32,7 @@
     plan = null;
     source = "";
     if (installed.error) toast(installed.error, { kind: "error" });
-    const present = await call("listSecrets", { extension: installed.id });
-    if (installed.permissions.secrets?.some((name) => !present.includes(name))) signIn = installed;
+    if (await isIncomplete(installed)) configuring = installed;
   });
   const enable = new Task((id: string, enabled: boolean) =>
     call("enableExtension", { id, enabled }),
@@ -58,6 +58,8 @@
     const device = devices.find((d) => d.id === id)?.name ?? t("another device");
     return t("Works in the background on {device}", { device });
   }
+  const hasSettings = ({ permissions, settings }: ExtensionInfo) =>
+    Boolean(permissions.secrets?.length) || Object.keys(settings.fields).length > 0;
   const cancel = () => {
     if (plan && !install.busy) void call("cancelExtension", { token: plan.token });
     plan = null;
@@ -106,8 +108,8 @@
           {#if item.state !== "disabled"}<Elsewhere items={item.elsewhere} />{/if}
           {#if workOf(item)}<span class="block">{workOf(item)}</span>{/if}
         {/snippet}
-        {#if item.permissions.secrets?.length && item.state === "ready"}
-          <Button kind="ghost" onclick={() => (signIn = item)}>{t("Credentials")}</Button>
+        {#if hasSettings(item)}
+          <Button kind="ghost" onclick={() => (configuring = item)}>{t("Settings")}</Button>
         {/if}
         {#if item.origin === "installed"}
           <Button kind="ghost" disabled={update.busy} onclick={() => update.run(item.id)}>
@@ -168,17 +170,8 @@
   />
 </Section>
 
-{#if signIn}
-  <Dialog
-    title={t("Credentials for {name}", { name: t(signIn.title) })}
-    onclose={() => (signIn = null)}
-  >
-    <Credentials
-      extension={signIn.id}
-      names={signIn.permissions.secrets ?? []}
-      onclose={() => (signIn = null)}
-    />
-  </Dialog>
+{#if configuring}
+  <Configure extension={configuring} onclose={() => (configuring = null)} />
 {/if}
 {#if moving}
   {const { id, title } = $derived(moving)}

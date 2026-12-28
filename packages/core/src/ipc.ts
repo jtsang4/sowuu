@@ -73,6 +73,7 @@ const METHODS = [
   "checkExtension",
   "processOn",
   "extensionUi",
+  "configureExtension",
   "setSecret",
   "listSecrets",
   "sources",

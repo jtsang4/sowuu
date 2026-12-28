@@ -7,7 +7,7 @@
   import Conflict from "./Conflict.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import Editor from "./Editor.svelte";
-  import { extensionUi, host } from "./extensions.svelte.ts";
+  import { extensionUi } from "./extensions.svelte.ts";
   import Files from "./Files.svelte";
   import History from "./History.svelte";
   import Mounted from "./Mounted.svelte";
@@ -153,7 +153,7 @@
       {#if editing}
         <Editor {resource} onclose={leaveEditor} />
       {:else if viewer}
-        <Mounted mount={viewer.mount} props={{ host, resource }} fallback={plain} />
+        <Mounted mount={viewer.mount} props={{ host: viewer.host, resource }} fallback={plain} />
       {:else}
         {@render plain()}
       {/if}

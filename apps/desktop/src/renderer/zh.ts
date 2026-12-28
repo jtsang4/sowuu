@@ -20,7 +20,6 @@ export default {
   "This device cannot do it": "这台设备做不了",
   "This device cannot do it: {reason}": "这台设备做不了：{reason}",
   "Choose at least one device, or pause it": "请至少选择一台设备，或者暂停它",
-  "Credentials for this device": "填写这台设备上的凭据",
   "On {device}: {text}": "{device}：{text}",
   "It stops receiving changes. What it already has stays on its disk. Sources that only it collected stop until you choose another device.":
     "它不再收到更改，已有内容仍留在它的磁盘上。只由它采集的来源会停止，直到你换一台设备。",
@@ -93,7 +92,10 @@ export default {
   Cancel: "取消",
   Close: "关闭",
   Credentials: "登录凭据",
-  "Credentials for {name}": "{name} 的登录凭据",
+  "Settings for {name}": "{name} 的设置",
+  "For all devices that collect it. What is already there stays as it is.":
+    "对所有采集它的设备生效。已有的内容保持不变。",
+  "There is already a subscription with these values": "已有一个相同设置的订阅",
   "They stay on this device and are never synced.": "凭据只保存在本机，不会同步。",
   "Saved. Enter a new one to replace it.": "已保存。输入新内容可替换。",
   "Works in the background on {device}": "后台工作在 {device} 上运行",

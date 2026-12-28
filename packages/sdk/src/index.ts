@@ -15,6 +15,24 @@ export interface Field {
 }
 export type Fields = Record<string, Field>;
 
+/** One setting of an extension. The user changes it in the settings of the app, or with `sowuu ext set`. */
+export interface Setting extends Field {
+  /**
+   * For a value that is right on one device only, such as the path of a program. It stays there. All
+   * other settings sync to the user's devices.
+   */
+  perDevice?: boolean;
+}
+
+/** Reads the extension's own settings. */
+export interface SettingsReader {
+  /**
+   * The value that the user chose, or else the default. `name` has to be in `settings` of the manifest.
+   * After a change, the extension is loaded again.
+   */
+  get(name: string): Promise<Json | undefined>;
+}
+
 export type FileContent = string | Uint8Array;
 
 /** What an extension writes: metadata and text for `index.md`, plus any other files. */
@@ -183,6 +201,11 @@ interface Context {
     read(uri: string): Promise<Resource | null>;
     search(query: string, options?: { limit?: number }): Promise<ResourceSummary[]>;
   };
+  /**
+   * Read them while something runs, such as `changes` or an action, and not to decide what to register.
+   * That is noted once, when the extension is installed.
+   */
+  settings: SettingsReader;
 }
 
 /** For the part that every device runs. */
@@ -254,4 +277,6 @@ export interface ExtensionManifest {
   /** A JSON file per language, such as `{ "zh": "zh.json" }`. Its keys are the English texts. */
   translations?: Record<string, string>;
   permissions?: { network?: string[]; secrets?: string[]; files?: string[] };
+  /** What the user can set for the whole extension. A source has `params` for each subscription. */
+  settings?: Record<string, Setting>;
 }

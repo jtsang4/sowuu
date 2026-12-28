@@ -1,4 +1,4 @@
-import type { Resource, ResourceSummary, Values } from "./index.ts";
+import type { Resource, ResourceSummary, SettingsReader, Values } from "./index.ts";
 
 /** Host services available to extension UI. All of them go through the local core. */
 export interface UiHost {
@@ -11,6 +11,8 @@ export interface UiHost {
   remove(uri: string): Promise<void>;
   open(uri: string): void;
   toast(text: string, kind?: "info" | "error"): void;
+  /** The settings of this extension. After a change, the app loads its pages again. */
+  settings: SettingsReader;
   /** Runs the callback when resources below a prefix change. Returns an unsubscribe function. */
   onChange(prefix: string, callback: () => void): () => void;
 }

@@ -132,6 +132,7 @@ async function load({ part, bundle, device }: PartInit): Promise<void> {
       search: (query: string, options: { limit?: number } = {}) =>
         host("search", { query, ...options }),
     },
+    settings: { get: (name: string) => host("setting", name) },
   };
   const module = (await import(pathToFileURL(bundle).href)) as { default?: unknown };
   if (typeof module.default !== "function") {

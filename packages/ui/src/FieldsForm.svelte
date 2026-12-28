@@ -1,6 +1,6 @@
 <!-- A form for inputs that an extension describes. -->
 <script lang="ts">
-  import type { Field, Fields, Json, Values } from "@sowuu/sdk";
+  import type { Fields, Json, Setting, Values } from "@sowuu/sdk";
   import { untrack } from "svelte";
   import type { Snippet } from "svelte";
   import Button from "./Button.svelte";
@@ -10,7 +10,8 @@
   import Switch from "./Switch.svelte";
 
   interface Props {
-    fields: Fields;
+    /** Inputs of an action, parameters of a source, or settings of an extension. */
+    fields: Fields | Record<string, Setting>;
     /** Present values when something is edited. Clearing one of them removes it. */
     initial?: Values;
     submit: string;
@@ -25,7 +26,9 @@
 
   const values: Values = $state(
     untrack(() => {
-      const defaults = Object.entries(fields).map(([name, f]) => [name, f.default ?? ""]);
+      // A switch always shows an answer, so a required one starts with what it shows.
+      const start = (f: Setting) => f.default ?? (f.type === "boolean" && f.required ? false : "");
+      const defaults = Object.entries(fields).map(([name, f]) => [name, start(f)]);
       return { ...Object.fromEntries(defaults), ...initial };
     }),
   );
@@ -35,12 +38,18 @@
       : typeof value === "object" || value === undefined
         ? ""
         : String(value);
-  const labelOf = (name: string, field: Field) => t(field.label ?? name);
+  const isEmpty = (value: Json | undefined) =>
+    value === undefined || value === null || value === "";
+  const hintOf = ({ description, perDevice }: Setting) =>
+    [description && t(description), perDevice && t("Only on this device")]
+      .filter(Boolean)
+      .join(" · ");
+  const labelOf = (name: string, field: Setting) => t(field.label ?? name);
 
   function send(event: SubmitEvent) {
     event.preventDefault();
     const known = Object.entries($state.snapshot(values)).filter(
-      ([name, value]) => name in fields && (value !== "" || initial[name]),
+      ([name, value]) => name in fields && (value !== "" || !isEmpty(initial[name])),
     );
     onsubmit(Object.fromEntries(known.map(([name, v]) => [name, v === "" ? null : v])));
   }
@@ -49,7 +58,7 @@
 <form class="space-y-4" onsubmit={send}>
   {#each Object.entries(fields) as [name, field], index (name)}
     {const label = $derived(labelOf(name, field))}
-    {const hint = $derived(field.description && t(field.description))}
+    {const hint = $derived(hintOf(field))}
     {#if field.type === "boolean"}
       <div class="flex items-start justify-between gap-4">
         <div>

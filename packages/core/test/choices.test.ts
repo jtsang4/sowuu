@@ -1,0 +1,419 @@
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { expect, onTestFinished, test } from "vite-plus/test";
+import type { ExtensionManifest } from "@sowuu/sdk";
+import { createConfig } from "../src/config.ts";
+import { Core } from "../src/core.ts";
+import { Settings } from "../src/settings.ts";
+import { z } from "zod";
+import { eventually, startCore, startServer, tempDir } from "./helpers.ts";
+import { body, extension, idOf, install, met, publish, twoDevices } from "./mail.ts";
+
+const SETTINGS: ExtensionManifest["settings"] = {
+  language: { type: "enum", options: ["en", "zh"], default: "en" },
+  limit: { type: "number", default: 10 },
+  signature: { type: "string" },
+  program: { type: "string", default: "mail", perDevice: true },
+};
+/** Every part says which settings it sees. */
+const SEES = `
+  const seen = async () => JSON.stringify({
+    language: await ctx.settings.get("language"), limit: await ctx.settings.get("limit"),
+    signature: await ctx.settings.get("signature"), program: await ctx.settings.get("program"),
+  });`;
+const COLLECTOR = `
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => {${SEES}
+  ctx.source({
+    id: "inbox", title: "Inbox", interval: 3600, relation: "own", writes: "mail",
+    async changes() { return { items: [{ id: ctx.device.slug, version: await seen() }] }; },
+    async fetch({ version }) { return { title: "Mail", body: version }; },
+  });
+});`;
+const TYPES = `
+import { defineTypes } from "@sowuu/sdk";
+export default defineTypes((ctx) => {${SEES}
+  ctx.type({ id: "note-to-self", title: "Note", create: {
+    input: {}, async run() { return { title: "Note", body: await seen() }; },
+  } });
+});`;
+const shape = {
+  collector: COLLECTOR,
+  types: TYPES,
+  owns: ["mail", "note-to-self"],
+  settings: SETTINGS,
+};
+
+const values = (core: Core) => extension(core)?.settings.values;
+const configure = (core: Core, change: Record<string, string | number | null>) =>
+  core.configureExtension({ id: "mail", values: change });
+/** What the part that runs on every device sees. */
+async function seenByTypes(core: Core): Promise<unknown> {
+  const { uri } = await core.act({ target: "note-to-self", action: "create", input: {} });
+  return JSON.parse(core.read({ uri })!.body);
+}
+async function seenBySource(core: Core): Promise<unknown> {
+  const [subscription] = core.listSubscriptions();
+  await core.runSubscription({ id: subscription!.id });
+  return JSON.parse(body(core, `mail/${core.store.device.slug}`)!);
+}
+
+test("all parts of an extension see what the user has set, and defaults otherwise", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, shape));
+  await core.subscribe({ extension: "mail", source: "inbox" });
+  const defaults = { language: "en", limit: 10, program: "mail" };
+  expect(values(core)).toEqual(defaults);
+  expect(await seenBySource(core)).toEqual(defaults);
+  expect(await seenByTypes(core)).toEqual(defaults);
+
+  const info = await configure(core, {
+    language: "zh",
+    limit: "25",
+    signature: "W",
+    program: "/m",
+  });
+  const chosen = { language: "zh", limit: 25, signature: "W", program: "/m" };
+  expect(info).toMatchObject({ state: "ready", settings: { values: chosen } });
+  expect(await seenBySource(core)).toEqual(chosen);
+  expect(await seenByTypes(core)).toEqual(chosen);
+
+  // One wrong value, and nothing of the change applies.
+  await expect(configure(core, { limit: 5, language: "fr" })).rejects.toThrow('"language" must be');
+  await expect(configure(core, { color: "red" })).rejects.toThrow("Unknown input: color");
+  await expect(core.configureExtension({ id: "none", values: {} })).rejects.toThrow("No extension");
+  expect(values(core)).toEqual(chosen);
+
+  await configure(core, { language: "", signature: null, program: "" });
+  expect(values(core)).toEqual({ ...defaults, limit: 25 });
+
+  // They are no content, and survive a restart.
+  expect(core.list({ prefix: "" }).filter((r) => r.uri.includes("system"))).toEqual([]);
+  await core.extensions.restart();
+  expect(values(core)).toEqual({ ...defaults, limit: 25 });
+  expect(await seenByTypes(core)).toEqual({ ...defaults, limit: 25 });
+});
+
+test("settings follow the user to other devices, except those of a single device", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await install(laptop, publish(dir, shape));
+  await configure(laptop, { language: "zh", program: "/laptop" });
+  await connect();
+  await met(laptop, server);
+  await eventually(() => {
+    expect(extension(server)?.state).toBe("ready");
+    expect(values(server)).toEqual({ language: "zh", limit: 10, program: "mail" });
+  });
+  // The process there has read them already, and gets the next change all the same.
+  expect(await seenByTypes(server)).toMatchObject({ language: "zh", program: "mail" });
+  await configure(server, { program: "/server" });
+  await configure(laptop, { language: "en", signature: "W" });
+  const expected = { language: "en", limit: 10, signature: "W", program: "/server" };
+  await eventually(() => expect(values(server)).toEqual(expected));
+  // Right away, while the extension is being loaded again because of the change.
+  expect(await seenByTypes(server)).toEqual(expected);
+  expect(values(laptop)).toMatchObject({ program: "/laptop" });
+});
+
+test("two devices that change different settings at the same time keep both", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await install(laptop, publish(dir, shape));
+  await connect();
+  await eventually(() => expect(extension(server)?.state).toBe("ready"));
+  // Neither knows of the other's change when it stores its own.
+  await Promise.all([configure(laptop, { language: "zh" }), configure(server, { limit: 99 })]);
+  await eventually(() => {
+    const both = { language: "zh", limit: 99, program: "mail" };
+    expect(values(laptop)).toEqual(both);
+    expect(values(server)).toEqual(both);
+  });
+  // Now with a common past, and one of them goes back to the default.
+  await Promise.all([configure(laptop, { limit: "" }), configure(server, { signature: "W" })]);
+  await eventually(() => {
+    const both = { language: "zh", limit: 10, signature: "W", program: "mail" };
+    expect(values(laptop)).toEqual(both);
+    expect(values(server)).toEqual(both);
+  });
+  for (const core of [laptop, server]) expect(core.status().conflicts).toEqual([]);
+});
+
+test("another version of an extension neither trips over old settings nor drops new ones", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const source = publish(dir, shape);
+  await install(core, source);
+  await configure(core, { language: "zh", limit: 25 });
+  // As if a device with a newer version had set something.
+  const rows = new Settings(core.store, "extension-settings", z.record(z.string(), z.json()));
+  rows.set("mail", { ...rows.get("mail"), later: "kept" });
+
+  const settings = {
+    ...SETTINGS,
+    language: { type: "enum", options: ["en", "de"], default: "de" },
+  };
+  publish(dir, { ...shape, settings: settings as ExtensionManifest["settings"] });
+  await install(core, source);
+  expect(values(core)).toEqual({ language: "de", limit: 25, program: "mail" });
+  await configure(core, { limit: 30 });
+  expect(values(core)).toMatchObject({ limit: 30 });
+  expect(rows.get("mail")).toEqual({ language: "zh", limit: 30, later: "kept" });
+});
+
+test("mistakes in the settings of a manifest are found before the installation", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const inspect = (settings: object) =>
+    core.inspectExtension({
+      source: publish(dir, { ...shape, settings: settings as ExtensionManifest["settings"] }),
+    });
+  await expect(inspect({ a: { type: "colour" } })).rejects.toThrow("sowuu.settings.a.type");
+  await expect(inspect({ a: { type: "enum" } })).rejects.toThrow("An enum needs `options`");
+  await expect(inspect({ a: { type: "number", default: "x" } })).rejects.toThrow(
+    "must be a number",
+  );
+  await expect(inspect({ "a=b": { type: "string" } })).rejects.toThrow("sowuu.settings");
+  // Written as text, as on the command line.
+  await install(
+    core,
+    publish(dir, {
+      ...shape,
+      settings: { a: { type: "boolean", default: "false" }, b: { type: "list", default: "x, y" } },
+    }),
+  );
+  expect(values(core)).toEqual({ a: false, b: ["x", "y"] });
+  // Code that asks for a setting which the manifest does not have.
+  await install(core, publish(dir, { ...shape, settings: {} }));
+  await expect(seenByTypes(core)).rejects.toThrow('The manifest has no setting "language"');
+});
+
+test("an action that runs while a setting changes is finished, and only once", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const collector = `
+import { defineCollector } from "@sowuu/sdk";
+import { appendFileSync, existsSync } from "node:fs";
+export default defineCollector((ctx) => ctx.action("mail", "send", { title: "Send", async run() {
+  appendFileSync(DIR + "/outbox", "begin ");
+  while (!existsSync(DIR + "/go")) await new Promise((r) => setTimeout(r, 20));
+  appendFileSync(DIR + "/outbox", "end ");
+  return { message: String(await ctx.settings.get("language")) };
+} }));`;
+  const types = `
+import { defineTypes } from "@sowuu/sdk";
+export default defineTypes((ctx) => ctx.type({ id: "mail", title: "Mail", create: {
+  input: {}, run: () => ({ title: "Mail", body: "" }),
+} }));`;
+  await install(core, publish(dir, { ...shape, collector, types, owns: ["mail"] }));
+  const { uri } = await core.act({ target: "mail", action: "create" });
+  const outbox = () => fs.readFileSync(join(dir, "outbox"), "utf8");
+  const sending = core.act({ target: uri, action: "send" });
+  await eventually(() => expect(outbox()).toBe("begin "));
+  expect(await configure(core, { language: "zh" })).toMatchObject({ state: "ready" });
+  // The new one works already.
+  await core.act({ target: "mail", action: "create" });
+  fs.writeFileSync(join(dir, "go"), "");
+  expect(await sending).toMatchObject({ message: "zh" });
+  expect(outbox()).toBe("begin end ");
+});
+
+test("a setting can change while another one that is required has no value here", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "server");
+  const settings: ExtensionManifest["settings"] = {
+    path: { type: "string", required: true, perDevice: true },
+    language: { type: "string", default: "en" },
+  };
+  await install(core, publish(dir, { ...shape, settings }));
+  await configure(core, { language: "zh" });
+  await configure(core, { path: "/a" });
+  await expect(configure(core, { path: "" })).rejects.toThrow('"path" is required');
+  expect(values(core)).toEqual({ language: "zh", path: "/a" });
+});
+
+test("a processor that is removed while it works writes nothing, and starts over later", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const collector = `
+import { defineCollector } from "@sowuu/sdk";
+import { appendFileSync, existsSync } from "node:fs";
+export default defineCollector((ctx) => ctx.processor({ id: "copy", title: "Copy", watches: ["note"],
+  async run({ changed }) {
+    appendFileSync(DIR + "/given", changed.length + " ");
+    while (!existsSync(DIR + "/go")) await new Promise((r) => setTimeout(r, 20));
+    return changed.map((c) => ({ path: "mail/copy", title: "Copy", body: c.title }));
+  } }));`;
+  const source = publish(dir, { ...shape, collector });
+  await install(core, source);
+  core.write({ uri: "sowuu://personal/note/one", files: { "index.md": "# One\n" } });
+  const given = () => fs.readFileSync(join(dir, "given"), "utf8");
+  await eventually(() => expect(given()).toBe("1 "));
+  await core.removeExtension({ id: "mail" });
+  fs.writeFileSync(join(dir, "go"), "");
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(body(core, "mail/copy")).toBeUndefined();
+  await install(core, source);
+  await eventually(() => expect(body(core, "mail/copy")).toBe("One\n"));
+  expect(given()).toBe("1 1 ");
+});
+
+const isAlive = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+test("no process of an extension outlives Sowuu, even a busy one that was just replaced", async () => {
+  const dir = tempDir();
+  const home = join(dir, "laptop");
+  createConfig(home, { root: join(dir, "context"), name: "laptop" });
+  const core = new Core(home);
+  await core.start();
+  const collector = `
+import { defineCollector } from "@sowuu/sdk";
+import { writeFileSync } from "node:fs";
+export default defineCollector((ctx) => ctx.source({
+  id: "inbox", title: "Inbox", interval: 3600, relation: "own", writes: "mail",
+  async changes() {
+    writeFileSync(DIR + "/busy", String(process.pid));
+    // It does not notice that it was cancelled.
+    for (;;);
+  },
+  async fetch() { return null; },
+}));`;
+  await install(core, publish(dir, { ...shape, collector }));
+  await core.subscribe({ extension: "mail", source: "inbox" });
+  const busy = () => Number(fs.readFileSync(join(dir, "busy"), "utf8"));
+  await eventually(() => expect(busy()).toBeGreaterThan(0));
+  const first = busy();
+  onTestFinished(() => {
+    for (const pid of [first, busy()]) if (isAlive(pid)) process.kill(pid, "SIGKILL");
+  });
+  expect(isAlive(first)).toBe(true);
+  await configure(core, { limit: 5 });
+  await core.stop();
+  expect([isAlive(first), isAlive(busy())]).toEqual([false, false]);
+});
+
+/** Pages through the items of a file and remembers where it stopped. */
+const PAGED = `
+import { defineCollector } from "@sowuu/sdk";
+import { appendFileSync, readFileSync } from "node:fs";
+export default defineCollector((ctx) => {
+  const source = (id, writes, perDevice) => ctx.source({
+    id, title: id, interval: 3600, relation: "own", writes, perDevice,
+    params: { folder: { type: "string", required: true }, short: { type: "boolean", default: false } },
+    async changes({ params, cursor }) {
+      const items = readFileSync(DIR + "/" + params.folder, "utf8").trim().split("\\n");
+      appendFileSync(DIR + "/asked", ctx.device.slug + " " + params.folder + " " + (cursor ?? 0) + "\\n");
+      const own = perDevice ? ctx.device.slug + "/" : "";
+      return { items: items.slice(cursor ?? 0).map((i) => ({ id: own + i, version: "1" })), cursor: items.length };
+    },
+    async fetch({ id, params }) { return { title: id, body: params.short ? "short" : "long" }; },
+  });
+  source("inbox", "mail", false);
+  source("sent", "sent", true);
+});`;
+const names = (core: Core, prefix: string) =>
+  core
+    .list({ prefix })
+    .map((r) => r.uri.split("/").at(-1))
+    .toSorted((a, b) => (a! < b! ? -1 : 1));
+
+test("a subscription with other parameters starts from the beginning, on whichever device", async () => {
+  const dir = tempDir();
+  fs.writeFileSync(join(dir, "work"), "a\nb\nc\n");
+  fs.writeFileSync(join(dir, "home"), "x\ny\n");
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await install(laptop, publish(dir, { collector: PAGED }));
+  await connect();
+  await met(laptop, server);
+  await eventually(() => expect(extension(server)?.state).toBe("ready"));
+  const { id } = await laptop.subscribe({
+    extension: "mail",
+    source: "inbox",
+    params: { folder: "work" },
+    devices: [idOf(server)],
+  });
+  await eventually(() => expect(names(laptop, "mail")).toEqual(["a", "b", "c"]));
+
+  // The cursor is 3 there, beyond everything that the other folder has.
+  const { id: other } = await laptop.subscribe({
+    extension: "mail",
+    source: "inbox",
+    params: { folder: "elsewhere" },
+    devices: [idOf(server)],
+  });
+  const update = (params: Record<string, string | null>) => () =>
+    laptop.updateSubscription({ id, params });
+  expect(update({ folder: "" })).toThrow('"folder" is required');
+  expect(update({ size: "1" })).toThrow("Unknown input: size");
+  expect(update({ folder: "elsewhere" })).toThrow("already a subscription");
+  laptop.unsubscribe({ id: other });
+  update({ folder: "home", short: "true" })();
+  // Without waiting for the next check, which is an hour away.
+  await eventually(() => {
+    expect(names(laptop, "mail")).toEqual(["a", "b", "c", "x", "y"]);
+    expect(body(laptop, "mail/x")).toBe("short\n");
+  });
+
+  // The same values again change nothing, and ask nobody.
+  const asked = () => fs.readFileSync(join(dir, "asked"), "utf8");
+  const before = asked();
+  update({ folder: "home" })();
+  update({ short: "true" })();
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  expect(asked()).toBe(before);
+  expect(laptop.listSubscriptions()).toHaveLength(1);
+});
+
+test("a cursor from before Sowuu noted the parameters is not used for others", async () => {
+  const dir = tempDir();
+  fs.writeFileSync(join(dir, "work"), "a\nb\nc\n");
+  fs.writeFileSync(join(dir, "home"), "x\ny\n");
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: PAGED }));
+  const params = { folder: "work" };
+  const { id } = await core.subscribe({ extension: "mail", source: "inbox", params });
+  await eventually(() => expect(names(core, "mail")).toEqual(["a", "b", "c"]));
+  core.updateSubscription({ id, enabled: false });
+  core.store.db.setKv(`params:${id}`, undefined);
+  core.updateSubscription({ id, params: { folder: "home" } });
+  core.updateSubscription({ id, enabled: true });
+  await core.runSubscription({ id });
+  expect(names(core, "mail")).toEqual(["a", "b", "c", "x", "y"]);
+});
+
+test("changing what every device collects changes both entries that count as one", async () => {
+  const dir = tempDir();
+  fs.writeFileSync(join(dir, "work"), "a\n");
+  fs.writeFileSync(join(dir, "home"), "x\n");
+  const [laptop, server] = await Promise.all([startCore(dir, "laptop"), startCore(dir, "server")]);
+  const source = publish(dir, { collector: PAGED });
+  const sent = { extension: "mail", source: "sent", params: { folder: "work" } };
+  // Each subscribes before they know each other.
+  for (const core of [laptop, server]) {
+    await install(core, source);
+    await core.subscribe(sent);
+  }
+  await laptop.connect(await startServer(dir, "sync"));
+  await server.join({ invite: await laptop.invite() });
+  await met(laptop, server);
+  const all = (core: Core) =>
+    core.store.list("personal/system/subscription", { system: true }).length;
+  await eventually(() => {
+    expect([all(laptop), all(server)]).toEqual([2, 2]);
+    expect(laptop.listSubscriptions()).toHaveLength(1);
+  });
+  const [shown] = laptop.listSubscriptions();
+  laptop.updateSubscription({ id: shown!.id, params: { folder: "home" } });
+  await eventually(() => {
+    for (const core of [laptop, server]) {
+      expect(core.listSubscriptions().map((s) => s.params.folder)).toEqual(["home"]);
+      expect(names(core, "sent")).toEqual(["a", "a", "x", "x"]);
+    }
+  });
+});

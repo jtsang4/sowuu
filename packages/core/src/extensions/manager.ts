@@ -1,13 +1,15 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionManifest } from "@sowuu/sdk";
+import type { ExtensionManifest, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
 import { TROUBLES } from "../messages.ts";
 import { isWithin, randomId } from "../names.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
+import { Choices } from "./choices.ts";
+import type { SettingFields } from "./choices.ts";
 import { Extension } from "./extension.ts";
 import { Installer } from "./installer.ts";
 import type { Lock, Staged } from "./installer.ts";
@@ -69,6 +71,8 @@ export interface ExtensionInfo {
   error: string | null;
   owns: string[];
   permissions: NonNullable<ExtensionManifest["permissions"]>;
+  /** What the user can set, and the values that apply on this device. */
+  settings: { fields: SettingFields; values: Values };
   hasUi: boolean;
   translations: Record<string, Record<string, string>>;
   /**
@@ -134,7 +138,8 @@ export type NotReady = "starting" | "off" | "failed" | "missing";
 export interface ManagerOptions {
   store: Store;
   dir: string;
-  host: (extension: string) => HostApi;
+  /** Settings come from the manager itself. */
+  host: (extension: string) => Omit<HostApi, "setting">;
   onChange: () => void;
   builtinDir?: string;
   env?: () => NodeJS.ProcessEnv;
@@ -145,7 +150,10 @@ export class ExtensionManager {
   readonly #options: ManagerOptions;
   readonly #installer: Installer;
   readonly #settings: Settings<Row>;
+  readonly #choices: Choices;
   readonly #entries = new Map<string, Entry>();
+  /** Those that were replaced or removed while something still ran. */
+  readonly #retiring = new Set<Extension>();
   readonly #plans = new Map<
     string,
     { spec: Spec; staged: Staged | null; package: ExtensionPackage }
@@ -158,6 +166,7 @@ export class ExtensionManager {
     this.#options = options;
     this.#installer = new Installer(options.dir, options.env?.());
     this.#settings = new Settings(options.store, "extension", rowSchema);
+    this.#choices = new Choices(options.store);
     // Left behind by a crash.
     fs.rmSync(this.#buildDir, { recursive: true, force: true });
   }
@@ -181,6 +190,10 @@ export class ExtensionManager {
         error: state === "failed" ? this.#errorOf(entry) : null,
         owns: manifest?.owns ?? [],
         permissions: manifest?.permissions ?? {},
+        settings: {
+          fields: manifest?.settings ?? {},
+          values: this.#choices.values(wanted.id, manifest?.settings ?? {}),
+        },
         hasUi: state === "ready" && manifest?.ui !== undefined,
         translations: entry.translations ?? {},
         processorsOn: extension?.contributions.processors.length ? wanted.processorsOn : null,
@@ -228,7 +241,7 @@ export class ExtensionManager {
   }
 
   ownsSetting(path: string): boolean {
-    return this.#settings.owns(path);
+    return this.#settings.owns(path) || this.#choices.owns(path);
   }
 
   // Installing
@@ -367,6 +380,24 @@ export class ExtensionManager {
     await this.reconcile();
   }
 
+  /** Changes some of its settings. An empty value goes back to the default. */
+  async configure(id: string, change: Values): Promise<ExtensionInfo> {
+    const entry = this.#entries.get(id);
+    if (!entry) throw new Error(`No extension "${id}"`);
+    const { package: found } = entry;
+    if (!found) throw new Error(`The extension "${id}" is not ready: ${this.explain(id)}`);
+    this.#choices.set(id, found.manifest.settings ?? {}, change);
+    await this.reconcile();
+    return this.#info(id);
+  }
+
+  #setting({ id, manifest: { settings = {} } }: ExtensionPackage, name: string): Json | undefined {
+    if (!Object.hasOwn(settings, name)) {
+      throw new Error(`The manifest has no setting "${name}"`);
+    }
+    return this.#choices.values(id, settings)[name];
+  }
+
   #change(id: string, change: Partial<Row>): void {
     const row = this.#settings.get(id) ?? { enabled: true };
     const name = row.installed?.lockfile;
@@ -425,7 +456,11 @@ export class ExtensionManager {
     const wanted = new Map<string, Wanted>();
     const builtinDir = this.#options.builtinDir ?? BUILTIN_DIR;
     const rows = this.#settings.all();
-    const add = (w: Wanted) => wanted.set(w.id, { ...w, key: `${w.key}|${w.enabled}` });
+    const add = (w: Wanted) => {
+      // It may have read its settings long ago, for example to watch something.
+      const choices = JSON.stringify(this.#choices.stored(w.id));
+      wanted.set(w.id, { ...w, key: `${w.key}|${w.enabled}|${choices}` });
+    };
     for (const name of fs.existsSync(builtinDir) ? fs.readdirSync(builtinDir).sort() : []) {
       const dir = join(builtinDir, name);
       if (!fs.existsSync(join(dir, "package.json"))) continue;
@@ -503,7 +538,10 @@ export class ExtensionManager {
     for (const [id, entry] of this.#entries) {
       if (wanted.get(id)?.key === entry.wanted.key) continue;
       this.#entries.delete(id);
-      await entry.extension?.stop();
+      const { extension } = entry;
+      if (!extension) continue;
+      this.#retiring.add(extension);
+      void extension.retire().finally(() => this.#retiring.delete(extension));
     }
     const loading: Promise<void>[] = [];
     for (const [id, want] of wanted) {
@@ -554,7 +592,7 @@ export class ExtensionManager {
       dir,
       buildDir: this.#buildDir,
       device: store.device,
-      host: host(found.id),
+      host: { ...host(found.id), setting: (name) => this.#setting(found, name) },
     });
   }
 
@@ -593,7 +631,10 @@ export class ExtensionManager {
     for (const token of this.#plans.keys()) this.cancel(token);
     await this.#work;
     await Promise.all(
-      [...this.#entries.values()].flatMap(({ extension }) => (extension ? [extension.stop()] : [])),
+      [
+        ...this.#retiring,
+        ...[...this.#entries.values()].flatMap(({ extension }) => extension ?? []),
+      ].map((extension) => extension.stop()),
     );
   }
 }

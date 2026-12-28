@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
+import type { ExtensionManifest } from "@sowuu/sdk";
 import { expect } from "vite-plus/test";
 import type { Core } from "../src/core.ts";
 import { commitAll, eventually, files, startCore, startServer } from "./helpers.ts";
@@ -49,6 +50,7 @@ export interface Shape {
   os?: string[];
   collector?: string;
   types?: string;
+  settings?: ExtensionManifest["settings"];
 }
 
 /** An extension in a Git repository, which every device can install. */
@@ -59,9 +61,17 @@ export function publish(dir: string, shape: Shape = {}): string {
     os,
     collector = COLLECTOR,
     types = TYPES,
+    settings,
   } = shape;
   const repo = join(dir, "repos", name);
-  const manifest = { title: name, api: 1, collector: "collector.ts", types: "types.ts", owns };
+  const manifest = {
+    title: name,
+    api: 1,
+    collector: "collector.ts",
+    types: "types.ts",
+    owns,
+    settings,
+  };
   files(repo, {
     "package.json": { name, version: "1.0.0", ...(os && { os }), sowuu: manifest },
     "collector.ts": collector.replaceAll("DIR", JSON.stringify(dir)),

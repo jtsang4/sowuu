@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Demo } from "./demo.ts";
 import { writeMail } from "./mail.ts";
 import { writeSessions } from "./sessions.ts";
+import { writeWeather } from "./weather.ts";
 
 const [out = "shots", language = "en", dark] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
@@ -218,6 +219,28 @@ try {
   await page.getByRole("dialog").waitFor();
   await shot("15-install");
   await page.keyboard.press("Escape");
+  await cli("ext", "add", writeWeather(demo.dir, zh).source, "--yes");
+  await cli("sub", "add", "weather/reports", "city=lima");
+  await page
+    .getByRole("button", { name: zh ? "设置" : "Settings", exact: true })
+    .last()
+    .click();
+  await page.getByRole("dialog").waitFor();
+  await shot("16-extension-settings");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await shot("16-extensions");
+  await page.getByRole("tab").nth(1).click();
+  await page
+    .locator("main")
+    .getByRole("button", { name: zh ? "设置" : "Settings", exact: true })
+    .last()
+    .click();
+  await page.getByRole("dialog").waitFor();
+  await shot("16-source-settings");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await shot("16-sources");
   await page.getByRole("tab").nth(3).click();
   await shot("15-devices");
   await sidebar

@@ -134,6 +134,7 @@ The `sowuu` field in `package.json` is the manifest.
 | `owns`         | Path prefixes that the extension writes. Required, and an empty list for a page without data |
 | `translations` | A JSON file for each language, see [Translations](#translations)                             |
 | `permissions`  | What the extension says it uses. See [Permissions](#permissions)                             |
+| `settings`     | What the user can set for the whole extension. See [Settings](#settings)                     |
 
 ### Types for your editor
 
@@ -208,7 +209,10 @@ Sowuu takes care of the schedule, retries, storage, history, and sync. The versi
 that changes with the content: a time of change, an ETag, or a hash.
 
 The user subscribes to a source with `sowuu sub add <extension>/<source>`, or in the settings of the
-app. Each subscription has its own parameters and its own cursor.
+app. Each subscription has its own parameters and its own cursor. The app asks for the parameters when the
+user adds the source, and shows them later under **Settings** in the row of the subscription. On the command line,
+`sowuu sub set <id> name=value` changes them. The source then starts without a cursor, on every device that
+collects. Items whose version is already stored are not fetched again.
 
 ### Pull only what is new
 
@@ -325,7 +329,7 @@ Sowuu writes it into the frontmatter as `relation: followed`. Agents can then te
 
 Secrets are for credentials. They stay on this device, in a file that only this user can read, and
 they never sync. List their names in `permissions.secrets`. The app then asks for them after the
-installation, and later under **Credentials** in the settings. On a device without a screen, this
+installation, and later under **Settings** in the row of the extension. On a device without a screen, this
 command asks for the value and does not show it. A script can pass it through the standard input:
 
 ```sh
@@ -676,6 +680,64 @@ has only lowercase letters, digits, and hyphens: `habit-summary/2026-w52`, not `
 `ctx.resources` can read all content, not only your own. `list` takes a type such as `bookmark`, `read`
 takes an address, and `search` takes words.
 
+## Settings
+
+Settings are values for the whole extension, such as a language or the path of a program. All its parts can
+read them. Describe them in the manifest in the same way as the inputs of an action:
+
+```json
+"settings": {
+  "language": {
+    "type": "enum",
+    "label": "Language of summaries",
+    "options": ["en", "zh"],
+    "default": "en"
+  },
+  "program": {
+    "type": "string",
+    "label": "Path of the program",
+    "description": "Only when it is not in the usual place",
+    "perDevice": true
+  }
+}
+```
+
+The app makes a form from this. The user opens it with **Settings** in the row of the extension. It also has the
+[credentials](#secrets), and it opens by itself after the installation if something required is missing. On a
+device without a screen, this command changes settings. Without values, it shows them:
+
+```sh
+sowuu ext set summaries language=zh
+sowuu ext set summaries language=     # back to the default
+```
+
+Read a setting where you need it. In a page or viewer, `host.settings` does the same:
+
+```ts
+const language = await ctx.settings.get("language");
+```
+
+| Use        | For                                             | Who can read it                      | Syncs                   |
+| ---------- | ----------------------------------------------- | ------------------------------------ | ----------------------- |
+| `params`   | one subscription, such as the address of a feed | the source                           | yes                     |
+| `settings` | the whole extension                             | collector, types, pages, and viewers | yes, unless `perDevice` |
+| `secrets`  | credentials                                     | the collector                        | never                   |
+
+- **`perDevice` is for what is right on one device only**, such as a path. The value stays there, and the other
+  devices have the default until the user sets their own.
+- **Do not decide with a setting which sources, types, processors, or actions to register.** That is
+  noted once, when the extension is installed.
+- **A change loads the extension again.** An action that runs at that moment is finished first. A check of a source or a
+  run of a processor is given up and comes again later. The app also loads its pages again.
+- **A change rewrites nothing that is already there.** If a setting changes the text that `fetch` produces, make it
+  a part of the version. A source with a cursor also puts it into the cursor, and starts from the beginning
+  when the cursor has another value. Then the next check fetches everything again.
+- `get` returns `undefined` for a setting without a value and without a `default`. Even a `required` one can be missing, for
+  example on another device when it is `perDevice`. Throw [`Unavailable`](#when-a-device-cannot-do-it)
+  and name the command that sets it.
+- When an update no longer allows a stored value, the default applies.
+- Settings stay when the user removes the extension, as credentials do.
+
 ## Pages and viewers
 
 A page has its own entry in the sidebar. A viewer replaces the plain text of one type of resource.
@@ -706,6 +768,7 @@ Both receive a `host`, which reaches the content through these methods:
 | `remove(uri)`                | Deletes a resource. The app says so and offers to undo it                           |
 | `onChange(prefix, callback)` | Calls back after changes. Returns a function that stops it                          |
 | `open(uri)`                  | Shows a resource                                                                    |
+| `settings.get(name)`         | One of the [settings](#settings) of the extension                                   |
 | `toast(text, kind)`          | Shows a short message. The kind is `info` or `error`                                |
 
 The app shows the `title` of a page above it, so a page does not repeat it. A page cannot call the collector, and the window blocks requests and images from the network. Pull
@@ -886,7 +949,7 @@ sowuu dev reset                    # empties it. Credentials stay
   credential with `sowuu dev ext secret bookmarks token --remove`.
 
 `sowuu dev check` ends with 0 when all is well, with 1 after an error, and with 2 when something is left to
-try. It runs every source that has a subscription or needs no parameters, and every processor. It
+try, such as settings that are required and have no value. It runs every source that has a subscription or needs no parameters, and every processor. It
 fails if something is wrong, and warns about what usually shows only later:
 
 - versions that change although the content does not, so that each check saves everything again
@@ -997,6 +1060,8 @@ means to start again when the cursor has an old form.
 - Until version 0.3 of Sowuu, the collector and the types were one file, `backend`. To convert such an extension,
   move `ctx.type` into a file for `types`, and the rest into one for `collector`. An action that needs the device
   becomes `ctx.action` in the collector.
+- `ctx.settings` and `host.settings` do not exist in Sowuu 0.6 and earlier. There, an extension that reads them fails
+  when it does so.
 - Sowuu is in early development. Until its first release, version 1 can still change.
 - Collectors and types run on Node.js 24 or newer. Pages run in the Chromium of the app.
 - Prefixes in `owns` and the form of IDs are your contract with the user. When you change them, old
