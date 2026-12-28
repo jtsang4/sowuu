@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS unflushed (hash TEXT PRIMARY KEY) STRICT, WITHOUT ROW
 -- That is one entry, or two while a file is being replaced. The entry null stands for no file.
 CREATE TABLE IF NOT EXISTS shown (path TEXT NOT NULL, file TEXT NOT NULL, entries TEXT NOT NULL, PRIMARY KEY (path, file)) STRICT, WITHOUT ROWID;
 DROP TABLE IF EXISTS problems;
+-- FTS5 cannot look up a path. It keeps its rows in this ordinary table, which can have an index.
+CREATE INDEX IF NOT EXISTS search_path ON search_content(c0);
 `;
 
 /** `gone`: the item no longer exists at its source. Programs without the column still work with it. */

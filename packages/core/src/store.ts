@@ -1661,7 +1661,11 @@ export class Store {
         Number(revision.origin?.goneUpstream ?? false),
         contentTime(doc.meta) ?? revision.time,
       );
-      this.db.run("DELETE FROM search WHERE path = ?", path);
+      // With `WHERE path = ?`, FTS5 would read everything there is, for each resource that changes.
+      this.db.run(
+        "DELETE FROM search WHERE rowid IN (SELECT id FROM search_content WHERE c0 = ?)",
+        path,
+      );
       this.db.run("DELETE FROM links WHERE source = ?", path);
       if (revision.deleted || revision.kind === "system") return;
       this.db.run("INSERT INTO search VALUES (?, ?, ?)", path, title, doc.body);

@@ -453,3 +453,41 @@ test("a store from before Sowuu listed what is gone gets the marks", () => {
   onTestFinished(() => db.sql.close());
   expect(db.all("SELECT gone FROM resources ORDER BY path")).toEqual([{ gone: 1 }, { gone: 0 }]);
 });
+
+test("a store from before the search could look up a path finds only the newest text", async () => {
+  const dir = tempDir();
+  const before = openStore(dir);
+  write(before, "personal/note/a/index.md", "# A\n\nThe first text");
+  write(before, "personal/note/b/index.md", "# B\n\nAnother text");
+  await before.scan();
+  before.db.sql.exec("DROP INDEX search_path");
+  before.db.close();
+
+  const store = openStore(dir);
+  write(store, "personal/note/a/index.md", "# A\n\nThe second text");
+  await store.scan();
+  const found = (query: string) => store.search(query).map(({ title }) => title);
+  expect(found("first text")).toEqual([]);
+  expect(found("second text")).toEqual(["A"]);
+  expect(found("Another text")).toEqual(["B"]);
+  expect(store.db.get("SELECT count(*) AS count FROM search")).toEqual({ count: 2 });
+});
+
+test("the first import does not get slower with each resource", async () => {
+  const store = openStore(tempDir());
+  const plans: string[] = [];
+  const run = store.db.run.bind(store.db);
+  store.db.run = (sql, ...params) => {
+    if (/^DELETE FROM search\b/.test(sql)) {
+      const steps = store.db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...params);
+      plans.push(steps.map(({ detail }) => detail).join("\n"));
+    }
+    return run(sql, ...params);
+  };
+  write(store, "personal/note/a/index.md", "# A");
+  await store.scan();
+  expect(plans.length).toBeGreaterThan(0);
+  // `0:=` looks up one row of the full text table. Without `=`, it reads all of them.
+  for (const plan of plans)
+    expect(plan).toMatch(/search VIRTUAL TABLE INDEX 0:=[^]*INDEX search_path/);
+});
