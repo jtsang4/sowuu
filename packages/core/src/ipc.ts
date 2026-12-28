@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { sha256 } from "./blobs.ts";
 import type { Core } from "./core.ts";
+import { NOT_RUNNING } from "./messages.ts";
 
 /**
  * How the command line, MCP and the desktop app reach the core of this device: HTTP over a Unix
@@ -155,7 +156,7 @@ const GONE = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"]);
 
 export class NotRunningError extends Error {
   constructor() {
-    super("Sowuu is not running");
+    super(NOT_RUNNING);
   }
 }
 

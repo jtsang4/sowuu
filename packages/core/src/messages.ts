@@ -66,6 +66,8 @@ export const TROUBLES = {
   nobody: "No device does this now. The one that did was removed or left",
 } as const;
 
+export const NOT_RUNNING = "Sowuu is not running";
+
 /** In front of the reason. */
 export const CANNOT_ACT = "This device cannot do it: ";
 

@@ -1,4 +1,5 @@
 import { toast } from "./toasts.svelte.ts";
+import { NOT_RUNNING } from "@sowuu/core/messages";
 import type { Mount, PageProps, UiContext, UiHost, UiSetup, ViewerProps } from "@sowuu/sdk/ui";
 import { addTranslations, t } from "@sowuu/ui";
 import { untrack } from "svelte";
@@ -85,8 +86,13 @@ class ExtensionUi {
         const key = `${id}|${build}`;
         if (!loading.has(key)) {
           const job = load(id).catch((error: unknown): Loaded => {
-            console.error(error);
-            toast(`${t(title)}: ${(error as Error).message}`, { kind: "error" });
+            const { message } = error as Error;
+            // The app starts the background process again, and then the window loads everything anew.
+            if (message === NOT_RUNNING) console.warn(`${id}: ${message}`);
+            else {
+              console.error(error);
+              toast(`${t(title)}: ${message}`, { kind: "error" });
+            }
             return { pages: [], viewers: [] };
           });
           loading.set(key, job);

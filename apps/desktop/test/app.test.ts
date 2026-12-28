@@ -319,6 +319,31 @@ test.runIf(process.env.CI && process.env.SOWUU_APP && process.platform !== "linu
   },
 );
 
+test("pages that load while the background process stops come back without an error", async () => {
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: unknown, method: string, params: unknown) => Promise<unknown>;
+    const { _invokeHandlers: handlers } = ipcMain as unknown as {
+      _invokeHandlers: Map<string, Handler>;
+    };
+    const original = handlers.get("call") as Handler;
+    handlers.set("call", async (event, method, params) => {
+      if (method !== "extensionUi") return original(event, method, params);
+      Object.assign(globalThis, { refused: true });
+      return { error: "Sowuu is not running" };
+    });
+    Object.assign(globalThis, { answerAgain: () => handlers.set("call", original) });
+  });
+  await page.reload();
+  const refused = () => app.evaluate(() => (globalThis as { refused?: boolean }).refused);
+  await eventually(async () => expect(await refused()).toBe(true));
+  await sidebar("Everything").waitFor();
+  expect(await page.getByText("Sowuu is not running").count()).toBe(0);
+  expect(await sidebar("Board").count()).toBe(0);
+  await app.evaluate(() => (globalThis as unknown as { answerAgain(): void }).answerAgain());
+  await demo.cli("MacBook", "daemon", "stop");
+  await sidebar("Board").waitFor();
+});
+
 test("shows where a file is that had to be moved aside", async () => {
   await app.evaluate(({ shell }) => {
     shell.showItemInFolder = (path) => void Object.assign(globalThis, { shown: path });
