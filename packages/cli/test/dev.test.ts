@@ -213,7 +213,7 @@ test("the types for pages fit the examples of the guide, and actions have to be 
 });
 
 test("the skill leads to topics that exist, and those only to commands that exist", async () => {
-  const topics = JSON.parse((await run(dir, ["--json", "skill"])).out) as {
+  const topics = JSON.parse((await run(dir, ["--json", "skills"])).out) as {
     name: string;
     description: string;
   }[];
@@ -222,10 +222,10 @@ test("the skill leads to topics that exist, and those only to commands that exis
   const named = Array.from(skill.matchAll(/\| `([a-z-]+)` +\|/g), (m) => m[1]!);
   expect(named).toHaveLength(3);
 
-  const texts = await Promise.all(topics.map((topic) => run(dir, ["skill", topic.name])));
+  const texts = await Promise.all(topics.map((topic) => run(dir, ["skills", topic.name])));
   for (const [i, { out }] of texts.entries()) {
-    expect(out).toMatch(/^\[sowuu:skill\] /);
-    expect(out.endsWith(`[sowuu:skill] end of ${topics[i]!.name}`)).toBe(true);
+    expect(out).toMatch(/^\[sowuu:skills\] /);
+    expect(out.endsWith(`[sowuu:skills] end of ${topics[i]!.name}`)).toBe(true);
   }
   expect(topics.map((topic) => topic.name)).toEqual(expect.arrayContaining(named));
 

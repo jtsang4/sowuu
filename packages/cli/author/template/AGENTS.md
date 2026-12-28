@@ -3,7 +3,7 @@
 Sowuu keeps a person's long-lived context as Markdown files and gives it to their agents. This extension
 adds something to it.
 
-Run `sowuu skill extensions` before you change anything. It says how to plan, try, and finish an extension,
+Run `sowuu skills extensions` before you change anything. It says how to plan, try, and finish an extension,
 and it fits the installed version. The complete guide is in `.sowuu/docs/extensions.md`.
 
 ```sh

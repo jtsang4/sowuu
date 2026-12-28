@@ -411,7 +411,7 @@ holds the user's real context.
   mistakes that otherwise show only after days, and it says what it could not try.
 - **Everything an author needs comes with the program**: guide, types, examples, and a way of working. It
   needs no checkout and always fits the installed version. The skill in `skills/sowuu` therefore only
-  names the command `sowuu skill`, which prints the present instructions.
+  names the command `sowuu skills`, which prints the present instructions.
 - **Answers of an extension are checked** before anything is stored, and the error names the wrong field.
 
 ### Trust

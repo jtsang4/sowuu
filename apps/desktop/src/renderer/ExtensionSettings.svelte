@@ -160,7 +160,7 @@
 >
   <CopyBox
     text={t(
-      "Write a Sowuu extension that … First run `{command} skill extensions` and follow it.",
+      "Write a Sowuu extension that … First run `{command} skills extensions` and follow it.",
       {
         command: window.sowuu.cli,
       },

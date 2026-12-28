@@ -27,7 +27,7 @@ another synced directory.
 
 ## More devices
 
-Devices meet on a server that the user runs. It stores only encrypted data. `sowuu skill server` explains
+Devices meet on a server that the user runs. It stores only encrypted data. `sowuu skills server` explains
 how to run one for good, with HTTPS, S3, and backups. This starts one without Docker, for a trial on this
 computer. It writes the token for `connect` into `<directory>/access-token`:
 
@@ -78,7 +78,7 @@ Let the user decide which device collects, because another one can be logged in 
 | `Updated. Apply it with …`        | `sowuu daemon restart`                                                                        |
 | `PAUSED: … is not available`      | The directory or its disk is missing. Bring it back. Do not run `init` again                  |
 | `PAUSED: … resources disappeared` | Ask the user. `sowuu undelete` brings them back, `sowuu scan --confirm-deletions` confirms it |
-| `Conflict: …`                     | See `sowuu skill context`                                                                     |
+| `Conflict: …`                     | See `sowuu skills context`                                                                    |
 | A source shows an error           | `sowuu sub ls` has the message. `sowuu sub run <id>` tries again                              |
 | `Attention: …`                    | Something of an extension needs the user. The line says on which device, and what to do       |
 | An extension failed               | `sowuu ext ls` has the message                                                                |

@@ -865,7 +865,7 @@ program
 // Running
 
 program
-  .command("skill [topic]")
+  .command("skills [topic]")
   .description("Print instructions for agents that fit this version. Without a topic, list them")
   .action((topic: string | undefined) => {
     const skills = readSkills();
@@ -876,7 +876,7 @@ program
       );
     }
     const skill = skills.find((s) => s.name === topic);
-    if (!skill) throw new Error(`No topic "${topic}". See \`sowuu skill\`.`);
+    if (!skill) throw new Error(`No topic "${topic}". See \`sowuu skills\`.`);
     print(skill, () => describeSkill(skill));
   });
 

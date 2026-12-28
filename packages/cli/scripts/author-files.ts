@@ -27,7 +27,7 @@ for (const name of ["extensions.md", "design-system.md"]) {
 }
 fs.copyFileSync(join(ui, "src/styles.css"), join(target, "types/ui/styles.css"));
 
-/** Topics of `sowuu skill`: how to work, and the documentation for those who need more. */
+/** Topics of `sowuu skills`: how to work, and the documentation for those who need more. */
 const skills = join(target, "../skills");
 fs.rmSync(skills, { recursive: true, force: true });
 fs.cpSync(join(import.meta.dirname, "../skills"), skills, { recursive: true });

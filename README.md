@@ -116,7 +116,7 @@ npx skills add jtsang4/sowuu
 bunx skills add jtsang4/sowuu
 ```
 
-It is short and hardly ever changes. The instructions themselves come from `sowuu skill`, so they always
+It is short and hardly ever changes. The instructions themselves come from `sowuu skills`, so they always
 fit the installed version.
 
 ## Extensions

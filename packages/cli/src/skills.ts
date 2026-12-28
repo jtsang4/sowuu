@@ -30,8 +30,8 @@ export function readSkills(): Skill[] {
 /** The first and the last line let an agent notice when its tool has cut off the rest. */
 export function describeSkill({ name, file, text }: Skill): string {
   return [
-    `[sowuu:skill] ${name}, for Sowuu ${VERSION} on ${process.platform}. Also in ${file}`,
+    `[sowuu:skills] ${name}, for Sowuu ${VERSION} on ${process.platform}. Also in ${file}`,
     text.trimEnd(),
-    `[sowuu:skill] end of ${name}`,
+    `[sowuu:skills] end of ${name}`,
   ].join("\n\n");
 }

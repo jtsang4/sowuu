@@ -1,6 +1,6 @@
 ---
 name: sowuu
-description: Sowuu keeps the user's personal context, such as tasks, projects, notes, and past agent sessions, as Markdown files that sync between their devices. Use when the user mentions Sowuu, ~/sowuu, or a sowuu:// address, asks to remember something or to look up what was done or decided before, wants a task recorded or claimed, wants to set up sync or a server for Sowuu, or wants to write, test, or publish a Sowuu extension. After the conversation is summarized or compacted, run `sowuu skill <topic>` again.
+description: Sowuu keeps the user's personal context, such as tasks, projects, notes, and past agent sessions, as Markdown files that sync between their devices. Use when the user mentions Sowuu, ~/sowuu, or a sowuu:// address, asks to remember something or to look up what was done or decided before, wants a task recorded or claimed, wants to set up sync or a server for Sowuu, or wants to write, test, or publish a Sowuu extension. After the conversation is summarized or compacted, run `sowuu skills <topic>` again.
 ---
 
 # Sowuu
@@ -9,8 +9,8 @@ The instructions are part of the `sowuu` command, so they always fit the install
 only says how to get them.
 
 ```sh
-sowuu skill            # lists the topics
-sowuu skill <topic>    # prints one
+sowuu skills            # lists the topics
+sowuu skills <topic>    # prints one
 ```
 
 | The user wants to                                                      | Topic        |
@@ -19,12 +19,12 @@ sowuu skill <topic>    # prints one
 | bring in content from a service, or add a type, an action, or a page   | `extensions` |
 | set up a device, connect devices, run a server, or repair any of these | `sync`       |
 
-`sowuu skill` lists more topics with details, which these three refer to.
+`sowuu skills` lists more topics with details, which these three refer to.
 
 Print the topic before you do anything else, and follow it. Print it again after an update of Sowuu, and
 after the conversation was summarized or compacted.
 
-The output ends with `[sowuu:skill] end of <topic>`. If that line is missing, the output was cut off. Then
+The output ends with `[sowuu:skills] end of <topic>`. If that line is missing, the output was cut off. Then
 read the file that its first line names.
 
 ## If the command is missing
@@ -32,8 +32,8 @@ read the file that its first line names.
 1. The desktop app contains it. A terminal that was open before the app was installed does not find it yet:
    - macOS: `/Applications/Sowuu.app/Contents/Resources/bin/sowuu`
    - Windows: `%LOCALAPPDATA%\Programs\@sowuudesktop\resources\bin\sowuu.cmd`
-2. Without the app, it runs from npm with Node.js 24.15 or newer: `npx -y sowuu skill`, or
-   `bunx sowuu skill`. Ask the user before you install it permanently with `npm install -g sowuu`,
+2. Without the app, it runs from npm with Node.js 24.15 or newer: `npx -y sowuu skills`, or
+   `bunx sowuu skills`. Ask the user before you install it permanently with `npm install -g sowuu`,
    `pnpm add -g sowuu`, or `bun add -g sowuu`.
-3. If it answers `unknown command 'skill'`, it is older than these instructions. Ask the user to update
+3. If it answers `unknown command 'skills'`, it is older than these instructions. Ask the user to update
    the app or the package.

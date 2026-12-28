@@ -6,7 +6,7 @@ description: Find, save, and change what the user and their agents should rememb
 
 `sowuu status` prints the directory of the context, normally `~/sowuu`. It holds one directory for each
 resource, `<space>/<type>/<id>/index.md`, which has the address `sowuu://<space>/<type>/<id>`. If the
-command says that this device is not set up, see `sowuu skill sync`.
+command says that this device is not set up, see `sowuu skills sync`.
 
 ## Find
 

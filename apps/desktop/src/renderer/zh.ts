@@ -161,8 +161,8 @@ export default {
   "Write your own": "自己写一个",
   "Give this to your coding agent, and say what you want. It tries everything apart from your own context.":
     "把这段话交给你的编程 Agent，并说明你想要什么。它会在单独的空间里试用，不影响你的内容。",
-  "Write a Sowuu extension that … First run `{command} skill extensions` and follow it.":
-    "写一个 Sowuu 扩展，用来……。请先运行 `{command} skill extensions`，并按它的说明做。",
+  "Write a Sowuu extension that … First run `{command} skills extensions` and follow it.":
+    "写一个 Sowuu 扩展，用来……。请先运行 `{command} skills extensions`，并按它的说明做。",
   "From npm, including the private registries in your .npmrc, from Git, or from a directory.":
     "支持 npm（包括 .npmrc 中配置的私有仓库）、Git 仓库和本地目录。",
   "Downloading…": "正在下载…",

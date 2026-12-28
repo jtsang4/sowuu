@@ -8,7 +8,7 @@
   desktop app and extension pages share. Official extensions in `extensions/` must not use anything
   else.
 
-- `packages/cli/skills` has the instructions that `sowuu skill` prints, and `packages/cli/author` the
+- `packages/cli/skills` has the instructions that `sowuu skills` prints, and `packages/cli/author` the
   template of `sowuu ext new`. Change them together with the commands they mention. `skills/sowuu` is
   installed on other people's computers and does not update there, so keep it free of details.
 

@@ -28,7 +28,7 @@ They can add these things:
 | a viewer    | `ui`        | shows one type of resource in the desktop app          | [Pages and viewers](#pages-and-viewers) |
 
 If an agent writes it for you, install the [skill](../README.md#skill-for-agents) and say what you want.
-The agent then gets this guide and a way of working from `sowuu skill extensions`.
+The agent then gets this guide and a way of working from `sowuu skills extensions`.
 
 ## A complete extension
 

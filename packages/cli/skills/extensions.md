@@ -16,7 +16,7 @@ sowuu ext new my-extension && cd my-extension
 ```
 
 Read the complete guide, which fits the installed version: `.sowuu/docs/extensions.md` in that directory, or
-`sowuu skill extension-guide`. `.sowuu/docs/design-system.md` covers pages, and `.sowuu/examples` has two
+`sowuu skills extension-guide`. `.sowuu/docs/design-system.md` covers pages, and `.sowuu/examples` has two
 extensions that come with Sowuu and the one from the guide. If `.sowuu` is missing, `sowuu dev check` writes it. Do not edit files in
 it.
 
