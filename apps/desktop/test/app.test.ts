@@ -122,7 +122,7 @@ test("keeps unsaved text, and merges or asks when somebody else was faster", asy
   });
   await eventually(() => expect(demo.read("MacBook", file)).toMatch(/Saved$/));
   expect(await text.inputValue()).toMatch(/Saved and typed on$/);
-  await eventually(() => button("Save").click({ timeout: 500 }));
+  await button("Save").click();
   await text.waitFor({ state: "detached" });
   expect(demo.read("MacBook", file)).toMatch(/Saved and typed on$/);
 
