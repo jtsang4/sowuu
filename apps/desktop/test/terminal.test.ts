@@ -149,13 +149,19 @@ describe.runIf(process.env.CI && process.env.SOWUU_APP)("the installed app", () 
         app.kill();
         await exited;
       });
-      const command = "command -v sowuu && sowuu --help";
-      const terminal = [process.platform === "darwin" ? "-ilc" : "-ic", command];
+      const script = "command -v sowuu && sowuu --help";
+      const terminal = [process.platform === "darwin" ? "-ilc" : "-ic", script];
       const stdout = await vi.waitFor(async () => (await run(shell, terminal, { env })).stdout, {
         timeout: 60_000,
         interval: 1000,
       });
-      expect(stdout).toContain(join(home, ".sowuu/bin/sowuu"));
+      // Where it is depends on the directories that this computer has in its PATH.
+      const found = stdout.split("\n")[0] as string;
+      const command = join(home, ".sowuu/bin/sowuu");
+      if (found !== command) {
+        onTestFinished(() => fs.rmSync(found));
+        expect(fs.readlinkSync(found)).toBe(command);
+      }
       expect(stdout).toContain("Usage: sowuu");
     },
   );
@@ -181,7 +187,7 @@ describe.runIf(process.env.CI && process.env.SOWUU_APP)("the installed app", () 
       expect(before).toContain("%USERPROFILE%\\sowuu-test");
 
       const installer = release(join(dirname(packaged), ".."), ".exe");
-      const place = join(process.env.LOCALAPPDATA as string, "Programs", "Sowuu");
+      const place = join(process.env.LOCALAPPDATA as string, "Programs", "@sowuudesktop");
       for (const _ of ["install", "update"]) {
         await run(installer, ["/S"]);
         const after = await stored();
