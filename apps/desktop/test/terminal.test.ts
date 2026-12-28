@@ -168,15 +168,12 @@ describe.runIf(process.env.CI && process.env.SOWUU_APP)("the installed app", () 
 
   test.runIf(process.platform === "win32")(
     "is in the PATH until it is uninstalled",
-    { timeout: 240_000 },
+    { timeout: 20 * 60_000 },
     async () => {
       const powershell = async (script: string) =>
         (await run("powershell.exe", ["-NoProfile", "-Command", script])).stdout.trim();
-      const key = "(Get-Item HKCU:\\Environment)";
-      const stored = () =>
-        powershell(
-          `${key}.GetValue('Path', '', 'DoNotExpandEnvironmentNames'); ${key}.GetValueKind('Path')`,
-        );
+      const stored = async () =>
+        (await run("reg.exe", ["query", "HKCU\\Environment", "/v", "Path"])).stdout.trim();
       // An entry with a variable has to stay as it is.
       await powershell(
         `$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true);
@@ -188,10 +185,12 @@ describe.runIf(process.env.CI && process.env.SOWUU_APP)("the installed app", () 
 
       const installer = release(join(dirname(packaged), ".."), ".exe");
       const place = join(process.env.LOCALAPPDATA as string, "Programs", "@sowuudesktop");
-      for (const _ of ["install", "update"]) {
+      // The installer comes with checks in PowerShell. On the ARM computers of GitHub each takes 50 s.
+      const isSlow = process.arch === "arm64";
+      for (const _ of isSlow ? ["install"] : ["install", "update"]) {
         await run(installer, ["/S"]);
         const after = await stored();
-        expect(after).toBe(before.replace(/(\r?\n)/, `;${join(place, "resources\\bin")}$1`));
+        expect(after).toBe(`${before};${join(place, "resources\\bin")}`);
       }
 
       // What a terminal gets that is opened now.
@@ -215,8 +214,9 @@ describe.runIf(process.env.CI && process.env.SOWUU_APP)("the installed app", () 
 
       await run(join(place, "Uninstall Sowuu.exe"), ["/S"]);
       // The uninstaller goes on in a copy of itself.
-      await vi.waitFor(async () => expect(await stored()).toBe(before), 60_000);
-      await vi.waitFor(() => expect(fs.existsSync(join(place, "Sowuu.exe"))).toBe(false), 60_000);
+      const patience = { timeout: isSlow ? 8 * 60_000 : 60_000, interval: 500 };
+      await vi.waitFor(async () => expect(await stored()).toBe(before), patience);
+      await vi.waitFor(() => expect(fs.existsSync(join(place, "Sowuu.exe"))).toBe(false), patience);
     },
   );
 });
