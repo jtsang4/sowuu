@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vite-plus/test";
-import { places, query } from "../src/files.ts";
+import { placesFor, query } from "../src/files.ts";
 import { directory, id, open } from "./helpers.ts";
 
 test("a database is read with its log, and nothing appears beside it", () => {
@@ -25,7 +25,7 @@ test("a database is read with its log, and nothing appears beside it", () => {
 });
 
 test("every file has a place that exists on all systems", () => {
-  const placeOf = places((name) => name);
+  const placeOf = placesFor((name) => name);
   expect(placeOf("a/Plan.md")).toBe("original/a/Plan.md.zst");
   expect(placeOf("a/b.jsonl.zst")).toBe("original/a/b.jsonl.zst");
   const others = ["a/plan.md", "A/c.md", "a/Plan.md.zst/x", `${"d/".repeat(130)}long.md`].map(
@@ -48,6 +48,7 @@ test("a session keeps its project when its worktree is gone", async () => {
   const whole = await read(1);
   expect(whole.meta!.project).toBe("team/shop");
   fs.rmSync(place, { recursive: true });
+  await list();
   expect((await read(1, whole)).meta!.project).toBe("team/shop");
   expect((await read(1)).meta!.project).toBe("/tmp");
 });

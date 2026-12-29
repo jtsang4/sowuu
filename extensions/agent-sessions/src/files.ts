@@ -111,7 +111,7 @@ const LONGEST = 240;
  * Where the originals of one conversation go. Every system can have files at these places: they are short
  * enough, and none differs from another only by case.
  */
-export function places(safeFileName: (name: string) => string): (name: string) => string {
+export function placesFor(safeFileName: (name: string) => string): (name: string) => string {
   const taken = new Map<string, { path: string; isFile: boolean }>();
   return (name) => {
     const parts = name

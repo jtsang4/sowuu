@@ -8,7 +8,7 @@ import { antigravity } from "./antigravity.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
 import { droid } from "./droid.ts";
-import { original, places } from "./files.ts";
+import { original, placesFor } from "./files.ts";
 import type { Piece } from "./files.ts";
 import { grok } from "./grok.ts";
 import { kimi } from "./kimi.ts";
@@ -67,19 +67,27 @@ function versionOf(pieces: Piece[], parts: string[] = []): string {
   return `${FORM}-${hashOf(lines)}`;
 }
 
-function projectIn({ directory, repository }: Session, stored: StoredContent | null) {
-  const { project, directory: before } = stored?.meta ?? {};
-  // A worktree that was deleted does not say any more what it belonged to.
-  const isGone = directory !== null && directory === before && !existsSync(directory);
-  return typeof project === "string" && isGone && !repository
-    ? project
-    : projectOf(directory, repository);
-}
-
 function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
   const { title } = KNOWN[agent];
   const adapter = ADAPTERS[agent];
   let found = new Map<string, { id: string; pieces: Piece[] }>();
+  /** By directory. Many conversations have the same one, and a look at some places on the disk is slow. */
+  const places = new Map<string | null, { isThere: boolean; project: string | null }>();
+  function projectIn({ directory, repository }: Session, stored: StoredContent | null) {
+    if (repository) return projectOf(directory, repository);
+    let place = places.get(directory);
+    if (!place) {
+      place = {
+        isThere: directory !== null && existsSync(directory),
+        project: projectOf(directory),
+      };
+      places.set(directory, place);
+    }
+    const { project, directory: before } = stored?.meta ?? {};
+    // A worktree that was deleted does not say any more what it belonged to.
+    const isKept = typeof project === "string" && directory === before && !place.isThere;
+    return isKept ? project : place.project;
+  }
   return {
     id: agent,
     title,
@@ -92,6 +100,7 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
 
     async changes({ params: { directory } }) {
       const directories = typeof directory === "string" ? [directory] : adapter.directories;
+      places.clear();
       const conversations = await adapter.find(directories);
       // An address can have only some characters.
       found = new Map([...conversations].map(([id, pieces]) => [ctx.safeId(id), { id, pieces }]));
@@ -123,7 +132,7 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
       const files: Record<string, string | Uint8Array> = {};
       for (const run of agents) files[agentFile(run)] = withAgents.text(run);
       if (keepOriginal) {
-        const placeOf = places(ctx.safeFileName);
+        const placeOf = placesFor((name) => ctx.safeFileName(name));
         for (const piece of pieces) {
           const content = await original(piece);
           if (content) files[placeOf(adapter.name(piece, id))] = content;
