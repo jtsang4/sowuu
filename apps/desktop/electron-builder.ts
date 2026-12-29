@@ -61,12 +61,13 @@ export default {
     entitlements: "build/entitlements.mac.plist",
     entitlementsInherit: "build/entitlements.mac.plist",
   },
+  dmg: { writeUpdateInfo: false },
   win: {
     target: "nsis",
     extraResources: [{ from: "build/bin", to: "bin", filter: ["sowuu", "sowuu.cmd", "path.ps1"] }],
   },
   // It adds the command to the PATH of the user. On the other systems the app does that at its start.
-  nsis: { include: "build/installer.nsh" },
+  nsis: { include: "build/installer.nsh", differentialPackage: false },
   linux: {
     target: ["AppImage", "deb"],
     icon: "build/icon.png",
