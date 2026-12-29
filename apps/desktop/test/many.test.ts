@@ -67,55 +67,62 @@ test("the agents of a session are part of it, and open in place", async () => {
   await main.getByText("original/subagents/agent-a2.meta.json.zst").waitFor();
 });
 
-test("a long list is narrowed down, and all of it is chosen, deleted and brought back", async () => {
-  await sidebar("Agent sessions").click();
-  await total(written);
-  const inShop = await listed("agent-session", "--where", `project=${SHOP}`);
-  await openProject("storefront");
-  await total(inShop);
-  await button("Select all").click();
-  await says(`${inShop} selected`);
-  await button("Delete").click();
-  await page.getByText("Nothing here").waitFor();
-  expect(await listed("agent-session")).toBe(written - inShop);
-  await button("Undo").click();
-  await total(inShop);
+// Many steps, each with its own limit. Together they take almost a minute on a slow computer of the CI.
+test(
+  "a long list is narrowed down, and all of it is chosen, deleted and brought back",
+  { timeout: 180_000 },
+  async () => {
+    await sidebar("Agent sessions").click();
+    await total(written);
+    const inShop = await listed("agent-session", "--where", `project=${SHOP}`);
+    await openProject("storefront");
+    await total(inShop);
+    await button("Select all").click();
+    await says(`${inShop} selected`);
+    await button("Delete").click();
+    await page.getByText("Nothing here").waitFor();
+    expect(await listed("agent-session")).toBe(written - inShop);
+    await button("Undo").click();
+    await total(inShop);
 
-  // Only a part of the list is loaded, and everything is chosen.
-  await leaveProject(SHOP);
-  await total(written);
-  await rows().first().click();
-  await list().press("ControlOrMeta+a");
-  await says(`${written} selected`);
-  await list().press("Escape");
-  await total(written);
-  await openProject("storefront");
-  await list().press("ControlOrMeta+a");
-  await says(`${inShop} selected`);
-  await button("Delete").click();
-  await page.getByText("Nothing here").waitFor();
+    // Only a part of the list is loaded, and everything is chosen.
+    await leaveProject(SHOP);
+    await total(written);
+    await rows().first().click();
+    await list().press("ControlOrMeta+a");
+    await says(`${written} selected`);
+    await list().press("Escape");
+    await total(written);
+    await openProject("storefront");
+    await list().press("ControlOrMeta+a");
+    await says(`${inShop} selected`);
+    await button("Delete").click();
+    await page.getByText("Nothing here").waitFor();
 
-  await sidebar("Deleted").click();
-  await total(inShop);
-  await page.getByLabel("Search in Deleted").fill("race");
-  await eventually(async () => {
-    for (const title of await page.locator("div.min-h-14 .font-medium.truncate").allTextContents())
-      expect(title).toContain("race");
-  });
-  const some = await page.getByRole("checkbox").count();
-  expect(some).toBeGreaterThan(1);
-  await page.getByRole("checkbox").first().check();
-  await says("1 selected");
-  await button("Restore").first().click();
-  await total(some - 1);
-  await page.getByLabel("Search in Deleted").fill("");
-  await total(inShop - 1);
-  await button("Select all").click();
-  await says(`${inShop - 1} selected`);
-  await button("Restore").first().click();
-  await page.locator("main").getByText("Nothing here").waitFor();
-  expect(await listed("agent-session")).toBe(written);
-});
+    await sidebar("Deleted").click();
+    await total(inShop);
+    await page.getByLabel("Search in Deleted").fill("race");
+    await eventually(async () => {
+      for (const title of await page
+        .locator("div.min-h-14 .font-medium.truncate")
+        .allTextContents())
+        expect(title).toContain("race");
+    });
+    const some = await page.getByRole("checkbox").count();
+    expect(some).toBeGreaterThan(1);
+    await page.getByRole("checkbox").first().check();
+    await says("1 selected");
+    await button("Restore").first().click();
+    await total(some - 1);
+    await page.getByLabel("Search in Deleted").fill("");
+    await total(inShop - 1);
+    await button("Select all").click();
+    await says(`${inShop - 1} selected`);
+    await button("Restore").first().click();
+    await page.locator("main").getByText("Nothing here").waitFor();
+    expect(await listed("agent-session")).toBe(written);
+  },
+);
 
 test("sessions of a period are shown, searched and chosen", async () => {
   await sidebar("Agent sessions").click();
