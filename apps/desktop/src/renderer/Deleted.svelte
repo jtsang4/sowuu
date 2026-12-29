@@ -17,7 +17,6 @@
   const nameOf = kindNames();
   const restore = new Task(async (uris: string[]) => {
     const { restored, waiting, lost } = await call("undelete", { uris, actor: "desktop" });
-    selection.clear();
     const said = [
       restored === 1 && t("Restored"),
       restored > 1 && t("Restored {n} resources", { n: count(restored) }),
@@ -28,6 +27,9 @@
     ];
     toast(said.filter(Boolean).join(" "));
   });
+  const restoreChosen = new Task(() =>
+    selection.handle(t("Restoring…"), deleted.data?.count ?? 0, restore.run),
+  );
 </script>
 
 <main class="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
@@ -59,7 +61,7 @@
               {selection}
               addresses={() => call("deletedAddresses", { ...(words && { query: words }) })}
             >
-              <Button disabled={restore.busy} onclick={() => restore.run(selection.uris)}>
+              <Button disabled={restoreChosen.busy} onclick={restoreChosen.run}>
                 {t("Restore")}
               </Button>
             </SelectionBar>
@@ -95,7 +97,14 @@
                     <Glyph kind={type} />
                   </span>
                 {/snippet}
-                <Button kind="ghost" disabled={restore.busy} onclick={() => restore.run([uri])}>
+                <Button
+                  kind="ghost"
+                  disabled={restore.busy}
+                  onclick={() => {
+                    if (selection.has(uri)) selection.toggle(uri);
+                    void restore.run([uri]);
+                  }}
+                >
                   {t("Restore")}
                 </Button>
               </Row>

@@ -85,6 +85,9 @@ export default {
   "{n} return when a device that still has them is there.":
     "另有 {n} 项要等到仍有内容的设备或来源可用时才会回来。",
   "The content of {n} is not on this device any more.": "有 {n} 项的内容本机已经没有了。",
+  "Deleting…": "正在删除…",
+  "Restoring…": "正在恢复…",
+  "{n} left": "还剩 {n} 项",
   "{n} selected": "已选 {n} 项",
   "{n} in total": "共 {n} 项",
   "All {n}": "全选 {n} 项",

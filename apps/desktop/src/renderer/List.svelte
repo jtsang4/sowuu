@@ -99,12 +99,12 @@
   }
   const addresses = () => call("addresses", { ...filter, where });
   const chooseAll = new Task(async () => selection.set(await addresses()));
-  const removeChosen = new Task(async () => {
-    const { uris } = selection;
-    await removeAll(uris);
-    if (view.uri && uris.includes(view.uri)) select(null);
-    selection.clear();
-  });
+  const removeChosen = new Task(() =>
+    selection.handle(t("Deleting…"), total.data ?? 0, async (uris) => {
+      if (view.uri && uris.includes(view.uri)) select(null);
+      await removeAll(uris);
+    }),
+  );
 
   function onkeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
@@ -177,9 +177,9 @@
     />
   </label>
   <Filters {filter} {where} onchange={(chosen) => navigation.amend({ ...view, ...chosen })} />
-  {#if total.data}
+  {#if total.data || selection.work}
     <div class="mb-1 shrink-0 pr-3 pl-5">
-      <SelectionBar total={total.data} {selection} {addresses}>
+      <SelectionBar total={total.data ?? 0} {selection} {addresses}>
         <IconButton label={t("Delete")} disabled={removeChosen.busy} onclick={removeChosen.run}>
           <Trash2 size={14} strokeWidth={1.6} />
         </IconButton>
