@@ -97,7 +97,7 @@ test("a source that lists only news brings back a deleted item when the user wan
     ["A", null],
   ]);
   const before = feed.fetched().length;
-  expect(await core.undelete({ uri: uriOf("a") })).toEqual({ restored: 0, waiting: 1, lost: 0 });
+  expect(await core.undelete({ uris: [uriOf("a")] })).toEqual({ restored: 0, waiting: 1, lost: 0 });
   await eventually(() => expect(titles(core)).toEqual(["A2", "C"]));
   expect(core.deleted()).toMatchObject({ items: [{ title: "B" }], waiting: 0 });
   // What is here already is only listed.
@@ -115,7 +115,7 @@ test("a deleted item whose content is still here returns at once and catches up 
   core.remove({ uri: uriOf("a") });
   feed.set(["a", "A2"]);
   await core.runSubscription({ id });
-  expect(await core.undelete({ uri: uriOf("a") })).toEqual({ restored: 1, waiting: 0, lost: 0 });
+  expect(await core.undelete({ uris: [uriOf("a")] })).toEqual({ restored: 1, waiting: 0, lost: 0 });
   expect(titles(core)).toContain("A");
   await eventually(() => expect(titles(core)).toEqual(["A2", "B"]));
 });
@@ -132,14 +132,14 @@ test("an item that its source no longer has stays deleted, and nobody asks for i
   core.store.collectGarbage();
   feed.drop("a");
   feed.set(["b", null]);
-  expect(await core.undelete({ uri: "sowuu://personal/feed" })).toMatchObject({ waiting: 2 });
+  expect(await core.undelete({ uris: ["sowuu://personal/feed"] })).toMatchObject({ waiting: 2 });
   await core.runSubscription({ id });
   const { length } = feed.fetched();
   await core.runSubscription({ id });
   await core.runSubscription({ id });
   expect(feed.fetched()).toHaveLength(length);
   expect(titles(core)).toEqual(["C"]);
-  expect(core.deleted()).toEqual({ items: [], waiting: 2 });
+  expect(core.deleted()).toEqual({ items: [], count: 0, waiting: 2 });
 });
 
 test("what a removed subscription brought in can go too, and a new one brings it back", async () => {
@@ -183,7 +183,7 @@ test("what a removed subscription brought in can go too, and a new one brings it
   expect(server.deleted()).toMatchObject({ items: [{ title: "B" }], waiting: 0 });
 
   // The other device decides, and the one that collects brings it.
-  expect(await laptop.undelete({ uri: uriOf("b") })).toMatchObject({ waiting: 1 });
+  expect(await laptop.undelete({ uris: [uriOf("b")] })).toMatchObject({ waiting: 1 });
   await eventually(() => expect(titles(laptop)).toEqual(["A", "B", "C"]));
 });
 
@@ -257,13 +257,91 @@ test("an item that the user deletes while it is fetched does not come back", asy
   core.store.collectGarbage();
   fs.rmSync(join(dir, "go"));
   feed.set(["slow", "Slowest"], ["other", "Other"]);
-  await core.undelete({ uri: uriOf("slow") });
+  await core.undelete({ uris: [uriOf("slow")] });
   await eventually(() => expect(feed.fetched().filter((x) => x === "slow")).toHaveLength(3));
   core.remove({ uri: uriOf("other") });
   core.store.collectGarbage();
-  await core.undelete({ uri: uriOf("other") });
+  await core.undelete({ uris: [uriOf("other")] });
   fs.writeFileSync(join(dir, "go"), "");
   await eventually(() => expect(titles(core)).toEqual(["Other", "Slowest"]));
+});
+
+test("what somebody writes in the place of a deleted item is theirs", async () => {
+  const dir = tempDir();
+  const feed = service(dir);
+  feed.set(["a", "A"], ["b", "B"], ["c", "C"]);
+  const core = await startCore(dir, "laptop");
+  await install(core, publishFeed(dir));
+  const { id } = await core.subscribe(SOURCE);
+  await eventually(() => expect(titles(core)).toEqual(["A", "B", "C"]));
+  const files = (item: string) => join(core.store.root, "personal/feed", item, "index.md");
+  const original = fs.readFileSync(files("c"), "utf8");
+  for (const item of ["a", "b", "c"]) core.remove({ uri: uriOf(item) });
+  await eventually(() => expect(fs.existsSync(files("c"))).toBe(false));
+
+  core.write({ uri: uriOf("a"), files: { "index.md": "# Mine\n" } });
+  const put = (item: string, text: string) => {
+    fs.mkdirSync(join(files(item), ".."), { recursive: true });
+    fs.writeFileSync(files(item), text);
+  };
+  put("b", "# Mine too\n");
+  put("c", original);
+  await core.scan({});
+  feed.set(["a", "A2"], ["b", "B2"], ["c", "C2"]);
+  await core.runSubscription({ id });
+  // The files of the item itself, put back, are the item again.
+  await eventually(() => expect(titles(core)).toEqual(["C2", "Mine", "Mine too"]));
+  expect(core.collected({ prefix: "feed" }).count).toBe(1);
+  expect(await core.clear({ prefix: "feed" })).toEqual({ count: 1 });
+  expect(titles(core)).toEqual(["Mine", "Mine too"]);
+});
+
+test("what another device was still sending goes too, and what it collects later stays", async () => {
+  const world = new World();
+  const [a, b] = [await world.add("laptop"), await world.add("desktop")];
+  pull(a.store, "personal/feed/early", "Early");
+  pull(a.store, "personal/other/x", "Other");
+  b.store.noteCleared({ prefix: "feed" });
+  await world.settle();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  pull(a.store, "personal/feed/late", "Late");
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(store.list("").map((r) => r.title)).toEqual(expect.arrayContaining(["Late", "Other"]));
+    expect(store.list("")).toHaveLength(2);
+    expect(store.deleted()).toMatchObject({ items: [], waiting: 1 });
+  }
+});
+
+test("what was cleared by mistake returns from the device, without a source", async () => {
+  const dir = tempDir();
+  const feed = service(dir);
+  feed.set(["a", "A"], ["b", "B"]);
+  const core = await startCore(dir, "laptop");
+  await install(core, publishFeed(dir));
+  const { id } = await core.subscribe(SOURCE);
+  await eventually(() => expect(titles(core)).toEqual(["A", "B"]));
+  expect(await core.unsubscribe({ id, clear: true })).toEqual({ cleared: 2 });
+  expect(await core.undelete({ uris: ["feed"] })).toEqual({ restored: 2, waiting: 0, lost: 0 });
+  expect(titles(core)).toEqual(["A", "B"]);
+});
+
+test("a device that still has the content brings back what is wanted on another one", async () => {
+  const { laptop, server, join: connect } = await twoDevices(tempDir());
+  await connect();
+  await met(laptop, server);
+  const notes = ["one", "two"].map((n) => `personal/note/${n}`);
+  for (const uri of notes) laptop.write({ uri, files: { "index.md": `# ${uri}\n` } });
+  await eventually(() => expect(server.list({ prefix: "note" })).toHaveLength(2));
+  await laptop.removeAll({ uris: notes });
+  await eventually(() => expect(server.deleted().count).toBe(2));
+  // As on a device that joined later, which knows only that they existed.
+  server.store.db.run("DELETE FROM revisions WHERE json_extract(data, '$.deleted') = 0");
+  expect(await server.undelete({ uris: notes })).toEqual({ restored: 0, waiting: 2, lost: 0 });
+  await eventually(() => {
+    for (const core of [laptop, server]) expect(core.list({ prefix: "note" })).toHaveLength(2);
+  });
+  expect(laptop.status().conflicts).toEqual([]);
 });
 
 const ITEM = "personal/feed/a";
@@ -398,4 +476,60 @@ test("clearing says who still collects, for data of each device by the device in
   expect(by("personal/sent/server")).toEqual([]);
   expect(await laptop.clear({ prefix: "personal/sent/server" })).toEqual({ count: 1 });
   await eventually(() => expect(server.list({ prefix: "sent" })).toHaveLength(1));
+});
+
+/** First one item for each file, and later one for all of them. */
+const MERGING = `
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => ctx.source({
+  id: "items", title: "Items", interval: 3600, relation: "own", writes: "feed",
+  async changes() {
+    const step = [3, 2, 1].find((n) => existsSync(join(DIR, "step" + n))) ?? 0;
+    const items = ["main", ...(step === 0 ? ["part", "removed"] : [])];
+    return {
+      items: items.map((id) => ({ id, version: id === "main" ? String(step) : "1" })),
+      ...(step > 0 && { absorbed: ["part", "removed", "never"] }),
+    };
+  },
+  async fetch({ id, version }) {
+    if (version === "1" && id === "main" && !existsSync(join(DIR, "works"))) throw new Error("Not now");
+    const files = version === "1" ? { "part.md": "one", "log.txt": "x" } : { "part.md": "two" };
+    return { title: id, body: "", files: id === "main" && version !== "0" ? files : {}, keepsFiles: true };
+  },
+}));`;
+
+test("an item that becomes part of another one goes when that is stored, and files stay", async () => {
+  const dir = tempDir();
+  const step = (name: string) => fs.writeFileSync(join(dir, name), "");
+  const core = await startCore(dir, "laptop");
+  await install(
+    core,
+    publish(dir, {
+      name: "feed",
+      owns: ["feed"],
+      collector: MERGING,
+      types: `import { defineTypes } from "@sowuu/sdk"; export default defineTypes(() => {});`,
+    }),
+  );
+  const { id } = await core.subscribe(SOURCE);
+  await eventually(() => expect(titles(core)).toEqual(["main", "part", "removed"]));
+  core.remove({ uri: uriOf("removed") });
+
+  // While the whole cannot be stored, its part stays.
+  step("step1");
+  await core.runSubscription({ id }).catch(() => {});
+  expect(titles(core)).toEqual(["main", "part"]);
+  step("works");
+  await core.runSubscription({ id });
+  expect(titles(core)).toEqual(["main"]);
+  // Only what the user deleted is listed as deleted.
+  expect(core.deleted()).toMatchObject({ items: [{ title: "removed" }], waiting: 1 });
+
+  step("step2");
+  await core.runSubscription({ id });
+  const files = core.store.read("personal/feed/main")!.files.map((f) => f.path);
+  expect(files.sort()).toEqual(["index.md", "log.txt", "part.md"]);
+  expect(fs.readFileSync(join(core.store.root, "personal/feed/main/part.md"), "utf8")).toBe("two");
 });

@@ -26,6 +26,7 @@ interface Loaded {
 const shared: Omit<UiHost, "settings"> = {
   list: (prefix) => call("list", { prefix, limit: 5000 }),
   read: (uri) => call("read", { uri }),
+  readFile: ({ uri, revision }, file) => call("readRevision", { uri, revision, file }),
   async act(target, action, input = {}) {
     const result = await call("act", { target, action, input, actor: "desktop" });
     return { uri: result.uri, message: result.message ?? undefined };

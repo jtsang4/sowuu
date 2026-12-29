@@ -28,7 +28,7 @@ import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
 import { DeviceReports } from "./reports.ts";
 import type { DeviceReport, Trouble } from "./reports.ts";
 import { copyName, Store } from "./store.ts";
-import type { CollectedItem, DiskPolicy, Notice } from "./store.ts";
+import type { CollectedItem, DiskPolicy, Filter, Notice } from "./store.ts";
 import { createSigningKeys, parseInvite, recoverySecret } from "./sync/crypto.ts";
 import type { SigningKeys } from "./sync/crypto.ts";
 import { SyncRunner } from "./sync/runner.ts";
@@ -91,6 +91,27 @@ export interface Need extends Trouble {
   device: string | null;
 }
 
+/** What a list or a search looks for. `day` is a local date, such as `2027-01-31`. */
+export interface Matching {
+  prefix?: string;
+  query?: string;
+  day?: string;
+  /** Values of fields in the frontmatter. */
+  where?: Record<string, string>;
+}
+export interface DeletedRequest {
+  prefix?: string;
+  /** Words in the title. */
+  query?: string;
+}
+
+function filterOf({ day, ...rest }: Matching): Filter {
+  if (!day) return rest;
+  const [from, to] = [new Date(`${day}T00:00`), new Date(`${day}T00:00`)];
+  to.setDate(to.getDate() + 1);
+  return { ...rest, between: [from.getTime(), to.getTime()] };
+}
+
 /** What sources brought in, by prefix or by subscription. */
 export type CollectedRequest = { prefix: string } | { subscription: string };
 
@@ -102,13 +123,15 @@ export interface Collected {
   gone: number;
   /** Who still collects it, so that it would return at once. The title of each source, and names of devices. */
   collectedBy: { title: string; devices: string[] }[];
+  /** This device sends no changes, so the others keep it. */
+  onlyHere: boolean;
 }
 
 /** What became of deleted resources that the user wanted back. */
 export interface Undeleted {
   /** They are here again. */
   restored: number;
-  /** They return when their source is checked, if it still has them. */
+  /** They return when their source is collected, or from another device, if one of them still has them. */
   waiting: number;
   /** Their content is not on this device, and no source has it. */
   lost: number;
@@ -359,12 +382,40 @@ export class Core {
 
   // Resources
 
-  /** `day` is a local date, such as `2027-01-31`. */
-  list({ prefix = "", limit = 200, day }: { prefix?: string; limit?: number; day?: string }) {
-    if (!day) return this.store.list(prefix, { limit });
-    const [from, to] = [new Date(`${day}T00:00`), new Date(`${day}T00:00`)];
-    to.setDate(to.getDate() + 1);
-    return this.store.list(prefix, { limit, between: [from.getTime(), to.getTime()] });
+  list({ limit = 200, ...request }: Matching & { limit?: number }) {
+    const { prefix, query: _, ...filter } = filterOf(request);
+    return this.store.list(prefix, { limit, ...filter });
+  }
+
+  /** Every address that a list or a search would find without a limit, to do something with all of them. */
+  addresses(request: Matching): string[] {
+    return this.store.addresses(filterOf(request));
+  }
+
+  countOf(request: Matching): number {
+    return this.store.countOf(filterOf(request));
+  }
+
+  /**
+   * The values by which a list can be narrowed down, for the fields that its type names. A field where
+   * all have the same value is not there.
+   */
+  filters(request: Matching): { field: string; values: { value: string; count: number }[] }[] {
+    const { where = {}, ...filter } = filterOf(request);
+    const prefix = filter.prefix ?? "";
+    const types = this.actions
+      .types()
+      .filter(({ id }) =>
+        [prefix, prefix.split("/").slice(1).join("/")].some((p) => p !== "" && isWithin(p, id)),
+      );
+    return types.flatMap(({ filters = [] }) =>
+      filters.flatMap((field) => {
+        // The other choices narrow down what this field offers, and its own does not.
+        const { [field]: chosen, ...others } = where;
+        const values = this.store.valuesOf(field, { ...filter, where: others });
+        return values.length > 1 || chosen !== undefined ? [{ field, values }] : [];
+      }),
+    );
   }
 
   groups() {
@@ -375,8 +426,9 @@ export class Core {
     return this.store.overview();
   }
 
-  search({ query, prefix, limit }: { query: string; prefix?: string; limit?: number }) {
-    return this.store.search(query, { prefix, limit });
+  search({ limit, ...request }: Matching & { query: string; limit?: number }) {
+    const { query = "", ...filter } = filterOf(request);
+    return this.store.search(query, { limit, ...filter });
   }
 
   read({ uri }: { uri: string }) {
@@ -492,51 +544,74 @@ export class Core {
     return { revision: this.store.delete(contentPath(uri), actor ?? null)?.parent ?? null };
   }
 
-  /** What the user deleted. `waiting` counts what returns when its source is collected again. */
-  deleted({ prefix = "", limit = 200 }: { prefix?: string; limit?: number } = {}) {
-    return this.store.deleted(prefix, limit);
+  /** Deletes many at once. No source brings them back. */
+  async removeAll({ uris, actor }: { uris: string[]; actor?: string }): Promise<{ count: number }> {
+    let count = 0;
+    await this.#eachPath(uris.map(contentPath), (path) => {
+      if (this.store.delete(path, actor ?? null)) count++;
+    });
+    return { count };
   }
 
-  /** Brings back a deleted resource, or all that were deleted below a prefix. */
-  async undelete({ uri, actor }: { uri: string; actor?: string }): Promise<Undeleted> {
-    const prefix = contentPath(uri);
+  /** What the user deleted. `waiting` counts what returns when its source is collected again. */
+  deleted({ limit = 200, ...filter }: DeletedRequest & { limit?: number } = {}) {
+    return this.store.deleted({ limit, ...filter });
+  }
+
+  /** The addresses of all that `deleted` would list without a limit. */
+  deletedAddresses(filter: DeletedRequest = {}): string[] {
+    return this.store.deletedPaths(filter, true).map(uriOf);
+  }
+
+  /** Brings back deleted resources: those with these addresses, and all that were deleted below them. */
+  async undelete({ uris, actor }: { uris: string[]; actor?: string }): Promise<Undeleted> {
     const result: Undeleted = { restored: 0, waiting: 0, lost: 0 };
-    const { items, waiting } = this.store.deleted(prefix);
-    await this.#eachPath(
-      items.map((item) => pathOf(item.uri)),
-      (path) => {
-        const last = this.store.lastContent(path);
-        const isCollected = this.store.head(path)?.kind === "synced";
-        if (last) this.store.restore(path, last.id, actor ?? null);
-        else if (isCollected) this.store.letReturn(path, actor ?? null);
-        result[last ? "restored" : isCollected ? "waiting" : "lost"]++;
-      },
+    const paths = new Set(
+      uris.map(contentPath).flatMap((path) => {
+        const row = this.store.row(path);
+        return row ? (row.deleted ? [path] : []) : this.store.deletedPaths({ prefix: path });
+      }),
     );
-    result.waiting += waiting;
+    await this.#eachPath([...paths], (path) => {
+      const last = this.store.lastContent(path);
+      if (last) this.store.restore(path, last.id, actor ?? null);
+      else this.store.letReturn(path, actor ?? null);
+      // Another device may still have it. A source certainly can.
+      const canReturn = this.store.head(path)?.kind === "synced" || this.#hasOtherDevices();
+      result[last ? "restored" : canReturn ? "waiting" : "lost"]++;
+    });
     return result;
+  }
+
+  #hasOtherDevices(): boolean {
+    return this.#devices().length > 1;
   }
 
   collected(request: CollectedRequest): Collected {
     const { items, removed } = this.#collectedItems(request);
     const has = ({ extension, source }: SubscriptionInfo) =>
       items.filter((i) => i.extension === extension && i.source === source);
-    const collectedBy = this.listSubscriptions().flatMap((subscription) => {
+    const byTitle = new Map<string, Set<string>>();
+    for (const subscription of this.listSubscriptions()) {
       const { id, title, enabled, devices, blocked, collectors } = subscription;
       const theirs = has(subscription);
-      if (id === removed || !enabled || blocked === "off" || theirs.length === 0) return [];
+      if (id === removed || !enabled || blocked === "off" || theirs.length === 0) continue;
       // For data of each device, the address contains the device.
       const isTheirs = ({ slug }: Collector) =>
         devices !== "all" ||
         slug === null ||
         theirs.some(({ path }) => path.split("/").includes(slug));
       const names = collectors.filter(isTheirs).map((c) => c.name ?? c.id);
-      return names.length > 0 ? [{ title, devices: names }] : [];
-    });
+      if (names.length === 0) continue;
+      const known = byTitle.get(title) ?? [];
+      byTitle.set(title, new Set([...known, ...names]));
+    }
     return {
       count: items.length,
       bytes: items.reduce((sum, { bytes }) => sum + bytes, 0),
       gone: items.filter(({ gone }) => gone).length,
-      collectedBy,
+      collectedBy: [...byTitle].map(([title, names]) => ({ title, devices: [...names] })),
+      onlyHere: this.#config.receiveOnly,
     };
   }
 
@@ -563,6 +638,7 @@ export class Core {
    */
   async clear(request: { prefix: string; actor?: string }): Promise<{ count: number }> {
     const { items } = this.#collectedItems(request);
+    this.store.noteCleared({ prefix: contentPath(request.prefix) });
     return this.#clear(items, request.actor);
   }
 
@@ -880,7 +956,11 @@ export class Core {
   }): Promise<{ cleared: number }> {
     const { id, clear = false, actor } = request;
     const items = clear ? this.#collectedItems({ subscription: id }).items : [];
+    const source = this.subscriptions.list().find((s) => s.id === id);
     this.subscriptions.remove(id);
+    if (clear && source) {
+      this.store.noteCleared({ extension: source.extension, source: source.source });
+    }
     return { cleared: (await this.#clear(items, actor)).count };
   }
   runSubscription({ id }: { id: string }) {

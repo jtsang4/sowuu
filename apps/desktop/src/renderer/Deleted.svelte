@@ -10,7 +10,7 @@
   const deleted = live("deleted", () => ({ limit }));
   const nameOf = kindNames();
   const restore = new Task(async (uri: string) => {
-    const { restored } = await call("undelete", { uri, actor: "desktop" });
+    const { restored } = await call("undelete", { uris: [uri], actor: "desktop" });
     toast(
       restored > 0 ? t("Restored") : t("It returns when its source is checked and still has it."),
     );

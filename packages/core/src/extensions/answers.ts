@@ -1,4 +1,10 @@
-import type { ActionResult, Changes, ProcessorOutput, ResourceContent } from "@sowuu/sdk";
+import type {
+  ActionResult,
+  Changes,
+  ProcessorOutput,
+  ResourceContent,
+  SourceContent,
+} from "@sowuu/sdk";
 import { z } from "zod";
 
 /** What extensions return comes from code that nobody type-checked, so say precisely what is wrong. */
@@ -13,9 +19,11 @@ const content = {
 };
 
 const contentSchema = z.strictObject(content);
+const sourceContentSchema = z.strictObject({ ...content, keepsFiles: z.boolean().optional() });
 const changesSchema = z.object({
   items: z.array(z.object({ id: z.string(), version: z.string() })),
   deleted: z.array(z.string()).optional(),
+  absorbed: z.array(z.string()).optional(),
   cursor: z.json().optional(),
   more: z.boolean().optional(),
 });
@@ -48,6 +56,8 @@ function check<T>(schema: z.ZodType, value: unknown, what: string): T {
 
 export const checkContent = (value: unknown, what: string): ResourceContent =>
   check(contentSchema, value, what);
+export const checkSourceContent = (value: unknown): SourceContent =>
+  check(sourceContentSchema, value, "`fetch` of the source");
 export const checkChanges = (value: unknown): Changes =>
   check(changesSchema, value, "`changes` of the source");
 export const checkResult = (value: unknown, what: string): ActionResult =>

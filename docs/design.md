@@ -60,7 +60,8 @@ An address is the same as a path. `sowuu://personal/todo/k3f9x2` is the director
   then be added later without a new address.
 - `index.md` has metadata as YAML frontmatter, then Markdown. Address and type follow from the path,
   so they are not repeated in the file, where they could become wrong.
-- `original/` holds raw data. `index.md` holds everything that a text search should find.
+- `original/` holds raw data. A search finds the text of `index.md` and of other Markdown files, up to 4 MB for
+  each resource. An item with many parts can so have a file for each of them, and stay one resource.
 - An address contains nothing that can change, such as a title or a project.
 - New resources get a random ID. With numbers, two offline devices would both create task 12.
 - `LIST.md` in each type directory makes the random IDs readable. It contains no summary, so it needs
@@ -119,11 +120,16 @@ source offers the item again:
 | Deletes one item                    | Nothing. News of the item does not bring it back                              |
 | Clears all that a source brought in | Bring back what it still has, as soon as somebody collects it again           |
 | Wants a deleted item back           | The same, unless its last version is still on this device and returns at once |
+| Writes something at its address     | Nothing. What the user wrote is no content of the source any more             |
 
 - The revision of the deletion has the optional field `mayReturn` for this. An older Sowuu carries it along and
   brings nothing back.
 - Clearing leaves alone what the user deleted before, and everything that no source collected. It says beforehand
-  how much goes, and which devices still collect it.
+  how much goes, and which devices still collect it. It also applies to what a device collected before, but could
+  not send yet.
+- Everything can be wanted back, also what no source collected. When the content is on another device only, that one
+  restores it.
+- A source can say that items became part of others. Their own resources then go, and may return.
 - Many sources list only what is new, so they would never mention an old item again. When an item may return, each
   device that collects forgets the position of the source. The source lists everything once more, and Sowuu
   fetches only what is missing.
@@ -139,6 +145,20 @@ can only be cleared by address then.
 
 **Limit.** A source can lose content that Sowuu still has. Agents, for example, delete their old sessions. What is
 cleared and gone at its source does not return.
+
+**Limit.** Sowuu 0.6.1 and earlier versions know nothing of `mayReturn`. When a device with such a version deletes a
+single item while another device clears its source, or deletes again what was restored there, the item can return.
+Update all devices first.
+
+### Many at once
+
+Sources bring in thousands of resources, so nothing may assume that somebody goes through them one by one.
+
+- Lists and searches take the same conditions: a type or path, words, and values of fields. Whatever can be listed can
+  also be counted, and selected as a whole, including what is not on the screen yet.
+- A type names the fields by which it can be narrowed down (`filters`). Sowuu offers only values that occur.
+- Deleting and restoring take many addresses. Sowuu does it in small steps, so that it answers other requests
+  meanwhile.
 
 `sowuu storage` says how much space the files, the history and the database take, and how much is used on the
 server.

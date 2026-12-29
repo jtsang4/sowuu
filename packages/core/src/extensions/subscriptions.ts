@@ -5,7 +5,7 @@ import { format, sameJson } from "../document.ts";
 import { INDEX, isResourcePath, isWithin, randomId, safeId } from "../names.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
-import { checkChanges, checkContent } from "./answers.ts";
+import { checkChanges, checkSourceContent } from "./answers.ts";
 import { checkOwn, DeviceParams, ownValues, sharedFields, split } from "./device-params.ts";
 import type { SourceFields } from "./device-params.ts";
 import { amend, rejectUnknown, validate } from "./fields.ts";
@@ -490,6 +490,7 @@ export class Subscriptions {
    */
   offerAgain(): void {
     const { db } = this.#store;
+    this.#store.returnWanted();
     const again = db.transaction(() => {
       const wanted = this.#store.takeWanted();
       if (wanted.length === 0) return [];
@@ -674,6 +675,7 @@ export class Subscriptions {
       };
       await Promise.all(Array.from({ length: PARALLEL }, worker));
       for (const gone of changes.deleted ?? []) this.#store.markGone(pathFor(gone));
+      if (errors.length === 0 && !unavailable) this.#dropAbsorbed(changes.absorbed, pathFor);
       signal.throwIfAborted();
       // The cursor moves only when everything before it is stored. A repeated item costs nothing.
       if (unavailable) throw unavailable;
@@ -687,6 +689,16 @@ export class Subscriptions {
       if (sameJson(changes.cursor ?? cursor, cursor)) {
         throw new Error("The source asks to be called again without a new cursor");
       }
+    }
+  }
+
+  /** Their content is part of other items by now. The user did not delete it, so it may return. */
+  #dropAbsorbed(ids: string[] = [], pathFor: (id: string) => string): void {
+    for (const path of ids.map(pathFor)) {
+      const row = this.#store.row(path);
+      if (!row || row.deleted || row.kind !== "synced") continue;
+      this.#store.delete(path, null, { mayReturn: true });
+      this.#store.db.run("DELETE FROM upstream WHERE path = ?", path);
     }
   }
 
@@ -704,6 +716,9 @@ export class Subscriptions {
     if (known?.version === item.version) return this.#store.markGone(path, false);
     // The user deleted it. New upstream activity does not bring it back.
     if (this.#store.isHeld(path)) return;
+    // Somebody has written something of their own there.
+    const row = this.#store.row(path);
+    if (row && !row.deleted && row.kind !== "synced") return;
     const content = await process.call(
       "fetch",
       { source: source.id, params, id: item.id, version: item.version },
@@ -713,16 +728,20 @@ export class Subscriptions {
     // Meanwhile, the user can have deleted it, or removed the subscription on another device.
     if (this.#store.isHeld(path) || !this.#settings.get(id)) return;
     if (content) {
-      checkContent(content, "`fetch` of the source");
+      checkSourceContent(content);
       const meta = {
         title: content.title,
         ...(relation === "followed" && { relation }),
         ...(source.perDevice && { device: this.#store.device.slug }),
         ...content.meta,
       };
+      const files = { ...content.files, [INDEX]: format(meta, content.body) };
       this.#store.put(
         path,
-        { ...content.files, [INDEX]: format(meta, content.body) },
+        (head) =>
+          content.keepsFiles && head && !head.deleted
+            ? { ...Object.fromEntries(head.files.map((f) => [f.path, f])), ...files }
+            : files,
         { kind: "synced", origin: { extension: extension.id, source: source.id, relation } },
       );
       this.#save(id, { stored: this.#state(id).stored + 1, lastChange: Date.now() });

@@ -10,6 +10,7 @@ import type {
   ProcessorOutput,
   Resource,
   ResourceContent,
+  SourceContent,
   ResourceSummary,
   SourceDefinition,
   TypeDefinition,
@@ -55,7 +56,7 @@ export interface WorkerApi {
     params: Values;
     id: string;
     version: string;
-  }): ResourceContent | null;
+  }): SourceContent | null;
   /** Runs until cancelled. */
   watch(call: { source: string; params: Values; token: string }): void;
   create(call: { type: string; input: Values; actor: string }): ResourceContent;

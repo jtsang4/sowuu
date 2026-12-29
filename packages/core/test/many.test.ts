@@ -1,0 +1,84 @@
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vite-plus/test";
+import { eventually, openStore, startCore, tempDir } from "./helpers.ts";
+import { install, publish } from "./mail.ts";
+
+const TYPES = `
+import { defineTypes } from "@sowuu/sdk";
+export default defineTypes((ctx) => ctx.type({ id: "talk", title: "Talk", filters: ["place", "tool"] }));`;
+
+test("many resources are found, narrowed down, deleted and brought back together", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const source = publish(dir, {
+    name: "talk",
+    owns: ["talk"],
+    types: TYPES,
+    collector: `import { defineCollector } from "@sowuu/sdk"; export default defineCollector(() => {});`,
+  });
+  await install(core, source);
+  await eventually(() => expect(core.filters({ prefix: "talk" })).toEqual([]));
+  for (let n = 0; n < 60; n++) {
+    const place = n % 3 === 0 ? "/work/a'b" : "/work/shop";
+    const text = `---\ntitle: Talk ${n}\nplace: ${JSON.stringify(place)}\ntool: x\n---\nabout ${n % 2 ? "deployment" : "testing"}\n`;
+    core.write({ uri: `personal/talk/t${n}`, files: { "index.md": text } });
+  }
+  core.write({ uri: "personal/note/n", files: { "index.md": "deployment\n" } });
+
+  // A field where all have the same value narrows nothing down.
+  const places = [
+    { value: "/work/shop", count: 40 },
+    { value: "/work/a'b", count: 20 },
+  ];
+  expect(core.filters({ prefix: "personal/talk" })).toEqual([{ field: "place", values: places }]);
+  const where = { place: "/work/a'b" };
+  expect(core.filters({ prefix: "talk", where })).toEqual([{ field: "place", values: places }]);
+  expect(core.filters({ prefix: "" })).toEqual([]);
+
+  const wanted = { prefix: "talk", query: "deployment", where };
+  expect(core.search({ ...wanted, limit: 3 })).toHaveLength(3);
+  expect(core.countOf(wanted)).toBe(10);
+  const uris = core.addresses(wanted);
+  expect(uris).toHaveLength(10);
+  expect(core.list({ prefix: "talk", where, limit: 500 })).toHaveLength(20);
+  expect(core.countOf({ query: "deployment" })).toBe(31);
+
+  expect(await core.removeAll({ uris: [...uris, uris[0]!] })).toEqual({ count: 10 });
+  expect(core.countOf({ prefix: "talk" })).toBe(50);
+  expect(core.deleted({ limit: 4 })).toMatchObject({ items: { length: 4 }, count: 10 });
+  expect(core.deleted({ prefix: "note" }).count).toBe(0);
+  const some = core.deletedAddresses({ query: "talk 2" });
+  expect(some).toEqual(["sowuu://personal/talk/t21", "sowuu://personal/talk/t27"]);
+  expect(await core.undelete({ uris: some })).toEqual({ restored: 2, waiting: 0, lost: 0 });
+  expect(await core.undelete({ uris: ["talk"] })).toMatchObject({ restored: 8 });
+  expect(core.addresses(wanted)).toEqual(uris);
+  await expect(core.removeAll({ uris: ["personal/system/x/y"] })).rejects.toThrow(
+    "cannot be changed",
+  );
+});
+
+test("search finds the text of all Markdown files, also of those from before that was possible", () => {
+  const dir = tempDir();
+  let store = openStore(dir);
+  const files = {
+    "index.md": "# Session\n\nmain text\n",
+    "agents/x.md": '---\ntitle: "Look at routes"\n---\nzebra crossing\n',
+    "files/log.txt": "walrus\n",
+  };
+  store.put("personal/talk/a", files);
+  const found = (query: string) => store.search(query).map((r) => r.title);
+  for (const query of ["zebra", "look at routes", "main zebra"])
+    expect(found(query)).toEqual(["Session"]);
+  expect(found("walrus")).toEqual([]);
+  expect(store.search("zebra")[0]?.snippet).toContain("crossing");
+  expect(store.read("personal/talk/a")?.body).not.toContain("zebra");
+
+  store.db.run("UPDATE search SET body = 'main text' WHERE title = 'Session'");
+  store.db.setKv("indexed-files", undefined);
+  expect(found("zebra")).toEqual([]);
+  store.close();
+  store = openStore(dir);
+  expect(found("zebra")).toEqual(["Session"]);
+  expect(fs.existsSync(join(store.home, "state.db"))).toBe(true);
+});

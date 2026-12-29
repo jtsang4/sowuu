@@ -453,7 +453,7 @@ program
   .action(
     withClient(async (client, uri: string | undefined) => {
       if (!uri) return client.restoreMissing();
-      const result = await client.undelete({ uri, actor: actor() });
+      const result = await client.undelete({ uris: [uri], actor: actor() });
       const { restored, waiting, lost } = result;
       if (restored + waiting + lost === 0) throw new Error(`Nothing was deleted at ${uri}`);
       print(result, () =>

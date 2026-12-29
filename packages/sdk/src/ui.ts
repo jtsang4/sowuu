@@ -5,6 +5,8 @@ export interface UiHost {
   /** Resources of a type such as `todo`, or below a prefix such as `personal/todo`. */
   list(prefix: string): Promise<ResourceSummary[]>;
   read(uri: string): Promise<Resource | null>;
+  /** The text of one of the files of a resource, or null if it is not on this device. */
+  readFile(resource: Pick<Resource, "uri" | "revision">, path: string): Promise<string | null>;
   /** `target` is a resource, or a type for the action `create`. */
   act(target: string, action: string, input?: Values): Promise<{ uri: string; message?: string }>;
   /** Deletes a resource. The app tells the user and offers to undo it. */

@@ -304,7 +304,17 @@ wrote it. Convert it to plain Markdown if most of it is HTML.
 
 **Deleted.** Items that disappeared upstream go into `deleted`. Sowuu keeps these resources and marks
 them: they have `gone: true` in lists, on pages, and with `--json`, and `sowuu read` says so. A page that shows
-only what still exists leaves them out with `filter((r) => !r.gone)`. When the user deletes a resource, it does not come back.
+only what still exists leaves them out with `filter((r) => !r.gone)`. When the user deletes a resource, it does not
+come back unless the user wants it back. Your source needs nothing for that.
+
+**Items with several parts.** An item can consist of many files upstream, such as a conversation and the agents that
+worked for it. Make one resource of them, with a Markdown file for each part in `files`. A search finds them too. The
+version has to change with each of the parts.
+
+- If the service deletes some parts after a while, return `keepsFiles: true` from `fetch`. Files that you do not
+  return then stay as they were stored.
+- If parts were items of their own before, return their IDs in `absorbed` from `changes`. Sowuu deletes these
+  resources after it has stored everything in `items`.
 
 **Errors.** Throw an `Error` with a message that tells the user what to do. The message appears in
 `sowuu sub ls` and in the app. Sowuu tries again later and doubles the wait each time, up to
@@ -580,6 +590,10 @@ sowuu act sowuu://personal/bookmark/k3f9x2 finish
 
 **Names.** The app shows `plural` in the sidebar and `title` for a single resource.
 
+**Filters.** If there can be hundreds of resources, name the fields by which people narrow them down, for example
+`filters: ["directory", "model"]`. The app offers the values that occur above the list. `sowuu ls` and
+`sowuu search` take any field with `--where`.
+
 **Input.** A field has one of the types `string`, `text`, `number`, `boolean`, `enum`, and `list`.
 A type without `create` is useful too: it gives the resources of a source a name for people and actions.
 
@@ -801,6 +815,7 @@ Both receive a `host`, which reaches the content through these methods:
 | ---------------------------- | ----------------------------------------------------------------------------------- |
 | `list(prefix)`               | Resources of a type or below a path such as `feed/news`, newest first, at most 5000 |
 | `read(uri)`                  | One resource with its text, or `null`                                               |
+| `readFile(resource, path)`   | The text of one of its files, or `null` if it is not on this device                 |
 | `act(target, action, input)` | Runs an action. For `create`, the target is a type                                  |
 | `remove(uri)`                | Deletes a resource. The app says so and offers to undo it                           |
 | `onChange(prefix, callback)` | Calls back after changes. Returns a function that stops it                          |
@@ -1121,6 +1136,8 @@ means to start again when the cursor has an old form.
   `device`.
 - `ctx.settings` and `host.settings` do not exist in Sowuu 0.6.0 and earlier. There, an extension that reads them fails
   when it does so.
+- Sowuu 0.6.1 and earlier ignore `absorbed` and `filters`, and refuse content with `keepsFiles`. `host.readFile` does not
+  exist there.
 - Sowuu is in early development. Until its first release, version 1 can still change.
 - Collectors and types run on Node.js 24 or newer. Pages run in the Chromium of the app.
 - Prefixes in `owns` and the form of IDs are your contract with the user. When you change them, old

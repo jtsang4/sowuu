@@ -52,6 +52,15 @@ export interface ResourceContent {
   files?: Record<string, FileContent>;
 }
 
+/** What `fetch` of a source returns. */
+export interface SourceContent extends ResourceContent {
+  /**
+   * Files that are not in `files` stay as they were stored. For a source that deletes parts of an item
+   * after a while.
+   */
+  keepsFiles?: boolean;
+}
+
 export interface Resource {
   uri: string;
   type: string;
@@ -86,6 +95,8 @@ export interface Changes {
   items: UpstreamItem[];
   /** IDs that disappeared upstream. They are marked, not deleted. */
   deleted?: string[];
+  /** IDs of items that are now part of others. Sowuu deletes what it stored for them. */
+  absorbed?: string[];
   /** Saved only after every item of this batch has been stored. */
   cursor?: Json;
   /** Ask to be called again immediately with the new cursor. */
@@ -118,7 +129,7 @@ export interface SourceDefinition {
   perDevice?: boolean;
   changes(call: SourceCall & { cursor: Json | undefined }): Promise<Changes>;
   /** Called only when the stored version differs. Return `null` to skip the item. */
-  fetch(call: SourceCall & { id: string; version: string }): Promise<ResourceContent | null>;
+  fetch(call: SourceCall & { id: string; version: string }): Promise<SourceContent | null>;
   /** Optional wake-up signal. It carries no data, so a missed event costs only latency. */
   watch?(call: SourceCall & { notify: () => void }): void | Promise<void>;
 }
@@ -159,6 +170,8 @@ export interface TypeDefinition {
   /** Name for many of them, for example "Tasks". */
   plural?: string;
   description?: string;
+  /** Fields by which users narrow down a long list, for example `["directory"]`. */
+  filters?: string[];
   /** Omit when users cannot create this type directly. */
   create?: {
     input: Fields;

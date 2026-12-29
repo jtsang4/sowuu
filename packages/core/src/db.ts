@@ -73,7 +73,7 @@ WHERE head IN (SELECT id FROM revisions WHERE json_extract(data, '$.origin.goneU
 /** `wanted`: its source should offer it again, although this device has already seen it there. */
 const WANTED = `
 ALTER TABLE resources ADD COLUMN wanted INTEGER NOT NULL DEFAULT 0;
-CREATE INDEX resources_wanted ON resources(path) WHERE wanted = 1;
+CREATE INDEX resources_wanted ON resources(path) WHERE wanted != 0;
 UPDATE resources SET wanted = 1
 WHERE deleted = 1 AND head IN (SELECT id FROM revisions WHERE json_extract(data, '$.mayReturn'));
 `;
