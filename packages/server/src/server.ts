@@ -332,6 +332,16 @@ export class SyncServer {
       });
     });
 
+    space.get("/usage", (c) => {
+      const { used, leaving } = this.#get<{ used: number | null; leaving: number | null }>(
+        `SELECT sum(size) FILTER (WHERE needed) AS used, sum(size) FILTER (WHERE NOT needed) AS leaving
+         FROM (SELECT size, EXISTS (SELECT 1 FROM refs r WHERE r.space = b.space AND r.blob = b.id)
+                 AS needed FROM blobs b WHERE space = ? AND size >= 0)`,
+        c.get("space"),
+      )!;
+      return c.json({ used: used ?? 0, leaving: leaving ?? 0 } satisfies protocol.Usage);
+    });
+
     // Tells devices that something changed. They read the change itself from `/changes`.
     space.get("/events", (c) => {
       c.header("X-Accel-Buffering", "no");

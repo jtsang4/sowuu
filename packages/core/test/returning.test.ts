@@ -352,7 +352,11 @@ test("after much was deleted, the space is free on every device and on the serve
     expect(m.store.search("needle").map((r) => r.title)).toEqual(["Kept"]);
     expect(m.store.history("personal/note/n")).toHaveLength(1);
   }
+  const usage = await a.sync.usage();
+  expect(usage!.leaving).toBeGreaterThan(40 * 4000);
+  expect(usage!.used).toBeLessThan(200);
   expect(await world.server.collectGarbage(Date.now() + 48 * 3600_000)).toBe(40);
+  expect(await b.sync.usage()).toEqual({ used: usage!.used, leaving: 0 });
   // The server has nothing of it any more, although this device remembers that it had sent it.
   fill();
   await world.settle();

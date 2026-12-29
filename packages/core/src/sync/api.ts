@@ -9,6 +9,7 @@ import type {
   OpenedGrant,
   Place,
   SealedDevice,
+  Usage,
 } from "@sowuu/server/protocol";
 import { MIN_PROTOCOL, PROTOCOL, serverInfoSchema } from "@sowuu/server/protocol";
 import { PROBLEMS } from "../messages.ts";
@@ -178,6 +179,16 @@ export class SpaceApi {
 
   async devices(): Promise<DeviceInfo[]> {
     return (await this.#json<{ devices: DeviceInfo[] }>("/devices")).devices;
+  }
+
+  /** Null when the server is too old to say it. */
+  async usage(): Promise<Usage | null> {
+    try {
+      return await this.#json<Usage>("/usage");
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
   }
 
   revoke(device: string): Promise<unknown> {

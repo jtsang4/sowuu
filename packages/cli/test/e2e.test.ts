@@ -175,6 +175,7 @@ test("collected content is cleared on all devices, and a deleted item stays away
     "Unsubscribed. Deleted 3 resources",
   );
   await eventually(async () => expect(await listed(devbox)).toEqual([]));
+  expect(await laptop.cli("storage")).toMatch(/files in[^]*on http:.*deletes in a day/);
 });
 
 test("an agent without file access works through MCP", async () => {

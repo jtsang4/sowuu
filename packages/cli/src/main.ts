@@ -469,6 +469,28 @@ program
     }),
   );
 
+program
+  .command("storage")
+  .description("Show how much space everything takes, here and on the server")
+  .action(
+    withClient(async (client) => {
+      const used = await client.storage();
+      print(used, () =>
+        [
+          `${megabytes(used.files)}  files in the context directory`,
+          `${megabytes(used.history)}  versions of them`,
+          `${megabytes(used.database)}  search index and records`,
+          ...used.servers.map(({ server, usage }) => {
+            if (!usage) return `${server} does not say how much it stores`;
+            const { used, leaving } = usage;
+            const rest = leaving > 0 ? `, and ${megabytes(leaving)} that it deletes in a day` : "";
+            return `${megabytes(used)}  on ${server}${rest}`;
+          }),
+        ].join("\n"),
+      );
+    }),
+  );
+
 // Actions and extensions
 
 program

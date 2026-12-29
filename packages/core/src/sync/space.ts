@@ -599,6 +599,10 @@ export class SpaceSync {
     return devices;
   }
 
+  usage() {
+    return this.#api.usage();
+  }
+
   revoke(device: string): Promise<unknown> {
     return this.#api.revoke(device);
   }

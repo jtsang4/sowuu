@@ -115,6 +115,17 @@ export interface Undeleted {
 }
 
 /** How much space everything takes, in bytes. */
+export interface Storage {
+  /** The files in the context directory. */
+  files: number;
+  /** The content of all versions that this device keeps. */
+  history: number;
+  /** The search index and what Sowuu knows about each resource. */
+  database: number;
+  /** Null without a connection, or if the server is too old to say it. */
+  servers: { server: string; usage: { used: number; leaving: number } | null }[];
+}
+
 export interface CoreOptions {
   /** Where the extensions that come with Sowuu are. */
   builtinDir?: string;
@@ -616,6 +627,26 @@ export class Core {
     this.events.emit("status");
   }
 
+  async storage(): Promise<Storage> {
+    const [files, history, ...database] = await Promise.all(
+      [
+        this.store.root,
+        join(this.home, "blobs"),
+        ...["state.db", "state.db-wal"].map((name) => join(this.home, name)),
+      ].map(sizeOf),
+    );
+    const servers = [...this.#spaces.values()].map(async ({ space }) => ({
+      server: space.membership.server,
+      usage: await space.usage().catch(() => null),
+    }));
+    return {
+      files: files!,
+      history: history!,
+      database: database.reduce((sum, size) => sum + size, 0),
+      servers: await Promise.all(servers),
+    };
+  }
+
   // Extensions
 
   listExtensions() {
@@ -1040,6 +1071,17 @@ export class Core {
     this.#reports.resume();
     this.events.emit("status");
   }
+}
+
+/** The size of a file, or of all files in a directory. What disappears meanwhile counts as nothing. */
+async function sizeOf(path: string): Promise<number> {
+  const stat = await fs.promises.lstat(path).catch(() => null);
+  if (!stat?.isDirectory()) return stat?.isFile() ? stat.size : 0;
+  let sum = 0;
+  for (const name of await fs.promises.readdir(path).catch(() => [])) {
+    sum += await sizeOf(join(path, name));
+  }
+  return sum;
 }
 
 /** Two processes working on the same directory would undo each other's work. */

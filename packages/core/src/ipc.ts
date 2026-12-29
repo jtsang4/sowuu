@@ -56,6 +56,7 @@ const METHODS = [
   "resolve",
   "fetch",
   "scan",
+  "storage",
   "restoreMissing",
   "configure",
   "connect",

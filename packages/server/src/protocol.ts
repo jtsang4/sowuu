@@ -86,6 +86,13 @@ export type CommitResult = ({ status: "accepted" } & Place) | { status: "behind"
 export interface MissingBlobs {
   missing: string[];
 }
+/** Sizes of the sealed content of a space, in bytes. Servers until 0.6.1 do not say them. */
+export interface Usage {
+  /** What the present revisions need, and those that are kept as history. */
+  used: number;
+  /** What nothing needs any more. It is deleted after a day. */
+  leaving: number;
+}
 export interface DeviceInfo extends SealedDevice {
   joined: number;
   lastSeen: number;

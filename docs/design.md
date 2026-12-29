@@ -139,6 +139,9 @@ can only be cleared by address then.
 **Limit.** A source can lose content that Sowuu still has. Agents, for example, delete their old sessions. What is
 cleared and gone at its source does not return.
 
+`sowuu storage` says how much space the files, the history and the database take, and how much is used on the
+server.
+
 **Sync is not a backup.** A deletion syncs too. Its history stays only on devices that saw the content.
 
 ## 4. What a device knows
@@ -505,7 +508,6 @@ records who acted.
   editing, and reading. Content moves between spaces only when someone publishes it. Credentials are
   never shared. When a member leaves, the keys change for later content.
 - **New keys after removing a device.** The format supports it, but nothing does it.
-- **Showing how much space history takes.**
 - **Forgetting deletions.** The server and each device keep about 600 bytes for each deleted resource, forever. That
   is what keeps a source from bringing it back, and tells a device that was away for long.
 - **Old versions from the server.** The server keeps the revisions of authored resources, but devices
