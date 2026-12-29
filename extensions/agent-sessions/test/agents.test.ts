@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import type { SourceContent } from "@sowuu/sdk";
 import { expect, test } from "vite-plus/test";
 import { withAgents } from "../src/agents.ts";
@@ -323,12 +324,13 @@ test("Antigravity: a session has its agents and documents, and not what they wor
     step(2, "PLANNER_RESPONSE", "It is open."),
   ]);
   write(file(3, "scratch/x"), "empty conversation");
+  const shop = resolve("/work/my shop");
   const db = new DatabaseSync(join(dir, "conversation_summaries.db"));
   db.exec("CREATE TABLE conversation_summaries (conversation_id, title, workspace_uris)");
   db.prepare("INSERT INTO conversation_summaries VALUES (?, ?, ?)").run(
     id(1),
     "Shop day",
-    '["file:///work/my%20shop"]',
+    JSON.stringify([pathToFileURL(shop).href]),
   );
   db.close();
 
@@ -339,7 +341,7 @@ test("Antigravity: a session has its agents and documents, and not what they wor
   const whole = await read(1);
   expect(whole).toMatchObject({
     title: "Shop day",
-    meta: { date: timestamp, directory: "/work/my shop", model: "g1", agents: 1 },
+    meta: { date: timestamp, directory: shop, model: "g1", agents: 1 },
   });
   const text =
     '## User\n\nOpen the shop\n\n## Assistant\n\nOn it.\n\n> run_command: {"CommandLine":"ls"}\n\nDone.';
