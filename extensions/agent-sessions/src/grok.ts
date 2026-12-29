@@ -34,6 +34,7 @@ export function parseGrok(messages: Iterable<unknown>): Session {
 }
 
 const HISTORY = "chat_history.jsonl";
+const isCheckpoint = ({ name }: Piece) => name.startsWith("compaction_checkpoints/");
 const DATABASE = "session.sqlite";
 
 /** The directories of sessions of the command line program are in one for each work directory. */
@@ -42,9 +43,13 @@ async function fromProgram(home: string, found: Map<string, Piece[]>): Promise<v
   for (const project of await namesIn(root)) {
     for (const id of await namesIn(join(root, project))) {
       const history = await pieceOf(join(root, project, id, HISTORY), HISTORY);
-      if (!history) continue;
-      const others = await piecesIn([join(root, project, id)]);
-      found.set(id, [history, ...others.filter(({ name }) => name !== HISTORY)]);
+      if (!history || history.time < (found.get(id)?.[0]!.time ?? 0)) continue;
+      const all = await piecesIn([join(root, project, id)]);
+      const others = all.filter(({ name }) => name !== HISTORY);
+      // What it had before Grok summed it up stays beside it.
+      const cuts = others.filter(isCheckpoint).length;
+      const name = cuts > 0 ? `session-after-${cuts}.jsonl` : HISTORY;
+      found.set(id, [{ ...history, name }, ...others]);
     }
   }
 }
@@ -167,7 +172,7 @@ async function read([first, ...others]: Piece[]): Promise<Whole> {
       directory: textOf(info.cwd) ?? textOf(workspace),
       model: session.model ?? textOf(about.current_model_id),
       // The program replaces what it summed up.
-      isCut: others.some((piece) => piece.name.startsWith("compaction_checkpoints/")),
+      isCut: others.some(isCheckpoint),
     },
     agents: [],
   };
@@ -184,5 +189,5 @@ export const grok: Adapter = {
     return found;
   },
   read: (_, pieces) => read(pieces),
-  name: ({ name }, _, isFirst) => (isFirst ? "session.jsonl" : name),
+  name: ({ name }) => (name === HISTORY || name === DATABASE ? "session.jsonl" : name),
 };

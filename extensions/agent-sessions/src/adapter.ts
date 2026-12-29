@@ -12,8 +12,14 @@ export interface Adapter {
   /** Called for what `find` returned last. */
   read(id: string, pieces: Piece[]): Promise<Whole>;
   /** Where the original of a file goes, below `original/`. */
-  name(piece: Piece, id: string, isFirst: boolean): string;
+  name(piece: Piece, id: string): string;
 }
+
+/**
+ * What an agent did, whose beginning is gone at the source, is stored beside what was stored before. `from`
+ * tells such parts apart.
+ */
+export const laterPart = (id: string, from: unknown) => `${id}-from-${String(from)}`;
 
 /** Puts each conversation of an agent with the one that began it all, through those in between. */
 export function families(

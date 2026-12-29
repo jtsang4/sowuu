@@ -89,4 +89,11 @@ test("a conversation whose beginning is gone goes on from what was stored", () =
   // What was short when it was stored has grown.
   const grown = `${more}\n\n## Assistant\n\n${"four ".repeat(200)}`;
   expect(resume(once, grown)).toBe(`${stored}\n\n${grown}`);
+  // The file of a resource ends with a new line.
+  expect(resume(`${once}\n`, more)).toBe(once);
+  // The same words further up are not where the two meet.
+  const often = `## User\n\nGo on\n\n## Assistant\n\nGo on, he said. ${long}`;
+  expect(resume(often, "## User\n\nGo on")).toBe(`${often}\n\n## User\n\nGo on`);
+  const twice = "## User\n\nOk\n\nOk";
+  expect(resume(twice, "## User\n\nOk\n\nOk\n\nMore")).toBe(`${twice}\n\nMore`);
 });

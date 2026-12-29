@@ -1,8 +1,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { families } from "./adapter.ts";
+import { families, laterPart } from "./adapter.ts";
 import type { Adapter } from "./adapter.ts";
-import { firstRecord, piecesIn, recordsOf } from "./files.ts";
+import { firstRecord, oldestFirst, piecesIn, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
 import { isObject, textOf, Transcript } from "./session.ts";
 import type { AgentRun, Json, Session, Whole } from "./session.ts";
@@ -80,7 +80,9 @@ class Codex implements Adapter {
     const byId = new Map<string, Rollout>();
     const seen = new Set<string>();
     // The name begins with the time, and the directories can hold copies.
-    const sorted = pieces.toSorted((a, b) => (fileOf(a) < fileOf(b) ? 1 : -1));
+    const sorted = oldestFirst(pieces)
+      .toReversed()
+      .toSorted((a, b) => fileOf(b).localeCompare(fileOf(a), "en"));
     for (const piece of sorted) {
       const [, thread, id = thread] = ROLLOUT.exec(piece.name) ?? [];
       if (!thread || seen.has(fileOf(piece))) continue;
@@ -129,11 +131,14 @@ class Codex implements Adapter {
     const session = { ...parseCodex(records), isCut, repository };
     const agents: AgentRun[] = [];
     for (const id of this.#children.get(thread) ?? []) {
-      const { meta, parent } = this.#rollouts.get(id)![0]!;
-      const theirs = [...(await this.#recordsOf(this.#rollouts.get(id)![0]!)).records];
+      const newest = this.#rollouts.get(id)![0]!;
+      const { meta, parent } = newest;
+      const { records: all, isCut: isLater } = await this.#recordsOf(newest);
+      const theirs = [...all];
+      const base = isObject(meta.history_base) ? meta.history_base : {};
       const { agent_nickname: name, agent_role: role, agent_path: path } = spawned(meta);
       agents.push({
-        id,
+        id: isLater ? laterPart(id, base.end_ordinal_exclusive) : id,
         title: path?.split("/").at(-1) ?? null,
         role: role ?? name ?? guardian(meta),
         workflow: null,
@@ -179,10 +184,11 @@ class Codex implements Adapter {
 }
 
 /** Where the original of a piece goes, below `original/`. */
-function nameOf(piece: Piece, thread: string, isNewest: boolean): string {
-  if (isNewest) return "session.jsonl";
-  const isOwn = ROLLOUT.exec(piece.name)?.[1] === thread;
-  return `${isOwn ? "earlier" : "agents"}/${fileOf(piece)}`;
+function nameOf(piece: Piece, thread: string): string {
+  const [, own, later] = ROLLOUT.exec(piece.name) ?? [];
+  if (own !== thread) return `agents/${fileOf(piece)}`;
+  // Each keeps its name, so that no file takes the place of one that is gone at the source.
+  return later ? `later/${fileOf(piece)}` : "session.jsonl";
 }
 
 function spawned(meta: Json) {

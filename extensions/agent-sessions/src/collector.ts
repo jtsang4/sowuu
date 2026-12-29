@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { defineCollector } from "@sowuu/sdk";
-import type { CollectorContext, SourceDefinition } from "@sowuu/sdk";
+import type { CollectorContext, SourceDefinition, StoredContent } from "@sowuu/sdk";
 import type { Adapter } from "./adapter.ts";
 import { agentFile, withAgents } from "./agents.ts";
 import { antigravity } from "./antigravity.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
 import { droid } from "./droid.ts";
-import { original } from "./files.ts";
+import { original, places } from "./files.ts";
 import type { Piece } from "./files.ts";
 import { grok } from "./grok.ts";
 import { kimi } from "./kimi.ts";
@@ -16,6 +17,7 @@ import type { AgentId } from "./known.ts";
 import { pi } from "./pi.ts";
 import { projectOf } from "./project.ts";
 import { resume } from "./session.ts";
+import type { Session } from "./session.ts";
 
 /** A conversation that is still going is saved at most this often. */
 const ACTIVE = 10 * 60_000;
@@ -49,18 +51,35 @@ const params: SourceDefinition["params"] = {
 /** Another number collects every conversation once more, after a change of what is stored for it. */
 const FORM = 2;
 
-/** Changes with any of the files. */
-function versionOf(pieces: Piece[]): string {
+const hashOf = (lines: string[]) =>
+  createHash("sha256").update(lines.toSorted().join("\n")).digest("hex").slice(0, 20);
+
+/** Changes with any of the files. `parts`: other conversations that are now in this one. */
+function versionOf(pieces: Piece[], parts: string[] = []): string {
   const last = Math.max(...pieces.map(({ time }) => time));
-  if (Date.now() - last < QUIET) return `${FORM}-active-${Math.floor(last / ACTIVE)}`;
-  const all = pieces.map(({ name, size, time }) => `${name} ${size}-${Math.round(time)}`).sort();
-  return `${FORM}-${createHash("sha256").update(all.join("\n")).digest("hex").slice(0, 20)}`;
+  if (Date.now() - last < QUIET) {
+    // Sowuu deletes the resource of a part as soon as it has this one, so that cannot wait.
+    return `${FORM}-active-${Math.floor(last / ACTIVE)}-${hashOf(parts)}`;
+  }
+  const lines = pieces.map(({ name, size, time, about = "" }) =>
+    [name, `${size}-${Math.round(time)}`, about].join(" ").trimEnd(),
+  );
+  return `${FORM}-${hashOf(lines)}`;
+}
+
+function projectIn({ directory, repository }: Session, stored: StoredContent | null) {
+  const { project, directory: before } = stored?.meta ?? {};
+  // A worktree that was deleted does not say any more what it belonged to.
+  const isGone = directory !== null && directory === before && !existsSync(directory);
+  return typeof project === "string" && isGone && !repository
+    ? project
+    : projectOf(directory, repository);
 }
 
 function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
   const { title } = KNOWN[agent];
   const adapter = ADAPTERS[agent];
-  let found = new Map<string, Piece[]>();
+  let found = new Map<string, { id: string; pieces: Piece[] }>();
   return {
     id: agent,
     title,
@@ -73,38 +92,41 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
 
     async changes({ params: { directory } }) {
       const directories = typeof directory === "string" ? [directory] : adapter.directories;
-      found = await adapter.find(directories);
+      const conversations = await adapter.find(directories);
+      // An address can have only some characters.
+      found = new Map([...conversations].map(([id, pieces]) => [ctx.safeId(id), { id, pieces }]));
+      const absorbed = adapter.absorbed?.() ?? [];
+      const parts = Map.groupBy(absorbed, ({ into }) => into);
       // Agents delete old transcripts by themselves. Keeping them is the point, so that is not reported.
       return {
-        items: [...found].map(([id, pieces]) => ({
-          id: `${ctx.device.slug}/${id}`,
-          version: versionOf(pieces),
+        items: [...found].map(([item, { id, pieces }]) => ({
+          id: `${ctx.device.slug}/${item}`,
+          version: versionOf(
+            pieces,
+            parts.get(id)?.map((part) => part.id),
+          ),
         })),
-        absorbed: (adapter.absorbed?.() ?? []).map(({ id, into }) => ({
-          id: `${ctx.device.slug}/${id}`,
-          into: `${ctx.device.slug}/${into}`,
+        absorbed: absorbed.map(({ id, into }) => ({
+          id: `${ctx.device.slug}/${ctx.safeId(id)}`,
+          into: `${ctx.device.slug}/${ctx.safeId(into)}`,
         })),
       };
     },
 
     async fetch({ id: item, params: { keepOriginal }, stored }) {
-      const id = item.slice(item.indexOf("/") + 1);
-      const pieces = found.get(id);
-      if (!pieces) return null;
+      const conversation = found.get(item.slice(item.indexOf("/") + 1));
+      if (!conversation) return null;
+      const { id, pieces } = conversation;
       const { session, agents: all } = await adapter.read(id, pieces);
       const agents = all.filter((run) => run.session.text);
       if (session.turns === 0 && agents.length === 0) return null;
       const files: Record<string, string | Uint8Array> = {};
       for (const run of agents) files[agentFile(run)] = withAgents.text(run);
       if (keepOriginal) {
-        for (const [i, piece] of pieces.entries()) {
+        const placeOf = places(ctx.safeFileName);
+        for (const piece of pieces) {
           const content = await original(piece);
-          const name = adapter.name(piece, id, i === 0).replace(/\.zst$/, "");
-          const safe = name
-            .split("/")
-            .map((part) => ctx.safeFileName(part))
-            .join("/");
-          if (content) files[`original/${safe}.zst`] = content;
+          if (content) files[placeOf(adapter.name(piece, id))] = content;
         }
       }
       // What agents have cleaned up by now stays as it was stored.
@@ -120,7 +142,7 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
           date: (isResumed && stored!.meta.date) || session.started,
           updated: session.updated,
           directory: session.directory,
-          project: projectOf(session.directory, session.repository),
+          project: projectIn(session, stored),
           model: session.model,
           ...(count > 0 && { agents: count }),
         },

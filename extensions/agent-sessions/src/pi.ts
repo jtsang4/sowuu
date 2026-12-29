@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Adapter } from "./adapter.ts";
-import { piecesIn, recordsOf } from "./files.ts";
+import { oldestFirst, piecesIn, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
 import { isObject, textOf, Transcript, without } from "./session.ts";
 import type { AgentRun, Session, Whole } from "./session.ts";
@@ -38,18 +38,21 @@ export function parsePi(records: Iterable<unknown>): Session & { role: string | 
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const MAIN = new RegExp(`^[^/]+/[^/]*_(${UUID})\\.jsonl$`);
+const MAIN = new RegExp(`^(?:[^/]+/)?[^/]*_(${UUID})\\.jsonl$`);
 /** The extension for agents keeps their conversations in a directory beside the main one. */
-const BESIDE = new RegExp(`^[^/]+/[^/]*_(${UUID})/(.+)$`);
+const BESIDE = new RegExp(`^(?:[^/]+/)?[^/]*_(${UUID})/(.+)$`);
 const AGENT = /^([\w-]+)\/run-(\d+)\/session\.jsonl$/;
 
 function group(pieces: Piece[]): Map<string, Piece[]> {
   const found = new Map<string, Piece[]>();
-  for (const piece of pieces) {
+  for (const piece of oldestFirst(pieces)) {
     const id = MAIN.exec(piece.name)?.[1];
     if (id) found.set(id, [piece]);
   }
-  for (const piece of pieces) found.get(BESIDE.exec(piece.name)?.[1] ?? "")?.push(piece);
+  for (const piece of pieces) {
+    const own = found.get(BESIDE.exec(piece.name)?.[1] ?? "");
+    if (own && piece.name.startsWith(own[0]!.name.replace(/\.jsonl$/, "/"))) own.push(piece);
+  }
   return found;
 }
 

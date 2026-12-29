@@ -123,7 +123,8 @@ source offers the item again:
 | Writes something at its address     | Nothing. What the user wrote is no content of the source any more             |
 
 - The revision of the deletion has the optional fields `mayReturn` and `wanted` for this. `wanted` says that somebody
-  asked for the item. An older Sowuu carries both along and brings nothing back.
+  asked for the item. An older Sowuu carries both along and brings nothing back. `content` is a hash of what was there,
+  so that a device that was away does not bring back an older version that it still has.
 - Clearing leaves alone what the user deleted before, and everything that no source collected. It says beforehand
   how much goes, and which devices still collect it.
 - Clearing applies to what this device knows. What another device has not sent yet arrives later, and can be cleared
@@ -170,7 +171,10 @@ files belong together (`extensions/agent-sessions/src/adapter.ts`), and everythi
 - Every conversation belongs to a project (`project`): the owner and name of its repository, which are the same on every
   device and in every worktree. Without a repository it is the path from the home directory. All temporary directories
   are one project, and so are directories that only differ by a date.
-- Databases are only read. When a program holds one open, the extension reads it together with its log.
+- Databases are only read. When a program has one open, the extension reads it together with its log. After a crash, it
+  reads a copy, because SQLite would write beside the original.
+- Text that an agent shortens at the source is added to what was stored. If the two do not meet exactly, something is in
+  the text twice, because that is better than to lose it.
 - When Sowuu learns to store more of a conversation, it collects all of them once more. One that its agent has deleted
   stays as it was, for example without a project.
 

@@ -28,6 +28,11 @@ export async function open(source: string, directory: string, keepOriginal = tru
   const context = {
     device: { slug: "laptop" },
     safeFileName: (name: string) => name,
+    // Whatever would need another ID could not be continued in a terminal.
+    safeId(text: string) {
+      if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(text)) throw new Error(`Not a valid ID: ${text}`);
+      return text;
+    },
     source: (definition: SourceDefinition) => void sources.push(definition),
   };
   await setup(context as unknown as CollectorContext);

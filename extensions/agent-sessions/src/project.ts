@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /**
  * Which project a directory belongs to, so that its conversations are found together. The address of the
@@ -11,9 +11,9 @@ export function projectOf(directory: string | null, repository?: string | null):
   const named = repository && nameOf(repository);
   if (named) return named;
   if (!directory || !isAbsolute(directory)) return directory;
-  const root = rootOf(directory);
-  const remote = root && remoteOf(root);
-  return (remote && nameOf(remote)) || fromHome(root ?? directory);
+  const found = repositoryOf(directory);
+  const remote = found && remoteOf(found.git);
+  return (remote && nameOf(remote)) || fromHome(found?.root ?? directory);
 }
 
 const TEMPORARY = [
@@ -38,7 +38,9 @@ function fromHome(directory: string): string {
 function nameOf(address: string): string | null {
   const path = address
     .trim()
-    .replace(/^[a-z+]+:\/\/[^/]*\//i, "")
+    .replace(/[?#].*$/, "")
+    .replace(/^([a-z][a-z\d+.-]*:\/\/).*@/i, "$1")
+    .replace(/^[a-z][a-z\d+.-]*:\/\/[^/]*\//i, "")
     .replace(/^[^/:]+:(?!\/\/)/, "");
   const parts = path
     .replace(/\/+$/, "")
@@ -48,15 +50,17 @@ function nameOf(address: string): string | null {
   return parts.length < 2 ? null : parts.slice(-2).join("/");
 }
 
-/** The main directory of the repository, also for a worktree. */
-function rootOf(directory: string): string | null {
+/** The main directory of the repository, also for a worktree, and where Git keeps its own files. */
+function repositoryOf(directory: string): { root: string; git: string } | null {
   for (let at = directory; ; at = dirname(at)) {
     const git = join(at, ".git");
     try {
-      if (statSync(git).isDirectory()) return at;
-      const [, target] =
-        /^gitdir: (.+?)[\\/]\.git[\\/]worktrees[\\/]/.exec(readFileSync(git, "utf8")) ?? [];
-      return target ?? at;
+      if (statSync(git).isDirectory()) return { root: at, git };
+      const [, target = ""] = /^gitdir: (.+)/.exec(readFileSync(git, "utf8")) ?? [];
+      const [, main] = /^(.+)[\\/]worktrees[\\/][^\\/]+$/.exec(resolve(at, target.trim())) ?? [];
+      // Otherwise it is a repository inside another one.
+      if (!main) return { root: at, git: resolve(at, target.trim()) };
+      return { root: basename(main) === ".git" ? dirname(main) : main, git: main };
     } catch {
       // There is none here, or the directory is gone.
     }
@@ -64,9 +68,9 @@ function rootOf(directory: string): string | null {
   }
 }
 
-function remoteOf(root: string): string | null {
+function remoteOf(git: string): string | null {
   try {
-    const config = readFileSync(join(root, ".git/config"), "utf8");
+    const config = readFileSync(join(git, "config"), "utf8");
     return /^\[remote "origin"\][^[]*?^\s*url\s*=\s*(.+)$/m.exec(config)?.[1] ?? null;
   } catch {
     return null;

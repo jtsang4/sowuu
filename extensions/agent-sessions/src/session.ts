@@ -121,21 +121,28 @@ export class Transcript {
 
 /**
  * The whole text of a conversation whose beginning is gone at the source, with what was stored before.
- * `stored` can already contain a part of what is still there.
+ * `stored` can already contain a part of what is still there. If the two do not meet exactly, something is
+ * in the text twice. That is better than to lose it.
  */
 export function resume(stored: string, now: string): string {
-  if (!stored || !now) return stored || now;
+  const before = stored.trimEnd();
+  if (!before || !now) return before || now;
   // It can go on in the middle of what one side said, and then the name of the side stands further up.
   const rest = now.replace(/^## \w+\n\n/, "");
-  // The first words can be in it several times, and then the last one is where the two meet.
-  const at = stored.lastIndexOf(rest.slice(0, 400));
-  if (at >= 0) return stored.slice(0, at) + rest;
-  // It was shorter than that when it was stored.
-  for (let length = 400; length > 0; length--) {
-    const isWhole = rest.startsWith("\n\n", length);
-    if (isWhole && stored.endsWith(rest.slice(0, length))) return stored + rest.slice(length);
+  const isEnd = (text: string, at: number) => at === text.length || text.startsWith("\n\n", at);
+  // The longest end of the one that is the beginning of the other, in whole paragraphs.
+  let at = Math.max(0, before.length - rest.length);
+  if (at > 0 && !before.startsWith("\n\n", at - 2)) at = nextParagraph(before, at);
+  for (; at < before.length; at = nextParagraph(before, at)) {
+    const length = before.length - at;
+    if (isEnd(rest, length) && rest.startsWith(before.slice(at))) return before.slice(0, at) + rest;
   }
-  return `${stored}\n\n${now}`;
+  return `${before}\n\n${now}`;
+}
+
+function nextParagraph(text: string, from: number): number {
+  const at = text.indexOf("\n\n", from);
+  return at < 0 ? text.length : at + 2;
 }
 
 export type Json = Record<string, unknown>;

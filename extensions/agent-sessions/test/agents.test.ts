@@ -146,8 +146,8 @@ test("Kimi Code: a session is what was said, without the notes that Kimi adds", 
   write(`${session}/logs/kimi.log`, "noise");
   write(`wd_shop_1/session_${id(2)}/state.json`, "{}");
   const { list, read } = await open("kimi-code", dir);
-  expect((await list()).items.map((i) => i.id)).toEqual([`laptop/session_${id(1)}`]);
-  const whole = await read(`session_${id(1)}`);
+  expect((await list()).items.map((i) => i.id)).toEqual([`laptop/${id(1)}`]);
+  const whole = await read(1);
   expect(whole).toMatchObject({
     title: "The shop",
     meta: { date: timestamp, directory: "/work/shop", model: "k1" },
@@ -364,4 +364,49 @@ test("Antigravity: a session has its agents and documents, and not what they wor
   expect(turns(later)).toBe(`${text}\n\n## User\n\nClose it`);
   expect(originals(later)).toContain("session-from-3.jsonl");
   expect(originals(later)).not.toContain("session.jsonl");
+
+  // The same can happen to one of its agents. What was stored of it stays.
+  write(file(2, log), [step(2, "PLANNER_RESPONSE", "It is open."), step(3, "GENERIC", "x")]);
+  await list();
+  const shorter = await read(1, whole);
+  expect(agents(shorter).map((a) => a.file)).toEqual([
+    `agents/${id(2)}.md`,
+    `agents/${id(2)}-from-2.md`,
+  ]);
+  expect(names(shorter.files)).not.toContain(`agents/${id(2)}.md`);
+  expect(originals(shorter)).toContain(`agents/${id(2)}/session-from-2.jsonl`);
+
+  // Neither a new title nor a new document changes the transcript.
+  const before = (await list()).items[0]!.version;
+  write(file(1, "notes.md"), "# Notes");
+  const documented = (await list()).items[0]!.version;
+  expect(documented).not.toBe(before);
+  const again = new DatabaseSync(join(dir, "conversation_summaries.db"));
+  again.exec("UPDATE conversation_summaries SET title = 'Another day'");
+  again.close();
+  expect((await list()).items[0]!.version).not.toBe(documented);
+  expect((await read(1)).title).toBe("Another day");
+});
+
+test("the newest of two copies of a session counts", async () => {
+  const { dir, write } = directory();
+  const say = (words: string) => ({
+    type: "message",
+    timestamp,
+    message: { role: "user", content: words },
+  });
+  const later = new Date(OLD.getTime() + 60_000);
+  for (const [source, path] of [
+    ["droid", (place: string) => `${place}/${id(1)}.jsonl`],
+    ["pi", (place: string) => `${place}/2026_${id(1)}.jsonl`],
+  ] as const) {
+    for (const [newer, older] of ["ab", "ba"]) {
+      write(`${source}${newer}${older}/${path(newer!)}`, [say("One"), say("Two")]);
+      write(`${source}${newer}${older}/${path(older!)}`, [say("One")]);
+      fs.utimesSync(join(dir, `${source}${newer}${older}`, path(newer!)), later, later);
+      const { list, read } = await open(source, join(dir, `${source}${newer}${older}`));
+      expect((await list()).items).toHaveLength(1);
+      expect(turns(await read(1))).toBe("## User\n\nOne\n\nTwo");
+    }
+  }
 });

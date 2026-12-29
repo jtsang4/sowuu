@@ -201,10 +201,10 @@ test("Codex: a session that goes on in another file is complete", async () => {
     "## User\n\nFirst\n\n## Assistant\n\nAnswer\n\n## User\n\nInstead\n\n## Assistant\n\nBetter",
   );
   expect(names(first.files)).toEqual([
-    `original/earlier/rollout-2026-12-01T10-00-00-${id(1)}.jsonl.zst`,
+    `original/later/rollout-2026-12-01T10-30-00-${id(1)}_${id(8)}.jsonl.zst`,
     "original/session.jsonl.zst",
   ]);
-  expect(unpack(first.files!["original/session.jsonl.zst"])).toContain("Instead");
+  expect(unpack(first.files!["original/session.jsonl.zst"])).not.toContain("Instead");
   expect((await read(2)).body).toBe("## User\n\nFinal");
 });
 

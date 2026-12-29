@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { families } from "./adapter.ts";
 import type { Adapter } from "./adapter.ts";
-import { firstRecord, piecesIn, readJson, recordsOf } from "./files.ts";
+import { firstRecord, oldestFirst, piecesIn, readJson, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
 import { isObject, textOf, Transcript, without } from "./session.ts";
 import type { Json, Session, Whole } from "./session.ts";
@@ -49,10 +49,14 @@ class Droid implements Adapter {
   absorbed = () => this.#absorbed;
 
   async find(directories: string[]): Promise<Map<string, Piece[]>> {
-    const pieces = await piecesIn(directories);
+    const pieces = oldestFirst(await piecesIn(directories));
     const files = new Map<string, Piece[]>();
     for (const piece of pieces) if (TRANSCRIPT.test(piece.name)) files.set(idOf(piece), [piece]);
-    for (const piece of pieces) if (SETTINGS.test(piece.name)) files.get(idOf(piece))?.push(piece);
+    for (const piece of pieces) {
+      const own = files.get(idOf(piece));
+      const isBeside = own?.[0]!.name === piece.name.replace(SETTINGS, ".jsonl");
+      if (SETTINGS.test(piece.name) && isBeside) own!.push(piece);
+    }
     const callers = new Map<string, string | null>();
     for (const [id, [transcript]] of files) callers.set(id, await this.#callerOf(transcript!.file));
     const { children, absorbed } = families(files.keys(), (id) => callers.get(id));

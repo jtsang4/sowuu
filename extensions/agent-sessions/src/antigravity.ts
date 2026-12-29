@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { families } from "./adapter.ts";
+import { families, laterPart } from "./adapter.ts";
 import type { Adapter } from "./adapter.ts";
 import { firstRecord, namesIn, pieceOf, piecesIn, query, readJson, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
@@ -19,7 +19,10 @@ const MESSAGE =
   /\[Message\][^\n]*?\bsender=(\S+)[\s\S]*?\bcontent=([\s\S]*?)\s*(?:<\/SYSTEM_MESSAGE>|$)/;
 
 /** `parent`: the agent that gives the tasks here. */
-export function parseAntigravity(records: Iterable<unknown>, parent?: string): Session {
+export function parseAntigravity(
+  records: Iterable<unknown>,
+  parent?: string,
+): Session & { start: number } {
   const transcript = new Transcript();
   let first: unknown;
   let last = "";
@@ -44,7 +47,8 @@ export function parseAntigravity(records: Iterable<unknown>, parent?: string): S
       if (isObject(call)) transcript.tool(textOf(call.name) ?? "tool", call.args);
     }
   }
-  return { ...transcript.finish(), isCut: Number(first ?? 0) > 0 };
+  const start = Number(first ?? 0);
+  return { ...transcript.finish(), start, isCut: start > 0 };
 }
 
 const LOG = ".system_generated/logs/transcript_full.jsonl";
@@ -56,6 +60,7 @@ const REST = /^(?!scratch$|\.tempmediaStorage$|\.system_generated$)/;
 const GENERATED = /^(?!logs$|steps$)/;
 /** Shorter outputs are in the transcript. */
 const LONG = 4000;
+const SETTLED = 24 * 3_600_000;
 
 interface About {
   title: string | null;
@@ -64,7 +69,7 @@ interface About {
 
 class Antigravity implements Adapter {
   readonly directories = [join(homedir(), ".gemini/antigravity-cli")];
-  /** The files of each conversation, the transcript first. Listed again when the transcript has changed. */
+  /** The files of each conversation, the transcript first. */
   #files = new Map<string, Piece[]>();
   #parents = new Map<string, string>();
   #children = new Map<string, string[]>();
@@ -85,7 +90,11 @@ class Antigravity implements Adapter {
         if (!transcript) continue;
         const known = this.#files.get(id);
         const isSame = known?.[0]?.size === transcript.size && known[0].time === transcript.time;
-        files.set(id, isSame ? known : [transcript, ...(await othersIn(directory))]);
+        // Documents change around the same time. Listing the files of all conversations each time is slow.
+        const isSettled = isSame && Date.now() - transcript.time > SETTLED;
+        const about = this.#about.all.get(id);
+        const main = { ...transcript, ...(about && { about: JSON.stringify(about) }) };
+        files.set(id, [main, ...(isSettled ? known.slice(1) : await othersIn(directory))]);
         if (!isSame) this.#starts.set(id, await startOf(transcript.file));
         for (const name of await namesIn(join(directory, ".system_generated/subagents"))) {
           if (name.endsWith(".json")) parents.set(name.slice(0, -5), id);
@@ -134,7 +143,9 @@ class Antigravity implements Adapter {
   }
 
   async read(id: string, [transcript]: Piece[]): Promise<Whole> {
-    const session = parseAntigravity(await recordsOf(transcript!.file));
+    const { start, ...session } = parseAntigravity(await recordsOf(transcript!.file));
+    // It can have been shortened since it was listed.
+    this.#starts.set(id, start);
     const agents = [];
     for (const child of this.#children.get(id) ?? []) {
       const parent = this.#parents.get(child)!;
@@ -149,14 +160,16 @@ class Antigravity implements Adapter {
           `${child}.json`,
         ),
       );
+      const { start: from, ...session } = parseAntigravity(records, parent);
+      this.#starts.set(child, from);
       const { role, typeName } =
         isObject(about) && isObject(about.subagentDescriptor) ? about.subagentDescriptor : {};
       agents.push({
-        id: child,
+        id: from > 0 ? laterPart(child, from) : child,
         title: textOf(role),
         role: textOf(typeName),
         workflow: null,
-        session: parseAntigravity(records, parent),
+        session,
       });
     }
     const about = this.#about.all.get(id);
@@ -170,13 +183,13 @@ class Antigravity implements Adapter {
     };
   }
 
-  name({ name }: Piece, id: string, isFirst: boolean): string {
-    const start = this.#starts.get(id) ?? 0;
-    // What was kept when the first steps were still there stays beside it.
-    if (isFirst) return start > 0 ? `session-from-${start}.jsonl` : "session.jsonl";
+  name({ name }: Piece, id: string): string {
     const child = [...(this.#children.get(id) ?? [])].find((c) => name.startsWith(`${c}/`));
     const own = child ? name.slice(child.length + 1) : name;
-    const short = own === LOG ? "session.jsonl" : own.replace(".system_generated/", "");
+    const start = this.#starts.get(child ?? id) ?? 0;
+    // What was kept when the first steps were still there stays beside it.
+    const transcript = start > 0 ? `session-from-${start}.jsonl` : "session.jsonl";
+    const short = own === LOG ? transcript : own.replace(".system_generated/", "");
     return child ? `agents/${child}/${short}` : short;
   }
 }
