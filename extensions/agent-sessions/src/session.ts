@@ -9,6 +9,8 @@ export interface Session {
   text: string;
   /** Its beginning is not at the source any more. */
   isCut?: boolean;
+  /** The address of the repository, if the agent wrote it down. */
+  repository?: string | null;
 }
 
 /** What another agent did for a conversation. */
@@ -53,10 +55,33 @@ export class Transcript {
   #speaker: string | null = null;
   readonly #parts: string[] = [];
 
+  /** `timestamp`: a date as text, or in milliseconds. */
   at(timestamp: unknown): void {
-    if (typeof timestamp !== "string") return;
-    this.#started ??= timestamp;
-    this.#updated = timestamp;
+    const time = typeof timestamp === "number" ? new Date(timestamp).toISOString() : timestamp;
+    if (typeof time !== "string") return;
+    this.#started ??= time;
+    this.#updated = time;
+  }
+
+  /**
+   * Takes what one side said from the pieces that a message consists of. Agents agree about them, except
+   * for the names. `readable` leaves out what the user did not write.
+   */
+  pieces(
+    speaker: "User" | "Assistant",
+    content: unknown,
+    readable: (text: string) => string = (text) => text,
+  ): void {
+    if (typeof content === "string") return this.say(speaker, readable(content));
+    if (!Array.isArray(content)) return;
+    for (const piece of content) {
+      if (!isObject(piece)) continue;
+      const { type, text, name, toolName, input, args, arguments: values } = piece;
+      if (type === "text" && typeof text === "string") this.say(speaker, readable(text));
+      else if (type === "tool_use" || type === "toolCall" || type === "tool-call") {
+        this.tool(textOf(name) ?? textOf(toolName) ?? "tool", input ?? args ?? values);
+      }
+    }
   }
 
   say(speaker: "User" | "Assistant", text: string): void {
@@ -114,6 +139,16 @@ export function resume(stored: string, now: string): string {
 }
 
 export type Json = Record<string, unknown>;
+
+/** Leaves out elements such as `<system-reminder>…</system-reminder>`, which agents add to a message. */
+export const without = (...names: string[]) => {
+  const added = new RegExp(`<(${names.join("|")})(?:\\s[^>]*)?>[\\s\\S]*?</\\1>`, "g");
+  return (text: string) => text.replace(added, "");
+};
+
+/** Text that is not empty. */
+export const textOf = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() ? value.trim() : null;
 
 export const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);

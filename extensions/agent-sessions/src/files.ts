@@ -2,7 +2,9 @@ import * as fs from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { createZstdDecompress, zstdCompress, zstdDecompress } from "node:zlib";
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 
 const compress = promisify(zstdCompress);
 const decompress = promisify(zstdDecompress);
@@ -13,7 +15,19 @@ export interface Piece {
   name: string;
   size: number;
   time: number;
+  /** What to keep of it, for a file that is not kept as it is. */
+  content?: () => Promise<Uint8Array | null>;
 }
+
+/** One file, or null if there is none. */
+export async function pieceOf(file: string, name: string): Promise<Piece | null> {
+  const stat = await fs.stat(file).catch(() => null);
+  return stat?.isFile() ? { file, name, size: stat.size, time: stat.mtimeMs } : null;
+}
+
+/** The names in a directory. One that does not exist has none. */
+export const namesIn = (directory: string): Promise<string[]> =>
+  fs.readdir(directory).catch(() => []);
 
 /** All files below the directories. One that does not exist has none. */
 export async function piecesIn(directories: string[]): Promise<Piece[]> {
@@ -28,10 +42,8 @@ export async function piecesIn(directories: string[]): Promise<Piece[]> {
     for (const entry of entries) {
       if (entry.isDirectory()) continue;
       const file = join(entry.parentPath, entry.name);
-      const stat = await fs.stat(file).catch(() => null);
-      if (!stat?.isFile()) continue;
-      const name = relative(directory, file).split(sep).join("/");
-      pieces.push({ file, name, size: stat.size, time: stat.mtimeMs });
+      const piece = await pieceOf(file, relative(directory, file).split(sep).join("/"));
+      if (piece) pieces.push(piece);
     }
   }
   return pieces;
@@ -80,7 +92,33 @@ export async function firstRecord(file: string): Promise<unknown> {
 }
 
 /** The unchanged file, compressed. Null if it has disappeared meanwhile. */
-export async function original(file: string): Promise<Uint8Array | null> {
-  const raw = await fs.readFile(file).catch(() => null);
+export async function original({ file, content }: Piece): Promise<Uint8Array | null> {
+  const raw = content ? await content() : await fs.readFile(file).catch(() => null);
   return raw && (isPacked(file) ? raw : compress(raw));
+}
+
+/** A JSON file. Null if there is none, or if it is being written. */
+export async function readJson(file: string): Promise<unknown> {
+  try {
+    return JSON.parse(await fs.readFile(file, "utf8")) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads from the database of another program without changing it. Null if that is not possible now. */
+export function query<T>(file: string, read: (database: DatabaseSync) => T): T | null {
+  const url = pathToFileURL(file);
+  const log = `${file}-wal`;
+  let database: DatabaseSync | undefined;
+  try {
+    // Otherwise SQLite would create files beside a database that nobody has open.
+    if (!existsSync(log) || statSync(log).size === 0) url.searchParams.set("immutable", "1");
+    database = new DatabaseSync(url, { readOnly: true });
+    return read(database);
+  } catch {
+    return null;
+  } finally {
+    database?.close();
+  }
 }

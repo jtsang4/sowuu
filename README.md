@@ -77,8 +77,8 @@ can read it without Sowuu.
 - If you connect a server, the process encrypts each change and sends it to your other devices. The
   server cannot read the content or its names.
 - When two devices change the same lines, both versions stay until you or an agent merges them.
-- Extensions pull content from other places and add types, actions, and pages. Sessions of Claude Code
-  and Codex, projects, and tasks come with Sowuu.
+- Extensions pull content from other places and add types, actions, and pages. Sessions of Claude Code,
+  Codex, Antigravity, Factory Droid, Grok, Kimi Code and Pi, projects, and tasks come with Sowuu.
 
 [docs/design.md](docs/design.md) has the guarantees, the reasons, and the limits.
 

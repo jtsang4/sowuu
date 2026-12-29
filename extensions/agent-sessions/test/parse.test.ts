@@ -40,6 +40,10 @@ test("Claude Code: skips side conversations and hidden messages, prefers the giv
     message: { role: type, content, model: "claude-x" },
     ...extra,
   });
+  const later = (attachment: object) => ({
+    type: "attachment",
+    attachment: { type: "queued_command", commandMode: "prompt", ...attachment },
+  });
   const session = parseClaude([
     record("user", "hidden", { isMeta: true }),
     record("user", "<system-reminder>rules</system-reminder>Plan the trip"),
@@ -50,11 +54,15 @@ test("Claude Code: skips side conversations and hidden messages, prefers the giv
     ]),
     record("user", [{ type: "tool_result", content: "file text" }]),
     record("assistant", "side", { isSidechain: true }),
+    // What the user wrote meanwhile, and what others wrote.
+    later({ prompt: [{ type: "text", text: "By train" }] }),
+    later({ prompt: "Done", commandMode: "task-notification" }),
+    later({ prompt: "Hello", origin: { kind: "peer" }, isMeta: true }),
     { type: "custom-title", customTitle: "Trip" },
   ]);
-  expect(session).toMatchObject({ title: "Trip", model: "claude-x", turns: 2 });
+  expect(session).toMatchObject({ title: "Trip", model: "claude-x", turns: 3 });
   expect(session.text).toBe(
-    '## User\n\nPlan the trip\n\n## Assistant\n\nSure.\n\n> Read: {"file":"a.md"}',
+    '## User\n\nPlan the trip\n\n## Assistant\n\nSure.\n\n> Read: {"file":"a.md"}\n\n## User\n\nBy train',
   );
 });
 

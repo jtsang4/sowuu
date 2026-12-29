@@ -121,8 +121,8 @@ export default {
   "{n} in the past year": "过去一年共 {n} 份",
   "Nothing on this day": "这一天没有内容",
   "Bring in the conversations you already have with agents": "导入你和 Agent 已有的对话",
-  "Claude Code and Codex, from this device. They stay readable after the agent deletes them.":
-    "读取本机的 Claude Code 和 Codex 会话。即使 Agent 清理了记录，这里仍可查阅。",
+  "Claude Code, Codex and others, from this device. They stay readable after the agent deletes them.":
+    "读取本机的 Claude Code、Codex 等 Agent 的会话。即使 Agent 清理了记录，这里仍可查阅。",
   "Connect your other devices": "连接你的其他设备",
   "Through a server of your own that only sees encrypted content.":
     "通过你自己的服务器同步，服务器只能看到密文。",

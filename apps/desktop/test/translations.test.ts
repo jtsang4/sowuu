@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { NOTICES, notSaved, PROBLEMS, REASONS, TROUBLES } from "@sowuu/core/messages";
+import { KNOWN } from "../../../extensions/agent-sessions/src/known.ts";
 import zh from "../src/renderer/zh.ts";
 
 const DIR = join(import.meta.dirname, "../src");
@@ -49,7 +50,11 @@ test("the extensions that come with Sowuu bring their own", () => {
       const described = /\b(?:title|plural|label|description|message): "((?:[^"\\]|\\.)*)"/g;
       for (const [, text] of source.matchAll(described)) used.add(text!);
     }
-    const names = ["Claude Code", "Codex"];
+    const names: string[] = Object.values(KNOWN).map(({ title }) => title);
+    if (name === "agent-sessions") {
+      for (const title of names)
+        used.add(`Your ${title} conversations, searchable from every device and agent`);
+    }
     const missing = [...used].filter((x) => !(x in texts) && !(x in zh) && !names.includes(x));
     expect(missing, name).toEqual([]);
     expect(

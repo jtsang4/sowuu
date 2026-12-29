@@ -157,7 +157,8 @@ Update all devices first.
 
 A conversation is one resource, whatever the agent makes of it on the disk. Claude Code keeps other agents, the runs
 of workflows, and long outputs in a directory beside the transcript. Codex writes a file for each agent, and goes on in
-another file when the user returns to an earlier point.
+another file when the user returns to an earlier point. Others use databases. One adapter for each agent knows how its
+files belong together (`extensions/agent-sessions/src/adapter.ts`), and everything after it is the same for all.
 
 - What was said is in `index.md`, and what each agent did in `agents/<id>.md`. The complete files are in `original/`.
 - The extension takes everything that is in the directory of a session, not only the names that it knows. A new
@@ -166,6 +167,16 @@ another file when the user returns to an earlier point.
 - An agent of Codex can begin with a copy of what was said before. The copy is left out of its text, and is still in the
   original.
 - Agents clean up their files after some weeks. What was stored stays.
+- Every conversation belongs to a project (`project`): the owner and name of its repository, which are the same on every
+  device and in every worktree. Without a repository it is the path from the home directory. All temporary directories
+  are one project, and so are directories that only differ by a date.
+- Databases are only read. When a program holds one open, the extension reads it together with its log.
+- When Sowuu learns to store more of a conversation, it collects all of them once more. One that its agent has deleted
+  stays as it was, for example without a project.
+
+**Limits.** Antigravity and the command line program of Grok shorten a transcript when it gets too long. The extension keeps
+what it stored before, but cannot get back what was shortened before it saw it. The format of the command line program of Grok
+comes from its documentation, and agents that worked there are conversations of their own.
 
 ### Many at once
 

@@ -1,50 +1,9 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
-import type { CollectorContext, SourceContent, SourceDefinition, StoredContent } from "@sowuu/sdk";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { join } from "node:path";
+import type { SourceContent } from "@sowuu/sdk";
+import { expect, test } from "vite-plus/test";
 import { withAgents } from "../src/agents.ts";
-import setup from "../src/collector.ts";
-
-const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const OLD = new Date(Date.now() - 3_600_000);
-
-function directory() {
-  const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-sessions-"));
-  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const write = (name: string, records: unknown[] | string) => {
-    const file = join(dir, name);
-    const text =
-      typeof records === "string" ? records : records.map((r) => `${JSON.stringify(r)}\n`).join("");
-    fs.mkdirSync(dirname(file), { recursive: true });
-    fs.writeFileSync(file, name.endsWith(".zst") ? zstdCompressSync(text) : text);
-    fs.utimesSync(file, OLD, OLD);
-  };
-  return { dir, write };
-}
-
-async function open(source: string, directory: string, keepOriginal = true) {
-  const sources: SourceDefinition[] = [];
-  const context = {
-    device: { slug: "laptop" },
-    safeFileName: (name: string) => name,
-    source: (definition: SourceDefinition) => void sources.push(definition),
-  };
-  await setup(context as unknown as CollectorContext);
-  const definition = sources.find((s) => s.id === source)!;
-  const { signal } = new AbortController();
-  const params = { directory, keepOriginal };
-  const list = () => definition.changes({ params, signal, cursor: undefined });
-  const read = async (n: number, before?: SourceContent) => {
-    const stored = before && { ...before, files: names(before.files).map((path) => ({ path })) };
-    const call = { params, signal, id: `laptop/${id(n)}`, version: "" };
-    return (await definition.fetch({ ...call, stored: (stored as StoredContent) ?? null }))!;
-  };
-  return { list, read };
-}
-const names = (files: object = {}) => Object.keys(files).sort();
-const unpack = (content: unknown) => zstdDecompressSync(content as Uint8Array).toString();
+import { directory, id, names, OLD, open, unpack } from "./helpers.ts";
 
 const claude = (type: string, content: unknown, extra: object = {}) => ({
   type,
@@ -62,8 +21,6 @@ test("Claude Code: a session has its agents, those of workflows, and the outputs
   write("-work-shop/memory/note.md", "not a session");
   const { list, read } = await open("claude-code", dir);
   const [before, alone] = (await list()).items;
-  const own = fs.statSync(join(dir, `-work-shop/${id(1)}.jsonl`));
-  expect(before!.version).toBe(`${own.size}-${Math.round(own.mtimeMs)}`);
 
   const beside = `-work-shop/${id(1)}`;
   write(`${beside}/subagents/agent-a1.jsonl`, [

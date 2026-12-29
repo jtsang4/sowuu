@@ -1,18 +1,31 @@
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { firstRecord, recordsOf } from "./files.ts";
+import type { Adapter } from "./adapter.ts";
+import { firstRecord, piecesIn, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
-import { isObject, Transcript } from "./session.ts";
-import type { AgentRun, Session, Whole } from "./session.ts";
+import { isObject, Transcript, without } from "./session.ts";
+import type { AgentRun, Json, Session, Whole } from "./session.ts";
 
 /** Text that Claude Code itself puts into the user's messages. */
-const INJECTED =
-  /<(system-reminder|local-command-caveat|local-command-stdout|command-message|task-notification)>[\s\S]*?<\/\1>/g;
-
-function readable(text: string): string {
-  return text
-    .replace(INJECTED, "")
+const readableText = without(
+  "system-reminder",
+  "local-command-caveat",
+  "local-command-stdout",
+  "command-message",
+  "task-notification",
+);
+const readable = (text: string) =>
+  readableText(text)
     .replace(/<command-name>(.*?)<\/command-name>/g, "$1")
     .replace(/<command-args>([\s\S]*?)<\/command-args>/g, "$1");
+
+/** What the user wrote while Claude was working. It is in a record of its own. */
+function queued(record: Json): unknown {
+  const { attachment } = record;
+  if (record.type !== "attachment" || !isObject(attachment)) return null;
+  const { type, commandMode, isMeta, origin, prompt } = attachment;
+  const isPrompt = type === "queued_command" && commandMode === "prompt" && !isMeta && !origin;
+  return isPrompt ? prompt : null;
 }
 
 /** `ofAgent`: the whole file is a side conversation, which a main one leaves out. */
@@ -22,23 +35,20 @@ export function parseClaude(records: Iterable<unknown>, ofAgent = false): Sessio
     if (!isObject(record)) continue;
     if (typeof record.customTitle === "string") transcript.title = record.customTitle;
     else if (typeof record.aiTitle === "string") transcript.title ??= record.aiTitle;
+    if (record.isSidechain && !ofAgent) continue;
+    const later = queued(record);
+    if (later) {
+      transcript.at(record.timestamp);
+      transcript.pieces("User", later, readable);
+    }
     if (record.type !== "user" && record.type !== "assistant") continue;
-    if ((record.isSidechain && !ofAgent) || record.isMeta || !isObject(record.message)) continue;
+    if (record.isMeta || !isObject(record.message)) continue;
     transcript.at(record.timestamp);
     if (typeof record.cwd === "string") transcript.directory ??= record.cwd;
     const { content, model } = record.message;
     if (typeof model === "string" && !model.startsWith("<")) transcript.model = model;
-    const speaker = record.type === "user" ? "User" : "Assistant";
-    const blocks = typeof content === "string" ? [{ type: "text", text: content }] : content;
-    if (!Array.isArray(blocks)) continue;
-    for (const block of blocks) {
-      if (!isObject(block)) continue;
-      if (block.type === "text" && typeof block.text === "string") {
-        transcript.say(speaker, speaker === "User" ? readable(block.text) : block.text);
-      } else if (block.type === "tool_use") {
-        transcript.tool(String(block.name), block.input);
-      }
-    }
+    if (record.type === "user") transcript.pieces("User", content, readable);
+    else transcript.pieces("Assistant", content);
   }
   return transcript.finish();
 }
@@ -50,7 +60,7 @@ const BESIDE = new RegExp(`^[^/]+/(${UUID})([/.].+)$`);
 const AGENT = /\/agent-([\w-]+)\.jsonl(\.zst)?$/;
 
 /** The transcript of each session first, and then everything that belongs to it. */
-export function groupClaude(pieces: Piece[]): Map<string, Piece[]> {
+function group(pieces: Piece[]): Map<string, Piece[]> {
   const mains = new Map<string, Piece>();
   const beside = new Map<string, Piece[]>();
   for (const piece of pieces) {
@@ -65,16 +75,16 @@ export function groupClaude(pieces: Piece[]): Map<string, Piece[]> {
 /** Without copies. A session can be in the directories of two projects. */
 function newest(pieces: Piece[]): Piece[] {
   const sorted = pieces.toSorted((a, b) => a.time - b.time);
-  return [...new Map(sorted.map((piece) => [nameClaude(piece), piece])).values()];
+  return [...new Map(sorted.map((piece) => [nameOf(piece), piece])).values()];
 }
 
 /** Where the original of a piece goes, below `original/`. */
-export function nameClaude({ name }: Piece): string {
+function nameOf({ name }: Piece): string {
   const [, id = "", rest = ""] = BESIDE.exec(name) ?? [];
   return MAIN.test(name) ? "session.jsonl" : rest.startsWith("/") ? rest.slice(1) : id + rest;
 }
 
-export async function readClaude([main, ...beside]: Piece[]): Promise<Whole> {
+async function read([main, ...beside]: Piece[]): Promise<Whole> {
   const session = parseClaude(await recordsOf(main!.file));
   const agents: AgentRun[] = [];
   for (const { file, name } of beside) {
@@ -97,3 +107,10 @@ export async function readClaude([main, ...beside]: Piece[]): Promise<Whole> {
   }
   return { session, agents };
 }
+
+export const claude: Adapter = {
+  directories: [join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "projects")],
+  find: async (directories) => group(await piecesIn(directories)),
+  read: (_, pieces) => read(pieces),
+  name: nameOf,
+};

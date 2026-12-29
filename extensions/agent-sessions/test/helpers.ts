@@ -1,0 +1,46 @@
+import * as fs from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
+import type { CollectorContext, SourceContent, SourceDefinition, StoredContent } from "@sowuu/sdk";
+import { onTestFinished } from "vite-plus/test";
+import setup from "../src/collector.ts";
+
+export const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+export const OLD = new Date(Date.now() - 3_600_000);
+
+export function directory() {
+  const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-sessions-"));
+  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const write = (name: string, records: unknown[] | string) => {
+    const file = join(dir, name);
+    const text =
+      typeof records === "string" ? records : records.map((r) => `${JSON.stringify(r)}\n`).join("");
+    fs.mkdirSync(dirname(file), { recursive: true });
+    fs.writeFileSync(file, name.endsWith(".zst") ? zstdCompressSync(text) : text);
+    fs.utimesSync(file, OLD, OLD);
+  };
+  return { dir, write };
+}
+
+export async function open(source: string, directory: string, keepOriginal = true) {
+  const sources: SourceDefinition[] = [];
+  const context = {
+    device: { slug: "laptop" },
+    safeFileName: (name: string) => name,
+    source: (definition: SourceDefinition) => void sources.push(definition),
+  };
+  await setup(context as unknown as CollectorContext);
+  const definition = sources.find((s) => s.id === source)!;
+  const { signal } = new AbortController();
+  const params = { directory, keepOriginal };
+  const list = () => definition.changes({ params, signal, cursor: undefined });
+  const read = async (n: number | string, before?: SourceContent) => {
+    const stored = before && { ...before, files: names(before.files).map((path) => ({ path })) };
+    const call = { params, signal, id: `laptop/${typeof n === "string" ? n : id(n)}`, version: "" };
+    return (await definition.fetch({ ...call, stored: (stored as StoredContent) ?? null }))!;
+  };
+  return { list, read };
+}
+export const names = (files: object = {}) => Object.keys(files).sort();
+export const unpack = (content: unknown) => zstdDecompressSync(content as Uint8Array).toString();

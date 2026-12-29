@@ -17,7 +17,7 @@
             icon: "agent-session",
             title: t("Bring in the conversations you already have with agents"),
             detail: t(
-              "Claude Code and Codex, from this device. They stay readable after the agent deletes them.",
+              "Claude Code, Codex and others, from this device. They stay readable after the agent deletes them.",
             ),
             section: "sources",
           },

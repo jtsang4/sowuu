@@ -10,7 +10,7 @@ Begin with `sowuu status`. It shows what is set up, what is synced, and what nee
 
 ```sh
 sowuu init                            # creates ~/sowuu. Another place: --root <directory>
-sowuu sub sources                     # what can be pulled in, such as sessions of Claude Code
+sowuu sub sources                     # what can be pulled in, such as sessions of Claude Code or Codex
 sowuu sub add agent-sessions/claude-code
 ```
 

@@ -15,7 +15,7 @@
   },
   "sowuu": {
     "title": "Agent sessions",
-    "description": "Keeps the conversations you have with Claude Code and Codex on each of your devices.",
+    "description": "Keeps the conversations you have with Claude Code, Codex and other agents on each of your devices.",
     "api": 1,
     "collector": "src/collector.ts",
     "types": "src/types.ts",
@@ -29,7 +29,13 @@
     "permissions": {
       "files": [
         "~/.claude/projects",
-        "~/.codex/sessions"
+        "~/.codex/sessions",
+        "~/.codex/archived_sessions",
+        "~/.gemini/antigravity-cli",
+        "~/.factory/sessions",
+        "~/.grok",
+        "~/.kimi-code/sessions",
+        "~/.pi/agent/sessions"
       ]
     }
   }

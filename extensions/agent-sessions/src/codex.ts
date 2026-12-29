@@ -1,6 +1,10 @@
-import { firstRecord, recordsOf } from "./files.ts";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { families } from "./adapter.ts";
+import type { Adapter } from "./adapter.ts";
+import { firstRecord, piecesIn, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
-import { isObject, Transcript } from "./session.ts";
+import { isObject, textOf, Transcript } from "./session.ts";
 import type { AgentRun, Json, Session, Whole } from "./session.ts";
 
 /** Context that Codex sends in the user's name, such as `<environment_context>…`. */
@@ -54,7 +58,10 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const ROLLOUT = new RegExp(`(${UUID})(?:_(${UUID}))?\\.jsonl(?:\\.zst)?$`);
 const fileOf = ({ name }: Piece) => name.slice(name.lastIndexOf("/") + 1).replace(/\.zst$/, "");
 
-export class Codex {
+class Codex implements Adapter {
+  readonly directories = ["sessions", "archived_sessions"].map((name) =>
+    join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), name),
+  );
   /** The first record of a file never changes. */
   readonly #heads = new Map<string, Json>();
   #rollouts = new Map<string, Rollout[]>();
@@ -62,10 +69,13 @@ export class Codex {
   #byId = new Map<string, Rollout>();
   #children = new Map<string, string[]>();
   /** Threads that belong to the conversation of another one. */
-  absorbed: { id: string; into: string }[] = [];
+  #absorbed: { id: string; into: string }[] = [];
+  absorbed = () => this.#absorbed;
+  name = nameOf;
 
   /** The files of each conversation: its own, the newest first, and then those of its agents. */
-  async group(pieces: Piece[]): Promise<Map<string, Piece[]>> {
+  async find(directories: string[]): Promise<Map<string, Piece[]>> {
+    const pieces = await piecesIn(directories);
     const rollouts = new Map<string, Rollout[]>();
     const byId = new Map<string, Rollout>();
     const seen = new Set<string>();
@@ -82,18 +92,17 @@ export class Codex {
     }
     this.#rollouts = rollouts;
     this.#byId = byId;
-    this.#children = new Map();
-    this.absorbed = [];
+    const { children, absorbed } = families(
+      rollouts.keys(),
+      (thread) => rollouts.get(thread)?.[0]?.parent,
+    );
+    this.#children = children;
+    this.#absorbed = absorbed;
+    const isPart = new Set(absorbed.map(({ id }) => id));
     const conversations = new Map<string, Piece[]>();
-    for (const thread of this.#rollouts.keys()) {
-      const root = this.#rootOf(thread);
-      if (root === thread) continue;
-      this.absorbed.push({ id: thread, into: root });
-      this.#children.set(root, [...(this.#children.get(root) ?? []), thread]);
-    }
-    for (const [thread, own] of this.#rollouts) {
-      if (this.#rootOf(thread) !== thread) continue;
-      const theirs = (this.#children.get(thread) ?? []).flatMap((c) => this.#rollouts.get(c)!);
+    for (const [thread, own] of rollouts) {
+      if (isPart.has(thread)) continue;
+      const theirs = (children.get(thread) ?? []).flatMap((child) => rollouts.get(child)!);
       conversations.set(
         thread,
         [...own, ...theirs].map(({ piece }) => piece),
@@ -112,21 +121,12 @@ export class Codex {
     return meta;
   }
 
-  /** The conversation that an agent worked for, through all agents in between. */
-  #rootOf(thread: string): string {
-    const passed = new Set<string>();
-    let at = thread;
-    for (;;) {
-      const parent = this.#rollouts.get(at)?.[0]?.parent;
-      if (!parent || !this.#rollouts.has(parent) || passed.has(at)) return at;
-      passed.add(at);
-      at = parent;
-    }
-  }
-
   async read(thread: string): Promise<Whole> {
-    const { records, isCut } = await this.#recordsOf(this.#rollouts.get(thread)![0]!);
-    const session = { ...parseCodex(records), isCut };
+    const own = this.#rollouts.get(thread)![0]!;
+    const { records, isCut } = await this.#recordsOf(own);
+    const { git } = own.meta;
+    const repository = isObject(git) ? textOf(git.repository_url) : null;
+    const session = { ...parseCodex(records), isCut, repository };
     const agents: AgentRun[] = [];
     for (const id of this.#children.get(thread) ?? []) {
       const { meta, parent } = this.#rollouts.get(id)![0]!;
@@ -179,19 +179,17 @@ export class Codex {
 }
 
 /** Where the original of a piece goes, below `original/`. */
-export function nameCodex(piece: Piece, thread: string, isNewest: boolean): string {
+function nameOf(piece: Piece, thread: string, isNewest: boolean): string {
   if (isNewest) return "session.jsonl";
   const isOwn = ROLLOUT.exec(piece.name)?.[1] === thread;
   return `${isOwn ? "earlier" : "agents"}/${fileOf(piece)}`;
 }
 
-const text = (value: unknown) => (typeof value === "string" && value ? value : null);
-
 function spawned(meta: Json) {
   const source =
     isObject(meta.source) && isObject(meta.source.subagent) ? meta.source.subagent : {};
   const about = { ...(isObject(source.thread_spawn) ? source.thread_spawn : {}) };
-  const field = (name: string) => text(meta[name]) ?? text(about[name]);
+  const field = (name: string) => textOf(meta[name]) ?? textOf(about[name]);
   return {
     parent_thread_id: field("parent_thread_id"),
     agent_nickname: field("agent_nickname"),
@@ -202,7 +200,7 @@ function spawned(meta: Json) {
 
 /** Codex runs some agents by itself, such as `guardian`, which checks what others want to do. */
 const guardian = ({ source }: Json) =>
-  isObject(source) && isObject(source.subagent) ? text(source.subagent.other) : null;
+  isObject(source) && isObject(source.subagent) ? textOf(source.subagent.other) : null;
 
 const parentOf = (meta: Json) => spawned(meta).parent_thread_id;
 
@@ -223,3 +221,5 @@ function messageIn(record: unknown): string | null {
   if (type !== "message" || (role !== "user" && role !== "assistant")) return null;
   return JSON.stringify([role, content]);
 }
+
+export const codex: Adapter = new Codex();

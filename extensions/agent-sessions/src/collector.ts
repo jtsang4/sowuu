@@ -1,56 +1,35 @@
 import { createHash } from "node:crypto";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { defineCollector } from "@sowuu/sdk";
 import type { CollectorContext, SourceDefinition } from "@sowuu/sdk";
+import type { Adapter } from "./adapter.ts";
 import { agentFile, withAgents } from "./agents.ts";
-import { groupClaude, nameClaude, readClaude } from "./claude.ts";
-import { Codex, nameCodex } from "./codex.ts";
-import { original, piecesIn } from "./files.ts";
+import { antigravity } from "./antigravity.ts";
+import { claude } from "./claude.ts";
+import { codex } from "./codex.ts";
+import { droid } from "./droid.ts";
+import { original } from "./files.ts";
 import type { Piece } from "./files.ts";
+import { grok } from "./grok.ts";
+import { kimi } from "./kimi.ts";
+import { KNOWN } from "./known.ts";
+import type { AgentId } from "./known.ts";
+import { pi } from "./pi.ts";
+import { projectOf } from "./project.ts";
 import { resume } from "./session.ts";
-import type { Whole } from "./session.ts";
 
 /** A conversation that is still going is saved at most this often. */
 const ACTIVE = 10 * 60_000;
 const QUIET = 2 * 60_000;
 
-interface Agent {
-  id: string;
-  title: string;
-  directories: string[];
-  /** The files of each conversation, beginning with its own newest transcript. */
-  group(pieces: Piece[]): Promise<Map<string, Piece[]>>;
-  /** Conversations of agents that `group` put with the one that started them. */
-  absorbed(): { id: string; into: string }[];
-  read(id: string, pieces: Piece[]): Promise<Whole>;
-  /** Where the original of a file goes. */
-  name(piece: Piece, id: string, isFirst: boolean): string;
-}
-
-const codex = new Codex();
-const AGENTS: Agent[] = [
-  {
-    id: "claude-code",
-    title: "Claude Code",
-    directories: [join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "projects")],
-    group: async (pieces) => groupClaude(pieces),
-    absorbed: () => [],
-    read: (_, pieces) => readClaude(pieces),
-    name: nameClaude,
-  },
-  {
-    id: "codex",
-    title: "Codex",
-    directories: ["sessions", "archived_sessions"].map((name) =>
-      join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), name),
-    ),
-    group: (pieces) => codex.group(pieces),
-    absorbed: () => codex.absorbed,
-    read: (id) => codex.read(id),
-    name: nameCodex,
-  },
-];
+const ADAPTERS: Record<AgentId, Adapter> = {
+  "claude-code": claude,
+  codex,
+  antigravity,
+  droid,
+  grok,
+  "kimi-code": kimi,
+  pi,
+};
 
 const params: SourceDefinition["params"] = {
   directory: {
@@ -67,38 +46,41 @@ const params: SourceDefinition["params"] = {
   },
 };
 
-/** Changes with any of the files. A conversation of one file has the version that it always had. */
+/** Another number collects every conversation once more, after a change of what is stored for it. */
+const FORM = 2;
+
+/** Changes with any of the files. */
 function versionOf(pieces: Piece[]): string {
   const last = Math.max(...pieces.map(({ time }) => time));
-  if (Date.now() - last < QUIET) return `active-${Math.floor(last / ACTIVE)}`;
-  const versions = pieces.map(({ size, time }) => `${size}-${Math.round(time)}`);
-  if (versions.length === 1) return versions[0]!;
-  const all = pieces.map(({ name }, i) => `${name} ${versions[i]}`).sort();
-  return createHash("sha256").update(all.join("\n")).digest("hex").slice(0, 20);
+  if (Date.now() - last < QUIET) return `${FORM}-active-${Math.floor(last / ACTIVE)}`;
+  const all = pieces.map(({ name, size, time }) => `${name} ${size}-${Math.round(time)}`).sort();
+  return `${FORM}-${createHash("sha256").update(all.join("\n")).digest("hex").slice(0, 20)}`;
 }
 
-function sourceFor(agent: Agent, ctx: CollectorContext): SourceDefinition {
+function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
+  const { title } = KNOWN[agent];
+  const adapter = ADAPTERS[agent];
   let found = new Map<string, Piece[]>();
   return {
-    id: agent.id,
-    title: agent.title,
-    description: `Your ${agent.title} conversations, searchable from every device and agent`,
+    id: agent,
+    title,
+    description: `Your ${title} conversations, searchable from every device and agent`,
     params,
     interval: 120,
     relation: "own",
-    writes: `agent-session/${agent.id}`,
+    writes: `agent-session/${agent}`,
     perDevice: true,
 
     async changes({ params: { directory } }) {
-      const directories = typeof directory === "string" ? [directory] : agent.directories;
-      found = await agent.group(await piecesIn(directories));
+      const directories = typeof directory === "string" ? [directory] : adapter.directories;
+      found = await adapter.find(directories);
       // Agents delete old transcripts by themselves. Keeping them is the point, so that is not reported.
       return {
         items: [...found].map(([id, pieces]) => ({
           id: `${ctx.device.slug}/${id}`,
           version: versionOf(pieces),
         })),
-        absorbed: agent.absorbed().map(({ id, into }) => ({
+        absorbed: (adapter.absorbed?.() ?? []).map(({ id, into }) => ({
           id: `${ctx.device.slug}/${id}`,
           into: `${ctx.device.slug}/${into}`,
         })),
@@ -109,15 +91,15 @@ function sourceFor(agent: Agent, ctx: CollectorContext): SourceDefinition {
       const id = item.slice(item.indexOf("/") + 1);
       const pieces = found.get(id);
       if (!pieces) return null;
-      const { session, agents: all } = await agent.read(id, pieces);
+      const { session, agents: all } = await adapter.read(id, pieces);
       const agents = all.filter((run) => run.session.text);
       if (session.turns === 0 && agents.length === 0) return null;
       const files: Record<string, string | Uint8Array> = {};
       for (const run of agents) files[agentFile(run)] = withAgents.text(run);
       if (keepOriginal) {
         for (const [i, piece] of pieces.entries()) {
-          const content = await original(piece.file);
-          const name = agent.name(piece, id, i === 0).replace(/\.zst$/, "");
+          const content = await original(piece);
+          const name = adapter.name(piece, id, i === 0).replace(/\.zst$/, "");
           const safe = name
             .split("/")
             .map((part) => ctx.safeFileName(part))
@@ -134,10 +116,11 @@ function sourceFor(agent: Agent, ctx: CollectorContext): SourceDefinition {
       return {
         title: isResumed ? stored!.title : session.title,
         meta: {
-          agent: agent.id,
+          agent,
           date: (isResumed && stored!.meta.date) || session.started,
           updated: session.updated,
           directory: session.directory,
+          project: projectOf(session.directory, session.repository),
           model: session.model,
           ...(count > 0 && { agents: count }),
         },
@@ -155,5 +138,5 @@ function sourceFor(agent: Agent, ctx: CollectorContext): SourceDefinition {
 }
 
 export default defineCollector((ctx) => {
-  for (const agent of AGENTS) ctx.source(sourceFor(agent, ctx));
+  for (const agent of Object.keys(KNOWN) as AgentId[]) ctx.source(sourceFor(agent, ctx));
 });
