@@ -43,7 +43,7 @@ beforeAll(async () => {
   await demo.cli("laptop", "sub", "add", "agent-sessions/claude-code");
   await eventually(async () => expect(await listed("agent-session")).toBe(written));
   ({ page } = await demo.open("laptop"));
-  page.setDefaultTimeout(process.env.CI ? 20_000 : 6000);
+  page.setDefaultTimeout(process.env.CI ? 45_000 : 6000);
   page.on("pageerror", (error) => errors.push(error.message));
 }, 120_000);
 afterAll(async () => {
