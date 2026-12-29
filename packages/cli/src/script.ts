@@ -18,7 +18,7 @@ const definitionSchema = z.object({
   description: z.string().trim().min(1),
   // They are written as `--name value`.
   input: z
-    .record(z.string().regex(/^(?!help$)[a-z][\w-]*$/i, "Not a valid name"), setting)
+    .record(z.string().regex(/^(?!help$|no-)[a-z][\w-]*$/i, "Not a valid name"), setting)
     .optional(),
   run: z.custom((value) => typeof value === "function", "Not a function"),
 });
@@ -27,12 +27,13 @@ export interface LoadedScript {
   /** Of the extension that it belongs to. */
   id: string;
   device: ScriptCall["device"];
+  skillDir: string;
   definition: ScriptDefinition;
 }
 
 /** Compiles a script and reads what it says about itself. This does not run it. */
 export async function loadScript(client: Client, file: string): Promise<LoadedScript> {
-  const { id, bundle, device } = await client.openScript({ file });
+  const { id, bundle, ...place } = await client.openScript({ file });
   try {
     const module = (await import(pathToFileURL(bundle).href)) as { default?: unknown };
     const { error } = definitionSchema.safeParse(module.default ?? {});
@@ -43,7 +44,7 @@ export async function loadScript(client: Client, file: string): Promise<LoadedSc
           `\`${issue?.path.join(".")}\`: ${issue?.message}`,
       );
     }
-    return { id, device, definition: module.default as ScriptDefinition };
+    return { id, ...place, definition: module.default as ScriptDefinition };
   } finally {
     fs.rmSync(bundle, { force: true });
   }
@@ -69,7 +70,7 @@ export async function runScript(
         "the directory of that file, so put that in front",
     );
   }
-  const { id, device, definition } = await loadScript(client, path);
+  const { id, device, skillDir, definition } = await loadScript(client, path);
   const { description, input: fields = {} } = definition;
   const help = [
     description,
@@ -87,8 +88,10 @@ export async function runScript(
   } catch (error) {
     throw new Error(`${(error as Error).message}\n\n${help}`, { cause: error });
   }
+  // Whoever reads the output may have had enough, such as `head`. The script still finishes its work.
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
   try {
-    await definition.run({ input, device, ...servicesFor(client, id, actor) });
+    await definition.run({ input, device, skillDir, ...servicesFor(client, id, actor) });
   } catch (error) {
     // Only what the author did not mean to throw needs a trace.
     const isMeant =
@@ -117,7 +120,7 @@ export function readInput(fields: Fields, args: string[]): Values {
   const { values } = parseArgs({ args, options, allowNegative: true });
   const given = Object.entries(values as Record<string, Json[]>).map(([name, all]) => [
     name,
-    fields[name]?.type === "list" && all.length > 1 ? all : (all.at(-1) as Json),
+    fields[name]?.type === "list" ? (all as string[]).join(",") : (all.at(-1) as Json),
   ]);
   return validate(fields, Object.fromEntries(given) as Values);
 }
@@ -127,7 +130,7 @@ function servicesFor(
   client: Client,
   id: string,
   actor: string,
-): Omit<ScriptCall, "input" | "device"> {
+): Omit<ScriptCall, "input" | "device" | "skillDir"> {
   const ask = async <T>(method: ScriptMethod, params: unknown) =>
     (await client.answerScript({ id, method, params })) as T;
   return {
@@ -163,7 +166,6 @@ export async function drain(): Promise<void> {
     [process.stdout, process.stderr].map(
       (stream) =>
         new Promise<void>((done) => {
-          // Whoever reads it may have had enough, such as `head`.
           stream.on("error", () => done());
           stream.write("", () => done());
         }),

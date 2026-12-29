@@ -574,15 +574,17 @@ extension can bring that as a skill, a directory with a `SKILL.md` and scripts.
 - **It is copied into the context directory**, because that is where agents read. Each device writes the copy from the extension
   that it has. It does not sync: what an agent follows as an instruction must come from code that the user
   installed, and never from content.
-- **Edits are moved to `saved-edits`**, and the copy comes back. Sowuu leaves files of others in `skills` alone, and reports that it does
+- **Edits are moved to `saved-edits`**, and the copy comes back. While the extension cannot start, the edited file stays away. Sowuu leaves files of others in `skills` alone, and reports that it does
   not save them.
 - **A script runs by its path**: `sowuu run ~/sowuu/skills/todo/scripts/due.ts`. The command shows which file runs. The place of the
   file decides which extension it belongs to, and so whose settings and credentials it gets.
 - **What runs is what one can read.** Sowuu compiles the script from the installed package, since its dependencies are there, but first
-  compares it with the copy. If somebody changed the copy, nothing runs.
+  compares it with the copy. If somebody changed the copy, or the extension is newer than it, the copy is corrected and nothing
+  runs. This covers the files of the skill. Code that a script imports from elsewhere in the package is trusted, as the rest of the extension is.
 - **A script runs in the process of the command**, not in the background process: it has the directory, the input and output,
   the time, and the sandbox of whoever started it. It asks the background process for resources, settings, and
-  credentials, and gets the same answers as the collector.
+  credentials, and gets the same answers as the collector. When the extension starts again meanwhile, for example after a change of its
+  settings, the answer waits.
 - **There is no command that prints a credential.** An agent starts the script and does not see the token. This prevents
   accidents only. Every program of the user can read the file with the credentials.
 

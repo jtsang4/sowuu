@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 import { appImage, createConfig, defaultHome, RELEASES, VERSION } from "@sowuu/core";
 import { sha256 } from "@sowuu/core/blobs";
 import type { CheckReport } from "@sowuu/core/extensions/check";
@@ -11,7 +11,7 @@ import type { ExtensionInfo } from "@sowuu/core/extensions/manager";
 import { filesOfSkill } from "@sowuu/core/extensions/skills";
 import type { Client } from "@sowuu/core/ipc";
 import type { Fields } from "@sowuu/sdk";
-import { slug } from "@sowuu/core/names";
+import { isWithin, slug } from "@sowuu/core/names";
 import { isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
 import { loadScript, usageOf } from "./script.ts";
 
@@ -261,8 +261,16 @@ export async function checkAll(trial: Trial, client: Client, id: string): Promis
 }
 
 /** How a SKILL.md mentions a script: `sowuu run <directory of this skill>/scripts/a.ts --name value`. */
-const MENTION = /sowuu (?:dev )?run (?:<[^>]*>\/)?(\S+\.[cm]?[jt]s)\b([^\n`]*)/g;
+const MENTION = /sowuu (?:dev )?run (?:<[^>]*>\/)?(\S+\.[cm]?[jt]s)\b([^\n`|&;]*)/g;
 const LINK = /\]\((?!\w+:|[/#])([^)#\s]+)/g;
+
+function decoded(link: string): string {
+  try {
+    return decodeURIComponent(link);
+  } catch {
+    return link;
+  }
+}
 
 /** Whether the scripts say what they do, and whether the instructions fit them. */
 async function checkSkill(trial: Trial, client: Client): Promise<Partial<CheckReport>> {
@@ -297,8 +305,10 @@ async function checkSkill(trial: Trial, client: Client): Promise<Partial<CheckRe
   for (const file of files.filter((name) => name.endsWith(".md"))) {
     const text = fs.readFileSync(join(dir, file), "utf8").replace(/\\\r?\n\s*/g, " ");
     for (const [, target] of text.matchAll(LINK)) {
-      if (!fs.existsSync(join(dir, dirname(file), target as string)))
-        errors.push(`${file} links to ${target}, which does not exist`);
+      // Hidden files, links, and whatever is outside of the skill do not reach the copy.
+      const linked = posix.join(dirname(file), decoded(target as string)).replace(/\/$/, "");
+      if (linked !== "." && !files.some((known) => isWithin(known, linked)))
+        errors.push(`${file} links to ${target}, which is not in the skill`);
     }
     for (const [, target, rest] of text.matchAll(MENTION)) {
       const known = [...inputs.keys()].find((script) => `/${target}`.endsWith(`/${script}`));

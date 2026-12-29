@@ -1103,15 +1103,16 @@ export class Store {
 
   /** Whatever is in the directory of the skills and does not come from an extension. */
   #findStrangers(path: string, places: Map<string, string>): void {
+    // The directory may have been there before, in other letters.
     const written = Object.entries(this.skills()).flatMap(([id, { files }]) =>
-      Object.keys(files).map((file) => `${SKILLS}/${id}/${file}`),
+      Object.keys(files).map((file) => fold(`${SKILLS}/${id}/${file}`)),
     );
     const known = new Set(written);
     const look = (dir: string) => {
       for (const entry of fs.readdirSync(this.dirOf(dir), { withFileTypes: true })) {
         const child = `${dir}/${entry.name}`;
-        if (isIgnored(entry.name) || known.has(child)) continue;
-        const isShared = entry.isDirectory() && written.some((file) => isWithin(file, child));
+        if (isIgnored(entry.name) || known.has(fold(child))) continue;
+        const isShared = entry.isDirectory() && written.some((file) => isWithin(file, fold(child)));
         if (isShared) look(child);
         else places.set(child, PROBLEMS.skills);
       }

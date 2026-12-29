@@ -4,6 +4,8 @@ import type { Context, Fields, ResourceContent, Values } from "./index.ts";
 export interface ScriptCall extends Omit<Context, "log" | "resources"> {
   /** The options of the command line, checked against `input`. */
   input: Values;
+  /** Where the skill is, for files that come with it, such as `join(skillDir, "assets/report.html")`. */
+  skillDir: string;
   resources: Context["resources"] & {
     /**
      * Creates something that the user could have written, such as `sowuu://personal/note/plan`, or replaces

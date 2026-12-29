@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -169,12 +170,19 @@ test("instructions that do not fit the scripts are reported", async () => {
       "    sowuu run <directory of this skill>/scripts/recent.ts --limit 1 \\",
       "      --most 5",
       "",
+      // Fine: what other programs get, and a name that a link has to write differently.
+      "    sowuu run <directory of this skill>/scripts/recent.ts --limit 1 | sort --reverse",
+      "    sowuu run <directory of this skill>/scripts/recent.ts && sowuu ls --where a=b",
+      "See [these](references/two%20words.md) and [all](references/).",
+      "",
     ].join("\n"),
   );
+  fs.mkdirSync(join(extension, "skill/references"));
+  fs.writeFileSync(join(extension, "skill/references/two words.md"), "Here\n");
   const { out, code } = await dev(extension, "check");
   expect(code).toBe(1);
   expect(out.match(/^error .*$/gm)).toEqual([
-    "error    SKILL.md links to references/none.md, which does not exist",
+    "error    SKILL.md links to references/none.md, which is not in the skill",
     "error    SKILL.md mentions the script scripts/gone.ts, which does not exist",
     "error    SKILL.md uses --most, which scripts/recent.ts does not have",
   ]);
@@ -208,6 +216,42 @@ export default defineScript({
   expect(crash.code).toBe(1);
   expect(crash.log).toContain("recent.ts:8:");
   expect((await run("fly")).log).toContain('"how" must be one of throw, crash, code');
+});
+
+test("a script finds its own files, and finishes its work when nobody reads on", async () => {
+  const extension = await create("working");
+  fs.mkdirSync(join(extension, "skill/assets"));
+  fs.writeFileSync(join(extension, "skill/assets/form.txt"), "a form");
+  edit(
+    join(extension, "skill/scripts/recent.ts"),
+    () => `import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
+import { defineScript } from "@sowuu/sdk/script";
+export default defineScript({
+  description: "Works",
+  input: { tags: { type: "list" }, out: { type: "string", required: true } },
+  async run({ input, skillDir }) {
+    for (let i = 0; i < 20; i++) {
+      console.log(JSON.stringify(input.tags));
+      await setTimeout(20);
+    }
+    writeFileSync(input.out as string, readFileSync(join(skillDir, "assets/form.txt")));
+  },
+});
+`,
+  );
+  const out = join(extension, "out.txt");
+  const args = ["run", "skill/scripts/recent.ts", "--out", out, "--tags", "a,b", "--tags", "c"];
+  const child = spawn(process.execPath, [CLI, "dev", ...args], { cwd: extension, env });
+  const errors: string[] = [];
+  child.stderr.on("data", (text) => errors.push(String(text)));
+  const [first] = (await once(child.stdout, "data")) as [Buffer];
+  expect(first.toString()).toContain('["a","b","c"]');
+  child.stdout.destroy();
+  expect(await once(child, "close")).toEqual([0, null]);
+  expect(errors.join("")).toBe("");
+  expect(fs.readFileSync(out, "utf8")).toBe("a form");
 });
 
 test("credentials survive a reset, and the content does not", async () => {

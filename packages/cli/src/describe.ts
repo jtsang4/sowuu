@@ -83,7 +83,9 @@ export function describeType(type: Types[number]): string {
 /** The type of a target: its ID, or the address of a resource. */
 export function typeOfTarget(types: Types, target: string): Types[number] {
   const path = target.replace(/^sowuu:\/\//, "").replace(/\/+$/, "");
-  const paths = [path, path.split("/").slice(1).join("/")];
+  const inSpace = path.split("/").slice(1).join("/");
+  // An address begins with the space, and that can have the name of a type.
+  const paths = target.startsWith("sowuu://") ? [inSpace] : [path, inSpace];
   const found = types
     .filter(({ id }) => paths.some((p) => p === id || p.startsWith(`${id}/`)))
     .sort((a, b) => b.id.length - a.id.length)[0];

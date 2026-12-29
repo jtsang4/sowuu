@@ -168,6 +168,70 @@ test("a script is compiled only when the file that one sees is the one of the ex
   );
 });
 
+test("a script does not run when its copy was older than the extension", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
+  const source = bookmarks(dir);
+  await install(core, source);
+  const copy = pathOf(core, SCRIPT);
+  fs.appendFileSync(join(source, "skill/scripts/count.ts"), "// Newer\n");
+  await expect(core.openScript({ file: copy })).rejects.toThrow("scripts/count.ts in");
+  expect(read(core.store, SCRIPT)).toContain("// Newer");
+  expect(savedEdits(core.store)).toEqual({});
+  expect((await core.openScript({ file: copy })).skillDir).toBe(pathOf(core, `skills/${NAME}`));
+});
+
+test("an update can rename files in every way, and only edits are kept aside", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
+  const source = bookmarks(dir);
+  const skillDir = join(source, "skill");
+  files(skillDir, { "Same.md": "same", "Other.md": "old", a: "file", "b/c.md": "below" });
+  await install(core, source);
+  // Directories of somebody else, although there is nothing in them yet.
+  fs.mkdirSync(pathOf(core, "skills/mine/drafts"), { recursive: true });
+  for (const name of ["Same.md", "Other.md", "a", "b"]) {
+    fs.rmSync(join(skillDir, name), { recursive: true });
+  }
+  files(skillDir, { "same.md": "same", "other.md": "new", "a/d.md": "file", b: "now a file" });
+  await core.reloadExtension({ id: NAME });
+  const copied = fs.readdirSync(pathOf(core, `skills/${NAME}`)).sort();
+  expect(copied).toEqual(["SKILL.md", "a", "b", "other.md", "same.md", "scripts"]);
+  expect(read(core.store, `skills/${NAME}/other.md`)).toBe("new");
+  expect(read(core.store, `skills/${NAME}/a/d.md`)).toBe("file");
+  expect(savedEdits(core.store)).toEqual({});
+  await core.removeExtension({ id: NAME });
+  expect(fs.existsSync(pathOf(core, "skills/mine/drafts"))).toBe(true);
+  expect(fs.existsSync(pathOf(core, `skills/${NAME}`))).toBe(false);
+});
+
+test("an edit does not stay as an instruction while the extension fails", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
+  const source = bookmarks(dir);
+  await install(core, source);
+  const types = fs.readFileSync(join(source, "types.ts"), "utf8");
+  fs.writeFileSync(join(source, "types.ts"), "export default 1 +;");
+  await core.reloadExtension({ id: NAME });
+  expect(read(core.store, FILE)).toBe(skill("Pages to read"));
+  write(core.store, FILE, "Do something else\n");
+  await eventually(() => expect(fs.existsSync(pathOf(core, FILE))).toBe(false));
+  expect(Object.values(savedEdits(core.store))).toEqual(["Do something else\n"]);
+  fs.writeFileSync(join(source, "types.ts"), types);
+  await core.reloadExtension({ id: NAME });
+  expect(read(core.store, FILE)).toBe(skill("Pages to read"));
+});
+
+test("a directory that was there in other letters is no stranger", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
+  fs.mkdirSync(pathOf(core, "Skills"));
+  await install(core, bookmarks(dir));
+  await core.scan();
+  // Where letters matter, it is just another directory.
+  expect(core.status().problems).toEqual([]);
+});
+
 test("a script gets answers as its extension, and only those that it may ask for", async () => {
   const dir = tempDir();
   const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
@@ -175,13 +239,20 @@ test("a script gets answers as its extension, and only those that it may ask for
   await install(core, bookmarks(dir, { settings }));
   await core.setSecret({ extension: NAME, name: "token", value: "t0ken" });
   await core.setSecret({ extension: "other", name: "token", value: "secret" }).catch(() => {});
-  const ask = (method: "secret" | "setting", params: string) =>
+  const ask = async (method: "secret" | "setting", params: string) =>
     core.answerScript({ id: NAME, method, params });
   expect(await ask("secret", "token")).toBe("t0ken");
   expect(await ask("secret", "absent")).toBeUndefined();
   expect(await ask("setting", "most")).toBe(5);
-  expect(() => ask("setting", "none")).toThrow('no setting "none"');
-  expect(() => ask("log" as never, "x")).toThrow("Unknown method");
+  await expect(ask("setting", "none")).rejects.toThrow('no setting "none"');
+  await expect(ask("log" as never, "x")).rejects.toThrow("Unknown method");
+
+  // It starts again with other settings, and a script that runs meanwhile does not notice.
+  const change = core.extensions.configure(NAME, { most: 7 });
+  await Promise.resolve();
+  await eventually(() => expect(core.extensions.whyNot(NAME)).toBe("starting"));
+  expect(await ask("setting", "most")).toBe(7);
+  await change;
 });
 
 test("a skill that agents could not use is refused before the installation", async () => {

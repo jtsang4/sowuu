@@ -217,6 +217,15 @@ export class ExtensionManager {
     return this.ready().find((extension) => extension.id === id);
   }
 
+  /** The same, but waits while it starts, for example because one of its settings changed. */
+  async whenReady(id: string): Promise<Extension> {
+    let work: Promise<void> | undefined;
+    while (this.whyNot(id) === "starting" && work !== this.#work) await (work = this.#work);
+    const extension = this.get(id);
+    if (!extension) throw new Error(`The extension "${id}" is not ready: ${this.explain(id)}`);
+    return extension;
+  }
+
   #stateOf(entry: Entry): ExtensionInfo["state"] {
     if (!entry.wanted.enabled) return "disabled";
     if (this.#errorOf(entry) !== null) return "failed";

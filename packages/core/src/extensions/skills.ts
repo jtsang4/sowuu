@@ -61,7 +61,7 @@ export function pathBelow(dir: string, file: string): string | undefined {
  */
 export class SkillFiles {
   readonly #store: Store;
-  /** Null for an extension that is on but not ready. Its copy stays as it is. */
+  /** Null for an extension that is on but not ready. Its copy stays, without edits. */
   #wanted: Map<string, Skill | null> | undefined;
 
   constructor(store: Store) {
@@ -93,10 +93,8 @@ export class SkillFiles {
       JSON.stringify(Object.entries(this.#store.skills()).map(([id, { owns }]) => [id, owns]));
     const before = about();
     for (const id of new Set([...Object.keys(this.#store.skills()), ...this.#wanted.keys()])) {
-      const skill = this.#wanted.get(id);
-      if (skill === null) continue;
       try {
-        this.write(id, skill);
+        this.write(id, this.#wanted.get(id));
       } catch (error) {
         // The next look at the directory tries again.
         console.error(`Could not write the skill of "${id}"`, error);
@@ -105,8 +103,11 @@ export class SkillFiles {
     if (about() !== before) this.#store.refreshLists();
   }
 
-  /** Writes one copy, or removes it. Returns the files that somebody had changed. */
-  write(id: string, skill: Skill | undefined): string[] {
+  /**
+   * Writes one copy, or removes it. Nobody knows the content of `null`, so then it only moves edits
+   * away. Returns the files that somebody had changed, and those that were not up to date.
+   */
+  write(id: string, skill: Skill | null | undefined): { edited: string[]; old: string[] } {
     const { [id]: known, ...others } = this.#store.skills();
     if (this.#store.isLinked(`${SKILLS}/${id}`)) throw new Error("Its directory is a link");
     const dir = this.dirOf(id);
@@ -116,38 +117,55 @@ export class SkillFiles {
         : [],
     );
     const files = Object.fromEntries([...contents].map(([file, data]) => [file, sha256(data)]));
-    const missing = new Set(contents.keys());
-    const stale: string[] = [];
-    const aside = new Map<string, string>();
-    for (const file of new Set([...contents.keys(), ...Object.keys(known?.files ?? {})])) {
-      const inTheWay = blocking(dir, file);
-      if (inTheWay) {
-        aside.set(inTheWay, join(dir, inTheWay));
-        continue;
+    const edited: string[] = [];
+    const old: string[] = [];
+    /** Sorts out what is there. Edits leave, and the others are for the caller. */
+    const look = (names: Iterable<string>) => {
+      const found = new Map<string, string>();
+      const aside = new Map<string, string>();
+      for (const file of names) {
+        const path = join(dir, file);
+        const inTheWay = blocking(dir, file);
+        if (inTheWay) aside.set(inTheWay, join(dir, inTheWay));
+        else if (fs.existsSync(path)) {
+          const hash = sha256(fs.readFileSync(path));
+          if (hash === files[file] || hash === known?.files[file]) found.set(file, hash);
+          else aside.set(file, path);
+        }
       }
-      const path = join(dir, file);
-      if (!fs.existsSync(path)) continue;
-      const hash = sha256(fs.readFileSync(path));
-      if (hash === files[file]) missing.delete(file);
-      else if (hash === known?.files[file]) stale.push(file);
-      else aside.set(file, path);
-    }
-    this.#store.setSkillEditsAside(id, aside);
-    for (const file of stale) if (!contents.has(file)) fs.rmSync(join(dir, file));
-    for (const file of missing) {
+      this.#store.setSkillEditsAside(id, aside);
+      edited.push(...aside.keys());
+      return found;
+    };
+
+    // First whatever has to go. A new file can have the same name in other letters, or that of a directory.
+    const gone = look(Object.keys(known?.files ?? {}).filter((file) => !contents.has(file)));
+    if (skill === null) return { edited, old };
+    for (const file of gone.keys()) fs.rmSync(join(dir, file), { force: true });
+    if (gone.size > 0) removeEmptyDirs(dir);
+    old.push(...gone.keys());
+
+    const present = look(contents.keys());
+    for (const [file, data] of contents) {
+      if (present.get(file) === files[file]) continue;
       const path = join(dir, file);
       fs.mkdirSync(dirname(path), { recursive: true });
       // Nobody reads half a file.
       const temp = join(dirname(path), `.sowuu-${randomId(8)}.tmp`);
-      fs.writeFileSync(temp, contents.get(file) as Uint8Array);
+      fs.writeFileSync(temp, data);
       fs.renameSync(temp, path);
+      if (!edited.includes(file)) old.push(file);
     }
-    if (stale.length > 0 || !skill) removeEmptyDirs(dirname(dir));
+    if (!skill) {
+      removeEmptyDirs(dir);
+      const all = dirname(dir);
+      if (fs.existsSync(all) && fs.readdirSync(all).length === 0) fs.rmdirSync(all);
+    }
     const written = skill && { owns: skill.owns, files };
     if (JSON.stringify(written) !== JSON.stringify(known)) {
       this.#store.setSkills(written ? { ...others, [id]: written } : others);
     }
-    return [...aside.keys()];
+    return { edited, old };
   }
 }
 

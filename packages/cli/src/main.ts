@@ -1151,7 +1151,11 @@ program
     if (own) return print(own, () => describeSkill(own));
     // Instructions for the setup have to work without one.
     const client = readConfig(home) ? await connect(home).catch(() => null) : null;
-    const all = [...topics, ...((await client?.skills()) ?? []).map(topicOf)];
+    const skills = ((await client?.skills()) ?? []).map(topicOf).map((skill) => {
+      const isTaken = topics.some((t) => t.name === skill.name);
+      return isTaken ? { ...skill, name: `${skill.name}-extension` } : skill;
+    });
+    const all = [...topics, ...skills];
     if (!topic) {
       return print(
         all.map(({ name, description, file }) => ({ name, description, file })),

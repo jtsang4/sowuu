@@ -21,6 +21,7 @@ import {
 import { Actions } from "./extensions/actions.ts";
 import type { Change } from "./extensions/actions.ts";
 import { filesOfSkill, pathBelow, SKILL_FILE, SkillFiles } from "./extensions/skills.ts";
+import type { Skill } from "./extensions/skills.ts";
 import { Processors } from "./extensions/processors.ts";
 import { checkExtension } from "./extensions/check.ts";
 import { EACH, ExtensionManager, NOBODY } from "./extensions/manager.ts";
@@ -872,39 +873,47 @@ export class Core {
    */
   async openScript({ file }: { file: string }) {
     await this.extensions.started();
-    for (const [id, skill] of this.extensions.skills()) {
-      const inCopy = pathBelow(this.#skills.dirOf(id), file);
-      const extension = this.extensions.get(id);
-      if (inCopy && (!skill || !extension)) {
-        throw new Error(`The extension "${id}" is not ready: ${this.extensions.explain(id)}`);
-      }
+    for (const [id, found] of this.extensions.skills()) {
+      const copy = this.#skills.dirOf(id);
+      const inCopy = pathBelow(copy, file);
+      if (!inCopy && !(found && pathBelow(found.dir, file))) continue;
+      const extension = await this.extensions.whenReady(id);
+      const { skill } = extension;
       const path = inCopy ?? (skill && pathBelow(skill.dir, file));
-      if (!path || !skill || !extension) continue;
-      if (!filesOfSkill(skill.dir).includes(path)) {
-        throw new Error(`${path} is not a part of the skill of "${id}"`);
+      if (!skill || !path || !filesOfSkill(skill.dir).includes(path)) {
+        throw new Error(`${path ?? file} is not a part of the skill of "${id}"`);
       }
-      // What somebody reads there and what runs must be the same.
-      const edited = inCopy ? this.#skills.write(id, skill) : [];
-      if (edited.length > 0) {
-        throw new Error(
-          `Somebody had changed ${edited.join(", ")} in ${this.#skills.dirOf(id)}. The original is back, and the ` +
-            "edit is in saved-edits. Nothing was run. Read the file again before you run it",
-        );
-      }
-      return { id, bundle: await extension.script(skill, path), device: extension.device };
+      if (inCopy) this.#checkCopy(id, skill);
+      const bundle = await extension.script(skill, path);
+      return { id, bundle, device: extension.device, skillDir: inCopy ? copy : skill.dir };
     }
     throw new Error(
       `${file} does not belong to the skill of an extension. Scripts are in ${this.#skills.dirOf("<extension>")}`,
     );
   }
 
+  /** What somebody reads in the copy and what runs must be the same. */
+  #checkCopy(id: string, skill: Skill): void {
+    const { edited, old } = this.#skills.write(id, skill);
+    const again = "Nothing was run. Read the skill again before you run it";
+    const dir = this.#skills.dirOf(id);
+    if (edited.length > 0) {
+      throw new Error(
+        `Somebody had changed ${edited.join(", ")} in ${dir}. The original is back, and the edit is in ` +
+          `saved-edits. ${again}`,
+      );
+    }
+    if (old.length > 0) {
+      throw new Error(`${old.join(", ")} in ${dir} was not up to date, and is now. ${again}`);
+    }
+  }
+
   /** What a script asks for. It gets the same answers as the collector of its extension. */
-  answerScript({ id, method, params }: { id: string; method: ScriptMethod; params: unknown }) {
+  async answerScript(ask: { id: string; method: ScriptMethod; params: unknown }) {
+    const { id, method, params } = ask;
     if (!SCRIPT_METHODS.includes(method)) throw new Error(`Unknown method: ${String(method)}`);
-    const extension = this.extensions.get(id);
-    if (!extension)
-      throw new Error(`The extension "${id}" is not ready: ${this.extensions.explain(id)}`);
-    return (extension.host[method] as (params: unknown) => unknown)(params);
+    const { host } = await this.extensions.whenReady(id);
+    return (host[method] as (params: unknown) => unknown)(params);
   }
 
   /** Tries everything the extension offers. Only for a trial space, because it writes resources. */
