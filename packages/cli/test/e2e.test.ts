@@ -16,12 +16,21 @@ const run = promisify(execFile);
 class Device {
   readonly home: string;
   readonly root: string;
+  readonly sessions: string;
   constructor(name: string) {
+    this.sessions = join(dir, name, "codex/sessions");
     this.home = join(dir, name, "home");
     this.root = join(dir, name, "context");
   }
   get env() {
-    return { ...process.env, SOWUU_HOME: this.home, SOWUU_ACTOR: "tester" };
+    // Never the sessions of whoever runs the tests.
+    const { sessions } = this;
+    return {
+      ...process.env,
+      SOWUU_HOME: this.home,
+      SOWUU_ACTOR: "tester",
+      CODEX_HOME: dirname(sessions),
+    };
   }
   cli(...args: string[]): Promise<string> {
     return this.type("", ...args);
@@ -113,6 +122,59 @@ test("work continues offline, survives a killed process and arrives later", asyn
     expect(devbox.read("personal/note/offline/index.md")).toContain("offline");
     expect(devbox.read("personal/note/later/index.md")).toContain("nothing was running");
   });
+});
+
+test("collected content is cleared on all devices, and a deleted item stays away until wanted", async () => {
+  const { sessions } = laptop;
+  const write = (n: number) => {
+    const id = `00000000-0000-4000-8000-00000000000${n}`;
+    const say = (role: string, text: string) =>
+      JSON.stringify({
+        timestamp: "2026-12-01T10:00:00.000Z",
+        type: "response_item",
+        payload: { type: "message", role, content: [{ type: "text", text }] },
+      });
+    const text = [say("user", `Question ${n}`), say("assistant", `Answer ${n}`)].join("\n");
+    fs.mkdirSync(sessions, { recursive: true });
+    fs.writeFileSync(join(sessions, `rollout-${id}.jsonl`), text);
+    fs.utimesSync(join(sessions, `rollout-${id}.jsonl`), 1_700_000_000, 1_700_000_000);
+    return `sowuu://personal/agent-session/codex/laptop/${id}`;
+  };
+  const [first, ...others] = [write(1), write(2), write(3)];
+  const add = () => laptop.json<{ id: string }>("sub", "add", "agent-sessions/codex");
+  const listed = async (device: Device) =>
+    (await device.json<{ uri: string }[]>("ls", "agent-session/codex")).map((r) => r.uri).sort();
+  const { id } = await add();
+  await eventually(async () => expect(await listed(devbox)).toEqual([first, ...others]));
+
+  expect(await laptop.cli("rm", first!)).toContain("Undo it with");
+  await expect(laptop.cli("rm", first!)).rejects.toThrow("No resource at");
+  await expect(laptop.cli("sub", "rm", id, "--clear")).rejects.toThrow("Pass --yes");
+  await eventually(async () => expect(await listed(devbox)).toEqual(others));
+  expect(await laptop.cli("sub", "rm", id)).toBe("");
+  // The subscription is gone already, and the content is cleared later, on the other device.
+  expect(await devbox.cli("clear", "agent-session/codex", "--yes")).toBe("Deleted 2 resources");
+  await eventually(async () => expect(await listed(laptop)).toEqual([]));
+  await eventually(() =>
+    expect(fs.existsSync(join(laptop.root, "personal/agent-session"))).toBe(false),
+  );
+  expect(await devbox.cli("clear", "agent-session/codex")).toContain("No source brought in");
+  const deleted = await devbox.json<{ items: { uri: string }[]; waiting: number }>(
+    "ls",
+    "--deleted",
+  );
+  expect(deleted.items.map((r) => r.uri)).toContain(first);
+  expect(deleted.waiting).toBe(2);
+
+  const again = await add();
+  await eventually(async () => expect(await listed(devbox)).toEqual(others));
+  await laptop.cli("undelete", first!);
+  await eventually(async () => expect(await listed(devbox)).toEqual([first, ...others]));
+  await expect(laptop.cli("undelete", first!)).rejects.toThrow("Nothing was deleted");
+  expect(await laptop.cli("sub", "rm", again.id, "--clear", "--yes")).toBe(
+    "Unsubscribed. Deleted 3 resources",
+  );
+  await eventually(async () => expect(await listed(devbox)).toEqual([]));
 });
 
 test("an agent without file access works through MCP", async () => {

@@ -4,7 +4,7 @@ import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { createConfig, defaultHome, readConfig, VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
-import type { Need } from "@sowuu/core/core";
+import type { Collected, Need } from "@sowuu/core/core";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { refusalsByReason, TROUBLES } from "@sowuu/core/messages";
@@ -160,6 +160,38 @@ const ago = (time: number) => {
     : `${Math.round(minutes / 1440)} days ago`;
 };
 
+const amount = (n: number) => `${n} ${n === 1 ? "resource" : "resources"}`;
+const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+
+/** Whether the user agrees. The text before the question is on the standard error output, like it. */
+async function confirm(question: string): Promise<boolean> {
+  const readline = createInterface({ input: process.stdin, output: process.stderr });
+  const answer = await readline.question(`${question} [y/N] `);
+  readline.close();
+  return /^y(es)?$/i.test(answer.trim());
+}
+
+/** Asks before anything that a source brought in is deleted. */
+async function mayClear(found: Collected, yes?: boolean): Promise<boolean> {
+  if (found.count === 0) return true;
+  console.error(describeCollected(found));
+  if (yes) return true;
+  if (!process.stdin.isTTY) throw new Error("Nothing was deleted. Pass --yes to go on.");
+  return confirm("Delete them on all devices?");
+}
+
+function describeCollected({ count, bytes, gone, collectedBy }: Collected): string {
+  return [
+    `${amount(count)} from sources, ${megabytes(bytes)}.`,
+    "A source that is collected again brings back what it still has, and nothing else does.",
+    ...(gone > 0 ? [`${gone} of them no longer exist at their source.`] : []),
+    ...collectedBy.map(
+      ({ title, devices }) =>
+        `${title} is still collected by ${devices.join(", ")}, so it returns at once. To avoid that, pause or remove it first.`,
+    ),
+  ].join("\n");
+}
+
 const setupOptions = (command: Command) =>
   command
     .option("--root <directory>", "where the context files live", defaultRoot())
@@ -222,12 +254,34 @@ program
     }),
   );
 
+interface ListFlags {
+  limit: string;
+  deleted?: boolean;
+}
+const bare = (prefix = "") => prefix.replace(/^sowuu:\/\//, "").replace(/\/$/, "");
+
 program
   .command("ls [prefix]")
   .description("List resources, newest first. Without a prefix, list the types")
   .option("-n, --limit <count>", "", "50")
+  .option("--deleted", "what was deleted instead, and does not come back by itself")
   .action(
-    withClient(async (client, prefix: string | undefined, { limit }: { limit: string }) => {
+    withClient(async (client, prefix: string | undefined, flags: ListFlags) => {
+      const { limit, deleted } = flags;
+      if (deleted) {
+        const found = await client.deleted({ prefix: bare(prefix), limit: Number(limit) });
+        print(found, () =>
+          found.items.map((r) => `${r.uri}  ${r.title}  ${ago(r.time)}`).join("\n"),
+        );
+        if (found.items.length === 0) console.error("Nothing found.");
+        else console.error("Bring one back with `sowuu undelete <address>`.");
+        if (found.waiting > 0) {
+          console.error(
+            `${amount(found.waiting)} more can return from their source by themselves.`,
+          );
+        }
+        return;
+      }
       if (!prefix) {
         const groups = await client.groups();
         print(groups, () =>
@@ -236,7 +290,7 @@ program
         return;
       }
       const list = await client.list({
-        prefix: prefix.replace(/^sowuu:\/\//, "").replace(/\/$/, ""),
+        prefix: bare(prefix),
         limit: Number(limit),
       });
       print(list, () =>
@@ -353,9 +407,67 @@ program
   .action(withClient(async (client, flags: { confirmDeletions?: boolean }) => client.scan(flags)));
 
 program
-  .command("undelete")
-  .description("Put back files that went missing while deletions were paused")
-  .action(withClient(async (client) => client.restoreMissing()));
+  .command("rm <address>")
+  .description("Delete a resource on all devices. A source does not bring it back")
+  .action(
+    withClient(async (client, uri: string) => {
+      const { revision } = await client.remove({ uri, actor: actor() });
+      if (revision === null) {
+        throw new Error(
+          `No resource at ${uri}. For all that a source brought in, see \`sowuu clear\`.`,
+        );
+      }
+      print({ uri, revision }, () => `Deleted. Undo it with \`sowuu undelete ${uri}\``);
+    }),
+  );
+
+program
+  .command("clear <prefix>")
+  .description("Delete what sources brought in below an address or a type, on all devices")
+  .addHelpText(
+    "after",
+    `
+For example, \`sowuu clear agent-session/codex\`. What people and agents wrote stays, and so does
+the original at the source. If the source is collected again, it brings back what it still has.`,
+  )
+  .option("-y, --yes", "do not ask")
+  .action(
+    withClient(async (client, prefix: string, { yes }: { yes?: boolean }) => {
+      if (!(await mayClear(await client.collected({ prefix }), yes))) return;
+      const result = await client.clear({ prefix, actor: actor() });
+      print(result, () =>
+        result.count > 0
+          ? `Deleted ${amount(result.count)}`
+          : `No source brought in anything at ${prefix}`,
+      );
+    }),
+  );
+
+program
+  .command("undelete [address]")
+  .description("Bring back a deleted resource, or all that were deleted below an address")
+  .addHelpText(
+    "after",
+    "\nWithout an address, put back files that went missing while deletions were paused. `sowuu ls --deleted` lists what can come back.",
+  )
+  .action(
+    withClient(async (client, uri: string | undefined) => {
+      if (!uri) return client.restoreMissing();
+      const result = await client.undelete({ uri, actor: actor() });
+      const { restored, waiting, lost } = result;
+      if (restored + waiting + lost === 0) throw new Error(`Nothing was deleted at ${uri}`);
+      print(result, () =>
+        [
+          restored > 0 && `${amount(restored)} restored.`,
+          waiting > 0 &&
+            `${amount(waiting)} can return with the next check of their source, if it still has them.`,
+          lost > 0 && `The content of ${amount(lost)} is not on this device any more.`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    }),
+  );
 
 // Actions and extensions
 
@@ -479,14 +591,9 @@ async function installPlan(client: Client, plan: InstallPlan, yes?: boolean): Pr
     "It runs with all of your user's rights, here and on your other devices. Install it only if you trust its author.",
   ];
   console.error(about.filter(Boolean).join("\n"));
-  if (!yes) {
-    const readline = createInterface({ input: process.stdin, output: process.stderr });
-    const answer = await readline.question("Install? [y/N] ");
-    readline.close();
-    if (!/^y(es)?$/i.test(answer.trim())) {
-      await client.cancelExtension({ token: plan.token });
-      return;
-    }
+  if (!yes && !(await confirm("Install?"))) {
+    await client.cancelExtension({ token: plan.token });
+    return;
   }
   const installed = await client.installExtension({ token: plan.token });
   if (installed.state === "failed") throw new Error(installed.error ?? "It did not start");
@@ -754,8 +861,16 @@ sub
   );
 sub
   .command("rm <id>")
-  .description("Unsubscribe. What was already pulled stays")
-  .action(withClient(async (client, id: string) => void (await client.unsubscribe({ id }))));
+  .description("Unsubscribe. What was already pulled stays, unless you clear it")
+  .option("--clear", "delete what it brought in too, on all devices")
+  .option("-y, --yes", "with --clear, do not ask")
+  .action(
+    withClient(async (client, id: string, { clear, yes }: { clear?: boolean; yes?: boolean }) => {
+      if (clear && !(await mayClear(await client.collected({ subscription: id }), yes))) return;
+      const result = await client.unsubscribe({ id, clear, actor: actor() });
+      if (clear) print(result, () => `Unsubscribed. Deleted ${amount(result.cleared)}`);
+    }),
+  );
 
 // Sync
 

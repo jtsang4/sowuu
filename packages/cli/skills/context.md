@@ -64,4 +64,5 @@ task. If `claim` fails, another agent has the task. Choose another one, or ask t
 - For a conflict, check `sowuu read <address>` for missing files. Download them with `sowuu fetch <address>`.
   Merge the files you can see, then delete the copy in `conflicts/`. Check again for files still in
   conflict. If the versions contradict each other, ask the user.
-- Do not delete resources unless the user asks for it.
+- Do not delete resources unless the user asks for it. `sowuu rm <address>` deletes one, and
+  `sowuu undelete <address>` brings it back. For all that a source brought in, see `sowuu skills sync`.

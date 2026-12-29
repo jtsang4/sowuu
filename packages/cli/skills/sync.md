@@ -69,6 +69,25 @@ sowuu ext set <id>                        # the settings of an extension. name=v
 sowuu ext process-on <id> laptop          # which device does the background work of an extension
 ```
 
+## Delete what a source brought in
+
+```sh
+sowuu clear agent-session/codex           # what was collected there, on all devices. It asks first
+sowuu clear agent-session/codex/laptop    # only that of one device
+sowuu sub rm <id> --clear                 # the subscription and all that it brought in
+sowuu ls --deleted                        # single items that were deleted, and stay away
+sowuu undelete <address>                  # brings back one of them, or all below an address
+```
+
+`clear` does not touch the originals, or anything that people and agents wrote. A source that is collected again
+brings back what it still has. So pause or remove the subscription first, or everything returns at once. What a
+service or an agent has deleted since then is lost, so ask the user before you run `clear`. Without a terminal it
+needs `--yes`. The space on the server is free after a day.
+
+An item that was deleted by itself, with `sowuu rm` or in the app, does not return, whatever its source says.
+
+## Settings and credentials
+
 Settings sync, except those marked `only on this device`. Credentials do not sync. Store them on the device that collects, with `sowuu ext secret` there.
 Let the user decide which device collects, because another one can be logged in with another account.
 
