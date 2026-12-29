@@ -186,6 +186,12 @@ export function digestOf({ deleted, content, files }: Snapshot): string | undefi
   return createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 32);
 }
 
+/** Whether it is what was there before the deletion. Undefined if the deletion does not say so. */
+export function wasDeletedAs(live: Snapshot, { content }: Snapshot): boolean | undefined {
+  // Sowuu 0.6.1 carries the field along, also in what is not deleted. Then it is about an earlier time.
+  return content && live.content !== content ? digestOf(live) === content : undefined;
+}
+
 /** `mayReturn`: whether its source may bring it back. */
 export const deletionOf = (head: Snapshot, mayReturn: boolean): Snapshot => ({
   ...head,

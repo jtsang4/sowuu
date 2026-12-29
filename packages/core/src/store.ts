@@ -14,13 +14,13 @@ import {
   allFiles,
   chunksOf,
   deletionOf,
-  digestOf,
   isHeld,
   isWanted,
   matchingFile,
   originSchema,
   sameSnapshot,
   unknownFields,
+  wasDeletedAs,
   sameFiles,
 } from "./model.ts";
 import {
@@ -587,14 +587,12 @@ export class Store {
       WANTED.fromHere,
     );
     for (const { path, head } of rows) {
-      const { parent, content } = this.revision(head) as Revision;
+      const wish = this.revision(head) as Revision;
       const last = this.lastContent(path);
       if (!last) continue;
-      const deletion = this.revision(parent ?? "");
-      // A deletion by an older Sowuu does not say what was there. A device that was away does not know it.
-      const isLatest = content
-        ? digestOf(last) === content
-        : !deletion || deletion.parent === last.id;
+      const deletion = this.revision(wish.parent ?? "");
+      // Without the hash, only a device that was away knows nothing of the deletion itself.
+      const isLatest = wasDeletedAs(last, wish) ?? (!deletion || deletion.parent === last.id);
       if (isLatest) this.restore(path, last.id);
     }
   }

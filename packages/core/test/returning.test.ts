@@ -416,30 +416,95 @@ test("what is wanted back returns from a device that was away and has the last c
   }
 });
 
-test("an older version does not return in the place of the one that was deleted", async () => {
+test.each([true, false])(
+  "no older version returns than the one that was deleted (%s)",
+  async (hears) => {
+    const note = "personal/note/n";
+    const world = new World();
+    const [a, away] = [await world.add("laptop"), await world.add("tablet")];
+    a.store.put(note, { "index.md": "# Old\n" });
+    await world.settle();
+    const c = await world.add("desktop");
+    a.store.put(note, { "index.md": "# New\n" });
+    a.store.delete(note);
+    // One of them hears of the deletion, and nobody of the version before it.
+    for (const m of [a, c, ...(hears ? [away] : [])]) await m.cycle();
+    c.store.letReturn(note);
+    await c.cycle();
+    for (const m of [away, c]) {
+      await m.cycle();
+      m.store.returnWanted();
+    }
+    expect(away.store.head(note)!.deleted).toBe(true);
+    for (const m of [a, away, c]) {
+      await m.cycle();
+      m.store.returnWanted();
+    }
+    await world.settle();
+    for (const { store } of world.machines)
+      expect(store.list("").map((r) => r.title)).toEqual(["New"]);
+  },
+);
+
+test("what an older Sowuu changed and deleted returns", async () => {
   const note = "personal/note/n";
   const world = new World();
-  const [a, away] = [await world.add("laptop"), await world.add("tablet")];
-  a.store.put(note, { "index.md": "# Old\n" });
-  await world.settle();
-  const c = await world.add("desktop");
-  a.store.put(note, { "index.md": "# New\n" });
+  const [a, b] = [await world.add("laptop"), await world.add("desktop")];
+  a.store.put(note, { "index.md": "# One\n" });
   a.store.delete(note);
-  for (const m of [a, c]) await m.cycle();
-  c.store.letReturn(note);
+  await world.settle();
+  const { content = "" } = a.store.head(note)!;
+  // It does not know the field, and keeps it in everything.
+  const carry = (id: string) => {
+    const sql = "UPDATE revisions SET data = json_set(data, '$.content', ?) WHERE id = ?";
+    a.store.db.run(sql, content, id);
+  };
+  a.store.put(note, { "index.md": "# Two\n" });
+  carry(a.store.head(note)!.id);
+  await world.settle();
+  a.store.delete(note);
+  carry(a.store.head(note)!.id);
+  await world.settle();
+  const c = await world.add("tablet");
   await c.cycle();
-  for (const m of [away, c]) {
-    await m.cycle();
-    m.store.returnWanted();
-  }
-  expect(away.store.head(note)!.deleted).toBe(true);
-  for (const m of [a, away, c]) {
+  c.store.letReturn(note);
+  for (const m of [c, b, a, c]) {
     await m.cycle();
     m.store.returnWanted();
   }
   await world.settle();
   for (const { store } of world.machines)
-    expect(store.list("").map((r) => r.title)).toEqual(["New"]);
+    expect(store.list("").map((r) => r.title)).toEqual(["Two"]);
+});
+
+test("whoever wants back an older version than the last one waits, and gets it when asking again", async () => {
+  const { laptop, server, join: connect } = await twoDevices(tempDir());
+  await connect();
+  const uri = "personal/note/n";
+  const write = (text: string) => laptop.write({ uri, files: { "index.md": `# ${text}\n` } });
+  write("Old");
+  await eventually(() => expect(server.list({ prefix: "note" })).toHaveLength(1));
+  const old = server.store.history(uri).at(-1)!;
+  write("New");
+  laptop.remove({ uri });
+  await eventually(() => {
+    expect(server.deleted().count).toBe(1);
+    expect(server.status().devices).toHaveLength(2);
+  });
+  // As if it had been away meanwhile, and nobody had the last version any more.
+  server.store.db.run(
+    "DELETE FROM revisions WHERE json_extract(data, '$.deleted') = 0 AND path = ? AND id != ?",
+    uri,
+    old.id,
+  );
+  laptop.store.db.run(
+    "DELETE FROM revisions WHERE json_extract(data, '$.deleted') = 0 AND path = ?",
+    uri,
+  );
+  expect(await server.undelete({ uris: [uri] })).toEqual({ restored: 0, waiting: 1, lost: 0 });
+  expect(server.list({ prefix: "note" })).toEqual([]);
+  expect(await server.undelete({ uris: [uri] })).toEqual({ restored: 1, waiting: 0, lost: 0 });
+  await eventually(() => expect(laptop.list({ prefix: "note" })).toMatchObject([{ title: "Old" }]));
 });
 
 test("what is only cleared does not return from a device that was away", async () => {

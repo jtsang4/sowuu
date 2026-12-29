@@ -124,7 +124,8 @@ source offers the item again:
 
 - The revision of the deletion has the optional fields `mayReturn` and `wanted` for this. `wanted` says that somebody
   asked for the item. An older Sowuu carries both along and brings nothing back. `content` is a hash of what was there,
-  so that a device that was away does not bring back an older version that it still has.
+  so that a device that was away does not bring back an older version that it still has. A user there who asks for the
+  item waits for the last version, and gets the older one by asking once more.
 - Clearing leaves alone what the user deleted before, and everything that no source collected. It says beforehand
   how much goes, and which devices still collect it.
 - Clearing applies to what this device knows. What another device has not sent yet arrives later, and can be cleared
@@ -151,7 +152,7 @@ can only be cleared by address then.
 cleared and gone at its source does not return.
 
 **Limit.** Sowuu 0.6.1 and earlier versions know nothing of `mayReturn` and `wanted`. When a device with such a version deletes a
-single item while another device clears its source, or deletes again what was restored there, the item can return.
+single item while another device clears its source, or deletes again what was restored there, the item can return, also in an older version.
 Update all devices first.
 
 ### Agent sessions

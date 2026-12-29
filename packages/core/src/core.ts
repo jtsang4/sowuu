@@ -6,6 +6,7 @@ import type { FileContent, Values } from "@sowuu/sdk";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
 import { NOT_RUNNING, PROBLEMS } from "./messages.ts";
+import { isWanted, wasDeletedAs } from "./model.ts";
 import type { Revision } from "./model.ts";
 import { mergeDocument } from "./merge.ts";
 import {
@@ -617,11 +618,15 @@ export class Core {
       }),
     );
     await this.#eachPath([...paths], (path) => {
-      const last = this.store.lastContent(path);
+      const head = this.store.head(path)!;
+      // Another device may still have it. A source certainly can.
+      const canReturn = head.kind === "synced" || this.#hasOtherDevices();
+      const here = this.store.lastContent(path);
+      // This device can have been away before the last change. Whoever asks once more gets what is here.
+      const isOlder = here !== null && wasDeletedAs(here, head) === false;
+      const last = isOlder && canReturn && !isWanted(head) ? null : here;
       if (last) this.store.restore(path, last.id, actor ?? null);
       else this.store.letReturn(path, actor ?? null);
-      // Another device may still have it. A source certainly can.
-      const canReturn = this.store.head(path)?.kind === "synced" || this.#hasOtherDevices();
       result[last ? "restored" : canReturn ? "waiting" : "lost"]++;
     });
     return result;

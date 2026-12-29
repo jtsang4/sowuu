@@ -49,8 +49,9 @@ export function mergeRevisions(
     result.wanted = isWanted(ours) || isWanted(theirs);
   }
   if (result.deleted) {
-    const before = base && digestOf(base);
-    result.content = digestOf(ours) === before ? digestOf(theirs) : digestOf(ours);
+    const [before, here, there] = [base && digestOf(base), digestOf(ours), digestOf(theirs)];
+    const isLater = there === before || ours.time > theirs.time;
+    result.content = here !== before && isLater ? here : there;
   }
   const origin = snapshot.origin ?? ours.origin ?? theirs.origin;
   if (origin)
