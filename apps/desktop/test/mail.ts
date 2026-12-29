@@ -14,10 +14,19 @@ export function writeMail(dir: string, zh: boolean) {
     api: 1,
     collector: "collector.ts",
     owns: ["mail"],
+    skill: "skill",
     permissions: { network: ["mail.example.com"], files: ["~/Library/Mail"] },
   };
   const pkg = { name: "mail", version: "1.2.0", type: "module", sowuu: manifest };
   fs.writeFileSync(join(repo, "package.json"), JSON.stringify(pkg));
+  const use = zh
+    ? "查找加了星标的邮件，需要引用邮件或附件时使用"
+    : "Finds the messages that you starred. Use it to quote a message or an attachment";
+  fs.mkdirSync(join(repo, "skill"));
+  fs.writeFileSync(
+    join(repo, "skill", "SKILL.md"),
+    `---\nname: mail\ndescription: ${use}\n---\n\nRun \`sowuu search\` with \`--type mail\`.\n`,
+  );
   const loggedOut = zh
     ? "没有登录邮件，请打开应用并登录"
     : "Nobody is logged in to Mail. Log in there";

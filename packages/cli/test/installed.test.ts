@@ -88,6 +88,10 @@ test.runIf(COMMAND)("runs, compiles pages and installs extensions", async () => 
 
   expect(await call(home, "extensionUi", { id: "todo" })).toContain("Add a task");
 
+  await sowuu("act", "todo", "create", "title=Send it", "due=2020-01-31");
+  const script = join(dir, "Context", "skills", "todo", "scripts", "due.ts");
+  expect(await sowuu("run", script, "--within", "3")).toContain("2020-01-31  Send it");
+
   const repo = join(dir, "greeter");
   writeExtension(repo);
   await sowuu("ext", "add", "--yes", `git:${repo.replaceAll("\\", "/")}`);
