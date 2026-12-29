@@ -70,6 +70,14 @@ UPDATE resources SET gone = 1
 WHERE head IN (SELECT id FROM revisions WHERE json_extract(data, '$.origin.goneUpstream'));
 `;
 
+/** `wanted`: its source should offer it again, although this device has already seen it there. */
+const WANTED = `
+ALTER TABLE resources ADD COLUMN wanted INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX resources_wanted ON resources(path) WHERE wanted = 1;
+UPDATE resources SET wanted = 1
+WHERE deleted = 1 AND head IN (SELECT id FROM revisions WHERE json_extract(data, '$.mayReturn'));
+`;
+
 export class Db {
   readonly sql: DatabaseSync;
   readonly #prepared = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
@@ -87,7 +95,14 @@ export class Db {
     }
     this.sql.exec(ADDITIONS);
     const columns = this.all<{ name: string }>("PRAGMA table_info(resources)");
-    if (!columns.some(({ name }) => name === "gone")) this.transaction(() => this.sql.exec(GONE));
+    for (const [column, change] of [
+      ["gone", GONE],
+      ["wanted", WANTED],
+    ] as const) {
+      if (!columns.some(({ name }) => name === column)) {
+        this.transaction(() => this.sql.exec(change));
+      }
+    }
   }
 
   #statement(sql: string) {

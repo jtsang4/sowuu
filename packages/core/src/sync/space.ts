@@ -461,7 +461,7 @@ export class SpaceSync {
   /** Returns false when another device was faster and its changes have to be merged first. */
   async #push(rejected: Rejected): Promise<boolean> {
     let complete = true;
-    await each(this.#store.unsent(this.membership.name), async ({ path }) => {
+    const send = async ({ path }: ResourceRow) => {
       // Leave local edits pending until we can merge the server's version.
       if (this.#resourceId(path) in rejected) return;
       try {
@@ -472,7 +472,19 @@ export class SpaceSync {
         if (message === null) throw error;
         this.#store.reportSync(path, message);
       }
-    });
+    };
+    const unsent = this.#store.unsent(this.membership.name);
+    // A device that still collects would bring back what was cleared with the subscription, so it hears
+    // of the subscription first.
+    await each(
+      unsent.filter((row) => row.kind === "system"),
+      send,
+    );
+    if (!complete) return false;
+    await each(
+      unsent.filter((row) => row.kind !== "system"),
+      send,
+    );
     return complete;
   }
 

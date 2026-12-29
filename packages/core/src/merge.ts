@@ -5,7 +5,7 @@ import type { Document } from "yaml";
 import { isSeq } from "yaml";
 import { canonical, commentsIn, join, sameJson, setField, split } from "./document.ts";
 import type { ConflictCopy, FieldOwner, FileEntry, Revision, Snapshot } from "./model.ts";
-import { matchingFile, sameSnapshot, unknownFields } from "./model.ts";
+import { isHeld, matchingFile, sameSnapshot, unknownFields } from "./model.ts";
 import { INDEX, isSystemPath, NameSet, spell, spellingOf, typeOf } from "./names.ts";
 
 export interface MergeIo {
@@ -39,6 +39,14 @@ export function mergeRevisions(
   if (sameSnapshot(ours, theirs)) return { snapshot: theirs, notes: [] };
   const { snapshot, notes, time } = mergeContent(base, ours, theirs, oursDevice, io);
   const result = mergeUnknown("revision", base, ours, theirs, snapshot);
+  if (ours.deleted && theirs.deleted) {
+    // Whoever deletes one item knows what they do not want, unlike whoever clears all of them. So only
+    // a change of an earlier deletion lets it return against the other side.
+    const wasHeld = base ? isHeld(base) : false;
+    result.mayReturn = wasHeld
+      ? !isHeld(ours) || !isHeld(theirs)
+      : !isHeld(ours) && !isHeld(theirs);
+  }
   const origin = snapshot.origin ?? ours.origin ?? theirs.origin;
   if (origin)
     result.origin = mergeUnknown("origin", base?.origin, ours.origin, theirs.origin, origin);
@@ -107,6 +115,10 @@ function mergeContent(
   if (isAutomatic(ours) && isAutomatic(theirs)) {
     // What the user deleted does not come back because the service has a newer version.
     const deletion = ours.kind === "synced" && ours.deleted !== theirs.deleted;
+    if (deletion && base && isHeld(base) && !isHeld(ours) && !isHeld(theirs)) {
+      // Both want it back. One of them has it already.
+      return { snapshot: ours.deleted ? theirs : ours, notes: [] };
+    }
     // Nobody wrote either version by hand. A device that was away for days must not bring back what it
     // had pulled before.
     const useOurs = deletion ? ours.deleted : ours.time >= theirs.time;

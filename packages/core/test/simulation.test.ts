@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { expect, test } from "vite-plus/test";
-import { allFiles } from "../src/model.ts";
+import { allFiles, isHeld } from "../src/model.ts";
 import { copyName } from "../src/store.ts";
 import type { Store } from "../src/store.ts";
 import { read, savedEdits, write } from "./helpers.ts";
@@ -408,20 +408,167 @@ async function simulate(seed: number): Promise<void> {
   for (const m of world.machines) m.store.close();
 }
 
+/**
+ * All machines collect from the same service, which lists only its news. People delete items, clear all of
+ * them, and change their minds, while machines lose the network and crash. In the end, an item is there if
+ * the service has it, unless somebody deleted it for good.
+ */
+async function simulateCollecting(seed: number): Promise<void> {
+  const { chance, pick } = random(seed);
+  const world = new World();
+  for (const name of ["laptop", "desktop", "devbox"]) await world.add(name);
+  const ids = ["a", "b", "c", "d"];
+  const pathOf = (id: string) => `personal/feed/${id}`;
+  const service = new Map<string, number>();
+  let news = 0;
+  const change = (id: string) => void service.set(id, ++news);
+  ids.forEach(change);
+
+  /** What `Subscriptions` does with the store. */
+  const collect = ({ store }: Machine) => {
+    const { db } = store;
+    db.transaction(() => {
+      if (store.takeWanted().length > 0) db.setKv("cursor", undefined);
+    });
+    const cursor = db.kv<number>("cursor") ?? 0;
+    let last = cursor;
+    for (const [id, version] of service) {
+      last = Math.max(last, version);
+      const path = pathOf(id);
+      const known = db.get<{ version: string }>(
+        "SELECT version FROM upstream WHERE path = ?",
+        path,
+      );
+      if (version <= cursor || known?.version === String(version) || store.isHeld(path)) continue;
+      const origin = { extension: "feed", source: "items" };
+      store.put(path, { "index.md": `# Item ${id}\n\n${version}\n` }, { kind: "synced", origin });
+      db.run("INSERT OR REPLACE INTO upstream VALUES (?, ?)", path, String(version));
+    }
+    db.setKv("cursor", last);
+  };
+  const undelete = ({ store }: Machine, path: string) => {
+    if (!store.head(path)?.deleted) return;
+    const last = store.lastContent(path);
+    if (last) store.restore(path, last.id);
+    else store.letReturn(path);
+  };
+  /** Runs work that can be cut off at any write, or by the network. */
+  const unreliably = async (m: Machine, work: () => unknown) => {
+    const { db } = m.store;
+    const run = db.run.bind(db);
+    if (chance(0.3)) db.run = (sql, ...params) => (chance(0.03) ? m.kill() : run(sql, ...params));
+    const isOffline = chance(0.3);
+    world.fault = () => {
+      if (isOffline && chance(0.2)) throw new Unplugged();
+    };
+    try {
+      await work();
+    } catch (error) {
+      const cause = error instanceof Error ? error.cause : null;
+      const isExpected = [error, cause].some((e) => e instanceof Unplugged) || !db.sql.isOpen;
+      if (!isExpected) throw error;
+    } finally {
+      world.fault = () => {};
+      delete (db as Partial<typeof db>).run;
+      // The store takes a failure for a problem of one resource, so it does not always throw.
+      if (!db.sql.isOpen) m.restart();
+    }
+  };
+
+  for (let step = 0; step < STEPS; step++) {
+    const m = pick(world.machines);
+    const path = pathOf(pick(ids));
+    const action = pick([
+      "news",
+      "collect",
+      "collect",
+      "sync",
+      "sync",
+      "delete",
+      "clear",
+      "undelete",
+    ]);
+    if (action === "news") change(pick(ids));
+    else if (action === "collect") await unreliably(m, () => collect(m));
+    else if (action === "sync") await unreliably(m, () => m.cycle());
+    else if (action === "delete") {
+      if (chance(0.5)) m.store.delete(path);
+      else fs.rmSync(m.store.dirOf(path), { recursive: true, force: true });
+    } else if (action === "clear") {
+      await unreliably(m, () => {
+        for (const item of m.store.collected({ prefix: "feed" })) {
+          m.store.delete(item.path, null, { mayReturn: true });
+        }
+      });
+    } else undelete(m, path);
+    if (step % 10 === 9) {
+      m.store.collectGarbage();
+      await world.server.collectGarbage(Date.now() + 48 * 3600_000);
+    }
+    if (process.env.SIMULATION_TRACE) {
+      const states = ids.map((id) => {
+        const head = m.store.head(pathOf(id));
+        const state = !head ? "-" : !head.deleted ? "here" : isHeld(head) ? "held" : "may return";
+        return `${id} ${head?.id.slice(0, 5)} ${state}`;
+      });
+      console.log(`${step} ${m.name} ${action} ${path} [${states.join(", ")}]`);
+    }
+  }
+
+  const settle = async () => {
+    for (let round = 0; round < 2; round++) {
+      await world.settle();
+      world.machines.forEach(collect);
+    }
+    await world.settle();
+  };
+  const check = () => {
+    const [first, ...others] = world.machines as [Machine, ...Machine[]];
+    for (const m of others) expect(visible(m.store), m.name).toEqual(visible(first.store));
+    for (const id of ids) {
+      const path = pathOf(id);
+      const heads = world.machines.map((m) => m.store.head(path)!);
+      expect(new Set(heads.map((head) => head.id)).size).toBe(1);
+      const text = `# Item ${id}\n\n${service.get(id)}\n`;
+      const shown = isHeld(heads[0]!) ? null : text;
+      expect(read(first.store, `${path}/index.md`), id).toBe(shown);
+    }
+    for (const { store, sync } of world.machines) {
+      expect(sync.status()).toMatchObject({ unsent: 0, rejected: [] });
+      expect(store.conflicted()).toEqual([]);
+      expect(store.problems()).toEqual([]);
+    }
+  };
+  await settle();
+  check();
+  // Whatever happened before, the last word of the user counts.
+  for (const id of ids) pick(world.machines).store.delete(pathOf(id));
+  ids.forEach(change);
+  await settle();
+  check();
+  expect(world.machines[0]!.store.list("feed")).toEqual([]);
+  for (const id of ids) undelete(pick(world.machines), pathOf(id));
+  await settle();
+  check();
+  expect(world.machines[0]!.store.list("feed")).toHaveLength(ids.length);
+  for (const m of world.machines) m.store.close();
+}
+
 const BATCH = 10;
 for (let first = FIRST_SEED; first < FIRST_SEED + RUNS; first += BATCH) {
-  // Half a minute on Windows in CI, and twice that when the computer there is busy.
-  test(
-    `machines converge without losing edits, seeds from ${first}`,
-    { timeout: 180_000 },
-    async () => {
+  for (const [what, run] of [
+    ["machines converge without losing edits", simulate],
+    ["collected items stay away or return as the user wants", simulateCollecting],
+  ] as const) {
+    // Half a minute on Windows in CI, and twice that when the computer there is busy.
+    test(`${what}, seeds from ${first}`, { timeout: 180_000 }, async () => {
       for (let seed = first; seed < Math.min(first + BATCH, FIRST_SEED + RUNS); seed++) {
         try {
-          await simulate(seed);
+          await run(seed);
         } catch (error) {
           throw new Error(`Seed ${seed}: ${(error as Error).message}`, { cause: error });
         }
       }
-    },
-  );
+    });
+  }
 }

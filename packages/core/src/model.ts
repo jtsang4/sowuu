@@ -49,6 +49,10 @@ export interface Snapshot {
   minFormat?: number;
   kind: Kind;
   deleted: boolean;
+  /**
+   * Only with `deleted`: its source may bring it back. Without it, what the user deleted stays away.
+   */
+  mayReturn?: boolean;
   files: FileEntry[];
   conflicts: ConflictCopy[];
   origin?: Origin;
@@ -101,6 +105,7 @@ export const revisionSchema = z.looseObject({
   time: z.number(),
   kind: z.enum(["authored", "synced", "derived", "system"]),
   deleted: z.boolean(),
+  mayReturn: z.boolean().optional(),
   files: z.array(fileSchema),
   conflicts: z.array(conflictSchema),
   origin: originSchema.loose().optional(),
@@ -155,10 +160,16 @@ export function sameFiles(a: readonly FileEntry[], b: readonly FileEntry[]): boo
   });
 }
 
+/** The user deleted it, and no source brings it back. */
+export function isHeld({ deleted, mayReturn }: Pick<Snapshot, "deleted" | "mayReturn">): boolean {
+  return deleted && !mayReturn;
+}
+
 export function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
   return (
     (a.minFormat ?? 1) === (b.minFormat ?? 1) &&
     a.deleted === b.deleted &&
+    isHeld(a) === isHeld(b) &&
     a.origin?.goneUpstream === b.origin?.goneUpstream &&
     isDeepStrictEqual(unknownFields("revision", a), unknownFields("revision", b)) &&
     isDeepStrictEqual(unknownFields("origin", a.origin), unknownFields("origin", b.origin)) &&

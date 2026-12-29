@@ -28,7 +28,7 @@ import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
 import { DeviceReports } from "./reports.ts";
 import type { DeviceReport, Trouble } from "./reports.ts";
 import { copyName, Store } from "./store.ts";
-import type { DiskPolicy, Notice } from "./store.ts";
+import type { CollectedItem, DiskPolicy, Notice } from "./store.ts";
 import { createSigningKeys, parseInvite, recoverySecret } from "./sync/crypto.ts";
 import type { SigningKeys } from "./sync/crypto.ts";
 import { SyncRunner } from "./sync/runner.ts";
@@ -91,6 +91,30 @@ export interface Need extends Trouble {
   device: string | null;
 }
 
+/** What sources brought in, by prefix or by subscription. */
+export type CollectedRequest = { prefix: string } | { subscription: string };
+
+/** What would go if it was cleared, for the question before that. */
+export interface Collected {
+  count: number;
+  bytes: number;
+  /** How many of them no longer exist at their source, as far as it says so. Nothing brings them back. */
+  gone: number;
+  /** Who still collects it, so that it would return at once. The title of each source, and names of devices. */
+  collectedBy: { title: string; devices: string[] }[];
+}
+
+/** What became of deleted resources that the user wanted back. */
+export interface Undeleted {
+  /** They are here again. */
+  restored: number;
+  /** They return when their source is checked, if it still has them. */
+  waiting: number;
+  /** Their content is not on this device, and no source has it. */
+  lost: number;
+}
+
+/** How much space everything takes, in bytes. */
 export interface CoreOptions {
   /** Where the extensions that come with Sowuu are. */
   builtinDir?: string;
@@ -178,6 +202,7 @@ export class Core {
     this.#watcher = new Watcher(this.store);
     this.store.events.on("change", (paths) => {
       this.events.emit("change", paths.map(uriOf));
+      this.subscriptions.offerAgain();
       if (paths.some((p) => this.extensions.ownsSetting(p))) void this.extensions.reconcile();
       else if (paths.some((p) => this.subscriptions.ownsSetting(p))) this.subscriptions.reconcile();
       this.processors.kick();
@@ -219,7 +244,10 @@ export class Core {
     try {
       const now = Date.now();
       const last = this.store.db.kv<number>("lastCollection") ?? 0;
-      if (last <= now && now - last < 24 * 3600_000) return;
+      const isRecent = last <= now && now - last < 24 * 3600_000;
+      // After something large was cleared, its space is wanted. What was not sent yet still needs it.
+      const isSent = [...this.#spaces.values()].every((r) => r.space.status().unsent === 0);
+      if (isRecent && !(this.store.shouldCompact && isSent)) return;
       this.store.collectGarbage();
       this.store.db.setKv("lastCollection", now);
     } catch (error) {
@@ -451,6 +479,101 @@ export class Core {
   /** Returns the version from before, for `restore`. */
   remove({ uri, actor }: { uri: string; actor?: string }): { revision: string | null } {
     return { revision: this.store.delete(contentPath(uri), actor ?? null)?.parent ?? null };
+  }
+
+  /** What the user deleted. `waiting` counts what returns when its source is collected again. */
+  deleted({ prefix = "", limit = 200 }: { prefix?: string; limit?: number } = {}) {
+    return this.store.deleted(prefix, limit);
+  }
+
+  /** Brings back a deleted resource, or all that were deleted below a prefix. */
+  async undelete({ uri, actor }: { uri: string; actor?: string }): Promise<Undeleted> {
+    const prefix = contentPath(uri);
+    const result: Undeleted = { restored: 0, waiting: 0, lost: 0 };
+    const { items, waiting } = this.store.deleted(prefix);
+    await this.#eachPath(
+      items.map((item) => pathOf(item.uri)),
+      (path) => {
+        const last = this.store.lastContent(path);
+        const isCollected = this.store.head(path)?.kind === "synced";
+        if (last) this.store.restore(path, last.id, actor ?? null);
+        else if (isCollected) this.store.letReturn(path, actor ?? null);
+        result[last ? "restored" : isCollected ? "waiting" : "lost"]++;
+      },
+    );
+    result.waiting += waiting;
+    return result;
+  }
+
+  collected(request: CollectedRequest): Collected {
+    const { items, removed } = this.#collectedItems(request);
+    const has = ({ extension, source }: SubscriptionInfo) =>
+      items.filter((i) => i.extension === extension && i.source === source);
+    const collectedBy = this.listSubscriptions().flatMap((subscription) => {
+      const { id, title, enabled, devices, blocked, collectors } = subscription;
+      const theirs = has(subscription);
+      if (id === removed || !enabled || blocked === "off" || theirs.length === 0) return [];
+      // For data of each device, the address contains the device.
+      const isTheirs = ({ slug }: Collector) =>
+        devices !== "all" ||
+        slug === null ||
+        theirs.some(({ path }) => path.split("/").includes(slug));
+      const names = collectors.filter(isTheirs).map((c) => c.name ?? c.id);
+      return names.length > 0 ? [{ title, devices: names }] : [];
+    });
+    return {
+      count: items.length,
+      bytes: items.reduce((sum, { bytes }) => sum + bytes, 0),
+      gone: items.filter(({ gone }) => gone).length,
+      collectedBy,
+    };
+  }
+
+  #collectedItems(request: CollectedRequest): { items: CollectedItem[]; removed?: string } {
+    if ("prefix" in request) {
+      return { items: this.store.collected({ prefix: contentPath(request.prefix) }) };
+    }
+    const id = request.subscription;
+    const all = this.subscriptions.list();
+    const found = all.find((s) => s.id === id);
+    if (!found) throw new Error("No such subscription");
+    const { extension, source } = found;
+    if (all.some((s) => s.id !== id && s.extension === extension && s.source === source)) {
+      throw new Error(
+        "Another subscription collects from the same source, and nobody can tell what came from which",
+      );
+    }
+    return { items: this.store.collected({ extension, source }), removed: id };
+  }
+
+  /**
+   * Deletes what sources brought in, on all devices. When a source is collected again, it brings back
+   * what it still has. What the user deleted before that stays away.
+   */
+  async clear(request: { prefix: string; actor?: string }): Promise<{ count: number }> {
+    const { items } = this.#collectedItems(request);
+    return this.#clear(items, request.actor);
+  }
+
+  async #clear(items: CollectedItem[], actor?: string): Promise<{ count: number }> {
+    await this.#eachPath(
+      items.map(({ path }) => path),
+      (path) => this.store.delete(path, actor ?? null, { mayReturn: true }),
+    );
+    return { count: items.length };
+  }
+
+  /** Lets other work go on in between, because there can be thousands of them. */
+  async #eachPath(paths: string[], work: (path: string) => void): Promise<void> {
+    let pauseAt = Date.now() + 15;
+    for (const path of paths) {
+      if (this.#state === "stopping") throw new Error(NOT_RUNNING);
+      work(path);
+      if (Date.now() < pauseAt) continue;
+      await new Promise((resolve) => setImmediate(resolve));
+      pauseAt = Date.now() + 15;
+    }
+    this.store.flush();
   }
 
   resolve(request: {
@@ -718,8 +841,16 @@ export class Core {
       this.subscriptions.assign(id, devices, known);
     }
   }
-  unsubscribe({ id }: { id: string }): void {
+  /** With `clear`, what it brought in goes too, on all devices. Returns how much that was. */
+  async unsubscribe(request: {
+    id: string;
+    clear?: boolean;
+    actor?: string;
+  }): Promise<{ cleared: number }> {
+    const { id, clear = false, actor } = request;
+    const items = clear ? this.#collectedItems({ subscription: id }).items : [];
     this.subscriptions.remove(id);
+    return { cleared: (await this.#clear(items, actor)).count };
   }
   runSubscription({ id }: { id: string }) {
     return this.subscriptions.run(id);

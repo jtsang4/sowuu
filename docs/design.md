@@ -109,6 +109,36 @@ current version is worth keeping, because the source holds the rest.
 each step in between. It receives only the latest revision of each resource. A new device therefore
 starts without old versions.
 
+### Deleting
+
+A deletion is a revision too. For content that a source collects, it also has to say what happens when the
+source offers the item again:
+
+| What the user does                  | What the source may do                                                        |
+| ----------------------------------- | ----------------------------------------------------------------------------- |
+| Deletes one item                    | Nothing. News of the item does not bring it back                              |
+| Clears all that a source brought in | Bring back what it still has, as soon as somebody collects it again           |
+| Wants a deleted item back           | The same, unless its last version is still on this device and returns at once |
+
+- The revision of the deletion has the optional field `mayReturn` for this. An older Sowuu carries it along and
+  brings nothing back.
+- Clearing leaves alone what the user deleted before, and everything that no source collected. It says beforehand
+  how much goes, and which devices still collect it.
+- Many sources list only what is new, so they would never mention an old item again. When an item may return, each
+  device that collects forgets the position of the source. The source lists everything once more, and Sowuu
+  fetches only what is missing.
+- A device sends changes of settings first. When a subscription goes together with its content, the devices
+  that collect hear of the subscription before they lose the content, and do not bring it back.
+- Each device remembers the titles of what was deleted there. A device that joins later sees only addresses.
+- Freeing the space takes up to a day. After many deletions, each device does it as soon as they are sent. It then also
+  writes its database anew, because the search index keeps the text of what was deleted until then.
+
+**Limit.** Two subscriptions to the same source share its content, and nobody can tell which of them brought what. It
+can only be cleared by address then.
+
+**Limit.** A source can lose content that Sowuu still has. Agents, for example, delete their old sessions. What is
+cleared and gone at its source does not return.
+
 **Sync is not a backup.** A deletion syncs too. Its history stays only on devices that saw the content.
 
 ## 4. What a device knows
@@ -216,23 +246,25 @@ and merges any local edits.
 
 ### Conflicts
 
-| Two devices                                                | Result                                                               |
-| ---------------------------------------------------------- | -------------------------------------------------------------------- |
-| Changed different files                                    | Both changes                                                         |
-| Changed different lines of a text                          | Merged                                                               |
-| Changed the same or neighbouring lines, or a binary file   | Both versions are kept                                               |
-| Changed the same file, and the common version is not known | Both versions are kept                                               |
-| Changed different metadata fields                          | Both changes                                                         |
-| Changed the same field                                     | The change that reaches the server last                              |
-| Added to the same list field, such as tags                 | All additions                                                        |
-| Added comments to the metadata                             | All comments. One can move to the end of the metadata                |
-| Made a file and a directory with the same name             | Both versions are kept                                               |
-| Changed the case of a name                                 | The new name                                                         |
-| Deleted and changed the same file or resource              | The change. For a resource, the user gets a notice                   |
-| Pulled or computed the same synced or derived resource     | The one that was pulled or computed last, whichever arrives first    |
-| Have different reports of the same device                  | The one that the device wrote last                                   |
-| Deleted a synced resource, and pulled a newer version      | It stays deleted                                                     |
-| Ran the same exclusive action, such as claiming a task     | The first one. The other device runs the action again and can refuse |
+| Two devices                                                | Result                                                                 |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Changed different files                                    | Both changes                                                           |
+| Changed different lines of a text                          | Merged                                                                 |
+| Changed the same or neighbouring lines, or a binary file   | Both versions are kept                                                 |
+| Changed the same file, and the common version is not known | Both versions are kept                                                 |
+| Changed different metadata fields                          | Both changes                                                           |
+| Changed the same field                                     | The change that reaches the server last                                |
+| Added to the same list field, such as tags                 | All additions                                                          |
+| Added comments to the metadata                             | All comments. One can move to the end of the metadata                  |
+| Made a file and a directory with the same name             | Both versions are kept                                                 |
+| Changed the case of a name                                 | The new name                                                           |
+| Deleted and changed the same file or resource              | The change. For a resource, the user gets a notice                     |
+| Pulled or computed the same synced or derived resource     | The one that was pulled or computed last, whichever arrives first      |
+| Have different reports of the same device                  | The one that the device wrote last                                     |
+| Deleted a synced resource, and pulled a newer version      | It stays deleted                                                       |
+| Deleted a synced resource, and cleared all of its source   | It stays deleted, and does not return                                  |
+| Wanted a deleted resource back, on both                    | It is back if one of them still had it. Otherwise its source brings it |
+| Ran the same exclusive action, such as claiming a task     | The first one. The other device runs the action again and can refuse   |
 
 When both versions are kept, the version from the server stays in place, and the other one appears in
 `conflicts/<device>-<revision>/` inside the resource. The copies are part of the revision, so
@@ -389,7 +421,8 @@ should not have to follow the versions of either.
 - **Sources** say what changed and return content. Sowuu handles the schedule, retries, and storage.
   It saves the position of a source only after all content before it is stored. A crash can repeat
   work, but it does not lose or duplicate content.
-- **Upstream deletions are only marked.** What the user deletes does not come back.
+- **Upstream deletions are only marked.** What the user deletes does not come back, [unless they want
+  it](#deleting). Sources need nothing for that: they list everything when they get no position.
 - **Types** describe how to create a resource, and which actions it has. An action can have a condition
   (`when`), which decides when the app offers it, and can be `exclusive`.
 - **Inputs are plain data**, not a schema library. The same description crosses the process boundary,
@@ -472,7 +505,9 @@ records who acted.
   editing, and reading. Content moves between spaces only when someone publishes it. Credentials are
   never shared. When a member leaves, the keys change for later content.
 - **New keys after removing a device.** The format supports it, but nothing does it.
-- **Showing how much space history takes**, and a list of deleted resources.
+- **Showing how much space history takes.**
+- **Forgetting deletions.** The server and each device keep about 600 bytes for each deleted resource, forever. That
+  is what keeps a source from bringing it back, and tells a device that was away for long.
 - **Old versions from the server.** The server keeps the revisions of authored resources, but devices
   cannot ask for them.
 - **Backup and export.** For now, back up the context directory with other tools.
@@ -487,7 +522,8 @@ A simulation runs several devices that edit, delete, resolve conflicts, lose the
 at random. Files become directories, change the case of their names, cannot be read for a while, and
 change while Sowuu writes and right after it. The context directory goes away and comes back. The app
 and agents write at the same time. At the end, all devices must have the same files, and every piece of
-text that was written must still be there: in the resource, in a conflict copy, or in `saved-edits`. Other tests use real processes, a real
+text that was written must still be there: in the resource, in a conflict copy, or in `saved-edits`. In a second
+simulation, all devices collect from one service, while people delete, clear, and want things back. Other tests use real processes, a real
 server, and the real app window. The same tests run against the packaged app on each system.
 
 ## References

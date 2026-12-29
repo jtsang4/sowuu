@@ -208,6 +208,6 @@ test("every device collects its own data, also one that joins later, unless it i
   await expect(work.runSubscription({ id })).rejects.toThrow("Nobody is logged in");
   for (const core of [laptop, work]) expect(core.status().needs).toEqual([]);
 
-  laptop.unsubscribe({ id });
+  await laptop.unsubscribe({ id });
   await eventually(() => expect(server.listSubscriptions()).toEqual([]));
 });

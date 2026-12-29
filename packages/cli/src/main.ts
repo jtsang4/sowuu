@@ -755,7 +755,7 @@ sub
 sub
   .command("rm <id>")
   .description("Unsubscribe. What was already pulled stays")
-  .action(withClient(async (client, id: string) => client.unsubscribe({ id })));
+  .action(withClient(async (client, id: string) => void (await client.unsubscribe({ id }))));
 
 // Sync
 

@@ -85,6 +85,8 @@ interface Job {
   due: number;
   run: Promise<void> | null;
   again: boolean;
+  /** The source has to list everything once more, so the position of the present run is worth nothing. */
+  startsOver: boolean;
   watching: boolean;
   failures: number;
 }
@@ -415,6 +417,7 @@ export class Subscriptions {
 
   /** Starts and stops jobs after a change of subscriptions or extensions. */
   reconcile(): void {
+    this.offerAgain();
     const wanted = new Map<
       string,
       Pick<Job, "key" | "subscription" | "params"> & { found: Found }
@@ -446,6 +449,7 @@ export class Subscriptions {
         due: Infinity,
         run: null,
         again: false,
+        startsOver: false,
         watching: false,
         failures: 0,
       };
@@ -478,6 +482,33 @@ export class Subscriptions {
       if (!before) return;
       db.setKv(`subscription:${id}`, { ...this.#state(id), lastRun: null, error: null });
     });
+  }
+
+  /**
+   * Makes sources list again what the user wants back. They only have to when they collect, so a paused
+   * one does it later, and one that nobody collects does it when somebody adds it.
+   */
+  offerAgain(): void {
+    const { db } = this.#store;
+    const again = db.transaction(() => {
+      const wanted = this.#store.takeWanted();
+      if (wanted.length === 0) return [];
+      const ids = [...this.#settings.all()].flatMap(([id, s]) =>
+        wanted.some((w) => w.extension === s.extension && w.source === s.source) ? [id] : [],
+      );
+      for (const id of ids) db.setKv(`cursor:${id}`, undefined);
+      return ids;
+    });
+    for (const id of again) {
+      const job = this.#jobs.get(id);
+      if (!job) {
+        // Then it begins at once when it goes on.
+        if (db.kv(`subscription:${id}`)) this.#save(id, { lastRun: null });
+        continue;
+      }
+      job.startsOver = true;
+      this.#schedule(id, job, 500);
+    }
   }
 
   /** Called by an extension whose source noticed something. */
@@ -616,6 +647,7 @@ export class Subscriptions {
     const { extension, source } = found;
     const call = { source: source.id, params };
     for (;;) {
+      job.startsOver = false;
       const cursor = this.#store.db.kv<Json>(`cursor:${id}`);
       const changes = checkChanges(await process.call("changes", { ...call, cursor }, { signal }));
       const pathFor = (item: string) => {
@@ -649,6 +681,7 @@ export class Subscriptions {
         const more = errors.length > 1 ? ` (and ${errors.length - 1} more)` : "";
         throw new Error(`${errors[0]}${more}`);
       }
+      if (job.startsOver) continue;
       if (changes.cursor !== undefined) this.#store.db.setKv(`cursor:${id}`, changes.cursor);
       if (!changes.more) return;
       if (sameJson(changes.cursor ?? cursor, cursor)) {
@@ -669,15 +702,16 @@ export class Subscriptions {
     const { db } = this.#store;
     const known = db.get<{ version: string }>("SELECT version FROM upstream WHERE path = ?", path);
     if (known?.version === item.version) return this.#store.markGone(path, false);
-    // The user deleted it here. New upstream activity does not bring it back.
-    if (this.#store.row(path)?.deleted) return;
+    // The user deleted it. New upstream activity does not bring it back.
+    if (this.#store.isHeld(path)) return;
     const content = await process.call(
       "fetch",
       { source: source.id, params, id: item.id, version: item.version },
       { signal },
     );
     signal.throwIfAborted();
-    if (this.#store.wasRemoved(path)) return;
+    // Meanwhile, the user can have deleted it, or removed the subscription on another device.
+    if (this.#store.isHeld(path) || !this.#settings.get(id)) return;
     if (content) {
       checkContent(content, "`fetch` of the source");
       const meta = {

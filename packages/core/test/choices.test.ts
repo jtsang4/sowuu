@@ -352,7 +352,7 @@ test("a subscription with other parameters starts from the beginning, on whichev
   expect(update({ folder: "" })).toThrow('"folder" is required');
   expect(update({ size: "1" })).toThrow("Unknown input: size");
   expect(update({ folder: "elsewhere" })).toThrow("already a subscription");
-  laptop.unsubscribe({ id: other });
+  await laptop.unsubscribe({ id: other });
   update({ folder: "home", short: "true" })();
   // Without waiting for the next check, which is an hour away.
   await eventually(() => {
@@ -503,7 +503,7 @@ test("a parameter of each device is seen and changed everywhere, and applies onl
   expect(wrong({ [idOf(server)]: { size: "1" } })).toThrow("Unknown input: size");
 
   await laptop.revoke({ device: idOf(server) });
-  laptop.unsubscribe({ id });
+  await laptop.unsubscribe({ id });
   const left = laptop.store.list("personal/system/subscription-device", { system: true });
   expect(left).toEqual([]);
 });
