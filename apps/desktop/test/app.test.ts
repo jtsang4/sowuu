@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import type { ElectronApplication, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { Demo } from "./demo.ts";
@@ -577,7 +577,28 @@ test("sessions of two devices, each from its own directory, say which device the
   await dialog.waitFor({ state: "detached" });
   await page.getByText("Nothing here").waitFor();
   const arrived = join(demo.root("devbox"), "personal/agent-session");
-  await eventually(() => expect(fs.existsSync(arrived)).toBe(false));
+  const left = () =>
+    fs.existsSync(arrived) ? fs.readdirSync(arrived, { recursive: true, encoding: "utf8" }) : null;
+  const isGone = async () => {
+    try {
+      await eventually(() => expect(left()).toBe(null));
+    } catch (cause) {
+      // Which device was wrong cannot be seen afterwards.
+      const sessions = (left() ?? []).filter((file) => file.endsWith("index.md"));
+      const addresses = sessions.map((file) =>
+        ["sowuu://personal/agent-session", ...file.split(sep).slice(0, -1)].join("/"),
+      );
+      const states = ["MacBook", "devbox"].flatMap((device) =>
+        [["status"], ["sub", "ls"], ...addresses.map((address) => ["history", address])].map(
+          async (args) =>
+            `${device} ${args.join(" ")}: ${await demo.cli(device, "--json", ...args).catch(String)}`,
+        ),
+      );
+      const state = [String(left()), ...(await Promise.all(states))].join("\n");
+      throw new Error(`Still on the other device: ${state}`, { cause });
+    }
+  };
+  await isGone();
 
   // The same source brings it back, and can take it along when it goes.
   await add("Attic");
@@ -591,7 +612,7 @@ test("sessions of two devices, each from its own directory, say which device the
   await dialog.waitFor({ state: "detached" });
   await sidebar("Everything").click();
   await entry("Asked on the laptop").waitFor({ state: "detached" });
-  await eventually(() => expect(fs.existsSync(arrived)).toBe(false));
+  await isGone();
 
   await sidebar("Settings").click();
   await page.getByRole("tab", { name: "This device", exact: true }).click();
