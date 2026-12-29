@@ -32,7 +32,7 @@ export function parseKimi(records: Iterable<unknown>): Session & { profile: stri
 }
 
 /** `<work directory>/session_<id>/state.json` and `<work directory>/session_<id>/agents/<agent>/wire.jsonl`. */
-const PART = /^[^/]+\/session_([\da-z][\da-z-]*)\/((?:state\.json|agents\/([^/]+)\/.+))$/;
+const PART = /^[^/]+\/session_([\w-]+)\/((?:state\.json|agents\/([^/]+)\/.+))$/;
 
 const MAIN = "agents/main/wire.jsonl";
 const partOf = ({ name }: Piece) => PART.exec(name)?.[2] ?? "";

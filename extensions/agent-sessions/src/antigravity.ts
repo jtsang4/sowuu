@@ -105,7 +105,8 @@ class Antigravity implements Adapter {
     this.#files = files;
     this.#parents = parents;
     this.#children = children;
-    this.#absorbed = absorbed;
+    // The resource of an agent can have its beginning, which is gone here.
+    this.#absorbed = absorbed.filter(({ id }) => (this.#starts.get(id) ?? 0) === 0);
     const isPart = new Set(absorbed.map(({ id }) => id));
     return new Map(
       [...files]

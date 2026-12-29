@@ -26,6 +26,9 @@ test("a project is the same on every device and in every worktree", () => {
   write("bare.git/config", remote("https://example.org/team/bare"));
   write("tree2/.git", `gitdir: ${dir}/bare.git/worktrees/tree2\n`);
   expect(projectOf(join(dir, "tree2"))).toBe("team/bare");
+  write("shop/worktrees/part/.git", "gitdir: ../../.git/modules/worktrees/part\n");
+  write("shop/.git/modules/worktrees/part/config", remote("https://example.org/team/part"));
+  expect(projectOf(join(dir, "shop/worktrees/part"))).toBe("team/part");
 });
 
 test("without a repository, a project is where its directory is", () => {
@@ -42,9 +45,15 @@ test("without a repository, a project is where its directory is", () => {
 test("a project never has a password", () => {
   for (const address of [
     "https://me:se@cret@example.org/team/shop.git",
-    "s3://key:sec/ret@bucket/team/shop",
+    "https://me:p#ss@example.org/team/shop.git",
     "https://example.org/team/shop?token=secret",
   ])
     expect(projectOf("/gone", address)).toBe("team/shop");
-  expect(projectOf("/gone", "s3://key:secret@bucket/shop")).toBe("/gone");
+  for (const address of [
+    "s3://key:secret@bucket/shop",
+    "s3://key:sec/ret@bucket/team/shop",
+    "https://me:a/bb/cc#x@example.org/team/shop",
+    "https://example.org",
+  ])
+    expect(projectOf("/gone", address)).toBe("/gone");
 });

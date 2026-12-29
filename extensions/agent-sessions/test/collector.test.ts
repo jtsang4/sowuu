@@ -255,4 +255,15 @@ test("Codex: a session goes on from any earlier file, and keeps what is gone the
   const kept = await read(2, other);
   expect(kept).toMatchObject({ title: "One", body: other.body, meta: { date: other.meta!.date } });
   expect(words(await read(2))).toEqual(["Other"]);
+
+  // Only the resource that an agent had by itself can still have its beginning.
+  const spawned = { source: { subagent: { thread_spawn: { parent_thread_id: id(2) } } } };
+  write(rollout("14-00-00", 4), [meta(4, spawned), said(1, "user", "Task")]);
+  write(rollout("14-30-00", 5), [
+    meta(5, { ...spawned, ...goesOnFrom(id(6), 5) }, 5),
+    said(6, "user", "Rest"),
+  ]);
+  const { items, absorbed } = await list();
+  expect(items.map((i) => i.id)).not.toContain(`laptop/${id(5)}`);
+  expect(absorbed).toEqual([{ id: `laptop/${id(4)}`, into: `laptop/${id(2)}` }]);
 });

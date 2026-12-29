@@ -108,13 +108,14 @@ export class Transcript {
       .replace(/\s+/g, " ")
       .trim();
     return {
-      title: title.length > 100 ? `${title.slice(0, 99)}…` : title,
+      title: (title.length > 100 ? `${title.slice(0, 99)}…` : title).toWellFormed(),
       started: this.#started,
       updated: this.#updated,
       directory: this.directory,
       model: this.model,
       turns: this.#turns,
-      text: this.#parts.join("\n\n"),
+      // Half of a character would come back from the disk as something else.
+      text: this.#parts.join("\n\n").toWellFormed(),
     };
   }
 }
@@ -125,24 +126,32 @@ export class Transcript {
  * in the text twice. That is better than to lose it.
  */
 export function resume(stored: string, now: string): string {
-  const before = stored.trimEnd();
-  if (!before || !now) return before || now;
+  if (!stored.trim() || !now) return stored.trimEnd() || now;
+  const before = stored.trimEnd().split("\n\n");
   // It can go on in the middle of what one side said, and then the name of the side stands further up.
-  const rest = now.replace(/^## \w+\n\n/, "");
-  const isEnd = (text: string, at: number) => at === text.length || text.startsWith("\n\n", at);
-  // The longest end of the one that is the beginning of the other, in whole paragraphs.
-  let at = Math.max(0, before.length - rest.length);
-  if (at > 0 && !before.startsWith("\n\n", at - 2)) at = nextParagraph(before, at);
-  for (; at < before.length; at = nextParagraph(before, at)) {
-    const length = before.length - at;
-    if (isEnd(rest, length) && rest.startsWith(before.slice(at))) return before.slice(0, at) + rest;
+  const [name, ...rest] = now.split("\n\n");
+  for (const length of overlaps(before, rest)) {
+    const earlier = before.slice(0, before.length - length);
+    if (earlier.findLast(isSpeaker) === name) return [...earlier, ...rest].join("\n\n");
   }
-  return `${before}\n\n${now}`;
+  return [...before, now].join("\n\n");
 }
 
-function nextParagraph(text: string, from: number): number {
-  const at = text.indexOf("\n\n", from);
-  return at < 0 ? text.length : at + 2;
+const isSpeaker = (line: string) => line === "## User" || line === "## Assistant";
+
+/** How many of the last of `a` are also the first of `b`, the most first. This is the method of Knuth, Morris and Pratt. */
+function* overlaps(a: string[], b: string[]): Generator<number> {
+  /** For each beginning of `b`: how much of its end is also a beginning of `b`. */
+  const shorter = [0, 0];
+  const next = (length: number, line: string) => {
+    let n = length;
+    while (n > 0 && b[n] !== line) n = shorter[n]!;
+    return b[n] === line ? n + 1 : 0;
+  };
+  for (let i = 1; i < b.length; i++) shorter.push(next(shorter[i]!, b[i]!));
+  let length = 0;
+  for (const line of a) length = next(length, line);
+  for (; length > 0; length = shorter[length]!) yield length;
 }
 
 export type Json = Record<string, unknown>;

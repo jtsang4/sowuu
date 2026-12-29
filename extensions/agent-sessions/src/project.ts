@@ -38,11 +38,13 @@ function fromHome(directory: string): string {
 function nameOf(address: string): string | null {
   const path = address
     .trim()
-    .replace(/[?#].*$/, "")
-    .replace(/^([a-z][a-z\d+.-]*:\/\/).*@/i, "$1")
+    .replace(/^([a-z][a-z\d+.-]*:\/\/)[^/]*@/i, "$1")
     .replace(/^[a-z][a-z\d+.-]*:\/\/[^/]*\//i, "")
     .replace(/^[^/:]+:(?!\/\/)/, "");
+  // Then it is not clear where a password ends, or there is no name.
+  if (path.includes("@") || path.includes("://")) return null;
   const parts = path
+    .replace(/[?#].*$/, "")
     .replace(/\/+$/, "")
     .replace(/\.git$/, "")
     .split("/")
@@ -58,8 +60,9 @@ function repositoryOf(directory: string): { root: string; git: string } | null {
       if (statSync(git).isDirectory()) return { root: at, git };
       const [, target = ""] = /^gitdir: (.+)/.exec(readFileSync(git, "utf8")) ?? [];
       const [, main] = /^(.+)[\\/]worktrees[\\/][^\\/]+$/.exec(resolve(at, target.trim())) ?? [];
-      // Otherwise it is a repository inside another one.
-      if (!main) return { root: at, git: resolve(at, target.trim()) };
+      // Otherwise it is a repository inside another one, which can have this name too.
+      if (!main || basename(main) === "modules")
+        return { root: at, git: resolve(at, target.trim()) };
       return { root: basename(main) === ".git" ? dirname(main) : main, git: main };
     } catch {
       // There is none here, or the directory is gone.

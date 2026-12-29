@@ -99,7 +99,8 @@ class Codex implements Adapter {
       (thread) => rollouts.get(thread)?.[0]?.parent,
     );
     this.#children = children;
-    this.#absorbed = absorbed;
+    // The resource of a thread can have its beginning, which is gone here.
+    this.#absorbed = absorbed.filter(({ id }) => this.#isWhole(rollouts.get(id)![0]!));
     const isPart = new Set(absorbed.map(({ id }) => id));
     const conversations = new Map<string, Piece[]>();
     for (const [thread, own] of rollouts) {
@@ -111,6 +112,19 @@ class Codex implements Adapter {
       );
     }
     return conversations;
+  }
+
+  /** Whether all files are there that this one goes on from. */
+  #isWhole(rollout: Rollout): boolean {
+    const passed = new Set<Rollout>();
+    for (let at: Rollout | undefined = rollout; at;) {
+      const { history_base: base } = at.meta;
+      if (!isObject(base)) return true;
+      if (passed.has(at)) return false;
+      passed.add(at);
+      at = this.#byId.get(String(base.thread_id));
+    }
+    return false;
   }
 
   async #headOf(file: string): Promise<Json> {

@@ -75,6 +75,12 @@ test("only the envelope of a message is left out, not the words before it", () =
   );
 });
 
+test("no character is cut in half", () => {
+  const transcript = new Transcript();
+  transcript.tool("Bash", `${"x".repeat(299)}😀`);
+  expect(transcript.finish().text.isWellFormed()).toBe(true);
+});
+
 test("a conversation whose beginning is gone goes on from what was stored", () => {
   const long = Array.from({ length: 200 }, (_, i) => `word${i}`).join(" ");
   const stored = `## User\n\nOne\n\n## Assistant\n\nTwo\n\n${long}`;
@@ -94,6 +100,14 @@ test("a conversation whose beginning is gone goes on from what was stored", () =
   // The same words further up are not where the two meet.
   const often = `## User\n\nGo on\n\n## Assistant\n\nGo on, he said. ${long}`;
   expect(resume(often, "## User\n\nGo on")).toBe(`${often}\n\n## User\n\nGo on`);
+  const agreed = "## User\n\nWell?\n\n## Assistant\n\nOk";
+  const other = "## User\n\nOk\n\n## Assistant\n\nDone";
+  expect(resume(agreed, other)).toBe(`${agreed}\n\n${other}`);
+  // It must not be slow when an agent does the same thousands of times.
+  const same = Array.from({ length: 50_000 }, () => "> Read: x").join("\n\n");
+  const started = performance.now();
+  resume(`## Assistant\n\n${same}\n\nEnd`, `## Assistant\n\n${same}\n\nOther`);
+  expect(performance.now() - started).toBeLessThan(2000);
   const twice = "## User\n\nOk\n\nOk";
   expect(resume(twice, "## User\n\nOk\n\nOk\n\nMore")).toBe(`${twice}\n\nMore`);
 });
