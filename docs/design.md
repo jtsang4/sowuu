@@ -131,7 +131,8 @@ source offers the item again:
   that collect hear of the subscription before they lose the content, and do not bring it back.
 - Each device remembers the titles of what was deleted there. A device that joins later sees only addresses.
 - Freeing the space takes up to a day. After many deletions, each device does it as soon as they are sent. It then also
-  writes its database anew, because the search index keeps the text of what was deleted until then.
+  writes its database anew, because the search index keeps the text of what was deleted until then. Meanwhile it
+  answers nobody, for about 5 seconds with a database of 600 MB.
 
 **Limit.** Two subscriptions to the same source share its content, and nobody can tell which of them brought what. It
 can only be cleared by address then.

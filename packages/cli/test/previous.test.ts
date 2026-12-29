@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 const previous = process.env.SOWUU_PREVIOUS_COMMAND;
 const current = join(import.meta.dirname, "../dist/main.mjs");
@@ -12,11 +12,18 @@ const run = promisify(execFile);
 
 function device(dir: string, name: string, command: string) {
   const root = join(dir, name, "context");
-  const env = { ...process.env, SOWUU_HOME: join(dir, name, "home") };
+  // Never the sessions of whoever runs the tests.
+  const sessions = join(dir, name, "codex/sessions");
+  const env = {
+    ...process.env,
+    SOWUU_HOME: join(dir, name, "home"),
+    CODEX_HOME: dirname(sessions),
+  };
   const cli = async (...args: string[]) => (await run(command, args, { env })).stdout.trim();
   return {
     root,
     cli,
+    sessions,
     async join(invite: string) {
       const child = run(command, ["join", "--root", root, "--name", name], { env });
       child.child.stdin!.end(invite);
@@ -97,6 +104,33 @@ test.runIf(previous)("both releases sync through either server", { timeout: 120_
       await newer.cli("sync");
       expect(older.files()).toEqual(newer.files());
       expect(Object.values(newer.files()).sort()).toEqual(["new device\n", "old device\n"]);
+
+      // What is cleared goes on the old device too, which carries along that it may return.
+      const authored = newer.files();
+      const said = { type: "message", role: "user", content: [{ type: "text", text: "Asked" }] };
+      const line = { timestamp: "2026-12-01T10:00:00.000Z", type: "response_item", payload: said };
+      const file = join(newer.sessions, "rollout-00000000-0000-4000-8000-000000000001.jsonl");
+      fs.mkdirSync(newer.sessions, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(line));
+      fs.utimesSync(file, 1_700_000_000, 1_700_000_000);
+      const isThere = (d: typeof newer) =>
+        Object.keys(d.files()).some((f) => f.startsWith("personal/agent-session/"));
+      const collect = async () => {
+        const added = await newer.cli("--json", "sub", "add", "agent-sessions/codex");
+        const { id } = JSON.parse(added) as { id: string };
+        await vi.waitFor(() => expect(isThere(newer)).toBe(true), 10_000);
+        await newer.cli("sync");
+        await older.cli("sync");
+        expect(isThere(older)).toBe(true);
+        return id;
+      };
+      await newer.cli("sub", "rm", await collect());
+      await newer.cli("clear", "agent-session", "--yes");
+      await newer.cli("sync");
+      await older.cli("sync");
+      expect(older.files()).toEqual(authored);
+      await collect();
+      expect(older.files()).toEqual(newer.files());
       if (command === current) {
         const info = await fetch(`${url}/v1`);
         expect(await info.json()).toMatchObject({ service: "sowuu", protocol: 1, minProtocol: 1 });
