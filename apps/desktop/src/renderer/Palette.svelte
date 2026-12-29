@@ -44,12 +44,17 @@
   const isCut = $derived(words !== "" && found.data?.length === LIMIT);
   const size = $derived(words ? (found.data?.length ?? 0) + (isCut ? 1 : 0) : places.length);
 
+  /** The event of the browser comes later. Until then, the keys that open it again would close it. */
+  function close() {
+    dialog.close();
+    onclose();
+  }
   function choose(index: number) {
     const place = places[index];
     const resource = found.data?.[index];
     const all = isCut && index === LIMIT;
     if (words ? !resource && !all : !place) return;
-    dialog.close();
+    close();
     if (all) navigation.go({ name: "browse", prefix: "", uri: null, query: words });
     else if (words) navigation.open(resource!.uri);
     else navigation.go(place!.view);
@@ -70,9 +75,12 @@
 <dialog
   bind:this={dialog}
   {@attach (node) => node.showModal()}
-  {onclose}
+  onclose={(event) => {
+    // By now, another one can be open.
+    if (event.currentTarget.isConnected) onclose();
+  }}
   onclick={(event) => {
-    if (event.target === event.currentTarget) dialog.close();
+    if (event.target === event.currentTarget) close();
   }}
   aria-label={t("Search")}
   class="overlay mx-auto mt-[13vh] max-h-[62vh] w-[min(40rem,92vw)] flex-col overflow-hidden rounded-2xl bg-raised text-ink shadow-float outline-none open:flex"
