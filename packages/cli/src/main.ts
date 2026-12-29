@@ -171,6 +171,7 @@ async function addressesFrom(args: string[]): Promise<string[]> {
   if (!args.includes("-")) return args;
   let input = "";
   for await (const chunk of process.stdin.setEncoding("utf8")) input += String(chunk);
+  // They stand at the beginning of a line, and no title has a line of its own.
   const piped = input.split("\n").flatMap((line) => /^sowuu:\/\/\S+/.exec(line) ?? []);
   return [...args.filter((arg) => arg !== "-"), ...piped];
 }
@@ -296,7 +297,9 @@ program
   .action(
     withClient(async (client, prefix: string | undefined, flags: ListFlags) => {
       const { limit, deleted, where, since: from, until: to } = flags;
+      const isNarrowed = where !== undefined || from !== undefined || to !== undefined;
       if (deleted) {
+        if (isNarrowed) throw new Error("--deleted takes no other filter than an address");
         const found = await client.deleted({ prefix: bare(prefix), limit: Number(limit) });
         print(found, () =>
           found.items.map((r) => `${r.uri}  ${r.title}  ${ago(r.time)}`).join("\n"),
@@ -311,7 +314,7 @@ program
         }
         return;
       }
-      if (!prefix) {
+      if (!prefix && !isNarrowed) {
         const groups = await client.groups();
         print(groups, () =>
           groups.map((g) => `${String(g.count).padStart(6)}  ${g.path}`).join("\n"),
@@ -449,12 +452,13 @@ With - instead of an address, it reads the output of other commands:
   .action(
     withClient(async (client, args: string[]) => {
       const [uri, ...more] = await addressesFrom(args);
-      if (!uri) return print({ count: 0 }, () => "Nothing to delete");
+      if (!uri) return print({ uris: [] }, () => "Nothing to delete");
       if (more.length > 0) {
         const uris = [...new Set([uri, ...more])];
-        const { count } = await client.removeAll({ uris, actor: actor() });
+        const removed = await client.removeAll({ uris, actor: actor() });
+        const count = removed.uris.length;
         print(
-          { count },
+          removed,
           () => `Deleted ${amount(count)}. See \`sowuu ls --deleted\` to bring them back`,
         );
         if (count < uris.length) console.error(`Not found: ${amount(uris.length - count)}`);

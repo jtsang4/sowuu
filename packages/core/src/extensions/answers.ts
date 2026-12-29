@@ -23,7 +23,7 @@ const sourceContentSchema = z.strictObject({ ...content, keepsFiles: z.boolean()
 const changesSchema = z.object({
   items: z.array(z.object({ id: z.string(), version: z.string() })),
   deleted: z.array(z.string()).optional(),
-  absorbed: z.array(z.string()).optional(),
+  absorbed: z.array(z.object({ id: z.string(), into: z.string() })).optional(),
   cursor: z.json().optional(),
   more: z.boolean().optional(),
 });

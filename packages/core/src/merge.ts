@@ -5,7 +5,7 @@ import type { Document } from "yaml";
 import { isSeq } from "yaml";
 import { canonical, commentsIn, join, sameJson, setField, split } from "./document.ts";
 import type { ConflictCopy, FieldOwner, FileEntry, Revision, Snapshot } from "./model.ts";
-import { isHeld, matchingFile, sameSnapshot, unknownFields } from "./model.ts";
+import { isHeld, isWanted, matchingFile, sameSnapshot, unknownFields } from "./model.ts";
 import { INDEX, isSystemPath, NameSet, spell, spellingOf, typeOf } from "./names.ts";
 
 export interface MergeIo {
@@ -46,6 +46,7 @@ export function mergeRevisions(
     result.mayReturn = wasHeld
       ? !isHeld(ours) || !isHeld(theirs)
       : !isHeld(ours) && !isHeld(theirs);
+    result.wanted = isWanted(ours) || isWanted(theirs);
   }
   const origin = snapshot.origin ?? ours.origin ?? theirs.origin;
   if (origin)
@@ -115,8 +116,9 @@ function mergeContent(
   if (isAutomatic(ours) && isAutomatic(theirs)) {
     // What the user deleted does not come back because the service has a newer version.
     const deletion = ours.kind === "synced" && ours.deleted !== theirs.deleted;
-    if (deletion && base && isHeld(base) && !isHeld(ours) && !isHeld(theirs)) {
-      // Both want it back. One of them has it already.
+    const isBack = base !== null && isHeld(base) && !isHeld(ours) && !isHeld(theirs);
+    if (deletion && (isBack || isWanted(ours) || isWanted(theirs))) {
+      // Both want it back, or one does, and the other has it.
       return { snapshot: ours.deleted ? theirs : ours, notes: [] };
     }
     // Nobody wrote either version by hand. A device that was away for days must not bring back what it

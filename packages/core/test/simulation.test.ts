@@ -427,6 +427,7 @@ async function simulateCollecting(seed: number): Promise<void> {
   /** What `Subscriptions` does with the store. */
   const collect = ({ store }: Machine) => {
     const { db } = store;
+    store.returnWanted();
     db.transaction(() => {
       if (store.takeWanted().length > 0) db.setKv("cursor", undefined);
     });

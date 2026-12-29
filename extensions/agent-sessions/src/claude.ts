@@ -59,7 +59,13 @@ export function groupClaude(pieces: Piece[]): Map<string, Piece[]> {
     if (main && piece.time > (mains.get(main)?.time ?? -1)) mains.set(main, piece);
     if (other) beside.set(other, [...(beside.get(other) ?? []), piece]);
   }
-  return new Map([...mains].map(([id, main]) => [id, [main, ...(beside.get(id) ?? [])]]));
+  return new Map([...mains].map(([id, main]) => [id, [main, ...newest(beside.get(id) ?? [])]]));
+}
+
+/** Without copies. A session can be in the directories of two projects. */
+function newest(pieces: Piece[]): Piece[] {
+  const sorted = pieces.toSorted((a, b) => a.time - b.time);
+  return [...new Map(sorted.map((piece) => [nameClaude(piece), piece])).values()];
 }
 
 /** Where the original of a piece goes, below `original/`. */

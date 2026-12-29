@@ -565,13 +565,22 @@ export class Core {
     return { revision: this.store.delete(contentPath(uri), actor ?? null)?.parent ?? null };
   }
 
-  /** Deletes many at once. No source brings them back. */
-  async removeAll({ uris, actor }: { uris: string[]; actor?: string }): Promise<{ count: number }> {
-    let count = 0;
+  /**
+   * Deletes many at once. No source brings them back. Returns the addresses of those that were still
+   * there, for undoing it.
+   */
+  async removeAll({
+    uris,
+    actor,
+  }: {
+    uris: string[];
+    actor?: string;
+  }): Promise<{ uris: string[] }> {
+    const removed: string[] = [];
     await this.#eachPath(uris.map(contentPath), (path) => {
-      if (this.store.delete(path, actor ?? null)) count++;
+      if (this.store.delete(path, actor ?? null)) removed.push(uriOf(path));
     });
-    return { count };
+    return { uris: removed };
   }
 
   /** What the user deleted. `waiting` counts what returns when its source is collected again. */
@@ -659,7 +668,6 @@ export class Core {
    */
   async clear(request: { prefix: string; actor?: string }): Promise<{ count: number }> {
     const { items } = this.#collectedItems(request);
-    this.store.noteCleared({ prefix: contentPath(request.prefix) });
     return this.#clear(items, request.actor);
   }
 
@@ -977,11 +985,7 @@ export class Core {
   }): Promise<{ cleared: number }> {
     const { id, clear = false, actor } = request;
     const items = clear ? this.#collectedItems({ subscription: id }).items : [];
-    const source = this.subscriptions.list().find((s) => s.id === id);
     this.subscriptions.remove(id);
-    if (clear && source) {
-      this.store.noteCleared({ extension: source.extension, source: source.source });
-    }
     return { cleared: (await this.#clear(items, actor)).count };
   }
   runSubscription({ id }: { id: string }) {

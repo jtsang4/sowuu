@@ -7,6 +7,8 @@ export interface Session {
   model: string | null;
   turns: number;
   text: string;
+  /** Its beginning is not at the source any more. */
+  isCut?: boolean;
 }
 
 /** What another agent did for a conversation. */
@@ -30,7 +32,7 @@ export interface Whole {
 const MAX_TOOL_INPUT = 300;
 
 /** A line that a tool which runs agents adds below what was said: `<some-message id="…"/>`. */
-const ENVELOPE = /\s*<[a-z]+-[a-z-]+(?:\s+[\w-]+="[^"]*")+\s*\/>\s*$/;
+const ENVELOPE = /<[a-z]+-message(?:\s+[\w-]+="[^"]*")+\s*\/>$/;
 
 /** What a prompt looks like without the marks of Markdown. */
 const plain = (text: string) =>
@@ -58,7 +60,7 @@ export class Transcript {
   }
 
   say(speaker: "User" | "Assistant", text: string): void {
-    const clean = (speaker === "User" ? text.replace(ENVELOPE, "") : text).trim();
+    const clean = (speaker === "User" ? text.trim().replace(ENVELOPE, "") : text).trim();
     if (!clean) return;
     this.#turns++;
     if (speaker === "User") this.#firstPrompt ??= clean;
@@ -90,6 +92,25 @@ export class Transcript {
       text: this.#parts.join("\n\n"),
     };
   }
+}
+
+/**
+ * The whole text of a conversation whose beginning is gone at the source, with what was stored before.
+ * `stored` can already contain a part of what is still there.
+ */
+export function resume(stored: string, now: string): string {
+  if (!stored || !now) return stored || now;
+  // It can go on in the middle of what one side said, and then the name of the side stands further up.
+  const rest = now.replace(/^## \w+\n\n/, "");
+  // The first words can be in it several times, and then the last one is where the two meet.
+  const at = stored.lastIndexOf(rest.slice(0, 400));
+  if (at >= 0) return stored.slice(0, at) + rest;
+  // It was shorter than that when it was stored.
+  for (let length = 400; length > 0; length--) {
+    const isWhole = rest.startsWith("\n\n", length);
+    if (isWhole && stored.endsWith(rest.slice(0, length))) return stored + rest.slice(length);
+  }
+  return `${stored}\n\n${now}`;
 }
 
 export type Json = Record<string, unknown>;

@@ -313,8 +313,10 @@ version has to change with each of the parts.
 
 - If the service deletes some parts after a while, return `keepsFiles: true` from `fetch`. Files that you do not
   return then stay as they were stored.
-- If parts were items of their own before, return their IDs in `absorbed` from `changes`. Sowuu deletes these
-  resources after it has stored everything in `items`.
+- `fetch` receives in `stored` what Sowuu has of the item, or `null`. Use it to keep in `body` what the service has
+  deleted since.
+- If parts were items of their own before, return them in `absorbed` from `changes`, as `{ id, into }`. `into` is the ID
+  of the item that contains them now. Sowuu deletes the resources of the parts as soon as it has that item.
 
 **Errors.** Throw an `Error` with a message that tells the user what to do. The message appears in
 `sowuu sub ls` and in the app. Sowuu tries again later and doubles the wait each time, up to
@@ -1137,7 +1139,7 @@ means to start again when the cursor has an old form.
   `device`.
 - `ctx.settings` and `host.settings` do not exist in Sowuu 0.6.0 and earlier. There, an extension that reads them fails
   when it does so.
-- Sowuu 0.6.1 and earlier ignore `absorbed` and `filters`, and refuse content with `keepsFiles`. `host.readFile` does not
+- Sowuu 0.6.1 and earlier ignore `absorbed` and `filters`, refuse content with `keepsFiles`, and call `fetch` without `stored`. `host.readFile` does not
   exist there.
 - Sowuu is in early development. Until its first release, version 1 can still change.
 - Collectors and types run on Node.js 24 or newer. Pages run in the Chromium of the app.

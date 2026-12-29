@@ -89,7 +89,9 @@ export function commentsIn(text: string): string[] {
 }
 
 export function titleOf(doc: MarkdownDocument, fallback: string): string {
-  if (typeof doc.meta.title === "string" && doc.meta.title.trim()) return doc.meta.title.trim();
+  // One line, because lists have one for each resource.
+  const title = typeof doc.meta.title === "string" && doc.meta.title.replace(/\s+/g, " ").trim();
+  if (title) return title;
   const heading = /^#{1,3}[ \t]+(.+?)[ \t#]*$/m.exec(doc.body.slice(0, 5000));
   return heading?.[1] ?? fallback;
 }

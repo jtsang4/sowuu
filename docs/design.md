@@ -122,14 +122,17 @@ source offers the item again:
 | Wants a deleted item back           | The same, unless its last version is still on this device and returns at once |
 | Writes something at its address     | Nothing. What the user wrote is no content of the source any more             |
 
-- The revision of the deletion has the optional field `mayReturn` for this. An older Sowuu carries it along and
-  brings nothing back.
+- The revision of the deletion has the optional fields `mayReturn` and `wanted` for this. `wanted` says that somebody
+  asked for the item. An older Sowuu carries both along and brings nothing back.
 - Clearing leaves alone what the user deleted before, and everything that no source collected. It says beforehand
-  how much goes, and which devices still collect it. It also applies to what a device collected before, but could
-  not send yet.
+  how much goes, and which devices still collect it.
+- Clearing applies to what this device knows. What another device has not sent yet arrives later, and can be cleared
+  then. Deleting it by itself would be wrong, because nobody has seen it when they agreed.
 - Everything can be wanted back, also what no source collected. When the content is on another device only, that one
-  restores it.
-- A source can say that items became part of others. Their own resources then go, and may return.
+  restores it. This includes a device that was away: it keeps its copy when it hears of the wish together with the
+  deletion, and restores it when it had heard of the deletion before.
+- A source can say that items became part of others. Their own resources then go, and may return. They stay while
+  the other one is not stored.
 - Many sources list only what is new, so they would never mention an old item again. When an item may return, each
   device that collects forgets the position of the source. The source lists everything once more, and Sowuu
   fetches only what is missing.
@@ -146,7 +149,7 @@ can only be cleared by address then.
 **Limit.** A source can lose content that Sowuu still has. Agents, for example, delete their old sessions. What is
 cleared and gone at its source does not return.
 
-**Limit.** Sowuu 0.6.1 and earlier versions know nothing of `mayReturn`. When a device with such a version deletes a
+**Limit.** Sowuu 0.6.1 and earlier versions know nothing of `mayReturn` and `wanted`. When a device with such a version deletes a
 single item while another device clears its source, or deletes again what was restored there, the item can return.
 Update all devices first.
 

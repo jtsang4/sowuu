@@ -52,8 +52,8 @@ const handlers: Handlers = {
   describe,
   changes: ({ source, params, cursor }, signal) =>
     find(sources, source).changes({ params, cursor, signal }),
-  fetch: ({ source, params, id, version }, signal) =>
-    find(sources, source).fetch({ params, id, version, signal }),
+  fetch: ({ source, params, id, version, stored }, signal) =>
+    find(sources, source).fetch({ params, id, version, stored, signal }),
   async watch({ source, params, token }, signal) {
     await find(sources, source).watch?.({
       params,

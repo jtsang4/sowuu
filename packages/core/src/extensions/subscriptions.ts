@@ -1,5 +1,5 @@
 import { Unavailable } from "@sowuu/sdk";
-import type { Json, Values } from "@sowuu/sdk";
+import type { Changes, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { format, sameJson } from "../document.ts";
 import { INDEX, isResourcePath, isWithin, randomId, safeId } from "../names.ts";
@@ -693,10 +693,15 @@ export class Subscriptions {
   }
 
   /** Their content is part of other items by now. The user did not delete it, so it may return. */
-  #dropAbsorbed(ids: string[] = [], pathFor: (id: string) => string): void {
-    for (const path of ids.map(pathFor)) {
+  #dropAbsorbed(items: Changes["absorbed"] = [], pathFor: (id: string) => string): void {
+    const isStored = (path: string) => {
       const row = this.#store.row(path);
-      if (!row || row.deleted || row.kind !== "synced") continue;
+      return row !== undefined && !row.deleted && row.kind === "synced";
+    };
+    for (const { id, into } of items) {
+      const path = pathFor(id);
+      // The user can have deleted the other one, or written something of their own there.
+      if (!isStored(path) || !isStored(pathFor(into))) continue;
       this.#store.delete(path, null, { mayReturn: true });
       this.#store.db.run("DELETE FROM upstream WHERE path = ?", path);
     }
@@ -719,9 +724,10 @@ export class Subscriptions {
     // Somebody has written something of their own there.
     const row = this.#store.row(path);
     if (row && !row.deleted && row.kind !== "synced") return;
+    const stored = this.#store.read(path);
     const content = await process.call(
       "fetch",
-      { source: source.id, params, id: item.id, version: item.version },
+      { source: source.id, params, id: item.id, version: item.version, stored },
       { signal },
     );
     signal.throwIfAborted();

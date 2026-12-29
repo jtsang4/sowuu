@@ -53,6 +53,10 @@ export interface Snapshot {
    * Only with `deleted`: its source may bring it back. Without it, what the user deleted stays away.
    */
   mayReturn?: boolean;
+  /**
+   * Only with `mayReturn`: somebody wants it back. A device that still has the content restores it.
+   */
+  wanted?: boolean;
   files: FileEntry[];
   conflicts: ConflictCopy[];
   origin?: Origin;
@@ -106,6 +110,7 @@ export const revisionSchema = z.looseObject({
   kind: z.enum(["authored", "synced", "derived", "system"]),
   deleted: z.boolean(),
   mayReturn: z.boolean().optional(),
+  wanted: z.boolean().optional(),
   files: z.array(fileSchema),
   conflicts: z.array(conflictSchema),
   origin: originSchema.loose().optional(),
@@ -165,11 +170,17 @@ export function isHeld({ deleted, mayReturn }: Pick<Snapshot, "deleted" | "mayRe
   return deleted && !mayReturn;
 }
 
+/** It is deleted, and somebody wants it back. */
+export function isWanted({ deleted, mayReturn, wanted }: Snapshot): boolean {
+  return deleted && mayReturn === true && wanted === true;
+}
+
 export function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
   return (
     (a.minFormat ?? 1) === (b.minFormat ?? 1) &&
     a.deleted === b.deleted &&
     isHeld(a) === isHeld(b) &&
+    isWanted(a) === isWanted(b) &&
     a.origin?.goneUpstream === b.origin?.goneUpstream &&
     isDeepStrictEqual(unknownFields("revision", a), unknownFields("revision", b)) &&
     isDeepStrictEqual(unknownFields("origin", a.origin), unknownFields("origin", b.origin)) &&

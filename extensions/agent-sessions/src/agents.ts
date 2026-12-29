@@ -17,15 +17,20 @@ const titleOf = ({ title, session }: AgentRun) =>
   (title ?? session.title).replace(/[[\]]/g, "").replace(/\s+/g, " ").trim() || "Agent";
 
 export const withAgents = {
-  body(text: string, agents: AgentRun[]): string {
-    if (agents.length === 0) return text;
+  /** `earlier`: agents that were stored before, and whose files are gone at the source. */
+  body(text: string, agents: AgentRun[], earlier: ListedAgent[] = []): string {
+    if (agents.length + earlier.length === 0) return text;
     const ordered = agents.toSorted((a, b) =>
       (a.session.started ?? "").localeCompare(b.session.started ?? ""),
     );
-    const lines = ordered.map((run) => {
-      const about = [run.role, run.workflow, run.session.model].filter(Boolean);
-      return [`- [${titleOf(run)}](${agentFile(run)})`, ...about].join(" · ");
-    });
+    const listed = ordered.map((run) => ({
+      file: agentFile(run),
+      title: titleOf(run),
+      detail: [run.role, run.workflow, run.session.model].filter(Boolean).join(" · "),
+    }));
+    const lines = [...earlier, ...listed].map(({ file, title, detail }) =>
+      [`- [${title}](${file})`, detail].filter(Boolean).join(" · "),
+    );
     return [text, `## Agents\n\n${lines.join("\n")}`].filter(Boolean).join("\n\n");
   },
 

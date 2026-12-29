@@ -15,8 +15,10 @@ export async function remove(uri: string, onundo?: () => void): Promise<void> {
 
 /** The same for many. */
 export async function removeAll(uris: string[]): Promise<void> {
-  const { count: n } = await call("removeAll", { uris, actor: "desktop" });
+  // Some can be gone already, and undoing must not bring those back.
+  const { uris: removed } = await call("removeAll", { uris, actor: "desktop" });
+  const n = removed.length;
   if (n === 0) return;
-  const undo = new Task(() => call("undelete", { uris, actor: "desktop" }));
+  const undo = new Task(() => call("undelete", { uris: removed, actor: "desktop" }));
   toast(t("Deleted {n} resources", { n: count(n) }), { undo: () => void undo.run() });
 }

@@ -11,6 +11,7 @@ import type {
   Resource,
   ResourceContent,
   SourceContent,
+  StoredContent,
   ResourceSummary,
   SourceDefinition,
   TypeDefinition,
@@ -56,6 +57,7 @@ export interface WorkerApi {
     params: Values;
     id: string;
     version: string;
+    stored: StoredContent | null;
   }): SourceContent | null;
   /** Runs until cancelled. */
   watch(call: { source: string; params: Values; token: string }): void;

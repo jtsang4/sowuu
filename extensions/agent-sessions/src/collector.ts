@@ -8,6 +8,7 @@ import { groupClaude, nameClaude, readClaude } from "./claude.ts";
 import { Codex, nameCodex } from "./codex.ts";
 import { original, piecesIn } from "./files.ts";
 import type { Piece } from "./files.ts";
+import { resume } from "./session.ts";
 import type { Whole } from "./session.ts";
 
 /** A conversation that is still going is saved at most this often. */
@@ -21,7 +22,7 @@ interface Agent {
   /** The files of each conversation, beginning with its own newest transcript. */
   group(pieces: Piece[]): Promise<Map<string, Piece[]>>;
   /** Conversations of agents that `group` put with the one that started them. */
-  absorbed(): string[];
+  absorbed(): { id: string; into: string }[];
   read(id: string, pieces: Piece[]): Promise<Whole>;
   /** Where the original of a file goes. */
   name(piece: Piece, id: string, isFirst: boolean): string;
@@ -97,11 +98,14 @@ function sourceFor(agent: Agent, ctx: CollectorContext): SourceDefinition {
           id: `${ctx.device.slug}/${id}`,
           version: versionOf(pieces),
         })),
-        absorbed: agent.absorbed().map((id) => `${ctx.device.slug}/${id}`),
+        absorbed: agent.absorbed().map(({ id, into }) => ({
+          id: `${ctx.device.slug}/${id}`,
+          into: `${ctx.device.slug}/${into}`,
+        })),
       };
     },
 
-    async fetch({ id: item, params: { keepOriginal } }) {
+    async fetch({ id: item, params: { keepOriginal }, stored }) {
       const id = item.slice(item.indexOf("/") + 1);
       const pieces = found.get(id);
       if (!pieces) return null;
@@ -121,17 +125,27 @@ function sourceFor(agent: Agent, ctx: CollectorContext): SourceDefinition {
           if (content) files[`original/${safe}.zst`] = content;
         }
       }
+      // What agents have cleaned up by now stays as it was stored.
+      const before = withAgents.read(stored?.body ?? "");
+      const isStored = new Set(stored?.files.map(({ path }) => path));
+      const earlier = before.agents.filter(({ file }) => !(file in files) && isStored.has(file));
+      const isResumed = session.isCut === true && before.text !== "";
+      const count = agents.length + earlier.length;
       return {
-        title: session.title,
+        title: isResumed ? stored!.title : session.title,
         meta: {
           agent: agent.id,
-          date: session.started,
+          date: (isResumed && stored!.meta.date) || session.started,
           updated: session.updated,
           directory: session.directory,
           model: session.model,
-          ...(agents.length > 0 && { agents: agents.length }),
+          ...(count > 0 && { agents: count }),
         },
-        body: withAgents.body(session.text, agents),
+        body: withAgents.body(
+          isResumed ? resume(before.text, session.text) : session.text,
+          agents,
+          earlier,
+        ),
         files,
         // Claude Code deletes large outputs after some weeks, also of a session that goes on.
         keepsFiles: true,

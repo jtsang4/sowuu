@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { parseClaude } from "../src/claude.ts";
 import { parseCodex } from "../src/codex.ts";
+import { resume, Transcript } from "../src/session.ts";
 
 test("Codex: keeps the conversation and leaves out injected context and tool output", () => {
   const message = (role: string, text: string) => ({
@@ -55,4 +56,29 @@ test("Claude Code: skips side conversations and hidden messages, prefers the giv
   expect(session.text).toBe(
     '## User\n\nPlan the trip\n\n## Assistant\n\nSure.\n\n> Read: {"file":"a.md"}',
   );
+});
+
+test("only the envelope of a message is left out, not the words before it", () => {
+  const transcript = new Transcript();
+  transcript.say("User", "Use a <b-message> here, and <x-message/> there");
+  transcript.say("User", `Then this${" ".repeat(50_000)}<some-message id="1" />`);
+  expect(transcript.finish().text).toBe(
+    "## User\n\nUse a <b-message> here, and <x-message/> there\n\nThen this",
+  );
+});
+
+test("a conversation whose beginning is gone goes on from what was stored", () => {
+  const long = Array.from({ length: 200 }, (_, i) => `word${i}`).join(" ");
+  const stored = `## User\n\nOne\n\n## Assistant\n\nTwo\n\n${long}`;
+  expect(resume("", "## User\n\nOne")).toBe("## User\n\nOne");
+  expect(resume(stored, "")).toBe(stored);
+  // What is left can begin within the words of one side.
+  const now = `## Assistant\n\n${long}\n\n## User\n\nThree`;
+  expect(resume(stored, now)).toBe(`${stored}\n\n## User\n\nThree`);
+  const more = "## User\n\nThree";
+  const once = resume(stored, more);
+  expect(once).toBe(`${stored}\n\n${more}`);
+  // What was short when it was stored has grown.
+  const grown = `${more}\n\n## Assistant\n\n${"four ".repeat(200)}`;
+  expect(resume(once, grown)).toBe(`${stored}\n\n${grown}`);
 });

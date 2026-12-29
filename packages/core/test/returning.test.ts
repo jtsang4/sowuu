@@ -296,19 +296,15 @@ test("what somebody writes in the place of a deleted item is theirs", async () =
   expect(titles(core)).toEqual(["Mine", "Mine too"]);
 });
 
-test("what another device was still sending goes too, and what it collects later stays", async () => {
+test("clearing leaves alone what this device never had, also in a space that it joins later", async () => {
   const world = new World();
   const [a, b] = [await world.add("laptop"), await world.add("desktop")];
-  pull(a.store, "personal/feed/early", "Early");
-  pull(a.store, "personal/other/x", "Other");
-  b.store.noteCleared({ prefix: "feed" });
-  await world.settle();
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  pull(a.store, "personal/feed/late", "Late");
+  pull(a.store, "personal/feed/theirs", "Theirs");
+  pull(b.store, "personal/feed/mine", "Mine");
+  b.store.delete("personal/feed/mine", null, { mayReturn: true });
   await world.settle();
   for (const { store } of [a, b]) {
-    expect(store.list("").map((r) => r.title)).toEqual(expect.arrayContaining(["Late", "Other"]));
-    expect(store.list("")).toHaveLength(2);
+    expect(store.list("").map((r) => r.title)).toEqual(["Theirs"]);
     expect(store.deleted()).toMatchObject({ items: [], waiting: 1 });
   }
 });
@@ -385,6 +381,51 @@ test("devices agree whether a deleted item may return, whoever syncs first", asy
     expect(await meet(bringBack, allow, forbid)).toBe("here");
     expect(await meet(allow, bringBack, forbid)).toBe("here");
   }
+});
+
+test("what is wanted back returns from a device that was away and has the last copy", async () => {
+  const note = "personal/note/n";
+  const both = [ITEM, note];
+  const cases = [true, false].flatMap((held) => [true, false].map((first) => ({ held, first })));
+  for (const { held, first } of cases) {
+    const world = new World();
+    const a = await world.add("laptop");
+    const b = await world.add("desktop");
+    const away = await world.add("tablet");
+    pull(a.store, ITEM, "A");
+    a.store.put(note, { "index.md": "# Note\n" });
+    await world.settle();
+    for (const path of both) a.store.delete(path, null, { mayReturn: !held });
+    for (const m of [a, b]) await m.cycle();
+    // Only the device that was away still has the content.
+    for (const { store } of [a, b])
+      store.db.run("DELETE FROM revisions WHERE json_extract(data, '$.deleted') = 0");
+    // It hears of the deletion and the wish either together or one after the other.
+    if (!first) await away.cycle();
+    for (const path of both) b.store.letReturn(path);
+    for (const m of [b, away, b, a, away]) {
+      await m.cycle();
+      m.store.returnWanted();
+    }
+    await world.settle();
+    for (const { store } of world.machines) {
+      const titles = store.list("").map((r) => r.title);
+      expect(titles.toSorted(), JSON.stringify({ held, first })).toEqual(["A", "Note"]);
+      expect(store.notices()).toEqual([]);
+    }
+  }
+});
+
+test("what is only cleared does not return from a device that was away", async () => {
+  const world = new World();
+  const [a, away] = [await world.add("laptop"), await world.add("tablet")];
+  pull(a.store, ITEM, "A");
+  await world.settle();
+  clear(a.store);
+  await a.cycle();
+  pull(away.store, ITEM, "A2");
+  await world.settle();
+  for (const { store } of world.machines) expect(store.list("")).toEqual([]);
 });
 
 test("a device that still collects hears that the subscription is gone before anything is cleared", async () => {
@@ -480,20 +521,21 @@ test("clearing says who still collects, for data of each device by the device in
 
 /** First one item for each file, and later one for all of them. */
 const MERGING = `
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { defineCollector } from "@sowuu/sdk";
 export default defineCollector((ctx) => ctx.source({
   id: "items", title: "Items", interval: 3600, relation: "own", writes: "feed",
   async changes() {
     const step = [3, 2, 1].find((n) => existsSync(join(DIR, "step" + n))) ?? 0;
-    const items = ["main", ...(step === 0 ? ["part", "removed"] : [])];
+    const items = ["main", ...(step === 0 ? ["part", "removed", "lost"] : [])];
     return {
       items: items.map((id) => ({ id, version: id === "main" ? String(step) : "1" })),
-      ...(step > 0 && { absorbed: ["part", "removed", "never"] }),
+      ...(step > 0 && { absorbed: [...["part", "removed", "never"].map((id) => ({ id, into: "main" })), { id: "lost", into: "nowhere" }] }),
     };
   },
-  async fetch({ id, version }) {
+  async fetch({ id, version, stored }) {
+    appendFileSync(join(DIR, "stored"), JSON.stringify([id, version, stored?.title, stored?.files.length]) + "\\n");
     if (version === "1" && id === "main" && !existsSync(join(DIR, "works"))) throw new Error("Not now");
     const files = version === "1" ? { "part.md": "one", "log.txt": "x" } : { "part.md": "two" };
     return { title: id, body: "", files: id === "main" && version !== "0" ? files : {}, keepsFiles: true };
@@ -514,16 +556,17 @@ test("an item that becomes part of another one goes when that is stored, and fil
     }),
   );
   const { id } = await core.subscribe(SOURCE);
-  await eventually(() => expect(titles(core)).toEqual(["main", "part", "removed"]));
+  await eventually(() => expect(titles(core)).toEqual(["lost", "main", "part", "removed"]));
   core.remove({ uri: uriOf("removed") });
 
   // While the whole cannot be stored, its part stays.
   step("step1");
   await core.runSubscription({ id }).catch(() => {});
-  expect(titles(core)).toEqual(["main", "part"]);
+  expect(titles(core)).toEqual(["lost", "main", "part"]);
   step("works");
   await core.runSubscription({ id });
-  expect(titles(core)).toEqual(["main"]);
+  // One without a whole that could have its content stays as well.
+  expect(titles(core)).toEqual(["lost", "main"]);
   // Only what the user deleted is listed as deleted.
   expect(core.deleted()).toMatchObject({ items: [{ title: "removed" }], waiting: 1 });
 
@@ -532,4 +575,8 @@ test("an item that becomes part of another one goes when that is stored, and fil
   const files = core.store.read("personal/feed/main")!.files.map((f) => f.path);
   expect(files.sort()).toEqual(["index.md", "log.txt", "part.md"]);
   expect(fs.readFileSync(join(core.store.root, "personal/feed/main/part.md"), "utf8")).toBe("two");
+  // The extension sees what is stored.
+  const calls = fs.readFileSync(join(dir, "stored"), "utf8").trim().split("\n");
+  expect(calls).toContain('["main","0",null,null]');
+  expect(calls.at(-1)).toBe('["main","2","main",3]');
 });

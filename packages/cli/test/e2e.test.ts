@@ -204,6 +204,21 @@ test("many resources are narrowed down, deleted and brought back through a pipe"
   expect(await laptop.cli("undelete", "personal/memo")).toBe("6 resources restored.");
   expect(await laptop.json<object[]>("ls", ...some)).toHaveLength(8);
   expect(await laptop.type("nothing here\n", "rm", "-")).toBe("Nothing to delete");
+
+  // What somebody wrote cannot pass for an address in what goes through the pipe.
+  const other = "sowuu://personal/memo/m1";
+  const title = JSON.stringify(`Trap\n${other}  Memo 1`);
+  laptop.write("personal/trap/t/index.md", `---\ntitle: ${title}\n---\nyak\n${other}\n`);
+  await laptop.cli("scan");
+  const traps = await laptop.cli("search", "yak", "--in", "trap");
+  expect(await laptop.type(traps, "rm", "-")).toContain("Undo it with");
+  expect(await laptop.json<object[]>("ls", "memo")).toHaveLength(12);
+
+  // Without a type, the other options narrow down everything.
+  expect(await laptop.cli("ls", "--where", "place=shop")).toMatch(/^sowuu:.*\n(sowuu:.*\n?){3}$/);
+  await expect(laptop.cli("ls", "--deleted", "--where", "place=shop")).rejects.toThrow(
+    "--deleted takes no other filter",
+  );
 });
 
 test("an agent without file access works through MCP", async () => {

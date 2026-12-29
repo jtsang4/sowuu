@@ -52,6 +52,9 @@ export interface ResourceContent {
   files?: Record<string, FileContent>;
 }
 
+/** What Sowuu has of an item. */
+export type StoredContent = Pick<Resource, "title" | "meta" | "body" | "files">;
+
 /** What `fetch` of a source returns. */
 export interface SourceContent extends ResourceContent {
   /**
@@ -95,8 +98,11 @@ export interface Changes {
   items: UpstreamItem[];
   /** IDs that disappeared upstream. They are marked, not deleted. */
   deleted?: string[];
-  /** IDs of items that are now part of others. Sowuu deletes what it stored for them. */
-  absorbed?: string[];
+  /**
+   * Items that are now part of others. Sowuu deletes what it stored for them, as soon as it has the
+   * others.
+   */
+  absorbed?: { id: string; into: string }[];
   /** Saved only after every item of this batch has been stored. */
   cursor?: Json;
   /** Ask to be called again immediately with the new cursor. */
@@ -129,7 +135,9 @@ export interface SourceDefinition {
   perDevice?: boolean;
   changes(call: SourceCall & { cursor: Json | undefined }): Promise<Changes>;
   /** Called only when the stored version differs. Return `null` to skip the item. */
-  fetch(call: SourceCall & { id: string; version: string }): Promise<SourceContent | null>;
+  fetch(
+    call: SourceCall & { id: string; version: string; stored: StoredContent | null },
+  ): Promise<SourceContent | null>;
   /** Optional wake-up signal. It carries no data, so a missed event costs only latency. */
   watch?(call: SourceCall & { notify: () => void }): void | Promise<void>;
 }

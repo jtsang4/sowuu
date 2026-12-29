@@ -51,39 +51,44 @@ interface Rollout {
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const ROLLOUT = new RegExp(`(${UUID})(_${UUID})?\\.jsonl(\\.zst)?$`);
+const ROLLOUT = new RegExp(`(${UUID})(?:_(${UUID}))?\\.jsonl(?:\\.zst)?$`);
 const fileOf = ({ name }: Piece) => name.slice(name.lastIndexOf("/") + 1).replace(/\.zst$/, "");
 
 export class Codex {
   /** The first record of a file never changes. */
   readonly #heads = new Map<string, Json>();
   #rollouts = new Map<string, Rollout[]>();
+  /** By their own ID. The first file of a thread has the ID of the thread. */
+  #byId = new Map<string, Rollout>();
   #children = new Map<string, string[]>();
   /** Threads that belong to the conversation of another one. */
-  absorbed: string[] = [];
+  absorbed: { id: string; into: string }[] = [];
 
   /** The files of each conversation: its own, the newest first, and then those of its agents. */
   async group(pieces: Piece[]): Promise<Map<string, Piece[]>> {
     const rollouts = new Map<string, Rollout[]>();
+    const byId = new Map<string, Rollout>();
     const seen = new Set<string>();
     // The name begins with the time, and the directories can hold copies.
     const sorted = pieces.toSorted((a, b) => (fileOf(a) < fileOf(b) ? 1 : -1));
     for (const piece of sorted) {
-      const thread = ROLLOUT.exec(piece.name)?.[1];
+      const [, thread, id = thread] = ROLLOUT.exec(piece.name) ?? [];
       if (!thread || seen.has(fileOf(piece))) continue;
       seen.add(fileOf(piece));
       const meta = await this.#headOf(piece.file);
       const rollout = { piece, thread, parent: parentOf(meta), meta };
       rollouts.set(thread, [...(rollouts.get(thread) ?? []), rollout]);
+      byId.set(id!, rollout);
     }
     this.#rollouts = rollouts;
+    this.#byId = byId;
     this.#children = new Map();
     this.absorbed = [];
     const conversations = new Map<string, Piece[]>();
     for (const thread of this.#rollouts.keys()) {
       const root = this.#rootOf(thread);
       if (root === thread) continue;
-      this.absorbed.push(thread);
+      this.absorbed.push({ id: thread, into: root });
       this.#children.set(root, [...(this.#children.get(root) ?? []), thread]);
     }
     for (const [thread, own] of this.#rollouts) {
@@ -120,39 +125,56 @@ export class Codex {
   }
 
   async read(thread: string): Promise<Whole> {
-    const session = parseCodex(await this.#recordsOf(thread));
+    const { records, isCut } = await this.#recordsOf(this.#rollouts.get(thread)![0]!);
+    const session = { ...parseCodex(records), isCut };
     const agents: AgentRun[] = [];
     for (const id of this.#children.get(thread) ?? []) {
       const { meta, parent } = this.#rollouts.get(id)![0]!;
-      const records = [...(await this.#recordsOf(id))];
-      const before = await this.#recordsOf(parent!);
+      const theirs = [...(await this.#recordsOf(this.#rollouts.get(id)![0]!)).records];
       const { agent_nickname: name, agent_role: role, agent_path: path } = spawned(meta);
       agents.push({
         id,
         title: path?.split("/").at(-1) ?? null,
         role: role ?? name ?? guardian(meta),
         workflow: null,
-        session: parseCodex(withoutCopy(records, before)),
+        session: parseCodex(await this.#ownOf(theirs, meta, this.#rollouts.get(parent!)![0]!)),
       });
     }
     return { session, agents };
   }
 
-  /** What was said in a thread, together with the part of an earlier file that it goes on from. */
-  async #recordsOf(thread: string, at = 0): Promise<Iterable<unknown>> {
-    const rollouts = this.#rollouts.get(thread)!;
-    const { piece, meta } = rollouts[at]!;
+  /** An agent can begin with a copy of the conversation it came from. That is not its own work. */
+  async #ownOf(records: unknown[], meta: Json, parent: Rollout): Promise<unknown[]> {
+    if (!meta.forked_from_id) return records;
+    const start = startOfOwn(records, (await this.#recordsOf(parent)).records);
+    // Codex says where the copy ends. But in files that it converted from an earlier version, that is the
+    // end of the whole file. Its first own message can come much later than the start of its work.
+    const said = Number(meta.subagent_history_start_ordinal ?? Infinity);
+    return records.filter((r, i) => !isReply(r) || i >= start || Number(r.ordinal) >= said);
+  }
+
+  /**
+   * What was said, together with the part of an earlier file that this one goes on from. That can belong
+   * to another thread. `isCut`: that file is gone.
+   */
+  async #recordsOf(
+    { piece, meta }: Rollout,
+    passed = new Set<Rollout>(),
+  ): Promise<{ records: Iterable<unknown>; isCut: boolean }> {
     const records = await recordsOf(piece.file);
     const { history_base: base } = meta;
-    if (!isObject(base) || base.thread_id !== thread || !rollouts[at + 1]) return records;
+    if (!isObject(base)) return { records, isCut: false };
+    const before = this.#byId.get(String(base.thread_id));
+    if (!before || passed.has(before)) return { records, isCut: true };
     const end = Number(base.end_ordinal_exclusive);
-    const earlier = await this.#recordsOf(thread, at + 1);
-    return (function* () {
-      for (const record of earlier) {
+    const earlier = await this.#recordsOf(before, new Set([...passed, before]));
+    const all = (function* () {
+      for (const record of earlier.records) {
         if (isObject(record) && Number(record.ordinal) < end) yield record;
       }
       yield* records;
     })();
+    return { records: all, isCut: earlier.isCut };
   }
 }
 
@@ -184,21 +206,19 @@ const guardian = ({ source }: Json) =>
 
 const parentOf = (meta: Json) => spawned(meta).parent_thread_id;
 
-/** An agent can begin with a copy of the conversation it came from. That is not its own work. */
-function* withoutCopy(records: unknown[], parent: Iterable<unknown>): Generator<unknown> {
-  const said = new Set<string>();
-  for (const record of parent) said.add(messageIn(record) ?? "");
-  const messages = records.map(messageIn);
-  const first = messages.findIndex((message) => message !== null && !said.has(message));
-  const own = first < 0 ? messages.findLastIndex((message) => message !== null) + 1 : first;
-  for (const [i, record] of records.entries()) {
-    if (i >= own || (isObject(record) && record.type !== "response_item")) yield record;
-  }
+const isReply = (record: unknown): record is Json =>
+  isObject(record) && record.type === "response_item";
+
+/** Where the first message is that the parent does not have, or else the end of the last one. */
+function startOfOwn(records: unknown[], parent: Iterable<unknown>): number {
+  const said = new Set<string | null>([null]);
+  for (const record of parent) said.add(messageIn(record));
+  const first = records.findIndex((record) => !said.has(messageIn(record)));
+  return first < 0 ? records.findLastIndex((record) => messageIn(record) !== null) + 1 : first;
 }
 
 function messageIn(record: unknown): string | null {
-  if (!isObject(record) || record.type !== "response_item" || !isObject(record.payload))
-    return null;
+  if (!isReply(record) || !isObject(record.payload)) return null;
   const { type, role, content } = record.payload;
   if (type !== "message" || (role !== "user" && role !== "assistant")) return null;
   return JSON.stringify([role, content]);

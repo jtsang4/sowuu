@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
-import type { CollectorContext, SourceDefinition } from "@sowuu/sdk";
+import type { CollectorContext, SourceContent, SourceDefinition, StoredContent } from "@sowuu/sdk";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { withAgents } from "../src/agents.ts";
 import setup from "../src/collector.ts";
@@ -36,8 +36,11 @@ async function open(source: string, directory: string, keepOriginal = true) {
   const { signal } = new AbortController();
   const params = { directory, keepOriginal };
   const list = () => definition.changes({ params, signal, cursor: undefined });
-  const read = async (n: number) =>
-    (await definition.fetch({ params, signal, id: `laptop/${id(n)}`, version: "" }))!;
+  const read = async (n: number, before?: SourceContent) => {
+    const stored = before && { ...before, files: names(before.files).map((path) => ({ path })) };
+    const call = { params, signal, id: `laptop/${id(n)}`, version: "" };
+    return (await definition.fetch({ ...call, stored: (stored as StoredContent) ?? null }))!;
+  };
   return { list, read };
 }
 const names = (files: object = {}) => Object.keys(files).sort();
@@ -115,6 +118,18 @@ test("Claude Code: a session has its agents, those of workflows, and the outputs
   const readable = await open("claude-code", dir, false);
   await readable.list();
   expect(names((await readable.read(1)).files)).toEqual(["agents/a1.md", "agents/b2.md"]);
+
+  // Claude Code cleans up after some weeks. A session can be in the directories of two projects.
+  fs.rmSync(join(dir, `${beside}/subagents/agent-a1.jsonl`));
+  write(`-work-shop-2/${id(1)}/subagents/workflows/wf_9/agent-b2.jsonl`, [claude("user", "Older")]);
+  const long = new Date(OLD.getTime() - 1000);
+  const copy = join(dir, `-work-shop-2/${id(1)}/subagents/workflows/wf_9/agent-b2.jsonl`);
+  fs.utimesSync(copy, long, long);
+  await list();
+  const later = await read(1, whole);
+  expect(later.meta).toMatchObject({ agents: 2 });
+  expect(withAgents.read(later.body)).toEqual({ text, agents });
+  expect(names(later.files)).not.toContain("agents/a1.md");
 });
 
 const said = (ordinal: number, role: string, text: string) => ({
@@ -140,7 +155,12 @@ test("Codex: agents belong to the session that started them, without what they c
   const start = [said(1, "user", "Plan"), said(2, "assistant", "I will ask others")];
   write(rollout("10-00-00", 1), [meta(1), ...start]);
   write(`${rollout("10-01-00", 2)}.zst`, [
-    meta(2, { ...spawnedBy(1, { agent_role: "explorer" }), forked_from_id: id(1) }),
+    meta(2, {
+      ...spawnedBy(1, { agent_role: "explorer" }),
+      forked_from_id: id(1),
+      // As in files that Codex converted from an earlier version: the end of all records.
+      subagent_history_start_ordinal: 5,
+    }),
     ...start,
     said(3, "user", "Count zebras"),
     said(4, "assistant", "Seven"),
@@ -149,13 +169,19 @@ test("Codex: agents belong to the session that started them, without what they c
   write(rollout("10-02-00", 3), [meta(3, deeper), said(1, "assistant", "Many stripes")]);
   write(rollout("10-03-00", 4), [
     meta(4, { source: { subagent: { other: "guardian" } }, parent_thread_id: id(1) }),
-    said(1, "user", "May it?"),
+    // Not a copy, even if the other one has the same words.
+    said(1, "user", "Plan"),
   ]);
   const call = { type: "function_call", name: "shell", arguments: "ls" };
   write(rollout("10-03-30", 6), [
-    meta(6, spawnedBy(1, { agent_path: "/root/quiet" })),
+    meta(6, {
+      ...spawnedBy(1, { agent_path: "/root/quiet" }),
+      forked_from_id: id(1),
+      subagent_history_start_ordinal: 3,
+    }),
     ...start,
-    { type: "response_item", payload: call },
+    { ordinal: 3, type: "response_item", payload: call },
+    said(4, "assistant", "Done"),
   ]);
   // The session that started this one is gone, so it stands for itself.
   write(rollout("10-04-00", 5), [meta(5, spawnedBy(99)), said(1, "user", "Left alone")]);
@@ -163,7 +189,9 @@ test("Codex: agents belong to the session that started them, without what they c
   const { list, read } = await open("codex", dir);
   const { items, absorbed } = await list();
   expect(items.map((i) => i.id).sort()).toEqual([`laptop/${id(1)}`, `laptop/${id(5)}`]);
-  expect(absorbed!.sort()).toEqual([2, 3, 4, 6].map((n) => `laptop/${id(n)}`));
+  expect(absorbed!.toSorted((a, b) => (a.id < b.id ? -1 : 1))).toEqual(
+    [2, 3, 4, 6].map((n) => ({ id: `laptop/${id(n)}`, into: `laptop/${id(1)}` })),
+  );
 
   const whole = await read(1);
   const { text, agents } = withAgents.read(whole.body);
@@ -171,14 +199,14 @@ test("Codex: agents belong to the session that started them, without what they c
   expect(Object.fromEntries(agents.map((a) => [a.title, a.detail]))).toEqual({
     "Count zebras": "explorer",
     stripes: "Ada",
-    "May it?": "guardian",
+    Plan: "guardian",
     quiet: "",
   });
   const zebras = whole.files![`agents/${id(2)}.md`] as string;
   expect(zebras).toContain("## User\n\nCount zebras\n\n## Assistant\n\nSeven");
   expect(zebras).not.toContain("Plan");
   const quiet = whole.files![`agents/${id(6)}.md`] as string;
-  expect(quiet.split("---\n")[2]).toBe("## Assistant\n\n> shell: ls\n");
+  expect(quiet.split("---\n")[2]).toBe("## Assistant\n\n> shell: ls\n\nDone\n");
   expect(names(whole.files).filter((n) => n.startsWith("original/"))).toEqual([
     ...["01-00", "02-00", "03-00", "03-30"].map(
       (time, i) =>
@@ -221,4 +249,53 @@ test("Codex: a session that goes on in another file is complete", async () => {
   ]);
   expect(unpack(first.files!["original/session.jsonl.zst"])).toContain("Instead");
   expect((await read(2)).body).toBe("## User\n\nFinal");
+});
+
+test("Codex: a session goes on from any earlier file, and keeps what is gone there", async () => {
+  const { dir, write } = directory();
+  const goesOnFrom = (rolloutId: string, end: number) => ({
+    history_base: { thread_id: rolloutId, end_ordinal_exclusive: end },
+  });
+  const first = rollout("10-00-00", 1);
+  const second = rollout("10-30-00", 1, `_${id(8)}`);
+  write(first, [
+    meta(1),
+    said(1, "user", "One"),
+    said(2, "assistant", "Two"),
+    said(3, "user", "X"),
+  ]);
+  write(second, [
+    meta(1, goesOnFrom(id(1), 3), 3),
+    said(4, "user", "Three"),
+    said(5, "assistant", "Four"),
+    said(6, "user", "Y"),
+  ]);
+  // The user went back a second time, and another thread began with a part of this one.
+  write(rollout("11-00-00", 1, `_${id(9)}`), [
+    meta(1, goesOnFrom(id(8), 6), 6),
+    said(7, "assistant", "Five"),
+  ]);
+  write(rollout("12-00-00", 2), [meta(2, goesOnFrom(id(8), 5), 5), said(6, "user", "Other")]);
+  const loop = goesOnFrom(id(3), 9);
+  write(rollout("13-00-00", 3), [meta(3, loop, 9), said(10, "user", "Endless")]);
+
+  const { list, read } = await open("codex", dir);
+  await list();
+  const words = ({ body }: SourceContent) =>
+    body
+      .replace(/## \w+/g, "")
+      .trim()
+      .split(/\s+/);
+  const whole = await read(1);
+  expect(words(whole)).toEqual(["One", "Two", "Three", "Four", "Five"]);
+  const other = await read(2);
+  expect(words(other)).toEqual(["One", "Two", "Three", "Other"]);
+  expect(words(await read(3))).toEqual(["Endless"]);
+
+  fs.rmSync(join(dir, second));
+  await list();
+  expect((await read(1, whole)).body).toBe(whole.body);
+  const kept = await read(2, other);
+  expect(kept).toMatchObject({ title: "One", body: other.body, meta: { date: other.meta!.date } });
+  expect(words(await read(2))).toEqual(["Other"]);
 });

@@ -47,7 +47,8 @@ test("many resources are found, narrowed down, deleted and brought back together
   expect(core.list({ prefix: "talk", where, limit: 500 })).toHaveLength(20);
   expect(core.countOf({ query: "deployment" })).toBe(31);
 
-  expect(await core.removeAll({ uris: [...uris, uris[0]!] })).toEqual({ count: 10 });
+  const removed = await core.removeAll({ uris: [...uris, uris[0]!, "personal/talk/none"] });
+  expect(removed).toEqual({ uris });
   expect(core.countOf({ prefix: "talk" })).toBe(50);
   expect(core.deleted({ limit: 4 })).toMatchObject({ items: { length: 4 }, count: 10 });
   expect(core.deleted({ prefix: "note" }).count).toBe(0);
@@ -112,4 +113,39 @@ test("search finds the text of all Markdown files, also of those from before tha
   store = openStore(dir);
   expect(found("zebra")).toEqual(["Session"]);
   expect(fs.existsSync(join(store.home, "state.db"))).toBe(true);
+});
+
+test("a condition finds what a list has, and what is true or false", () => {
+  const store = openStore(tempDir());
+  store.put("personal/talk/a", { "index.md": "---\ntags: [x, y]\ndone: true\n---\na\n" });
+  store.put("personal/talk/b", { "index.md": "---\ntags: [y]\ndone: false\nsize: 2\n---\nb\n" });
+  const found = (field: string, value: string) =>
+    store.addresses({ prefix: "talk", where: { [field]: value } }).map((path) => path.slice(-1));
+  expect(found("tags", "y").toSorted()).toEqual(["a", "b"]);
+  expect(found("tags", "x")).toEqual(["a"]);
+  expect(found("done", "true")).toEqual(["a"]);
+  expect(found("size", "2")).toEqual(["b"]);
+  expect(store.valuesOf("tags", { prefix: "talk" })).toEqual([
+    { value: "y", count: 2 },
+    { value: "x", count: 1 },
+  ]);
+  expect(store.valuesOf("done", { prefix: "talk" }).map((v) => v.value)).toEqual(["false", "true"]);
+});
+
+test("one large file does not keep others out of the search, or the end out of the text", () => {
+  const store = openStore(tempDir());
+  store.put("personal/talk/a", {
+    "index.md": `# Long\n\n${"word ".repeat(300_000)}\n\nlast words\n`,
+    "a-large.md": "other ".repeat(900_000),
+    "b.md": "zebra\n",
+  });
+  expect(store.search("zebra")).toHaveLength(1);
+  expect(store.read("personal/talk/a")!.body.trimEnd()).toMatch(/last words$/);
+});
+
+test("a title is one line", () => {
+  const store = openStore(tempDir());
+  const title = JSON.stringify("Fix\nsowuu://personal/note/other  x");
+  store.put("personal/talk/a", { "index.md": `---\ntitle: ${title}\n---\n` });
+  expect(store.list("talk")[0]!.title).toBe("Fix sowuu://personal/note/other x");
 });
