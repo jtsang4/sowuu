@@ -20,6 +20,19 @@ const rows = () => list().getByRole("option");
 const chosen = () => list().getByRole("option", { selected: true });
 const says = (text: string) => page.getByRole("status").getByText(text, { exact: true }).waitFor();
 const total = (n: number) => says(`${n.toLocaleString("en")} in total`);
+const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+const projects = () => page.getByRole("group", { name: "Projects" }).getByRole("button");
+const SHOP = "/home/me/code/storefront";
+/** Opens one project from the list of all. */
+async function openProject(name: string) {
+  await tab("Projects").click();
+  await projects().filter({ hasText: name }).click();
+}
+/** Goes back to all conversations. */
+async function leaveProject(name: string) {
+  await button(name).click();
+  await tab("All").click();
+}
 const listed = async (...args: string[]) =>
   (JSON.parse(await demo.cli("laptop", "--json", "ls", ...args, "--limit", "5000")) as object[])
     .length;
@@ -57,8 +70,8 @@ test("the agents of a session are part of it, and open in place", async () => {
 test("a long list is narrowed down, and all of it is chosen, deleted and brought back", async () => {
   await sidebar("Agent sessions").click();
   await total(written);
-  const inShop = await listed("agent-session", "--where", "directory=/home/me/code/storefront");
-  await page.getByLabel("Directory", { exact: true }).selectOption("/home/me/code/storefront");
+  const inShop = await listed("agent-session", "--where", `project=${SHOP}`);
+  await openProject("storefront");
   await total(inShop);
   await button("Select all").click();
   await says(`${inShop} selected`);
@@ -69,14 +82,14 @@ test("a long list is narrowed down, and all of it is chosen, deleted and brought
   await total(inShop);
 
   // Only a part of the list is loaded, and everything is chosen.
-  await page.getByLabel("Directory", { exact: true }).selectOption("");
+  await leaveProject(SHOP);
   await total(written);
   await rows().first().click();
   await list().press("ControlOrMeta+a");
   await says(`${written} selected`);
   await list().press("Escape");
   await total(written);
-  await page.getByLabel("Directory", { exact: true }).selectOption("/home/me/code/storefront");
+  await openProject("storefront");
   await list().press("ControlOrMeta+a");
   await says(`${inShop} selected`);
   await button("Delete").click();
@@ -106,6 +119,7 @@ test("a long list is narrowed down, and all of it is chosen, deleted and brought
 
 test("sessions of a period are shown, searched and chosen", async () => {
   await sidebar("Agent sessions").click();
+  await tab("All").click();
   await total(written);
   const dayBefore = (days: number) => {
     const date = new Date();
@@ -124,9 +138,8 @@ test("sessions of a period are shown, searched and chosen", async () => {
   expect(inRange).toBeGreaterThan(10);
   expect(inRange).toBeLessThan(written);
   await total(inRange);
-  const shop = "/home/me/code/storefront";
-  await page.getByLabel("Directory", { exact: true }).selectOption(shop);
-  const both = await listed("agent-session", ...range, "--where", `directory=${shop}`);
+  await openProject("storefront");
+  const both = await listed("agent-session", ...range, "--where", `project=${SHOP}`);
   await total(both);
   await button("Select all").click();
   await says(`${both} selected`);
@@ -136,8 +149,50 @@ test("sessions of a period are shown, searched and chosen", async () => {
   expect(await page.getByLabel("Last day").inputValue()).toBe(dayBefore(31));
   await period.selectOption("Any time");
   await page.getByLabel("Last day").waitFor({ state: "detached" });
-  await page.getByLabel("Directory", { exact: true }).selectOption("");
+  await leaveProject(SHOP);
   await total(written);
+});
+
+test("sessions are shown by project, also when they are searched", async () => {
+  await sidebar("Agent sessions").click();
+  await tab("Projects").click();
+  await eventually(async () => expect(await projects().count()).toBe(5));
+  const inShop = await listed("agent-session", "--where", `project=${SHOP}`);
+  expect(await projects().filter({ hasText: "storefront" }).textContent()).toContain(
+    inShop.toLocaleString("en"),
+  );
+  expect(await list().count()).toBe(0);
+
+  // It stays like this in other places, and the arrow keys go through it.
+  await sidebar("Everything").click();
+  await rows().first().waitFor();
+  await sidebar("Agent sessions").click();
+  await page.getByLabel(/^Search in/).fill("reproduce race");
+  await page.getByLabel(/^Search in/).press("ArrowDown");
+  await eventually(async () =>
+    expect(await page.locator(":focus").textContent()).toBe(
+      (await projects().allTextContents())[0],
+    ),
+  );
+  await page.keyboard.press("Enter");
+  await eventually(async () => expect(await rows().count()).toBeGreaterThan(0));
+  await eventually(async () =>
+    expect(await list().evaluate((x) => x === document.activeElement)).toBe(true),
+  );
+  await page.getByLabel(/^Search in/).fill("");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await projects().first().waitFor();
+  await tab("All").click();
+  await page.getByLabel(/^Search in/).fill("");
+  await total(written);
+});
+
+test("the command that continues a session is copied", async () => {
+  await rows().first().click();
+  await button("Copy the command to continue").click();
+  await page.getByText(/^Command copied/).waitFor();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toMatch(/^cd '\/home\/me\/code\/[\w-]+' && claude --resume [0-9a-f-]{36}$/);
 });
 
 test("some of a list are chosen with the mouse and with the keyboard", async () => {

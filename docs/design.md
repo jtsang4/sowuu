@@ -187,6 +187,8 @@ Sources bring in thousands of resources, so nothing may assume that somebody goe
 - A period consists of whole days on the clock of the device. It looks at the same time that lists show and sort by, so
   a conversation belongs to the day on which it began.
 - A type names what it can be narrowed down by (`filters`). Sowuu offers only values that occur.
+- A type can also name what its resources belong to (`groupBy`), such as a project. That is one more condition, so
+  everything that works for a list also works inside a group: words, a period, selecting and deleting.
 - Deleting and restoring take many addresses. Sowuu does it in small steps, so that it answers other requests
   meanwhile.
 

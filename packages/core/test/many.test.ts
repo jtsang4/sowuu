@@ -6,7 +6,7 @@ import { install, publish } from "./mail.ts";
 
 const TYPES = `
 import { defineTypes } from "@sowuu/sdk";
-export default defineTypes((ctx) => ctx.type({ id: "talk", title: "Talk", filters: ["date", "place", "tool"] }));`;
+export default defineTypes((ctx) => ctx.type({ id: "talk", title: "Talk", filters: ["date", "place", "tool"], groupBy: { field: "team", plural: "Teams" } }));`;
 
 test("many resources are found, narrowed down, deleted and brought back together", async () => {
   const dir = tempDir();
@@ -19,7 +19,11 @@ test("many resources are found, narrowed down, deleted and brought back together
   });
   await install(core, source);
   await eventually(() =>
-    expect(core.filters({ prefix: "talk" })).toEqual({ hasPeriod: true, fields: [] }),
+    expect(core.filters({ prefix: "talk" })).toEqual({
+      hasPeriod: true,
+      fields: [],
+      groups: { field: "team", plural: "Teams", values: [] },
+    }),
   );
   for (let n = 0; n < 60; n++) {
     const place = n % 3 === 0 ? "/work/a'b" : "/work/shop";
@@ -34,10 +38,10 @@ test("many resources are found, narrowed down, deleted and brought back together
     { value: "/work/a'b", count: 20 },
   ];
   const offered = { hasPeriod: true, fields: [{ field: "place", values: places }] };
-  expect(core.filters({ prefix: "personal/talk" })).toEqual(offered);
+  expect(core.filters({ prefix: "personal/talk" })).toMatchObject(offered);
   const where = { place: "/work/a'b" };
-  expect(core.filters({ prefix: "talk", where })).toEqual(offered);
-  expect(core.filters({ prefix: "" })).toEqual({ hasPeriod: false, fields: [] });
+  expect(core.filters({ prefix: "talk", where })).toMatchObject(offered);
+  expect(core.filters({ prefix: "" })).toEqual({ hasPeriod: false, fields: [], groups: null });
 
   const wanted = { prefix: "talk", query: "deployment", where };
   expect(core.search({ ...wanted, limit: 3 })).toHaveLength(3);
@@ -125,11 +129,50 @@ test("a condition finds what a list has, and what is true or false", () => {
   expect(found("tags", "x")).toEqual(["a"]);
   expect(found("done", "true")).toEqual(["a"]);
   expect(found("size", "2")).toEqual(["b"]);
-  expect(store.valuesOf("tags", { prefix: "talk" })).toEqual([
+  expect(found("size", "")).toEqual(["a"]);
+  expect(found("tags", "")).toEqual([]);
+  expect(store.valuesOf("tags", { prefix: "talk" })).toMatchObject([
     { value: "y", count: 2 },
     { value: "x", count: 1 },
   ]);
   expect(store.valuesOf("done", { prefix: "talk" }).map((v) => v.value)).toEqual(["false", "true"]);
+});
+
+test("a list is shown by what its resources belong to", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const collector = `import { defineCollector } from "@sowuu/sdk"; export default defineCollector(() => {});`;
+  await install(core, publish(dir, { name: "talk", owns: ["talk"], types: TYPES, collector }));
+  const write = (id: string, date: string, more: string) =>
+    core.write({
+      uri: `personal/talk/${id}`,
+      files: { "index.md": `---\ndate: ${date}\n${more}\n---\n${id}\n` },
+    });
+  write("a", "2026-03-01T10:00:00Z", "team: blue\nplace: x");
+  write("b", "2026-01-01T10:00:00Z", "team: blue\nplace: y");
+  write("c", "2026-02-01T10:00:00Z", "team: red\nplace: y");
+  write("d", "2026-04-01T10:00:00Z", "place: y");
+  write("e", "2025-04-01T10:00:00Z", 'team: ""\nplace: x');
+  const groups = (request: object) =>
+    core.filters({ prefix: "talk", ...request }).groups?.values.map((g) => [g.value, g.count]);
+  await eventually(() =>
+    expect(groups({})).toEqual([
+      ["", 2],
+      ["blue", 2],
+      ["red", 1],
+    ]),
+  );
+  expect(core.filters({ prefix: "talk" }).groups!.values[1]!.latest).toBe(Date.UTC(2026, 2, 1, 10));
+  // Other choices count, and the open group does not hide the others.
+  expect(groups({ where: { place: "x", team: "blue" } })).toEqual([
+    ["blue", 1],
+    ["", 1],
+  ]);
+  expect(groups({ query: "c" })).toEqual([["red", 1]]);
+  expect(core.addresses({ prefix: "talk", where: { team: "" } })).toEqual([
+    "sowuu://personal/talk/d",
+    "sowuu://personal/talk/e",
+  ]);
 });
 
 test("one large file does not keep others out of the search, or the end out of the text", () => {

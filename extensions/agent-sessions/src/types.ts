@@ -5,6 +5,7 @@ export default defineTypes((ctx) => {
     id: "agent-session",
     title: "Agent session",
     plural: "Agent sessions",
-    filters: ["date", "device", "directory", "model"],
+    filters: ["date", "agent", "device", "model"],
+    groupBy: { field: "project", plural: "Projects" },
   });
 });

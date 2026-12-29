@@ -597,6 +597,10 @@ sowuu act sowuu://personal/bookmark/k3f9x2 finish
 occur for all others. `sowuu ls` and `sowuu search` take a period with `--since` and `--until`, and any field with
 `--where`.
 
+**Groups.** `groupBy: { field: "project", plural: "Projects" }` names the field that says what a resource belongs to. The app
+then offers a list of these, the latest first, beside the list of everything. Those without the field stand under
+"Other". Choose values that are the same on every device.
+
 **Input.** A field has one of the types `string`, `text`, `number`, `boolean`, `enum`, and `list`.
 A type without `create` is useful too: it gives the resources of a source a name for people and actions.
 
@@ -1139,7 +1143,7 @@ means to start again when the cursor has an old form.
   `device`.
 - `ctx.settings` and `host.settings` do not exist in Sowuu 0.6.0 and earlier. There, an extension that reads them fails
   when it does so.
-- Sowuu 0.6.1 and earlier ignore `absorbed` and `filters`, refuse content with `keepsFiles`, and call `fetch` without `stored`. `host.readFile` does not
+- Sowuu 0.6.1 and earlier ignore `absorbed`, `filters` and `groupBy`, refuse content with `keepsFiles`, and call `fetch` without `stored`. `host.readFile` does not
   exist there.
 - Sowuu is in early development. Until its first release, version 1 can still change.
 - Collectors and types run on Node.js 24 or newer. Pages run in the Chromium of the app.

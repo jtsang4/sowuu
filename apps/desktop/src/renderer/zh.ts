@@ -46,6 +46,8 @@ export default {
   Search: "搜索",
   Resources: "资源",
   "Nothing here": "没有内容",
+  All: "全部",
+  Other: "其他",
   "Show more": "显示更多",
   "New {type}": "新建{type}",
   Create: "创建",

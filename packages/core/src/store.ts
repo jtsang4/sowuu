@@ -108,8 +108,15 @@ export interface Filter {
   /** Every word has to be in the title or the text. */
   query?: string;
   between?: [from: number, to: number];
-  /** Values of fields in the frontmatter. */
+  /** Values of fields in the frontmatter. An empty one finds resources without the field. */
   where?: Record<string, string>;
+}
+
+export interface FieldValue {
+  value: string;
+  count: number;
+  /** The time of the latest resource with this value. */
+  latest: number;
 }
 
 /** What a source brought in and is still there. */
@@ -428,15 +435,26 @@ export class Store {
   }
 
   /** The values of a field, the most frequent first. */
-  valuesOf(field: string, filter: Filter): { value: string; count: number }[] {
+  valuesOf(field: string, filter: Filter, limit = 500): FieldValue[] {
     const { sql, values } = matching(filter);
     return this.db.all(
-      `SELECT ${VALUE} AS value, count(*) AS count
-       FROM (SELECT r.meta ${sql}) m, json_each(m.meta, ?) j
-       WHERE j.type NOT IN ('null', 'object', 'array') GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 500`,
+      `SELECT ${VALUE} AS value, count(*) AS count, max(m.updated) AS latest
+       FROM (SELECT r.meta, r.updated ${sql}) m, json_each(m.meta, ?) j
+       WHERE ${HAS_VALUE} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ?`,
       ...values,
       jsonPath(field),
+      limit,
     );
+  }
+
+  /** How many there are, and the time of the latest. Null if there is none. */
+  latestOf(filter: Filter): { count: number; latest: number } | null {
+    const { sql, values } = matching(filter);
+    const found = this.db.get<{ count: number; latest: number }>(
+      `SELECT count(*) AS count, max(r.updated) AS latest ${sql}`,
+      ...values,
+    )!;
+    return found.count > 0 ? found : null;
   }
 
   read(address: string): Resource | null {
@@ -2172,13 +2190,22 @@ function matching({ prefix = "", query = "", between, where = {} }: Filter, syst
   if (between) and("r.updated >= ? AND r.updated < ?", ...between);
   for (const term of short) and("instr(lower(s.title || s.body), lower(?))", term);
   for (const [field, value] of Object.entries(where)) {
-    and(`EXISTS (SELECT 1 FROM json_each(r.meta, ?) j WHERE ${VALUE} = ?)`, jsonPath(field), value);
+    if (value === "")
+      and(`NOT EXISTS (SELECT 1 FROM json_each(r.meta, ?) j WHERE ${HAS_VALUE})`, jsonPath(field));
+    else
+      and(
+        `EXISTS (SELECT 1 FROM json_each(r.meta, ?) j WHERE ${VALUE} = ?)`,
+        jsonPath(field),
+        value,
+      );
   }
   return { sql: `FROM ${from} WHERE ${conditions.join(" AND ")}`, values };
 }
 
 /** A value of a field as text. A list has several, and each of them counts. */
 const VALUE = "CASE WHEN j.type IN ('true', 'false') THEN j.type ELSE CAST(j.value AS TEXT) END";
+
+const HAS_VALUE = "j.type NOT IN ('null', 'object', 'array') AND j.value != ''";
 
 const BELOW = "(r.path = ? OR r.path LIKE ? || '/%' OR r.type = ? OR r.type LIKE ? || '/%')";
 

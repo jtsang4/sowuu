@@ -16,7 +16,7 @@ sowuu ls todo                         # the newest of one type
 sowuu search login timeout            # resources that contain every word
 sowuu search deploy --in agent-session
 sowuu ls agent-session --since 2027-01-01 --until 2027-01-31   # by the date of the content
-sowuu ls agent-session --where directory=/work/shop            # by any field. Repeat it for several
+sowuu ls agent-session --where project=acme/shop               # by any field. Repeat it for several
 sowuu read sowuu://personal/todo/k3f9x2
 ```
 
@@ -24,6 +24,8 @@ sowuu read sowuu://personal/todo/k3f9x2
   type gives an overview.
 - Search for single, unusual words first. Every word has to occur in the same resource.
 - `read` also shows attachments and what refers to a resource. Follow those addresses.
+- The `project` of a session is the owner and name of its Git repository, the same on every device. Without one it is
+  the directory, such as `~/notes`.
 - A session lists the agents that worked for it under `## Agents`. What each of them did is in `agents/` beside
   `index.md`, and a search finds it too.
 - `ls` and `search` say when they show only a part. `--limit` shows more.

@@ -276,6 +276,16 @@ try {
     .getByRole("button", { name: zh ? /对话/ : /Agent sessions/ })
     .first()
     .click();
+  await page.getByRole("tab", { name: zh ? "项目" : "Projects", exact: true }).click();
+  await shot("18-projects");
+  await page
+    .getByRole("group", { name: zh ? "项目" : "Projects" })
+    .getByRole("button")
+    .nth(1)
+    .click();
+  await shot("18-project");
+  await page.getByRole("button", { name: /^\/home\/me/ }).click();
+  await page.getByRole("tab", { name: zh ? "全部" : "All", exact: true }).click();
   await page.getByLabel(zh ? "时间" : "Time", { exact: true }).selectOption({ index: 6 });
   await page.getByLabel(zh ? "开始日期" : "First day").fill("2026-06-01");
   const inList = page.locator("#list").getByRole("option");

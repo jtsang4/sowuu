@@ -1,12 +1,15 @@
 <script lang="ts">
-  import { Ellipsis, Search, Trash2 } from "@lucide/svelte";
+  import { ArrowLeft, Ellipsis, Search, Trash2 } from "@lucide/svelte";
   import type { ResourceSummary } from "@sowuu/sdk";
-  import { Button, IconButton, longDay, Menu, monthName, t } from "@sowuu/ui";
+  import { Button, IconButton, longDay, Menu, monthName, t, Tabs } from "@sowuu/ui";
+  import { tick } from "svelte";
   import Clear from "./Clear.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import Create from "./Create.svelte";
   import Entry from "./Entry.svelte";
   import Filters from "./Filters.svelte";
+  import { grouping } from "./grouping.svelte.ts";
+  import Groups from "./Groups.svelte";
   import { detailOf, deviceNames, kindNames } from "./kinds.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
   import type { View } from "./navigation.svelte.ts";
@@ -31,10 +34,19 @@
   /** Grows with "Show more" and starts again in another list. */
   let limit = $derived((void scope, PAGE));
   const selection = $derived((void scope, new Selection()));
-  const listed = live("list", () => (words ? null : { ...filter, where, limit }));
-  const found = live("search", () => (words ? { ...filter, query: words, where, limit } : null));
+  const filters = live("filters", () => ({ ...filter, where }));
+  const groups = $derived(filters.data?.groups ?? null);
+  /** The group that is open. It is empty for what belongs to none. */
+  const group = $derived(groups ? where[groups.field] : undefined);
+  const isGrouped = $derived(grouping.isOn && groups !== null && group === undefined);
+  const listed = live("list", () => (words || isGrouped ? null : { ...filter, where, limit }));
+  const found = live("search", () =>
+    words && !isGrouped ? { ...filter, query: words, where, limit } : null,
+  );
   const total = live("countOf", () => ({ ...filter, where }));
-  const items = $derived<Item[] | undefined>(words ? found.data : listed.data);
+  const items = $derived<Item[] | undefined>(
+    isGrouped ? undefined : words ? found.data : listed.data,
+  );
   const nameOf = kindNames();
   const devices = deviceNames();
   const deviceOf = $derived(devices.matters() ? devices.nameOf : undefined);
@@ -45,13 +57,13 @@
   const title = $derived(day ? longDay(Date.parse(`${day}T00:00`)) : place);
   let input: HTMLInputElement;
 
-  const groups = live("groups");
+  const places = live("groups");
   const isWithin = (path: string) => `${path}/`.startsWith(`${view.prefix}/`);
   /** Whether a source brought in something here. It is about the whole place, not about a part of it. */
   const hasCollected = $derived(
     view.prefix !== "" &&
       scope === JSON.stringify([{ prefix: view.prefix }, {}]) &&
-      groups.data?.some(({ path, collected }) => collected > 0 && isWithin(path)),
+      places.data?.some(({ path, collected }) => collected > 0 && isWithin(path)),
   );
   /** The place that is asked about. */
   let clearing = $state<{ prefix: string; name: string } | null>(null);
@@ -65,14 +77,14 @@
     return monthName(ms);
   }
   const periods = $derived.by(() => {
-    const groups: { name: string; items: Item[] }[] = [];
+    const periods: { name: string; items: Item[] }[] = [];
     for (const item of items ?? []) {
       const name = words || day ? "" : periodOf(item.updated);
-      const last = groups.at(-1);
+      const last = periods.at(-1);
       if (last?.name === name) last.items.push(item);
-      else groups.push({ name, items: [item] });
+      else periods.push({ name, items: [item] });
     }
-    return groups;
+    return periods;
   });
 
   /** It shows the focus of the list, if it is in there. */
@@ -97,6 +109,17 @@
       select(uri);
     }
   }
+  async function openGroup(field: string, value: string) {
+    navigation.go({ ...view, where: { ...where, [field]: value } });
+    await tick();
+    document.getElementById("list")?.focus();
+  }
+  async function leaveGroup(field: string) {
+    const { [field]: _, ...others } = where;
+    navigation.go({ ...view, where: others });
+    await tick();
+    document.querySelector<HTMLElement>("#groups button, #list")?.focus();
+  }
   const addresses = () => call("addresses", { ...filter, where });
   const chooseAll = new Task(async () => selection.set(await addresses()));
   const removeChosen = new Task(() =>
@@ -111,6 +134,11 @@
       if (selection.size > 0) selection.clear();
       else search("");
     }
+    if (event.key === "ArrowDown" && isGrouped) {
+      event.preventDefault();
+      document.querySelector<HTMLElement>("#groups button")?.focus();
+    }
+    if (isGrouped) return;
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     const at = items?.findIndex((item) => item.uri === view.uri) ?? -1;
@@ -176,8 +204,38 @@
       class="w-full bg-transparent text-ink outline-none select-text placeholder:text-faint"
     />
   </label>
-  <Filters {filter} {where} onchange={(chosen) => navigation.amend({ ...view, ...chosen })} />
-  {#if total.data || selection.work}
+  {#if groups}
+    {const { field, plural } = $derived(groups)}
+    <div class="mx-4 mb-2 flex shrink-0">
+      {#if group === undefined}
+        <Tabs
+          value={isGrouped ? "groups" : "all"}
+          items={[
+            ["all", t("All")],
+            ["groups", t(plural)],
+          ]}
+          onchange={(value) => (grouping.isOn = value === "groups")}
+        />
+      {:else}
+        <Button
+          kind="ghost"
+          class="max-w-full min-w-0 shrink! px-1.5!"
+          title={t("Back to the list")}
+          onclick={() => leaveGroup(field)}
+        >
+          <ArrowLeft size={14} strokeWidth={1.6} class="shrink-0" />
+          <span class="truncate">{group || t("Other")}</span>
+        </Button>
+      {/if}
+    </div>
+  {/if}
+  <Filters
+    {filter}
+    {where}
+    offered={filters.data}
+    onchange={(chosen) => navigation.amend({ ...view, ...chosen })}
+  />
+  {#if (total.data && !isGrouped) || selection.work}
     <div class="mb-1 shrink-0 pr-3 pl-5">
       <SelectionBar total={total.data ?? 0} {selection} {addresses}>
         <IconButton label={t("Delete")} disabled={removeChosen.busy} onclick={removeChosen.run}>
@@ -186,44 +244,53 @@
       </SelectionBar>
     </div>
   {/if}
-  <div
-    id="list"
-    class={[
-      "group/list min-h-0 flex-1 overflow-y-auto rounded-lg px-2 pb-3",
-      selected ? "outline-none" : "focus-visible:-outline-offset-2",
-    ]}
-    tabindex="0"
-    role="listbox"
-    aria-activedescendant={view.uri}
-    aria-label={t("Resources")}
-    aria-multiselectable="true"
-    onkeydown={onlistkeydown}
-  >
-    {#each periods as { name, items: group } (name)}
-      <div role="group" aria-label={name}>
-        {#if name}
-          <h2 class="sticky top-0 z-1 bg-paper px-3 pt-3 pb-1.5 text-small text-faint">{name}</h2>
-        {/if}
-        {#each group as item (item.uri)}
-          <Entry
-            {item}
-            detail={detailOf(item, deviceOf)}
-            {words}
-            selected={item.uri === view.uri}
-            checked={selection.size > 0 ? selection.has(item.uri) : null}
-            onclick={(event, mark) => onclick(event, item.uri, mark)}
-          />
-        {/each}
-      </div>
-    {/each}
-    {#if items?.length === 0}
-      <p class="px-3 py-8 text-center text-muted">{t("Nothing here")}</p>
-    {/if}
-    {#if items?.length === limit}
-      <div class="p-3 text-center">
-        <Button onclick={() => (limit += PAGE * 2)}>{t("Show more")}</Button>
-      </div>
-    {/if}
-  </div>
+  {#if isGrouped && groups}
+    <Groups
+      field={groups.field}
+      label={t(groups.plural)}
+      values={groups.values}
+      onchoose={(value) => openGroup(groups.field, value)}
+    />
+  {:else}
+    <div
+      id="list"
+      class={[
+        "group/list min-h-0 flex-1 overflow-y-auto rounded-lg px-2 pb-3",
+        selected ? "outline-none" : "focus-visible:-outline-offset-2",
+      ]}
+      tabindex="0"
+      role="listbox"
+      aria-activedescendant={view.uri}
+      aria-label={t("Resources")}
+      aria-multiselectable="true"
+      onkeydown={onlistkeydown}
+    >
+      {#each periods as { name, items: group } (name)}
+        <div role="group" aria-label={name}>
+          {#if name}
+            <h2 class="sticky top-0 z-1 bg-paper px-3 pt-3 pb-1.5 text-small text-faint">{name}</h2>
+          {/if}
+          {#each group as item (item.uri)}
+            <Entry
+              {item}
+              detail={detailOf(item, deviceOf)}
+              {words}
+              selected={item.uri === view.uri}
+              checked={selection.size > 0 ? selection.has(item.uri) : null}
+              onclick={(event, mark) => onclick(event, item.uri, mark)}
+            />
+          {/each}
+        </div>
+      {/each}
+      {#if items?.length === 0}
+        <p class="px-3 py-8 text-center text-muted">{t("Nothing here")}</p>
+      {/if}
+      {#if items?.length === limit}
+        <div class="p-3 text-center">
+          <Button onclick={() => (limit += PAGE * 2)}>{t("Show more")}</Button>
+        </div>
+      {/if}
+    </div>
+  {/if}
 </section>
 {#if clearing}<Clear {...clearing} onclose={() => (clearing = null)} />{/if}

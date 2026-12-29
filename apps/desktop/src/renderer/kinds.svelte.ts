@@ -37,7 +37,7 @@ export function deviceNames(): { nameOf: (slug: string) => string; matters: () =
  */
 export const detailOf = ({ meta }: ResourceSummary, nameOf?: (slug: string) => string): string =>
   [
-    ...[meta.assignee, meta.directory]
+    ...[meta.assignee, meta.directory && (meta.project ?? meta.directory)]
       .filter((value) => typeof value === "string")
       .map((value) => value.split(/[\\/]/).at(-1)),
     ...(nameOf && typeof meta.device === "string" ? [nameOf(meta.device)] : []),

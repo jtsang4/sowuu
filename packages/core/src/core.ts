@@ -22,13 +22,13 @@ import type { Change } from "./extensions/actions.ts";
 import { Processors } from "./extensions/processors.ts";
 import { checkExtension } from "./extensions/check.ts";
 import { EACH, ExtensionManager, NOBODY } from "./extensions/manager.ts";
-import type { HostApi } from "./extensions/protocol.ts";
+import type { HostApi, TypeInfo } from "./extensions/protocol.ts";
 import { Subscriptions } from "./extensions/subscriptions.ts";
 import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
 import { DeviceReports } from "./reports.ts";
 import type { DeviceReport, Trouble } from "./reports.ts";
 import { copyName, Store } from "./store.ts";
-import type { CollectedItem, DiskPolicy, Filter, Notice } from "./store.ts";
+import type { CollectedItem, DiskPolicy, FieldValue, Filter, Notice } from "./store.ts";
 import { createSigningKeys, parseInvite, recoverySecret } from "./sync/crypto.ts";
 import type { SigningKeys } from "./sync/crypto.ts";
 import { SyncRunner } from "./sync/runner.ts";
@@ -98,12 +98,14 @@ export interface Matching {
   /** The first and the last day of a period, as local dates such as `2027-01-31`. One is enough. */
   from?: string;
   to?: string;
-  /** Values of fields in the frontmatter. */
+  /** Values of fields in the frontmatter. An empty one finds resources without the field. */
   where?: Record<string, string>;
 }
 export interface Filters {
   hasPeriod: boolean;
-  fields: { field: string; values: { value: string; count: number }[] }[];
+  fields: { field: string; values: FieldValue[] }[];
+  /** What the resources belong to, the latest first. The value is empty for those that belong to nothing. */
+  groups: { field: string; plural: string; values: FieldValue[] } | null;
 }
 /** What a type names for a period. All other names are fields. */
 const PERIOD = "date";
@@ -427,15 +429,27 @@ export class Core {
         [prefix, prefix.split("/").slice(1).join("/")].some((p) => p !== "" && isWithin(p, id)),
       );
     const names = types.flatMap(({ filters = [] }) => filters);
+    // The other choices narrow down what a field offers, and its own does not.
+    const without = (field: string) => {
+      const { [field]: _, ...others } = where;
+      return { ...filter, where: others };
+    };
+    const groupsOf = ({ field, plural }: NonNullable<TypeInfo["groupBy"]>) => {
+      const all = without(field);
+      const none = this.store.latestOf({ ...all, where: { ...all.where, [field]: "" } });
+      const values = this.store.valuesOf(field, all, 10_000);
+      if (none) values.push({ value: "", ...none });
+      return { field, plural, values: values.toSorted((a, b) => b.latest - a.latest) };
+    };
+    const groupBy = types.find((type) => type.groupBy)?.groupBy;
     return {
       hasPeriod: names.includes(PERIOD),
       fields: names.flatMap((field) => {
         if (field === PERIOD) return [];
-        // The other choices narrow down what this field offers, and its own does not.
-        const { [field]: chosen, ...others } = where;
-        const values = this.store.valuesOf(field, { ...filter, where: others });
-        return values.length > 1 || chosen !== undefined ? [{ field, values }] : [];
+        const values = this.store.valuesOf(field, without(field));
+        return values.length > 1 || where[field] !== undefined ? [{ field, values }] : [];
       }),
+      groups: groupBy ? groupsOf(groupBy) : null,
     };
   }
 

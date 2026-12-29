@@ -1,7 +1,7 @@
 <!-- Narrows down a long list by time, and by the fields that its type names. -->
 <script lang="ts">
+  import type { Client } from "@sowuu/core/ipc";
   import { count, t } from "@sowuu/ui";
-  import { live } from "./core.svelte.ts";
   import { deviceNames } from "./kinds.svelte.ts";
   import type { Conditions } from "./navigation.svelte.ts";
 
@@ -13,11 +13,12 @@
     /** The list without the values of fields. */
     filter: { prefix: string; query?: string } & Period;
     where: Conditions;
+    /** What the list can be narrowed down by. */
+    offered: Pick<Awaited<ReturnType<Client["filters"]>>, "hasPeriod" | "fields"> | undefined;
     onchange: (chosen: Period & { where?: Conditions }) => void;
   }
-  const { filter, where, onchange }: Props = $props();
-  const filters = live("filters", () => ({ ...filter, where }));
-  const fields = $derived(filters.data?.fields ?? []);
+  const { filter, where, offered, onchange }: Props = $props();
+  const fields = $derived(offered?.fields ?? []);
   const devices = deviceNames();
 
   const label = (field: string) => t(field.charAt(0).toUpperCase() + field.slice(1));
@@ -64,9 +65,9 @@
   }
 </script>
 
-{#if filters.data?.hasPeriod || hasPeriod || fields.length > 0}
+{#if offered?.hasPeriod || hasPeriod || fields.length > 0}
   <div class="mx-4 mb-1.5 flex shrink-0 flex-wrap gap-1.5">
-    {#if filters.data?.hasPeriod || hasPeriod}
+    {#if offered?.hasPeriod || hasPeriod}
       <select
         class={[
           "compact field",

@@ -183,6 +183,11 @@ export interface TypeDefinition {
    * offers a period, and all others the values that occur.
    */
   filters?: string[];
+  /**
+   * The field that says what a resource belongs to, such as a project. The app can then show these
+   * instead of one long list. `plural` names them, for example "Projects".
+   */
+  groupBy?: { field: string; plural: string };
   /** Omit when users cannot create this type directly. */
   create?: {
     input: Fields;
