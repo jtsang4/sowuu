@@ -1,6 +1,7 @@
 {
   "name": "@sowuu/sdk",
   "version": "0.0.0",
+  "private": true,
   "description": "Write extensions for Sowuu",
   "license": "MIT",
   "type": "module",

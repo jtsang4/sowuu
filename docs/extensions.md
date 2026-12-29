@@ -139,9 +139,9 @@ The `sowuu` field in `package.json` is the manifest.
 ### Types for your editor
 
 Sowuu itself supplies `@sowuu/sdk` and `@sowuu/ui` when it compiles an extension, so do not add them to
-your dependencies. Their types are in `.sowuu`, which `sowuu ext new` and every `sowuu dev` command write
-into the directory. They always fit the installed version. Git ignores them. For an extension
-without `tsconfig.json`, create one:
+your dependencies. They are not on npm. Their types are in `.sowuu`, which `sowuu ext new` and every
+`sowuu dev` command write into the directory. They always fit the installed version. Git ignores them.
+For an extension without `tsconfig.json`, create one:
 
 ```json
 { "extends": "./.sowuu/tsconfig.json", "include": ["**/*.ts", "**/*.svelte"] }
@@ -1004,6 +1004,26 @@ fails if the page wrote an error to the console. For clicks and forms, start
 To test without the real service, let a small local server give its answers, and pass its address as
 a parameter. Code without `@sowuu/sdk`, or with `import type` only, can be tested alone with `node --test`.
 
+### In CI
+
+`sowuu dev check` also works on a computer without Sowuu, because `npx` downloads the program. It writes
+`.sowuu`, which is not in Git, so run it before anything else that needs the types. For GitHub Actions:
+
+```yaml
+- uses: actions/checkout@v7
+- uses: actions/setup-node@v7
+  with: { node-version: 24 }
+- run: npm install
+- run: npx --yes sowuu dev check
+```
+
+A new space has not run any action or taken a picture of a page, so an extension with one of these ends with 2.
+To let only errors fail the job, accept that code:
+
+```yaml
+- run: npx --yes sowuu dev check || [ $? -eq 2 ]
+```
+
 ## Use it from a directory
 
 ```sh
@@ -1020,9 +1040,9 @@ as an installed extension takes its place on this device until you remove it.
 ## Publish
 
 Sowuu installs the source as it is, so you do not commit or publish build output. It never runs
-install scripts, and packages that need to compile native code do not work. Put `typescript`,
-`svelte`, and the SDK in `devDependencies`, or leave them out. Packages that your code needs at run
-time belong in `dependencies`.
+install scripts, and packages that need to compile native code do not work. Put `typescript`
+and `svelte` in `devDependencies`, or leave them out. Packages that your code needs at run time belong
+in `dependencies`.
 
 ### On npm
 
