@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const TASKS: [english: string, chinese: string][] = [
   ["Fix the race when two devices upload the same chunk", "修复两台设备同时上传同一分块的竞态"],
@@ -29,6 +29,12 @@ const TASKS: [english: string, chinese: string][] = [
   ["Set up a certificate that renews itself", "配置能自动续期的证书"],
   ["Clean up the feature flags nobody uses", "清理没人使用的功能开关"],
   ["Outline a talk about local-first software", "列出本地优先软件演讲的提纲"],
+];
+/** What some of the sessions gave to other agents. */
+const AGENTS: [role: string, english: string, chinese: string][] = [
+  ["Explore", "Find every place that writes a chunk", "找出所有写入分块的地方"],
+  ["general-purpose", "Reproduce the race in a test", "用测试重现竞态"],
+  ["code-reviewer", "Review the fix", "评审修复"],
 ];
 const PROJECTS = ["storefront", "sowuu", "home-server", "billing-api", "writing"];
 const TOOLS = ["Bash", "Read", "Edit", "Grep", "Write"];
@@ -97,10 +103,27 @@ export function writeSessions(dir: string, chinese: boolean, today = Date.now())
       const target = join(dir, project);
       fs.mkdirSync(target, { recursive: true });
       const title = { aiTitle: chinese ? translated : english };
-      const file = join(target, `${randomUUID()}.jsonl`);
-      fs.writeFileSync(file, [title, ...lines].map((line) => JSON.stringify(line)).join("\n"));
+      const id = randomUUID();
       const time = new Date(start + lines.length * 60_000);
-      fs.utimesSync(file, time, time);
+      const write = (name: string, records: object[]) => {
+        const file = join(target, name);
+        fs.mkdirSync(dirname(file), { recursive: true });
+        fs.writeFileSync(file, records.map((record) => JSON.stringify(record)).join("\n"));
+        fs.utimesSync(file, time, time);
+      };
+      write(`${id}.jsonl`, [title, ...lines]);
+      if (english === TASKS[0]![0]) {
+        for (const [i, [role, task, chineseTask]] of AGENTS.entries()) {
+          const name = `${id}/subagents/agent-a${i}`;
+          const of = { isSidechain: true, agentId: `a${i}` };
+          const what = chinese ? chineseTask : task;
+          write(`${name}.meta.json`, [{ agentType: role, description: what }]);
+          write(`${name}.jsonl`, [
+            { ...lines[0], ...of, message: { role: "user", content: `${what}.` } },
+            { ...lines[1], ...of },
+          ]);
+        }
+      }
       written++;
     }
   }

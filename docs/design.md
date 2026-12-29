@@ -150,6 +150,20 @@ cleared and gone at its source does not return.
 single item while another device clears its source, or deletes again what was restored there, the item can return.
 Update all devices first.
 
+### Agent sessions
+
+A conversation is one resource, whatever the agent makes of it on the disk. Claude Code keeps other agents, the runs
+of workflows, and long outputs in a directory beside the transcript. Codex writes a file for each agent, and goes on in
+another file when the user returns to an earlier point.
+
+- What was said is in `index.md`, and what each agent did in `agents/<id>.md`. The complete files are in `original/`.
+- The extension takes everything that is in the directory of a session, not only the names that it knows. A new
+  version of an agent can add others.
+- Codex names the thread that started an agent. One whose parent is gone stays a conversation of its own.
+- An agent of Codex can begin with a copy of what was said before. The copy is left out of its text, and is still in the
+  original.
+- Agents clean up their files after some weeks. What was stored stays.
+
 ### Many at once
 
 Sources bring in thousands of resources, so nothing may assume that somebody goes through them one by one.

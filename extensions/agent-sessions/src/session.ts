@@ -9,6 +9,24 @@ export interface Session {
   text: string;
 }
 
+/** What another agent did for a conversation. */
+export interface AgentRun {
+  id: string;
+  /** What it was asked to do, in a few words. */
+  title: string | null;
+  /** Such as `Explore`. */
+  role: string | null;
+  /** The run of a workflow that started it. */
+  workflow: string | null;
+  session: Session;
+}
+
+/** A conversation and all that belongs to it. */
+export interface Whole {
+  session: Session;
+  agents: AgentRun[];
+}
+
 const MAX_TOOL_INPUT = 300;
 
 /** A line that a tool which runs agents adds below what was said: `<some-message id="…"/>`. */
