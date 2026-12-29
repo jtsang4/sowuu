@@ -1,8 +1,9 @@
 import { Unavailable } from "@sowuu/sdk";
-import type { Changes, Json, Values } from "@sowuu/sdk";
+import type { Changes, FileContent, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { format, sameJson } from "../document.ts";
-import { INDEX, isResourcePath, isWithin, randomId, safeId } from "../names.ts";
+import type { FileEntry } from "../model.ts";
+import { INDEX, isResourcePath, isWithin, NameSet, randomId, safeId } from "../names.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { checkChanges, checkSourceContent } from "./answers.ts";
@@ -660,6 +661,7 @@ export class Subscriptions {
       };
       const queue = changes.items.values();
       const errors: string[] = [];
+      const failed = new Set<string>();
       let unavailable: Unavailable | undefined;
       const worker = async () => {
         for (const item of queue) {
@@ -669,13 +671,17 @@ export class Subscriptions {
           } catch (error) {
             signal.throwIfAborted();
             if (error instanceof Unavailable) unavailable = error;
+            failed.add(item.id);
             errors.push(`${item.id}: ${(error as Error).message}`);
           }
         }
       };
       await Promise.all(Array.from({ length: PARALLEL }, worker));
       for (const gone of changes.deleted ?? []) this.#store.markGone(pathFor(gone));
-      if (errors.length === 0 && !unavailable) this.#dropAbsorbed(changes.absorbed, pathFor);
+      if (!unavailable) {
+        const absorbed = changes.absorbed?.filter(({ into }) => !failed.has(into));
+        this.#dropAbsorbed(absorbed, pathFor);
+      }
       signal.throwIfAborted();
       // The cursor moves only when everything before it is stored. A repeated item costs nothing.
       if (unavailable) throw unavailable;
@@ -745,15 +751,21 @@ export class Subscriptions {
       this.#store.put(
         path,
         (head) =>
-          content.keepsFiles && head && !head.deleted
-            ? { ...Object.fromEntries(head.files.map((f) => [f.path, f])), ...files }
-            : files,
+          content.keepsFiles && head && !head.deleted ? withKept(files, head.files) : files,
         { kind: "synced", origin: { extension: extension.id, source: source.id, relation } },
       );
       this.#save(id, { stored: this.#state(id).stored + 1, lastChange: Date.now() });
     }
     db.run("INSERT OR REPLACE INTO upstream VALUES (?, ?)", path, item.version);
   }
+}
+
+/** Adds what was stored before, except for what cannot exist beside the new files. */
+function withKept(files: Record<string, FileContent>, stored: FileEntry[]) {
+  const names = new NameSet();
+  for (const path of Object.keys(files)) names.add(path);
+  const kept = stored.filter(({ path }) => !Object.hasOwn(files, path) && !names.add(path));
+  return { ...Object.fromEntries(kept.map((f) => [f.path, f])), ...files };
 }
 
 const command = (rest: string) => `sowuu ${process.env.SOWUU_DEV ? "dev " : ""}${rest}`;

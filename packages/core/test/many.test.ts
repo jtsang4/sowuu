@@ -121,7 +121,9 @@ test("search finds the text of all Markdown files, also of those from before tha
 
 test("a condition finds what a list has, and what is true or false", () => {
   const store = openStore(tempDir());
-  store.put("personal/talk/a", { "index.md": "---\ntags: [x, y]\ndone: true\n---\na\n" });
+  store.put("personal/talk/a", {
+    "index.md": "---\ntags: [x, y, y]\nabout: { by: me }\ndone: true\n---\na\n",
+  });
   store.put("personal/talk/b", { "index.md": "---\ntags: [y]\ndone: false\nsize: 2\n---\nb\n" });
   const found = (field: string, value: string) =>
     store.addresses({ prefix: "talk", where: { [field]: value } }).map((path) => path.slice(-1));
@@ -131,6 +133,8 @@ test("a condition finds what a list has, and what is true or false", () => {
   expect(found("size", "2")).toEqual(["b"]);
   expect(found("size", "")).toEqual(["a"]);
   expect(found("tags", "")).toEqual([]);
+  expect(store.valuesOf("about", { prefix: "talk" })).toEqual([]);
+  expect(found("about", "me")).toEqual([]);
   expect(store.valuesOf("tags", { prefix: "talk" })).toMatchObject([
     { value: "y", count: 2 },
     { value: "x", count: 1 },

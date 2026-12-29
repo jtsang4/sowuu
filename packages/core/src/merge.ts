@@ -5,7 +5,7 @@ import type { Document } from "yaml";
 import { isSeq } from "yaml";
 import { canonical, commentsIn, join, sameJson, setField, split } from "./document.ts";
 import type { ConflictCopy, FieldOwner, FileEntry, Revision, Snapshot } from "./model.ts";
-import { isHeld, isWanted, matchingFile, sameSnapshot, unknownFields } from "./model.ts";
+import { digestOf, isHeld, isWanted, matchingFile, sameSnapshot, unknownFields } from "./model.ts";
 import { INDEX, isSystemPath, NameSet, spell, spellingOf, typeOf } from "./names.ts";
 
 export interface MergeIo {
@@ -47,6 +47,10 @@ export function mergeRevisions(
       ? !isHeld(ours) || !isHeld(theirs)
       : !isHeld(ours) && !isHeld(theirs);
     result.wanted = isWanted(ours) || isWanted(theirs);
+  }
+  if (result.deleted) {
+    const before = base && digestOf(base);
+    result.content = digestOf(ours) === before ? digestOf(theirs) : digestOf(ours);
   }
   const origin = snapshot.origin ?? ours.origin ?? theirs.origin;
   if (origin)

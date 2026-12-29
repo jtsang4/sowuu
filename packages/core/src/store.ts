@@ -13,6 +13,8 @@ import type { ConflictCopy, FileEntry, Kind, Origin, Revision, Snapshot } from "
 import {
   allFiles,
   chunksOf,
+  deletionOf,
+  digestOf,
   isHeld,
   isWanted,
   matchingFile,
@@ -438,8 +440,8 @@ export class Store {
   valuesOf(field: string, filter: Filter, limit = 500): FieldValue[] {
     const { sql, values } = matching(filter);
     return this.db.all(
-      `SELECT ${VALUE} AS value, count(*) AS count, max(m.updated) AS latest
-       FROM (SELECT r.meta, r.updated ${sql}) m, json_each(m.meta, ?) j
+      `SELECT ${VALUE} AS value, count(DISTINCT r.path) AS count, max(r.updated) AS latest
+       FROM (SELECT r.path, r.meta, r.updated ${sql}) r, json_each(r.meta, ?) j
        WHERE ${HAS_VALUE} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ?`,
       ...values,
       jsonPath(field),
@@ -541,9 +543,7 @@ export class Store {
     this.#absorb(path);
     const head = this.head(path);
     if (!head || head.deleted) return null;
-    const change = { deleted: true, mayReturn, wanted: false, files: [], conflicts: [] };
-    const gone: Snapshot = { ...head, ...change };
-    return this.#commitAndWrite(path, gone, actor);
+    return this.#commitAndWrite(path, deletionOf(head, mayReturn), actor);
   }
 
   /** Whether the user deleted it, and nothing may bring it back. */
@@ -587,10 +587,15 @@ export class Store {
       WANTED.fromHere,
     );
     for (const { path, head } of rows) {
+      const { parent, content } = this.revision(head) as Revision;
       const last = this.lastContent(path);
-      const deletion = this.revision(this.revision(head)?.parent ?? "");
-      // A device that was away knows nothing of the deletion itself.
-      if (last && (!deletion || deletion.parent === last.id)) this.restore(path, last.id);
+      if (!last) continue;
+      const deletion = this.revision(parent ?? "");
+      // A deletion by an older Sowuu does not say what was there. A device that was away does not know it.
+      const isLatest = content
+        ? digestOf(last) === content
+        : !deletion || deletion.parent === last.id;
+      if (isLatest) this.restore(path, last.id);
     }
   }
 
@@ -955,14 +960,7 @@ export class Store {
     for (const path of missing) {
       if (this.#attempt(path, () => this.#absorb(path)) !== "missing") continue;
       const head = this.head(path) as Revision;
-      const gone: Snapshot = {
-        ...head,
-        deleted: true,
-        mayReturn: false,
-        wanted: false,
-        files: [],
-        conflicts: [],
-      };
+      const gone = deletionOf(head, false);
       this.db.transaction(() => {
         const { id } = this.#commit(path, gone, { parent: head.id, merged: null, actor: null });
         this.db.run("UPDATE resources SET disk = ?, writing = NULL WHERE path = ?", id, path);
@@ -1885,10 +1883,11 @@ export class Store {
     meta: Pick<Revision, "parent" | "merged" | "actor">,
     time = Date.now(),
   ): Revision {
-    const { mayReturn, wanted, ...rest } = snapshot;
+    const { mayReturn, wanted, content, ...rest } = snapshot;
     const revision: Revision = {
       ...rest,
       ...(rest.deleted && mayReturn && { mayReturn, ...(wanted && { wanted }) }),
+      ...(rest.deleted && content && { content }),
       id: randomId(20),
       path,
       ...meta,
@@ -2194,7 +2193,7 @@ function matching({ prefix = "", query = "", between, where = {} }: Filter, syst
       and(`NOT EXISTS (SELECT 1 FROM json_each(r.meta, ?) j WHERE ${HAS_VALUE})`, jsonPath(field));
     else
       and(
-        `EXISTS (SELECT 1 FROM json_each(r.meta, ?) j WHERE ${VALUE} = ?)`,
+        `EXISTS (SELECT 1 FROM json_each(r.meta, ?) j WHERE ${VALUE} = ? AND ${HAS_VALUE})`,
         jsonPath(field),
         value,
       );
@@ -2205,7 +2204,8 @@ function matching({ prefix = "", query = "", between, where = {} }: Filter, syst
 /** A value of a field as text. A list has several, and each of them counts. */
 const VALUE = "CASE WHEN j.type IN ('true', 'false') THEN j.type ELSE CAST(j.value AS TEXT) END";
 
-const HAS_VALUE = "j.type NOT IN ('null', 'object', 'array') AND j.value != ''";
+/** The members of an object are no values of its field. Only they have names. */
+const HAS_VALUE = `j.type NOT IN ('null', 'object', 'array') AND j.value != '' AND typeof(j.key) != 'text'`;
 
 const BELOW = "(r.path = ? OR r.path LIKE ? || '/%' OR r.type = ? OR r.type LIKE ? || '/%')";
 

@@ -416,6 +416,32 @@ test("what is wanted back returns from a device that was away and has the last c
   }
 });
 
+test("an older version does not return in the place of the one that was deleted", async () => {
+  const note = "personal/note/n";
+  const world = new World();
+  const [a, away] = [await world.add("laptop"), await world.add("tablet")];
+  a.store.put(note, { "index.md": "# Old\n" });
+  await world.settle();
+  const c = await world.add("desktop");
+  a.store.put(note, { "index.md": "# New\n" });
+  a.store.delete(note);
+  for (const m of [a, c]) await m.cycle();
+  c.store.letReturn(note);
+  await c.cycle();
+  for (const m of [away, c]) {
+    await m.cycle();
+    m.store.returnWanted();
+  }
+  expect(away.store.head(note)!.deleted).toBe(true);
+  for (const m of [a, away, c]) {
+    await m.cycle();
+    m.store.returnWanted();
+  }
+  await world.settle();
+  for (const { store } of world.machines)
+    expect(store.list("").map((r) => r.title)).toEqual(["New"]);
+});
+
 test("what is only cleared does not return from a device that was away", async () => {
   const world = new World();
   const [a, away] = [await world.add("laptop"), await world.add("tablet")];
@@ -537,7 +563,7 @@ export default defineCollector((ctx) => ctx.source({
   async fetch({ id, version, stored }) {
     appendFileSync(join(DIR, "stored"), JSON.stringify([id, version, stored?.title, stored?.files.length]) + "\\n");
     if (version === "1" && id === "main" && !existsSync(join(DIR, "works"))) throw new Error("Not now");
-    const files = version === "1" ? { "part.md": "one", "log.txt": "x" } : { "part.md": "two" };
+    const files = version === "1" ? { "part.md": "one", "log.txt": "x" } : version === "2" ? { "part.md": "two" } : { "Part.md": "three" };
     return { title: id, body: "", files: id === "main" && version !== "0" ? files : {}, keepsFiles: true };
   },
 }));`;
@@ -575,8 +601,13 @@ test("an item that becomes part of another one goes when that is stored, and fil
   const files = core.store.read("personal/feed/main")!.files.map((f) => f.path);
   expect(files.sort()).toEqual(["index.md", "log.txt", "part.md"]);
   expect(fs.readFileSync(join(core.store.root, "personal/feed/main/part.md"), "utf8")).toBe("two");
+  // Some systems cannot have both, so a new name takes the place of the old one.
+  step("step3");
+  await core.runSubscription({ id });
+  const renamed = core.store.read("personal/feed/main")!.files.map((f) => f.path);
+  expect(renamed.sort()).toEqual(["Part.md", "index.md", "log.txt"]);
   // The extension sees what is stored.
   const calls = fs.readFileSync(join(dir, "stored"), "utf8").trim().split("\n");
   expect(calls).toContain('["main","0",null,null]');
-  expect(calls.at(-1)).toBe('["main","2","main",3]');
+  expect(calls.at(-1)).toBe('["main","3","main",3]');
 });

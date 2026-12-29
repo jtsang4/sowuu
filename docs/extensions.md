@@ -316,7 +316,8 @@ version has to change with each of the parts.
 - `fetch` receives in `stored` what Sowuu has of the item, or `null`. Use it to keep in `body` what the service has
   deleted since.
 - If parts were items of their own before, return them in `absorbed` from `changes`, as `{ id, into }`. `into` is the ID
-  of the item that contains them now. Sowuu deletes the resources of the parts as soon as it has that item.
+  of the item that contains them now, and its `version` has to change with that. Sowuu deletes the resources of the parts
+  as soon as it has that item.
 
 **Errors.** Throw an `Error` with a message that tells the user what to do. The message appears in
 `sowuu sub ls` and in the app. Sowuu tries again later and doubles the wait each time, up to

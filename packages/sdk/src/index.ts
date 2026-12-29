@@ -99,8 +99,8 @@ export interface Changes {
   /** IDs that disappeared upstream. They are marked, not deleted. */
   deleted?: string[];
   /**
-   * Items that are now part of others. Sowuu deletes what it stored for them, as soon as it has the
-   * others.
+   * Items that are now part of others. The version of those has to change with that. Sowuu deletes what
+   * it stored for the parts, as soon as it has the others.
    */
   absorbed?: { id: string; into: string }[];
   /** Saved only after every item of this batch has been stored. */

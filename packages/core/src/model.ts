@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Json } from "@sowuu/sdk";
 import { z } from "zod";
@@ -57,6 +58,8 @@ export interface Snapshot {
    * Only with `mayReturn`: somebody wants it back. A device that still has the content restores it.
    */
   wanted?: boolean;
+  /** Only with `deleted`: the `digestOf` what was there, so that no older version returns in its place. */
+  content?: string;
   files: FileEntry[];
   conflicts: ConflictCopy[];
   origin?: Origin;
@@ -111,6 +114,7 @@ export const revisionSchema = z.looseObject({
   deleted: z.boolean(),
   mayReturn: z.boolean().optional(),
   wanted: z.boolean().optional(),
+  content: z.string().optional(),
   files: z.array(fileSchema),
   conflicts: z.array(conflictSchema),
   origin: originSchema.loose().optional(),
@@ -175,12 +179,31 @@ export function isWanted({ deleted, mayReturn, wanted }: Snapshot): boolean {
   return deleted && mayReturn === true && wanted === true;
 }
 
+/** Tells whether two revisions have the same files. For a deletion, it is about those that were there. */
+export function digestOf({ deleted, content, files }: Snapshot): string | undefined {
+  if (deleted) return content;
+  const lines = files.map(({ path, hash }) => `${hash} ${path}`).toSorted();
+  return createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 32);
+}
+
+/** `mayReturn`: whether its source may bring it back. */
+export const deletionOf = (head: Snapshot, mayReturn: boolean): Snapshot => ({
+  ...head,
+  deleted: true,
+  mayReturn,
+  wanted: false,
+  content: digestOf(head),
+  files: [],
+  conflicts: [],
+});
+
 export function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
   return (
     (a.minFormat ?? 1) === (b.minFormat ?? 1) &&
     a.deleted === b.deleted &&
     isHeld(a) === isHeld(b) &&
     isWanted(a) === isWanted(b) &&
+    (!a.deleted || a.content === b.content) &&
     a.origin?.goneUpstream === b.origin?.goneUpstream &&
     isDeepStrictEqual(unknownFields("revision", a), unknownFields("revision", b)) &&
     isDeepStrictEqual(unknownFields("origin", a.origin), unknownFields("origin", b.origin)) &&
