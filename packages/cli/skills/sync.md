@@ -77,6 +77,7 @@ sowuu clear agent-session/codex/laptop    # only that of one device
 sowuu sub rm <id> --clear                 # the subscription and all that it brought in
 sowuu ls --deleted                        # single items that were deleted, and stay away
 sowuu undelete <address>                  # brings back one of them, or all below an address
+sowuu ls --deleted agent-session --limit 5000 | sowuu undelete -   # everything on that list
 sowuu storage                             # how much space is used, here and on the server
 ```
 

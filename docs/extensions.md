@@ -591,8 +591,9 @@ sowuu act sowuu://personal/bookmark/k3f9x2 finish
 **Names.** The app shows `plural` in the sidebar and `title` for a single resource.
 
 **Filters.** If there can be hundreds of resources, name the fields by which people narrow them down, for example
-`filters: ["directory", "model"]`. The app offers the values that occur above the list. `sowuu ls` and
-`sowuu search` take any field with `--where`.
+`filters: ["date", "directory", "model"]`. Above the list, the app offers a period for `date`, and the values that
+occur for all others. `sowuu ls` and `sowuu search` take a period with `--since` and `--until`, and any field with
+`--where`.
 
 **Input.** A field has one of the types `string`, `text`, `number`, `boolean`, `enum`, and `list`.
 A type without `create` is useful too: it gives the resources of a source a name for people and actions.

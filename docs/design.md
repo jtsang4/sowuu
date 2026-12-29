@@ -154,9 +154,11 @@ Update all devices first.
 
 Sources bring in thousands of resources, so nothing may assume that somebody goes through them one by one.
 
-- Lists and searches take the same conditions: a type or path, words, and values of fields. Whatever can be listed can
-  also be counted, and selected as a whole, including what is not on the screen yet.
-- A type names the fields by which it can be narrowed down (`filters`). Sowuu offers only values that occur.
+- Lists and searches take the same conditions: a type or path, words, a period, and values of fields. Whatever can be
+  listed can also be counted, and selected as a whole, including what is not on the screen yet.
+- A period consists of whole days on the clock of the device. It looks at the same time that lists show and sort by, so
+  a conversation belongs to the day on which it began.
+- A type names what it can be narrowed down by (`filters`). Sowuu offers only values that occur.
 - Deleting and restoring take many addresses. Sowuu does it in small steps, so that it answers other requests
   meanwhile.
 

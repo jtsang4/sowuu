@@ -91,25 +91,43 @@ export interface Need extends Trouble {
   device: string | null;
 }
 
-/** What a list or a search looks for. `day` is a local date, such as `2027-01-31`. */
+/** What a list or a search looks for. */
 export interface Matching {
   prefix?: string;
   query?: string;
-  day?: string;
+  /** The first and the last day of a period, as local dates such as `2027-01-31`. One is enough. */
+  from?: string;
+  to?: string;
   /** Values of fields in the frontmatter. */
   where?: Record<string, string>;
 }
+export interface Filters {
+  hasPeriod: boolean;
+  fields: { field: string; values: { value: string; count: number }[] }[];
+}
+/** What a type names for a period. All other names are fields. */
+const PERIOD = "date";
+
 export interface DeletedRequest {
   prefix?: string;
   /** Words in the title. */
   query?: string;
 }
 
-function filterOf({ day, ...rest }: Matching): Filter {
-  if (!day) return rest;
-  const [from, to] = [new Date(`${day}T00:00`), new Date(`${day}T00:00`)];
-  to.setDate(to.getDate() + 1);
-  return { ...rest, between: [from.getTime(), to.getTime()] };
+function filterOf({ from, to, ...rest }: Matching): Filter {
+  if (!from && !to) return rest;
+  const end = to ? startOf(to) : null;
+  end?.setDate(end.getDate() + 1);
+  return { ...rest, between: [from ? startOf(from).getTime() : 0, end?.getTime() ?? Infinity] };
+}
+
+function startOf(day: string): Date {
+  const date = new Date(`${day}T00:00`);
+  // `Date` makes 2027-03-02 of 2027-02-30.
+  if (!/^\d{4}-\d\d-\d\d$/.test(day) || date.getDate() !== Number(day.slice(-2))) {
+    throw new Error(`Write a date like 2027-01-31, not "${day}"`);
+  }
+  return date;
 }
 
 /** What sources brought in, by prefix or by subscription. */
@@ -397,10 +415,10 @@ export class Core {
   }
 
   /**
-   * The values by which a list can be narrowed down, for the fields that its type names. A field where
-   * all have the same value is not there.
+   * How a list can be narrowed down, as its type says: by a period, and by the values of fields. A field
+   * where all have the same value is not there.
    */
-  filters(request: Matching): { field: string; values: { value: string; count: number }[] }[] {
+  filters(request: Matching): Filters {
     const { where = {}, ...filter } = filterOf(request);
     const prefix = filter.prefix ?? "";
     const types = this.actions
@@ -408,14 +426,17 @@ export class Core {
       .filter(({ id }) =>
         [prefix, prefix.split("/").slice(1).join("/")].some((p) => p !== "" && isWithin(p, id)),
       );
-    return types.flatMap(({ filters = [] }) =>
-      filters.flatMap((field) => {
+    const names = types.flatMap(({ filters = [] }) => filters);
+    return {
+      hasPeriod: names.includes(PERIOD),
+      fields: names.flatMap((field) => {
+        if (field === PERIOD) return [];
         // The other choices narrow down what this field offers, and its own does not.
         const { [field]: chosen, ...others } = where;
         const values = this.store.valuesOf(field, { ...filter, where: others });
         return values.length > 1 || chosen !== undefined ? [{ field, values }] : [];
       }),
-    );
+    };
   }
 
   groups() {

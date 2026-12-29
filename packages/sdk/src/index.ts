@@ -170,7 +170,10 @@ export interface TypeDefinition {
   /** Name for many of them, for example "Tasks". */
   plural?: string;
   description?: string;
-  /** Fields by which users narrow down a long list, for example `["directory"]`. */
+  /**
+   * Fields by which users narrow down a long list, for example `["date", "directory"]`. `date`
+   * offers a period, and all others the values that occur.
+   */
   filters?: string[];
   /** Omit when users cannot create this type directly. */
   create?: {

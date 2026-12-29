@@ -6,7 +6,7 @@ import { install, publish } from "./mail.ts";
 
 const TYPES = `
 import { defineTypes } from "@sowuu/sdk";
-export default defineTypes((ctx) => ctx.type({ id: "talk", title: "Talk", filters: ["place", "tool"] }));`;
+export default defineTypes((ctx) => ctx.type({ id: "talk", title: "Talk", filters: ["date", "place", "tool"] }));`;
 
 test("many resources are found, narrowed down, deleted and brought back together", async () => {
   const dir = tempDir();
@@ -18,7 +18,9 @@ test("many resources are found, narrowed down, deleted and brought back together
     collector: `import { defineCollector } from "@sowuu/sdk"; export default defineCollector(() => {});`,
   });
   await install(core, source);
-  await eventually(() => expect(core.filters({ prefix: "talk" })).toEqual([]));
+  await eventually(() =>
+    expect(core.filters({ prefix: "talk" })).toEqual({ hasPeriod: true, fields: [] }),
+  );
   for (let n = 0; n < 60; n++) {
     const place = n % 3 === 0 ? "/work/a'b" : "/work/shop";
     const text = `---\ntitle: Talk ${n}\nplace: ${JSON.stringify(place)}\ntool: x\n---\nabout ${n % 2 ? "deployment" : "testing"}\n`;
@@ -31,10 +33,11 @@ test("many resources are found, narrowed down, deleted and brought back together
     { value: "/work/shop", count: 40 },
     { value: "/work/a'b", count: 20 },
   ];
-  expect(core.filters({ prefix: "personal/talk" })).toEqual([{ field: "place", values: places }]);
+  const offered = { hasPeriod: true, fields: [{ field: "place", values: places }] };
+  expect(core.filters({ prefix: "personal/talk" })).toEqual(offered);
   const where = { place: "/work/a'b" };
-  expect(core.filters({ prefix: "talk", where })).toEqual([{ field: "place", values: places }]);
-  expect(core.filters({ prefix: "" })).toEqual([]);
+  expect(core.filters({ prefix: "talk", where })).toEqual(offered);
+  expect(core.filters({ prefix: "" })).toEqual({ hasPeriod: false, fields: [] });
 
   const wanted = { prefix: "talk", query: "deployment", where };
   expect(core.search({ ...wanted, limit: 3 })).toHaveLength(3);
@@ -56,6 +59,34 @@ test("many resources are found, narrowed down, deleted and brought back together
   await expect(core.removeAll({ uris: ["personal/system/x/y"] })).rejects.toThrow(
     "cannot be changed",
   );
+});
+
+test("a period has whole days, and is open where a date is missing", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const times = { a: "2026-03-01T00:00", b: "2026-03-02T23:59", c: "2026-03-03T00:00" };
+  for (const [id, time] of Object.entries(times)) {
+    const date = new Date(time).toISOString();
+    const place = id === "a" ? "x" : "y";
+    const text = `---\ndate: ${date}\nplace: ${place}\n---\n# ${id}\n\nwords\n`;
+    core.store.put(`personal/talk/${id}`, { "index.md": text });
+  }
+  const found = (period: { from?: string; to?: string }) => {
+    const filter = { prefix: "talk", ...period };
+    const titles = core.list(filter).map((r) => r.title);
+    expect(core.search({ ...filter, query: "words" }).map((r) => r.title)).toEqual(titles);
+    expect(core.countOf(filter)).toBe(titles.length);
+    expect(core.addresses(filter)).toHaveLength(titles.length);
+    return titles.join("");
+  };
+  expect(found({})).toBe("cba");
+  expect(found({ from: "2026-03-01", to: "2026-03-02" })).toBe("ba");
+  expect(found({ from: "2026-03-02", to: "2026-03-02" })).toBe("b");
+  expect(found({ from: "2026-03-02" })).toBe("cb");
+  expect(found({ to: "2026-03-01" })).toBe("a");
+  expect(core.list({ to: "2026-03-02", where: { place: "y" } }).map((r) => r.title)).toEqual(["b"]);
+  for (const from of ["2026-02-30", "yesterday", "2026-3-1"])
+    expect(() => core.list({ from })).toThrow("Write a date like");
 });
 
 test("search finds the text of all Markdown files, also of those from before that was possible", () => {

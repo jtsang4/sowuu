@@ -178,6 +178,34 @@ test("collected content is cleared on all devices, and a deleted item stays away
   expect(await laptop.cli("storage")).toMatch(/files in[^]*on http:.*deletes in a day/);
 });
 
+test("many resources are narrowed down, deleted and brought back through a pipe", async () => {
+  for (let n = 0; n < 12; n++) {
+    const place = n % 3 === 0 ? "shop" : "home";
+    laptop.write(
+      `personal/memo/m${n}/index.md`,
+      `---\nplace: ${place}\n---\n# Memo ${n}\n\nzebra\n`,
+    );
+  }
+  await laptop.cli("scan");
+  const some = ["memo", "--where", "place=home"];
+  expect(await laptop.json<object[]>("ls", ...some)).toHaveLength(8);
+  const found = await laptop.cli("search", "zebra", "--in", ...some, "--limit", "3");
+  expect(found.match(/^sowuu:/gm)).toHaveLength(3);
+
+  expect(await laptop.json<object[]>("ls", ...some, "--until", "2020-01-01")).toEqual([]);
+  expect(await laptop.json<object[]>("ls", ...some, "--since", "2020-01-01")).toHaveLength(8);
+  await expect(laptop.cli("ls", "memo", "--since", "soon")).rejects.toThrow("Write a date like");
+
+  const list = await laptop.cli("ls", ...some);
+  expect(await laptop.type(list, "rm", "-")).toContain("Deleted 8 resources");
+  expect(await laptop.json<object[]>("ls", "memo")).toHaveLength(4);
+  const deleted = await laptop.cli("ls", "--deleted", "memo", "--limit", "2");
+  expect(await laptop.type(deleted, "undelete", "-")).toBe("2 resources restored.");
+  expect(await laptop.cli("undelete", "personal/memo")).toBe("6 resources restored.");
+  expect(await laptop.json<object[]>("ls", ...some)).toHaveLength(8);
+  expect(await laptop.type("nothing here\n", "rm", "-")).toBe("Nothing to delete");
+});
+
 test("an agent without file access works through MCP", async () => {
   const child = spawn(process.execPath, [CLI, "mcp"], {
     env: devbox.env,

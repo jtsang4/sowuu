@@ -20,7 +20,9 @@
   let limit = $derived((void view.prefix, PAGE));
   const words = $derived(query.trim());
   const listed = live("list", () =>
-    words ? null : { prefix: view.prefix, limit, ...(view.day && { day: view.day }) },
+    words
+      ? null
+      : { prefix: view.prefix, limit, ...(view.day && { from: view.day, to: view.day }) },
   );
   const found = live("search", () =>
     words ? { query: words, prefix: view.prefix, limit: 100 } : null,

@@ -160,6 +160,26 @@ const ago = (time: number) => {
     : `${Math.round(minutes / 1440)} days ago`;
 };
 
+/** For `--where`, which can be there several times. */
+const condition = (text: string, others: Record<string, string> = {}) => ({
+  ...others,
+  ...pairs([text]),
+});
+
+/** Addresses from the command line. `-` takes them from the input, for example from `sowuu search`. */
+async function addressesFrom(args: string[]): Promise<string[]> {
+  if (!args.includes("-")) return args;
+  let input = "";
+  for await (const chunk of process.stdin.setEncoding("utf8")) input += String(chunk);
+  const piped = input.split("\n").flatMap((line) => /^sowuu:\/\/\S+/.exec(line) ?? []);
+  return [...args.filter((arg) => arg !== "-"), ...piped];
+}
+
+/** Says when a list is not complete. */
+function sayRest(shown: number, all: number): void {
+  if (shown < all) console.error(`${shown} of ${all}. Show more with --limit.`);
+}
+
 const amount = (n: number) => `${n} ${n === 1 ? "resource" : "resources"}`;
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
 
@@ -177,13 +197,14 @@ async function mayClear(found: Collected, yes?: boolean): Promise<boolean> {
   console.error(describeCollected(found));
   if (yes) return true;
   if (!process.stdin.isTTY) throw new Error("Nothing was deleted. Pass --yes to go on.");
-  return confirm("Delete them on all devices?");
+  return confirm(found.onlyHere ? "Delete them on this device?" : "Delete them on all devices?");
 }
 
-function describeCollected({ count, bytes, gone, collectedBy }: Collected): string {
+function describeCollected({ count, bytes, gone, collectedBy, onlyHere }: Collected): string {
   return [
     `${amount(count)} from sources, ${megabytes(bytes)}.`,
-    "A source that is collected again brings back what it still has, and nothing else does.",
+    ...(onlyHere ? ["This device sends no changes, so the others keep them."] : []),
+    "A source that is collected again brings back what it still has. What was deleted there is lost.",
     ...(gone > 0 ? [`${gone} of them no longer exist at their source.`] : []),
     ...collectedBy.map(
       ({ title, devices }) =>
@@ -256,28 +277,36 @@ program
 
 interface ListFlags {
   limit: string;
+  where?: Record<string, string>;
+  since?: string;
+  until?: string;
   deleted?: boolean;
 }
+type SearchFlags = Omit<ListFlags, "deleted"> & { in?: string };
 const bare = (prefix = "") => prefix.replace(/^sowuu:\/\//, "").replace(/\/$/, "");
 
 program
   .command("ls [prefix]")
   .description("List resources, newest first. Without a prefix, list the types")
   .option("-n, --limit <count>", "", "50")
+  .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
+  .option("--since <date>", "only from this day on, such as 2027-01-31")
+  .option("--until <date>", "only until this day")
   .option("--deleted", "what was deleted instead, and does not come back by itself")
   .action(
     withClient(async (client, prefix: string | undefined, flags: ListFlags) => {
-      const { limit, deleted } = flags;
+      const { limit, deleted, where, since: from, until: to } = flags;
       if (deleted) {
         const found = await client.deleted({ prefix: bare(prefix), limit: Number(limit) });
         print(found, () =>
           found.items.map((r) => `${r.uri}  ${r.title}  ${ago(r.time)}`).join("\n"),
         );
         if (found.items.length === 0) console.error("Nothing found.");
-        else console.error("Bring one back with `sowuu undelete <address>`.");
+        else console.error("Bring them back with `sowuu undelete <address>`.");
+        sayRest(found.items.length, found.count);
         if (found.waiting > 0) {
           console.error(
-            `${amount(found.waiting)} more can return from their source by themselves.`,
+            `${found.waiting} more were cleared, or became part of others. A source can bring them back.`,
           );
         }
         return;
@@ -289,14 +318,13 @@ program
         );
         return;
       }
-      const list = await client.list({
-        prefix: bare(prefix),
-        limit: Number(limit),
-      });
+      const filter = { prefix: bare(prefix), where, from, to };
+      const list = await client.list({ ...filter, limit: Number(limit) });
       print(list, () =>
         list.map((r) => `${r.uri}  ${r.title}${r.gone ? "  (gone at its source)" : ""}`).join("\n"),
       );
       if (list.length === 0) console.error("Nothing found.");
+      else if (list.length === Number(limit)) sayRest(list.length, await client.countOf(filter));
     }),
   );
 
@@ -304,20 +332,22 @@ program
   .command("search <words...>")
   .description("Find resources that contain every word")
   .option("--in <prefix>", "only this type or address")
+  .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
+  .option("--since <date>", "only from this day on, such as 2027-01-31")
+  .option("--until <date>", "only until this day")
   .option("-n, --limit <count>", "", "20")
   .action(
-    withClient(async (client, words: string[], flags: { in?: string; limit: string }) => {
-      const found = await client.search({
-        query: words.join(" "),
-        prefix: flags.in,
-        limit: Number(flags.limit),
-      });
+    withClient(async (client, words: string[], flags: SearchFlags) => {
+      const { in: prefix, where, since: from, until: to } = flags;
+      const limit = Number(flags.limit);
+      const filter = { query: words.join(" "), prefix, where, from, to };
+      const found = await client.search({ ...filter, limit });
       print(found, () => found.map((r) => `${r.uri}  ${r.title}\n    ${r.snippet}`).join("\n"));
       if (found.length === 0) {
         console.error(
           "Nothing found. A file from the last seconds may be missing until `sowuu scan`.",
         );
-      }
+      } else if (found.length === limit) sayRest(limit, await client.countOf(filter));
     }),
   );
 
@@ -407,10 +437,29 @@ program
   .action(withClient(async (client, flags: { confirmDeletions?: boolean }) => client.scan(flags)));
 
 program
-  .command("rm <address>")
-  .description("Delete a resource on all devices. A source does not bring it back")
+  .command("rm <address...>")
+  .description("Delete resources on all devices. A source does not bring them back")
+  .addHelpText(
+    "after",
+    `
+With - instead of an address, it reads the output of other commands:
+
+  sowuu search draft --in agent-session --limit 1000 | sowuu rm -`,
+  )
   .action(
-    withClient(async (client, uri: string) => {
+    withClient(async (client, args: string[]) => {
+      const [uri, ...more] = await addressesFrom(args);
+      if (!uri) return print({ count: 0 }, () => "Nothing to delete");
+      if (more.length > 0) {
+        const uris = [...new Set([uri, ...more])];
+        const { count } = await client.removeAll({ uris, actor: actor() });
+        print(
+          { count },
+          () => `Deleted ${amount(count)}. See \`sowuu ls --deleted\` to bring them back`,
+        );
+        if (count < uris.length) console.error(`Not found: ${amount(uris.length - count)}`);
+        return;
+      }
       const { revision } = await client.remove({ uri, actor: actor() });
       if (revision === null) {
         throw new Error(
@@ -444,23 +493,25 @@ the original at the source. If the source is collected again, it brings back wha
   );
 
 program
-  .command("undelete [address]")
-  .description("Bring back a deleted resource, or all that were deleted below an address")
+  .command("undelete [address...]")
+  .description("Bring back deleted resources, or all that were deleted below an address")
   .addHelpText(
     "after",
-    "\nWithout an address, put back files that went missing while deletions were paused. `sowuu ls --deleted` lists what can come back.",
+    "\nWithout an address, put back files that went missing while deletions were paused. `sowuu ls --deleted` lists what can come back, and with `sowuu undelete -`, you can pipe a part of that list back in.",
   )
   .action(
-    withClient(async (client, uri: string | undefined) => {
-      if (!uri) return client.restoreMissing();
-      const result = await client.undelete({ uris: [uri], actor: actor() });
+    withClient(async (client, args: string[]) => {
+      if (args.length === 0) return client.restoreMissing();
+      const uris = await addressesFrom(args);
+      const result = await client.undelete({ uris, actor: actor() });
       const { restored, waiting, lost } = result;
-      if (restored + waiting + lost === 0) throw new Error(`Nothing was deleted at ${uri}`);
+      if (restored + waiting + lost === 0)
+        throw new Error(`Nothing was deleted at ${args.join(", ")}`);
       print(result, () =>
         [
           restored > 0 && `${amount(restored)} restored.`,
           waiting > 0 &&
-            `${amount(waiting)} can return with the next check of their source, if it still has them.`,
+            `${amount(waiting)} can return from their source or from another device, if it still has them.`,
           lost > 0 && `The content of ${amount(lost)} is not on this device any more.`,
         ]
           .filter(Boolean)

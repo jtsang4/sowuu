@@ -69,15 +69,18 @@ export async function runMcp(client: Client): Promise<void> {
       inputSchema: z.object({
         query: z.string(),
         within: z.string().optional().describe("Type or address prefix, such as `todo`"),
+        since: z.string().optional().describe("First day, such as `2027-01-31`"),
+        until: z.string().optional().describe("Last day"),
         limit: z.number().int().min(1).max(100).default(20),
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ query, within, limit }) => {
+    async ({ query, within, since, until, limit }) => {
       const prefix = within?.replace(/^sowuu:\/\//, "").replace(/\/$/, "");
+      const filter = { prefix, from: since, to: until, limit };
       const results = query.trim()
-        ? await client.search({ query, prefix, limit })
-        : (await client.list({ prefix, limit })).map((r) => ({ ...r, snippet: "" }));
+        ? await client.search({ query, ...filter })
+        : (await client.list(filter)).map((r) => ({ ...r, snippet: "" }));
       if (results.length === 0) return text("Nothing found.");
       return text(results.map((r) => `${r.uri}  ${r.title}\n  ${r.snippet}`.trimEnd()).join("\n"));
     },
