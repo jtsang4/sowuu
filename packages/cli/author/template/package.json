@@ -16,6 +16,7 @@
     "api": 1,
     "collector": "collector.ts",
     "types": "types.ts",
+    "skill": "skill",
     "owns": [
       "{{id}}"
     ],

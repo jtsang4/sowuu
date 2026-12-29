@@ -52,6 +52,11 @@ async function create(name: string): Promise<string> {
   link(extension, ".", "typescript", "@types/node");
   return extension;
 }
+/** As the guide says for an extension that needs none. */
+function dropSkill(extension: string): void {
+  fs.rmSync(join(extension, "skill"), { recursive: true });
+  edit(join(extension, "package.json"), (text) => text.replace(/\s*"skill": "skill",/, ""));
+}
 const edit = (file: string, change: (text: string) => string) =>
   fs.writeFileSync(file, change(fs.readFileSync(file, "utf8")));
 
@@ -64,8 +69,15 @@ test("a new extension works at once and leaves the user's own context alone", as
   const extension = await create("star-list");
   const check = await dev(extension, "check");
   expect(check.out).toContain("The types are correct");
-  expect(check.out).toContain("star-list works");
-  expect(check.code).toBe(0);
+  expect(check.out).toContain("The skill fits its scripts");
+  expect(check.out).toContain("untried  sowuu dev run skill/scripts/recent.ts");
+  expect(check.code).toBe(2);
+  const script = await dev(extension, "run", "skill/scripts/recent.ts", "--limit", "3");
+  expect(script).toMatchObject({ code: 0, out: expect.stringMatching(/^Hello\n +sowuu:/) });
+  const again = await dev(extension, "check");
+  expect(again.out).toContain("Script skill/scripts/recent.ts ran");
+  expect(again.out).toContain("star-list works");
+  expect(again.code).toBe(0);
 
   const { out } = await dev(extension, "--json", "ls", "star-list");
   const [{ uri }] = JSON.parse(out) as [{ uri: string }];
@@ -82,6 +94,7 @@ test("a new extension works at once and leaves the user's own context alone", as
 
 test("changes apply by themselves, and mistakes are reported where they are", async () => {
   const extension = await create("mistakes");
+  dropSkill(extension);
   const index = join(extension, "collector.ts");
   await dev(extension, "check");
 
@@ -143,6 +156,60 @@ test("changes apply by themselves, and mistakes are reported where they are", as
   expect((await dev(extension, "check")).out).toContain("mistakes has errors");
 });
 
+test("instructions that do not fit the scripts are reported", async () => {
+  const extension = await create("skilled");
+  const file = join(extension, "skill/scripts/recent.ts");
+  const text = join(extension, "skill/SKILL.md");
+  fs.appendFileSync(
+    text,
+    [
+      "Run `sowuu run <directory of this skill>/scripts/gone.ts` first.",
+      "See [more](references/none.md) and [the site](https://example.com).",
+      "",
+      "    sowuu run <directory of this skill>/scripts/recent.ts --limit 1 \\",
+      "      --most 5",
+      "",
+    ].join("\n"),
+  );
+  const { out, code } = await dev(extension, "check");
+  expect(code).toBe(1);
+  expect(out.match(/^error .*$/gm)).toEqual([
+    "error    SKILL.md links to references/none.md, which does not exist",
+    "error    SKILL.md mentions the script scripts/gone.ts, which does not exist",
+    "error    SKILL.md uses --most, which scripts/recent.ts does not have",
+  ]);
+
+  edit(file, (source) => source.replace(/description: .*,/, ""));
+  expect((await dev(extension, "check")).out).toContain("`description`: Invalid input");
+  edit(file, () => "const = 1; // @sowuu/sdk/script\n");
+  expect((await dev(extension, "check")).out).toMatch(
+    /recent\.ts: .*does not compile.*recent\.ts:1/,
+  );
+
+  // What nobody expected has the line in the source. What was meant has only its message.
+  edit(
+    file,
+    () => `import { defineScript } from "@sowuu/sdk/script";
+export default defineScript({
+  description: "Fails",
+  input: { how: { type: "enum", options: ["throw", "crash", "code"], required: true } },
+  run({ input }) {
+    if (input.how === "throw") throw new Error("Out of order");
+    if (input.how === "code") process.exitCode = 3;
+    else (undefined as unknown as { length: number }).length.toFixed();
+  },
+});
+`,
+  );
+  const run = (how: string) => dev(extension, "run", "skill/scripts/recent.ts", "--how", how);
+  expect(await run("throw")).toMatchObject({ code: 1, log: "Out of order" });
+  expect(await run("code")).toMatchObject({ code: 3, log: "" });
+  const crash = await run("crash");
+  expect(crash.code).toBe(1);
+  expect(crash.log).toContain("recent.ts:8:");
+  expect((await run("fly")).log).toContain('"how" must be one of throw, crash, code');
+});
+
 test("credentials survive a reset, and the content does not", async () => {
   const extension = await create("reset-me");
   await dev(extension, "check");
@@ -178,6 +245,7 @@ test("credentials survive a reset, and the content does not", async () => {
 
 test("settings can be tried from the command line, and have to be when they are required", async () => {
   const extension = await create("with-settings");
+  dropSkill(extension);
   edit(join(extension, "package.json"), (text) => {
     const json = JSON.parse(text) as { sowuu: object };
     const settings = {
@@ -274,6 +342,7 @@ test("the skill leads to topics that exist, and those only to commands that exis
   }
   const usage = async (...words: string[]) => (await run(dir, [...words, "--help"])).out;
   const groups = ["ext", "sub", "daemon", "service"];
+  expect([...commands]).toContain("skills todo");
   const unknown = await Promise.all(
     [...commands].map(async (command) => {
       const [name = "", second = ""] = command.split(" ");

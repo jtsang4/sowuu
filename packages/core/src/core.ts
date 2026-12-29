@@ -20,6 +20,7 @@ import {
 } from "./names.ts";
 import { Actions } from "./extensions/actions.ts";
 import type { Change } from "./extensions/actions.ts";
+import { filesOfSkill, pathBelow, SKILL_FILE, SkillFiles } from "./extensions/skills.ts";
 import { Processors } from "./extensions/processors.ts";
 import { checkExtension } from "./extensions/check.ts";
 import { EACH, ExtensionManager, NOBODY } from "./extensions/manager.ts";
@@ -196,6 +197,19 @@ function contentPath(uri: string): string {
   return path;
 }
 
+const SCRIPT_METHODS = ["secret", "setting", "list", "read", "search"] as const;
+export type ScriptMethod = (typeof SCRIPT_METHODS)[number];
+
+/** Null for anything that is not a text, such as a picture. */
+function textOf(content: Uint8Array | null): string | null {
+  if (!content || content.includes(0)) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(content);
+  } catch {
+    return null;
+  }
+}
+
 /** One device's complete Sowuu, without any user interface. */
 export class Core {
   readonly home: string;
@@ -205,6 +219,7 @@ export class Core {
   readonly subscriptions: Subscriptions;
   readonly actions: Actions;
   readonly processors: Processors;
+  readonly #skills: SkillFiles;
   readonly #reports: DeviceReports;
   readonly events = new EventEmitter<CoreEvents>();
   readonly #lock: DatabaseSync;
@@ -229,12 +244,15 @@ export class Core {
       device: config.device,
       policy: config.policy,
       isReserved: (path) => this.#isReserved(path),
+      skillFor: (path) => this.#skills.for(path),
     });
+    this.#skills = new SkillFiles(this.store);
     this.extensions = new ExtensionManager({
       store: this.store,
       dir: join(home, "extensions"),
       host: (extension) => this.#hostFor(extension),
       onChange: () => {
+        this.#skills.update(this.extensions.skills());
         this.subscriptions.reconcile();
         this.processors.kick();
         this.events.emit("status");
@@ -254,7 +272,7 @@ export class Core {
       () => [...this.#spaces.values()].some((runner) => runner.space.sends),
     );
     this.events.on("status", () => this.#reports.touch());
-    this.#watcher = new Watcher(this.store);
+    this.#watcher = new Watcher(this.store, () => this.#skills.restore());
     this.store.events.on("change", (paths) => {
       this.events.emit("change", paths.map(uriOf));
       this.subscriptions.offerAgain();
@@ -511,6 +529,12 @@ export class Core {
   }
 
   /** Text of one file in one revision. */
+  /** Text of one file of a resource. Null when there is no such file, or when it is not a text. */
+  readFile({ uri, file }: { uri: string; file: string }): string | null {
+    const entry = this.store.head(pathOf(uri))?.files.find((f) => f.path === file);
+    return entry ? textOf(this.store.blobs.read(entry)) : null;
+  }
+
   readRevision({ uri, revision, file = INDEX }: { uri: string; revision: string; file?: string }) {
     const found = this.store.revision(revision);
     if (found?.path !== pathOf(uri)) throw new Error("No such revision");
@@ -540,7 +564,8 @@ export class Core {
     actor,
   }: {
     uri: string;
-    files: Record<string, FileContent>;
+    /** A text, or anything else in Base64, since it can come from another process. */
+    files: Record<string, FileContent | { base64: string }>;
     base?: string;
     actor?: string;
   }) {
@@ -556,7 +581,14 @@ export class Core {
         const started = base ? this.store.revision(base) : null;
         // Whoever continues a text that was deleted meanwhile keeps its attachments too.
         const current = head?.deleted && started?.path === path ? started : head;
-        const written = { ...files };
+        const written = Object.fromEntries(
+          Object.entries(files).map(([name, content]) => [
+            name,
+            typeof content === "object" && "base64" in content
+              ? Buffer.from(content.base64, "base64")
+              : content,
+          ]),
+        );
         const mine = files[INDEX];
         if (base && typeof mine === "string" && head && !head.deleted && head.id !== base) {
           const versions = [base, head.id].map((id) => this.readRevision({ uri, revision: id }));
@@ -812,6 +844,69 @@ export class Core {
   reloadExtension({ id }: { id: string }) {
     return this.extensions.reload(id);
   }
+
+  // Skills and their scripts
+
+  /** Instructions for agents from the extensions, with the file in the context directory. */
+  async skills() {
+    await this.extensions.started();
+    const titles = new Map(this.extensions.list().map(({ id, title }) => [id, title]));
+    return [...this.extensions.skills()].flatMap(([id, skill]) => {
+      if (!skill) return [];
+      const files = filesOfSkill(skill.dir);
+      const { description } = skill;
+      return [{ id, title: titles.get(id) ?? id, description, dir: this.#skills.dirOf(id), files }];
+    });
+  }
+
+  /** Text of one file of a skill. Null when there is none. */
+  readSkill({ id, file = SKILL_FILE }: { id: string; file?: string }): string | null {
+    const skill = this.extensions.skills().get(id);
+    if (!skill || !filesOfSkill(skill.dir).includes(file)) return null;
+    return textOf(fs.readFileSync(join(skill.dir, file)));
+  }
+
+  /**
+   * Prepares a script of a skill for one run. The place of the file says which extension it belongs to:
+   * the copy in the context directory, or the directory in which its author works on it.
+   */
+  async openScript({ file }: { file: string }) {
+    await this.extensions.started();
+    for (const [id, skill] of this.extensions.skills()) {
+      const inCopy = pathBelow(this.#skills.dirOf(id), file);
+      const extension = this.extensions.get(id);
+      if (inCopy && (!skill || !extension)) {
+        throw new Error(`The extension "${id}" is not ready: ${this.extensions.explain(id)}`);
+      }
+      const path = inCopy ?? (skill && pathBelow(skill.dir, file));
+      if (!path || !skill || !extension) continue;
+      if (!filesOfSkill(skill.dir).includes(path)) {
+        throw new Error(`${path} is not a part of the skill of "${id}"`);
+      }
+      // What somebody reads there and what runs must be the same.
+      const edited = inCopy ? this.#skills.write(id, skill) : [];
+      if (edited.length > 0) {
+        throw new Error(
+          `Somebody had changed ${edited.join(", ")} in ${this.#skills.dirOf(id)}. The original is back, and the ` +
+            "edit is in saved-edits. Nothing was run. Read the file again before you run it",
+        );
+      }
+      return { id, bundle: await extension.script(skill, path), device: extension.device };
+    }
+    throw new Error(
+      `${file} does not belong to the skill of an extension. Scripts are in ${this.#skills.dirOf("<extension>")}`,
+    );
+  }
+
+  /** What a script asks for. It gets the same answers as the collector of its extension. */
+  answerScript({ id, method, params }: { id: string; method: ScriptMethod; params: unknown }) {
+    if (!SCRIPT_METHODS.includes(method)) throw new Error(`Unknown method: ${String(method)}`);
+    const extension = this.extensions.get(id);
+    if (!extension)
+      throw new Error(`The extension "${id}" is not ready: ${this.extensions.explain(id)}`);
+    return (extension.host[method] as (params: unknown) => unknown)(params);
+  }
+
   /** Tries everything the extension offers. Only for a trial space, because it writes resources. */
   checkExtension({ id }: { id: string }) {
     const { store, extensions: manager, subscriptions, processors } = this;

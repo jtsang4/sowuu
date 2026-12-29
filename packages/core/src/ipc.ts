@@ -43,6 +43,7 @@ const METHODS = [
   "overview",
   "search",
   "read",
+  "readFile",
   "history",
   "readRevision",
   "readConflict",
@@ -81,6 +82,10 @@ const METHODS = [
   "removeExtension",
   "reloadExtension",
   "checkExtension",
+  "skills",
+  "readSkill",
+  "openScript",
+  "answerScript",
   "processOn",
   "extensionUi",
   "configureExtension",
@@ -171,8 +176,9 @@ export class NotRunningError extends Error {
   }
 }
 
-export function isRemoteMethod(name: string): boolean {
-  return isMethod(name);
+/** Pages of extensions run in the window of the app, and credentials are not for them. */
+export function isForApp(name: string): boolean {
+  return isMethod(name) && name !== "answerScript";
 }
 
 export function call(home: string, method: string, params?: unknown): Promise<unknown> {

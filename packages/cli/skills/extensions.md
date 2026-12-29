@@ -29,6 +29,8 @@ find out:
 - **What it adds.** Content from elsewhere is a source. Things that people create and change are a type
   with actions. An action that needs the device, such as sending an answer, goes into the collector. Results computed from other resources, or at regular times, are a processor. Add a page only if the lists and
   the reader of Sowuu are not enough.
+- **What an agent has to know.** The extension brings a skill for that, in `skill/SKILL.md`: what the content is, how to
+  find the right part, and what to do with it. A step that needs more than a few commands is a script beside it.
 - **What one resource is.** Choose the unit that someone would search for and link to, such as
   a conversation and not each message. Its ID must stay the same forever.
 - **What changes the version.** Use a time of change or a hash from the service. Never use the time of
@@ -58,6 +60,7 @@ sowuu dev read <address>                  # one resource, with the path of its f
 sowuu dev types                           # actions and their inputs
 sowuu dev act <type or address> <action> name=value
 sowuu dev ext set my-extension name=value # its settings. Without values, show them
+sowuu dev run skill/scripts/recent.ts --limit 5   # a script of the skill, by its path
 sowuu dev shot <page or address> page.png --language zh --dark
 sowuu dev reset                           # start with an empty space. Credentials stay
 ```
@@ -65,6 +68,7 @@ sowuu dev reset                           # start with an empty space. Credentia
 `shot` saves a picture and prints the text of the page. It needs the desktop app. The extensions that come
 with Sowuu, for tasks and agent sessions, are in the trial space too.
 
+- `sowuu dev check` also compares `SKILL.md` with the scripts: files and options that it mentions have to exist.
 - `sowuu dev check` ends with 1 after an error and with 2 while something is untried. Run the commands that it
   lists, and read its warnings too. Changed code has to be tried again.
 - Test difficult parsing with `node --test`. Put it into a file that imports `@sowuu/sdk` only with
@@ -75,7 +79,7 @@ with Sowuu, for tasks and agent sessions, are in the trial space too.
 ## Credentials
 
 Never ask for a password or a token in the chat, and never write one into a file. Read it with
-`ctx.secrets.get("token")`, list the name in `permissions.secrets`, and let the user run this in
+`ctx.secrets.get("token")` in the collector and `secrets.get("token")` in a script, never print it, list the name in `permissions.secrets`, and let the user run this in
 a terminal of their own. It asks for the value and does not show it:
 
 ```sh
@@ -83,6 +87,19 @@ sowuu dev ext secret my-extension token
 ```
 
 If an action sends something, the address of the server is a secret too, and not a parameter. The guide says why.
+
+## The skill
+
+An agent sees only `name` and `description` of a skill until it needs it, so the description says when that is. The text
+is for an agent that knows Sowuu but not this extension. Leave out what `sowuu types` and `--help` print anyway.
+
+Choose between an action and a script like this:
+
+- **An action** changes the state of one resource. It works in the app and through MCP too, and can be `exclusive`.
+- **A script** is everything else: ask a service, combine many resources, read and write files, print a report. It is an
+  ordinary program with the SDK, in the present directory of whoever runs it.
+
+Delete the script that `sowuu ext new` wrote if you need none, and its mention in `SKILL.md`.
 
 ## Rules
 
@@ -99,7 +116,8 @@ If an action sends something, the address of the server is a secret too, and not
 2. You read some real resources with `sowuu dev read` and the text is complete and readable.
 3. A second `sowuu dev sub run` stores nothing new.
 4. Without a credential, or with a wrong one, `sowuu dev sub run` prints a helpful message, and the code throws `Unavailable`.
-5. You looked at the pictures of every page from `sowuu dev shot`, also with `--dark`, and in the language of
+5. You followed `SKILL.md` yourself, step by step, and every command in it works.
+6. You looked at the pictures of every page from `sowuu dev shot`, also with `--dark`, and in the language of
    the user. Without the desktop app this is not possible, so tell the user that nobody has seen the pages.
 
 Then tell the user what it collects, and how to use it for real. Do not run this without being asked,

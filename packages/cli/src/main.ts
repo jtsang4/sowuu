@@ -20,14 +20,17 @@ import {
   openApp,
   OUTSIDE,
   prepare,
+  noteScript,
   reset,
   takePicture,
 } from "./dev.ts";
 import type { Trial } from "./dev.ts";
 import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
-import { describeTypes, runMcp } from "./mcp.ts";
+import { describeType, describeTypes, typeOfTarget } from "./describe.ts";
+import { runMcp } from "./mcp.ts";
+import { drain, runScript } from "./script.ts";
 import { serverCommand } from "./server.ts";
-import { describeSkill, readSkills } from "./skills.ts";
+import { describeSkill, readTopics, topicOf } from "./skills.ts";
 import { checkServiceProgram, hasService, installService, uninstallService } from "./service.ts";
 
 const DEV_HELP = `
@@ -47,6 +50,11 @@ const args = process.argv.slice(2);
 const devAt = args.findIndex((arg) => !arg.startsWith("-"));
 const isDev = args[devAt] === "dev";
 if (isDev) args.splice(devAt, 1);
+// Everything behind the file belongs to the script, also `--json` and `--help`.
+const runAt = args.findIndex((arg) => !arg.startsWith("-"));
+const fileAt =
+  args[runAt] === "run" ? args.findIndex((arg, i) => i > runAt && !arg.startsWith("-")) : -1;
+const scriptArgs = fileAt < 0 ? [] : args.splice(fileAt + 1);
 // Keep a token such as -Vabc together with its option before Commander reads global flags.
 if (args[devAt] === "connect") {
   const at = args.indexOf("--token");
@@ -549,12 +557,13 @@ program
 // Actions and extensions
 
 program
-  .command("types")
-  .description("List what can be created and done, with inputs")
+  .command("types [type]")
+  .description("List what can be created and done. With a type, explain all inputs")
   .action(
-    withClient(async (client) => {
+    withClient(async (client, name?: string) => {
       const types = await client.types({ complete: true });
-      print(types, () => describeTypes(types));
+      const type = name === undefined ? undefined : typeOfTarget(types, name);
+      print(type ?? types, () => (type ? describeType(type) : describeTypes(types)));
     }),
   );
 
@@ -563,7 +572,7 @@ program
   .description("Run an action, such as `act sowuu://personal/todo/k3f9x2 claim`")
   .addHelpText(
     "after",
-    "\nInput is given as name=value. `create` takes a type, such as `todo`. `sowuu types` lists all actions and their input.",
+    "\nInput is given as name=value. `create` takes a type, such as `todo`. `sowuu types` lists all actions, and `sowuu types todo` explains those of one type.",
   )
   .action(
     withClient(async (client, target: string, action: string, input: string[]) => {
@@ -577,6 +586,31 @@ program
           .filter(Boolean)
           .join("\n"),
       );
+    }),
+  );
+
+program
+  .command("run <file>")
+  .description("Run a script of a skill, with the options that follow the file")
+  .usage("<file> [options of the script]")
+  .addHelpText(
+    "after",
+    `
+The skills of the extensions are in \`skills\` below the directory of the context, and their scripts with
+them. \`--help\` after the file explains one:
+
+  sowuu run ~/sowuu/skills/todo/scripts/due.ts --help
+  sowuu run ~/sowuu/skills/todo/scripts/due.ts --within 7`,
+  )
+  .action(
+    withClient(async (client, file: string) => {
+      try {
+        const hasRun = await runScript(client, file, scriptArgs, actor());
+        if (trial && hasRun) noteScript(trial, file);
+      } finally {
+        await drain();
+      }
+      await finish(Number(process.exitCode ?? 0));
     }),
   );
 
@@ -664,6 +698,7 @@ async function installPlan(client: Client, plan: InstallPlan, yes?: boolean): Pr
     plan.description,
     plan.installed ? `Installed now: ${plan.installed}` : "",
     `Writes to: ${plan.owns.join(", ") || "nothing"}`,
+    ...(plan.skill === null ? [] : [`Instructs agents: ${plan.skill}`]),
     ...(permissions.length > 0 ? ["Says it uses:", ...permissions] : []),
     "It runs with all of your user's rights, here and on your other devices. Install it only if you trust its author.",
   ];
@@ -1110,15 +1145,20 @@ program
 program
   .command("skills [topic]")
   .description("Print instructions for agents that fit this version. Without a topic, list them")
-  .action((topic: string | undefined) => {
-    const skills = readSkills();
+  .action(async (topic: string | undefined) => {
+    const topics = readTopics();
+    const own = topic && topics.find((t) => t.name === topic);
+    if (own) return print(own, () => describeSkill(own));
+    // Instructions for the setup have to work without one.
+    const client = readConfig(home) ? await connect(home).catch(() => null) : null;
+    const all = [...topics, ...((await client?.skills()) ?? []).map(topicOf)];
     if (!topic) {
       return print(
-        skills.map(({ name, description }) => ({ name, description })),
-        () => skills.map((s) => `${s.name}\n    ${s.description}`).join("\n"),
+        all.map(({ name, description, file }) => ({ name, description, file })),
+        () => all.map((s) => `${s.name}\n    ${s.description}`).join("\n"),
       );
     }
-    const skill = skills.find((s) => s.name === topic);
+    const skill = all.find((s) => s.name === topic);
     if (!skill) throw new Error(`No topic "${topic}". See \`sowuu skills\`.`);
     print(skill, () => describeSkill(skill));
   });

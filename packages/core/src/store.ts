@@ -37,6 +37,7 @@ import {
   NameSet,
   pathOf,
   randomId,
+  SKILLS,
   spell,
   spellingOf,
   typeOf,
@@ -69,6 +70,16 @@ export interface StoreOptions {
   policy?: DiskPolicy;
   /** Whether new directories at this path are reserved for an extension. */
   isReserved?: (path: string) => boolean;
+  /** The skill that says how to work with the resources in a directory, by its ID. */
+  skillFor?: (path: string) => string | undefined;
+}
+
+/** What Sowuu has put into the directory of one skill. */
+export interface WrittenSkill {
+  /** Paths of the resources that it is about, without the space. */
+  owns: string[];
+  /** Hash of each file. */
+  files: Record<string, string>;
 }
 
 export interface ResourceRow {
@@ -214,6 +225,7 @@ export class Store {
   readonly unfinished = new Set<string>();
   policy: DiskPolicy;
   readonly #isReserved: (path: string) => boolean;
+  readonly #skillFor: (path: string) => string | undefined;
   readonly #problems: Record<Noticed, Map<string, Problem[]>> = {
     scan: new Map(),
     list: new Map(),
@@ -232,6 +244,7 @@ export class Store {
     this.device = options.device;
     this.policy = options.policy ?? {};
     this.#isReserved = options.isReserved ?? (() => false);
+    this.#skillFor = options.skillFor ?? (() => undefined);
     fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
     this.db = new Db(join(this.home, "state.db"));
     this.blobs = new Blobs(join(this.home, "blobs"), (hash) => {
@@ -681,7 +694,7 @@ export class Store {
   wasRemoved(path: string): boolean {
     const row = this.row(path);
     if (!row?.disk || row.deleted || row.writing || fs.existsSync(this.dirOf(path))) return false;
-    return this.#rootIsPresent();
+    return this.rootIsPresent();
   }
 
   /** Records whether the item still exists upstream. */
@@ -923,7 +936,7 @@ export class Store {
   }
 
   async #scan(options: ScanOptions): Promise<void> {
-    if (!this.#rootIsPresent()) {
+    if (!this.rootIsPresent()) {
       this.#pause({ reason: "root-missing", count: 0, sample: [] });
       return;
     }
@@ -945,7 +958,7 @@ export class Store {
         pauseAt = Date.now() + 15;
       }
     }
-    if (!this.#rootIsPresent()) return;
+    if (!this.rootIsPresent()) return;
     for (const path of new Set([...this.#problems.scan.keys(), ...places.keys()])) {
       const message = places.get(path);
       if (!found.has(path)) this.#report(path, message ? [{ path, message }] : []);
@@ -970,7 +983,7 @@ export class Store {
 
   /** Looks only at the resources these files belong to. Returns false when a full scan is needed. */
   scanFiles(files: Iterable<string>): boolean {
-    if (this.paused() || !this.#rootIsPresent()) return false;
+    if (this.paused() || !this.rootIsPresent()) return false;
     const paths = new Set<string>();
     const lists = new Set<string>();
     for (const file of files) {
@@ -1012,7 +1025,7 @@ export class Store {
     const rows = this.db.all<ResourceRow>(
       "SELECT * FROM resources WHERE deleted = 0 AND kind != 'system'",
     );
-    if (!this.#rootIsPresent()) {
+    if (!this.rootIsPresent()) {
       // With a new ID, the old directory is not taken for this one when its disk comes back.
       this.db.setKv("rootId", randomId(20));
       this.db.transaction(() => rows.forEach(({ path }) => this.#expectAnyVersion(path)));
@@ -1040,7 +1053,7 @@ export class Store {
     for (const [i, { path }] of rows.entries()) this.#show(path, states[i]);
   }
 
-  #rootIsPresent(): boolean {
+  rootIsPresent(): boolean {
     try {
       return fs.readFileSync(join(this.root, MARKER), "utf8") === this.#rootId();
     } catch {
@@ -1076,12 +1089,60 @@ export class Store {
     for (const entry of entries) {
       const child = path ? `${path}/${entry.name}` : entry.name;
       if (GUIDES.has(child)) continue;
+      if (fold(child) === SKILLS) {
+        this.#findStrangers(child, places);
+        continue;
+      }
       if (entry.isFile() && entry.name !== LIST && !isResourcePath(path) && !hasIndex) {
         places.set(child, PROBLEMS.loose);
       }
       if (entry.isDirectory()) this.#findResources(child, found, places);
       else if (entry.isSymbolicLink()) places.set(child, notSaved(REASONS.link));
     }
+  }
+
+  /** Whatever is in the directory of the skills and does not come from an extension. */
+  #findStrangers(path: string, places: Map<string, string>): void {
+    const written = Object.entries(this.skills()).flatMap(([id, { files }]) =>
+      Object.keys(files).map((file) => `${SKILLS}/${id}/${file}`),
+    );
+    const known = new Set(written);
+    const look = (dir: string) => {
+      for (const entry of fs.readdirSync(this.dirOf(dir), { withFileTypes: true })) {
+        const child = `${dir}/${entry.name}`;
+        if (isIgnored(entry.name) || known.has(child)) continue;
+        const isShared = entry.isDirectory() && written.some((file) => isWithin(file, child));
+        if (isShared) look(child);
+        else places.set(child, PROBLEMS.skills);
+      }
+    };
+    try {
+      if (fs.lstatSync(this.dirOf(path)).isDirectory()) look(path);
+      else places.set(path, PROBLEMS.skills);
+    } catch (error) {
+      if (!isGone(error)) places.set(path, notSaved(reasonFor(error)));
+    }
+  }
+
+  // Skills
+
+  /** The skills in the context directory, with the hash of each file as Sowuu wrote it. */
+  skills(): Record<string, WrittenSkill> {
+    return this.db.kv<Record<string, WrittenSkill>>(SKILLS) ?? {};
+  }
+
+  setSkills(skills: Record<string, WrittenSkill>): void {
+    this.db.setKv(SKILLS, skills);
+  }
+
+  /** Moves edits of a skill to `saved-edits`, as with other content from extensions. */
+  setSkillEditsAside(id: string, files: Map<string, string>): void {
+    this.#setAside(`${SKILLS}/${id}`, files, "read-only");
+  }
+
+  /** Writes all lists that would be different now. */
+  refreshLists(): void {
+    this.#writeLists(this.#groups());
   }
 
   // Problems
@@ -1258,7 +1319,7 @@ export class Store {
   }
 
   /** The directory of a resource, or one above it, is a link. Nothing is read or written through it. */
-  #isLinked(path: string): boolean {
+  isLinked(path: string): boolean {
     const segments = path.split("/");
     return segments.some((_, i) => {
       const dir = this.dirOf(segments.slice(0, i + 1).join("/"));
@@ -1318,7 +1379,7 @@ export class Store {
     const row = this.row(path);
     if (row?.kind === "system") return "ok";
     this.unfinished.delete(path);
-    if (this.#isLinked(path)) {
+    if (this.isLinked(path)) {
       this.#report(path, [{ path, message: notSaved(REASONS.link) }]);
       return "none";
     }
@@ -1343,7 +1404,7 @@ export class Store {
       ({ path: rel }) => !files.has(rel) && !skipped.has(rel) && !isHidden(rel),
     );
     // A disk that is unplugged looks as if everything had been deleted.
-    if (row && (row.writing || isEmpty || gone.length > 0) && !this.#rootIsPresent())
+    if (row && (row.writing || isEmpty || gone.length > 0) && !this.rootIsPresent())
       return "behind";
     const problems = [...unusable].map(([rel, reason]) => ({
       path: rel ? `${path}/${rel}` : path,
@@ -1707,7 +1768,7 @@ export class Store {
       return true;
     }
     // The head stays marked as not written, until the directory is back.
-    if (!this.#rootIsPresent() || this.#isLinked(path)) return true;
+    if (!this.rootIsPresent() || this.isLinked(path)) return true;
     const before = row.disk ? (this.revision(row.disk) as Revision) : null;
     const isHere = before !== null && !before.deleted;
     const isAway = this.#isExcluded(path) || (!isHere && !!this.#overlapping(path));
@@ -2056,11 +2117,11 @@ export class Store {
   }
 
   #writeLists(dirs: Iterable<string>): void {
-    if (!this.#rootIsPresent()) return;
+    if (!this.rootIsPresent()) return;
     for (const dir of dirs) {
       const problems: Problem[] = [];
       try {
-        if (!this.#isLinked(dir)) this.#writeList(dir);
+        if (!this.isLinked(dir)) this.#writeList(dir);
       } catch {
         problems.push({ path: `${dir}/${LIST}`, message: PROBLEMS.list });
       }
@@ -2100,7 +2161,12 @@ export class Store {
     if (current && !(current.isFile() && isGenerated(file))) {
       this.#setAside(group, new Map([[LIST, file]]), "in-the-way");
     }
-    const text = `${GENERATED} Edits are overwritten. -->\n# ${group}\n\n${lines.join("\n")}\n`;
+    const skill = this.#skillFor(group);
+    const up = "../".repeat(group.split("/").length);
+    const guide = skill
+      ? `How to work with these: [${skill}](${up}${SKILLS}/${skill}/SKILL.md)\n\n`
+      : "";
+    const text = `${GENERATED} Edits are overwritten. -->\n# ${group}\n\n${guide}${lines.join("\n")}\n`;
     if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === text) return;
     fs.mkdirSync(dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
@@ -2348,7 +2414,7 @@ function renamed(dir: string, from: string, to: string): Reason | null {
   }
 }
 
-function removeEmptyDirs(dir: string): void {
+export function removeEmptyDirs(dir: string): void {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });

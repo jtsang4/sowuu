@@ -2,15 +2,18 @@ import { execFile, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { appImage, createConfig, defaultHome, RELEASES, VERSION } from "@sowuu/core";
 import { sha256 } from "@sowuu/core/blobs";
 import type { CheckReport } from "@sowuu/core/extensions/check";
 import { createClient } from "@sowuu/core/ipc";
 import type { ExtensionInfo } from "@sowuu/core/extensions/manager";
+import { filesOfSkill } from "@sowuu/core/extensions/skills";
 import type { Client } from "@sowuu/core/ipc";
+import type { Fields } from "@sowuu/sdk";
 import { slug } from "@sowuu/core/names";
 import { isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
+import { loadScript, usageOf } from "./script.ts";
 
 /**
  * `sowuu dev <command>`: any command of this program, in a Sowuu that only the extension in the present
@@ -76,16 +79,18 @@ export function createExtension(directory: string, title?: string): string {
     directory: dir,
   };
   const template = join(AUTHOR_FILES, "template");
-  fs.mkdirSync(dir, { recursive: true });
-  for (const file of fs.readdirSync(template)) {
-    const text = fs.readFileSync(join(template, file), "utf8");
+  for (const path of sourceFiles(template)) {
+    const file = relative(template, path);
+    const text = fs.readFileSync(path, "utf8");
     const filled = text.replace(/\{\{(\w+)\}\}/g, (_, key: string) =>
       file.endsWith(".json") || file.endsWith(".ts")
         ? JSON.stringify(values[key]).slice(1, -1)
         : (values[key] as string),
     );
     // npm leaves out files with the name .gitignore.
-    fs.writeFileSync(join(dir, file === "gitignore" ? ".gitignore" : file), filled);
+    const target = join(dir, file === "gitignore" ? ".gitignore" : file);
+    fs.mkdirSync(dirname(target), { recursive: true });
+    fs.writeFileSync(target, filled);
   }
   writeCopy(dir);
   return dir;
@@ -114,6 +119,8 @@ interface State {
   seen?: number;
   /** The source that the last picture shows. */
   pictured?: string;
+  /** Scripts that ran without an error, and the source that they belong to. */
+  scripts?: { source?: string; files: string[] };
   /** Files of pictures, which can be in the directory of the extension without belonging to it. */
   pictures?: string[];
 }
@@ -129,6 +136,13 @@ function readState(trial: Trial): State {
 
 function saveState(trial: Trial, change: State): void {
   fs.writeFileSync(stateFile(trial), JSON.stringify({ ...readState(trial), ...change }));
+}
+
+/** Remembers that the author has tried a script since the last change. */
+export function noteScript(trial: Trial, file: string): void {
+  const { source, scripts } = readState(trial);
+  const files = scripts?.source === source ? (scripts?.files ?? []) : [];
+  saveState(trial, { scripts: { source, files: [...files, fs.realpathSync.native(file)] } });
 }
 
 function* sourceFiles(dir: string): Generator<string> {
@@ -223,22 +237,86 @@ export async function reset({ home, root }: Trial): Promise<void> {
 // Checking
 
 export async function checkAll(trial: Trial, client: Client, id: string): Promise<CheckReport> {
-  const [report, types, all] = await Promise.all([
+  const [report, types, all, skill] = await Promise.all([
     client.checkExtension({ id }),
     checkTypes(trial.dir),
     client.listExtensions(),
+    checkSkill(trial, client),
   ]);
   const { source, pictured } = readState(trial);
   // Only the app can run them, and only a look at them shows whether they are right.
   const isUnseen = all.find((e) => e.id === id)?.hasUi && pictured !== source;
-  const untried = [...report.untried, ...(isUnseen ? ["shot <page or address> page.png"] : [])];
+  const untried = [
+    ...report.untried,
+    ...(skill.untried ?? []),
+    ...(isUnseen ? ["shot <page or address> page.png"] : []),
+  ];
   return {
     ...report,
-    passed: [...report.passed, ...(types.passed ?? [])],
-    errors: [...report.errors, ...(types.errors ?? [])],
-    warnings: [...report.warnings, ...(types.warnings ?? [])],
+    passed: [...report.passed, ...(types.passed ?? []), ...(skill.passed ?? [])],
+    errors: [...report.errors, ...(types.errors ?? []), ...(skill.errors ?? [])],
+    warnings: [...report.warnings, ...(types.warnings ?? []), ...(skill.warnings ?? [])],
     untried: untried.map((command) => `sowuu dev ${command}`),
   };
+}
+
+/** How a SKILL.md mentions a script: `sowuu run <directory of this skill>/scripts/a.ts --name value`. */
+const MENTION = /sowuu (?:dev )?run (?:<[^>]*>\/)?(\S+\.[cm]?[jt]s)\b([^\n`]*)/g;
+const LINK = /\]\((?!\w+:|[/#])([^)#\s]+)/g;
+
+/** Whether the scripts say what they do, and whether the instructions fit them. */
+async function checkSkill(trial: Trial, client: Client): Promise<Partial<CheckReport>> {
+  const manifest = fs.readFileSync(join(trial.dir, "package.json"), "utf8");
+  const { skill } = (JSON.parse(manifest) as { sowuu: { skill?: string } }).sowuu;
+  const dir = skill && join(trial.dir, skill);
+  // A missing one is an error of the extension already.
+  if (!dir || !fs.existsSync(dir)) return {};
+  const passed: string[] = [];
+  const errors: string[] = [];
+  const untried: string[] = [];
+  const files = filesOfSkill(dir);
+  const { source, scripts } = readState(trial);
+  const tried = scripts?.source === source ? (scripts?.files ?? []) : [];
+  const inputs = new Map<string, Fields>();
+  for (const file of files) {
+    const path = join(dir, file);
+    if (!/\.[cm]?[jt]s$/.test(file)) continue;
+    if (!fs.readFileSync(path, "utf8").includes("@sowuu/sdk/script")) continue;
+    const name = relative(trial.dir, path).split(sep).join("/");
+    try {
+      const { definition } = await loadScript(client, path);
+      inputs.set(file, definition.input ?? {});
+      if (tried.includes(fs.realpathSync.native(path))) passed.push(`Script ${name} ran`);
+      else untried.push(`run ${name}${usageOf(definition.input ?? {})}`);
+    } catch (error) {
+      errors.push(`Script ${name}: ${(error as Error).message}`);
+      inputs.set(file, {});
+    }
+  }
+  const before = errors.length;
+  for (const file of files.filter((name) => name.endsWith(".md"))) {
+    const text = fs.readFileSync(join(dir, file), "utf8").replace(/\\\r?\n\s*/g, " ");
+    for (const [, target] of text.matchAll(LINK)) {
+      if (!fs.existsSync(join(dir, dirname(file), target as string)))
+        errors.push(`${file} links to ${target}, which does not exist`);
+    }
+    for (const [, target, rest] of text.matchAll(MENTION)) {
+      const known = [...inputs.keys()].find((script) => `/${target}`.endsWith(`/${script}`));
+      if (!known) {
+        errors.push(`${file} mentions the script ${target}, which does not exist`);
+        continue;
+      }
+      const fields = inputs.get(known) as Fields;
+      for (const [, name] of (rest as string).replace(/ #.*$/, "").matchAll(/ --([\w-]+)/g)) {
+        if (name === "help" || Object.hasOwn(fields, (name as string).replace(/^no-/, "")))
+          continue;
+        if (Object.hasOwn(fields, name as string)) continue;
+        errors.push(`${file} uses --${name}, which ${known} does not have`);
+      }
+    }
+  }
+  if (errors.length === before) passed.push("The skill fits its scripts");
+  return { passed, errors, untried };
 }
 
 /** With the compiler that the extension brings, because Sowuu itself needs none. */

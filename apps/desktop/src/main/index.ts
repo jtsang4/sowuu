@@ -3,7 +3,7 @@ import { dirname, join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { readConfig } from "@sowuu/core/config";
-import { call, isRemoteMethod } from "@sowuu/core/ipc";
+import { call, isForApp } from "@sowuu/core/ipc";
 import { RELEASES } from "@sowuu/core/version";
 import {
   app,
@@ -205,7 +205,7 @@ function handle(channel: string, run: (...args: never[]) => unknown): void {
 }
 
 handle("call", (method: string, params: unknown) => {
-  if (!isRemoteMethod(method)) throw new Error(`Unknown method: ${method}`);
+  if (!isForApp(method)) throw new Error(`Unknown method: ${method}`);
   return call(home, method, params);
 });
 ipcMain.on("look", (event) => {

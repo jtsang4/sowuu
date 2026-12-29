@@ -24,7 +24,7 @@ const env = {
 };
 
 async function cli(...args: string[]): Promise<string> {
-  return (await run(process.execPath, [CLI, ...args], { env })).stdout.trim();
+  return (await run(process.execPath, [CLI, ...args], { env, cwd: dir })).stdout.trim();
 }
 const json = async <T>(...args: string[]) => JSON.parse(await cli("--json", ...args)) as T;
 const eventually = <T>(check: () => T | Promise<T>) =>
@@ -140,6 +140,33 @@ test("the chat example asks for its token, then reads all pages and only once", 
   expect(await json("read", "sowuu://personal/chat/message/m1")).toMatchObject({
     gone: true,
   });
+});
+
+test("the script of the chat example uses its settings and credentials", async () => {
+  const script = join(root, "skills/chat/scripts/search.ts");
+  const search = (...args: string[]) => cli("run", script, ...args);
+  expect(await cli("skills")).toContain("chat\n    Messages from the chat of the user's team.");
+  expect(await search("--help")).toContain("--query*  string  Words that a message contains");
+  await expect(search()).rejects.toThrow('"query" is required');
+  await expect(search("--query", "invoice")).rejects.toThrow(
+    "Not logged in. Run `sowuu ext secret",
+  );
+
+  const secret = run(process.execPath, [CLI, "ext", "secret", "chat", "server"], { env });
+  secret.child.stdin!.end(`${url}\n`);
+  await secret;
+  await cli("ext", "set", "chat", "most=2");
+  const found = { sent: "2026-01-02", author: "Ann", text: "The invoice — 发票" };
+  answers.set("/search?query=%E5%8F%91%E7%A5%A8&most=2", { messages: [found] });
+  const printed = await search("--query", "发票");
+  expect(printed).toBe("- 2026-01-02 **Ann**: The invoice — 发票");
+  expect(printed).not.toContain("t0ken");
+  expect(requests.at(-1)).toBe("/search?query=%E5%8F%91%E7%A5%A8&most=2 Bearer t0ken");
+
+  // Relative to whoever runs it, and not to the script or the background process.
+  expect(await search("--query", "发票", "--out", "./found.md")).toContain("Wrote 1 messages");
+  expect(fs.readFileSync(join(dir, "found.md"), "utf8")).toBe(`${printed}\n`);
+  await expect(search("--query", "gone")).rejects.toThrow("The chat server answered 404");
 });
 
 test("the transcripts example notices a new file on this device", async () => {

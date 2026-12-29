@@ -12,6 +12,7 @@ export default defineConfig({
       ...["agent-sessions", "todo"].flatMap((name) => [
         { from: `../../extensions/${name}/{package,zh}.json`, to: `dist/extensions/${name}` },
         { from: `../../extensions/${name}/src`, to: `dist/extensions/${name}` },
+        { from: `../../extensions/${name}/skill`, to: `dist/extensions/${name}` },
       ]),
     ],
     format: "esm",

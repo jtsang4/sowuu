@@ -11,6 +11,7 @@
 - `packages/cli/skills` has the instructions that `sowuu skills` prints, and `packages/cli/author` the
   template of `sowuu ext new`. Change them together with the commands they mention. `skills/sowuu` is
   installed on other people's computers and does not update there, so keep it free of details.
+- How to work with the content of one extension belongs to the `skill` of that extension, not to `packages/cli/skills`.
 
 ```sh
 pnpm install

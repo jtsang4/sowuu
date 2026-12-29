@@ -77,7 +77,7 @@ can read it without Sowuu.
 - If you connect a server, the process encrypts each change and sends it to your other devices. The
   server cannot read the content or its names.
 - When two devices change the same lines, both versions stay until you or an agent merges them.
-- Extensions pull content from other places and add types, actions, and pages. Sessions of Claude Code,
+- Extensions pull content from other places and add types, actions, pages, and skills for agents. Sessions of Claude Code,
   Codex, Antigravity, Factory Droid, Grok, Kimi Code and Pi, projects, and tasks come with Sowuu.
 
 [docs/design.md](docs/design.md) has the guarantees, the reasons, and the limits.
@@ -105,6 +105,14 @@ sowuu act sowuu://personal/todo/k3f9x2 claim
 ```
 
 Use an action to claim a task. When devices are connected, only one agent gets it.
+
+**Skills of extensions.** An extension can say how to work with its content, and bring scripts for it. Agents find that in
+`~/sowuu/skills` when they need it:
+
+```sh
+sowuu skills todo                                      # how to work on tasks
+sowuu run ~/sowuu/skills/todo/scripts/due.ts --within 7
+```
 
 ### Skill for agents
 

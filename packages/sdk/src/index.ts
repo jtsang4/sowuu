@@ -222,7 +222,8 @@ export interface ProcessorDefinition {
   run(call: { changed: ChangedResource[]; signal: AbortSignal }): Promise<ProcessorOutput[]>;
 }
 
-interface Context {
+/** What all parts of an extension can use. */
+export interface Context {
   /** This device. `slug` is safe to use inside resource paths. */
   device: { id: string; name: string; slug: string };
   log(message: string): void;
@@ -306,6 +307,11 @@ export interface ExtensionManifest {
   types?: string;
   /** File with `defineUi`. Its pages open on every device. */
   ui?: string;
+  /**
+   * Directory with a `SKILL.md` that tells agents how to work with this content, and with scripts for
+   * them. Sowuu copies it into the context directory of every device.
+   */
+  skill?: string;
   /**
    * Resource path prefixes of this extension. No other extension writes there. People and agents only
    * create resources there when one of its types has `create`.

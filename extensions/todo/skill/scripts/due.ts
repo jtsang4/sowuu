@@ -1,0 +1,49 @@
+import type { ResourceSummary } from "@sowuu/sdk";
+import { defineScript } from "@sowuu/sdk/script";
+
+const DATE = /^\d{4}-\d{2}-\d{2}/;
+
+/** A day in the time zone of the user. */
+function day(offset = 0): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+export default defineScript({
+  description: "Lists tasks that are due soon or late, the most urgent first.",
+  input: {
+    within: { type: "number", default: 7, description: "Days from today" },
+    project: { type: "string", description: "Only those of this project, by address" },
+  },
+  async run({ input: { within, project }, resources }) {
+    const [today, last] = [day(), day(within as number)];
+    const dueOf = ({ meta }: ResourceSummary) => (typeof meta.due === "string" ? meta.due : "");
+    const tasks = (await resources.list("todo")).filter(
+      (task) =>
+        ["open", "doing"].includes(task.meta.status as string) &&
+        dueOf(task) !== "" &&
+        (project === undefined || task.meta.project === project),
+    );
+    const [dated, unclear] = [
+      tasks.filter((t) => DATE.test(dueOf(t))),
+      tasks.filter((t) => !DATE.test(dueOf(t))),
+    ];
+    const soon = dated
+      .filter((task) => dueOf(task).slice(0, 10) <= last)
+      .sort((a, b) => dueOf(a).localeCompare(dueOf(b)));
+    for (const task of soon) {
+      const { status, assignee } = task.meta;
+      const late = dueOf(task).slice(0, 10) < today ? "late" : "";
+      const about = [status, assignee, late]
+        .filter((v): v is string => typeof v === "string" && v !== "")
+        .join(", ");
+      console.log(`${dueOf(task)}  ${task.title}  (${about})\n    ${task.uri}`);
+    }
+    if (soon.length === 0) console.log(`Nothing is due until ${last}.`);
+    for (const task of unclear) {
+      console.error(`"${dueOf(task)}" is not a date: ${task.title}  ${task.uri}`);
+    }
+  },
+});

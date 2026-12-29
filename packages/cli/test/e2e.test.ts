@@ -255,12 +255,97 @@ test("an agent without file access works through MCP", async () => {
   expect(await tool("overview", {})).toContain("sowuu://personal/note (4)");
   expect(await tool("search", { query: "laptop" })).toContain("sowuu://personal/note/plan");
   expect(await tool("read", { uri: "sowuu://personal/note/plan" })).toContain("from the laptop");
+
+  // What a skill says about tasks can be done with these tools alone.
+  expect(await tool("overview", {})).toMatch(/^- sowuu:\/\/skills\/todo  Tasks and projects/m);
+  const skill = await tool("read", { uri: "sowuu://skills/todo" });
+  expect(skill).toContain("Other files: scripts/due.ts");
+  expect(skill).toContain("Claim a task before you start");
+  const script = await tool("read", { uri: "sowuu://skills/todo", file: "scripts/due.ts" });
+  expect(script).toContain("defineScript");
+  expect(await tool("act", {})).toMatch(/^todo  Task\n  create +title\*, description/m);
+  const explained = await tool("act", { target: "todo" });
+  expect(explained).toMatch(/due +string +Date, such as 2027-01-31/);
+  expect(explained).toContain("Only while status is open.");
+  expect(explained).not.toContain("agent-session");
+  const created = await tool("act", {
+    target: "todo",
+    action: "create",
+    input: { title: "Through MCP" },
+  });
+  const task = /sowuu:\S+/.exec(created)![0];
+  await tool("act", { target: task, action: "note", input: { text: "A finding" } });
+  const note = /notes\/\S+\.md/.exec(await tool("read", { uri: task }))![0];
+  expect(await tool("read", { uri: task, file: note })).toContain("A finding");
+  expect(await tool("read", { uri: task, file: "none.md" })).toContain("No file none.md");
+  const where = { status: "open" };
+  expect(await tool("search", { query: "", within: "todo", where })).toContain(task);
+  expect(await tool("search", { query: "", where: { status: "done" } })).toBe("Nothing found.");
+
   await tool("write", { uri: "sowuu://personal/note/mcp", content: "# By an agent\n" });
   await eventually(() =>
     expect(laptop.read("personal/note/mcp/index.md")).toContain("By an agent"),
   );
   expect(await devbox.cli("history", "sowuu://personal/note/mcp")).toContain("test-agent");
   child.kill();
+});
+
+test("scripts of the skills that come with Sowuu work with what is there", async () => {
+  const due = join(devbox.root, "skills/todo/scripts/due.ts");
+  const day = (offset: number) =>
+    new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const add = (title: string, date: string) =>
+    devbox.json<{ uri: string }>("act", "todo", "create", `title=${title}`, `due=${date}`);
+  const late = await add("Late", day(-3));
+  await add("Soon", day(3));
+  await add("Far", day(30));
+  const closed = await add("Closed", day(1));
+  await devbox.cli("act", closed.uri, "done");
+  const list = await devbox.cli("run", due);
+  expect(list.match(/(Late|Soon|Far|Closed) /g)).toEqual(["Late ", "Soon "]);
+  expect(list).toContain(`(open, late)\n    ${late.uri}`);
+  expect(await devbox.cli("run", due, "--within=40")).toContain("Far");
+  await expect(devbox.cli("run", due, "extra")).rejects.toThrow("Unexpected argument");
+
+  const id = "019e413c-0000-7000-8000-000000000042";
+  const records = [
+    { type: "session_meta", payload: { id, cwd: "/work", timestamp: "2027-01-02T03:04:05Z" } },
+    {
+      type: "event_msg",
+      payload: { type: "user_message", message: "Look for the walrus" },
+    },
+    {
+      type: "response_item",
+      payload: {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Look for the walrus" }],
+      },
+    },
+  ];
+  const text = records.map((r) => `${JSON.stringify(r)}\n`).join("");
+  const file = join(devbox.sessions, `2027/01/02/rollout-2027-01-02T03-04-05-${id}.jsonl`);
+  fs.mkdirSync(dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  const old = new Date(Date.now() - 3_600_000);
+  fs.utimesSync(file, old, old);
+  await devbox.cli("sub", "add", "agent-sessions/codex");
+  let session = "";
+  await eventually(async () => {
+    const [found] = await devbox.json<{ uri: string }[]>("search", "walrus");
+    expect(found).toBeDefined();
+    session = found!.uri;
+  });
+  const original = join(devbox.root, "skills/agent-sessions/scripts/original.ts");
+  // Byte for byte, also through a pipe.
+  const { stdout } = await run(process.execPath, [CLI, "run", original, "--session", session], {
+    env: devbox.env,
+  });
+  expect(stdout).toBe(text);
+  const out = join(dir, "original.jsonl");
+  await devbox.cli("run", original, "--session", session, "--out", out);
+  expect(fs.readFileSync(out, "utf8")).toBe(text);
+  await expect(devbox.cli("run", original, "--session", late.uri)).rejects.toThrow("No session at");
 });
 
 test("status counts refused resources by reason and keeps the details in JSON", async () => {

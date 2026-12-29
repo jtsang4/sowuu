@@ -20,6 +20,7 @@
     "collector": "src/collector.ts",
     "types": "src/types.ts",
     "ui": "src/ui.ts",
+    "skill": "skill",
     "translations": {
       "zh": "zh.json"
     },

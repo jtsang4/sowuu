@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { isWithin, randomId } from "../names.ts";
 import { buildPart, buildUi } from "./build.ts";
 import type { Part } from "./build.ts";
+import type { Skill } from "./skills.ts";
 import { platformProblem } from "./manifest.ts";
 import type { ExtensionPackage } from "./manifest.ts";
 import { ExtensionProcess } from "./process.ts";
@@ -16,6 +17,7 @@ export interface ExtensionOptions {
   package: ExtensionPackage;
   /** Where the package is. */
   dir: string;
+  skill?: Skill;
   /** For compiled code. */
   buildDir: string;
   device: PartInit["device"];
@@ -36,6 +38,9 @@ interface Running {
 export class Extension {
   readonly package: ExtensionPackage;
   readonly dir: string;
+  readonly skill: Skill | undefined;
+  /** What Sowuu answers to its code, wherever that runs. */
+  readonly host: HostApi;
   /** What it offers, once that is known. */
   contributions: Contributions = { sources: [], types: [], processors: [] };
   /** Another one after each reload, so that whoever used the old code knows. */
@@ -55,6 +60,8 @@ export class Extension {
     this.#options = options;
     this.package = options.package;
     this.dir = options.dir;
+    this.skill = options.skill;
+    this.host = options.host;
   }
 
   /** Finds the mistakes that a compiler can find. */
@@ -137,6 +144,16 @@ export class Extension {
   }
 
   /**
+   * Compiles a script of the skill for one run. Whoever runs it deletes the result. It is always the
+   * present code, because its author sees and starts the file itself.
+   */
+  async script(skill: Skill, file: string): Promise<string> {
+    const outfile = join(this.#options.buildDir, `${this.id}-${randomId(12)}-script.mjs`);
+    await buildPart(skill.dir, "script", file, outfile);
+    return outfile;
+  }
+
+  /**
    * Stops it once the calls that run now are done. Its successor gets all others. One of them may be
    * sending an answer, and nobody could tell whether that happened.
    */
@@ -175,7 +192,7 @@ export class Extension {
   }
 
   #start(): Running {
-    const process = new ExtensionProcess(this.#options.host);
+    const process = new ExtensionProcess(this.host);
     const running: Running = { process, loaded: new Map() };
     void process.exited.then(() => {
       if (this.#running === running) this.#running = undefined;

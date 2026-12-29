@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { fold, SKILLS } from "./names.ts";
 import type { Store } from "./store.ts";
 
 const QUIET = 300;
@@ -14,6 +15,7 @@ const SETTLING = 3000;
  */
 export class Watcher {
   readonly #store: Store;
+  readonly #onSkills: () => void;
   #watcher: fs.FSWatcher | undefined;
   #touched = new Set<string>();
   readonly #stop = new AbortController();
@@ -26,8 +28,10 @@ export class Watcher {
   #settling: NodeJS.Timeout | undefined;
   #running: Promise<void> = Promise.resolve();
 
-  constructor(store: Store) {
+  /** `onSkills` is called when something in the directory of the skills may be different. */
+  constructor(store: Store, onSkills: () => void) {
     this.#store = store;
+    this.#onSkills = onSkills;
   }
 
   async start(): Promise<void> {
@@ -92,6 +96,9 @@ export class Watcher {
     this.#full = false;
     this.#first = 0;
     try {
+      if (full || [...files].some((file) => fold(file.split("/")[0] as string) === SKILLS)) {
+        this.#onSkills();
+      }
       if (full || !this.#store.scanFiles(files))
         await this.#store.scan({ signal: this.#stop.signal });
       this.#retryLater();

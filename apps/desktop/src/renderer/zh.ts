@@ -235,6 +235,7 @@ export default {
   "Update extension": "更新扩展",
   "Install extension": "安装扩展",
   "Writes to": "写入",
+  "Instructs agents": "指导 Agent",
   network: "网络",
   secrets: "密钥",
   files: "文件",
@@ -376,6 +377,7 @@ export default {
   "Not saved: extensions and settings cannot be changed through files.":
     "未保存：不能通过文件修改扩展和设置。",
   "Not saved: this location belongs to an extension.": "未保存：这个位置属于某个扩展。",
+  "Not saved: only extensions put something here.": "未保存：只有扩展会在这里放内容。",
   "Not saved: this device leaves this type out.": "未保存：本机不保留这个类型。",
   "Not saved: other resources are above or below it.": "未保存：它的上级或下级目录是另一个资源。",
   "Not on this disk: another resource is above or below it.":

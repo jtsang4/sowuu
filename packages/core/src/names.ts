@@ -6,6 +6,8 @@ export const URI_PREFIX = "sowuu://";
 export const INDEX = "index.md";
 export const LIST = "LIST.md";
 export const CONFLICTS = "conflicts";
+/** In the context directory, next to the spaces. Extensions keep their instructions for agents there. */
+export const SKILLS = "skills";
 
 /** Windows also reserves the superscript digits, and ignores what follows a dot. */
 const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³]) *(\..*)?$/i;
@@ -13,19 +15,23 @@ const SEGMENT = /^[a-z0-9][a-z0-9-]{0,99}$/;
 // eslint-disable-next-line no-control-regex
 const UNSAFE = /[<>:"|?*\\\u0000-\u001f]/;
 
-/** Path of a resource or of a group of resources: lowercase letters, digits and hyphens. */
-export function isResourcePath(path: string, minSegments = 3): boolean {
-  const segments = path.split("/");
+/** A path, or a part of one, that has only lowercase letters, digits and hyphens. */
+export function isAddressPath(path: string): boolean {
   return (
-    segments.length >= minSegments &&
     path.length <= 400 &&
-    segments.every((s) => SEGMENT.test(s) && !RESERVED.test(s) && s !== CONFLICTS)
+    path.split("/").every((s) => SEGMENT.test(s) && !RESERVED.test(s) && s !== CONFLICTS)
   );
+}
+
+/** The complete path of a resource: `<space>/<type>/<id>`. */
+export function isResourcePath(path: string): boolean {
+  const segments = path.split("/");
+  return segments.length >= 3 && segments[0] !== SKILLS && isAddressPath(path);
 }
 
 /** The first segment of every path, and so the name of a directory. */
 export function isSpaceName(name: string): boolean {
-  return !name.includes("/") && isResourcePath(name, 1);
+  return !name.includes("/") && name !== SKILLS && isAddressPath(name);
 }
 
 export function uriOf(path: string): string {
@@ -38,7 +44,7 @@ export function pathOf(uri: string): string {
     .replace(/^sowuu:\/\//, "")
     .replace(/#.*$/, "")
     .replace(/\/+$/, "");
-  if (!isResourcePath(path, 1)) throw new Error(`Not a valid resource address: ${uri}`);
+  if (!isAddressPath(path)) throw new Error(`Not a valid resource address: ${uri}`);
   return path;
 }
 

@@ -16,6 +16,8 @@ import type { Lock, Staged } from "./installer.ts";
 import { readPackage, readTranslations } from "./manifest.ts";
 import type { ExtensionPackage } from "./manifest.ts";
 import type { Contributions, HostApi } from "./protocol.ts";
+import { readSkill } from "./skills.ts";
+import type { Skill } from "./skills.ts";
 import { formatSpec, parseSpec } from "./spec.ts";
 import type { Spec } from "./spec.ts";
 
@@ -99,6 +101,8 @@ export interface InstallPlan {
   permissions: NonNullable<ExtensionManifest["permissions"]>;
   /** Permissions the installed version did not ask for. */
   added: string[];
+  /** What its instructions for agents are for. Null when it has none. */
+  skill: string | null;
 }
 
 /** One extension that should be here, wherever the instruction came from. */
@@ -228,6 +232,19 @@ export class ExtensionManager {
     return entry.error ?? (stronger ? taken(stronger) : null);
   }
 
+  /** Skills of the extensions that are on. Null while one is not ready, so nobody knows its skill. */
+  skills(): Map<string, Skill | null> {
+    return new Map(
+      [...this.#entries.values()].flatMap((entry): [string, Skill | null][] => {
+        const state = this.#stateOf(entry);
+        if (state === "disabled") return [];
+        if (state !== "ready") return [[entry.wanted.id, null]];
+        const skill = entry.extension?.skill;
+        return skill ? [[entry.wanted.id, skill]] : [];
+      }),
+    );
+  }
+
   /** Whether processors of this extension run on this device. */
   processesHere(id: string): boolean {
     const device = this.#entries.get(id)?.wanted.processorsOn;
@@ -253,7 +270,10 @@ export class ExtensionManager {
     const found = staged?.package ?? readPackage((spec as Spec & { type: "file" }).path);
     const token = randomId(12);
     const { id, name, manifest } = found;
+    const dir = staged?.packageDir ?? (spec as Spec & { type: "file" }).path;
+    let skill: Skill | undefined;
     try {
+      skill = readSkill(id, dir, manifest);
       this.#checkIdentity(found, spec);
       this.#checkOwnership(id, manifest);
     } catch (error) {
@@ -277,6 +297,7 @@ export class ExtensionManager {
       owns: manifest.owns,
       permissions: manifest.permissions ?? {},
       added: permissionsOf(manifest).filter((p) => !before.has(p)),
+      skill: skill?.description ?? null,
     };
   }
 
@@ -590,6 +611,7 @@ export class ExtensionManager {
     return new Extension({
       package: found,
       dir,
+      skill: readSkill(found.id, dir, found.manifest),
       buildDir: this.#buildDir,
       device: store.device,
       host: { ...host(found.id), setting: (name) => this.#setting(found, name) },

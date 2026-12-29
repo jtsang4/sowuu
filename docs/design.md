@@ -45,6 +45,10 @@ An address is the same as a path. `sowuu://personal/todo/k3f9x2` is the director
 ~/sowuu/
   README.md                         explains the directory to agents
   AGENTS.md, CLAUDE.md              your own, optional. They stay on this device
+  skills/                           generated: how to work with the content of each extension
+    todo/
+      SKILL.md
+      scripts/due.ts
   personal/                         space
     todo/                           type
       LIST.md                       generated: title, date, status
@@ -75,6 +79,7 @@ directory cannot have the same name. The same rules apply to files found on disk
 writes, and to the result of a merge. Sowuu checks them when content is written, not when another
 device fails to download it. It reports files that it does not save, also those outside of any resource.
 Only `README.md`, `AGENTS.md`, and `CLAUDE.md` in the root of the context directory are left alone.
+No space can have the name `skills`, because extensions keep their [instructions for agents](#skills-of-extensions) there.
 Hidden files and names that mark temporary files (`~`, `.tmp`, `.swp`, `.part`, `.crdownload`) are
 never content, and Sowuu does not report them.
 
@@ -553,9 +558,33 @@ Content from outside is never trusted:
 
 - **Files** are the main way. An agent searches, reads, and writes `~/sowuu` with its own tools.
 - **MCP** (`sowuu mcp`) is for agents that cannot reach the directory. It has five general tools:
-  `overview`, `search`, `read`, `write`, and `act`. Extensions add types and actions, not tools, so
-  the list that an agent has to read stays short.
+  `overview`, `search`, `read`, `write`, and `act`. Extensions add types, actions, and skills, not tools, so
+  the list that an agent has to read stays short. `act` first gives a short list, and explains the inputs of one type when
+  asked for it.
 - **The command line** offers the same and more, with `--json` for programs.
+
+### Skills of extensions
+
+Actions say what is possible with a resource. They do not say what the content means or in which order to do things. An
+extension can bring that as a skill, a directory with a `SKILL.md` and scripts.
+
+- **Agents load it only when they need it.** The skill that people install leads to `sowuu skills`, and `LIST.md` of a type leads to the
+  skill for its content. So many extensions do not fill the context of an agent. For the same reason, the MCP server does not
+  announce them through the skills extension of the protocol.
+- **It is copied into the context directory**, because that is where agents read. Each device writes the copy from the extension
+  that it has. It does not sync: what an agent follows as an instruction must come from code that the user
+  installed, and never from content.
+- **Edits are moved to `saved-edits`**, and the copy comes back. Sowuu leaves files of others in `skills` alone, and reports that it does
+  not save them.
+- **A script runs by its path**: `sowuu run ~/sowuu/skills/todo/scripts/due.ts`. The command shows which file runs. The place of the
+  file decides which extension it belongs to, and so whose settings and credentials it gets.
+- **What runs is what one can read.** Sowuu compiles the script from the installed package, since its dependencies are there, but first
+  compares it with the copy. If somebody changed the copy, nothing runs.
+- **A script runs in the process of the command**, not in the background process: it has the directory, the input and output,
+  the time, and the sandbox of whoever started it. It asks the background process for resources, settings, and
+  credentials, and gets the same answers as the collector.
+- **There is no command that prints a credential.** An agent starts the script and does not see the token. This prevents
+  accidents only. Every program of the user can read the file with the credentials.
 
 Changes of state, such as claiming a task, should use an action. Only an action can be exclusive, and it
 records who acted.

@@ -9,13 +9,17 @@ const SDK: Record<string, string> = {
 export const defineTypes = (setup) => setup;
 export class Unavailable extends Error { name = "Unavailable"; }`,
   "@sowuu/sdk/ui": "export const defineUi = (setup) => setup;",
+  "@sowuu/sdk/script": "export const defineScript = (script) => script;",
 };
 
 /** The SDK comes from the host, so an extension needs it only for types. */
 const sdk: Plugin = {
   name: "sowuu-sdk",
   setup(b) {
-    b.onResolve({ filter: /^@sowuu\/sdk(\/ui)?$/ }, ({ path }) => ({ path, namespace: "sdk" }));
+    b.onResolve({ filter: /^@sowuu\/sdk(\/(ui|script))?$/ }, ({ path }) => ({
+      path,
+      namespace: "sdk",
+    }));
     b.onLoad({ filter: /.*/, namespace: "sdk" }, ({ path }) => ({ contents: SDK[path] as string }));
   },
 };
@@ -77,7 +81,7 @@ function compiled(file: string, run: () => { js: { code: string } }) {
   }
 }
 
-/** The two parts of an extension that run outside of its pages. */
+/** The two parts of an extension that run in its process. */
 export type Part = "collector" | "types";
 
 const noDevice: Plugin = {
@@ -97,8 +101,16 @@ const noDevice: Plugin = {
   },
 };
 
-/** Compiles an extension's TypeScript, so authors need not commit build output. */
-export async function buildPart(packageDir: string, part: Part, entry: string, outfile: string) {
+/**
+ * Compiles an extension's TypeScript, so authors need not commit build output. A script is like the
+ * collector: both can use everything that a device has.
+ */
+export async function buildPart(
+  packageDir: string,
+  part: Part | "script",
+  entry: string,
+  outfile: string,
+) {
   fs.mkdirSync(dirname(outfile), { recursive: true });
   await run({
     entryPoints: [join(packageDir, entry)],

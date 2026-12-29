@@ -14,6 +14,10 @@ user's devices. Read and edit it with ordinary file tools.
   then delete its directory inside \`conflicts/\`. Files not shown here stay in conflict.
 - \`LIST.md\` in each type directory lists its resources. It is generated.
 
+\`skills/\` holds instructions for agents, one directory for each extension that brings some. Before you work
+with one kind of content, read its \`SKILL.md\`. \`LIST.md\` names the right one. Run a script that it mentions with
+\`sowuu run <path of the script>\`. The directory is generated too, so do not edit it.
+
 ## Finding things
 
 - Browse a type through its \`LIST.md\`, or search text with \`rg\`.

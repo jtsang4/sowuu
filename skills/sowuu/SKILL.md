@@ -19,7 +19,8 @@ sowuu skills <topic>    # prints one
 | bring in content from a service, or add a type, an action, or a page   | `extensions` |
 | set up a device, connect devices, run a server, or repair any of these | `sync`       |
 
-`sowuu skills` lists more topics with details, which these three refer to.
+`sowuu skills` lists more topics: details that these three refer to, and one for each installed extension that says how
+to work with its content.
 
 Print the topic before you do anything else, and follow it. Print it again after an update of Sowuu, and
 after the conversation was summarized or compacted.

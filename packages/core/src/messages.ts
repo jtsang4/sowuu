@@ -31,6 +31,7 @@ export const PROBLEMS = {
   indexKept: "index.md is missing. Sowuu keeps its last version.",
   system: "Not saved: extensions and settings cannot be changed through files.",
   reserved: "Not saved: this location belongs to an extension.",
+  skills: "Not saved: only extensions put something here.",
   excluded: "Not saved: this device leaves this type out.",
   above: "Not saved: other resources are above or below it.",
   inside: "Not on this disk: another resource is above or below it.",

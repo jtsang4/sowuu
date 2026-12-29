@@ -17,6 +17,7 @@
     "paths": {
       "@sowuu/sdk": ["./types/sdk/index.ts"],
       "@sowuu/sdk/ui": ["./types/sdk/ui.ts"],
+      "@sowuu/sdk/script": ["./types/sdk/script.ts"],
       "@sowuu/ui": ["./types/ui/index.d.ts"]
     }
   }

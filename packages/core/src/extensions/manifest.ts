@@ -2,14 +2,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionManifest } from "@sowuu/sdk";
 import { z } from "zod";
-import { isResourcePath, slug } from "../names.ts";
+import { isAddressPath, slug } from "../names.ts";
 import { check } from "./fields.ts";
 
 const entry = z
   .string()
   .refine((path) => !path.split(/[\\/]/).includes("..") && !/^[\\/]/.test(path));
 
-const setting = z
+/** One input, as the manifest and scripts describe it. */
+export const setting = z
   .object({
     type: z.enum(["string", "text", "number", "boolean", "enum", "list"]),
     label: z.string().optional(),
@@ -41,9 +42,8 @@ const manifestSchema = z.object({
   collector: entry.optional(),
   types: entry.optional(),
   ui: entry.optional(),
-  owns: z.array(
-    z.string().refine((path) => isResourcePath(path, 1) && !/^system(\/|$)/.test(path)),
-  ),
+  skill: entry.optional(),
+  owns: z.array(z.string().refine((path) => isAddressPath(path) && !/^system(\/|$)/.test(path))),
   translations: z.record(z.string(), entry).optional(),
   permissions: z
     .object({

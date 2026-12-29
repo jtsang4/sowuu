@@ -28,6 +28,10 @@
   <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
     <dt class="text-muted">{t("Writes to")}</dt>
     <dd>{plan.owns.join(", ") || "–"}</dd>
+    {#if plan.skill !== null}
+      <dt class="text-muted">{t("Instructs agents")}</dt>
+      <dd>{plan.skill}</dd>
+    {/if}
     {#each Object.entries(plan.permissions) as [kind, names] (kind)}
       <dt class="text-muted">{t(kind)}</dt>
       <dd>
