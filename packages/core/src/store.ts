@@ -342,10 +342,11 @@ export class Store {
     return this.db.get<{ n: number }>(sql)!.n;
   }
 
-  /** The directories that directly hold resources. */
-  groups(): { path: string; count: number }[] {
+  /** The directories that directly hold resources, and how many of them a source brought in. */
+  groups(): { path: string; count: number; collected: number }[] {
     return this.db.all(
-      `SELECT rtrim(rtrim(path, replace(path, '/', '')), '/') AS path, count(*) AS count
+      `SELECT rtrim(rtrim(path, replace(path, '/', '')), '/') AS path, count(*) AS count,
+              sum(kind = 'synced') AS collected
        FROM resources WHERE deleted = 0 AND kind != 'system' GROUP BY 1 ORDER BY 1`,
     );
   }

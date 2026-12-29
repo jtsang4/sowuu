@@ -513,18 +513,24 @@ test("sessions of two devices, each from its own directory, say which device the
   };
   const here = session("MacBook", "Asked on the laptop");
   const there = session("devbox", "Asked on the server");
-  await sidebar("Settings").click();
-  await page.getByRole("tab", { name: "Sources", exact: true }).click();
+  const dialog = page.getByRole("dialog");
   const source = page
     .locator("div.min-h-14")
     .filter({ has: page.getByText(/^\s*Claude Code\s*$/) });
-  await source.getByRole("button", { name: "Add" }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Directory · MacBook").fill(here);
-  await dialog.getByLabel("Directory · Dev Box").fill(there);
-  await dialog.getByRole("button", { name: "Add" }).click();
-  await dialog.waitFor({ state: "detached" });
-  await source.getByText(`Dev Box · ${there}`).waitFor();
+  const openSources = async () => {
+    await sidebar("Settings").click();
+    await page.getByRole("tab", { name: "Sources", exact: true }).click();
+  };
+  const add = async (second: string) => {
+    await openSources();
+    await source.getByRole("button", { name: "Add" }).click();
+    await dialog.getByLabel("Directory · MacBook").fill(here);
+    await dialog.getByLabel(`Directory · ${second}`).fill(there);
+    await dialog.getByRole("button", { name: "Add" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await source.getByText(`${second} · ${there}`).waitFor();
+  };
+  await add("Dev Box");
 
   await sidebar("Everything").click();
   await entry("Asked on the laptop").getByText("shop · MacBook").waitFor();
@@ -534,6 +540,54 @@ test("sessions of two devices, each from its own directory, say which device the
   await entry("Asked on the server").getByText("shop · Attic").waitFor();
   await entry("Asked on the server").click();
   await page.locator("main dl").getByText("Attic", { exact: true }).waitFor();
+
+  // One that is deleted stays away until it is wanted.
+  await button("More").click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await entry("Asked on the server").waitFor({ state: "detached" });
+  await sidebar("Deleted").click();
+  const deleted = page.locator("div.min-h-14").filter({ hasText: "Asked on the server" });
+  await deleted.getByRole("button", { name: "Restore" }).click();
+  await deleted.waitFor({ state: "detached" });
+  await sidebar("Everything").click();
+  await entry("Asked on the server").waitFor();
+
+  // What the source brought in stays without it, and can be deleted later.
+  await openSources();
+  await source.getByRole("button", { name: "Remove" }).click();
+  await dialog.getByLabel("Also delete what it brought in").waitFor();
+  await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  await sidebar("Agent sessions").click();
+  await entry("Asked on the laptop").waitFor();
+  await button("Actions for Agent sessions").click();
+  await page.getByRole("menuitem", { name: "Delete collected content" }).click();
+  await dialog.getByText(/^\s*2 resources, /).waitFor();
+  expect(await dialog.textContent()).not.toContain("still collected");
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  await page.getByText("Nothing here").waitFor();
+  const arrived = join(demo.root("devbox"), "personal/agent-session");
+  await eventually(() => expect(fs.existsSync(arrived)).toBe(false));
+
+  // The same source brings it back, and can take it along when it goes.
+  await add("Attic");
+  await sidebar("Everything").click();
+  await entry("Asked on the laptop").waitFor();
+  await entry("Asked on the server").waitFor();
+  await openSources();
+  await source.getByRole("button", { name: "Remove" }).click();
+  await dialog.getByLabel("Also delete what it brought in").check();
+  await dialog.getByRole("button", { name: "Remove and delete" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await sidebar("Everything").click();
+  await entry("Asked on the laptop").waitFor({ state: "detached" });
+  await eventually(() => expect(fs.existsSync(arrived)).toBe(false));
+
+  await sidebar("Settings").click();
+  await page.getByRole("tab", { name: "This device", exact: true }).click();
+  await page.getByText("Search index and records").waitFor();
+  await page.getByText(/^http:/).waitFor();
 });
 
 // It starts the app three times, which takes a slow machine in CI more than a minute.

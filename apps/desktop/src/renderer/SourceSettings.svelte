@@ -2,24 +2,14 @@
   import type { ExtensionInfo } from "@sowuu/core/extensions/manager";
   import type { Client } from "@sowuu/core/ipc";
   import type { Setting, Values } from "@sowuu/sdk";
-  import {
-    Button,
-    ConfirmButton,
-    Dialog,
-    FieldsForm,
-    Problem,
-    Row,
-    Rows,
-    Section,
-    Switch,
-    t,
-  } from "@sowuu/ui";
+  import { Button, Dialog, FieldsForm, Problem, Row, Rows, Section, Switch, t } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
   import Configure from "./Configure.svelte";
   import { isIncomplete } from "./configure.ts";
   import { DeviceFields } from "./deviceFields.ts";
   import DeviceChoice from "./DeviceChoice.svelte";
   import Collectors from "./Collectors.svelte";
+  import RemoveSource from "./RemoveSource.svelte";
 
   type Source = Awaited<ReturnType<Client["sources"]>>[number];
   type Subscription = Awaited<ReturnType<Client["listSubscriptions"]>>[number];
@@ -34,6 +24,7 @@
   let configuring = $state.raw<ExtensionInfo | null>(null);
   let adding = $state.raw<Source | null>(null);
   let moving = $state.raw<Subscription | null>(null);
+  let removing = $state.raw<Subscription | null>(null);
   /** The subscription whose parameters are open. */
   let editing = $state.raw<{ item: Subscription; form: DeviceFields; initial: Values } | null>(
     null,
@@ -58,7 +49,6 @@
     adding = null;
     if (chosen.includes(here)) await complete(extension);
   });
-  const unsubscribe = new Task((id: string) => call("unsubscribe", { id }));
   const run = new Task((id: string) => call("runSubscription", { id }));
   const pause = new Task((id: string, enabled: boolean) =>
     call("updateSubscription", { id, enabled }),
@@ -150,13 +140,7 @@
                 {t("Devices")}
               </Button>
             {/if}
-            <ConfirmButton
-              kind="ghost"
-              label={t("Remove")}
-              question={t("Remove {device}?", { device: nameOf(item) })}
-              consequence={t("Nothing new arrives. What it brought in stays.")}
-              onconfirm={() => unsubscribe.run(item.id)}
-            />
+            <Button kind="ghost" onclick={() => (removing = item)}>{t("Remove")}</Button>
             <Switch
               checked={item.enabled}
               label={t("Turned on")}
@@ -184,6 +168,9 @@
 
 {#if configuring}
   <Configure extension={configuring} onclose={() => (configuring = null)} />
+{/if}
+{#if removing}
+  <RemoveSource id={removing.id} name={nameOf(removing)} onclose={() => (removing = null)} />
 {/if}
 {#snippet outdated(form: DeviceFields)}
   {#if form.outdated.length > 0}

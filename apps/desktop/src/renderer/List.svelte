@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Search } from "@lucide/svelte";
+  import { Ellipsis, Search } from "@lucide/svelte";
   import type { ResourceSummary } from "@sowuu/sdk";
-  import { Button, longDay, monthName, t } from "@sowuu/ui";
+  import { Button, longDay, Menu, monthName, t } from "@sowuu/ui";
+  import Clear from "./Clear.svelte";
   import { live } from "./core.svelte.ts";
   import Create from "./Create.svelte";
   import Entry from "./Entry.svelte";
@@ -33,6 +34,17 @@
   );
   const title = $derived(view.day ? longDay(Date.parse(`${view.day}T00:00`)) : place);
   let input: HTMLInputElement;
+
+  const groups = live("groups");
+  const isWithin = (path: string) => `${path}/`.startsWith(`${view.prefix}/`);
+  /** Whether a source brought in something here. */
+  const hasCollected = $derived(
+    view.prefix !== "" &&
+      !view.day &&
+      groups.data?.some(({ path, collected }) => collected > 0 && isWithin(path)),
+  );
+  /** The place that is asked about. */
+  let clearing = $state<{ prefix: string; name: string } | null>(null);
 
   const DAY = 86_400_000;
   const midnight = new Date().setHours(0, 0, 0, 0);
@@ -84,6 +96,20 @@
 >
   <header class="drag flex shrink-0 items-center gap-2 px-5 pt-4 pb-2.5">
     <h1 class="wide min-w-0 flex-1 truncate text-lead font-semibold">{title}</h1>
+    {#if hasCollected}
+      <Menu
+        label={t("Actions for {name}", { name: place })}
+        items={[
+          {
+            label: t("Delete collected content…"),
+            danger: true,
+            run: () => (clearing = { prefix: view.prefix, name: place }),
+          },
+        ]}
+      >
+        <Ellipsis size={16} strokeWidth={1.6} />
+      </Menu>
+    {/if}
     <Create prefix={view.prefix} onopen={select} />
   </header>
   <label
@@ -137,3 +163,4 @@
     {/if}
   </div>
 </section>
+{#if clearing}<Clear {...clearing} onclose={() => (clearing = null)} />{/if}

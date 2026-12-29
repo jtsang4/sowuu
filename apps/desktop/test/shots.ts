@@ -260,6 +260,37 @@ try {
     .first()
     .click();
   await shot("17-session");
+  await page.getByRole("button", { name: zh ? "更多" : "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: zh ? "删除" : "Delete", exact: true }).click();
+  await sidebar.getByRole("button", { name: zh ? "已删除" : "Deleted" }).click();
+  await shot("18-deleted");
+  await sidebar
+    .getByRole("button", { name: zh ? /对话/ : /Agent sessions/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: zh ? /的操作$/ : /^Actions for/ }).click();
+  await shot("18-list-menu");
+  await page.getByRole("menuitem").click();
+  await page.getByRole("dialog").waitFor();
+  await shot("18-clear");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
+  await page.getByRole("tab").nth(1).click();
+  await page
+    .locator("main")
+    .getByRole("button", { name: zh ? "移除" : "Remove", exact: true })
+    .first()
+    .click();
+  await page.getByRole("checkbox", { name: zh ? /同时删除/ : /Also delete/ }).check();
+  await shot("18-remove-source");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: zh ? "取消" : "Cancel" })
+    .click();
+  await page.getByRole("tab").nth(4).click();
+  await page.getByText(zh ? "搜索索引和记录" : "Search index and records").scrollIntoViewIfNeeded();
+  await shot("18-storage");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
   await page.getByRole("tab").nth(3).click();
   await shot("15-devices");

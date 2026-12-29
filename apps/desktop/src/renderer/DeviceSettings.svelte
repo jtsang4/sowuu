@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Client } from "@sowuu/core/ipc";
-  import { Button, Glyph, Row, Rows, Section, Switch, t } from "@sowuu/ui";
+  import { Button, fileSize, Glyph, Row, Rows, Section, Switch, t } from "@sowuu/ui";
   import CopyBox from "./CopyBox.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
@@ -24,6 +24,8 @@
     ["receive", t("Receive only"), t("Changes made here stay here")],
     ["mirror", t("Mirror"), t("Changes made here are undone and kept aside")],
   ] as const;
+  /** Asked once, because it looks at every file. */
+  const storage = call("storage");
   const { cli } = window.sowuu;
   const command = `${/\s/.test(cli) ? JSON.stringify(cli) : cli} mcp`;
 </script>
@@ -122,4 +124,21 @@
       </select>
     </div>
   </Section>
+  {#snippet size(title: string, bytes: number)}
+    <Row {title}><span class="data text-muted">{fileSize(bytes)}</span></Row>
+  {/snippet}
+  {#await storage then { files, history, database, servers }}
+    <Section title={t("Storage")}>
+      <Rows>
+        {@render size(t("Context directory"), files)}
+        {@render size(t("Versions"), history)}
+        {@render size(t("Search index and records"), database)}
+        {#each servers as { server, usage } (server)}
+          {#if usage}
+            {@render size(server, usage.used + usage.leaving)}
+          {/if}
+        {/each}
+      </Rows>
+    </Section>
+  {/await}
 {/if}

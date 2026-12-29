@@ -55,6 +55,31 @@ export default {
   Overview: "概览",
   Library: "资料库",
   "Search everything": "搜索全部内容",
+  "Actions for {name}": "“{name}”的操作",
+  "Delete collected content…": "删除采集来的内容…",
+  "Delete collected content in {name}?": "删除“{name}”中采集来的内容？",
+  "{n} resources, {size}. They disappear on all devices. What you wrote yourself stays.":
+    "共 {n} 项，{size}，会从所有设备上删除。你自己写的内容不受影响。",
+  "When the source is collected again, it brings back what it still has.":
+    "以后重新采集时，来源里还有的内容会再次导入。",
+  "{n} of them no longer exist at their source, so nothing brings them back.":
+    "其中 {n} 项在来源里已经没有了，删除后无法再导入。",
+  "{title} is still collected by {devices}, so it returns at once. Pause or remove it first.":
+    "{devices} 仍在采集 {title}，删掉的内容会马上再次导入。请先暂停或移除这个来源。",
+  "Deleted {n} resources": "已删除 {n} 项内容",
+  "Also delete what it brought in": "同时删除它导入的内容",
+  "Nothing new arrives.": "不再获取新内容。",
+  "Remove and delete": "移除并删除",
+  "It stays away on all your devices, even if its source still has it.":
+    "删除的内容在所有设备上都不会再出现，即使来源里还有。",
+  "Deleted {time}": "{time}删除",
+  "Its content is not on this device": "本机没有它的内容",
+  Restore: "恢复",
+  Restored: "已恢复",
+  "It returns when its source is checked and still has it.":
+    "下次检查来源时，如果来源里还有，它就会回来。",
+  "{n} more were deleted together with others from their source. They return when it is collected again and still has them.":
+    "另有 {n} 项是随来源一起删除的。重新采集时，来源里还有的会再次导入。",
   "Search in {name}": "在“{name}”中搜索",
   "Choose something to read": "选择一项内容来阅读",
   Today: "今天",
@@ -153,6 +178,8 @@ export default {
   Extensions: "扩展",
   Sync: "同步",
   "This device": "本机",
+  Storage: "存储空间",
+  "Search index and records": "搜索索引和记录",
   "Content arrives by itself and stays on this device. Extensions add more sources.":
     "内容会自动更新并保存在本机。安装扩展可以增加更多来源。",
   "Checking…": "正在检查…",

@@ -13,7 +13,15 @@ export function call<M extends keyof Client>(method: M, params?: Input<M>): Prom
 }
 
 /** Answers that change with the content. All others change with the status. */
-const CONTENT = new Set<string>(["list", "groups", "overview", "search", "read", "history"]);
+const CONTENT = new Set<string>([
+  "list",
+  "groups",
+  "overview",
+  "search",
+  "read",
+  "history",
+  "deleted",
+]);
 
 /** The last answers, so that a view that was open before appears complete at once. */
 const recent = new Map<string, unknown>();

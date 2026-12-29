@@ -18,6 +18,7 @@
   }
 
   const groups = live("groups");
+  const deleted = live("deleted", () => ({ limit: 1 }));
   const nameOf = kindNames();
   const top = $derived.by(() => {
     const found: Record<string, Group> = {};
@@ -115,6 +116,14 @@
         {/each}
       {/if}
     {/each}
+    {#if view.name === "deleted" || deleted.data?.items.length}
+      <SidebarItem
+        icon="deleted"
+        label={t("Deleted")}
+        active={view.name === "deleted"}
+        onclick={() => navigation.go({ name: "deleted" })}
+      />
+    {/if}
   </div>
   <div class="flex h-13 shrink-0 items-center gap-1 px-2.5">
     <SyncState />

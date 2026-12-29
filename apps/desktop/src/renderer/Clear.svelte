@@ -1,0 +1,33 @@
+<!-- Asks before all that sources brought in at one place is deleted. -->
+<script lang="ts">
+  import { Button, count, Dialog, Problem, t } from "@sowuu/ui";
+  import CollectedNote from "./CollectedNote.svelte";
+  import { call, Task } from "./core.svelte.ts";
+  import { toast } from "./toasts.svelte.ts";
+
+  const { prefix, name, onclose }: { prefix: string; name: string; onclose: () => void } = $props();
+  const looking = $derived(call("collected", { prefix }));
+  const clear = new Task(
+    async () => {
+      const { count: n } = await call("clear", { prefix, actor: "desktop" });
+      onclose();
+      toast(t("Deleted {n} resources", { n: count(n) }));
+    },
+    { inForm: true },
+  );
+</script>
+
+<Dialog title={t("Delete collected content in {name}?", { name })} {onclose}>
+  {#await looking}
+    <p class="text-muted">{t("Checking…")}</p>
+  {:then found}
+    <CollectedNote {found} />
+  {:catch error}
+    <Problem text={t((error as Error).message)} />
+  {/await}
+  <Problem text={clear.error} />
+  <div class="mt-5 flex justify-end gap-2">
+    <Button onclick={onclose}>{t("Cancel")}</Button>
+    <Button kind="danger" disabled={clear.busy} onclick={clear.run}>{t("Delete")}</Button>
+  </div>
+</Dialog>

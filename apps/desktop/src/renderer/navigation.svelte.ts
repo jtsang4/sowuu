@@ -10,6 +10,7 @@ export type View =
       /** Only what happened on this local date, such as `2027-01-31`. */
       day?: string;
     }
+  | { name: "deleted" }
   | { name: "page"; id: string }
   | { name: "settings"; section: SettingsSection };
 

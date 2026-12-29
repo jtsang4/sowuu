@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Deleted from "./Deleted.svelte";
   import ExtensionPage from "./ExtensionPage.svelte";
   import { extensionUi } from "./extensions.svelte.ts";
   import Home from "./Home.svelte";
@@ -40,6 +41,8 @@
       {#key view.uri}
         <Reader uri={view.uri} />
       {/key}
+    {:else if view.name === "deleted"}
+      <Deleted />
     {:else if view.name === "page"}
       <ExtensionPage id={view.id} />
     {:else}
