@@ -10,6 +10,17 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with: { version: 10 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+
   test:
     strategy:
       fail-fast: false
@@ -23,8 +34,19 @@ jobs:
         with: { version: 10 }
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: pnpm }
+      - name: Speed up temporary files on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\tmp" | Out-Null
+          "TEMP=$env:RUNNER_TEMP\tmp" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP\tmp" >> $env:GITHUB_ENV
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ErrorAction Stop
+          } catch {
+            Write-Host "Skipped Defender exclusion: $($_.Exception.Message)"
+          }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
       - run: pnpm build
       - if: runner.os != 'Linux'
         run: pnpm vp test run
@@ -66,3 +88,5 @@ jobs:
       # A release packages the app for every system and architecture itself.
       - if: github.ref_type != 'tag'
         uses: ./.github/actions/package
+        with:
+          options: ${{ runner.os == 'macOS' && '--mac dir' || '' }}

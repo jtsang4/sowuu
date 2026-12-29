@@ -4,11 +4,30 @@ inputs:
   options:
     description: Options for electron-builder, such as the architectures. By default, that of this computer
     default: ""
+  test:
+    description: Run the end-to-end tests with the packaged app
+    default: "true"
 runs:
   using: composite
   steps:
+    - uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/electron-cache
+        key: electron-${{ runner.os }}-${{ contains(inputs.options, '--arm64') && 'arm64' || runner.arch }}-${{ hashFiles('apps/desktop/package.json') }}
+        restore-keys: |
+          electron-${{ runner.os }}-${{ contains(inputs.options, '--arm64') && 'arm64' || runner.arch }}-
+          electron-${{ runner.os }}-${{ runner.arch }}-
     - shell: bash
       run: |
+        cache="$RUNNER_TEMP/electron-cache"
+        mkdir -p "$cache/electron" "$cache/builder"
+        if [ "$RUNNER_OS" = Windows ]; then
+          export ELECTRON_CACHE="$(cygpath -w "$cache/electron")"
+          export ELECTRON_BUILDER_CACHE="$(cygpath -w "$cache/builder")"
+        else
+          export ELECTRON_CACHE="$cache/electron"
+          export ELECTRON_BUILDER_CACHE="$cache/builder"
+        fi
         log=$RUNNER_TEMP/package.log
         for attempt in 1 2 3; do
           pnpm --filter @sowuu/desktop run package ${{ inputs.options }} 2>&1 | tee "$log" && exit
@@ -19,7 +38,8 @@ runs:
       env:
         # Allows the local signature that macOS needs. Pull requests get no certificate.
         CSC_FOR_PULL_REQUEST: "true"
-    - shell: bash
+    - if: inputs.test == 'true'
+      shell: bash
       run: |
         cd apps/desktop/release
         case $RUNNER_OS in

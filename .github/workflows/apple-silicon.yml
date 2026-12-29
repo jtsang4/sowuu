@@ -20,3 +20,5 @@ jobs:
       - run: pnpm build
       - run: pnpm vp test run
       - uses: ./.github/actions/package
+        with:
+          options: --mac dir

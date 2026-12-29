@@ -12,12 +12,10 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   package:
-    needs: check
     strategy:
       fail-fast: false
       matrix:
         os:
-          # Builds for Apple silicon too. GitHub has too few of those Macs, and many jobs never get one.
           - macos-26-intel
           - windows-latest
           - windows-11-arm
@@ -29,7 +27,19 @@ jobs:
       - uses: pnpm/action-setup@v6
         with: { version: 10 }
       - uses: actions/setup-node@v7
-        with: { node-version: 24, package-manager-cache: false }
+        with: { node-version: 24, cache: pnpm }
+      - name: Speed up temporary files on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\tmp" | Out-Null
+          "TEMP=$env:RUNNER_TEMP\tmp" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP\tmp" >> $env:GITHUB_ENV
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ErrorAction Stop
+          } catch {
+            Write-Host "Skipped Defender exclusion: $($_.Exception.Message)"
+          }
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter sowuu --filter @sowuu/desktop exec npm pkg set version="${GITHUB_REF_NAME#v}"
       - run: pnpm build
@@ -63,14 +73,13 @@ jobs:
           } >> "$GITHUB_ENV"
       - uses: ./.github/actions/package
         with:
-          options: ${{ runner.os == 'macOS' && '--x64 --arm64' || '' }}
-      - name: Ask macOS whether it accepts the apps
+          options: ${{ runner.os == 'macOS' && '--x64' || '' }}
+      - name: Ask macOS whether it accepts the app
         if: env.APPLE_API_KEY
         run: |
-          for app in apps/desktop/release/mac{,-arm64}/Sowuu.app; do
-            spctl --assess --type execute --verbose "$app"
-            xcrun stapler validate "$app"
-          done
+          app=apps/desktop/release/mac/Sowuu.app
+          spctl --assess --type execute --verbose "$app"
+          xcrun stapler validate "$app"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.os }}
@@ -79,21 +88,79 @@ jobs:
             !apps/desktop/release/*.blockmap
           if-no-files-found: error
 
+  # Built in parallel with x64 on an Intel Mac. GitHub has too few Macs with Apple silicon, so
+  # packaging there would stall the release; `apple-silicon` tests this artifact as soon as it is ready.
+  package-mac-arm64:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with: { version: 10 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter sowuu --filter @sowuu/desktop exec npm pkg set version="${GITHUB_REF_NAME#v}"
+      - run: pnpm build
+      - name: Prepare signing
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$CERTIFICATE" ]; then
+            echo "::warning::There is no certificate, so macOS will warn about this app."
+            exit
+          fi
+          base64 --decode <<< "$CERTIFICATE" > "$RUNNER_TEMP/certificate.p12"
+          {
+            echo "CSC_LINK=$RUNNER_TEMP/certificate.p12"
+            echo "CSC_KEY_PASSWORD=$CERTIFICATE_PASSWORD"
+          } >> "$GITHUB_ENV"
+          if [ -z "$NOTARY_KEY" ]; then
+            echo "::warning::There is no notarisation key, so macOS will warn about this app."
+            exit
+          fi
+          echo "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          {
+            echo "APPLE_API_KEY=$RUNNER_TEMP/notary.p8"
+            echo "APPLE_API_KEY_ID=$NOTARY_KEY_ID"
+            echo "APPLE_API_ISSUER=$NOTARY_ISSUER_ID"
+          } >> "$GITHUB_ENV"
+      - uses: ./.github/actions/package
+        with:
+          options: --arm64
+          test: "false"
+      - name: Ask macOS whether it accepts the app
+        if: env.APPLE_API_KEY
+        run: |
+          app=apps/desktop/release/mac-arm64/Sowuu.app
+          spctl --assess --type execute --verbose "$app"
+          xcrun stapler validate "$app"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-arm64
+          path: |
+            apps/desktop/release/Sowuu-*
+            !apps/desktop/release/*.blockmap
+          if-no-files-found: error
+
   # The computer that builds this app cannot run it. A failed test stops the release. When GitHub has no
   # such Mac, it cancels this job, and the release goes on without it.
   apple-silicon:
-    needs: package
+    needs: package-mac-arm64
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
         with: { version: 10 }
       - uses: actions/setup-node@v7
-        with: { node-version: 24, package-manager-cache: false }
+        with: { node-version: 24, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      - run: pnpm --filter sowuu build
       - uses: actions/download-artifact@v8
-        with: { name: macos-26-intel, path: files }
+        with: { name: macos-arm64, path: files }
       - run: |
           ditto -xk files/Sowuu-*-mac-arm64.zip app
           export SOWUU_APP=$PWD/app/Sowuu.app/Contents/MacOS/Sowuu
@@ -101,9 +168,10 @@ jobs:
           pnpm vp test run apps/desktop/test/{app,terminal}.test.ts packages/cli/test/installed.test.ts
 
   npm:
-    needs: [package, apple-silicon]
+    needs: [check, package, package-mac-arm64, apple-silicon]
     if: >-
-      !cancelled() && needs.package.result == 'success' && needs.apple-silicon.result != 'failure' &&
+      !cancelled() && needs.check.result == 'success' && needs.package.result == 'success' &&
+      needs.package-mac-arm64.result == 'success' && needs.apple-silicon.result != 'failure' &&
       vars.NPM_PUBLISH == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -114,7 +182,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         with: { version: 10 }
       - uses: actions/setup-node@v7
-        with: { node-version: 24, package-manager-cache: false }
+        with: { node-version: 24, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - name: Set the version and the address that npm compares with this repository
         run: >-
@@ -135,9 +203,10 @@ jobs:
           pnpm --filter sowuu exec npm publish "$RUNNER_TEMP"/sowuu-*.tgz --access public --tag "$tag"
 
   image:
-    needs: [package, apple-silicon]
+    needs: [check, package, package-mac-arm64, apple-silicon]
     if: >-
-      !cancelled() && needs.package.result == 'success' && needs.apple-silicon.result != 'failure'
+      !cancelled() && needs.check.result == 'success' && needs.package.result == 'success' &&
+      needs.package-mac-arm64.result == 'success' && needs.apple-silicon.result != 'failure'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -161,9 +230,10 @@ jobs:
 
   # Last, so that nothing is public on GitHub when another part failed.
   release:
-    needs: [package, apple-silicon, npm, image]
+    needs: [check, package, package-mac-arm64, apple-silicon, npm, image]
     if: >-
-      !cancelled() && needs.package.result == 'success' && needs.apple-silicon.result != 'failure' &&
+      !cancelled() && needs.check.result == 'success' && needs.package.result == 'success' &&
+      needs.package-mac-arm64.result == 'success' && needs.apple-silicon.result != 'failure' &&
       (needs.npm.result == 'success' || needs.npm.result == 'skipped') &&
       needs.image.result == 'success'
     runs-on: ubuntu-latest
