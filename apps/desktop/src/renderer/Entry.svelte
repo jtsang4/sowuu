@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ResourceSummary } from "@sowuu/sdk";
   import { Glyph, isStatus, shortDate, StatusMark, t } from "@sowuu/ui";
+  import { Check } from "@lucide/svelte";
   import Highlight from "./Highlight.svelte";
 
   interface Props {
@@ -8,32 +9,50 @@
     /** What tells it apart from others with the same title. */
     detail: string;
     words: string;
+    /** Whether the page shows it. */
     selected: boolean;
-    onclick: () => void;
+    /** Whether it is one of those that are chosen together. Null while there are none. */
+    checked: boolean | null;
+    /** `mark` when the click was on the box. */
+    onclick: (event: MouseEvent, mark: boolean) => void;
   }
-  const { item, detail, words, selected, onclick }: Props = $props();
+  const { item, detail, words, selected, checked, onclick }: Props = $props();
 </script>
 
 <button
   id={item.uri}
   type="button"
   role="option"
-  aria-selected={selected}
+  aria-selected={checked ?? selected}
   tabindex="-1"
-  {onclick}
+  onclick={(event) => onclick(event, (event.target as Element).closest("[data-check]") !== null)}
   class={[
-    "flex w-full gap-2.5 rounded-lg px-3 py-2 text-left",
+    "group/entry flex w-full gap-2.5 rounded-lg px-3 py-2 text-left",
+    checked && !selected && "bg-hover",
     selected
       ? "bg-select -outline-offset-2 outline-accent-fill group-focus-visible/list:outline-2"
       : "hover:bg-hover",
   ]}
 >
-  <span class="mt-[1.5px] text-faint">
-    {#if isStatus(item.meta.status)}
-      <StatusMark status={item.meta.status} />
-    {:else}
-      <Glyph kind={item.type} />
-    {/if}
+  <span class="relative -m-1.5 h-fit p-1.5 text-faint" data-check>
+    <span
+      class={["mt-[1.5px] block", checked === null ? "group-hover/entry:invisible" : "invisible"]}
+    >
+      {#if isStatus(item.meta.status)}
+        <StatusMark status={item.meta.status} />
+      {:else}
+        <Glyph kind={item.type} />
+      {/if}
+    </span>
+    <span
+      class={[
+        "absolute inset-0 m-auto size-3.5 items-center justify-center rounded-[4px]",
+        checked ? "bg-accent-fill text-on-accent" : "shadow-[inset_0_0_0_1.5px_var(--line-strong)]",
+        checked === null ? "hidden group-hover/entry:flex" : "flex",
+      ]}
+    >
+      {#if checked}<Check size={11} strokeWidth={3} />{/if}
+    </span>
   </span>
   <span class="min-w-0 flex-1">
     <span class="line-clamp-2">{item.title}</span>

@@ -68,7 +68,8 @@
               name: "browse",
               prefix: prefix?.split("/").slice(0, 2).join("/") ?? "",
               uri: null,
-              day,
+              from: day,
+              to: day,
             });
           }}
         />

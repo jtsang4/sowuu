@@ -1,5 +1,8 @@
 export type SettingsSection = "general" | "sources" | "extensions" | "sync" | "device";
 
+/** Values that fields must have. */
+export type Conditions = Record<string, string>;
+
 /** Where the user is. Only `browse` has a list beside the page. */
 export type View =
   | { name: "home" }
@@ -7,8 +10,12 @@ export type View =
       name: "browse";
       prefix: string;
       uri: string | null;
-      /** Only what happened on this local date, such as `2027-01-31`. */
-      day?: string;
+      /** Only what happened in this period: the first and the last local date, such as `2027-01-31`. */
+      from?: string;
+      to?: string;
+      /** What is searched for in the list. */
+      query?: string;
+      where?: Conditions;
     }
   | { name: "deleted" }
   | { name: "page"; id: string }
@@ -25,7 +32,7 @@ class Navigation {
   #stack = $state.raw<View[]>([lastPlace()]);
   #at = $state(0);
 
-  #arrival: string | null = null;
+  #arrival = $state<string | null>(null);
 
   readonly view = $derived(this.#stack[this.#at] as View);
   readonly canGoBack = $derived(this.#at > 0);
@@ -36,6 +43,12 @@ class Navigation {
     const kept = this.#stack.slice(0, this.#at + 1).slice(-50);
     this.#stack = [...kept, view];
     this.#at = kept.length;
+    this.#remember();
+  }
+
+  /** Changes the present place without a step back to what it was. */
+  amend(view: View): void {
+    this.#stack = this.#stack.with(this.#at, view);
     this.#remember();
   }
 
@@ -56,11 +69,13 @@ class Navigation {
   /** Shows a resource, in the present list if it belongs there. */
   open = (uri: string): void => {
     const path = uri.replace(/^sowuu:\/\//, "").replace(/#.*$/, "");
-    const current = this.view.name === "browse" ? this.view.prefix : null;
-    const inside = current !== null && (current === "" || path.startsWith(`${current}/`));
-    const prefix = inside ? current : path.split("/").slice(0, 2).join("/");
+    const { view } = this;
     const target = `sowuu://${path}`;
-    this.go({ name: "browse", prefix, uri: target });
+    if (view.name === "browse" && (view.prefix === "" || path.startsWith(`${view.prefix}/`))) {
+      this.go({ ...view, uri: target });
+    } else {
+      this.go({ name: "browse", prefix: path.split("/").slice(0, 2).join("/"), uri: target });
+    }
     this.#arrival = target;
   };
 

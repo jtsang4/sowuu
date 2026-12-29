@@ -81,6 +81,15 @@ test("search opens what was found, and the page takes the focus", async () => {
   await eventually(async () =>
     expect(await title.evaluate((node) => node === document.activeElement)).toBe(true),
   );
+  // The same when it is open already.
+  await sidebar("Notes").focus();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("one line");
+  await page.getByRole("dialog").getByRole("option", { name: "Design" }).waitFor();
+  await page.keyboard.press("Enter");
+  await eventually(async () =>
+    expect(await title.evaluate((node) => node === document.activeElement)).toBe(true),
+  );
 });
 
 test("keeps unsaved text, and merges or asks when somebody else was faster", async () => {

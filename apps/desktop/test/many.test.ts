@@ -1,0 +1,191 @@
+import type { Page } from "playwright";
+import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
+import { Demo } from "./demo.ts";
+import { writeSessions } from "./sessions.ts";
+
+// The real window with a year of sessions, too many to go through one by one.
+const demo = new Demo();
+const errors: string[] = [];
+
+let page: Page;
+let written = 0;
+
+const eventually = (check: () => void | Promise<void>) =>
+  vi.waitFor(check, { timeout: process.env.CI ? 60_000 : 20_000, interval: 100 });
+const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
+const sidebar = (name: string) =>
+  page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${name}`) });
+const list = () => page.getByRole("listbox", { name: "Resources" });
+const rows = () => list().getByRole("option");
+const chosen = () => list().getByRole("option", { selected: true });
+const says = (text: string) => page.getByRole("status").getByText(text, { exact: true }).waitFor();
+const total = (n: number) => says(`${n.toLocaleString("en")} in total`);
+const listed = async (...args: string[]) =>
+  (JSON.parse(await demo.cli("laptop", "--json", "ls", ...args, "--limit", "5000")) as object[])
+    .length;
+
+beforeAll(async () => {
+  written = writeSessions(demo.sessions("laptop"), false);
+  await demo.cli("laptop", "init", "--root", demo.root("laptop"), "--name", "laptop");
+  await demo.cli("laptop", "sub", "add", "agent-sessions/claude-code");
+  await eventually(async () => expect(await listed("agent-session")).toBe(written));
+  ({ page } = await demo.open("laptop"));
+  page.setDefaultTimeout(process.env.CI ? 20_000 : 6000);
+  page.on("pageerror", (error) => errors.push(error.message));
+}, 120_000);
+afterAll(async () => {
+  await demo.close();
+  expect(errors).toEqual([]);
+});
+
+test("the agents of a session are part of it, and open in place", async () => {
+  await sidebar("Agent sessions").click();
+  await total(written);
+  await page.getByLabel(/^Search in/).fill("reproduce race");
+  await rows().first().click();
+  const main = page.locator("main");
+  await main.getByText("3 agents worked on this").click();
+  await main.getByText("Reproduce the race in a test", { exact: true }).click();
+  await main.getByRole("heading", { name: "Task" }).waitFor();
+  await main.getByText("Reproduce the race in a test.", { exact: true }).waitFor();
+  expect(await main.getByRole("heading", { name: "Agents" }).count()).toBe(0);
+  // The transcripts and the texts of the agents, and what Claude Code noted about each.
+  await main.getByRole("button", { name: "Show all 10 files" }).click();
+  await main.getByText("original/subagents/agent-a2.meta.json.zst").waitFor();
+});
+
+test("a long list is narrowed down, and all of it is chosen, deleted and brought back", async () => {
+  await sidebar("Agent sessions").click();
+  await total(written);
+  const inShop = await listed("agent-session", "--where", "directory=/home/me/code/storefront");
+  await page.getByLabel("Directory", { exact: true }).selectOption("/home/me/code/storefront");
+  await total(inShop);
+  await button("Select all").click();
+  await says(`${inShop} selected`);
+  await button("Delete").click();
+  await page.getByText("Nothing here").waitFor();
+  expect(await listed("agent-session")).toBe(written - inShop);
+  await button("Undo").click();
+  await total(inShop);
+
+  // Only a part of the list is loaded, and everything is chosen.
+  await page.getByLabel("Directory", { exact: true }).selectOption("");
+  await total(written);
+  await rows().first().click();
+  await list().press("ControlOrMeta+a");
+  await says(`${written} selected`);
+  await list().press("Escape");
+  await total(written);
+  await page.getByLabel("Directory", { exact: true }).selectOption("/home/me/code/storefront");
+  await list().press("ControlOrMeta+a");
+  await says(`${inShop} selected`);
+  await button("Delete").click();
+  await page.getByText("Nothing here").waitFor();
+
+  await sidebar("Deleted").click();
+  await total(inShop);
+  await page.getByLabel("Search in Deleted").fill("race");
+  await eventually(async () => {
+    for (const title of await page.locator("div.min-h-14 .font-medium.truncate").allTextContents())
+      expect(title).toContain("race");
+  });
+  const some = await page.getByRole("checkbox").count();
+  expect(some).toBeGreaterThan(1);
+  await page.getByRole("checkbox").first().check();
+  await says("1 selected");
+  await button("Restore").first().click();
+  await total(some - 1);
+  await page.getByLabel("Search in Deleted").fill("");
+  await total(inShop - 1);
+  await button("Select all").click();
+  await says(`${inShop - 1} selected`);
+  await button("Restore").first().click();
+  await page.locator("main").getByText("Nothing here").waitFor();
+  expect(await listed("agent-session")).toBe(written);
+});
+
+test("sessions of a period are shown, searched and chosen", async () => {
+  await sidebar("Agent sessions").click();
+  await total(written);
+  const dayBefore = (days: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() - days);
+    return new Intl.DateTimeFormat("sv").format(date);
+  };
+  const period = page.getByLabel("Time", { exact: true });
+  await period.selectOption("Past 30 days");
+  await total(await listed("agent-session", "--since", dayBefore(29)));
+
+  await period.selectOption("From … to …");
+  await page.getByLabel("First day").fill(dayBefore(90));
+  await page.getByLabel("Last day").fill(dayBefore(31));
+  const range = ["--since", dayBefore(90), "--until", dayBefore(31)];
+  const inRange = await listed("agent-session", ...range);
+  expect(inRange).toBeGreaterThan(10);
+  expect(inRange).toBeLessThan(written);
+  await total(inRange);
+  const shop = "/home/me/code/storefront";
+  await page.getByLabel("Directory", { exact: true }).selectOption(shop);
+  const both = await listed("agent-session", ...range, "--where", `directory=${shop}`);
+  await total(both);
+  await button("Select all").click();
+  await says(`${both} selected`);
+  // Opening one keeps the period, and leaving the list ends it.
+  await rows().first().click();
+  await says(`${both} selected`);
+  expect(await page.getByLabel("Last day").inputValue()).toBe(dayBefore(31));
+  await period.selectOption("Any time");
+  await page.getByLabel("Last day").waitFor({ state: "detached" });
+  await page.getByLabel("Directory", { exact: true }).selectOption("");
+  await total(written);
+});
+
+test("some of a list are chosen with the mouse and with the keyboard", async () => {
+  await sidebar("Agent sessions").click();
+  await total(written);
+  const at = (n: number) => rows().nth(n);
+  await at(1).click();
+  await at(4).click({ modifiers: ["Shift"] });
+  await says("4 selected");
+  // A range replaces the one before.
+  await at(2).click({ modifiers: ["Shift"] });
+  await says("2 selected");
+  await at(6).click({ modifiers: ["ControlOrMeta"] });
+  await says("3 selected");
+  // The page shows another one, and the choice stays.
+  await at(8).click();
+  await says("3 selected");
+  await at(8).locator("[data-check]").click();
+  await says("4 selected");
+  expect(await chosen().count()).toBe(4);
+  await button("Clear selection").click();
+  await total(written);
+
+  await at(0).click();
+  await list().press("Shift+ArrowDown");
+  await list().press("Shift+ArrowDown");
+  await says("3 selected");
+  await list().press(" ");
+  await says("2 selected");
+  await sidebar("Everything").click();
+  await sidebar("Agent sessions").click();
+  await total(written);
+});
+
+test("more of the list stays loaded when something is opened, and a search can go on in a list", async () => {
+  expect(written).toBeGreaterThan(300);
+  await eventually(async () => expect(await rows().count()).toBe(300));
+  await button("Show more").click();
+  await eventually(async () => expect(await rows().count()).toBe(written));
+  await rows().nth(310).click();
+  await page.locator("main article, main h1").first().waitFor();
+  expect(await rows().count()).toBe(written);
+
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("dialog").getByRole("combobox").fill("find cause");
+  await page.getByRole("dialog").getByText("Show all in a list").click();
+  expect(await page.getByLabel("Search in Everything").inputValue()).toBe("find cause");
+  await total(written);
+  await rows().first().click();
+  expect(await page.getByLabel("Search in Everything").inputValue()).toBe("find cause");
+});

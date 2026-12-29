@@ -58,10 +58,13 @@ export default {
   "Actions for {name}": "“{name}”的操作",
   "Delete collected content…": "删除采集来的内容…",
   "Delete collected content in {name}?": "删除“{name}”中采集来的内容？",
-  "{n} resources, {size}. They disappear on all devices. What you wrote yourself stays.":
-    "共 {n} 项，{size}，会从所有设备上删除。你自己写的内容不受影响。",
-  "When the source is collected again, it brings back what it still has.":
-    "以后重新采集时，来源里还有的内容会再次导入。",
+  "{n} resources, {size}.": "共 {n} 项，{size}。",
+  "They disappear on all devices.": "它们会从所有设备上删除。",
+  "They disappear only on this device, because it sends no changes.":
+    "这台设备不发送改动，所以它们只会从本机删除。",
+  "What you wrote yourself stays.": "你自己写的内容不受影响。",
+  "When the source is collected again, it brings back what it still has. What was deleted there in the meantime is lost, such as old sessions that an agent cleaned up.":
+    "以后重新采集时，来源里还有的内容会再次导入。来源自己已经删掉的则找不回来，例如 Agent 自动清理的旧对话。",
   "{n} of them no longer exist at their source, so nothing brings them back.":
     "其中 {n} 项在来源里已经没有了，删除后无法再导入。",
   "{title} is still collected by {devices}, so it returns at once. Pause or remove it first.":
@@ -76,10 +79,30 @@ export default {
   "Its content is not on this device": "本机没有它的内容",
   Restore: "恢复",
   Restored: "已恢复",
-  "It returns when its source is checked and still has it.":
-    "下次检查来源时，如果来源里还有，它就会回来。",
-  "{n} more were deleted together with others from their source. They return when it is collected again and still has them.":
-    "另有 {n} 项是随来源一起删除的。重新采集时，来源里还有的会再次导入。",
+  "Restored {n} resources": "已恢复 {n} 项内容",
+  "It returns when a device that still has it is there.":
+    "等到仍有这项内容的设备或来源可用时，它就会回来。",
+  "{n} return when a device that still has them is there.":
+    "另有 {n} 项要等到仍有内容的设备或来源可用时才会回来。",
+  "The content of {n} is not on this device any more.": "有 {n} 项的内容本机已经没有了。",
+  "{n} selected": "已选 {n} 项",
+  "{n} in total": "共 {n} 项",
+  "All {n}": "全选 {n} 项",
+  "Select {name}": "选择“{name}”",
+  "Clear selection": "取消选择",
+  Time: "时间",
+  "Any time": "全部时间",
+  "Past 7 days": "最近 7 天",
+  "Past 30 days": "最近 30 天",
+  "Past 90 days": "最近 90 天",
+  "Past year": "最近一年",
+  "From … to …": "选择起止日期",
+  "First day": "开始日期",
+  "Last day": "结束日期",
+  "Show all in a list": "在列表中显示全部",
+  "Show all {n} files": "显示全部 {n} 个文件",
+  "{n} more were deleted together with others from their source, or became part of others. What the source still has returns when it is collected again.":
+    "另有 {n} 项是随来源一起删除的，或已并入其他内容。重新采集时，来源里还有的会再次导入。",
   "Search in {name}": "在“{name}”中搜索",
   "Choose something to read": "选择一项内容来阅读",
   Today: "今天",

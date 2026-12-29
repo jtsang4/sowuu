@@ -28,6 +28,14 @@
   <Problem text={clear.error} />
   <div class="mt-5 flex justify-end gap-2">
     <Button onclick={onclose}>{t("Cancel")}</Button>
-    <Button kind="danger" disabled={clear.busy} onclick={clear.run}>{t("Delete")}</Button>
+    {#await looking}
+      <Button kind="danger" disabled>{t("Delete")}</Button>
+    {:then found}
+      <Button kind="danger" disabled={clear.busy || found.count === 0} onclick={clear.run}>
+        {t("Delete")}
+      </Button>
+    {:catch}
+      <Button kind="danger" disabled>{t("Delete")}</Button>
+    {/await}
   </div>
 </Dialog>

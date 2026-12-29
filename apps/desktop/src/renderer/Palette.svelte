@@ -11,6 +11,7 @@
 
   const { onclose }: { onclose: () => void } = $props();
 
+  const LIMIT = 30;
   let query = $state("");
   const words = $derived(query.trim());
   /** The chosen row. Typing starts again at the first. */
@@ -38,15 +39,19 @@
   ]);
   const devices = deviceNames();
   const deviceOf = $derived(devices.matters() ? devices.nameOf : undefined);
-  const found = live("search", () => (words ? { query: words, limit: 30 } : null));
-  const size = $derived(words ? (found.data?.length ?? 0) : places.length);
+  const found = live("search", () => (words ? { query: words, limit: LIMIT } : null));
+  /** Whether there can be more than the last row, which then leads to all of them. */
+  const isCut = $derived(words !== "" && found.data?.length === LIMIT);
+  const size = $derived(words ? (found.data?.length ?? 0) + (isCut ? 1 : 0) : places.length);
 
   function choose(index: number) {
     const place = places[index];
     const resource = found.data?.[index];
-    if (words ? !resource : !place) return;
+    const all = isCut && index === LIMIT;
+    if (words ? !resource && !all : !place) return;
     dialog.close();
-    if (words) navigation.open(resource!.uri);
+    if (all) navigation.go({ name: "browse", prefix: "", uri: null, query: words });
+    else if (words) navigation.open(resource!.uri);
     else navigation.go(place!.view);
   }
   function onkeydown(event: KeyboardEvent) {
@@ -96,6 +101,9 @@
       {:else}
         {#if found.data}<p class="py-8 text-center text-muted">{t("Nothing here")}</p>{/if}
       {/each}
+      {#if isCut}
+        {@render choice(LIMIT, "everything", { title: t("Show all in a list") })}
+      {/if}
     {:else}
       {#each places as place, i (place.title)}
         {@render choice(i, place.icon, place)}
@@ -124,7 +132,9 @@
   >
     <span class="mt-[1.5px] text-muted"><Glyph kind={icon} /></span>
     <span class="min-w-0 flex-1">
-      <span class="block truncate"><Highlight text={item.title} {words} /></span>
+      <span class="block truncate">
+        <Highlight text={item.title} words={i === LIMIT ? "" : words} />
+      </span>
       {#if item.snippet}
         <span class="block truncate text-small text-muted">
           <Highlight text={item.snippet} {words} />

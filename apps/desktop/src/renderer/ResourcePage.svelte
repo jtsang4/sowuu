@@ -77,6 +77,10 @@
     return line && heading === resource.title ? resource.body.slice(line.length) : resource.body;
   });
   let heading: HTMLElement;
+  $effect(() => {
+    // It can be open already when the user comes here from a search.
+    if (navigation.arrived(uri)) heading.focus();
+  });
   const trail = $derived(uri.slice("sowuu://".length).split("/"));
 </script>
 
@@ -133,9 +137,6 @@
   <article class="enter mx-auto max-w-[46rem] px-6 pt-5 pb-20 @2xl:px-10">
     <h1
       bind:this={heading}
-      {@attach (node) => {
-        if (untrack(() => navigation.arrived(uri))) node.focus();
-      }}
       tabindex="-1"
       title={resource.title}
       class={[

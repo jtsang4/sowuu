@@ -1,32 +1,39 @@
 <script lang="ts">
-  import { Ellipsis, Search } from "@lucide/svelte";
+  import { Ellipsis, Search, Trash2 } from "@lucide/svelte";
   import type { ResourceSummary } from "@sowuu/sdk";
-  import { Button, longDay, Menu, monthName, t } from "@sowuu/ui";
+  import { Button, IconButton, longDay, Menu, monthName, t } from "@sowuu/ui";
   import Clear from "./Clear.svelte";
-  import { live } from "./core.svelte.ts";
+  import { call, live, Task } from "./core.svelte.ts";
   import Create from "./Create.svelte";
   import Entry from "./Entry.svelte";
+  import Filters from "./Filters.svelte";
   import { detailOf, deviceNames, kindNames } from "./kinds.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
   import type { View } from "./navigation.svelte.ts";
+  import { removeAll } from "./remove.ts";
+  import { Selection } from "./selection.svelte.ts";
+  import SelectionBar from "./SelectionBar.svelte";
 
   const { view }: { view: View & { name: "browse" } } = $props();
 
   type Item = ResourceSummary & { snippet?: string };
   const PAGE = 300;
 
-  let query = $state("");
+  const words = $derived(view.query?.trim() ?? "");
+  const where = $derived(view.where ?? {});
+  const period = $derived({
+    ...(view.from && { from: view.from }),
+    ...(view.to && { to: view.to }),
+  });
+  /** What the list has, without the values of fields and its size. */
+  const filter = $derived({ prefix: view.prefix, ...(words && { query: words }), ...period });
+  const scope = $derived(JSON.stringify([filter, where]));
   /** Grows with "Show more" and starts again in another list. */
-  let limit = $derived((void view.prefix, PAGE));
-  const words = $derived(query.trim());
-  const listed = live("list", () =>
-    words
-      ? null
-      : { prefix: view.prefix, limit, ...(view.day && { from: view.day, to: view.day }) },
-  );
-  const found = live("search", () =>
-    words ? { query: words, prefix: view.prefix, limit: 100 } : null,
-  );
+  let limit = $derived((void scope, PAGE));
+  const selection = $derived((void scope, new Selection()));
+  const listed = live("list", () => (words ? null : { ...filter, where, limit }));
+  const found = live("search", () => (words ? { ...filter, query: words, where, limit } : null));
+  const total = live("countOf", () => ({ ...filter, where }));
   const items = $derived<Item[] | undefined>(words ? found.data : listed.data);
   const nameOf = kindNames();
   const devices = deviceNames();
@@ -34,15 +41,16 @@
   const place = $derived(
     view.prefix === "" ? t("Everything") : nameOf(view.prefix.split("/").slice(1).join("/")),
   );
-  const title = $derived(view.day ? longDay(Date.parse(`${view.day}T00:00`)) : place);
+  const day = $derived(view.from && view.from === view.to ? view.from : null);
+  const title = $derived(day ? longDay(Date.parse(`${day}T00:00`)) : place);
   let input: HTMLInputElement;
 
   const groups = live("groups");
   const isWithin = (path: string) => `${path}/`.startsWith(`${view.prefix}/`);
-  /** Whether a source brought in something here. */
+  /** Whether a source brought in something here. It is about the whole place, not about a part of it. */
   const hasCollected = $derived(
     view.prefix !== "" &&
-      !view.day &&
+      scope === JSON.stringify([{ prefix: view.prefix }, {}]) &&
       groups.data?.some(({ path, collected }) => collected > 0 && isWithin(path)),
   );
   /** The place that is asked about. */
@@ -50,7 +58,7 @@
 
   const DAY = 86_400_000;
   const midnight = new Date().setHours(0, 0, 0, 0);
-  function period(ms: number): string {
+  function periodOf(ms: number): string {
     if (ms >= midnight) return t("Today");
     if (ms >= midnight - DAY) return t("Yesterday");
     if (ms >= midnight - 6 * DAY) return t("Past week");
@@ -59,7 +67,7 @@
   const periods = $derived.by(() => {
     const groups: { name: string; items: Item[] }[] = [];
     for (const item of items ?? []) {
-      const name = words || view.day ? "" : period(item.updated);
+      const name = words || day ? "" : periodOf(item.updated);
       const last = groups.at(-1);
       if (last?.name === name) last.items.push(item);
       else groups.push({ name, items: [item] });
@@ -70,16 +78,57 @@
   /** It shows the focus of the list, if it is in there. */
   const selected = $derived(items?.some((item) => item.uri === view.uri));
 
-  const select = (uri: string) => navigation.go({ ...view, uri });
+  const select = (uri: string | null) => navigation.go({ ...view, uri });
+  const search = (query: string) => navigation.amend({ ...view, query: query || undefined });
+  const order = () => items?.map(({ uri }) => uri) ?? [];
+
+  function onclick(event: MouseEvent, uri: string, mark: boolean) {
+    if (event.shiftKey) {
+      if (selection.size === 0) selection.startAt(selected ? view.uri : uri);
+      selection.extend(uri, order());
+    } else if (mark) {
+      selection.toggle(uri);
+    } else if (event.metaKey || event.ctrlKey) {
+      // What is open counts as chosen already.
+      if (selection.size === 0 && selected && view.uri !== uri) selection.toggle(view.uri!);
+      selection.toggle(uri);
+    } else {
+      selection.startAt(uri);
+      select(uri);
+    }
+  }
+  const addresses = () => call("addresses", { ...filter, where });
+  const chooseAll = new Task(async () => selection.set(await addresses()));
+  const removeChosen = new Task(async () => {
+    const { uris } = selection;
+    await removeAll(uris);
+    if (view.uri && uris.includes(view.uri)) select(null);
+    selection.clear();
+  });
+
   function onkeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") query = "";
+    if (event.key === "Escape") {
+      if (selection.size > 0) selection.clear();
+      else search("");
+    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     const at = items?.findIndex((item) => item.uri === view.uri) ?? -1;
     const next = items?.[Math.max(0, at + (event.key === "ArrowDown" ? 1 : -1))];
     if (!next) return;
+    if (event.shiftKey) {
+      if (selection.size === 0) selection.startAt(selected ? view.uri : next.uri);
+      selection.extend(next.uri, order());
+    }
     select(next.uri);
     document.getElementById(next.uri)?.scrollIntoView({ block: "nearest" });
+  }
+  /** The keys that mean something else in the field for the search. */
+  function onlistkeydown(event: KeyboardEvent) {
+    if (event.key === " " && selected) selection.toggle(view.uri!);
+    else if (event.key === "a" && (event.metaKey || event.ctrlKey)) void chooseAll.run();
+    else return onkeydown(event);
+    event.preventDefault();
   }
 </script>
 
@@ -120,13 +169,23 @@
     <Search size={14} strokeWidth={1.6} class="shrink-0" />
     <input
       bind:this={input}
-      bind:value={query}
+      bind:value={() => view.query ?? "", search}
       {onkeydown}
       placeholder={t("Search in {name}", { name: place })}
       aria-label={t("Search in {name}", { name: place })}
       class="w-full bg-transparent text-ink outline-none select-text placeholder:text-faint"
     />
   </label>
+  <Filters {filter} {where} onchange={(chosen) => navigation.amend({ ...view, ...chosen })} />
+  {#if total.data}
+    <div class="mb-1 shrink-0 pr-3 pl-5">
+      <SelectionBar total={total.data} {selection} {addresses}>
+        <IconButton label={t("Delete")} disabled={removeChosen.busy} onclick={removeChosen.run}>
+          <Trash2 size={14} strokeWidth={1.6} />
+        </IconButton>
+      </SelectionBar>
+    </div>
+  {/if}
   <div
     id="list"
     class={[
@@ -137,7 +196,8 @@
     role="listbox"
     aria-activedescendant={view.uri}
     aria-label={t("Resources")}
-    {onkeydown}
+    aria-multiselectable="true"
+    onkeydown={onlistkeydown}
   >
     {#each periods as { name, items: group } (name)}
       <div role="group" aria-label={name}>
@@ -150,7 +210,8 @@
             detail={detailOf(item, deviceOf)}
             {words}
             selected={item.uri === view.uri}
-            onclick={() => select(item.uri)}
+            checked={selection.size > 0 ? selection.has(item.uri) : null}
+            onclick={(event, mark) => onclick(event, item.uri, mark)}
           />
         {/each}
       </div>
@@ -158,7 +219,7 @@
     {#if items?.length === 0}
       <p class="px-3 py-8 text-center text-muted">{t("Nothing here")}</p>
     {/if}
-    {#if !words && items?.length === limit}
+    {#if items?.length === limit}
       <div class="p-3 text-center">
         <Button onclick={() => (limit += PAGE * 2)}>{t("Show more")}</Button>
       </div>

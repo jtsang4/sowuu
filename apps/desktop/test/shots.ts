@@ -111,7 +111,10 @@ try {
   await shot("04-home-hover");
   await page.keyboard.press("ControlOrMeta+k");
   await shot("04-palette");
-  await page.getByRole("combobox").fill(zh ? "备份" : "backup");
+  await page
+    .getByRole("dialog")
+    .getByRole("combobox")
+    .fill(zh ? "备份" : "backup");
   await shot("04-palette-search");
   await page.keyboard.press("Escape");
   const sidebar = page.getByRole("navigation");
@@ -259,15 +262,27 @@ try {
     .getByRole("option", { name: zh ? /竞态/ : /race when/ })
     .first()
     .click();
+  await page.getByText(zh ? /个子 Agent 参与/ : /agents worked on this/).click();
+  await page
+    .getByText(zh ? "用测试重现竞态" : "Reproduce the race in a test", { exact: true })
+    .click();
   await shot("17-session");
   await page.getByRole("button", { name: zh ? "更多" : "More", exact: true }).click();
   await page.getByRole("menuitem", { name: zh ? "删除" : "Delete", exact: true }).click();
   await sidebar.getByRole("button", { name: zh ? "已删除" : "Deleted" }).click();
+  await page.getByRole("checkbox").first().check();
   await shot("18-deleted");
   await sidebar
     .getByRole("button", { name: zh ? /对话/ : /Agent sessions/ })
     .first()
     .click();
+  await page.getByLabel(zh ? "时间" : "Time", { exact: true }).selectOption({ index: 6 });
+  await page.getByLabel(zh ? "开始日期" : "First day").fill("2026-06-01");
+  const inList = page.locator("#list").getByRole("option");
+  await inList.nth(1).locator("[data-check]").click();
+  await inList.nth(4).click({ modifiers: ["Shift"] });
+  await shot("18-list-chosen");
+  await page.getByLabel(zh ? "时间" : "Time", { exact: true }).selectOption({ index: 0 });
   await page.getByRole("button", { name: zh ? /的操作$/ : /^Actions for/ }).click();
   await shot("18-list-menu");
   await page.getByRole("menuitem").click();

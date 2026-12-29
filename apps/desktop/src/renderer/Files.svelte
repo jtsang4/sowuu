@@ -1,6 +1,6 @@
 <script lang="ts">
   import { FileText, Image } from "@lucide/svelte";
-  import { fileSize, t } from "@sowuu/ui";
+  import { Button, count, fileSize, t } from "@sowuu/ui";
   import Note from "./Note.svelte";
   import { isImage } from "./resource.ts";
   import type { FullResource } from "./resource.ts";
@@ -9,6 +9,8 @@
   const files = $derived(resource.files.filter((f) => f.path !== "index.md"));
   const notes = $derived(files.filter((f) => /^notes\/.*\.md$/.test(f.path)));
   const others = $derived(files.filter((f) => !notes.includes(f)));
+  const FEW = 8;
+  let hasAll = $derived((void resource.uri, false));
 </script>
 
 {#if notes.length > 0}
@@ -24,7 +26,7 @@
 {#if others.length > 0}
   <section class="mt-12">
     <h2 class="mb-1.5 text-small text-faint">{t("Files")}</h2>
-    {#each others as { path, size } (path)}
+    {#each hasAll ? others : others.slice(0, FEW) as { path, size } (path)}
       <button
         type="button"
         onclick={() => void window.sowuu.openPath(`${resource.dir}/${path}`)}
@@ -41,5 +43,10 @@
         <span class="data text-faint">{fileSize(size)}</span>
       </button>
     {/each}
+    {#if !hasAll && others.length > FEW}
+      <Button kind="ghost" class="-mx-2.5 mt-1" onclick={() => (hasAll = true)}>
+        {t("Show all {n} files", { n: count(others.length) })}
+      </Button>
+    {/if}
   </section>
 {/if}
