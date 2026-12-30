@@ -27,7 +27,7 @@ function environment(): NodeJS.ProcessEnv {
 }
 
 async function sowuu(...args: string[]): Promise<string> {
-  const quote = (text: string) => (windows ? `"${text}"` : text);
+  const quote = (text: string) => (windows && !text.startsWith('"') ? `"${text}"` : text);
   const options = { env: environment(), shell: windows };
   const { stdout } = await run(quote(COMMAND), args.map(quote), options);
   return stdout.trim();
@@ -83,14 +83,18 @@ afterAll(async () => {
 
 test.runIf(COMMAND)("runs, compiles pages and installs extensions", async () => {
   await sowuu("init", "--root", join(dir, "Context"), "--name", "Box");
-  await sowuu("act", "todo", "create", "title=Ship it");
+  const scripts = join(dir, "Context", "skills", "todo", "scripts");
+  const script = (name: string, ...args: string[]) =>
+    sowuu("run", join(scripts, `${name}.ts`), ...args);
+  // The directory has a space, so the path has quotes. A shell passes them on with `$(…)`.
+  const task = await script("add", "--title", "Ship it");
+  expect(await script("claim", "--task", task)).toContain("Claimed by");
   expect(JSON.parse(await sowuu("--json", "ls", "todo"))).toMatchObject([{ title: "Ship it" }]);
 
   expect(await call(home, "extensionUi", { id: "todo" })).toContain("Add a task");
 
-  await sowuu("act", "todo", "create", "title=Send it", "due=2020-01-31");
-  const script = join(dir, "Context", "skills", "todo", "scripts", "due.ts");
-  expect(await sowuu("run", script, "--within", "3")).toContain("2020-01-31  Send it");
+  await script("add", "--title", "Send it", "--due", "2020-01-31");
+  expect(await script("due", "--within", "3")).toContain("2020-01-31  Send it");
 
   const repo = join(dir, "greeter");
   writeExtension(repo);

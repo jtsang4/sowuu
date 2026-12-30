@@ -123,9 +123,6 @@ importers:
         specifier: 5.63.0
         version: 5.63.0
     devDependencies:
-      '@modelcontextprotocol/server':
-        specifier: 2.6.0
-        version: 2.6.0
       '@sowuu/core':
         specifier: workspace:*
         version: link:../core
@@ -609,14 +606,6 @@ packages:
   '@malept/flatpak-bundler@0.4.0':
     resolution: {integrity: sha512-9QOtNffcOF/c1seMCDnjckb3R9WHcG34tky+FHpNKKCW0wc/scYLwMtO+ptyGUfMW0/b/n4qRiALlaFHc9Oj7Q==}
     engines: {node: '>= 10.0.0'}
-
-  '@modelcontextprotocol/core@2.6.0':
-    resolution: {integrity: sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA==}
-    engines: {node: '>=20'}
-
-  '@modelcontextprotocol/server@2.6.0':
-    resolution: {integrity: sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg==}
-    engines: {node: '>=20'}
 
   '@napi-rs/wasm-runtime@1.2.6':
     resolution: {integrity: sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw==}
@@ -3823,16 +3812,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@modelcontextprotocol/core@2.6.0':
-    dependencies:
-      zod: 4.6.7
-
-  '@modelcontextprotocol/server@2.6.0':
-    dependencies:
-      '@modelcontextprotocol/core': 2.6.0
-      '@opentelemetry/api': 1.9.1
-      zod: 4.6.7
-
   '@napi-rs/wasm-runtime@1.2.6(@emnapi/core@2.0.0-beta.2)(@emnapi/runtime@2.0.0-beta.2)':
     dependencies:
       '@emnapi/core': 2.0.0-beta.2
@@ -3844,7 +3823,8 @@ snapshots:
 
   '@noble/hashes@1.8.2': {}
 
-  '@opentelemetry/api@1.9.1': {}
+  '@opentelemetry/api@1.9.1':
+    optional: true
 
   '@oxc-project/runtime@0.163.0': {}
 

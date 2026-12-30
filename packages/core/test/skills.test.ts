@@ -1,7 +1,9 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
-import { isResourcePath, isSpaceName } from "../src/names.ts";
+import type { Outcome } from "@sowuu/sdk/script";
+import type { Latest } from "../src/extensions/perform.ts";
+import { isResourcePath, isSpaceName, pathOf as pathOfUri } from "../src/names.ts";
 import type { Core } from "../src/core.ts";
 import { eventually, files, read, savedEdits, startCore, tempDir, write } from "./helpers.ts";
 
@@ -11,11 +13,11 @@ const SCRIPT = `skills/${NAME}/scripts/count.ts`;
 const skill = (description: string, name = NAME) =>
   `---\nname: ${name}\ndescription: ${description}\n---\n# Bookmarks\n`;
 
-function bookmarks(dir: string, extra: object = {}): string {
-  const place = join(dir, NAME);
+function bookmarks(dir: string, extra: object = {}, name = NAME): string {
+  const place = join(dir, name);
   files(place, {
     "package.json": {
-      name: NAME,
+      name,
       version: "1.0.0",
       sowuu: {
         title: "Bookmarks",
@@ -28,7 +30,7 @@ function bookmarks(dir: string, extra: object = {}): string {
     },
     "types.ts": `import { defineTypes } from "@sowuu/sdk";
       export default defineTypes((ctx) => ctx.type({ id: "bookmark", title: "Bookmark" }));`,
-    "skill/SKILL.md": skill("Pages to read"),
+    "skill/SKILL.md": skill("Pages to read", name),
     "skill/scripts/count.ts": `import { defineScript } from "@sowuu/sdk/script";
       import { word } from "../../shared.ts";
       export default defineScript({ description: word, run() {} });`,
@@ -60,8 +62,6 @@ test("a skill is there while its extension is on, and lists lead to it", async (
   expect(await core.skills()).toMatchObject([
     { id: NAME, title: "Bookmarks", files: ["SKILL.md", "scripts/count.ts"] },
   ]);
-  expect(core.readSkill({ id: NAME })).toContain("# Bookmarks");
-  expect(core.readSkill({ id: NAME, file: "../package.json" })).toBeNull();
   expect(read(core.store, "personal/bookmark/LIST.md")).toContain(
     "How to work with these: [bookmarks](../../skills/bookmarks/SKILL.md)",
   );
@@ -80,6 +80,18 @@ test("a skill is there while its extension is on, and lists lead to it", async (
   expect(core.list({}).map((r) => r.type)).toEqual(["note", "bookmark"]);
   expect(savedEdits(core.store)).toEqual({});
   expect(core.status().problems).toEqual([]);
+});
+
+test("a skill is away while its extension is turned off", async () => {
+  const dir = tempDir();
+  bookmarks(join(dir, "builtin"));
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "builtin") });
+  await eventually(() => expect(read(core.store, FILE)).toBe(skill("Pages to read")));
+  await core.enableExtension({ id: NAME, enabled: false });
+  await eventually(() => expect(fs.existsSync(pathOf(core, "skills"))).toBe(false));
+  await expect(core.openScript({ file: pathOf(core, SCRIPT) })).rejects.toThrow();
+  await core.enableExtension({ id: NAME, enabled: true });
+  await eventually(() => expect(read(core.store, SCRIPT)).toContain("defineScript"));
 });
 
 test("edits of a skill are kept aside, and what others put there stays but is reported", async () => {
@@ -271,16 +283,80 @@ test("a skill that agents could not use is refused before the installation", asy
   await expect(inspect()).rejects.toThrow("has no SKILL.md in skill");
 });
 
-test("attachments of a resource can be read as text, and written as anything", async () => {
+test("attachments of a resource can be written as anything", async () => {
   const dir = tempDir();
   const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
   const uri = "sowuu://personal/note/a";
   const picture = { base64: Buffer.from([0x89, 0x50, 0, 1]).toString("base64") };
   core.write({ uri, files: { "index.md": "# A\n", "notes/b.md": "B\n", "files/c.png": picture } });
-  expect(core.readFile({ uri, file: "notes/b.md" })).toBe("B\n");
-  expect(core.readFile({ uri, file: "files/c.png" })).toBeNull();
-  expect(core.readFile({ uri, file: "none" })).toBeNull();
+  expect(read(core.store, "personal/note/a/notes/b.md")).toBe("B\n");
   expect([...fs.readFileSync(pathOf(core, "personal/note/a/files/c.png"))]).toEqual([
     0x89, 0x50, 0, 1,
   ]);
+});
+
+test("a script creates and changes content of its extension, and nothing else", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
+  await install(core, bookmarks(dir));
+  const ask = <T>(method: string, params: unknown) =>
+    core.answerScript({ id: NAME, method, params }) as Promise<T>;
+  const content = { title: "A", meta: { status: "open" }, body: "Text", files: { "a.txt": "a" } };
+  const made = await ask<Outcome>("create", { type: "bookmark", content, actor: "codex" });
+  expect(made).toMatchObject({ dir: core.store.dirOf(pathOfUri(made.uri)), tentative: false });
+  expect(core.history({ uri: made.uri })).toMatchObject([{ actor: "codex" }]);
+
+  // Of two that saw the same version, the second one has to look again.
+  const { uri } = made;
+  const { resource } = await ask<Latest>("latest", { uri, exclusive: false });
+  const change = (set: object) =>
+    ask("change", {
+      uri,
+      base: resource.revision,
+      result: { set },
+      actor: "codex",
+      exclusive: false,
+      isOffline: false,
+    });
+  expect(await change({ status: "done" })).toBe("saved");
+  expect(await change({ status: "lost" })).toBe("outdated");
+  expect(core.read({ uri })?.meta.status).toBe("done");
+
+  const note = "sowuu://personal/note/a";
+  write(core.store, "personal/note/a/index.md", "# A\n");
+  await core.scan();
+  const refusal = 'does not belong to "bookmarks"';
+  await expect(ask("create", { type: "note", content, actor: "x" })).rejects.toThrow(refusal);
+  await expect(ask("latest", { uri: note, exclusive: false })).rejects.toThrow(refusal);
+  await expect(
+    ask("change", { uri: note, base: "", result: { delete: true }, actor: "x" }),
+  ).rejects.toThrow(refusal);
+  expect(core.read({ uri: note })).not.toBeNull();
+
+  // The rules of another extension are only in its own scripts. A note has no such rules.
+  await install(core, bookmarks(dir, { owns: ["shelf"], types: undefined }, "shelves"));
+  const files = { "index.md": "# Mine\n" };
+  await expect(ask("write", { uri: "sowuu://personal/shelf/a", files })).rejects.toThrow(
+    '"shelf/a" belongs to the extension "shelves". Change it with the scripts of its skill',
+  );
+  await ask("write", { uri: note, files });
+  expect(read(core.store, "personal/note/a/index.md")).toBe("# Mine\n");
+
+  // Somebody has just written it, and the watcher may not have seen it.
+  write(core.store, "personal/note/new/index.md", "# New\n");
+  expect(await ask("read", "sowuu://personal/note/new")).toMatchObject({ title: "New" });
+});
+
+test("a mirror refuses changes, because it would not keep them", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
+  await install(core, bookmarks(dir));
+  core.configure({ policy: { mirror: true }, receiveOnly: true });
+  const content = { title: "A", body: "" };
+  await expect(
+    core.answerScript({ id: NAME, method: "create", params: { type: "bookmark", content } }),
+  ).rejects.toThrow("only mirrors");
+  expect(() => core.write({ uri: "sowuu://personal/note/a", files: { "index.md": "x" } })).toThrow(
+    "only mirrors",
+  );
 });

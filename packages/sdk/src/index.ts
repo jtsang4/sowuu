@@ -5,13 +5,18 @@ export type Values = Record<string, Json>;
 
 /** Describes one input. The host validates against it and renders forms from it. */
 export interface Field {
-  type: "string" | "text" | "number" | "boolean" | "enum" | "list";
+  type: "string" | "text" | "number" | "boolean" | "enum" | "list" | "resource";
   label?: string;
   description?: string;
   required?: boolean;
   default?: Json;
   /** Allowed values when `type` is `enum`. */
   options?: readonly string[];
+  /**
+   * The type of the content when `type` is `resource`, such as `todo`. The value is its address. On the
+   * command line, people and agents give the path of its directory instead.
+   */
+  of?: string;
 }
 export type Fields = Record<string, Field>;
 
@@ -65,6 +70,7 @@ export interface SourceContent extends ResourceContent {
 }
 
 export interface Resource {
+  /** Its address, the same on every device. Text and fields that refer to it contain this. */
   uri: string;
   type: string;
   title: string;
@@ -77,14 +83,14 @@ export interface Resource {
   gone?: boolean;
   meta: Values;
   body: string;
-  /** Absolute directory of the resource on this device. */
+  /** Its directory on this device, as an absolute path. People and agents name it by that. */
   dir: string;
   files: { path: string; size: number }[];
 }
 
 export type ResourceSummary = Pick<
   Resource,
-  "uri" | "type" | "title" | "revision" | "updated" | "conflicted" | "gone" | "meta"
+  "uri" | "dir" | "type" | "title" | "revision" | "updated" | "conflicted" | "gone" | "meta"
 >;
 
 /** One upstream item. `version` changes whenever the item has to be fetched again. */
@@ -160,15 +166,27 @@ export interface ActionCall {
   actor: string;
 }
 
-export interface ActionDefinition {
-  title: string;
-  description?: string;
+/** A change of one resource and its rules. A button in the app and a script can share it. */
+export interface Action {
   input?: Fields;
   /** Possible only while the frontmatter has one of these values, for example `{ status: ["open"] }`. */
   when?: Record<string, readonly Json[]>;
   /** The server decides between devices that act at the same time, as when claiming a task. */
   exclusive?: boolean;
+  /** Can run again when somebody was faster, so it must do nothing but compute the change. */
   run(call: ActionCall): ActionResult | Promise<ActionResult>;
+}
+
+/** An action that the app offers as a button. */
+export interface ActionDefinition extends Action {
+  title: string;
+  description?: string;
+}
+
+/** How a new resource begins. A form in the app and a script can share it. */
+export interface Creation {
+  input?: Fields;
+  run(call: { input: Values; actor: string }): ResourceContent | Promise<ResourceContent>;
 }
 
 export interface TypeDefinition {
@@ -189,10 +207,7 @@ export interface TypeDefinition {
    */
   groupBy?: { field: string; plural: string };
   /** Omit when users cannot create this type directly. */
-  create?: {
-    input: Fields;
-    run(call: { input: Values; actor: string }): ResourceContent | Promise<ResourceContent>;
-  };
+  create?: Creation;
   actions?: Record<string, ActionDefinition>;
 }
 
@@ -201,7 +216,7 @@ export type ProcessorOutput =
   | (ResourceContent & { path: string; deleted?: false })
   | { path: string; deleted: true };
 
-export interface ChangedResource extends ResourceSummary {
+export interface ChangedResource extends Omit<ResourceSummary, "dir"> {
   deleted: boolean;
 }
 

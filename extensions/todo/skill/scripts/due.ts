@@ -1,5 +1,6 @@
 import type { ResourceSummary } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
+import { OPEN } from "../../src/changes.ts";
 
 const DATE = /^\d{4}-\d{2}-\d{2}/;
 
@@ -15,14 +16,14 @@ export default defineScript({
   description: "Lists tasks that are due soon or late, the most urgent first.",
   input: {
     within: { type: "number", default: 7, description: "Days from today" },
-    project: { type: "string", description: "Only those of this project, by address" },
+    project: { type: "resource", of: "project", description: "Only those of this project" },
   },
   async run({ input: { within, project }, resources }) {
-    const [today, last] = [day(), day(within as number)];
+    const [today, last] = [day(), day(within)];
     const dueOf = ({ meta }: ResourceSummary) => (typeof meta.due === "string" ? meta.due : "");
     const tasks = (await resources.list("todo")).filter(
       (task) =>
-        ["open", "doing"].includes(task.meta.status as string) &&
+        OPEN.includes(task.meta.status as string) &&
         dueOf(task) !== "" &&
         (project === undefined || task.meta.project === project),
     );
@@ -39,11 +40,11 @@ export default defineScript({
       const about = [status, assignee, late]
         .filter((v): v is string => typeof v === "string" && v !== "")
         .join(", ");
-      console.log(`${dueOf(task)}  ${task.title}  (${about})\n    ${task.uri}`);
+      console.log(`${dueOf(task)}  ${task.title}  (${about})\n    ${task.dir}`);
     }
     if (soon.length === 0) console.log(`Nothing is due until ${last}.`);
     for (const task of unclear) {
-      console.error(`"${dueOf(task)}" is not a date: ${task.title}  ${task.uri}`);
+      console.error(`"${dueOf(task)}" is not a date: ${task.title}  ${task.dir}`);
     }
   },
 });

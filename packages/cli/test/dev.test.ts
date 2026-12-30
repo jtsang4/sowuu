@@ -74,7 +74,10 @@ test("a new extension works at once and leaves the user's own context alone", as
   expect(check.out).toContain("untried  sowuu dev run skill/scripts/recent.ts");
   expect(check.code).toBe(2);
   const script = await dev(extension, "run", "skill/scripts/recent.ts", "--limit", "3");
-  expect(script).toMatchObject({ code: 0, out: expect.stringMatching(/^Hello\n +sowuu:/) });
+  expect(script).toMatchObject({
+    code: 0,
+    out: expect.stringMatching(/^Hello\n +\S+\/personal\/star-list\//),
+  });
   const again = await dev(extension, "check");
   expect(again.out).toContain("Script skill/scripts/recent.ts ran");
   expect(again.out).toContain("star-list works");
@@ -236,7 +239,7 @@ export default defineScript({
       console.log(JSON.stringify(input.tags));
       await setTimeout(20);
     }
-    writeFileSync(input.out as string, readFileSync(join(skillDir, "assets/form.txt")));
+    writeFileSync(input.out, readFileSync(join(skillDir, "assets/form.txt")));
   },
 });
 `,
@@ -327,7 +330,7 @@ test("settings can be tried from the command line, and have to be when they are 
 test("the types for pages fit the examples of the guide, and actions have to be tried", async () => {
   const guide = fs.readFileSync(join(REPOSITORY, "docs/extensions.md"), "utf8");
   for (const [, file, text] of guide.matchAll(/^```\w+ (bookmarks\/\S+)\r?\n([\s\S]*?)^```/gm)) {
-    fs.mkdirSync(join(dir, "bookmarks"), { recursive: true });
+    fs.mkdirSync(dirname(join(dir, file!)), { recursive: true });
     fs.writeFileSync(join(dir, file!), text!);
   }
   const extension = join(dir, "bookmarks");
@@ -341,18 +344,32 @@ test("the types for pages fit the examples of the guide, and actions have to be 
   link(extension, "packages/ui", "svelte", "svelte-check");
   const first = await dev(extension, "check");
   expect(first.out).toContain("The types are correct");
-  expect(first.out).toContain("sowuu dev act bookmark create url=…");
+  expect(first.out).toContain("sowuu dev press bookmark create --url …");
   expect(first.code).toBe(2);
   expect(first.out).toContain("Processor reading-list was not tried");
 
-  const created = await dev(extension, "act", "bookmark", "create", "url=https://example.com");
-  await dev(extension, "act", created.out, "comment", "text=Good");
-  await dev(extension, "act", created.out, "finish");
+  const press = (...args: string[]) => dev(extension, "press", ...args);
+  expect((await press("bookmark", "create", "--help")).out).toMatch(/--url +string +.*required/);
+  expect(await press("bookmark", "create")).toMatchObject({
+    code: 1,
+    log: expect.stringContaining('"url" is required'),
+  });
+  expect((await press("bookmark", "destroy")).log).toContain("There can be no content at bookmark");
+  const { out: created } = await press("bookmark", "create", "--url", "https://example.com");
+  expect((await press(created, "destroy")).log).toContain("There are: create, finish, comment");
+  await press(created, "comment", "--text", "Good");
+  expect((await press(created, "finish")).out).toBe(`${created}\nMarked as read`);
+  // Whoever asks for help wants nothing done, also with the types that come with Sowuu.
+  const { out: task } = await press("todo", "create", "--title", "Look");
+  expect((await press(task, "done", "--help")).out).toContain("Usage: sowuu dev press");
+  expect((await dev(extension, "read", task)).out).toContain("status: open");
+  const script = (name: string, ...args: string[]) =>
+    dev(extension, "run", `skill/scripts/${name}.ts`, ...args);
+  const { out: added } = await script("add", "--url", "https://example.com/2");
+  expect((await script("finish", "--bookmark", added)).out).toContain("Marked as read");
   const { out } = await dev(extension, "check");
   // Only the app can show the page.
-  expect(out.match(/^untried .*$/gm)).toEqual([
-    "untried  sowuu dev shot <page or address> page.png",
-  ]);
+  expect(out.match(/^untried .*$/gm)).toEqual(["untried  sowuu dev shot <page or path> page.png"]);
 
   edit(join(extension, "ReadingList.svelte"), (text) => text.replace("host.act(", "host.akt("));
   const check = await dev(extension, "check");
@@ -391,7 +408,7 @@ test("the skill leads to topics that exist, and those only to commands that exis
     [...commands].map(async (command) => {
       const [name = "", second = ""] = command.split(" ");
       // These exist only in a trial space.
-      if (["check", "shot", "open", "reset", "dev"].includes(name)) return [];
+      if (["check", "press", "shot", "open", "reset", "dev"].includes(name)) return [];
       const words = groups.includes(name) && second ? [name, second] : [name];
       const isKnown = (await usage(...words)).startsWith(`Usage: sowuu ${words.join(" ")}`);
       return isKnown ? [] : [command];

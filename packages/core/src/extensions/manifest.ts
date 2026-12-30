@@ -12,12 +12,13 @@ const entry = z
 /** One input, as the manifest and scripts describe it. */
 export const setting = z
   .object({
-    type: z.enum(["string", "text", "number", "boolean", "enum", "list"]),
+    type: z.enum(["string", "text", "number", "boolean", "enum", "list", "resource"]),
     label: z.string().optional(),
     description: z.string().optional(),
     required: z.boolean().optional(),
     default: z.json().optional(),
     options: z.array(z.string()).optional(),
+    of: z.string().refine(isAddressPath, "Not a type").optional(),
     perDevice: z.boolean().optional(),
   })
   .transform((field, ctx) => {

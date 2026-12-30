@@ -36,6 +36,7 @@ export default {
   Everything: "全部",
   Settings: "设置",
   "Only on this device": "仅在本机",
+  "Address, such as {address}": "地址，例如 {address}",
   Synced: "已同步",
   "Syncing…": "正在同步…",
   "Offline, {n} waiting": "离线，{n} 项待发送",
@@ -302,8 +303,9 @@ export default {
   Connect: "连接",
   "Context directory": "上下文目录",
   Show: "打开",
-  "Agents without file access": "无法访问文件的 Agent",
-  "Add this command as an MCP server": "把这条命令添加为 MCP 服务器",
+  "Your agents": "你的 Agent",
+  "Run this once in a terminal, and your agents know how to use Sowuu":
+    "在终端运行一次，Claude Code、Codex 等 Agent 就知道怎么使用 Sowuu",
   "Sync mode": "同步方式",
   "Send and receive": "发送和接收",
   "The usual choice": "一般选这个",
@@ -357,6 +359,8 @@ export default {
     "另一台设备删除了它，但本机修改过，已保留修改后的版本。",
   "Content from an extension is read-only. The edit was moved to saved-edits.":
     "扩展提供的内容是只读的，你的修改已移到 saved-edits。",
+  "This device only mirrors, so it keeps no changes of its own.":
+    "本机只做镜像，不保留自己的修改。",
   "This device only mirrors. The edit was moved to saved-edits.":
     "本机只做镜像，你的修改已移到 saved-edits。",
   "A file that is not in the history was in the way. It was moved to saved-edits.":

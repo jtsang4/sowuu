@@ -87,13 +87,19 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
     ]);
     if (type.create) inputs.unshift(["create", type.create.input]);
     for (const [name, fields] of inputs) {
-      const target = name === "create" ? type.id : `<address of a ${type.id}>`;
+      const target = name === "create" ? type.id : `<path of a ${type.id}>`;
       if (done.has(`${type.id} ${name}`)) report.passed.push(`Action ${type.id} ${name} ran`);
-      else report.untried.push(`act ${target} ${name}${required(fields)}`);
+      else report.untried.push(`press ${target} ${name}${optionsOf(fields)}`);
     }
   }
 
-  const { permissions = {} } = extension.package.manifest;
+  const { permissions = {}, skill } = extension.package.manifest;
+  const canChange = types.some((t) => t.create || Object.keys(t.actions).length > 0);
+  if (canChange && skill === undefined) {
+    report.warnings.push(
+      "It has no `skill`. The app has its actions as buttons, but agents need instructions and scripts",
+    );
+  }
   const given = JSON.stringify(params);
   for (const host of hosts) {
     const isStated = (permissions.network ?? []).some((rule) =>
@@ -114,11 +120,21 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
 
 const hostOf = (rule: string) => rule.replace(/^\w+:\/\//, "").replace(/[:/].*$/, "");
 
-/** The inputs that have to be given, as they are written on the command line. */
 const required = (fields: Fields) =>
   Object.entries(fields)
     .filter(([, field]) => field.required && field.default === undefined)
-    .map(([name]) => ` ${name}=…`)
+    .map(([name]) => name);
+
+/** The parameters that have to be given, as they are written on the command line. */
+const paramsOf = (fields: Fields) =>
+  required(fields)
+    .map((name) => ` ${name}=…`)
+    .join("");
+
+/** The same for the inputs of actions and scripts. */
+export const optionsOf = (fields: Fields) =>
+  required(fields)
+    .map((name) => ` --${name} …`)
     .join("");
 
 /** Returns the parameters it was tried with. */
@@ -134,7 +150,7 @@ async function checkSource(
       .list()
       .filter((s) => s.extension === extension.id && s.source === source.id && s.enabled && s.here);
   if (mine().length === 0) {
-    const missing = required(source.params ?? {});
+    const missing = paramsOf(source.params ?? {});
     if (missing) {
       report.untried.push(`sub add ${name}${missing}`);
       return [];
@@ -216,7 +232,7 @@ async function checkSubscription(
   if (empty.length > 0) {
     warnings.push(
       `${name}: ${empty.length} of ${stored.length} resources have no text, for example ` +
-        `${empty[0]!.uri}. Search and agents read only ${INDEX}`,
+        `${empty[0]!.dir}. Search and agents read only ${INDEX}`,
     );
   }
   // Only their author can know whether devices with the same IDs collect the same.
@@ -232,7 +248,7 @@ async function checkSubscription(
     ({ meta: { date } }) =>
       date !== undefined && (typeof date !== "string" || Number.isNaN(Date.parse(date))),
   );
-  if (undated) warnings.push(`${name}: the \`date\` of ${undated.uri} is not in ISO format`);
+  if (undated) warnings.push(`${name}: the \`date\` of ${undated.dir} is not in ISO format`);
 }
 
 /** Whether a part of the ID is the device, or begins or ends with it. */

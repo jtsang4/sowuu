@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 import { appImage, createConfig, defaultHome, RELEASES, VERSION } from "@sowuu/core";
 import { sha256 } from "@sowuu/core/blobs";
+import { optionsOf } from "@sowuu/core/extensions/check";
 import type { CheckReport } from "@sowuu/core/extensions/check";
 import { createClient } from "@sowuu/core/ipc";
 import type { ExtensionInfo } from "@sowuu/core/extensions/manager";
@@ -13,7 +14,8 @@ import type { Client } from "@sowuu/core/ipc";
 import type { Fields } from "@sowuu/sdk";
 import { isWithin, slug } from "@sowuu/core/names";
 import { isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
-import { loadScript, usageOf } from "./script.ts";
+import { valueAt } from "./places.ts";
+import { loadScript } from "./script.ts";
 
 /**
  * `sowuu dev <command>`: any command of this program, in a Sowuu that only the extension in the present
@@ -249,7 +251,7 @@ export async function checkAll(trial: Trial, client: Client, id: string): Promis
   const untried = [
     ...report.untried,
     ...(skill.untried ?? []),
-    ...(isUnseen ? ["shot <page or address> page.png"] : []),
+    ...(isUnseen ? ["shot <page or path> page.png"] : []),
   ];
   return {
     ...report,
@@ -295,7 +297,7 @@ async function checkSkill(trial: Trial, client: Client): Promise<Partial<CheckRe
       const { definition } = await loadScript(client, path);
       inputs.set(file, definition.input ?? {});
       if (tried.includes(fs.realpathSync.native(path))) passed.push(`Script ${name} ran`);
-      else untried.push(`run ${name}${usageOf(definition.input ?? {})}`);
+      else untried.push(`run ${name}${optionsOf(definition.input ?? {})}`);
     } catch (error) {
       errors.push(`Script ${name}: ${(error as Error).message}`);
       inputs.set(file, {});
@@ -437,12 +439,18 @@ function appCommand({ home }: Trial, extra: Record<string, string>, flags: strin
 }
 
 /** A page is written as in the app: `<extension>/<page>`. The author need not repeat the first part. */
-const full = (target: string, id: string) =>
-  target.startsWith("sowuu://") || target.startsWith(`${id}/`) ? target : `${id}/${target}`;
+const full = (target: string, id: string, { root }: Trial) => {
+  const uri = valueAt(root, target);
+  return uri.startsWith("sowuu://") || uri.startsWith(`${id}/`) ? uri : `${id}/${uri}`;
+};
 
 /** Opens the app without a window, saves a picture, and returns the text that is visible. */
 export async function takePicture(trial: Trial, id: string, picture: Picture): Promise<string> {
-  const request = { ...picture, target: full(picture.target, id), file: resolve(picture.file) };
+  const request = {
+    ...picture,
+    target: full(picture.target, id, trial),
+    file: resolve(picture.file),
+  };
   fs.mkdirSync(dirname(request.file), { recursive: true });
   fs.rmSync(request.file, { force: true });
   const { source, pictures = [] } = readState(trial);
@@ -472,7 +480,7 @@ export async function takePicture(trial: Trial, id: string, picture: Picture): P
 
 /** Opens the app for the user, or for a program that drives it through the debugging port. */
 export function openApp(trial: Trial, id: string, target?: string, port?: string): void {
-  const show: Record<string, string> = target ? { SOWUU_SHOW: full(target, id) } : {};
+  const show: Record<string, string> = target ? { SOWUU_SHOW: full(target, id, trial) } : {};
   const { command, args, env } = appCommand(
     trial,
     show,

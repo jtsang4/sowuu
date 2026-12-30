@@ -71,8 +71,7 @@ can read it without Sowuu.
 
 ## How it works
 
-- Each piece of content is a directory with an `index.md` and a fixed address, such as
-  `sowuu://personal/todo/k3f9x2`.
+- Each piece of content is a directory with an `index.md`, such as `~/sowuu/personal/todo/k3f9x2`.
 - A background process saves every change as a version that you can restore.
 - If you connect a server, the process encrypts each change and sends it to your other devices. The
   server cannot read the content or its names.
@@ -84,39 +83,9 @@ can read it without Sowuu.
 
 ## Use from agents
 
-**Files.** Tell the agent about `~/sowuu`. Its `README.md` explains the layout. Each type has
-a `LIST.md`, and a text search finds the rest. An agent can edit and create files directly.
-
-**MCP.** Agents that cannot reach the directory use five tools: `overview`, `search`, `read`, `write`,
-and `act`. For Claude Code:
-
-```sh
-claude mcp add --scope user sowuu -- sowuu mcp
-```
-
-**Command line.** Every command prints JSON with `--json`.
-
-```sh
-sowuu search login timeout
-sowuu read sowuu://personal/todo/k3f9x2
-sowuu types                                 # what can be created and done
-sowuu act todo create title="Fix the login"
-sowuu act sowuu://personal/todo/k3f9x2 claim
-```
-
-Use an action to claim a task. When devices are connected, only one agent gets it.
-
-**Skills of extensions.** An extension can say how to work with its content, and bring scripts for it. Agents find that in
-`~/sowuu/skills` when they need it:
-
-```sh
-sowuu skills todo                                      # how to work on tasks
-sowuu run ~/sowuu/skills/todo/scripts/due.ts --within 7
-```
-
 ### Skill for agents
 
-A [skill](skills/sowuu/SKILL.md) teaches agents when to use Sowuu. Install it for Claude Code, Codex, and
+A [skill](skills/sowuu/SKILL.md) teaches agents when and how to use Sowuu. Install it for Claude Code, Codex, and
 others with one of these:
 
 ```sh
@@ -125,7 +94,31 @@ bunx skills add jtsang4/sowuu
 ```
 
 It is short and hardly ever changes. The instructions themselves come from `sowuu skills`, so they always
-fit the installed version.
+fit the installed version, and the agent reads only what it needs at the moment.
+
+### What agents work with
+
+**Files.** Without the skill, tell the agent about `~/sowuu`. Its `README.md` explains the layout. Each type has
+a `LIST.md`, and a text search finds the rest. An agent can edit and create files directly.
+
+**Commands.** They find and show any content, and name it by its directory. With `--json`, they print JSON.
+
+```sh
+sowuu search login timeout
+sowuu ls todo --where status=open
+sowuu read ~/sowuu/personal/todo/k3f9x2
+```
+
+**Skills of extensions.** Each extension says how to work with its content and brings scripts for it. They are in
+`~/sowuu/skills`, for you as well as for agents:
+
+```sh
+sowuu skills todo                                                    # how to work on tasks
+sowuu run ~/sowuu/skills/todo/scripts/add.ts --title "Fix the login"
+sowuu run ~/sowuu/skills/todo/scripts/claim.ts --task ~/sowuu/personal/todo/k3f9x2
+```
+
+When devices are connected, only one agent can claim a task.
 
 ## Extensions
 
@@ -166,7 +159,7 @@ Sowuu is in early development. Formats and commands can still change, so keep a 
 - Removing a device stops its access but does not change the encryption keys.
 - Old versions do not sync. A new device receives only the present version of each resource.
 - There is no export and no list of deleted resources.
-- MCP works only on a device that runs Sowuu, not over the network.
+- Agents need a shell or files on a device that runs Sowuu. A chat in a browser cannot use it.
 
 ## Develop
 
@@ -183,7 +176,7 @@ pnpm test     # builds first, and includes a simulation of several devices
 | ----------------- | --------------------------------------------------------------------- |
 | `packages/core`   | Files, history, conflicts, encryption, sync, and running extensions   |
 | `packages/server` | The sync server                                                       |
-| `packages/cli`    | The `sowuu` command, with the background process and MCP              |
+| `packages/cli`    | The `sowuu` command, with the background process                      |
 | `packages/sdk`    | The contract for extensions                                           |
 | `packages/ui`     | Design system and components, [explained here](docs/design-system.md) |
 | `apps/desktop`    | The desktop app                                                       |

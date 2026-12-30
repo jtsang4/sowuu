@@ -1,49 +1,42 @@
 import { Unavailable } from "@sowuu/sdk";
-import type { ActionResult, Values } from "@sowuu/sdk";
+import type { ActionResult, ResourceContent, Values } from "@sowuu/sdk";
+import type { Outcome } from "@sowuu/sdk/script";
 import { format, update } from "../document.ts";
-import { CANNOT_ACT } from "../messages.ts";
+import { CANNOT_ACT, ONLY_MIRRORS } from "../messages.ts";
 import { INDEX, isWithin, pathOf, randomId, uriOf } from "../names.ts";
+import type { Resource } from "@sowuu/sdk";
 import type { Revision } from "../model.ts";
 import type { Store } from "../store.ts";
 import { checkContent, checkResult } from "./answers.ts";
 import { validate } from "./fields.ts";
 import type { ExtensionManager } from "./manager.ts";
-import type { ActionInfo, TypeInfo } from "./protocol.ts";
+import { perform, refuse } from "./perform.ts";
+import type { ChangeRequest, Latest, Place, Written } from "./perform.ts";
+import type { TypeInfo } from "./protocol.ts";
 
 const SPACE = "personal";
 
-export interface ActionOutcome {
-  uri: string;
-  message: string | null;
-  /** The server could not be asked, so another device may have acted first. */
-  tentative: boolean;
+/** What an exclusive action needs from the server. */
+export interface Referee {
+  /** Gets the newest version. Returns false without a connection. */
+  catchUp(path: string): Promise<boolean>;
+  /**
+   * Writes a change and lets the server accept only the first of several devices. `write` returns the
+   * revision, or null if nothing changed, or undefined if the change does not fit any more.
+   */
+  first(path: string, write: () => string | null | undefined, isOffline: boolean): Promise<Written>;
 }
-
-export interface Change {
-  message: string | null;
-  /** What the action changed. Null when it changed nothing. */
-  revision: string | null;
-}
-
-/**
- * Runs a change on the newest version and lets the server accept only the first of several devices.
- * `behind` means that another device was first and the change has been taken back.
- */
-export type Exclusively = (
-  path: string,
-  change: () => Promise<Change>,
-) => Promise<Change & { result: "accepted" | "behind" | "offline" }>;
 
 /** Runs the actions that extensions define for their resource types. */
-export class Actions {
+export class Actions implements Place {
   readonly #store: Store;
   readonly #manager: ExtensionManager;
-  readonly #exclusively: Exclusively;
+  readonly #referee: Referee;
 
-  constructor(store: Store, manager: ExtensionManager, exclusively: Exclusively) {
+  constructor(store: Store, manager: ExtensionManager, referee: Referee) {
     this.#store = store;
     this.#manager = manager;
-    this.#exclusively = exclusively;
+    this.#referee = referee;
   }
 
   types(): (TypeInfo & { extension: string })[] {
@@ -60,7 +53,7 @@ export class Actions {
     action: string;
     input?: Values;
     actor?: string;
-  }): Promise<ActionOutcome> {
+  }): Promise<Outcome> {
     const { target, action, input = {}, actor = "user" } = request;
     const path = pathOf(target);
     const isKnown =
@@ -75,16 +68,65 @@ export class Actions {
       const known = Object.keys(type?.actions ?? {}).join(", ") || "none";
       throw new Error(`No action "${action}" for ${target}. Available: ${known}`);
     }
-    const valid = validate(definition.input ?? {}, input);
-    const run = () => this.#run(type, definition, action, path, valid, actor);
+    const what = `The action "${action}"`;
+    const part = definition.byCollector ? "collector" : "types";
+    const run = (call: { resource: Resource; input: Values; actor: string }) => {
+      const extension = this.#manager.get(type.extension);
+      if (!extension) throw new Error(this.#absent(path));
+      return extension
+        .call(part, "act", { type: type.id, action, ...call })
+        .catch((error: Error) => {
+          if (error instanceof Unavailable) error.message = CANNOT_ACT + error.message;
+          throw error;
+        });
+    };
     const uri = uriOf(path);
-    if (!definition.exclusive) return { uri, message: (await run()).message, tentative: false };
-
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const { message, result } = await this.#exclusively(path, run);
-      if (result !== "behind") return { uri, message, tentative: result === "offline" };
+    if (!definition.byCollector) {
+      return perform({ ...definition, run }, { uri, input, actor }, this, what);
     }
-    throw new Error("Other devices keep changing this resource. Try again.");
+    this.#refuseOnMirror();
+    // What a collector did outside of Sowuu, such as sending an answer, must not happen twice.
+    const valid = validate(definition.input ?? {}, input);
+    const resource = this.#read(path);
+    refuse(resource, definition.when ?? {}, definition.title);
+    const result = checkResult(await run({ resource, input: valid, actor }), what);
+    this.#store.refresh(path);
+    this.#apply(path, result, actor);
+    return { uri, dir: resource.dir, message: result.message ?? null, tentative: false };
+  }
+
+  // Changes that a button or a script computed
+
+  async latest({ uri, exclusive }: { uri: string; exclusive: boolean }): Promise<Latest> {
+    const path = pathOf(uri);
+    const isOffline = exclusive && !(await this.#referee.catchUp(path));
+    return { resource: this.#read(path), isOffline };
+  }
+
+  async change(request: ChangeRequest): Promise<Written> {
+    this.#refuseOnMirror();
+    const { uri, base, result, actor, exclusive, isOffline } = request;
+    const path = pathOf(uri);
+    const write = () => {
+      this.#store.refresh(path);
+      if (this.#store.row(path)?.head !== base) return undefined;
+      const head = this.#apply(path, result, actor);
+      return head && head.actor === actor && head.id !== base ? head.id : null;
+    };
+    if (exclusive) return this.#referee.first(path, write, isOffline);
+    return write() === undefined ? "outdated" : "saved";
+  }
+
+  create(type: string, content: ResourceContent, actor: string, space = SPACE): Outcome {
+    this.#refuseOnMirror();
+    const path = `${space}/${type}/${randomId(6)}`;
+    const text = format({ title: content.title, ...content.meta }, content.body);
+    this.#store.put(path, { ...content.files, [INDEX]: text }, { kind: "authored", actor });
+    return { uri: uriOf(path), dir: this.#store.dirOf(path), message: null, tentative: false };
+  }
+
+  #refuseOnMirror(): void {
+    if (this.#store.policy.mirror) throw new Error(ONLY_MIRRORS);
   }
 
   #typeOf(path: string): (TypeInfo & { extension: string }) | undefined {
@@ -108,7 +150,7 @@ export class Actions {
     return this.types().find((t) => target === t.id || target.endsWith(`/${t.id}`));
   }
 
-  async #create(target: string, input: Values, actor: string): Promise<ActionOutcome> {
+  async #create(target: string, input: Values, actor: string): Promise<Outcome> {
     const type = this.#creatable(target);
     if (!type?.create)
       throw new Error(this.#absent(target) ?? `"${target}" is not a type that can be created`);
@@ -117,48 +159,14 @@ export class Actions {
     const extension = this.#manager.get(type.extension);
     if (!extension) throw new Error(this.#absent(target));
     const answer = await extension.call("types", "create", { type: type.id, input: valid, actor });
-    const content = checkContent(answer, `\`create\` of "${type.id}"`);
-    const path = `${space}/${type.id}/${randomId(6)}`;
-    const text = format({ title: content.title, ...content.meta }, content.body);
-    this.#store.put(path, { ...content.files, [INDEX]: text }, { kind: "authored", actor });
-    return { uri: uriOf(path), message: null, tentative: false };
+    return this.create(type.id, checkContent(answer, `\`create\` of "${type.id}"`), actor, space);
   }
 
-  async #run(
-    type: TypeInfo & { extension: string },
-    { title, when = {}, byCollector = false }: ActionInfo,
-    action: string,
-    path: string,
-    input: Values,
-    actor: string,
-  ): Promise<Change> {
+  #read(path: string): Resource {
     this.#store.refresh(path);
     const resource = this.#store.read(path);
     if (!resource) throw new Error(`No resource at ${uriOf(path)}`);
-    for (const [field, values] of Object.entries(when)) {
-      const value = resource.meta[field];
-      if (value !== undefined && !values.includes(value)) {
-        throw new Error(`"${title}" is not possible while ${field} is ${JSON.stringify(value)}`);
-      }
-    }
-    const extension = this.#manager.get(type.extension);
-    if (!extension) throw new Error(this.#absent(path));
-    const part = byCollector ? "collector" : "types";
-    const call = { type: type.id, action, resource, input, actor };
-    const answer = await extension.call(part, "act", call).catch((error: Error) => {
-      if (error instanceof Unavailable) error.message = CANNOT_ACT + error.message;
-      throw error;
-    });
-    const result = checkResult(answer, `The action "${action}"`);
-    this.#store.refresh(path);
-    if (!byCollector && this.#store.row(path)?.head !== resource.revision) {
-      // Someone edited it while the extension was thinking. What a collector did outside of Sowuu, such
-      // as sending an answer, must not happen twice.
-      return this.#run(type, { title, when }, action, path, input, actor);
-    }
-    const head = this.#apply(path, result, actor);
-    const revision = head && head.actor === actor && head.id !== resource.revision ? head.id : null;
-    return { message: result.message ?? null, revision };
+    return resource;
   }
 
   #apply(path: string, result: ActionResult, actor: string): Revision | null {

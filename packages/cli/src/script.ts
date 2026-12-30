@@ -1,18 +1,22 @@
 import * as fs from "node:fs";
-import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import type { Fields, Json, Resource, ResourceSummary, Values } from "@sowuu/sdk";
-import type { ScriptCall, ScriptDefinition } from "@sowuu/sdk/script";
+import type { Field, Fields, Json, Values } from "@sowuu/sdk";
+import type { InputOf, Outcome, ScriptCall, ScriptDefinition } from "@sowuu/sdk/script";
 import { INDEX, safeFileName, safeId } from "@sowuu/core";
-import type { ScriptMethod } from "@sowuu/core/core";
+import type { ScriptApi } from "@sowuu/core/core";
 import { format } from "@sowuu/core/document";
+import { checkContent } from "@sowuu/core/extensions/answers";
+import { optionsOf } from "@sowuu/core/extensions/check";
 import { validate } from "@sowuu/core/extensions/fields";
 import { setting } from "@sowuu/core/extensions/manifest";
+import { perform } from "@sowuu/core/extensions/perform";
 import { describeError } from "@sowuu/core/extensions/protocol";
 import type { Client } from "@sowuu/core/ipc";
+import { isWithin } from "@sowuu/core/names";
+import { encodeFiles } from "@sowuu/core/wire";
 import { z } from "zod";
-import { describeFields } from "./describe.ts";
+import { pathAt, placeOf, shown, uriAt } from "./places.ts";
 
 const definitionSchema = z.object({
   description: z.string().trim().min(1),
@@ -52,18 +56,19 @@ export async function loadScript(client: Client, file: string): Promise<LoadedSc
 
 /**
  * Runs a script in this process, so that it has the present directory, the input, and the output. Returns
- * false when it only explained itself.
+ * null when it only explained itself.
  */
 export async function runScript(
   client: Client,
+  root: string,
   file: string,
   args: string[],
   actor: string,
-): Promise<boolean> {
+): Promise<{ outcome: Outcome | null } | null> {
   // In the trial space, an error shows the line in the source.
   const inTrial = process.env.SOWUU_DEV === "1";
   if (inTrial) process.setSourceMapsEnabled(true);
-  const path = resolve(file);
+  const path = pathAt(file);
   if (!fs.existsSync(path)) {
     throw new Error(
       `There is no file ${path}. Paths begin at the present directory. A path in a SKILL.md begins at ` +
@@ -72,26 +77,21 @@ export async function runScript(
   }
   const { id, device, skillDir, definition } = await loadScript(client, path);
   const { description, input: fields = {} } = definition;
-  const help = [
-    description,
-    "",
-    `Usage: sowuu run ${file}${usageOf(fields)}`,
-    ...(Object.keys(fields).length > 0 ? ["", ...describeFields(fields, "  --")] : []),
-  ].join("\n");
-  if (args.some((arg) => arg === "--help" || arg === "-h")) {
-    console.log(help);
-    return false;
-  }
-  let input: Values;
-  try {
-    input = readInput(fields, args);
-  } catch (error) {
-    throw new Error(`${(error as Error).message}\n\n${help}`, { cause: error });
-  }
+  const command = `sowuu run ${file}`;
+  const input = readOptions({ command, description, fields }, args, root);
+  if (!input) return null;
+  const services = servicesFor(client, id, actor);
+  await checkExists(fields, input, root, services.resources);
   // Whoever reads the output may have had enough, such as `head`. The script still finishes its work.
   for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
   try {
-    await definition.run({ input, device, skillDir, ...servicesFor(client, id, actor) });
+    const outcome = await definition.run({
+      input: input as InputOf<Fields>,
+      device,
+      skillDir,
+      ...services,
+    });
+    return { outcome: outcome ?? null };
   } catch (error) {
     // Only what the author did not mean to throw needs a trace.
     const isMeant =
@@ -99,18 +99,55 @@ export async function runScript(
     if (inTrial && !isMeant) console.error(error);
     throw new Error(describeError(error), { cause: error });
   }
-  return true;
 }
 
-/** The options that have to be given, as they are written on the command line. */
-export const usageOf = (fields: Fields): string =>
-  Object.entries(fields)
-    .filter(([, field]) => field.required && field.default === undefined)
-    .map(([name]) => ` --${name} …`)
-    .join("");
+const kindOf = ({ type, options }: Field) =>
+  options ? options.join("|") : type === "resource" ? "path" : type;
+const textOf = (value: Json) => (typeof value === "string" ? value : JSON.stringify(value));
+
+/** One line for each option, in columns. */
+function describeOptions(fields: Fields): string[] {
+  const rows = Object.entries(fields).map(([name, field]) => {
+    const notes = [
+      field.required && field.default === undefined && "(required)",
+      field.default !== undefined && `(default: ${textOf(field.default)})`,
+    ];
+    const about = [field.description ?? field.label, ...notes].filter(Boolean).join(" ");
+    return [`--${name}`, kindOf(field), about] as const;
+  });
+  const [first, second] = ([0, 1] as const).map((i) =>
+    Math.max(...rows.map((row) => row[i].length)),
+  );
+  return rows.map(([name, kind, about]) =>
+    `  ${name.padEnd(first!)}  ${kind.padEnd(second!)}  ${about}`.trimEnd(),
+  );
+}
+
+/** The input in the options of a command. With `--help`, it prints what there is and returns null. */
+export function readOptions(
+  { command, description, fields }: { command: string; description: string; fields: Fields },
+  args: string[],
+  root: string,
+): Values | null {
+  const help = [
+    description,
+    "",
+    `Usage: ${command}${optionsOf(fields)}`,
+    ...(Object.keys(fields).length > 0 ? ["", ...describeOptions(fields)] : []),
+  ].join("\n");
+  if (args.some((arg) => arg === "--help" || arg === "-h")) {
+    console.log(help);
+    return null;
+  }
+  try {
+    return readInput(fields, args, root);
+  } catch (error) {
+    throw new Error(`${(error as Error).message}\n\n${help}`, { cause: error });
+  }
+}
 
 /** `--name value` for each input. A list is written with commas, or as the same option several times. */
-export function readInput(fields: Fields, args: string[]): Values {
+function readInput(fields: Fields, args: string[], root: string): Values {
   const options = Object.fromEntries(
     Object.entries(fields).map(([name, { type }]) => [
       name,
@@ -118,45 +155,95 @@ export function readInput(fields: Fields, args: string[]): Values {
     ]),
   );
   const { values } = parseArgs({ args, options, allowNegative: true });
-  const given = Object.entries(values as Record<string, Json[]>).map(([name, all]) => [
-    name,
-    fields[name]?.type === "list" ? (all as string[]).join(",") : (all.at(-1) as Json),
-  ]);
+  const given = Object.entries(values as Record<string, Json[]>).map(([name, all]) => {
+    const field = fields[name] as Field;
+    if (field.type === "list") return [name, (all as string[]).join(",")];
+    const last = all.at(-1) as Json;
+    if (field.type !== "resource" || last === "") return [name, last];
+    const uri = uriAt(root, last as string);
+    const type = uri?.split("/").slice(3).join("/") ?? "";
+    if (!uri || !isWithin(type, field.of ?? "")) throw noContent(name, field, last as string);
+    return [name, uri];
+  });
   return validate(fields, Object.fromEntries(given) as Values);
 }
 
-/** The same answers as the collector gets, and what the command line can do. */
+const noContent = (name: string, { of }: Field, path: string) =>
+  new Error(
+    `--${name}: There is no ${of ?? "content"} at ${path}. ` +
+      `Give the path of its directory, as \`sowuu ls${of ? ` ${of}` : ""}\` prints it`,
+  );
+
+/** Whoever names content means something that exists. */
+async function checkExists(
+  fields: Fields,
+  input: Values,
+  root: string,
+  { read }: Pick<ScriptCall["resources"], "read">,
+): Promise<void> {
+  for (const [name, field] of Object.entries(fields)) {
+    const uri = input[name];
+    if (field.type !== "resource" || typeof uri !== "string" || (await read(uri))) continue;
+    throw noContent(name, field, placeOf(root, uri));
+  }
+}
+
+/** The path comes first, because the next command needs it. */
+export const describeOutcome = (
+  { dir, message, tentative }: Outcome,
+  isOnlyHere: boolean,
+): string =>
+  [
+    shown(dir),
+    message,
+    tentative && "Offline: another device may have been first.",
+    isOnlyHere && "Only on this device: it receives changes and sends none.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+/** The same answers as the collector gets, and changes of what belongs to the extension. */
 function servicesFor(
   client: Client,
   id: string,
   actor: string,
-): Omit<ScriptCall, "input" | "device" | "skillDir"> {
-  const ask = async <T>(method: ScriptMethod, params: unknown) =>
-    (await client.answerScript({ id, method, params })) as T;
+): Pick<ScriptCall, "safeId" | "safeFileName" | "settings" | "secrets" | "resources"> {
+  const ask = async <M extends keyof ScriptApi>(
+    method: M,
+    params: Parameters<ScriptApi[M]>[0],
+  ): Promise<Awaited<ReturnType<ScriptApi[M]>>> =>
+    (await client.answerScript({ id, method, params })) as Awaited<ReturnType<ScriptApi[M]>>;
   return {
     safeId,
     safeFileName,
-    settings: { get: async (name) => (await ask<Json>("setting", name)) ?? undefined },
-    secrets: { get: async (name) => (await ask<string | null>("secret", name)) ?? undefined },
+    settings: { get: async (name) => (await ask("setting", name)) ?? undefined },
+    secrets: { get: async (name) => (await ask("secret", name)) ?? undefined },
     resources: {
-      list: (prefix) => ask<ResourceSummary[]>("list", prefix),
-      read: (uri) => ask<Resource | null>("read", uri),
-      search: (query, options = {}) => ask<ResourceSummary[]>("search", { query, ...options }),
+      list: (prefix) => ask("list", prefix),
+      read: (uri) => ask("read", uri),
+      search: (query, options = {}) => ask("search", { query, ...options }),
+      async create(type, creation, input = {}) {
+        const valid = validate(creation.input ?? {}, input as Values);
+        const answer = await creation.run({ input: valid, actor });
+        const { files = {}, ...content } = checkContent(answer, "What creates it");
+        return ask("create", { type, content: { ...content, files: encodeFiles(files) }, actor });
+      },
+      update: (uri, action, input = {}) =>
+        perform(
+          action,
+          { uri, input: input as Values, actor },
+          {
+            latest: (request) => ask("latest", request),
+            change: ({ result: { files = {}, ...result }, ...request }) =>
+              ask("change", { ...request, result: { ...result, files: encodeFiles(files) } }),
+          },
+        ),
       async write(uri, { title, meta, body, files = {} }) {
-        const others = Object.entries(files).map(([name, content]) => [
-          name,
-          typeof content === "string"
-            ? content
-            : { base64: Buffer.from(content).toString("base64") },
-        ]);
-        const all = {
-          ...(Object.fromEntries(others) as Record<string, string | { base64: string }>),
-          [INDEX]: format({ title, ...meta }, body),
-        };
-        return { uri: (await client.write({ uri, files: all, actor })).uri };
+        const all = { ...encodeFiles(files), [INDEX]: format({ title, ...meta }, body) };
+        const { dir } = await ask("write", { uri, files: all, actor });
+        return { uri, dir };
       },
     },
-    act: (target, action, input) => client.act({ target, action, input, actor }),
   };
 }
 

@@ -1,14 +1,16 @@
 import { writeSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
-import { createConfig, defaultHome, readConfig, VERSION } from "@sowuu/core";
+import { createConfig, defaultHome, NotSetUpError, readConfig, VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
 import type { Collected, Need } from "@sowuu/core/core";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
+import { isWithin } from "@sowuu/core/names";
 import { refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
+import type { Outcome } from "@sowuu/sdk/script";
 import { Command } from "commander";
 import { runDaemon } from "./daemon.ts";
 import {
@@ -26,11 +28,11 @@ import {
 } from "./dev.ts";
 import type { Trial } from "./dev.ts";
 import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
-import { describeType, describeTypes, typeOfTarget } from "./describe.ts";
-import { runMcp } from "./mcp.ts";
-import { drain, runScript } from "./script.ts";
+import { pathAt, placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "./places.ts";
+import { describeOutcome, drain, readOptions, runScript } from "./script.ts";
 import { serverCommand } from "./server.ts";
-import { describeSkill, readTopics, topicOf } from "./skills.ts";
+import { describeSkill, forRoot, readTopics, topicOf } from "./skills.ts";
+import type { Topic } from "./skills.ts";
 import { checkServiceProgram, hasService, installService, uninstallService } from "./service.ts";
 
 const DEV_HELP = `
@@ -41,7 +43,8 @@ started again by itself, and the log of the extension appears on the standard er
   sowuu dev check                            types, start, sources, and processors
   sowuu dev sub add my-extension/source      subscribe, then: sowuu dev sub run
   sowuu dev ls my-type                       what arrived
-  sowuu dev act my-type create title=Test    run an action
+  sowuu dev run skill/scripts/recent.ts      run a script of the skill
+  sowuu dev press my-type create --title A   do what a button of the app does
   sowuu dev shot my-page page.png            take a picture of a page
 
 \`sowuu ext new <directory>\` makes an extension with a guide for people and agents.`;
@@ -50,11 +53,10 @@ const args = process.argv.slice(2);
 const devAt = args.findIndex((arg) => !arg.startsWith("-"));
 const isDev = args[devAt] === "dev";
 if (isDev) args.splice(devAt, 1);
-// Everything behind the file belongs to the script, also `--json` and `--help`.
-const runAt = args.findIndex((arg) => !arg.startsWith("-"));
-const fileAt =
-  args[runAt] === "run" ? args.findIndex((arg, i) => i > runAt && !arg.startsWith("-")) : -1;
-const scriptArgs = fileAt < 0 ? [] : args.splice(fileAt + 1);
+// What follows the file of a script, or the name of a button, belongs to that, also `--json` and `--help`.
+const words = args.flatMap((arg, i) => (arg.startsWith("-") ? [] : [i]));
+const lastWord = { run: words[1], press: words[2] }[args[words[0] ?? 0] ?? ""];
+const ownOptions = lastWord === undefined ? [] : args.splice(lastWord + 1);
 // Keep a token such as -Vabc together with its option before Commander reads global flags.
 if (args[devAt] === "connect") {
   const at = args.indexOf("--token");
@@ -168,20 +170,50 @@ const ago = (time: number) => {
     : `${Math.round(minutes / 1440)} days ago`;
 };
 
+const root = () => {
+  const config = readConfig(home);
+  if (!config) throw new NotSetUpError();
+  return config.root;
+};
+const place = (uri: string) => placeOf(root(), uri);
+
+/** The address of the content that an argument means. */
+function content(text: string): string {
+  const uri = uriAt(root(), text);
+  if (uri) return uri;
+  throw new Error(
+    `There can be no content at ${text}. Give the path of its directory, as \`sowuu ls\` and \`sowuu search\` print it`,
+  );
+}
+
+/** The same for a part of the context that is deleted or brought back. */
+function part(text: string): string {
+  const prefix = prefixAt(root(), text);
+  if (prefix) return prefix;
+  throw new Error("That would be everything. Name a type, or a directory in the context directory");
+}
+
+/** What an action or a script did. */
+async function printOutcome(client: Client, outcome: Outcome): Promise<void> {
+  const { receiveOnly } = await client.status();
+  print(outcome, () => describeOutcome(outcome, receiveOnly));
+}
+
 /** For `--where`, which can be there several times. */
 const condition = (text: string, others: Record<string, string> = {}) => ({
   ...others,
-  ...pairs([text]),
+  ...Object.fromEntries(
+    Object.entries(pairs([text])).map(([name, value]) => [name, valueAt(root(), value)]),
+  ),
 });
 
-/** Addresses from the command line. `-` takes them from the input, for example from `sowuu search`. */
-async function addressesFrom(args: string[]): Promise<string[]> {
-  if (!args.includes("-")) return args;
+/** What the arguments mean. `-` stands for the output of another command, such as `sowuu search`. */
+async function eachOf(args: string[], meaning: (text: string) => string): Promise<string[]> {
+  const given = args.filter((arg) => arg !== "-").map(meaning);
+  if (given.length === args.length) return given;
   let input = "";
   for await (const chunk of process.stdin.setEncoding("utf8")) input += String(chunk);
-  // They stand at the beginning of a line, and no title has a line of its own.
-  const piped = input.split("\n").flatMap((line) => /^sowuu:\/\/\S+/.exec(line) ?? []);
-  return [...args.filter((arg) => arg !== "-"), ...piped];
+  return [...given, ...urisIn(root(), input)];
 }
 
 /** Says when a list is not complete. */
@@ -268,15 +300,17 @@ program
         if (s.paused?.reason === "root-missing") lines.push(`PAUSED: ${s.root} is not available.`);
         if (s.paused?.reason === "many-deletions") {
           lines.push(
-            `PAUSED: ${s.paused.count} resources disappeared, for example ${s.paused.sample[0]}.`,
+            `PAUSED: ${s.paused.count} resources disappeared, for example ${s.paused.sample.slice(0, 1).map(place).join("")}.`,
             "  Undo with `sowuu undelete`, or record the deletion with `sowuu scan --confirm-deletions`.",
           );
         }
         for (const need of s.needs) lines.push(describeNeed(need));
-        for (const r of s.conflicts) lines.push(`Conflict: ${r.uri}  ${r.title}`);
+        for (const r of s.conflicts) lines.push(`Conflict: ${shown(r.dir)}  ${r.title}`);
         for (const p of s.problems) lines.push(`Problem: ${p.path}: ${p.message}`);
         for (const n of s.notices.slice(0, 10)) {
-          lines.push(`${ago(n.time)}: ${n.path ? `sowuu://${n.path}: ` : ""}${n.message}`);
+          lines.push(
+            `${ago(n.time)}: ${n.path ? `${shown(join(s.root, n.path))}: ` : ""}${n.message}`,
+          );
         }
         if (s.savedEdits) lines.push(`Edits that were moved aside: ${s.savedEdits}`);
         return lines.join("\n");
@@ -292,7 +326,7 @@ interface ListFlags {
   deleted?: boolean;
 }
 type SearchFlags = Omit<ListFlags, "deleted"> & { in?: string };
-const bare = (prefix = "") => prefix.replace(/^sowuu:\/\//, "").replace(/\/$/, "");
+const below = (prefix?: string) => prefix && prefixAt(root(), prefix);
 
 program
   .command("ls [prefix]")
@@ -307,13 +341,14 @@ program
       const { limit, deleted, where, since: from, until: to } = flags;
       const isNarrowed = where !== undefined || from !== undefined || to !== undefined;
       if (deleted) {
-        if (isNarrowed) throw new Error("--deleted takes no other filter than an address");
-        const found = await client.deleted({ prefix: bare(prefix), limit: Number(limit) });
+        if (isNarrowed)
+          throw new Error("--deleted takes no other filter than a type or a directory");
+        const found = await client.deleted({ prefix: below(prefix), limit: Number(limit) });
         print(found, () =>
-          found.items.map((r) => `${r.uri}  ${r.title}  ${ago(r.time)}`).join("\n"),
+          found.items.map((r) => `${place(r.uri)}  ${r.title}  ${ago(r.time)}`).join("\n"),
         );
         if (found.items.length === 0) console.error("Nothing found.");
-        else console.error("Bring them back with `sowuu undelete <address>`.");
+        else console.error("Bring them back with `sowuu undelete <path>`.");
         sayRest(found.items.length, found.count);
         if (found.waiting > 0) {
           console.error(
@@ -329,10 +364,12 @@ program
         );
         return;
       }
-      const filter = { prefix: bare(prefix), where, from, to };
+      const filter = { prefix: below(prefix), where, from, to };
       const list = await client.list({ ...filter, limit: Number(limit) });
       print(list, () =>
-        list.map((r) => `${r.uri}  ${r.title}${r.gone ? "  (gone at its source)" : ""}`).join("\n"),
+        list
+          .map((r) => `${shown(r.dir)}  ${r.title}${r.gone ? "  (gone at its source)" : ""}`)
+          .join("\n"),
       );
       if (list.length === 0) console.error("Nothing found.");
       else if (list.length === Number(limit)) sayRest(list.length, await client.countOf(filter));
@@ -342,18 +379,20 @@ program
 program
   .command("search <words...>")
   .description("Find resources that contain every word")
-  .option("--in <prefix>", "only this type or address")
+  .option("--in <prefix>", "only this type or directory")
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
   .option("--since <date>", "only from this day on, such as 2027-01-31")
   .option("--until <date>", "only until this day")
   .option("-n, --limit <count>", "", "20")
   .action(
     withClient(async (client, words: string[], flags: SearchFlags) => {
-      const { in: prefix, where, since: from, until: to } = flags;
+      const { in: part, where, since: from, until: to } = flags;
       const limit = Number(flags.limit);
-      const filter = { query: words.join(" "), prefix, where, from, to };
+      const filter = { query: words.join(" "), prefix: below(part), where, from, to };
       const found = await client.search({ ...filter, limit });
-      print(found, () => found.map((r) => `${r.uri}  ${r.title}\n    ${r.snippet}`).join("\n"));
+      print(found, () =>
+        found.map((r) => `${shown(r.dir)}  ${r.title}\n    ${r.snippet}`).join("\n"),
+      );
       if (found.length === 0) {
         console.error(
           "Nothing found. A file from the last seconds may be missing until `sowuu scan`.",
@@ -363,12 +402,13 @@ program
   );
 
 program
-  .command("read <address>")
+  .command("read <path>")
   .description("Print a resource")
   .action(
-    withClient(async (client, uri: string) => {
+    withClient(async (client, path: string) => {
+      const uri = content(path);
       const r = await client.read({ uri });
-      if (!r) throw new Error(`No resource at ${uri}`);
+      if (!r) throw new Error(`There is no content at ${path}`);
       print(r, () => {
         const files = r.files.filter((f) => f.path !== "index.md");
         const meta = Object.entries(r.meta).map(
@@ -376,15 +416,15 @@ program
         );
         return [
           `# ${r.title}`,
-          r.dir,
+          shown(r.dir),
           ...(r.gone ? ["It no longer exists at its source. Sowuu keeps it."] : []),
           ...meta,
           ...files.map((f) => `file: ${f.path} (${f.size} bytes)`),
-          ...r.backlinks.map((b) => `referred to by: ${b.uri} ${b.title}`),
+          ...r.backlinks.map((b) => `referred to by: ${shown(b.dir)}  ${b.title}`),
           ...r.conflicts.flatMap((c) => [
-            `CONFLICT with ${c.device}: ${c.dir}`,
+            `CONFLICT with ${c.device}: ${shown(c.dir)}`,
             ...(c.unshown ?? []).map((file) => `  Not shown on this device: ${file}`),
-            ...(c.needsDownload ? [`  Download with sowuu fetch ${uri}`] : []),
+            ...(c.needsDownload ? [`  Download with sowuu fetch ${shown(r.dir)}`] : []),
           ]),
           "",
           r.body,
@@ -394,11 +434,11 @@ program
   );
 
 program
-  .command("history <address>")
+  .command("history <path>")
   .description("List the versions of a resource")
   .action(
-    withClient(async (client, uri: string) => {
-      const history = await client.history({ uri });
+    withClient(async (client, path: string) => {
+      const history = await client.history({ uri: content(path) });
       print(history, () =>
         history
           .map((r) => {
@@ -411,24 +451,25 @@ program
   );
 
 program
-  .command("restore <address> <version>")
+  .command("restore <path> <version>")
   .description("Make an earlier version current again")
   .action(
-    withClient(async (client, uri: string, revision: string) => {
-      await client.restore({ uri, revision, actor: actor() });
+    withClient(async (client, path: string, revision: string) => {
+      await client.restore({ uri: content(path), revision, actor: actor() });
     }),
   );
 
 program
-  .command("resolve <address>")
+  .command("resolve <path>")
   .description("Settle a conflict without editing files")
   .requiredOption(
     "--use <version>",
     "`current` keeps the files in place, `copy` takes the other version",
   )
   .action(
-    withClient(async (client, uri: string, { use }: { use: string }) => {
+    withClient(async (client, path: string, { use }: { use: string }) => {
       if (use !== "current" && use !== "copy") throw new Error("Use `current` or `copy`");
+      const uri = content(path);
       const resource = await client.read({ uri });
       const conflict = resource?.conflicts[0];
       if (!conflict) throw new Error("This resource has no conflict");
@@ -437,9 +478,9 @@ program
   );
 
 program
-  .command("fetch <address>")
+  .command("fetch <path>")
   .description("Download attachments this device skipped")
-  .action(withClient(async (client, uri: string) => client.fetch({ uri })));
+  .action(withClient(async (client, path: string) => client.fetch({ uri: content(path) })));
 
 program
   .command("scan")
@@ -448,18 +489,18 @@ program
   .action(withClient(async (client, flags: { confirmDeletions?: boolean }) => client.scan(flags)));
 
 program
-  .command("rm <address...>")
+  .command("rm <path...>")
   .description("Delete resources on all devices. A source does not bring them back")
   .addHelpText(
     "after",
     `
-With - instead of an address, it reads the output of other commands:
+With - instead of a path, it reads the output of other commands:
 
   sowuu search draft --in agent-session --limit 1000 | sowuu rm -`,
   )
   .action(
     withClient(async (client, args: string[]) => {
-      const [uri, ...more] = await addressesFrom(args);
+      const [uri, ...more] = await eachOf(args, content);
       if (!uri) return print({ uris: [] }, () => "Nothing to delete");
       if (more.length > 0) {
         const uris = [...new Set([uri, ...more])];
@@ -475,16 +516,16 @@ With - instead of an address, it reads the output of other commands:
       const { revision } = await client.remove({ uri, actor: actor() });
       if (revision === null) {
         throw new Error(
-          `No resource at ${uri}. For all that a source brought in, see \`sowuu clear\`.`,
+          `There is no content at ${place(uri)}. For all that a source brought in, see \`sowuu clear\`.`,
         );
       }
-      print({ uri, revision }, () => `Deleted. Undo it with \`sowuu undelete ${uri}\``);
+      print({ uri, revision }, () => `Deleted. Undo it with \`sowuu undelete ${place(uri)}\``);
     }),
   );
 
 program
   .command("clear <prefix>")
-  .description("Delete what sources brought in below an address or a type, on all devices")
+  .description("Delete what sources brought in of a type or below a directory, on all devices")
   .addHelpText(
     "after",
     `
@@ -493,28 +534,29 @@ the original at the source. If the source is collected again, it brings back wha
   )
   .option("-y, --yes", "do not ask")
   .action(
-    withClient(async (client, prefix: string, { yes }: { yes?: boolean }) => {
+    withClient(async (client, given: string, { yes }: { yes?: boolean }) => {
+      const prefix = part(given);
       if (!(await mayClear(await client.collected({ prefix }), yes))) return;
       const result = await client.clear({ prefix, actor: actor() });
       print(result, () =>
         result.count > 0
           ? `Deleted ${amount(result.count)}`
-          : `No source brought in anything at ${prefix}`,
+          : `No source brought in anything at ${given}`,
       );
     }),
   );
 
 program
-  .command("undelete [address...]")
-  .description("Bring back deleted resources, or all that were deleted below an address")
+  .command("undelete [path...]")
+  .description("Bring back deleted resources, or all that were deleted below a directory")
   .addHelpText(
     "after",
-    "\nWithout an address, put back files that went missing while deletions were paused. `sowuu ls --deleted` lists what can come back, and with `sowuu undelete -`, you can pipe a part of that list back in.",
+    "\nWithout a path, put back files that went missing while deletions were paused. `sowuu ls --deleted` lists what can come back, and with `sowuu undelete -`, you can pipe a part of that list back in.",
   )
   .action(
     withClient(async (client, args: string[]) => {
       if (args.length === 0) return client.restoreMissing();
-      const uris = await addressesFrom(args);
+      const uris = await eachOf(args, (arg) => uriAt(root(), arg) ?? part(arg));
       const result = await client.undelete({ uris, actor: actor() });
       const { restored, waiting, lost } = result;
       if (restored + waiting + lost === 0)
@@ -554,40 +596,7 @@ program
     }),
   );
 
-// Actions and extensions
-
-program
-  .command("types [type]")
-  .description("List what can be created and done. With a type, explain all inputs")
-  .action(
-    withClient(async (client, name?: string) => {
-      const types = await client.types({ complete: true });
-      const type = name === undefined ? undefined : typeOfTarget(types, name);
-      print(type ?? types, () => (type ? describeType(type) : describeTypes(types)));
-    }),
-  );
-
-program
-  .command("act <target> <action> [input...]")
-  .description("Run an action, such as `act sowuu://personal/todo/k3f9x2 claim`")
-  .addHelpText(
-    "after",
-    "\nInput is given as name=value. `create` takes a type, such as `todo`. `sowuu types` lists all actions, and `sowuu types todo` explains those of one type.",
-  )
-  .action(
-    withClient(async (client, target: string, action: string, input: string[]) => {
-      const result = await client.act({ target, action, input: pairs(input), actor: actor() });
-      print(result, () =>
-        [
-          result.uri,
-          result.message ?? "",
-          result.tentative ? "Offline: another device may have been first." : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
-      );
-    }),
-  );
+// Extensions
 
 program
   .command("run <file>")
@@ -596,17 +605,22 @@ program
   .addHelpText(
     "after",
     `
-The skills of the extensions are in \`skills\` below the directory of the context, and their scripts with
-them. \`--help\` after the file explains one:
+Extensions bring scripts to work with their content. \`sowuu skills\` lists the instructions for them, and
+\`--help\` after the file explains one:
 
-  sowuu run ~/sowuu/skills/todo/scripts/due.ts --help
-  sowuu run ~/sowuu/skills/todo/scripts/due.ts --within 7`,
+  sowuu skills todo
+  sowuu run ~/sowuu/skills/todo/scripts/add.ts --help
+  sowuu run ~/sowuu/skills/todo/scripts/add.ts --title "Fix the login"`,
   )
   .action(
     withClient(async (client, file: string) => {
       try {
-        const hasRun = await runScript(client, file, scriptArgs, actor());
-        if (trial && hasRun) noteScript(trial, file);
+        const done = await runScript(client, root(), file, ownOptions, actor());
+        if (trial && done) noteScript(trial, pathAt(file));
+        if (done?.outcome) {
+          await drain();
+          await printOutcome(client, done.outcome);
+        }
       } finally {
         await drain();
       }
@@ -1146,9 +1160,13 @@ program
   .command("skills [topic]")
   .description("Print instructions for agents that fit this version. Without a topic, list them")
   .action(async (topic: string | undefined) => {
+    const show = (found: Topic) => {
+      const skill = forRoot(found, readConfig(home)?.root);
+      print(skill, () => describeSkill(skill));
+    };
     const topics = readTopics();
     const own = topic && topics.find((t) => t.name === topic);
-    if (own) return print(own, () => describeSkill(own));
+    if (own) return show(own);
     // Instructions for the setup have to work without one.
     const client = readConfig(home) ? await connect(home).catch(() => null) : null;
     const skills = ((await client?.skills()) ?? []).map(topicOf).map((skill) => {
@@ -1164,13 +1182,8 @@ program
     }
     const skill = all.find((s) => s.name === topic);
     if (!skill) throw new Error(`No topic "${topic}". See \`sowuu skills\`.`);
-    print(skill, () => describeSkill(skill));
+    show(skill);
   });
-
-program
-  .command("mcp")
-  .description("Serve MCP on standard input and output, for agents")
-  .action(withClient((client) => runMcp(client)));
 
 const daemon = program.command("daemon").description("Control the background process");
 daemon
@@ -1256,6 +1269,39 @@ function addTrialCommands(trial: Trial): void {
     .description("Empty the trial space. Credentials stay")
     .action(() => reset(trial));
   program
+    .command("press <target> <action>")
+    .description("Do what a button of the app does: an action on a path, or `create` on a type")
+    .usage("<target> <action> [--input value...]")
+    .action(
+      withClient(async (client, given: string, action: string) => {
+        const isNew = action === "create";
+        const target = isNew ? given : content(given);
+        const path = target.replace(/^sowuu:\/\/[^/]*\//, "");
+        const [type] = (await client.types({ complete: true }))
+          .filter((t) => (isNew ? t.id === path : isWithin(path, t.id)))
+          .sort((a, b) => b.id.length - a.id.length);
+        const info = isNew
+          ? type?.create && { title: `Create: ${type.title}`, ...type.create }
+          : type?.actions[action];
+        if (!info) {
+          const known = [...(type?.create ? ["create"] : []), ...Object.keys(type?.actions ?? {})];
+          throw new Error(`No action "${action}" for ${given}. There are: ${known.join(", ")}`);
+        }
+        const input = readOptions(
+          {
+            command: `sowuu dev press ${given} ${action}`,
+            description: info.description ?? info.title,
+            fields: info.input ?? {},
+          },
+          ownOptions,
+          root(),
+        );
+        if (!input) return;
+        const outcome = await client.act({ target, action, input, actor: actor() });
+        await printOutcome(client, outcome);
+      }),
+    );
+  program
     .command("shot <target> <file>")
     .description("Take a picture of a page or a resource in the desktop app, and print its text")
     .option("--dark", "in dark mode")
@@ -1291,7 +1337,7 @@ async function finish(code: number): Promise<never> {
   process.exit(code);
 }
 
-const KEEPS_RUNNING = new Set(["mcp", "server", "run"]);
+const KEEPS_RUNNING = new Set(["server", "run"]);
 program.hook("postAction", async (_, command) => {
   const isTop = command.parent === program;
   if (KEEPS_RUNNING.has(command.name()) && (isTop || command.parent?.name() === "daemon")) return;

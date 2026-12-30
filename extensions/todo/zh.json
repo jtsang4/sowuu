@@ -1,7 +1,6 @@
 {
   "Add a task": "添加任务",
   "Add note": "添加备注",
-  "Address of a project": "项目的地址",
   "All": "全部",
   "Archive": "归档",
   "Assignee": "负责人",
@@ -21,6 +20,8 @@
   "More": "更多",
   "Move to {column}": "移到“{column}”",
   "Note added": "已添加备注",
+  "Now active": "已恢复",
+  "Now archived": "已归档",
   "Now canceled": "已取消",
   "Now done": "已完成",
   "Now open": "已重新打开",

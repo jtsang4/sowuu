@@ -171,7 +171,7 @@ async function simulate(seed: number): Promise<void> {
     for (const t of tokensIn(fs.readFileSync(file, "utf8"))) mayGo.add(t);
     fs.rmSync(file);
   };
-  /** The app or an agent through MCP replaces index.md on top of what is there now. */
+  /** The app or a script replaces index.md on top of what is there now. */
   const apiWrite = (m: Machine, path = pick(paths)) => {
     m.store.refresh(path);
     const head = m.store.head(path);

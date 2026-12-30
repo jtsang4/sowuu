@@ -6,8 +6,8 @@ export default defineScript({
   input: { limit: { type: "number", default: 10, description: "How many" } },
   async run({ input, resources }) {
     const newest = await resources.list("{{id}}");
-    for (const { title, uri } of newest.slice(0, input.limit as number)) {
-      console.log(`${title}\n    ${uri}`);
+    for (const { title, dir } of newest.slice(0, input.limit)) {
+      console.log(`${title}\n    ${dir}`);
     }
   },
 });

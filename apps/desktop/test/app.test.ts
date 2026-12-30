@@ -114,7 +114,7 @@ test("keeps unsaved text, and merges or asks when somebody else was faster", asy
 
   demo.write("MacBook", file, "# Design\n\nOne line\n\nTwo\n\nThree of an agent\n");
   await eventually(async () =>
-    expect(await demo.cli("MacBook", "history", NOTE)).toMatch(/(.*\n){2}/),
+    expect(await demo.cli("MacBook", "history", `sowuu://${NOTE}`)).toMatch(/(.*\n){2}/),
   );
   await button("Save").click();
   await eventually(() =>
@@ -140,14 +140,16 @@ test("keeps unsaved text, and merges or asks when somebody else was faster", asy
   await edit();
   await text.fill("# Design\n\nMine again\n");
   demo.write("MacBook", file, "# Design\n\nTheirs\n");
-  await eventually(async () => expect(await demo.cli("MacBook", "read", NOTE)).toContain("Theirs"));
+  await eventually(async () =>
+    expect(await demo.cli("MacBook", "read", `sowuu://${NOTE}`)).toContain("Theirs"),
+  );
   await button("Save").click();
   await page.getByText("Somebody else changed the same lines").waitFor();
   expect(demo.read("MacBook", file)).toContain("Theirs");
   await button("Keep theirs").click();
   await text.waitFor({ state: "detached" });
   expect(demo.read("MacBook", file)).toContain("Theirs");
-  expect(await demo.cli("MacBook", "history", NOTE)).toMatch(/(.*\n){4}/);
+  expect(await demo.cli("MacBook", "history", `sowuu://${NOTE}`)).toMatch(/(.*\n){4}/);
   demo.write("MacBook", file, "# Design\n\nOne line\n");
 });
 

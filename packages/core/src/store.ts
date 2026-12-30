@@ -366,7 +366,7 @@ export class Store {
       ...values,
       limit,
     );
-    return rows.map(summary);
+    return rows.map((row) => this.#summary(row));
   }
 
   count(): number {
@@ -421,7 +421,7 @@ export class Store {
 
   conflicted(): ResourceSummary[] {
     const sql = "SELECT * FROM resources WHERE deleted = 0 AND conflicts > 0 ORDER BY path";
-    return this.db.all<ResourceRow>(sql).map(summary);
+    return this.db.all<ResourceRow>(sql).map((row) => this.#summary(row));
   }
 
   search(query: string, options: Omit<Filter, "query"> & { limit?: number } = {}) {
@@ -434,7 +434,7 @@ export class Store {
       ...values,
       limit,
     );
-    return rows.map((r) => ({ ...summary(r), snippet: snippet(r.body, r.title, terms) }));
+    return rows.map((r) => ({ ...this.#summary(r), snippet: snippet(r.body, r.title, terms) }));
   }
 
   /** The addresses of everything that a list or a search would find without a limit. */
@@ -480,10 +480,9 @@ export class Store {
     const index = head.files.find((f) => f.path === INDEX);
     const doc = parse((index && this.blobs.read(index)?.toString("utf8")) ?? "");
     return {
-      ...summary(row),
+      ...this.#summary(row),
       meta: doc.meta,
       body: doc.body,
-      dir: this.dirOf(path),
       files: head.files.map(({ path: file, size }) => ({ path: file, size })),
     };
   }
@@ -494,11 +493,25 @@ export class Store {
        WHERE l.target = ? AND r.deleted = 0 ORDER BY r.updated DESC`,
       path,
     );
-    return rows.map(summary);
+    return rows.map((row) => this.#summary(row));
   }
 
   dirOf(path: string): string {
     return join(this.root, ...path.split("/"));
+  }
+
+  #summary(row: ResourceRow): ResourceSummary {
+    return {
+      uri: uriOf(row.path),
+      dir: this.dirOf(row.path),
+      type: row.type,
+      title: row.title,
+      revision: row.head,
+      updated: row.updated,
+      ...(row.conflicts > 0 && { conflicted: true }),
+      ...(row.gone > 0 && { gone: true }),
+      meta: JSON.parse(row.meta) as Values,
+    };
   }
 
   // Changing
@@ -2454,19 +2467,6 @@ function statKey(file: string): string {
 function contentKey(file: string): string {
   const s = fs.lstatSync(file, { bigint: true });
   return `${s.size}:${s.mtimeNs}:${s.ino}`;
-}
-
-function summary(row: ResourceRow): ResourceSummary {
-  return {
-    uri: uriOf(row.path),
-    type: row.type,
-    title: row.title,
-    revision: row.head,
-    updated: row.updated,
-    ...(row.conflicts > 0 && { conflicted: true }),
-    ...(row.gone > 0 && { gone: true }),
-    meta: JSON.parse(row.meta) as Values,
-  };
 }
 
 /** Sources record when their content happened, which orders lists better than when it was pulled. */

@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import type { Core } from "@sowuu/core";
 import { serve } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
+import { shown } from "../src/places.ts";
 
 // Real processes, real sockets, real files: what a user has after installing the package.
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
@@ -42,6 +43,15 @@ class Device {
   }
   async json<T>(...args: string[]): Promise<T> {
     return JSON.parse(await this.cli("--json", ...args)) as T;
+  }
+  /** Runs a script of a skill, such as `todo/claim`. */
+  script(name: string, ...args: string[]): Promise<string> {
+    const [skill, file] = name.split("/");
+    return this.cli("run", join(this.root, `skills/${skill}/scripts/${file}.ts`), ...args);
+  }
+  /** Where content is, as the commands print it. */
+  at(path: string): string {
+    return shown(join(this.root, path));
   }
   write(file: string, content: string): void {
     fs.mkdirSync(dirname(join(this.root, file)), { recursive: true });
@@ -100,10 +110,11 @@ test("files written on one device appear on the other, both ways", async () => {
   await eventually(() => {
     expect(laptop.read("personal/note/LIST.md")).toContain("[Reply](reply/index.md)");
   });
+  // As it stands in the text of the other note.
   expect(await laptop.cli("read", "sowuu://personal/note/plan")).toContain(
-    "referred to by: sowuu://personal/note/reply Reply",
+    `referred to by: ${laptop.at("personal/note/reply")}  Reply`,
   );
-  expect(await devbox.cli("search", "laptop")).toContain("sowuu://personal/note/plan");
+  expect(await devbox.cli("search", "laptop")).toContain(devbox.at("personal/note/plan"));
 });
 
 test("work continues offline, survives a killed process and arrives later", async () => {
@@ -148,7 +159,7 @@ test("collected content is cleared on all devices, and a deleted item stays away
   await eventually(async () => expect(await listed(devbox)).toEqual([first, ...others]));
 
   expect(await laptop.cli("rm", first!)).toContain("Undo it with");
-  await expect(laptop.cli("rm", first!)).rejects.toThrow("No resource at");
+  await expect(laptop.cli("rm", first!)).rejects.toThrow("There is no content at");
   await expect(laptop.cli("sub", "rm", id, "--clear")).rejects.toThrow("Pass --yes");
   await eventually(async () => expect(await listed(devbox)).toEqual(others));
   expect(await laptop.cli("sub", "rm", id)).toBe("");
@@ -190,7 +201,8 @@ test("many resources are narrowed down, deleted and brought back through a pipe"
   const some = ["memo", "--where", "place=home"];
   expect(await laptop.json<object[]>("ls", ...some)).toHaveLength(8);
   const found = await laptop.cli("search", "zebra", "--in", ...some, "--limit", "3");
-  expect(found.match(/^sowuu:/gm)).toHaveLength(3);
+  const paths = (text: string) => text.split("\n").filter((l) => l.startsWith(laptop.at("")));
+  expect(paths(found)).toHaveLength(3);
 
   expect(await laptop.json<object[]>("ls", ...some, "--until", "2020-01-01")).toEqual([]);
   expect(await laptop.json<object[]>("ls", ...some, "--since", "2020-01-01")).toHaveLength(8);
@@ -201,12 +213,13 @@ test("many resources are narrowed down, deleted and brought back through a pipe"
   expect(await laptop.json<object[]>("ls", "memo")).toHaveLength(4);
   const deleted = await laptop.cli("ls", "--deleted", "memo", "--limit", "2");
   expect(await laptop.type(deleted, "undelete", "-")).toBe("2 resources restored.");
-  expect(await laptop.cli("undelete", "personal/memo")).toBe("6 resources restored.");
+  const memos = join(laptop.root, "personal/memo");
+  expect(await laptop.cli("undelete", memos)).toBe("6 resources restored.");
   expect(await laptop.json<object[]>("ls", ...some)).toHaveLength(8);
   expect(await laptop.type("nothing here\n", "rm", "-")).toBe("Nothing to delete");
 
-  // What somebody wrote cannot pass for an address in what goes through the pipe.
-  const other = "sowuu://personal/memo/m1";
+  // What somebody wrote cannot pass for a path in what goes through the pipe.
+  const other = laptop.at("personal/memo/m1");
   const title = JSON.stringify(`Trap\n${other}  Memo 1`);
   laptop.write("personal/trap/t/index.md", `---\ntitle: ${title}\n---\nyak\n${other}\n`);
   await laptop.cli("scan");
@@ -215,97 +228,158 @@ test("many resources are narrowed down, deleted and brought back through a pipe"
   expect(await laptop.json<object[]>("ls", "memo")).toHaveLength(12);
 
   // Without a type, the other options narrow down everything.
-  expect(await laptop.cli("ls", "--where", "place=shop")).toMatch(/^sowuu:.*\n(sowuu:.*\n?){3}$/);
+  expect(paths(await laptop.cli("ls", "--where", "place=shop"))).toHaveLength(4);
   await expect(laptop.cli("ls", "--deleted", "--where", "place=shop")).rejects.toThrow(
     "--deleted takes no other filter",
   );
 });
 
-test("an agent without file access works through MCP", async () => {
-  const child = spawn(process.execPath, [CLI, "mcp"], {
-    env: devbox.env,
-    stdio: ["pipe", "pipe", "inherit"],
-  });
-  const answers = new Map<number, { result: { content: { text: string }[]; isError?: boolean } }>();
-  let buffer = "";
-  child.stdout.on("data", (chunk: Buffer) => {
-    const lines = (buffer + chunk.toString()).split("\n");
-    buffer = lines.pop() as string;
-    for (const line of lines) {
-      const message = JSON.parse(line);
-      if (message.id) answers.set(message.id, message);
-    }
-  });
-  let id = 0;
-  const request = async (method: string, params: object) => {
-    const mine = ++id;
-    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: mine, method, params })}\n`);
-    await eventually(() => expect(answers.has(mine)).toBe(true));
-    return answers.get(mine)!.result;
-  };
-  const tool = async (name: string, args: object) =>
-    (await request("tools/call", { name, arguments: args })).content[0]!.text;
-  await request("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "test-agent", version: "1" },
-  });
-  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
-
-  expect(await tool("overview", {})).toContain("sowuu://personal/note (4)");
-  expect(await tool("search", { query: "laptop" })).toContain("sowuu://personal/note/plan");
-  expect(await tool("read", { uri: "sowuu://personal/note/plan" })).toContain("from the laptop");
-
-  // What a skill says about tasks can be done with these tools alone.
-  expect(await tool("overview", {})).toMatch(/^- sowuu:\/\/skills\/todo  Tasks and projects/m);
-  const skill = await tool("read", { uri: "sowuu://skills/todo" });
-  expect(skill).toContain("Other files: scripts/due.ts");
-  expect(skill).toContain("Claim a task before you start");
-  const script = await tool("read", { uri: "sowuu://skills/todo", file: "scripts/due.ts" });
-  expect(script).toContain("defineScript");
-  expect(await tool("act", {})).toMatch(/^todo  Task\n  create +title\*, description/m);
-  const explained = await tool("act", { target: "todo" });
-  expect(explained).toMatch(/due +string +Date, such as 2027-01-31/);
-  expect(explained).toContain("Only while status is open.");
-  expect(explained).not.toContain("agent-session");
-  const created = await tool("act", {
-    target: "todo",
-    action: "create",
-    input: { title: "Through MCP" },
-  });
-  const task = /sowuu:\S+/.exec(created)![0];
-  await tool("act", { target: task, action: "note", input: { text: "A finding" } });
-  const note = /notes\/\S+\.md/.exec(await tool("read", { uri: task }))![0];
-  expect(await tool("read", { uri: task, file: note })).toContain("A finding");
-  expect(await tool("read", { uri: task, file: "none.md" })).toContain("No file none.md");
-  const where = { status: "open" };
-  expect(await tool("search", { query: "", within: "todo", where })).toContain(task);
-  expect(await tool("search", { query: "", where: { status: "done" } })).toBe("Nothing found.");
-
-  await tool("write", { uri: "sowuu://personal/note/mcp", content: "# By an agent\n" });
-  await eventually(() =>
-    expect(laptop.read("personal/note/mcp/index.md")).toContain("By an agent"),
+test("content is named by its directory, from wherever somebody is", async () => {
+  const from = async (cwd: string, ...args: string[]) =>
+    (await run(process.execPath, [CLI, ...args], { env: laptop.env, cwd })).stdout.trim();
+  const plan = join(laptop.root, "personal/note/plan");
+  const text = await laptop.cli("read", plan);
+  expect(text.split("\n").slice(0, 2)).toEqual(["# Plan", laptop.at("personal/note/plan")]);
+  expect(await laptop.cli("read", join(plan, "index.md"))).toBe(text);
+  expect(await from(plan, "read", ".")).toBe(text);
+  expect(await from(join(laptop.root, "personal"), "read", "note/plan/")).toBe(text);
+  expect(await laptop.cli("ls", join(laptop.root, "personal/note"))).toBe(
+    await laptop.cli("ls", "note"),
   );
-  expect(await devbox.cli("history", "sowuu://personal/note/mcp")).toContain("test-agent");
-  child.kill();
+  await laptop.cli("rm", plan);
+  expect(await from(join(laptop.root, "personal"), "undelete", "note/plan/index.md")).toBe(
+    "1 resource restored.",
+  );
+  await expect(laptop.cli("undelete", laptop.root)).rejects.toThrow("That would be everything");
+  await expect(laptop.cli("read", "plan")).rejects.toThrow("There can be no content at plan");
+  await expect(laptop.cli("ls", dir)).rejects.toThrow("is not in the context directory");
+  await expect(laptop.cli("read", join(laptop.root, "personal/note/none"))).rejects.toThrow(
+    "There is no content at",
+  );
+});
+
+test("the instructions have the paths of this device", async () => {
+  const about = await laptop.cli("skills", "todo");
+  expect(about).toContain(
+    `sowuu run ${laptop.at("skills/todo/scripts/claim.ts")} --task ${laptop.at("personal/todo/k3f9x2")}`,
+  );
+  expect(about).not.toMatch(/~\/sowuu\/|<directory of this skill>/);
+  expect(await laptop.cli("skills", "context")).toContain(
+    `sowuu read ${laptop.at("personal/todo/k3f9x2")}`,
+  );
+});
+
+test("a task goes from the list to the end with the commands of its skill", async () => {
+  const website = await laptop.script("todo/add-project", "--title", "Website");
+  const task = await laptop.script(
+    "todo/add",
+    "--title",
+    "Fix the login",
+    "--project",
+    website,
+    "--tags",
+    "a,b",
+  );
+  expect(task).toMatch(/personal\/todo\/\w{6}$/);
+  await laptop.script("todo/add", "--title", "Something else");
+  const inProject = ["ls", "todo", "--where", "status=open", "--where", `project=${website}`];
+  expect(await laptop.cli(...inProject)).toBe(`${task}  Fix the login`);
+
+  expect(await laptop.script("todo/claim", "--task", task)).toBe(
+    `${task}\nClaimed by tester@laptop`,
+  );
+  // Another agent of the same kind on the same device has the same name.
+  await expect(laptop.script("todo/claim", "--task", task)).rejects.toThrow(
+    "Already claimed by tester@laptop. Unless that was you, choose another task",
+  );
+  await laptop.script("todo/note", "--task", task, "--text", "It was the clock");
+  const about = await laptop.cli("read", task);
+  // What is stored has the address, because the directory is somewhere else on another device.
+  expect(about).toMatch(/^project: sowuu:\/\/personal\/project\/\w{6}$/m);
+  const note = /^file: (notes\/\S+)/m.exec(about)![1]!;
+  expect(fs.readFileSync(join(task, note), "utf8")).toContain('author: "tester"');
+
+  await laptop.script("todo/edit", "--task", task, "--title", "Fix it", "--clear", "tags,project");
+  const edited = await laptop.json<{ meta: object }>("read", task);
+  expect(edited.meta).toEqual({ title: "Fix it", status: "doing", assignee: "tester@laptop" });
+  await expect(laptop.script("todo/edit", "--task", task)).rejects.toThrow("Nothing to change");
+  await expect(laptop.script("todo/edit", "--task", task, "--clear", "title")).rejects.toThrow(
+    "--clear takes description, project, due, tags, not title",
+  );
+  expect(await laptop.script("todo/done", "--task", task)).toBe(`${task}\nNow done`);
+  await expect(laptop.script("todo/claim", "--task", task)).rejects.toThrow("This task is done");
+  await expect(laptop.script("todo/release", "--task", task)).rejects.toThrow(
+    'This is not possible while status is "done"',
+  );
+
+  // For programs, and for whoever has just written a task as a file.
+  laptop.write("personal/todo/by-hand/index.md", "# By hand\n");
+  const byHand = laptop.at("personal/todo/by-hand");
+  const script = join(laptop.root, "skills/todo/scripts/claim.ts");
+  expect(await laptop.json("run", `"${script}"`, "--task", byHand)).toEqual({
+    uri: "sowuu://personal/todo/by-hand",
+    dir: join(laptop.root, "personal/todo/by-hand"),
+    message: "Claimed by tester@laptop",
+    tentative: false,
+  });
+
+  // Who guesses learns what is right.
+  for (const wrong of ["k3f9x2", website, join(laptop.root, "personal/todo/k3f9x2")]) {
+    await expect(laptop.script("todo/claim", "--task", wrong)).rejects.toThrow(
+      "Give the path of its directory, as `sowuu ls todo` prints it",
+    );
+  }
+  await expect(laptop.script("todo/claim")).rejects.toThrow('"task" is required');
+  expect(await laptop.script("todo/archive-project", "--project", website)).toContain("archived");
+});
+
+test("of two devices that claim a task at the same moment, one gets it", async () => {
+  for (let round = 0; round < 3; round++) {
+    const task = await laptop.script("todo/add", "--title", `Round ${round}`);
+    const path = task.slice(laptop.at("").length);
+    await eventually(() => expect(devbox.read(`${path}/index.md`)).toContain("status: open"));
+    const claims = await Promise.allSettled(
+      [laptop, devbox].map((device) => device.script("todo/claim", "--task", device.at(path))),
+    );
+    expect(claims.map((claim) => claim.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const winner = claims[0]!.status === "fulfilled" ? "laptop" : "dev-box";
+    const loser = claims.find((claim) => claim.status === "rejected")!;
+    expect(String(loser.reason)).toContain(`Already claimed by tester@${winner}`);
+    await eventually(() => {
+      for (const device of [laptop, devbox]) {
+        expect(device.read(`${path}/index.md`)).toContain(`assignee: tester@${winner}`);
+      }
+    });
+  }
+});
+
+test("a claim without a connection says that somebody else may have been first", async () => {
+  const task = await laptop.script("todo/add", "--title", "On the train");
+  server.kill();
+  try {
+    expect(await laptop.script("todo/claim", "--task", task)).toBe(
+      `${task}\nClaimed by tester@laptop\nOffline: another device may have been first.`,
+    );
+  } finally {
+    await startServer();
+  }
 });
 
 test("scripts of the skills that come with Sowuu work with what is there", async () => {
-  const due = join(devbox.root, "skills/todo/scripts/due.ts");
   const day = (offset: number) =>
     new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
   const add = (title: string, date: string) =>
-    devbox.json<{ uri: string }>("act", "todo", "create", `title=${title}`, `due=${date}`);
+    devbox.script("todo/add", "--title", title, "--due", date);
   const late = await add("Late", day(-3));
   await add("Soon", day(3));
   await add("Far", day(30));
   const closed = await add("Closed", day(1));
-  await devbox.cli("act", closed.uri, "done");
-  const list = await devbox.cli("run", due);
+  await devbox.script("todo/done", "--task", closed);
+  const list = await devbox.script("todo/due");
   expect(list.match(/(Late|Soon|Far|Closed) /g)).toEqual(["Late ", "Soon "]);
-  expect(list).toContain(`(open, late)\n    ${late.uri}`);
-  expect(await devbox.cli("run", due, "--within=40")).toContain("Far");
-  await expect(devbox.cli("run", due, "extra")).rejects.toThrow("Unexpected argument");
+  expect(list).toContain(`(open, late)\n    ${late}`);
+  expect(await devbox.script("todo/due", "--within=40")).toContain("Far");
+  await expect(devbox.script("todo/due", "extra")).rejects.toThrow("Unexpected argument");
 
   const id = "019e413c-0000-7000-8000-000000000042";
   const records = [
@@ -332,9 +406,9 @@ test("scripts of the skills that come with Sowuu work with what is there", async
   await devbox.cli("sub", "add", "agent-sessions/codex");
   let session = "";
   await eventually(async () => {
-    const [found] = await devbox.json<{ uri: string }[]>("search", "walrus");
+    const [found] = await devbox.json<{ dir: string }[]>("search", "walrus");
     expect(found).toBeDefined();
-    session = found!.uri;
+    session = found!.dir;
   });
   const original = join(devbox.root, "skills/agent-sessions/scripts/original.ts");
   // Byte for byte, also through a pipe.
@@ -343,9 +417,11 @@ test("scripts of the skills that come with Sowuu work with what is there", async
   });
   expect(stdout).toBe(text);
   const out = join(dir, "original.jsonl");
-  await devbox.cli("run", original, "--session", session, "--out", out);
+  await devbox.script("agent-sessions/original", "--session", session, "--out", out);
   expect(fs.readFileSync(out, "utf8")).toBe(text);
-  await expect(devbox.cli("run", original, "--session", late.uri)).rejects.toThrow("No session at");
+  await expect(devbox.script("agent-sessions/original", "--session", late)).rejects.toThrow(
+    "There is no agent-session at",
+  );
 });
 
 test("status counts refused resources by reason and keeps the details in JSON", async () => {

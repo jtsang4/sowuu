@@ -62,12 +62,16 @@ export function format(meta: Values, body: string): string {
   return join({ yaml: new Document(clean), body: body.endsWith("\n") ? body : `${body}\n` });
 }
 
-/** Applies field changes while keeping the user's comments and key order. `null` removes a field. */
+/**
+ * Applies field changes while keeping the user's comments and key order. `null` removes a field, and
+ * `undefined` leaves it alone, because JSON loses that on the way from another process.
+ */
 export function update(text: string, set: Values, body?: string): string {
   const parts = split(text);
   if (!parts)
     throw new Error("index.md has invalid frontmatter. Fix it before changing its fields.");
   for (const [key, value] of Object.entries(set)) {
+    if (value === undefined) continue;
     if (value === null) parts.yaml.delete(key);
     // Written and read again, so that the text "123" gets the quotes it needs.
     else setField(parts.yaml, key, parseYaml(new Document(value).toString(), AS_WRITTEN).contents);

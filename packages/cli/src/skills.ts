@@ -1,8 +1,10 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { VERSION } from "@sowuu/core";
+import { defaultRoot } from "@sowuu/core/config";
 import { SKILL_FILE } from "@sowuu/core/extensions/skills";
-import type { Skills } from "./describe.ts";
+import type { Client } from "@sowuu/core/ipc";
+import { shown } from "./places.ts";
 
 const DIRECTORY = join(
   import.meta.dirname,
@@ -31,7 +33,11 @@ export function readTopics(): Topic[] {
 }
 
 /** The skill of an extension. Its files are in the context directory, where agents read them too. */
-export function topicOf({ id, description, dir }: Skills[number]): Topic {
+export function topicOf({
+  id,
+  description,
+  dir,
+}: Awaited<ReturnType<Client["skills"]>>[number]): Topic {
   const file = join(dir, SKILL_FILE);
   // It may be missing for a moment, while the directory is away.
   const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
@@ -39,8 +45,20 @@ export function topicOf({ id, description, dir }: Skills[number]): Topic {
     name: id,
     description,
     file,
-    text: text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n\s*/, ""),
+    text: text
+      .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n\s*/, "")
+      // Whoever reads it here can copy the commands as they are.
+      .replace(/<directory of this skill>(\/[^\s`]*)?/g, (_, path: string = "") =>
+        shown(dir + path),
+      ),
   };
+}
+
+/** The examples with paths of this device, when its context directory is not the usual one. */
+export function forRoot(topic: Topic, root = defaultRoot()): Topic {
+  if (root === defaultRoot()) return topic;
+  const text = topic.text.replace(/~\/sowuu(\/[^\s`"]*)/g, (_, path: string) => shown(root + path));
+  return { ...topic, text };
 }
 
 /** The first and the last line let an agent notice when its tool has cut off the rest. */

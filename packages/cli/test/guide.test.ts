@@ -146,7 +146,9 @@ test("the script of the chat example uses its settings and credentials", async (
   const script = join(root, "skills/chat/scripts/search.ts");
   const search = (...args: string[]) => cli("run", script, ...args);
   expect(await cli("skills")).toContain("chat\n    Messages from the chat of the user's team.");
-  expect(await search("--help")).toContain("--query*  string  Words that a message contains");
+  expect(await search("--help")).toContain(
+    "--query  string  Words that a message contains (required)",
+  );
   await expect(search()).rejects.toThrow('"query" is required');
   await expect(search("--query", "invoice")).rejects.toThrow(
     "Not logged in. Run `sowuu ext secret",
@@ -191,23 +193,29 @@ test("the transcripts example notices a new file on this device", async () => {
 
 test("the bookmarks example has actions, a processor and pages that compile", async () => {
   await cli("ext", "add", join(dir, "extensions/bookmarks"), "--yes");
-  const create = ["act", "bookmark", "create", "url=https://example.com"];
-  await expect(cli("act", "bookmark", "create")).rejects.toThrow('"url" is required');
-  const { uri } = await json<{ uri: string }>(...create, "tags=a,b");
-  expect(await json("read", uri)).toMatchObject({
+  const script = (name: string, ...args: string[]) =>
+    cli("run", join(root, `skills/bookmarks/scripts/${name}.ts`), ...args);
+  await expect(script("add")).rejects.toThrow('"url" is required');
+  const bookmark = await script("add", "--url", "https://example.com", "--tags", "a,b");
+  expect(await json("read", bookmark)).toMatchObject({
     title: "https://example.com",
     meta: { status: "open", tags: ["a", "b"] },
   });
+  const { uri } = await json<Listed>("read", bookmark);
   const list = "sowuu://personal/reading-list/open";
   await eventually(async () => expect(await cli("read", list)).toContain(uri));
 
-  await cli("act", uri, "comment", "text=Good");
-  expect(await cli("read", uri)).toContain("tester: Good");
-  expect(await cli("act", uri, "finish")).toContain("Marked as read");
-  await expect(cli("act", uri, "finish")).rejects.toThrow("is not possible while status is");
+  // The buttons of the app follow the same rules.
+  const client = createClient(home);
+  const press = (action: string, input = {}) => client.act({ target: uri, action, input });
+  await press("comment", { text: "Good" });
+  expect(await cli("read", bookmark)).toContain("user: Good");
+  expect(await script("finish", "--bookmark", bookmark)).toContain("Marked as read");
+  const refusal = 'is not possible while status is "done"';
+  await expect(script("finish", "--bookmark", bookmark)).rejects.toThrow(`This ${refusal}`);
+  await expect(press("finish")).rejects.toThrow(`"Mark as read" ${refusal}`);
   await eventually(async () => expect(await cli("read", list)).toContain("Reading list (0)"));
 
-  const client = createClient(home);
   const page = await client.extensionUi({ id: "bookmarks" });
   expect(page).toContain("Nothing to read");
   const info = async () => (await client.listExtensions()).find((e) => e.id === "bookmarks");

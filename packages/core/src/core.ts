@@ -2,10 +2,11 @@ import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { FileContent, Values } from "@sowuu/sdk";
+import type { ActionResult, ResourceContent, Values } from "@sowuu/sdk";
+import type { Outcome } from "@sowuu/sdk/script";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
-import { NOT_RUNNING, PROBLEMS } from "./messages.ts";
+import { NOT_RUNNING, ONLY_MIRRORS, PROBLEMS } from "./messages.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
 import type { Revision } from "./model.ts";
 import { mergeDocument } from "./merge.ts";
@@ -19,11 +20,11 @@ import {
   uriOf,
 } from "./names.ts";
 import { Actions } from "./extensions/actions.ts";
-import type { Change } from "./extensions/actions.ts";
-import { filesOfSkill, pathBelow, SKILL_FILE, SkillFiles } from "./extensions/skills.ts";
+import { filesOfSkill, pathBelow, SkillFiles } from "./extensions/skills.ts";
 import type { Skill } from "./extensions/skills.ts";
 import { Processors } from "./extensions/processors.ts";
 import { checkExtension } from "./extensions/check.ts";
+import type { ChangeRequest, Place } from "./extensions/perform.ts";
 import { EACH, ExtensionManager, NOBODY } from "./extensions/manager.ts";
 import type { HostApi, TypeInfo } from "./extensions/protocol.ts";
 import { Subscriptions } from "./extensions/subscriptions.ts";
@@ -40,6 +41,8 @@ import { createSpace, joinSpace, membershipSchema, SpaceSync } from "./sync/spac
 import type { ConnectOptions, SpaceMembership } from "./sync/space.ts";
 import { VERSION } from "./version.ts";
 import { Watcher } from "./watcher.ts";
+import { decodeFiles } from "./wire.ts";
+import type { SentFiles } from "./wire.ts";
 
 export interface CoreEvents {
   /** Addresses of changed resources. */
@@ -198,17 +201,23 @@ function contentPath(uri: string): string {
   return path;
 }
 
-const SCRIPT_METHODS = ["secret", "setting", "list", "read", "search"] as const;
-export type ScriptMethod = (typeof SCRIPT_METHODS)[number];
-
-/** Null for anything that is not a text, such as a picture. */
-function textOf(content: Uint8Array | null): string | null {
-  if (!content || content.includes(0)) return null;
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(content);
-  } catch {
-    return null;
-  }
+/** What the process of a script can ask for. */
+export interface ScriptApi extends Pick<
+  HostApi,
+  "secret" | "setting" | "list" | "read" | "search"
+> {
+  create(call: {
+    type: string;
+    content: Omit<ResourceContent, "files"> & { files?: SentFiles };
+    actor: string;
+  }): Outcome;
+  write(call: { uri: string; files: SentFiles; actor: string }): { uri: string; dir: string };
+  latest: Place["latest"];
+  change(
+    call: Omit<ChangeRequest, "result"> & {
+      result: Omit<ActionResult, "files"> & { files?: SentFiles };
+    },
+  ): ReturnType<Place["change"]>;
 }
 
 /** One device's complete Sowuu, without any user interface. */
@@ -263,9 +272,10 @@ export class Core {
     this.subscriptions = new Subscriptions(this.store, this.extensions, () =>
       this.events.emit("status"),
     );
-    this.actions = new Actions(this.store, this.extensions, (path, change) =>
-      this.#exclusively(path, change),
-    );
+    this.actions = new Actions(this.store, this.extensions, {
+      catchUp: (path) => this.#catchUp(path),
+      first: (path, write, isOffline) => this.#first(path, write, isOffline),
+    });
     this.processors = new Processors(this.store, this.extensions);
     this.#reports = new DeviceReports(
       this.store,
@@ -366,25 +376,33 @@ export class Core {
     };
   }
 
-  async #exclusively(path: string, change: () => Promise<Change>) {
+  /** Gets what the server has, before an exclusive action. Returns false without a connection. */
+  async #catchUp(path: string): Promise<boolean> {
     const runner = this.#runnerFor(path);
-    if (!runner) return { ...(await change()), result: "accepted" as const };
+    if (!runner) return true;
     await this.#readyForSync();
     if (!runner.space.sends) {
       throw new Error("This device only receives changes, so other devices would not see this.");
     }
+    return runner.exclusively(() =>
+      runner.space.sync().then(
+        () => true,
+        () => false,
+      ),
+    );
+  }
+
+  async #first(path: string, write: () => string | null | undefined, isOffline: boolean) {
+    const runner = this.#runnerFor(path);
+    if (!runner) return write() === undefined ? "outdated" : "saved";
     return runner.exclusively(async () => {
+      const revision = write();
+      if (revision === undefined) return "outdated";
+      if (isOffline) return "tentative";
       try {
-        await runner.space.sync();
+        return (await runner.space.sendFirst(path, revision)) ? "saved" : "outdated";
       } catch {
-        return { ...(await change()), result: "offline" as const };
-      }
-      const value = await change();
-      try {
-        const first = await runner.space.sendFirst(path, value.revision);
-        return { ...value, result: first ? ("accepted" as const) : ("behind" as const) };
-      } catch {
-        return { ...value, result: "offline" as const };
+        return "tentative";
       }
     });
   }
@@ -488,10 +506,7 @@ export class Core {
 
   read({ uri }: { uri: string }) {
     const path = pathOf(uri);
-    // Whoever has just written the file asks before the watcher has seen it.
-    if (!this.store.read(uri) && isResourcePath(path) && !isSystemPath(path)) {
-      this.store.refresh(path);
-    }
+    this.#lookFor(path);
     const resource = this.store.read(uri);
     if (!resource) return null;
     const head = this.store.head(path) as Revision;
@@ -529,13 +544,13 @@ export class Core {
     }));
   }
 
-  /** Text of one file in one revision. */
-  /** Text of one file of a resource. Null when there is no such file, or when it is not a text. */
-  readFile({ uri, file }: { uri: string; file: string }): string | null {
-    const entry = this.store.head(pathOf(uri))?.files.find((f) => f.path === file);
-    return entry ? textOf(this.store.blobs.read(entry)) : null;
+  /** Whoever has just written the file asks before the watcher has seen it. */
+  #lookFor(path: string): void {
+    const isKnown = this.store.row(path)?.deleted === 0;
+    if (!isKnown && isResourcePath(path) && !isSystemPath(path)) this.store.refresh(path);
   }
 
+  /** Text of one file in one revision. */
   readRevision({ uri, revision, file = INDEX }: { uri: string; revision: string; file?: string }) {
     const found = this.store.revision(revision);
     if (found?.path !== pathOf(uri)) throw new Error("No such revision");
@@ -565,12 +580,12 @@ export class Core {
     actor,
   }: {
     uri: string;
-    /** A text, or anything else in Base64, since it can come from another process. */
-    files: Record<string, FileContent | { base64: string }>;
+    files: SentFiles;
     base?: string;
     actor?: string;
   }) {
     const path = contentPath(uri);
+    if (this.store.policy.mirror) throw new Error(ONLY_MIRRORS);
     const revision = this.store.put(
       path,
       (head) => {
@@ -582,14 +597,7 @@ export class Core {
         const started = base ? this.store.revision(base) : null;
         // Whoever continues a text that was deleted meanwhile keeps its attachments too.
         const current = head?.deleted && started?.path === path ? started : head;
-        const written = Object.fromEntries(
-          Object.entries(files).map(([name, content]) => [
-            name,
-            typeof content === "object" && "base64" in content
-              ? Buffer.from(content.base64, "base64")
-              : content,
-          ]),
-        );
+        const written = decodeFiles(files);
         const mine = files[INDEX];
         if (base && typeof mine === "string" && head && !head.deleted && head.id !== base) {
           const versions = [base, head.id].map((id) => this.readRevision({ uri, revision: id }));
@@ -605,7 +613,7 @@ export class Core {
       },
       { actor: actor ?? null },
     );
-    return { uri: uriOf(path), revision: revision.id };
+    return { uri: uriOf(path), dir: this.store.dirOf(path), revision: revision.id };
   }
 
   /** Returns the version from before, for `restore`. */
@@ -860,13 +868,6 @@ export class Core {
     });
   }
 
-  /** Text of one file of a skill. Null when there is none. */
-  readSkill({ id, file = SKILL_FILE }: { id: string; file?: string }): string | null {
-    const skill = this.extensions.skills().get(id);
-    if (!skill || !filesOfSkill(skill.dir).includes(file)) return null;
-    return textOf(fs.readFileSync(join(skill.dir, file)));
-  }
-
   /**
    * Prepares a script of a skill for one run. The place of the file says which extension it belongs to:
    * the copy in the context directory, or the directory in which its author works on it.
@@ -908,12 +909,50 @@ export class Core {
     }
   }
 
-  /** What a script asks for. It gets the same answers as the collector of its extension. */
-  async answerScript(ask: { id: string; method: ScriptMethod; params: unknown }) {
-    const { id, method, params } = ask;
-    if (!SCRIPT_METHODS.includes(method)) throw new Error(`Unknown method: ${String(method)}`);
-    const { host } = await this.extensions.whenReady(id);
-    return (host[method] as (params: unknown) => unknown)(params);
+  /** What a script asks for. It reads as the other code of its extension does, and changes only what is its own. */
+  async answerScript({ id, method, params }: { id: string; method: string; params: unknown }) {
+    const { host, package: found } = await this.extensions.whenReady(id);
+    const check = (path: string) => {
+      if (found.manifest.owns.some((own) => isWithin(path, own))) return;
+      throw new Error(
+        `"${path}" does not belong to "${id}". Use \`resources.write\` for other content`,
+      );
+    };
+    const checkUri = (uri: string) => check(pathOf(uri).split("/").slice(1).join("/"));
+    const api: ScriptApi = {
+      secret: (name) => host.secret(name),
+      setting: (name) => host.setting(name),
+      list: (prefix) => host.list(prefix),
+      read: (uri) => {
+        this.#lookFor(pathOf(uri));
+        return host.read(uri);
+      },
+      search: (call) => host.search(call),
+      create: ({ type, content: { files = {}, ...content }, actor }) => {
+        check(type);
+        return this.actions.create(type, { ...content, files: decodeFiles(files) }, actor);
+      },
+      write: (call) => {
+        const path = pathOf(call.uri).split("/").slice(1).join("/");
+        const owner = this.extensions
+          .list()
+          .find((e) => e.id !== id && e.owns.some((own) => isWithin(path, own)));
+        if (!owner) return this.write(call);
+        throw new Error(
+          `"${path}" belongs to the extension "${owner.id}". Change it with the scripts of its skill`,
+        );
+      },
+      latest: async (call) => {
+        checkUri(call.uri);
+        return this.actions.latest(call);
+      },
+      change: async ({ result: { files = {}, ...result }, ...call }) => {
+        checkUri(call.uri);
+        return this.actions.change({ ...call, result: { ...result, files: decodeFiles(files) } });
+      },
+    };
+    if (!Object.hasOwn(api, method)) throw new Error(`Unknown method: ${method}`);
+    return api[method as keyof ScriptApi](params as never);
   }
 
   /** Tries everything the extension offers. Only for a trial space, because it writes resources. */

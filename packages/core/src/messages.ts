@@ -77,6 +77,8 @@ export const TROUBLES = {
 
 export const NOT_RUNNING = "Sowuu is not running";
 
+export const ONLY_MIRRORS = "This device only mirrors, so it keeps no changes of its own.";
+
 /** In front of the reason. */
 export const CANNOT_ACT = "This device cannot do it: ";
 

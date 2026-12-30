@@ -21,7 +21,6 @@
     "svelte": "5.63.0"
   },
   "devDependencies": {
-    "@modelcontextprotocol/server": "2.6.0",
     "@sowuu/core": "workspace:*",
     "@sowuu/sdk": "workspace:*",
     "@sowuu/server": "workspace:*",

@@ -25,7 +25,9 @@ test("separate body changes merge and overlapping ones do not", () => {
 });
 
 test("updating fields keeps the rest of the file", () => {
-  expect(update(base, { status: "done", tags: null })).toBe(
+  // The code of an extension can leave a field undefined, and does not mean to remove it.
+  const absent = { title: undefined } as object;
+  expect(update(base, { status: "done", tags: null, ...absent })).toBe(
     "---\ntitle: Fix login # keep me\nstatus: done\n---\none\ntwo\nthree\nfour\n",
   );
 });

@@ -26,8 +26,6 @@
   ] as const;
   /** Asked once, because it looks at every file. */
   const storage = call("storage");
-  const { cli } = window.sowuu;
-  const command = `${/\s/.test(cli) ? JSON.stringify(cli) : cli} mcp`;
 </script>
 
 {#if status.data}
@@ -56,8 +54,11 @@
       </Row>
     </Rows>
   </Section>
-  <Section title={t("Agents without file access")} hint={t("Add this command as an MCP server")}>
-    <CopyBox text={command} />
+  <Section
+    title={t("Your agents")}
+    hint={t("Run this once in a terminal, and your agents know how to use Sowuu")}
+  >
+    <CopyBox text="npx skills add jtsang4/sowuu" />
   </Section>
   <Section title={t("Sync mode")}>
     {#each MODES as [id, label, hint] (id)}

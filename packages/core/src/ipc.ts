@@ -7,7 +7,7 @@ import type { Core } from "./core.ts";
 import { NOT_RUNNING } from "./messages.ts";
 
 /**
- * How the command line, MCP and the desktop app reach the core of this device: HTTP over a Unix
+ * How the command line and the desktop app reach the core of this device: HTTP over a Unix
  * socket, or a named pipe on Windows. Only the same user can open it, so there is no token.
  */
 export function socketPath(home: string): string {
@@ -43,7 +43,6 @@ const METHODS = [
   "overview",
   "search",
   "read",
-  "readFile",
   "history",
   "readRevision",
   "readConflict",
@@ -83,7 +82,6 @@ const METHODS = [
   "reloadExtension",
   "checkExtension",
   "skills",
-  "readSkill",
   "openScript",
   "answerScript",
   "processOn",

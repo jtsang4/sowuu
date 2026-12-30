@@ -180,7 +180,7 @@ function describe(): Contributions {
     sources: [...sources.values()].map((s) => ({ ...s, watches: s.watch !== undefined })),
     types: [...types.values()].map((t) => ({
       ...t,
-      create: t.create ? { input: t.create.input } : null,
+      create: t.create ? { input: t.create.input ?? {} } : null,
       actions: actionsOf(t),
     })),
     processors: [...processors.values()],

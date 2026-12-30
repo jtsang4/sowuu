@@ -27,10 +27,10 @@ find out:
   of a device belongs to `collector.ts`, and runs only on the devices that the user chooses. What works with content that
   is already in Sowuu belongs to `types.ts` and pages. It runs on every device, also on a server without a screen.
 - **What it adds.** Content from elsewhere is a source. Things that people create and change are a type
-  with actions. An action that needs the device, such as sending an answer, goes into the collector. Results computed from other resources, or at regular times, are a processor. Add a page only if the lists and
+  with actions, which are buttons in the app. An action that needs the device, such as sending an answer, goes into the collector. Results computed from other resources, or at regular times, are a processor. Add a page only if the lists and
   the reader of Sowuu are not enough.
-- **What an agent has to know.** The extension brings a skill for that, in `skill/SKILL.md`: what the content is, how to
-  find the right part, and what to do with it. A step that needs more than a few commands is a script beside it.
+- **What agents do with it.** They do not see the buttons. The extension brings a skill for them, in `skill/SKILL.md`: what
+  the content is, how to find the right part, and what to do with it. Each thing to do is a script beside it.
 - **What one resource is.** Choose the unit that someone would search for and link to, such as
   a conversation and not each message. Its ID must stay the same forever.
 - **What changes the version.** Use a time of change or a hash from the service. Never use the time of
@@ -48,7 +48,7 @@ find out:
 
 `sowuu dev` in front of a command runs it with this extension in a space of its own, which is a single device. The user's real
 context stays untouched. Changed code is compiled and started again by itself, and the log of the
-extension follows on the standard error output. Every command takes `--json`.
+extension follows on the standard error output. Every command takes `--json`, right behind `dev`.
 
 ```sh
 npm install                               # once, for the types. pnpm and Bun work too
@@ -56,12 +56,12 @@ sowuu dev check                           # after each change: types, start, sou
 sowuu dev sub add my-extension/articles   # subscribe. Parameters follow as name=value
 sowuu dev sub run                         # pull now, and print errors
 sowuu dev ls article                      # what arrived
-sowuu dev read <address>                  # one resource, with the path of its files
-sowuu dev types                           # actions and their inputs
-sowuu dev act <type or address> <action> name=value
+sowuu dev read <path>                     # one resource, and the names of its files
 sowuu dev ext set my-extension name=value # its settings. Without values, show them
 sowuu dev run skill/scripts/recent.ts --limit 5   # a script of the skill, by its path
-sowuu dev shot <page or address> page.png --language zh --dark
+sowuu dev press <type> create --title Test        # what the button in the app does. --help shows the options
+sowuu dev press <path> <action>
+sowuu dev shot <page or path> page.png --language zh --dark
 sowuu dev reset                           # start with an empty space. Credentials stay
 ```
 
@@ -90,14 +90,16 @@ If an action sends something, the address of the server is a secret too, and not
 
 ## The skill
 
-An agent sees only `name` and `description` of a skill until it needs it, so the description says when that is. The text
-is for an agent that knows Sowuu but not this extension. Leave out what `sowuu types` and `--help` print anyway.
+An agent sees only `name` and `description` of a skill until it needs it, so the description says when that is.
 
-Choose between an action and a script like this:
+Write the text for an agent that has read nothing else and does not see your source. Show whole commands, from finding the
+content to the last step, with paths as `sowuu ls` prints them. Say what to do when a script refuses. Leave out what `--help`
+prints anyway.
 
-- **An action** changes the state of one resource. It works in the app and through MCP too, and can be `exclusive`.
-- **A script** is everything else: ask a service, combine many resources, read and write files, print a report. It is an
-  ordinary program with the SDK, in the present directory of whoever runs it.
+One script does one thing, and its name says what: `add.ts`, `finish.ts`. A script that changes content uses the rules of
+the button for the same thing: put them into a file that `types.ts` and the script both import, and pass them to
+`resources.create` or `resources.update`. For everything else, such as asking a service or printing a report, it is an
+ordinary program with the SDK, in the present directory of whoever runs it.
 
 Delete the script that `sowuu ext new` wrote if you need none, and its mention in `SKILL.md`.
 

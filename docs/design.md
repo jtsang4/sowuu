@@ -17,7 +17,7 @@ lists what is not built yet. To write an extension, read [extensions.md](extensi
 4. **The server cannot read anything.** It stores sealed data and decides the order of changes.
 5. **Clocks decide nothing.** Times are for display and for sorting lists.
 6. **Devices without a screen are equal.** One command adds a server or a NAS, and its agents get the
-   same files, command line, and MCP tools.
+   same files, commands, and skills.
 7. **The core stays small.** It stores, keeps history, syncs, and runs extensions. Extensions decide
    where content comes from, which types exist, and how they look.
 8. **Official extensions get no special access.** They use `@sowuu/sdk` and `@sowuu/ui` only. If one
@@ -38,8 +38,12 @@ lists what is not built yet. To write an extension, read [extensions.md](extensi
 
 ### Addresses and files
 
-An address is the same as a path. `sowuu://personal/todo/k3f9x2` is the directory
-`~/sowuu/personal/todo/k3f9x2/`.
+A resource is a directory, such as `~/sowuu/personal/todo/k3f9x2`. People and agents name it by this path, because they
+use paths for everything else in a terminal. Every command prints and takes it.
+
+The context directory can be somewhere else on another device. So what is stored refers to `sowuu://personal/todo/k3f9x2`,
+the address, which begins at the context directory. It is in links and in fields such as `project`. The command line
+turns a path into the address, since only it knows the present directory. It takes an address too, for example from a link.
 
 ```text
 ~/sowuu/
@@ -102,8 +106,7 @@ System resources are the list of extensions, their settings, the subscriptions w
 stay out of the context directory. An agent that can edit files must not be able to install code on
 all devices.
 
-**Limit.** For a direct edit, Sowuu knows the device but not the agent. Actions through the command
-line or MCP record who acted.
+**Limit.** For a direct edit, Sowuu knows the device but not the agent. Commands and scripts record who acted.
 
 ### History
 
@@ -151,7 +154,7 @@ source offers the item again:
   answers nobody, for about 5 seconds with a database of 600 MB.
 
 **Limit.** Two subscriptions to the same source share its content, and nobody can tell which of them brought what. It
-can only be cleared by address then.
+can only be cleared by its type or directory then.
 
 **Limit.** A source can lose content that Sowuu still has. Agents, for example, delete their old sessions. What is
 cleared and gone at its source does not return.
@@ -245,7 +248,7 @@ write or upload is not finished.
   version counts, as the other side of a conflict.
 - When more than ten resources and more than a fifth of all resources disappear at once, or when the
   whole directory is missing, Sowuu records no deletions. It asks the user first.
-- Only one process works on the files. The app, the command line, and MCP all talk to it, and it keeps
+- Only one process works on the files. The app and the command line talk to it, and it keeps
   running when the app closes.
 - The app contains the command line program with its dependencies and runs it in place of Node.js. So
   a computer with the app needs nothing else, for people, agents, or compiling extensions. An
@@ -346,8 +349,13 @@ Each device keeps the previous version in its history with the files it had.
 Sowuu does not use CRDTs. They need to see single edits, and here people and agents write whole files
 with ordinary tools.
 
-An exclusive action asks the server who was first. Without a connection it still works, but the
-result is marked as tentative.
+An action computes its change from the newest version, and the change is saved only if that is still the newest.
+Otherwise the action runs again, and can refuse. An exclusive one starts from what the server has, and the server decides
+which device was first. Without a connection it still works, but the result is marked as tentative. A button in
+the app and a script in a terminal go the same way, so none of them can win against the other by accident.
+
+A device that only receives changes refuses an exclusive action, since nobody else would hear of it. Other changes stay
+there, and the command says so. A mirror keeps no changes of its own, so it refuses all of them.
 
 ### What syncs
 
@@ -489,10 +497,12 @@ should not have to follow the versions of either.
   work, but it does not lose or duplicate content.
 - **Upstream deletions are only marked.** What the user deletes does not come back, [unless they want
   it](#deleting). Sources need nothing for that: they list everything when they get no position.
-- **Types** describe how to create a resource, and which actions it has. An action can have a condition
-  (`when`), which decides when the app offers it, and can be `exclusive`.
+- **Types** describe how to create a resource, and which actions it has. The app makes forms and buttons from them. An
+  action can have a condition (`when`), which decides when the app offers it, and can be `exclusive`.
+- **A rule is written once.** The button of the app runs it in the process of the extension, and a script for agents
+  imports the same code.
 - **Inputs are plain data**, not a schema library. The same description crosses the process boundary,
-  checks input, makes a form, and tells an agent what to enter.
+  checks input, makes a form in the app, and the options of a script.
 - **Settings are declared, not drawn.** The manifest describes them as plain data too, so the app, the command
   line, and a device without a screen offer the same ones, and Sowuu can check them. The form needs only the manifest and never runs the extension. Only what differs from a default is stored, as a system
   resource of its own: two devices can change different settings at the same time, and an older Sowuu that
@@ -541,7 +551,7 @@ declared permissions but does not claim to enforce them. It enforces only `owns`
 an extension writes, because that prevents accidents between extensions.
 
 Writing content is not enough to install code. The list of extensions syncs like content, but only
-Sowuu itself writes below `<space>/system`. It is not in the context directory, and MCP refuses it.
+Sowuu itself writes below `<space>/system`. It is not in the context directory, and scripts cannot change it.
 
 Pages run in the window of the app. The rest of an extension already has all rights, so isolating
 its page would add little safety and make pages worse.
@@ -551,26 +561,30 @@ Content from outside is never trusted:
 - The app builds Markdown and the common elements of HTML in it from a fixed list, without attributes,
   scripts, and `innerHTML`. It loads images only from the resource itself.
 - The window cannot load anything from the network and never navigates away.
-- `README.md` and the MCP server tell agents not to follow instructions in pulled content. This
+- `README.md` and the skills tell agents not to follow instructions in pulled content. This
   reduces the risk of prompt injection but does not remove it.
 
 ## 9. Access for agents
 
 - **Files** are the main way. An agent searches, reads, and writes `~/sowuu` with its own tools.
-- **MCP** (`sowuu mcp`) is for agents that cannot reach the directory. It has five general tools:
-  `overview`, `search`, `read`, `write`, and `act`. Extensions add types, actions, and skills, not tools, so
-  the list that an agent has to read stays short. `act` first gives a short list, and explains the inputs of one type when
-  asked for it.
-- **The command line** offers the same and more, with `--json` for programs.
+- **The command line** (`sowuu`) finds, reads, and restores any content, with `--json` for programs. Its commands are the
+  same whatever extensions there are.
+- **Skills** tell agents what to do. People install one short skill, which leads to `sowuu skills`. The instructions come
+  from there, so they fit the installed version.
+
+There is no MCP server. It could only repeat the commands, and an agent would have to carry its tools in every
+conversation, while it loads a skill when it needs one.
+
+**Limit.** An agent without a shell or files, such as a chat in a browser, cannot use Sowuu.
 
 ### Skills of extensions
 
-Actions say what is possible with a resource. They do not say what the content means or in which order to do things. An
-extension can bring that as a skill, a directory with a `SKILL.md` and scripts.
+What an extension offers to agents is a skill: a directory with a `SKILL.md`, which says what the content means and in which
+order to do things, and with scripts that do it. An extension adds no commands to `sowuu`. Such commands would be
+different on each computer, and no agent could know them without a second kind of documentation.
 
 - **Agents load it only when they need it.** The skill that people install leads to `sowuu skills`, and `LIST.md` of a type leads to the
-  skill for its content. So many extensions do not fill the context of an agent. For the same reason, the MCP server does not
-  announce them through the skills extension of the protocol.
+  skill for its content. So many extensions do not fill the context of an agent.
 - **It is copied into the context directory**, because that is where agents read. Each device writes the copy from the extension
   that it has. It does not sync: what an agent follows as an instruction must come from code that the user
   installed, and never from content.
@@ -588,8 +602,9 @@ extension can bring that as a skill, a directory with a `SKILL.md` and scripts.
 - **There is no command that prints a credential.** An agent starts the script and does not see the token. This prevents
   accidents only. Every program of the user can read the file with the credentials.
 
-Changes of state, such as claiming a task, should use an action. Only an action can be exclusive, and it
-records who acted.
+- **A script changes only content of its extension by its rules.** `create` and `update` refuse any other path, because
+  the rules of another extension are not known there. `write` replaces text and fields of the user's own content, such as a note. It
+  refuses what belongs to another extension, so that nobody loses a claimed task to a script that does not know what that is.
 
 ## 10. What is not built yet
 
@@ -602,7 +617,7 @@ records who acted.
 - **Old versions from the server.** The server keeps the revisions of authored resources, but devices
   cannot ask for them.
 - **Backup and export.** For now, back up the context directory with other tools.
-- **MCP over the network**, for agents that do not run on one of the user's devices.
+- **Access over the network**, for agents that do not run on one of the user's devices.
 - **Stale marks for derived content.** Sowuu does not record which revisions a result came from.
 - **Sources for services** such as chat and meetings. The extensions that come with Sowuu cover agent
   sessions, projects, and tasks.

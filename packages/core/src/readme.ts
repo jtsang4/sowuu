@@ -6,7 +6,7 @@ user's devices. Read and edit it with ordinary file tools.
 
 ## Layout
 
-\`<space>/<type>/<id>/index.md\` is one resource. Its address is \`sowuu://<space>/<type>/<id>\`.
+\`<space>/<type>/<id>\` is one resource. In links, it is \`sowuu://<space>/<type>/<id>\`.
 
 - \`index.md\`: metadata and readable text. Search these files first.
 - \`original/\`: raw upstream data. \`files/\`: attachments.
@@ -21,17 +21,18 @@ with one kind of content, read its \`SKILL.md\`. \`LIST.md\` names the right one
 ## Finding things
 
 - Browse a type through its \`LIST.md\`, or search text with \`rg\`.
-- \`sowuu search <words>\` and \`sowuu read <address>\` do the same from a shell.
+- \`sowuu search <words>\` and \`sowuu read <path of a resource>\` do the same from a shell.
 
 ## Changing things
 
 - Create \`<space>/<type>/<new id>/index.md\` to add a note or any other resource you write yourself.
   Use lowercase letters, digits and hyphens in directory names.
-- Refer to other resources by address, for example \`sowuu://personal/project/website\`.
+- Link to other resources with \`sowuu://personal/project/website\` instead of a path, because this directory
+  can be somewhere else on another device.
 - Content pulled from other services is read-only: edits are moved aside and the original is restored.
   To comment on it, create your own note that refers to it.
-- Use \`sowuu act <address> <action>\` for state changes such as claiming a task, so that two agents
-  cannot both succeed. \`sowuu types\` lists the actions.
+- Some content has rules, such as who works on a task. Change it only with the scripts that its \`SKILL.md\`
+  names, so that two agents cannot both take the same task.
 
 \`sowuu skills\` lists detailed instructions, for example for writing an extension.
 

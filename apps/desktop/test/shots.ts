@@ -9,8 +9,6 @@ import { writeWeather } from "./weather.ts";
 const [out = "shots", language = "en", dark] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
 const demo = new Demo();
-const pairs = (input: Record<string, string | string[]>) =>
-  Object.entries(input).map(([k, v]) => `${k}=${String(v)}`);
 const zh = language.startsWith("zh");
 
 try {
@@ -39,27 +37,26 @@ try {
   await cli("connect", url, "--token", token);
   const { invite } = JSON.parse(await cli("--json", "invite")) as { invite: string };
   await demo.cli("devbox", "join", invite, "--root", demo.root("devbox"), "--name", "Dev Box");
-  const create = async (title: string, input: Record<string, string | string[]>) =>
-    (
-      JSON.parse(await cli("--json", "act", "todo", "create", ...pairs({ title, ...input }))) as {
-        uri: string;
-      }
-    ).uri;
-  const project = JSON.parse(await cli("--json", "act", "project", "create", "title=Sowuu")) as {
-    uri: string;
-  };
+  const todo = (script: string, input: Record<string, string>) =>
+    cli(
+      "run",
+      join(demo.root("MacBook"), `skills/todo/scripts/${script}.ts`),
+      ...Object.entries(input).map(([name, value]) => `--${name}=${value}`),
+    );
+  const create = (title: string, input: Record<string, string>) => todo("add", { title, ...input });
+  const project = await todo("add-project", { title: "Sowuu" });
   const first = await create(
     zh ? "冲突时保留两份，并提示用户合并" : "Keep both copies on conflict and ask the user",
     {
-      project: project.uri,
+      project,
       due: "2026-12-30",
-      tags: ["sync"],
+      tags: "sync",
       description: zh
         ? "两台离线设备修改了同一行时，不能丢掉任何一方。\n\n- 正文按行合并\n- 合不了就保留两份\n\n参考 [设计说明](sowuu://personal/note/design)。"
         : "When two offline devices change the same line, neither edit may be lost.\n\n- Merge the text line by line\n- Keep both copies if that fails\n\nSee the [design note](sowuu://personal/note/design).",
     },
   );
-  await create(zh ? "服务器支持 S3 存储" : "Store encrypted blobs in S3", { project: project.uri });
+  await create(zh ? "服务器支持 S3 存储" : "Store encrypted blobs in S3", { project });
   const third = await create(
     zh ? "给 Linux 设备写安装说明" : "Write install notes for Linux devices",
     {
@@ -67,18 +64,14 @@ try {
     },
   );
   const fourth = await create(zh ? "选定应用图标" : "Choose an application icon", {});
-  await cli("act", first, "claim");
-  await cli(
-    "act",
-    first,
-    "note",
-    ...pairs({
-      text: zh ? "已确认：删除副本目录即视为解决。" : "Confirmed: deleting the copy resolves it.",
-    }),
-  );
-  await cli("act", fourth, "done");
-  await cli("act", third, "done");
-  await cli("act", third, "reopen");
+  await todo("claim", { task: first });
+  const text = zh
+    ? "已确认：删除副本目录即视为解决。"
+    : "Confirmed: deleting the copy resolves it.";
+  await todo("note", { task: first, text });
+  await todo("done", { task: fourth });
+  await todo("done", { task: third });
+  await todo("reopen", { task: third });
   demo.write(
     "MacBook",
     "personal/note/design/index.md",
