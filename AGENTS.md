@@ -45,6 +45,16 @@ Every text goes through `t()` and has a Chinese translation in `zh.ts`; a test c
 
 Do not commit host names, credentials or paths from a developer's machine.
 
+## Rules from earlier work
+
+`.agents/rules` holds what we learned from working together, one file for each topic. Read what fits before you begin:
+
+- `.agents/rules/designing.md`: before you propose or change a command, an interface, a concept, or the structure of
+  the system, and again when the user objects to a proposal.
+
+When looking back brings a new lesson, improve the file it belongs to. Add a file only for a new topic, and list it
+here with when to read it. Write lessons so that they help with other problems too, and delete what no longer does.
+
 ## Notes about one computer
 
 `AGENTS.local.md` at the root, to which `CLAUDE.local.md` links, holds what is true only for one
