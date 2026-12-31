@@ -69,6 +69,8 @@ export async function runScript(
   const inTrial = process.env.SOWUU_DEV === "1";
   if (inTrial) process.setSourceMapsEnabled(true);
   const path = pathAt(file);
+  // After the setup, the skills are only there once the extensions have started. This waits for them.
+  if (!fs.existsSync(path)) await client.skills();
   if (!fs.existsSync(path)) {
     throw new Error(
       `There is no file ${path}. Paths begin at the present directory. A path in a SKILL.md begins at ` +

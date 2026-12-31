@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { Core } from "@sowuu/core";
 import { serve } from "@sowuu/core/ipc";
-import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vite-plus/test";
 import { shown } from "../src/places.ts";
 
 // Real processes, real sockets, real files: what a user has after installing the package.
@@ -331,6 +331,21 @@ test("a task goes from the list to the end with the commands of its skill", asyn
   }
   await expect(laptop.script("todo/claim")).rejects.toThrow('"task" is required');
   expect(await laptop.script("todo/archive-project", "--project", website)).toContain("archived");
+});
+
+test("a script runs right after the setup, although the extensions are still starting", async () => {
+  const slow = new Device("slow");
+  const late = `if (process.argv[1]?.endsWith("worker.mjs")) await new Promise((r) => setTimeout(r, 2000));`;
+  vi.stubEnv("NODE_OPTIONS", `--import=data:text/javascript,${encodeURIComponent(late)}`);
+  onTestFinished(async () => {
+    vi.unstubAllEnvs();
+    await slow.cli("daemon", "stop");
+  });
+  await slow.cli("init", "--root", slow.root, "--name", "Slow");
+  expect(slow.read("skills/todo/SKILL.md")).toBeNull();
+  const task = await slow.script("todo/add", "--title", "At once");
+  expect(await slow.cli("read", task)).toContain("title: At once");
+  await expect(slow.script("todo/none")).rejects.toThrow("There is no file");
 });
 
 test("of two devices that claim a task at the same moment, one gets it", async () => {
