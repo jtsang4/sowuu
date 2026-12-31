@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { createClient } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
@@ -14,6 +14,7 @@ const CLI = join(import.meta.dirname, "../dist/main.mjs");
 const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-guide-"));
 const home = join(dir, "sowuu");
 const root = join(dir, "context");
+const bin = join(dir, "bin");
 const run = promisify(execFile);
 const env = {
   ...process.env,
@@ -21,6 +22,7 @@ const env = {
   SOWUU_ACTOR: "tester",
   HOME: dir,
   USERPROFILE: dir,
+  PATH: [bin, process.env.PATH].join(delimiter),
 };
 
 async function cli(...args: string[]): Promise<string> {
@@ -53,6 +55,7 @@ const service = createServer((request, response) => {
 let url = "";
 
 beforeAll(async () => {
+  fs.mkdirSync(bin);
   await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
   url = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
   for (const [file, text] of examples) {
@@ -226,3 +229,29 @@ test("the bookmarks example has actions, a processor and pages that compile", as
   await expect(cli("ext", "reload", "bookmarks")).rejects.toThrow("does not compile");
   expect(await info()).toMatchObject({ state: "failed" });
 });
+
+test.skipIf(process.platform === "win32")(
+  "the follow-ups example gives its task to the agent of the user",
+  async () => {
+    const program = (name: string, text: string) =>
+      fs.writeFileSync(join(bin, name), text, { mode: 0o755 });
+    program("sowuu", `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
+    await cli("ext", "set", "agents", "agent=claude-code", `program=${join(bin, "claude")}`);
+    await cli("ext", "add", join(dir, "extensions/follow-ups"), "--yes");
+    const client = createClient(home);
+    const trouble = async () => JSON.stringify(await client.status());
+    await eventually(async () => expect(await trouble()).toContain("Claude Code"));
+
+    program(
+      "claude",
+      `#!${process.execPath}
+const task = require("fs").readFileSync(0, "utf8").trim().split("\\n").at(-1);
+console.log(JSON.stringify({ is_error: false, result: process.cwd() + ": " + task }));`,
+    );
+    await cli("ext", "reload", "follow-ups");
+    await eventually(async () => {
+      const text = await cli("read", "sowuu://personal/follow-up/today");
+      expect(text).toContain(`${fs.realpathSync(root)}: Which notes in personal/note need`);
+    });
+  },
+);

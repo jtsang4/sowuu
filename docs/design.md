@@ -526,7 +526,14 @@ should not have to follow the versions of either.
   framework. The app and `@sowuu/ui` use Svelte 5, and Sowuu compiles Svelte for extensions with its
   own copy, so that they do not depend on a matching version.
 - **No model access.** Sowuu has no interface to language models and never sends content to one. An
-  extension can call a model itself.
+  extension can call a model itself, or use the built-in extension `agents`.
+- **Work for a model goes to the user's own agent.** `agents` starts Claude Code, Codex, or Pi without a screen, with the login
+  that exists on the device. So nobody enters keys, and other extensions do not depend on a provider. Its interface is
+  a script of its skill, the same for agents and for code, and not a part of the contract. The agent can only read, because it sees
+  content from outside while nobody watches. What it answers is written by the extension that asked, inside its `owns`. It keeps no session, or
+  `agent-sessions` would collect it as content.
+- **The agents are started directly**, not over the Agent Client Protocol or a library for many agents. One question and
+  one answer need no session, and what matters here differs for each agent: only reading, no session, and no tools of the user.
 
 ### Development
 

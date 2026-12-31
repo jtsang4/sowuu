@@ -753,6 +753,76 @@ has only lowercase letters, digits, and hyphens: `habit-summary/2026-w52`, not `
 `ctx.resources` can read all content, not only your own. `list` takes a type such as `bookmark`, `read`
 takes an address, and `search` takes words. Each result has its address as `uri`, and its directory as `dir`.
 
+## Let an agent do it
+
+Some work needs a model that reads, compares, and decides. The built-in extension `agents` gives such a task to
+Claude Code, Codex, or Pi, whichever the user has chosen on this device. You need no key, and your extension does not have to
+know which one it is. This one looks once a day for what needs a follow-up:
+
+```json follow-ups/package.json
+{
+  "name": "follow-ups",
+  "version": "0.1.0",
+  "type": "module",
+  "sowuu": {
+    "title": "Follow-ups",
+    "description": "Lists once a day which notes need a follow-up. Your agent reads them for that.",
+    "api": 1,
+    "collector": "collector.ts",
+    "owns": ["follow-up"]
+  }
+}
+```
+
+```ts follow-ups/collector.ts
+import { execFile } from "node:child_process";
+import { defineCollector } from "@sowuu/sdk";
+
+/** What a command prints. If it fails, its message says what the user can do. */
+function sowuu(args: string[], input = ""): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile("sowuu", args, (error, out, log) => {
+      if (error) reject(new Error(log.trim() || error.message));
+      else resolve(out.trim());
+    });
+    child.stdin?.end(input);
+  });
+}
+
+async function askAgent(task: string): Promise<string> {
+  const { root } = JSON.parse(await sowuu(["--json", "status"])) as { root: string };
+  return sowuu(["run", `${root}/skills/agents/scripts/run.ts`, "--minutes", "4"], task);
+}
+
+export default defineCollector((ctx) => {
+  ctx.processor({
+    id: "daily",
+    title: "Daily follow-ups",
+    watches: [],
+    interval: 24 * 3600,
+    async run() {
+      const body = await askAgent(
+        "Which notes in personal/note need a follow-up? List each with its path and one sentence that says why.",
+      );
+      return [{ path: "follow-up/today", title: "Follow-ups", body }];
+    },
+  });
+});
+```
+
+- **Say what the result should be, not how to get there.** The agent works in the context directory, finds the content by
+  itself, and reads the skills there. If you know already what it has to read, put that into the task.
+- **It only reads.** Your code writes the result, so it stays inside `owns`.
+- **For an answer that code can read**, add `--schema` with a JSON Schema. Check the values all the same.
+- **It costs time and the user's limits.** A run of a processor ends after five minutes, so give the agent less. Do not start it
+  for every change.
+- **It may not be there**: no agent is installed or logged in on this device, or the extension is turned off. The error says
+  so, and Sowuu shows it with your extension.
+- `sowuu` has to be in the `PATH` of the background process. On Windows it is a `.cmd` file, which Node.js starts only
+  with `shell: true`.
+
+`sowuu skills agents` has all options.
+
 ## Settings
 
 Settings are values for the whole extension, such as a language or the path of a program. All its parts can

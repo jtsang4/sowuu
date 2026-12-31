@@ -41,6 +41,8 @@ find out:
 - **What the user has to choose.** A value for one subscription is in `params` of the source, with `perDevice` if each
   device needs its own, such as a directory. A value for the whole
   extension is in `settings` of the manifest, with `perDevice` if it is a path or something else of one device.
+- **Whether it needs a model.** Do not ask for a key. The built-in extension `agents` gives a task to the agent that the user
+  has on the device. Read `sowuu skills agents`.
 - **Whose data it is.** If every device has its own, such as log files, the source needs `perDevice`, and the device in its
   IDs. If it depends on the account, put the account into the IDs. A missing login is `Unavailable`, not an `Error`.
 

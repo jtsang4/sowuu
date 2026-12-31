@@ -1,0 +1,153 @@
+import * as fs from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import type { ScriptCall } from "@sowuu/sdk/script";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
+import script from "../skill/scripts/run.ts";
+
+// Programs that take the place of the real ones, and note how they were started.
+const onWindows = process.platform === "win32";
+const path = process.env.PATH ?? "";
+const home = tmpdir();
+let dir = "";
+
+beforeEach(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(join(home, "agents-")));
+  fs.mkdirSync(join(dir, "context/skills/agents"), { recursive: true });
+  fs.mkdirSync(join(dir, "bin"));
+  // Only what is installed here, and what the programs themselves need.
+  process.env.PATH = [join(dir, "bin"), dirname(process.execPath)].join(delimiter);
+  for (const name of ["claude", "codex", "pi"]) {
+    if (fs.existsSync(join(dirname(process.execPath), name))) process.env.PATH = join(dir, "bin");
+  }
+});
+afterEach(() => {
+  process.env.PATH = path;
+  vi.restoreAllMocks();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** `code` sees `args` and `input`. */
+function put(name: string, code: string): string {
+  const file = join(dir, "bin", name);
+  const program = `#!${process.execPath}
+const fs = require("fs");
+const args = process.argv.slice(2);
+const input = fs.readFileSync(0, "utf8");
+const after = (name) => args[args.indexOf(name) + 1];
+fs.appendFileSync(${JSON.stringify(join(dir, "calls"))}, JSON.stringify({ name: ${JSON.stringify(name)}, args, input, cwd: process.cwd() }) + "\\n");
+${code}`;
+  fs.writeFileSync(file, program, { mode: 0o755 });
+  return file;
+}
+const calls = () =>
+  fs
+    .readFileSync(join(dir, "calls"), "utf8")
+    .trim()
+    .split("\n")
+    .map(
+      (line) => JSON.parse(line) as { name: string; args: string[]; input: string; cwd: string },
+    );
+
+type Input = Parameters<typeof script.run>[0]["input"];
+async function run(input: Partial<Input>, settings: Record<string, string> = {}): Promise<string> {
+  const lines: string[] = [];
+  vi.spyOn(console, "log").mockImplementation((line) => void lines.push(String(line)));
+  await script.run({
+    input: { minutes: 1, ...input },
+    settings: { get: async (name: string) => settings[name] },
+    skillDir: join(dir, "context/skills/agents"),
+  } as unknown as ScriptCall & { input: Input });
+  return lines.join("\n");
+}
+
+const CLAUDE = `console.log(JSON.stringify({ is_error: false, result: "Done", structured_output: after("--json-schema") && args.includes("--json-schema") ? { path: "a" } : undefined }));`;
+const CODEX = `if (args.includes("mcp")) console.log('[{"name":"docs","enabled":true},{"name":"a.b","enabled":true},{"name":"off","enabled":false}]');
+else fs.writeFileSync(after("--output-last-message"), args.includes("--output-schema") ? fs.readFileSync(after("--output-schema"), "utf8") : "Done\\n");`;
+
+test.skipIf(onWindows)(
+  "the first installed agent works in the context, and only reads",
+  async () => {
+    put("codex", CODEX);
+    put("claude", CLAUDE);
+    expect(await run({ task: "Find it" })).toBe("Done");
+    const [call] = calls();
+    expect(call).toMatchObject({ name: "claude", cwd: join(dir, "context") });
+    expect(call!.input).toMatch(/You can only read[\s\S]*Your task:\n\nFind it$/);
+    expect(call!.args.join(" ")).toContain("--tools Read,Grep,Glob --permission-mode dontAsk");
+    expect(call!.args).toContain("--no-session-persistence");
+    // Others on the computer can see the arguments.
+    expect(call!.args.join(" ")).not.toContain("Find it");
+  },
+);
+
+test.skipIf(onWindows)("the user chooses the agent, its model, and its program", async () => {
+  put("claude", CLAUDE);
+  const program = put("my-codex", CODEX);
+  expect(await run({ task: "x" }, { agent: "codex", model: "m1", program })).toBe("Done");
+  const args = calls().at(-1)!.args.join(" ");
+  expect(args).toContain("exec --sandbox read-only --ephemeral");
+  expect(args).toContain("--model m1");
+  // Servers of the user work outside of the sandbox.
+  expect(args).toContain('mcp_servers.docs.enabled=false -c mcp_servers."a.b".enabled=false');
+  expect(args).not.toContain("mcp_servers.off");
+  // Plugins bring servers that cannot be turned off, so they are off before anybody asks.
+  expect(calls()[0]!.args.join(" ")).toMatch(/features\.plugins=false .*mcp list --json$/);
+  expect(calls().map(({ name }) => name)).toEqual(["my-codex", "my-codex"]);
+
+  put("pi", `console.log("From Pi")`);
+  expect(await run({ task: "x" }, { agent: "pi" })).toBe("From Pi");
+  expect(calls().at(-1)!.args.join(" ")).toContain("--no-session --tools read,grep,find,ls");
+});
+
+test.skipIf(onWindows)("an answer has the form of the schema, or it is an error", async () => {
+  put("claude", CLAUDE);
+  put("codex", CODEX);
+  const schema = '{"type":"object"}';
+  expect(await run({ task: "x", schema })).toBe('{"path":"a"}');
+  expect(await run({ task: "x", schema }, { agent: "codex" })).toBe(schema);
+  put("pi", `console.log(input.includes('{"type":"object"}') ? '{"ok":true}' : "no")`);
+  expect(await run({ task: "x", schema }, { agent: "pi" })).toBe('{"ok":true}');
+  put("pi", `console.log("Sure! Here it is")`);
+  await expect(run({ task: "x", schema }, { agent: "pi" })).rejects.toThrow("not JSON");
+  await expect(run({ task: "x", schema: "{" })).rejects.toThrow("--schema is not JSON");
+});
+
+test.skipIf(onWindows)("a failure says what the user can do", async () => {
+  await expect(run({ task: "x" })).rejects.toThrow("There is no agent on this device");
+  await expect(run({ task: "x" }, { agent: "pi" })).rejects.toThrow("Pi was not found");
+  await expect(run({ task: " " })).rejects.toThrow("There is no task");
+  put(
+    "claude",
+    `console.log('{"is_error":true,"result":"Not logged in · Please run /login"}'); process.exit(1)`,
+  );
+  const failure = run({ task: "x" });
+  await expect(failure).rejects.toThrow(
+    "Claude Code is not logged in on this device. Run `claude`",
+  );
+  await expect(failure).rejects.toMatchObject({ name: "Unavailable" });
+  put(
+    "codex",
+    `if (args.includes("mcp")) console.log("[]"); else { console.error("warning: x\\nERROR: The model is not supported"); process.exit(1) }`,
+  );
+  await expect(run({ task: "x" }, { agent: "codex" })).rejects.toThrow(
+    "Codex: The model is not supported",
+  );
+});
+
+test.skipIf(onWindows)("an agent that takes too long ends with all that it started", async () => {
+  const file = join(dir, "alive");
+  put(
+    "claude",
+    `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(
+      `setInterval(() => require("fs").appendFileSync(${JSON.stringify(file)}, "x"), 20)`,
+    )}], { stdio: "inherit" }); setInterval(() => {}, 1000);`,
+  );
+  await expect(run({ task: "x", minutes: 0.02 })).rejects.toThrow(
+    "was not done after 0.02 minutes",
+  );
+  const { size } = fs.statSync(file);
+  expect(size).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(fs.statSync(file).size).toBe(size);
+});

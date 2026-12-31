@@ -1,0 +1,48 @@
+{
+  "name": "agents",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@sowuu/sdk": "workspace:*"
+  },
+  "sowuu": {
+    "title": "Agent for extensions",
+    "description": "Lets other extensions give work to Claude Code, Codex, or Pi, with the login that you have on this device.",
+    "api": 1,
+    "skill": "skill",
+    "translations": {
+      "zh": "zh.json"
+    },
+    "owns": [],
+    "settings": {
+      "agent": {
+        "type": "enum",
+        "label": "Agent",
+        "description": "Without a choice, the first one that is installed",
+        "options": [
+          "claude-code",
+          "codex",
+          "pi"
+        ],
+        "perDevice": true
+      },
+      "model": {
+        "type": "string",
+        "label": "Model",
+        "description": "As the agent names it. Without one, the agent decides",
+        "perDevice": true
+      },
+      "program": {
+        "type": "string",
+        "label": "Path of the program",
+        "description": "Only if Sowuu does not find the chosen agent",
+        "perDevice": true
+      }
+    }
+  }
+}

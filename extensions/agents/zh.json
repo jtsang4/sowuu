@@ -1,0 +1,13 @@
+{
+  "Agent for extensions": "供扩展使用的 Agent",
+  "Lets other extensions give work to Claude Code, Codex, or Pi, with the login that you have on this device.": "让其他扩展把工作交给 Claude Code、Codex 或 Pi，使用你在本机的登录。",
+  "Agent": "Agent",
+  "Without a choice, the first one that is installed": "不选时，使用第一个已安装的",
+  "claude-code": "Claude Code",
+  "codex": "Codex",
+  "pi": "Pi",
+  "Model": "模型",
+  "As the agent names it. Without one, the agent decides": "填写该 agent 使用的模型名称。不填时由 agent 决定",
+  "Path of the program": "程序路径",
+  "Only if Sowuu does not find the chosen agent": "仅在 Sowuu 找不到所选 agent 时填写"
+}
