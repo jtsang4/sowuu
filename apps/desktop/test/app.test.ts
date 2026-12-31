@@ -267,18 +267,24 @@ test("menus and dialogs never move the window", async () => {
   // Clicks of Playwright skip macOS, which would take a click on a drag area as a move of the window.
   const region = (locator: Locator) =>
     locator.evaluate((node) => getComputedStyle(node).getPropertyValue("-webkit-app-region"));
+  const dialog = page.getByRole("dialog");
+  const leave = async () => {
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+  };
+  await sidebar("Tasks").click();
+  await entry("Paint").click();
   await button("More").click();
   expect(await region(page.getByRole("menu"))).toBe("no-drag");
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-  expect(await region(page.getByRole("dialog"))).toBe("no-drag");
-  await page.keyboard.press("Escape");
+  expect(await region(dialog)).toBe("no-drag");
+  await leave();
   await button("New Task").click();
-  expect(await region(page.getByRole("dialog"))).toBe("no-drag");
-  await page.keyboard.press("Escape");
+  expect(await region(dialog)).toBe("no-drag");
+  await leave();
   await page.keyboard.press("ControlOrMeta+k");
-  expect(await region(page.getByRole("dialog"))).toBe("no-drag");
-  await page.keyboard.press("Escape");
-  await page.getByRole("dialog").waitFor({ state: "detached" });
+  expect(await region(dialog)).toBe("no-drag");
+  await leave();
 });
 
 test("speaks another language everywhere at once, and stays where the user is", async () => {
