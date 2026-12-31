@@ -10,13 +10,12 @@ From the repository root with Docker Compose v2, run
 
 ```sh
 docker compose up --build -d --wait
-curl -fsS http://127.0.0.1:7411/v1
+curl -fsS http://127.0.0.1:7411/health
 docker compose exec -T server cat /data/access-token
 ```
 
 The server runs as a non-root user. Compose binds the port to loopback and keeps `/data` in a
-named volume. The health check expects the HTTP service to answer. Check a real file transfer
-to verify storage.
+named volume. [`/health`](#watch-the-server) says whether everything works.
 
 With the [CLI](../README.md#install), you can also run it directly. Set `DATA` to a private,
 persistent directory on a local disk. In another terminal, read `$DATA/access-token`.
@@ -73,6 +72,27 @@ To update, back up the volume, then restart or deploy the service in Coolify. Be
 gets the newest image each time. A newer server may upgrade the database, and an older one then refuses
 to open it. To decide yourself when the version changes, write the version instead of `latest`.
 
+## Watch the server
+
+`GET /health` needs no token. It tries the database, and writes, reads, and deletes a small file where the content is kept:
+
+```json
+{
+  "status": "ok",
+  "version": "0.9.1",
+  "started": "2026-12-31T05:42:41.000Z",
+  "database": "ok",
+  "storage": "ok"
+}
+```
+
+If a part does not work, it and `status` are `failing`, and the answer has the status code 503. The reason is only in the log of
+the server. An answer counts for ten seconds. An image that you build yourself has the version `0.0.0`.
+
+Give this address to a service that tells you about failures. The health check of the container uses `/v1` instead, which only says
+that the server answers. Many proxies stop sending requests to a container that fails its check, and devices can still do much
+when only the storage has a problem.
+
 ## HTTPS and devices
 
 Use a reverse proxy on the same host. Expose only HTTPS. For Apache, enable `ssl`, `proxy` and
@@ -92,7 +112,7 @@ On the first device, set `SYNC_URL` to the HTTPS origin and `TOKEN` to the serve
 recovery code printed by `connect` separately from your backups.
 
 ```sh
-curl -fsS "$SYNC_URL/v1"
+curl -fsS "$SYNC_URL/health"
 sowuu init
 sowuu connect "$SYNC_URL" --token "$TOKEN"
 sowuu invite
@@ -155,7 +175,7 @@ Devices notice that a restored server lacks changes they know of. They compare e
 send what is missing. Devices that joined after the backup have to join again.
 
 To update, take a backup, check out the desired version in the same directory, then run
-`docker compose up --build -d --wait` and check `/v1` again. Keep the project name and volume.
+`docker compose up --build -d --wait` and check `/health` again. Keep the project name and volume.
 `docker compose down -v` deletes the data volume.
 
 ## Retention and privacy

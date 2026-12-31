@@ -11,6 +11,19 @@ export const serverInfoSchema = z.object({
   minProtocol: z.int().nonnegative().optional(),
 });
 
+/** For people and programs that watch the server. Devices do not need it. */
+export interface Health {
+  /** `failing` if any part is. */
+  status: PartHealth;
+  version: string;
+  /** When the server was started, as an ISO date. */
+  started: string;
+  database: PartHealth;
+  /** Where the content is kept: the disk or S3. */
+  storage: PartHealth;
+}
+export type PartHealth = "ok" | "failing";
+
 const opaque = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 const base64 = z.base64();
 

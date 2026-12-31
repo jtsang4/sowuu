@@ -60,7 +60,7 @@ async function bucket() {
     const path = req.url!;
     if (offline) return res.writeHead(503).end();
     if (!signed(req)) return res.writeHead(403).end();
-    if (!/^\/bucket\/test%2Bsync\/[\w-]{22}\/[\w-]{32}$/.test(path))
+    if (!/^\/bucket\/test%2Bsync\/([\w-]{22}\/[\w-]{32}|health\/probe)$/.test(path))
       return res.writeHead(400).end();
     if (req.method === "PUT") {
       const chunks: Buffer[] = [];
@@ -165,9 +165,12 @@ test("two devices resume multi-chunk S3 sync after interruption, outage and serv
   const first = randomBytes(CHUNK + 1024);
   a.put(path, { "index.md": "one", "large.bin": first });
   await expect(push.sync()).rejects.toThrow();
+  const health = async () => (await fetch(`${server}/health`)).json();
+  expect(await health()).toMatchObject({ status: "failing", database: "ok", storage: "failing" });
   await invalid.stop();
   expect(invalid.logs()).toContain("403");
   const running = await start(secret);
+  expect(await health()).toMatchObject({ status: "ok", storage: "ok" });
   const api = new SpaceApi(new Api(server), membership);
   let cut = "";
   const interrupted = new SpaceSync(a, membership, async (url, init) => {

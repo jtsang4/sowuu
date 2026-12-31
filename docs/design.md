@@ -313,6 +313,8 @@ and merges any local edits.
 - Raise the protocol when the exchange with the server changes incompatibly. Keep accepting the old
   protocol while it still works. On connection and reconnection, a device checks the range the server
   announces at `/v1`. Without a common protocol it pauses sync and says which side needs an update.
+- `/health` is for people who run a server: whether its parts work, and which version it is. Devices never decide by that version, only by
+  the protocol. Anybody can ask, so an answer has no reasons and no content, and many questions cause one attempt.
 
 ### Conflicts
 

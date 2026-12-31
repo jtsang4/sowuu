@@ -70,7 +70,7 @@ jobs:
           umask 077
           trap 'docker compose down -v --rmi local' EXIT
           docker compose up --build -d --wait
-          curl -fsS http://127.0.0.1:7411/v1
+          curl -fsS http://127.0.0.1:7411/health
           test "$(docker compose exec -T server id -u)" != 0
           token=$(docker compose exec -T server cat /data/access-token)
           test -n "$token"

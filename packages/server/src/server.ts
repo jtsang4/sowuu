@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -10,6 +11,7 @@ import { streamSSE } from "hono/streaming";
 import type { z } from "zod";
 import * as protocol from "./protocol.ts";
 import type { BlobStorage } from "./storage.ts";
+import { VERSION } from "./version.ts";
 
 const SCHEMA = `
 CREATE TABLE spaces (id TEXT PRIMARY KEY, seq INTEGER NOT NULL) STRICT;
@@ -61,6 +63,9 @@ const MAX_BLOB = 5 * 1024 * 1024;
 const MAX_JSON = 32 * 1024 * 1024;
 /** Uploaded content whose commit has not arrived is kept this long. */
 const ORPHAN_AGE = 24 * 3600_000;
+/** Anybody can ask for the health, so an answer counts this long. */
+const HEALTH_AGE = 10_000;
+const HEALTH_TIMEOUT = 10_000;
 
 export interface ServerOptions {
   dataDir: string;
@@ -82,6 +87,8 @@ export class SyncServer {
   readonly #storage: BlobStorage;
   readonly #tokenFile: string;
   readonly #page: number;
+  readonly #started = new Date().toISOString();
+  #health: { asked: number; answer: Promise<protocol.Health> } | null = null;
   #collecting: Promise<unknown> = Promise.resolve();
   readonly #pending = new Map<string, Promise<void>>();
   readonly #listeners = new Map<string, Set<(seq?: number) => void>>();
@@ -145,6 +152,36 @@ export class SyncServer {
     }
   }
 
+  /** Tries what a device needs. The reason of a failure is only in the log, since anybody can ask. */
+  async #examine(): Promise<protocol.Health> {
+    const attempt = async (part: string, use: () => unknown): Promise<protocol.PartHealth> => {
+      const late = sleep(HEALTH_TIMEOUT, null, { ref: false }).then(() => {
+        throw new Error("No answer in time");
+      });
+      try {
+        await Promise.race([use(), late]);
+        return "ok";
+      } catch (error) {
+        console.error(`The ${part} does not work`, error);
+        return "failing";
+      }
+    };
+    const [database, storage] = await Promise.all([
+      attempt("database", async () =>
+        this.#transaction(() => this.#get("SELECT 1 FROM spaces LIMIT 1")),
+      ),
+      attempt("storage", async () => {
+        // No space has such a short ID.
+        const key = "health/probe";
+        await this.#storage.put(key, new Uint8Array([1]));
+        if (!(await this.#storage.get(key))) throw new Error("It lost what was just written");
+        await this.#storage.delete(key);
+      }),
+    ]);
+    const status = database === "ok" && storage === "ok" ? "ok" : "failing";
+    return { status, version: VERSION, started: this.#started, database, storage };
+  }
+
   #routes(): void {
     const { app } = this;
     app.onError((error, c) => {
@@ -162,6 +199,15 @@ export class SyncServer {
     app.get("/v1", (c) =>
       c.json({ service: "sowuu", protocol: protocol.PROTOCOL, minProtocol: protocol.MIN_PROTOCOL }),
     );
+
+    app.get("/health", async (c) => {
+      const now = Date.now();
+      if (!this.#health || now - this.#health.asked >= HEALTH_AGE) {
+        this.#health = { asked: now, answer: this.#examine() };
+      }
+      const health = await this.#health.answer;
+      return c.json(health, health.status === "ok" ? 200 : 503, { "cache-control": "no-store" });
+    });
 
     app.post("/v1/spaces", async (c) => {
       const token = bearer(c);
