@@ -472,10 +472,11 @@ export class Store {
     return found.count > 0 ? found : null;
   }
 
+  /** Only content, as in lists. What Sowuu keeps for itself has methods of its own. */
   read(address: string): Resource | null {
     const path = pathOf(address);
     const row = this.row(path);
-    if (!row || row.deleted) return null;
+    if (!row || row.deleted || row.kind === "system") return null;
     const head = this.revision(row.head) as Revision;
     const index = head.files.find((f) => f.path === INDEX);
     const doc = parse((index && this.blobs.read(index)?.toString("utf8")) ?? "");

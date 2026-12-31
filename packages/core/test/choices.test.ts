@@ -652,3 +652,15 @@ test("content that each device has for itself says where it is from", async () =
     ]),
   );
 });
+
+test("extensions cannot read what Sowuu keeps for itself as content", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, shape));
+  await configure(core, { language: "zh" });
+  const address = "personal/system/extension-settings/mail";
+  expect(core.store.list(address, { system: true })).toHaveLength(1);
+  expect(core.read({ uri: address })).toBeNull();
+  const { host } = await core.extensions.whenReady("mail");
+  expect(host.read(`sowuu://${address}`)).toBeNull();
+});

@@ -28,12 +28,14 @@ test("a device can leave, come back, and move to another server", async () => {
 
   const second = await startServer(dir, "second");
   // The last that the other device hears is that this one left. It must not hold on to that.
-  const report = `sowuu://personal/system/device/${laptop.store.device.id}`;
+  const hasLeft = (core: typeof laptop) =>
+    core.store.list(`personal/system/device/${laptop.store.device.id}`, { system: true })[0]?.meta
+      .left;
   await laptop.disconnect();
-  await eventually(() => expect(devbox.read({ uri: report })?.meta.left).toBe(true));
+  await eventually(() => expect(hasLeft(devbox)).toBe(true));
   await devbox.disconnect();
   await laptop.connect(second);
-  await eventually(() => expect(laptop.read({ uri: report })?.meta.left).toBe(false));
+  await eventually(() => expect(hasLeft(laptop)).toBe(false));
   await laptop.sync();
   const phone = await startCore(dir, "phone");
   await phone.join({ invite: await laptop.invite() });
@@ -41,7 +43,7 @@ test("a device can leave, come back, and move to another server", async () => {
   await devbox.join({ invite: await laptop.invite() });
   await devbox.sync();
   expect(devbox.status()).toMatchObject({ conflicts: [], spaces: [{ unsent: 0, error: null }] });
-  expect(devbox.read({ uri: report })?.meta.left).toBe(false);
+  expect(hasLeft(devbox)).toBe(false);
 });
 
 test("devices with the same name stay apart, and a receiving one claims nothing", async () => {
