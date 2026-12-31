@@ -19,11 +19,11 @@ Early development. [docs/design.md](docs/design.md) describes the design and cur
 Before you install anything, give this to Claude Code, Codex, or another agent on your computer:
 
 ```text
-Read docs/discover.md in https://github.com/jtsang4/sowuu, then look through my past agent sessions on this computer and show me what Sowuu could do for me. Only read, install nothing.
+Read docs/discover.md in https://github.com/jtsang4/sowuu. Then look through my past agent sessions on this computer, both for what is worth keeping in them and as clues to where else my information is scattered. Show me what lasting context I could build with Sowuu, and with which extensions. Only read, install nothing.
 ```
 
-You get a short report with examples from your own work, and an idea for the first extension. The agent reads the sessions
-of your other agents too, so parts of them go to the provider of its model.
+You get a short report: what you could build up from your sessions and from the tools and services that you use, where each part comes from, and which
+extension to write first. The agent reads the sessions of your other agents too, so parts of them go to the provider of its model.
 
 ## Install
 
