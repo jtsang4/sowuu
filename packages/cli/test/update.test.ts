@@ -33,10 +33,12 @@ function program(bin: string, main: string): string {
 }
 
 test("a copy from npm is updated with npm", () => {
-  const main = "prefix/lib/node_modules/sowuu/dist/main.mjs";
-  files(main, "prefix/lib/node_modules/sowuu/package.json");
+  // On Windows the directory of programs is the prefix itself, beside its `node_modules`.
+  const root = windows ? "prefix" : "prefix/lib";
+  const main = `${root}/node_modules/sowuu/dist/main.mjs`;
+  files(main, `${root}/node_modules/sowuu/package.json`, ...(windows ? ["prefix/sowuu.cmd"] : []));
   const script = program("prefix/bin/sowuu", main);
-  expect(findInstallation(script)).toEqual({ by: "npm", root: join(dir, "prefix/lib") });
+  expect(findInstallation(script)).toEqual({ by: "npm", root: join(dir, root) });
 });
 
 test("a copy from bun is updated with bun", () => {

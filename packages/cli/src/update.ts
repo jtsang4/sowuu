@@ -67,9 +67,13 @@ export function findInstallation(script = process.argv[1] ?? ""): Installation {
       return { by: "bun", root };
     }
     if (has("pnpm-lock.yaml") && /[\\/]global[\\/]/.test(root)) return { by: "pnpm", root };
-    // The global directory of npm, `<prefix>/lib`, or `<prefix>` on Windows, is no project.
-    const isNpm = process.platform === "win32" || basename(root) === "lib";
-    if (isNpm && !has("package.json")) return { by: "npm", root };
+    // The global directory of npm, `<prefix>/lib`, or `<prefix>` on Windows, is no project, and npm
+    // links the program beside it.
+    const linked =
+      process.platform === "win32"
+        ? has("sowuu.cmd")
+        : basename(root) === "lib" && fs.existsSync(join(dirname(root), "bin", "sowuu"));
+    if (linked && !has("package.json")) return { by: "npm", root };
     return { by: "unknown", path: real };
   }
   return { by: "unknown", path: real };
