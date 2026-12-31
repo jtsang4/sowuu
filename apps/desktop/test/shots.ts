@@ -126,6 +126,14 @@ try {
   await shot("04-reader");
   await page.getByRole("option", { name: zh ? /保留两份/ : /Keep both/ }).click();
   await shot("05-task");
+  await sidebar.getByRole("button", { name: zh ? /^任务/ : /^Tasks/ }).click();
+  await page.getByRole("button", { name: zh ? "新建任务" : "New Task" }).click();
+  await page
+    .getByRole("dialog")
+    .getByLabel(zh ? "项目" : "Project")
+    .selectOption({ label: "Sowuu" });
+  await shot("05-new-task");
+  await page.keyboard.press("Escape");
   await sidebar
     .getByRole("button", { name: zh ? "看板" : "Board", exact: true })
     .first()

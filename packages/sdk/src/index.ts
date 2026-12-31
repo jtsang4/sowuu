@@ -13,8 +13,8 @@ export interface Field {
   /** Allowed values when `type` is `enum`. */
   options?: readonly string[];
   /**
-   * The type of the content when `type` is `resource`, such as `todo`. The value is its address. On the
-   * command line, people and agents give the path of its directory instead.
+   * The type of the content when `type` is `resource`, such as `todo`. The value is its address. In the
+   * app, people choose it by its title. On the command line, people and agents give the path of its directory.
    */
   of?: string;
 }

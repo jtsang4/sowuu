@@ -36,7 +36,7 @@ export default {
   Everything: "全部",
   Settings: "设置",
   "Only on this device": "仅在本机",
-  "Address, such as {address}": "地址，例如 {address}",
+  "Nothing to choose yet": "还没有可选的内容",
   Synced: "已同步",
   "Syncing…": "正在同步…",
   "Offline, {n} waiting": "离线，{n} 项待发送",

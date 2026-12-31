@@ -6,6 +6,7 @@
   import { t } from "./i18n.svelte.ts";
   import Labeled from "./Labeled.svelte";
   import Problem from "./Problem.svelte";
+  import ResourceChoice from "./ResourceChoice.svelte";
   import Switch from "./Switch.svelte";
 
   interface Props {
@@ -40,13 +41,8 @@
         : String(value);
   const isEmpty = (value: Json | undefined) =>
     value === undefined || value === null || value === "";
-  const hintOf = ({ type, of = "note", description, perDevice }: Setting) =>
-    [
-      description && t(description),
-      type === "resource" &&
-        t("Address, such as {address}", { address: `sowuu://personal/${of}/k3f9x2` }),
-      perDevice && t("Only on this device"),
-    ]
+  const hintOf = ({ description, perDevice }: Setting) =>
+    [description && t(description), perDevice && t("Only on this device")]
       .filter(Boolean)
       .join(" · ");
   const labelOf = (name: string, field: Setting) => t(field.label ?? name);
@@ -94,6 +90,13 @@
               <option value={option}>{t(option)}</option>
             {/each}
           </select>
+        {:else if field.type === "resource"}
+          <ResourceChoice
+            of={field.of}
+            required={field.required}
+            value={textOf(values[name])}
+            onchange={(uri) => (entered[name] = uri)}
+          />
         {:else}
           <!-- svelte-ignore a11y_autofocus -->
           <input

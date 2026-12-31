@@ -23,7 +23,8 @@ interface Loaded {
   viewers: Viewer[];
 }
 
-const shared: Omit<UiHost, "settings"> = {
+/** What everything in the window can do with the content. */
+export const content: Omit<UiHost, "settings"> = {
   list: (prefix) => call("list", { prefix, limit: 5000 }),
   read: (uri) => call("read", { uri }),
   readFile: ({ uri, revision }, file) => call("readRevision", { uri, revision, file }),
@@ -45,7 +46,7 @@ const shared: Omit<UiHost, "settings"> = {
 
 /** What the pages and viewers of one extension get. */
 const hostFor = (id: string): UiHost => ({
-  ...shared,
+  ...content,
   settings: {
     async get(name) {
       const extension = (await call("listExtensions")).find((e) => e.id === id);

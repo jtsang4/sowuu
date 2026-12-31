@@ -202,6 +202,67 @@ test("the task board of an extension creates, completes and deletes tasks", asyn
   expect(await tasks()).toBe(1);
 });
 
+test("a form offers what a task can belong to by its title", async () => {
+  await sidebar("Tasks").click();
+  await button("New Task").click();
+  const form = page.getByRole("dialog");
+  const project = form.getByLabel("Project");
+  const offered = () => project.locator("option").allTextContents();
+  await eventually(async () => expect(await offered()).toEqual(["Nothing to choose yet"]));
+  const write = (id: string, title: string, status = "active") =>
+    demo.write(
+      "MacBook",
+      `personal/project/${id}/index.md`,
+      `---\ntitle: ${title}\nstatus: ${status}\n---\n`,
+    );
+  write("shop", "Shop");
+  write("one", "Site");
+  write("two", "Site");
+  write("attic", "Attic", "archived");
+  // Somebody creates them while the form is open.
+  await eventually(async () =>
+    expect(await offered()).toEqual(["", "Shop", "Site (one)", "Site (two)", "Attic"]),
+  );
+  expect(await project.locator('optgroup[label="Archived"] option').allTextContents()).toEqual([
+    "Attic",
+  ]);
+  await form.getByLabel("Title").fill("Paint");
+  await project.selectOption({ label: "Shop" });
+  await form.getByRole("button", { name: "Create" }).click();
+  await form.waitFor({ state: "detached" });
+  const saved = async () => {
+    const tasks = JSON.parse(await demo.cli("MacBook", "--json", "ls", "todo")) as {
+      title: string;
+      meta: { project?: string };
+    }[];
+    return tasks.find(({ title }) => title === "Paint")!.meta.project;
+  };
+  const SHOP = "sowuu://personal/project/shop";
+  expect(await saved()).toBe(SHOP);
+
+  const chosen = () =>
+    project.evaluate((select: HTMLSelectElement) => select.selectedOptions[0]!.text);
+  const edit = async (expected: string, change?: string) => {
+    await button("More").click();
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    await eventually(async () => expect(await chosen()).toBe(expected));
+    if (change !== undefined) await project.selectOption({ label: change });
+    await form.getByRole("button", { name: "Save" }).click();
+    await form.waitFor({ state: "detached" });
+  };
+  write("shop", "Shop", "archived");
+  await edit("Shop");
+  expect(await saved()).toBe(SHOP);
+  // Whatever became of it, only the user takes it away from the task.
+  await demo.cli("MacBook", "rm", SHOP);
+  await edit(SHOP);
+  expect(await saved()).toBe(SHOP);
+  await edit(SHOP, "Site (two)");
+  expect(await saved()).toBe("sowuu://personal/project/two");
+  await edit("Site (two)", "");
+  expect(await saved()).toBeUndefined();
+});
+
 test("speaks another language everywhere at once, and stays where the user is", async () => {
   await button("Settings").click();
   await page.getByRole("tab", { name: "简体中文" }).click();
@@ -640,6 +701,28 @@ test(
       expect(fs.existsSync(file)).toBe(false);
       write('throw new Error("No luck");');
       await expect(shot("hello")).rejects.toThrow("No luck");
+      // The components of the app find the content from there, too.
+      fs.writeFileSync(
+        join(dir, "Form.svelte"),
+        `<script>
+          import { FieldsForm } from "@sowuu/ui";
+          const fields = { task: { type: "resource", of: "todo", label: "Task" } };
+        </script>
+        <FieldsForm {fields} submit="Send" onsubmit={() => {}} />`,
+      );
+      fs.writeFileSync(
+        join(dir, "ui.ts"),
+        `import { defineUi } from "@sowuu/sdk/ui";
+         import { fromSvelte } from "@sowuu/ui";
+         import Form from "./Form.svelte";
+         export default defineUi((ctx) =>
+           ctx.page({ id: "form", title: "Form", mount: fromSvelte(Form) }));`,
+      );
+      const { dir: task } = JSON.parse(
+        await demo.dev(dir, "--json", "press", "todo", "create", "--title", "Paint the fence"),
+      ) as { dir: string };
+      expect(task).toContain("/personal/todo/");
+      expect(await shot("form")).toContain("Paint the fence");
     } finally {
       await demo.dev(dir, "daemon", "stop");
     }

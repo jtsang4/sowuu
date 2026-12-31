@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { Button, Logo, t } from "@sowuu/ui";
+  import { Button, Logo, provideContent, t } from "@sowuu/ui";
   import { app } from "./core.svelte.ts";
+  import { content } from "./extensions.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
   import Toasts from "./Toasts.svelte";
   import Welcome from "./Welcome.svelte";
   import Workspace from "./Workspace.svelte";
 
   $effect(() => app.follow());
+  provideContent(content);
 
   /** Links work the same wherever they are: in texts, in extension pages and in the app itself. */
   function followLink(event: MouseEvent) {
