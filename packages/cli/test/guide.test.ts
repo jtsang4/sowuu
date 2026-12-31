@@ -236,7 +236,13 @@ test.skipIf(process.platform === "win32")(
     const program = (name: string, text: string) =>
       fs.writeFileSync(join(bin, name), text, { mode: 0o755 });
     program("sowuu", `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
-    await cli("ext", "set", "agents", "agent=claude-code", `program=${join(bin, "claude")}`);
+    await cli(
+      "ext",
+      "set",
+      "agent-providers",
+      "agent=claude-code",
+      `program=${join(bin, "claude")}`,
+    );
     await cli("ext", "add", join(dir, "extensions/follow-ups"), "--yes");
     const client = createClient(home);
     const trouble = async () => JSON.stringify(await client.status());

@@ -324,6 +324,12 @@ test("Antigravity: a session has its agents and documents, and not what they wor
     step(2, "PLANNER_RESPONSE", "It is open."),
   ]);
   write(file(3, "scratch/x"), "empty conversation");
+  // A task of the extension `agent-providers`, with an agent that it started.
+  write(file(4, log), [step(0, "USER_INPUT", ask("[sowuu:background]\nFind it"))]);
+  write(file(4, `.system_generated/subagents/${id(5)}.json`), "{}");
+  write(file(5, log), [step(0, "SYSTEM_MESSAGE", mail(id(4), "Find it"))]);
+  // The user only talks about one.
+  write(file(6, log), [step(0, "USER_INPUT", ask("What does [sowuu:background] mean?"))]);
   const shop = resolve("/work/my shop");
   const db = new DatabaseSync(join(dir, "conversation_summaries.db"));
   db.exec("CREATE TABLE conversation_summaries (conversation_id, title, workspace_uris)");
@@ -336,7 +342,7 @@ test("Antigravity: a session has its agents and documents, and not what they wor
 
   const { list, read } = await open("antigravity", dir);
   const { items, absorbed } = await list();
-  expect(items.map((i) => i.id)).toEqual([`laptop/${id(1)}`]);
+  expect(items.map((i) => i.id)).toEqual([`laptop/${id(1)}`, `laptop/${id(6)}`]);
   expect(absorbed).toEqual([{ id: `laptop/${id(2)}`, into: `laptop/${id(1)}` }]);
   const whole = await read(1);
   expect(whole).toMatchObject({

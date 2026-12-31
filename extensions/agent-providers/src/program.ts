@@ -15,6 +15,8 @@ export interface Ended {
   log: string;
 }
 
+/** How long an agent has to put its files in order when it is stopped. */
+const GRACE = 3000;
 const WINDOWS = process.platform === "win32";
 
 /** Where a command is, or null if it is not installed. */
@@ -34,7 +36,7 @@ export function find(command: string, path = process.env.PATH ?? ""): string | n
   return null;
 }
 
-/** Runs a program to its end, with everything that it starts. */
+/** Runs a program to its end, with everything that it starts. If it is stopped, `out` has what came until then. */
 export async function run(
   program: string,
   { args, input }: Start,
@@ -51,16 +53,21 @@ export async function run(
     detached: !WINDOWS,
     windowsHide: true,
   });
-  const stop = () => {
+  const kill = (how: "SIGTERM" | "SIGKILL") => {
     if (!child.pid) return;
     if (WINDOWS) spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true });
     else {
       try {
-        process.kill(-child.pid, "SIGKILL");
+        process.kill(-child.pid, how);
       } catch {
         // It has just ended.
       }
     }
+  };
+  let late: NodeJS.Timeout | undefined;
+  const stop = () => {
+    kill("SIGTERM");
+    late = setTimeout(kill, GRACE, "SIGKILL");
   };
   signal.addEventListener("abort", stop, { once: true });
   try {
@@ -70,9 +77,11 @@ export async function run(
     // It may end without reading everything. The exit code tells more than that.
     child.stdin.on("error", () => {}).end(input);
     const [code, out, log] = await Promise.all([ended, text(child.stdout), text(child.stderr)]);
-    signal.throwIfAborted();
     return { code, out, log };
   } finally {
     signal.removeEventListener("abort", stop);
+    clearTimeout(late);
+    // A helper can go on when the agent itself has ended.
+    if (late && !WINDOWS) kill("SIGKILL");
   }
 }

@@ -61,6 +61,11 @@ const GENERATED = /^(?!logs$|steps$)/;
 /** Shorter outputs are in the transcript. */
 const LONG = 4000;
 const SETTLED = 24 * 3_600_000;
+/**
+ * The extension `agent-providers` begins its tasks with this. The other agents keep no session of them, and
+ * Antigravity keeps the transcript even when the session is deleted.
+ */
+const BACKGROUND = "[sowuu:background]";
 
 interface About {
   title: string | null;
@@ -76,6 +81,7 @@ class Antigravity implements Adapter {
   #absorbed: { id: string; into: string }[] = [];
   /** Where a transcript begins. Antigravity can remove the first steps of a long one. */
   readonly #starts = new Map<string, number>();
+  readonly #background = new Set<string>();
   #about = { version: "", all: new Map<string, About>() };
   absorbed = () => this.#absorbed;
 
@@ -95,18 +101,26 @@ class Antigravity implements Adapter {
         const about = this.#about.all.get(id);
         const main = { ...transcript, ...(about && { about: JSON.stringify(about) }) };
         files.set(id, [main, ...(isSettled ? known.slice(1) : await othersIn(directory))]);
-        if (!isSame) this.#starts.set(id, await startOf(transcript.file));
+        if (!isSame) {
+          const first = await firstRecord(transcript.file);
+          this.#starts.set(id, startOf(first));
+          if (isBackground(first)) this.#background.add(id);
+        }
         for (const name of await namesIn(join(directory, ".system_generated/subagents"))) {
           if (name.endsWith(".json")) parents.set(name.slice(0, -5), id);
         }
       }
     }
     const { children, absorbed } = families(files.keys(), (id) => parents.get(id));
+    for (const { id, into } of absorbed) if (this.#background.has(into)) files.delete(id);
+    for (const id of this.#background) files.delete(id);
     this.#files = files;
     this.#parents = parents;
     this.#children = children;
     // The resource of an agent can have its beginning, which is gone here.
-    this.#absorbed = absorbed.filter(({ id }) => (this.#starts.get(id) ?? 0) === 0);
+    this.#absorbed = absorbed.filter(
+      ({ id }) => files.has(id) && (this.#starts.get(id) ?? 0) === 0,
+    );
     const isPart = new Set(absorbed.map(({ id }) => id));
     return new Map(
       [...files]
@@ -205,10 +219,12 @@ function directoryIn(places: unknown): string | null {
   }
 }
 
-async function startOf(file: string): Promise<number> {
-  const record = await firstRecord(file);
-  return isObject(record) ? Number(record.step_index ?? 0) : 0;
-}
+const startOf = (first: unknown) => (isObject(first) ? Number(first.step_index ?? 0) : 0);
+
+const isBackground = (first: unknown) =>
+  isObject(first) &&
+  typeof first.content === "string" &&
+  promptIn(first.content).trimStart().startsWith(BACKGROUND);
 
 /** What belongs to a conversation beside its transcript: documents, images, messages, and long outputs. */
 async function othersIn(directory: string): Promise<Piece[]> {

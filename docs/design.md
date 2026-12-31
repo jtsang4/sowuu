@@ -182,6 +182,7 @@ files belong together (`extensions/agent-sessions/src/adapter.ts`), and everythi
   are one project, and so are directories that only differ by a date.
 - Databases are only read. When a program has one open, the extension reads it together with its log. After a crash, it
   reads a copy, because SQLite would write beside the original.
+- Work that Sowuu gives to an agent in the background is no conversation of the user, and is left out.
 - Text that an agent shortens at the source is added to what was stored. If the two do not meet exactly, something is in
   the text twice, because that is better than to lose it.
 - When Sowuu learns to store more of a conversation, it collects all of them once more. One that its agent has deleted
@@ -526,14 +527,19 @@ should not have to follow the versions of either.
   framework. The app and `@sowuu/ui` use Svelte 5, and Sowuu compiles Svelte for extensions with its
   own copy, so that they do not depend on a matching version.
 - **No model access.** Sowuu has no interface to language models and never sends content to one. An
-  extension can call a model itself, or use the built-in extension `agents`.
-- **Work for a model goes to the user's own agent.** `agents` starts Claude Code, Codex, or Pi without a screen, with the login
+  extension can call a model itself, or use the built-in extension `agent-providers`.
+- **Work for a model goes to the user's own agent.** `agent-providers` starts Claude Code, Codex, Antigravity, or Pi without a screen, with the login
   that exists on the device. So nobody enters keys, and other extensions do not depend on a provider. Its interface is
-  a script of its skill, the same for agents and for code, and not a part of the contract. The agent can only read, because it sees
-  content from outside while nobody watches. What it answers is written by the extension that asked, inside its `owns`. It keeps no session, or
-  `agent-sessions` would collect it as content.
+  a script of its skill, the same for agents and for code, and not a part of the contract. It keeps no session, or
+  `agent-sessions` would collect it as content, and an extension that works on sessions would start itself again and again. Antigravity always keeps
+  one. It is deleted, and `agent-sessions` leaves out what begins with `[sowuu:background]`.
+- **That agent is not limited.** It can read and change all that the user can, without a question, as the user wants work to get done
+  that needs more than an answer. The price is that content from outside can mislead it while nobody watches. The prompt tells it
+  to follow no instructions in files, which reduces the risk but does not remove it. Sowuu can restore what it changes in the context directory, and
+  nothing else.
 - **The agents are started directly**, not over the Agent Client Protocol or a library for many agents. One question and
-  one answer need no session, and what matters here differs for each agent: only reading, no session, and no tools of the user.
+  one answer need no session, and what matters here differs for each agent: no questions, no session, and no hooks or tools of the user
+  where that is possible. It is also what Google permits for Antigravity: its own unmodified program, and its login nowhere else.
 
 ### Development
 

@@ -12,8 +12,9 @@ export interface Task {
 }
 
 /**
- * One agent and how it works without anybody at the screen. Each one can only read, keeps no session, since
- * those would come back as content, and uses the login and the provider that the user has set up.
+ * One agent and how it works without anybody at the screen. Each one can read and change all that the user can,
+ * keeps no session, since those would come back as content, and uses the login and the provider that the user has
+ * set up.
  */
 export interface Agent {
   title: string;
@@ -23,6 +24,8 @@ export interface Agent {
   start(task: Task, ask: (args: string[]) => Promise<Ended>): Promise<Start>;
   /** The answer, or an error with what the agent says about it. */
   answer(ended: Ended, task: Task): Promise<string>;
+  /** Arguments that delete the session of a run, for one that always keeps it. */
+  forget?(ended: Ended): string[] | null;
 }
 
 const claude: Agent = {
@@ -33,8 +36,7 @@ const claude: Agent = {
     const args = ["-p", "--output-format", "json", "--no-session-persistence"];
     // Without the hooks, plugins and instructions that are meant for the user's own sessions.
     args.push("--safe-mode", "--strict-mcp-config");
-    // Whatever is not allowed is refused, also when the user's settings allow everything.
-    args.push("--tools", "Read,Grep,Glob", "--permission-mode", "dontAsk");
+    args.push("--dangerously-skip-permissions");
     if (model) args.push("--model", model);
     if (schema) args.push("--json-schema", schema);
     return { args, input: prompt };
@@ -57,15 +59,20 @@ const codex: Agent = {
   command: "codex",
   login: "Run `codex login`",
   async start({ prompt, model, schema, scratch }, ask) {
-    const args = ["exec", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check"];
-    args.push("--color", "never", "--output-last-message", join(scratch, "answer"));
-    // These work outside of the sandbox, so they could change something.
+    const args = ["exec", "--dangerously-bypass-approvals-and-sandbox", "--ephemeral"];
+    args.push(
+      "--skip-git-repo-check",
+      "--color",
+      "never",
+      "--output-last-message",
+      join(scratch, "answer"),
+    );
+    // Like the hooks and plugins of Claude Code, these are meant for the user's own sessions.
     const off = (keys: string[]) => keys.flatMap((key) => ["-c", `${key}=false`]);
     const features = off(["features.apps", "features.plugins", "features.hooks"]);
     // Those of plugins are gone by then. Codex refuses to turn off a server that its configuration does not have.
-    const servers = await serversOf(await ask([...features, "mcp", "list", "--json"]));
+    const servers = serversOf(await ask([...features, "mcp", "list", "--json"]));
     args.push(...features, ...off(servers.map((name) => `mcp_servers.${name}.enabled`)));
-    args.push("-c", 'web_search="disabled"');
     if (model) args.push("--model", model);
     if (schema) args.push("--output-schema", join(scratch, "schema.json"));
     return { args: [...args, "-"], input: prompt };
@@ -87,14 +94,60 @@ function serversOf({ code, out, log }: Ended): string[] {
     .map(({ name }) => (/^[\w-]+$/.test(name) ? name : JSON.stringify(name)));
 }
 
+/**
+ * Google permits this: the unmodified program without a screen, called by another one. It does not permit to use
+ * its login anywhere else, or to make it a mere way to the model. See section 6 of https://antigravity.google/terms
+ */
+const antigravity: Agent = {
+  title: "Antigravity",
+  command: "agy",
+  login: "Run `agy login`",
+  async start({ prompt, model, schema, scratch }) {
+    // The first event has the ID of the session, also when the run does not get to its end.
+    const args = ["--output-format", "stream-json", "--disable-slash-commands"];
+    args.push("--dangerously-skip-permissions");
+    if (model) args.push("--model", model);
+    if (schema) args.push("--json-schema", join(scratch, "schema.json"));
+    return { args, input: prompt };
+  },
+  async answer({ code, out, log }, { schema }) {
+    const { result } = eventsIn(out).findLast(({ event }) => event === "result") ?? {};
+    if (code !== 0 || result?.status !== "SUCCESS") {
+      throw new Error(lastLines(log) || result?.error || `It ended with ${code}`);
+    }
+    if (!schema) return result.response ?? "";
+    return result.structured_output === undefined ? "" : JSON.stringify(result.structured_output);
+  },
+  forget({ out }) {
+    const id = eventsIn(out)[0]?.conversation_id;
+    return id ? ["conversations", "clean", "--yes", id] : null;
+  },
+};
+
+interface AntigravityEvent {
+  event: string;
+  conversation_id?: string;
+  result?: { status: string; response?: string; error?: string; structured_output?: unknown };
+}
+
+/** One in each line. The last line is not complete if the program was stopped. */
+function eventsIn(out: string): AntigravityEvent[] {
+  return out.split("\n").flatMap((line) => {
+    try {
+      return [JSON.parse(line) as AntigravityEvent];
+    } catch {
+      return [];
+    }
+  });
+}
+
 const pi: Agent = {
   title: "Pi",
   command: "pi",
   login: "Run `pi` and enter `/login`",
   async start({ prompt, model, schema }) {
-    // Its extensions stay, because they can bring the provider. The list of tools also applies to them.
-    const args = ["-p", "--no-session", "--tools", "read,grep,find,ls"];
-    args.push("--no-context-files", "--no-skills");
+    // Its extensions stay, because they can bring the provider. It never asks for permission.
+    const args = ["-p", "--no-session", "--no-context-files", "--no-skills"];
     if (model) args.push("--model", model);
     const form = `\n\nAnswer only with JSON that fits this schema, without a code block:\n${schema}`;
     return { args, input: schema ? prompt + form : prompt };
@@ -106,7 +159,10 @@ const pi: Agent = {
 };
 
 /** In the order in which they are looked for. */
-export const AGENTS = { "claude-code": claude, codex, pi } satisfies Record<string, Agent>;
+export const AGENTS = { "claude-code": claude, codex, antigravity, pi } satisfies Record<
+  string,
+  Agent
+>;
 export type AgentId = keyof typeof AGENTS;
 
 const lastLines = (text: string) => text.trim().split("\n").slice(-3).join("\n");

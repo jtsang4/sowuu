@@ -12,12 +12,12 @@ const home = tmpdir();
 let dir = "";
 
 beforeEach(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(join(home, "agents-")));
-  fs.mkdirSync(join(dir, "context/skills/agents"), { recursive: true });
+  dir = fs.realpathSync(fs.mkdtempSync(join(home, "agent-providers-")));
+  fs.mkdirSync(join(dir, "context/skills/agent-providers"), { recursive: true });
   fs.mkdirSync(join(dir, "bin"));
   // Only what is installed here, and what the programs themselves need.
   process.env.PATH = [join(dir, "bin"), dirname(process.execPath)].join(delimiter);
-  for (const name of ["claude", "codex", "pi"]) {
+  for (const name of ["claude", "codex", "agy", "pi"]) {
     if (fs.existsSync(join(dirname(process.execPath), name))) process.env.PATH = join(dir, "bin");
   }
 });
@@ -56,7 +56,7 @@ async function run(input: Partial<Input>, settings: Record<string, string> = {})
   await script.run({
     input: { minutes: 1, ...input },
     settings: { get: async (name: string) => settings[name] },
-    skillDir: join(dir, "context/skills/agents"),
+    skillDir: join(dir, "context/skills/agent-providers"),
   } as unknown as ScriptCall & { input: Input });
   return lines.join("\n");
 }
@@ -66,15 +66,15 @@ const CODEX = `if (args.includes("mcp")) console.log('[{"name":"docs","enabled":
 else fs.writeFileSync(after("--output-last-message"), args.includes("--output-schema") ? fs.readFileSync(after("--output-schema"), "utf8") : "Done\\n");`;
 
 test.skipIf(onWindows)(
-  "the first installed agent works in the context, and only reads",
+  "the first installed agent works in the context, and nothing is refused",
   async () => {
     put("codex", CODEX);
     put("claude", CLAUDE);
     expect(await run({ task: "Find it" })).toBe("Done");
     const [call] = calls();
     expect(call).toMatchObject({ name: "claude", cwd: join(dir, "context") });
-    expect(call!.input).toMatch(/You can only read[\s\S]*Your task:\n\nFind it$/);
-    expect(call!.args.join(" ")).toContain("--tools Read,Grep,Glob --permission-mode dontAsk");
+    expect(call!.input).toMatch(/^\[sowuu:background\]\n[\s\S]*Your task:\n\nFind it$/);
+    expect(call!.args).toContain("--dangerously-skip-permissions");
     expect(call!.args).toContain("--no-session-persistence");
     // Others on the computer can see the arguments.
     expect(call!.args.join(" ")).not.toContain("Find it");
@@ -86,9 +86,9 @@ test.skipIf(onWindows)("the user chooses the agent, its model, and its program",
   const program = put("my-codex", CODEX);
   expect(await run({ task: "x" }, { agent: "codex", model: "m1", program })).toBe("Done");
   const args = calls().at(-1)!.args.join(" ");
-  expect(args).toContain("exec --sandbox read-only --ephemeral");
+  expect(args).toContain("exec --dangerously-bypass-approvals-and-sandbox --ephemeral");
   expect(args).toContain("--model m1");
-  // Servers of the user work outside of the sandbox.
+  // Servers are meant for the user's own sessions.
   expect(args).toContain('mcp_servers.docs.enabled=false -c mcp_servers."a.b".enabled=false');
   expect(args).not.toContain("mcp_servers.off");
   // Plugins bring servers that cannot be turned off, so they are off before anybody asks.
@@ -97,7 +97,38 @@ test.skipIf(onWindows)("the user chooses the agent, its model, and its program",
 
   put("pi", `console.log("From Pi")`);
   expect(await run({ task: "x" }, { agent: "pi" })).toBe("From Pi");
-  expect(calls().at(-1)!.args.join(" ")).toContain("--no-session --tools read,grep,find,ls");
+  expect(calls().at(-1)!.args.join(" ")).toMatch(/--no-session(?!.*--tools)/);
+});
+
+test.skipIf(onWindows)("the session that Antigravity keeps is deleted", async () => {
+  const agy = (then: string) => `if (args[0] !== "conversations") {
+  console.log('{"event":"init","conversation_id":"c1"}');
+  const say = (result) => console.log(JSON.stringify({ event: "result", conversation_id: "c1", result }));
+  ${then}
+}`;
+  const forgotten = () => calls().filter(({ args }) => args.join(" ") === FORGET).length;
+  const FORGET = "conversations clean --yes c1";
+  const antigravity = { agent: "antigravity" };
+  put("agy", agy(`say({ status: "SUCCESS", response: "Done", structured_output: { a: 1 } })`));
+  expect(await run({ task: "x" }, antigravity)).toBe("Done");
+  expect(calls()[0]!.args).toContain("--dangerously-skip-permissions");
+  expect(calls()[0]!.input).toMatch(/x$/);
+  expect(await run({ task: "x", schema: "{}" }, antigravity)).toBe('{"a":1}');
+  expect(forgotten()).toBe(2);
+
+  put("agy", agy(`say({ status: "ERROR", error: "No quota" }); process.exit(1)`));
+  await expect(run({ task: "x" }, antigravity)).rejects.toThrow("Antigravity: No quota");
+  // It has to end by itself, or the session counts as one that is still going.
+  put(
+    "agy",
+    agy(`process.on("SIGTERM", () => { say({ status: "ERROR", error: "interrupted" }); process.exit(1); });
+  setInterval(() => {}, 1000)`),
+  );
+  await expect(run({ task: "x", minutes: 0.02 }, antigravity)).rejects.toThrow("was not done");
+  expect(forgotten()).toBe(4);
+
+  put("agy", `console.error("Error: authentication required. Run 'agy login'"); process.exit(1)`);
+  await expect(run({ task: "x" }, antigravity)).rejects.toMatchObject({ name: "Unavailable" });
 });
 
 test.skipIf(onWindows)("an answer has the form of the schema, or it is an error", async () => {
@@ -140,7 +171,7 @@ test.skipIf(onWindows)("an agent that takes too long ends with all that it start
   put(
     "claude",
     `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(
-      `setInterval(() => require("fs").appendFileSync(${JSON.stringify(file)}, "x"), 20)`,
+      `process.on("SIGTERM", () => {}); setInterval(() => require("fs").appendFileSync(${JSON.stringify(file)}, "x"), 20)`,
     )}], { stdio: "inherit" }); setInterval(() => {}, 1000);`,
   );
   await expect(run({ task: "x", minutes: 0.02 })).rejects.toThrow(

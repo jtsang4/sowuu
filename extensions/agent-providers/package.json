@@ -1,5 +1,5 @@
 {
-  "name": "agents",
+  "name": "agent-providers",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
@@ -11,8 +11,8 @@
     "@sowuu/sdk": "workspace:*"
   },
   "sowuu": {
-    "title": "Agent for extensions",
-    "description": "Lets other extensions give work to Claude Code, Codex, or Pi, with the login that you have on this device.",
+    "title": "Agent providers",
+    "description": "Lets other extensions give work to Claude Code, Codex, Antigravity, or Pi, with your login on this device. The agent can read and change everything that you can.",
     "api": 1,
     "skill": "skill",
     "translations": {
@@ -27,6 +27,7 @@
         "options": [
           "claude-code",
           "codex",
+          "antigravity",
           "pi"
         ],
         "perDevice": true
