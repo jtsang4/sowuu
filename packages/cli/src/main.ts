@@ -40,6 +40,7 @@ import {
   restartDaemon,
   uninstallService,
 } from "./service.ts";
+import { describeUpdate, update } from "./update.ts";
 
 const DEV_HELP = `
 In front of any other command, \`dev\` runs it in a space of its own, in which only the extension in
@@ -1236,6 +1237,15 @@ service.command("uninstall").action(() => {
   const message = uninstallService(home);
   print({ message }, () => message);
 });
+
+program
+  .command("update [version]")
+  .alias("upgrade")
+  .description("Install the newest version of Sowuu, or the one given, and restart it")
+  .action(async (version: string | undefined) => {
+    const result = await update(home, version);
+    print(result, () => describeUpdate(result));
+  });
 
 if (trial) addTrialCommands(trial);
 else {

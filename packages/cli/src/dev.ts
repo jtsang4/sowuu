@@ -40,7 +40,7 @@ const NOT_SOURCE = new Set(["node_modules", ".git", COPY]);
 
 /** The trial space is one device without a server, and nothing may lead from it to the real context. */
 export const OUTSIDE = new Set(
-  "init server service connect join invite devices recovery-code sync disconnect".split(" "),
+  "init server service update connect join invite devices recovery-code sync disconnect".split(" "),
 );
 
 /** The trial space of the extension that contains a directory. */

@@ -465,6 +465,13 @@ systemd, launchd, or the Windows Task Scheduler. The settings of the app have a 
 With such a service, `sowuu daemon restart` writes it again and restarts through it, so the process
 stays under the system's control and runs the program at its present path.
 
+`sowuu update` installs the newest version, or the one given, with the package manager that installed
+the running copy: npm, pnpm or bun. A copy from the app, from bunx, npx or `pnpm dlx`, or from a
+project is not changed, and the command says how to update it instead. A version that needs a newer
+Node.js is refused before anything changes. A copy newer than the latest release, such as a
+pre-release, stays until a version is named. The background process stops during the installation
+and starts again as it ran before, through the service or as a process. Sowuu never updates itself.
+
 ## 8. Extensions
 
 ### Installation

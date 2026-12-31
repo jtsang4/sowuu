@@ -44,8 +44,8 @@ To try it without installing, put `bunx`, `npx` or `pnpm dlx` in front of each c
 `bunx sowuu init`. `bunx --bun sowuu` needs no Node.js. Install it before you use
 `sowuu service install`, because these caches are emptied later.
 
-After an update, run `sowuu service install` again if you use it, or `sowuu daemon stop`. The next
-command then starts the new version.
+`sowuu update` updates Sowuu with the package manager that installed it, and restarts the background
+process.
 
 The app contains the `sowuu` command and needs no Node.js. Every terminal that you open afterwards has it:
 

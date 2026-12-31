@@ -97,7 +97,7 @@ Let the user decide which device collects, because another one can be logged in 
 
 | What you see                      | What to do                                                                                    |
 | --------------------------------- | --------------------------------------------------------------------------------------------- |
-| `Update Sowuu on this device`     | Update here and restart Sowuu. A refused change is tried again automatically                  |
+| `Update Sowuu on this device`     | `sowuu update`, or update the app. A refused change is tried again automatically              |
 | `Update the Sowuu server`         | Update the server. The devices resume syncing by themselves                                   |
 | `Updated. Apply it with …`        | `sowuu daemon restart`                                                                        |
 | `PAUSED: … is not available`      | The directory or its disk is missing. Bring it back. Do not run `init` again                  |
