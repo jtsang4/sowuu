@@ -62,8 +62,7 @@ async function run(input: Partial<Input>, settings: Record<string, string> = {})
 }
 
 const CLAUDE = `console.log(JSON.stringify({ is_error: false, result: "Done", structured_output: after("--json-schema") && args.includes("--json-schema") ? { path: "a" } : undefined }));`;
-const CODEX = `if (args.includes("mcp")) console.log('[{"name":"docs","enabled":true},{"name":"a.b","enabled":true},{"name":"off","enabled":false}]');
-else fs.writeFileSync(after("--output-last-message"), args.includes("--output-schema") ? fs.readFileSync(after("--output-schema"), "utf8") : "Done\\n");`;
+const CODEX = `fs.writeFileSync(after("--output-last-message"), args.includes("--output-schema") ? fs.readFileSync(after("--output-schema"), "utf8") : "Done\\n");`;
 
 test.skipIf(onWindows)(
   "the first installed agent works in the context, and nothing is refused",
@@ -88,12 +87,7 @@ test.skipIf(onWindows)("the user chooses the agent, its model, and its program",
   const args = calls().at(-1)!.args.join(" ");
   expect(args).toContain("exec --dangerously-bypass-approvals-and-sandbox --ephemeral");
   expect(args).toContain("--model m1");
-  // Servers are meant for the user's own sessions.
-  expect(args).toContain('mcp_servers.docs.enabled=false -c mcp_servers."a.b".enabled=false');
-  expect(args).not.toContain("mcp_servers.off");
-  // Plugins bring servers that cannot be turned off, so they are off before anybody asks.
-  expect(calls()[0]!.args.join(" ")).toMatch(/features\.plugins=false .*mcp list --json$/);
-  expect(calls().map(({ name }) => name)).toEqual(["my-codex", "my-codex"]);
+  expect(calls().map(({ name }) => name)).toEqual(["my-codex"]);
 
   put("pi", `console.log("From Pi")`);
   expect(await run({ task: "x" }, { agent: "pi" })).toBe("From Pi");
@@ -157,10 +151,7 @@ test.skipIf(onWindows)("a failure says what the user can do", async () => {
     "Claude Code is not logged in on this device. Run `claude`",
   );
   await expect(failure).rejects.toMatchObject({ name: "Unavailable" });
-  put(
-    "codex",
-    `if (args.includes("mcp")) console.log("[]"); else { console.error("warning: x\\nERROR: The model is not supported"); process.exit(1) }`,
-  );
+  put("codex", `console.error("warning: x\\nERROR: The model is not supported"); process.exit(1)`);
   await expect(run({ task: "x" }, { agent: "codex" })).rejects.toThrow(
     "Codex: The model is not supported",
   );

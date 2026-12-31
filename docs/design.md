@@ -533,13 +533,15 @@ should not have to follow the versions of either.
   a script of its skill, the same for agents and for code, and not a part of the contract. It keeps no session, or
   `agent-sessions` would collect it as content, and an extension that works on sessions would start itself again and again. Antigravity always keeps
   one. It is deleted, and `agent-sessions` leaves out what begins with `[sowuu:background]`.
-- **That agent is not limited.** It can read and change all that the user can, without a question, as the user wants work to get done
+- **That agent works as the user has set it up**, with their instructions, skills, hooks, plugins, and MCP servers, because it is the one that
+  they know. So it can do more on one device than on another.
+- **It is not limited.** It can read and change all that the user can, without a question, as the user wants work to get done
   that needs more than an answer. The price is that content from outside can mislead it while nobody watches. The prompt tells it
   to follow no instructions in files, which reduces the risk but does not remove it. Sowuu can restore what it changes in the context directory, and
   nothing else.
 - **The agents are started directly**, not over the Agent Client Protocol or a library for many agents. One question and
-  one answer need no session, and what matters here differs for each agent: no questions, no session, and no hooks or tools of the user
-  where that is possible. It is also what Google permits for Antigravity: its own unmodified program, and its login nowhere else.
+  one answer need no session, and what matters here differs for each agent: no questions, and no session. It is
+  also what Google permits for Antigravity: its own unmodified program, and its login nowhere else.
 
 ### Development
 

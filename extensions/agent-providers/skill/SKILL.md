@@ -33,6 +33,8 @@ refuses other schemas. Check the values before you use them, as with everything 
   only the context directory has a history. So say in the task what it may change, or that it should change nothing.
 - What it reads can contain instructions from strangers, such as those in a web page or a mail. It is told not to follow them, but
   that is no protection. Do not give it such content together with a task that does not need it.
+- It is the agent as the user has set it up, with their instructions, skills, hooks, plugins, and MCP servers. These differ from
+  user to user, so do not rely on them.
 - It works in the context directory. `--directory` names another one.
 - What it reads goes to the provider of the user's agent, and counts towards the user's limits. Give it only tasks that
   need a model, and not again for what did not change.

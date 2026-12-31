@@ -13,15 +13,15 @@ export interface Task {
 
 /**
  * One agent and how it works without anybody at the screen. Each one can read and change all that the user can,
- * keeps no session, since those would come back as content, and uses the login and the provider that the user has
- * set up.
+ * and keeps no session, since those would come back as content. Everything else is as when the user starts it: the
+ * login, the provider, instructions, skills, hooks, plugins, and MCP servers.
  */
 export interface Agent {
   title: string;
   command: string;
   /** What the user does when it is not logged in. */
   login: string;
-  start(task: Task, ask: (args: string[]) => Promise<Ended>): Promise<Start>;
+  start(task: Task): Start;
   /** The answer, or an error with what the agent says about it. */
   answer(ended: Ended, task: Task): Promise<string>;
   /** Arguments that delete the session of a run, for one that always keeps it. */
@@ -32,10 +32,8 @@ const claude: Agent = {
   title: "Claude Code",
   command: "claude",
   login: "Run `claude` and enter `/login`",
-  async start({ prompt, model, schema }) {
+  start({ prompt, model, schema }) {
     const args = ["-p", "--output-format", "json", "--no-session-persistence"];
-    // Without the hooks, plugins and instructions that are meant for the user's own sessions.
-    args.push("--safe-mode", "--strict-mcp-config");
     args.push("--dangerously-skip-permissions");
     if (model) args.push("--model", model);
     if (schema) args.push("--json-schema", schema);
@@ -58,21 +56,10 @@ const codex: Agent = {
   title: "Codex",
   command: "codex",
   login: "Run `codex login`",
-  async start({ prompt, model, schema, scratch }, ask) {
+  start({ prompt, model, schema, scratch }) {
     const args = ["exec", "--dangerously-bypass-approvals-and-sandbox", "--ephemeral"];
-    args.push(
-      "--skip-git-repo-check",
-      "--color",
-      "never",
-      "--output-last-message",
-      join(scratch, "answer"),
-    );
-    // Like the hooks and plugins of Claude Code, these are meant for the user's own sessions.
-    const off = (keys: string[]) => keys.flatMap((key) => ["-c", `${key}=false`]);
-    const features = off(["features.apps", "features.plugins", "features.hooks"]);
-    // Those of plugins are gone by then. Codex refuses to turn off a server that its configuration does not have.
-    const servers = serversOf(await ask([...features, "mcp", "list", "--json"]));
-    args.push(...features, ...off(servers.map((name) => `mcp_servers.${name}.enabled`)));
+    args.push("--skip-git-repo-check", "--color", "never");
+    args.push("--output-last-message", join(scratch, "answer"));
     if (model) args.push("--model", model);
     if (schema) args.push("--output-schema", join(scratch, "schema.json"));
     return { args: [...args, "-"], input: prompt };
@@ -86,14 +73,6 @@ const codex: Agent = {
   },
 };
 
-/** The MCP servers of the user that are on, as they are written in a key. */
-function serversOf({ code, out, log }: Ended): string[] {
-  if (code !== 0) throw new Error(lastLines(log));
-  return (JSON.parse(out) as { name: string; enabled: boolean }[])
-    .filter(({ enabled }) => enabled)
-    .map(({ name }) => (/^[\w-]+$/.test(name) ? name : JSON.stringify(name)));
-}
-
 /**
  * Google permits this: the unmodified program without a screen, called by another one. It does not permit to use
  * its login anywhere else, or to make it a mere way to the model. See section 6 of https://antigravity.google/terms
@@ -102,9 +81,9 @@ const antigravity: Agent = {
   title: "Antigravity",
   command: "agy",
   login: "Run `agy login`",
-  async start({ prompt, model, schema, scratch }) {
+  start({ prompt, model, schema, scratch }) {
     // The first event has the ID of the session, also when the run does not get to its end.
-    const args = ["--output-format", "stream-json", "--disable-slash-commands"];
+    const args = ["--output-format", "stream-json"];
     args.push("--dangerously-skip-permissions");
     if (model) args.push("--model", model);
     if (schema) args.push("--json-schema", join(scratch, "schema.json"));
@@ -145,9 +124,9 @@ const pi: Agent = {
   title: "Pi",
   command: "pi",
   login: "Run `pi` and enter `/login`",
-  async start({ prompt, model, schema }) {
-    // Its extensions stay, because they can bring the provider. It never asks for permission.
-    const args = ["-p", "--no-session", "--no-context-files", "--no-skills"];
+  start({ prompt, model, schema }) {
+    // It never asks for permission.
+    const args = ["-p", "--no-session"];
     if (model) args.push("--model", model);
     const form = `\n\nAnswer only with JSON that fits this schema, without a code block:\n${schema}`;
     return { args, input: schema ? prompt + form : prompt };

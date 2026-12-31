@@ -50,13 +50,13 @@ export default defineScript({
     try {
       if (schema) await writeFile(join(scratch, "schema.json"), schema);
       const job = { prompt: GUIDE + wanted, model, schema, scratch };
-      const ask = (args: string[], until = signal) =>
-        run(program, { args, input: "" }, { cwd, signal: until });
-      const start = await agent.start(job, ask);
-      const ended = await run(program, start, { cwd, signal });
+      const ended = await run(program, agent.start(job), { cwd, signal });
       const forget = agent.forget?.(ended);
       // The answer counts, even if this fails.
-      if (forget) await ask(forget, AbortSignal.timeout(20_000)).catch(() => {});
+      if (forget) {
+        const soon = AbortSignal.timeout(20_000);
+        await run(program, { args: forget, input: "" }, { cwd, signal: soon }).catch(() => {});
+      }
       signal.throwIfAborted();
       const answer = (await agent.answer(ended, job)).trim();
       if (!answer) throw new Error("It gave no answer");
