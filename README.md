@@ -14,6 +14,17 @@
 
 Early development. [docs/design.md](docs/design.md) describes the design and current state.
 
+## See what it would do for you
+
+Before you install anything, give this to Claude Code, Codex, or another agent on your computer:
+
+```text
+Read docs/discover.md in https://github.com/jtsang4/sowuu, then look through my past agent sessions on this computer and show me what Sowuu could do for me. Only read, install nothing.
+```
+
+You get a short report with examples from your own work, and an idea for the first extension. The agent reads the sessions
+of your other agents too, so parts of them go to the provider of its model.
+
 ## Install
 
 **The app** for macOS, Windows and Linux is on the
