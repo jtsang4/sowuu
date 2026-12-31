@@ -14,7 +14,7 @@
 
 Early development. [docs/design.md](docs/design.md) describes the design and current state.
 
-## See what it would do for you
+## See what it could do for you
 
 Before you install anything, give this to Claude Code, Codex, or another agent on your computer:
 
