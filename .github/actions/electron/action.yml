@@ -1,0 +1,13 @@
+name: Download Electron
+description: Gets the Electron that the tests of the app run with
+runs:
+  using: composite
+  steps:
+    # Without this, each test file downloads it by itself, and fails when the connection breaks.
+    - shell: bash
+      run: |
+        for attempt in 1 2 3; do
+          pnpm --filter @sowuu/desktop exec install-electron && exit
+          sleep 10
+        done
+        exit 1

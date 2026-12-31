@@ -47,6 +47,7 @@ jobs:
             Write-Host "Skipped Defender exclusion: $($_.Exception.Message)"
           }
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/electron
       - run: pnpm build
       - if: runner.os != 'Linux'
         run: pnpm vp test run
