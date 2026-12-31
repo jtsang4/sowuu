@@ -64,7 +64,7 @@ export function forRoot(topic: Topic, root = defaultRoot()): Topic {
 /** The first and the last line let an agent notice when its tool has cut off the rest. */
 export function describeSkill({ name, file, text }: Topic): string {
   return [
-    `[sowuu:skills] ${name}, for Sowuu ${VERSION} on ${process.platform}. Also in ${file}`,
+    `[sowuu:skills] ${name}, for Sowuu ${VERSION} on ${process.platform}. Also in ${shown(file)}`,
     text.trimEnd(),
     `[sowuu:skills] end of ${name}`,
   ].join("\n\n");

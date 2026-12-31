@@ -77,7 +77,7 @@ export async function runScript(
   }
   const { id, device, skillDir, definition } = await loadScript(client, path);
   const { description, input: fields = {} } = definition;
-  const command = `sowuu run ${file}`;
+  const command = `sowuu run ${shown(file)}`;
   const input = readOptions({ command, description, fields }, args, root);
   if (!input) return null;
   const services = servicesFor(client, id, actor);

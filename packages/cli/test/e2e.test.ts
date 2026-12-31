@@ -318,7 +318,7 @@ test("a task goes from the list to the end with the commands of its skill", asyn
   const script = join(laptop.root, "skills/todo/scripts/claim.ts");
   expect(await laptop.json("run", `"${script}"`, "--task", byHand)).toEqual({
     uri: "sowuu://personal/todo/by-hand",
-    dir: join(laptop.root, "personal/todo/by-hand"),
+    dir: byHand,
     message: "Claimed by tester@laptop",
     tentative: false,
   });

@@ -66,6 +66,8 @@ test("what is printed can go into the next command, and only the path at the sta
   expect([uriAt(root, place), valueAt(root, place)]).toEqual([task, task]);
   expect(prefixAt(root, `"${root}/personal/todo"`)).toBe("personal/todo");
   expect(shown(join(dir, "plain"))).not.toContain('"');
+  // Whoever typed it with quotes gets it back with one pair of them.
+  expect(shown('"a b"')).toBe('"a b"');
   const lines = [`${place}  A task`, `    ${place}`, "Nothing", `${task}  Older`, "/etc/hosts  x"];
   expect(urisIn(root, lines.join("\n"))).toEqual([task, task]);
 });

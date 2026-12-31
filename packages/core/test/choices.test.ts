@@ -554,7 +554,10 @@ test("values of single devices survive an older Sowuu, and offline changes on bo
       }
     });
   await agree({ laptop: "usual", server: "b" });
-  expect(paths(laptop, "sent")).toEqual(new Set(["laptop/usual1", "server/b1"]));
+  // They can agree on the settings while the server still collects.
+  await eventually(() =>
+    expect(paths(laptop, "sent")).toEqual(new Set(["laptop/usual1", "server/b1"])),
+  );
 
   // The server is away. Here somebody changes what counts for all, and there its own value.
   const invite = await laptop.invite();

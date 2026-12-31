@@ -83,7 +83,10 @@ export interface Resource {
   gone?: boolean;
   meta: Values;
   body: string;
-  /** Its directory on this device, as an absolute path. People and agents name it by that. */
+  /**
+   * Its directory on this device, as an absolute path. People and agents name it by that, so print it as it is.
+   * It has `/` on Windows too, because some shells there drop each `\`.
+   */
   dir: string;
   files: { path: string; size: number }[];
 }

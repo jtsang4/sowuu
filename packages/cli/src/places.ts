@@ -65,7 +65,7 @@ export const valueAt = (root: string, text: string): string =>
 
 /** A path as every shell takes it, on Windows too. */
 export function shown(path: string): string {
-  const plain = path.replaceAll(sep, "/");
+  const plain = unquoted(path).replaceAll(sep, "/");
   return /^[\w@%+=:,./~-]+$/.test(plain) ? plain : `"${plain}"`;
 }
 

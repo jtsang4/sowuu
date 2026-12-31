@@ -303,7 +303,7 @@ test("a script creates and changes content of its extension, and nothing else", 
     core.answerScript({ id: NAME, method, params }) as Promise<T>;
   const content = { title: "A", meta: { status: "open" }, body: "Text", files: { "a.txt": "a" } };
   const made = await ask<Outcome>("create", { type: "bookmark", content, actor: "codex" });
-  expect(made).toMatchObject({ dir: core.store.dirOf(pathOfUri(made.uri)), tentative: false });
+  expect(made).toMatchObject({ dir: core.store.placeOf(pathOfUri(made.uri)), tentative: false });
   expect(core.history({ uri: made.uri })).toMatchObject([{ actor: "codex" }]);
 
   // Of two that saw the same version, the second one has to look again.

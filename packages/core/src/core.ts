@@ -18,6 +18,7 @@ import {
   isWithin,
   pathOf,
   uriOf,
+  SKILLS,
 } from "./names.ts";
 import { Actions } from "./extensions/actions.ts";
 import { filesOfSkill, pathBelow, SkillFiles } from "./extensions/skills.ts";
@@ -522,7 +523,7 @@ export class Core {
           id: c.id,
           device: c.device,
           time: this.store.revision(c.id)?.time ?? null,
-          dir: join(resource.dir, "conflicts", copyName(c)),
+          dir: `${resource.dir}/conflicts/${copyName(c)}`,
           files: c.files.map((f) => f.path),
           unshown: unshown.map((f) => f.path),
           needsDownload: onDisk && unshown.some((f) => this.store.blobs.missing(f).length > 0),
@@ -613,7 +614,7 @@ export class Core {
       },
       { actor: actor ?? null },
     );
-    return { uri: uriOf(path), dir: this.store.dirOf(path), revision: revision.id };
+    return { uri: uriOf(path), dir: this.store.placeOf(path), revision: revision.id };
   }
 
   /** Returns the version from before, for `restore`. */
@@ -889,7 +890,7 @@ export class Core {
       return { id, bundle, device: extension.device, skillDir: inCopy ? copy : skill.dir };
     }
     throw new Error(
-      `${file} does not belong to the skill of an extension. Scripts are in ${this.#skills.dirOf("<extension>")}`,
+      `${file} does not belong to the skill of an extension. Scripts are in ${this.store.placeOf(`${SKILLS}/<extension>`)}`,
     );
   }
 

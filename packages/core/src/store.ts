@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { FileContent, Resource, ResourceSummary, Values } from "@sowuu/sdk";
 import { Blobs } from "./blobs.ts";
@@ -500,10 +500,15 @@ export class Store {
     return join(this.root, ...path.split("/"));
   }
 
+  /** The same to show or print. On Windows it has `/` too, because some shells there drop each `\`. */
+  placeOf(path: string): string {
+    return this.dirOf(path).replaceAll(sep, "/");
+  }
+
   #summary(row: ResourceRow): ResourceSummary {
     return {
       uri: uriOf(row.path),
-      dir: this.dirOf(row.path),
+      dir: this.placeOf(row.path),
       type: row.type,
       title: row.title,
       revision: row.head,

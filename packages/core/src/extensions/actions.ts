@@ -122,7 +122,7 @@ export class Actions implements Place {
     const path = `${space}/${type}/${randomId(6)}`;
     const text = format({ title: content.title, ...content.meta }, content.body);
     this.#store.put(path, { ...content.files, [INDEX]: text }, { kind: "authored", actor });
-    return { uri: uriOf(path), dir: this.#store.dirOf(path), message: null, tentative: false };
+    return { uri: uriOf(path), dir: this.#store.placeOf(path), message: null, tentative: false };
   }
 
   #refuseOnMirror(): void {
