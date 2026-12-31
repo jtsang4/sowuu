@@ -87,9 +87,8 @@ export class CoreConnection {
       const { version } = await this.#status();
       // The command that started the trial space of an extension also decides about its version.
       if (INSTALLED && version !== app.getVersion()) {
-        // The program may have another path now. That of an AppImage contains the version.
-        const command = (await this.startsWithSystem()) ? "service install" : "daemon restart";
-        await this.#cli(command.split(" "));
+        // With a service this writes it again: the path of an AppImage contains the version.
+        await this.#cli(["daemon", "restart"]);
       }
       this.#set({ phase: "ready" });
       void this.#follow();

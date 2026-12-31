@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, win32 } from "node:path";
-import { isRunning, isTemporary, logFile, selfCommand } from "./launch.ts";
+import { isRunning, isTemporary, logFile, selfCommand, startDaemon, stopDaemon } from "./launch.ts";
 
 /** Registers the background process with the system, for this user, so that it survives a restart. */
 interface Service {
@@ -168,8 +168,24 @@ export async function installService(home: string): Promise<string> {
   throw new Error(`Installed ${service.file} but the daemon did not answer within 15 seconds`);
 }
 
+/** Makes the background process run the installed program, through the system when it starts Sowuu. */
+export async function restartDaemon(home: string): Promise<boolean> {
+  if (!hasService(home)) {
+    await stopDaemon(home);
+    await startDaemon(home);
+    return false;
+  }
+  checkServiceProgram();
+  await stopDaemon(home);
+  // Written again, because Node.js or the AppImage, whose path has the version, may have moved.
+  await installService(home);
+  return true;
+}
+
 /** Whether Sowuu starts with the system, for this home and not for another one of the same user. */
 export function hasService(home: string): boolean {
+  // Elsewhere the user's own service manager starts it, and Sowuu does not know about that.
+  if (!["linux", "darwin", "win32"].includes(process.platform)) return false;
   const { file, content } = describeService(home);
   if (!fs.existsSync(file)) return false;
   // The file of Windows is inside the home.

@@ -462,6 +462,8 @@ be trusted with content.
 
 `sowuu service install` starts the background process when the user logs in, through
 systemd, launchd, or the Windows Task Scheduler. The settings of the app have a switch for the same.
+With such a service, `sowuu daemon restart` writes it again and restarts through it, so the process
+stays under the system's control and runs the program at its present path.
 
 ## 8. Extensions
 

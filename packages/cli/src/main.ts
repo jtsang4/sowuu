@@ -33,7 +33,13 @@ import { describeOutcome, drain, readOptions, runScript } from "./script.ts";
 import { serverCommand } from "./server.ts";
 import { describeSkill, forRoot, readTopics, topicOf } from "./skills.ts";
 import type { Topic } from "./skills.ts";
-import { checkServiceProgram, hasService, installService, uninstallService } from "./service.ts";
+import {
+  checkServiceProgram,
+  hasService,
+  installService,
+  restartDaemon,
+  uninstallService,
+} from "./service.ts";
 
 const DEV_HELP = `
 In front of any other command, \`dev\` runs it in a space of its own, in which only the extension in
@@ -1200,9 +1206,12 @@ daemon.command("stop").action(async () => {
   print({ running: false }, () => (wasRunning ? "Stopped" : "It was not running"));
 });
 daemon.command("restart").action(async () => {
-  await stopDaemon(home);
-  await startDaemon(home);
-  print({ running: true }, () => "The background process has restarted");
+  const service = await restartDaemon(home);
+  print({ running: true, service }, () =>
+    service
+      ? "The background process has restarted and starts with the system"
+      : "The background process has restarted",
+  );
 });
 daemon
   .command("logs")
