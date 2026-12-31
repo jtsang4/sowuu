@@ -51,6 +51,8 @@ Do not commit host names, credentials or paths from a developer's machine.
 
 - `.agents/rules/designing.md`: before you propose or change a command, an interface, a concept, or the structure of
   the system, and again when the user objects to a proposal.
+- `.agents/rules/scope.md`: before you start a change, before you set something differently from its default,
+  and before you send an answer that leaves the user steps to do by hand or limits to remember.
 
 When looking back brings a new lesson, improve the file it belongs to. Add a file only for a new topic, and list it
 here with when to read it. Write lessons so that they help with other problems too, and delete what no longer does.
