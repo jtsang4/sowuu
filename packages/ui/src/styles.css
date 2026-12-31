@@ -209,6 +209,9 @@
 
 /* Native dialogs and menus. They leave the page by themselves, without a script. */
 @utility overlay {
+  /* One that opens from a title bar inherits its drag area, and macOS takes every click on a drag
+     area as a move of the window, whatever lies above it. The window then ignores the mouse. */
+  -webkit-app-region: no-drag;
   opacity: 0;
   scale: 0.975;
   transition:

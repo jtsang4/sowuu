@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import { join } from "node:path";
-import type { ElectronApplication, Page } from "playwright";
+import type { ElectronApplication, Locator, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { Demo } from "./demo.ts";
 import { writeWeather } from "./weather.ts";
@@ -261,6 +261,24 @@ test("a form offers what a task can belong to by its title", async () => {
   expect(await saved()).toBe("sowuu://personal/project/two");
   await edit("Site (two)", "");
   expect(await saved()).toBeUndefined();
+});
+
+test("menus and dialogs never move the window", async () => {
+  // Clicks of Playwright skip macOS, which would take a click on a drag area as a move of the window.
+  const region = (locator: Locator) =>
+    locator.evaluate((node) => getComputedStyle(node).getPropertyValue("-webkit-app-region"));
+  await button("More").click();
+  expect(await region(page.getByRole("menu"))).toBe("no-drag");
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  expect(await region(page.getByRole("dialog"))).toBe("no-drag");
+  await page.keyboard.press("Escape");
+  await button("New Task").click();
+  expect(await region(page.getByRole("dialog"))).toBe("no-drag");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+k");
+  expect(await region(page.getByRole("dialog"))).toBe("no-drag");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
 });
 
 test("speaks another language everywhere at once, and stays where the user is", async () => {
