@@ -17,6 +17,11 @@ const eventually = (check: () => void | Promise<void>) =>
   vi.waitFor(check, { timeout: process.env.CI ? 20_000 : 8000, interval: 100 });
 const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const entry = (name: string) => page.getByRole("option", { name });
+/** What a field of the open resource shows, such as its project. */
+const property = async (name: string) => {
+  const field = page.getByRole("main").locator("dl > div").filter({ hasText: name });
+  return (await field.locator("dd").textContent())?.trim();
+};
 const sidebar = (name: string) =>
   page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${name}`) });
 
@@ -208,7 +213,7 @@ test("a form offers what a task can belong to by its title", async () => {
   const form = page.getByRole("dialog");
   const project = form.getByLabel("Project");
   const offered = () => project.locator("option").allTextContents();
-  await eventually(async () => expect(await offered()).toEqual(["Nothing to choose yet"]));
+  await eventually(async () => expect(await offered()).toEqual(["", "New Project…"]));
   const write = (id: string, title: string, status = "active") =>
     demo.write(
       "MacBook",
@@ -221,7 +226,14 @@ test("a form offers what a task can belong to by its title", async () => {
   write("attic", "Attic", "archived");
   // Somebody creates them while the form is open.
   await eventually(async () =>
-    expect(await offered()).toEqual(["", "Shop", "Site (one)", "Site (two)", "Attic"]),
+    expect(await offered()).toEqual([
+      "",
+      "Shop",
+      "Site (one)",
+      "Site (two)",
+      "Attic",
+      "New Project…",
+    ]),
   );
   expect(await project.locator('optgroup[label="Archived"] option').allTextContents()).toEqual([
     "Attic",
@@ -255,12 +267,78 @@ test("a form offers what a task can belong to by its title", async () => {
   expect(await saved()).toBe(SHOP);
   // Whatever became of it, only the user takes it away from the task.
   await demo.cli("MacBook", "rm", SHOP);
-  await edit(SHOP);
+  // The task names it as it was, not by its address.
+  await eventually(async () => expect(await property("Project")).toBe("Shop· Deleted"));
+  expect(await page.getByRole("main").getByRole("link", { name: SHOP }).count()).toBe(0);
+  await edit("Deleted or not here yet");
   expect(await saved()).toBe(SHOP);
-  await edit(SHOP, "Site (two)");
+  await edit("Deleted or not here yet", "Site (two)");
   expect(await saved()).toBe("sowuu://personal/project/two");
   await edit("Site (two)", "");
   expect(await saved()).toBeUndefined();
+});
+
+test("a task gets a new project from its form, which can be edited and deleted", async () => {
+  type Listed = { uri: string; title: string; meta: { project?: string } };
+  const list = async (type: string) =>
+    JSON.parse(await demo.cli("MacBook", "--json", "ls", type)) as Listed[];
+  await sidebar("Tasks").click();
+  await button("New Task").click();
+  const form = page.getByRole("dialog", { name: "New Task" });
+  const project = form.getByLabel("Project");
+  const chosen = () =>
+    project.evaluate((select: HTMLSelectElement) => select.selectedOptions[0]!.text);
+  await form.getByLabel("Title").fill("Plan the trip");
+  const another = page.getByRole("dialog", { name: "New Project" });
+  // Leaving the new one changes nothing.
+  await project.selectOption({ label: "New Project…" });
+  await another.getByLabel("Title").fill("Holiday");
+  await page.keyboard.press("Escape");
+  await another.waitFor({ state: "detached" });
+  expect(await chosen()).toBe("");
+  await project.selectOption({ label: "New Project…" });
+  await another.getByLabel("Title").fill("Holiday");
+  await another.getByRole("button", { name: "Create" }).click();
+  await another.waitFor({ state: "detached" });
+  expect(await chosen()).toBe("Holiday");
+  expect(await form.getByLabel("Title").inputValue()).toBe("Plan the trip");
+  await form.getByRole("button", { name: "Create" }).click();
+  await form.waitFor({ state: "detached" });
+  const holiday = (await list("project")).find(({ title }) => title === "Holiday")!;
+  const task = (await list("todo")).find(({ title }) => title === "Plan the trip")!;
+  expect(task.meta.project).toBe(holiday.uri);
+
+  // The task links to its project, whose page lists the task.
+  await page.getByRole("main").getByRole("link", { name: "Holiday" }).click();
+  await page.getByRole("heading", { name: "Holiday", level: 1 }).waitFor();
+  await page.getByRole("main").getByRole("link", { name: "Plan the trip" }).waitFor();
+  await button("Edit").click();
+  const editing = page.getByRole("dialog", { name: "Edit" });
+  expect(await editing.getByLabel("Title").inputValue()).toBe("Holiday");
+  await editing.getByLabel("Title").fill("Summer holiday");
+  await editing.getByLabel("Description").fill("Two weeks by the sea");
+  await editing.getByRole("button", { name: "Save" }).click();
+  await editing.waitFor({ state: "detached" });
+  await page.getByRole("heading", { name: "Summer holiday", level: 1 }).waitFor();
+  const read = JSON.parse(await demo.cli("MacBook", "--json", "read", holiday.uri)) as {
+    title: string;
+    body: string;
+  };
+  expect(read).toMatchObject({ title: "Summer holiday", body: "Two weeks by the sea\n" });
+
+  await button("More").click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await eventually(async () =>
+    expect((await list("project")).map(({ uri }) => uri)).not.toContain(holiday.uri),
+  );
+  await sidebar("Tasks").click();
+  await entry("Plan the trip").click();
+  await eventually(async () => expect(await property("Project")).toBe("Summer holiday· Deleted"));
+  await button("Undo").click();
+  await page.getByRole("heading", { name: "Summer holiday", level: 1 }).waitFor();
+  await page.getByRole("main").getByRole("link", { name: "Plan the trip" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Summer holiday" }).waitFor();
+  expect(await property("Project")).toBe("Summer holiday");
 });
 
 test("menus and dialogs never move the window", async () => {

@@ -14,7 +14,8 @@ export interface Field {
   options?: readonly string[];
   /**
    * The type of the content when `type` is `resource`, such as `todo`. The value is its address. In the
-   * app, people choose it by its title. On the command line, people and agents give the path of its directory.
+   * app, people choose it by its title, or make a new one if the type has `create`. On the command line,
+   * people and agents give the path of its directory.
    */
   of?: string;
 }

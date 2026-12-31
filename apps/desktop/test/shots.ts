@@ -126,6 +126,9 @@ try {
   await shot("04-reader");
   await page.getByRole("option", { name: zh ? /保留两份/ : /Keep both/ }).click();
   await shot("05-task");
+  await page.getByRole("main").getByRole("link", { name: "Sowuu" }).click();
+  await page.getByRole("heading", { name: "Sowuu", level: 1 }).waitFor();
+  await shot("05-project");
   await sidebar.getByRole("button", { name: zh ? /^任务/ : /^Tasks/ }).click();
   await page.getByRole("button", { name: zh ? "新建任务" : "New Task" }).click();
   await page
@@ -133,6 +136,12 @@ try {
     .getByLabel(zh ? "项目" : "Project")
     .selectOption({ label: "Sowuu" });
   await shot("05-new-task");
+  await page
+    .getByRole("dialog")
+    .getByLabel(zh ? "项目" : "Project")
+    .selectOption({ label: zh ? "新建项目…" : "New Project…" });
+  await shot("05-new-project");
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await sidebar
     .getByRole("button", { name: zh ? "看板" : "Board", exact: true })

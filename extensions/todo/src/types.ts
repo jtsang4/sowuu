@@ -12,6 +12,7 @@ export default defineTypes((ctx) => {
     actions: {
       archive: { title: "Archive", ...change.archiveProject },
       reopen: { title: "Reopen", ...change.reopenProject },
+      edit: { title: "Edit", ...change.editProject },
     },
   });
 

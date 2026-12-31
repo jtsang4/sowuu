@@ -331,6 +331,14 @@ test("a task goes from the list to the end with the commands of its skill", asyn
   }
   await expect(laptop.script("todo/claim")).rejects.toThrow('"task" is required');
   expect(await laptop.script("todo/archive-project", "--project", website)).toContain("archived");
+  await laptop.script("todo/edit-project", "--project", website, "--title", "Web shop");
+  expect(await laptop.json("read", website)).toMatchObject({
+    title: "Web shop",
+    meta: { status: "archived" },
+  });
+  await expect(laptop.script("todo/edit-project", "--project", website)).rejects.toThrow(
+    "Nothing to change",
+  );
 });
 
 test("a script runs right after the setup, although the extensions are still starting", async () => {

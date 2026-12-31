@@ -619,7 +619,8 @@ then offers a list of these, the latest first, beside the list of everything. Th
 **Input.** A field has one of the types `string`, `text`, `number`, `boolean`, `enum`, `list`, and `resource`. A `list`
 holds texts. A `resource` is other content, and `of` names its type: `{ type: "resource", of: "project" }`. Its value is
 an address. Sowuu checks the input, fills in defaults, and refuses unknown names before it calls `run`. The app makes a
-form from the same description, and a script its options. In the form, the user chooses a `resource` by its title.
+form from the same description, and a script its options. In the form, the user chooses a `resource` by its title. If
+its type has `create`, the form also offers to make a new one, with the inputs of `create`, and chooses it.
 
 A type without `create` is useful too: it gives the resources of a source a name for people and actions.
 

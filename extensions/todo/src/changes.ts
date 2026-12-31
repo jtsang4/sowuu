@@ -27,8 +27,10 @@ export const newTask = {
   }),
 } satisfies Creation;
 
+const project = { title, description } as const satisfies Fields;
+
 export const newProject = {
-  input: { title, description },
+  input: project,
   run: ({ input: { title, description } }) => ({
     title: title as string,
     meta: { status: "active" },
@@ -88,6 +90,11 @@ export const note = {
     const text = `---\nauthor: ${JSON.stringify(actor)}\ntime: ${time}\n---\n${input.text as string}\n`;
     return { files: { [name]: text }, message: "Note added" };
   },
+} as const satisfies Action;
+
+export const editProject = {
+  input: { ...project, title: { ...title, required: false } },
+  run: edit.run,
 } as const satisfies Action;
 
 export const archiveProject: Action = {

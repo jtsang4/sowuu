@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Logo, provideContent, t } from "@sowuu/ui";
-  import { app } from "./core.svelte.ts";
+  import { app, live } from "./core.svelte.ts";
   import { content } from "./extensions.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
   import Toasts from "./Toasts.svelte";
@@ -8,7 +8,14 @@
   import Workspace from "./Workspace.svelte";
 
   $effect(() => app.follow());
-  provideContent(content);
+  const types = live("types", () => (app.state.phase === "ready" ? undefined : null));
+  provideContent({
+    ...content,
+    creation(of) {
+      const type = types.data?.find(({ id }) => id === of);
+      return type?.create ? { title: type.title, input: type.create.input } : undefined;
+    },
+  });
 
   /** Links work the same wherever they are: in texts, in extension pages and in the app itself. */
   function followLink(event: MouseEvent) {

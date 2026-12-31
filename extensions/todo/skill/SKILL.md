@@ -59,6 +59,7 @@ They are in `<directory of this skill>/scripts`. `--help` behind the path of one
 | `edit.ts`                                 | corrects the title, the description, the project, the date, the tags |
 | `due.ts`                                  | lists what is late or due soon                                       |
 | `add-project.ts`                          | records a project                                                    |
+| `edit-project.ts`                         | corrects the title or the description of a project                   |
 | `archive-project.ts`, `reopen-project.ts` | puts a project away, or brings it back                               |
 
 Change tasks and projects only with these scripts, not in their files. Only a script can stop two agents from taking the

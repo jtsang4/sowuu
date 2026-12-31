@@ -1,8 +1,12 @@
+import type { Fields } from "@sowuu/sdk";
 import type { UiHost } from "@sowuu/sdk/ui";
 import { getContext, setContext } from "svelte";
 
 /** Where a form finds the content that one of its fields can refer to. */
-export type Content = Pick<UiHost, "list" | "onChange">;
+export interface Content extends Pick<UiHost, "list" | "onChange" | "act"> {
+  /** What a new resource of this type needs, if people can create one from a form. */
+  creation?(type: string): { title: string; input: Fields } | undefined;
+}
 
 /** `fromSvelte` puts the host of an extension here, and the app its own. */
 export const CONTENT = Symbol("content");

@@ -7,6 +7,13 @@
   const { value }: { value: Json } = $props();
   const text = $derived(typeof value === "string" ? value : JSON.stringify(value));
   const linked = live("read", () => (text.startsWith("sowuu://") ? { uri: text } : null));
+  /** What it was called, if somebody deleted it. */
+  const deleted = live("deleted", () =>
+    linked.data === null ? { prefix: text.slice("sowuu://".length), limit: 1 } : null,
+  );
+  const gone = $derived(
+    linked.data === null ? deleted.data?.items.find(({ uri }) => uri === text) : undefined,
+  );
 </script>
 
 {#if Array.isArray(value)}
@@ -14,6 +21,8 @@
     {#if i > 0}<span class="text-faint">·</span>{/if}
     <Self value={item} />
   {/each}
+{:else if gone}
+  {gone.title}<span class="text-faint">· {t("Deleted")}</span>
 {:else if text.startsWith("sowuu://")}
   <a href={text} class="text-accent hover:underline">{linked.data?.title ?? text}</a>
 {:else if /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(text)}

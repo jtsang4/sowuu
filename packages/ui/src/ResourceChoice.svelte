@@ -11,8 +11,10 @@
     value: string;
     required?: boolean;
     onchange: (uri: string) => void;
+    /** The last choice, which asks for a new one. `run` gives its address, or nothing when the user gave up. */
+    create?: { label: string; run: () => Promise<string | undefined> };
   }
-  const { of = "", value, required = false, onchange }: Props = $props();
+  const { of = "", value, required = false, onchange, create }: Props = $props();
 
   const content = useContent();
   /** `null` until the first answer. */
@@ -46,6 +48,22 @@
   });
   /** It can be deleted, or not be on this device yet. It stays until somebody chooses another one. */
   const isUnknown = $derived(value !== "" && !found?.some(({ uri }) => uri === value));
+
+  /** Not an address, so it cannot be the value of anything. */
+  const NEW = "new";
+  async function choose(select: HTMLSelectElement) {
+    if (select.value !== NEW || !create) {
+      onchange(select.value);
+      return;
+    }
+    // The choice stays as it was until the new one exists.
+    select.value = value;
+    const uri = await create.run();
+    if (!uri) return;
+    // The new one is chosen with its title, not with its address.
+    found = await content.list(of);
+    onchange(uri);
+  }
 </script>
 
 {#snippet list(options: { uri: string; label: string }[] = [])}
@@ -54,11 +72,15 @@
   {/each}
 {/snippet}
 
-<select class="field" {required} {value} onchange={(event) => onchange(event.currentTarget.value)}>
-  <option value="">{found?.length === 0 ? t("Nothing to choose yet") : ""}</option>
-  {#if isUnknown}<option {value}>{found ? value : ""}</option>{/if}
+<select class="field" {required} {value} onchange={(event) => void choose(event.currentTarget)}>
+  <option value="">{found?.length === 0 && !create ? t("Nothing to choose yet") : ""}</option>
+  {#if isUnknown}<option {value}>{found ? t("Deleted or not here yet") : ""}</option>{/if}
   {@render list(groups.get(undefined))}
   {#each FINISHED.filter((status) => groups.has(status)) as status (status)}
     <optgroup label={t(STATUS_NAME[status]!)}>{@render list(groups.get(status))}</optgroup>
   {/each}
+  {#if create}
+    {#if found?.length}<hr />{/if}
+    <option value={NEW}>{create.label}</option>
+  {/if}
 </select>

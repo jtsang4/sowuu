@@ -76,6 +76,8 @@ turns a path into the address, since only it knows the present directory. It tak
   no model. Sowuu writes it again as soon as something else changes it.
 - Resources refer to each other by address. Sowuu keeps an index of backlinks. A resource has one
   place, and there are no symbolic links.
+- A reference stays when what it refers to is deleted, so that bringing that back restores it. Until
+  then the app shows the last title and says that it is deleted.
 
 Paths use lowercase letters, digits, and hyphens. File names must work on macOS, Linux, and Windows:
 Unicode NFC, no reserved characters or names, and no two names that differ only by case. A file and a

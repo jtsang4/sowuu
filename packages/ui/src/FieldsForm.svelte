@@ -1,8 +1,13 @@
 <!-- A form for inputs that an extension describes. -->
 <script lang="ts">
   import type { Fields, Json, Setting, Values } from "@sowuu/sdk";
+  import { getContext } from "svelte";
   import type { Snippet } from "svelte";
   import Button from "./Button.svelte";
+  import { CONTENT } from "./content.ts";
+  import type { Content } from "./content.ts";
+  import Dialog from "./Dialog.svelte";
+  import Self from "./FieldsForm.svelte";
   import { t } from "./i18n.svelte.ts";
   import Labeled from "./Labeled.svelte";
   import Problem from "./Problem.svelte";
@@ -46,6 +51,38 @@
       .filter(Boolean)
       .join(" · ");
   const labelOf = (name: string, field: Setting) => t(field.label ?? name);
+
+  const content = getContext<Content | undefined>(CONTENT);
+  type Done = (uri?: string) => void;
+  /** Something new that a field refers to. Its form is not inside this one, which HTML forbids. */
+  let adding = $state<{ of: string; title: string; input: Fields; done: Done } | null>(null);
+  let addingBusy = $state(false);
+  let addingError = $state<string | null>(null);
+
+  function creationOf(of: string | undefined) {
+    const creation = of ? content?.creation?.(of) : undefined;
+    if (!of || !creation) return undefined;
+    const run = () =>
+      new Promise<string | undefined>((done) => {
+        addingError = null;
+        adding = { of, ...creation, done };
+      });
+    return { label: t("New {type}…", { type: t(creation.title) }), run };
+  }
+  async function add(input: Values) {
+    if (!adding || !content) return;
+    addingBusy = true;
+    addingError = null;
+    try {
+      const { uri } = await content.act(adding.of, "create", input);
+      adding.done(uri);
+      adding = null;
+    } catch (error) {
+      addingError = t((error as Error).message);
+    } finally {
+      addingBusy = false;
+    }
+  }
 
   function send(event: SubmitEvent) {
     event.preventDefault();
@@ -96,6 +133,7 @@
             required={field.required}
             value={textOf(values[name])}
             onchange={(uri) => (entered[name] = uri)}
+            create={creationOf(field.of)}
           />
         {:else}
           <!-- svelte-ignore a11y_autofocus -->
@@ -117,3 +155,20 @@
     <Button kind="primary" type="submit" disabled={busy}>{submit}</Button>
   </div>
 </form>
+{#if adding}
+  <Dialog
+    title={t("New {type}", { type: t(adding.title) })}
+    onclose={() => {
+      adding?.done();
+      adding = null;
+    }}
+  >
+    <Self
+      fields={adding.input}
+      submit={t("Create")}
+      busy={addingBusy}
+      error={addingError}
+      onsubmit={(input) => void add(input)}
+    />
+  </Dialog>
+{/if}

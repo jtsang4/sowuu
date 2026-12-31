@@ -37,6 +37,7 @@ export default {
   Settings: "设置",
   "Only on this device": "仅在本机",
   "Nothing to choose yet": "还没有可选的内容",
+  "Deleted or not here yet": "已删除，或尚未同步到这里",
   Synced: "已同步",
   "Syncing…": "正在同步…",
   "Offline, {n} waiting": "离线，{n} 项待发送",
@@ -51,6 +52,7 @@ export default {
   Other: "其他",
   "Show more": "显示更多",
   "New {type}": "新建{type}",
+  "New {type}…": "新建{type}…",
   Create: "创建",
   Text: "正文",
 
