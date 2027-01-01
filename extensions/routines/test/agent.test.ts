@@ -234,6 +234,47 @@ test("only three questions can be open for the wish, including earlier ones", as
   expect(ask).toHaveBeenCalledOnce();
   expect(result.body).not.toContain("sowuu://personal/question/new");
   expect(result.body).toContain("2 more");
+  expect(result.body).toContain(`- ${q.title}`);
+});
+
+test("questions ending within 24 hours can be filed up to five open, and unfiled titles stand in the report", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 2, 3, 18, 0) });
+  onTestFinished(() => void vi.useRealTimers());
+  const open = ["one", "two", "three"].map((name) => ({
+    title: name,
+    uri: `sowuu://personal/question/${name}`,
+    meta: { from: wish.uri, status: "open" },
+    files: [],
+  }));
+  const ctx = {
+    resources: { list: async () => open, read: async () => null },
+  } as unknown as Context;
+  const soon = (title: string, hours: number) => ({
+    ...q,
+    title,
+    until: new Date(Date.now() + hours * 3600_000).toISOString(),
+  });
+  const agent = async () => ({
+    title: "Evening",
+    report: "",
+    questions: [
+      soon("Later next week?", 48),
+      soon("Drive Mum tomorrow at 17:15?", 23),
+      soon("Confirm delivery tonight?", 4),
+      soon("Sixth urgent question?", 2),
+    ],
+    settled: [],
+  });
+  const ask = vi.fn(async () => "sowuu://personal/question/new");
+  const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
+  expect(ask.mock.calls.map(([, , draft]) => draft.title)).toEqual([
+    "Drive Mum tomorrow at 17:15?",
+    "Confirm delivery tonight?",
+  ]);
+  expect(result.body).toContain("5 questions are open. 2 more not put on a card:");
+  expect(result.body).toContain("- Later next week?");
+  expect(result.body).toContain("- Sixth urgent question?");
+  expect(result.body).not.toContain("- Drive Mum tomorrow at 17:15?");
 });
 
 test("news takes back a card that nobody has to answer any more, whoever asked, and never one with an answer", async () => {

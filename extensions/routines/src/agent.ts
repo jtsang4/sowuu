@@ -249,6 +249,7 @@ function today() {
 }
 
 const MISSED_WINDOW = 7 * 24 * 3600_000;
+const URGENT = 24 * 3600_000;
 const endOf = (until: unknown) =>
   typeof until === "string"
     ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(until) ? until + "T23:59:59.999" : until)
@@ -470,15 +471,20 @@ export async function work(
     );
     if (ours.has(q) && isOpen(q)) open--;
   }
-  let left = 0;
+  const skipped: string[] = [];
+  const at = Date.now();
+  const isUrgent = (draft: Question) => {
+    const end = endOf(draft.until);
+    return Number.isFinite(end) && end > at && end - at <= URGENT;
+  };
   for (const q of result.questions) {
     signal.throwIfAborted();
     const freed = [...new Set(q.replaces)].filter((uri) => {
       const old = known.get(uri);
       return old && ours.has(old) && isOpen(old);
     }).length;
-    if (open - freed >= 3) {
-      left++;
+    if (open - freed >= (isUrgent(q) ? 5 : 3)) {
+      skipped.push(q.title.trim());
       continue;
     }
     try {
@@ -497,12 +503,15 @@ export async function work(
       parts.push(inReport(q, zh), `Could not file the question. ${(error as Error).message}`);
     }
   }
-  if (left)
+  if (skipped.length > 0) {
+    const list = skipped.map((title) => `- ${title}`).join("\n");
+    const count = zh ? (["零", "一", "二", "三", "四", "五"][open] ?? String(open)) : `${open}`;
     parts.push(
       zh
-        ? `已有三个问题等你回答，这次还有 ${left} 个没有提出。`
-        : `Three questions are open. ${left} more in this run.`,
+        ? `已有${count}个问题等你回答，以下 ${skipped.length} 个没有建卡片：\n${list}`
+        : `${open === 3 ? "Three" : open} questions are open. ${skipped.length} more not put on a card:\n${list}`,
     );
+  }
   const body = parts.filter((part) => part.trim()).join("\n\n");
   return { title: result.title.trim() || (body && wish.title), body };
 }
