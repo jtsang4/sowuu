@@ -1165,10 +1165,11 @@ export function buildFixture(): PersonFixture {
       title: "About Devon",
       sowuuBody:
         "I am Devon Brooks, Staff Backend Engineer at AlderPay (Toronto).\n" +
-        "My context and past agent sessions are kept in `~/sowuu`. Internal portal: `{{WEB_URL}}`.",
+        "Installed service CLIs on PATH: `docs`, `chat`, `forge`. Internal portal: `{{WEB_URL}}`.\n" +
+        "My context and past agent sessions are kept in `~/sowuu`.",
       plainBody:
         "I am Devon Brooks, Staff Backend Engineer at AlderPay (Toronto).\n" +
-        "Internal portal: `{{WEB_URL}}`.",
+        "Installed service CLIs on PATH: `docs`, `chat`, `forge`. Internal portal: `{{WEB_URL}}`.",
     },
     revisions,
     rawSessions: buildSessions(),

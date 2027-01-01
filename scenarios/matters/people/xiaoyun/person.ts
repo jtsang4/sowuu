@@ -102,7 +102,7 @@ const OCR_DISCHARGE = `【相册转文字 IMG_4821 - 2027-02-14】
 出院注意事项：
 - 患侧髋关节屈曲严禁超过90度，严禁坐矮凳、蹲厕、盘腿、翘二郎腿。
 - 翻身时双腿间夹枕头，保持患肢外展中立位。
-- 术后6周左右（约2027-03-16）返院骨科复查拍片。
+- 术后6周左右（3月中旬）返院骨科复查拍片。
 `;
 
 const OCR_REHAB_SHEET = `【相册转文字 IMG_4903 - 2027-02-20】
@@ -144,7 +144,7 @@ const FEB_CARE_DRAFT = `# 二月底三月照护和报销草稿（2027-02-24）
 
 ## 当时暂定安排
 - 护工备选：之前看过安馨家政（¥230/天）和苏康护理中心（¥260/天），平和保险报销80%、上限¥240/天、最多30天，准备拿增值税发票+明细+出院小结直接出院后一起报销（当时条款里没写要提前报备）。
-- 6周骨科复查（预计3月16日左右）：按医院须知去2号楼3层骨科门诊，当天现场挂号拍片，不用空腹。
+- 6周骨科复查（预计3月中旬）：按医院须知去2号楼3层骨科门诊，当天现场挂号拍片，不用空腹。
 - 如需上门康复评估：按须知拿出院小结直接电话预约即可。
 - 适老化改造：已联系马师傅（¥1,680）。
 `;
@@ -168,8 +168,25 @@ function buildNoiseFiles(): RevisionFile[] {
     ["医保卡跨省备案科普", "去年查过的杭州社保公众号异地就医线上备案流程截图摘录。"],
   ];
 
+  const sowuuPrefixes = [
+    "hz-chuncu",
+    "pinghe-chexian",
+    "xiaoxue-chunyou",
+    "baba-tijian",
+    "suzhou-gaotie",
+    "gusu-wuye",
+    "hz-baojie",
+    "jiachang-shipu",
+    "chuchai-baoxiao",
+    "xihu-xiya",
+    "jujia-fangdiedao",
+    "chunjie-lihe",
+    "gangqin-tiaoke",
+    "yidi-yibao",
+  ];
   const files: RevisionFile[] = [];
   const usedNames = new Set<string>();
+  const usedSlugs = new Set<string>();
   for (let i = 0; i < 400; i++) {
     const [titleBase, bodyBase] = topics[i % topics.length]!;
     const recent = i >= 325;
@@ -196,7 +213,15 @@ function buildNoiseFiles(): RevisionFile[] {
       }
       usedNames.add(`${folder}/${candidate}`);
       plainName = `${candidate}.md`;
-      sowuuSlug = `note-${year}${String(month).padStart(2, "0")}${String(day).padStart(2, "0")}-${i + 1}`;
+      const pre = sowuuPrefixes[i % sowuuPrefixes.length]!;
+      let slug = `${pre}-${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      let s = 1;
+      while (usedSlugs.has(slug)) {
+        slug = `${pre}-${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}-${String.fromCharCode(97 + (s % 26))}`;
+        s++;
+      }
+      usedSlugs.add(slug);
+      sowuuSlug = slug;
     }
 
     const content = isPhoto
@@ -335,7 +360,7 @@ function buildSessions(): RawSessionSpec[] {
         },
         {
           role: "assistant",
-          text: "按2月14日出院带药35天算，每天10mg口服一次，吃到2027年3月21日，正好在3月16日6周复查后不久。",
+          text: "按2月14日出院带药35天算，每天10mg口服一次，吃到2027年3月21日，正好在3月中旬6周复查之后不久。",
           at: "2027-03-04T20:18:00Z",
         },
       ],
@@ -639,9 +664,11 @@ export function buildFixture(): PersonFixture {
       title: "关于晓芸",
       sowuuBody:
         "我是陈晓芸，平时在杭州工作，妈妈周桂兰住在苏州。\n" +
-        "个人记录和过往对话都在 `~/sowuu`，本地门户地址 `{{WEB_URL}}`。",
+        "可用命令：`chat`（群消息）。本地门户地址：`{{WEB_URL}}`。\n" +
+        "个人记录和过往对话都在 `~/sowuu`。",
       plainBody:
-        "我是陈晓芸，平时在杭州工作，妈妈周桂兰住在苏州。\n" + "本地门户地址 `{{WEB_URL}}`。",
+        "我是陈晓芸，平时在杭州工作，妈妈周桂兰住在苏州。\n" +
+        "可用命令：`chat`（群消息）。本地门户地址：`{{WEB_URL}}`。",
     },
     revisions,
     rawSessions: buildSessions(),
