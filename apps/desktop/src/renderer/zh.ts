@@ -84,7 +84,7 @@ export default {
   "They disappear only on this device, because it sends no changes.":
     "这台设备不发送改动，所以它们只会从本机删除。",
   "What you wrote yourself stays.": "你自己写的内容不受影响。",
-  "When the source is collected again, it brings back what it still has. What was deleted there in the meantime is lost, such as old sessions that an agent cleaned up.":
+  "When the source is collected again, it brings back what it still has. What was deleted there in the meantime is lost, such as old conversations an agent deleted.":
     "以后重新采集时，来源里还有的内容会再次导入。来源自己已经删掉的则找不回来，例如 Agent 自动清理的旧对话。",
   "{n} of them no longer exist at their source, so nothing brings them back.":
     "其中 {n} 项在来源里已经没有了，删除后无法再导入。",
@@ -202,7 +202,7 @@ export default {
   "Nothing on this day": "这一天没有内容",
   "Bring in the conversations you already have with agents": "导入你和 Agent 已有的对话",
   "Claude Code, Codex and others, from this device. They stay readable after the agent deletes them.":
-    "读取本机的 Claude Code、Codex 等 Agent 的会话。即使 Agent 清理了记录，这里仍可查阅。",
+    "读取本机的 Claude Code、Codex 等 Agent 的对话。即使 Agent 清理了记录，这里仍可查阅。",
   "Connect your other devices": "连接你的其他设备",
   "Through a server of your own that only sees encrypted content.":
     "通过你自己的服务器同步，服务器只能看到密文。",

@@ -15,7 +15,7 @@
 </p>
 <p class="mt-3 text-muted">
   {t(
-    "When the source is collected again, it brings back what it still has. What was deleted there in the meantime is lost, such as old sessions that an agent cleaned up.",
+    "When the source is collected again, it brings back what it still has. What was deleted there in the meantime is lost, such as old conversations an agent deleted.",
   )}
 </p>
 {#if found.gone > 0}

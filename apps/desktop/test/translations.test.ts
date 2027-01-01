@@ -52,6 +52,8 @@ test("the extensions that come with Sowuu bring their own", () => {
     }
     const names: string[] = Object.values(KNOWN).map(({ title }) => title);
     if (name === "agent-sessions") {
+      expect(sowuu.title).toBe("Conversations");
+      expect(texts).toMatchObject({ Conversations: "Agent 对话" });
       for (const title of names)
         used.add(`Your ${title} conversations, searchable from every device and agent`);
     }

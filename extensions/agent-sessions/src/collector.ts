@@ -37,7 +37,7 @@ const params: SourceDefinition["params"] = {
   directory: {
     type: "string",
     label: "Directory",
-    description: "Only when the sessions are not in the usual place",
+    description: "Only when conversations are stored elsewhere",
     perDevice: true,
   },
   keepOriginal: {

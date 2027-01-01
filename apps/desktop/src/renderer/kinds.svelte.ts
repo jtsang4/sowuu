@@ -2,12 +2,12 @@ import type { ResourceSummary } from "@sowuu/sdk";
 import { t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
 
-/** `agent-session` reads better as `Agent session`. */
+/** A readable name for a folder without a type. */
 const humanize = (segment: string) =>
   t(segment.charAt(0).toUpperCase() + segment.slice(1).replaceAll("-", " "));
 
-/** Kinds that need no extension. */
-const PLAIN: Record<string, string> = { note: "Notes" };
+/** Names that also appear when the extension is off. */
+const PLAIN: Record<string, string> = { note: "Notes", "agent-session": "Conversations" };
 
 /** Names for kinds of content, from the extensions that define them. */
 export function kindNames(): (type: string) => string {

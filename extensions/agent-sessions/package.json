@@ -14,7 +14,7 @@
     "svelte-check": "4.8.2"
   },
   "sowuu": {
-    "title": "Agent sessions",
+    "title": "Conversations",
     "description": "Keeps the conversations you have with Claude Code, Codex and other agents on each of your devices.",
     "api": 1,
     "collector": "src/collector.ts",

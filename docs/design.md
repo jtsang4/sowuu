@@ -240,7 +240,7 @@ cleared and gone at its source does not return.
 single item while another device clears its source, or deletes again what was restored there, the item can return, also in an older version.
 Update all devices first.
 
-### Agent sessions
+### Conversations with agents
 
 A conversation is one resource, whatever the agent makes of it on the disk. Claude Code keeps other agents, the runs
 of workflows, and long outputs in a directory beside the transcript. Codex writes a file for each agent, and goes on in
