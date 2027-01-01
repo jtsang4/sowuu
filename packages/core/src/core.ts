@@ -91,6 +91,7 @@ import { createSigningKeys, parseInvite, recoverySecret } from "./sync/crypto.ts
 import type { SigningKeys } from "./sync/crypto.ts";
 import { SyncRunner } from "./sync/runner.ts";
 import type { SpaceStatus } from "./sync/runner.ts";
+import { Api } from "./sync/api.ts";
 import { createSpace, joinSpace, membershipSchema, SpaceSync, syncStatus } from "./sync/space.ts";
 import type { ConnectOptions, SpaceMembership } from "./sync/space.ts";
 import { VERSION } from "./version.ts";
@@ -142,6 +143,7 @@ export interface KnownDevice {
    */
   slug: string | null;
   here: boolean;
+  zone?: string | null;
 }
 
 /** A device that collects what a subscription is for. */
@@ -2694,8 +2696,14 @@ export class Core {
     const { id, name, slug } = this.store.device;
     const others = [...this.#others()].filter(([, { left }]) => !left);
     return [
-      { id, name, slug, here: true },
-      ...others.map(([id, { name, slug = null }]) => ({ id, name, slug, here: false })),
+      { id, name, slug, here: true, zone: this.#zone || null },
+      ...others.map(([id, { name, slug = null, clockZone, zone }]) => ({
+        id,
+        name,
+        slug,
+        here: false,
+        zone: clockZone ?? zone?.name ?? null,
+      })),
     ];
   }
 
@@ -2822,6 +2830,7 @@ export class Core {
       quiet: {},
       note: this.#agentNote.report,
       zone: this.store.db.kv<Zone>("zone"),
+      clockZone: this.#zone || undefined,
       notified: this.#notifications.own,
       extract: this.extractors.capabilities(),
       looked:
@@ -3177,6 +3186,10 @@ export class Core {
     const runner = this.#spaces.get(space);
     if (!runner) throw new Error("This device is not connected to a sync server");
     return runner;
+  }
+
+  async serverSpaces({ server, token }: { server: string; token: string }) {
+    return { count: await new Api(server).spaceCount(token) };
   }
 
   /** Starts syncing a space through a server. The returned recovery code is shown only once. */

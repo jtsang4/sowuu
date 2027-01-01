@@ -165,10 +165,13 @@ export class CoreConnection {
     return offerCommand(LINK, homedir(), env);
   }
 
-  async setUp({ root, name, invite }: SetUpRequest): Promise<void> {
+  async setUp({ root, name, invite, recovery }: SetUpRequest): Promise<void> {
     const options = ["--root", root, "--name", name];
     // Not as an argument: other users of the computer can see those.
-    await this.#cli(["--json", invite !== undefined ? "join" : "init", ...options], invite);
+    const args = recovery
+      ? ["--json", "join", "--server", recovery.server, "--recovery", "-", ...options]
+      : ["--json", invite !== undefined ? "join" : "init", ...options];
+    await this.#cli(args, recovery?.code ?? invite);
     await this.start();
   }
 

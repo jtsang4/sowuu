@@ -7,6 +7,7 @@
   let mode = $state<"new" | "join" | "recover">("new");
   let server = $state("");
   let secret = $state("");
+  let existing = $state(false);
   const secretName = $derived(
     { new: t("Access token"), join: t("Invitation"), recover: t("Recovery code") }[mode],
   );
@@ -15,7 +16,15 @@
     else if (mode === "recover") await call("join", { server, recoveryCode: secret });
     else {
       const normalized = server.trim().replace(/\/+$/, "");
+      if (
+        !existing &&
+        (await call("serverSpaces", { server: normalized, token: secret.trim() })).count > 0
+      ) {
+        existing = true;
+        return;
+      }
       const { recoveryCode } = await call("connect", { server: normalized, token: secret.trim() });
+      existing = false;
       onrecovery({ server: normalized, code: recoveryCode });
     }
   };
@@ -32,6 +41,7 @@
     value={mode}
     onchange={(value) => {
       mode = value;
+      existing = false;
       connect.error = null;
     }}
     items={[
@@ -42,7 +52,10 @@
   />
   <form
     class="mt-5 max-w-md space-y-5"
-    oninput={() => (connect.error = null)}
+    oninput={() => {
+      existing = false;
+      connect.error = null;
+    }}
     onsubmit={(event) => {
       event.preventDefault();
       void connect.run();
@@ -66,8 +79,24 @@
       <input required bind:value={secret} class="field font-mono text-small" />
     </Labeled>
     <Problem text={connect.error} />
-    <Button kind="primary" type="submit" disabled={connect.busy}>
-      {connect.busy ? t("Connecting…") : t("Connect")}
-    </Button>
+    {#if existing}
+      <p class="text-warn">
+        {t(
+          "This server already has a space. Join with an invitation or recovery code to sync with your other devices.",
+        )}
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <Button kind="primary" onclick={() => ((mode = "join"), (existing = false), (secret = ""))}>
+          {t("Join instead")}
+        </Button>
+        <Button type="submit" disabled={connect.busy}>
+          {connect.busy ? t("Connecting…") : t("Create another space")}
+        </Button>
+      </div>
+    {:else}
+      <Button kind="primary" type="submit" disabled={connect.busy}>
+        {connect.busy ? t("Connecting…") : t("Connect")}
+      </Button>
+    {/if}
   </form>
 </Section>

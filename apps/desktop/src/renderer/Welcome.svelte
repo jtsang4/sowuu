@@ -8,18 +8,24 @@
 
   const { defaults }: { defaults: AppState & { phase: "new" } } = $props();
   let mode = $state<"start" | "join">("start");
+  let useRecovery = $state(false);
   let root = $state(untrack(() => defaults.defaultRoot));
   let name = $state(untrack(() => defaults.defaultName));
   let invite = $state("");
+  let server = $state("");
   const setUp = new Task(
     async () => {
-      if (mode === "join" && !invite.trim()) {
+      const code = invite.trim();
+      if (mode === "join" && !useRecovery && !code) {
         throw new Error(
           t("This is not a complete invitation. Copy it again from the other device."),
         );
       }
+      const join = useRecovery
+        ? { recovery: { server: server.trim().replace(/\/+$/, ""), code } }
+        : { invite: code };
       try {
-        await window.sowuu.setUp({ root, name, ...(mode === "join" && { invite: invite.trim() }) });
+        await window.sowuu.setUp({ root, name, ...(mode === "join" && join) });
       } catch (error) {
         chosen.folder ||= (error as Error).message === PROBLEMS.nonempty;
         throw error;
@@ -83,18 +89,42 @@
       </p>
       <div class="mt-6 space-y-5">
         {#if mode === "join"}
+          {#if useRecovery}
+            <Labeled label={t("Server address")}>
+              <input
+                required
+                type="url"
+                bind:value={server}
+                placeholder="https://sync.example.com"
+                class="field"
+              />
+            </Labeled>
+          {/if}
           <Labeled
-            label={t("Invitation")}
-            hint={t("On a connected device, open Settings, Sync, and choose Add a device.")}
+            label={useRecovery ? t("Recovery code") : t("Invitation")}
+            hint={
+              useRecovery
+                ? undefined
+                : t(
+                    "On a connected device, open Settings, Sync, and choose Add a device, or run sowuu invite.",
+                  )
+            }
           >
             <textarea
               required
-              rows="3"
+              rows={useRecovery ? 1 : 3}
               bind:value={invite}
-              placeholder="sowuu-invite-…"
+              placeholder={useRecovery ? "" : "sowuu-invite-…"}
               class="field font-mono text-small"
             ></textarea>
           </Labeled>
+          <Button
+            kind="ghost"
+            class="-mx-2.5 -mt-2"
+            onclick={() => ((useRecovery = !useRecovery), (invite = ""), (setUp.error = null))}
+          >
+            {useRecovery ? t("Use an invitation instead") : t("Use a recovery code instead")}
+          </Button>
         {/if}
         <div class="flex items-end gap-2">
           <div class="flex-1">

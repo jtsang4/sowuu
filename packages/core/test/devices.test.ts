@@ -409,3 +409,24 @@ test("lastSync survives an offline restart and hasOthers tracks whether another 
   });
   expect(restarted.status().spaces[0]!.lastSync).toBeGreaterThanOrEqual(syncedAt!);
 });
+
+test("serverSpaces counts existing spaces with token auth and KnownDevice reports each device's zone", async () => {
+  const dir = tempDir();
+  const server = await startServer(dir);
+  const a = await startCore(dir, "Laptop");
+  await expect(a.serverSpaces({ server: server.server, token: "wrong" })).rejects.toThrow(
+    "Wrong access token",
+  );
+  expect(await a.serverSpaces(server)).toEqual({ count: 0 });
+  await a.connect(server);
+  expect(await a.serverSpaces(server)).toEqual({ count: 1 });
+  expect(a.status().devices[0]?.zone).toBeTruthy();
+
+  const b = await startCore(dir, "Remote");
+  await b.join({ invite: await a.invite() });
+  await eventually(() => {
+    const peer = a.status().devices.find((d) => !d.here);
+    expect(peer?.name).toBe("Remote");
+    expect(peer?.zone).toBeTruthy();
+  });
+});

@@ -18,6 +18,8 @@
     onclick?: () => void;
     /** Whether somebody would do the step. Unknown at first. */
     runs?: boolean;
+    /** Name of the remote computer where this program lives, when not this device. */
+    device?: string;
   }
   const {
     act,
@@ -29,6 +31,7 @@
     folded = false,
     onclick,
     runs,
+    device,
   }: Props = $props();
   const { step, yours } = $derived(act);
   const script = $derived(step && isScript(step) ? step : undefined);
@@ -68,10 +71,21 @@
   const words = $derived((step ?? yours)?.words);
 
   const programName = $derived.by(() => {
-    if (!script) return means ? t("with {program}", { program: means.name }) : "";
+    if (!script) {
+      if (!means) return "";
+      return device
+        ? t("with {program} on {device}", { program: means.name, device })
+        : t("with {program}", { program: means.name });
+    }
     const [skill, ...rest] = script.script.split("/");
-    return rest.length
-      ? t("with {script} of {skill}", { script: rest.at(-1)!, skill: skill! })
+    if (rest.length) {
+      const params = { script: rest.at(-1)!, skill: skill! };
+      return device
+        ? t("with {script} of {skill} on {device}", { ...params, device })
+        : t("with {script} of {skill}", params);
+    }
+    return device
+      ? t("with {program} on {device}", { program: script.script, device })
       : t("with {program}", { program: script.script });
   });
 
@@ -162,7 +176,7 @@
       </p>
     {/if}
     {#if script || means?.path}
-      <p class="program">{script?.script ?? means?.path}</p>
+      <p class="program">{device ? `${device} · ` : ""}{script?.script ?? means?.path}</p>
     {/if}
   {/if}
 </section>

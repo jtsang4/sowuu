@@ -8,7 +8,14 @@
   import Said from "./Said.svelte";
   import Step from "./Step.svelte";
 
-  const { host, resource, markdown, sourceRuns, onOverview = false }: ViewerProps = $props();
+  const {
+    host,
+    resource,
+    markdown,
+    sourceRuns,
+    onOverview = false,
+    sourceDevice,
+  }: ViewerProps = $props();
   const { uri, meta } = $derived(resource);
   const asked = $derived(askedIn(resource));
   const agreed = $derived(agreedIn(resource));
@@ -272,6 +279,7 @@
         isPrimary={!(canChange && reply.trim())}
         onclick={decide}
         runs={sourceRuns}
+        device={sourceDevice}
       />
     {/if}
 

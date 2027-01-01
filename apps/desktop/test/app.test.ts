@@ -1441,3 +1441,53 @@ test(
     }
   },
 );
+
+test("Welcome join mentions sowuu invite, supports recovery code, and Sync warns before creating a second space", async () => {
+  const fresh = new Demo();
+  try {
+    const { url, token } = await fresh.startServer();
+    await fresh.cli("first", "init", "--root", fresh.root("first"), "--name", "First Box");
+    const connected = JSON.parse(
+      await fresh.cli("first", "--json", "connect", url, "--token", token),
+    ) as { recoveryCode: string };
+    fresh.write("first", "personal/note/hello/index.md", "# Hello from First\n");
+    await fresh.cli("first", "sync");
+
+    // Welcome -> Join my other devices: mentions sowuu invite and can join with recovery code.
+    const { page: p1, close: close1 } = await fresh.open("recovered");
+    p1.setDefaultTimeout(process.env.CI ? 20_000 : 10_000);
+    await p1.getByRole("tab", { name: "Join my other devices" }).click();
+    await p1.getByText(/sowuu invite/).waitFor();
+    await p1.getByRole("button", { name: "Use a recovery code instead" }).click();
+    await p1.getByLabel("Server address").fill(url);
+    await p1.getByLabel("Recovery code").fill(connected.recoveryCode);
+    await p1.getByLabel("Sowuu folder").fill(fresh.root("recovered"));
+    await p1.getByLabel("Name of this device").fill("Recovered Laptop");
+    await p1.getByRole("button", { name: "Join" }).click();
+    await p1
+      .getByRole("navigation")
+      .getByRole("button", { name: "Overview" })
+      .waitFor({ timeout: 20_000 });
+    await eventually(() =>
+      expect(fresh.read("recovered", "personal/note/hello/index.md")).toContain("Hello from First"),
+    );
+    await close1();
+
+    // Second init -> Settings -> Sync -> First device -> Connect warns before creating a second space.
+    await fresh.cli("second", "init", "--root", fresh.root("second"), "--name", "Second Laptop");
+    const { page: p2, close: close2 } = await fresh.open("second");
+    p2.setDefaultTimeout(process.env.CI ? 20_000 : 10_000);
+    await p2.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+    await p2.getByRole("tab", { name: "Sync" }).click();
+    await p2.getByLabel("Server address").fill(url);
+    await p2.getByLabel("Access token").fill(token);
+    await p2.getByRole("button", { name: "Connect" }).click();
+    await p2.getByText(/This server already has a space/).waitFor();
+    await p2.getByRole("button", { name: "Join instead" }).waitFor();
+    await p2.getByRole("button", { name: "Create another space" }).click();
+    await p2.getByRole("dialog", { name: "Your recovery code" }).waitFor();
+    await close2();
+  } finally {
+    await fresh.close();
+  }
+});

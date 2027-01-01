@@ -106,6 +106,7 @@ const METHODS = {
   storage: "none",
   restoreMissing: "none",
   configure: "none",
+  serverSpaces: "none",
   connect: "none",
   join: "none",
   sync: "none",

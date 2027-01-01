@@ -19,12 +19,28 @@
     collector?.stopped ??
       (collector?.away ? { kind: "unseen" as const, lastSeen: collector.away } : null),
   );
+  const canTurnOn = $derived(Boolean(device && (device.here || !status?.receiveOnly)));
+  const command = $derived(
+    paused && collector && subscription
+      ? `sowuu auto resume ${subscription.id}`
+      : `sowuu auto add ${extension}/${source?.id}`,
+  );
   const turnOn = new Task(
     async (event: MouseEvent) => {
-      if (!event.isTrusted || !device?.here || !source || state.needsInput) return;
-      const resume = paused && subscription?.id;
-      if (!collector) await call("subscribe", { extension, source: source.id });
-      if (resume) await call("updateSubscription", { id: resume, enabled: true });
+      if (!event.isTrusted || !canTurnOn || !device || !source || state.needsInput) return;
+      if (!subscription)
+        await call("subscribe", { extension, source: source.id, devices: [device.id] });
+      else {
+        const devices = collector
+          ? undefined
+          : [...subscription.collectors.filter((c) => !c.leaving).map((c) => c.id), device.id];
+        if (devices || paused)
+          await call("updateSubscription", {
+            id: subscription.id,
+            ...(devices && { devices }),
+            ...(paused && { enabled: true }),
+          });
+      }
     },
     { inForm: true },
   );
@@ -77,18 +93,23 @@
             : t("This runs automatically on {device} when it is online.", { device: name })}
         </p>
       {/if}
-    {:else if !device?.here}
+    {:else if !canTurnOn}
       <p class="text-warn">
-        {t("Open Sowuu on {device} to turn this on there.", { device: name })}
+        {t("On {device}, run this command to turn it on:", { device: name })}
+        <code class="ml-1 font-mono select-text">{command}</code>
       </p>
     {:else}
       <p class="font-medium">
-        {paused ? t("The source is paused") : t("Nobody will pick this up automatically.")}
+        {paused
+          ? t("The source is paused")
+          : device?.here
+            ? t("Nobody will pick this up automatically.")
+            : t("Nobody will pick this up automatically on {device}.", { device: name })}
       </p>
       {#if source.description}<p class="text-muted">{t(source.description)}</p>{/if}
       {#if source.perDevice && !subscription}
         <p>{t("This applies to all devices, including new ones.")}</p>
-      {:else if paused && subscription?.collectors.some((c) => !c.here)}
+      {:else if paused && subscription?.collectors.some((c) => c.id !== device?.id)}
         <p>{t("This also resumes the source on other selected devices.")}</p>
       {/if}
       <Button
@@ -97,7 +118,7 @@
         disabled={turnOn.busy}
         onclick={turnOn.run}
       >
-        {t(source.title)}
+        {device?.here ? t(source.title) : t("Turn on for {device}", { device: name })}
       </Button>
       <Problem text={turnOn.error} />
     {/if}

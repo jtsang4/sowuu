@@ -2504,7 +2504,10 @@ setupOptions(
     }
     await isRunning(home);
     const request: Parameters<Client["join"]>[0] = flags.recovery
-      ? { server: flags.server!, recoveryCode: flags.recovery }
+      ? {
+          server: flags.server!,
+          recoveryCode: flags.recovery === "-" ? await askForInvitation() : flags.recovery,
+        }
       : { invite: argument ?? (await askForInvitation()) };
     const { parseInvite, recoverySecret } = await import("@sowuu/core/sync/crypto");
     if ("invite" in request) parseInvite(request.invite);

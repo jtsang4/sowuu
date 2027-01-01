@@ -98,6 +98,12 @@ export class Api {
     if (minProtocol > PROTOCOL) throw new Error(PROBLEMS.updateDevice);
   }
 
+  async spaceCount(token: string): Promise<number> {
+    const response = await this.request("/v1/spaces", { token });
+    if (response.status === 404) return 0;
+    if (!response.ok) throw await this.errorFrom(response);
+    return ((await response.json()) as { count?: number }).count ?? 0;
+  }
   createSpace(token: string, request: { space: string; device: SealedDevice; recovery: Grant }) {
     return this.json<Membership>("/v1/spaces", { token, json: request });
   }

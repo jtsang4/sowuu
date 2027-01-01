@@ -41,6 +41,9 @@
   const isBefore = $derived(
     type?.inProgress?.source !== undefined && !matchesAmong(meta, type.inProgress.source.when),
   );
+  const remote = $derived(
+    state.isKnown && !state.device?.here && state.name ? state.name : undefined,
+  );
 </script>
 
 {#snippet offer()}
@@ -50,7 +53,11 @@
 {#if isOffered && !isBefore}{@render offer()}{/if}
 <Mounted
   mount={viewer.mount}
-  props={viewerProps(viewer, resource, markdown, state.runs, onOverview)}
+  props={viewerProps(viewer, resource, markdown, {
+    sourceRuns: state.runs,
+    onOverview,
+    sourceDevice: remote,
+  })}
   {fallback}
   {onfailure}
 />

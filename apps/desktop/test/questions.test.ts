@@ -29,7 +29,7 @@ const main = () => page.getByRole("main");
 const sidebar = (name: RegExp) => page.getByRole("navigation").getByRole("button", { name });
 const card = (title: string) => page.getByRole("article").filter({ hasText: title });
 
-const enable = "Let my agent go on from answers on this computer";
+const enable = "Let my agent go on from answers";
 const list = () => page.evaluate(() => window.sowuu.call("listSubscriptions"));
 /** Lets the window believe that somebody goes on from answers, so that what a click leaves behind stays to be seen. */
 async function pretendRunning(): Promise<void> {
@@ -170,9 +170,7 @@ test("all of a step is on the page, and one click agrees to exactly that", async
   await main().getByText("This computer will pick this up automatically.").waitFor();
   await stopPretending(app);
   await page.reload();
-  await main()
-    .getByRole("button", { name: "Let my agent go on from answers on this computer" })
-    .waitFor();
+  await main().getByRole("button", { name: "Let my agent go on from answers" }).waitFor();
   expect(
     await main()
       .getByText(/^(agreed|given)$/)
@@ -700,7 +698,8 @@ test("only the device that can do the work offers to turn it on", async () => {
   await demo.cli("laptop", "scan");
   const shown = card(title);
   await shown.getByRole("button", { name: "The hall" }).click();
-  await shown.getByText("Open Sowuu on studio to turn this on there.").waitFor();
+  await shown.getByText("On studio, run this command to turn it on:").waitFor();
+  await shown.getByText("sowuu auto add questions/go-on").waitFor();
   expect(await shown.getByRole("button", { name: enable }).count()).toBe(0);
   await shown.getByRole("button", { name: "Dismiss" }).click();
   await shown.waitFor({ state: "hidden" });
@@ -808,7 +807,8 @@ test("the card explains offline and older-version remote devices in plain senten
   await demo.cli("laptop", "scan");
   const shown = card(title);
   await shown.getByRole("button", { name: "Wait" }).click();
-  await shown.getByText("Open Sowuu on studio to turn this on there.").waitFor();
+  await shown.getByText("On studio, run this command to turn it on:").waitFor();
+  await shown.getByText("sowuu auto add questions/go-on").waitFor();
 
   const baseStatus = await page.evaluate(() => window.sowuu.call("status"));
   const remoteDevice = { id: "dev-studio", name: "Studio", slug: "studio", here: false };

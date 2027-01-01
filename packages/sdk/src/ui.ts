@@ -76,6 +76,8 @@ export type ViewerProps = {
   sourceRuns?: boolean;
   /** True when the viewer is shown inside an Overview card rather than on its own full page. */
   onOverview?: boolean;
+  /** Name of the remote computer that asked or runs this item, when it is not this device. */
+  sourceDevice?: string;
 };
 
 export interface ViewerDefinition {

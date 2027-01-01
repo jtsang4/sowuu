@@ -26,8 +26,10 @@
   const subscriptions = live("listSubscriptions");
   const extensions = live("listExtensions");
   const types = live("types");
+  const overview = live("overview", () => ({ limit: 20 }));
   const notifications = live("notifications");
   const status = live("status");
+  const hereZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const kindName = kindNames();
   const devices = $derived(status.data?.devices ?? []);
   const here = $derived(devices.find((d) => d.here)?.id ?? "");
@@ -118,12 +120,29 @@
     toast(t("Copied. Paste it to your agent."));
   }
 
+  function askingFor(extension: string, sourceId: string) {
+    const type = types.data?.find(
+      (x) => x.extension === extension && x.inProgress?.source?.id === sourceId,
+    );
+    const field = type?.inProgress?.source?.device;
+    const slugs = new Set(
+      field
+        ? (overview.data?.open.items ?? [])
+            .filter((i) => i.type === type.id)
+            .map((i) => i.meta[field])
+            .filter((v): v is string => typeof v === "string")
+        : [],
+    );
+    return { slugs, devices: devices.filter((d) => d.slug && slugs.has(d.slug)) };
+  }
+
   function detailOf(item: ListedSubscription): string {
     const { collectors, enabled, notifies, params, state, summary } = item;
     if (!enabled) return `${t("Paused")} · ${t(roleOf(item).stops)}`;
     const what = summary ? sentenceOf(summary, t) : notifies ? t(showsOf(params.shows)) : "";
     if (isPaused) return [what, t("Goes on when you resume")].filter(Boolean).join(" · ");
     const next = collectors.find((c) => !c.leaving)?.name ?? t("another device");
+    const asking = devices.length > 1 ? askingFor(item.extension, item.source) : null;
     const last = notifies
       ? state.lastSuccess
         ? t("Last message {time}", { time: ago(state.lastSuccess) })
@@ -133,10 +152,20 @@
         : state.lastRun
           ? t("Checked {time}", { time: ago(state.lastRun) })
           : t("Not checked yet");
-    const each = collectors.map((c) =>
-      [
-        devices.length > 1 && (c.name ?? t("another device")),
+    const each = collectors.map((c) => {
+      const dev = devices.find((d) => d.id === c.id);
+      const label = c.name ?? t("another device");
+      const idle =
+        asking?.devices.length && (!dev?.slug || !asking.slugs.has(dev.slug))
+          ? t("Goes on with nothing — waiting items are from {devices}", {
+              devices: asking.devices.map((d) => d.name ?? d.slug ?? "").join(t(", ")),
+            })
+          : "";
+      return [
+        devices.length > 1 &&
+          (params.at && dev?.zone && dev.zone !== hereZone ? `${label} (${dev.zone})` : label),
         ...c.values,
+        idle,
         c.leaving
           ? t("Stops once {device} has succeeded", { device: next })
           : c.stopped
@@ -145,8 +174,8 @@
               c.here && (state.error ? sayError(state.error) : last),
       ]
         .filter(Boolean)
-        .join(" · "),
-    );
+        .join(" · ");
+    });
     return [what, each.join(t(", "))].filter(Boolean).join(" · ");
   }
   const showsOf = (value: unknown) => SHOWS[value as keyof typeof SHOWS] ?? SHOWS.title;
@@ -402,6 +431,11 @@
     {source}
     {devices}
     {replace}
+    proposed={
+      devices.length > 1
+        ? askingFor(source.extension, source.id).devices.map((d) => d.id)
+        : undefined
+    }
     onclose={() => (adding = null)}
     onadded={(on) => void complete(source.extension, on)}
   />

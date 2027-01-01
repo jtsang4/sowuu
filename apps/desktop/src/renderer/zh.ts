@@ -2,6 +2,16 @@ export default {
   "Turned on": "已启用",
   Disconnected: "已断开",
   "Which devices collect it?": "由哪台设备收集？",
+  "Time on {device}": "{device} 上的时间",
+  "Time on {device} ({zone})": "{device} 上的时间（{zone}）",
+  file: "文件",
+  program: "程序",
+  "On {devices}. Only that computer has this {thing}.":
+    "位于 {devices}。只有那台电脑上有这个{thing}。",
+  "The {thing} has to be on {devices} too, or collection will fail there.":
+    "{devices} 上也必须有这个{thing}，否则在那里会收集失败。",
+  "Goes on with nothing — waiting items are from {devices}":
+    "此处无事可继续——等待处理的项目来自 {devices}",
   "Usually one, where you are logged in. All your devices see the content.":
     "通常选一台已登录的设备就够了。收集到的内容在所有设备上都能看到。",
   "Usually one, where you are logged in. The present one goes on until the new one has succeeded.":
@@ -41,7 +51,9 @@ export default {
     "自动运行已暂停，恢复后“{device}”会继续处理。",
   "{device} runs an older version that keeps running while paused. Update Sowuu there.":
     "“{device}”运行的是旧版本，暂停期间仍会继续运行。请更新那台设备上的 Sowuu。",
-  "Open Sowuu on {device} to turn this on there.": "请在“{device}”上打开 Sowuu，开启自动处理。",
+  "On {device}, run this command to turn it on:": "在“{device}”上运行此命令开启：",
+  "Nobody will pick this up automatically on {device}.": "“{device}”上还没有自动继续处理。",
+  "Turn on for {device}": "为“{device}”开启",
   "This applies to all devices, including new ones.":
     "这项设置适用于所有设备，也包括以后加入的设备。",
   "This also resumes the source on other selected devices.":
@@ -747,9 +759,15 @@ export default {
   "This is not a complete invitation. Copy it again from the other device.":
     "邀请内容不完整，请从另一台设备重新复制。",
   "Start here": "从本机开始",
+  "This server already has a space. Join with an invitation or recovery code to sync with your other devices.":
+    "这台服务器上已经有一个空间。要与其他设备同步，请用邀请码或恢复码加入。",
+  "Join instead": "改为加入",
+  "Create another space": "仍要新建空间",
   "Join my other devices": "加入我的其他设备",
-  "On a connected device, open Settings, Sync, and choose Add a device.":
-    "在已连接的设备上打开“设置 → 同步”，选择“添加设备”。",
+  "On a connected device, open Settings, Sync, and choose Add a device, or run sowuu invite.":
+    "在已连接的设备上打开“设置 → 同步”，选择“添加设备”，或在终端运行 sowuu invite。",
+  "Use a recovery code instead": "改用恢复码",
+  "Use an invitation instead": "改用邀请码",
   "Choose…": "选择…",
   "Name of this device": "本机名称",
   "Setting up…": "正在设置…",

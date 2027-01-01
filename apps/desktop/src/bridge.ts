@@ -67,6 +67,8 @@ export interface SetUpRequest {
   name: string;
   /** Joins the user's other devices instead of starting empty. */
   invite?: string;
+  /** Joins with a server address and recovery code instead of an invitation. */
+  recovery?: { server: string; code: string };
 }
 
 declare global {

@@ -102,9 +102,7 @@ test("somebody with nothing connected reads little, and sees what each thing wou
   await row("Conversations").getByRole("button", { name: "Choose…" }).waitFor();
   await page.getByRole("heading", { name: "Nothing runs by itself yet" }).waitFor();
   expect(await page.getByText("Automatic runs are on").count()).toBe(0);
-  await row("Let my agent go on from answers on this computer")
-    .getByRole("button", { name: "Add" })
-    .click();
+  await row("Let my agent go on from answers").getByRole("button", { name: "Add" }).click();
   await page
     .getByRole("dialog")
     .getByText(/including sending messages/)
@@ -375,5 +373,125 @@ test("turning off extensions one by one and all together leaves no unavailable o
     expect(context).not.toContain("Skills for what is here");
   } finally {
     await empty.close();
+  }
+});
+
+test("multi-device settings name the target computer, propose the asking device, note idle devices, and warn before moving local files", async () => {
+  const pair = new Demo();
+  try {
+    const { url, token } = await pair.startServer();
+    const prevTz = process.env.TZ;
+    process.env.TZ = "UTC";
+    await pair.cli("remote", "init", "--root", pair.root("remote"), "--name", "remote-box");
+    await pair.cli("remote", "connect", url, "--token", token);
+    const invite = await pair.cli("remote", "invite");
+    pair.write(
+      "remote",
+      "personal/note/wish/index.md",
+      "---\ntitle: Morning check\n---\nCheck the inbox.\n",
+    );
+    await pair.cli("remote", "scan");
+    await pair.cli(
+      "remote",
+      "auto",
+      "add",
+      "routines/routine",
+      "wish=sowuu://personal/note/wish",
+      "at=08:00",
+    );
+    await pair.cli("remote", "auto", "add", "personal-sources/file", "name=bureau-inbox");
+    const mailer = join(pair.dir, "remote/bin/bureau-mailer");
+    fs.mkdirSync(join(pair.dir, "remote/bin"), { recursive: true });
+    fs.writeFileSync(mailer, "#!/bin/sh\necho ok\n", { mode: 0o755 });
+    const askScript = join(pair.root("remote"), "skills/questions/scripts/ask.ts");
+    await pair.cli(
+      "remote",
+      "run",
+      askScript,
+      "--title",
+      "Send quote to Karin?",
+      "--step-words",
+      "Send quote",
+      "--step-with",
+      mailer,
+      "--step-text",
+      "Hi Karin",
+      "--otherwise",
+      "Hold until Monday.",
+      "--next",
+      "Update job note.",
+    );
+    await pair.cli("remote", "sync");
+    if (prevTz === undefined) delete process.env.TZ;
+    else process.env.TZ = prevTz;
+
+    await pair.cli("laptop", "join", "--root", pair.root("laptop"), "--name", "Laptop", invite);
+    await pair.cli("laptop", "sync");
+
+    const { page: p } = await pair.open("laptop");
+    p.setDefaultTimeout(process.env.CI ? 20_000 : 10_000);
+    // Remote card names remote-box on the program path and offers to turn on go-on for remote-box directly.
+    const qCard = p.getByRole("article", { name: "Send quote to Karin?" });
+    await qCard.getByText(`remote-box · ${mailer}`).waitFor();
+    await qCard.getByRole("button", { name: "Turn on for remote-box" }).waitFor();
+
+    // Settings -> Automatic -> Add go-on proposes remote-box (the asking device), not Laptop.
+    await p.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+    await p.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
+    const goOnAdd = p
+      .locator("div.flex.items-center")
+      .filter({ hasText: /Let my agent go on from answers/ })
+      .getByRole("button", { name: "Add", exact: true })
+      .last();
+    await goOnAdd.click();
+    const dlg = p.getByRole("dialog");
+    expect(await dlg.getByRole("checkbox", { name: /remote-box/ }).isChecked()).toBe(true);
+    expect(await dlg.getByRole("checkbox", { name: /Laptop/ }).isChecked()).toBe(false);
+
+    // Explicitly assigning go-on to Laptop surfaces that it goes on with nothing.
+    await dlg.getByRole("checkbox", { name: /remote-box/ }).uncheck();
+    await dlg.getByRole("checkbox", { name: /Laptop/ }).check();
+    await dlg.getByRole("button", { name: "Add", exact: true }).click();
+    await dlg.waitFor({ state: "detached" });
+    await p.getByText(/Goes on with nothing — waiting items are from remote-box/).waitFor();
+
+    // Routine settings name remote-box (and its timezone if different from here).
+    await p
+      .locator("div.flex.items-center")
+      .filter({ hasText: /Morning check/ })
+      .getByRole("button", { name: "More actions" })
+      .last()
+      .click();
+    await p.locator("[popover]:popover-open").getByRole("menuitem", { name: "Settings…" }).click();
+    await p
+      .getByRole("dialog")
+      .getByText(/Time on remote-box/)
+      .waitFor();
+    await p.keyboard.press("Escape");
+    await p.getByRole("dialog").waitFor({ state: "detached" });
+
+    // Local file source names remote-box and warns before adding Laptop.
+    await p
+      .locator("div.flex.items-center")
+      .filter({ hasText: /bureau-inbox/ })
+      .getByRole("button", { name: "More actions" })
+      .last()
+      .click();
+    await p.locator("[popover]:popover-open").getByRole("menuitem", { name: "Settings…" }).click();
+    await p
+      .getByRole("dialog")
+      .getByText("On remote-box. Only that computer has this file.")
+      .waitFor();
+    await p
+      .getByRole("dialog")
+      .getByRole("checkbox", { name: /Laptop/ })
+      .check();
+    await p
+      .getByRole("dialog")
+      .getByText("The file has to be on Laptop too, or collection will fail there.")
+      .waitFor();
+    await p.keyboard.press("Escape");
+  } finally {
+    await pair.close();
   }
 });

@@ -15,13 +15,19 @@
     devices: KnownDevice[];
     /** The one that sends messages so far. It does until the new number is entered. */
     replace?: ListedSubscription;
+    /** Devices proposed by default. */
+    proposed?: string[];
     onclose: () => void;
     /** With the devices that were chosen. */
     onadded?: (devices: string[]) => void;
   }
-  const { source, devices, replace, onclose, onadded }: Props = $props();
+  const { source, devices, replace, proposed, onclose, onadded }: Props = $props();
   const asksWhere = $derived(devices.length > 1 && !source.perDevice && !replace);
-  let chosen = $state.raw(untrack(() => devices.flatMap(({ id, here }) => (here ? [id] : []))));
+  let chosen = $state.raw(
+    untrack(() =>
+      proposed?.length ? proposed : devices.flatMap(({ id, here }) => (here ? [id] : [])),
+    ),
+  );
   let shows = $state(untrack(() => String(replace?.params.shows ?? "title")));
   let code = $state("");
   /** Who can read the messages, as soon as the first one was sent. */

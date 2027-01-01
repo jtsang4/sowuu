@@ -80,6 +80,8 @@ const reportSchema = z.object({
   note: noteReportSchema.optional(),
   /** If somebody used the app there. Versions until 0.9.1 do not say it. */
   zone: zoneSchema.optional().catch(undefined),
+  /** Active time zone of this device's processes, such as `UTC` on a headless server. */
+  clockZone: z.string().optional().catch(undefined),
   /** What the person has seen or was told there, so that no other device says it again. */
   notified: notifiedSchema.optional().catch(undefined),
   /** File extensions this device's extractors can read, by reading method. */
@@ -230,7 +232,8 @@ function canonical(report: DeviceReport, withMinor = true): string {
         canonicalJson(t.offer),
       ])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
-  const { name, slug, platform, version, left, note, zone, notified, extract, looked } = rest;
+  const { name, slug, platform, version, left, note, zone, clockZone, notified, extract, looked } =
+    rest;
   return JSON.stringify([
     name,
     slug,
@@ -245,6 +248,7 @@ function canonical(report: DeviceReport, withMinor = true): string {
     ),
     canonicalJson(note),
     zone,
+    clockZone,
     notified && withoutRepeats(notified),
     canonicalJson(extract),
     withMinor ? looked : null,

@@ -58,14 +58,15 @@ export function viewerProps(
   { host }: Viewer,
   resource: ViewerProps["resource"],
   markdown: ViewerProps["markdown"],
-  sourceRuns: ViewerProps["sourceRuns"],
-  onOverview?: boolean,
+  options: Pick<ViewerProps, "sourceRuns" | "onOverview" | "sourceDevice"> = {},
 ): ViewerProps {
+  const { sourceRuns, onOverview, sourceDevice } = options;
   return {
     resource,
     markdown,
     sourceRuns,
     ...(onOverview && { onOverview }),
+    ...(sourceDevice && { sourceDevice }),
     host: {
       ...host,
       act(target, action, input) {
