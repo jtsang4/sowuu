@@ -349,10 +349,14 @@ export default defineCollector((ctx) => ctx.processor({
   passed(3601_000);
   core.processors.kick(0);
   await eventually(() => expect(runs()).toHaveLength(1));
-  fs.writeFileSync(join(dir, "clock/time.txt"), "two");
-  passed(3601_000);
-  core.processors.kick(0);
-  await eventually(() => expect(core.read({ uri })?.body).toBe("two\n"));
+  // The run has only begun. It may read the file at any moment, and note its own time later.
+  fs.writeFileSync(join(dir, "clock/next.txt"), "two");
+  fs.renameSync(join(dir, "clock/next.txt"), join(dir, "clock/time.txt"));
+  await eventually(() => {
+    passed(3601_000);
+    core.processors.kick(0);
+    expect(core.read({ uri })?.body).toBe("two\n");
+  });
   // The run in between gave the same text, which is not a version.
   expect(core.history({ uri }).filter((r) => r.available).length).toBeLessThanOrEqual(2);
 });
