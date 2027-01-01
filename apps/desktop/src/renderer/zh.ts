@@ -955,7 +955,6 @@ export default {
   "This code is wrong, expired or already used": "这个代码不对、已过期或已使用过",
   "The server disk is full": "服务器磁盘已满",
   "Internal error": "服务器内部错误",
-  "Say which page is about you": "请先选择介绍你的页面",
   "A device needs a name": "请填写设备名称",
   "This device only receives changes, so other devices would not see this.":
     "这台设备只接收更改，其他设备看不到这项修改。",

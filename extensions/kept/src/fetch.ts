@@ -154,7 +154,6 @@ export function nameOf(url: string): string {
 async function runProgram(
   { rule, args, parts }: Match,
   path: string,
-  known: Known,
   signal: AbortSignal,
 ): Promise<Answer> {
   let answer: string;
@@ -210,7 +209,7 @@ export async function read(
   const limited = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]);
   try {
     const answer = match
-      ? await runProgram(match, path!, known, limited)
+      ? await runProgram(match, path!, limited)
       : await fetchPage(url, known, limited);
     signal.throwIfAborted();
     if ("text" in answer && answer.text.length > MOST_TEXT)

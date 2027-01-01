@@ -1019,7 +1019,7 @@ test("extensions and the app get the same answer", async () => {
   const dir = tempDir();
   const core = await startCore(dir, "laptop");
   core.write({ uri: DIARY, files: { "index.md": "one\n" }, actor: "claude-code" });
-  const { changes, mark } = core.changes();
+  const { changes } = core.changes();
   expect(changes).toMatchObject([
     { uri: `sowuu://${DIARY}`, change: "new", by: [{ actor: "claude-code", device: "laptop" }] },
   ]);

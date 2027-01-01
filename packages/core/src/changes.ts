@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { dirname } from "node:path/posix";
 import type {
-  AuthoredChange,
   ChangeAuthor,
   ChangeCounts,
   ChangeKind,
