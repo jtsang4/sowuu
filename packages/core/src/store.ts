@@ -2,7 +2,15 @@ import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { FileContent, Json, Resource, ResourceSummary, TypeDate, Values } from "@sowuu/sdk";
+import type {
+  FileContent,
+  Json,
+  Resource,
+  ResourceSummary,
+  Said,
+  TypeDate,
+  Values,
+} from "@sowuu/sdk";
 import { Blobs } from "./blobs.ts";
 import { dateText, inOrder, localDay } from "./dates.ts";
 import { Db } from "./db.ts";
@@ -45,6 +53,7 @@ import {
   NameSet,
   pathOf,
   randomId,
+  SAID,
   SKILLS,
   spell,
   spellingOf,
@@ -52,6 +61,7 @@ import {
   uriOf,
 } from "./names.ts";
 import { README } from "./readme.ts";
+import { readSaid } from "./said.ts";
 import { excerpts, fieldWith, indexedText, MAX_INDEXED, previews } from "./search.ts";
 import type { Omission } from "./search.ts";
 
@@ -625,6 +635,13 @@ export class Store {
       body: doc.body,
       files: head.files.map(({ path: file, size }) => ({ path: file, size })),
     };
+  }
+
+  /** What the user wrote in it themselves, as far as its source says. Anybody can name a file in their own page so. */
+  saidIn(path: string): Said[] {
+    const head = this.head(path);
+    const entry = head?.kind === "synced" && head.files.find((f) => f.path === SAID);
+    return entry ? readSaid(this.blobs.read(entry)?.toString("utf8") ?? "") : [];
   }
 
   /** Read the same revision as the resource, even while its files are being written to disk. */
@@ -2594,7 +2611,11 @@ export class Store {
   }
 
   #textForSearch(revision: Revision, body = parse(this.#indexText(revision) ?? "").body) {
-    return indexedText(this.blobs, body, filesOf(revision));
+    // The words in there are in the page already.
+    const files = filesOf(revision).filter(
+      ([, entry]) => revision.kind !== "synced" || entry.path !== SAID,
+    );
+    return indexedText(this.blobs, body, files);
   }
 
   /** File boundaries and the text they refer to change in one transaction. */

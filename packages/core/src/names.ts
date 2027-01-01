@@ -7,6 +7,8 @@ export const URI_PREFIX = "sowuu://";
 export const INDEX = "index.md";
 export const LIST = "LIST.md";
 export const CONFLICTS = "conflicts";
+/** Beside the page of a synced resource: which of its words are those of the user. */
+export const SAID = "said.jsonl";
 /** In the context directory, next to the spaces. Extensions keep their instructions for agents there. */
 export const SKILLS = "skills";
 

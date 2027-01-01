@@ -66,11 +66,28 @@ export interface ResourceContent {
   files?: Record<string, FileContent>;
 }
 
+/** A passage that the user wrote or dictated. */
+export interface Said {
+  /** Word for word as it is in `body`. */
+  text: string;
+  /** When, as an ISO date with a time. */
+  at?: string;
+  /** The source cannot tell whether the user or a program wrote it. Without this, it was the user. */
+  by?: "unknown";
+}
+
 /** What Sowuu has of an item. */
-export type StoredContent = Pick<Resource, "title" | "meta" | "body" | "files">;
+export interface StoredContent extends Pick<Resource, "title" | "meta" | "body" | "files"> {
+  said?: Said[];
+}
 
 /** What `fetch` of a source returns. */
 export interface SourceContent extends ResourceContent {
+  /**
+   * What the user wrote themselves, in the order of `body`. `sowuu search` shows it with what it is about. Leave out
+   * what they only quote, what other people wrote, and what a program wrote in their name.
+   */
+  said?: Said[];
   /**
    * Files that are not in `files` stay as they were stored. For a source that deletes parts of an item
    * after a while.

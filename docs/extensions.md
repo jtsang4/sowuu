@@ -351,6 +351,18 @@ conversion. Tags that HTML does not know appear as text. Images come only from f
 the network appears as its description, so save important ones with `files`. Agents read the text as you
 wrote it. Convert it to plain Markdown if most of it is HTML.
 
+**What the user wrote.** In a conversation, a document, or a voice note, some words can be those of the user. Return them
+in `said`, in the order of `body`, as `{ text, at, by }`. `sowuu search` then shows them with the link, the folder, or the
+content that they are about, and says that the user wrote them. Agents rely on that as they do on the user, so be strict:
+
+- `text` is a passage of `body`, word for word. Leave out what the user only quotes, and what other people wrote.
+- Programs also write in the name of the user, for example when one agent starts another. Leave those words out. If the service
+  cannot tell who wrote something, return it with `by: "unknown"`. Without `by`, you say that it was the user.
+- `at` is when, as an ISO date with a time.
+
+Sowuu keeps them beside the page, in `said.jsonl`, and refuses a passage that `body` does not have. `stored.said` has those
+from before.
+
 **Deleted.** Put confirmed disappearances in `deleted`. Leaving out an item on one page changes nothing.
 Listing it again in `items` clears the mark even if `fetch` fails. Sowuu keeps the missing resources and marks
 them: they have `gone: true` in lists, on pages, and with `--json`. `LIST.md`, the command line, and the app say
@@ -1644,6 +1656,7 @@ means to start again when the cursor has an old form.
 - Sowuu 0.6.1 and earlier ignore `overview`. There, what waits is only in the list of its type.
 - Sowuu 0.6.1 and earlier ignore `absorbed`, `filters` and `groupBy`, refuse content with `keepsFiles`, and call `fetch` without `stored`. `host.readFile` does not
   exist there.
+- Sowuu 0.9.1 and earlier refuse content with `said`.
 - `ctx.notifier` does not exist in Sowuu 0.9.1 and earlier. A collector that calls it does not start there.
 - Sowuu is in early development. Until its first release, version 1 can still change.
 - Collectors and types run on Node.js 24 or newer. Pages run in the Chromium of the app.

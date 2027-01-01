@@ -4,8 +4,9 @@ import { z } from "zod";
 import { sha256 } from "../blobs.ts";
 import { canonical, format, sameJson } from "../document.ts";
 import type { FileEntry } from "../model.ts";
-import { INDEX, isResourcePath, isWithin, NameSet, randomId, safeId } from "../names.ts";
+import { INDEX, isResourcePath, isWithin, NameSet, randomId, SAID, safeId } from "../names.ts";
 import type { Notification } from "../notifications.ts";
+import { writeSaid } from "../said.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { checkChanges, checkSourceContent } from "./answers.ts";
@@ -991,7 +992,8 @@ export class Subscriptions {
     // Somebody has written something of their own there.
     const row = this.#store.row(path);
     if (row && !row.deleted && row.kind !== "synced") return;
-    const stored = this.#store.read(path);
+    const resource = this.#store.read(path);
+    const stored = resource && { ...resource, said: this.#store.saidIn(path) };
     const content = await process.call(
       "fetch",
       { source: source.id, params, id: item.id, version: item.version, stored },
@@ -1008,7 +1010,13 @@ export class Subscriptions {
         ...(source.perDevice && { device: this.#store.device.slug }),
         ...content.meta,
       };
-      const files = { ...content.files, [INDEX]: format(meta, content.body) };
+      if (content.files && Object.hasOwn(content.files, SAID))
+        throw new Error(`Return \`said\` instead of a file ${SAID}, which Sowuu writes itself`);
+      const files = {
+        ...content.files,
+        ...(content.said?.length && { [SAID]: writeSaid(content.said, content.body) }),
+        [INDEX]: format(meta, content.body),
+      };
       this.#store.put(
         path,
         (head) =>
@@ -1028,7 +1036,10 @@ export class Subscriptions {
 function withKept(files: Record<string, FileContent>, stored: FileEntry[]) {
   const names = new NameSet();
   for (const path of Object.keys(files)) names.add(path);
-  const kept = stored.filter(({ path }) => !Object.hasOwn(files, path) && !names.add(path));
+  // What was said stood in the page of that time.
+  const kept = stored.filter(
+    ({ path }) => path !== SAID && !Object.hasOwn(files, path) && !names.add(path),
+  );
   return { ...Object.fromEntries(kept.map((f) => [f.path, f])), ...files };
 }
 

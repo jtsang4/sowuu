@@ -6,6 +6,7 @@ import type {
   SourceContent,
 } from "@sowuu/sdk";
 import { z } from "zod";
+import { saidSchema } from "../said.ts";
 
 /** What extensions return comes from code that nobody type-checked, so say precisely what is wrong. */
 
@@ -19,7 +20,11 @@ const content = {
 };
 
 const contentSchema = z.strictObject(content);
-const sourceContentSchema = z.strictObject({ ...content, keepsFiles: z.boolean().optional() });
+const sourceContentSchema = z.strictObject({
+  ...content,
+  said: saidSchema.optional(),
+  keepsFiles: z.boolean().optional(),
+});
 const changesSchema = z.object({
   items: z.array(z.object({ id: z.string(), version: z.string() })),
   deleted: z.array(z.string()).optional(),
