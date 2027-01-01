@@ -376,6 +376,100 @@ test("every device knows when none that collects succeeds, and one that does is 
   );
 });
 
+const from = (core: Core, id: string) => core.sourceOf({ uri: `sowuu://personal/mail/${id}` });
+
+test("an item names its source in words, and what can be done about it here", async () => {
+  const dir = tempDir();
+  says(dir, "laptop", { a: "41 kg" });
+  const core = await startCore(dir, "laptop");
+  write(core.store, "personal/note/plan/index.md", "# Garden plan\n");
+  await core.scan();
+  const collector = COLLECTOR.replace("params: {", 'params: { about: { type: "resource" },');
+  await install(core, publish(dir, { collector }));
+  const about = "sowuu://personal/note/plan";
+  const { id } = await core.subscribe({ ...SCALE, params: { about } });
+  await core.runSubscription({ id });
+  const healthy = { subscription: id, title: "Scale", stopped: null, canCheck: true };
+  expect(from(core, "a")).toMatchObject({ ...healthy, reach: "here" });
+  expect(from(core, "a")?.values.toSorted()).toEqual(["Garden plan", "meadow"]);
+  expect(from(core, "a")?.checked).toBe(stateOf(core, id).lastSuccess);
+  expect(core.sourceOf({ uri: about })).toBeNull();
+
+  core.updateSubscription({ id, enabled: false });
+  const paused = { stopped: { kind: "paused" }, canCheck: false, checked: null, reach: "here" };
+  expect(from(core, "a")).toMatchObject(paused);
+  core.updateSubscription({ id, enabled: true });
+  await core.removeExtension({ id: "mail" });
+  const missing = { title: "mail/scale", stopped: { kind: "missing" }, canCheck: false };
+  expect(from(core, "a")).toMatchObject({ ...missing, subscription: id, reach: "here" });
+  await core.unsubscribe({ id });
+  const removed = { subscription: null, stopped: { kind: "removed" }, reach: null };
+  expect(from(core, "a")).toMatchObject(removed);
+});
+
+test("an item that two subscriptions list goes on with the other one when its own is paused", async () => {
+  const dir = tempDir();
+  says(dir, "laptop", { a: "41 kg" });
+  says(dir, "laptop", { a: "41 kg" }, "forest");
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: COLLECTOR }));
+  const meadow = await core.subscribe(SCALE);
+  await core.runSubscription({ id: meadow.id });
+  const forest = await core.subscribe({ ...SCALE, params: { place: "forest" } });
+  await core.runSubscription({ id: forest.id });
+  expect(from(core, "a")).toMatchObject({ subscription: meadow.id });
+
+  // Content from an older version does not say which one it was.
+  const { origin, files } = core.store.head("personal/mail/a")!;
+  const { subscription: _, ...unknown } = origin!;
+  const same = Object.fromEntries(files.map((file) => [file.path, file]));
+  core.store.put("personal/mail/a", same, { kind: "synced", origin: unknown });
+  expect(from(core, "a")).toMatchObject({ subscription: null, stopped: null, reach: null });
+  core.store.put("personal/mail/a", same, { kind: "synced", origin: origin! });
+
+  core.updateSubscription({ id: meadow.id, enabled: false });
+  await core.runSubscription({ id: forest.id });
+  expect(from(core, "a")).toMatchObject({ subscription: forest.id, stopped: null });
+  // It does not go back and forth afterwards, because each change would be synced.
+  core.updateSubscription({ id: meadow.id, enabled: true });
+  await core.runSubscription({ id: meadow.id });
+  expect(from(core, "a")).toMatchObject({ subscription: forest.id });
+});
+
+test("a source can be stopped from another device, unless that one sends nothing", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  says(dir, "laptop", { a: "41 kg" });
+  await install(laptop, publish(dir, { collector: COLLECTOR }));
+  await connect();
+  await met(laptop, server);
+  const { id } = await laptop.subscribe(SCALE);
+  const everywhere = { subscription: id, reach: "everywhere" };
+  await eventually(() =>
+    expect(from(server, "a")).toMatchObject({
+      ...everywhere,
+      collectedBy: "laptop",
+      checked: null,
+      canCheck: false,
+    }),
+  );
+  expect(from(laptop, "a")).toMatchObject({ ...everywhere, collectedBy: null, canCheck: true });
+
+  server.updateSubscription({ id, enabled: false });
+  await eventually(() => expect(from(laptop, "a")?.stopped?.kind).toBe("paused"));
+  await eventually(() =>
+    expect(server.listSubscriptions()[0]!.collectors[0]!.stopped).toBeTruthy(),
+  );
+  // What the laptop said about the pause does not count any more.
+  server.updateSubscription({ id, enabled: true });
+  expect(from(server, "a")?.stopped).toBeNull();
+
+  server.configure({ receiveOnly: true });
+  expect(from(server, "a")).toMatchObject({ subscription: id, reach: null });
+  laptop.configure({ receiveOnly: true });
+  expect(from(laptop, "a")).toMatchObject({ subscription: id, reach: "here" });
+});
+
 test("a week without the only collector is visible on a receiving device, without an alert", async () => {
   const dir = tempDir();
   const { laptop, server, join: connect } = await twoDevices(dir);

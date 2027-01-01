@@ -811,8 +811,8 @@ export class Subscriptions {
     if (known?.version === item.version) {
       const origin = this.#store.head(path)?.origin;
       const previous = origin?.subscription;
-      // Two subscriptions can share an item. Keep its owner while it still exists.
-      if (previous && previous !== id && !this.#settings.get(previous)) {
+      // Two subscriptions can share an item. Its owner stays the same until somebody stops that one.
+      if (previous && previous !== id && !this.#settings.get(previous)?.enabled) {
         this.#store.markGone(path, false, id);
       } else if (origin?.goneUpstream) this.#store.markGone(path, false);
       return;

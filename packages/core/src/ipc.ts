@@ -48,6 +48,7 @@ const METHODS = [
   "changes",
   "read",
   "outdated",
+  "sourceOf",
   "history",
   "readRevision",
   "readConflict",
