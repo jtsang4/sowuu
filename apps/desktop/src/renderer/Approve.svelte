@@ -29,10 +29,7 @@
   <p class="text-muted">{t(message)}</p>
   {#each Object.entries(offer) as [name, value] (name)}
     <h3 class="mt-4 font-semibold">{t(params[name]?.label ?? name)}</h3>
-    {const current = $derived(item.params[name])}
-    {const before = $derived(
-      params[name]?.type !== "list" && Array.isArray(current) ? "" : textOf(current),
-    )}
+    {const before = $derived(textOf(item.params[name]))}
     {#if before}
       <SideBySide
         sides={[
