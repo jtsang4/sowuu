@@ -39,7 +39,9 @@ export function shownDate(
   return isInItsOrder ? null : { text: shortDate(item.updated), isOverdue: false };
 }
 
+/** The date that a page names itself can be ahead, such as that of an appointment. */
 function periodOf(ms: number, today = t("Today")): string {
+  if (ms >= midnight(1)) return ms < midnight(8) ? t("Next 7 days") : t("Later");
   if (ms >= midnight()) return today;
   if (ms >= midnight(-1)) return t("Yesterday");
   if (ms >= midnight(-6)) return t("Past week");
@@ -58,6 +60,5 @@ export function sectionOf(
   if (standing.state === "closed") return t("Closed");
   const { start } = standing.date;
   if (standing.state === "past") return periodOf(start, t("Earlier today"));
-  if (start < midnight(1)) return t("Today");
-  return start < midnight(8) ? t("Next 7 days") : t("Later");
+  return periodOf(start);
 }

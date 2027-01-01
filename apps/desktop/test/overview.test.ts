@@ -767,6 +767,22 @@ test("shows when and where something was written, in that order, and says what a
   await stopPretending(app);
 });
 
+test("a date ahead does not stand under today", async () => {
+  const day = new Date(Date.now() + 48 * HOUR).toLocaleDateString("sv");
+  demo.write("desk", "personal/visit/fern/index.md", `---\ntitle: Fern\ndate: ${day}\n---\n`);
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Visit/ })
+    .click();
+  await page.getByRole("option", { name: /Fern/ }).waitFor();
+  await page.getByText("Next 7 days", { exact: true }).waitFor();
+  expect(await page.getByText("Today", { exact: true }).count()).toBe(0);
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Overview/ })
+    .click();
+});
+
 test("the changes include later rows and separate what came in from what was deleted", async () => {
   const batch = {
     type: "letter",
