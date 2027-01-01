@@ -343,13 +343,17 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
       const visit = await device.cli("read", "sowuu://personal/visit/nine");
       expect(visit.match(/at its source/g)).toHaveLength(1);
 
-      const where = device === laptop ? "" : String.raw`\. On Laptop`;
+      const where = device === laptop ? "" : " on Laptop";
       // The title is that of the extension, which only the laptop has.
       const title = device === laptop ? "Scale" : "bees/scale";
-      const old = new RegExp(`Content from "${title}" may be old${where}: ${why}`);
+      const old = new RegExp(
+        String.raw`^"${title}"${where} may be old \(last success ${date}\)$`,
+        "m",
+      );
       await eventually(async () => {
-        expect((await everything("ls", "hive")).stderr).toMatch(old);
+        expect((await everything("ls", "hive")).stderr).toContain("may be old");
       });
+      expect((await everything("ls", "hive")).stderr).toMatch(old);
       expect((await everything("search", "41")).stderr).toMatch(old);
       expect(await device.cli("read", "sowuu://personal/hive/meadow")).toMatch(old);
       expect(await device.json("read", "sowuu://personal/hive/meadow")).toMatchObject({
@@ -367,6 +371,10 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   expect(await laptop.cli("sub", "ls")).toMatch(/bees\/scale .*, failed here just now/);
   await expect(laptop.cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
   expect(await laptop.cli("status")).toMatch(new RegExp(`^Attention: Scale: ${why}$`, "m"));
+  await laptop.cli("sub", "set", scale, "--pause");
+  const paused = await laptop.cli("read", "sowuu://personal/hive/meadow");
+  expect(paused).toContain("The source is paused");
+  expect(paused).not.toContain("may be old");
   await laptop.cli("sub", "rm", calendar, "--clear", "--yes");
   await laptop.cli("sub", "rm", scale, "--clear", "--yes");
   await laptop.cli("ext", "rm", "bees");

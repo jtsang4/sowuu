@@ -80,6 +80,14 @@ export const TROUBLES = {
   unseen: "Last seen by the sync server",
 } as const;
 
+/** A pause or removal explains why collection stopped without suggesting that a check failed. */
+export const inactive = (kind: keyof typeof TROUBLES) =>
+  kind === "paused" ||
+  kind === "removed" ||
+  kind === "off" ||
+  kind === "missing" ||
+  kind === "no-source";
+
 export const NOT_RUNNING = "Sowuu is not running";
 
 export const ONLY_MIRRORS = "This device only mirrors, so it keeps no changes of its own.";

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowLeft, Copy, Ellipsis, Lock } from "@lucide/svelte";
+  import { inactive } from "@sowuu/core/messages";
   import type { Values } from "@sowuu/sdk";
   import { Button, Dialog, FieldsForm, IconButton, Markdown, Menu, t } from "@sowuu/ui";
   import type { MenuItem } from "@sowuu/ui";
@@ -154,7 +155,7 @@
     {#each resource.kind === "synced" ? (outdated.data ?? []) : [] as source (source.title)}
       {const why = $derived(textOf(source))}
       <p class="mt-2 text-muted select-text">
-        {t("May be old.")}
+        {#if !inactive(source.kind)}{t("May be old.")}{/if}
         {source.device === null
           ? t("{title}: {text}", { title: t(source.title), text: why })
           : t("{title} on {device}: {text}", {

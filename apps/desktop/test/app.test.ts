@@ -861,6 +861,11 @@ test("says what is gone at its source, and that content can be old when its sour
   bees.weight("42 kg");
   await cli("sub", "run", scale);
   await attention.waitFor({ state: "detached" });
+  await cli("sub", "set", scale, "--pause");
+  await sidebar("Hive").click();
+  await entry("Meadow hive").click();
+  await main.getByText(/The source is paused/).waitFor();
+  expect(await main.textContent()).not.toContain("May be old.");
   await cli("ext", "rm", "bees");
   for (const id of [calendar, scale]) await cli("sub", "rm", id, "--clear", "--yes");
 });

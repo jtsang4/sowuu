@@ -331,7 +331,7 @@ version has to change with each of the parts.
   as soon as it has that item.
 
 **Errors.** Throw an `Error` with a message that tells the user what to do. The message appears in
-`sowuu sub ls` and in the app, and beside content of the source, with the time of the last success. After the second
+`sowuu sub ls`, `sowuu status` and the app. Commands that read the content say when the last check succeeded. After the second
 failure in a row, it also appears under "Needs attention". Sowuu tries again later and doubles the wait each time, up to
 six hours. One item that fails does not stop the others, but it stops the cursor. If an item can
 never be read, return `null` from `fetch`. Sowuu then skips it until its version changes.

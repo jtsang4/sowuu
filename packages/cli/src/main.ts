@@ -9,7 +9,7 @@ import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
 import { isWithin } from "@sowuu/core/names";
-import { GONE, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
+import { GONE, inactive, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import type { Outcome } from "@sowuu/sdk/script";
 import { Command } from "commander";
@@ -245,8 +245,17 @@ const describeTrouble = ({ kind, message, since, lastSeen }: Trouble) =>
   `${message ?? TROUBLES[kind]}${lastSeen ? ` ${dateAndTime(lastSeen)}` : ""}${since ? ` (last up to date ${dateAndTime(since)})` : ""}`;
 
 const describeOutdated = (source: Outdated) => {
-  const where = source.device === null ? "" : `. On ${source.device}`;
-  return `Content from "${source.title}" may be old${where}: ${describeTrouble(source)}`;
+  const { title, device, kind, since } = source;
+  const name = `"${title}"${device === null ? "" : ` on ${device}`}`;
+  if (inactive(kind)) return `${name}: ${describeTrouble(source)}`;
+  // A source can return a long error. The full message belongs in status and sub ls.
+  const why =
+    kind === "error"
+      ? since
+        ? `last success ${dateAndTime(since)}`
+        : "check failed"
+      : describeTrouble({ ...source, message: undefined });
+  return `${name} may be old (${why})`;
 };
 
 /** A CLI update can precede the next start of the background process. */
@@ -644,7 +653,7 @@ program
         return [
           `# ${r.title}`,
           shown(r.dir),
-          ...(r.gone ? [`It is ${GONE}. Sowuu keeps it.`] : []),
+          ...(r.gone ? [`(${GONE})`] : []),
           ...(outdated ?? []).map(describeOutdated),
           ...meta,
           ...r.backlinks.map((b) => `referred to by: ${shown(b.dir)}  ${titleOf(b)}`),

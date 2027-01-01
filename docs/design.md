@@ -472,7 +472,7 @@ Most differences between devices then need no rules at all:
   last time. It is under "Needs attention" only after the second failure, because one often passes by itself, such as a
   lost connection. Sowuu waits longer after each failure, up to six hours, so that it does not burden a service that has trouble.
 - Whoever reads collected content with `sowuu read`, `search` or `ls`, or in the app, learns once for each source that the
-  content may be old, if no device brings in anything new: each one failed or cannot do it, or somebody paused or removed the source.
+  content may be old when every collector failed or is unavailable. A pause, removal or missing extension is stated on its own.
   When several devices collect the same, one that succeeds is enough. For data of each device, only that device counts.
   The files do not say it, because every change of a file is a new version that syncs.
 - Each revision of collected content names its subscription (`subscription` in its origin), so that one feed that fails does not
