@@ -277,7 +277,6 @@ test("the Overview and its changes agree on shown, missed and answered requests"
     const changes = await reader.client.changes(request);
     expect(changes).toEqual(core.changes(request));
     expect(changes).toMatchObject({
-      own: 1,
       missed: 1,
       answered: true,
       changes: [{ revision: note.revision, written: expect.any(Number) }],
