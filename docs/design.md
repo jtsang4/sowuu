@@ -443,8 +443,9 @@ what ends at 18:00 would end eight hours later for it, and with it every "today"
 - An older Sowuu goes by its own clock, and does not say where the person is. It leaves the reports of the others as they are.
 
 **Limits.** When the person travels, a time without a zone moves with them. That is right for "call before 18:00", and wrong for a
-train that leaves at home. After a journey, the old zone holds until they use the app. A calendar day without a time
-(`2027-03-05`) stays that day in every time zone, also for data written earlier or in another zone.
+train that leaves at home. After a journey, the old zone holds until they use the app. A calendar day, month, or year
+without a time (`2027-03-05`, `2027-03`, `"2027"`) stays on that date in every time zone, also for data written earlier
+or in another zone.
 
 `sowuu storage` says how much space the files, the history and the database take, and how much is used on the
 server.

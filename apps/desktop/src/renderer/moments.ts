@@ -1,5 +1,5 @@
 import type { DateValue } from "@sowuu/ui/dates";
-import { localDateFormat, locale, now, t } from "@sowuu/ui";
+import { localDateFormat, locale, monthName, now, t, yearName } from "@sowuu/ui";
 
 const clock = localDateFormat({
   hour: "2-digit",
@@ -27,9 +27,15 @@ function dayOf(time: number): string {
 export const moment = (time: number): string =>
   t("{day}, {time}", { day: dayOf(time), time: clock.format(time) });
 
-/** A whole day needs no clock time. */
-export const end = ({ start, hasTime }: Pick<DateValue, "start" | "hasTime">): string =>
-  hasTime ? moment(start) : dayOf(start);
+/** A whole day, month, or year needs no clock time. */
+export const end = ({ start, precision }: Pick<DateValue, "start" | "precision">): string =>
+  precision === "time"
+    ? moment(start)
+    : precision === "month"
+      ? monthName(start)
+      : precision === "year"
+        ? yearName(start)
+        : dayOf(start);
 
 /** The periods that lists and the Overview offer. Today is one of the days, so seven of them began six days ago. */
 export const PERIODS = [

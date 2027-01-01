@@ -180,6 +180,45 @@ test("a date without a time belongs to that local day for matches and omitted fi
   }
   const shortDay = { prefix: "talk", from: "2027-03-14", to: "2027-03-14" };
   expect(core.list(shortDay).map((r) => r.title)).toEqual(["last", "first"]);
+
+  // A month or year without a day stays that month or year west of UTC too, even for older stores.
+  core.here({ zone: "Asia/Shanghai" });
+  core.store.put("personal/talk/month", { "index.md": "---\ndate: 2027-03\n---\n# March issue\n" });
+  core.store.put("personal/talk/year", { "index.md": '---\ndate: "2027"\n---\n# Year issue\n' });
+  core.store.flush();
+  core.store.db.run(
+    "UPDATE resources SET updated = ? WHERE path = 'personal/talk/month'",
+    Date.UTC(2027, 2, 1),
+  );
+  core.store.db.run(
+    "UPDATE resources SET updated = ? WHERE path = 'personal/talk/year'",
+    Date.UTC(2027, 0, 1),
+  );
+  for (const tz of ["UTC", "America/Los_Angeles", "Asia/Shanghai"]) {
+    core.here({ zone: tz });
+    expect(
+      core.list({ prefix: "talk", from: "2027-03-01", to: "2027-03-01" }).map((r) => r.title),
+      tz,
+    ).toEqual(["March issue"]);
+    expect(
+      core.list({ prefix: "talk", to: "2027-02-28" }).map((r) => r.title),
+      tz,
+    ).not.toContain("March issue");
+    expect(
+      core.list({ prefix: "talk", from: "2027-01-01", to: "2027-01-01" }).map((r) => r.title),
+      tz,
+    ).toEqual(["Year issue"]);
+    expect(
+      core.list({ prefix: "talk", to: "2026-12-31" }).map((r) => r.title),
+      tz,
+    ).not.toContain("Year issue");
+    expect(read(core.store, "personal/talk/LIST.md"), tz).toContain(
+      "[March issue](month/index.md) 2027-03",
+    );
+    expect(read(core.store, "personal/talk/LIST.md"), tz).toContain(
+      "[Year issue](year/index.md) 2027",
+    );
+  }
 });
 
 test("an old index gains files and their names without changing the resource", () => {

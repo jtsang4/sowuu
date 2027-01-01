@@ -23,10 +23,39 @@ test("a day lasts until midnight where the person is, and a time that names a zo
   expect(parseDate("2027-03-28 18:00")).toEqual(parseDate("2027-03-28T18:00"));
 });
 
+test("a month or year without a day stays that month or year in every time zone", () => {
+  for (const name of ["Asia/Shanghai", "UTC", "America/Los_Angeles"]) {
+    process.env.TZ = name;
+    const march = parseDate("2027-03")!;
+    expect(march, name).toMatchObject({ hasTime: false, precision: "month" });
+    expect(new Date(march.start).getFullYear(), name).toBe(2027);
+    expect(new Date(march.start).getMonth(), name).toBe(2);
+    expect(new Date(march.start).getDate(), name).toBe(1);
+    expect(new Date(march.end).getMonth(), name).toBe(3);
+    expect(new Date(march.end).getDate(), name).toBe(1);
+
+    const dec = parseDate("2027-12")!;
+    expect(new Date(dec.end).getFullYear(), name).toBe(2028);
+    expect(new Date(dec.end).getMonth(), name).toBe(0);
+
+    const year = parseDate("2027")!;
+    expect(year, name).toMatchObject({ hasTime: false, precision: "year" });
+    expect(new Date(year.start).getFullYear(), name).toBe(2027);
+    expect(new Date(year.start).getMonth(), name).toBe(0);
+    expect(new Date(year.start).getDate(), name).toBe(1);
+    expect(new Date(year.end).getFullYear(), name).toBe(2028);
+    expect(new Date(year.end).getMonth(), name).toBe(0);
+    expect(new Date(year.end).getDate(), name).toBe(1);
+  }
+});
+
 test("what is no date is none, and no other day either", () => {
   for (const value of [
     "",
     "soon",
+    "2027-00",
+    "2027-13",
+    "2027-3",
     "2027-02-30",
     "2027-13-01",
     "2027-1-5",

@@ -1,6 +1,17 @@
 import { standingOf } from "@sowuu/core/dates";
 import type { ResourceSummary, TypeDate, Values } from "@sowuu/sdk";
-import { fullDate, longDay, monthName, now, parseDate, shortDate, t } from "@sowuu/ui";
+import {
+  fullDate,
+  fullMonth,
+  longDay,
+  monthName,
+  now,
+  parseDate,
+  shortDate,
+  t,
+  yearName,
+  type DateValue,
+} from "@sowuu/ui";
 
 /** What the type of a resource calls a field, as in its translations. */
 export const fieldName = (field: string): string =>
@@ -8,6 +19,15 @@ export const fieldName = (field: string): string =>
 
 /** The start of a day, counted from today. */
 const midnight = (days = 0) => new Date(now()).setHours(24 * days, 0, 0, 0);
+
+const titleOf = ({ start, precision }: DateValue): string =>
+  precision === "time"
+    ? fullDate(start)
+    : precision === "month"
+      ? fullMonth(start)
+      : precision === "year"
+        ? yearName(start)
+        : longDay(start);
 
 export interface ShownDate {
   text: string;
@@ -32,7 +52,7 @@ export function shownDate(
     if (standing.state !== "closed") {
       const text = `${fieldName(typeDate.field)} ${shortDate(value)}`;
       const { date } = "date" in standing ? standing : {};
-      const title = date ? (date.hasTime ? fullDate : longDay)(date.start) : value;
+      const title = date ? titleOf(date) : value;
       return { text: isOverdue ? `${t("Overdue")} · ${text}` : text, isOverdue, title };
     }
   }
@@ -43,7 +63,7 @@ export function shownDate(
     return {
       text: shortDate(item.meta.date as string),
       isOverdue: false,
-      title: longDay(own.start),
+      title: titleOf(own),
     };
   return { text: shortDate(own?.start ?? item.updated), isOverdue: false };
 }

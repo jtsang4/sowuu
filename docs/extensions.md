@@ -224,8 +224,8 @@ such as `.env` or `a.tmp`, and the directory `conflicts`. Clean file names from 
 Some frontmatter fields have a meaning to Sowuu:
 
 - `date` is the time when the content happened, in ISO format. Lists sort by it. Without it, they
-  sort by the time of the last change. Write a moment with its zone, or a calendar day such as `2027-03-05`,
-  which stays that day in every time zone.
+  sort by the time of the last change. Write a moment with its zone, or a calendar day, month, or year such as
+  `2027-03-05`, `2027-03`, or `"2027"`, which stays on that date in every time zone.
 - `new Date()` has the time zone where the user is, also on a server that runs on UTC. Use it for "today" and
   "this week". `toISOString()` gives the date in UTC, which can be another day. An extension can change zones
   while it runs. A formatter or a program it started keeps the zone it had at the start.

@@ -11,10 +11,11 @@ import type {
   KnowingAgents,
   Need,
   Outdated,
+  OverdueItem,
   OverviewItem,
   RevisionSummary,
 } from "@sowuu/core/core";
-import { dateOfType, dateText, localDay, standingOf } from "@sowuu/core/dates";
+import { dateOfType, dateText, localDate, localDay, standingOf } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
@@ -1731,11 +1732,7 @@ function describeSettings(
 const describeElsewhere = (elsewhere: Extensions[number]["elsewhere"]) =>
   elsewhere.map((trouble) => `    on ${trouble.device}: ${describeTrouble(trouble)}`);
 
-const moment = ({
-  start,
-  hasTime,
-}: Pick<NonNullable<OverviewItem["date"]>, "start" | "hasTime">): string =>
-  `${localDay(start)}${hasTime ? ` ${new Date(start).toTimeString().slice(0, 5)}` : ""}`;
+const moment = (date: OverdueItem["date"]): string => localDate(date);
 
 /** Enough to decide whether to look at it, or even to answer. */
 const LONGEST_TEXT = 400;

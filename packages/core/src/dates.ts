@@ -93,7 +93,17 @@ const two = (n: number) => String(n).padStart(2, "0");
 /** The local day, as `2027-01-31`. */
 export function localDay(time: number): string {
   const d = new Date(time);
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  return `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+/** The local date at its own precision: `2027`, `2027-03`, `2027-03-05`, or `2027-03-05 14:00`. */
+export function localDate({ start, precision }: DateValue): string {
+  const d = new Date(start);
+  const year = String(d.getFullYear()).padStart(4, "0");
+  if (precision === "year") return year;
+  if (precision === "month") return `${year}-${two(d.getMonth() + 1)}`;
+  const day = `${year}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  return precision === "time" ? `${day} ${two(d.getHours())}:${two(d.getMinutes())}` : day;
 }
 
 /** The date that matters with the name of its field, for agents. What is there instead of a date is for them too. */
@@ -105,10 +115,7 @@ export function dateText(meta: Values, date: TypeDate | undefined): string | nul
   if (standing.state === "undated") {
     return `${date!.field}: ${value.replace(/\s+/g, " ").trim().slice(0, 40)}`;
   }
-  const { start, hasTime } = standing.date;
-  const d = new Date(start);
-  const time = hasTime ? ` ${two(d.getHours())}:${two(d.getMinutes())}` : "";
-  return `${date!.field}: ${localDay(start)}${time}`;
+  return `${date!.field}: ${localDate(standing.date)}`;
 }
 
 /** What the types say about the date that matters. */

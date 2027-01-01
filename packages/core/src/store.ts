@@ -13,7 +13,7 @@ import type {
 } from "@sowuu/sdk";
 import { Blobs } from "./blobs.ts";
 import { parseDate } from "@sowuu/ui/dates";
-import { dateText, inOrder, localDay } from "./dates.ts";
+import { dateText, inOrder, localDate, localDay } from "./dates.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
 import { History } from "./history.ts";
@@ -2811,7 +2811,7 @@ export class Store {
              OR ((f.omitted IS NOT NULL OR json_array_length(f.parts) > 1) AND f.parts ->> '$[0].names' IS NULL)
              OR f.size IS NOT (SELECT octet_length(c2) FROM search_content WHERE c0 = r.path)) AS missing,
            CASE WHEN ? THEN EXISTS (SELECT 1 FROM json_tree(r.meta) WHERE type IN ('integer','real')) END AS numbered,
-           CASE WHEN ? AND (r.meta ->> '$.date') GLOB '????-??-??' THEN r.meta ->> '$.date' END AS day
+           CASE WHEN ? AND ((r.meta ->> '$.date') GLOB '????-??-??' OR (r.meta ->> '$.date') GLOB '????-??' OR (r.meta ->> '$.date') GLOB '????') THEN r.meta ->> '$.date' END AS day
        FROM resources r LEFT JOIN search_files f ON f.path = r.path
        WHERE r.path > ? AND r.deleted = 0 AND r.kind != 'system'
          AND (missing OR numbered OR day IS NOT NULL)
@@ -2849,7 +2849,7 @@ export class Store {
                 row.path,
               );
           }
-          if (row.day && DAY.test(row.day)) {
+          if (row.day && PARTIAL_DATE.test(row.day)) {
             const time = contentTime({ date: row.day });
             if (time !== null)
               this.db.run("UPDATE resources SET updated = ? WHERE path = ?", time, row.path);
@@ -3035,7 +3035,12 @@ export class Store {
       if (r.conflicts > 0) status.push("CONFLICT");
       if (r.gone > 0) status.push(GONE);
       const page = relative(dirname(file), this.dirOf(`${r.path}/${INDEX}`)).replaceAll(sep, "/");
-      const date = dateText(meta, typeDate) ?? localDay(r.effective);
+      const own = parseDate(meta.date);
+      const date =
+        dateText(meta, typeDate) ??
+        (own && (own.precision === "year" || own.precision === "month")
+          ? localDate(own)
+          : localDay(r.effective));
       const title = r.title.replace(/[[\]\n]/g, " ").slice(0, 160);
       return `- [${title}](${encodePath(page)}) ${[date, ...status].join(" · ")}`;
     });
@@ -3460,14 +3465,14 @@ const RESOURCE_TIME = "coalesce(date_ms(r.meta ->> '$.date'), r.updated)";
 export const timeOf = (meta: Values, updated: number): number =>
   parseDate(meta.date)?.start ?? updated;
 
-const DAY = /^\d{4}-\d\d-\d\d$/;
+const PARTIAL_DATE = /^\d{4}(?:-\d\d(?:-\d\d)?)?$/;
 
 /** Sources record when their content happened, which orders lists better than when it was pulled. */
 function contentTime(meta: Values): number | null {
   if (typeof meta.date !== "string") return null;
   const parsed = parseDate(meta.date);
   if (parsed) return parsed.start;
-  if (DAY.test(meta.date.trim())) return null;
+  if (PARTIAL_DATE.test(meta.date.trim())) return null;
   const time = Date.parse(meta.date);
   return Number.isNaN(time) ? null : time;
 }

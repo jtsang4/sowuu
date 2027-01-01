@@ -2,7 +2,7 @@
   import { linkPath } from "@sowuu/core/names";
 
   import type { Json } from "@sowuu/sdk";
-  import { fullDate, longDay, parseDate, t } from "@sowuu/ui";
+  import { fullDate, fullMonth, longDay, parseDate, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import Self from "./PropertyValue.svelte";
 
@@ -10,7 +10,10 @@
   const text = $derived(typeof value === "string" ? value : JSON.stringify(value));
   const date = $derived.by(() => {
     const parsed = parseDate(value);
-    return parsed && (parsed.hasTime ? fullDate : longDay)(parsed.start);
+    if (!parsed || parsed.precision === "year") return null;
+    return (
+      parsed.precision === "time" ? fullDate : parsed.precision === "month" ? fullMonth : longDay
+    )(parsed.start);
   });
   const linked = live("read", () => (text.startsWith("sowuu://") ? { uri: text } : null));
   /** What it was called, if somebody deleted it. */

@@ -76,6 +76,7 @@ const second = localDateFormat({
 const full = localDateFormat({ dateStyle: "medium", timeStyle: "short" });
 const month = localDateFormat({ month: "long" });
 const monthOfYear = localDateFormat({ year: "numeric", month: "long" });
+const yearOnly = localDateFormat({ year: "numeric" });
 const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
 
 const everyMinute = createSubscriber((update) => {
@@ -101,11 +102,16 @@ const isLocalMidnight = (date: Date) =>
  * "tomorrow", or "yesterday". Text that is no date stays as it is.
  */
 export function shortDate(value: number | string): string {
-  const read = typeof value === "string" ? parseDate(value) : { start: value, hasTime: true };
+  const read =
+    typeof value === "string"
+      ? parseDate(value)
+      : { start: value, hasTime: true, precision: "time" as const };
   if (!read) return String(value);
   const date = new Date(read.start);
   if (typeof value === "number" && today(date) && isLocalMidnight(date))
     return relative.format(0, "day");
+  if (read.precision === "year") return yearOnly.format(date);
+  if (read.precision === "month") return monthName(read.start);
   if (read.hasTime && today(date)) return clock.format(date);
   if (typeof value === "string") {
     const midnight = (time: number) => new Date(time).setHours(0, 0, 0, 0);
@@ -125,6 +131,8 @@ export function exactTime(ms: number): string {
 
 export const fullDate = (ms: number): string => full.format(ms);
 export const longDay = (ms: number): string => dayOfYear.format(ms);
+export const fullMonth = (ms: number): string => monthOfYear.format(ms);
+export const yearName = (ms: number): string => yearOnly.format(ms);
 export const monthName = (ms: number): string =>
   (thisYear(new Date(ms)) ? month : monthOfYear).format(ms);
 
