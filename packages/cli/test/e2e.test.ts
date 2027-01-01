@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import * as fs from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -101,9 +102,16 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  const serverExited =
+    server.exitCode === null && server.signalCode === null
+      ? once(server, "exit")
+      : Promise.resolve();
   server.kill();
-  await Promise.all([laptop, devbox].map((device) => device.cli("daemon", "stop")));
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  await Promise.all([
+    serverExited,
+    ...[laptop, devbox].map((device) => device.cli("daemon", "stop")),
+  ]);
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 test("a failed join leaves no config, directory, or background process behind", async () => {
@@ -2099,4 +2107,17 @@ test("sowuu connect and sowuu recovery-code print server address and recovery co
   const lost = list.find((item) => item.name === "Lost Laptop")!;
   const removed = await d.cli("devices", "--remove", lost.id);
   expect(removed).toContain("sowuu recovery-code");
+});
+
+test("daemon stop waits until the background process has actually exited", async () => {
+  const d = new Device("stop-wait");
+  onTestFinished(async () => {
+    await d.cli("daemon", "stop").catch(() => {});
+  });
+  await d.cli("init", "--root", d.root, "--name", "Stopper");
+  const { pid } = await d.json<{ pid: number }>("status");
+  expect(pid).toBeGreaterThan(0);
+  await d.cli("daemon", "stop");
+  expect(() => process.kill(pid, 0)).toThrow();
+  fs.rmSync(d.home, { recursive: true, force: true });
 });

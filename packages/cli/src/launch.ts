@@ -101,10 +101,24 @@ async function statusOf(home: string): Promise<Status | null> {
 
 export const isRunning = async (home: string): Promise<boolean> => (await statusOf(home)) !== null;
 
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 export async function stopDaemon(home: string): Promise<boolean> {
-  if (!(await isRunning(home))) return false;
+  const status = await statusOf(home);
+  if (!status) return false;
+  const pid = typeof status.pid === "number" && status.pid !== process.pid ? status.pid : null;
   await call(home, "shutdown");
-  for (let i = 0; i < 100 && (await isRunning(home)); i++) {
+  // Wait past the daemon's own 10s shutdown limit and until the OS process has actually exited,
+  // so deleting or moving the directory right after `daemon stop` does not hit locked files.
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline && ((await isRunning(home)) || (pid !== null && isAlive(pid)))) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return true;
