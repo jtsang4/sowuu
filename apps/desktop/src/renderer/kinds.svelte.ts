@@ -1,3 +1,4 @@
+import { splitMatches } from "@sowuu/core/search";
 import type { ResourceSummary } from "@sowuu/sdk";
 import { t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
@@ -45,21 +46,16 @@ export const detailOf = ({ meta }: ResourceSummary, nameOf?: (slug: string) => s
  * take the space of two letters.
  */
 export function near(text: string, words: string): string {
-  const [before, found] = split(text, words);
-  if (!found) return text;
-  const letters = Array.from(new Intl.Segmenter().segment(before!.text), ({ segment }) => segment);
+  const parts = split(text, words);
+  if (parts[0]?.found || !parts[1]?.found) return text;
+  const before = parts[0]!;
+  const letters = Array.from(new Intl.Segmenter().segment(before.text), ({ segment }) => segment);
   let room = 24;
   const from = letters.findLastIndex((letter) => (room -= letter > "\u2e7f" ? 2 : 1) < 0) + 1;
   return from > 0
-    ? "…" + letters.slice(from).join("").trimStart() + text.slice(before!.text.length)
+    ? "…" + letters.slice(from).join("").trimStart() + text.slice(before.text.length)
     : text;
 }
 
 /** Matching pieces of a text, for marking what was searched. */
-export function split(text: string, words: string): { text: string; found: boolean }[] {
-  if (!words) return [{ text, found: false }];
-  const terms = words.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return text
-    .split(new RegExp(`(${terms.join("|")})`, "gi"))
-    .map((part, i) => ({ text: part, found: i % 2 === 1 }));
-}
+export const split = splitMatches;

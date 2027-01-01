@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { fold, INDEX, pathOf, SAID } from "@sowuu/core/names";
+  import { INDEX, pathOf, SAID } from "@sowuu/core/names";
+  import { foldSearch } from "@sowuu/core/search";
   import type { Snippet } from "svelte";
   import { FileText, Image, Search } from "@lucide/svelte";
   import { Button, count, fileSize, isImage, t } from "@sowuu/ui";
@@ -24,6 +25,7 @@
     size?: number;
     snippet?: string;
     conflict?: boolean;
+    similar?: boolean;
   }
   const { resource, dir, query = "", addNote }: Props = $props();
   const inside = $derived(dir === undefined ? "" : `${dir}/`);
@@ -57,7 +59,7 @@
   );
   /** Content and filename matches from the index, plus filename matches for skipped or binary files. */
   const found = $derived.by<FileRow[]>(() => {
-    const words = fold(wanted).split(/\s+/).filter(Boolean);
+    const words = foldSearch(wanted).split(/\s+/).filter(Boolean);
     if (words.length === 0) return others.map((f) => ({ key: f.path, path: f.path, size: f.size }));
     const sizeByPath = new Map(files.map((f) => [f.path, f.size]));
     const rows: FileRow[] = [];
@@ -71,11 +73,14 @@
         size: sizeByPath.get(target),
         snippet: match.snippet,
         conflict: match.conflict,
+        similar: match.similar,
       });
       seen.add(target);
     }
     const byName = files
-      .filter(({ path }) => !seen.has(path) && words.every((word) => fold(path).includes(word)))
+      .filter(
+        ({ path }) => !seen.has(path) && words.every((word) => foldSearch(path).includes(word)),
+      )
       .sort((a, b) => a.path.length - b.path.length);
     for (const file of byName) rows.push({ key: file.path, path: file.path, size: file.size });
     return rows;
@@ -148,6 +153,9 @@
                 <span class="mr-1.5 shrink-0 font-sans font-medium text-warn">
                   {t("Other version")}
                 </span>
+              {/if}
+              {#if item.similar}
+                <span class="mr-1.5 shrink-0 font-sans text-faint">{t("Similar")}</span>
               {/if}
               {#if searchWords}
                 <span class="truncate text-faint">

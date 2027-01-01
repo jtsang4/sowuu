@@ -368,6 +368,8 @@ export default {
   "No matching files": "没有匹配的文件",
   "1 more in this folder": "这个文件夹里还有 1 个",
   "{n} more in this folder": "这个文件夹里还有 {n} 个",
+  "Similar words": "近似词",
+  Similar: "近似",
   "{file} is as it was at {time}. No other file changed.":
     "{file} 已恢复到 {time} 的样子，其他文件没有变动。",
   "{file} is like this already": "{file} 现在就是这样，无需恢复",

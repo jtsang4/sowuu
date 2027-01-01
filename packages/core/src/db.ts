@@ -89,6 +89,15 @@ CREATE TABLE IF NOT EXISTS search_files (
   path TEXT PRIMARY KEY, head TEXT NOT NULL, size INTEGER NOT NULL, parts TEXT NOT NULL, omitted TEXT
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS search_omitted ON search_files(path) WHERE omitted IS NOT NULL;
+-- Folded word index, CJK pairs, and full file names, derived from search and resources.
+-- Leaving search and user_version alone lets older Sowuu versions keep using the same store.
+CREATE VIRTUAL TABLE IF NOT EXISTS search_w USING fts5(
+  title, body, files, fields, content = '', contentless_delete = 1, detail = column, tokenize = 'unicode61'
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS search_w_vocab USING fts5vocab(search_w, row);
+CREATE TABLE IF NOT EXISTS search_w_rows (
+  id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, head TEXT NOT NULL
+) STRICT;
 -- Each time a resource got another current version here, in that order. Times cannot say it, because a change from
 -- another device can be old. Row numbers of other tables cannot either, because VACUUM changes them.
 CREATE TABLE IF NOT EXISTS moves (
@@ -172,6 +181,15 @@ export class Db {
     }
   }
 
+  hasTable(name: string): boolean {
+    return (
+      this.get<{ n: number }>(
+        "SELECT 1 AS n FROM sqlite_master WHERE type = 'table' AND name = ?",
+        name,
+      ) !== undefined
+    );
+  }
+
   #checkVersion(): number {
     const { user_version } = this.get<{ user_version: number }>("PRAGMA user_version")!;
     // The second has addresses that the first release cannot read.
@@ -233,7 +251,10 @@ export class Db {
       this.sql.exec("COMMIT");
       return result;
     } catch (error) {
-      this.sql.exec("ROLLBACK");
+      // Errors such as SQLITE_FULL roll the transaction back themselves; do not hide the original error.
+      try {
+        this.sql.exec("ROLLBACK");
+      } catch {}
       throw error;
     } finally {
       this.#depth--;

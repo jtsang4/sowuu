@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ArrowLeft, Ellipsis, Search, Trash2 } from "@lucide/svelte";
   import { dateAt, dateOfType } from "@sowuu/core/dates";
-  import type { FileMatch } from "@sowuu/core/search";
+  import type { SearchResult } from "@sowuu/core";
   import { isMoreMatches, matchedFile } from "./resource.ts";
   import type { ResourceSummary } from "@sowuu/sdk";
   import { Button, IconButton, longDay, Menu, t, Tabs } from "@sowuu/ui";
@@ -24,7 +24,7 @@
 
   const { view }: { view: View & { name: "browse" } } = $props();
 
-  type Item = ResourceSummary & { matches?: FileMatch[]; moreMatches?: number; snippet?: string };
+  type Item = ResourceSummary & Partial<SearchResult>;
   const PAGE = 300;
 
   const words = $derived(view.query?.trim() ?? "");
@@ -87,7 +87,13 @@
   const periods = $derived.by(() => {
     const periods: { name: string; items: Item[] }[] = [];
     for (const item of items ?? []) {
-      const name = words || day ? "" : sectionOf(item, typeDate);
+      const name = words
+        ? item.similar
+          ? t("Similar words")
+          : ""
+        : day
+          ? ""
+          : sectionOf(item, typeDate);
       const last = periods.at(-1);
       if (last?.name === name) last.items.push(item);
       else periods.push({ name, items: [item] });

@@ -884,10 +884,11 @@ program
       };
       print(found, () =>
         found
-          .map((r) => {
-            const lines = r.matches?.map(({ path, snippet, conflict }) =>
-              `    ${conflict ? "Other version: " : ""}${path}  ${snippet}`.trimEnd(),
-            );
+          .map((r, i) => {
+            const lines = r.matches?.map(({ path, snippet, conflict, similar }) => {
+              const tag = `${conflict ? "Other version: " : ""}${similar && !r.similar ? "Similar: " : ""}`;
+              return `    ${tag}${path}  ${snippet}`.trimEnd();
+            });
             if (r.moreMatches) lines?.push(showMore(r.dir, r.matches.length, r.moreMatches));
             const title =
               r.wrote && repeatsTitle(r.title, r.wrote[0]?.passages[0]?.text)
@@ -895,7 +896,9 @@ program
                   ? `(${GONE})`
                   : ""
                 : titleOf(r);
+            const heading = r.similar && !found[i - 1]?.similar ? ["Similar words:"] : [];
             return [
+              ...heading,
               title ? `${shown(r.dir)}  ${title}` : shown(r.dir),
               ...(r.wrote ? describeWrote(r.wrote) : lines?.length ? lines : [`    ${r.snippet}`]),
             ].join("\n");

@@ -1,0 +1,377 @@
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import { KNOWN } from "../src/core.ts";
+import { pathOf } from "../src/names.ts";
+import { openReader } from "../src/reader.ts";
+import { foldSearch, foldWithOffsets, isWordForm, splitMatches } from "../src/search.ts";
+import { Store } from "../src/store.ts";
+import { VERSION } from "../src/version.ts";
+import { eventually, openStore, startCore, tempDir, write } from "./helpers.ts";
+
+/** Drops the derived `search_w` tables to match a store created by v0.9.1. */
+function clearSearchW(store: Store) {
+  store.db.sql.exec(
+    "DROP TABLE search_w_vocab; DROP TABLE search_w; DROP TABLE search_w_rows; DELETE FROM kv WHERE key = 'search-w';",
+  );
+}
+
+test("foldSearch and foldWithOffsets agree across scripts and preserve CJK, Russian й and Japanese dakuten", () => {
+  const samples = [
+    ["Väinö Mäki", "vaino maki"],
+    ["Cafe\u0301", "cafe"],
+    ["Müller Straße", "muller strasse"],
+    ["Łódź świeży", "lodz swiezy"],
+    ["København Øresund Søren Ångström", "kobenhavn oresund soren angstrom"],
+    ["niño camión España", "nino camion espana"],
+    ["città perché", "citta perche"],
+    ["Ёлка щётка май", "елка щетка май"],
+    ["飞书会议 刹车片", "飞书会议 刹车片"],
+    ["ビール がっこう か\u3099っこう", "ビール がっこう がっこう"],
+  ] as const;
+  for (const [input, expected] of samples) {
+    expect(foldSearch(input), input).toBe(expected);
+    const { folded, toOrig } = foldWithOffsets(input);
+    expect(folded, input).toBe(expected);
+    if (toOrig) expect(toOrig.length).toBe(folded.length + 1);
+  }
+  expect(foldSearch("май")).not.toBe(foldSearch("маи"));
+  expect(foldSearch("ビール")).not.toBe(foldSearch("ヒール"));
+  expect(foldSearch("がっこう")).not.toBe(foldSearch("かっこう"));
+  expect(splitMatches("Väinö Straße brake bleed", "Vaino Strasse brakes")).toEqual([
+    { text: "Väinö", found: true },
+    { text: " ", found: false },
+    { text: "Straße", found: true },
+    { text: " ", found: false },
+    { text: "brake", found: true },
+    { text: " bleed", found: false },
+  ]);
+});
+
+test("multilingual diacritics, close word forms, exact codes, and precision guards", () => {
+  const store = openStore(tempDir());
+  const add = (path: string, files: Record<string, string>) => store.put(`personal/${path}`, files);
+
+  add("note/brake-bleed", {
+    "index.md":
+      "---\ntags: [workshop, brake]\n---\n# Brake bleed checklist\n\nCheck hydraulic brake bleed and chain tension.\n",
+  });
+  add("note/brakes-inventory", {
+    "index.md": "# Brakes inventory\n\nRear disc brakes in drawer B.\n",
+  });
+  add("note/distractors", {
+    "index.md":
+      "# Survey\n\nInternational organ strategy to generate separate plastic planet panels. Scar tissue. Define finish.\n",
+  });
+  add("contact/Väinö Mäki", {
+    "index.md":
+      "---\nfrom: Väinö Mäki <vm@nord.example>\ntags: [pyörä]\n---\n# Väinö Mäki\n\nJarru ja lasku maksettu.\n",
+  });
+  add("note/Vaino Maki call", {
+    "index.md": "# Vaino Maki callback\n\nVaino left a parcel.\n",
+  });
+  add("contact/Müller Straße", {
+    "index.md":
+      "---\nfrom: Jürgen Müller <jm@werk.example>\ncity: München\n---\n# Werkstatt Müller\n\nMüller Straße 14. Bremse und Vertrag geprüft, Rechnung bezahlt.\n",
+  });
+  add("note/strasse-plain", {
+    "index.md": "# Strasse Lieferliste\n\nMuller Strasse 14, neue Bremsen und Fahrradbremse.\n",
+  });
+  add("note/Łódź faktura", {
+    "index.md":
+      "---\ncity: Łódź\n---\n# Serwis Łódź\n\nŚwieży przegląd roweru w Łódź. Faktura za naprawę.\n",
+  });
+  add("note/dostawa-lodz", {
+    "index.md": "# Dostawa Lodz\n\nSwiezy smar oraz faktury.\n",
+  });
+  add("note/taller-españa", {
+    "index.md":
+      "---\nfrom: Sofía Núñez <sn@bici.example>\n---\n# Taller España\n\nBicicleta del niño, revisar freno y camión.\n",
+  });
+  add("note/frenos-exact", {
+    "index.md": "# Frenos\n\nFrenos nuevos en Espana.\n",
+  });
+  add("note/ёлка-ремонт", {
+    "index.md": "# Ёлка и ремонт\n\nЩётка, тормоз, велосипед, счёт. Переезд в мае (май).\n",
+  });
+  add("note/елка-тормозов", {
+    "index.md":
+      "# Елка — тормозов замена\n\nЩетка, замена тормозов для велосипедов, архив счетов.\n",
+  });
+  add("note/архив-маи", { "index.md": "# Архив маи\n\nИнститут маи.\n" });
+  add("note/feishu", {
+    "index.md": "---\nauthor: 张伟\n---\n# 飞书会议\n\n搬家公司报价和刹车片。\n",
+  });
+  add("note/ja-bike", { "index.md": "# 整備\n\n冷たいビールとがっこう。\n" });
+  add("note/ja-guard", { "index.md": "# ヒール\n\nかっこうと赤いヒール。\n" });
+  add("note/København", {
+    "index.md":
+      "---\nfrom: Søren Ångström <sa@nordic.example>\n---\n# København Øresund\n\nFor Väinö Mäki: ship brake kit and 刹车片.\n",
+  });
+  add("parts/v14", {
+    "index.md":
+      '---\nphone: "00123"\ncancels: "2026-0221"\ndate: "2027-03-14"\n---\n# V-14 and ENG-418\n\nSpec https://example.org/spec-v2 and pier-1931.svg.\n',
+  });
+  add("parts/v41", {
+    "index.md":
+      '---\nphone: "00124"\ncancels: "2026-0222"\ndate: "2027-03-15"\n---\n# V-41 and ENG-419\n\nSpec https://example.org/spec-v3 and pier-1932.svg.\n',
+  });
+
+  const ids = (q: string) => store.search(q).map((r) => pathOf(r.uri).replace("personal/", ""));
+
+  // Diacritics both directions, special folds, fields, mixed scripts
+  expect(ids("Vaino").sort()).toEqual([
+    "contact/Väinö Mäki",
+    "note/København",
+    "note/Vaino Maki call",
+  ]);
+  expect(ids("Väinö Mäki").sort()).toEqual([
+    "contact/Väinö Mäki",
+    "note/København",
+    "note/Vaino Maki call",
+  ]);
+  expect(ids("Strasse").sort()).toEqual(["contact/Müller Straße", "note/strasse-plain"]);
+  expect(ids("Straße").sort()).toEqual(["contact/Müller Straße", "note/strasse-plain"]);
+  expect(ids("Jurgen Munchen")).toEqual(["contact/Müller Straße"]);
+  expect(ids("Lodz").sort()).toEqual(["note/dostawa-lodz", "note/Łódź faktura"]);
+  expect(ids("Łódź").sort()).toEqual(["note/dostawa-lodz", "note/Łódź faktura"]);
+  expect(ids("Sofia Nunez")).toEqual(["note/taller-españa"]);
+  expect(ids("Елка щетка").sort()).toEqual(["note/елка-тормозов", "note/ёлка-ремонт"]);
+  expect(ids("Ёлка").sort()).toEqual(["note/елка-тормозов", "note/ёлка-ремонт"]);
+  expect(ids("Kobenhavn Soren Angstrom")).toEqual(["note/København"]);
+  expect(ids("Vaino brakes 刹车片")).toEqual(["note/København"]);
+
+  // Close word forms across languages, exact strictly before similar
+  const brakes = store.search("brakes");
+  expect(brakes.map((r) => [pathOf(r.uri).replace("personal/", ""), Boolean(r.similar)])).toEqual([
+    ["note/brakes-inventory", false],
+    ["note/København", true],
+    ["note/brake-bleed", true],
+  ]);
+  expect(store.countOf({ query: "brakes" })).toBe(3);
+  expect(store.addresses({ query: "brakes" })).toHaveLength(3);
+  expect(ids("Bremsen")).toEqual(["note/strasse-plain", "contact/Müller Straße"]);
+  expect(ids("Rechnungen")).toEqual(["contact/Müller Straße"]);
+  expect(ids("jarrut")).toEqual(["contact/Väinö Mäki"]);
+  expect(ids("faktury")).toEqual(["note/dostawa-lodz", "note/Łódź faktura"]);
+  expect(ids("frenos")).toEqual(["note/frenos-exact", "note/taller-españa"]);
+  expect(ids("тормозов")).toEqual(["note/елка-тормозов", "note/ёлка-ремонт"]);
+  expect(ids("счетов")).toEqual(["note/елка-тормозов", "note/ёлка-ремонт"]);
+  expect(ids("велосипедов")).toEqual(["note/елка-тормозов", "note/ёлка-ремонт"]);
+
+  // CJK, dakuten, Russian й, exact codes/links/numbers/filenames, and precision guards
+  expect(ids("飞书")).toEqual(["note/feishu"]);
+  expect(ids("张伟 刹车片")).toEqual(["note/feishu"]);
+  expect(ids("ビール")).toEqual(["note/ja-bike"]);
+  expect(ids("がっこう")).toEqual(["note/ja-bike"]);
+  expect(ids("май")).toEqual(["note/ёлка-ремонт"]);
+  expect(ids("V-14")).toEqual(["parts/v14"]);
+  expect(ids("ENG-418")).toEqual(["parts/v14"]);
+  expect(ids("https://example.org/spec-v2")).toEqual(["parts/v14"]);
+  expect(ids("pier-1931.svg")).toEqual(["parts/v14"]);
+  expect(ids("00123")).toEqual(["parts/v14"]);
+  expect(ids("2027-03-14")).toEqual(["parts/v14"]);
+  for (const noise of ["rates", "plates", "cars", "fines", "internal", "organise", "123", "221"]) {
+    expect(ids(noise), noise).toEqual([]);
+  }
+  expect(isWordForm("internal", "international")).toBe(false);
+  expect(isWordForm("organise", "organ")).toBe(false);
+
+  // Deleted search also folds accents
+  store.delete("personal/contact/Väinö Mäki");
+  expect(store.deleted({ query: "Vaino" }).items.map((i) => i.title)).toEqual(["Väinö Mäki"]);
+});
+
+test("exact hits never lose a limit slot to similar hits, neither across resources nor inside a folder", async () => {
+  const store = openStore(tempDir());
+  for (let i = 0; i < 6; i++) {
+    store.put(`personal/note/exact-${i}`, { "index.md": `# Exact ${i}\n\nDisc brakes check.\n` });
+    store.put(`personal/note/sim-${i}`, {
+      "index.md": `# Brakes similar ${i}\n\nHydraulic brake check.\n`,
+    });
+  }
+  const top5 = store.search("brakes", { limit: 5 });
+  expect(top5).toHaveLength(5);
+  expect(top5.every((r) => !r.similar)).toBe(true);
+  expect(store.countOf({ query: "brakes" })).toBe(12);
+
+  // Inside one folder: 6 older exact files + 6 newer similar-only files
+  const folder = "personal/note/garage";
+  let t = 1_700_000_000;
+  write(store, `${folder}/index.md`, "# Garage\n");
+  for (let i = 0; i < 6; i++) {
+    write(store, `${folder}/exact-${i}.md`, `Spare brakes batch ${i}.`);
+    fs.utimesSync(join(store.root, folder, `exact-${i}.md`), ++t, t);
+  }
+  for (let i = 0; i < 6; i++) {
+    write(store, `${folder}/sim-${i}.md`, `Hydraulic brake bleed ${i}.`);
+    fs.utimesSync(join(store.root, folder, `sim-${i}.md`), ++t, t);
+  }
+  await store.scan();
+
+  const capped = store.search("brakes", { prefix: folder, fileLimit: 5 })[0]!;
+  expect(capped.similar).toBeUndefined();
+  expect(capped.matches).toHaveLength(5);
+  expect(capped.matches.every((m) => m.path.startsWith("exact-") && !m.similar)).toBe(true);
+  expect(capped.moreMatches).toBe(7);
+
+  const all = store.search("brakes", { prefix: folder })[0]!;
+  expect(all.matches).toHaveLength(12);
+  expect(all.matches.slice(0, 6).every((m) => m.path.startsWith("exact-") && !m.similar)).toBe(
+    true,
+  );
+  expect(all.matches.slice(6).every((m) => m.path.startsWith("sim-") && m.similar)).toBe(true);
+});
+
+test("exact file names with endings are found without boosting formats, and a matching title beats 40 matching files", async () => {
+  const store = openStore(tempDir());
+  store.put("personal/note/poster-folder", {
+    "index.md": "# Prints\n",
+    "sheets/poster.pdf": Buffer.from("%PDF-1.7\n"),
+    "data/export.json": "{}",
+  });
+  store.put("personal/note/json-guide", {
+    "index.md": "# JSON notes\n\nUsing json for config.\n",
+  });
+  // Page titled "Roof" with a long body vs a folder with 40 files named "roof"
+  store.put("personal/note/roof-page", {
+    "index.md": "# Roof\n\n" + "Detailed contractor inspection log and measurements. ".repeat(40),
+  });
+  store.put("personal/note/roof-archive", {
+    "index.md": "# Archive\n\nCollected scans.\n",
+    ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`roof-${i}.md`, `roof ${i}`])),
+  });
+
+  expect(store.search("poster.pdf")).toMatchObject([
+    { title: "Prints", matches: [{ path: "sheets/poster.pdf" }] },
+  ]);
+  expect(store.search("poster")).toMatchObject([
+    { title: "Prints", matches: [{ path: "sheets/poster.pdf" }] },
+  ]);
+  expect(store.search("pdf")).toEqual([]);
+  expect(store.search("json").map((r) => r.title)).toEqual(["JSON notes"]);
+  expect(store.search("export.json").map((r) => r.title)).toEqual(["Prints"]);
+  expect(store.search("roof").map((r) => r.title)).toEqual(["Roof", "Archive"]);
+
+  // Adding a binary attachment to an existing note updates its indexed file names even when text is unchanged.
+  store.put("personal/note/poster-folder", {
+    "index.md": "# Prints\n",
+    "sheets/poster.pdf": Buffer.from("%PDF-1.7\n"),
+    "data/export.json": "{}",
+    "sheets/later.pdf": Buffer.from("%PDF-1.7\n"),
+  });
+  expect(store.search("later.pdf")).toMatchObject([
+    { title: "Prints", matches: [{ path: "sheets/later.pdf" }] },
+  ]);
+});
+
+test("search_w backfill survives crash, full disk, concurrent edits, two programs, and older writes", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  for (let i = 0; i < 200; i++) {
+    const pad = String(i).padStart(3, "0");
+    const unique = Array.from(
+      { length: 40 },
+      (_, j) => `item${i}k${j}val${(i * 31 + j) % 997}`,
+    ).join(" ");
+    core.store.put(`personal/note/n${pad}`, {
+      "index.md": `# Note ${pad}\n\nVäinö hydraulic brake ${unique}\n`,
+    });
+  }
+  core.store.db.setKv(KNOWN, {
+    status: { version: VERSION, zone: "UTC" },
+    extensions: [],
+    connections: [],
+    subscriptions: [],
+    agents: { page: null, targets: [] },
+  });
+  const opts = { home: core.home, root: core.store.root };
+  clearSearchW(core.store);
+  core.store.db.sql.exec("VACUUM");
+  await core.stop();
+
+  // 0. Sandbox reader works on a store never touched by this version (no `search_w` table yet).
+  const snap0 = await openReader(opts.home);
+  expect((await snap0.client.search({ query: "hydraulic" })).length).toBeGreaterThan(0);
+  snap0.close();
+
+  // 1. Full disk (SQLITE_FULL) during backfill: exact `search` stays live and `user_version` stays 1.
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  let store = openStore(dir, "laptop", opts);
+  expect(store.indexing).toBe(true);
+  const pages = store.db.get<{ page_count: number }>("PRAGMA page_count")!.page_count;
+  store.db.sql.exec(`PRAGMA max_page_count = ${pages}`);
+  await eventually(() =>
+    expect(log.mock.calls.some((args) => String(args[1]).includes("full"))).toBe(true),
+  );
+  expect(store.db.kv("search-w")).toBeUndefined();
+  expect(store.db.get<{ user_version: number }>("PRAGMA user_version")!.user_version).toBe(1);
+  expect(store.search("hydraulic")).toHaveLength(20);
+  store.close();
+
+  // 2. Crash mid-backfill: close after first slice, reopen.
+  store = openStore(dir, "laptop", opts);
+  expect(store.indexing).toBe(true);
+  expect(store.db.kv("search-w")).toBeUndefined();
+  store.close();
+
+  // 3. Reopen normally with concurrent sandbox reader, second writable Store, and live edits/deletes.
+  store = openStore(dir, "laptop", opts);
+  expect(store.indexing).toBe(true);
+  const snap1 = await openReader(opts.home);
+  expect((await snap1.client.search({ query: "hydraulic" })).length).toBeGreaterThan(0);
+  snap1.close();
+
+  const peer = openStore(dir, "laptop", opts);
+  store.put("personal/note/n000", { "index.md": "# Note 000\n\nUpdated unicorn text\n" });
+  store.delete("personal/note/n001");
+  store.put("personal/note/z-new", { "index.md": "# Added\n\nMüller Straße caliper\n" });
+
+  await eventually(() => expect(store.db.kv("search-w")).toBe(true));
+  await eventually(() => expect(store.indexing).toBe(false));
+  expect(store.db.get<{ user_version: number }>("PRAGMA user_version")!.user_version).toBe(1);
+  expect(store.db.hasTable("search")).toBe(true);
+  expect(store.search("unicorn")).toHaveLength(1);
+  expect(store.search("Note 001")).toEqual([]);
+  expect(store.search("Muller Strasse")).toHaveLength(1);
+  expect(store.countOf({ query: "Vaino brakes" })).toBe(198);
+
+  // Peer sees everything and can write concurrently.
+  expect(peer.search("Muller Strasse")).toHaveLength(1);
+  peer.put("personal/note/peer-edit", { "index.md": "# Peer\n\nKøbenhavn\n" });
+  expect(store.search("Kobenhavn")).toHaveLength(1);
+  peer.close();
+
+  // Sandbox reader matches daemon identically (including accents and word forms).
+  const snap2 = await openReader(opts.home);
+  const fromSandbox = await snap2.client.search({ query: "Vaino brakes", limit: 5 });
+  const fromDaemon = store.search("Vaino brakes", { limit: 5 });
+  expect(fromSandbox.map((r) => [r.uri, r.similar])).toEqual(
+    fromDaemon.map((r) => [r.uri, r.similar]),
+  );
+  snap2.close();
+
+  // 4. Simulate v0.9.1 writing in between (edits/deletes `search` without touching `search_w`).
+  store.put("personal/note/from-old", { "index.md": "# Łódź\n\nFaktura 飞书\n" });
+  store.db.run(
+    "DELETE FROM search_w WHERE rowid IN (SELECT id FROM search_w_rows WHERE path = ?)",
+    "personal/note/from-old",
+  );
+  store.db.run("DELETE FROM search_w_rows WHERE path = ?", "personal/note/from-old");
+  store.db.run("UPDATE resources SET deleted = 1 WHERE path = ?", "personal/note/n002");
+  store.db.run(
+    "DELETE FROM search WHERE rowid IN (SELECT id FROM search_content WHERE c0 = ?)",
+    "personal/note/n002",
+  );
+  store.close();
+  store = openStore(dir, "laptop", opts);
+  await eventually(() => expect(store.indexing).toBe(false));
+  expect(store.search("Lodz")).toHaveLength(1);
+  expect(store.search("faktury")).toMatchObject([{ title: "Łódź", similar: true }]);
+  expect(store.search("飞书")).toHaveLength(1);
+  expect(
+    store.db.get("SELECT 1 FROM search_w_rows WHERE path = ?", "personal/note/n002"),
+  ).toBeUndefined();
+  store.close();
+});

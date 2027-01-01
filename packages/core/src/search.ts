@@ -15,6 +15,149 @@ export const sharedLimit = (folders: number) =>
 /** The same for a search in a single resource. */
 export const MAX_FILES_OF_ONE = 50;
 
+// prettier-ignore
+const SPECIAL_FOLD: Record<string, string> = {
+  ß: "ss", ẞ: "ss", ł: "l", Ł: "l", ø: "o", Ø: "o", đ: "d", Đ: "d", ð: "d", Ð: "d",
+  æ: "ae", Æ: "ae", œ: "oe", Œ: "oe", þ: "th", Þ: "th", ı: "i", İ: "i", ё: "е", Ё: "е",
+};
+// eslint-disable-next-line no-control-regex
+const ASCII_ONLY = /^[\x00-\x7f]*$/;
+const FOLD_CLUSTER =
+  /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]\p{M}*|[\p{Script=Hiragana}\p{Script=Katakana}]\p{M}+|./gsu;
+const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2,}/gu;
+const PURE_ALPHA = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]+$/u;
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+function foldCluster(cluster: string): string {
+  const nfc = cluster.normalize("NFC");
+  if (SPECIAL_FOLD[nfc]) return SPECIAL_FOLD[nfc];
+  if (!/^[\p{Script=Latin}\p{Script=Greek}]/u.test(nfc))
+    return /^\p{Script=Cyrillic}/u.test(nfc) ? nfc.toLowerCase() : nfc;
+  const base = nfc.normalize("NFD").replace(/\p{M}/gu, "");
+  return SPECIAL_FOLD[base] ?? base.toLowerCase();
+}
+
+/** Search folding: folds case, Latin/Greek accents, ß/ł/ø/đ/æ/œ/þ/ı and ё; keeps CJK, й and dakuten. */
+export const foldSearch = (text: string): string =>
+  !text || ASCII_ONLY.test(text) ? text.toLowerCase() : text.replace(FOLD_CLUSTER, foldCluster);
+
+/** Folded text with a map from each folded UTF-16 offset back to the original text offset. */
+export function foldWithOffsets(text: string): { folded: string; toOrig: number[] | null } {
+  if (!text || ASCII_ONLY.test(text)) return { folded: text.toLowerCase(), toOrig: null };
+  let folded = "";
+  const toOrig: number[] = [];
+  for (const m of text.matchAll(FOLD_CLUSTER)) {
+    const piece = foldCluster(m[0]);
+    for (let i = 0; i < piece.length; i++) toOrig.push(m.index);
+    folded += piece;
+  }
+  toOrig.push(text.length);
+  return { folded, toOrig };
+}
+
+export const isCjkBigram = (folded: string) =>
+  /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2}$/u.test(folded);
+
+export function withCjkBigrams(folded: string): string {
+  const out: string[] = [];
+  for (const [run] of folded.matchAll(CJK_RUN))
+    for (let i = 0; i < run.length - 1; i++) out.push(run.slice(i, i + 2));
+  return out.length ? `${folded} ${out.join(" ")}` : folded;
+}
+
+const maxDrop = (n: number) => (n === 5 ? 1 : n <= 9 ? 2 : 3);
+const lcpOf = (a: string, b: string) => {
+  let i = 0;
+  for (const n = Math.min(a.length, b.length); i < n && a.charCodeAt(i) === b.charCodeAt(i); i++);
+  return i;
+};
+
+/** `[start, end)` prefix range in `search_w_vocab` for close word forms, or null if exact only. */
+export function wordFormRange(folded: string): [string, string] | null {
+  if (folded.length < 5 || !PURE_ALPHA.test(folded)) return null;
+  const p = folded.slice(0, Math.max(4, folded.length - maxDrop(folded.length)));
+  return [p, p.slice(0, -1) + String.fromCharCode(p.charCodeAt(p.length - 1) + 1)];
+}
+
+/** Language-agnostic word-form check with length and suffix-edit bounds (>90% precision across 6 languages). */
+export function isWordForm(query: string, candidate: string): boolean {
+  const [n, m] = [query.length, candidate.length];
+  if (
+    n < 5 ||
+    m < 4 ||
+    candidate === query ||
+    !PURE_ALPHA.test(query) ||
+    !PURE_ALPHA.test(candidate)
+  )
+    return false;
+  const lcp = lcpOf(query, candidate);
+  if (lcp < Math.max(4, n - maxDrop(n))) return false;
+  const [tq, tt, maxLen] = [n - lcp, m - lcp, Math.max(n, m)];
+  if (tq === 0) return tt <= (n === 5 ? 2 : 3) && lcp * 3 >= maxLen * 2;
+  if (tt === 0) return tq <= maxDrop(n) && lcp * 3 >= maxLen * 2;
+  return lcp >= 5 && tt <= 2 && tq + tt <= (lcp >= 7 ? 4 : 3) && lcp * 10 >= maxLen * 7;
+}
+
+/** Filters and ranks `search_w_vocab` candidates for one folded word. */
+export const pickWordForms = (f: string, rows: { term: string; doc: number }[]): string[] =>
+  rows
+    .filter((r) => isWordForm(f, r.term))
+    .sort(
+      (a, b) =>
+        a.term.length - 2 * lcpOf(f, a.term) - (b.term.length - 2 * lcpOf(f, b.term)) ||
+        b.doc - a.doc,
+    )
+    .slice(0, 48)
+    .map((r) => r.term);
+
+/** Folded ranges where a word matches `folded` either directly or as a close word form. */
+function variantRanges(folded: string, term: string, similar = true): [number, number][] {
+  const ranges: [number, number][] = [];
+  for (let at = folded.indexOf(term); at >= 0; at = folded.indexOf(term, at + term.length))
+    ranges.push([at, at + term.length]);
+  const prefix = !similar || ranges.length ? null : wordFormRange(term)?.[0];
+  if (!prefix) return ranges;
+  for (let at = folded.indexOf(prefix); at >= 0;) {
+    if (at === 0 || !WORD_CHAR.test(folded[at - 1]!)) {
+      let end = at + prefix.length;
+      while (end < folded.length && WORD_CHAR.test(folded[end]!)) end++;
+      if (isWordForm(term, folded.slice(at, end))) ranges.push([at, end]);
+      at = folded.indexOf(prefix, end);
+    } else at = folded.indexOf(prefix, at + 1);
+  }
+  return ranges;
+}
+
+const matchKind = (folded: string, term: string, similar: boolean): 0 | 1 | 2 =>
+  folded.includes(term) ? 2 : similar && variantRanges(folded, term, true).length ? 1 : 0;
+
+/** Whether `text` matches a query word (folded exact, or a close word form when eligible). */
+export const matchesWord = (text: string, word: string): boolean =>
+  !foldSearch(word) || variantRanges(foldSearch(text), foldSearch(word)).length > 0;
+
+/** Matching pieces of a text for highlighting search words, folded and including close word forms. */
+export function splitMatches(text: string, words: string): { text: string; found: boolean }[] {
+  const terms = words.trim().split(/\s+/).map(foldSearch).filter(Boolean);
+  if (!terms.length || !text) return [{ text, found: false }];
+  const { folded, toOrig } = foldWithOffsets(text);
+  const ranges = terms
+    .flatMap((t) => variantRanges(folded, t))
+    .map(([s, e]): [number, number] => [toOrig ? toOrig[s]! : s, toOrig ? toOrig[e]! : e])
+    .sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  if (!ranges.length) return [{ text, found: false }];
+  const parts: { text: string; found: boolean }[] = [];
+  let cur = 0;
+  for (let i = 0; i < ranges.length;) {
+    let [s, e] = ranges[i++]!;
+    while (i < ranges.length && ranges[i]![0] <= e) e = Math.max(e, ranges[i++]![1]);
+    if (s > cur) parts.push({ text: text.slice(cur, s), found: false });
+    if (e > s) parts.push({ text: text.slice(s, e), found: true });
+    cur = Math.max(cur, e);
+  }
+  if (cur < text.length) parts.push({ text: text.slice(cur), found: false });
+  return parts;
+}
+
 /** Offsets in the single string searched by FTS. The names of the files follow after the last of them. */
 interface Part {
   file: string;
@@ -180,34 +323,66 @@ export interface FileMatch {
   /** When a field matched, the same excerpt in pieces so the window can translate its name. */
   parts?: { field?: string; text: string }[];
   conflict?: boolean;
+  /** True when this file matched only through a similar word form rather than the exact words. */
+  similar?: boolean;
 }
 
 /** IDs, revisions and cursors are also often qualified, as in messageId or next_cursor. */
 const technical =
   /^(title|type|uri)$|(?:^|[-_])(?:uuids?|ids?|rev(?:ision)?s?|cursors?|hash(?:es)?|tokens?)$/i;
 const day = /^\d{4}-\d\d-\d\d(?:[T ]\d\d:|$)/;
-const latin = /[\p{Script=Latin}\d]/u;
+const wordStartScript = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\d]/u;
 
-/** Only simple values and lists of them. A record inside a field is for programs. */
-export function fieldWith(meta: Values, word: string) {
-  const wanted = word.toLowerCase();
-  // A word can start anywhere in scripts such as Chinese that do not use spaces.
-  const needsStart = latin.test(wanted[0]!);
+function* searchableFields(meta: Values): Generator<[string, string]> {
   for (const [name, field] of Object.entries(meta)) {
+    if (technical.test(name.replace(/([a-z])([A-Z])/g, "$1_$2"))) continue;
     for (const item of Array.isArray(field) ? field : [field]) {
       if (typeof item !== "string" && typeof item !== "number") continue;
       const value = String(item);
-      if (value.startsWith(URI_PREFIX)) continue;
-      const text = value.toLowerCase();
-      if (!text.includes(wanted) || technical.test(name.replace(/([a-z])([A-Z])/g, "$1_$2")))
-        continue;
-      // Even a single digit would otherwise find thousands of timestamps.
-      if (day.test(value) && (wanted.length < 10 || !text.startsWith(wanted))) continue;
-      for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + 1)) {
-        if (!needsStart || at === 0 || !latin.test(text[at - 1]!)) return { name, value, at };
-      }
+      if (!value.startsWith(URI_PREFIX)) yield [name, value];
     }
   }
+}
+
+/** Searchable scalar values from frontmatter fields, joined for the full-text index. */
+export const indexableFields = (meta: Values): string =>
+  [...searchableFields(meta)].map(([, value]) => value).join("\n");
+
+/** Full sub-file names of a resource (with endings), capped at MAX_INDEXED characters. */
+export const fileNamesOf = (parts: string | null, omitted: string | null): string =>
+  [
+    ...new Set([
+      ...(JSON.parse(parts ?? "[]") as Part[]).map((p) => p.file),
+      ...(JSON.parse(omitted ?? "[]") as Omission[])
+        .filter((o) => o.reason !== "original")
+        .map((o) => o.file),
+    ]),
+  ]
+    .filter((f) => !isCopy(f) && f !== INDEX && !fold(f).startsWith("original/"))
+    .join("\n")
+    .slice(0, MAX_INDEXED);
+
+/** Only simple values and lists of them. A record inside a field is for programs. */
+export function fieldWith(meta: Values, word: string, similar = false) {
+  const wanted = foldSearch(word);
+  if (!wanted) return undefined;
+  const needsStart = wordStartScript.test(wanted[0]!);
+  const allowSim = similar && wordFormRange(wanted) !== null;
+  let fallback: { name: string; value: string; at: number; similar: true } | undefined;
+  for (const [name, value] of searchableFields(meta)) {
+    const { folded, toOrig } = foldWithOffsets(value);
+    const isDay = day.test(value);
+    if (folded.includes(wanted) && (!isDay || (wanted.length >= 10 && folded.startsWith(wanted)))) {
+      for (let at = folded.indexOf(wanted); at >= 0; at = folded.indexOf(wanted, at + 1))
+        if (!needsStart || at === 0 || !wordStartScript.test(folded[at - 1]!))
+          return { name, value, at: toOrig ? toOrig[at]! : at, similar: false };
+    }
+    if (allowSim && !fallback && !isDay) {
+      const hit = variantRanges(folded, wanted, true)[0];
+      if (hit) fallback = { name, value, at: toOrig ? toOrig[hit[0]]! : hit[0], similar: true };
+    }
+  }
+  return fallback;
 }
 
 /** Conflict copies are of the same file, `conflicts/<copy>/` is only where they are. */
@@ -223,20 +398,16 @@ function nameOf(file: string): string {
   return own === INDEX ? "" : own.replace(/\.(?=[^.]*[a-z])[a-z0-9]{1,8}$/i, "");
 }
 
-/** As the index compares letters. None changes its length, so a place in the result is the same place in the text. */
-const lowered = (text: string) => text.replaceAll("İ", "i").toLowerCase().replaceAll("ς", "σ");
-
-/** Where the most words are close to each other, and there the first place. */
-function bestPlace(text: string, terms: readonly string[]): number {
-  let best = 0;
-  let most = 0;
-  for (const term of terms) {
-    let at = text.indexOf(term);
-    for (let n = 0; at >= 0 && n < 6; n++) {
-      const near = text.slice(at, at + AFTER);
-      const count = terms.filter((other) => near.includes(other)).length;
-      if (count > most || (count === most && at < best)) [best, most] = [at, count];
-      at = text.indexOf(term, at + term.length);
+/** Where the most words are close to each other, and there the first place (in original offsets). */
+function bestPlace(display: string, terms: readonly string[], similar: boolean): number {
+  const { folded, toOrig } = foldWithOffsets(display);
+  const hitsByTerm = terms.map((term) => variantRanges(folded, term, similar));
+  let [best, most] = [0, 0];
+  for (const ranges of hitsByTerm) {
+    for (const [at] of ranges.slice(0, 6)) {
+      const count = hitsByTerm.filter((r) => r.some(([s, e]) => s >= at && e <= at + AFTER)).length;
+      const orig = toOrig ? toOrig[at]! : at;
+      if (count > most || (count === most && orig < best)) [best, most] = [orig, count];
     }
   }
   return best;
@@ -246,13 +417,13 @@ interface Hit {
   file: string;
   start: number;
   end: number;
-  /** Which words are in the file or its name, by their position in the query. */
-  found: number[];
+  /** Per-term match strength: 0 = absent, 1 = similar word form, 2 = exact (folded). */
+  kinds: number[];
 }
 
 /**
- * The files of a resource with any of the words, the best first: all words, then more of them, then newer. Of words that
- * are in no file, it names the field. `more` is how many files the limit left out, and 0 stands for no limit.
+ * The files of a resource with any of the words, the best first: all words, exact before similar, then newer.
+ * Of words that are in no file, it names the field. `more` is how many files the limit left out, and 0 stands for no limit.
  */
 export function excerpts(
   { body, parts, omitted }: { body: string; parts: string; omitted: string | null },
@@ -261,80 +432,98 @@ export function excerpts(
   {
     limit = MAX_FILE_MATCHES,
     newer,
-  }: { limit?: number; newer?: (files: string[]) => ReadonlyMap<string, number> } = {},
+    similar = true,
+  }: {
+    limit?: number;
+    newer?: (files: string[]) => ReadonlyMap<string, number>;
+    similar?: boolean;
+  } = {},
 ): { matches: FileMatch[]; more: number } {
-  const terms = [...new Set(words.map(lowered))];
-  const lower = lowered(body);
+  const terms = [...new Set(words.map(foldSearch).filter(Boolean))];
+  if (!terms.length) return { matches: [], more: 0 };
   const texts = JSON.parse(parts) as Part[];
   const [index] = texts as [Part, ...Part[]];
   // The title is shown above the files, so the page itself begins after it.
   const heading = /^#{1,3}[ \t]+(.+?)[ \t#]*(?:\r?\n|$)/.exec(body.slice(0, index.end));
   const pageStart = heading?.[1] === title ? heading[0].length : 0;
-  const titled = lowered(title);
-  const inTitle = terms.flatMap((term, i) => (titled.includes(term) ? [i] : []));
+  const titled = foldSearch(title);
+  const titleKinds = terms.map((t) => matchKind(titled, t, similar));
+  const nameMatch = (file: string, t: string) => {
+    const target = foldSearch(t.includes(".") ? ownFile(file) : nameOf(file));
+    return target ? matchKind(target, t, similar) : 0;
+  };
+  const count = (k: number[], min: number) => k.filter((x) => x >= min).length;
 
   const hits: Hit[] = [];
   let start = pageStart;
   for (const { file, end } of texts) {
-    const text = lower.slice(start, end);
-    const name = lowered(nameOf(file));
-    let found = terms.flatMap((term, i) => (text.includes(term) || name.includes(term) ? [i] : []));
-    if (file === INDEX && (found.length || (inTitle.length === terms.length && text.trim())))
-      found = [...new Set([...found, ...inTitle])];
-    if (found.length) hits.push({ file, start, end, found });
+    const text = foldSearch(body.slice(start, end));
+    const kinds = terms.map((t) => Math.max(matchKind(text, t, similar), nameMatch(file, t)));
+    if (file === INDEX && (kinds.some(Boolean) || (titleKinds.every(Boolean) && text.trim())))
+      titleKinds.forEach((k, i) => (kinds[i] = Math.max(kinds[i]!, k)));
+    if (kinds.some(Boolean)) hits.push({ file, start, end, kinds });
     start = end + 2;
   }
   const withText = new Set(texts.map(({ file }) => file));
   for (const { file, reason } of JSON.parse(omitted ?? "[]") as Omission[]) {
     if (reason === "original" || withText.has(file)) continue;
-    const name = lowered(nameOf(file));
-    const found = terms.flatMap((term, i) => (name.includes(term) ? [i] : []));
-    if (found.length) hits.push({ file, start: 0, end: 0, found });
+    const kinds = terms.map((t) => nameMatch(file, t));
+    if (kinds.some(Boolean)) hits.push({ file, start: 0, end: 0, kinds });
   }
-  if (!hits.length && inTitle.length)
-    hits.push({ file: INDEX, start: pageStart, end: index.end, found: inTitle });
+  if (!hits.length && titleKinds.some(Boolean))
+    hits.push({ file: INDEX, start: pageStart, end: index.end, kinds: titleKinds });
 
   const times = hits.length > 1 ? newer?.(hits.map(({ file }) => ownFile(file))) : undefined;
   const timeOf = ({ file }: Hit) => times?.get(ownFile(file)) ?? 0;
   hits.sort(
     (a, b) =>
-      b.found.length - a.found.length ||
+      count(b.kinds, 1) - count(a.kinds, 1) ||
+      count(b.kinds, 2) - count(a.kinds, 2) ||
       Number(isCopy(a.file)) - Number(isCopy(b.file)) ||
       timeOf(b) - timeOf(a),
   );
   let shown = hits;
   if (limit > 0 && hits.length > limit) {
-    // The best file for each word stays, or one common word would hide where the others are.
     const needed = new Set(
-      terms.flatMap((_, i) => hits.find(({ found }) => found.includes(i)) ?? []),
+      terms.flatMap(
+        (_, i) => hits.find((h) => h.kinds[i] === 2) ?? hits.find((h) => h.kinds[i]! > 0) ?? [],
+      ),
     );
     let others = limit - needed.size;
     shown = hits.filter((hit) => needed.has(hit) || others-- > 0).slice(0, limit);
   }
-  const matches = shown.map(({ file, start, end }): FileMatch => {
-    const at = bestPlace(lower.slice(start, end), terms);
+  const matches = shown.map(({ file, start, end, kinds }): FileMatch => {
+    const display = body.slice(start, end);
     return {
       path: file,
-      snippet: snippet(body.slice(start, end), at),
+      snippet: snippet(display, bestPlace(display, terms, similar)),
       ...(isCopy(file) && { conflict: true }),
+      ...(kinds.includes(1) && { similar: true }),
     };
   });
 
-  const covered = new Set([...inTitle, ...hits.flatMap(({ found }) => found)]);
   const pieces: NonNullable<FileMatch["parts"]> = [];
+  let fieldSimilar = false;
   for (const [i, term] of terms.entries()) {
-    const found = covered.has(i) ? undefined : fieldWith(meta, term);
+    const covered = titleKinds[i]! > 0 || hits.some((h) => h.kinds[i]! > 0);
+    const found = covered ? undefined : fieldWith(meta, term, similar);
     if (!found) continue;
+    if (found.similar) fieldSimilar = true;
     const text = snippet(found.value, found.at);
     if (!pieces.some((piece) => piece.field === found.name && piece.text === text))
       pieces.push({ field: found.name, text });
   }
   if (pieces.length) {
     const at = matches.findIndex(({ path }) => path === INDEX);
-    const page = at >= 0 ? matches.splice(at, 1)[0]!.snippet : "";
-    if (page) pieces.push({ text: page });
+    const page = at >= 0 ? matches.splice(at, 1)[0]! : undefined;
+    if (page?.snippet) pieces.push({ text: page.snippet });
     const line = pieces.map(({ field, text }) => (field ? `${field}: ${text}` : text)).join(" · ");
-    matches.unshift({ path: INDEX, snippet: line, parts: pieces });
+    matches.unshift({
+      path: INDEX,
+      snippet: line,
+      parts: pieces,
+      ...((fieldSimilar || page?.similar) && { similar: true }),
+    });
   }
   return { matches, more: hits.length - shown.length };
 }

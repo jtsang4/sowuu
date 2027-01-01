@@ -1679,6 +1679,29 @@ test("agents can work by name, and scan names any rejected folder at once", asyn
   const all = await d.cli("search", "没回", "--in", d.at(folder));
   expect(all).not.toContain("more in this folder");
   for (let i = 1; i <= 7; i++) expect(all).toContain(`来电${i}.md`);
+
+  // Folded accents, similar word forms labeled after exact hits, exact file names, and exact title priority.
+  d.write("personal/note/vaino/index.md", "# Väinö Mäki\n\nCheck hydraulic brake pad.\n");
+  d.write("personal/note/brakes/index.md", "# Brakes log\n\nDisc brakes replaced.\n");
+  d.write("personal/note/prints/index.md", "# Prints\n");
+  fs.writeFileSync(join(d.at("personal/note/prints"), "poster.pdf"), "%PDF-1.7\n");
+  d.write("personal/note/roof-page/index.md", "# Roof\n\n" + "Inspection details. ".repeat(30));
+  d.write("personal/note/roof-files/index.md", "# Archive\n");
+  for (let i = 0; i < 15; i++) d.write(`personal/note/roof-files/roof-${i}.md`, `roof ${i}\n`);
+  await d.cli("scan");
+  expect(await d.cli("search", "Vaino")).toContain("Väinö Mäki");
+  const brakesOut = await d.cli("search", "brakes");
+  expect(brakesOut).toContain("Brakes log");
+  expect(brakesOut).toContain("Similar words:");
+  expect(brakesOut.indexOf("Brakes log")).toBeLessThan(brakesOut.indexOf("Similar words:"));
+  expect(brakesOut.indexOf("Similar words:")).toBeLessThan(brakesOut.indexOf("Väinö Mäki"));
+  expect(await d.json("search", "brakes")).toMatchObject([
+    { title: "Brakes log" },
+    { title: "Väinö Mäki", similar: true },
+  ]);
+  expect(await d.cli("search", "poster.pdf")).toContain("poster.pdf");
+  expect(await d.cli("search", "pdf")).toBe("");
+  expect((await d.json<{ title: string }[]>("search", "roof"))[0]?.title).toBe("Roof");
 });
 
 test.skipIf(process.platform === "win32")(

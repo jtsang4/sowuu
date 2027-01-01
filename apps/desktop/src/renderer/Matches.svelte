@@ -10,8 +10,15 @@
     matches,
     words,
     more = 0,
+    similar = false,
     compact = false,
-  }: { matches: FileMatch[]; words: string; more?: number; compact?: boolean } = $props();
+  }: {
+    matches: FileMatch[];
+    words: string;
+    more?: number;
+    similar?: boolean;
+    compact?: boolean;
+  } = $props();
 
   /** The page itself, also in the version of another device, needs no name of a file. */
   const isPage = (file: string) => /^(conflicts\/[^/]+\/)?index\.md$/.test(file);
@@ -26,6 +33,9 @@
   >
     {#if match.conflict}
       <span class="mr-1.5 font-medium text-warn">{t("Other version")}</span>
+    {/if}
+    {#if match.similar && !similar}
+      <span class="mr-1.5 text-faint">{t("Similar")}</span>
     {/if}
     {#if !isPage(match.path)}
       <span class="data mr-1.5 inline-block max-w-[60%] truncate align-bottom" title={match.path}>

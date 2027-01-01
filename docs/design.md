@@ -106,13 +106,19 @@ finds nothing names what is similar and does nothing. Where a command takes a ty
   this saving the folder, since a person wants that and not a file.
 - `index.md` has metadata as YAML frontmatter, then Markdown. Address and type follow from the path,
   so they are not repeated in the file, where they could become wrong.
-- A search finds words across the files of one resource and in their names. It shows the files with the most of them
-  first, and of these the one written last on this device. Each resource shows five, or down to two when
+- A search finds words across the files of one resource and in their names. Letters with and without accents find each
+  other in both directions, including `ß`/`ss`, `ł`/`l`, `ø`/`o`, `æ`/`ae`, `œ`/`oe`, and Cyrillic `ё`/`е`, while keeping
+  Chinese, Korean, Russian `й`, and Japanese dakuten (`が`/`ぱ`/`ビ`) distinct. Pure alphabetic words of five or more
+  letters also find close word forms after exact hits, without per-language dictionaries; numbers, codes, links, and
+  file names stay exact. Exact hits always come first (resources whose title matches before folders with many matching
+  files) and are never pushed out of a limit by similar word forms. Each resource shows five files, or down to two when
   many folders match, so that a large one does not push the others out and an agent does not read long lists. Then it
   says how many more there are and the command that lists them. A search in one resource shows fifty. Each word
-  that is in any file is in one of those shown, as far as there is room. Text from a conflict copy is marked as the other version.
-- Names of files count as much as text, not as a title, and without their ending, or `json` would find every note with
-  an export beside it. Names of files without text, such as pictures, count too.
+  that is in any file is in one of those shown, as far as there is room. Text from a conflict copy is marked as the
+  other version, and similar-only hits are marked as similar words.
+- Names of files count as text, not as a title. Plain words match names without their ending, so `json` or `pdf` does
+  not pull every attachment ahead of text; a query with a dot such as `poster.pdf` matches exact file names with their
+  ending. Names of files without text, such as pictures, count too.
 - `original/` holds raw source data, often another copy of the readable text, and stays out of search.
 - Search uses the title and body of Markdown, the readable text of SVG files without markup, and the text of other
   files as written, including markup.
@@ -486,12 +492,13 @@ write or upload is not finished.
 | A write was not finished                  | Sowuu stopped in the middle. It completes the write, and keeps edits made since |
 | The whole directory is missing then       | It comes back, with a notice if the user deleted it                             |
 
-- The search index belongs to the device. Each entry records the revision it covers and where each
-  file ends, so a search can show excerpts without opening files. After an update, Sowuu fills gaps in
-  small batches while it answers requests. A restart continues with the revisions still missing. An older version
-  that opens the same database changes the text without that record. The size of the text shows it afterwards, and
-  Sowuu indexes the resource again. A file that cannot be read is tried again every minute, after all others.
-- Search checks fields in the list of resources. There is no second copy of them in the text index.
+- The search index belongs to the device. The exact trigram table (`search`) and database version stay compatible with
+  older releases; a second, contentless word index (`search_w`, `search_w_vocab`, and `search_w_rows`) adds folded
+  spellings, close word forms, two-character CJK bigrams, and full file names. Each entry records the revision it covers
+  and where each file ends (`search_files`), so a search shows excerpts without opening files. On an existing device,
+  Sowuu fills `search_w` in small background batches while `search` keeps answering; restarts, full disks, and edits
+  made by an older Sowuu opened in between are caught and indexed automatically. A file that cannot be read is tried
+  again every minute, after all others.
 - Sowuu waits until a file is quiet before it reads it. File events only say where to look. A full
   scan every five minutes finds what they missed.
 - A new version is marked as not yet written in the same step that makes it current. A crash, a full

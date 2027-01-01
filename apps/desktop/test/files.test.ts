@@ -347,6 +347,8 @@ test("search hits open the matching file, including notes in a large folder", as
   const find = main().getByLabel("Search files");
   await find.fill("FORÊT".normalize("NFD"));
   await link("notes/une forêt.md").waitFor();
+  await find.fill("foret");
+  await link("notes/une forêt.md").waitFor();
   await find.fill("Birch");
   await link("notes/wood.md").waitFor();
   await main().getByText("Birch bark").waitFor();
@@ -382,7 +384,17 @@ test("search hits open the matching file, including notes in a large folder", as
   ];
   const [inner, outer] = [(await word.boundingBox())!, (await line.boundingBox())!];
   expect(inner.x + inner.width).toBeLessThan(outer.x + outer.width);
+  // Exact file name with ending and similar word forms work in ⌘K.
+  const box = dialog().getByRole("combobox");
+  await box.fill("offer.pdf");
+  await dialog()
+    .getByRole("option", { name: /Letters\/offer\.pdf/ })
+    .waitFor();
+  await box.fill("groves");
+  await dialog().getByText("Similar words", { exact: true }).waitFor();
+  await dialog().locator("mark", { hasText: "grove" }).first().waitFor();
   await page.keyboard.press("Escape");
+  await dialog().waitFor({ state: "detached" });
   await openVersions();
   await dialog()
     .getByRole("button", { name: /more files/ })

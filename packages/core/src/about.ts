@@ -4,7 +4,7 @@ import { fit } from "./fit.ts";
 import type { LeftOut, Passage } from "./fit.ts";
 import { finderOf, partsOf } from "./links.ts";
 import { INDEX, pathOf } from "./names.ts";
-import { previews, snippet, textsOf } from "./search.ts";
+import { matchesWord, previews, snippet, textsOf } from "./search.ts";
 import type { Filter, Store } from "./store.ts";
 
 /** What somebody has at hand and asks about: a link into the web, an address in the context, or a folder of this device. */
@@ -167,8 +167,7 @@ const withNaming =
 
 /** Whether the user used each of the words somewhere in there. */
 export function has(words: string[], said: Said[]): boolean {
-  const all = said.map(({ text }) => text.toLowerCase());
-  return words.every((word) => all.some((text) => text.includes(word.toLowerCase())));
+  return words.every((word) => said.some(({ text }) => matchesWord(text, word)));
 }
 
 /**
@@ -214,11 +213,9 @@ export function fitted(wrote: Wrote[], size: number, words: string[]) {
   const timeOf = ({ at }: Passage, { updated }: Wrote) => (at ? Date.parse(at) : updated);
   const latest = (place: Wrote) => Math.max(...place.passages.map((p) => timeOf(p, place)));
   const sorted = wrote.toSorted((a, b) => latest(b) - latest(a));
-  return fit(
-    sorted,
-    size,
-    timeOf,
-    (text) => words.every((word) => text.toLowerCase().includes(word.toLowerCase())),
-    { priority: (place) => (place.by ? 0 : 1), placeCost: 80, passageCost: 10 },
-  );
+  return fit(sorted, size, timeOf, (text) => words.every((word) => matchesWord(text, word)), {
+    priority: (place) => (place.by ? 0 : 1),
+    placeCost: 80,
+    passageCost: 10,
+  });
 }
