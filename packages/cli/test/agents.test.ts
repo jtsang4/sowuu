@@ -87,19 +87,26 @@ test("agents look for what came after a page with the command that they are told
   write(PAGE, TEXT);
   write(
     join(root, "personal/note/dentist/index.md"),
-    "---\ndate: 2026-03-02\n---\n# Dentist\n\nOona, at 9.\n",
+    "---\ndate: 2026-03-02T10:00\n---\n# Dentist\n\nOona, at 9.\n",
   );
   write(
     join(root, "personal/note/june/index.md"),
-    "---\ndate: 2026-06-10\n---\n# June\n\nOona moved to 11.\n",
+    "---\ndate: 2026-06-10T11:00\n---\n# June\n\nOona moved to 11.\n",
   );
   await cli("scan");
   await cli("agents", "add", dirname(PAGE));
-  const told = /`sowuu (search <name>\s+--since <date of the page>)`/.exec(
-    read(".claude/CLAUDE.md")!,
-  );
-  const args = told![1]!.replace("<name>", "Oona").replace("<date of the page>", "2026-03-03");
-  const found = await cli(...args.split(/\s+/));
+  for (const file of [".claude/CLAUDE.md", ".codex/AGENTS.md"]) {
+    const text = read(file)!.replace(/\s+/g, " ");
+    expect(text).toContain("my own words");
+    expect(text).toContain("private");
+    expect(text).toContain("shared");
+    expect(text).toContain("collected");
+  }
+  const text = read(".codex/AGENTS.md")!;
+  const search = /`sowuu (search <name>)`/.exec(text)![1]!.replace("<name>", "Oona");
+  const since = /`(--since YYYY-MM-DD)`/.exec(text)![1]!.replace("YYYY-MM-DD", "2026-06-10");
+  expect(await cli(...search.split(" "))).toContain("at 9");
+  const found = await cli(...search.split(" "), ...since.split(" "));
   expect(found).toContain("Oona moved to 11.");
   expect(found).not.toContain("at 9");
 });

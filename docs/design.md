@@ -1126,22 +1126,10 @@ the user can choose **one page about themselves**, and each of their agents gets
   the file it moves aside before installing a replacement, and never overwrites a file another program put in its place.
 - **The section has a few fixed sentences and the page, and nothing else**: no titles and no excerpts of other content,
   because those can come from outside. Content that a source brought in cannot be the page.
-- **One point says that a page can be old.** A page that looks complete ends the search of an agent, even if its author later told an
-  agent or wrote elsewhere that something changed. Claude Code and Codex were asked about eight such matters in a year of invented content. Without the
-  point 25 of 54 answers were right, and with it 19 of 24. Of 56 answers about other things, 54 were right. A question takes about 5 s and a quarter more reading.
-  Every session pays for the text, so each part of it was tried:
-  - _In other words and my other language_: a change is often noted without the words of the page, such as an insurance in
-    English after a page in Spanish. Without the whole point no answer about it was right, and with it about half are.
-  - _Correct the page_: agents then corrected it in 7 of 18 runs. Without these words, and with the remark that the person does not do
-    it, they did so in 2 of 66.
-  - _If two pages only differ, name both. A later date decides nothing_: an earlier wording said that the last word holds. Agents then
-    settled an open contradiction by date in 5 of 6 runs, which they never do without the point.
-  - _Or somebody else claims otherwise_: without it, agents took the higher price in a mail of a gym for the agreed one in 11 of
-    12 runs. With it, 14 of 18 answers named both.
-
-  The same point is in `sowuu skills context`, for agents of people who have no such page. They had 6 of 24 answers right without
-  it, and 12 of 24 with it.
-
+- **A complete page can still be out of date.** The section and `sowuu skills context` prompt one more search before an
+  agent relies on it. A change may be in another language, or in a conversation that never names the page. Only the
+  person's own explicit change warrants a correction to a private note they allow the agent to edit. A date or a
+  quotation in someone else's account cannot establish that.
 - **Nothing is cut.** Above 4,000 characters, the section asks the next agent that changes the page to shorten it, and
   `sowuu status` says so. The agent has to name what it dropped. Without that sentence, agents dropped a list that is needed once
   a year as outdated, and only said that they had moved things.
