@@ -150,10 +150,7 @@ WHERE deleted = 1 AND head IN (SELECT id FROM revisions WHERE json_extract(data,
 `;
 
 /** `seq`: the server's number for this change, when synced. Older Sowuu leaves it null. */
-const MOVE_SEQ = `
-ALTER TABLE moves ADD COLUMN seq INTEGER;
-CREATE INDEX moves_seq ON moves(seq) WHERE seq IS NOT NULL;
-`;
+const MOVE_SEQ = "ALTER TABLE moves ADD COLUMN seq INTEGER;";
 
 export class Db {
   readonly sql: DatabaseSync;

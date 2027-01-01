@@ -495,12 +495,11 @@ export class SpaceSync {
   /** Returns false when another device was faster and its changes have to be merged first. */
   async #push(rejected: Rejected): Promise<boolean> {
     let complete = true;
-    const accepted = new Set<number>();
     const send = async ({ path }: ResourceRow) => {
       // Leave local edits pending until we can merge the server's version.
       if (this.#resourceId(path) in rejected) return;
       try {
-        if (await this.#send(path, accepted)) this.#store.reportSync(path, null);
+        if (await this.#send(path)) this.#store.reportSync(path, null);
         else complete = false;
       } catch (error) {
         const message = problemOf(error);
@@ -530,15 +529,7 @@ export class SpaceSync {
     return complete;
   }
 
-  /** Advance the cursor across our own accepted commits when nothing came in between. */
-  #advance(accepted: Set<number>): void {
-    const position = this.#position;
-    const before = position.seq;
-    while (accepted.delete(position.seq + 1)) position.seq++;
-    if (position.seq > before) this.#store.db.setKv(`${this.#key}:position`, position);
-  }
-
-  async #send(path: string, accepted = new Set<number>()): Promise<boolean> {
+  async #send(path: string): Promise<boolean> {
     const row = this.#store.row(path) as ResourceRow;
     const head = this.#store.revision(row.head) as Revision;
     if (row.server === row.head) return true;
@@ -567,12 +558,8 @@ export class SpaceSync {
       this.#store.db.run("UPDATE resources SET inflight = ? WHERE path = ?", head.id, path);
       const result = await this.#api.commit(commit);
       if (result.status === "accepted") {
-        this.#store.db.transaction(() => {
-          this.#remember(result);
-          this.#store.markAccepted(path, head.id, result.seq);
-          accepted.add(result.seq);
-          this.#advance(accepted);
-        });
+        this.#remember(result);
+        this.#store.markAccepted(path, head.id, result.seq);
         return true;
       }
       this.#store.db.run("UPDATE resources SET inflight = NULL WHERE path = ?", path);
