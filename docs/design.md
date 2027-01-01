@@ -772,8 +772,8 @@ An extension comes from npm, a private registry, Git, or a local directory.
 
 ### Stopping automatic runs
 
-**Pause automatic runs** on the Overview or `sowuu pause` stops sources and processors on this device at once and on
-the others as they sync. The button is only there when a source is active or a processor is on, on any device. Saving,
+**Pause automatic runs** on the Overview or `sowuu pause` stops sources, processors and notifications on this device at once and on
+the others as they sync. The button appears when a type can trigger reminders, a source is active or a processor is on. Saving,
 history and sync continue. Actions, scripts and checks the user starts run separately, so they can finish and still
 work during a pause. A trial space has its own pause (`sowuu dev pause`).
 
