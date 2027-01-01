@@ -33,7 +33,7 @@ export function shownDate(
       const text = `${fieldName(typeDate.field)} ${shortDate(value)}`;
       const { date } = "date" in standing ? standing : {};
       const title = date ? (date.hasTime ? fullDate : longDay)(date.start) : value;
-      return { text: isOverdue ? `${text} · ${t("Overdue")}` : text, isOverdue, title };
+      return { text: isOverdue ? `${t("Overdue")} · ${text}` : text, isOverdue, title };
     }
   }
   return isInItsOrder ? null : { text: shortDate(item.updated), isOverdue: false };

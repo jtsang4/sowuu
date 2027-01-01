@@ -418,6 +418,12 @@ test("what is due is clear at a glance, in lists, on the board, and on the page 
   await todo("add", "--title", "Roof", "--due", "next spring", "--tags", "屋顶维修");
   const settled = await todo("add", "--title", "Settled", "--due", day(1));
   await todo("done", "--task", settled);
+  demo.write(
+    "MacBook",
+    "personal/todo/permit/index.md",
+    `---\nstatus: doing\nassignee: Alex Parker\ndue: "${day(-400)}"\n---\n# Renew permit\n`,
+  );
+  await demo.cli("MacBook", "scan");
 
   await sidebar("Board").click();
   const cards = page.getByRole("region", { name: "Open" }).locator("article");
@@ -435,13 +441,23 @@ test("what is due is clear at a glance, in lists, on the board, and on the page 
   const row = (title: string) => list.getByRole("option", { name: title }).textContent();
   await list.getByRole("option", { name: "Roof" }).waitFor();
   const first = await list.getByRole("option").allTextContents();
-  expect(first[0]).toContain("Due yesterday · Overdue");
-  expect(first[1]).toContain("Due today");
+  expect(first[0]).toMatch(/Renew permit.*Overdue · Due .*Alex Parker/);
+  expect(first[1]).toContain("Overdue · Due yesterday");
+  expect(first[2]).toContain("Due today");
   expect(await row("Roof")).toContain("Due next spring");
   expect(await list.getByRole("group").first().getAttribute("aria-label")).toBe("Overdue");
   expect(await list.getByRole("group", { name: "Closed" }).textContent()).not.toMatch(
     /Due|\d:\d\d/,
   );
+
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog");
+  await palette.getByRole("combobox").fill("permit");
+  const match = palette.getByRole("option", { name: /Renew permit/ });
+  await match.waitFor();
+  expect(await match.textContent()).toMatch(/Overdue · Due .*Alex Parker/);
+  await page.keyboard.press("Escape");
+  await palette.waitFor({ state: "detached" });
 
   await list.getByRole("option", { name: "Answer dentist" }).click();
   expect(await property("Due")).toContain("Overdue");
