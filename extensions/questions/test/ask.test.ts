@@ -116,7 +116,7 @@ test("a step is either words or a script that exists, and never half of both", a
     step: {
       script: "questions/scripts/ask.ts",
       input: { to: "a" },
-      version: expect.stringMatching(/^\w{16}$/),
+      version: expect.stringMatching(/^[0-9a-f]{64}$/),
       uses: { [days.uri]: days.revision },
     },
   });

@@ -1,15 +1,20 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { realpathSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { sowuu } from "./program.ts";
 import type { Values } from "@sowuu/sdk";
 import { addressOf } from "./places.ts";
 import type { Reading } from "./places.ts";
 
 /** Of a script below `skills`, or null if it is not there. */
-export function versionOf(root: string, script: string): string | null {
+export async function versionOf(root: string, script: string): Promise<string | null> {
   try {
-    const code = readFileSync(join(root, "skills", script));
-    return createHash("sha256").update(code).digest("hex").slice(0, 16);
+    const file = join(root, "skills", script);
+    const actual = relative(realpathSync.native(root), realpathSync.native(file)).replaceAll(
+      sep,
+      "/",
+    );
+    if (actual !== `skills/${script}`) return null;
+    return await sowuu(["run", "--show-version", file]);
   } catch {
     return null;
   }

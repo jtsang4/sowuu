@@ -42,6 +42,7 @@ import {
   noContent,
   readOptions,
   runScript,
+  scriptVersion,
 } from "./script.ts";
 import { serverCommand } from "./server.ts";
 import { atRoot, describeSkill, forRoot, readTopics, topicOf } from "./skills.ts";
@@ -75,7 +76,9 @@ const isDev = args[devAt] === "dev";
 if (isDev) args.splice(devAt, 1);
 // What follows the file of a script, or the name of a button, belongs to that, also `--json` and `--help`.
 const words = args.flatMap((arg, i) => (arg.startsWith("-") ? [] : [i]));
-const lastWord = { run: words[1], press: words[2] }[args[words[0] ?? 0] ?? ""];
+const scriptAt =
+  words[1] !== undefined && args[words[1] - 1] === "--if-version" ? words[2] : words[1];
+const lastWord = { run: scriptAt, press: words[2] }[args[words[0] ?? 0] ?? ""];
 const ownOptions = lastWord === undefined ? [] : args.splice(lastWord + 1);
 // Keep a token such as -Vabc together with its option before Commander reads global flags.
 if (args[devAt] === "connect") {
@@ -990,7 +993,9 @@ program
 program
   .command("run <file>")
   .description("Run a script of a skill, with the options that follow the file")
-  .usage("<file> [options of the script]")
+  .usage("[options] <file> [options of the script]")
+  .option("--show-version", "Print the version of the compiled script without running it")
+  .option("--if-version <version>", "Run only that version of the script")
   .addHelpText(
     "after",
     `
@@ -1002,19 +1007,29 @@ Extensions bring scripts to work with their content. \`sowuu skills\` lists the 
   sowuu run ~/sowuu/skills/todo/scripts/add.ts --title "Fix the login"`,
   )
   .action(
-    withClient(async (client, file: string) => {
-      try {
-        const done = await runScript(client, root(), file, ownOptions, actor());
-        if (trial && done) noteScript(trial, pathAt(file));
-        if (done?.outcome) {
-          await drain();
-          await printOutcome(client, done.outcome);
+    withClient(
+      async (
+        client,
+        file: string,
+        { showVersion, ifVersion }: { showVersion?: boolean; ifVersion?: string },
+      ) => {
+        if (showVersion) {
+          const version = await scriptVersion(client, file);
+          return print(version, () => version);
         }
-      } finally {
-        await drain();
-      }
-      await finish(Number(process.exitCode ?? 0));
-    }),
+        try {
+          const done = await runScript(client, root(), file, ownOptions, actor(), ifVersion);
+          if (trial && done) noteScript(trial, pathAt(file));
+          if (done?.outcome) {
+            await drain();
+            await printOutcome(client, done.outcome);
+          }
+        } finally {
+          await drain();
+        }
+        await finish(Number(process.exitCode ?? 0));
+      },
+    ),
   );
 
 const ext = program.command("ext").description("Manage extensions, or write one");

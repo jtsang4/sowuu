@@ -301,8 +301,10 @@ another day, so a question also keeps what that one needs (`next.md`).
   a previous agreement changes that parent. In a conversation, `agree.ts` requires the preview's revision and the person's words.
   Sowuu trusts that agent to show the preview and report consent faithfully. It cannot tell who supplied the words, interpret
   qualifications, or stop an agent with command access from agreeing on its own.
-- **A script is better than words.** A step with the script of a skill runs without a model, so nothing can differ. Words go to an agent
-  with full rights, and the person is told that it could deviate.
+- **A script runs without a model.** Sowuu checks the compiled code including bundled imports before loading it. The person
+  still trusts the installed script to do what it says. Its account, settings, external programs, files read at run time
+  and behaviour after it starts are outside that check. Words go to an agent with full rights, and the person is told
+  that it could deviate.
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
   for an answer, and for what remains after a step. It is off until the person turns it on, since each answer then costs a run.
   The page of a question links what was asked after it. What an agent says about its own questions is not relied on: in trials

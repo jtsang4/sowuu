@@ -82,7 +82,7 @@ async function checkAuthor({ dir, revision, conflicted }: Resource, agreed: Agre
 /** The script, and the content that its values name, as they are now. */
 async function asNow(step: StepByScript, { resources, skillDir }: Call): Promise<StepByScript> {
   const root = rootOf(skillDir);
-  const version = versionOf(root, step.script);
+  const version = await versionOf(root, step.script);
   if (!version) {
     const [skill = ""] = step.script.split("/");
     throw new NotAgreed({
@@ -161,7 +161,9 @@ export async function runScript(uri: string, { id, agreed }: Begun, call: Call):
   const signal = AbortSignal.timeout(MINUTES * 60_000);
   let said: string;
   try {
-    said = await sowuu(["run", file, ...optionsFrom(step)], { signal });
+    said = await sowuu(["run", `--if-version=${step.version}`, file, ...optionsFrom(step)], {
+      signal,
+    });
   } catch (error) {
     const text = signal.aborted
       ? `It was not done after ${MINUTES} minutes.`

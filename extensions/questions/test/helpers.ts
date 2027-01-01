@@ -18,14 +18,16 @@ export async function addMail(device: Device, place: Place): Promise<void> {
       sowuu: { title: "Mail", api: 1, skill: "skill", owns: ["mail"] },
     }),
     "skill/SKILL.md": "---\nname: mail\ndescription: Sends mails.\n---\n\n# Mail\n",
-    "skill/scripts/send.ts": `import { appendFileSync, existsSync } from "node:fs";
+    "prepare.ts": "export const prepare = (input) => input;",
+    "skill/scripts/send.ts": `import { prepare } from "../../prepare.ts";
+import { appendFileSync, existsSync } from "node:fs";
 import { defineScript } from "@sowuu/sdk/script";
 export default defineScript({
   description: "Sends a mail.",
   input: { to: { type: "string", required: true }, text: { type: "text" }, slow: { type: "boolean" }, note: { type: "resource" } },
   async run({ input }) {
     const dir = process.env.QUESTIONS_TEST;
-    appendFileSync(dir + "/mail.log", JSON.stringify(input) + "\\n");
+    appendFileSync(dir + "/mail.log", JSON.stringify(prepare(input)) + "\\n");
     // Without its directory, the test is over.
     while (input.slow && existsSync(dir) && !existsSync(dir + "/mail-go")) await new Promise((r) => setTimeout(r, 50));
     if (input.to.includes("fail")) throw new Error("The mail server did not answer");

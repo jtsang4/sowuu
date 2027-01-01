@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { text as textOf } from "node:stream/consumers";
 import type { Values } from "@sowuu/sdk";
@@ -46,8 +47,7 @@ const input = {
   "step-text": { type: "text", description: "The exact text that leaves, if one does" },
   "step-script": {
     type: "string",
-    description:
-      "Path of a script of a skill that does it. Then nothing can differ from what is shown",
+    description: "Path of the script of a skill to run with these options, without an agent",
   },
   "step-input": {
     type: "text",
@@ -185,9 +185,9 @@ async function stepOf(given: Given, root: string, resources: Reading): Promise<S
   const skills = join(root, "skills");
   // As the card and the lists name it, or as a path.
   const named = within(skills, join(skills, script));
-  const path = named && versionOf(root, named) ? named : within(skills, script);
+  const path = named && existsSync(join(skills, named)) ? named : within(skills, script);
   if (!path) throw new Error(`--step-script has to be a script of a skill, in ${skills}`);
-  const version = versionOf(root, path);
+  const version = await versionOf(root, path);
   if (!version) throw new Error(`There is no script at ${script}`);
   let values: unknown;
   try {

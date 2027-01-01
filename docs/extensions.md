@@ -1129,6 +1129,10 @@ Sowuu supplies the program that runs it, so it works on a computer without Node.
 script gets nothing from Sowuu. It has to call `sowuu … --json`, cannot read credentials, and needs its own program on
 every computer.
 
+**Running a particular version.** `sowuu run --show-version <file>` compiles without loading the script.
+`sowuu run --if-version <version> <file> [options]` checks that same version before loading. It covers the compiled
+file including bundled imports. Files read at run time, settings and external programs are up to the script.
+
 **Helpers.** A script can import other files, also from outside of the skill, such as `../../client.ts`. Only a
 file with `defineScript` is a script. Files from outside are not in the copy, so an agent that reads the script
 does not see them. The same is true for hidden files and links inside the skill.

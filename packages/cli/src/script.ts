@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -37,10 +38,30 @@ export interface LoadedScript {
   definition: ScriptDefinition;
 }
 
-/** Compiles a script and reads what it says about itself. This does not run it. */
-export async function loadScript(client: Client, file: string): Promise<LoadedScript> {
+const versionOf = (bundle: string) =>
+  createHash("sha256").update(fs.readFileSync(bundle)).digest("hex");
+
+/** Compile without importing the module. Even top-level statements must wait for the caller. */
+export async function scriptVersion(client: Client, file: string): Promise<string> {
+  const { bundle } = await client.openScript({ file: pathAt(file) });
+  try {
+    return versionOf(bundle);
+  } finally {
+    fs.rmSync(bundle, { force: true });
+  }
+}
+
+/** Compiles a script and reads what it says about itself. */
+export async function loadScript(
+  client: Client,
+  file: string,
+  expected?: string,
+): Promise<LoadedScript> {
   const { id, bundle, ...place } = await client.openScript({ file });
   try {
+    if (expected !== undefined && expected !== versionOf(bundle)) {
+      throw new Error("The script has changed. Nothing was run");
+    }
     const module = (await import(pathToFileURL(bundle).href)) as { default?: unknown };
     const { error } = definitionSchema.safeParse(module.default ?? {});
     if (error) {
@@ -66,6 +87,7 @@ export async function runScript(
   file: string,
   args: string[],
   actor: string,
+  expected?: string,
 ): Promise<{ outcome: Outcome | null } | null> {
   // In the trial space, an error shows the line in the source.
   const inTrial = process.env.SOWUU_DEV === "1";
@@ -79,7 +101,7 @@ export async function runScript(
         "the directory of that file, so put that in front",
     );
   }
-  const { id, device, skillDir, definition } = await loadScript(client, path);
+  const { id, device, skillDir, definition } = await loadScript(client, path, expected);
   const { description, input: fields = {} } = definition;
   const command = `sowuu run ${shown(file)}`;
   const input = readOptions({ command, description, fields }, args, root);
