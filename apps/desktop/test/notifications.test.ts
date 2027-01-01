@@ -302,7 +302,7 @@ test.skipIf(process.env.SOWUU_APP)(
     demo.write("desk", "personal/kiln-alerts/overheat/index.md", "# Kiln overheated\nSensor 2.\n");
     await demo.cli("desk", "scan");
     later(t0 + 7);
-    await demo.cli("desk", "auto", "unmute", "note");
+    await demo.cli("desk", "auto", "unmute", "todo");
     await eventually(async () =>
       expect((await said()).some((m) => m.title === "Kiln overheated")).toBe(true),
     );
@@ -324,7 +324,7 @@ test.skipIf(process.env.SOWUU_APP)(
     );
     await demo.cli("desk", "scan");
     later(t0 + 252);
-    await demo.cli("desk", "auto", "unmute", "note");
+    await demo.cli("desk", "auto", "unmute", "todo");
     await eventually(async () =>
       expect((await said()).some((m) => m.title === "Spare key locked inside")).toBe(true),
     );
