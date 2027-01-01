@@ -1,0 +1,111 @@
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
+import type { World } from "./world.ts";
+
+/**
+ * A built checkout of Sowuu. Everything that can differ between two versions is in this file: how to start it, when
+ * it has finished what it does by itself, and where a person looks and what they know about it. Change it here when a
+ * new version offers more, and keep what older versions need.
+ */
+export class Version {
+  readonly dir: string;
+  /** The short name of its commit, with `+` if its files have changed since. */
+  readonly name: string;
+
+  constructor(dir: string) {
+    this.dir = resolve(dir);
+    for (const built of ["packages/cli/dist/main.mjs", "apps/desktop/out/main/index.js"]) {
+      if (!fs.existsSync(join(this.dir, built))) {
+        throw new Error(`${this.dir} is not built: ${built} is missing. Run \`pnpm build\` there`);
+      }
+    }
+    const git = (...args: string[]) =>
+      execFileSync("git", ["--no-optional-locks", "-C", this.dir, ...args], {
+        encoding: "utf8",
+      }).trim();
+    const isChanged = git(
+      "status",
+      "--porcelain",
+      "--",
+      "packages",
+      "apps",
+      "extensions",
+      "skills",
+    );
+    this.name = `${git("rev-parse", "--short=8", "HEAD")}${isChanged ? "+" : ""}`;
+  }
+
+  /**
+   * The package as npm would install it, in a directory of its own. In the checkout, an agent would see the whole
+   * repository, and the parts of Sowuu that compile need files from all over it.
+   */
+  install(to: string): string {
+    if (fs.existsSync(join(to, "node_modules"))) return to;
+    const from = join(this.dir, "packages/cli");
+    const temp = `${to}.${process.pid}`;
+    fs.rmSync(temp, { recursive: true, force: true });
+    fs.cpSync(join(from, "dist"), join(temp, "dist"), { recursive: true });
+    const about = JSON.parse(fs.readFileSync(join(from, "package.json"), "utf8")) as object;
+    const installed = { ...about, devDependencies: undefined, scripts: undefined };
+    fs.writeFileSync(join(temp, "package.json"), JSON.stringify(installed, null, 2));
+    const options = ["--prod", "--prefer-offline", "--ignore-workspace", "--ignore-scripts"];
+    execFileSync("pnpm", ["install", ...options, "--config.node-linker=hoisted"], {
+      cwd: temp,
+      stdio: "pipe",
+    });
+    fs.rmSync(to, { recursive: true, force: true });
+    fs.renameSync(temp, to);
+    return to;
+  }
+
+  /** As an ordinary installation does it. */
+  installSkill(home: string): void {
+    for (const agent of [".claude", ".codex"]) {
+      const to = join(home, agent, "skills/sowuu");
+      fs.cpSync(join(this.dir, "skills/sowuu"), to, { recursive: true });
+    }
+  }
+
+  isSetUp = (world: World): boolean => fs.existsSync(join(world.home, ".sowuu/config.json"));
+
+  /** Starts the background process again, as the computer would in the morning. So it notices the new time. */
+  async wake(world: World): Promise<void> {
+    if (!this.isSetUp(world)) return;
+    await world.run("sowuu", ["daemon", "stop"]);
+    const { code, log } = await world.run("sowuu", ["daemon", "start"]);
+    if (code !== 0) throw new Error(`The background process did not start: ${log}`);
+  }
+
+  async stop(world: World): Promise<void> {
+    if (this.isSetUp(world)) await world.run("sowuu", ["daemon", "stop"]);
+  }
+
+  /** Whether it collects or processes something right now. The sessions of agents are counted elsewhere. */
+  async isBusy(world: World): Promise<boolean> {
+    if (!this.isSetUp(world)) return false;
+    const { code, out } = await world.run("sowuu", ["--json", "sub", "ls"], 20_000);
+    if (code !== 0) return false;
+    const sources = JSON.parse(out) as { state?: { running?: boolean } }[];
+    return sources.some(({ state }) => state?.running);
+  }
+
+  /** The real app, with a window that nobody at this computer sees. */
+  app(world: World): { electron: string; args: string[] } {
+    const dir = join(this.dir, "apps/desktop");
+    return {
+      electron: createRequire(join(dir, "package.json"))("electron") as string,
+      args: [
+        "-r",
+        join(import.meta.dirname, "hidden.cjs"),
+        dir,
+        `--user-data-dir=${join(world.home, "Library/Application Support/Sowuu")}`,
+      ],
+    };
+  }
+
+  /** What somebody who uses it knows about the app. Not what it can do for them. */
+  readonly known =
+    "Sowuu is an app on your computer. It keeps your things, your agents work with it, and you can open it and look.";
+}

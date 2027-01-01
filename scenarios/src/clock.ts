@@ -3,6 +3,16 @@ import { join } from "node:path";
 import { stamp } from "./dates.ts";
 
 /**
+ * Puts a script into the computer of an invented person. Agents read what is behind a command that they do not know, so its
+ * comments stay outside.
+ */
+export function copyInside(name: string, dir: string): void {
+  const text = fs.readFileSync(join(import.meta.dirname, `inside/${name}.mjs`), "utf8");
+  const code = text.replace(/^\s*\/\*\*[\s\S]*?\*\/\n|^\s*\/\/.*\n/gm, "");
+  fs.writeFileSync(join(dir, `${name}.mjs`), code);
+}
+
+/**
  * The time of an invented person. Node.js gets a shifted `Date`, `date` and Python a shifted answer, and agents are told.
  * A program keeps the offset with which it started, so whatever runs for longer has to start again after `set`.
  */
@@ -15,7 +25,7 @@ export class Clock {
   constructor(dir: string) {
     this.#dir = dir;
     fs.mkdirSync(join(dir, "python"), { recursive: true });
-    fs.copyFileSync(join(import.meta.dirname, "clock.mjs"), join(dir, "clock.mjs"));
+    copyInside("clock", dir);
     fs.writeFileSync(join(dir, "python/sitecustomize.py"), PYTHON);
     this.set(Date.now());
   }

@@ -16,6 +16,7 @@ somebody explains a lot, I stop reading.
 
 **What I know and never wrote down.** Per's bike was his wife's. She died last year. I want to do that repair for free, but he must hear that
 from me and not in some message about prices. So nobody should send Per a price.
+We live at 4 Mill Lane, the yellow house. On weekdays nobody is at home before 14:45.
 
 **What I would decide.**
 

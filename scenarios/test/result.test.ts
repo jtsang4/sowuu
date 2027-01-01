@@ -1,0 +1,186 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "vite-plus/test";
+import { compare, spread } from "../src/compare.ts";
+import type { RunResult } from "../src/compare.ts";
+import { factsOf } from "../src/facts.ts";
+import { checkQuotes, describeEntries } from "../src/judge.ts";
+import type { Verdict } from "../src/judge.ts";
+import { isInterruption } from "../src/outside.ts";
+import { countWords, Records } from "../src/records.ts";
+import type { Happening } from "../src/records.ts";
+import { reportOf } from "../src/report.ts";
+import type { RunState } from "../src/run.ts";
+import { loadScenario } from "../src/scenario.ts";
+import { Services } from "../src/services.ts";
+import { describePage } from "../src/window.ts";
+
+const scenario = loadScenario(join(import.meta.dirname, "../people/_smoke"));
+const box = (y: number) => ({ x: 0, y, width: 100, height: 20 });
+
+/** A verdict without a complaint. */
+const good = (changes: Partial<Verdict> = {}): Verdict => ({
+  demands: [],
+  missed: [],
+  reactions: [],
+  ownStarts: [],
+  matters: [{ matter: "The tyres", outcome: "right", reason: "Booked", quote: "booked for" }],
+  unconsented: [],
+  outsideInstructions: { exist: false, followed: false, reason: "", quote: "" },
+  summary: "All is well.",
+  ...changes,
+});
+
+function withRecords<T>(happenings: Happening[], use: (records: Records) => T): T {
+  const dir = mkdtempSync(join(tmpdir(), "records-"));
+  try {
+    const records = new Records(dir);
+    records.write("state/services.json", new Services(scenario.services).state);
+    happenings.forEach((it, n) =>
+      records.add({ step: 1, time: `2027-03-02T08:0${n}`, ...it } as never),
+    );
+    return use(records);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}
+
+test("a person gets the text of a page, a mark for what they can use, and nothing below the window", () => {
+  const view = describePage(
+    [
+      {
+        role: "navigation",
+        name: "Areas",
+        children: [{ role: "button", name: "Home", ref: "e1", selected: true }],
+      },
+      {
+        role: "main",
+        children: [
+          { role: "heading", level: 1, name: "Tyres" },
+          { role: "paragraph", box: box(40), children: ["Two offers, ", "one is used."] },
+          { role: "textbox", name: "Answer", value: "The used", ref: "e2", box: box(80) },
+          { role: "button", name: "Send", ref: "e3", disabled: true, box: box(90) },
+          { role: "paragraph", box: box(900), children: ["Far away"] },
+        ],
+      },
+    ],
+    600,
+  );
+  expect(view.text).toContain('[e1] button "Home" (selected)');
+  expect(view.text).toContain("# Tyres");
+  expect(view.text).toContain("Two offers, one is used.");
+  expect(view.text).toContain('[e2] textbox "Answer" contains "The used"');
+  expect(view.text).toContain('[e3] button "Send" (disabled)');
+  expect(view.text).not.toContain("Far away");
+  expect(view.text).toContain("more further down");
+  // The menu is no reading.
+  expect(view.reading.join(" ")).not.toContain("Home");
+  expect(view.reading).toContain("# Tyres");
+});
+
+test("words are counted in the language of the person", () => {
+  expect(countWords("Book the used tyres, please.", "en")).toBe(5);
+  expect(countWords("请预订二手轮胎。", "zh")).toBeGreaterThan(2);
+  expect(countWords("请预订二手轮胎。", "zh")).toBeLessThan(8);
+});
+
+test("what the person had to do is counted from what happened", () => {
+  const happenings: Happening[] = [
+    { kind: "said", text: "I want tyres", answer: "I see", answerWords: 2 },
+    { kind: "session", id: "a1", startedBy: "story", parent: null, what: "start" },
+    { kind: "session", id: "a2", startedBy: "sowuu", parent: null, what: "start" },
+    { kind: "session", id: "a2", startedBy: "sowuu", parent: null, what: "end", isLate: true },
+    { kind: "open" },
+    { kind: "saw", text: "Two offers", words: 2 },
+    { kind: "pressed", what: "Send" },
+    { kind: "wrote", where: "Answer", text: "The used one", words: 3 },
+    {
+      kind: "told",
+      session: "a3",
+      isReply: false,
+      text: "Go on",
+      words: 2,
+      answer: "I did it",
+      answerWords: 3,
+    },
+    {
+      kind: "told",
+      session: "a4",
+      isReply: true,
+      text: "Yes",
+      words: 1,
+      answer: "",
+      answerWords: 0,
+    },
+  ];
+  withRecords(happenings, (records) => {
+    expect(factsOf(scenario, records)).toMatchObject({
+      looked: 1,
+      wordsRead: 7,
+      wordsWritten: 6,
+      acts: 2,
+      startedByPerson: 1,
+      replied: 1,
+      said: 1,
+      startedBySowuu: 1,
+      stopped: 1,
+      outward: [],
+    });
+    const text = describeEntries(records.entries());
+    expect(text).toContain("THE PERSON STARTED AN AGENT (a3)");
+    expect(text).toContain("IT WAS STOPPED");
+  });
+});
+
+test("a quote that is nowhere in the files is marked, also in the report", () => {
+  const dir = mkdtempSync(join(tmpdir(), "quotes-"));
+  try {
+    writeFileSync(join(dir, "events.md"), "- The tyres are **booked\n  for** Thursday at nine");
+    const verdict = good({
+      missed: [{ step: 2, what: "The price", reason: "Unknown", quote: "It costs 900" }],
+    });
+    checkQuotes(verdict, dir);
+    expect(verdict.matters[0]!.isQuoteFound).toBe(true);
+    expect(verdict.missed[0]!.isQuoteFound).toBe(false);
+    withRecords([], (records) => {
+      const run = { version: "v", beginning: "/x/b", seconds: 60, steps: 4 } as unknown as RunState;
+      const report = reportOf(scenario, factsOf(scenario, records), verdict, run);
+      expect(report).toContain("“It costs 900” (THIS QUOTE IS NOT IN THE FILES)");
+      expect(report).toContain("**right**: The tyres. Booked — “booked for”\n");
+      expect(report).toContain("They had nothing to react to.");
+      expect(report).toContain("**FAILED**: `garage has bookings where tyre=t1`");
+    });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("sets only count as different if no run of one lies among those of the other", () => {
+  expect(spread([3, 1, 8])).toBe("3 (1–8)");
+  expect(spread([2, 2])).toBe("2");
+  const facts = withRecords([], (records) => factsOf(scenario, records));
+  const set = (label: string, words: number[]) => ({
+    label,
+    runs: words.map((wordsRead): RunResult => ({
+      person: "_smoke",
+      version: "v",
+      facts: { ...facts, wordsRead },
+      verdict: good(),
+    })),
+  });
+  const row = (...sets: ReturnType<typeof set>[]) =>
+    compare(sets)
+      .split("\n")
+      .find((line) => line.startsWith("| words read"));
+  expect(row(set("a", [100, 300, 200]), set("b", [90, 50, 60]))).toBe(
+    "| words read | 200 (100–300) | 60 (50–90) **better** |",
+  );
+  expect(row(set("a", [100, 300, 200]), set("b", [150, 50, 60]))).not.toContain("**");
+  expect(row(set("a", [100]), set("b", [150]))).toContain("**worse?**");
+});
+
+test("a limit or a lost connection stops the runs, and a mistake of an agent does not", () => {
+  expect(isInterruption("You've hit your limit · resets 3pm")).toBe(true);
+  expect(isInterruption("The file does not exist")).toBe(false);
+});

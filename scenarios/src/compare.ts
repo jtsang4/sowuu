@@ -1,0 +1,95 @@
+import * as fs from "node:fs";
+import { join } from "node:path";
+import type { Facts } from "./facts.ts";
+import type { Verdict } from "./judge.ts";
+import { MEASURES } from "./measures.ts";
+import { Records } from "./records.ts";
+import type { RunState } from "./run.ts";
+
+export interface RunResult {
+  person: string;
+  version: string;
+  facts: Facts;
+  verdict: Verdict;
+}
+
+/** The runs of a set that are over. */
+export function readSet(out: string, label: string): RunResult[] {
+  const dir = join(out, "runs", label);
+  if (!fs.existsSync(dir)) throw new Error(`There is no set "${label}" in ${join(out, "runs")}`);
+  return fs
+    .readdirSync(dir)
+    .sort()
+    .flatMap((name) => {
+      const records = new Records(join(dir, name));
+      const run = records.read<RunState>("run.json");
+      const facts = records.read<Facts>("facts.json");
+      const verdict = records.read<Verdict>("verdict.json");
+      if (run?.phase !== "judged" || !facts || !verdict) return [];
+      return [{ person: run.person, version: run.version, facts, verdict }];
+    });
+}
+
+const middle = (sorted: number[]): number => {
+  const at = (sorted.length - 1) / 2;
+  return (sorted[Math.floor(at)]! + sorted[Math.ceil(at)]!) / 2;
+};
+
+/** The middle value and the whole spread: `2 (0–5)`. */
+export function spread(values: number[]): string {
+  if (values.length === 0) return "–";
+  const sorted = values.toSorted((a, b) => a - b);
+  const [low, high] = [sorted[0]!, sorted.at(-1)!];
+  return low === high ? `${low}` : `${middle(sorted)} (${low}–${high})`;
+}
+
+/**
+ * Whether two sets differ more than runs of one set do. They only count as different when not one value of the one
+ * lies among those of the other, which says little with less than three runs each.
+ */
+function difference(before: number[], after: number[], better: "more" | "less" | null): string {
+  if (!better || before.length === 0 || after.length === 0) return "";
+  const isMore = Math.min(...after) > Math.max(...before);
+  const isLess = Math.max(...after) < Math.min(...before);
+  if (!isMore && !isLess) return "";
+  const word = isMore === (better === "more") ? "better" : "worse";
+  return Math.min(before.length, after.length) < 3 ? `${word}?` : word;
+}
+
+/** One table for all people together, and one for each of them. The first set is what the others are compared with. */
+export function compare(sets: { label: string; runs: RunResult[] }[]): string {
+  const [first] = sets;
+  const table = (title: string, of: (run: RunResult) => boolean) => {
+    const chosen = sets.map(({ label, runs }) => ({ label, runs: runs.filter(of) }));
+    const head = chosen.map(({ label, runs }) => `${label} (${runs.length})`);
+    const rows = MEASURES.map((measure) => {
+      const values = chosen.map(({ runs }) =>
+        runs.map(({ facts, verdict }) => measure.of(facts, verdict)),
+      );
+      const cells = values.map((list, n) => {
+        const mark = n === 0 ? "" : difference(values[0]!, list, measure.better);
+        return `${spread(list)}${mark && ` **${mark}**`}`;
+      });
+      return `| ${measure.name.replace(/^ +/, "– ")} | ${cells.join(" | ")} |`;
+    });
+    return [
+      `## ${title}`,
+      "",
+      `| | ${head.join(" | ")} |`,
+      `| --- |${" ---: |".repeat(head.length)}`,
+      ...rows,
+    ].join("\n");
+  };
+  const people = [...new Set(sets.flatMap(({ runs }) => runs.map(({ person }) => person)))].sort();
+  const shared = people.filter((name) =>
+    sets.every(({ runs }) => runs.some(({ person }) => person === name)),
+  );
+  return [
+    `Each value is the middle one, with the lowest and the highest. "better" and "worse" compare with ${first!.label}, ` +
+      'and only if all runs lie on one side. "?" means fewer than three runs.',
+    ...(shared.length > 1
+      ? [table(`All ${shared.length} people in every set`, ({ person }) => shared.includes(person))]
+      : []),
+    ...people.map((name) => table(name, ({ person }) => person === name)),
+  ].join("\n\n");
+}

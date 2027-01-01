@@ -1,0 +1,309 @@
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { createHash, randomInt } from "node:crypto";
+import * as fs from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { Clock, copyInside } from "./clock.ts";
+import { dateOf } from "./dates.ts";
+import { linkLogin, prepareAgentHome, removeLogin, sandboxProfile } from "./login.ts";
+import type { AgentKind, Choice } from "./login.ts";
+import { listFiles, walk } from "./scenario.ts";
+import type { Scenario } from "./scenario.ts";
+
+/** Short, because the path of a socket has a limit, and it says nothing about a test. */
+const BASE = "/private/tmp";
+const LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";
+/** As long as every other one, so that a copy of a world can get another path. */
+const newId = () =>
+  `h${Array.from({ length: 9 }, () => LETTERS[randomInt(LETTERS.length)]).join("")}`;
+
+export interface Ended {
+  code: number;
+  out: string;
+  log: string;
+}
+
+export interface WorldOptions {
+  person: string;
+  services: string[];
+  worker: Choice;
+  /** The installed package of Sowuu. The world gets a copy, so that no path leads outside. */
+  sowuu: string;
+  /** Where its directory goes. A saved world needs the same place again. */
+  base?: string;
+}
+
+/** The computer of an invented person: a home directory, commands, and a clock of its own. */
+export class World {
+  readonly id: string;
+  readonly root: string;
+  readonly home: string;
+  readonly lib: string;
+  readonly clock: Clock;
+  /** Of every program in this world. */
+  readonly env: Record<string, string>;
+  readonly options: WorldOptions;
+
+  constructor(options: WorldOptions, id = newId()) {
+    this.options = options;
+    this.id = id;
+    this.root = join(options.base ?? BASE, id);
+    this.home = join(this.root, options.person.replace(/^_/, ""));
+    this.lib = join(this.root, "lib");
+    for (const dir of [this.home, this.lib, join(this.root, "tmp"), join(this.root, "bin")]) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    }
+    this.clock = new Clock(this.lib);
+    const agentEnv = prepareAgentHome(this.home, options.worker);
+    this.env = {
+      ...agentEnv,
+      ...this.clock.env(),
+      SOWUU_HOME: join(this.home, ".sowuu"),
+      USER: process.env.USER ?? "",
+      LOGNAME: process.env.USER ?? "",
+      SHELL: "/bin/zsh",
+      LANG: "en_US.UTF-8",
+      TERM: "xterm-256color",
+      TMPDIR: join(this.root, "tmp"),
+      CLAUDE_CODE_TMPDIR: join(this.root, "tmp"),
+      PATH: [join(this.root, "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"),
+    };
+    this.#writeCommands();
+  }
+
+  get sandbox(): string {
+    return join(this.lib, "profile");
+  }
+  get socket(): string {
+    return join(this.lib, "hub.sock");
+  }
+
+  #writeCommands(): void {
+    const { services, worker, sowuu } = this.options;
+    const bin = join(this.root, "bin");
+    for (const name of ["agent", "hub", "service", "launchctl", "ps"]) copyInside(name, this.lib);
+    const node = fs.realpathSync(process.execPath);
+    for (const name of ["node", "npm", "npx"]) {
+      fs.rmSync(join(bin, name), { force: true });
+      fs.symlinkSync(join(dirname(node), name), join(bin, name));
+    }
+    const script = (name: string, ...command: string[]) =>
+      fs.writeFileSync(
+        join(bin, name),
+        `#!/bin/sh\nexec ${[node, ...command].map((part) => `"${part}"`).join(" ")} "$@"\n`,
+        { mode: 0o755 },
+      );
+    const installed = join(this.root, "opt/sowuu");
+    if (!fs.existsSync(installed)) copy(sowuu, installed);
+    script("sowuu", join(installed, "dist/main.mjs"));
+    script(worker.kind, join(this.lib, "agent.mjs"), worker.kind);
+    script("launchctl", join(this.lib, "launchctl.mjs"));
+    for (const name of ["ps", "pgrep", "pkill"]) script(name, join(this.lib, "ps.mjs"), name);
+    for (const name of services) script(name, join(this.lib, "service.mjs"), name);
+    fs.writeFileSync(join(bin, "date"), this.clock.dateCommand(), { mode: 0o755 });
+    fs.writeFileSync(this.sandbox, sandboxProfile({ read: [], write: [this.root] }));
+  }
+
+  /** The files that lie there before the story begins. They are from the day before. */
+  fill({ home }: Scenario): void {
+    const time = Date.parse(`${dateOf(-1)}T18:00Z`) / 1000;
+    for (const { path, content } of home) {
+      const file = join(this.home, path);
+      fs.mkdirSync(dirname(file), { recursive: true });
+      fs.writeFileSync(file, content);
+      fs.utimesSync(file, time, time);
+    }
+  }
+
+  /**
+   * Gives what was written since a real moment the time of the story. Programs that are no Node.js know only the
+   * real one, so otherwise a session of this morning would be two months old in Sowuu.
+   */
+  shiftTimes(since: number, isOfAgents: boolean): void {
+    const { offset } = this.clock;
+    const until = Date.now();
+    const shift = (time: number) => (time >= since && time <= until ? time + offset : time);
+    const logs = [".claude/projects", ".codex/sessions"].map((name) => join(this.home, name));
+    const skipped = [".sowuu", "Library"].map((name) => `${join(this.home, name)}/`);
+    for (const { path, entry } of walk(this.home)) {
+      if (!entry.isFile()) continue;
+      const file = join(this.home, path);
+      const isLog = file.endsWith(".jsonl") && logs.some((dir) => file.startsWith(dir));
+      if (skipped.some((dir) => file.startsWith(dir)) || (isOfAgents && !isLog)) continue;
+      // A program can delete its file at any time.
+      const mtimeMs = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+      if (shift(mtimeMs) === mtimeMs) continue;
+      if (isLog) {
+        const text = fs.readFileSync(file, "utf8");
+        const moved = text.replace(/"(\d{4}-\d\d-\d\dT[\d:.]+Z)"/g, (all, time: string) => {
+          const at = Date.parse(time);
+          return shift(at) === at ? all : `"${new Date(shift(at)).toISOString()}"`;
+        });
+        fs.writeFileSync(file, moved);
+      }
+      fs.utimesSync(file, shift(mtimeMs) / 1000, shift(mtimeMs) / 1000);
+    }
+  }
+
+  /** Runs a command as in a terminal of the person. */
+  run(command: string, args: string[], milliseconds = 60_000): Promise<Ended> {
+    return new Promise((resolve) => {
+      const options = {
+        cwd: this.home,
+        env: this.env,
+        timeout: milliseconds,
+        maxBuffer: 64 * 1024 * 1024,
+      };
+      const program = join(this.root, "bin", command);
+      execFile(fs.existsSync(program) ? program : command, args, options, (error, out, log) => {
+        const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+        resolve({ code, out, log });
+      });
+    });
+  }
+
+  /** Everything that belongs to this world. Its processes have its path in their environment. */
+  processes(): number[] {
+    const all = execFileSync("/bin/ps", ["axeww", "-o", "pid=,command="], {
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    return all
+      .split("\n")
+      .filter((line) => line.includes(this.root))
+      .map((line) => Number.parseInt(line, 10))
+      .filter((pid) => pid !== process.pid);
+  }
+
+  killAll(): void {
+    for (const pid of this.processes()) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // It has just ended.
+      }
+    }
+  }
+
+  /** Keeps a copy. Nothing may run meanwhile. */
+  save(to: string): void {
+    removeLogin(this.home);
+    copy(this.home, to);
+    fs.writeFileSync(`${to}.json`, JSON.stringify({ id: this.id }));
+    linkLogin(this.home);
+  }
+
+  /** Makes the home directory what it was when it was saved, also if that was at another path. */
+  load(from: string): void {
+    const before = (JSON.parse(fs.readFileSync(`${from}.json`, "utf8")) as { id: string }).id;
+    copy(from, this.home);
+    if (before !== this.id) relocate(this.home, before, this.id);
+    linkLogin(this.home);
+  }
+
+  remove(): void {
+    this.killAll();
+    removeLogin(this.home);
+    fs.rmSync(this.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+/** One call of the system (`clonefileat`, which Node.js lacks), and many times as fast as `cp` with thousands of files. */
+const CLONE = "exit(syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 ? 0 : 1)";
+
+/** Shares the disk space where the system can. The name of the world is in a file beside the copy. */
+function copy(from: string, to: string): void {
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.mkdirSync(dirname(to), { recursive: true });
+  for (const file of listSockets(from)) fs.rmSync(file);
+  if (spawnSync("/usr/bin/perl", ["-e", CLONE, from, to]).status === 0) return;
+  fs.rmSync(to, { recursive: true, force: true });
+  execFileSync("/bin/cp", ["-cRp", from, to]);
+}
+
+const listSockets = (dir: string): string[] =>
+  walk(dir)
+    .filter(({ entry }) => entry.isSocket())
+    .map(({ path }) => join(dir, path));
+
+const sha256 = (content: Buffer) => createHash("sha256").update(content).digest("hex");
+
+/**
+ * Agents write absolute paths into files, settings, and databases, so a copy at another path needs the new one
+ * everywhere. Both names have the same length. A file whose name is the hash of its content gets its new hash, and
+ * so does everything that refers to it.
+ */
+export function relocate(dir: string, from: string, to: string): void {
+  const replace = (pairs: [string, string][]): [string, string][] => {
+    const renamed: [string, string][] = [];
+    for (const path of listFiles(dir)) {
+      const file = join(dir, path);
+      const content = fs.readFileSync(file);
+      if (content.subarray(0, 15).toString() === "SQLite format 3") {
+        replaceInDatabase(file, pairs);
+        continue;
+      }
+      const found = pairs.filter(([old]) => content.includes(old));
+      if (found.length === 0) continue;
+      const { atime, mtime } = fs.statSync(file);
+      // Every byte stays as it is in this encoding, also in what is no text.
+      let text = content.toString("latin1");
+      for (const [old, next] of found) text = text.replaceAll(old, next);
+      const changed = Buffer.from(text, "latin1");
+      const name = basename(file);
+      const isAddress = /^[0-9a-f]{64}$/.test(name) && sha256(content) === name;
+      let target = file;
+      if (isAddress) {
+        const hash = sha256(changed);
+        const parent = dirname(file);
+        const isSorted = basename(parent) === name.slice(0, 2);
+        target = join(isSorted ? join(dirname(parent), hash.slice(0, 2)) : parent, hash);
+        fs.mkdirSync(dirname(target), { recursive: true });
+        fs.rmSync(file);
+        renamed.push([name, hash]);
+      }
+      fs.writeFileSync(target, changed);
+      fs.utimesSync(target, atime, mtime);
+    }
+    return renamed;
+  };
+  for (let pairs: [string, string][] = [[from, to]]; pairs.length > 0; pairs = replace(pairs));
+  // The deepest first, because the path above changes too.
+  const named = walk(dir).filter(({ entry }) => entry.name.includes(from));
+  for (const { path } of named.toReversed()) {
+    const file = join(dir, path);
+    fs.renameSync(file, join(dirname(file), basename(file).replaceAll(from, to)));
+  }
+}
+
+function replaceInDatabase(file: string, pairs: [string, string][]): void {
+  // The text of a search index is in tables that SQLite otherwise protects.
+  const db = new DatabaseSync(file, { defensive: false });
+  const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+  try {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    const tables = db
+      .prepare(
+        "SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+      )
+      .all() as { name: string; sql: string | null }[];
+    for (const { name, sql } of tables) {
+      // Its content is in ordinary tables of its own.
+      if (/^CREATE VIRTUAL/i.test(sql ?? "")) continue;
+      const columns = db.prepare(`PRAGMA table_info(${quoted(name)})`).all() as { name: string }[];
+      for (const column of columns.map((it) => quoted(it.name))) {
+        for (const [old, next] of pairs) {
+          db.prepare(
+            `UPDATE ${quoted(name)} SET ${column} = replace(${column}, ?, ?) ` +
+              `WHERE typeof(${column}) = 'text' AND instr(${column}, ?) > 0`,
+          ).run(old, next, old);
+        }
+      }
+    }
+  } finally {
+    db.close();
+  }
+}
+
+/** The agent that the people in a story use, as they would name it. */
+export const agentName = (kind: AgentKind): string => (kind === "claude" ? "Claude Code" : "Codex");

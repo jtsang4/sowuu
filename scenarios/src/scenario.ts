@@ -170,12 +170,22 @@ function describe(error: unknown): string[] {
   return [code === "ENOENT" ? "the file is missing" : message];
 }
 
-/** All files below a directory, with `/`. None when it does not exist. */
+/**
+ * Everything below a directory, with `/`. It never follows a link, unlike `readdir` of Node.js: the home directory of an
+ * invented person has links to the real login, and what is behind them must stay as it is.
+ */
+export function walk(dir: string, below = ""): { path: string; entry: fs.Dirent }[] {
+  return fs.readdirSync(join(dir, below), { withFileTypes: true }).flatMap((entry) => {
+    const path = below ? `${below}/${entry.name}` : entry.name;
+    return [{ path, entry }, ...(entry.isDirectory() ? walk(dir, path) : [])];
+  });
+}
+
+/** All files below a directory. None when it does not exist. */
 export function listFiles(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile() && entry.name !== ".DS_Store")
-    .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1))
+  return walk(dir)
+    .filter(({ entry }) => entry.isFile() && entry.name !== ".DS_Store")
+    .map(({ path }) => path)
     .sort();
 }
