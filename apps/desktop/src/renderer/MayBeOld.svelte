@@ -9,8 +9,14 @@
   const {
     sources,
     stale = [],
+    olderFormat = [],
     class: className,
-  }: { sources: Need[]; stale?: Need[]; class?: string } = $props();
+  }: {
+    sources: Need[];
+    stale?: Need[];
+    olderFormat?: { id: string; name: string }[];
+    class?: string;
+  } = $props();
   const unseenLabel = ({ title, values = [] }: { title: string; values?: string[] }) => {
     const slash = title.indexOf("/");
     const shown =
@@ -48,6 +54,16 @@
 
 {#each away as line (line)}
   <p class={["mt-2 text-warn select-text", className]}>{line}</p>
+{/each}
+{#each olderFormat as device (device.id)}
+  <p class={["mt-2 text-muted select-text", className]}>
+    {t(
+      "{device} runs an older version of Sowuu and cannot receive some pages until it is updated.",
+      {
+        device: device.name,
+      },
+    )}
+  </p>
 {/each}
 {#if staleLine}
   <p class={["mt-2 text-muted select-text", className]}>{staleLine}</p>

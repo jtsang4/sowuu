@@ -9,9 +9,11 @@
     space: Awaited<ReturnType<Client["status"]>>["spaces"][number];
     /** ID of this device. */
     here: string;
+    olderFormat?: { id: string; name: string }[];
     onrecovery: (value: { server: string; code: string }) => void;
   }
-  const { space, here, onrecovery }: Props = $props();
+  const { space, here, olderFormat = [], onrecovery }: Props = $props();
+  const olderFormatIds = $derived(new Set(olderFormat.map((d) => d.id)));
 
   // The server does not announce it when a device joins.
   const devices = live("devices", () => ({}), 3000);
@@ -73,6 +75,9 @@
               : t("Seen {time}", { time: ago(device.lastSeen) }),
           ...(device.version
             ? [`${SYSTEMS[device.platform ?? ""] ?? device.platform} · Sowuu ${device.version}`]
+            : []),
+          ...(olderFormatIds.has(device.id)
+            ? [t("Cannot receive some pages until Sowuu is updated there.")]
             : []),
         ].join(" · ")}
       >

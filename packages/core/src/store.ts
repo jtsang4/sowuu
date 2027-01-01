@@ -462,6 +462,16 @@ export class Store {
     );
   }
 
+  /** Whether this space has any resource requiring revision format 2 (outside legacy lowercase ASCII). */
+  hasNewerFormat(space = "personal"): boolean {
+    const found = this.db.get(
+      `SELECT 1 FROM resources WHERE kind != 'system' AND path GLOB ? || '/*'
+         AND (path GLOB '*[^a-z0-9/-]*' OR path GLOB '*/-*') LIMIT 1`,
+      space,
+    );
+    return found !== undefined;
+  }
+
   /** From when on it is known when changes arrived, if that was not so up to this position. */
   movesNotedFrom(position: number, day?: number): number | undefined {
     const noted = this.db.kv<{ position: number; time: number }>(NOTED);
@@ -3293,7 +3303,8 @@ export class Store {
             prev.id,
             last.position,
           );
-        if (last && before) {
+        // `max` of nothing is null. Without the earlier move, the new one is all there is.
+        if (last?.position && before?.position) {
           this.db.run("DELETE FROM moves WHERE position = ?", last.position);
           this.db.run(
             "UPDATE moves SET revision = ? WHERE position = ?",
@@ -3308,6 +3319,7 @@ export class Store {
           prev.id,
         );
       } else if (revision.kind !== "system" && row?.head !== revision.id) {
+        // The trigger has the clock of SQLite. Reminders compare this time with ours.
         this.db.run(
           `UPDATE moves SET time = ?
            WHERE position = (SELECT max(position) FROM moves WHERE path = ? AND revision = ?)`,

@@ -452,3 +452,43 @@ test("spaceCount treats 404 and 405 from older servers as 0 and surfaces 401", a
     "Wrong access token",
   );
 });
+
+test("status names older peers when this space has format-2 pages, and clears once they update or disconnect", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "Studio Mac");
+  await core.connect(await startServer(dir));
+  const setPeer = (id: string, meta: Parameters<typeof format>[0]) => {
+    core.store.put(
+      `personal/system/device/${id}`,
+      { "index.md": format(meta, "") },
+      { kind: "system" },
+    );
+    core.store.flush();
+  };
+  // An older 0.9.1 peer (no canPause) and an up-to-date peer (canPause: true).
+  setPeer("old-mac", { name: "Home MacBook", platform: "darwin", version: "0.9.1" });
+  setPeer("new-box", { name: "Linux Box", platform: "linux", version: "0.10.0", canPause: true });
+
+  // Only legacy ASCII pages: no warning yet.
+  core.write({ uri: "sowuu://personal/note/plain", files: { "index.md": "# Plain\n" } });
+  expect(core.status().olderFormat).toEqual([]);
+
+  // Creating a Chinese-named page (format 2) flags only the older active peer.
+  core.write({
+    uri: "sowuu://personal/note/上海家具展搭建备忘",
+    files: { "index.md": "# 上海家具展搭建备忘\n" },
+  });
+  expect(core.status().olderFormat).toEqual([{ id: "old-mac", name: "Home MacBook" }]);
+
+  // Once that peer updates (canPause: true) or leaves, the warning disappears.
+  setPeer("old-mac", {
+    name: "Home MacBook",
+    platform: "darwin",
+    version: "0.10.0",
+    canPause: true,
+  });
+  expect(core.status().olderFormat).toEqual([]);
+
+  setPeer("old-linux", { name: "Old NAS", platform: "linux", version: "0.9.1", left: true });
+  expect(core.status().olderFormat).toEqual([]);
+});

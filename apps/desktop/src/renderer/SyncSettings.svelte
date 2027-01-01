@@ -13,10 +13,10 @@
 </script>
 
 {#if status.data}
-  {const { paused, spaces, notices, device, savedEdits } = $derived(status.data)}
+  {const { paused, spaces, notices, device, savedEdits, olderFormat } = $derived(status.data)}
   {#if paused}<Paused {paused} />{/if}
   {#if spaces[0]}
-    <SpaceSettings space={spaces[0]} here={device.id} {onrecovery} />
+    <SpaceSettings space={spaces[0]} here={device.id} {olderFormat} {onrecovery} />
   {:else}
     <ConnectForm {onrecovery} />
   {/if}

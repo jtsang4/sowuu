@@ -714,6 +714,11 @@ program
         const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
         for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);
         lines.push(...unseenLines(s.unseen ?? []));
+        for (const { name } of s.olderFormat ?? []) {
+          lines.push(
+            `${name} runs an older version of Sowuu and cannot receive some pages until it is updated.`,
+          );
+        }
         if (known) lines.push(...troublesOf(known, place));
         for (const r of s.conflicts) {
           const files = r.files ?? [];

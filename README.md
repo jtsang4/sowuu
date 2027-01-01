@@ -47,6 +47,33 @@ To try it without installing, put `bunx`, `npx` or `pnpm dlx` in front of each c
 `sowuu update` updates Sowuu with the package manager that installed it, and restarts the background
 process.
 
+Before updating from 0.9.1 or older, stop Sowuu and copy both `~/.sowuu` (or `$SOWUU_HOME`) and your
+context directory (`~/sowuu`):
+
+```sh
+sowuu daemon stop
+cp -a ~/.sowuu ~/.sowuu.bak
+cp -a ~/sowuu ~/sowuu.bak
+```
+
+Once a page has a folder name outside lowercase ASCII (such as capitals, spaces, or Chinese), Sowuu
+0.9.1 cannot open that local database and other devices still on 0.9.1 refuse that page until
+updated. To go back to 0.9.1:
+
+```sh
+sowuu agents rm                             # 0.9.1 does not know this text in your agents' instructions
+sowuu daemon stop
+sowuu update 0.9.1                          # or reinstall the 0.9.1 app
+mv ~/.sowuu ~/.sowuu.new && mv ~/sowuu ~/sowuu.new
+cp -a ~/.sowuu.bak ~/.sowuu && cp -a ~/sowuu.bak ~/sowuu
+sowuu status
+```
+
+Pages written while on the newer version stay in `~/sowuu.new` if you want to copy them back under
+lowercase ASCII folder names. If a sync server already received such a page, 0.9.1 keeps syncing
+other pages and refuses only that one until you also restore the server backup (see
+[docs/server.md](docs/server.md#back-up-restore-and-update)) or update every device.
+
 The app contains the `sowuu` command and needs no Node.js. Every terminal that you open afterwards has it:
 
 | System                 | When                                                       |

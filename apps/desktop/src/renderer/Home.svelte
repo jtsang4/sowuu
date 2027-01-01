@@ -279,7 +279,12 @@
               : t("Other devices are out of reach. Changes may be missing.")}
           </p>
         {/if}
-        <MayBeOld sources={old} stale={staleAgent} class="text-lead" />
+        <MayBeOld
+          sources={old}
+          stale={staleAgent}
+          olderFormat={status.olderFormat}
+          class="text-lead"
+        />
       </header>
       {#if status.paused}
         <div class="mt-7"><Paused paused={status.paused} /></div>

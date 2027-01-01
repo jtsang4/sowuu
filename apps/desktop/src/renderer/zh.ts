@@ -45,6 +45,10 @@ export default {
     "自动运行已暂停，恢复后“{device}”会继续。",
   "{device} runs an older version that keeps running while paused. Update Sowuu there.":
     "“{device}”的 Sowuu 版本较旧，暂停期间仍会运行。请在那台设备上更新。",
+  "{device} runs an older version of Sowuu and cannot receive some pages until it is updated.":
+    "“{device}”上的 Sowuu 版本较旧，更新之后才能收到部分页面。",
+  "Cannot receive some pages until Sowuu is updated there.":
+    "那里的 Sowuu 更新之后，才能收到部分页面。",
   "On {device}, run this command to turn it on:": "在“{device}”上运行此命令开启：",
   "Nobody will pick this up automatically on {device}.": "“{device}”上还没有开启这项自动运行。",
   "Turn on for {device}": "为“{device}”开启",

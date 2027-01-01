@@ -368,7 +368,8 @@ update, retries on startup, and merges local edits once updated.
 - **Format gate (`minFormat`).** Raise `minFormat` in the sealed revision (omitted for format 1, checked before parsing)
   when older devices must not carry fields along. Addresses outside legacy lowercase ASCII letters, digits, and hyphens
   starting with a letter or digit require format 2 (including deletes and restores), and the local database locks out
-  older readers from the first such revision.
+  older readers from the first such revision. Once a space has such a page, `sowuu status`, Overview, and Sync settings
+  quietly name any active peer whose existing device report predates format 2 so the user knows to update it.
 - **Protocol and health.** Incompatible server changes raise the protocol version announced at `/v1` (keeping old
   protocols while supported); without a common protocol, sync refuses data requests, marks the space offline naming which
   side must update, and retries `/v1` with backoff up to 60 seconds. `/health` is for operators only (no reasons or

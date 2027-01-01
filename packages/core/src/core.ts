@@ -58,6 +58,7 @@ import {
   isSpaceName,
   isSystemPath,
   isWithin,
+  legacy,
   pathOf,
   spell,
   spellingOf,
@@ -492,6 +493,7 @@ export class Core {
   #telling: NodeJS.Timeout | undefined;
   #sending = false;
   #away = new Set<string>();
+  #hadNewerFormat = false;
   #dates: TypeDates | undefined;
   /** Of this device itself. */
   #ownZone: string | undefined;
@@ -596,6 +598,10 @@ export class Core {
       }
       if (this.#agentNote.concerns(paths)) {
         this.#agentNote.look();
+        this.events.emit("status");
+      }
+      if (!this.#hadNewerFormat && paths.some((p) => !isSystemPath(p) && !legacy(p))) {
+        this.#hadNewerFormat = true;
         this.events.emit("status");
       }
       if (this.#state !== "running") return;
@@ -911,6 +917,7 @@ export class Core {
       policy: this.store.policy,
       receiveOnly: this.#config.receiveOnly,
       devices: this.#devices(),
+      olderFormat: this.#olderFormatDevices(),
       ...this.#needs(),
       paused: this.store.paused() ?? null,
       automaticPause: this.#pauseStatus(),
@@ -2701,6 +2708,16 @@ export class Core {
         },
       ];
     });
+  }
+
+  /** Active peers in this space whose reports predate format 2, when this device has format-2 content. */
+  #olderFormatDevices(): { id: string; name: string }[] {
+    if (!this.store.hasNewerFormat("personal")) return [];
+    this.#hadNewerFormat = true;
+    return [...this.#others()]
+      .filter(([, report]) => !report.left && !report.canPause)
+      .map(([id, report]) => ({ id, name: report.name }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   }
 
   /** This device and the others that the user can choose. It works without a connection. */
