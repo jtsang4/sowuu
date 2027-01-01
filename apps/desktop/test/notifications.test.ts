@@ -219,7 +219,8 @@ test("an unseen question reaches the phone once, then the person answers on its 
   await question.getByRole("button", { name: "Friday" }).click();
   await question.waitFor({ state: "detached" });
   const answer = JSON.parse(await demo.cli("desk", "--json", "read", path));
-  expect(answer.meta).toMatchObject({ status: "answered", consent: "" });
+  // Whoever asked left no work for afterwards, so the answer ends it.
+  expect(answer.meta).toMatchObject({ status: "done", consent: "" });
   const replies = join(path, "answers");
   const files = fs.readdirSync(replies);
   expect(files).toHaveLength(1);
