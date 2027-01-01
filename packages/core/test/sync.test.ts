@@ -205,6 +205,38 @@ test("a file moved to a name that the other device has just used is no first wri
   expect(b.store.head(NOTE)!.conflicts[0]!.files.map((f) => f.path)).toEqual(["final"]);
 });
 
+test("a page that was saved several times before the first sync is still a first write", async () => {
+  const { world, a, b } = await twoMachines();
+  const page = "personal/note/log";
+  for (const m of [a, b]) {
+    for (const text of ["# Log\n", `# Log\n${m.name}\n`]) {
+      write(m.store, `${page}/index.md`, text);
+      await m.store.scan();
+    }
+  }
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${page}/index.md`)).toBe("# Log\nlaptop\ndesktop\n");
+    expect(store.head(page)?.conflicts).toEqual([]);
+  }
+  expect(b.store.notices()).toMatchObject([{ kind: "both-added", path: `${page}/index.md` }]);
+});
+
+test.each([true, false])("only a revision with its own ID is a first write: %s", async (isOwn) => {
+  const { a, b } = await twoMachines();
+  const page = "personal/note/log";
+  for (const m of [a, b]) {
+    write(m.store, `${page}/index.md`, `${m.name}\n`);
+    await m.store.scan();
+  }
+  const sent = a.store.head(page)!;
+  b.store.blobs.put(Buffer.from("laptop\n"));
+  // An older device carries the field along, and can lose what the server has seen since.
+  b.store.integrate({ ...sent, firstWrite: isOwn ? sent.id : "earlier" });
+  expect(read(b.store, `${page}/index.md`)).toBe(isOwn ? "laptop\ndesktop\n" : "laptop\n");
+  expect(b.store.head(page)!.conflicts).toHaveLength(isOwn ? 0 : 1);
+});
+
 test("a missing base alone cannot establish two first writes", async () => {
   const world = new World();
   const a = await world.add("oak");

@@ -476,8 +476,8 @@ When a file was absent in the shared version, two first writes can start with th
 Sowuu keeps that opening once and combines the remaining additions unless either version matches a vanished file. It also keeps both versions when a shared
 file is gone from both sides: both may have moved and edited it, and a line that one of them replaced would return.
 Two new resources at the same address can do this only for a single `index.md` with matching frontmatter.
-Each device must have completed a sync before creating its first revision. Only that upload carries its own ID
-as the optional sealed `firstWrite` field. An older device can carry it along safely because a different ID,
+Each device must have completed a sync before creating its first revision. Only its first upload, which can
+include later edits, carries its own ID as the optional sealed `firstWrite` field. An older device can carry it along safely because a different ID,
 a reset of sync or an unknown origin leaves the two versions separate.
 
 When both versions are kept, the version from the server stays in place, and the other one appears in

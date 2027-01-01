@@ -995,9 +995,14 @@ export class Store {
   }
 
   isFirstWrite(revision: Revision): boolean {
-    return revision.parent === null && this.db.kv(`new:${revision.path}`) === revision.id;
+    const first = this.db.kv(`new:${revision.path}`);
+    if (!first) return false;
+    let at: Revision | null = revision;
+    while (at?.parent && !at.merged) at = this.revision(at.parent);
+    return at?.id === first && !at.merged;
   }
 
+  /** Later edits before the first upload do not change that it began with nothing. */
   unsent(space: string): ResourceRow[] {
     return this.db.all<ResourceRow>(
       "SELECT * FROM resources WHERE server IS NOT head AND path LIKE ? || '/%'",
