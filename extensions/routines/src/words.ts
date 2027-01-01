@@ -11,7 +11,6 @@ export const REASONS = {
   unapproved: "Nothing starts until you approve the words of the wish",
   device: "Choose one device for this routine in Sources",
   windows: "Routines do not work on Windows yet. Choose another device",
-  command: "The background process did not find the command sowuu in its PATH",
   limit: "The daily limit for all routines has to be a positive whole number",
   spentUntilTime:
     "It has started as often as it may in one day. What is new waits until the next time",

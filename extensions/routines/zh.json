@@ -23,7 +23,6 @@
   "Nothing starts until you approve the words of the wish": "你确认要求的原文后才会开始",
   "Choose one device for this routine in Sources": "请在“来源”里为它选定一台设备",
   "Routines do not work on Windows yet. Choose another device": "例行安排还不支持 Windows，请选别的设备",
-  "The background process did not find the command sowuu in its PATH": "后台进程在 PATH 中找不到 sowuu 命令",
   "The daily limit for all routines has to be a positive whole number": "所有例行安排的每日上限必须是正整数",
   "It has started as often as it may in one day. What is new waits until the next time": "今天的启动次数已用完，新内容留到下一个检查时间处理",
   "It has started as often as it may in one day. What is new waits until midnight": "今天的启动次数已用完，新内容留到零点后处理",
