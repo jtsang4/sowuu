@@ -403,6 +403,8 @@ const isBlank = (line: string) => line.trim() === "";
 const wholeLines = (s: string) => (s ? s.split(/(?<=\n)/) : []);
 /** Of a list or a table, which a blank line would divide. */
 const isRow = (line: string) => /^\s*([-*+]\s|\d+[.)]\s|\|)/.test(line);
+/** A heading, Setext underline, frontmatter delimiter or fence can reinterpret every line below it. */
+const boundary = /^[> \t\uFEFF]*(?:#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|(?:-+|=+)[ \t]*$)/m;
 
 /**
  * Missing lines mean an ordinary edit (undefined). Ambiguous anchors need a decision (null).
@@ -438,9 +440,14 @@ function combineGap(gap: string, a: string, c: string): string | null {
     if (a.startsWith(c) || a.endsWith("\n" + c)) return a;
     return null;
   }
+  // A continuation or nested item could attach to the other device's last list item.
+  const indented = /^(?:[ \t]*\r?\n)*[ \t]+\S/;
+  if (indented.test(a) || indented.test(c)) return null;
+  const mine = wholeLines(a);
   const other = wholeLines(c);
+  if ((mine.some(isRow) || other.some(isRow)) && !(isRow(a) && isRow(c))) return null;
   const taken = new Set(other);
-  if (wholeLines(a).some((line) => !isBlank(line) && taken.has(line))) return null;
+  if (mine.some((line) => !isBlank(line) && taken.has(line))) return null;
   if (!gap) return c + a;
   // The old separator must be at the same edge of each passage. The preceding newline
   // belongs to the last line of text, so it cannot count towards a trailing separator.
@@ -489,10 +496,18 @@ function mergeAdditions(
       const gap = b.slice(start, k).join("");
       const a = o.slice(i, x).join(""),
         c = t.slice(j, y).join("");
+      // Both sides still contain every remaining base line. Extra lines on the opposite
+      // side from here on could fall under the new heading or inside the new block.
+      if (a !== c) {
+        // Two devices can insert the same field at different places in the header.
+        if (k <= header && left[header] !== header && right[header] !== header) return null;
+        const remaining = b.length - start;
+        if (boundary.test(a) && t.length - j > remaining) return null;
+        if (boundary.test(c) && o.length - i > remaining) return null;
+      }
       if (a === c || a === gap) result.push(c);
       else if (c === gap) result.push(a);
       else {
-        if (k <= header) return null;
         const combined = combineGap(gap, a, c);
         if (combined === null) return null;
         result.push(combined);
@@ -522,7 +537,16 @@ export function mergeText(
     if (merged !== undefined) return merged;
   }
   const lines = (text: string) => text.split("\n");
-  const regions = diff3Merge(lines(ours), lines(base), lines(theirs), {
+  const left = lines(ours);
+  const right = lines(theirs);
+  // An ordinary edit can also replace a heading or open a fence above the other edit.
+  if (
+    additions &&
+    left.filter((line) => boundary.test(line)).join("\n") !==
+      right.filter((line) => boundary.test(line)).join("\n")
+  )
+    return null;
+  const regions = diff3Merge(left, lines(base), right, {
     excludeFalseConflicts: true,
   });
   const out: string[] = [];
@@ -561,8 +585,10 @@ function mergeFields(
   if (body === null) return null;
   const head = (text: string, part: { body: string }) =>
     text.slice(0, -part.body.length || undefined);
-  if (head(ours, o) === head(base, b)) return head(theirs, t) + body;
-  if (head(theirs, t) === head(base, b)) return head(ours, o) + body;
+  const withBody = (header: string) =>
+    header && body && !header.endsWith("\n") ? header + "\n" + body : header + body;
+  if (head(ours, o) === head(base, b)) return withBody(head(theirs, t));
+  if (head(theirs, t) === head(base, b)) return withBody(head(ours, o));
   const [inBase, inOurs, inTheirs] = [fields(b.yaml), fields(o.yaml), fields(t.yaml)];
   for (const key of new Set([...inBase.keys(), ...inOurs.keys()])) {
     if (sameJson(inOurs.get(key), inBase.get(key))) continue;

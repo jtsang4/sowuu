@@ -473,7 +473,8 @@ in order on both sides. Each nonblank line must have exactly one possible place.
 passages between those lines. At each gap Sowuu keeps identical additions once. When both devices append
 a paragraph, both stay, with a blank line between them if each had one above. Partial overlaps, ambiguous
 repetitions and unfinished lines in competing additions keep both versions. Metadata still follows its field rules.
-In the header of any other file, different additions at one place keep both versions, since a field can be there only once.
+In the header of any other file, different additions keep both versions, since a field can be there only once.
+Sowuu also keeps both versions when a new heading, fence or list item could change where the other addition belongs.
 Two complete additions can still contradict each other, such as two phone numbers under one heading, or break the order of
 a numbered list. Sowuu cannot know this. The device that combines them names the file in a notice.
 

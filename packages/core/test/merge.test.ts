@@ -131,6 +131,33 @@ test("an old blank line cannot split an added passage or repeat a shared task", 
   expect(mergeText("# Log\n", "# Log\n\nfoo\n", "# Log\n\n\n")).toBeNull();
 });
 
+test("an addition keeps its heading, list parent and side of a fence or header", () => {
+  for (const [before, mine, other] of [
+    ["# A\n", "# A\n- apples\n", "# A\n## B\n- berries\n"],
+    ["", "# A\n- apples\n", "# A\n~~~js\nopen()\n"],
+    ["# A\n- x\n", "# A\n- x\n  - nested\n", "# A\n- x\n- y\n"],
+    ["- x\n", "- x\ncontinued\n", "- x\nmore\n- y\n"],
+    ["> - x\n", "> - x\n> - apples\n", "> - x\n> ## B\n> - berries\n"],
+    ["# A\nx\n", "# A\nx\n- apples\n", "# B\nx\n"],
+    ["# A\nx\n", "# A\nx\n- apples\n", "```\nx\n"],
+    ["# A\nx\ny\n", "# A\nx\n- apples\ny\n", "# A\n~~~\nx\ny\n~~~\n"],
+    ["first\nlast\n", "first\n- apples\nlast\n", "Section\n===\nfirst\nlast\n"],
+    ["x: 1\ny: 2\n", "x: 1\nitem: apple\ny: 2\n", "---\nx: 1\ny: 2\n---\n"],
+  ] as const) {
+    expect(mergeText(before, mine, other), other).toBeNull();
+    expect(mergeText(before, other, mine), mine).toBeNull();
+  }
+  expect(mergeText("# A\nx\n", "# A\n- apples\nx\n", "# A\nx\n## B\n")).toBe(
+    "# A\n- apples\nx\n## B\n",
+  );
+});
+
+test("a header without a final newline stays separate from a new body", () => {
+  const header = "---\ntitle: Log\n---";
+  expect(mergeDocument("", header, "body\n")).toBe(header + "\nbody\n");
+  expect(mergeDocument("", "body\n", header)).toBe(header + "\nbody\n");
+});
+
 test("an overlapping edit is not proof of two complete additions", () => {
   for (const [before, mine, other] of [
     ["12", "123\n", "124\n"],
@@ -161,6 +188,9 @@ test("different additions to the header of any file are not put one after the ot
   const card = "---\ntitle: Boiler\n---\ntext\n";
   const add = (line: string) => card.replace("Boiler\n", `Boiler\n${line}\n`);
   expect(mergeText(card, add("status: open"), add("status: done"))).toBeNull();
+  expect(
+    mergeText(card, add("status: open"), card.replace("title:", "status: done\ntitle:")),
+  ).toBeNull();
   expect(mergeText("text\n", "first\ntext\n", "---\na: 1\n---\ntext\n")).toBeNull();
   expect(mergeText(card, card + "ours\n", card + "theirs\n")).toBe(card + "theirs\nours\n");
 });
