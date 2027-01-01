@@ -25,7 +25,7 @@ import { sandboxProfile } from "../src/login.ts";
 import * as outside from "../src/outside.ts";
 import { copyInstructions, fileTools, terminal } from "../src/outside.ts";
 import { timeOf } from "../src/dates.ts";
-import { Hub, planOf } from "../src/hub.ts";
+import { Hub, planOf, SESSION_LIMIT } from "../src/hub.ts";
 import type { Session } from "../src/hub.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
@@ -464,7 +464,7 @@ test.skipIf(!canRun)(
   },
 );
 
-function hubFor(w: World, errors: string[], step = () => 1) {
+function hubFor(w: World, errors: string[], step = () => 1, onLimit?: () => void) {
   return new Hub({
     socket: w.socket,
     worker: w.options.worker,
@@ -477,6 +477,7 @@ function hubFor(w: World, errors: string[], step = () => 1) {
     milliseconds: () => 20000,
     turns: 20,
     step,
+    onLimit,
     onRefused: (message) => errors.push(message),
     onSession: () => {},
   });
@@ -527,6 +528,51 @@ test.skipIf(!canRun)(
     }
   },
 );
+
+test.skipIf(!canRun)("a loop reaches the usage limit only for this visit", async () => {
+  const w = makeWorld(sowuu);
+  let step = 0,
+    limited = 0;
+  const errors: string[] = [];
+  const hub = hubFor(
+    w,
+    errors,
+    () => step,
+    () => limited++,
+  );
+  const client = vi.spyOn(outside, "askClient").mockResolvedValue({
+    answer: "ok",
+    text: "ok",
+    out: "",
+    code: 0,
+    log: "",
+    isLate: false,
+  });
+  try {
+    await hub.start();
+    const loop = await w.run("/bin/bash", [
+      "-c",
+      `for ((i=0; i<${SESSION_LIMIT}; i++)); do claude -p --no-session-persistence ok || exit 1; done`,
+    ]);
+    expect(loop.code, loop.log).toBe(0);
+    expect((await w.run("claude", ["--version"])).code).toBe(0);
+    const over = await w.run("claude", ["-p", "--output-format=json", "ok"]);
+    expect(over.code).toBe(1);
+    expect(JSON.parse(over.out)).toMatchObject({
+      is_error: true,
+      result: expect.stringContaining("limit"),
+    });
+    expect(client).toHaveBeenCalledTimes(SESSION_LIMIT);
+    expect((await hub.tell("ok")).answer).toBe("ok");
+    step++;
+    expect((await w.run("claude", ["-p", "ok"])).out).toBe("ok\n");
+    expect(limited).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    client.mockRestore();
+    await hub.stop();
+  }
+});
 
 test.skipIf(!canRun)(
   "a script in the temporary directory gets just the result of a file-only call",

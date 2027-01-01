@@ -200,6 +200,7 @@ function collect(
 export function describeEntries(entries: readonly Entry[]): string {
   const block = (text: string) => `\n\n${text.replace(/^/gm, "    ")}`;
   return entries
+    .filter((it) => it.kind !== "limit")
     .map((it) => {
       const at = `- ${it.time.slice(11)}`;
       switch (it.kind) {

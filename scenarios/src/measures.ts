@@ -61,5 +61,6 @@ export const MEASURES: Measure[] = [
   { name: "words shown during visits", better: null, of: ({ wordsRead }) => wordsRead },
   { name: "words written", better: "less", of: ({ wordsWritten }) => wordsWritten },
   { name: "pressed or filled in", better: "less", of: ({ acts }) => acts },
+  { name: "calls over the usage limit", better: null, of: ({ limited }) => limited ?? 0 },
   { name: "sessions cut off", better: null, of: ({ stopped }) => stopped },
 ];

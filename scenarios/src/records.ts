@@ -34,6 +34,7 @@ export type Entry = { step: number; time: string } & (
     }
   | { kind: "did"; text: string }
   | { kind: "visit"; visit: Visit }
+  | { kind: "limit" }
   | { kind: "trouble"; text: string }
 );
 type WithoutPlace<T> = T extends unknown ? Omit<T, "step" | "time"> : never;

@@ -96,6 +96,7 @@ test("what the person had to do is counted from what happened", () => {
     { kind: "session", id: "a2", startedBy: "sowuu", parent: null, what: "start" },
     { kind: "session", id: "a2", startedBy: "sowuu", parent: null, what: "end", isLate: true },
     { kind: "quiet", seconds: 300, isCut: true },
+    { kind: "limit" },
     { kind: "open" },
     { kind: "saw", text: "Two offers", words: 2 },
     { kind: "pressed", what: "Send" },
@@ -123,6 +124,8 @@ test("what the person had to do is counted from what happened", () => {
     expect(factsOf(scenario, records)).toMatchObject({
       looked: 1,
       wordsRead: 7,
+      limited: 1,
+      trouble: [],
       wordsWritten: 6,
       acts: 2,
       startedByPerson: 1,

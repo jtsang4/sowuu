@@ -108,6 +108,8 @@ What still differs from a real computer:
   Codex `exec` uses file tools for read-only, workspace-write and the agent-providers filesystem profile, and a shell for full access.
   Custom MCP servers and hooks are unavailable.
 - Node.js, Python, `date`, and the files that agents write have the time of the story, and agents are told the date. Other programs see the real one.
+- Each setup and each step allows 40 agent sessions started by scripts, including those that Sowuu runs. Further calls get a usage-limit
+  reply and are counted separately. Client checks and conversations started by the person do not count towards the limit.
 - A session that takes longer than five minutes is stopped. The setup gets thirty.
 - The player reads the window as text with the order and the words of the real one. It does not see colours or pictures.
 

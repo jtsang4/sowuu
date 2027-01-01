@@ -42,6 +42,9 @@ interface Begin {
   input: string;
 }
 
+/** Per setup or visit. Calls from the person and checks of a client do not spend it. */
+export const SESSION_LIMIT = 40;
+
 export interface HubOptions {
   socket: string;
   worker: Choice;
@@ -57,6 +60,7 @@ export interface HubOptions {
   /** How often its model may be asked. */
   turns: number;
   step: () => number;
+  onLimit?: () => void;
   onRefused?: (reason: string) => void;
   onSession: (session: Session, what: "start" | "end") => void;
   /** Already given numbers, in a run that goes on. */
@@ -74,6 +78,7 @@ export class Hub {
   readonly #pids = new Map<number, Session>();
   readonly #active = new Set<AbortController>();
   readonly #history = new Map<string, string>();
+  readonly #starts = new Map<number, number>();
   #count: number;
   lastChange = Date.now();
 
@@ -169,6 +174,13 @@ export class Hub {
         throw new Error(`Cannot access working directory: ${cwd}`);
       }
     }
+    const step = this.#options.step();
+    const starts = this.#starts.get(step) ?? 0;
+    if (starts >= SESSION_LIMIT) {
+      this.#options.onLimit?.();
+      return usageLimit(kind, plan.format);
+    }
+    this.#starts.set(step, starts + 1);
     return this.#begin({ ...request, cwd }, plan, false);
   }
 
@@ -334,6 +346,27 @@ function listProcesses(
     out: (name === "ps" ? "PID COMMAND\n" : "") + found.join("\n") + "\n",
     code: found.length ? 0 : 1,
   };
+}
+
+function usageLimit(kind: AgentKind, format: string) {
+  if (kind === "codex") {
+    const message = "You've hit your usage limit. Try again later.";
+    return format === "stream-json"
+      ? { code: 1, out: JSON.stringify({ type: "error", message }) + "\n" }
+      : { code: 1, log: `ERROR: ${message}\n` };
+  }
+  const result = "You've hit your limit · try again later";
+  const out =
+    format === "text"
+      ? result
+      : JSON.stringify({
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          api_error_status: 429,
+          result,
+        });
+  return { code: 1, out: out + "\n" };
 }
 
 class UsageError extends Error {

@@ -78,7 +78,7 @@ export interface Setup {
 const EVENING = timeOf(-1, "19:00");
 
 const hashOf = (scenario: Scenario): string => {
-  const hash = createHash("sha256").update("isolated tools");
+  const hash = createHash("sha256").update("agent command permissions");
   for (const { path, content } of scenario.home) hash.update(path).update(content);
   hash.update(JSON.stringify(scenario.services)).update(scenario.story.language);
   return hash.digest("hex").slice(0, 6);
@@ -271,6 +271,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
         for (const entry of new Records(it.from).entries())
           if (
             entry.kind === "trouble" ||
+            entry.kind === "limit" ||
             (entry.kind === "session" && entry.isLate) ||
             (entry.kind === "quiet" && entry.isCut)
           )

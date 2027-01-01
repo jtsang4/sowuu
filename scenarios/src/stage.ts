@@ -77,6 +77,7 @@ export class Stage {
       // Time is the limit that counts. This one ends an agent that goes round in circles quickly.
       turns: options.minutes * 20,
       step: () => this.step,
+      onLimit: () => this.note({ kind: "limit" }),
       onRefused: (text) => this.note({ kind: "trouble", text }),
       onSession: (session, what) => this.#record(session, what),
       ...(options.sessions !== undefined && { first: options.sessions }),
