@@ -37,6 +37,16 @@ child.execFile = (command, args, options, callback) => {
 };
 syncBuiltinESMExports();
 
+// Loading the Overview can itself record a visit. Give the renderer its clock before the first page.
+const clock = Promise.withResolvers();
+globalThis.clockReady = clock.resolve;
+const load = BrowserWindow.prototype.loadFile;
+BrowserWindow.prototype.loadFile = async function (...args) {
+  await this.loadURL("data:text/html,<html></html>");
+  await clock.promise;
+  return load.apply(this, args);
+};
+
 for (const name of ["show", "showInactive", "focus", "moveTop", "restore", "maximize"]) {
   BrowserWindow.prototype[name] = () => {};
 }

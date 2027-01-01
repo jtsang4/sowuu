@@ -546,14 +546,20 @@ test("the judge hears whether the person could decide and sees their own work se
 test("a desktop that never opens a window or acknowledges close cannot outlive the visit", async () => {
   const kill = vi.fn();
   const firstWindow = vi.fn().mockRejectedValue(new Error("No window"));
-  const app = { firstWindow, process: () => ({ kill }), close: () => new Promise(() => {}) };
+  const app = {
+    context: () => ({ addInitScript: vi.fn() }),
+    evaluate: vi.fn(),
+    firstWindow,
+    process: () => ({ kill }),
+    close: () => new Promise(() => {}),
+  };
   const launch = vi
     .spyOn(_electron, "launch")
     .mockResolvedValue(app as unknown as ElectronApplication);
   vi.useFakeTimers();
   try {
     const version = { app: () => ({ electron: "unused", args: [] }) } as unknown as Version;
-    const opening = Window.open(version, {} as World, "en");
+    const opening = Window.open(version, { clock: { offset: 0 } } as World, "en");
     const failed = expect(opening).rejects.toThrow("No window");
     await vi.advanceTimersByTimeAsync(10_000);
     expect(firstWindow).toHaveBeenCalledWith({ timeout: 30_000 });

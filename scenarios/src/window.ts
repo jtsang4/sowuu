@@ -149,10 +149,10 @@ export class Window {
       timeout: 30_000,
     });
     try {
+      await app.context().addInitScript({ content: shiftedDate(world.clock.offset) });
+      await app.evaluate(() => (globalThis as unknown as { clockReady(): void }).clockReady());
       const page = await app.firstWindow({ timeout: 30_000 });
       page.setDefaultTimeout(6000);
-      await app.context().addInitScript({ content: shiftedDate(world.clock.offset) });
-      await page.reload();
       await page.locator("main, form").first().waitFor({ timeout: 30_000 });
       const window = new Window(app, page);
       await window.#settle();
