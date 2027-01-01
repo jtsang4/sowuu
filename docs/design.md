@@ -965,7 +965,8 @@ should not have to follow the versions of either.
   Codex, and the places to write. Every other feature that Codex names is turned off. A version that does not know one of the
   options does not start. The agent enforces the limits, and a prompt alone could not.
 - **A limited run gets the page about the user** in its prompt, if this device has one, since it does not read the agent's own
-  instructions. It is the version that the user approved, without live imports. A run that cannot get it does not start.
+  instructions. It is the version that the user approved, without live imports, and stays marked as written down by agents
+  until the user edits or approves it. A run that cannot get it does not start.
 - **Exceptions are the user's own.** The usual permissions, hooks, plugins and MCP servers could send something even from a
   sandbox, so they are left out. The user can allow single MCP tools on a device.
   The servers themselves, settings of an administrator and the agent's connection to its provider remain trusted.
@@ -1353,7 +1354,12 @@ the user can choose **one page about themselves**, and each of their agents gets
   `~/.codex/AGENTS.md`. A skill is not enough: Codex leaves the descriptions of skills out of what the model
   sees, by default since version 0.176, so the installed skill is only a name there. A hook is not enough either: Codex runs
   one only after the user has trusted it, and again after each change of it.
-- **Any page can be it, with any headings.** Without one, nothing else works less.
+- **Any page can be it, with any headings, or none at all.** `sowuu agents add` without a page writes only the short Sowuu
+  instructions, with no agent-written rules, which is the default at setup. Without a page, nothing else works less.
+- **Origin stays visible.** When an agent selects or edits the page, Sowuu heads the copy with "Written down by agents. Only
+  what is quoted is the user's own words; what the user says now and their own files go first." An unknown disk write never
+  turns an agent's draft into the person's own page; only an edit in the app (`desktop`) or from a person's shell (`cli`), or
+  approving it in the app, does. `sowuu read` also names the agent that wrote the latest version of an authored resource.
 - **Nothing happens without a yes.** It covers the agents on this device, also those that are installed there later. The user
   can say it for all devices instead. The list of agents shows for every device what is true there, from its report.
 - **Sowuu writes one marked section, and everything around it stays as it is.** Taking it back removes the section, and the file

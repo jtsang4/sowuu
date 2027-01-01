@@ -63,11 +63,11 @@ have already, such as the one from npm. With `SOWUU_NO_MODIFY_PATH=1` in your en
 changed, and **Settings → General** shows the directory to add yourself.
 
 Set up a device in the app, or with `sowuu init`, which creates `~/sowuu`. For another new or empty directory use `--root`.
-To keep an existing folder together, put it at a free path such as `~/sowuu/personal/note/archive`.
-Keep your `index.md`, or add one with `sowuu scan --create-index ~/sowuu/personal/note/archive`
-(pass `--text "Read RULES.md first."` to write a short first page).
-On macOS or Linux, after moving the folder, keep its old path working for editors and scripts with
-`ln -s ~/sowuu/personal/note/archive "$HOME/Field Books"`. The link stays outside the context directory and points to the files inside it.
+To bring an existing folder into Sowuu without breaking its old path, test linking in its parent directory first.
+Only if links work there, move it to a free path such as `~/sowuu/personal/note/archive`, keep your `index.md` or add
+one with `sowuu scan --create-index ~/sowuu/personal/note/archive` (pass `--text "Read RULES.md first."` to write a
+short first page), and link the old path inwards with `ln -s ~/sowuu/personal/note/archive "$HOME/Field Books"`.
+If links fail, leave the folder where it is.
 
 Sync between devices:
 
@@ -111,7 +111,8 @@ them out, replace them, or let your agent make something that follows your own h
 Choose one page you wrote about yourself. Your agents read it at the start of every session.
 
 ```sh
-sowuu agents add ~/sowuu/personal/note/me   # any page, with any headings
+sowuu agents add                            # Sowuu instructions only, with no rules page
+sowuu agents add ~/sowuu/personal/note/me   # or any page you wrote, with any headings
 sowuu agents                                # show the page and files on each device
 sowuu agents rm                             # takes it back
 ```

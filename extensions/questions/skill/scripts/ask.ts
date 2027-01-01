@@ -260,7 +260,7 @@ async function afterAnswer({ act, next }: Draft): Promise<string> {
     const problem = source.blocked ?? source.state.error;
     if (problem) return `${tell} Automatic work is on here but has a problem: ${problem}`;
     const consent = step ? " Only the button on the card approves this step, once." : "";
-    return `${tell}${consent} Include the following sentence, translating it if needed.\nYour agent will continue automatically when this computer is online (pause with \`sowuu auto pause ${source.id}\`).`;
+    return `${tell}${consent} Your agent will continue automatically while online (pause with \`sowuu auto pause\`, or this with \`sowuu auto pause ${source.id}\`). During setup, do not repeat card details or raw IDs.`;
   } catch {
     return `${tell} It is unknown whether anyone will continue automatically. They can check on the Overview.`;
   }

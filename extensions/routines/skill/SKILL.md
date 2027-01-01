@@ -21,7 +21,7 @@ Without `questions`, leave all of this out: what it would ask stands in its repo
 
 If the provider is different or unknown, tell the person which agent and provider would get access, what the
 agent can read and send, and any uncertainty. Ask once and wait for approval before setup. Otherwise start
-what they asked for and explain that access in your reply. To ask on a card, save their words as a note and propose
+what they asked for and note that access briefly. To ask on a card, save their words as a note and propose
 `add.ts --wish <that note>` as the step. The card links the words, so its text only says how often an agent starts,
 the provider, the access and what you could not check.
 
@@ -38,9 +38,9 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
   `--when` starts one after changes and five quiet minutes. It takes a type, a directory below it or its full path, including
   content from a source. Use both only if the person wants a look at that time just after changes there.
   After sleep there is one look. Without anything new to tell, there is no report.
-- Tell the person where and when it will run and give them the stop command the script prints. The agent can edit
-  context. It has limited rights, including any exceptions set on the device. It asks before sending,
-  spending or doing anything irreversible.
+- Use the person's own words for the wish; never add assumed rules. In one phrase, note when it runs, model access, and
+  `sowuu auto pause` (no raw IDs at setup). The agent has limited rights and asks before sending, spending or doing anything
+  irreversible.
 - `sowuu ls report` finds the reports. Each has the result of one run, the files that changed during
   it and the next check. A decision gets a question card, or appears in the report if the questions skill is absent.
   `questions/go-on` continues from answers to all cards asked here, including those from other sessions. A reply gives

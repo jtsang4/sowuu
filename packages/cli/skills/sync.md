@@ -27,19 +27,20 @@ sowuu auto add <source>               # add name=value for each parameter marked
 
 Much of that is in programs that their agents can use here, such as their mail. Not after a plain "set up Sowuu":
 
-1. Run `sowuu agents tools` before you look around yourself. It says what you may read, and what needs a yes.
-2. Keep what matters up to date in Sowuu. `sowuu skills` has a topic for the output of programs. Agents in the background
-   cannot run these programs. They see only what is in Sowuu. Connectors cannot be collected yet.
-3. Write on the page for all agents (`sowuu agents --help`) in a few lines what can be reached here, how to read it and
-   act with it, and what needs a yes. Show the user these lines.
-4. Tell the user in one or two sentences what is collected, who can read it there, and how to stop it.
+1. Run `sowuu agents tools` before looking around. It says what you may read and what needs a yes.
+2. Pull what matters into Sowuu (`sowuu skills` lists the topic for program output). Background agents see only Sowuu;
+   connectors cannot be collected yet.
+3. Run `sowuu agents add` with no page. Write no rules or facts page at setup; record a rule later only when stated,
+   with the user's words in quotes and the day.
+4. End setup with one short paragraph (at most 100 words or 180 CJK chars; no headings, tables, or bullet lists): what
+   works now, how many cards wait and the earliest deadline (no repeated cards, file summaries, or raw IDs), what
+   stayed untouched, who can read it, and `sowuu auto pause`. Never ask to confirm a list.
 
-To bring in an existing folder, put it at a free path such as `personal/note/archive` inside the context directory.
-Keep its `index.md` if it has one. One at the top covers all files and subfolders. If it is missing,
-`sowuu scan --create-index ~/sowuu/personal/note/archive --text "Read RULES.md first."` creates it, with the user's own
-instruction or without `--text`.
-On macOS or Linux, editors and scripts can keep using the old path after the move.
-Create the link outside the context directory, pointing inwards, for example `ln -s ~/sowuu/personal/note/archive "$HOME/Field Books"`.
+Never edit the user's original files at setup, and never move a folder unless its old path stays usable. Test linking
+in its parent directory first (`ln -s . .sowuu-link-test && rm .sowuu-link-test`). Only if that works, move it to a free
+path such as `personal/note/archive`, keep or add `index.md` (`sowuu scan --create-index ~/sowuu/personal/note/archive`),
+and link the old path inwards (`ln -s ~/sowuu/personal/note/archive "$HOME/Field Books"`). If linking fails, leave it
+where it is and ask once.
 
 Commands that need the background process start it automatically. Sync starts once connected.
 `sowuu service install` also starts it when the user logs in. For that, `sowuu` has to be installed, not
