@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowLeft, Copy, Ellipsis, Lock } from "@lucide/svelte";
+  import { matchesCondition, typeForName } from "@sowuu/core/dates";
   import { inactive } from "@sowuu/core/messages";
   import type { Values } from "@sowuu/sdk";
   import { Button, Dialog, FieldsForm, IconButton, Markdown, Menu, t } from "@sowuu/ui";
@@ -30,15 +31,12 @@
   const isA = (id: string) => resource.type === id || resource.type.startsWith(`${id}/`);
   const types = live("types");
   const outdated = live("outdated", () => (resource.kind === "synced" ? { uris: [uri] } : null));
-  const type = $derived(types.data?.find((x) => isA(x.id)));
+  const type = $derived(typeForName(types.data, resource.type));
   const viewer = $derived(extensionUi.viewers.find((v) => isA(v.type)));
   /** What makes sense in the present state. A field that is not set rules nothing out. */
   const actions = $derived(
     Object.entries(type?.actions ?? {}).filter(([, { when = {} }]) =>
-      Object.entries(when).every(([field, values]) => {
-        const value = resource.meta[field];
-        return value === undefined || values.includes(value);
-      }),
+      matchesCondition(resource.meta, when),
     ),
   );
   const asked = $derived(asking === null ? undefined : type?.actions[asking]);
@@ -64,6 +62,10 @@
     if (type?.actions[name]?.input) asking = name;
     else void act.run(name);
   };
+  const noteAction = $derived.by(() => {
+    const found = actions.find(([name]) => name === "note");
+    return found ? { title: found[1].title, run: () => choose("note") } : undefined;
+  });
   const menu = $derived<MenuItem[]>([
     ...actions.slice(2).map(([name, { title }]) => ({ label: t(title), run: () => choose(name) })),
     ...(resource.kind === "authored"
@@ -165,7 +167,7 @@
             })}
       </p>
     {/each}
-    <Properties {resource} />
+    <Properties {resource} {type} />
     {#each resource.conflicts as conflict (conflict.id)}
       <Conflict {uri} revision={resource.revision} {conflict} />
     {/each}
@@ -178,7 +180,7 @@
         {@render plain()}
       {/if}
     </div>
-    <Files {resource} />
+    <Files {resource} {noteAction} />
     <Backlinks links={resource.backlinks} />
   </article>
 </main>

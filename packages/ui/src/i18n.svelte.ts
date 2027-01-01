@@ -1,3 +1,5 @@
+import { formatShortDate } from "./dates.ts";
+
 /** What the user chose, or the language of the system. It stays the same while the page is there. */
 export const locale: string =
   globalThis.document?.documentElement.lang || globalThis.navigator.language;
@@ -16,8 +18,12 @@ let dictionary = $state.raw<Record<string, string>>(
         Done: "已完成",
         "In progress": "进行中",
         Open: "待办",
+        Overdue: "已逾期",
         "Show the rest ({n} characters)": "显示其余 {n} 个字符",
+        Today: "今天",
+        Tomorrow: "明天",
         Undo: "撤销",
+        Yesterday: "昨天",
         "just now": "刚刚",
       }
     : {},
@@ -52,11 +58,9 @@ const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
 const thisYear = (date: Date) => date.getFullYear() === new Date().getFullYear();
 const today = (date: Date) => date.toDateString() === new Date().toDateString();
 
-/** Time for today, date for anything older. */
-export function shortDate(ms: number): string {
-  const date = new Date(ms);
-  if (today(date)) return clock.format(date);
-  return (thisYear(date) ? day : dayOfYear).format(date);
+/** Time for today on timestamps; Today / Tomorrow / Yesterday or date for calendar day strings. */
+export function shortDate(value: number | string): string {
+  return formatShortDate(value, { clock, day, dayOfYear, translate: t });
 }
 
 /** Tells versions apart that were made within a minute. */

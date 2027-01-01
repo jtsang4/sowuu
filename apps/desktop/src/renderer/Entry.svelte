@@ -1,13 +1,18 @@
 <script lang="ts">
   import type { FileMatch } from "@sowuu/core/search";
-  import type { ResourceSummary } from "@sowuu/sdk";
-  import { Glyph, isStatus, shortDate, StatusMark, t } from "@sowuu/ui";
+  import type { ResourceSummary, TypeDate } from "@sowuu/sdk";
+  import { Glyph, isStatus, StatusMark, t } from "@sowuu/ui";
   import { Check } from "@lucide/svelte";
+  import { shownDateOf } from "./dates.ts";
   import Highlight from "./Highlight.svelte";
   import Matches from "./Matches.svelte";
 
   interface Props {
     item: ResourceSummary & { matches?: FileMatch[]; snippet?: string };
+    /** Declared date field of the item's type, if any. */
+    typeDate?: TypeDate;
+    /** Label of that date field for the hover tooltip. */
+    dateLabel?: string;
     /** What tells it apart from others with the same title. */
     detail: string;
     words: string;
@@ -18,7 +23,8 @@
     /** `mark` when the click was on the box. */
     onclick: (event: MouseEvent, mark: boolean) => void;
   }
-  const { item, detail, words, selected, checked, onclick }: Props = $props();
+  const { item, typeDate, dateLabel, detail, words, selected, checked, onclick }: Props = $props();
+  const shown = $derived(shownDateOf(item, typeDate, dateLabel));
 </script>
 
 <button
@@ -66,7 +72,12 @@
       </span>
     {/if}
     <span class="mt-px flex items-baseline gap-2 text-small text-faint">
-      <span class="data">{shortDate(item.updated)}</span>
+      <span
+        class={["data whitespace-nowrap", shown.overdue && "font-medium text-danger"]}
+        title={shown.title}
+      >
+        {shown.overdue ? `${shown.text} · ${t("Overdue")}` : shown.text}
+      </span>
       {#if item.conflicted}
         <span class="font-medium whitespace-nowrap text-warn">{t("Two versions")}</span>
       {/if}

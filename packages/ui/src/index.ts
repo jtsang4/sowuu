@@ -18,6 +18,7 @@ export { default as StatusMark } from "./StatusMark.svelte";
 export { default as Switch } from "./Switch.svelte";
 export { default as Tabs } from "./Tabs.svelte";
 export { provideContent } from "./content.ts";
+export { isPastDate, isTodayDate, parseIsoDate } from "./dates.ts";
 export * from "./from-svelte.svelte.ts";
 export * from "./i18n.svelte.ts";
 export * from "./kinds.ts";

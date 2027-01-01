@@ -5,7 +5,13 @@
   import { isImage } from "./resource.ts";
   import type { FullResource } from "./resource.ts";
 
-  const { resource }: { resource: FullResource } = $props();
+  const {
+    resource,
+    noteAction,
+  }: {
+    resource: FullResource;
+    noteAction?: { title: string; run: () => void };
+  } = $props();
   const files = $derived(resource.files.filter((f) => f.path !== "index.md"));
   const notes = $derived(files.filter((f) => /^notes\/.*\.md$/.test(f.path)));
   const others = $derived(files.filter((f) => !notes.includes(f)));
@@ -21,6 +27,11 @@
         <li><Note uri={resource.uri} revision={resource.revision} file={path} /></li>
       {/each}
     </ol>
+    {#if noteAction}
+      <Button kind="ghost" class="-mx-2.5 mt-2" onclick={noteAction.run}>
+        {t(noteAction.title)}
+      </Button>
+    {/if}
   </section>
 {/if}
 {#if others.length > 0}
