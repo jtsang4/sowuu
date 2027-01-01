@@ -1,0 +1,34 @@
+{
+  "name": "kept",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings"
+  },
+  "dependencies": {
+    "htmlparser2": "12.0.0"
+  },
+  "devDependencies": {
+    "@sowuu/sdk": "workspace:*",
+    "@sowuu/ui": "workspace:*",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2"
+  },
+  "sowuu": {
+    "title": "Saved copies",
+    "description": "Keeps readable copies of links you name, tracks versions and changed passages, and checks them while they are in use.",
+    "api": 1,
+    "owns": [
+      "kept"
+    ],
+    "skill": "skill",
+    "translations": {
+      "zh": "zh.json"
+    },
+    "collector": "src/collector.ts",
+    "types": "src/types.ts",
+    "ui": "src/ui.ts"
+  }
+}

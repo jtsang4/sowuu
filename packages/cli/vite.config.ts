@@ -13,6 +13,7 @@ export default defineConfig({
       ...[
         "agent-providers",
         "agent-sessions",
+        "kept",
         "personal-sources",
         "questions",
         "routines",
