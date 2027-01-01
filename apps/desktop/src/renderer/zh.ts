@@ -380,6 +380,7 @@ export default {
   Continue: "继续",
   Installed: "已安装",
   "This extension is built in: ": "这是内置扩展：",
+  "For another one from npm, give ": "如果要装 npm 上的另一个扩展，请填写 ",
   "Already up to date": "已是最新版本",
   Update: "更新",
   Reload: "重新加载",

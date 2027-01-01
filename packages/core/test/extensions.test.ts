@@ -422,8 +422,13 @@ test("asking for a built-in extension never contacts npm, even when it is off", 
   ]) {
     await expect(core.inspectExtension({ source })).rejects.toThrow("built in");
   }
-  await expect(core.inspectExtension({ source: "agent-sessions" })).rejects.toThrow(
-    "sowuu ext enable agent-sessions",
+  const answerTo = (source: string) =>
+    core.inspectExtension({ source }).catch((error: Error) => error.message);
+  const builtIn = "This extension is built in: agent-sessions\n  sowuu ext enable agent-sessions";
+  expect(await answerTo("agent-sessions")).toBe(builtIn);
+  // It can also be another package, and then this is how to get it.
+  expect(await answerTo("agent-session@^1")).toBe(
+    `${builtIn}\nFor another one from npm, give npm:agent-session@^1`,
   );
   expect(download).not.toHaveBeenCalled();
   await expect(core.inspectExtension({ source: "@me/todo" })).rejects.toThrow("Download");

@@ -1524,8 +1524,8 @@ npm publish --access public
 sowuu ext add @me/sowuu-crm        # or a range, such as @me/sowuu-crm@^1.2
 ```
 
-Check with `npm pack --dry-run` that the package contains all source files. Choose a name distinct from
-the built-in extensions in `sowuu ext ls`. For a similar name with a different ID, use `npm:` before the package name.
+Check with `npm pack --dry-run` that the package contains all source files. If its name is
+similar to one in `sowuu ext ls` that is built in, such as `todos`, people have to write `npm:todos`.
 
 ### In a private registry
 

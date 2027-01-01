@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionManifest, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
-import { BUILT_IN, TROUBLES } from "../messages.ts";
+import { BUILT_IN, FROM_NPM, TROUBLES } from "../messages.ts";
 import { isWithin, randomId, slug } from "../names.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
@@ -135,12 +135,8 @@ export const NOBODY = "nobody";
 
 /** The first start after an installation is slow, because the system checks every new program. */
 const LONGEST_START = 30_000;
-/** People write a built-in name with other separators, or in the singular. */
-const spelling = (id: string) =>
-  id
-    .replace(/^sowuu-/, "")
-    .replaceAll("-", "")
-    .replace(/s$/, "");
+/** Many write `todos` or `agent_session` for an extension that they know from a list. */
+const loosely = (id: string) => id.replace(/^sowuu-|-|s$/g, "");
 
 /** Whoever comes first keeps a place that two extensions claim, the same one on every device. */
 const RANK = ["builtin", "local", "installed"];
@@ -328,19 +324,7 @@ export class ExtensionManager {
   async inspect(source: string): Promise<InstallPlan> {
     const spec = parseSpec(source);
     if (spec.type === "builtin") throw new Error(BUILT_IN + spec.name);
-    if (spec.type === "npm") {
-      const name = slug(spec.name);
-      const builtin = this.#builtins().find(
-        ({ id }) =>
-          id === name || (!source.trim().startsWith("npm:") && spelling(id) === spelling(name)),
-      );
-      if (builtin) {
-        const { id } = builtin;
-        const enable =
-          this.#settings.get(id)?.enabled === false ? `\n  sowuu ext enable ${id}` : "";
-        throw new Error(BUILT_IN + id + enable);
-      }
-    }
+    if (spec.type === "npm") this.#checkBuiltIn(spec.name, source.trim());
     const staged = spec.type === "file" ? null : await this.#installer.stage(spec);
     const found = staged?.package ?? readPackage((spec as Spec & { type: "file" }).path);
     const token = randomId(12);
@@ -553,29 +537,19 @@ export class ExtensionManager {
 
   // Loading
 
-  #builtins() {
-    const root = this.#options.builtinDir ?? BUILTIN_DIR;
-    if (!fs.existsSync(root)) return [];
-    return fs
-      .readdirSync(root)
-      .sort()
-      .flatMap((name) => {
-        const dir = join(root, name);
-        if (!fs.existsSync(join(dir, "package.json"))) return [];
-        const { id, version } = readPackage(dir);
-        return [{ name, dir, id, version }];
-      });
-  }
-
   #wanted(): Map<string, Wanted> {
     const wanted = new Map<string, Wanted>();
+    const builtinDir = this.#options.builtinDir ?? BUILTIN_DIR;
     const rows = this.#settings.all();
     const add = (w: Wanted) => {
       // It may have read its settings long ago, for example to watch something.
       const choices = JSON.stringify(this.#choices.stored(w.id));
       wanted.set(w.id, { ...w, key: `${w.key}|${w.enabled}|${choices}` });
     };
-    for (const { name, dir, id, version } of this.#builtins()) {
+    for (const name of fs.existsSync(builtinDir) ? fs.readdirSync(builtinDir).sort() : []) {
+      const dir = join(builtinDir, name);
+      if (!fs.existsSync(join(dir, "package.json"))) continue;
+      const { id, version } = readPackage(dir);
       add({
         id,
         origin: "builtin",
@@ -732,6 +706,20 @@ export class ExtensionManager {
   }
 
   /** IDs come from package names, so a stranger's package could pass for an update. */
+  /** Before anything is downloaded, because the package of that name can be from anybody. */
+  #checkBuiltIn(name: string, source: string): void {
+    const id = slug(name);
+    const isLoose = !source.startsWith("npm:");
+    const found = [...this.#wanted().values()].find(
+      (w) => w.origin === "builtin" && (w.id === id || (isLoose && loosely(w.id) === loosely(id))),
+    );
+    if (!found) return;
+    const lines = [BUILT_IN + found.id];
+    if (!found.enabled) lines.push(`  sowuu ext enable ${found.id}`);
+    if (found.id !== id) lines.push(`${FROM_NPM}npm:${source}`);
+    throw new Error(lines.join("\n"));
+  }
+
   #checkIdentity({ id, name }: ExtensionPackage, { type }: Spec): void {
     const current = this.#entries.get(id);
     // People who work on an extension run their copy instead of the installed one.

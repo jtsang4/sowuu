@@ -1,5 +1,5 @@
 import type { Client } from "@sowuu/core/ipc";
-import { BUILT_IN, CANNOT_ACT, NOT_RUNNING } from "@sowuu/core/messages";
+import { BUILT_IN, CANNOT_ACT, FROM_NPM, NOT_RUNNING } from "@sowuu/core/messages";
 import { t } from "@sowuu/ui";
 import type { AppEvent, AppState, Preferences } from "../bridge.ts";
 import { navigation } from "./navigation.svelte.ts";
@@ -116,7 +116,13 @@ export function live<M extends keyof Client>(
 
 /** What the extension says comes after a beginning that is always the same. */
 function sayError(message: string): string {
-  if (message.startsWith(BUILT_IN)) return t(BUILT_IN) + message.slice(BUILT_IN.length);
+  if (message.startsWith(BUILT_IN)) {
+    // A command to turn it on is for the command line. Here, the switch is in the list.
+    const lines = message.split("\n");
+    const say = (start: string) =>
+      lines.filter((l) => l.startsWith(start)).map((l) => t(start) + l.slice(start.length));
+    return [...say(BUILT_IN), ...say(FROM_NPM)].join(" · ");
+  }
   if (!message.startsWith(CANNOT_ACT)) return t(inWindow(message));
   const reason = t(message.slice(CANNOT_ACT.length));
   return t("This device cannot do it: {reason}", { reason });
