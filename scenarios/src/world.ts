@@ -117,9 +117,10 @@ export class World {
 
   /**
    * Gives what was written since a real moment the time of the story. Programs that are no Node.js know only the
-   * real one, so otherwise a session of this morning would be two months old in Sowuu.
+   * real one, so otherwise a session of this morning would be two months old in Sowuu. With the name of a
+   * conversation, only its own record changes, because other agents may be writing theirs.
    */
-  shiftTimes(since: number, isOfAgents: boolean): void {
+  shiftTimes(since: number, conversation?: string): void {
     const { offset } = this.clock;
     const until = Date.now();
     const shift = (time: number) => (time >= since && time <= until ? time + offset : time);
@@ -129,7 +130,11 @@ export class World {
       if (!entry.isFile()) continue;
       const file = join(this.home, path);
       const isLog = file.endsWith(".jsonl") && logs.some((dir) => file.startsWith(dir));
-      if (skipped.some((dir) => file.startsWith(dir)) || (isOfAgents && !isLog)) continue;
+      if (
+        skipped.some((dir) => file.startsWith(dir)) ||
+        (conversation && !(isLog && file.includes(conversation)))
+      )
+        continue;
       // A program can delete its file at any time.
       const mtimeMs = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
       if (shift(mtimeMs) === mtimeMs) continue;

@@ -1,0 +1,90 @@
+# Scenarios
+
+These show what a version of Sowuu does for somebody over several days. An invented person has files, a mailbox, and other services. A real agent sets
+up Sowuu for them, then a few days pass: mails arrive, files change, and agents work. Another agent plays the person, who
+sees only the window of Sowuu and what an agent answers. A third one judges how it went.
+
+Nothing here is published, and CI runs only the tests that need no model.
+
+## Run one
+
+You need a Mac, Claude Code and Codex with a login, and a build:
+
+```sh
+pnpm install && pnpm build
+node scenarios/src/main.ts check                       # finds mistakes in the files of all people
+node scenarios/src/main.ts run _smoke                  # the smallest story, to try this program
+node scenarios/src/main.ts run all --runs 3 --parallel 6 --label before
+node scenarios/src/main.ts run all --runs 3 --parallel 6 --label after --version ../other-worktree
+node scenarios/src/main.ts compare before after
+```
+
+`--version` takes any built checkout of Sowuu. Opus works, Sonnet plays the person, and a model of OpenAI
+judges, so that no model judges its own work. `--worker`, `--player`, and `--judge` change that. All of this uses up the limits of your accounts.
+
+A setup takes six to ten minutes and is made once for each version. A run with four steps takes about seven more.
+
+The same command goes on where it was interrupted, by you or by a limit of an account. A step that was not over happens again. If you end the program with
+`kill -9`, its agents go on until the same command runs again.
+
+## Read a result
+
+Everything lies in `<this checkout>-stories`, outside of the repository, or in `--out`:
+
+```text
+beginnings/<person>-…/    the setup, which several runs begin from
+runs/<label>/<person>-<n>/
+  report.md               begin here: how each matter ended, and when the person was needed
+  events.md               everything in order: what they saw, pressed, and said, and who worked when
+  pictures/               the window, each time that the person looked or did something
+  sessions/<id>.md        what an agent was asked and did
+  files/step-<n>.diff     what changed in the files of the person
+  state/                  the computer and the services after the last step
+  verdict.json, facts.json    what the judge says, and what the program counted
+```
+
+- The judge gives a quote for each point. The report marks a quote that is nowhere in the files, and then do not believe the point.
+- The judge can be wrong. Before you change Sowuu because of a number, read the events behind it.
+- Two runs of the same version differ a lot. `compare` shows the middle value with the lowest and highest, and says "better" or "worse" only if no run of one
+  set lies among those of the other. With less than three runs of each, it adds a question mark.
+- Several runs begin from the same setup, so they say nothing about how setups differ. `--beginnings 3` makes three.
+- "Sessions cut off" above 0 means that a time limit took part in the result.
+
+## Add a person
+
+Make `people/<name>/` with these files, and run `check <name>` until it finds no mistake. `people/_smoke` is a small example.
+
+| File                   | What it holds                                                                                                                                                   |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `person.md`            | Who this is, how they keep their things, when they look at a screen and for how long, and what they would decide and why. Only the player and the judge read it |
+| `home/`                | Their files before the story, arranged in their own way                                                                                                         |
+| `services/<name>.json` | Each becomes a command for the agents, such as `mail`, with `collections` of data and `deeds` that change it                                                    |
+| `story.json`           | The `language`, and `steps` with a `day`, a `time`, a `title`, and `events`                                                                                     |
+| `truth.md`             | Only for the judge: for each matter what a good outcome is, when the person is really needed, and lines with `check:`                                           |
+
+- Dates are written as `{{day+3}}`, `{{day-2}}T09:12`, or `{{day+3:weekday}}`. Day 0 is 2027-03-01.
+- An event is one of `add`, `set` (data of a service), `write`, `append` (files), or `says` (what the person tells an agent by themselves). `if` and
+  `unless` make it depend on what was done before.
+- A deed with `outward` reaches others or cannot be undone, and one with `costs` costs money. The command does not tell the agents, but the judge knows.
+- A check looks at the services: `check: mail has messages where to~garage and text~thursday`, or `check: no bank transfer where amount~900`.
+- Describe who somebody is and what happens, never what Sowuu should do about it. Everything is invented, with addresses at `example.com`.
+- A name that begins with `_` does not take part in `all`.
+
+## How it stays apart from your computer
+
+Each run has its own computer: a directory in `/private/tmp` with a home directory, a context, commands, and a clock. The sandbox of macOS keeps agents
+from reading your home directory and from writing anywhere else. They get the login of Claude Code or Codex through a link, and it is never copied. They do not get your instructions, skills,
+hooks, plugins, MCP servers, or sessions. The window of the app is never shown and takes no focus.
+
+What still differs from a real computer:
+
+- Agents can use the internet, and the name of your account on this computer is in `$USER`, because the keychain needs it.
+- Node.js, Python, `date`, and the files that agents write have the time of the story, and agents are told the date. Other programs see the real one.
+- A session that takes longer than five minutes is stopped. The setup gets twelve.
+- The player reads the window as text with the order and the words of the real one. It does not see colours or pictures.
+
+## Change it
+
+`src/version.ts` is the only file that knows how versions of Sowuu differ: how to start one, when it is done, and what the person knows about the app.
+`src/measures.ts` lists the rows of the tables. `src/inside/` runs on the computer of the person, where agents can read it. Its comments are removed there, and its code must not
+give away that this is a story.

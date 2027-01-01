@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { compare, readSet } from "./compare.ts";
 import { lint } from "./lint.ts";
 import { parseChoice } from "./login.ts";
-import { Interrupted } from "./outside.ts";
+import { clearLeftovers, Interrupted } from "./outside.ts";
 import { play } from "./run.ts";
 import type { Config } from "./run.ts";
 import { loadScenario } from "./scenario.ts";
@@ -96,6 +96,7 @@ async function run(given: string[]): Promise<void> {
     if (mistakes.length > 0) throw new Error(`${basename(dir)}:\n${mistakes.join("\n")}`);
     return loadScenario(dir);
   });
+  clearLeftovers();
   const version = new Version(values.version ?? join(HERE, ".."));
   const began = Date.now();
   const config: Config = {

@@ -266,8 +266,10 @@ test
           log,
           JSON.stringify({ timestamp: new Date().toISOString(), cwd: world.home }),
         );
-        world.shiftTimes(began, false);
-        world.shiftTimes(began, false);
+        world.shiftTimes(began, "another");
+        expect(readFileSync(log, "utf8")).not.toContain("2027-03-02");
+        world.shiftTimes(began, "s");
+        world.shiftTimes(began);
         const { timestamp } = JSON.parse(readFileSync(log, "utf8")) as { timestamp: string };
         expect(timestamp).toMatch(/^2027-03-02T08:0/);
         expect(statSync(join(world.home, "a")).mtime.toISOString()).toMatch(/^2027-03-02T08:0/);

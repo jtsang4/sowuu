@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { prepareAgentHome, programOf, removeLogin, sandboxProfile } from "./login.ts";
 import type { Choice } from "./login.ts";
 
@@ -34,7 +34,25 @@ export const isInterruption = (text: string): boolean =>
     text,
   );
 
+const BASE = "/private/tmp/o";
 const working = new Map<ChildProcess, string>();
+
+/** What is left of a program that was killed and could not clear up. The name holds the number of its process. */
+export function clearLeftovers(): void {
+  for (const name of fs.readdirSync(dirname(BASE))) {
+    const pid = Number(/^o(\d+)-\w{6}$/.exec(name)?.[1]);
+    if (!pid || isRunning(pid)) continue;
+    fs.rmSync(join(dirname(BASE), name), { recursive: true, force: true });
+  }
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
 
 /** When somebody stops this program. */
 export function abandonOutside(): void {
@@ -47,7 +65,7 @@ export function abandonOutside(): void {
 
 export async function askOutside<T>(task: Task): Promise<Answer<T>> {
   const began = Date.now();
-  const root = fs.mkdtempSync("/private/tmp/o");
+  const root = fs.mkdtempSync(`${BASE}${process.pid}-`);
   const home = join(root, "home");
   fs.mkdirSync(home);
   try {

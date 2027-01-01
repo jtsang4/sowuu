@@ -98,7 +98,9 @@ export class Stage {
       ...(what === "end" && { seconds: seconds!, code, isLate }),
     });
     if (what === "start") return;
-    this.world.shiftTimes(this.#began, true);
+    const conversation = /"session_id":"([\w-]+)"|session id: (\S+)/.exec(`${out}\n${log}`);
+    const name = conversation?.[1] ?? conversation?.[2];
+    if (name) this.world.shiftTimes(this.#began, name);
     const { records } = this.#options;
     records.write(`sessions/${id}.jsonl`, out);
     records.write(
@@ -135,7 +137,7 @@ export class Stage {
       if (!(await version.isBusy(this.world))) break;
       since = Date.now();
     }
-    this.world.shiftTimes(this.#began, false);
+    if (!isCut) this.world.shiftTimes(this.#began);
     this.note({ kind: "quiet", seconds: Math.round((Date.now() - began) / 1000), isCut });
     this.checkInterruption();
   }

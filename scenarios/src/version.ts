@@ -11,7 +11,7 @@ import type { World } from "./world.ts";
  */
 export class Version {
   readonly dir: string;
-  /** The short name of its commit, with `+` if its files have changed since. */
+  /** The last commit that changed it, with `+` if its files have changed since. */
   readonly name: string;
 
   constructor(dir: string) {
@@ -25,16 +25,10 @@ export class Version {
       execFileSync("git", ["--no-optional-locks", "-C", this.dir, ...args], {
         encoding: "utf8",
       }).trim();
-    const isChanged = git(
-      "status",
-      "--porcelain",
-      "--",
-      "packages",
-      "apps",
-      "extensions",
-      "skills",
-    );
-    this.name = `${git("rev-parse", "--short=8", "HEAD")}${isChanged ? "+" : ""}`;
+    // Only what belongs to Sowuu. A new story changes nothing about it, so setups stay usable.
+    const parts = ["--", "packages", "apps", "extensions", "skills"];
+    const isChanged = git("status", "--porcelain", ...parts) !== "";
+    this.name = `${git("log", "-1", "--format=%h", "--abbrev=8", ...parts)}${isChanged ? "+" : ""}`;
   }
 
   /**
