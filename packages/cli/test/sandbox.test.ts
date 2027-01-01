@@ -500,7 +500,7 @@ beforeAll(async () => {
   );
   named.set(FEED, (await sure("ls", "feed")).split("  ")[0]!);
   // What the source says about its next check has to be the same for all that follows.
-  named.set(SUBSCRIPTION, (await sure("sub", "ls")).split("  ")[0]!);
+  named.set(SUBSCRIPTION, /^ +(\w+) {2}".*" {2}feed\/list/m.exec(await sure("sub", "ls"))![1]!);
   await sure("sub", "set", named.get(SUBSCRIPTION)!, "--pause");
   await sure("sync");
 }, 120_000);

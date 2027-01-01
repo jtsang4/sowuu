@@ -207,7 +207,9 @@ export default defineCollector((ctx) => {
   expect(fs.existsSync(sourceMark)).toBe(true);
   expect(fs.existsSync(procMark)).toBe(true);
 
-  const subId = (await dev(extension, "sub", "ls")).out.match(/^(\w+)\s+careful\/list/m)![1]!;
+  const subId = (await dev(extension, "sub", "ls")).out.match(
+    /^ +(\w+) {2}".*" {2}careful\/list/m,
+  )![1]!;
   expect((await dev(extension, "sub", "set", subId, "--pause")).code).toBe(0);
   fs.rmSync(sourceMark);
   const subPaused = await dev(extension, "check");

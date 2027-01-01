@@ -842,8 +842,9 @@ name against its built-in extensions before asking npm, even for extensions that
 **Automatic** in the settings and `sowuu auto` show all that runs by itself, in three groups: what starts the person's agent,
 what brings content in, and what sends them messages. The source says to which it belongs (`startsAgent`, `ctx.notifier`).
 What does not work comes first. Each row says what pausing it stops and what stays. On the command line, each group ends with
-the commands for its next step, with the names of the parameters that its source asks for. `sub`, the name of the command up to v0.9.1,
-still works and is the same.
+the commands for its next step, with the names of the parameters that its source asks for. `sowuu auto ls` prints the same,
+because agents look there first. Only its `--json` is just the list. `sub`, the name of the command up to v0.9.1, still
+works and is the same.
 
 - **What an agent has to set up is not offered as a form.** Its source brings a sentence (`setup`) to give to the agent.
 - **A way to send messages changes only with the number from a new test message**, here as on the command line. Until then the

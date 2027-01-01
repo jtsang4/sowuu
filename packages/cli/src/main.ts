@@ -1795,10 +1795,23 @@ const describePulled = (r: { new: number | null; since: number | null }) =>
     ? `${r.new} new or changed`
     : `Nothing new${r.since ? `, last checked ${ago(r.since)}` : ""}`;
 
-/** `what` names it: as the app does, or with all of its parameters. */
-const describeSubscription = (s: Subscriptions[number], what: string): string =>
+/** With the name that the app shows. `fields` says which parameters only `--json` has. */
+const describeSubscription = (
+  s: Subscriptions[number],
+  fields: Record<string, { hidden?: boolean }> = {},
+): string =>
   [
-    [s.id, what, describePulling(s)].filter(Boolean).join("  "),
+    [
+      s.id,
+      `"${sourceName(s)}"`,
+      `${s.extension}/${s.source}`,
+      describeValues(
+        Object.fromEntries(Object.entries(s.params).filter(([name]) => !fields[name]?.hidden)),
+      ),
+      describePulling(s),
+    ]
+      .filter(Boolean)
+      .join("  "),
     ...(s.summary ? [`    ${sentenceOf(s.summary, inEnglish)}`] : []),
     ...s.collectors.flatMap(({ name, here, params, stopped, trouble }) => {
       const why = s.enabled ? (stopped ?? trouble ?? (here ? watching(s) : null)) : null;
@@ -1818,9 +1831,10 @@ function nextSteps(
   const idOf = (found: Subscriptions) => (found.length === 1 ? found[0]!.id : "<id>");
   if (!notifiers) {
     const id = idOf(items);
+    const change = items.some((s) => s.enabled) ? "pause" : "resume";
     return items.length > 0
       ? [
-          `Pause or remove one: \`${auto} pause ${id}\`, \`${auto} rm ${id}\`. Add: \`${auto} sources\``,
+          `${change === "pause" ? "Pause" : "Resume"} or remove one: \`${auto} ${change} ${id}\`, \`${auto} rm ${id}\`. Add: \`${auto} sources\``,
         ]
       : [];
   }
@@ -1863,6 +1877,36 @@ async function tryNotifier(client: Client, request: Parameters<Client["tryNotifi
   );
 }
 
+/** All that runs by itself, in the groups of the app, each with its next steps. */
+async function printAutomatic(client: Client): Promise<void> {
+  const [subscriptions, { rules, automaticPause }, known] = await Promise.all([
+    client.listSubscriptions(),
+    client.notifications(),
+    client.sources({ complete: true }),
+  ]);
+  const fieldsOf = (s: Subscriptions[number]) =>
+    known.find(({ extension, id }) => extension === s.extension && id === s.source)?.params;
+  print({ automaticPause, subscriptions, rules }, () =>
+    [
+      automaticPause && describePause(automaticPause),
+      subscriptions.length === 0 &&
+        `Nothing runs by itself yet. \`${program.name()} auto sources\` lists what you can add.`,
+      ...byRole(subscriptions).map(({ title, hint, items }) => {
+        const isMessage = title === ROLES.message.title;
+        const lines = items.map((s) => describeSubscription(s, fieldsOf(s)));
+        if (isMessage) {
+          lines.unshift("On each computer where the Sowuu app runs");
+          lines.push(...rules.map(({ path, on }) => `${on ? "Included" : "Muted"}: ${path}`));
+        }
+        lines.push(...nextSteps(items, isMessage ? known.filter((s) => s.notifies) : null));
+        return lines.length > 0 && [title, hint, ...lines].join("\n").replace(/\n/g, "\n  ");
+      }),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  );
+}
+
 // `sub` is its name up to v0.9.1. Programs and habits still use it.
 for (const auto of [program.command("auto"), program.command("sub", { hidden: true })]) {
   const sources = `\`${program.name()} auto sources\``;
@@ -1872,40 +1916,14 @@ for (const auto of [program.command("auto"), program.command("sub", { hidden: tr
       "Show what starts your agent, brings content in, or sends you messages. Change, pause or remove it",
     )
     .allowExcessArguments()
+    .addHelpText(
+      "after",
+      `\nRun \`${program.name()} auto\` to see everything running by itself, or \`${program.name()} auto pause\` to pause all devices.`,
+    )
     .action(
       withClient(async (client, _options: object, { args: [unknown] }: Command) => {
         if (unknown) auto.error(`error: unknown command '${unknown}'. See --help`);
-        const [subscriptions, { rules, automaticPause }, known] = await Promise.all([
-          client.listSubscriptions(),
-          client.notifications(),
-          client.sources({ complete: true }),
-        ]);
-        print({ automaticPause, subscriptions, rules }, () =>
-          [
-            automaticPause && describePause(automaticPause),
-            subscriptions.length === 0 &&
-              `Nothing runs by itself yet. ${sources} lists what you can add.`,
-            ...byRole(subscriptions).map(({ title, hint, items }) => {
-              const isMessage = title === ROLES.message.title;
-              const lines = items.map((s) =>
-                describeSubscription(
-                  s,
-                  [`"${sourceName(s)}"`, s.notifies && describeValues(s.params)]
-                    .filter(Boolean)
-                    .join("  "),
-                ),
-              );
-              if (isMessage) {
-                lines.unshift("On each computer where the Sowuu app runs");
-                lines.push(...rules.map(({ path, on }) => `${on ? "Included" : "Muted"}: ${path}`));
-              }
-              lines.push(...nextSteps(items, isMessage ? known.filter((s) => s.notifies) : null));
-              return lines.length > 0 && [title, hint, ...lines].join("\n").replace(/\n/g, "\n  ");
-            }),
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
-        );
+        await printAutomatic(client);
       }),
     );
 
@@ -1988,22 +2006,13 @@ they show, and ask before the test. Only the user can read out the number in it.
     );
   auto
     .command("ls")
-    .description("List them with all parameters")
+    .description(`The same as \`${program.name()} auto\`. With --json, only the list`)
     .action(
-      withClient(async (client) => {
-        const list = await client.listSubscriptions();
-        const note = list.length > 0 ? await pausedNote(client) : [];
-        const lines = list.map((s) =>
-          describeSubscription(
-            s,
-            [`${s.extension}/${s.source}`, describeValues(s.params)].filter(Boolean).join("  "),
-          ),
-        );
-        print(
-          list,
-          () => [...note, ...lines].join("\n") || `There is nothing yet. See ${sources}.`,
-        );
-      }),
+      withClient(async (client) =>
+        program.opts().json
+          ? print(await client.listSubscriptions(), () => "")
+          : printAutomatic(client),
+      ),
     );
   auto
     .command("pause [id]")

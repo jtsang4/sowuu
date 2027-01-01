@@ -155,7 +155,11 @@ test("a named file needs no further yes, the preview is pinned, and a normal sub
   expect(await script("sample")).toContain("No failed input saved");
 
   await run("sub", "set", id, "--pause");
-  expect(await run("sub", "ls")).toContain("paused");
+  // The name has it already, as in the app.
+  const row = await run("sub", "ls");
+  expect(row).toMatch(/ · pond" {2}personal-sources\/file {2}paused/);
+  expect(row).toContain(`Resume or remove one: \`sowuu auto resume ${id}\``);
+  expect(row).not.toContain("name=pond");
   await run("sub", "set", id, "--resume");
   expect(await script("forget")).toContain("Forgot pond");
   const kept = fs.readFileSync(join(home, "extension-data/personal-sources/sources.db"), "latin1");

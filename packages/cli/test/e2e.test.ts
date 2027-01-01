@@ -439,7 +439,7 @@ test("an offline pause survives a crash and names who has yet to stop", async ()
   }
   await laptop.cli("sync");
   const { id } = await laptop.json<{ id: string }>("sub", "add", "agent-sessions/codex");
-  expect(await laptop.cli("sub", "ls")).toContain("Automatic runs are paused");
+  expect(await laptop.cli("sub", "ls")).toContain("Automatic runs paused");
   await laptop.cli("sub", "rm", id);
   await eventually(async () => {
     expect(await devbox.cli("status")).toContain("from Laptop");
@@ -578,10 +578,10 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   // Below it, a sentence of the source says what happens, as soon as all that it names has a value.
   await laptop.cli("sub", "set", scale, "words=Honey");
   expect(await laptop.cli("sub", "ls")).toContain(
-    "\n    Weighs the hive of Apiary and writes Honey",
+    "\n      Weighs the hive of Apiary and writes Honey",
   );
   await laptop.cli("sub", "set", scale, "about=");
-  expect(await laptop.cli("sub", "ls")).toContain("\n    Writes Honey every hour");
+  expect(await laptop.cli("sub", "ls")).toContain("\n      Writes Honey every hour");
   await laptop.cli("sub", "set", scale, `about=${note}`);
   await laptop.cli("sub", "set", scale, "words=");
   expect(await laptop.cli("sub", "ls")).not.toContain("every hour");
@@ -681,7 +681,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
       expect(status).toMatch(new RegExp(`^Failed once, Sowuu tries again: .*${why}$`, "m"));
       expect(status).not.toMatch(/^Waiting: Scale/m);
       expect(await device.cli("sub", "ls")).toMatch(
-        new RegExp(`^ {4}${device === laptop ? "here" : "Laptop"}: ${why}$`, "m"),
+        new RegExp(`^ {6}${device === laptop ? "here" : "Laptop"}: ${why}$`, "m"),
       );
     }),
   );
@@ -853,6 +853,7 @@ test("the list of commands stays short, and the help of each has the details", a
   expect(await laptop.cli("agents", "add", "--help")).toMatch(/only if the\s+user/);
   for (const name of ["auto", "sub"])
     expect(await laptop.cli(name, "--help")).toMatch(/brings content in[\s\S]+--json/i);
+  expect(await laptop.cli("auto", "--help")).toContain("Run `sowuu auto` to see everything");
   expect(await laptop.cli("auto", "add", "--help")).toMatch(/ask before the test/);
   expect(list).toMatch(/^ {2}auto\b/m);
   for (const old of ["sub", "notify", "pause", "resume"])
@@ -874,6 +875,8 @@ test("the list of commands stays short, and the help of each has the details", a
   expect(overview).toContain("costs money");
   expect(overview).toContain("Messages to you");
   expect(overview).toContain(`\`sowuu auto pause ${goOn.id}\``);
+  const withoutTimes = (text: string) => text.replaceAll(/just now|\d+ min ago/g, "");
+  expect(withoutTimes(await laptop.cli("auto", "ls"))).toBe(withoutTimes(overview));
   await expect(laptop.cli("auto", "puase")).rejects.toThrow(/unknown command 'puase'/);
   expect(await laptop.cli("auto", "pause", goOn.id)).toContain("What it wrote stays.");
   expect(await laptop.cli("auto", "resume", goOn.id)).toBe("Resumed.");
