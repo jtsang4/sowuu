@@ -1211,17 +1211,23 @@ with the last visit.
 
 What waits can be of no use before the person looks again. So Sowuu tells them, as rarely as it can.
 
-- **Only an end is a reason.** Sowuu speaks four hours before the `date` of something that is on the Overview, or a minute
-  after it came if less time is left. Without an end, waiting costs nothing that anybody has named. An agent can give a date, and cannot say
-  that something is urgent.
-- **Nobody is told what they have seen.** A click, keypress or scroll on the loaded Overview or an open page counts
-  the titles in view as seen on every device. A request with conflicting versions waits for comparison in the app.
-- **It is said once.** Each device notes in its report what was seen and said there, for as long as it matters. Another end is something new.
+- **An end, or a place the person chose.** Sowuu speaks four hours before the `date` of something on the Overview, or a minute
+  after it came if less time is left. An agent can give a date, and cannot say that something is urgent. When the person asks in
+  words ("Tell me right away"), Sowuu stores `{ on: true, now: true, since, why }` in `personal/system/notify/<path>` for that
+  folder, type, routine (`report/<id>`), or single resource. Everything else stays deadline-only. Only the person in the app or a
+  foreground `sowuu auto notify` can change it; files, extensions, and background or limited work cannot. What arrives before
+  `since`, what is over a day old, edits made in the app, and later changes to an answered Overview item or an already-seen item
+  under a folder do not ring. A single-resource rule rings on each new revision.
+- **Nobody is told what they have seen.** A click, keypress or scroll on the loaded Overview (including authored reports and changes)
+  or an open page counts the titles in view as seen on every device. A request with conflicting versions waits for comparison in the app.
+- **It is said once.** Each device notes in its report what was seen and said there, for as long as it matters (by `date.end`, or
+  a day from arrival for immediate items without a date). Another end is something new.
   When a device is removed, the one removing it keeps the acknowledgements it has received.
   A computer checks for changes after waking. Offline computers can both show the same notification.
   The clock of the sender decides when to try. A time in the future on another device never postpones the attempt.
 - **One message covers all that is due.** Each one of a day makes the next wait twice as long, beginning with an hour.
-  Against agents that set a short end for everything, this helps little. So the card has **Mute**, and `sowuu auto mute` takes a type or one resource.
+  Against agents that set a short end for everything, this helps little. So the card and resource page have **Mute** or **Turn off**,
+  and `sowuu auto mute` / `sowuu auto notify --off` takes a type or one resource.
   The more exact choice counts.
 - **On a computer, only the running app speaks**, and only while somebody uses the computer. The background process does not open the app.
   A click opens one item or the Overview. Only the title shown counts as seen. There are no buttons in the notification, because it can be cut, and nobody agrees to what they
@@ -1239,8 +1245,8 @@ service. It decides when something is said and what, or every extension would re
   recording that, or clocks or reports disagree, two messages can arrive.
 - **Night follows the person's time zone.** Reminders due between 22:00 and 08:00 move to 20:00 the evening before,
   or immediately if they arrive between 20:00 and 22:00. The phone's ten-minute wait ends by 21:59.
-  For a new item overnight that ends before 10:00,
-  an active computer speaks immediately. A phone waits until 07:00 and skips anything that has ended.
+  For a new item overnight that ends before 10:00, or arrives on a "Tell me right away" path,
+  an active computer speaks right away. A phone waits until 07:00 and skips anything that has ended.
   Other reminders and retries wait until 08:00.
 - **A notifier is a kind of source.** It uses the same device selection, pause and failure reporting. It sends messages on demand.
 - **Nothing is on before a person has read the first message.** It has an invented example, who else can read it, and a
@@ -1258,8 +1264,11 @@ service. It decides when something is said and what, or every extension would re
 
 The language of the last app in use travels with its [time zone](#times-without-a-time-zone). Before that, the sender uses its own language.
 
-An older Sowuu ignores the new entries in device reports. Answers and pauses still sync. A collector that calls
-`ctx.notifier` fails to start there. If the extension is missing, only a device chosen to send reports that problem.
+An older Sowuu ignores the new entries in device reports and ignores `now` in `notify` rules: v0.9.1 has no `notify` table
+and keeps the synced system resource intact; a newer pre-`now` version reads only `on: true` and still sends deadline reminders
+the old way (four hours before `date.end`, deduplicated on the same `end`) while skipping immediate items without a date.
+Answers and pauses still sync. A collector that calls `ctx.notifier` fails to start on v0.9.1. If the extension is missing, only
+a device chosen to send reports that problem.
 
 ## 9. Access for agents
 

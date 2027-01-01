@@ -108,7 +108,9 @@
               onclick={() => navigation.open(change.uri)}
               class="flex h-8 w-full items-center gap-3 rounded-lg pr-3 pl-6.5 text-left transition-colors duration-120 enabled:hover:bg-hover"
             >
-              <span class="max-w-[55%] shrink-0 truncate">{change.title}</span>
+              <span class="max-w-[55%] shrink-0 truncate" {@attach looked.title(change.revision)}>
+                {change.title}
+              </span>
               <span class="min-w-0 flex-1 truncate text-muted">{gist}</span>
               <span class="max-w-[40%] shrink-0 truncate text-small text-faint">
                 {[authorOf(change), ...devicesOf(change, device), shortDate(writtenAt(change))]

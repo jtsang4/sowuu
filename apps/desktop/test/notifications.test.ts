@@ -241,3 +241,82 @@ test("an unseen question reaches the phone once, then the person answers on its 
   expect(got).toHaveLength(2);
   expect((await said()).some((item) => item.title === title)).toBe(false);
 });
+
+test.skipIf(process.env.SOWUU_APP)(
+  "Tell me right away turns on from the routine switch or CLI and turns off on the card and resource page",
+  async () => {
+    const t0 = 300;
+    later(t0);
+    await button("Settings").click();
+    // Routine row switch toggles Tell me right away for its own report folder.
+    demo.write(
+      "desk",
+      "personal/note/school/index.md",
+      "# School closure\nTell me if school closes.\n",
+    );
+    await demo.cli("desk", "scan");
+    const sub = JSON.parse(
+      await demo.cli(
+        "desk",
+        "--json",
+        "auto",
+        "add",
+        "routines/routine",
+        "wish=sowuu://personal/note/school",
+        "approved=School closure\n\nTell me if school closes.",
+        "when=note",
+      ),
+    ) as { id: string };
+    const toggle = page.getByRole("switch", { name: "Tell me right away" });
+    await toggle.waitFor();
+    await toggle.click();
+    await page.getByText("Tell me right away · Routine · School closure").waitFor();
+    expect(await demo.cli("desk", "auto")).toContain(`Tell me right away: report/${sub.id}`);
+    await toggle.click();
+    await page
+      .getByText("Tell me right away · Routine · School closure")
+      .waitFor({ state: "detached" });
+
+    // Plain folder opted in via CLI shows under Messages to you, alerts, and turns off on its page.
+    fs.mkdirSync(join(demo.root("desk"), "personal/kiln-alerts"), { recursive: true });
+    await demo.cli("desk", "auto", "notify", "kiln-alerts", "--for", "kiln overheated");
+    await page.getByText("Tell me right away · kiln-alerts").waitFor();
+    await page.getByText("kiln overheated").waitFor();
+    later(t0 + 5);
+    demo.write("desk", "personal/kiln-alerts/overheat/index.md", "# Kiln overheated\nSensor 2.\n");
+    await demo.cli("desk", "scan");
+    later(t0 + 7);
+    await demo.cli("desk", "auto", "unmute", "note");
+    await eventually(async () =>
+      expect((await said()).some((m) => m.title === "Kiln overheated")).toBe(true),
+    );
+    const hit = (await said()).findIndex((m) => m.title === "Kiln overheated");
+    await app.evaluate((_, i) => (globalThis as Global).said[i]!.click(), hit);
+    await page.getByRole("heading", { name: "Kiln overheated", level: 1 }).waitFor();
+    await page.getByText(/^Desktop reminder (today|tomorrow)/).waitFor();
+    await page.getByRole("button", { name: "Turn off", exact: true }).click();
+    await page.getByText("Turned off “Tell me right away”").waitFor();
+    expect(await demo.cli("desk", "auto")).not.toContain("Tell me right away: kiln-alerts");
+
+    // Undated Overview card with Tell me right away also shows Turn off right on the card.
+    await demo.cli("desk", "auto", "notify", "request", "--for", "urgent guest request");
+    later(t0 + 250);
+    demo.write(
+      "desk",
+      "personal/request/keys/index.md",
+      "---\ntitle: Spare key locked inside\nstage: asked\n---\nGuest is outside.\n",
+    );
+    await demo.cli("desk", "scan");
+    later(t0 + 252);
+    await demo.cli("desk", "auto", "unmute", "note");
+    await eventually(async () =>
+      expect((await said()).some((m) => m.title === "Spare key locked inside")).toBe(true),
+    );
+    await button(/^Overview/).click();
+    const urgent = await opened(page, "Spare key locked inside");
+    await urgent.getByText(/^Desktop reminder (today|tomorrow)/).waitFor();
+    await urgent.getByRole("button", { name: "Turn off", exact: true }).click();
+    await page.getByText("Turned off “Tell me right away”").waitFor();
+    expect(await demo.cli("desk", "auto")).not.toContain("Tell me right away: request");
+  },
+);

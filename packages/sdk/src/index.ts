@@ -345,6 +345,8 @@ export interface SourceDefinition {
   selective?: boolean;
   /** Resource path prefix written by this source. It must be inside the manifest's `owns`. */
   writes: string;
+  /** Each subscription writes under `<writes>/<subscription id>/`. */
+  perSubscription?: boolean;
   /**
    * For data that every device has for itself, such as log files. All devices collect their own, also
    * those that join later, unless the user leaves one out. The IDs must contain `ctx.device.slug`, and a

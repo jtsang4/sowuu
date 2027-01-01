@@ -349,6 +349,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
     interval: 30,
     relation: "own",
     writes: "report",
+    perSubscription: true,
     authored: true,
     params: {
       wish: { type: "resource", label: "Wish", required: true, description: ACCESS },

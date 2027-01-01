@@ -835,6 +835,10 @@ export default {
   "Choose one that is always on. Nothing is sent while all of them sleep.":
     "请选一台一直开着的设备。所有选中的设备都休眠时，不会发送消息。",
   "Muted · {kind}": "已关闭提醒 · {kind}",
+  "Tell me right away": "有新内容马上告诉我",
+  "Tell me right away · {kind}": "有新内容马上告诉我 · {kind}",
+  "Turn off": "关闭",
+  "Turned off “Tell me right away”": "已关闭“有新内容马上告诉我”",
   "Deadline only": "仅截止时间",
   "Title and deadline": "标题和截止时间",
   "Title, deadline and text": "标题、截止时间和正文",

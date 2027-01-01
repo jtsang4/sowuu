@@ -69,8 +69,8 @@ import { EACH, ExtensionManager, NOBODY } from "./extensions/manager.ts";
 import type { HostApi, TypeInfo } from "./extensions/protocol.ts";
 import { hasFailed, Subscriptions } from "./extensions/subscriptions.ts";
 import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
-import { barePath, COMPUTER, Notifications } from "./notifications.ts";
-import type { Ending } from "./notifications.ts";
+import { barePath, COMPUTER, FRESH_ALERT, Notifications } from "./notifications.ts";
+import type { Ending, NotificationRule } from "./notifications.ts";
 import { DeviceReports, MINOR_NEWS } from "./reports.ts";
 import { Pause } from "./pause.ts";
 import type { PauseStatus } from "./pause.ts";
@@ -234,14 +234,22 @@ export interface OverviewItem extends Resource {
   /** The instructions for agents that say how to work with it, or null if there are none. */
   skill: string | null;
   /**
-   * The last time that Sowuu told the person about it because it ends soon. `way` is the title of a notifier, or null for
-   * a computer. `off`: they do not want to hear of it any more.
+   * The last time Sowuu reminded the person (`way`: notifier title, or null for this computer).
+   * `off`: muted. `now`: active "Tell me right away" rule path.
    */
-  notified: { way: string | null; at: number; error: string | null; off: boolean } | null;
+  notified: NotifiedInfo | null;
   /** Somebody is at it or will be by itself, so it stays visible without counting as waiting. */
   inProgress?: boolean;
   left?: Left | null;
 }
+
+export type NotifiedInfo = {
+  way: string | null;
+  at: number;
+  error: string | null;
+  off: boolean;
+  now?: string;
+};
 
 /** The person has done their part, and nobody has gone on from there. */
 export interface Left {
@@ -797,6 +805,7 @@ export class Core {
   #runsByItself(): boolean {
     return (
       this.actions.types().some((type) => type.overview && type.date) ||
+      this.#notifications.rules().some(({ on, now }) => on && now) ||
       this.extensions.hasProcessors((device) => this.#present(device)) ||
       this.extractors.busy ||
       this.listSubscriptions().some(
@@ -963,11 +972,7 @@ export class Core {
         const path = pathOf(uri);
         const skill = this.#skills.for(path);
         const file = skill === undefined ? null : this.store.placeOf(`${SKILLS}/${skill}/SKILL.md`);
-        const said = date ? [...this.#notifications.about({ uri, date }, reports).said] : [];
-        const [id, last] = said.sort(([, a], [, b]) => b.at - a.at)[0] ?? [];
-        const way = !id || id === COMPUTER ? null : (names.get(id) ?? "Notification service");
-        const off = !this.#notifications.isOn(barePath(uri), rules);
-        const notified = last ? { way, at: last.at, error: last.error ?? null, off } : null;
+        const notified = this.#notifiedOf(uri, date?.end, reports, rules, names);
         return [
           {
             ...resource,
@@ -1090,13 +1095,64 @@ export class Core {
     return trouble || (stopped && stopped.kind !== "error") ? "failed" : null;
   }
 
+  #notifiedOf(
+    uri: string,
+    end?: number,
+    reports = this.#notifications.reports(),
+    rules = this.#notifications.rules(),
+    names = new Map(this.subscriptions.list().map((s) => [s.id, s.title])),
+  ): NotifiedInfo | null {
+    const said = [...this.#notifications.about({ uri, end }, reports).said];
+    const [id, last] = said.sort(([, a], [, b]) => b.at - a.at)[0] ?? [];
+    if (!last) return null;
+    const bare = barePath(uri);
+    const now = this.#notifications.immediateOf(bare, rules)?.path;
+    const way = id === COMPUTER ? null : (names.get(id!) ?? "Notification service");
+    const off = !this.#notifications.isOn(bare, rules);
+    return { way, at: last.at, error: last.error ?? null, off, ...(now && { now }) };
+  }
+
   #endings(): Ending[] {
     const now = Date.now();
-    return this.#onOverview(now)
-      .flatMap(({ date, ...item }) =>
-        needsPerson(item) && date && date.end > now ? [{ ...item, date }] : [],
-      )
-      .sort((a, b) => a.date.end - b.date.end || a.updated - b.updated);
+    const rules = this.#notifications.rules();
+    const overview = this.#onOverview(now);
+    const byUri = new Map(overview.map((item) => [item.uri, item]));
+    const items = new Map<string, Ending>();
+    const fresh = (uri: string, rule?: NotificationRule) => {
+      const path = pathOf(uri);
+      const head = rule && this.store.head(path);
+      if (!head || head.deleted || head.actor === "desktop") return null;
+      const at = (rule.path === barePath(uri) ? head : (this.store.history(path).at(-1) ?? head))
+        .time;
+      return at > (rule.since ?? 0) && now - at < FRESH_ALERT ? at : null;
+    };
+    for (const { date, ...item } of overview) {
+      if (!needsPerson(item) || !date || date.end <= now) continue;
+      const rule = this.#notifications.immediateOf(barePath(item.uri), rules);
+      const immediate = fresh(item.uri, rule) !== null ? rule!.path : undefined;
+      items.set(item.uri, { ...item, date, end: date.end, ...(immediate && { immediate }) });
+    }
+    const overviews = this.actions.types().filter((t) => t.overview);
+    for (const rule of rules.filter((r) => r.on && r.now)) {
+      for (const item of this.store.list(`personal/${rule.path}`)) {
+        const bare = barePath(item.uri);
+        if (item.conflicted || items.has(item.uri)) continue;
+        if (this.#notifications.immediateOf(bare, rules)?.path !== rule.path) continue;
+        const at = fresh(item.uri, rule);
+        const shown = byUri.get(item.uri);
+        const wait = overviews.some(({ id }) => isWithin(item.type, id));
+        const ok =
+          !wait ||
+          (shown &&
+            needsPerson(shown) &&
+            !(shown.date && !shown.date.isOverdue && shown.date.end <= now));
+        if (at !== null && ok)
+          items.set(item.uri, { ...item, end: at + FRESH_ALERT, immediate: rule.path });
+      }
+    }
+    return [...items.values()].sort(
+      (a, b) => (a.date?.end ?? Infinity) - (b.date?.end ?? Infinity) || a.updated - b.updated,
+    );
   }
 
   /** Whether this device knows what was seen and said elsewhere. After its sleep, it has to ask first. */
@@ -1177,8 +1233,7 @@ export class Core {
       if (
         current?.id !== id ||
         due.some(
-          (item) =>
-            !current.due.some((c) => c.revision === item.revision && c.date.end === item.date.end),
+          (item) => !current.due.some((c) => c.revision === item.revision && c.end === item.end),
         )
       )
         cancel.abort();
@@ -1186,7 +1241,7 @@ export class Core {
     this.events.on("change", check);
     this.events.on("status", check);
     const now = Date.now();
-    const until = Math.min(due[0]!.date.end, new Date(now).setHours(22, 0, 0, 0));
+    const until = Math.min(due[0]!.end, new Date(now).setHours(22, 0, 0, 0));
     const timer = setTimeout(() => cancel.abort(), until - now);
     try {
       const message = this.#notifications.compose(due, this.#language, shows);
@@ -1292,17 +1347,20 @@ export class Core {
   }
 
   /** `target` is a resource, or a type and all below it. Returns what that is. */
-  notify({ target, on }: { target: string; on: boolean }): string {
+  notify(req: { target: string; on: boolean; now?: boolean; why?: string }): string {
+    const { target, on, now, why } = req;
     const bare = (target.startsWith(URI_PREFIX) ? pathOf(target) : target)
       .normalize()
       .replace(/^personal\//, "")
       .replace(/\/+$/, "");
+    const isDir = !bare.split("/").some((s) => !s || s === "." || s === "..");
     const exists =
       this.actions.types().some(({ id }) => isWithin(id, bare) || isWithin(bare, id)) ||
       this.store.countOf({ prefix: `personal/${bare}` }) > 0 ||
-      this.#notifications.rules().some(({ path }) => path === bare);
+      this.#notifications.rules().some(({ path }) => path === bare) ||
+      (isDir && fs.existsSync(this.store.placeOf(`personal/${bare}`)));
     if (!bare || !exists) throw new Error(`There is no type and nothing else at "${target}"`);
-    this.#notifications.decide(bare, on);
+    this.#notifications.decide(bare, on, now === undefined ? undefined : { now, why });
     this.events.emit("status");
     return bare;
   }
@@ -1395,9 +1453,11 @@ export class Core {
     const head = this.store.head(path) as Revision;
     const missing = this.store.unshown(head);
     const onDisk = missing.size > 0 && this.store.row(path)?.disk != null;
+    const notified = this.#notifiedOf(uri, undefined);
     return {
       ...resource,
       ...(preview && { preview: this.#previewOf(head) }),
+      ...(notified && { notified }),
       kind: head.kind,
       actor:
         (head.actor && head.actor !== "cli" ? head.actor : null) ??

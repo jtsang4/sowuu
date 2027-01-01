@@ -813,3 +813,218 @@ test("a notifier works as before until the change of it is confirmed", async () 
     { id: replaced.id, values: [], params: { shows: "all" } },
   ]);
 });
+
+test("Tell me right away works on a plain folder with no extensions, ignores old items and own edits, and tracks single-page updates", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
+  expect(core.status().runsByItself).toBe(false);
+  // Pre-existing file before opting in must not ring.
+  core.write({ uri: "personal/kiln-alerts/old", files: { "index.md": "# Old alarm\n" } });
+  // Empty plain folder on disk can also be opted in before its first file arrives.
+  fs.mkdirSync(join(core.store.root, "personal/deliveries"), { recursive: true });
+  expect(core.notify({ target: "deliveries", on: true, now: true, why: "parcel arrived" })).toBe(
+    "deliveries",
+  );
+  expect(core.notify({ target: "kiln-alerts", on: true, now: true, why: "kiln overheated" })).toBe(
+    "kiln-alerts",
+  );
+  expect(core.status().runsByItself).toBe(true);
+  later(2 * MINUTE);
+  expect(said(core)).toBeNull();
+
+  // An edit by the person themselves in the app does not ring.
+  core.write({
+    uri: "personal/kiln-alerts/own-note",
+    files: { "index.md": "# My own test\n" },
+    actor: "desktop",
+  });
+  later(2 * MINUTE);
+  expect(said(core)).toBeNull();
+
+  // A new file written by a script or agent rings after 1 minute.
+  const { uri } = core.write({
+    uri: "personal/kiln-alerts/overheat",
+    files: { "index.md": "# Kiln overheated\nSensor 2 hit 1320 C.\n" },
+  });
+  expect(said(core)).toBeNull();
+  later(MINUTE);
+  expect(core.notifyHere({ inUse: true }).show).toMatchObject({
+    uris: [uri],
+    title: "Kiln overheated",
+    text: "New\nSensor 2 hit 1320 C.",
+  });
+  expect(core.read({ uri })?.notified).toMatchObject({
+    way: null,
+    error: null,
+    off: false,
+    now: "kiln-alerts",
+  });
+
+  // Seeing it cancels further reminders, and a later edit to the same folder item does not ring again.
+  core.seen({ revisions: [version(core, uri)] });
+  later(2 * HOUR);
+  core.write({ uri, files: { "index.md": "# Kiln overheated\nFixed relay.\n" } });
+  later(2 * MINUTE);
+  expect(said(core)).toBeNull();
+
+  // A single-resource rule rings again on each new non-desktop revision, and skips desktop edits.
+  const visa = core.write({
+    uri: "personal/note/visa",
+    files: { "index.md": "# Visa\nPending\n" },
+  }).uri;
+  core.notify({ target: visa, on: true, now: true, why: "visa status changed" });
+  later(2 * MINUTE);
+  expect(said(core)).toBeNull();
+  core.write({ uri: visa, files: { "index.md": "# Visa\nApproved\n" } });
+  later(MINUTE);
+  expect(said(core)).toBe("Visa");
+  core.seen({ revisions: [version(core, visa)] });
+  later(2 * HOUR);
+  core.write({ uri: visa, files: { "index.md": "# Visa\nMy note\n" }, actor: "desktop" });
+  later(2 * MINUTE);
+  expect(said(core)).toBeNull();
+  later(HOUR);
+  core.write({ uri: visa, files: { "index.md": "# Visa\nReady for pickup\n" } });
+  later(MINUTE);
+  expect(said(core)).toBe("Visa");
+
+  // Turning off stops future items and removes `now` from `read()`.
+  core.notify({ target: "kiln-alerts", on: true, now: false });
+  expect(core.read({ uri })?.notified?.now).toBeUndefined();
+  later(4 * HOUR);
+  core.write({ uri: "personal/kiln-alerts/second", files: { "index.md": "# Second\n" } });
+  later(2 * MINUTE);
+  expect(said(core)).toBeNull();
+});
+
+test("Tell me right away on an Overview type keeps answered items silent, rings past tomorrowNoon, batches 20, and respects night and pause", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir, { ...pager, params: { number: "12", shows: "title" } });
+  core.notify({ target: "repair", on: true, now: true, why: "urgent repair" });
+  core.notify({ target: "repair/noisy", on: false });
+
+  // Undated Overview item rings right away; child mute overrides parent `now`.
+  later(MINUTE);
+  const leak = ask(core, "repair/leak", null, "Water on the floor.");
+  ask(core, "repair/noisy", null, "Ignore me.");
+  later(MINUTE);
+  expect(core.notifyHere({ inUse: true }).show).toMatchObject({
+    title: "leak",
+    text: "New\nWater on the floor.",
+  });
+  expect((await core.overview()).open.items.find((i) => i.uri === leak)?.notified).toMatchObject({
+    way: null,
+    now: "repair",
+  });
+  // Answering/finishing it cancels phone delivery, and later edits to that answered item never ring.
+  await core.act({ target: leak, action: "done" });
+  later(15 * MINUTE);
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+  later(2 * HOUR);
+  core.write({
+    uri: leak,
+    files: { "index.md": "---\ntitle: leak\nstage: done\n---\nFollow-up note.\n" },
+  });
+  later(2 * MINUTE);
+  expect(said(core)).toBeNull();
+
+  // A dated item 48 hours away (past tomorrowNoon) still rings right away with its real deadline.
+  const tuesday = ask(core, "repair/tuesday", 48, "Cancel parts before cutoff.");
+  later(MINUTE);
+  expect(said(core)).toBe("tuesday");
+  // Already said for this deadline, so 4 hours before it does not duplicate-ring.
+  later(44 * HOUR);
+  expect(said(core)).toBeNull();
+  await core.act({ target: tuesday, action: "done" });
+
+  // Twenty at once batch into one message on desktop and phone, and pause silences them.
+  vi.setSystemTime(new Date(2027, 1, 13, 10, 0));
+  for (let i = 0; i < 20; i++) ask(core, `repair/burst-${i}`, null);
+  later(MINUTE);
+  await core.pause();
+  expect(said(core)).toBeNull();
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+  await core.resume();
+  expect(core.notifyHere({ inUse: true }).show?.text).toBe("New · 19 more");
+  later(10 * MINUTE);
+  await core.tell();
+  expect(sent(dir)).toMatchObject([{ text: "New · 19 more" }]);
+
+  // Overnight (01:00): active desktop rings after 1 minute; phone waits until 07:00 and skips handled items.
+  vi.setSystemTime(new Date(2027, 1, 14, 1, 0));
+  const nightDone = ask(core, "repair/night-done", null);
+  const nightOpen = ask(core, "repair/night-open", null);
+  later(MINUTE);
+  expect(core.notifyHere({ inUse: true }).show?.text).toBe("New · 1 more");
+  await core.tell();
+  expect(sent(dir)).toHaveLength(1);
+  await core.act({ target: nightDone, action: "done" });
+  later(5 * HOUR + 58 * MINUTE);
+  await core.tell();
+  expect(sent(dir)).toHaveLength(1);
+  later(MINUTE);
+  await core.tell();
+  expect(sent(dir)).toHaveLength(2);
+  expect(sent(dir)[1]).toMatchObject({ title: "night-open", text: "New" });
+  expect(nightOpen).toContain("repair/night-open");
+});
+
+test("second device without a local extension still notifies, and stored values fit v0.9.1 and pre-now schemas", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await connect();
+  await met(laptop, server);
+  // Install `workshop` only on `laptop` as a local extension; `server` does not have it.
+  await install(laptop, publish(dir, shape));
+  await eventually(() => expect(laptop.extensions.get("workshop")).toBeDefined());
+  expect(server.extensions.get("workshop")).toBeUndefined();
+
+  laptop.notify({ target: "repair", on: true, now: true, why: "workshop alert" });
+  await eventually(() =>
+    expect(server.notifications().rules).toMatchObject([{ path: "repair", now: true }]),
+  );
+  later(MINUTE);
+  const leak = ask(laptop, "repair/leak", null, "Pipe burst.");
+  await eventually(() => expect(server.store.read(leak)).not.toBeNull());
+  later(MINUTE);
+  // Even without the local extension, the second device still notifies on desktop.
+  expect(server.notifyHere({ inUse: true }).show).toMatchObject({
+    title: "leak",
+    text: "New\nPipe burst.",
+  });
+  // Seeing it on laptop silences it everywhere.
+  laptop.seen({ revisions: [version(laptop, leak)] });
+  await eventually(() => expect(server.notifyHere({ inUse: false }).waiting).toEqual([]));
+
+  // Validate stored `notify` rule and `DeviceReport` against exact v0.9.1 and pre-`now` schemas.
+  const { z } = await import("zod");
+  const preNowRule = z.object({ on: z.boolean() });
+  const storedRule = laptop.store.list("personal/system/notify", { system: true })[0]!.meta;
+  expect(preNowRule.parse(storedRule)).toEqual({ on: true });
+  const v091Trouble = z.object({
+    kind: z
+      .enum(["error", "unavailable", "off", "failed", "missing", "no-source", "nobody"])
+      .catch("error"),
+    message: z.string().optional(),
+  });
+  const v091Report = z.object({
+    name: z.string(),
+    slug: z.string().optional(),
+    platform: z.string(),
+    version: z.string(),
+    left: z.boolean().default(false),
+    extensions: z.record(z.string(), v091Trouble).default({}),
+    subscriptions: z.record(z.string(), v091Trouble).default({}),
+  });
+  await eventually(() =>
+    expect(laptop.store.list("personal/system/device", { system: true }).length).toBeGreaterThan(0),
+  );
+  for (const row of laptop.store.list("personal/system/device", { system: true })) {
+    expect(v091Report.safeParse(row.meta).success).toBe(true);
+  }
+  await server.stop();
+  await laptop.stop();
+});

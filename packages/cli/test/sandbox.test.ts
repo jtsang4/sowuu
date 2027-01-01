@@ -284,6 +284,12 @@ const TRIED: Record<
   },
   "auto mute": { asks: [[at("note/plan")]] },
   "auto unmute": { asks: [["note"]] },
+  "auto notify": {
+    asks: [
+      ["note", "--for", "urgent"],
+      ["note", "--off"],
+    ],
+  },
   skills: { errors: [["unknown-topic"]], reads: [[], ["context"], ["todo"]] },
   agents: { reads: [[]] },
   "agents add": { asks: [[at("note/boiler"), "--all"], ["--no-page"]] },
@@ -744,3 +750,28 @@ test.runIf(process.platform === "darwin")(
     }
   },
 );
+
+test("sowuu auto notify works in foreground and is refused in background", async () => {
+  await outside("daemon", "start");
+  const missing = await outside("auto", "notify", "note/boiler");
+  expect(missing.code).toBe(1);
+  expect(missing.err).toContain("--for");
+
+  const bg = await start(process.execPath, [CLI, "auto", "notify", "note/boiler", "--for", "hot"], {
+    SOWUU_BACKGROUND: "1",
+  });
+  expect(bg.code).toBe(1);
+  expect(bg.err).toContain("Only the user");
+
+  const on = await outside("auto", "notify", "note/boiler", "--for", "boiler pressure");
+  expect(on.code).toBe(0);
+  expect(on.out).toContain("Tell me right away: note/boiler");
+  expect((await outside("auto")).out).toContain(
+    "Tell me right away: note/boiler (boiler pressure)",
+  );
+
+  const off = await outside("auto", "notify", "note/boiler", "--off");
+  expect(off.code).toBe(0);
+  expect(off.out).toContain("Turned off: note/boiler");
+  expect((await outside("auto")).out).not.toContain("Tell me right away: note/boiler");
+});

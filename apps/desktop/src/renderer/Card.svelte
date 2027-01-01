@@ -21,11 +21,10 @@
   import { call, live, Task } from "./core.svelte.ts";
   import { draftOf, keepDraft } from "./drafts.ts";
   import { extensionUi } from "./extensions.svelte.ts";
-  import { kindNames } from "./kinds.svelte.ts";
   import Left from "./Left.svelte";
   import { looked } from "./looked.svelte.ts";
-  import { moment } from "./moments.ts";
   import { navigation } from "./navigation.svelte.ts";
+  import Notified from "./Notified.svelte";
   import { forType, possible } from "./possible.ts";
   import { checkPictures, type Pictures, markdownOf } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
@@ -152,11 +151,6 @@
     event.preventDefault();
     event.stopPropagation();
   };
-  const nameOf = kindNames();
-  const silence = new Task(async (target: string, name: string) => {
-    await call("notify", { target, on: false });
-    toast(t("Notifications muted for {kind}", { kind: name }));
-  });
 </script>
 
 <article
@@ -294,33 +288,8 @@
   {#if !asked}
     <div class="mt-2 empty:hidden"><Problem text={act.error} /></div>
   {/if}
-  {#if item.notified && type}
-    {const { way, at, error } = $derived(item.notified)}
-    {const kind = $derived(nameOf(type.id))}
-    <p class="mt-3 text-small text-muted">
-      <span class={[error && "text-warn"]}>
-        {error
-          ? t("{way} · Couldn’t send {time}. {reason}", {
-              way: way ? t(way) : t("Desktop reminder"),
-              time: moment(at),
-              reason: t(error),
-            })
-          : way
-            ? t("Sent to {way} {time}", { way: t(way), time: moment(at) })
-            : t("Desktop reminder {time}", { time: moment(at) })}
-      </span>
-      {#if !item.notified.off}
-        ·
-        <button
-          type="button"
-          class="text-accent hover:underline"
-          disabled={silence.busy}
-          onclick={() => silence.run(type.id, kind)}
-        >
-          {t("Mute {kind}", { kind })}
-        </button>
-      {/if}
-    </p>
+  {#if item.notified}
+    <Notified notified={item.notified} typeId={type?.id} class="mt-3" />
   {/if}
 </article>
 

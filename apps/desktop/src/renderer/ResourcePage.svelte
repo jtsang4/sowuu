@@ -16,6 +16,7 @@
   import History from "./History.svelte";
   import { looked } from "./looked.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
+  import Notified from "./Notified.svelte";
   import { forType, possible } from "./possible.ts";
   import Properties from "./Properties.svelte";
   import { tick, untrack } from "svelte";
@@ -164,7 +165,7 @@
   <article class="enter mx-auto max-w-[46rem] px-6 pt-5 pb-20 @2xl:px-10">
     <h1
       bind:this={heading}
-      {@attach type?.overview ? looked.title(resource.revision) : undefined}
+      {@attach looked.title(resource.revision)}
       tabindex="-1"
       title={resource.title}
       class={[
@@ -176,6 +177,9 @@
       {resource.title}
     </h1>
     {@render sourceStatus()}
+    {#if resource.notified}
+      <Notified notified={resource.notified} typeId={type?.id} class="mt-2" />
+    {/if}
     <Properties
       {resource}
       drawn={!editing && broken !== resource.revision ? viewer?.fields : undefined}

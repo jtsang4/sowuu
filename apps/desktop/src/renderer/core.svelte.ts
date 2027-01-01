@@ -30,8 +30,8 @@ const CONTENT = new Set<string>([
   "deleted",
 ]);
 
-/** What belongs on the Overview changes with the content, and when an extension is there that says so. */
-const BOTH = new Set(["overview", "changes"]);
+/** What belongs on the Overview or a page's reminder line changes with status too. */
+const BOTH = new Set(["overview", "changes", "read"]);
 
 /** The last answers, so that a view that was open before appears complete at once. */
 const recent = new Map<string, unknown>();

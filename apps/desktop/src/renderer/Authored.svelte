@@ -4,6 +4,7 @@
   import type { AuthoredChange } from "@sowuu/sdk";
   import { count, Glyph, Rows, shortDate, t } from "@sowuu/ui";
   import { writtenAt } from "./changes.svelte.ts";
+  import { looked } from "./looked.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
 
   interface Props {
@@ -27,7 +28,9 @@
       >
         <span class="mt-0.5 text-muted"><Glyph kind={item.type} /></span>
         <span class="min-w-0 flex-1">
-          <span class="block font-medium break-words">{item.title}</span>
+          <span class="block font-medium break-words" {@attach looked.title(item.revision)}>
+            {item.title}
+          </span>
           {#if item.begins}
             <span class="mt-0.5 block break-words text-muted">{item.begins}</span>
           {/if}

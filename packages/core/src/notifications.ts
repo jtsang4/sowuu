@@ -8,12 +8,22 @@ import type { Store } from "./store.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+export const FRESH_ALERT = 24 * HOUR;
 /** Long enough to do something about it, and late enough that most of it is done by then. */
 const LEAD = 4 * HOUR;
 /** So long somebody has to see it, before the next device or way says it. */
 const STEP = 10 * MINUTE;
 /** As the way of a notification: the app on a computer. All others are IDs of subscriptions. */
 export const COMPUTER = "computer";
+
+/** Per-path reminder setting. Older devices read only `on` and ignore the rest. */
+const ruleSchema = z.object({
+  on: z.boolean(),
+  now: z.boolean().optional(),
+  since: z.number().optional(),
+  why: z.string().optional(),
+});
+export type NotificationRule = { path: string } & z.infer<typeof ruleSchema>;
 
 const attemptSchema = z.object({ at: z.number(), error: z.string().optional() });
 type Attempt = z.infer<typeof attemptSchema>;
@@ -29,8 +39,12 @@ export const notifiedSchema = z.record(
 );
 export type Notified = z.infer<typeof notifiedSchema>;
 
-/** Something that the person has to see, and after this it is of no use. */
-export type Ending = Pick<ResourceSummary, "uri" | "revision" | "title"> & { date: DateValue };
+/** Something that the person has to see: before a deadline, or right away on a chosen path. */
+export type Ending = Pick<ResourceSummary, "uri" | "revision" | "title" | "updated"> & {
+  date?: DateValue;
+  end: number;
+  immediate?: string;
+};
 export interface Notification {
   title: string;
   text: string;
@@ -41,8 +55,10 @@ const wordsFor = (language: string) =>
     ? {
         deadline: (today: boolean, clock: string) =>
           `${today ? "今天" : "明天"}${clock ? " " + clock : ""} 截止`,
+        fresh: "有新内容",
         more: (n: number) => ` · 另有 ${n} 项`,
         hidden: "有事项即将截止",
+        hiddenNew: "有新内容",
         title: "周五能让水管工上门吗？",
         text: "维修期间要停水两小时。",
         test: "测试消息",
@@ -52,8 +68,10 @@ const wordsFor = (language: string) =>
     : {
         deadline: (today: boolean, clock: string) =>
           `Due ${today ? "today" : "tomorrow"}${clock ? " at " + clock : ""}`,
+        fresh: "New",
         more: (n: number) => ` · ${n} more`,
         hidden: "A deadline is approaching",
+        hiddenNew: "Something new arrived",
         title: "Can the plumber come on Friday?",
         text: "The water will be off for two hours.",
         test: "Test reminder",
@@ -62,12 +80,12 @@ const wordsFor = (language: string) =>
       };
 
 /**
- * Decides when a person who does not look at Sowuu is told about something: once, shortly before it is of no use any
- * more, and only if they have not seen it on any device. An agent can only give a date. It cannot say that it is urgent.
+ * Decides when a person who does not look at Sowuu is told about something: shortly before a deadline, or right away
+ * for a path the person chose in their own words. Agents and extensions cannot declare urgency.
  */
 export class Notifications {
   readonly #store: Store;
-  readonly #rules: Settings<{ on: boolean }>;
+  readonly #rules: Settings<z.infer<typeof ruleSchema>>;
   readonly #endings: () => Ending[];
   readonly #others: () => Notified[];
   readonly #onChange: () => void;
@@ -79,7 +97,7 @@ export class Notifications {
     onChange: () => void,
   ) {
     this.#store = store;
-    this.#rules = new Settings(store, "notify", z.object({ on: z.boolean() }));
+    this.#rules = new Settings(store, "notify", ruleSchema);
     this.#endings = endings;
     this.#others = others;
     this.#onChange = onChange;
@@ -93,9 +111,9 @@ export class Notifications {
   }
 
   /** What the person decided about types and single resources, the most exact one first. */
-  rules(): { path: string; on: boolean }[] {
+  rules(): NotificationRule[] {
     return [...this.#rules.all()]
-      .map(([path, { on }]) => ({ path, on }))
+      .map(([path, rule]) => ({ path, ...rule }))
       .sort((a, b) => b.path.length - a.path.length || (a.path < b.path ? -1 : 1));
   }
 
@@ -103,9 +121,19 @@ export class Notifications {
     return rules.find((rule) => isWithin(path, rule.path))?.on ?? true;
   }
 
-  /** `path` has no space in front, like the ID of a type. */
-  decide(path: string, on: boolean): void {
-    if (this.#rules.get(path)) this.#rules.delete(path);
+  immediateOf(path: string, rules = this.rules()): NotificationRule | undefined {
+    const rule = rules.find((entry) => isWithin(path, entry.path));
+    return rule?.on && rule.now ? rule : undefined;
+  }
+
+  decide(path: string, on: boolean, immediate?: { now: boolean; why?: string }): void {
+    const current = this.#rules.get(path);
+    if (immediate?.now) {
+      const why = immediate.why?.trim() || current?.why;
+      const since = current?.now ? (current.since ?? Date.now()) : Date.now();
+      return this.#rules.set(path, { on: true, now: true, since, ...(why && { why }) });
+    }
+    if (current) this.#rules.delete(path);
     if (this.isOn(path) !== on) this.#rules.set(path, { on });
   }
 
@@ -122,10 +150,7 @@ export class Notifications {
     if (!report) return;
     const own = this.own;
     for (const item of this.#endings()) {
-      const {
-        uri,
-        date: { end },
-      } = item;
+      const { uri, end } = item;
       if (report[uri]?.end !== end) continue;
       const { seen, said } = this.about(item, [own, report]);
       const delivered = [...said].filter(([, attempt]) => !attempt.error);
@@ -139,11 +164,11 @@ export class Notifications {
     return [this.own, ...this.#others()];
   }
 
-  /** What all devices know about it. */
-  about({ uri, date }: Pick<Ending, "uri" | "date">, reports: Notified[]) {
+  /** What all devices know about it. Without `end`, uses any active record for `uri`. */
+  about({ uri, end }: { uri: string; end?: number }, reports: Notified[]) {
     const known = reports.flatMap((all) => {
       const entry = all[uri];
-      return entry?.end === date.end ? [entry] : [];
+      return entry && (end === undefined || entry.end === end) ? [entry] : [];
     });
     const said = new Map<string, Attempt>();
     for (const [way, attempt] of known.flatMap((entry) => Object.entries(entry.said))) {
@@ -184,20 +209,21 @@ export class Notifications {
     }
     if (now < Math.max(...times) + HOUR * 2 ** (times.size - 1)) return [];
     const tomorrowNoon = new Date(now).setHours(24 + 12, 0, 0, 0);
-    return waiting.filter(({ uri, date, said }) => {
-      if (date.end >= tomorrowNoon) return false;
+    return waiting.filter(({ uri, end, immediate, said }) => {
+      if (!immediate && end >= tomorrowNoon) return false;
       const own = reports[0]![uri];
-      const tried = own?.end === date.end ? own.said[way] : undefined;
+      const tried = own?.end === end ? own.said[way] : undefined;
       for (const [id, attempt] of said)
         if (!attempt.error && (!turn || id !== COMPUTER)) return false;
       const desktop = said.get(COMPUTER);
       const after = desktop && !desktop.error && desktop.at <= now ? desktop.at : 0;
       const written = this.#store.head(pathOf(uri))?.time ?? 0;
       const start = reminderAt(
-        date.end,
+        end,
         written <= now ? written : 0,
         now,
         turn ? after : undefined,
+        Boolean(immediate),
       );
       if (!turn) return !tried && now >= start;
       if (tried && tried.at <= now && now < tried.at + STEP * turn.of) return false;
@@ -214,18 +240,20 @@ export class Notifications {
   compose(items: Ending[], language: string, shows: unknown): Notification {
     const first = items[0]!;
     const words = wordsFor(language);
-    const day = new Date(lastOf(first.date));
-    const today = day.toDateString() === new Date(Date.now()).toDateString();
-    const time = first.date.hasTime ? day.toLocaleTimeString("en-GB", { timeStyle: "short" }) : "";
-    const until = words.deadline(today, time);
+    const day = first.date && new Date(lastOf(first.date));
+    const today = day?.toDateString() === new Date(Date.now()).toDateString();
+    const time = first.date?.hasTime
+      ? day!.toLocaleTimeString("en-GB", { timeStyle: "short" })
+      : "";
+    const lead = first.date ? words.deadline(today, time) : words.fresh;
     const body = shows === "all" ? this.#store.read(first.uri)?.body.trim() : "";
     const text = body
       ?.replace(/^# (.*?)(?:\n|$)/, (line, heading) => (heading === first.title ? "" : line))
       .trim();
     const more = items.length > 1 ? words.more(items.length - 1) : "";
     return {
-      title: shows === "nothing" ? words.hidden : first.title,
-      text: [until + more, text].filter(Boolean).join("\n"),
+      title: shows === "nothing" ? (first.date ? words.hidden : words.hiddenNew) : first.title,
+      text: [lead + more, text].filter(Boolean).join("\n"),
     };
   }
 
@@ -245,8 +273,8 @@ export class Notifications {
 
   #note(items: Ending[], news: { seen: true } | { way: string; attempt: Attempt }): void {
     const all = this.own;
-    for (const { uri, date } of items) {
-      const entry = all[uri]?.end === date.end ? all[uri] : { end: date.end, said: {} };
+    for (const { uri, end } of items) {
+      const entry = all[uri]?.end === end ? all[uri] : { end, said: {} };
       all[uri] =
         "seen" in news
           ? { ...entry, seen: true }
@@ -258,21 +286,28 @@ export class Notifications {
 }
 
 /** Calendar hours follow the person's zone, even on nights when the clocks change. */
-function reminderAt(end: number, written: number, now: number, desktop?: number): number {
+function reminderAt(
+  end: number,
+  written: number,
+  now: number,
+  desktop?: number,
+  isImmediate = false,
+): number {
   const morning = new Date(now);
   const hour = morning.getHours();
   if (hour >= 22 || hour < 8) {
     if (hour >= 22) morning.setDate(morning.getDate() + 1);
-    if (end >= morning.setHours(10, 0, 0, 0)) return Infinity;
-    const seven = morning.setHours(7);
-    if (written < morning.setHours(22 - 24)) return Infinity;
-    return desktop === undefined ? written : Math.max(written, seven);
+    if (!isImmediate && end >= morning.setHours(10, 0, 0, 0)) return Infinity;
+    const seven = morning.setHours(7, 0, 0, 0);
+    if (written < morning.setHours(22 - 24, 0, 0, 0)) return Infinity;
+    const ready = isImmediate ? written + MINUTE : written;
+    return desktop === undefined ? ready : Math.max(ready, seven);
   }
 
   const due = new Date(end - LEAD);
   const at = due.getHours();
-  let start = Math.max(due.getTime(), written + MINUTE);
-  if (at >= 22 || at < 8) {
+  let start = isImmediate ? written + MINUTE : Math.max(due.getTime(), written + MINUTE);
+  if (!isImmediate && (at >= 22 || at < 8)) {
     if (at < 8) due.setDate(due.getDate() - 1);
     start = Math.max(written + (hour >= 20 ? 0 : MINUTE), due.setHours(20, 0, 0, 0));
   }

@@ -51,7 +51,9 @@
     call("updateSubscription", { id, enabled }),
   );
   const pauseAll = new Task(() => call("pause"));
-  const undo = new Task((target: string, on: boolean) => call("notify", { target, on: !on }));
+  const notify = new Task((req: Parameters<Client["notify"]>[0]) => call("notify", req));
+  const notifyPath = (item: ListedSubscription, s = sourceOf(item)) =>
+    s?.authored ? (s.perSubscription ? `${s.writes}/${item.id}` : s.writes) : null;
 
   /** Credentials never leave a device, so this one may have none yet. */
   async function complete(id: string, on: string[]) {
@@ -159,9 +161,26 @@
   {const broken = $derived(brokenAt(item))}
   {const source = $derived(sourceOf(item))}
   {const hint = $derived(broken?.trouble.hint)}
+  {const target = $derived(notifyPath(item, source))}
+  {#snippet rowDetail()}
+    <div>{detailOf(item)}</div>
+    <label
+      class={[
+        "mt-1.5 inline-flex cursor-pointer items-center gap-2 text-small",
+        (!item.enabled || isPaused) && "opacity-40",
+      ]}
+    >
+      <Switch
+        checked={rules.some((r) => r.path === target && r.on && r.now)}
+        label={t("Tell me right away")}
+        onchange={(now) => target && notify.run({ target, on: true, now, why: nameOf(item) })}
+      />
+      <span>{t("Tell me right away")}</span>
+    </label>
+  {/snippet}
   <Row
     title={nameOf(item)}
-    detail={broken ? undefined : detailOf(item)}
+    detail={broken ? undefined : target ? rowDetail : detailOf(item)}
     error={
       broken &&
       [devices.length > 1 && broken.name, textOf(broken.trouble)].filter(Boolean).join(" · ")
@@ -279,12 +298,27 @@
           {/if}
           {#each items as item (item.id)}{@render row(item)}{/each}
           {#if isMessages}
-            {#each rules as { path, on } (path)}
-              {const kind = $derived(kindName(path))}
-              <Row
-                title={on ? t("Always include {kind}", { kind }) : t("Muted · {kind}", { kind })}
-              >
-                <Button disabled={undo.busy} onclick={() => undo.run(path, on)}>{t("Undo")}</Button>
+            {#each rules as { path, on, now, why } (path)}
+              {const sub = $derived(all.find((x) => notifyPath(x) === path))}
+              {const kind = $derived(sub ? nameOf(sub) : kindName(path))}
+              {const label = $derived(
+                now
+                  ? "Tell me right away · {kind}"
+                  : on
+                    ? "Always include {kind}"
+                    : "Muted · {kind}",
+              )}
+              <Row title={t(label, { kind })} detail={now && why !== kind ? why : undefined}>
+                <Button
+                  disabled={notify.busy}
+                  onclick={() =>
+                    notify.run(
+                      now ? { target: path, on: true, now: false } : { target: path, on: !on },
+                    )
+                  }
+                >
+                  {now ? t("Turn off") : t("Undo")}
+                </Button>
               </Row>
             {/each}
           {/if}

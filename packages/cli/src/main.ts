@@ -1983,7 +1983,13 @@ async function printAutomatic(client: Client): Promise<void> {
         const lines = items.map((s) => describeSubscription(s, fieldsOf(s)));
         if (isMessage) {
           lines.unshift("On each computer where the Sowuu app runs");
-          lines.push(...rules.map(({ path, on }) => `${on ? "Included" : "Muted"}: ${path}`));
+          lines.push(
+            ...rules.map(({ path, on, now, why }) =>
+              now
+                ? `Tell me right away: ${path}${why ? ` (${why})` : ""}`
+                : `${on ? "Included" : "Muted"}: ${path}`,
+            ),
+          );
         }
         lines.push(...nextSteps(items, isMessage ? known.filter((s) => s.notifies) : null));
         return lines.length > 0 && [title, hint, ...lines].join("\n").replace(/\n/g, "\n  ");
@@ -2237,11 +2243,32 @@ they show, and ask before the test. Only the user can read out the number in it.
       .description(`${on ? "Bring back" : "Stop"} reminders about a type or a single thing`)
       .action(
         withClient(async (client, what: string) => {
+          if (inBackground()) throw new Error("Only the user can change reminders");
           const path = await client.notify({ target: prefixAt(root(), what), on });
           print({ path, on }, () => `${on ? "Unmuted" : "Muted"}: ${path}`);
         }),
       );
   }
+  auto
+    .command("notify <type-or-path>")
+    .description("Tell me right away when something new arrives here")
+    .option("--for <words>", "the person's own words for why this may ring right away")
+    .option("--off", "stop telling me right away (deadlines only)")
+    .action(
+      withClient(
+        async (client, what: string, { for: why, off }: { for?: string; off?: boolean }) => {
+          if (inBackground()) throw new Error("Only the user can turn on “Tell me right away”");
+          const target = prefixAt(root(), what);
+          if (off) {
+            const path = await client.notify({ target, on: true, now: false });
+            return print({ path, now: false }, () => `Turned off: ${path}`);
+          }
+          if (!why?.trim()) throw new Error("Say why in the person’s own words with --for");
+          const path = await client.notify({ target, on: true, now: true, why: why.trim() });
+          print({ path, now: true, why: why.trim() }, () => `Tell me right away: ${path}`);
+        },
+      ),
+    );
 }
 
 // Sync
