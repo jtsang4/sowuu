@@ -219,7 +219,7 @@ try {
   await shot("12-let-know");
   await page.getByRole("dialog").locator("button[type=submit]").click();
   await page
-    .getByText(zh ? "下次会话生效" : "Ready for the next session", { exact: true })
+    .getByText(zh ? "下次对话生效" : "Ready for the next conversation", { exact: true })
     .first()
     .waitFor();
   await shot("12-known");

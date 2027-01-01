@@ -756,7 +756,7 @@ test("lets the agents here know a page, and shows what changes in it until it wa
   expect(known()).toBe("Use tabs.\n");
   await dialog.getByRole("button", { name: "Use this page" }).click();
   await dialog.waitFor({ state: "detached" });
-  await page.getByText("Ready for the next session").waitFor();
+  await page.getByText("Ready for the next conversation").waitFor();
   expect(known()).toMatch(/^Use tabs\.\n[^]*I keep bees\./);
 
   demo.write("MacBook", "personal/note/me/index.md", "# About me\n\nI keep goats.\n");

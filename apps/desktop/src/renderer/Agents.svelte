@@ -61,7 +61,7 @@
   {const { page, everywhere } = $derived(known.data)}
   <Section
     title={t("Your agents")}
-    hint={t("Choose one page about you. Your agents read it at the start of each session.")}
+    hint={t("Choose one page about you. Your agents read it at the start of each conversation.")}
   >
     <Rows>
       {#if page}
@@ -71,12 +71,12 @@
             page.deleted
               ? t("This page is deleted")
               : page.byAgent
-                ? t("Written down by agents · {n} characters, in every session", {
+                ? t("Written down by agents · {n} characters, in every conversation", {
                     n: count(page.characters),
                   })
                 : page.characters === 1
-                  ? t("1 character, in every session")
-                  : t("{n} characters, in every session", { n: count(page.characters) })
+                  ? t("1 character, in every conversation")
+                  : t("{n} characters, in every conversation", { n: count(page.characters) })
           }
           error={
             page.long
@@ -138,7 +138,7 @@
                   <span class="font-mono select-text">{placeOf(agent)}</span>
                 {/snippet}
                 {#if agent.state === "ready"}
-                  <span class="text-muted">{t("Ready for the next session")}</span>
+                  <span class="text-muted">{t("Ready for the next conversation")}</span>
                 {/if}
               </Row>
             {:else}

@@ -48,7 +48,7 @@ export function describeAgents(
   if (change) {
     lines.push(
       "",
-      change.waiting ? "Waiting for your approval:" : "Changes for the next session:",
+      change.waiting ? "Waiting for your approval:" : "Changes for the next conversation:",
       ...change.removed.map((line) => `  - ${line}`),
       ...change.added.map((line) => `  + ${line}`),
     );
@@ -70,7 +70,7 @@ export function describeDevice({ name, id, here, on, state, agents }: KnowingDev
     title,
     ...agents.flatMap((agent) => {
       const says = {
-        ready: state === "older" ? old : "ready for the next session",
+        ready: state === "older" ? old : "ready for the next conversation",
         cut: "file too long to read in full",
         failed: `FAILED: ${agent.message ?? "the file cannot be written"}`,
       }[agent.state];
@@ -94,7 +94,7 @@ export function troublesOf({ page, devices }: KnowingAgents, place: (uri: string
     page &&
       devices.some(({ on }) => on) &&
       page.long &&
-      `The page about you has ${page.characters} characters, and every session reads it. Shorten it: ${place(page.uri)}`,
+      `The page about you has ${page.characters} characters, and every conversation reads it. Shorten it: ${place(page.uri)}`,
     ...(here?.agents ?? [])
       .filter(({ state }) => state !== "ready")
       .map(({ title }) => `${title}: check the instruction file. See \`sowuu agents\``),

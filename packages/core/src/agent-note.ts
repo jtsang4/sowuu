@@ -440,7 +440,7 @@ export class AgentNote {
     }
     const text = this.#textOf(head);
     if (text === undefined) throw new Error("The text of this page is not on this device");
-    if ((text?.length ?? 0) > LONGEST) throw new Error("This page is too long for every session");
+    if ((text?.length ?? 0) > LONGEST) throw new Error("This page is too long for every conversation");
     return { revision: head.id, text };
   }
 

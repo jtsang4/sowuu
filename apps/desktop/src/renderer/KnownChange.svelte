@@ -42,7 +42,7 @@
       hint={
         waiting
           ? t("Your agents will use these changes only after you approve them.")
-          : t("Your agents will read the updated page in their next session.")
+          : t("Your agents will read the updated page in their next conversation.")
       }
     >
       {#snippet action()}

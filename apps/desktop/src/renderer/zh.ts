@@ -614,8 +614,8 @@ export default {
   "Context directory": "上下文目录",
   Show: "打开",
   "Your agents": "你的 Agent",
-  "Choose one page about you. Your agents read it at the start of each session.":
-    "选一页介绍自己。每次会话开始时，Agent 都会读到这一页。",
+  "Choose one page about you. Your agents read it at the start of each conversation.":
+    "选一页介绍自己。每次对话开始时，Agent 都会读到这一页。",
   "To give agents the Sowuu skill, run this once in a terminal.":
     "要让 Agent 使用 Sowuu 技能，在终端运行一次这个命令。",
   "No page selected": "尚未选择页面",
@@ -625,10 +625,10 @@ export default {
   "Choose a page…": "选择页面…",
   "Use this page": "使用这一页",
   "Choose a page for your agents": "为 Agent 选择页面",
-  "1 character, in every session": "1 个字，每次会话都会读",
-  "{n} characters, in every session": "{n} 个字，每次会话都会读",
-  "Written down by agents · {n} characters, in every session":
-    "由 Agent 记下 · {n} 个字，每次会话都会读",
+  "1 character, in every conversation": "1 个字，每次对话都会读",
+  "{n} characters, in every conversation": "{n} 个字，每次对话都会读",
+  "Written down by agents · {n} characters, in every conversation":
+    "由 Agent 记下 · {n} 个字，每次对话都会读",
   "That is a lot for every question. Shorten it, or ask an agent to do it":
     "每次提问都读这么多，太长了。请精简一下，或者让 Agent 来做",
   "This page is deleted": "此页已删除",
@@ -638,7 +638,7 @@ export default {
   "On all my devices": "在我的所有设备上",
   "Also devices that you add later": "以后添加的设备也包括在内",
   "On all my devices, also those that I add later": "在我的所有设备上，包括以后添加的",
-  "Ready for the next session": "下次会话生效",
+  "Ready for the next conversation": "下次对话生效",
   "{file}, a link to {target}": "{file}，链接到 {target}",
   "The file cannot be written": "文件无法写入",
   "The file is so long that the agent stops reading before the end": "文件太长，Agent 读不到结尾",
@@ -668,8 +668,8 @@ export default {
   "“{title}” changed": "“{title}”有改动",
   "Your agents will use these changes only after you approve them.":
     "你确认后，Agent 才会使用这些改动。",
-  "Your agents will read the updated page in their next session.":
-    "下次会话开始时，Agent 会读到更新后的内容。",
+  "Your agents will read the updated page in their next conversation.":
+    "下次对话开始时，Agent 会读到更新后的内容。",
   "Approve changes": "确认改动",
   "Approve…": "查看并确认",
   Approve: "确认",
@@ -681,7 +681,7 @@ export default {
   "There is no such page": "找不到这一页",
   "Choose a page you write yourself": "请选择你自己写的页面",
   "The text of this page is not on this device": "这一页的正文不在本机",
-  "This page is too long for every session": "这一页太长，不适合每次会话都读",
+  "This page is too long for every conversation": "这一页太长，不适合每次对话都读",
   "The page has changed again. Look at it first": "页面又有了改动，请先查看",
   "The marks in this file are damaged or duplicated. Check the file before trying again":
     "文件里的标记已损坏或重复。请检查文件后重试",

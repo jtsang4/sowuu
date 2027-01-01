@@ -86,7 +86,7 @@ test("the extensions that come with Sowuu bring their own", () => {
     const names: string[] = Object.values(KNOWN).map(({ title }) => title);
     if (name === "agent-sessions") {
       expect(sowuu.title).toBe("Conversations");
-      expect(texts).toMatchObject({ Conversations: "Agent 对话" });
+      expect(texts).toMatchObject({ Conversation: "对话", Conversations: "对话" });
       for (const title of names)
         used.add(`Your ${title} conversations, searchable from every device and agent`);
     }
@@ -127,4 +127,13 @@ test("core and sync failure reasons translate into Chinese, including patterned 
     expect(out, sample).not.toBe(sample);
     expect(out, sample).toMatch(/[\u4e00-\u9fff]/);
   }
+});
+
+test("uses one word for conversations in English and Chinese UI text", () => {
+  expect(Object.keys(zh).filter((key) => /\bsessions?\b/i.test(key))).toEqual([]);
+  expect(Object.entries(zh).filter(([, value]) => /会话|Agent 对话/.test(value))).toEqual([]);
+  const texts = JSON.parse(
+    fs.readFileSync(join(import.meta.dirname, "../../../extensions/agent-sessions/zh.json"), "utf8"),
+  ) as Record<string, string>;
+  expect(Object.entries(texts).filter(([, value]) => /会话|Agent 对话/.test(value))).toEqual([]);
 });

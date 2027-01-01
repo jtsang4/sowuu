@@ -68,7 +68,7 @@ afterAll(async () => {
 test("one command lets the agents know a page, and one takes it back", async () => {
   expect(await cli("agents")).toContain("No page selected");
   expect(JSON.parse(await cli("--json", "agents"))).toHaveProperty("page", null);
-  expect(await cli("agents", "add")).toContain("ready for the next session");
+  expect(await cli("agents", "add")).toContain("ready for the next conversation");
   expect(await cli("agents")).toContain("Sowuu instructions only");
   expect(read(".claude/CLAUDE.md")).toContain("# Sowuu context");
   expect(read(".codex/AGENTS.md")).toContain("sowuu agents tools");
@@ -79,8 +79,8 @@ test("one command lets the agents know a page, and one takes it back", async () 
   expect(await cli("agents", "add", "personal/note/me")).toBe(
     [
       "Laptop (this device)",
-      "  Claude Code  ~/.claude/CLAUDE.md  ready for the next session",
-      "  Codex        ~/.codex/AGENTS.md   ready for the next session",
+      "  Claude Code  ~/.claude/CLAUDE.md  ready for the next conversation",
+      "  Codex        ~/.codex/AGENTS.md   ready for the next conversation",
       "Take it back: sowuu agents rm",
     ].join("\n"),
   );
@@ -108,7 +108,7 @@ test("one command lets the agents know a page, and one takes it back", async () 
   write(PAGE, `${TEXT}\nShort answers, please.\n`);
   await eventually(() => expect(read(".codex/AGENTS.md")).toContain("Short answers"));
   expect(await cli("agents")).toMatch(
-    /^".+personal\/note\/me" {2}About me {2}\(\d+ characters, written down by agents\)[^]*Changes for the next session:\n {2}\+ Short answers, please\.\n/,
+    /^".+personal\/note\/me" {2}About me {2}\(\d+ characters, written down by agents\)[^]*Changes for the next conversation:\n {2}\+ Short answers, please\.\n/,
   );
   expect(await cli("status")).not.toContain("page about you");
   write(PAGE, `${TEXT}\n${"I like the sea. ".repeat(300)}\n`);
