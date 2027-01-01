@@ -1,6 +1,7 @@
 <script lang="ts">
   import { INDEX, pathOf, SAID } from "@sowuu/core/names";
   import { foldSearch } from "@sowuu/core/search";
+  import type { FileMatch } from "@sowuu/core/search";
   import type { Snippet } from "svelte";
   import { FileText, Image, Search } from "@lucide/svelte";
   import { Button, count, fileSize, isImage, t } from "@sowuu/ui";
@@ -26,6 +27,7 @@
     snippet?: string;
     conflict?: boolean;
     similar?: boolean;
+    method?: FileMatch["method"];
   }
   const { resource, dir, query = "", addNote }: Props = $props();
   const inside = $derived(dir === undefined ? "" : `${dir}/`);
@@ -74,6 +76,7 @@
         snippet: match.snippet,
         conflict: match.conflict,
         similar: match.similar,
+        method: match.method,
       });
       seen.add(target);
     }
@@ -156,6 +159,14 @@
               {/if}
               {#if item.similar}
                 <span class="mr-1.5 shrink-0 font-sans text-faint">{t("Similar")}</span>
+              {/if}
+              {#if item.method === "ocr"}
+                <span
+                  class="mr-1.5 shrink-0 font-sans font-medium text-warn"
+                  title={t("Recognised from a picture. Check amounts and dates in the original.")}
+                >
+                  {t("OCR")}
+                </span>
               {/if}
               {#if searchWords}
                 <span class="truncate text-faint">

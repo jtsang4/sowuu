@@ -30,6 +30,14 @@
     {#if match.similar}
       <span class="mr-1.5 text-faint">{t("Similar")}</span>
     {/if}
+    {#if match.method === "ocr"}
+      <span
+        class="mr-1.5 font-medium text-warn"
+        title={t("Recognised from a picture. Check amounts and dates in the original.")}
+      >
+        {t("OCR")}
+      </span>
+    {/if}
     {#if !isPage(match.path)}
       <span class="data mr-1.5 inline-block max-w-[60%] truncate align-bottom" title={match.path}>
         <Highlight text={short(match.path)} {words} />
