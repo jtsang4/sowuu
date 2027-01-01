@@ -63,6 +63,49 @@ test("search finds the sender of a mail and what an entry cancels, and shows the
   expect(found("pot ".repeat(2000))).toEqual([["Key", "It is under the pot."]]);
 });
 
+test("field search leaves out bookkeeping, links, keys and parts of dates", () => {
+  const store = openStore(tempDir());
+  const fields = `---
+id: kestrel
+messageId: gull
+type: robin
+uri: raven
+cursor: fox
+revision: wren
+revisions: [hare, deer]
+about: [sowuu://personal/note/otter]
+asked: {by: cat, step: {text: lion}}
+handled: {answers: [mouse]}
+tags: [新上海办公室, {bird: finch}, "0042"]
+due: 2026-11-29T17:10:51Z
+---
+# Delivery
+`;
+  store.put("personal/item/a", { "index.md": fields });
+  const noise =
+    "id kestrel gull robin raven fox wren hare deer personal otter cat lion mouse tags finch 11 51";
+  for (const word of noise.split(" ")) expect(store.search(word), word).toEqual([]);
+  expect(store.search("办公室 0042 2026-11-29")).toMatchObject([
+    { snippet: "tags: 新上海办公室 · tags: 0042 · due: 2026-11-29T17:10:51Z" },
+  ]);
+});
+
+test("the same pages count, including fields, for every way of narrowing a search", () => {
+  const store = openStore(tempDir());
+  const files = { "index.md": "---\ntags: [silver, birch]\n---\n# Park" };
+  store.put("personal/note/a", files);
+  store.put("personal/note/b", files, { kind: "synced", origin: { extension: "feed" } });
+  store.put("personal/system/test/c", files, { kind: "system" });
+  store.put("personal/note/d", files);
+  store.delete("personal/note/d");
+  const query = "birch park silver";
+  expect(store.search(query)).toHaveLength(2);
+  const filter = { authored: true, query, where: { tags: "birch" } };
+  expect(store.search(query, filter)).toMatchObject([{ uri: "sowuu://personal/note/a" }]);
+  expect(store.addresses(filter)).toEqual(["sowuu://personal/note/a"]);
+  expect(store.countOf(filter)).toBe(1);
+});
+
 test("synced content is restored and the edit is kept aside", async () => {
   const store = openStore(tempDir());
   const path = "personal/lark/meeting/m1";

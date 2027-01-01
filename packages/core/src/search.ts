@@ -4,7 +4,7 @@ import { parse } from "./document.ts";
 import { mailText } from "./mail.ts";
 import { chunksOf } from "./model.ts";
 import type { FileEntry } from "./model.ts";
-import { CONFLICTS, fold, INDEX } from "./names.ts";
+import { CONFLICTS, fold, INDEX, URI_PREFIX } from "./names.ts";
 
 export const MAX_INDEXED = 1_000_000;
 
@@ -122,26 +122,29 @@ export interface FileMatch {
   conflict?: boolean;
 }
 
-/** Texts and numbers of a field. A list has several. */
-const valuesIn = (value: unknown): string[] =>
-  typeof value === "string" || typeof value === "number"
-    ? [String(value)]
-    : value && typeof value === "object"
-      ? Object.values(value).flatMap(valuesIn)
-      : [];
+/** IDs, revisions and cursors are also often qualified, as in messageId or next_cursor. */
+const technical =
+  /^(title|type|uri)$|(?:^|[-_])(?:uuids?|ids?|rev(?:ision)?s?|cursors?|hash(?:es)?|tokens?)$/i;
+const day = /^\d{4}-\d\d-\d\d(?:[T ]\d\d:|$)/;
+const latin = /[\p{Script=Latin}\d]/u;
 
-/**
- * Where a field has this word. Identifiers and hashes contain nearly every short word and number somewhere, so
- * in a field it has to begin where a word begins. Not every script separates words, so this is only for a-z and digits.
- */
+/** Only simple values and lists of them. A record inside a field is for programs. */
 export function fieldWith(meta: Values, word: string) {
   const wanted = word.toLowerCase();
-  const isPlain = /^[a-z0-9]/.test(wanted);
+  // A word can start anywhere in scripts such as Chinese that do not use spaces.
+  const needsStart = latin.test(wanted[0]!);
   for (const [name, field] of Object.entries(meta)) {
-    for (const value of valuesIn(field)) {
+    for (const item of Array.isArray(field) ? field : [field]) {
+      if (typeof item !== "string" && typeof item !== "number") continue;
+      const value = String(item);
+      if (value.startsWith(URI_PREFIX)) continue;
       const text = value.toLowerCase();
+      if (!text.includes(wanted) || technical.test(name.replace(/([a-z])([A-Z])/g, "$1_$2")))
+        continue;
+      // Even a single digit would otherwise find thousands of timestamps.
+      if (day.test(value) && (wanted.length < 10 || !text.startsWith(wanted))) continue;
       for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + 1)) {
-        if (!isPlain || at === 0 || !/[a-z0-9]/.test(text[at - 1]!)) return { name, value, at };
+        if (!needsStart || at === 0 || !latin.test(text[at - 1]!)) return { name, value, at };
       }
     }
   }
