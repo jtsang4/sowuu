@@ -159,7 +159,10 @@ async function record(
   // A direct edit may still be waiting for the file watcher.
   await use.scan();
   const { changes: observed, since } = await use.changes(ctx, attempt.before);
-  const changed = observed.filter((c) => !job?.inputs.has(c.revision));
+  // The agent can only edit files here. What came from another device or through a command is the person's.
+  const isDirect = ({ by }: ResourceChange) =>
+    !by.length || by.some(({ actor, device }) => actor === null && device === ctx.device.name);
+  const changed = observed.filter((c) => !job?.inputs.has(c.revision) && isDirect(c));
   for (const row of changed) {
     if (!row.moreFiles && row.files) continue;
     const detail = await use.changes(ctx, since, row.uri);

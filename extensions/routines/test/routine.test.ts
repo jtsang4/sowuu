@@ -27,7 +27,7 @@ function example(dailyLimit = 24) {
   const approved = approval(wish);
   const files = new Map<string, Resource>([[wish.uri, wish]]);
   const log: ResourceChange[] = [];
-  const edit = (path: string, file = "index.md") =>
+  const edit = (path: string, file = "index.md", by: ResourceChange["by"] = []) =>
     log.push({
       uri: `sowuu://personal/${path}`,
       revision: String(log.length + 1),
@@ -35,7 +35,7 @@ function example(dailyLimit = 24) {
       type: path.split("/")[0]!,
       dir: "/context/personal/" + path,
       change: "changed",
-      by: [],
+      by,
       time: Date.now(),
       files: [{ path: file, change: "changed", size: 1 }],
     });
@@ -196,6 +196,28 @@ test("edits made during one routine cannot start a second, even after a restart"
   later(today);
   await restarted.poll();
   expect(work).toHaveBeenCalledTimes(1);
+});
+
+test("what the person writes elsewhere during a run is theirs, and news for the next one", async () => {
+  const { device, edit, work, reports } = example();
+  work.mockImplementationOnce(async () => {
+    edit("card/phone", "index.md", [{ actor: null, device: "Birch" }]);
+    edit("card/app", "index.md", [{ actor: "desktop", device: "Pine" }]);
+    edit("card/agent", "index.md", [{ actor: null, device: "Pine" }]);
+    return { title: "Bring a ladder", body: "On Saturday." };
+  });
+  const a = device()(cards);
+  await a.poll();
+  edit("card/li");
+  later(QUIET);
+  await a.poll();
+  await a.finish();
+  expect(reports()[0]?.body).toContain("card/agent");
+  expect(reports()[0]?.body).not.toMatch(/card\/(phone|app)/);
+  later(QUIET);
+  await a.poll();
+  await a.finish();
+  expect(work.mock.calls[1]![2].map((c) => c.uri)).toContain("sowuu://personal/card/phone");
 });
 
 test("a failure is tried once more in silence. The second one says why and when it goes on", async () => {
