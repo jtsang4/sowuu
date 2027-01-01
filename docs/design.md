@@ -482,7 +482,8 @@ Most differences between devices then need no rules at all:
   a system resource: its name, its short name in addresses, system, version, and what does not work. The others show it. Reports do not
   count as unsent changes, and repeated errors do not create new versions. What nobody has to repair, such as
   a first failure or a paused source, is in a field of its own (`quiet`), because Sowuu 0.9.1 would ask the user to act on it. A device
-  tells of such failures at most once in half an hour, and at once when the source works again.
+  reports the first failure of each subscription and its recovery at once. Another single failure of the same subscription
+  within half an hour waits, and goes unreported if it passes.
 - An action that needs a login runs where someone starts it, or says why it cannot. Passing it on to another device
   would mean to act there without anyone watching.
 - Two devices that each subscribed to their own data before they were connected have two entries. They count as one.

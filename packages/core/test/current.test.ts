@@ -450,4 +450,10 @@ test("a source that fails now and then makes few reports, and its recovery does 
   expect(await after(3000, { subscriptions: failure.quiet })).toBe(4);
   expect(await after(3000, {})).toBe(5);
   expect(await after(31 * 60_000, failure)).toBe(6);
+  expect(await after(3000, {})).toBe(7);
+  // A first failure of another subscription reaches readers at once.
+  const other = { quiet: { two: failure.quiet.one } };
+  expect(await after(3000, other)).toBe(8);
+  expect(await after(3000, {})).toBe(9);
+  expect(await after(3000, other)).toBe(9);
 });

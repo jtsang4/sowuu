@@ -70,9 +70,9 @@ export class DeviceReports {
   /** When the timer fires, on the clock of `performance`. */
   #due = Infinity;
   #isStopped = false;
-  #written = 0;
+  #written = -Infinity;
   /** When it last told of a failure that may pass by itself. */
-  #toldFailure = 0;
+  readonly #toldFailure = new Map<string, number>();
 
   constructor(store: Store, collect: () => DeviceReport, isShared: () => boolean) {
     this.#store = store;
@@ -132,11 +132,21 @@ export class DeviceReports {
     const next = this.#read();
     const last = this.#settings.get(id);
     if (last && canonical(last) === canonical(next)) return;
-    const fails = hasNewFailure(last, next);
-    const wait = (fails ? this.#toldFailure : this.#written) + MINOR_NEWS - Date.now();
-    if (last && isMinor(last, next) && wait > 0) return this.touch(Math.min(wait, MINOR_NEWS));
-    this.#written = Date.now();
-    if (fails) this.#toldFailure = this.#written;
+    const now = performance.now();
+    // Repeated failures of one source must not delay the first failure of another.
+    const failures = Object.keys(next.quiet).filter(
+      (key) => next.quiet[key]?.kind === "error" && !last?.quiet[key],
+    );
+    let previous = this.#written;
+    for (const key of failures)
+      previous = Math.min(previous, this.#toldFailure.get(key) ?? -Infinity);
+    const wait = previous + MINOR_NEWS - now;
+    if (last && isMinor(last, next) && wait > 0) return this.touch(wait);
+    this.#written = now;
+    for (const [key, time] of this.#toldFailure) {
+      if (time + MINOR_NEWS <= now) this.#toldFailure.delete(key);
+    }
+    for (const key of failures) this.#toldFailure.set(key, now);
     this.#settings.set(id, next);
   }
 }
@@ -146,13 +156,6 @@ function isMinor(last: DeviceReport, next: DeviceReport): boolean {
   return (
     canonical(last, false) === canonical(next, false) &&
     Object.keys(last.quiet).every((id) => id in next.quiet)
-  );
-}
-
-/** Whether a source failed once that did not fail before. */
-function hasNewFailure(last: DeviceReport | undefined, next: DeviceReport): boolean {
-  return Object.entries(next.quiet).some(
-    ([id, { kind }]) => kind === "error" && last?.quiet[id] === undefined,
   );
 }
 
