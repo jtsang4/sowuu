@@ -43,4 +43,9 @@ then says why it is not up to date. The person can take such a text with `--acce
 Each device checks the pages that were kept on it. It has one subscription for public pages and one for each
 program, so a login that is missing marks only the pages that need it. Which programs it may run, the rules that agents wrote, and the
 addresses it checks are only in the directory of the extension on that device, so nothing that syncs can start a program.
-Rules for Feishu minutes and chats are missing, because the shape of their answers could not be established.
+
+The built-in rules for Feishu/Lark (`lark-cli`), GitHub (`gh`) and GitLab (`glab`) were written from their public
+documentation and source and have not been run against real accounts. If a program's real answer has another shape,
+Sowuu keeps the last good copy (or saves nothing) and reports why; an agent can check what the program prints and
+override the rule with `rules.ts`. Rules for Feishu minutes and chats are missing, because the shape of their answers
+could not be established.

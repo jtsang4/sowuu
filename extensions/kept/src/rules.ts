@@ -47,10 +47,12 @@ function need(value: unknown, path: string): string {
   return found;
 }
 
-function listAt(value: unknown, path: string): Data[] {
+function listAt(value: unknown, path: string, allowNull = false): Data[] {
   const found = below(value, path);
-  if (!Array.isArray(found)) throw new Error(`The answer has no \`${path}\`.`);
-  return found.filter(isData);
+  if (allowNull && found === null) return [];
+  if (!Array.isArray(found) || !found.every(isData))
+    throw new Error(`The answer has no \`${path}\`.`);
+  return found;
 }
 
 const minute = (iso: unknown): string => str(iso).slice(0, 16).replace("T", " ");
@@ -70,7 +72,35 @@ const issue = (title: string, state: string, who: string, when: unknown, body: s
   `# ${title}\n\n${state}, by ${who} on ${str(when).slice(0, 10)}\n\n${body}`.trim();
 
 const file = (path: string, answer: string): Reading => {
+  if (answer.includes("\0")) throw new Error("The file is not text.");
   const name = decodeURIComponent(path).split("/").at(-1)!;
+  const trimmed = answer.trim();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (
+        !name.toLowerCase().endsWith(".json") &&
+        Array.isArray(parsed) &&
+        parsed.length > 0 &&
+        parsed.every(
+          (item) => isData(item) && typeof item.name === "string" && typeof item.type === "string",
+        )
+      ) {
+        throw new Error("The address leads to a directory, not a file.");
+      }
+      if (
+        isData(parsed) &&
+        ((typeof parsed.message === "string" && typeof parsed.documentation_url === "string") ||
+          (parsed.encoding === "base64" &&
+            typeof parsed.content === "string" &&
+            typeof parsed.sha === "string"))
+      ) {
+        throw new Error("The answer is metadata or an error, not the file text.");
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
   const isText = /\.(?:md|markdown|txt)$/i.test(name);
   return { text: `# ${name}\n\n${isText ? answer : `\`\`\`\`\n${answer.trimEnd()}\n\`\`\`\``}` };
 };
@@ -95,19 +125,26 @@ const gitlab = {
   },
 };
 
-const note = (n: Data): Comment => ({
-  who: str(below(n, "author.username")),
-  when: minute(n.created_at),
-  state: n.resolved === true ? "resolved" : undefined,
-  text: n.system === true ? "" : str(n.body),
-});
+const note = (n: Data): Comment => {
+  const body = need(n, "body");
+  const created = need(n, "created_at");
+  return {
+    who: str(below(n, "author.username")),
+    when: minute(created),
+    state: n.resolved === true ? "resolved" : undefined,
+    text: n.system === true ? "" : body,
+  };
+};
 
 const readGitlab = (answer: string, comments: (data: unknown) => Data[]): Reading => {
   const data: unknown = JSON.parse(answer);
   const who = need(data, "author.username");
-  const body = str(below(data, "description"));
+  const created = need(data, "created_at");
+  const rawBody = below(data, "description");
+  if (rawBody !== null && typeof rawBody !== "string")
+    throw new Error("The answer has no `description`.");
   return {
-    text: issue(need(data, "title"), need(data, "state"), who, below(data, "created_at"), body),
+    text: issue(need(data, "title"), need(data, "state"), who, created, rawBody ?? ""),
     comments: inMarkdown(comments(data).map(note)),
   };
 };
@@ -125,17 +162,25 @@ export const BUILT_IN: readonly Rule[] = [
       if (below(data, "ok") !== true) throw new Error("The answer does not say `ok`.");
       const text = need(data, "data.document.content");
       const given = below(data, "data.document.reference_map.comments");
+      if (given !== undefined && given !== null && !isData(given))
+        throw new Error("The answer has unexpected `comments`.");
       const { tips, ...comments }: Data = isData(given) ? given : {};
       const parts = Object.values(comments).flatMap((c) => {
-        const { children } = parseDocument(need(c, "data"), { xmlMode: true });
-        return children.map((comment) => {
+        const xml = need(c, "data");
+        const elements = parseDocument(xml, { xmlMode: true }).children.filter(
+          (n) => "children" in n,
+        );
+        if (elements.length === 0) throw new Error("The answer has an unexpected comment format.");
+        return elements.map((comment) => {
           const inside = (name: string) =>
-            "children" in comment
-              ? comment.children
-                  .filter((n) => "name" in n && n.name === name)
-                  .map((n) => ("children" in n ? textOf(n.children) : ""))
-              : [];
-          return { quote: inside("quote").join("\n"), text: inside("msg").join("\n\n") };
+            comment.children
+              .filter((n) => "name" in n && n.name === name)
+              .map((n) => ("children" in n ? textOf(n.children) : ""));
+          const msgs = inside("msg");
+          const quotes = inside("quote");
+          if (msgs.length === 0 && quotes.length === 0)
+            throw new Error("The answer has an unexpected comment format.");
+          return { quote: quotes.join("\n"), text: msgs.join("\n\n") };
         });
       });
       return {
@@ -163,12 +208,26 @@ export const BUILT_IN: readonly Rule[] = [
         : ["issue", "view", url, "--json", "title,body,author,createdAt,state,comments"],
     read(answer, { kind }) {
       const data: unknown = JSON.parse(answer);
-      const all = listAt(data, "comments").map((c) => ({ ...c, at: c.createdAt }));
-      if (kind === "pull")
-        all.push(...listAt(data, "reviews").map((r) => ({ ...r, at: r.submittedAt })));
+      const all: (Data & { body: string; at: string; state?: string })[] = listAt(
+        data,
+        "comments",
+      ).map((c) => ({
+        ...c,
+        body: need(c, "body"),
+        at: need(c, "createdAt"),
+      }));
+      if (kind === "pull") {
+        all.push(
+          ...listAt(data, "reviews").map((r) => {
+            if (r.body !== undefined && r.body !== null && typeof r.body !== "string")
+              throw new Error("The answer has an unexpected review `body`.");
+            return { ...r, body: str(r.body), state: need(r, "state"), at: need(r, "submittedAt") };
+          }),
+        );
+      }
       const comments = all
-        .toSorted((a, b) => (str(a.at) < str(b.at) ? -1 : 1))
-        .map((c: Data) => ({
+        .toSorted((a, b) => (a.at < b.at ? -1 : 1))
+        .map((c) => ({
           who: str(below(c, "author.login")),
           when: minute(c.at),
           state: str(c.state).toLowerCase().replace("commented", ""),
@@ -177,7 +236,7 @@ export const BUILT_IN: readonly Rule[] = [
         }));
       const state = need(data, "state").toLowerCase();
       const who = need(data, "author.login");
-      const created = below(data, "createdAt");
+      const created = need(data, "createdAt");
       return {
         text: issue(need(data, "title"), state, who, created, need(data, "body")),
         comments: inMarkdown(comments),
@@ -213,7 +272,7 @@ export const BUILT_IN: readonly Rule[] = [
       "--output",
       "json",
     ],
-    read: (answer) => readGitlab(answer, (data) => listAt(data, "Notes")),
+    read: (answer) => readGitlab(answer, (data) => listAt(data, "Notes", true)),
   },
   {
     ...gitlab,
@@ -232,7 +291,9 @@ export const BUILT_IN: readonly Rule[] = [
       "json",
     ],
     read: (answer) =>
-      readGitlab(answer, (data) => listAt(data, "Discussions").flatMap((d) => listAt(d, "notes"))),
+      readGitlab(answer, (data) =>
+        listAt(data, "Discussions", true).flatMap((d) => listAt(d, "notes", true)),
+      ),
   },
 ];
 
@@ -325,8 +386,9 @@ export function addRule(localDir: string, raw: unknown): Rule {
 export function removeRule(localDir: string, id: string): boolean {
   const all = written(localDir);
   const others = all.filter((r) => r.id !== id);
+  if (others.length === all.length) return false;
   fs.writeFileSync(fileIn(localDir), JSON.stringify(others, null, 2), { mode: 0o600 });
-  return others.length < all.length;
+  return true;
 }
 
 export const writtenRules = (localDir: string): Rule[] => written(localDir).map(compile);

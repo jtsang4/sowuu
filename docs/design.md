@@ -952,7 +952,9 @@ hands in is marked as that.
 
 A public page needs no consent beyond naming it. A program with the login of the person needs a yes for that program on that
 device. Addresses to check, rules and consent do not sync, so nothing from another device starts a program or a request. An
-address with a secret in it is refused, because it would be in files, lists and messages.
+address with a secret in it is refused, because it would be in files, lists and messages. The built-in rules for Feishu/Lark,
+GitHub and GitLab come from their public documentation and were not run against real accounts; an unexpected answer shape
+ends in an error rather than a wrong copy.
 
 ### Routines
 

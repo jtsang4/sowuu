@@ -170,22 +170,29 @@ async function runProgram(
   } catch (error) {
     const {
       code,
+      stdout = "",
       stderr = "",
       message,
-    } = error as { code?: unknown; stderr?: string; message: string };
+    } = error as { code?: unknown; stdout?: string; stderr?: string; message: string };
     if (code === "ENOENT") return trouble("failed", `\`${rule.program}\` is no longer at ${path}.`);
-    if (rule.login?.isMissing(code, stderr)) {
+    const output = [stderr, stdout].filter(Boolean).join("\n");
+    if (rule.login?.isMissing(code, output)) {
       return trouble("login", `\`${rule.program}\` is not logged in.`, {
         login: rule.login.command,
       });
     }
-    const why = (stderr.trim() || message).replace(/\s+/g, " ").slice(0, 200);
+    const why = (stderr.trim() || stdout.trim() || message).replace(/\s+/g, " ").slice(0, 200);
     return trouble("failed", `\`${rule.program}\` failed: ${why.replace(/\?[^\s"']*/g, "")}`);
   }
   let reading: Reading;
   try {
     reading = rule.read(answer, parts);
   } catch (error) {
+    if (rule.login?.isMissing(0, answer)) {
+      return trouble("login", `\`${rule.program}\` is not logged in.`, {
+        login: rule.login.command,
+      });
+    }
     const why = error instanceof SyntaxError ? "It is not JSON." : (error as Error).message;
     return trouble("failed", `\`${rule.program}\` gave an answer that Sowuu does not know. ${why}`);
   }

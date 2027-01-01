@@ -15,8 +15,13 @@ export default defineScript({
     const localDir = await call.localDir();
     const { add, remove } = call.input;
     if (add) {
-      const raw = JSON.parse(fs.readFileSync(add, "utf8")) as { program: string; args: string[] };
-      checkOutside(resolve(dirname(call.skillDir), ".."), [raw.program, ...raw.args]);
+      const raw = JSON.parse(fs.readFileSync(add, "utf8")) as { program?: unknown; args?: unknown };
+      if (typeof raw?.program === "string" && Array.isArray(raw.args)) {
+        checkOutside(resolve(dirname(call.skillDir), ".."), [
+          raw.program,
+          ...raw.args.filter((a): a is string => typeof a === "string"),
+        ]);
+      }
       const rule = addRule(localDir, raw);
       console.log(`Added ${rule.id} on ${call.device.name}. To try it, keep a page with keep.ts.`);
     } else if (remove) {

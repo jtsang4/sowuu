@@ -5,9 +5,9 @@ import { describe, expect, onTestFinished, test } from "vite-plus/test";
 import { addressesIn, clean, keyOf } from "../src/address.ts";
 import { checkedFiles, Copy, handedFile, hashOf } from "../src/copy.ts";
 import { compare, describePassage, diffWords, inWords } from "../src/diff.ts";
-import { doubt } from "../src/fetch.ts";
+import { doubt, read } from "../src/fetch.ts";
 import { isHtml, readPage } from "../src/html.ts";
-import { addRule, BUILT_IN, matchRule } from "../src/rules.ts";
+import { addRule, BUILT_IN, matchRule, removeRule } from "../src/rules.ts";
 import type { Resource } from "@sowuu/sdk";
 import { around, dayOf, mergeChecks, settle, sightings, versionsIn } from "../src/versions.ts";
 
@@ -125,6 +125,16 @@ describe("the answers of programs", () => {
     expect(answerOf(url, cut).partial).toContain("not return everything");
     expect(() => answerOf(url, { ok: false, error: { type: "api" } })).toThrow("ok");
     expect(() => answerOf(url, "# plain")).toThrow();
+    const badComments = structuredClone(answer) as {
+      data: { document: { reference_map: object } };
+    };
+    badComments.data.document.reference_map = { comments: [{ text: "wrong" }] };
+    expect(() => answerOf(url, badComments)).toThrow("comments");
+    const badXml = structuredClone(answer) as { data: { document: { reference_map: object } } };
+    badXml.data.document.reference_map = {
+      comments: { c1: { data: "<comment><reply>x</reply></comment>" } },
+    };
+    expect(() => answerOf(url, badXml)).toThrow("comment format");
   });
 
   // https://raw.githubusercontent.com/larksuite/cli/main/errs/problem.go and internal/output/errors.go
@@ -173,6 +183,21 @@ describe("the answers of programs", () => {
     expect(pull.comments).toMatch(/^### jo · 2027-01-01 08:00 · approved\n\nApproved\n\n### lin/);
     const file = answerOf("https://github.com/acme/shop/blob/main/docs/a%20b.md", "# Guide\n");
     expect(file.args[1]).toBe("repos/acme/shop/contents/docs/a%20b.md?ref=main");
+    expect(() => answerOf(url, { ...issue, createdAt: undefined })).toThrow("createdAt");
+    expect(() => answerOf(url, { ...issue, comments: [{ text: "wrong" }] })).toThrow("body");
+    expect(() => answerOf(url, { ...issue, comments: ["wrong"] })).toThrow("comments");
+    expect(() =>
+      answerOf("https://github.com/acme/shop/blob/main/docs", '[{"name":"a.md","type":"file"}]'),
+    ).toThrow("directory");
+    expect(() =>
+      answerOf(
+        "https://github.com/acme/shop/blob/main/a.md",
+        '{"encoding":"base64","content":"aGk=","sha":"abc"}',
+      ),
+    ).toThrow("metadata");
+    expect(() => answerOf("https://github.com/acme/shop/blob/main/a.png", "PNG\0\x01")).toThrow(
+      "not text",
+    );
   });
 
   // https://gitlab.com/gitlab-org/cli/-/raw/main/internal/commands/issuable/view/issuable_view.go
@@ -213,6 +238,56 @@ describe("the answers of programs", () => {
     expect(merge.comments).toBe(issue.comments);
     // The login of the person goes to that server, so it is asked about by name.
     expect(merge.consent).toBe("glab on git.acme.example");
+    // Empty nil slices in Go JSON marshal as null, while missing or wrong fields must fail.
+    expect(
+      answerOf("https://gitlab.com/acme/web/shop/-/issues/4", {
+        ...base,
+        description: null,
+        Notes: null,
+      }).comments,
+    ).toBe("");
+    expect(() =>
+      answerOf("https://gitlab.com/acme/web/shop/-/issues/4", {
+        title: "Fees",
+        state: "opened",
+        author: by,
+        created_at: "2027-01-01T08:00:00Z",
+        Notes: [],
+      }),
+    ).toThrow("description");
+    expect(() =>
+      answerOf("https://gitlab.com/acme/web/shop/-/issues/4", {
+        ...base,
+        Notes: [{ text: "wrong" }],
+      }),
+    ).toThrow("body");
+  });
+
+  test("recognise a missing login printed to stdout as well as stderr", async () => {
+    const dir = rules();
+    const bin = join(dir, "lark-cli");
+    const auth = JSON.stringify({
+      ok: false,
+      error: { type: "authentication", message: "expired" },
+    });
+    fs.writeFileSync(
+      bin,
+      `#!/usr/bin/env node\nconsole.log(${JSON.stringify(auth)});process.exit(1);\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    const url = "https://acme.feishu.cn/docx/doxcnA1";
+    const match = matchRule(url, dir)!;
+    const ans = await read(url, match, bin, {}, new AbortController().signal);
+    expect(ans).toMatchObject({ trouble: { kind: "login", login: "lark-cli auth login" } });
+    // Also when the program exits 0 with an authentication error payload.
+    fs.writeFileSync(bin, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(auth)});\n`, {
+      mode: 0o755,
+    });
+    const ans0 = await read(url, match, bin, {}, new AbortController().signal);
+    expect(ans0).toMatchObject({ trouble: { kind: "login", login: "lark-cli auth login" } });
+    expect(removeRule(join(dir, "missing"), "none")).toBe(false);
   });
 
   test("of a rule that an agent wrote", () => {
