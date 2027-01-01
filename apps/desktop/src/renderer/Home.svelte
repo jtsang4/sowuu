@@ -119,10 +119,12 @@
   });
   /** It stays for a week, and is the news of one morning. */
   const missed = $derived.by(() => {
-    // Only a mark can distinguish a late arrival from a deadline the person already saw that day.
+    // Only a mark or synced visit can distinguish a late arrival from a deadline the person already saw that day.
     const n =
       recent.length +
-      (news.isLast && news.since.mark && !news.byDay ? (news.answer?.missed ?? 0) : 0);
+      (news.isLast && (news.since.mark || news.since.seq) && !news.byDay
+        ? (news.answer?.missed ?? 0)
+        : 0);
     if (n > 1) return t("{n} deadlines were missed", { n: count(n) });
     return n === 1 ? t("One deadline was missed") : null;
   });

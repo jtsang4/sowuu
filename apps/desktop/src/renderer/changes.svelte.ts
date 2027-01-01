@@ -3,11 +3,14 @@ import { plain } from "@sowuu/core/lines";
 import type { ChangeCounts, ResourceChange } from "@sowuu/sdk";
 import { count, t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
+import { weekAgo } from "./moments.ts";
 
 /** What somebody saw last: the mark of that answer, or only the time. */
 export interface Since {
   mark: string | null;
   time: number;
+  /** The latest server change that another device already showed. */
+  seq?: number;
 }
 
 /** What has changed since then, as live data. */
@@ -18,10 +21,17 @@ export function changesSince(input: () => Since, overview: () => OverviewChanges
   });
   function ask(since: () => string | null) {
     const mark = $derived(since());
+    const seq = $derived(input().seq);
     const request = $derived(
       mark === null || key === null
         ? null
-        : { since: mark, overview: JSON.parse(key) as OverviewChanges },
+        : {
+            since: mark,
+            overview: {
+              ...(JSON.parse(key) as OverviewChanges),
+              ...(seq !== undefined && { lastVisit: true }),
+            },
+          },
     );
     const answer = live("changes", () => request);
     return {
@@ -33,7 +43,10 @@ export function changesSince(input: () => Since, overview: () => OverviewChanges
       },
     };
   }
-  const day = () => new Date(input().time).toLocaleDateString("sv");
+  const day = () =>
+    new Date(
+      input().seq !== undefined && !input().mark ? weekAgo() : Math.min(input().time, Date.now()),
+    ).toLocaleDateString("sv");
   const exact = ask(() => input().mark ?? day());
   const fallback = ask(() => (exact.failed && input().mark ? day() : null));
   return {

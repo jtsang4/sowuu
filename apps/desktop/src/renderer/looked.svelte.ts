@@ -7,6 +7,8 @@ import { weekAgo } from "./moments.ts";
 const KEY = "looked";
 /** Whoever comes back after this long looks anew. Until then, they still see what was new before. */
 const AWAY = 3_600_000;
+/** Do not repeat the same mark on every wheel tick. */
+const MARK_THROTTLE = 2000;
 
 interface Look {
   /** What the person saw when they looked before this time. Null if they never did. */
@@ -14,19 +16,38 @@ interface Look {
   /** When they were here last, and what they saw then. */
   seen: Since | null;
 }
+type RemoteLook = { time: number; seq: number };
 
 /**
- * When the person looked at the Overview last, on this device. Only what they do counts, because a window can be open
- * all night with nobody in front of it.
+ * When the person looked at the Overview last, on this device or another. Only what they do counts,
+ * because a window can be open all night with nobody in front of it.
  */
 class Looked {
   #look = $state.raw<Look>(read());
+  #other = $state.raw<() => RemoteLook | null>(() => null);
+  #sentMark: string | undefined;
+  #sentAt = 0;
 
   /** Titles in view that the core has yet to hear about. */
   readonly #visible = new Set<string>();
 
-  /** Null if this is the first time. */
-  readonly last = $derived(this.#look.since);
+  /** Reads the latest visit reported by another device. */
+  follow(other: () => RemoteLook | null): void {
+    this.#other = other;
+  }
+
+  /** Null if this is the first time on every device. */
+  readonly last = $derived.by<Since | null>(() => {
+    const local = this.#look.since;
+    const remote = this.#other();
+    if (!remote) return local;
+    if (!local) return { mark: null, time: remote.time, seq: remote.seq };
+    return {
+      mark: local.mark,
+      time: remote.seq > (local.seq ?? 0) ? remote.time : local.time,
+      seq: remote.seq,
+    };
+  });
   /** What to compare with. */
   readonly since = $derived<Since>(this.last ?? { mark: null, time: weekAgo() });
 
@@ -49,17 +70,38 @@ class Looked {
   watch(mark?: string) {
     const here = () => {
       if (document.hidden || document.querySelector("dialog[open]")) return;
+      const now = Date.now();
+      let reportMark: string | undefined;
       if (mark) {
         this.rest();
-        this.#save({ ...this.#look, seen: { mark, time: Date.now() } });
+        const prev = this.#look.seen;
+        this.#save({
+          ...this.#look,
+          seen: { mark, time: now, ...(prev?.mark === mark && prev.seq && { seq: prev.seq }) },
+        });
+        if (mark !== this.#sentMark || now - this.#sentAt >= MARK_THROTTLE) {
+          reportMark = mark;
+          this.#sentMark = mark;
+          this.#sentAt = now;
+        }
       }
       const revisions = [...this.#visible];
-      if (revisions.length)
-        void call("seen", { revisions })
-          .then(() => {
+      if (revisions.length || reportMark)
+        void call("seen", { revisions, ...(reportMark && { mark: reportMark }) })
+          .then((result) => {
             for (const revision of revisions) this.#visible.delete(revision);
+            const seq = result?.seq;
+            if (!reportMark || !seq) return;
+            const { since, seen } = this.#look;
+            const nextSeen = seen?.mark === reportMark ? { ...seen, seq } : seen;
+            const nextSince = since?.mark === reportMark ? { ...since, seq } : since;
+            if (nextSeen !== seen || nextSince !== since) {
+              this.#save({ since: nextSince, seen: nextSeen });
+            }
           })
-          .catch(() => {});
+          .catch(() => {
+            if (reportMark && this.#sentMark === reportMark) this.#sentMark = undefined;
+          });
     };
     const events = ["pointerdown", "keydown", "wheel"] as const;
     const off = events.map((event) => on(window, event, here));

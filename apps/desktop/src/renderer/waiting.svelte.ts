@@ -1,4 +1,5 @@
 import { live } from "./core.svelte.ts";
+import { looked } from "./looked.svelte.ts";
 import { troublesOf } from "./troubles.ts";
 
 /** What the person has to see or to do, and whether that is known already. */
@@ -10,6 +11,7 @@ export class Waiting {
   readonly #agents = live("agents");
 
   constructor() {
+    looked.follow(() => this.status?.looked ?? null);
     $effect(() => {
       const next = this.overview?.next;
       if (!next || next - Date.now() > 60_000) return;
