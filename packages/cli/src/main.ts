@@ -2509,6 +2509,14 @@ function addTrialCommands(trial: Trial): void {
     )
     .action(
       withClient(async (client) => {
+        if (!program.opts().json) {
+          const paused = Boolean((await client.status()).automaticPause);
+          console.error(
+            paused
+              ? "Automatic runs are paused, so sources and processors will not run; run `sowuu dev resume` to run them too."
+              : "Running sources and processors for real with your rights; run `sowuu dev pause` first to check types and skill without running them.",
+          );
+        }
         const report = await checkAll(trial, client, id);
         print(report, () => describeReport(report));
         if (report.errors.length > 0) await finish(1);

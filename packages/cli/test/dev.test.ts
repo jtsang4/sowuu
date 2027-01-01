@@ -190,6 +190,7 @@ export default defineCollector((ctx) => {
   expect((await dev(extension, "pause")).code).toBe(0);
   const paused = await dev(extension, "check");
   expect(paused.code).toBe(2);
+  expect(paused.log).toContain("Automatic runs are paused, so sources and processors will not run");
   expect(paused.out).toContain("It compiles and starts");
   expect(paused.out).toContain("The types are correct");
   expect(paused.out).toContain("The skill fits its scripts");
@@ -201,6 +202,8 @@ export default defineCollector((ctx) => {
   expect((await dev(extension, "resume")).code).toBe(0);
   const live = await dev(extension, "check");
   expect(live.code).toBe(0);
+  expect(live.log).toContain("Running sources and processors for real");
+  expect(live.log).toContain("sowuu dev pause");
   expect(fs.existsSync(sourceMark)).toBe(true);
   expect(fs.existsSync(procMark)).toBe(true);
 
