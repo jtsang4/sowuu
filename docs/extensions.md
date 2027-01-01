@@ -363,8 +363,8 @@ never be read, return `null` from `fetch`. Sowuu then skips it until its version
 
 If an agent can help, throw `new SourceError(message, hint)` from `@sowuu/sdk`. The app shows the message.
 The CLI also prints the hint in status, subscription details and when reading old content. Give the command
-to run on the collecting device. Use `~/sowuu` for its context directory. Both strings travel to other devices,
-so use trusted text and keep private inputs and credentials out of them.
+to run on the collecting device. Use `~/sowuu` for its context directory. Other devices show the message
+and point to `sowuu status` there. Use trusted text and keep private inputs and credentials out of both strings.
 
 **Limits.** Each call has five minutes. Sowuu calls `fetch` for up to four items at the same time.
 Pass `signal` to `fetch` and other slow work, so that it stops when the user removes the subscription or pauses

@@ -1460,6 +1460,9 @@ export class Core {
       const stopped = this.#stoppedHere(subscription);
       if (!stopped) continue;
       const isTrouble = this.#troubleOf(subscription) !== null;
+      // A local command can refer to a different file on another device.
+      if (stopped.hint)
+        stopped.hint = "Run `sowuu status` on the collecting device for the repair command.";
       report[isTrouble ? "subscriptions" : "quiet"][subscription.id] = stopped;
     }
     return report;

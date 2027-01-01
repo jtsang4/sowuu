@@ -198,10 +198,10 @@ test("one failure is told to whoever asks, and only the second one needs the use
   expect(core.status()).toMatchObject({ needs: [], retrying: [] });
 });
 
-test("the repair hint travels with the failed check and clears on recovery", async () => {
+test("the repair hint stays on the collecting device and clears on recovery", async () => {
   const dir = tempDir();
   says(dir, "laptop", { a: "41 kg" });
-  const core = await startCore(dir, "laptop");
+  const { laptop: core, server, join: connect } = await twoDevices(dir);
   const collector = COLLECTOR.replace(
     "import { defineCollector",
     "import { SourceError, defineCollector",
@@ -210,6 +210,8 @@ test("the repair hint travels with the failed check and clears on recovery", asy
     'new SourceError("The scale did not answer", "sowuu skills mail")',
   );
   await install(core, publish(dir, { collector }));
+  await connect();
+  await met(core, server);
   const { id } = await core.subscribe(SCALE);
   await core.runSubscription({ id });
   says(dir, "laptop", null);
@@ -219,6 +221,12 @@ test("the repair hint travels with the failed check and clears on recovery", asy
   expect(core.status()).toMatchObject({ needs: [], retrying: [failure] });
   await fails(core, id);
   expect(core.status()).toMatchObject({ needs: [failure] });
+  await eventually(() =>
+    expect(old(server, "a")).toMatchObject([
+      { ...FAILED, hint: expect.stringContaining("sowuu status") },
+    ]),
+  );
+  expect(old(server, "a")[0]?.hint).not.toContain("sowuu skills mail");
   says(dir, "laptop", { a: "42 kg" });
   await core.runSubscription({ id });
   expect(stateOf(core, id).hint).toBeUndefined();
