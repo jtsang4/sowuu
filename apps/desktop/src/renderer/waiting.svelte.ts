@@ -7,6 +7,15 @@ export class Waiting {
   readonly #overview = live("overview", () => ({ complete: true }), 60_000);
   readonly #status = live("status");
 
+  constructor() {
+    $effect(() => {
+      const next = this.overview?.next;
+      if (!next || next - Date.now() > 60_000) return;
+      const timer = setTimeout(() => this.#overview.refresh?.(), next - Date.now() + 1);
+      return () => clearTimeout(timer);
+    });
+  }
+
   readonly overview = $derived(this.#overview.data);
   readonly status = $derived(this.#status.data);
   readonly troubles = $derived(this.status ? troublesOf(this.status) : []);

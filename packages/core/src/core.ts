@@ -167,8 +167,8 @@ interface PossibleSource {
 
 /** A resource that its type puts on the Overview. */
 export interface OverviewItem extends Resource {
-  /** Milliseconds. What the field `until` says, or null if it says nothing. A day lasts until it is over. */
-  until: number | null;
+  /** Local end of day or an exact time, in milliseconds. */
+  date: { time: number; wholeDay: boolean; overdue: boolean } | null;
   /** The instructions for agents that say how to work with it, or null if there are none. */
   skill: string | null;
 }
@@ -219,11 +219,27 @@ function startOf(day: string): Date {
   return date;
 }
 
-/** When a resource ends. A day without a time lasts until midnight, on the clock of this device. */
-function endOf({ until }: Values): number | null {
-  if (typeof until !== "string") return null;
-  const time = Date.parse(/^\d{4}-\d\d-\d\d$/.test(until) ? `${until}T24:00` : until);
-  return Number.isNaN(time) ? null : time;
+/** Only the date declared by this type matters. A day lasts through its last local millisecond. */
+function overviewDate(
+  { date }: TypeInfo & { date?: { field: string; overdue?: TypeInfo["overview"] } },
+  meta: Values,
+  now: number,
+): OverviewItem["date"] {
+  const value = date && meta[date.field];
+  if (!date || typeof value !== "string") return null;
+  const text = value.trim();
+  const day = /^(\d{4}-\d{2}-\d{2})(?:T|$)/.exec(text)?.[1];
+  if (!day || new Date(day).toJSON()?.slice(0, 10) !== day) return null;
+  const wholeDay = text === day;
+  const time = Date.parse(wholeDay ? `${day}T23:59:59.999` : text);
+  if (!Number.isFinite(time)) return null;
+  const overdue =
+    time < now &&
+    date.overdue !== undefined &&
+    Object.entries(date.overdue).every(
+      ([field, values]) => meta[field] === undefined || values.includes(meta[field]),
+    );
+  return { time, wholeDay, overdue };
 }
 
 /** What sources brought in, by prefix or by subscription. */
@@ -688,24 +704,30 @@ export class Core {
   async overview({ limit = 20, complete = false }: { limit?: number; complete?: boolean } = {}) {
     if (complete) await this.extensions.started();
     const now = Date.now();
-    const found = this.actions.onOverview().map((item) => ({ ...item, until: endOf(item.meta) }));
-    const byEnd = ({ until }: { until: number | null }) => until ?? Infinity;
+    const found = this.actions.onOverview().map(({ item, type }) => ({
+      uri: item.uri,
+      updated: item.updated,
+      date: overviewDate(type, item.meta, now),
+    }));
+    const byEnd = ({ date }: Pick<OverviewItem, "date">) => date?.time ?? Infinity;
+    const missed = (item: (typeof found)[number]) => byEnd(item) < now && !item.date?.overdue;
     const open = found
-      .filter((item) => byEnd(item) > now)
-      .sort((a, b) => (byEnd(a) === byEnd(b) ? a.updated - b.updated : byEnd(a) - byEnd(b)));
-    const ended = found.filter((item) => byEnd(item) <= now).sort((a, b) => byEnd(b) - byEnd(a));
+      .filter((item) => !missed(item))
+      .sort((a, b) => byEnd(a) - byEnd(b) || a.updated - b.updated);
+    const ended = found.filter(missed).sort((a, b) => byEnd(b) - byEnd(a));
     const withText = (items: typeof found) => ({
       count: items.length,
-      items: items.slice(0, limit).flatMap(({ uri, until }): OverviewItem[] => {
+      items: items.slice(0, limit).flatMap(({ uri, date }): OverviewItem[] => {
         const resource = this.store.read(uri);
         const skill = this.#skills.for(pathOf(uri));
         const file = skill === undefined ? null : this.store.placeOf(`${SKILLS}/${skill}/SKILL.md`);
-        return resource ? [{ ...resource, until, skill: file }] : [];
+        return resource ? [{ ...resource, date, skill: file }] : [];
       }),
     });
     return {
       open: withText(open),
       ended: withText(ended),
+      next: open.find(({ date }) => date && !date.overdue)?.date?.time ?? null,
       starting: this.extensions.list().some(({ state }) => state === "starting"),
       ...this.store.overview(),
     };

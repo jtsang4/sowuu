@@ -26,10 +26,10 @@ export function writeGuesthouse(dir: string, letters = 0): { source: string; log
     }),
     "types.ts": `import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
-  const when = { stage: ["asked"] };
+  const when = { stage: ["asked", "urgent"] };
   const create = { input: { title: { type: "string", required: true } }, run: ({ input }) => ({ title: input.title, body: "" }) };
   ctx.type({
-    id: "request", title: "Request", plural: "Requests", overview: when, create,
+    id: "request", title: "Request", plural: "Requests", date: { field: "until", overdue: { stage: ["urgent"] } }, overview: when, create,
     actions: {
       yes: { title: "Yes", when, run: () => ({ set: { stage: "yes" }, message: "Yes, they will be told" }) },
       no: { title: "No", when, run: () => ({ set: { stage: "no" }, message: "No, they will be told" }) },

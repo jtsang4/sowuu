@@ -196,8 +196,6 @@ Some frontmatter fields have a meaning to Sowuu:
 
 - `date` is the time when the content happened, in ISO format. Lists sort by it. Without it, they
   sort by the time of the last change.
-- `until` is the time after which a response is of no use any more, as `2027-01-31` for the end of that day, or with a
-  time. It counts for what is on the [Overview](#types-and-actions).
 - Extensions run on the user's device, so `new Date()` has the user's time zone. Use it for "today" and
   "this week". `toISOString()` gives the date in UTC, which can be another day.
 - `status`, `assignee`, and `project` appear in `LIST.md`, the overview that Sowuu writes for each
@@ -657,10 +655,14 @@ the actions that are possible now. One click or one sentence should be enough, s
 - The app sends the revision on screen as `seen`, also for a viewer that calls `host.act` on its resource. Sowuu refuses a newer revision before calling the action. A script has no `seen`.
 - Use it only for what really waits for the person. A list of all open tasks would hide that.
 
-What ends first comes first, as the field `until` says, then the oldest by `date`. After `until`, the app says once that it is too
-late, and does not ask any more. Do not use `until` for a date after which the thing still has to be done. An extension that
-changes the state of its resource takes it off the Overview. `sowuu status` shows the same to agents, and the path of the
-skill that says how to respond.
+The earliest date declared by the type comes first, then the oldest resource. For example, with
+`date: { field: "pickup", overdue: { paid: [true] } }`, a paid order stays on the Overview as overdue after
+its pickup date. An unpaid order with `paid: false` appears as missed. Without an `overdue` condition, all past
+dates are missed. Without a declared date there is no end. A whole day lasts through its end on this device.
+Include a time zone offset for a moment that must be the same everywhere.
+
+Changing the state of a resource can take it off the Overview. `sowuu status` shows the same to agents,
+and the path of the skill that says how to respond.
 
 **Input.** A field has one of the types `string`, `text`, `number`, `boolean`, `enum`, `list`, and `resource`. A `list`
 holds texts. A `resource` is other content, and `of` names its type: `{ type: "resource", of: "project" }`. Its value is
@@ -1493,7 +1495,7 @@ means to start again when the cursor has an old form.
   `device`.
 - `ctx.settings` and `host.settings` do not exist in Sowuu 0.6.0 and earlier. There, an extension that reads them fails
   when it does so.
-- Sowuu 0.6.1 and earlier ignore `overview` and the field `until`. There, what waits is only in the list of its type.
+- Sowuu 0.6.1 and earlier ignore `overview`. There, what waits is only in the list of its type.
 - Sowuu 0.6.1 and earlier ignore `absorbed`, `filters` and `groupBy`, refuse content with `keepsFiles`, and call `fetch` without `stored`. `host.readFile` does not
   exist there.
 - Sowuu is in early development. Until its first release, version 1 can still change.

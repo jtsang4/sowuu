@@ -1,6 +1,6 @@
+import type { OverviewItem } from "@sowuu/core/core";
 import { locale, t } from "@sowuu/ui";
 
-const DAY = 24 * 3_600_000;
 const clock = new Intl.DateTimeFormat(locale, {
   hour: "2-digit",
   minute: "2-digit",
@@ -12,10 +12,13 @@ const long = new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", d
 export const today = (): string => long.format(Date.now());
 
 function dayOf(time: number): string {
-  const name = (ms: number) => new Date(ms).toDateString();
-  if (name(time) === name(Date.now())) return t("today");
-  if (name(time) === name(Date.now() - DAY)) return t("yesterday");
-  if (name(time) === name(Date.now() + DAY)) return t("tomorrow");
+  const day = new Date(time);
+  if (day.toDateString() === new Date().toDateString()) return t("today");
+  const local = day.toLocaleDateString("sv");
+  if (local === dayBefore(1)) return t("yesterday");
+  if (local === dayBefore(-1)) return t("tomorrow");
+  if (day.getFullYear() !== new Date().getFullYear())
+    return day.toLocaleDateString(locale, { dateStyle: "medium" });
   // A weekday alone can be the one before or the one after.
   return date.format(time);
 }
@@ -24,11 +27,9 @@ function dayOf(time: number): string {
 export const moment = (time: number): string =>
   t("{day}, {time}", { day: dayOf(time), time: clock.format(time) });
 
-/** The same for an end. That of a whole day is at midnight, and nobody means the next day by that. */
-export function end(time: number): string {
-  const at = new Date(time);
-  const isDay = at.getHours() === 0 && at.getMinutes() === 0;
-  return isDay ? dayOf(time - 1) : moment(time);
+/** A midnight timestamp belongs to the day it starts. A whole day needs no clock time. */
+export function end({ time, wholeDay }: NonNullable<OverviewItem["date"]>): string {
+  return wholeDay ? dayOf(time) : moment(time);
 }
 
 /** The local date some days ago, as `2027-01-31`. */

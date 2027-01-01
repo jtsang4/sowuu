@@ -44,6 +44,7 @@ class Live<M extends keyof Client> {
   data = $state.raw<Result<M> | undefined>();
   /** The last question had no answer. */
   failed = $state(false);
+  refresh?: () => void;
 
   constructor(method: M, input: () => Input<M> | null, every?: number) {
     $effect(() => {
@@ -78,11 +79,13 @@ class Live<M extends keyof Client> {
         }
       };
       const watcher = { method, refresh: () => void refresh() };
+      this.refresh = watcher.refresh;
       watchers.add(watcher);
       const timer = every ? setInterval(watcher.refresh, every) : undefined;
       void refresh();
       return () => {
         stopped = true;
+        this.refresh = undefined;
         watchers.delete(watcher);
         clearInterval(timer);
       };

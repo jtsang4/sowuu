@@ -1,5 +1,5 @@
 import { Unavailable } from "@sowuu/sdk";
-import type { ActionResult, ResourceContent, ResourceSummary, Values } from "@sowuu/sdk";
+import type { ActionResult, ResourceContent, Values } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
 import { format, update } from "../document.ts";
 import { CANNOT_ACT, ONLY_MIRRORS } from "../messages.ts";
@@ -48,13 +48,14 @@ export class Actions implements Place {
   }
 
   /** The resources that belong on the Overview, as their types say. */
-  onOverview(): ResourceSummary[] {
-    return this.types().flatMap(({ id, overview }) =>
-      overview
+  onOverview() {
+    const types = this.types().sort((a, b) => b.id.length - a.id.length);
+    return types.flatMap((type) =>
+      type.overview
         ? this.#store
-            .list(id, { when: overview })
-            // A type below this one decides for itself.
-            .filter(({ uri }) => this.#typeOf(pathOf(uri))?.id === id)
+            .list(type.id, { when: type.overview })
+            .filter((item) => types.find(({ id }) => isWithin(item.type, id)) === type)
+            .map((item) => ({ item, type }))
         : [],
     );
   }

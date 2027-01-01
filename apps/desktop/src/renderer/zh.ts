@@ -156,6 +156,7 @@ export default {
   "{n} more follow when these are done.": "处理完这些，还有 {n} 件。",
   "Too late now": "已经来不及了",
   "It ended {time}": "{time} 截止",
+  "Overdue since {time}": "已逾期，原定{time}",
   "Until {time}": "{time} 截止",
   "{day}, {time}": "{day} {time}",
   today: "今天",
@@ -163,7 +164,8 @@ export default {
   tomorrow: "明天",
   you: "你",
   Open: "打开",
-  "The latest version is not what you saw. Check it before trying again.": "内容有变动，请看过新版再试。",
+  "The latest version is not what you saw. Check it before trying again.":
+    "内容有变动，请看过新版再试。",
   "Something here cannot be shown, so no button is offered.":
     "这里有一部分内容显示不出来，所以没有按钮。",
   "Show all of it": "显示全文",

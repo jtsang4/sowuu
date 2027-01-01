@@ -102,16 +102,18 @@
   let isBroken = $state(false);
   const ui = $derived(type ? extensionUi.stateOf(type.extension) : "loading");
   const isPartial = $derived(isBroken || ui === "failed");
-  const isSoon = $derived(item.until !== null && item.until - Date.now() < 24 * 3_600_000);
+  const isSoon = $derived(item.date !== null && item.date.time - Date.now() < 24 * 3_600_000);
 </script>
 
 <article class="rounded-xl bg-raised px-5 pt-4 pb-4.5 shadow-raised" aria-labelledby={heading}>
   <div class="flex items-center gap-2 text-small text-muted">
     <Glyph kind={item.type} size={14} />
     <span class="flex-1">{type ? t(type.title) : ""}</span>
-    {#if item.until !== null}
+    {#if item.date}
       <span class={isSoon ? "font-medium text-warn" : undefined}>
-        {t("Until {time}", { time: end(item.until) })}
+        {item.date.overdue
+          ? t("Overdue since {time}", { time: end(item.date) })
+          : t("Until {time}", { time: end(item.date) })}
       </span>
     {/if}
   </div>

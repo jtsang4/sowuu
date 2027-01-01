@@ -54,7 +54,7 @@
   const WEEK = 7 * 24 * 3_600_000;
   const ended = $derived(
     (overview?.ended.items ?? []).filter(
-      ({ until }) => (until ?? 0) > Math.min(looked.since.time, Date.now() - WEEK),
+      ({ date }) => (date?.time ?? 0) > Math.min(looked.since.time, Date.now() - WEEK),
     ),
   );
   const above = $derived(new Set([...open, ...ended].map(({ uri }) => uri)));
@@ -184,10 +184,7 @@
           <Section title={t("Too late now")}>
             <Rows>
               {#each ended as item (item.uri)}
-                <Row
-                  title={item.title}
-                  detail={t("It ended {time}", { time: end(item.until ?? 0) })}
-                >
+                <Row title={item.title} detail={t("It ended {time}", { time: end(item.date!) })}>
                   {#snippet icon()}<Glyph kind={item.type} />{/snippet}
                   <Button onclick={() => navigation.open(item.uri)}>{t("Show")}</Button>
                 </Row>

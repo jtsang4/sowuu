@@ -9,9 +9,10 @@ const TYPES = `
 import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
   ctx.type({
-    id: "firing", title: "Firing", overview: { stage: ["asked", 2], paid: [true] },
+    id: "firing", title: "Firing", date: { field: "pickup", overdue: { keep: [true] } }, overview: { stage: ["asked", 2], paid: [true] },
     actions: { accept: { title: "Accept", when: { stage: ["asked"] }, run: () => ({ set: { stage: "accepted" } }) } },
   });
+  ctx.type({ id: "firing/order", title: "Order", overview: {} });
   ctx.type({ id: "firing/log", title: "Log" });
   ctx.type({ id: "glaze", title: "Glaze" });
 });`;
@@ -55,7 +56,7 @@ test("a type says which of its resources belong on the Overview", async () => {
 
   const { open, ended } = await core.overview();
   expect(ids(open)).toEqual(["bowl", "vase", "byhand"]);
-  expect(open.items[1]).toMatchObject({ type: "firing", until: null, meta: { stage: "asked" } });
+  expect(open.items[1]).toMatchObject({ type: "firing", date: null, meta: { stage: "asked" } });
   expect(open.items[1]!.body).toContain("Two vases");
   expect(ended.count).toBe(0);
   const some = await core.overview({ limit: 1 });
@@ -89,19 +90,19 @@ test("what ends first is first, then the oldest, and what has ended is apart", a
   onTestFinished(() => void vi.useRealTimers());
   put(core, "firing/old", { date: "2026-01-01" });
   put(core, "firing/new", { date: "2026-02-01" });
-  put(core, "firing/vague", { date: "2026-03-01", until: "soon" });
-  put(core, "firing/today", { date: "2027-03-09", until: "2027-03-10" });
-  put(core, "firing/evening", { date: "2027-03-09", until: "2027-03-10T18:00" });
-  put(core, "firing/week", { date: "2025-01-01", until: "2027-03-17" });
-  put(core, "firing/noon", { until: "2027-03-10T11:59" });
-  put(core, "firing/yesterday", { until: "2027-03-09" });
+  put(core, "firing/vague", { date: "2026-03-01", pickup: "soon" });
+  put(core, "firing/today", { date: "2027-03-09", pickup: "2027-03-10" });
+  put(core, "firing/evening", { date: "2027-03-09", keep: "false", pickup: "2027-03-10T18:00" });
+  put(core, "firing/week", { date: "2025-01-01", pickup: "2027-03-17" });
+  put(core, "firing/noon", { keep: "false", pickup: "2027-03-10T11:59" });
+  put(core, "firing/yesterday", { keep: "false", pickup: "2027-03-09" });
 
   const { open, ended } = await core.overview();
   expect(ids(open)).toEqual(["evening", "today", "week", "old", "new", "vague"]);
-  expect(open.items.map(({ until }) => until)).toEqual([
+  expect(open.items.map(({ date }) => date?.time ?? null)).toEqual([
     new Date("2027-03-10T18:00").getTime(),
-    new Date("2027-03-11T00:00").getTime(),
-    new Date("2027-03-18T00:00").getTime(),
+    new Date("2027-03-10T23:59:59.999").getTime(),
+    new Date("2027-03-17T23:59:59.999").getTime(),
     null,
     null,
     null,
@@ -109,6 +110,22 @@ test("what ends first is first, then the oldest, and what has ended is apart", a
   expect(ids(ended)).toEqual(["noon", "yesterday"]);
   vi.setSystemTime(new Date("2027-03-10T18:01"));
   expect(ids((await core.overview()).ended)).toEqual(["evening", "noon", "yesterday"]);
+});
+
+test("only the date of the type counts, and some dates pass without ending the wait", async () => {
+  const core = await pottery();
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T16:00:00Z") });
+  onTestFinished(() => void vi.useRealTimers());
+  put(core, "firing/order/old", { date: "1990-01-01", until: "1991-01-01", pickup: "1992-01-01" });
+  put(core, "firing/wrong", { date: "2026-01-01", pickup: "2027-02-30" });
+  put(core, "firing/soon", { pickup: "2027-03-10T12:01-04:00" });
+  put(core, "firing/over", { pickup: "2027-03-11T00:00+09:00", keep: "true" });
+  put(core, "firing/missed", { pickup: "2027-03-11T00:00+09:00", keep: "false" });
+  const { open, ended, next } = await core.overview();
+  expect(ids(open)).toEqual(["over", "soon", "old", "wrong"]);
+  expect(open.items[0]?.date).toMatchObject({ overdue: true, wholeDay: false });
+  expect(ids(ended)).toEqual(["missed"]);
+  expect(next).toBe(Date.parse("2027-03-10T16:01Z"));
 });
 
 test("an extension that does not start is named, because what it would show is missing", async () => {

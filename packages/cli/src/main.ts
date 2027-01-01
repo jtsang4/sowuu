@@ -476,8 +476,8 @@ program
         if (open.count > open.items.length) {
           lines.push(`Waiting: ${open.count - open.items.length} more`);
         }
-        for (const { dir, title, until } of ended.items.slice(0, 5)) {
-          lines.push(`Ended: ${shown(dir)}  ${title}  (${moment(until!)})`);
+        for (const { dir, title, date } of ended.items.slice(0, 5)) {
+          lines.push(`Ended: ${shown(dir)}  ${title}  (${moment(date!)})`);
         }
         if (ended.count > 5) lines.push(`Ended: ${ended.count - 5} more`);
         for (const need of s.needs) lines.push(describeNeed(need));
@@ -1036,22 +1036,20 @@ function describeSettings(
 const describeElsewhere = (elsewhere: Extensions[number]["elsewhere"]) =>
   elsewhere.map((trouble) => `    on ${trouble.device}: ${describeTrouble(trouble)}`);
 
-/** The end of a day is midnight, and nobody means the next day by that. */
-function moment(time: number): string {
-  const last = new Date(time - 1);
-  const isMidnight = new Date(time).toTimeString().startsWith("00:00");
-  const day = (isMidnight ? last : new Date(time)).toLocaleDateString("sv");
-  return isMidnight ? day : `${day} ${new Date(time).toTimeString().slice(0, 5)}`;
+function moment({ time, wholeDay }: NonNullable<OverviewItem["date"]>): string {
+  const at = new Date(time);
+  const day = at.toLocaleDateString("sv");
+  return wholeDay ? day : `${day} ${at.toTimeString().slice(0, 5)}`;
 }
 
 /** Enough to decide whether to look at it, or even to answer. */
 const LONGEST_TEXT = 400;
-function describeWaiting({ dir, title, body, until, skill }: OverviewItem): string {
+function describeWaiting({ dir, title, body, date, skill }: OverviewItem): string {
   const text = body.replace(/^\s*#[ \t]+.*\n/, "").trim();
   const isLong = text.length > LONGEST_TEXT;
   const part = isLong ? `${text.slice(0, LONGEST_TEXT).trimEnd()} … (see \`sowuu read\`)` : text;
   return [
-    `Waiting: ${shown(dir)}  ${title}${until === null ? "" : `  (until ${moment(until)})`}`,
+    `Waiting: ${shown(dir)}  ${title}${date ? `  (${date.overdue ? "overdue since" : "until"} ${moment(date)})` : ""}`,
     ...part.split("\n").filter((line) => line.trim()),
     ...(skill ? [`How to respond: ${shown(skill)}`] : []),
   ].join("\n    ");

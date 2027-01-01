@@ -211,7 +211,9 @@ test("the card, the viewer and the resource page all send the revision they show
   offer(300);
   await demo.cli("desk", "scan");
   await book.click();
-  await page.getByText("The latest version is not what you saw. Check it before trying again.").waitFor();
+  await page
+    .getByText("The latest version is not what you saw. Check it before trying again.")
+    .waitFor();
   await button("Accept").click();
   await stopPretending(app);
   await page.reload();
@@ -269,7 +271,9 @@ test("never applies an answer to what was not on the screen", async () => {
   await demo.cli("desk", "scan");
   await card("Order the towels?").getByRole("button", { name: "Yes" }).click();
   const alert = card("Order the towels?").getByRole("alert");
-  await alert.getByText("The latest version is not what you saw. Check it before trying again.").waitFor();
+  await alert
+    .getByText("The latest version is not what you saw. Check it before trying again.")
+    .waitFor();
   expect(read("price")).toContain("stage: asked");
   await stopPretending(app);
   await page.reload();
@@ -286,6 +290,22 @@ test("never applies an answer to what was not on the screen", async () => {
   await page.mouse.click(x + width / 2, y + height / 2);
   await eventually(() => expect(read("price")).toContain("stage: no"));
   await card("Close the house in May?").getByRole("button", { name: "No", exact: true }).click();
+  await headline("Nothing is waiting for you").waitFor();
+});
+
+test("the end arrives in the open window, even when nobody writes anything", async () => {
+  ask("late", "Replace the towels?", "", { stage: "urgent", until: at(-24) });
+  await card("Replace the towels?")
+    .getByText(/^Overdue/)
+    .waitFor();
+  ask("tonight", "Reserve the table?", "", { until: new Date(Date.now() + 3000).toISOString() });
+  await card("Reserve the table?").waitFor();
+  await headline("2 things are waiting for you").waitFor();
+  await headline("One thing is waiting for you").waitFor();
+  expect(await card("Reserve the table?").count()).toBe(0);
+  await page.getByText("It ended").waitFor();
+  ask("late", "Replace the towels?", "", { stage: "no" });
+  ask("tonight", "Reserve the table?", "", { stage: "no" });
   await headline("Nothing is waiting for you").waitFor();
 });
 

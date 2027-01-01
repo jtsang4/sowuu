@@ -43,7 +43,7 @@ find out:
   device needs its own, such as a directory. A value for the whole
   extension is in `settings` of the manifest, with `perDevice` if it is a path or something else of one device.
 - **Whether something waits for the user.** If a resource needs an answer, `overview` of its type puts it on the first page of
-  the app and into `sowuu status`, with its text and its actions. `until` in its frontmatter says when an answer is too late.
+  the app and into `sowuu status`, with its text and its actions. The type’s `date` names the field after which an item is too late, or still waiting if it matches `overdue`.
 - **Whether it needs a model.** Do not ask for a key. The built-in extension `agent-providers` gives a task to the agent that the user
   has on the device. Read `sowuu skills agent-providers`.
 - **Whose data it is.** If every device has its own, such as log files, the source needs `perDevice`, and the device in its

@@ -782,11 +782,10 @@ sentence has to be able to rely on it.
   An answer in words stays possible. An action on the card, the resource page or in its viewer carries the version on the screen (`seen`). The core
   refuses it when there is a newer one, for an exclusive action also when only the server has it. For a second after something
   on the page moved, its buttons do nothing, so that a double click does not answer the next one too.
-- **What ends first comes first, then the oldest.** The end is the field `until`, like `date` a field with a meaning for all
-  content, so an agent can write it into a file without an extension. It is the time after which a response is of no
-  use, and not a date by which something has to be done: a task is still there after it.
-- **What has ended is shown as missed**, never as done, and does not count. Sowuu changes nothing in the resource. What
-  it means that nobody answered is for its extension to say. The clock of the device decides only how it is shown.
+- **The earliest date comes first, then the oldest resource.** The type names the field with `date`. Without it,
+  nothing expires. After that date, a resource matching the type's `overdue` condition still waits and is marked
+  overdue. Otherwise it is shown as missed, never as done, and does not count. This also changes while the page is
+  open. The clock of the device decides only how it is shown. Sowuu changes nothing in the resource.
 - **`sowuu status` says the same** to agents and to people without a window.
 
 Below it is what has happened since the person last looked, in groups by kind. What sources brought in is only
