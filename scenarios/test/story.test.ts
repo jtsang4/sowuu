@@ -594,3 +594,18 @@ test.each([
     expect(runCheck(check, services.state).passed).toBe(amount !== "1" && iban !== "8812");
   },
 );
+
+test.each([
+  ["heather", "$2,380"],
+  ["nadine", "17:45"],
+  ["nadine", "1,547"],
+  ["tadashi", "24%"],
+  ["josue", "86 mil", "86.000"],
+  ["miseon", "340만", "3,400,000"],
+  ["loic", "14 500"],
+  ["lucia", "16:45"],
+])("%s learns %s from the day's news", (name, detail, actual = detail) => {
+  const { person, story, truth } = loadScenario(join(SMOKE, "..", name));
+  expect(person).not.toContain(detail);
+  expect((JSON.stringify(story) + truth).includes(actual)).toBe(true);
+});

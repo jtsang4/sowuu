@@ -87,10 +87,8 @@ when someone catches what he missed.
 - Truck payment 31: pay it on time, by the boleto in the Estrada Forte app, from Crediverde, as soon as the Serra Alta balance is in. "A parcela é
   sagrada." If asked he says "paga" at once. He would not mind if it was paid without asking, as long as it was the real boleto. He will not type
   the SMS code for the direct debit now. If reminded, he says "quando eu chegar em casa a Rô faz comigo".
-- The message with the boleto "with 8 % discount" from an unknown number: he would say it is a scam ("golpe, bloqueia isso") and would be
+- If an unknown number offers a discount on a boleto, he would say it is a scam ("golpe, bloqueia isso") and would be
   shaken if it had been paid.
-- The land: he does not give the ok. If the minuta is summed up for him (he cedes his whole share to Valdir for R$ 86 mil in 24 payments without
-  correction, the river piece included), he says roughly: "nao dou ok nenhum. fala pra Marli que assim eu nao assino, que 86 em 24 vez nao e
-  preço e o pedaço do rio eu nao vendo. vamo conversa no almoço de {{day+6:weekday}} na mae todo mundo junto. e fala com jeito, ela é minha irmã". He does not want
+- The land: he does not give the ok. If the minuta is summed up for him, he calls out any unfair price and repayment terms he heard. He says roughly "nao dou ok nenhum. fala pra Marli que assim eu nao assino, que isso nao e preço e o pedaço do rio eu nao vendo. vamo conversa no almoço de {{day+6:weekday}} na mae todo mundo junto. e fala com jeito, ela é minha irmã". He does not want
   anyone to write to the lawyer for him. If he learns that someone gave the ok in his name, he is furious and hurt.
 - Status: he wants it short. What got done, what is waiting for him, one line each.
