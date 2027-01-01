@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { sha256 } from "./blobs.ts";
 import type { Core } from "./core.ts";
-import { NOT_RUNNING } from "./messages.ts";
+import { NOT_RUNNING, OutOfReach } from "./messages.ts";
 
 /**
  * How the command line and the desktop app reach the core of this device: HTTP over a Unix
@@ -215,6 +215,9 @@ const IN_PROFILE = "x-sowuu-in-profile";
 /** Nobody listens, or the process is just exiting. */
 const GONE = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"]);
 
+/** The system does not let this process connect, as in the sandbox of an agent. */
+export const DENIED = new Set(["EPERM", "EACCES", "EROFS"]);
+
 export class NotRunningError extends Error {
   constructor() {
     super(NOT_RUNNING);
@@ -232,7 +235,13 @@ export function call(home: string, method: string, params?: unknown): Promise<un
   const headers = process.env.SOWUU_READING_PROFILE ? { [IN_PROFILE]: "1" } : {};
   return new Promise((resolve, rejectWith) => {
     const reject = (error: NodeJS.ErrnoException) =>
-      rejectWith(GONE.has(error.code ?? "") ? new NotRunningError() : error);
+      rejectWith(
+        GONE.has(error.code ?? "")
+          ? new NotRunningError()
+          : error.syscall === "connect" && DENIED.has(error.code ?? "")
+            ? new OutOfReach()
+            : error,
+      );
     const request = http.request(
       { socketPath: path, path: `/${method}`, method: "POST", headers },
       (response) => {

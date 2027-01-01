@@ -40,8 +40,14 @@ export interface LoadedScript {
   definition: ScriptDefinition;
 }
 
-const versionOf = (bundle: string) =>
-  createHash("sha256").update(fs.readFileSync(bundle)).digest("hex");
+/** A process that only reads gets the code in the address itself. */
+const isFile = (bundle: string) => !bundle.startsWith("data:");
+const versionOf = (bundle: string) => {
+  const code = isFile(bundle)
+    ? fs.readFileSync(bundle)
+    : Buffer.from(bundle.slice(bundle.indexOf(",") + 1), "base64");
+  return createHash("sha256").update(code).digest("hex");
+};
 
 /** Compile without importing the module. Even top-level statements must wait for the caller. */
 export async function scriptVersion(client: Client, file: string): Promise<string> {
@@ -49,7 +55,7 @@ export async function scriptVersion(client: Client, file: string): Promise<strin
   try {
     return versionOf(bundle);
   } finally {
-    fs.rmSync(bundle, { force: true });
+    if (isFile(bundle)) fs.rmSync(bundle, { force: true });
   }
 }
 
@@ -64,7 +70,9 @@ export async function loadScript(
     if (expected !== undefined && expected !== versionOf(bundle)) {
       throw new Error("The script has changed. Nothing was run");
     }
-    const module = (await import(pathToFileURL(bundle).href)) as { default?: unknown };
+    const module = (await import(isFile(bundle) ? pathToFileURL(bundle).href : bundle)) as {
+      default?: unknown;
+    };
     const { error } = definitionSchema.safeParse(module.default ?? {});
     if (error) {
       const [issue] = error.issues;
@@ -75,7 +83,7 @@ export async function loadScript(
     }
     return { id, ...place, definition: module.default as ScriptDefinition };
   } finally {
-    fs.rmSync(bundle, { force: true });
+    if (isFile(bundle)) fs.rmSync(bundle, { force: true });
   }
 }
 

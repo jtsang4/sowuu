@@ -119,12 +119,15 @@ export async function buildPart(
   part: Part | "script",
   entry: string,
   outfile: string,
-) {
-  fs.mkdirSync(dirname(outfile), { recursive: true });
-  await run({
+  /** Without it, the result is not the file but an address with the same code in it. */
+  write = true,
+): Promise<string> {
+  if (write) fs.mkdirSync(dirname(outfile), { recursive: true });
+  const { outputFiles } = await run({
     entryPoints: [join(packageDir, entry)],
     // The source map has relative paths, which a link in between would make wrong.
     outfile: join(fs.realpathSync(dirname(outfile)), basename(outfile)),
+    write,
     target: "node24",
     sourcemap: "inline",
     ...(part === "types"
@@ -134,10 +137,12 @@ export async function buildPart(
           plugins: [sdk],
           // CommonJS dependencies call `require` for Node's own modules.
           banner: {
-            js: 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);',
+            js: 'import { createRequire as __cr } from "node:module"; const require = __cr(process.execPath);',
           },
         }),
   });
+  if (write) return outfile;
+  return `data:text/javascript;base64,${Buffer.from(outputFiles![0]!.contents).toString("base64")}`;
 }
 
 export async function buildUi(packageDir: string, entry: string): Promise<string> {

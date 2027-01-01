@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { delimiter, dirname, join } from "node:path";
-import { call, createClient, NotRunningError } from "@sowuu/core/ipc";
+import { call, createClient, DENIED, NotRunningError } from "@sowuu/core/ipc";
 import type { Client } from "@sowuu/core/ipc";
+import { OutOfReach } from "@sowuu/core/messages";
+import { openReader } from "@sowuu/core/reader";
 import { appImage, NotSetUpError, readConfig } from "@sowuu/core";
 import { setZone } from "@sowuu/core/zone";
 
@@ -104,11 +106,42 @@ export async function stopDaemon(home: string): Promise<boolean> {
   return true;
 }
 
+/** Whether the system refused something, also deeper down. */
+export function isDenied(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code = "" } = error as NodeJS.ErrnoException;
+  return error instanceof OutOfReach || DENIED.has(code) || isDenied(error.cause);
+}
+
+/** Whether this process is kept away from Sowuu, as in the sandbox of an agent. */
+export const isOutOfReach = (home: string): Promise<boolean> =>
+  isRunning(home).then(
+    () => false,
+    (error) => error instanceof OutOfReach,
+  );
+
+/** In a sandbox that keeps it from the background process, the client only reads. */
 export async function connect(home: string): Promise<Client> {
-  let status = await statusOf(home);
-  if (!status) {
-    await startDaemon(home);
+  let status: Status | null;
+  try {
     status = await statusOf(home);
+    if (!status) {
+      await startDaemon(home);
+      status = await statusOf(home);
+    }
+  } catch (error) {
+    if (!isDenied(error)) throw error;
+    const { client, endedAt } = await openReader(home);
+    if (endedAt !== null) {
+      const time = new Date(endedAt).toLocaleString();
+      console.error(
+        `Sowuu is not running. This is what it knew at ${time}, without later edits. ` +
+          "To start it, ask to run `sowuu daemon start` outside the sandbox.",
+      );
+    }
+    const { zone } = await client.status();
+    if (zone) setZone(zone);
+    return client;
   }
   // A command and a script read and write dates like the background process. One from before an update says nothing.
   if (status?.zone) setZone(status.zone);

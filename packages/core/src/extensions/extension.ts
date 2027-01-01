@@ -169,10 +169,9 @@ export class Extension {
    * Compiles a script of the skill for one run. Whoever runs it deletes the result. It is always the
    * present code, because its author sees and starts the file itself.
    */
-  async script(skill: Skill, file: string): Promise<string> {
+  script(skill: Skill, file: string, write: boolean): Promise<string> {
     const outfile = join(this.#options.buildDir, `${this.id}-${randomId(12)}-script.mjs`);
-    await buildPart(skill.dir, "script", file, outfile);
-    return outfile;
+    return buildPart(skill.dir, "script", file, outfile, write);
   }
 
   /**
@@ -268,7 +267,7 @@ export class Extension {
     let bundle = this.#bundles.get(part);
     if (!bundle) {
       const file = join(this.#options.buildDir, `${id}-${this.build}-${part}.mjs`);
-      bundle = buildPart(this.dir, part, entry, file).then(() => file);
+      bundle = buildPart(this.dir, part, entry, file);
       this.#bundles.set(part, bundle);
     }
     return bundle;

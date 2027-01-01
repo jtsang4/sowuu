@@ -19,7 +19,7 @@ import { dateAt, standingOf } from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
-import { NOT_RUNNING, ONLY_MIRRORS, PROBLEMS } from "./messages.ts";
+import { NOT_RUNNING, ONLY_MIRRORS, OutOfReach, PROBLEMS } from "./messages.ts";
 import { byPath, changedFiles, type ChangedFile } from "./history.ts";
 import type { Changes, FileChange, FileVersion, Version } from "./history.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
@@ -322,9 +322,24 @@ export interface CoreOptions {
   userHome?: string;
   /** Where the extensions that come with Sowuu are. */
   builtinDir?: string;
+  /** Another process has the store. This one answers from it, without changing anything. */
+  known?: Known;
   /** Environment for npm and Git, if not that of this process. */
   env?: () => NodeJS.ProcessEnv;
 }
+
+/** What only the background process knows. It stores this for a process that cannot ask it. */
+export interface Known {
+  /** Whole answers of methods. */
+  answers: { [M in "status" | "listExtensions" | "agents"]: unknown };
+  version: string;
+  isShared: boolean;
+  starting: boolean;
+  indexing: boolean;
+  subscriptions: ListedSubscription[];
+  extensions: ReturnType<ExtensionManager["known"]>;
+}
+export const KNOWN = "known";
 
 const READ_ONLY = "This content comes from an extension and is read-only. Write a note instead.";
 /** How many of the files that a version changed `history` names. */
@@ -386,7 +401,9 @@ export class Core {
   readonly #agentNote: AgentNote;
   readonly #notifications: Notifications;
   readonly events = new EventEmitter<CoreEvents>();
-  readonly #lock: DatabaseSync;
+  readonly #lock: DatabaseSync | undefined;
+  readonly #known: Known | undefined;
+  #telling: NodeJS.Timeout | undefined;
   readonly #watcher: Watcher;
   readonly #spaces = new Map<string, SyncRunner>();
   readonly #connecting = new Set<string>();
@@ -409,13 +426,16 @@ export class Core {
     if (!config) throw new NotSetUpError();
     this.home = home;
     this.#config = config;
-    this.#lock = lockHome(home);
+    const { known } = options;
+    this.#known = known;
+    if (!known) this.#lock = lockHome(home);
     this.secrets = new Secrets(home);
     this.store = new Store({
       root: config.root,
       home,
       device: config.device,
       policy: config.policy,
+      readOnly: known !== undefined,
       isReserved: (path) => this.#isReserved(path),
       skillFor: (path) => this.#skills.for(path),
       dateFor: (prefix) => dateAt(this.dates(), prefix),
@@ -427,6 +447,7 @@ export class Core {
       host: (extension) => this.#hostFor(extension),
       onCollect: (running) => this.#agentNote.working(process.pid, running),
       onChange: () => {
+        if (known) return;
         this.#skills.update(this.extensions.skills());
         this.#rememberDates();
         this.subscriptions.reconcile();
@@ -434,6 +455,7 @@ export class Core {
         this.events.emit("status");
       },
       ...options,
+      known: known?.extensions,
     });
     this.subscriptions = new Subscriptions(this.store, this.extensions, () =>
       this.events.emit("status"),
@@ -463,6 +485,11 @@ export class Core {
     );
     this.events.on("status", () => this.#reports.touch());
     this.#watcher = new Watcher(this.store, () => this.#skills.restore());
+    if (known) {
+      void this.extensions.reconcile();
+      return;
+    }
+    for (const event of ["status", "change"] as const) this.events.on(event, () => this.#tell());
     this.store.events.on("change", (paths) => {
       const control = paths.some(isPause);
       if (control && this.#state !== "stopping") {
@@ -547,6 +574,7 @@ export class Core {
   }
 
   async stop(): Promise<void> {
+    if (this.#telling) this.#tellNow();
     this.#state = "stopping";
     await this.#pause.settled();
     const watching = this.#watcher.stop();
@@ -561,7 +589,7 @@ export class Core {
     await watching;
     await Promise.all([...this.#spaces.values()].map((runner) => runner.stop()));
     this.store.close();
-    this.#lock.close();
+    this.#lock?.close();
   }
 
   /** Places that only a source or a processor may fill: no type there can be created by people. */
@@ -581,7 +609,8 @@ export class Core {
       notify: (token) => this.subscriptions.notify(token),
       localDir: () => {
         const dir = join(fs.realpathSync.native(this.home), "extension-data", extension);
-        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        if (!this.#known) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        else if (!fs.existsSync(dir)) throw new OutOfReach();
         const path = fs.realpathSync.native(dir);
         if (
           path !== dir ||
@@ -637,6 +666,37 @@ export class Core {
 
   #runnerFor(path: string): SyncRunner | undefined {
     return [...this.#spaces.values()].find((r) => isWithin(path, r.space.membership.name));
+  }
+
+  /** Not for each event, because it takes longer the more there is. */
+  #tell(): void {
+    if (this.#state === "stopping") return;
+    this.#telling ??= setTimeout(() => this.#tellNow(), 200);
+  }
+
+  #tellNow(): void {
+    clearTimeout(this.#telling);
+    this.#telling = undefined;
+    this.store.nameMove();
+    this.store.db.setKv(KNOWN, {
+      answers: {
+        status: this.status(),
+        listExtensions: this.listExtensions(),
+        agents: this.agents(),
+      },
+      version: VERSION,
+      isShared: this.#spaces.size > 0,
+      subscriptions: this.listSubscriptions(),
+      starting: this.#isStarting(),
+      indexing: this.store.indexing,
+      extensions: this.extensions.known(),
+    } satisfies Known);
+  }
+
+  #isStarting(): boolean {
+    return (
+      this.#state === "starting" || this.extensions.list().some(({ state }) => state === "starting")
+    );
   }
 
   // Overview
@@ -804,9 +864,7 @@ export class Core {
         deadlines: ended.map(({ revision, date }) => ({ revision, end: date!.end })),
       },
       next: open.find(({ date }) => date && !date.isOverdue)?.date?.end ?? null,
-      starting:
-        this.#state === "starting" ||
-        this.extensions.list().some(({ state }) => state === "starting"),
+      starting: this.#known?.starting ?? this.#isStarting(),
     };
   }
 
@@ -986,7 +1044,7 @@ export class Core {
     return {
       files: this.store.unsearched(filter, limit),
       ...this.store.countUnsearched(filter),
-      indexing: this.store.indexing,
+      indexing: this.#known?.indexing ?? this.store.indexing,
     };
   }
 
@@ -1399,7 +1457,12 @@ export class Core {
   /** Whoever has just written the file asks before the watcher has seen it. */
   #lookFor(path: string): void {
     const isKnown = this.store.row(path)?.deleted === 0;
-    if (!isKnown && isResourcePath(path) && !isSystemPath(path)) this.store.refresh(path);
+    if (isKnown || !isResourcePath(path) || isSystemPath(path)) return;
+    if (!this.#known) this.store.refresh(path);
+    else if (fs.existsSync(join(this.store.dirOf(path), INDEX))) {
+      const place = this.store.placeOf(path);
+      throw new Error(`Sowuu has not taken in ${place} yet. Read its files directly`);
+    }
   }
 
   /** Text of one file in one revision. */
@@ -1805,7 +1868,7 @@ export class Core {
         throw new Error(`${path ?? file} is not a part of the skill of "${id}"`);
       }
       if (inCopy) this.#checkCopy(id, skill);
-      const bundle = await extension.script(skill, path);
+      const bundle = await extension.script(skill, path, !this.#known);
       return { id, bundle, device: extension.device, skillDir: inCopy ? copy : skill.dir };
     }
     throw new Error(
@@ -1815,6 +1878,7 @@ export class Core {
 
   /** What somebody reads in the copy and what runs must be the same. */
   #checkCopy(id: string, skill: Skill): void {
+    if (this.#known) return this.#skills.assertOriginal(id, skill);
     const { edited, old } = this.#skills.write(id, skill);
     const again = "Nothing was run. Read the skill again before you run it";
     const dir = this.#skills.dirOf(id);
@@ -1908,6 +1972,7 @@ export class Core {
     return this.subscriptions.sources();
   }
   listSubscriptions(): ListedSubscription[] {
+    if (this.#known) return this.#known.subscriptions;
     return this.subscriptions.list().map((s) => this.#listed(s));
   }
 
@@ -1987,7 +2052,7 @@ export class Core {
 
   /** What the other devices said last. Without a connection it would only get older. */
   #others(): Map<string, DeviceReport> {
-    return this.#spaces.size > 0 ? this.#reports.others() : new Map();
+    return (this.#known?.isShared ?? this.#spaces.size > 0) ? this.#reports.others() : new Map();
   }
 
   #zones() {

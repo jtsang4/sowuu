@@ -1,4 +1,7 @@
+import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
+import { OutOfReach } from "./messages.ts";
 
 const SCHEMA = `
 CREATE TABLE revisions (
@@ -127,19 +130,20 @@ WHERE deleted = 1 AND head IN (SELECT id FROM revisions WHERE json_extract(data,
 
 export class Db {
   readonly sql: DatabaseSync;
+  readonly readOnly: boolean;
   readonly #prepared = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
   #depth = 0;
 
-  constructor(file: string) {
+  constructor(file: string, readOnly = false) {
+    this.readOnly = readOnly;
+    if (readOnly) {
+      this.sql = openToRead(file);
+      this.#checkVersion();
+      return;
+    }
     this.sql = new DatabaseSync(file, { timeout: 5000 });
     this.sql.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
-    const { user_version } = this.get<{ user_version: number }>("PRAGMA user_version")!;
-    if (user_version === 0) this.sql.exec(SCHEMA);
-    else if (user_version > 1) {
-      throw new Error(
-        "This data was created by a newer version of Sowuu. Update Sowuu to open it.",
-      );
-    }
+    if (this.#checkVersion() === 0) this.sql.exec(SCHEMA);
     this.sql.exec(ADDITIONS);
     const columns = this.all<{ name: string }>("PRAGMA table_info(resources)");
     for (const [column, change] of [
@@ -152,6 +156,12 @@ export class Db {
     }
   }
 
+  #checkVersion(): number {
+    const { user_version } = this.get<{ user_version: number }>("PRAGMA user_version")!;
+    if (user_version <= 1) return user_version;
+    throw new Error("This data was created by a newer version of Sowuu. Update Sowuu to open it.");
+  }
+
   #statement(sql: string) {
     let statement = this.#prepared.get(sql);
     if (!statement) this.#prepared.set(sql, (statement = this.sql.prepare(sql)));
@@ -159,6 +169,7 @@ export class Db {
   }
 
   run(sql: string, ...params: (string | number | null)[]): number {
+    if (this.readOnly) throw new OutOfReach();
     return Number(this.#statement(sql).run(...params).changes);
   }
 
@@ -173,6 +184,7 @@ export class Db {
   /** Nested calls join the outer transaction. The callback must be synchronous. */
   transaction<T>(body: () => T): T {
     if (this.#depth > 0) return body();
+    if (this.readOnly) throw new OutOfReach();
     this.sql.exec("BEGIN IMMEDIATE");
     this.#depth++;
     try {
@@ -210,4 +222,12 @@ export class Db {
   close(): void {
     this.sql.close();
   }
+}
+
+/** For a process that may not write next to the file, also while another one has it open. */
+function openToRead(file: string): DatabaseSync {
+  // SQLite would have to create the log that the last process removed when it ended. Nobody writes then.
+  const url = pathToFileURL(file);
+  if (!existsSync(`${file}-wal`)) url.searchParams.set("immutable", "1");
+  return new DatabaseSync(url, { readOnly: true, timeout: 5000 });
 }

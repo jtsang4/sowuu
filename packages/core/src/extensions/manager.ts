@@ -140,7 +140,16 @@ const RANK = ["builtin", "local", "installed"];
 
 export type NotReady = "starting" | "off" | "failed" | "missing";
 
+/** What an extension is without running it, for a process that only reads. */
+export interface KnownExtension {
+  key: string;
+  dir?: string;
+  error?: string;
+  offers?: Contributions;
+}
+
 export interface ManagerOptions {
+  known?: Record<string, KnownExtension>;
   store: Store;
   dir: string;
   /** Settings come from the manager itself. */
@@ -189,7 +198,7 @@ export class ExtensionManager {
     this.#settings = new Settings(options.store, "extension", rowSchema);
     this.#choices = new Choices(options.store);
     // Left behind by a crash.
-    fs.rmSync(this.#buildDir, { recursive: true, force: true });
+    if (!options.known) fs.rmSync(this.#buildDir, { recursive: true, force: true });
   }
 
   // State
@@ -221,6 +230,13 @@ export class ExtensionManager {
         build: extension?.build ?? "",
       };
     });
+  }
+
+  known(): Record<string, KnownExtension> {
+    const all = [...this.#entries].map(([id, { wanted, dir, error, extension }]) => {
+      return [id, { key: wanted.key, dir, error, offers: extension?.contributions }] as const;
+    });
+    return Object.fromEntries(all);
   }
 
   /** All that can be used on this device. */
@@ -620,8 +636,11 @@ export class ExtensionManager {
     const { id, origin, enabled, offers } = wanted;
     const entry: Entry = { wanted };
     this.#entries.set(id, entry);
+    const { known } = this.#options;
+    if (known) return this.#recall(entry, known[id]);
     try {
       const dir = await wanted.locate();
+      entry.dir = dir;
       entry.package = readPackage(dir);
       entry.translations = readTranslations(dir, entry.package.manifest);
       if (!enabled) return;
@@ -641,6 +660,17 @@ export class ExtensionManager {
     } catch (error) {
       entry.error = (error as Error).message;
     }
+  }
+
+  /** What was not ready in the other process counts as starting here. */
+  #recall(entry: Entry, known?: KnownExtension): void {
+    if (known?.key !== entry.wanted.key) return;
+    entry.error = known.error;
+    if (!known.dir) return;
+    entry.package = readPackage(known.dir);
+    if (!known.offers) return;
+    entry.extension = this.#extension(entry.package, known.dir);
+    entry.extension.contributions = known.offers;
   }
 
   get #buildDir(): string {

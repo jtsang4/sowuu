@@ -81,6 +81,10 @@ export function shown(path: string): string {
   return /^[\w@%+=:,./~-]+$/.test(plain) ? plain : `"${plain}"`;
 }
 
+/** An argument as a shell has to get it. */
+export const quoted = (arg: string): string =>
+  /^[\w@%+=:,./~-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`;
+
 /** The directory of the content with an address, as it is printed. */
 export const placeOf = (root: string, uri: string): string => shown(join(root, pathOf(uri)));
 

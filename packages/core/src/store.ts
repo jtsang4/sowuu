@@ -66,6 +66,8 @@ export interface DiskPolicy {
 }
 
 export interface StoreOptions {
+  /** Another process may be changing it at the same time. */
+  readOnly?: boolean;
   /** The directory agents and people work in. */
   root: string;
   /** Sowuu's own data: history, database, settings. */
@@ -265,6 +267,11 @@ export class Store {
     this.#isReserved = options.isReserved ?? (() => false);
     this.#skillFor = options.skillFor ?? (() => undefined);
     this.#dateFor = options.dateFor ?? (() => undefined);
+    if (options.readOnly) {
+      this.db = new Db(join(this.home, "state.db"), true);
+      this.blobs = new Blobs(join(this.home, "blobs"));
+      return;
+    }
     fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
     this.db = new Db(join(this.home, "state.db"));
     this.versions = new History(this.db);
@@ -284,6 +291,7 @@ export class Store {
     this.#indexOthers();
     if (!this.db.kv("recordsShown")) this.#recordShown();
     if (!this.db.kv(NOTED)) this.#noteMoves();
+    this.nameMove();
   }
 
   /**
@@ -334,9 +342,10 @@ export class Store {
     });
   }
 
-  /** The position of the latest change here. */
+  /** The position of the latest change here. Whoever cannot name one takes the latest that has a name. */
   lastMove(): number {
-    return this.db.get<{ last: number }>("SELECT ifnull(max(position), 0) AS last FROM moves")!
+    const table = this.db.readOnly ? "marks" : "moves";
+    return this.db.get<{ last: number }>(`SELECT ifnull(max(position), 0) AS last FROM ${table}`)!
       .last;
   }
 
@@ -346,10 +355,17 @@ export class Store {
       "SELECT name, base FROM marks WHERE position = ?",
       position,
     );
-    if (base === undefined || (known && known.base <= base)) return known?.name;
+    const isEnough = base === undefined || this.db.readOnly;
+    if (isEnough || (known && known.base <= base)) return known?.name;
     const name = known?.name ?? randomId(12);
     this.db.run("INSERT OR REPLACE INTO marks VALUES (?, ?, ?)", position, name, base);
     return name;
+  }
+
+  /** So that an answer from a process that only reads can have a mark, too. */
+  nameMove(): void {
+    const last = this.lastMove();
+    this.historyAt(last, last);
   }
 
   /** From when on it is known when changes arrived, if that was not so up to this position. */

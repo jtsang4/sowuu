@@ -15,12 +15,13 @@ export function sha256(data: Uint8Array | string): string {
 /** Local content store. A piece is addressed by the hash of its content and verified on every read. */
 export class Blobs {
   readonly #dir: string;
-  readonly #beforePut: (hash: string) => void;
+  readonly #beforePut: ((hash: string) => void) | undefined;
 
-  constructor(dir: string, beforePut: (hash: string) => void = () => {}) {
+  /** Without `beforePut`, this only reads. */
+  constructor(dir: string, beforePut?: (hash: string) => void) {
     this.#dir = dir;
     this.#beforePut = beforePut;
-    fs.mkdirSync(dir, { recursive: true });
+    if (beforePut) fs.mkdirSync(dir, { recursive: true });
   }
 
   #path(hash: string): string {
@@ -41,7 +42,7 @@ export class Blobs {
     if (fs.existsSync(target) && fs.statSync(target).size === content.length) return hash;
     fs.mkdirSync(join(this.#dir, hash.slice(0, 2)), { recursive: true });
     const temp = `${target}.${randomId(6)}`;
-    this.#beforePut(hash);
+    this.#beforePut?.(hash);
     fs.writeFileSync(temp, content);
     fs.renameSync(temp, target);
     return hash;
@@ -80,7 +81,7 @@ export class Blobs {
       throw error;
     }
     if (sha256(content) === hash) return content;
-    fs.rmSync(this.#path(hash));
+    if (this.#beforePut) fs.rmSync(this.#path(hash));
     return null;
   }
 

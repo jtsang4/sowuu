@@ -80,6 +80,17 @@ export class SkillFiles {
     )?.[0];
   }
 
+  /** The same check as in `write`, for a process that only reads. */
+  assertOriginal(id: string, { dir }: Skill): void {
+    const textOf = (path: string) => fs.existsSync(path) && fs.readFileSync(path, "utf8");
+    const copy = (file: string) => join(this.dirOf(id), file);
+    const other = filesOfSkill(dir).find((file) => textOf(copy(file)) !== textOf(join(dir, file)));
+    if (other === undefined) return;
+    throw new Error(
+      `${copy(other)} is not the original, so nothing was run. Sowuu puts it back soon`,
+    );
+  }
+
   /** Makes the copies match the extensions. */
   update(wanted: Map<string, Skill | null>): void {
     this.#wanted = wanted;

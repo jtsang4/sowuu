@@ -1,5 +1,15 @@
 import type { SyncStatus } from "./sync/space.ts";
 
+/** Only the background process can do this, and this process cannot reach it, as in the sandbox of an agent. */
+export class OutOfReach extends Error {
+  isRunning = false;
+  constructor(
+    message = "Only Sowuu's background process can do this, and it cannot be reached from here",
+  ) {
+    super(message);
+  }
+}
+
 /**
  * What Sowuu tells the user about their content. The app translates these texts as a whole, so they
  * contain no names or numbers. The path that comes with each one says what it is about.

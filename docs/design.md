@@ -850,8 +850,8 @@ should not have to follow the versions of either.
 - **Background work has limited rights by default.** The agent can change the user's content, and nothing else. It is asked
   to say what it could not do, and to ask in its answer before contacting others, spending money or doing anything
   irreversible. Claude Code gets file tools for the working directory. Codex can also read all files of the user, search the
-  web and run commands without network access. The sandbox also blocks the socket of Sowuu, so the agent searches the
-  files directly. Antigravity and Pi offer no such limits, so they refuse limited work.
+  web and run commands without network access. Commands of `sowuu` that only read work there too, see
+  [below](#in-the-sandbox-of-an-agent). Claude Code has no shell and searches the files directly. Antigravity and Pi offer no such limits, so they refuse limited work.
 - **A limited agent leaves nothing behind that acts with more rights.** A hook in `.claude`, an MCP server in `.mcp.json`, or
   a line in `AGENTS.md` would work for whoever starts an agent there next, and each agent protects only its own files.
   So only content is writable: no hidden files, no instructions for agents, nothing in the root or in `skills`. The sandbox of
@@ -1076,6 +1076,28 @@ hands over unfinished work. Examples have weight: when those for handing over we
 people who have none. So tasks are named only for users who keep them.
 
 **Limit.** An agent without a shell or files, such as a chat in a browser, cannot use Sowuu.
+
+### In the sandbox of an agent
+
+Codex and Claude Code can run their commands in a sandbox that lets them read the files of the user but neither connect
+to the background process nor write outside the project. Reading commands give the same answer there as outside.
+
+- **The command reads the store itself**, with the code that the background process uses, when the system refuses the
+  connection. It opens the database without the right to write, and never opens the file with the keys.
+- **Nobody is told to allow the socket.** Whoever can connect to the background process can install an extension, which
+  runs without any sandbox. So the permission for the socket would be the permission for everything.
+- **One list names what works without the background process** (`READING` in `reader.ts`). Everything else is refused,
+  also a method that somebody adds and forgets there. A test takes all commands from the program, runs each one that
+  reads inside and outside a sandbox, and compares the output.
+- **What only the background process knows is in the store**: whether the sync works, which extensions run, what the
+  sources last did. It writes this down after something has happened, at most five times a second, because that
+  takes longer the more content there is. It also names the mark that `sowuu changes` prints.
+- **A refusal is one sentence and one command.** It says that the sandbox is in the way, and which command to ask
+  permission for. An agent that cannot ask tells the user.
+- **If the background process does not run**, the answer comes with the time of its last change, because nobody has taken
+  in later edits. After an update of Sowuu, its background process has to start once before this works.
+- **What the sandbox hides stays hidden.** If it does not show Sowuu's own directory, every command says which
+  permission it needs.
 
 ### Skills of extensions
 

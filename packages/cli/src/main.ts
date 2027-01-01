@@ -18,7 +18,14 @@ import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
 import { isWithin, pathOf, URI_PREFIX } from "@sowuu/core/names";
-import { GONE, inactive, PROBLEMS, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
+import {
+  GONE,
+  inactive,
+  OutOfReach,
+  PROBLEMS,
+  refusalsByReason,
+  TROUBLES,
+} from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import type { Fields, Json } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
@@ -40,8 +47,16 @@ import {
 } from "./dev.ts";
 import type { Trial } from "./dev.ts";
 import { describeAgents, describeDevice, movedAgents, NO_PAGE, troublesOf } from "./agents.ts";
-import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
-import { pathAt, pathIn, placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "./places.ts";
+import {
+  connect,
+  isDenied,
+  isOutOfReach,
+  isRunning,
+  logFile,
+  startDaemon,
+  stopDaemon,
+} from "./launch.ts";
+import { pathAt, pathIn, placeOf, prefixAt, quoted, shown, uriAt, urisIn, valueAt } from "./places.ts";
 import {
   addressFor,
   describeOutcome,
@@ -1201,7 +1216,11 @@ program
           print({ file }, () => `Created ${shown(file)}`);
         } else {
           if (flags.text !== undefined) throw new Error("--text needs --create-index");
-          await client.scan(flags);
+          await client.scan(flags).catch((error: unknown) => {
+            const isSeen = error instanceof OutOfReach && error.isRunning;
+            if (!isSeen || flags.confirmDeletions) throw error;
+            console.error("Not needed: Sowuu notices changed files by itself within seconds.");
+          });
         }
       },
     ),
@@ -1746,6 +1765,7 @@ sub
             const { stored } = await client.runSubscription({ id });
             return { id, new: stored - (before?.stored ?? 0), since, error: null };
           } catch (error) {
+            if (error instanceof OutOfReach) throw error;
             return { id, new: null, since, error: (error as Error).message };
           }
         }),
@@ -2040,7 +2060,10 @@ program
     const own = topic && topics.find((t) => t.name === topic);
     if (own) return show(own);
     // Instructions for the setup have to work without one.
-    const client = readConfig(home) ? await connect(home).catch(() => null) : null;
+    let missing: unknown;
+    const client = readConfig(home)
+      ? await connect(home).catch((error: unknown) => void (missing = error))
+      : null;
     const skills = ((await client?.skills()) ?? []).map(topicOf).map((skill) => {
       const isTaken = topics.some((t) => t.name === skill.name);
       return isTaken ? { ...skill, name: `${skill.name}-extension` } : skill;
@@ -2053,6 +2076,7 @@ program
       );
     }
     const skill = all.find((s) => s.name === topic);
+    if (!skill && missing) throw missing;
     if (!skill) throw new Error(`No topic "${topic}". See \`sowuu skills\`.`);
     show(skill);
   });
@@ -2235,8 +2259,17 @@ program.hook("postAction", async (_, command) => {
   await finish(0);
 });
 
+/** An agent can ask for a command that its sandbox does not allow, and needs to know which one. */
+async function explain(error: unknown): Promise<string> {
+  const { message } = error as Error;
+  if (!isDenied(error) || !(await isOutOfReach(home))) return message;
+  const why = error instanceof OutOfReach ? error.message : new OutOfReach().message;
+  const command = ["sowuu", ...process.argv.slice(2)].map(quoted).join(" ");
+  return `${why}. The sandbox of your agent is in the way. Ask to run only this outside the sandbox: ${command}\nIf you cannot ask, tell the user.`;
+}
+
 // Explicit, because inside the desktop app the runtime is Electron and the library would guess wrong.
 program.parseAsync(args, { from: "user" }).catch(async (error: unknown) => {
-  console.error((error as Error).message);
+  console.error(await explain(error));
   await finish(1);
 });
