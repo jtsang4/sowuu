@@ -19,21 +19,46 @@
 
   /** Times without a zone are read where the person is, also by devices that are somewhere else. */
   let reported: string | undefined;
-  function here() {
-    if (app.state.phase !== "ready" || !document.hasFocus()) return;
+  let wanted: string | undefined;
+  let reporting = false;
+  let generation = 0;
+  function here(interactive = false) {
+    if (app.state.phase !== "ready" || (!interactive && !document.hasFocus())) return;
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-    if (reported === timeZone) return;
-    reported = timeZone;
-    // A background process from before an update does not know it.
-    window.sowuu
-      .call("here", { zone: timeZone, language: locale })
-      .catch(() => (reported = undefined));
+    if (!reporting && reported === timeZone) return;
+    wanted = timeZone;
+    if (!reporting) void flushHere();
+  }
+  /** Sends one report at a time so an earlier slow call cannot overwrite a later zone. */
+  async function flushHere() {
+    reporting = true;
+    try {
+      while (wanted !== undefined && app.state.phase === "ready") {
+        const zone = wanted;
+        wanted = undefined;
+        const turn = ++generation;
+        try {
+          // A background process from before an update does not know it.
+          await window.sowuu.call("here", { zone, language: locale });
+          if (generation === turn) reported = zone;
+        } catch {
+          reported = undefined;
+          break;
+        }
+      }
+    } finally {
+      reporting = false;
+    }
   }
   $effect(() => {
+    generation++;
     reported = undefined;
     here();
     // A report from another device can arrive while this window still has focus.
-    return onResourceChange(() => (reported = undefined));
+    return onResourceChange(() => {
+      generation++;
+      reported = undefined;
+    });
   });
 
   /** Links work the same wherever they are: in texts, in extension pages and in the app itself. */
@@ -47,7 +72,11 @@
   }
 </script>
 
-<svelte:window onfocus={here} onpointerdown={here} onkeydown={here} />
+<svelte:window
+  onfocus={() => here(true)}
+  onpointerdown={() => here(true)}
+  onkeydown={() => here(true)}
+/>
 <svelte:document onclick={followLink} />
 
 {#if app.state.phase === "ready"}

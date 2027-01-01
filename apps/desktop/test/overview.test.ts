@@ -161,6 +161,20 @@ test("a journey moves a local deadline but keeps a fixed appointment at its inst
       .getByText(/^Until /)
       .innerText();
   try {
+    // A slow earlier zone report must not overtake a later one on a busy machine.
+    await app.evaluate(({ ipcMain }) => {
+      type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
+      const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })
+        ._invokeHandlers;
+      const call = real.get("call")!;
+      (globalThis as { realCall?: Handler }).realCall ??= call;
+      real.set("call", async (event, name, ...rest) => {
+        if (name === "here" && (rest[0] as { zone?: string } | undefined)?.zone === "UTC") {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        return call(event, name, ...rest);
+      });
+    });
     await travel("UTC");
     await page.keyboard.press("Tab");
     await eventually(async () => expect(await until("Meet the train?")).toMatch(/17:00$/));
@@ -173,6 +187,7 @@ test("a journey moves a local deadline but keeps a fixed appointment at its inst
       expect(next).toBe(Date.parse(`${day}T11:30Z`));
     });
   } finally {
+    await stopPretending(app);
     await travel("");
     await session.detach();
     await headline("2 things are waiting for you").click();
