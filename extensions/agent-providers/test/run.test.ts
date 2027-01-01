@@ -4,6 +4,7 @@ import { delimiter, dirname, join } from "node:path";
 import type { ScriptCall } from "@sowuu/sdk/script";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import script from "../skill/scripts/run.ts";
+import zh from "../zh.json" with { type: "json" };
 
 // Programs that take the place of the real ones, and note how they were started.
 const onWindows = process.platform === "win32";
@@ -479,6 +480,28 @@ test.skipIf(onWindows)("limited work is refused if the provider needs more than 
   await expect(run({ task: "x" })).rejects.toThrow("another provider");
   expect(fs.existsSync(join(dir, "calls"))).toBe(false);
   await run({ task: "x", rights: "full" });
+});
+
+test.skipIf(onWindows)("the usual reasons of a check have a Chinese translation", async () => {
+  const reason = (agent?: string) =>
+    run({ check: true, rights: "limited" }, agent ? { agent } : {}).then(
+      () => "",
+      (error: Error) => error.message,
+    );
+  const reasons = [await reason()];
+  const agents = ["claude-code", "codex", "antigravity", "pi"];
+  for (const agent of agents) reasons.push(await reason(agent));
+  put("claude", CLAUDE);
+  put("codex", CODEX);
+  put("agy", "");
+  put("pi", "");
+  for (const state of ["older", "nobody"]) {
+    fs.writeFileSync(join(dir, state), "");
+    for (const agent of agents) reasons.push(await reason(agent));
+    fs.rmSync(join(dir, state));
+  }
+  expect(new Set(reasons).size).toBe(11);
+  expect(reasons.filter((text) => !(text in zh))).toEqual([]);
 });
 
 test.skipIf(onWindows)("a check says what a run would, and starts nothing", async () => {

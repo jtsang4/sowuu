@@ -24,5 +24,16 @@
   "MCP tools to allow in Claude Code": "允许 Claude Code 使用的 MCP 工具",
   "Names for --allowedTools, such as mcp__inbox__lookup": "填写 --allowedTools 使用的工具名，例如 mcp__inbox__lookup",
   "MCP servers for limited Codex runs": "Codex 在有限权限下可用的 MCP 服务器",
-  "One mcp_servers.name = { ... } per line for -c, with enabled_tools. Only trusted servers. They run with your rights. Leave out secrets.": "每行填写一个传给 -c 的 mcp_servers.name = { ... }，并用 enabled_tools 指定工具。服务器以你的权限运行，只填可信的服务器，勿填密钥。"
+  "One mcp_servers.name = { ... } per line for -c, with enabled_tools. Only trusted servers. They run with your rights. Leave out secrets.": "每行填写一个传给 -c 的 mcp_servers.name = { ... }，并用 enabled_tools 指定工具。服务器以你的权限运行，只填可信的服务器，勿填密钥。",
+  "Claude Code was not found on this device. Install it, or name its program with `sowuu ext set agent-providers program=<path>`": "这台设备上找不到 Claude Code。请安装它，或用 `sowuu ext set agent-providers program=<路径>` 指定程序位置",
+  "Codex was not found on this device. Install it, or name its program with `sowuu ext set agent-providers program=<path>`": "这台设备上找不到 Codex。请安装它，或用 `sowuu ext set agent-providers program=<路径>` 指定程序位置",
+  "Antigravity was not found on this device. Install it, or name its program with `sowuu ext set agent-providers program=<path>`": "这台设备上找不到 Antigravity。请安装它，或用 `sowuu ext set agent-providers program=<路径>` 指定程序位置",
+  "Pi was not found on this device. Install it, or name its program with `sowuu ext set agent-providers program=<path>`": "这台设备上找不到 Pi。请安装它，或用 `sowuu ext set agent-providers program=<路径>` 指定程序位置",
+  "There is no agent on this device. Install Claude Code, Codex, Antigravity, or Pi, and log in there": "这台设备上没有 agent。请安装 Claude Code、Codex、Antigravity 或 Pi，并在其中登录",
+  "Antigravity cannot run with limited rights. Choose Claude Code or Codex on this device": "Antigravity 不能在有限权限下运行。请在这台设备上改选 Claude Code 或 Codex",
+  "Pi cannot run with limited rights. Choose Claude Code or Codex on this device": "Pi 不能在有限权限下运行。请在这台设备上改选 Claude Code 或 Codex",
+  "This version of Claude Code is too old for limited rights. Update it": "这个版本的 Claude Code 太旧，不支持有限权限。请更新它",
+  "This version of Codex is too old for limited rights. Update it": "这个版本的 Codex 太旧，不支持有限权限。请更新它",
+  "Codex does not say what it can do, so it cannot be limited. Update it": "无法得知 Codex 有哪些功能，所以不能限制它。请更新 Codex",
+  "Codex does not say which provider it uses, so it cannot be limited. Update it": "无法得知 Codex 使用哪个提供商，所以不能限制它。请更新 Codex"
 }
