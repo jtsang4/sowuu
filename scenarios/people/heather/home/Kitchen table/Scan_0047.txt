@@ -1,0 +1,28 @@
+SOUTHERN DISTRICT HEALTH - DUNEDIN HOSPITAL
+Orthopaedic Surgery
+
+Mr Graeme Pryde
+412 Moss Valley Road
+RD 3 Kelvin Bridge
+
+NHI: KRB4471
+
+Dear Mr Pryde
+
+CHANGE OF DATE - ELECTIVE SURGERY
+
+We are sorry to let you know that your operation (left total hip joint replacement, Mr S. Verma)
+planned for {{day+2}} has had to be rescheduled due to theatre availability.
+
+Your new date is:  {{day+9:weekday}} {{day+9}}
+
+Please report to the Surgical Admissions Unit, Level 3, Ward Block, at 6:45 am.
+Nothing to eat after midnight. Clear fluids until 5:30 am.
+After your operation you will be cared for on Ward 5B (Orthopaedics).
+Expected stay 2 - 3 nights.
+
+Please bring this letter, your medications, and walking aids if you have them.
+If you cannot attend, phone the Booking Office on 0800 555 212.
+
+Yours sincerely
+Booking Coordinator, Orthopaedics

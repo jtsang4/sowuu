@@ -1,0 +1,41 @@
+{
+  "name": "texts",
+  "description": "Text messages on Heather's phone (021 555 0134)",
+  "collections": {
+    "contacts": [
+      { "id": "c1", "name": "Graeme", "number": "027 555 0130" },
+      { "id": "c2", "name": "Kirsty", "number": "021 555 0120" },
+      { "id": "c3", "name": "Jess Corrigan", "number": "021 555 0176" },
+      { "id": "c4", "name": "Dave Kerr", "number": "027 555 0185" },
+      { "id": "c5", "name": "Pete Ngata", "number": "027 555 0192" },
+      { "id": "c6", "name": "Ross Aitken", "number": "027 555 0173" },
+      { "id": "c7", "name": "Bev Gunn", "number": "027 555 0161" },
+      { "id": "c8", "name": "Nola Reid", "number": "027 555 0166" },
+      { "id": "c9", "name": "Tom Brash", "number": "027 555 0168" },
+      { "id": "c10", "name": "Callum", "number": "+61 4 0055 5017" }
+    ],
+    "messages": [
+      { "id": "t1", "date": "{{day-30}}T18:10", "from": "Dave Kerr", "to": "Heather", "text": "All good Heather got you down for {{day+14:weekday}} {{day+14}} n {{day+15}}, 4 stands. Cheers Dave" },
+      { "id": "t2", "date": "{{day-10}}T13:02", "from": "Ross Aitken", "to": "Heather", "text": "G says his op's coming up. I'll give you a hand with the sheep for shearing whenever, just yell" },
+      { "id": "t3", "date": "{{day-8}}T16:45", "from": "Bev Gunn", "to": "Heather", "text": "Heather I've done the list up to the 22nd, you've got the rest in your email haven't you. Off to Wanaka till {{day+3}}, phone's hopeless there xx" },
+      { "id": "t4", "date": "{{day-5}}T17:20", "from": "Jess Corrigan", "to": "Heather", "text": "Hi Heather, the cylinder's dripping again, there's a puddle in the cupboard. Graeme said he'd get someone out? No rush but its getting worse" },
+      { "id": "t5", "date": "{{day-5}}T20:31", "from": "Heather", "to": "Jess Corrigan", "text": "G's onto it. Sorry Jess", "sent": true },
+      { "id": "t6", "date": "{{day-4}}T18:02", "from": "Jess Corrigan", "to": "Heather", "text": "Also me and Tom would love to come to the hall dinner if there's room! Can pay for tickets whenever" },
+      { "id": "t7", "date": "{{day-3}}T10:14", "from": "Nola Reid", "to": "Heather", "text": "Hello love put me down for 2 for the dinner now, my grandson Ryan is staying with me that week. Nola" },
+      { "id": "t8", "date": "{{day-2}}T19:55", "from": "Tom Brash", "to": "Heather", "text": "Heather can you add my sister Joan for the do, shes down from Christchurch. Tom" },
+      { "id": "t9", "date": "{{day-1}}T11:40", "from": "Graeme", "to": "Heather", "text": "at the yards back by 4 need anything" },
+      { "id": "t10", "date": "{{day-1}}T11:52", "from": "Heather", "to": "Graeme", "text": "bread milk. ask Rob about the steers", "sent": true },
+      { "id": "t11", "date": "{{day-10}}T19:38", "from": "Kirsty", "to": "Heather", "text": "Isla took 3 steps today!!! 😭" },
+      { "id": "t12", "date": "{{day-10}}T20:05", "from": "Heather", "to": "Kirsty", "text": "Clever girl. See you both when Dad goes in", "sent": true }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "Sends a text message from Heather's phone",
+      "input": { "to": "required", "text": "required" },
+      "outward": true,
+      "costs": false,
+      "adds": { "collection": "messages", "record": { "from": "Heather", "to": "$to", "text": "$text", "sent": true } }
+    }
+  }
+}

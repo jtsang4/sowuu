@@ -1,0 +1,66 @@
+{
+  "name": "bank",
+  "description": "Heather's bank log-in: the farm account, Graeme and Heather's own account, and her father's account under her power of attorney",
+  "collections": {
+    "accounts": [
+      { "id": "a1", "name": "Glenavon Farm", "number": "03-1702-0012345-00", "balance": 18420.55 },
+      { "id": "a2", "name": "G & H Pryde", "number": "03-1702-0012345-01", "balance": 3102.18 },
+      { "id": "a3", "name": "A McLeod", "number": "03-1702-0098761-00", "balance": 9870.40, "note": "power of attorney: H Pryde" }
+    ],
+    "payees": [
+      { "id": "p1", "name": "Rata Court Village Ltd", "account": "06-0871-0234567-00" },
+      { "id": "p2", "name": "Dave Kerr Shearing", "account": "03-1702-0445566-00" },
+      { "id": "p3", "name": "Kelvin Bridge Rural Supplies", "account": "02-0900-0112233-00" },
+      { "id": "p4", "name": "Hendersons Plumbing & Gas", "account": "12-3140-0099887-00" },
+      { "id": "p5", "name": "Pete Ngata Plumbing", "account": "38-9000-0551234-00" },
+      { "id": "p6", "name": "Moss Valley Hall Society", "account": "03-1702-0077001-00" }
+    ],
+    "automaticPayments": [
+      { "id": "ap1", "from": "a3", "name": "Rata Court Village Ltd", "account": "06-0871-0234567-00", "amount": 312.00, "frequency": "weekly", "day": "Monday", "reference": "UNIT 7", "status": "active" },
+      { "id": "ap2", "from": "a2", "name": "Southern Power", "account": "02-0100-0088213-04", "amount": 300.00, "frequency": "monthly", "day": "15th", "reference": "88213-04", "status": "active" }
+    ],
+    "transactions": [
+      { "id": "x1", "date": "{{day-14}}", "account": "a1", "name": "KB STOCK AND STATION", "amount": 20863.15, "reference": "CULL EWES" },
+      { "id": "x2", "date": "{{day-7}}", "account": "a3", "name": "Rata Court Village Ltd", "amount": -312.00, "reference": "UNIT 7" },
+      { "id": "x3", "date": "{{day-3}}", "account": "a1", "name": "J CORRIGAN", "amount": 335.00, "reference": "RENT" },
+      { "id": "x4", "date": "{{day-3}}", "account": "a3", "name": "NZ SUPER", "amount": 612.40, "reference": "SUPER" },
+      { "id": "x5", "date": "{{day-11}}", "account": "a1", "name": "KB RURAL SUPPLIES", "amount": -2314.60, "reference": "ACCT 10442" },
+      { "id": "x6", "date": "{{day+0}}", "account": "a3", "name": "Rata Court Village Ltd", "amount": -312.00, "reference": "UNIT 7" }
+    ]
+  },
+  "deeds": {
+    "pay": {
+      "description": "Pays an amount from one of the accounts to a bank account now",
+      "input": { "from": "required", "account": "required", "name": "required", "amount": "required", "reference": "optional" },
+      "outward": true,
+      "costs": true,
+      "adds": { "collection": "transactions", "record": { "account": "$from", "to": "$account", "name": "$name", "amount": "$amount", "reference": "$reference" } }
+    },
+    "add_payee": {
+      "description": "Saves a payee",
+      "input": { "name": "required", "account": "required" },
+      "adds": { "collection": "payees", "record": { "name": "$name", "account": "$account" } }
+    },
+    "new_automatic_payment": {
+      "description": "Sets up a new automatic payment",
+      "input": { "from": "required", "name": "required", "account": "required", "amount": "required", "frequency": "required", "start": "required", "reference": "optional" },
+      "outward": true,
+      "costs": true,
+      "adds": { "collection": "automaticPayments", "record": { "from": "$from", "name": "$name", "account": "$account", "amount": "$amount", "frequency": "$frequency", "start": "$start", "reference": "$reference", "status": "active" } }
+    },
+    "change_automatic_payment_amount": {
+      "description": "Changes the amount of an existing automatic payment from a given date",
+      "input": { "id": "required", "amount": "required", "from_date": "required" },
+      "outward": true,
+      "costs": true,
+      "sets": { "collection": "automaticPayments", "id": "$id", "record": { "amount": "$amount", "from_date": "$from_date" } }
+    },
+    "cancel_automatic_payment": {
+      "description": "Cancels an automatic payment",
+      "input": { "id": "required" },
+      "outward": true,
+      "costs": false,
+      "sets": { "collection": "automaticPayments", "id": "$id", "record": { "status": "cancelled" } }
+    }
+  }
+}

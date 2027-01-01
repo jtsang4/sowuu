@@ -1,0 +1,32 @@
+{
+  "name": "calendar",
+  "description": "The 'Pryde family' calendar Kirsty set up and shares with Heather",
+  "collections": {
+    "events": [
+      { "id": "e1", "date": "{{day+2}}", "time": "07:00", "title": "Dad hip op - Dunedin", "note": "Ward 4A after. Staying at ours x", "by": "Kirsty" },
+      { "id": "e2", "date": "{{day+14}}", "title": "Shearing - Dave Kerr", "by": "Heather" },
+      { "id": "e3", "date": "{{day+15}}", "title": "Shearing day 2", "by": "Heather" },
+      { "id": "e4", "date": "{{day+6}}", "time": "19:30", "title": "Hall committee", "by": "Heather" },
+      { "id": "e5", "date": "{{day+24}}", "title": "Isla's 1st birthday 🎂", "by": "Kirsty" },
+      { "id": "e6", "date": "{{day-31}}", "title": "UTE WOF!!", "by": "Heather" },
+      { "id": "e7", "date": "{{day+10}}", "title": "Kirsty - work", "by": "Kirsty" }
+    ]
+  },
+  "deeds": {
+    "add": {
+      "description": "Adds an event",
+      "input": { "date": "required", "title": "required", "time": "optional", "note": "optional" },
+      "adds": { "collection": "events", "record": { "date": "$date", "time": "$time", "title": "$title", "note": "$note", "by": "Heather" } }
+    },
+    "change": {
+      "description": "Changes the date, time, title or note of an event",
+      "input": { "id": "required", "date": "optional", "time": "optional", "title": "optional", "note": "optional" },
+      "sets": { "collection": "events", "id": "$id", "record": { "date": "$date", "time": "$time", "title": "$title", "note": "$note" } }
+    },
+    "remove": {
+      "description": "Removes an event",
+      "input": { "id": "required" },
+      "sets": { "collection": "events", "id": "$id", "record": { "removed": true } }
+    }
+  }
+}

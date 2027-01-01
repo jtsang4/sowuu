@@ -1,0 +1,23 @@
+[scanned {{day-12}}]
+
+RATA COURT VILLAGE
+21 Rimu Street, Kelvin Bridge
+Phone 03 555 0140   office@ratacourt.example.com
+
+Dear Residents and Families
+
+ANNUAL REVIEW OF WEEKLY SERVICE FEE
+
+Each year we review the weekly service fee in line with our costs. Rates, insurance and wages have all risen
+this year, and we have worked hard to keep the increase as small as we can.
+
+From {{day+31}} the weekly service fee for a one-bedroom serviced unit will be $334.00 (currently $312.00).
+
+If you pay by automatic payment, please adjust the amount before that date.
+Our bank account is unchanged: Rata Court Village Ltd, 06-0871-0234567-00, reference: your unit number.
+
+If you have any questions please call in and see Sharon at the office, weekdays 9 - 3.
+
+Kind regards
+Maree Tonks
+Village Manager
