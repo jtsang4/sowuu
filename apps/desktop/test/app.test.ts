@@ -1091,6 +1091,7 @@ test("a source waits for changed words, which are approved where they are shown"
   await cli("sub", "run").catch(() => {});
   await sidebar("Settings").click();
   await page.getByRole("tab", { name: "Sources", exact: true }).click();
+  await main.getByText(/Does every hour what the sign says: Feed the hens\./).waitFor();
   await button("Approve…").click();
   await eventually(async () => expect(await marked()).toEqual(["Then rest.", "Sell the hens."]));
   expect(await dialog.textContent()).not.toContain("Feed the hens.");

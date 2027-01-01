@@ -81,6 +81,8 @@ import type {
   Notice,
   SearchResult,
 } from "./store.ts";
+import { summaryOf } from "./summary.ts";
+import type { Summary } from "./summary.ts";
 import { createSigningKeys, parseInvite, recoverySecret } from "./sync/crypto.ts";
 import type { SigningKeys } from "./sync/crypto.ts";
 import { SyncRunner } from "./sync/runner.ts";
@@ -211,6 +213,8 @@ export interface Need extends Trouble {
 export interface ListedSubscription extends SubscriptionInfo {
   /** The values of `params` for people, such as the title of a note instead of its address. */
   values: string[];
+  /** What it does, if its source says so. */
+  summary: Summary | null;
   collectors: Collector[];
 }
 interface PossibleSource {
@@ -2146,9 +2150,11 @@ export class Core {
 
   #listed(s: SubscriptionInfo): ListedSubscription {
     // A destination can itself grant access to the messages.
+    const params = s.notifies ? { shows: s.params.shows ?? "title" } : s.params;
     return {
       ...s,
-      params: s.notifies ? { shows: s.params.shows ?? "title" } : s.params,
+      params,
+      summary: summaryOf(this.subscriptions.sentencesOf(s), params, (v) => this.#titleFor(v)),
       values: s.notifies ? [s.id.slice(-6)] : this.#inWords(s, s.params),
       collectors: this.#collectors(s),
     };
@@ -2159,9 +2165,14 @@ export class Core {
     const fields = this.subscriptions.fieldsOf(subscription);
     return Object.entries(params).flatMap(([name, value]) => {
       if (typeof value !== "string" || value === "" || fields[name]?.type === "text") return [];
-      if (!value.startsWith(URI_PREFIX)) return [value];
-      return [this.store.row(linkPath(value) ?? "")?.title || value];
+      return [this.#titleFor(value)];
     });
+  }
+
+  /** The title instead of an address, and any other text as it is. */
+  #titleFor(value: string): string {
+    if (!value.startsWith(URI_PREFIX)) return value;
+    return this.store.row(linkPath(value) ?? "")?.title || value;
   }
 
   #collectors(subscription: SubscriptionInfo): Collector[] {

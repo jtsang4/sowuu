@@ -422,6 +422,11 @@ else sent or that the user can see elsewhere, such as a letter, a calendar entry
 counted, and with the word it would hide what nobody has told them yet. If a source brings in both, make two sources.
 Say what matters in the title and the first sentence.
 
+**Summary.** In the list of sources, people see the title and the values of the parameters. If these alone do not say what
+happens, give whole sentences with parameters in braces, for example
+`summary: ["Checks {shop} every day at {at}", "Checks {shop} every hour"]`. The first one shows of which all parameters have a
+value. Say above all what starts by itself and can cost something. Translations need the same names in braces.
+
 ### Secrets
 
 Secrets are for credentials. They stay on this device, in a file that only this user can read, and

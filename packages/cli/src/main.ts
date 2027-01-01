@@ -29,6 +29,7 @@ import {
   TROUBLES,
 } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
+import { inEnglish, sentenceOf } from "@sowuu/core/summary";
 import type { Fields, Json } from "@sowuu/sdk";
 import { Command } from "commander";
 import { asked, describeAbout, describeWrote, repeatsTitle } from "./about.ts";
@@ -1912,6 +1913,7 @@ sub
                 [s.id, `${s.extension}/${s.source}`, describeValues(s.params), describePulling(s)]
                   .filter(Boolean)
                   .join("  "),
+                ...(s.summary ? [`    ${sentenceOf(s.summary, inEnglish)}`] : []),
                 ...s.collectors.flatMap(({ name, here, params }) =>
                   Object.keys(params).length > 0
                     ? [`    ${here ? "here" : (name ?? "?")}: ${describeValues(params)}`]

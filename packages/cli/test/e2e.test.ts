@@ -424,6 +424,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
         },
         async fetch({ id }) { return { title: "Visit at " + id, body: "Bring the smoker" }; } });
       ctx.source({ ...common, id: "scale", title: "Scale", writes: "hive",
+        summary: ["Weighs the hive of {about} and writes {words}", "Writes {words} every hour"],
         async changes() {
           try { return { items: [{ id: "meadow", version: readFileSync(${JSON.stringify(weight)}, "utf8") }] }; }
           catch { throw new Error("The scale did not answer"); }
@@ -460,7 +461,16 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   expect(await laptop.cli("sub", "ls")).toContain("words=“Weigh it. / Then write it down.”  by");
   const list = await laptop.json<{ id: string; values: string[] }[]>("sub", "ls");
   expect(list.find(({ id }) => id === scale)?.values).toEqual(["Apiary"]);
+  // Below it, a sentence of the source says what happens, as soon as all that it names has a value.
+  await laptop.cli("sub", "set", scale, "words=Honey");
+  expect(await laptop.cli("sub", "ls")).toContain(
+    "\n    Weighs the hive of Apiary and writes Honey",
+  );
+  await laptop.cli("sub", "set", scale, "about=");
+  expect(await laptop.cli("sub", "ls")).toContain("\n    Writes Honey every hour");
+  await laptop.cli("sub", "set", scale, `about=${note}`);
   await laptop.cli("sub", "set", scale, "words=");
+  expect(await laptop.cli("sub", "ls")).not.toContain("every hour");
   await laptop.cli("sub", "run");
   const healthy = await laptop.cli("read", "sowuu://personal/hive/meadow");
   expect(healthy.match(/Scale/g)).toHaveLength(1);

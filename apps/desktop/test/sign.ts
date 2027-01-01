@@ -23,6 +23,7 @@ import { defineCollector, Unavailable } from "@sowuu/sdk";
 export default defineCollector((ctx) => ctx.source({
   id: "words", title: "Sign at the gate", interval: 3600, relation: "own", writes: "sign",
   params: { words: { type: "text", label: "Words on the sign" } },
+  summary: ["Does every hour what the sign says: {words}"],
   async changes({ params }) {
     const words = readFileSync(${JSON.stringify(file)}, "utf8");
     if (words !== params.words) throw new Unavailable("The sign says something else", undefined, { words });

@@ -252,6 +252,11 @@ export class Subscriptions {
     return [...this.#settings.all()].some(([id, row]) => ownerOf(id, row) === owner);
   }
 
+  /** The sentences that say what it does, if its extension is ready. */
+  sentencesOf(subscription: Pick<Subscription, "extension" | "source">) {
+    return this.#find(subscription)?.source.summary;
+  }
+
   /** What is known of its parameters, which is nothing while the extension is not ready. */
   fieldsOf(subscription: Pick<Subscription, "extension" | "source">): SourceFields {
     return this.#find(subscription)?.source.params ?? {};

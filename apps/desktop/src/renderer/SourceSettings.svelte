@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ExtensionInfo } from "@sowuu/core/extensions/manager";
   import type { Client } from "@sowuu/core/ipc";
+  import { sentenceOf } from "@sowuu/core/summary";
   import type { Setting, Values } from "@sowuu/sdk";
   import { Button, Dialog, FieldsForm, Problem, Row, Rows, Section, Switch, t } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
@@ -104,7 +105,10 @@
       <Rows>
         {#each subscriptions.data as item (item.id)}
           <Row title={nameOf(item)}>
-            {#snippet detail()}<Collectors {item} named={devices.length > 1} />{/snippet}
+            {#snippet detail()}
+              {#if item.summary}<span class="block">{sentenceOf(item.summary, t)}</span>{/if}
+              <Collectors {item} named={devices.length > 1} />
+            {/snippet}
             {#if offerOf(item)}
               <Button onclick={() => (approving = item)}>{t("Approve…")}</Button>
             {/if}
