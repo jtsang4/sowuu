@@ -65,8 +65,7 @@ export default {
   "Not syncing": "未同步",
   "{n} waiting. Connect this device again to sync.": "{n} 项待同步。请重新连接这台设备。",
   "Changes do not sync. Connect this device again.": "改动无法同步。请重新连接这台设备。",
-  "{n} waiting. Your changes stay safe on this device.":
-    "{n} 项待同步。你的改动仍安全保存在本机。",
+  "{n} waiting. Your changes stay safe on this device.": "{n} 项待同步。你的改动仍安全保存在本机。",
   "Your changes stay safe on this device, but do not sync.":
     "你的改动仍安全保存在本机，但暂时无法同步。",
   "just now": "刚刚",

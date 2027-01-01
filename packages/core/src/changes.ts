@@ -163,7 +163,15 @@ export function changesSince(
       continue;
     }
     const now = store.revision(row.revision);
-    const { change, before } = compare(store, row, now, span.base, lastGap, seenSeq, Boolean(overview));
+    const { change, before } = compare(
+      store,
+      row,
+      now,
+      span.base,
+      lastGap,
+      seenSeq,
+      Boolean(overview),
+    );
     if (!change) {
       same.push(row.position);
       continue;

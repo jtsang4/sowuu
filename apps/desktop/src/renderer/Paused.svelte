@@ -44,12 +44,16 @@
       <ConfirmButton
         kind="danger"
         label={allEmptied ? t("Keep them empty") : t("Delete them everywhere")}
-        question={allEmptied
-          ? t("Keep {n} pages empty on all devices?", { n: paused.count })
-          : t("Delete {n} resources on all devices?", { n: paused.count })}
-        consequence={allEmptied
-          ? t("Each device keeps its earlier versions, but the files become empty.")
-          : t("Each device keeps its earlier versions, but the files disappear.")}
+        question={
+          allEmptied
+            ? t("Keep {n} pages empty on all devices?", { n: paused.count })
+            : t("Delete {n} resources on all devices?", { n: paused.count })
+        }
+        consequence={
+          allEmptied
+            ? t("Each device keeps its earlier versions, but the files become empty.")
+            : t("Each device keeps its earlier versions, but the files disappear.")
+        }
         onconfirm={confirm.run}
       />
     {/if}

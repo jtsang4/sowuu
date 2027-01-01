@@ -1314,11 +1314,7 @@ test("overview reports pages created and deleted in the same window, but skips c
   // Regular state comparison still counts came-and-went as unchanged.
   expect(ask(store, { since }).changes).toEqual([]);
   // Overview surfaces held deletions so deleted folders do not vanish silently.
-  const overview = changesSince(
-    store,
-    { since, overview: { shown: [], cards: [] } },
-    (id) => id,
-  );
+  const overview = changesSince(store, { since, overview: { shown: [], cards: [] } }, (id) => id);
   expect(overview.changes).toMatchObject([
     { uri: "sowuu://personal/notice/water-system/n1", title: "Water shutoff", change: "deleted" },
   ]);

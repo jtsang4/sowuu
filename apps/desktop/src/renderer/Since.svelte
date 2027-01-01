@@ -156,10 +156,7 @@
           class="h-8 pl-6.5 text-accent hover:underline"
           onclick={() => {
             if (items.length > shown.length || !unlisted) opened = kind;
-            else if (
-              unlisted.deleted > 0 &&
-              unlisted.new + unlisted.changed + unlisted.back === 0
-            )
+            else if (unlisted.deleted > 0 && unlisted.new + unlisted.changed + unlisted.back === 0)
               navigation.go({ name: "deleted" });
             else browse(unlisted.place);
           }}

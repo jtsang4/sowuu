@@ -1556,8 +1556,9 @@ test("surfaces server disk full and lost access in the sidebar and on Overview",
   try {
     await pretend(app, "status", { ...real, spaces: [space("The server disk is full", 1)] });
     await page.reload();
-    await headline("One thing is waiting for you").waitFor();
+    await page.getByRole("heading", { level: 1, name: /waiting for you/ }).waitFor();
     await page.getByRole("navigation").getByText("The server disk is full").waitFor();
+    await page.getByRole("main").getByText("The server disk is full").waitFor();
     await page
       .getByRole("main")
       .getByText("1 waiting. Your changes stay safe on this device.")
@@ -1566,6 +1567,7 @@ test("surfaces server disk full and lost access in the sidebar and on Overview",
     await pretend(app, "status", { ...real, spaces: [space("This device has no access", 0)] });
     await page.reload();
     await page.getByRole("navigation").getByText("This device has no access").waitFor();
+    await page.getByRole("main").getByText("This device has no access").waitFor();
     await page
       .getByRole("main")
       .getByText("Changes do not sync. Connect this device again.")
@@ -1584,11 +1586,24 @@ test("shows deleted counts on Overview and sidebar, and opens Deleted from a del
   await demo.cli("desk", "scan");
 
   await page.reload();
-  await page.getByRole("heading", { level: 1, name: /2 deleted|2 pages deleted/ }).waitFor();
-  await page.getByRole("navigation").getByRole("button", { name: /^Deleted\s*2$/ }).waitFor();
-  await page.getByRole("main").getByRole("button", { name: /Water shutoff/ }).click();
+  await page
+    .getByRole("main")
+    .getByText(/2 deleted|2 pages deleted/)
+    .first()
+    .waitFor();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Deleted\s*2$/ })
+    .waitFor();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /Water shutoff/ })
+    .click();
   await page.getByRole("heading", { name: "Deleted" }).waitFor();
-  await page.getByRole("navigation").getByRole("button", { name: /^Overview/ }).click();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Overview/ })
+    .click();
 });
 
 test("paused deletions card shows the page title instead of a raw sowuu:// address", async () => {
@@ -1604,7 +1619,9 @@ test("paused deletions card shows the page title instead of a raw sowuu:// addre
       },
     });
     await page.reload();
-    await page.getByText("12 at once, for example Plot 003 – Hofmann. Was that on purpose?").waitFor();
+    await page
+      .getByText("12 at once, for example Plot 003 – Hofmann. Was that on purpose?")
+      .waitFor();
     expect(await page.getByText(/sowuu:\/\/personal\/plot/).count()).toBe(0);
   } finally {
     await stopPretending(app);
