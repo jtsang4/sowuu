@@ -263,6 +263,13 @@ function content(text: string): string {
   throw new Error(`There can be no content at ${text}. ${hint}`);
 }
 
+/** An address with `#` means one file or one place in it. Whoever gives that does not mean to change all of it. */
+function whole(text: string): string {
+  if (/^"?(sowuu:\/\/)?[a-z0-9-]+(\/[a-z0-9-]+)+#/.test(text))
+    throw new Error(`${text} names a part. Without what follows #, this changes all of it`);
+  return text;
+}
+
 /** The resource that an argument means, and the file in it, if it names one. */
 async function located(client: Client, text: string): Promise<{ uri: string; file?: string }> {
   const path = pathIn(root(), text);
@@ -1186,7 +1193,10 @@ program
         { ifCurrent: base }: { ifCurrent?: string },
       ) => {
         const { uri, file } = await located(client, path);
-        if (file === undefined) return client.restore({ uri, revision, base, actor: actor() });
+        if (file === undefined) {
+          whole(path);
+          return client.restore({ uri, revision, base, actor: actor() });
+        }
         const result = await client.restoreFile({ uri, file, revision, base, actor: actor() });
         const was = result.was === result.file ? "" : `, when it was ${result.was}`;
         print({ uri, ...result }, () =>
@@ -1260,12 +1270,7 @@ With - instead of a path, it reads the output of other commands:
   )
   .action(
     withClient(async (client, args: string[]) => {
-      const [uri, ...more] = await eachOf(args, (text) => {
-        // Such an address means one file or one place in it, and this would delete all of it.
-        if (/^"?(sowuu:\/\/)?[a-z0-9-]+\/[^#]*#/.test(text))
-          throw new Error(`${text} names a part. Without what follows #, all of it is deleted`);
-        return content(text);
-      });
+      const [uri, ...more] = await eachOf(args, (text) => content(whole(text)));
       if (!uri) return print({ uris: [] }, () => "Nothing to delete");
       if (more.length > 0) {
         const uris = [...new Set([uri, ...more])];

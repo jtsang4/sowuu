@@ -959,6 +959,15 @@ test("one spoilt file among many comes back on both devices, and the others keep
   const version = first!.id;
   expect(await laptop.cli("diff", file, version)).toMatch(/\n-# Gate\n-\n-oak\n\+spoilt$/);
   expect(await laptop.cli("diff", file)).toContain("+spoilt");
+  const short = gate.replace("personal/", "");
+  for (const command of [["read"], ["history"], ["diff"], ["read", version]]) {
+    const [name = "", ...rest] = command;
+    expect(await laptop.cli(name, short, ...rest)).toBe(await laptop.cli(name, file, ...rest));
+  }
+  // What stands behind # is one file, and this would take back all of them.
+  await expect(laptop.cli("restore", `sowuu://${house}#Mill/17 Gate.md`, version)).rejects.toThrow(
+    "names a part",
+  );
   // Byte for byte, and as an address too.
   expect(await laptop.cli("read", `sowuu://${house}/Mill/17%20Gate.md`, version)).toBe(
     "# Gate\n\noak",
@@ -980,7 +989,7 @@ test("one spoilt file among many comes back on both devices, and the others keep
   const error = (await laptop.cli("read", file).catch((e: Error) => e)) as Error;
   const [command] = /sowuu restore .*/.exec(error.message) ?? [];
   expect(command).toContain(`${laptop.at(gate)} `);
-  await laptop.cli("restore", file, command!.split(" ").at(-1)!);
+  await laptop.cli("restore", short, command!.split(" ").at(-1)!);
   expect(laptop.read(gate)).toContain("oak");
   await expect(laptop.cli("history", join(laptop.root, house, "Mill/none.md"))).rejects.toThrow(
     "There never was a file Mill/none.md",

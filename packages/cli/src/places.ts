@@ -45,30 +45,31 @@ const bare = (address: string) => withoutIndex(address.replace(/#.*$/, "").repla
 /** An address can leave out the space. */
 const inSpace = (path: string) => (isWithin(path, SPACE) ? path : `${SPACE}/${path}`);
 
-/**
- * The address of the content that somebody means by its directory, by the `index.md` in it, or by an address,
- * also a short one such as `todo/k3f9x2`. Null if nothing can be there.
- */
-export function uriAt(root: string, given: string): string | null {
-  const text = unquoted(given);
-  const path = text.startsWith(URI_PREFIX) ? bare(text.slice(URI_PREFIX.length)) : at(root, text);
-  return isResourcePath(path) ? uriOf(path) : null;
-}
-
-function at(root: string, text: string): string {
-  const address = bare(text.replaceAll(sep, "/"));
-  const here = withoutIndex(within(root, text) ?? "");
-  if (isPath(text) || !address.includes("/") || fs.existsSync(text)) return here;
+/** A short address such as `todo/k3f9x2`, with the space. Null for a path, which begins at the present directory. */
+function shortAt(root: string, text: string): string | null {
+  const address = text.replaceAll(sep, "/").replace(/\/+$/, "");
+  if (isPath(text) || !address.includes("/") || fs.existsSync(text)) return null;
   // In a directory of the context, a path stays relative also when nothing is there. Otherwise `rm note/plan`,
   // given twice, would delete one page and then another.
-  if (isWithin(here, SPACE) && !isWithin(address, SPACE)) return here;
+  if (isWithin(within(root, text) ?? "", SPACE) && !isWithin(address, SPACE)) return null;
   return inSpace(address);
 }
 
-/** The same for anything in there, also a file of a resource. In an address, its name is encoded. */
+/**
+ * The address of the content that somebody means by its directory, by the `index.md` in it, or by an address,
+ * also a short one. Null if nothing can be there.
+ */
+export function uriAt(root: string, given: string): string | null {
+  const text = unquoted(given);
+  const address = text.startsWith(URI_PREFIX) ? text.slice(URI_PREFIX.length) : shortAt(root, text);
+  const path = address === null ? withoutIndex(within(root, text) ?? "") : bare(address);
+  return isResourcePath(path) ? uriOf(path) : null;
+}
+
+/** The same for anything in there, also a file of a resource. In a link, its name is encoded. */
 export function pathIn(root: string, given: string): string | null {
   const text = unquoted(given);
-  if (!text.startsWith(URI_PREFIX)) return within(root, text);
+  if (!text.startsWith(URI_PREFIX)) return shortAt(root, text) ?? within(root, text);
   const path = text.slice(URI_PREFIX.length).replace(/#.*$/, "").replace(/\/+$/, "");
   try {
     return decodeURIComponent(path);

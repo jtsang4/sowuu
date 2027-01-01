@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, onTestFinished, test } from "vite-plus/test";
-import { nearby, placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "../src/places.ts";
+import { nearby, pathIn, placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "../src/places.ts";
 
 const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-places-"));
 const root = join(dir, "My context");
@@ -43,9 +43,11 @@ test("a short address means the same whatever exists, so that a command given tw
   expect(uriAt(root, "todo/k3f9x2")).toBe(draft);
   fs.rmSync("todo", { recursive: true });
   expect(uriAt(root, "todo/k3f9x2")).toBe(draft);
+  expect(pathIn(root, "todo/k3f9x2/a b.md")).toBe("personal/draft/todo/k3f9x2/a b.md");
   expect(uriAt(root, "personal/todo/k3f9x2")).toBe(task);
   process.chdir(root);
   expect(uriAt(root, "log/sea/boat")).toBe("sowuu://personal/log/sea/boat");
+  expect(pathIn(root, "log/sea/boat/A #1.md")).toBe("personal/log/sea/boat/A #1.md");
 
   // A real directory elsewhere is what somebody means, and it is no content. A type is never a directory there.
   at("project/todo/k3f9x2");
