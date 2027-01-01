@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { SettingsReader } from "@sowuu/sdk";
 import type { Ended, Start } from "./program.ts";
 
 export interface Task {
@@ -9,18 +10,18 @@ export interface Task {
   schema?: string;
   /** For files of this run. It is deleted afterwards. */
   scratch: string;
+  /** Arguments for limited rights, or null for full rights. */
+  limits: string[] | null;
 }
 
-/**
- * One agent and how it works without anybody at the screen. Each one can read and change all that the user can,
- * and keeps no session, since those would come back as content. Everything else is as when the user starts it: the
- * login, the provider, instructions, skills, hooks, plugins, and MCP servers.
- */
+/** How an agent works without anybody at the screen or a session to collect later. */
 export interface Agent {
   title: string;
   command: string;
   /** What the user does when it is not logged in. */
   login: string;
+  /** Only agents that can enforce limits may run with them. */
+  limited?(settings: SettingsReader): Promise<string[]>;
   start(task: Task): Start;
   /** The answer, or an error with what the agent says about it. */
   answer(ended: Ended, task: Task): Promise<string>;
@@ -32,9 +33,45 @@ const claude: Agent = {
   title: "Claude Code",
   command: "claude",
   login: "Run `claude` and enter `/login`",
-  start({ prompt, model, schema }) {
+  async limited(settings) {
+    const args = [
+      "--restricted",
+      "--strict-mcp-config",
+      "--tools",
+      "Read,Glob,Grep,Edit,Write",
+      "--permission-mode",
+      "acceptEdits",
+      "--permission-prompts",
+      "none",
+    ];
+    const servers = (await settings.get("claudeMcp")) as string | undefined;
+    const tools = (await settings.get("claudeAllow")) as string[] | undefined;
+    if (!servers && !tools?.length) return [...args, "--safe-mode", "--disallowedTools", "mcp__*"];
+    let config: { mcpServers?: unknown };
+    try {
+      config = JSON.parse(servers ?? "");
+    } catch (error) {
+      throw new Error("claudeMcp needs JSON with mcpServers", { cause: error });
+    }
+    if (!config?.mcpServers) throw new Error("claudeMcp needs JSON with mcpServers");
+    if (!tools?.length || !tools.every((name) => /^mcp__[\w-]+__[\w-]+$/.test(name))) {
+      throw new Error("Name the tools to allow in claudeAllow, for example mcp__inbox__lookup");
+    }
+    // Safe mode would also turn off the servers named on the command line.
+    return [
+      ...args,
+      "--disable-slash-commands",
+      "--settings",
+      '{"disableAllHooks":true}',
+      "--mcp-config",
+      JSON.stringify(config),
+      "--allowedTools",
+      ...tools,
+    ];
+  },
+  start({ prompt, model, schema, limits }) {
     const args = ["-p", "--output-format", "json", "--no-session-persistence"];
-    args.push("--dangerously-skip-permissions");
+    args.push(...(limits ?? ["--dangerously-skip-permissions"]));
     if (model) args.push("--model", model);
     if (schema) args.push("--json-schema", schema);
     return { args, input: prompt };
@@ -56,9 +93,43 @@ const codex: Agent = {
   title: "Codex",
   command: "codex",
   login: "Run `codex login`",
-  start({ prompt, model, schema, scratch }) {
-    const args = ["exec", "--dangerously-bypass-approvals-and-sandbox", "--ephemeral"];
-    args.push("--skip-git-repo-check", "--color", "never");
+  async limited(settings) {
+    // The sandbox applies to commands. Servers, plugins, hooks and shell snapshots run outside it.
+    const args = ["--sandbox", "workspace-write", "-c", 'approval_policy="never"'];
+    args.push("--ignore-user-config", "--ignore-rules", "--no-subagents", "--web-search", "cached");
+    for (const feature of [
+      "apps",
+      "plugins",
+      "hooks",
+      "shell_snapshot",
+      "browser_use",
+      "browser_use_external",
+      "computer_use",
+      "image_generation",
+    ]) {
+      args.push("--disable", feature);
+    }
+    args.push("-c", "allow_login_shell=false");
+    args.push("-c", "sandbox_workspace_write.network_access=false");
+    args.push("-c", "sandbox_workspace_write.writable_roots=[]");
+    args.push("-c", "sandbox_workspace_write.exclude_slash_tmp=true");
+    args.push("-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true");
+    if (process.platform === "win32") args.push("-c", 'windows.sandbox="mxc"');
+    const servers = (await settings.get("codexMcp")) as string | undefined;
+    for (const line of servers?.split("\n") ?? []) {
+      if (!line.trim()) continue;
+      if (!/^mcp_servers\.[\w-]+\s*=\s*\{.*\}$/.test(line.trim())) {
+        throw new Error("codexMcp needs one mcp_servers.name = { ... } per line");
+      }
+      args.push("-c", line.trim());
+    }
+    return args;
+  },
+  start({ prompt, model, schema, scratch, limits }) {
+    const args = limits
+      ? ["--no-daemon", "exec", ...limits]
+      : ["exec", "--dangerously-bypass-approvals-and-sandbox"];
+    args.push("--ephemeral", "--skip-git-repo-check", "--color", "never");
     args.push("--output-last-message", join(scratch, "answer"));
     if (model) args.push("--model", model);
     if (schema) args.push("--output-schema", join(scratch, "schema.json"));

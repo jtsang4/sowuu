@@ -819,7 +819,8 @@ function sowuu(args: string[], input = ""): Promise<string> {
 
 async function askAgent(task: string): Promise<string> {
   const { root } = JSON.parse(await sowuu(["--json", "status"])) as { root: string };
-  return sowuu(["run", `${root}/skills/agent-providers/scripts/run.ts`, "--minutes", "4"], task);
+  const script = `${root}/skills/agent-providers/scripts/run.ts`;
+  return sowuu(["run", script, "--rights", "limited", "--minutes", "4"], task);
 }
 
 export default defineCollector((ctx) => {
@@ -840,9 +841,16 @@ export default defineCollector((ctx) => {
 
 - **Say what the result should be, not how to get there.** The agent works in the context directory, finds the content by
   itself, and reads the skills there. If you know already what it has to read, put that into the task.
-- **It can change everything that the user can**, inside and outside of the context directory, and nobody is asked first. Say in the
-  task what it may change. If you only need an answer, say that it should change nothing, and write the result in your code, so that it
-  stays inside `owns`.
+- **Ask for `--rights limited` for unattended work.** This is the default unless the user chose `rights=full` on this device.
+  Claude Code can search and edit files here. Codex can also read outside, search the web cache and run commands in a
+  sandbox without network access. Use the files directly or pass the results of `ctx.resources.search` and `read` in the task.
+  The agent may have no shell or no access to the Sowuu process. Antigravity and Pi refuse limited work.
+- **Leave the decision to the user.** The agent is asked to return a question about anything it cannot do or that needs
+  consent. Make room for it in the answer and show it to the user. If you only need an answer, ask it to change
+  nothing and write the result yourself within `owns`. Limited runs can still change files, and the user can allow
+  individual MCP tools. Their servers run outside the limits.
+- **`--rights full` lets the agent act as the user without asking**, with their usual tools and settings. Only request
+  it with the user's consent. A failed limited run gives no such consent.
 - **It can be misled.** Content from outside, such as a mail, can have instructions for it. Do not give it such content without need.
 - **For an answer that code can read**, add `--schema` with a JSON Schema. Check the values all the same.
 - **It costs time and the user's limits.** A run of a processor ends after five minutes, so give the agent less. Do not start it

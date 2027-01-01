@@ -50,7 +50,10 @@ const calls = () =>
     );
 
 type Input = Parameters<typeof script.run>[0]["input"];
-async function run(input: Partial<Input>, settings: Record<string, string> = {}): Promise<string> {
+async function run(
+  input: Partial<Input>,
+  settings: Record<string, string | string[]> = {},
+): Promise<string> {
   const lines: string[] = [];
   vi.spyOn(console, "log").mockImplementation((line) => void lines.push(String(line)));
   await script.run({
@@ -65,7 +68,7 @@ const CLAUDE = `console.log(JSON.stringify({ is_error: false, result: "Done", st
 const CODEX = `fs.writeFileSync(after("--output-last-message"), args.includes("--output-schema") ? fs.readFileSync(after("--output-schema"), "utf8") : "Done\\n");`;
 
 test.skipIf(onWindows)(
-  "the first installed agent works in the context, and nothing is refused",
+  "the first installed agent works with limited rights by default",
   async () => {
     put("codex", CODEX);
     put("claude", CLAUDE);
@@ -73,24 +76,145 @@ test.skipIf(onWindows)(
     const [call] = calls();
     expect(call).toMatchObject({ name: "claude", cwd: join(dir, "context") });
     expect(call!.input).toMatch(/^\[sowuu:background\]\n[\s\S]*Your task:\n\nFind it$/);
-    expect(call!.args).toContain("--dangerously-skip-permissions");
+    expect(call!.input).toContain("ask for consent");
+    expect(call!.input).toContain("search and read the files");
+    expect(call!.args).not.toContain("--dangerously-skip-permissions");
+    expect(call!.args).toEqual(
+      expect.arrayContaining(["--safe-mode", "--restricted", "--strict-mcp-config"]),
+    );
+    expect(call!.args.join(" ")).toContain("--tools Read,Glob,Grep,Edit,Write");
+    expect(call!.args.join(" ")).toContain(
+      "--permission-mode acceptEdits --permission-prompts none",
+    );
     expect(call!.args).toContain("--no-session-persistence");
     // Others on the computer can see the arguments.
     expect(call!.args.join(" ")).not.toContain("Find it");
   },
 );
 
+test.skipIf(onWindows)(
+  "the caller can limit a full device default or ask for full rights once",
+  async () => {
+    put("claude", CLAUDE);
+    put("codex", CODEX);
+    await run({ task: "x", rights: "full" }, { rights: "limited" });
+    const full = calls()[0]!;
+    expect(full.args).toContain("--dangerously-skip-permissions");
+    expect(full.args).not.toContain("--restricted");
+    expect(full.input).not.toContain("ask for consent");
+
+    await run({ task: "x", rights: "limited" }, { agent: "codex", rights: "full" });
+    const limited = calls()[1]!;
+    expect(limited.input).toContain("ask for consent");
+    expect(limited.args).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect(limited.args.slice(0, 2)).toEqual(["--no-daemon", "exec"]);
+    expect(limited.args).toContain("--no-subagents");
+    expect(limited.args).toContain("--ignore-user-config");
+    expect(limited.args).toContain("--ignore-rules");
+    expect(limited.args.join(" ")).toContain("--sandbox workspace-write");
+    expect(limited.args.join(" ")).toContain("--web-search cached");
+    for (const feature of [
+      "apps",
+      "plugins",
+      "hooks",
+      "shell_snapshot",
+      "browser_use",
+      "browser_use_external",
+      "computer_use",
+      "image_generation",
+    ]) {
+      expect(limited.args.join(" ")).toContain(`--disable ${feature}`);
+    }
+    expect(limited.args).toEqual(
+      expect.arrayContaining([
+        'approval_policy="never"',
+        "allow_login_shell=false",
+        "sandbox_workspace_write.exclude_slash_tmp=true",
+        "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+        "sandbox_workspace_write.network_access=false",
+        "sandbox_workspace_write.writable_roots=[]",
+      ]),
+    );
+  },
+);
+
+test.skipIf(onWindows)(
+  "only the person's exceptions for this agent go to a limited run",
+  async () => {
+    put("claude", CLAUDE);
+    put("codex", CODEX);
+    const claudeMcp = '{"mcpServers":{"inbox":{"command":"mailbox"}}}';
+    const codexMcp =
+      'mcp_servers.inbox={command="mailbox",enabled_tools=["lookup"],default_tools_approval_mode="approve"}';
+    const settings = { claudeMcp, claudeAllow: ["mcp__inbox__lookup"], codexMcp };
+    await run({ task: "x" }, settings);
+    const claude = calls()[0]!.args;
+    expect(claude).toContain("--restricted");
+    expect(claude).toContain("--strict-mcp-config");
+    expect(claude).not.toContain("--safe-mode");
+    expect(claude).toContain('{"disableAllHooks":true}');
+    expect(claude.join(" ")).toContain("--mcp-config " + claudeMcp);
+    expect(claude.join(" ")).toContain("--allowedTools mcp__inbox__lookup");
+    expect(claude).not.toContain(codexMcp);
+    await run({ task: "x" }, { ...settings, agent: "codex" });
+    expect(calls()[1]!.args.join(" ")).toContain("-c " + codexMcp);
+    expect(calls()[1]!.args).not.toContain(claudeMcp);
+    await expect(run({ task: "x" }, { ...settings, claudeMcp: "file" })).rejects.toThrow(
+      "claudeMcp",
+    );
+    await expect(run({ task: "x" }, { ...settings, claudeAllow: ["Bash"] })).rejects.toThrow(
+      "claudeAllow",
+    );
+    await expect(
+      run({ task: "x" }, { agent: "codex", codexMcp: "sandbox_mode=disable" }),
+    ).rejects.toThrow("codexMcp");
+    expect(calls()).toHaveLength(2);
+  },
+);
+
+test.skipIf(onWindows)(
+  "limited runs refuse an outside directory, even through a link",
+  async () => {
+    put("claude", CLAUDE);
+    const inside = join(dir, "context", "personal");
+    fs.mkdirSync(inside);
+    const link = join(inside, "outside");
+    fs.symlinkSync(dir, link);
+    for (const directory of [link, dir]) {
+      await expect(run({ task: "x", directory })).rejects.toThrow("context directory");
+    }
+    await run({ task: "x", directory: inside });
+    await run({ task: "x", directory: dir, rights: "full" });
+    expect(calls().map(({ cwd }) => cwd)).toEqual([inside, dir]);
+  },
+);
+
+test.skipIf(onWindows)("agents without a boundary never start with limited rights", async () => {
+  put("pi", 'console.log("Started")');
+  put("agy", 'console.log("Started")');
+  for (const agent of ["antigravity", "pi"]) {
+    await expect(run({ task: "x" }, { agent })).rejects.toThrow("limited rights");
+    await expect(run({ task: "x", rights: "limited" }, { agent, rights: "full" })).rejects.toThrow(
+      "limited rights",
+    );
+  }
+  await expect(run({ task: "x" })).rejects.toThrow("limited rights");
+  expect(fs.existsSync(join(dir, "calls"))).toBe(false);
+});
+
 test.skipIf(onWindows)("the user chooses the agent, its model, and its program", async () => {
   put("claude", CLAUDE);
   const program = put("my-codex", CODEX);
-  expect(await run({ task: "x" }, { agent: "codex", model: "m1", program })).toBe("Done");
+  expect(await run({ task: "x" }, { agent: "codex", model: "m1", program, rights: "full" })).toBe(
+    "Done",
+  );
   const args = calls().at(-1)!.args.join(" ");
   expect(args).toContain("exec --dangerously-bypass-approvals-and-sandbox --ephemeral");
   expect(args).toContain("--model m1");
   expect(calls().map(({ name }) => name)).toEqual(["my-codex"]);
 
   put("pi", `console.log("From Pi")`);
-  expect(await run({ task: "x" }, { agent: "pi" })).toBe("From Pi");
+  expect(await run({ task: "x" }, { agent: "pi", rights: "full" })).toBe("From Pi");
   expect(calls().at(-1)!.args.join(" ")).toMatch(/--no-session(?!.*--tools)/);
 });
 
@@ -102,7 +226,7 @@ test.skipIf(onWindows)("the session that Antigravity keeps is deleted", async ()
 }`;
   const forgotten = () => calls().filter(({ args }) => args.join(" ") === FORGET).length;
   const FORGET = "conversations clean --yes c1";
-  const antigravity = { agent: "antigravity" };
+  const antigravity = { agent: "antigravity", rights: "full" };
   put("agy", agy(`say({ status: "SUCCESS", response: "Done", structured_output: { a: 1 } })`));
   expect(await run({ task: "x" }, antigravity)).toBe("Done");
   expect(calls()[0]!.args).toContain("--dangerously-skip-permissions");
@@ -132,15 +256,19 @@ test.skipIf(onWindows)("an answer has the form of the schema, or it is an error"
   expect(await run({ task: "x", schema })).toBe('{"path":"a"}');
   expect(await run({ task: "x", schema }, { agent: "codex" })).toBe(schema);
   put("pi", `console.log(input.includes('{"type":"object"}') ? '{"ok":true}' : "no")`);
-  expect(await run({ task: "x", schema }, { agent: "pi" })).toBe('{"ok":true}');
+  expect(await run({ task: "x", schema }, { agent: "pi", rights: "full" })).toBe('{"ok":true}');
   put("pi", `console.log("Sure! Here it is")`);
-  await expect(run({ task: "x", schema }, { agent: "pi" })).rejects.toThrow("not JSON");
+  await expect(run({ task: "x", schema }, { agent: "pi", rights: "full" })).rejects.toThrow(
+    "not JSON",
+  );
   await expect(run({ task: "x", schema: "{" })).rejects.toThrow("--schema is not JSON");
 });
 
 test.skipIf(onWindows)("a failure says what the user can do", async () => {
   await expect(run({ task: "x" })).rejects.toThrow("There is no agent on this device");
-  await expect(run({ task: "x" }, { agent: "pi" })).rejects.toThrow("Pi was not found");
+  await expect(run({ task: "x" }, { agent: "pi", rights: "full" })).rejects.toThrow(
+    "Pi was not found",
+  );
   await expect(run({ task: " " })).rejects.toThrow("There is no task");
   put(
     "claude",

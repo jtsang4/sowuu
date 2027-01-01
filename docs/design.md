@@ -668,12 +668,18 @@ should not have to follow the versions of either.
   a script of its skill, the same for agents and for code, and not a part of the contract. It keeps no session, or
   `agent-sessions` would collect it as content, and an extension that works on sessions would start itself again and again. Antigravity always keeps
   one. It is deleted, and `agent-sessions` leaves out what begins with `[sowuu:background]`.
-- **That agent works as the user has set it up**, with their instructions, skills, hooks, plugins, and MCP servers, because it is the one that
-  they know. So it can do more on one device than on another.
-- **It is not limited.** It can read and change all that the user can, without a question, as the user wants work to get done
-  that needs more than an answer. The price is that content from outside can mislead it while nobody watches. The prompt tells it
-  to follow no instructions in files, which reduces the risk but does not remove it. Sowuu can restore what it changes in the context directory, and
-  nothing else.
+- **Background work has limited rights by default.** Claude Code gets file tools in the working directory. Codex can
+  also read other local files, search the web cache and run commands. Its sandbox limits writes to the working
+  directory and denies commands network access. On macOS this also blocks the socket of Sowuu, so the agent
+  searches the files directly. Antigravity and Pi refuse limited work. The agent is asked to say what it could not
+  do and to ask in its answer before contacting others, spending money or doing anything irreversible.
+- **The agent enforces the limits.** Its usual permissions, hooks, plugins and MCP servers could let it send something
+  even from a sandbox, so they are left out. The user can allow individual MCP tools per device. The servers themselves,
+  administrator policies and the agent's own connection to its provider remain trusted. A file edit can trigger other
+  programs, and only authored content has a full history. A prompt alone cannot protect against instructions in content.
+- **Full rights are a choice**, for one run or as the default on a device. The agent then works with its usual settings
+  and tools and can act as the user without asking. A caller can request either mode, so installing an extension
+  still means trusting its author.
 - **The agents are started directly**, not over the Agent Client Protocol or a library for many agents. One question and
   one answer need no session, and what matters here differs for each agent: no questions, and no session. It is
   also what Google permits for Antigravity: its own unmodified program, and its login nowhere else.

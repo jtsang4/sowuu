@@ -1,6 +1,5 @@
 {
   "Agent providers": "Agent Providers",
-  "Lets other extensions give work to Claude Code, Codex, Antigravity, or Pi, with your login on this device. The agent can read and change everything that you can.": "让其他扩展把工作交给 Claude Code、Codex、Antigravity 或 Pi，使用你在本机的登录。Agent 能读取和修改你有权限访问的一切内容。",
   "Agent": "Agent",
   "Without a choice, the first one that is installed": "不选时，使用第一个已安装的",
   "claude-code": "Claude Code",
@@ -10,5 +9,16 @@
   "Model": "模型",
   "As the agent names it. Without one, the agent decides": "填写该 agent 使用的模型名称。不填时由 agent 决定",
   "Path of the program": "程序路径",
-  "Only if Sowuu does not find the chosen agent": "仅在 Sowuu 找不到所选 agent 时填写"
+  "Only if Sowuu does not find the chosen agent": "仅在 Sowuu 找不到所选 agent 时填写",
+  "Gives work to your agent on this device. Claude Code and Codex can work with limited rights. Antigravity and Pi require full rights.": "把工作交给这台设备上的 agent。Claude Code 和 Codex 支持有限权限。Antigravity 和 Pi 需要完整权限。",
+  "Default rights": "默认权限",
+  "Limited lets the agent edit context files. Codex can also read other files and run commands without network access. Full lets the agent send messages and spend money without asking.": "有限权限允许 agent 编辑上下文目录里的文件。Codex 还能读取其他文件，在断网的沙箱中执行命令。完整权限允许 agent 不经询问就发消息和花钱。",
+  "limited": "有限权限",
+  "full": "完整权限",
+  "MCP servers for limited Claude Code runs": "Claude Code 在有限权限下可用的 MCP 服务器",
+  "JSON for --mcp-config. Only trusted servers. They run with your rights. Leave out secrets.": "填写 --mcp-config 使用的 JSON。服务器以你的权限运行，只填可信的服务器，勿填密钥。",
+  "MCP tools to allow in Claude Code": "允许 Claude Code 使用的 MCP 工具",
+  "Names for --allowedTools, such as mcp__inbox__lookup": "填写 --allowedTools 使用的工具名，例如 mcp__inbox__lookup",
+  "MCP servers for limited Codex runs": "Codex 在有限权限下可用的 MCP 服务器",
+  "One mcp_servers.name = { ... } per line for -c. Set enabled_tools. Servers run outside the sandbox. Leave out secrets.": "每行填写一个传给 -c 的 mcp_servers.name = { ... }，用 enabled_tools 指定工具。服务器在沙箱外运行，勿填密钥。"
 }
