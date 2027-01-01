@@ -586,8 +586,12 @@ test("a claim without a connection says that somebody else may have been first",
 });
 
 test("scripts of the skills that come with Sowuu work with what is there", async () => {
-  const day = (offset: number) =>
-    new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const day = (offset: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  };
   const add = (title: string, date: string) =>
     devbox.script("todo/add", "--title", title, "--due", date);
   const late = await add("Late", day(-3));
@@ -600,6 +604,32 @@ test("scripts of the skills that come with Sowuu work with what is there", async
   expect(list).toContain(`(open, late)\n    ${late}`);
   expect(await devbox.script("todo/due", "--within=40")).toContain("Far");
   await expect(devbox.script("todo/due", "extra")).rejects.toThrow("Unexpected argument");
+
+  // `sowuu ls todo` and `LIST.md` order by due date first and show the due date and overdue state.
+  const today = day(0);
+  const dueToday = await add("Due today", today);
+  await devbox.script("todo/add", "--title", "Undated newest");
+  const lsOut = await devbox.cli("ls", "todo");
+  const lsLines = lsOut.split("\n");
+  const order = ["Late", "Due today", "Soon", "Far", "Undated newest", "Closed"].map((name) =>
+    lsLines.findIndex((line) => line.includes(`  ${name}`)),
+  );
+  expect(order.every((i) => i >= 0)).toBe(true);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(lsLines[order[0]!]).toContain(`(due: ${day(-3)}, overdue)`);
+  expect(lsLines[order[1]!]).toBe(`${dueToday}  Due today  (due: ${today})`);
+  expect(lsLines[order[4]!]).not.toContain("(due:");
+  expect(lsLines[order[5]!]).toContain(`(due: ${day(1)})`);
+  expect(lsLines[order[5]!]).not.toContain("overdue");
+  await eventually(() => {
+    const listMd = devbox.read("personal/todo/LIST.md") ?? "";
+    expect(listMd).toContain(`[Late]`);
+    expect(listMd).toContain(`due: ${day(-3)}`);
+    expect(listMd).toContain(`due: ${today}`);
+    expect(listMd.indexOf("[Late]")).toBeLessThan(listMd.indexOf("[Due today]"));
+    expect(listMd.indexOf("[Due today]")).toBeLessThan(listMd.indexOf("[Undated newest]"));
+    expect(listMd.indexOf("[Undated newest]")).toBeLessThan(listMd.indexOf("[Closed]"));
+  });
 
   const id = "019e413c-0000-7000-8000-000000000042";
   const records = [

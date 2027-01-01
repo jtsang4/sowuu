@@ -384,6 +384,95 @@ test("menus and dialogs never move the window", async () => {
   await leave();
 });
 
+test("tasks order by due date, show today and overdue clearly, and surface notes and cancel task", async () => {
+  const day = (offset: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  };
+  const todo = (script: string, args: string[]) =>
+    demo.cli(
+      "MacBook",
+      "run",
+      join(demo.root("MacBook"), `skills/todo/scripts/${script}.ts`),
+      ...args,
+    );
+  const overdue = await todo("add", ["--title", "Answer dentist", "--due", day(-2)]);
+  await todo("claim", ["--task", overdue]);
+  await todo("note", ["--task", overdue, "--text", "Morning or afternoon slot?"]);
+  await todo("add", ["--title", "Flight check-in", "--due", day(0)]);
+  await todo("add", ["--title", "Tax form", "--due", day(14)]);
+  await todo("add", ["--title", "Newest undated"]);
+
+  // Board: due today shows "Today" (not "00:00") and comes before later-due and newer undated cards.
+  await sidebar("Board").click();
+  const openColumn = page.getByRole("region", { name: "Open" });
+  const inProgress = page.getByRole("region", { name: "In progress" });
+  await openColumn.getByText("Flight check-in").waitFor();
+  const openTitles = await openColumn.locator("article .title").allTextContents();
+  expect(openTitles.indexOf("Flight check-in")).toBeLessThan(openTitles.indexOf("Tax form"));
+  expect(openTitles.indexOf("Tax form")).toBeLessThan(openTitles.indexOf("Newest undated"));
+  const todayCard = openColumn.locator("article").filter({ hasText: "Flight check-in" });
+  expect(await todayCard.locator("time").textContent()).toBe("Today");
+  expect(await todayCard.textContent()).not.toContain("00:00");
+  const overdueCard = inProgress.locator("article").filter({ hasText: "Answer dentist" });
+  expect(await overdueCard.locator("time").textContent()).toContain("Overdue");
+
+  // Tasks list: ordered by due date with clear due dates and overdue state, not last-changed time.
+  await sidebar("Tasks").click();
+  const list = page.getByRole("listbox", { name: "Resources" });
+  await list.getByRole("option", { name: /Answer dentist/ }).waitFor();
+  const rows = await list.getByRole("option").allTextContents();
+  expect(rows[0]).toContain("Answer dentist");
+  expect(rows[0]).toContain("Overdue");
+  const flightRow = rows.find((text) => text.includes("Flight check-in"))!;
+  expect(flightRow).toContain("Today");
+  expect(flightRow).not.toContain("00:00");
+  const taxRow = rows.find((text) => text.includes("Tax form"))!;
+  expect(taxRow).not.toContain("Today");
+
+  // Task page: shows overdue on Due property, exposes Add note directly and beside notes, renames Cancel.
+  await list.getByRole("option", { name: /Answer dentist/ }).click();
+  await page.getByRole("heading", { name: "Answer dentist", level: 1 }).waitFor();
+  expect(await property("Due")).toContain("Overdue");
+  await page
+    .locator("main header")
+    .getByRole("button", { name: "Complete", exact: true })
+    .waitFor();
+  await page
+    .locator("main header")
+    .getByRole("button", { name: "Add note", exact: true })
+    .waitFor();
+  await button("More").click();
+  await page.getByRole("menuitem", { name: "Cancel task", exact: true }).waitFor();
+  expect(await page.getByRole("menuitem", { name: "Cancel", exact: true }).count()).toBe(0);
+  await page.keyboard.press("Escape");
+
+  // Clicking Add note right below Added notes saves a reply without opening the menu.
+  await page.locator("main article").getByRole("button", { name: "Add note", exact: true }).click();
+  const noteDialog = page.getByRole("dialog", { name: "Add note" });
+  await noteDialog.getByLabel("Note").fill("Book the afternoon slot");
+  await noteDialog.getByRole("button", { name: "Save" }).click();
+  await noteDialog.waitFor({ state: "detached" });
+  await page.locator("main article").getByText("Book the afternoon slot").waitFor();
+
+  // Due-today task shows Today on its Due property and is not overdue.
+  await list.getByRole("option", { name: /Flight check-in/ }).click();
+  await page.getByRole("heading", { name: "Flight check-in", level: 1 }).waitFor();
+  expect(await property("Due")).toContain("Today");
+  expect(await property("Due")).not.toContain("Overdue");
+
+  // Everything list also shows the task's due date instead of last-changed time.
+  await sidebar("Everything").click();
+  const everythingTax = await list.getByRole("option", { name: /Tax form/ }).textContent();
+  expect(everythingTax).not.toMatch(/\b\d{2}:\d{2}\b/);
+  const everythingOverdue = await list
+    .getByRole("option", { name: /Answer dentist/ })
+    .textContent();
+  expect(everythingOverdue).toContain("Overdue");
+});
+
 test("speaks another language everywhere at once, and stays where the user is", async () => {
   await button("Settings").click();
   await page.getByRole("tab", { name: "简体中文" }).click();
@@ -396,6 +485,26 @@ test("speaks another language everywhere at once, and stays where the user is", 
   // A page of an extension has its own texts.
   await sidebar("看板").click();
   await page.getByRole("region", { name: "已完成" }).getByText("Ship it").waitFor();
+  const zhToday = page
+    .getByRole("region", { name: "待办" })
+    .locator("article")
+    .filter({ hasText: "Flight check-in" });
+  expect(await zhToday.locator("time").textContent()).toBe("今天");
+  const zhLate = page
+    .getByRole("region", { name: "进行中" })
+    .locator("article")
+    .filter({ hasText: "Answer dentist" });
+  expect(await zhLate.locator("time").textContent()).toContain("已逾期");
+  await sidebar("任务").click();
+  await page.getByRole("option", { name: /Answer dentist/ }).click();
+  expect(await property("截止日期")).toContain("已逾期");
+  await page
+    .locator("main header")
+    .getByRole("button", { name: "添加备注", exact: true })
+    .waitFor();
+  await button("更多").click();
+  await page.getByRole("menuitem", { name: "取消任务", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("ControlOrMeta+,");
   await page.getByRole("tab", { name: "English" }).click();
   await page.getByRole("tab", { name: "General", selected: true }).waitFor();

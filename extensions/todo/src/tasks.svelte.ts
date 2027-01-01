@@ -77,7 +77,7 @@ export class Tasks {
       done: ["done"],
     }[status];
     // Shown at once. The next answer corrects it if the move is refused.
-    const moved = { ...task, meta: { ...task.meta, status } };
+    const moved = { ...task, updated: Date.now(), meta: { ...task.meta, status } };
     this.list = (this.list ?? []).map((x) => (x === task ? moved : x));
     void this.#change(async () => {
       for (const action of actions) await this.#host.act(uri, action);
