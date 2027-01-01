@@ -2,7 +2,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, sep } from "node:path";
 import { promisify } from "node:util";
 import { vi } from "vite-plus/test";
 
@@ -160,13 +160,10 @@ export class Device {
   async ask(draft: Record<string, unknown>): Promise<string> {
     const file = join(this.root, "skills/questions/scripts/ask.ts");
     const said = await this.type(JSON.stringify(draft), "run", file, "--stdin");
-    return said
-      .split("\n")[0]!
-      .slice(this.root.length + 1)
-      .replaceAll("\\", "/");
+    return said.split("\n")[0]!.slice(this.root.length + 1);
   }
-  /** Where a path of another device is here. */
-  at = (path: string): string => join(this.root, path);
+  /** The path on this device, as Sowuu prints it for every shell. */
+  at = (path: string): string => join(this.root, path).replaceAll(sep, "/");
   question = (path: string): Promise<Shown> => this.json<Shown>("read", this.at(path));
   write(file: string, content: string): void {
     fs.mkdirSync(dirname(this.at(file)), { recursive: true });

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vite-plus/test";
-import { Place } from "./devices.ts";
+import { eventually, Place } from "./devices.ts";
 import type { Device } from "./devices.ts";
 import {
   addAgent,
@@ -71,15 +71,18 @@ test("what the agent cannot decide is asked, and what nobody could answer goes b
   expect(fs.readFileSync(join(found.dir, "next.md"), "utf8")).toContain("Tell Jo one time.");
 });
 
+const waitForGo = async () => {
+  const { existsSync } = require("fs");
+  const dir = process.env.QUESTIONS_TEST;
+  while (existsSync(dir) && !existsSync(dir + "/mail-go"))
+    await new Promise((r) => setTimeout(r, 50));
+  return { result: "Noted.", questions: [] };
+};
+
 test("an answer is lost: one that comes while somebody works leads to another look", async () => {
   const path = await askForTime(laptop);
   await answer(laptop, path, "18:00");
-  agentSays(place, async () => {
-    const { existsSync } = require("fs");
-    while (!existsSync(process.env.QUESTIONS_TEST + "/mail-go"))
-      await new Promise((r) => setTimeout(r, 50));
-    return { result: "Noted.", questions: [] };
-  });
+  agentSays(place, waitForGo);
   const running = goOn(laptop, path);
   await arrives(laptop, path, "doing");
   expect(await answer(laptop, path, "No, 19:00")).toContain(
@@ -108,12 +111,18 @@ test("an agent that fails or ends in the middle leaves the answer for the next o
   await expect(goOn(laptop, path)).rejects.toThrow("Out of credit");
   expect((await laptop.question(path)).meta.status).toBe("answered");
 
-  agentSays(place, () => new Promise((resolve) => setTimeout(resolve, 60_000)));
+  agentSays(place, waitForGo);
   const running = goOn(laptop, path);
   await arrives(laptop, path, "doing");
+  await eventually(() => expect(asked(place)).toHaveLength(2));
   const { working } = (await laptop.question(path)).meta;
-  process.kill((working as { pid: number }).pid, "SIGKILL");
-  await expect(running).rejects.toThrow();
+  try {
+    process.kill((working as { pid: number }).pid, "SIGKILL");
+    await expect(running).rejects.toThrow();
+  } finally {
+    // The agent outlives the caller. Let it exit before Windows has to delete its executable.
+    fs.writeFileSync(join(place.dir, "mail-go"), "");
+  }
   agentSays(place, nothing);
   await goOn(laptop, path);
   expect((await laptop.question(path)).meta.status).toBe("done");

@@ -23,6 +23,10 @@ export function exposeCommand(): void {
   const bin = join(dirname(cli), "bin");
   const path = process.env.PATH?.split(delimiter) ?? [];
   process.env.PATH = [bin, ...path.filter((dir) => dir !== bin)].join(delimiter);
+  // Node falls back to looking up cmd.exe by name when a launcher omits ComSpec.
+  if (process.platform === "win32") {
+    process.env.ComSpec ||= join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe");
+  }
   process.env.SOWUU_NODE = process.execPath;
   process.env.SOWUU_CLI = cli;
 }

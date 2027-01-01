@@ -262,14 +262,13 @@ test("a collector and its children find this copy despite a missing or different
   fs.writeFileSync(
     join(extension, "collector.ts"),
     `
-    import { execFileSync } from "node:child_process";
+    import { execFileSync, execSync } from "node:child_process";
     import { sowuuCommand } from "@sowuu/sdk";
     export default () => {
       const [node, [file]] = sowuuCommand([]);
       if (node !== process.execPath || file !== ${JSON.stringify(fs.realpathSync(CLI))}) throw new Error("Wrong copy");
       const version = execFileSync(...sowuuCommand(["--version"]), { encoding: "utf8" });
-      const shell = process.platform === "win32";
-      const found = execFileSync("sowuu", ["--version"], { shell, encoding: "utf8" });
+      const found = execSync("sowuu --version", { encoding: "utf8" });
       if (version.trim() !== found.trim()) throw new Error("Different versions");
     };`,
   );
