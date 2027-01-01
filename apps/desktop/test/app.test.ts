@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { createClient } from "@sowuu/core/ipc";
 import type { ElectronApplication, Locator, Page } from "playwright";
@@ -1260,6 +1262,42 @@ test("says what is gone at its source, and that content can be old when its sour
   await page.getByText("Hive scale · Orchard", { exact: true }).waitFor();
   await cli("ext", "rm", "bees");
   for (const id of [calendar, scale]) await cli("sub", "rm", id, "--clear", "--yes");
+});
+
+test("properties hide agent-only relation and make web addresses clickable without duplicating kept details", async () => {
+  const server = createServer(
+    (_, res) =>
+      void res
+        .writeHead(200, { "content-type": "text/html; charset=utf-8" })
+        .end(
+          "<!doctype html><title>Recovery guide</title><main><h1>Recovery guide</h1><p>Rest well.</p></main>",
+        ),
+  );
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/guide`;
+  const cli = (...args: string[]) => demo.cli("MacBook", ...args);
+  try {
+    await cli("run", join(demo.root("MacBook"), "skills/kept/scripts/keep.ts"), "--url", url);
+    await sidebar("Saved copies").click();
+    await entry("Recovery guide").click();
+    const main = page.getByRole("main");
+    await main.getByText("Rest well.").waitFor();
+    expect(await main.locator("dl dt").allTextContents()).toEqual(["Url"]);
+    expect(await main.locator(`a[href="${url}"]`).count()).toBe(1);
+    const body = (await main.textContent()) ?? "";
+    expect(body).not.toContain("followed");
+    expect(body.match(/Checked /g) ?? []).toHaveLength(1);
+    await sidebar("Everything").click();
+  } finally {
+    const subs = JSON.parse(await cli("--json", "sub", "ls")) as {
+      id: string;
+      extension: string;
+    }[];
+    for (const s of subs.filter((s) => s.extension === "kept"))
+      await cli("sub", "rm", s.id, "--clear", "--yes");
+    server.close();
+    server.closeAllConnections();
+  }
 });
 
 // It starts the app three times, which takes a slow machine in CI more than a minute.

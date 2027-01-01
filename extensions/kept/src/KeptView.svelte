@@ -19,25 +19,26 @@
     const value = values?.[name];
     return typeof value === "string" ? value : "";
   };
-  const url = $derived(textIn(meta, "url"));
+  const checked = $derived(textIn(details, "checked"));
   const note = $derived(textIn(details, "note"));
   const versions = $derived(settle(versionsIn(resource.files.map((f) => f.path))));
   const latest = $derived(versions.at(-1));
+  const isChecking = $derived(meta.checking !== "Off" && details.quiet !== true);
+  // A missing program login is already reported by the subscription in the page header.
+  const hasHeaderLogin = $derived(isChecking && Boolean(trouble?.login));
+  const pageTrouble = $derived(isChecking && trouble && !trouble.login ? trouble : undefined);
 
-  const sourceLabel = $derived.by(() => {
-    const checked = textIn(details, "checked");
-    return [
-      checked && t("Checked {time}", { time: ago(Date.parse(checked)) }),
+  const statusLine = $derived.by(() =>
+    [
       latest?.handed && handedLabel(latest),
-      checked && meta.checking === "Off" && t("Automatic checks stopped"),
       details.quiet === true &&
         t(
           "Automatic checks stopped because nobody named it for 30 days. Name it to your agent again.",
         ),
     ]
       .filter(Boolean)
-      .join(" · ");
-  });
+      .join(" · "),
+  );
 
   function handedLabel(version: Version): string {
     const date = formatDay(timeOf(version));
@@ -143,7 +144,7 @@
   }
 
   const troubleHeading = $derived.by(() => {
-    switch (trouble?.kind) {
+    switch (pageTrouble?.kind) {
       case undefined:
         return "";
       case "login":
@@ -276,30 +277,27 @@
 {/snippet}
 
 <div class="kept">
-  <div class="source-bar">
-    {#if url}
-      <a href={url} class="source-link">{url}</a>
-    {/if}
-    <p class="source-meta">{sourceLabel}</p>
-  </div>
+  {#if statusLine}
+    <p class="source-meta">{statusLine}</p>
+  {/if}
 
-  {#if trouble}
+  {#if hasHeaderLogin}
+    <p class="note">{t("You can also give your agent the text of the page in a file.")}</p>
+  {:else if pageTrouble}
     <section class="trouble" aria-label={t("Problem checking this link")}>
       <p class="trouble-title">{troubleHeading}</p>
-      {#if trouble.login}
-        <p class="trouble-hint">
-          {t("Sign in again on {device} with:", { device: textIn(trouble, "device") })}
-          <code>{trouble.login}</code>
-        </p>
-      {:else if trouble.to}
+      {#if checked}
+        <p class="trouble-hint">{t("Checked {time}", { time: ago(Date.parse(checked)) })}</p>
+      {/if}
+      {#if pageTrouble.to}
         <p class="trouble-hint">
           {t("New address:")}
-          <code>{trouble.to}</code>
+          <code>{pageTrouble.to}</code>
         </p>
-      {:else if trouble.kind === "doubt" || trouble.kind === "failed"}
-        <p class="trouble-detail">{t(textIn(trouble, "text"))}</p>
+      {:else if pageTrouble.kind === "doubt" || pageTrouble.kind === "failed"}
+        <p class="trouble-detail">{t(textIn(pageTrouble, "text"))}</p>
       {/if}
-      {#if trouble.kind !== "failed"}
+      {#if pageTrouble.kind !== "failed"}
         <p class="trouble-hint">
           {t("You can also give your agent the text of the page in a file.")}
         </p>
@@ -374,23 +372,6 @@
   .kept {
     display: grid;
     gap: 16px;
-  }
-  .source-bar {
-    display: grid;
-    gap: 4px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--line);
-  }
-  .source-link {
-    font-size: 13px;
-    line-height: 19px;
-    color: var(--accent);
-    text-decoration: none;
-    overflow-wrap: anywhere;
-    user-select: text;
-  }
-  .source-link:hover {
-    text-decoration: underline;
   }
   .source-meta {
     font-size: 12px;

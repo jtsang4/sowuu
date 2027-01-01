@@ -33,6 +33,10 @@
   {gone.title}<span class="text-faint">· {t("Deleted")}</span>
 {:else if text.startsWith("sowuu://")}
   <a href={text} class="text-accent hover:underline">{linked.data?.title ?? text}</a>
+{:else if /^https?:\/\//i.test(text)}
+  <a href={text} class="truncate font-mono text-small text-accent hover:underline" title={text}>
+    {text}
+  </a>
 {:else if date}
   {date}
 {:else if /[\\/]/.test(text)}

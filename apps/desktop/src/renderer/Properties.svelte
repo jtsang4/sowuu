@@ -10,7 +10,7 @@
 
   const { resource, drawn = [] }: { resource: FullResource; drawn?: readonly string[] } = $props();
   const devices = deviceNames();
-  const HIDDEN = new Set(["title", "type", "uri"]);
+  const HIDDEN = new Set(["title", "type", "uri", "relation"]);
   /** Fields of a field are for programs. Who wants to see them opens the file. */
   const isObject = (value: Json) => typeof value === "object" && !Array.isArray(value);
   const entries = $derived(
