@@ -426,13 +426,10 @@ what only says where a reader came from, and null for anything that does not lea
 **Relation.** `own` is for the user's own activity. `followed` is for content by other people, and
 Sowuu writes it into the frontmatter as `relation: followed`. Agents can then tell the two apart.
 
-**Written for the user.** Set `authored: true` if the source itself writes something for the user that exists nowhere else,
-such as a weekly summary, a warning or a prepared draft. It is allowed only with `relation: "own"`. The Overview then shows
-its title and first sentence right after
-what waits for them, until their next visit, and `sowuu changes` lists the same. Leave it out for anything that somebody
-else sent or that the user can see elsewhere, such as a letter, a calendar entry or a copy of a web page: that is only
-counted, and with the word it would hide what nobody has told them yet. If a source brings in both, make two sources.
-Say what matters in the title and the first sentence.
+**Written for the user.** Set `authored: true` (with `relation: "own"`) if the source writes something for the user that exists
+nowhere else, such as a summary or warning. The Overview and `sowuu changes` show its title and first sentence. Leave it out for
+imports visible elsewhere; if a source has both, split it. Set `perSubscription: true` if each subscription writes under
+`<writes>/<subscription id>/` so settings can offer "Tell me right away" per subscription.
 
 **Summary.** In the list of sources, people see the title and the values of the parameters. If these alone do not say what
 happens, give single-line sentences (up to 200 characters) with shared parameters in braces, for example
@@ -770,12 +767,11 @@ the actions that are possible now. One click or one sentence should be enough, s
 - The app sends the revision on screen as `seen`, also for a viewer that calls `host.act` on its resource. Sowuu refuses a newer revision before calling the action. A script has no `seen`.
 - Use it only for what really waits for the person. A list of all open tasks would hide that.
 
-The earliest `date` of the type comes first, then the oldest resource. With `date: { field: "pickup" }`, a request
-whose date has passed is too late: it appears as missed and does not wait any more. With
-`date: { field: "due", overdue: { status: ["open"] } }`, it stays as overdue while it is open. With other values no date
-counts, and without `date` nothing ends. Then only `overview` decides whether it waits.
-Include a time zone offset for a moment that must be the same everywhere.
-Sowuu reminds the person about unseen items, usually four hours before that date or earlier to avoid the night. So set a date only if the thing is of no use afterwards.
+The earliest `date` of the type comes first, then the oldest resource. With `date: { field: "pickup" }`, a past date
+is shown as missed and does not wait or remind; with `overdue: { status: ["open"] }`, it stays overdue while open.
+Never bind `date` on an `overview` type to a past discovery or occurrence time (`detected`, `received`): keep that in
+a plain field and omit `date` unless there is a real future cutoff. Include an offset for a fixed instant. Sowuu reminds
+four hours before a future `date`, or right away only if the person turns on "Tell me right away" for that path.
 
 Changing the state of a resource can take it off the Overview. `sowuu status` shows the same to agents,
 and the path of the skill that says how to respond. What matches `inProgress.source.when` while the source cannot run
@@ -1023,7 +1019,8 @@ export default defineCollector((ctx) => {
 
 The person turns it on with `sowuu auto add <extension>/<notifier>` (or in **Settings → Automatic**) and the number from a first message. They choose the
 devices, pause it and remove it like a source. Try it with `sowuu dev auto add`. That sends a real message.
-Sowuu calls `send` for what has a [`date`](#types-and-actions) and is on the Overview, whatever extension it is from.
+Sowuu calls `send` for Overview items with a future [`date`](#types-and-actions) and for paths where the person turned on
+"Tell me right away" (`sowuu auto notify`), whatever extension they come from.
 
 ## Let an agent do it
 

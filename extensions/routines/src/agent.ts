@@ -24,7 +24,9 @@ const question = {
   ),
   about: texts("Addresses of the relevant resources"),
   otherwise: text("What happens if the person does not answer"),
-  until: text("Last useful date or local date and time, or empty"),
+  until: text(
+    "Real future cutoff (date or local date and time), or empty; never a past discovery time",
+  ),
   "step-words": text(
     "What is done, in a few words, by a program or by the person. With a script, the card shows its options too. Without one, name recipient and subject, or whom to call and the number",
   ),

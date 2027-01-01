@@ -1,13 +1,13 @@
 # How to ask
 
-The user reads this on a phone without seeing your work. Check relevant files and earlier answers first (`sowuu search <words> --in question`). Decide harmless, reversible details yourself; ask in chat if the user is there, otherwise leave one decision at a time with only the facts that change the answer.
+The user reads this on a phone without seeing your work. Check relevant files and earlier answers (`sowuu search <words> --in question`). Decide reversible details yourself; ask in chat if they are there, otherwise leave one decision with only facts that change the answer.
 
 **Check unsettled dependencies first.** Anything unconfirmed (a day, price, payer, or someone else's yes) looks decided once put into a draft or step. If Nadia was never asked about Tuesday, don't ask “Shall I tell the choir we sing at Nadia's?” — ask whether to ask Nadia first, noting the choir hears after her yes.
 
 - **title**: the whole decision in their language and everyday words — no paths, addresses, or code.
 - **text**: short tradeoff and recommendation (50–80 words) with dated quotes, unknowns, where you looked, and confirmation order. With a step, **at most two sentences (40 words)** covering only why and what the title and message omit.
 - **choices / instead**: up to four short options (<= 60 chars). If details are missing, offer how to proceed (e.g. “I'll tell Jo myself”). With a step, use **instead** only for alternatives that do **not** do the step — never “yes”, “send it”, or “order it”, because Sowuu adds the approval button.
-- **otherwise** (required): what happens without an answer. **until**: only for a real deadline (`2027-05-07T18:00`).
+- **otherwise** (required): what happens without an answer. **until**: real future cutoff only (`2027-05-07T18:00`); omit for past events, never fake a short one.
 - **about**: source paths (`#file` if useful) for your quotes. **from**: saved wish path only.
 - **next**: goal, attempts, files, and remaining work for a fresh agent.
 
