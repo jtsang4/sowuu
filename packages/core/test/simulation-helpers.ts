@@ -574,6 +574,8 @@ async function differentDisks(world: World, seed: number) {
   const page = (path: string) => path + "/index.md";
   const raw = "personal/旅行/Cafe\u0301";
   const invalid = "personal/人物/CON.txt";
+  // What the steps before this had to move aside stays there.
+  const aside = new Map(world.machines.map((m) => [m, savedEdits(m.store)]));
   write(a.store, page(first), "A");
   write(b.store, page(second), "B");
   write(a.store, page(raw), "C");
@@ -636,7 +638,7 @@ async function differentDisks(world: World, seed: number) {
       expect(read(m.store, page(otherName))).toBe("D");
       if (isRenamed) expect(read(m.store, page(away))).toBe("B");
       expect(m.store.problems().filter((p) => p.path !== invalid)).toEqual([]);
-      expect(savedEdits(m.store)).toEqual({});
+      expect(savedEdits(m.store)).toEqual(aside.get(m));
     }
   } finally {
     lookups.clear();
