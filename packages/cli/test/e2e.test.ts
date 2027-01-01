@@ -104,6 +104,37 @@ afterAll(async () => {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 });
 
+test("a failed join leaves no config, directory, or background process behind", async () => {
+  const device = new Device("failed-join");
+  onTestFinished(async () => {
+    await device.cli("daemon", "stop").catch(() => {});
+  });
+  for (const bad of ["", "   ", "sowuu-invite-abc"]) {
+    await expect(
+      device.cli("join", bad, "--root", device.root, "--name", "Broken"),
+    ).rejects.toThrow("not a complete invitation");
+    expect(fs.existsSync(device.home)).toBe(false);
+    expect(fs.existsSync(device.root)).toBe(false);
+  }
+
+  // A syntactically valid invitation that fails at the server rolls back everything it created.
+  const payload = Buffer.from(
+    JSON.stringify({
+      u: "http://127.0.0.1:1",
+      n: "personal",
+      k: Buffer.alloc(32, 1).toString("base64url"),
+    }),
+  ).toString("base64url");
+  const unreachable = `sowuu-invite-${payload}`;
+  fs.mkdirSync(device.root, { recursive: true });
+  await expect(
+    device.cli("join", unreachable, "--root", device.root, "--name", "Broken"),
+  ).rejects.toThrow(/No server answers|connect|ECONNREFUSED/i);
+  expect(fs.existsSync(device.home)).toBe(false);
+  expect(fs.readdirSync(device.root)).toEqual([]);
+  await expect(device.cli("status")).rejects.toThrow("not set up");
+});
+
 test("a folder of files can be set up after a failed init without replacing a page", async () => {
   const device = new Device("books");
   onTestFinished(async () => {

@@ -160,7 +160,7 @@ export class CoreConnection {
   async setUp({ root, name, invite }: SetUpRequest): Promise<void> {
     const options = ["--root", root, "--name", name];
     // Not as an argument: other users of the computer can see those.
-    await this.#cli(["--json", invite ? "join" : "init", ...options], invite);
+    await this.#cli(["--json", invite !== undefined ? "join" : "init", ...options], invite);
     await this.start();
   }
 

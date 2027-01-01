@@ -13,6 +13,11 @@
   let invite = $state("");
   const setUp = new Task(
     async () => {
+      if (mode === "join" && !invite.trim()) {
+        throw new Error(
+          t("This is not a complete invitation. Copy it again from the other device."),
+        );
+      }
       try {
         await window.sowuu.setUp({ root, name, ...(mode === "join" && { invite: invite.trim() }) });
       } catch (error) {

@@ -1,4 +1,4 @@
-import { existsSync, writeSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
@@ -15,7 +15,7 @@ import type {
   OverviewItem,
   RevisionSummary,
 } from "@sowuu/core/core";
-import { dateOfType, dateText, localDate, localDay, standingOf } from "@sowuu/core/dates";
+import { dateOfType, dateText, localDate, standingOf } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
@@ -32,6 +32,7 @@ import {
 import type { Trouble } from "@sowuu/core/reports";
 import { MAX_FILES_OF_ONE } from "@sowuu/core/search";
 import { inEnglish, sentenceOf } from "@sowuu/core/summary";
+import { parseInvite, recoverySecret } from "@sowuu/core/sync/crypto";
 import type { Fields, Json } from "@sowuu/sdk";
 import { Command } from "commander";
 import { asked, describeAbout, describeWrote, repeatsTitle } from "./about.ts";
@@ -2131,6 +2132,37 @@ program
     }),
   );
 
+type DirectorySnapshot =
+  | { existed: false; dir: string }
+  | { existed: true; dir: string; entries: Set<string> | null };
+
+function snapshotDir(dir: string): DirectorySnapshot {
+  const stat = lstatSync(dir, { throwIfNoEntry: false });
+  if (stat)
+    return { existed: true, dir, entries: stat.isDirectory() ? new Set(readdirSync(dir)) : null };
+  let top = dir;
+  while (dirname(top) !== top && !existsSync(dirname(top))) top = dirname(top);
+  return { existed: false, dir: top };
+}
+
+function restoreDir(snap: DirectorySnapshot): void {
+  if (!snap.existed) {
+    rmSync(snap.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    return;
+  }
+  if (!snap.entries || !existsSync(snap.dir)) return;
+  for (const name of readdirSync(snap.dir)) {
+    if (!snap.entries.has(name)) {
+      rmSync(join(snap.dir, name), {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
+    }
+  }
+}
+
 setupOptions(
   program
     .command("join [invitation]")
@@ -2145,16 +2177,34 @@ setupOptions(
     argument: string | undefined,
     flags: SetupFlags & { server?: string; recovery?: string },
   ) => {
-    if (Boolean(flags.server) !== Boolean(flags.recovery)) {
+    if (
+      Boolean(flags.server) !== Boolean(flags.recovery) ||
+      (flags.recovery && argument !== undefined)
+    ) {
       throw new Error("Pass an invitation, or both --server and --recovery");
     }
     await isRunning(home);
-    const invite = flags.recovery ? argument : (argument ?? (await askForInvitation()));
-    createConfig(home, flags);
-    const client = await connect(home);
-    const joined = await client.join(
-      invite ? { invite } : { server: flags.server!, recoveryCode: flags.recovery! },
-    );
+    const request: Parameters<Client["join"]>[0] = flags.recovery
+      ? { server: flags.server!, recoveryCode: flags.recovery }
+      : { invite: argument ?? (await askForInvitation()) };
+    if ("invite" in request) parseInvite(request.invite);
+    else recoverySecret(request.recoveryCode);
+    const rollback = readConfig(home)
+      ? null
+      : [snapshotDir(home), snapshotDir(resolve(flags.root ?? defaultRoot()))];
+    let client: Client;
+    let joined: Awaited<ReturnType<Client["join"]>>;
+    try {
+      createConfig(home, flags);
+      client = await connect(home);
+      joined = await client.join(request);
+    } catch (error) {
+      if (rollback) {
+        await stopDaemon(home).catch(() => {});
+        for (const snap of rollback) restoreDir(snap);
+      }
+      throw error;
+    }
     await client.sync();
     const { root, resources } = await client.status();
     print(joined, () => `Joined "${joined.space}". ${amount(resources)} in ${root}`);
