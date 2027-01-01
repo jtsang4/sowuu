@@ -1,9 +1,6 @@
 import { createHash } from "node:crypto";
 import variant from "@jitl/quickjs-singlefile-mjs-release-sync";
-import {
-  newQuickJSWASMModuleFromVariant,
-  shouldInterruptAfterDeadline,
-} from "quickjs-emscripten-core";
+import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import { parse } from "csv-parse/sync";
 import { parseDocument } from "htmlparser2";
 
@@ -210,6 +207,13 @@ function html(tag) {
 }
 `;
 
+/** In milliseconds of its own work. By the clock, a busy computer or one that slept would stop a good conversion. */
+const LONGEST = 1000;
+const worked = () => {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1000;
+};
+
 async function run(
   code: string,
   text: string,
@@ -222,7 +226,9 @@ async function run(
   try {
     vm.runtime.setMemoryLimit(32 * 1024 * 1024);
     vm.runtime.setMaxStackSize(128 * 1024);
-    vm.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + 500));
+    const end = worked() + LONGEST;
+    let isLate = false;
+    vm.runtime.setInterruptHandler(() => (isLate = worked() > end));
     for (const [key, value] of [
       ["sourceText", text],
       ["sourceData", JSON.stringify(data)],
@@ -238,6 +244,10 @@ ${code}
       { type: "global" },
     );
     if (result.error) {
+      if (isLate) {
+        result.error.dispose();
+        throw new Error("The conversion worked for more than a second and was stopped");
+      }
       const error = result.error.consume((e) => vm.dump(e)) as { message?: string } | null;
       // It can repeat what the source says, so it must not read like a message from Sowuu.
       const said = JSON.stringify(String(error?.message ?? "no message").slice(0, 300));

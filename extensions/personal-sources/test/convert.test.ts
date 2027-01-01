@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { convert, trial } from "../src/convert.ts";
 
 const make = (expression: string) =>
@@ -89,6 +89,22 @@ test("a conversion that exhausts the engine leaves the next one unharmed and say
   ).rejects.toThrow(/stopped with/);
   expect((await convert(make('"fine"'), "text")).rows[0]?.body).toBe("fine");
   await expect(trial(make("String(Math.random())"), "text", false)).rejects.toThrow(/different/);
+});
+
+test("a conversion that never ends is stopped and says so", async () => {
+  await expect(convert("function items() { for (;;); }", "x")).rejects.toThrow(
+    "The conversion worked for more than a second and was stopped",
+  );
+});
+
+test("a busy computer, or one that slept, does not stop a conversion", async () => {
+  // An hour passes with every look at the clock.
+  let now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 3_600_000));
+  const slow =
+    "function items(text) { for (let i = 0; i < 300000; i++); return [{ id: 'a', title: 'A', body: text }] }";
+  const { rows } = await convert(slow, "fine").finally(() => clock.mockRestore());
+  expect(rows[0]?.body).toBe("fine");
 });
 
 test("what the source says in an error cannot pass for a message of Sowuu", async () => {
