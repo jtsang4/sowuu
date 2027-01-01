@@ -76,17 +76,18 @@ export function standingOf(
 }
 
 /**
- * What is overdue or comes next, the earliest first. Then what has no date, and at the end what has passed, the
- * latest first, or is closed. Where no date decides, the present order stays.
+ * Overdue items come first (most recently overdue first), then what comes next (soonest first), then
+ * what has no date, and at the end what has passed (latest first) or is closed. Where no date decides,
+ * the present order stays.
  */
 export function inOrder<T extends { meta: Values }>(items: T[], date: TypeDate): T[] {
   const now = Date.now();
   const placeOf = ({ meta }: T): [part: number, time: number] => {
     const standing = standingOf(meta, date, now);
-    if (standing.state === "undated") return [1, 0];
-    if (standing.state === "closed") return [2, 0];
-    const { end } = standing.date;
-    return standing.state === "past" ? [2, -end] : [0, end];
+    if (standing.state === "overdue") return [0, -standing.date.end];
+    if (standing.state === "ahead") return [1, standing.date.end];
+    if (standing.state === "undated") return [2, 0];
+    return standing.state === "past" ? [3, -standing.date.end] : [3, 0];
   };
   return items
     .map((item) => ({ item, place: placeOf(item) }))

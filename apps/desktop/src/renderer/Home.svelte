@@ -98,7 +98,10 @@
   let cardsAt = $state<HTMLElement>();
   let title = $state<HTMLElement>();
   let isHere = false;
-  const here = ({ target }: Event) => (isHere = !!cardsAt?.contains(target as Node));
+  const here = ({ target }: Event) => {
+    isHere = !!cardsAt?.contains(target as Node);
+    if (isHere) turn.engage();
+  };
   $effect(() => {
     void turn.open;
     if (isHere) (cardsAt?.querySelector("article") ?? title)?.focus();

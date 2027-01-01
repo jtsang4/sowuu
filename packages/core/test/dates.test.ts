@@ -45,23 +45,25 @@ test("what comes next is first, and what has passed is overdue or over, as its t
 
   put(core, "bill", {
     Gas: `截止: ${day(5)}\npaid: false`,
+    Power: `截止: ${day(-5)}\npaid: false`,
     Water: `截止: ${day(-2)}\npaid: false`,
     Paid: `截止: ${day(1)}\npaid: true`,
     Rent: `截止: ${day(1)} 14:00\npaid: false`,
     Roof: "截止: next Friday\npaid: false",
     Phone: "paid: false",
   });
-  const bills = ["Water", "Rent", "Gas", "Phone", "Roof", "Paid"];
+  const bills = ["Water", "Power", "Rent", "Gas", "Phone", "Roof", "Paid"];
   expect(titles(core, "bill")).toEqual(bills);
   expect(titles(core, "personal/bill", 2)).toEqual(bills.slice(0, 2));
   // The file stays the same when a day passes, so it does not say what is overdue.
   expect(listFile(core, "bill")).toEqual([
     `Water | 截止: ${day(-2)}`,
+    `Power | 截止: ${day(-5)}`,
     `Rent | 截止: ${day(1)} 14:00`,
     `Gas | 截止: ${day(5)}`,
-    `Phone | ${localDay(Date.parse("2026-01-01T00:00:05Z"))}`,
+    `Phone | ${localDay(Date.parse("2026-01-01T00:00:06Z"))}`,
     "Roof | 截止: next Friday",
-    `Paid | ${localDay(Date.parse("2026-01-01T00:00:02Z"))}`,
+    `Paid | ${localDay(Date.parse("2026-01-01T00:00:03Z"))}`,
   ]);
 
   // Somebody who goes to concerts for years still sees the next one first.

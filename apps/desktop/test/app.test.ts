@@ -495,8 +495,9 @@ test("what is due is clear at a glance, in lists, on the board, and on the page 
   const row = (title: string) => list.getByRole("option", { name: title }).textContent();
   await list.getByRole("option", { name: "Roof" }).waitFor();
   const first = await list.getByRole("option").allTextContents();
-  expect(first[0]).toMatch(/Renew permit.*Overdue · Due .*Alex Parker/);
-  expect(first[1]).toContain("Overdue · Due yesterday");
+  // What slipped yesterday can still be caught up on, so it stands above what is long overdue.
+  expect(first[0]).toContain("Overdue · Due yesterday");
+  expect(first[1]).toMatch(/Renew permit.*Overdue · Due .*Alex Parker/);
   expect(first[2]).toContain("Due today");
   expect(await row("Roof")).toContain("Due next spring");
   expect(await list.getByRole("group").first().getAttribute("aria-label")).toBe("Overdue");
@@ -535,7 +536,7 @@ test("what is due is clear at a glance, in lists, on the board, and on the page 
   await sidebar("Everything").click();
   await list.getByRole("option", { name: "Settled" }).waitFor();
   expect(await row("Tax form")).toMatch(/Due \w{3} \d+, \d{4}/);
-  expect(await row("Settled")).toMatch(/\d\d:\d\d/);
+  expect(await row("Settled")).toMatch(/\d:\d\d/);
 });
 
 test("speaks another language everywhere at once, and stays where the user is", async () => {

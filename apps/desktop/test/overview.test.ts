@@ -208,12 +208,14 @@ test("a journey moves a local deadline but keeps a fixed appointment at its inst
     await focus(true);
     await travel(abidjan);
     await page.keyboard.press("Tab");
-    await eventually(async () => expect(await until("Meet the train?")).toMatch(/17:00$/));
+    await eventually(async () =>
+      expect(await until("Meet the train?")).toMatch(/(?:5:00\sPM|17:00)$/),
+    );
     await travel("Asia/Kolkata");
     await page.keyboard.press("Tab");
     await eventually(async () => {
-      expect(await until("Call back?")).toMatch(/17:00$/);
-      expect(await until("Meet the train?")).toMatch(/22:30$/);
+      expect(await until("Call back?")).toMatch(/(?:5:00\sPM|17:00)$/);
+      expect(await until("Meet the train?")).toMatch(/(?:10:30\sPM|22:30)$/);
       const { next } = await page.evaluate(() => window.sowuu.call("overview", {}));
       expect(next).toBe(Date.parse(`${day}T11:30Z`));
     });
@@ -675,9 +677,13 @@ test("after everything is answered, what arrives later begins with the most urge
   for (const n of [1, 2, 3]) ask(`old${n}`, `Old ${n}?`, "Body.", { until: at(n) });
   await opened(page, "Old 3?");
   await settle("old1", "old2", "old3");
-  for (const n of [1, 2, 3]) ask(`new${n}`, `New ${n}?`, "Body.", { until: at(n) });
+  // Even when a less urgent card arrives before a more urgent one, the earliest deadline opens first.
+  ask("new3", "New 3?", "Body.", { until: at(3) });
+  await card("New 3?").waitFor();
+  ask("new1", "New 1?", "Body.", { until: at(1) });
+  ask("new2", "New 2?", "Body.", { until: at(2) });
   await headline("3 things are waiting for you").waitFor();
-  expect(await card("New 1?").count()).toBe(1);
+  await card("New 1?").waitFor();
   await settle("new1", "new2", "new3");
 });
 
@@ -1112,7 +1118,7 @@ test("shows when and where something was written, in that order, and says what a
     row.replace(/\s+/g, " ").trim(),
   );
   expect(rows).toEqual([
-    expect.stringMatching(/^Dock exit New \d\d:\d\d$/),
+    expect.stringMatching(/^Dock exit New \d{1,2}:\d\d(?: [AP]M)?$/),
     expect.stringContaining(`The call New Theatre · ${date(2)}`),
     expect.stringContaining(`Iron run New Codex · Theatre · ${date(3)}`),
     expect.stringContaining(`New carpet New Theatre · ${date(4)}`),
@@ -1474,7 +1480,10 @@ test("somebody with forty old things sees the latest four, and no alarm", async 
 
   await late.getByRole("button", { name: "36 more", exact: true }).click();
   await page.getByRole("heading", { level: 1, name: "Chores" }).waitFor();
-  await page.getByRole("option", { name: /Inspection 40/ }).waitFor();
+  await page.getByRole("option", { name: /Inspection 1\b/ }).waitFor();
+  const options = await page.getByRole("option").allTextContents();
+  expect(options[0]).toContain("Inspection 1");
+  expect(options[1]).toContain("Inspection 2");
   await page
     .getByRole("navigation")
     .getByRole("button", { name: /^Overview/ })

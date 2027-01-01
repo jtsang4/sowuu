@@ -12,10 +12,16 @@ function day(offset = 0): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
+function endOf(due: string): number {
+  const trimmed = due.trim();
+  if (trimmed.length === 10) return Date.parse(`${trimmed}T23:59:59.999`);
+  return Date.parse(trimmed.replace(" ", "T"));
+}
+
 function isOverdue(due: string, today: string): boolean {
   const trimmed = due.trim();
   if (trimmed.length === 10) return trimmed < today;
-  const at = Date.parse(trimmed.replace(" ", "T"));
+  const at = endOf(trimmed);
   return !Number.isNaN(at) && at <= Date.now();
 }
 
@@ -38,9 +44,17 @@ export default defineScript({
       tasks.filter((t) => DATE.test(dueOf(t))),
       tasks.filter((t) => !DATE.test(dueOf(t))),
     ];
+    const placeOf = (due: string): [number, number] => {
+      const end = endOf(due);
+      return isOverdue(due, today) ? [0, -end] : [1, end];
+    };
     const soon = dated
       .filter((task) => dueOf(task).slice(0, 10) <= last)
-      .sort((a, b) => dueOf(a).localeCompare(dueOf(b)));
+      .sort((a, b) => {
+        const [ap, at] = placeOf(dueOf(a));
+        const [bp, bt] = placeOf(dueOf(b));
+        return ap - bp || at - bt;
+      });
     for (const task of soon) {
       const { status, assignee } = task.meta;
       const overdue = isOverdue(dueOf(task), today) ? "overdue" : "";

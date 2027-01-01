@@ -269,11 +269,11 @@ test("what is overdue is listed apart, the latest first, and does not wait", asy
   expect(view.next).toBe(Date.parse("2027-03-10T18:00:00Z"));
   vi.setSystemTime("2027-03-10T18:00:01Z");
   expect(ids((await core.overview()).overdue)).toEqual(["soon", "newer", "older"]);
-  // The list that the page opens has them at its top.
+  // The list that the page opens has them at its top, in the same order.
   expect(core.list({ prefix: "personal/book-loan", limit: 3 }).map(({ title }) => title)).toEqual([
-    "older",
-    "newer",
     "soon",
+    "newer",
+    "older",
   ]);
 
   // Turning the extension off hides its overdue items from the list, while noting them behind the off extension.

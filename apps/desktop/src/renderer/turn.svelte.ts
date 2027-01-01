@@ -10,6 +10,7 @@ interface Listed {
 /** Also while they look at another page. Whoever comes back later begins with what ends first. */
 const visit = {
   time: 0,
+  /** Empty until the person chooses or touches a card, or moves on after one finishes. */
   open: "",
   /** What was listed last. It says what came after the open one. */
   items: [] as OverviewItem[],
@@ -35,26 +36,32 @@ export class Turn {
     if (visit.time !== looked.since.time)
       Object.assign(visit, { time: looked.since.time, open: "", items: [], back: new Set() });
     const in_ = (items: OverviewItem[], uri: string) => items.find((item) => item.uri === uri);
+    const firstOf = (items: OverviewItem[]) =>
+      // Nobody goes on with it by itself, and its card says how to change that.
+      items.find(needsPerson) ?? items.find(({ left }) => left);
     const before = visit.items;
-    const last = in_(before, visit.open);
+    const chosen = in_(before, visit.open);
+    const shownBefore = chosen ?? firstOf(before);
     // More urgent ones can push it out of a long list, and it is still what the person reads.
-    const isCut = last && !in_(listed.items, last.uri) && listed.revisions.includes(last.revision);
-    const items = isCut ? [...listed.items, last] : listed.items;
+    const isCut =
+      chosen && !in_(listed.items, chosen.uri) && listed.revisions.includes(chosen.revision);
+    const items = isCut ? [...listed.items, chosen] : listed.items;
     for (const item of items) {
       const old = in_(before, item.uri);
       if (!needsPerson(item)) visit.back.delete(item.uri);
       else if (old && !needsPerson(old) && !item.left) visit.back.add(item.uri);
     }
-    let open = last && in_(items, last.uri);
-    if (!open || (needsPerson(last!) && !needsPerson(open))) {
-      const after = last ? before.slice(before.indexOf(last) + 1) : [];
+    const still = shownBefore && in_(items, shownBefore.uri);
+    const movedOn = !!shownBefore && (!still || (needsPerson(shownBefore) && !needsPerson(still)));
+    let open = chosen && !movedOn ? still : undefined;
+    if (!open) {
+      const after = movedOn ? before.slice(before.indexOf(shownBefore) + 1) : [];
       open =
         after.map(({ uri }) => in_(items, uri)).find((item) => item && needsPerson(item)) ??
-        items.find(needsPerson) ??
-        // Nobody goes on with it by itself, and its card says how to change that.
-        items.find(({ left }) => left);
+        firstOf(items);
     }
-    Object.assign(visit, { open: open?.uri ?? "", items });
+    const keep = items.length > 0 && (!!chosen || movedOn) ? (open?.uri ?? "") : "";
+    Object.assign(visit, { open: keep, items });
     return { items, place: open ? items.indexOf(open) : -1 };
   });
 
@@ -66,6 +73,10 @@ export class Turn {
   choose({ uri }: OverviewItem): void {
     visit.open = uri;
     this.#choices++;
+  }
+
+  engage(): void {
+    if (!visit.open && this.open) visit.open = this.open;
   }
 
   readonly isBack = ({ uri }: OverviewItem) => visit.back.has(uri);
