@@ -697,7 +697,10 @@ failed check.
   conflicts, broken sources/extensions/daemon, refused changes, non-transient server sync errors (excluding offline and
   HTTP 429/502/503/504), unsaved files, paused directories, and pending approvals of [the user
   page](#what-agents-know-from-the-start). Agent-repairable `SourceError`s travel in `quiet` out of the waiting count and
-  add a plain stale sentence after 2 days without a good check. `sowuu status` reports the same in the same words.
+  add a plain stale sentence after 2 days without a good check. A device that has been silent for a day, or for twice the
+  interval of what only it collects, appears as one warning line per device naming its affected titles and shifts the
+  sidebar out of green `Synced`, while idle peers owning nothing are ignored. `sowuu status` reports the same in the
+  same words.
 - **Deduplication and ordering.** Waiting items, missed deadlines, and conflicts are omitted from the changes section
   below; conflicts open for comparison before answering; missed deadlines stay in a quiet 7-day section at the bottom and
   never enter the headline. Waiting items order by soonest `date`, then oldest resource (`overdue` types stay waiting and

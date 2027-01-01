@@ -804,13 +804,34 @@ test("names a source whose content may be old, and says that this is all so far"
     await page.reload();
     await soFar();
     await page.getByText("Booking mail · May be old · No connection · Never up to date").waitFor();
-    const unseen = [{ ...about, device: "Attic", kind: "unseen", lastSeen: since }];
-    await pretend(app, "status", { ...status, unseen });
+    const unseen = [
+      { ...about, device: "Attic", kind: "unseen", lastSeen: Date.now() - 2 * 86_400_000 },
+      {
+        ...about,
+        id: "r1",
+        title: "Evening look",
+        device: "Attic",
+        kind: "unseen",
+        lastSeen: Date.now() - 2 * 86_400_000,
+      },
+    ];
+    const space = {
+      name: "personal",
+      server: "https://sync.example",
+      state: "idle" as const,
+      cursor: 0,
+      unsent: 0,
+      lastSync: Date.now(),
+      error: null,
+      rejected: [],
+    };
+    await pretend(app, "status", { ...status, spaces: [space], unseen });
     await page.reload();
     await soFar();
     await page
-      .getByText(/^Booking mail on Attic · May be old · Last seen by the sync server · /)
+      .getByText("Attic hasn’t been seen for 2 days. Nothing new from Booking mail, Evening look.")
       .waitFor();
+    await page.getByRole("button", { name: /Attic out of reach/ }).waitFor();
     // Agent-only repairs stay out of troubles; quiet at first, then one plain sentence after two days.
     const freshAgent = [
       {

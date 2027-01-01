@@ -115,6 +115,50 @@ export const NOTICES = {
 
 export const GONE = "gone at its source";
 
+type Say = (k: string, v?: Record<string, string | number>) => string;
+const fill: Say = (k, v = {}) => k.replace(/\{(\w+)\}/g, (_, n) => String(v[n] ?? ""));
+type Away = {
+  kind?: string;
+  device: string | null;
+  lastSeen?: number;
+  title: string;
+  values?: string[];
+};
+
+export function unseenLines(
+  items: readonly Away[],
+  say: Say = fill,
+  locale = "en",
+  label: (item: Away) => string = ({ title, values = [] }) => [say(title), ...values].join(" · "),
+): string[] {
+  const by = new Map<string, [number, Set<string>]>();
+  for (const item of items) {
+    const { kind, device, lastSeen } = item;
+    if ((kind && kind !== "unseen") || !device || lastSeen === undefined) continue;
+    const [seen, set] = by.get(device) ?? [lastSeen, new Set()];
+    set.add(label(item));
+    by.set(device, [Math.max(seen, lastSeen), set]);
+  }
+  const fmt = (unit: "hour" | "day", n: number) =>
+    new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" })
+      .format(n)
+      .replace(/^(\d+)([\u4e00-\u9fff])/, "$1 $2");
+  return [...by]
+    .sort(([, a], [, b]) => a[0] - b[0])
+    .map(([device, [seen, set]]) => {
+      const h = Math.max(1, Math.round((Date.now() - seen) / 3_600_000));
+      const names = [...set];
+      const head = names.slice(0, names.length > 3 ? 2 : 3).join(say(", "));
+      const list =
+        names.length > 3 ? say("{name} and {n} more", { name: head, n: names.length - 2 }) : head;
+      return say("{device} hasn’t been seen for {duration}. Nothing new from {names}.", {
+        device,
+        duration: h < 48 ? fmt("hour", h) : fmt("day", Math.round(h / 24)),
+        names: list,
+      });
+    });
+}
+
 /** Why an extension, or something that it does, does not work on a device, or brings in nothing new. */
 export const TROUBLES = {
   error: "It failed",

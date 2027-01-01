@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { Core } from "../src/core.ts";
-import { TROUBLES } from "../src/messages.ts";
+import { TROUBLES, unseenLines } from "../src/messages.ts";
 import { DeviceReports } from "../src/reports.ts";
 import type { DeviceReport } from "../src/reports.ts";
 import { eventually, openStore, read, savedEdits, startCore, tempDir, write } from "./helpers.ts";
@@ -995,4 +995,98 @@ test("a source that fails now and then makes few reports, and its recovery does 
   expect(await after(3000, other)).toBe(8);
   expect(await after(3000, {})).toBe(9);
   expect(await after(3000, other)).toBe(9);
+});
+
+test("a silent collector is reported once it misses its schedule, even after a quiet failure, while an idle device is ignored", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await install(laptop, publish(dir, { collector: COLLECTOR }));
+  says(dir, "laptop", { a: "42 kg" });
+  const { id } = await laptop.subscribe(SCALE);
+  await laptop.runSubscription({ id });
+  await connect();
+  await met(laptop, server);
+  // One transient failure produces a `quiet` error, which must not mask a later silence.
+  says(dir, "laptop", null);
+  await laptop.runSubscription({ id }).catch(() => {});
+  await laptop.sync();
+  await server.sync();
+  // A third device in a drawer runs nothing, so it must never appear in unseen.
+  const invite = await server.invite();
+  const drawerHome = join(dir, "drawer-home");
+  const { createConfig } = await import("../src/config.ts");
+  createConfig(drawerHome, { root: join(dir, "drawer"), name: "drawer" });
+  const drawer = new Core(drawerHome);
+  await drawer.start();
+  await drawer.join({ invite });
+  await drawer.sync();
+  const drawerId = idOf(drawer);
+  await drawer.stop();
+  const collectorId = idOf(laptop);
+  await laptop.stop();
+
+  const db = new DatabaseSync(join(dir, "sync", "server.db"));
+  onTestFinished(() => db.close());
+  const twentySixHoursAgo = Date.now() - 26 * 3600_000;
+  db.prepare("UPDATE devices SET last_seen = ? WHERE id = ?").run(twentySixHoursAgo, collectorId);
+  db.prepare("UPDATE devices SET last_seen = ? WHERE id = ?").run(
+    Date.now() - 10 * 86_400_000,
+    drawerId,
+  );
+
+  await server.stop();
+  const reader = new Core(server.home);
+  onTestFinished(() => reader.stop());
+  await reader.start();
+  await reader.sync();
+  await eventually(() =>
+    expect(reader.status().unseen).toMatchObject([
+      { id, device: "laptop", lastSeen: twentySixHoursAgo },
+    ]),
+  );
+  expect(unseenLines(reader.status().unseen)).toEqual([
+    "laptop hasn’t been seen for 26 hours. Nothing new from Scale · meadow.",
+  ]);
+  const twoDays = Date.now() - 2 * 86_400_000;
+  expect(
+    unseenLines([
+      { device: "remote-box", title: "Inbox", lastSeen: twoDays },
+      { device: "remote-box", title: "Evening look", lastSeen: twoDays },
+    ]),
+  ).toEqual(["remote-box hasn’t been seen for 2 days. Nothing new from Inbox, Evening look."]);
+  const zhSay = (k: string, v: Record<string, string | number> = {}) =>
+    (
+      {
+        ", ": "、",
+        "{device} hasn’t been seen for {duration}. Nothing new from {names}.":
+          "{device} 已有 {duration}未上线。{names} 没有新内容。",
+      }[k] ?? k
+    ).replace(/\{(\w+)\}/g, (_, n) => String(v[n] ?? ""));
+  expect(
+    unseenLines(
+      [
+        { device: "remote-box", title: "Inbox", lastSeen: twoDays },
+        { device: "remote-box", title: "Evening look", lastSeen: twoDays },
+      ],
+      zhSay,
+      "zh-CN",
+    ),
+  ).toEqual(["remote-box 已有 2 天未上线。Inbox、Evening look 没有新内容。"]);
+  expect(
+    unseenLines(
+      [{ device: "remote-box", title: "Inbox", lastSeen: twentySixHoursAgo }],
+      zhSay,
+      "zh-CN",
+    ),
+  ).toEqual(["remote-box 已有 26 小时未上线。Inbox 没有新内容。"]);
+  expect(
+    unseenLines([
+      { device: "remote-box", title: "Inbox", lastSeen: twoDays },
+      { device: "remote-box", title: "Evening look", lastSeen: twoDays },
+      { device: "remote-box", title: "Calendar", lastSeen: twoDays },
+      { device: "remote-box", title: "Bank", lastSeen: twoDays },
+    ]),
+  ).toEqual([
+    "remote-box hasn’t been seen for 2 days. Nothing new from Inbox, Evening look and 2 more.",
+  ]);
 });

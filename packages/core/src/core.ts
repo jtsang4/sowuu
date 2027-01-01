@@ -2683,8 +2683,9 @@ export class Core {
           stopped: here
             ? this.#stoppedHere(subscription)
             : (theirs ??
+              (lastSeen ? { kind: "unseen", lastSeen } : null) ??
               (isBehind ? undefined : quiet) ??
-              (lastSeen ? { kind: "unseen", lastSeen } : null)),
+              null),
           away: (!here && space?.unseenSince(device, AWAY)) || null,
         },
       ];
@@ -3129,11 +3130,12 @@ export class Core {
       // never as part of a read, even when there was no new content to sync.
       if (state !== "idle" || membership.name !== "personal" || performance.now() < nextCheck)
         return;
-      nextCheck = performance.now() + 5 * 60_000;
       const remote = this.listSubscriptions().some(
         (s) => s.enabled && s.collectors.some((c) => !c.here),
       );
-      if (remote) void this.#checkContacts(space);
+      if (!remote) return;
+      nextCheck = performance.now() + 5 * 60_000;
+      void this.#checkContacts(space);
     });
     this.#spaces.set(membership.name, runner);
     if (this.#state === "running") runner.start();

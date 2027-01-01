@@ -1,7 +1,9 @@
 <!-- Sources whose content here may be old, and why. What they brought in says the same on its page. -->
 <script lang="ts">
   import type { Need } from "@sowuu/core/core";
-  import { shortDate, t } from "@sowuu/ui";
+  import { unseenLines } from "@sowuu/core/messages";
+  import { locale, shortDate, t } from "@sowuu/ui";
+  import { actorName } from "./changes.svelte.ts";
   import { nameOf, staleness } from "./troubles.ts";
 
   const {
@@ -9,6 +11,14 @@
     stale = [],
     class: className,
   }: { sources: Need[]; stale?: Need[]; class?: string } = $props();
+  const unseenLabel = ({ title, values = [] }: { title: string; values?: string[] }) => {
+    const slash = title.indexOf("/");
+    const shown =
+      slash > 0 && !title.includes(" ") ? (actorName(title.slice(slash + 1)) ?? title) : title;
+    return nameOf({ title: shown, values });
+  };
+  const away = $derived(unseenLines(sources, t, locale, unseenLabel));
+  const retrying = $derived(sources.filter((s) => s.kind !== "unseen"));
   const textOf = (source: Need) => {
     const { device } = source;
     const name = nameOf(source);
@@ -36,9 +46,12 @@
   });
 </script>
 
+{#each away as line (line)}
+  <p class={["mt-2 text-warn select-text", className]}>{line}</p>
+{/each}
 {#if staleLine}
   <p class={["mt-2 text-muted select-text", className]}>{staleLine}</p>
 {/if}
-{#each sources as source (`${source.id} ${source.device}`)}
+{#each retrying as source (`${source.id} ${source.device}`)}
   <p class={["mt-2 text-muted select-text", className]}>{textOf(source).join(" · ")}</p>
 {/each}

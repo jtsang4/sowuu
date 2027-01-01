@@ -49,6 +49,7 @@ import {
   roleOf,
   ROLES,
   TROUBLES,
+  unseenLines,
 } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import { inEnglish, sentenceOf } from "@sowuu/core/summary";
@@ -707,7 +708,7 @@ program
         for (const need of s.forAgent ?? []) lines.push(`Needs an agent: ${describeSubject(need)}`);
         const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
         for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);
-        for (const need of s.unseen ?? []) lines.push(describeSubject(need));
+        lines.push(...unseenLines(s.unseen ?? []));
         if (known) lines.push(...troublesOf(known, place));
         for (const r of s.conflicts) {
           const files = r.files ?? [];

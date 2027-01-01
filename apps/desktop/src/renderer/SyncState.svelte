@@ -8,7 +8,7 @@
   const status = live("status");
   const [text, tone] = $derived.by((): [string, string] => {
     if (!status.data) return ["", "bg-faint"];
-    const { paused, spaces } = status.data;
+    const { paused, spaces, unseen } = status.data;
     if (paused) return [t("Deletions paused"), "bg-danger"];
     const [space] = spaces;
     if (!space) return [t("Only on this device"), "bg-faint"];
@@ -16,6 +16,10 @@
       const problem = syncProblem(space);
       if (problem) return [translateError(problem, t), "bg-danger"];
       return [t("Offline, {n} waiting", { n: space.unsent }), "bg-warn"];
+    }
+    if (space.state === "idle") {
+      const away = [...new Set(unseen.flatMap((u) => (u.device ? [u.device] : [])))];
+      if (away.length) return [t("{device} out of reach", { device: away.join(", ") }), "bg-warn"];
     }
     return [space.state === "syncing" ? t("Syncing…") : t("Synced"), "bg-ok"];
   });

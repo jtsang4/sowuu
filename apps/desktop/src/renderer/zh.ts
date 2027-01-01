@@ -1008,6 +1008,9 @@ export default {
   "Not a valid extension source: {source}": "扩展来源无效：{source}",
   "“{name}” is the name of an extension that comes with Sowuu": "“{name}”是 Sowuu 内置扩展的名称",
   "“{name}” is too similar to “{other}”, which is installed": "“{name}”与已安装的“{other}”过于相似",
+  "{device} hasn’t been seen for {duration}. Nothing new from {names}.":
+    "{device} 已有 {duration}未上线。{names} 没有新内容。",
+  "{device} out of reach": "{device} 无法联系",
   "The extension “{name}” is still starting after {seconds} seconds. Try again shortly.":
     "扩展“{name}”已启动超过 {seconds} 秒仍未就绪，请稍后再试。",
   "Extensions are still starting after {seconds} seconds. Try again shortly.":
