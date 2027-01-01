@@ -17,9 +17,14 @@ import setup from "../src/collector.ts";
 export const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const OLD = new Date(Date.now() - 3_600_000);
 
-export function directory() {
-  const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-sessions-"));
+export function mkdir(name: string) {
+  const dir = fs.mkdtempSync(join(tmpdir(), `sowuu-${name}-`));
   onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+export function directory() {
+  const dir = mkdir("sessions");
   const write = (name: string, records: unknown[] | string) => {
     const file = join(dir, name);
     const text =
@@ -37,6 +42,8 @@ export async function open(
   directory: string,
   keepOriginal = true,
   sowuu = new Map<string, { dir: string }>(),
+  /** What the extension keeps on this device. */
+  local = mkdir("local"),
 ) {
   const sources: SourceDefinition[] = [];
   let listCalls = 0;
@@ -56,6 +63,7 @@ export async function open(
       read: async (uri: string) => (sowuu.get(uri.split("/").at(-1)!) as Resource) ?? null,
     },
     folderName: sharedNameOf,
+    localDir: async () => local,
     source: (definition: SourceDefinition) => void sources.push(definition),
   };
   await setup(context as unknown as CollectorContext);

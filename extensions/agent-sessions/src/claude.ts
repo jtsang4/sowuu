@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import type { Adapter } from "./adapter.ts";
 import { firstRecord, piecesIn, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
+import { claudeKeeps } from "./expiry.ts";
 import { beside, History, READERS } from "./history.ts";
 import { isObject, Transcript, without } from "./session.ts";
 import type { AgentRun, Json, Session, Whole, Writer } from "./session.ts";
@@ -144,5 +145,6 @@ export const claude: Adapter = {
   read: (_, pieces) => read(pieces),
   name: nameOf,
   typed: (directories) => history.in(beside(directories, ["projects"])),
+  keeps: (directories) => claudeKeeps(beside(directories, ["projects"], "settings.json")),
   parse: parseClaude,
 };

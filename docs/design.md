@@ -344,10 +344,18 @@ files belong together (`extensions/agent-sessions/src/adapter.ts`), and everythi
 - Claude Code, Codex, Antigravity, and Grok keep what somebody typed in the terminal, for the arrow keys. A message that is
   there was typed by a person. Each line proves only one message, because a program can send the same words again. An
   app that runs an agent leaves nothing there, so a message that is missing proves nothing.
-- This input history outlives the conversations. Of one that is gone at its source, and that Sowuu never had, it gives the
-  words of the user. They become a conversation that says in its first line that nothing else is left (`partial: true`). What Sowuu
+- This input history outlives the conversations. Of one that Claude Code deleted because of its age, and that Sowuu never had, it
+  gives the words of the user. They become a conversation that says in its first line that nothing else is left (`partial: true`). What Sowuu
   has whole stays as it is. What the user deleted in Sowuu, also with `sowuu clear`, does not return this way
-  (`cleared`). Lines without the ID of a conversation are left out. So are commands such as `/compact`. Kimi Code notes neither
+  (`cleared`).
+- What the user deleted at the source must not return either. Claude Code deletes a transcript when nothing changed in it for 30 days, or for as
+  many as its settings say (`cleanupPeriodDays`, the only thing that the extension takes from them). So one that is missing earlier was
+  deleted by hand. That is noted on the device, because it has to stay true when the conversation is old (`expiry.ts`). If the settings have a
+  mistake, Claude Code deletes nothing, and the extension decides nothing. **What was missing and old already when Sowuu first looked
+  can be either.** It comes back, because its age is by far the more likely reason, and whoever does not want it deletes it in Sowuu, for good.
+- The other agents give back nothing. Codex deletes a conversation only when somebody asks for it (its source, 0.180.0). Grok deletes by age only
+  if somebody sets that (`storage.cleanup_ttl_days`). Of Antigravity it is not known.
+- Lines without the ID of a conversation are left out. So are commands such as `/compact`. Kimi Code notes neither
   a time nor a conversation, and Droid and Pi have no such history.
 
 **Limits.** Antigravity and the command line program of Grok shorten a transcript when it gets too long. The extension keeps

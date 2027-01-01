@@ -15,7 +15,7 @@
   },
   "sowuu": {
     "title": "Conversations",
-    "description": "Keeps the conversations you have with Claude Code, Codex and other agents on each of your devices. The input history of these agents shows which messages you typed, and what you typed in conversations that are gone.",
+    "description": "Keeps the conversations you have with Claude Code, Codex and other agents on each of your devices. The input history of these agents shows which messages you typed, and what you typed in conversations that Claude Code has cleaned up because of their age. From its settings, it takes only after how many days that is.",
     "api": 1,
     "collector": "src/collector.ts",
     "types": "src/types.ts",
@@ -31,6 +31,7 @@
       "files": [
         "~/.claude/projects",
         "~/.claude/history.jsonl",
+        "~/.claude/settings.json",
         "~/.codex/sessions",
         "~/.codex/archived_sessions",
         "~/.codex/history.jsonl",

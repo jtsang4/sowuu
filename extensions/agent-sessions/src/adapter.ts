@@ -16,6 +16,11 @@ export interface Adapter {
   name(piece: Piece, id: string): string;
   /** What somebody typed in the terminal, by the ID of the conversation. It can be there longer than the conversation. */
   typed?(directories: string[]): Promise<Map<string, Typed[]>>;
+  /**
+   * After how many days without a change its program deletes a conversation. Null if that is not known now. Without this, it
+   * never does, as far as anybody knows, so a conversation that is missing was deleted by the user.
+   */
+  keeps?(directories: string[]): Promise<number | null>;
   /** Reads `original/session.jsonl` alone. For an agent that deletes its transcripts while Sowuu still has them. */
   parse?(records: Iterable<unknown>): Session;
 }

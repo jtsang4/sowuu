@@ -13,6 +13,7 @@ import { original, placesFor, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
 import { grok } from "./grok.ts";
 import { kimi } from "./kimi.ts";
+import { noteMissing } from "./expiry.ts";
 import { confirmed, onlyTyped } from "./history.ts";
 import type { Typed } from "./history.ts";
 import { KNOWN } from "./known.ts";
@@ -69,8 +70,7 @@ function versionOf(pieces: Piece[], parts: string[] = []): string {
   return `${FORM}-${hashOf(lines)}`;
 }
 
-/** The transcript of a new conversation can appear some time after its first message. */
-const SETTLED = 24 * 3_600_000;
+const DAY = 24 * 3_600_000;
 
 const pick = ({ title, meta, body }: StoredContent) => ({ title, meta, body });
 
@@ -80,6 +80,8 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
   let found = new Map<string, { id: string; pieces: Piece[] }>();
   /** What the user typed in each conversation, also in those that the agent has deleted. */
   let typed = new Map<string, Typed[]>();
+  /** Those of them that the program of the agent deleted because of their age. */
+  let expired = new Map<string, Typed[]>();
   /** By directory. Many conversations have the same one, and a look at some places on the disk is slow. */
   const places = new Map<string | null, { isThere: boolean; project: string | null }>();
   function projectIn({ directory, repository }: Session, stored: StoredContent | null) {
@@ -105,6 +107,24 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
     const all = await ctx.resources.list(`${prefix}/${ctx.device.slug}`);
     const ids = all.map(({ uri }) => uri.slice(uri.lastIndexOf("/") + 1));
     return ids.filter((id) => !found.has(id));
+  }
+  /** What the user deleted must not come back from the input history. */
+  async function whatExpired(directories: string[], isPart: Set<string>) {
+    const days = (await adapter.keeps?.(directories)) ?? null;
+    if (days === null) return new Map<string, Typed[]>();
+    const isThere = (item: string) => found.has(item) || isPart.has(item);
+    const { old = [], young = [] } = Object.groupBy(
+      [...typed].filter(([item]) => !isThere(item)),
+      // The transcript changed when the user typed this, or later. So the program deletes none that is younger.
+      ([, lines]) => (Date.now() - Date.parse(lines.at(-1)!.at) > days * DAY ? "old" : "young"),
+    );
+    const byHand = noteMissing(
+      await ctx.localDir(),
+      agent,
+      young.map(([item]) => item),
+      isThere,
+    );
+    return new Map(old.filter(([item]) => !byHand.has(item)));
   }
   /** IDs already stored under `prefix`, cached once per `changes` cycle so `gone` does not list them one by one. */
   let elsewhere: Promise<Set<string>> | null = null;
@@ -151,16 +171,9 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
       const isPart = new Set(absorbed.map(({ id }) => ctx.safeId(id)));
       const history = (await adapter.typed?.(directories)) ?? new Map<string, Typed[]>();
       typed = new Map([...history].map(([id, lines]) => [ctx.safeId(id), lines]));
-      const gone = new Map(
-        [...typed].filter(
-          ([item, lines]) =>
-            !found.has(item) &&
-            !isPart.has(item) &&
-            Date.now() - Date.parse(lines.at(-1)!.at) > SETTLED,
-        ),
-      );
+      expired = await whatExpired(directories, isPart);
       const stored = isNewForm
-        ? (await onlyStored()).filter((item) => !isPart.has(item) && !gone.has(item))
+        ? (await onlyStored()).filter((item) => !isPart.has(item) && !expired.has(item))
         : [];
       // Agents delete old transcripts by themselves. Keeping them is the point, so that is not reported.
       return {
@@ -172,7 +185,7 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
               parts.get(id)?.map((part) => part.id),
             ),
           })),
-          ...[...gone].map(([item, lines]) => ({
+          ...[...expired].map(([item, lines]) => ({
             id: own + item,
             version: `${FORM}-typed-${hashOf(lines.map(({ at, text }) => `${at} ${text}`))}`,
           })),
@@ -199,13 +212,13 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
         : wasWhole
           ? await fromStored(item)
           : null;
-      if (!whole && stored && (wasWhole || lines.length === 0)) {
+      if (!whole && stored && (wasWhole || !expired.has(name))) {
         const said = confirmed(marked ?? saidIn(before.text), lines);
         return { ...pick(stored), said, keepsFiles: true };
       }
-      // The user wants nothing back that they deleted. From the history alone, it would return as something new.
+      // The same for what they deleted in Sowuu.
       const isLost =
-        lines.length > 0 && !cleared && !(stored === null && (await isElsewhere(name)));
+        expired.has(name) && !cleared && !(stored === null && (await isElsewhere(name)));
       whole ??= isLost ? { session: onlyTyped(lines, title), agents: [] } : null;
       if (!whole) return null;
       const { session, agents: all } = whole;

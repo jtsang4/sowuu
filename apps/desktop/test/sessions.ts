@@ -137,7 +137,7 @@ const WORDS: [
   ...messages: [english: string, chinese: string][],
 ][] = [
   [
-    24,
+    34,
     "user",
     [
       "Compare {page} with {link} and tell me what we still lack.",

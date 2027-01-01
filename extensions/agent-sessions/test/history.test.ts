@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vite-plus/test";
+import type { Json } from "@sowuu/sdk";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { History, READERS } from "../src/history.ts";
-import { directory, id, open } from "./helpers.ts";
+import { directory, id, mkdir, open } from "./helpers.ts";
 
 const DAY = 24 * 3_600_000;
 const ago = (days: number) => Date.now() - days * DAY;
@@ -69,7 +70,7 @@ test("Claude Code: of a conversation that is gone, the words of the user stay, a
     line(1, "Never on Sundays", 39),
     line(2, "/clear"),
     line(2, "/model sonnet"),
-    // Its transcript can still come.
+    // Too young to be deleted by Claude Code.
     line(3, "Just now", 0.1),
     line(4, "No conversation", 40, { sessionId: undefined }),
   ];
@@ -111,46 +112,124 @@ test("Claude Code: of a conversation that is gone, the words of the user stay, a
 
 test("a conversation that Sowuu still has whole keeps its text, and is not there twice", async () => {
   const { dir, write } = directory();
-  write("history.jsonl", [
-    { session_id: id(1), ts: ago(40) / 1000, text: "Count zebras" },
-    { session_id: id(2), ts: ago(40) / 1000, text: "Count lions" },
-  ]);
-  fs.mkdirSync(join(dir, "sessions"));
+  write("history.jsonl", [line(1, "Count zebras"), line(2, "Count lions")]);
+  fs.mkdirSync(join(dir, "projects"));
   const elsewhere = new Map([[id(2), { dir: join(dir, "nothing") }]]);
-  const { list, read } = await open("codex", join(dir, "sessions"), true, elsewhere);
+  const { list, read } = await open("claude-code", join(dir, "projects"), true, elsewhere);
   expect((await list()).items.map((item) => item.id)).toEqual([1, 2].map((n) => `laptop/${id(n)}`));
   const before = {
     title: "Zebras",
-    meta: { agent: "codex", project: "acme/zoo" },
+    meta: { agent: "claude-code", project: "acme/zoo" },
     body: "## User\n\nCount zebras\n\n## Assistant\n\nSeven",
   };
   const kept = { ...before, said: [{ text: "Count zebras" }], keepsFiles: true };
   expect(await read(1, before)).toMatchObject(kept);
-  expect((await read(1)).meta).toMatchObject({ partial: true, directory: null });
+  expect((await read(1)).meta).toMatchObject({ partial: true });
   // This device had another name when it was stored.
   expect(await read(2)).toBeNull();
 });
 
-test("Antigravity and Grok: the same from their histories", async () => {
+test("Claude Code: only what was deleted because of its age comes back", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { dir, write } = directory();
+  const local = mkdir("local");
+  write("history.jsonl", [line(1, "Old", 31), line(2, "Young", 29), line(3, "Still there", 29)]);
+  const transcript = `projects/-work-shop/${id(3)}.jsonl`;
+  write(transcript, [message("user", "Still there")]);
+  const restored = async (cursor?: Json) => {
+    // A new process, as after a restart.
+    const claude = await open("claude-code", join(dir, "projects"), true, new Map(), local);
+    const { items } = await claude.list(cursor);
+    return items.filter(({ version }) => version.includes("typed")).map((item) => item.id);
+  };
+  const ids = (...all: number[]) => all.map((n) => `laptop/${id(n)}`);
+  expect(await restored()).toEqual(ids(1));
+
+  // The user deleted it by hand, which stays true when it is old. The others get old as usual.
+  vi.setSystemTime(Date.now() + 20 * DAY);
+  fs.rmSync(join(dir, transcript));
+  expect(await restored({ form: 3 })).toEqual(ids(1, 3));
+  // It also stays true for a source that is added again, which has no cursor.
+  expect(await restored()).toEqual(ids(1, 3));
+
+  // Somebody moved the transcript and brought it back, and then Claude Code cleaned it up.
+  const again = `projects/-work-shop/${id(2)}.jsonl`;
+  write(again, [message("user", "Young")]);
+  expect(await restored()).toEqual(ids(1, 3));
+  fs.rmSync(join(dir, again));
+  expect(await restored()).toEqual(ids(1, 2, 3));
+});
+
+test("Claude Code: its settings say after how many days it deletes", async () => {
+  const restored = async (settings: string) => {
+    const { dir, write } = directory();
+    fs.mkdirSync(join(dir, "projects"));
+    write("history.jsonl", [line(1, "Old", 31), line(2, "Older", 70), line(3, "Young", 8)]);
+    write("settings.json", settings);
+    const local = mkdir("local");
+    const { list } = await open("claude-code", join(dir, "projects"), true, new Map(), local);
+    const { items } = await list();
+    return [items.map((item) => Number(item.id.slice(-2))), fs.readdirSync(local).length];
+  };
+  expect(await restored("{}")).toEqual([[2, 1], 1]);
+  expect(await restored('{"cleanupPeriodDays":60}')).toEqual([[2], 1]);
+  expect(await restored('{"cleanupPeriodDays":7}')).toEqual([[2, 1, 3], 0]);
+  // Claude Code deletes nothing then, so nothing is known, and nothing is noted for good.
+  expect(await restored('{"cleanupPeriodDays":0}')).toEqual([[], 0]);
+  expect(await restored('{"cleanupPeriodDays":')).toEqual([[], 0]);
+});
+
+test("other agents: what is gone was deleted by the user, and does not come back", async () => {
+  const { dir, write } = directory();
+  write("history.jsonl", [
+    { session_id: id(1), ts: ago(400) / 1000, text: "Count zebras" },
+    { session_id: id(2), ts: ago(400) / 1000, text: "Count lions" },
+  ]);
+  const time = new Date(ago(400)).toISOString();
+  const words = [{ type: "input_text", text: "Count zebras" }];
+  write(`sessions/2026/12/01/rollout-2026-12-01T10-00-00-${id(1)}.jsonl`, [
+    { type: "session_meta", timestamp: time, payload: { id: id(1), cwd: "/work" } },
+    {
+      type: "response_item",
+      timestamp: time,
+      payload: { type: "message", role: "user", content: words },
+    },
+  ]);
+  const codex = await open("codex", join(dir, "sessions"));
+  expect((await codex.list()).items.map((item) => item.id)).toEqual([`laptop/${id(1)}`]);
+  // The history still proves who typed.
+  expect((await codex.read(1)).said).toMatchObject([{ text: "Count zebras" }]);
+  expect((await codex.read(1)).said![0]).not.toHaveProperty("by");
+  expect(await codex.read(2)).toBeNull();
+
+  write("agy/history.jsonl", [
+    { display: "By train", timestamp: ago(400), workspace: "/work", conversationId: id(1) },
+  ]);
+  const antigravity = await open("antigravity", join(dir, "agy"));
+  expect((await antigravity.list()).items).toEqual([]);
+  write("grok/sessions/%2Fwork/prompt_history.jsonl", [
+    { session_id: id(2), timestamp: time, prompt: "By bus", is_bash: false },
+  ]);
+  const grok = await open("grok", join(dir, "grok"));
+  expect((await grok.list()).items).toEqual([]);
+});
+
+test("Antigravity and Grok: their histories say who typed what", async () => {
   const { dir, write } = directory();
   write("history.jsonl", [
     { display: "By train", timestamp: ago(40), workspace: "/work", conversationId: id(1) },
     { display: "No conversation", timestamp: ago(40), workspace: "/work" },
   ]);
-  const antigravity = await open("antigravity", dir);
-  expect((await antigravity.list()).items).toHaveLength(1);
-  expect(await antigravity.read(1)).toMatchObject({
-    meta: { directory: "/work" },
-    said: [{ text: "By train" }],
-  });
+  const antigravity = await new History(READERS.antigravity).in([join(dir, "history.jsonl")]);
+  expect([...antigravity]).toMatchObject([[id(1), [{ text: "By train", directory: "/work" }]]]);
   const line = { session_id: id(2), timestamp: new Date(ago(40)).toISOString() };
-  write("sessions/%2Fwork/prompt_history.jsonl", [
+  write("prompt_history.jsonl", [
     { ...line, prompt: "By bus", is_bash: false },
     { ...line, prompt: "ls", is_bash: true },
   ]);
-  const grok = await open("grok", dir);
-  expect((await grok.list()).items).toHaveLength(1);
-  expect((await grok.read(2)).said).toMatchObject([{ text: "By bus" }]);
+  const grok = await new History(READERS.grok).in([join(dir, "prompt_history.jsonl")]);
+  expect([...grok]).toMatchObject([[id(2), [{ text: "By bus" }]]]);
 });
 
 test("custom directories do not read history outside them, and a live write is not cached partial", async () => {
@@ -160,12 +239,10 @@ test("custom directories do not read history outside them, and a live write is n
   const claude = await open("claude-code", join(dir, "subset"));
   expect((await claude.list()).items).toEqual([]);
 
-  // Pointing Codex at its home directory still finds history inside it.
-  write("codex-home/history.jsonl", [
-    { session_id: id(2), ts: ago(40) / 1000, text: "Inside home" },
-  ]);
-  const codex = await open("codex", join(dir, "codex-home"));
-  expect((await codex.list()).items.map((item) => item.id)).toEqual([`laptop/${id(2)}`]);
+  // Pointing at the home directory of an agent still finds history inside it.
+  write("home/history.jsonl", [line(2, "Inside home")]);
+  const home = await open("claude-code", join(dir, "home"));
+  expect((await home.list()).items.map((item) => item.id)).toEqual([`laptop/${id(2)}`]);
 
   // A half-written line is skipped without poisoning the cache even if size and mtime match afterwards.
   const file = join(dir, "live.jsonl");
@@ -184,11 +261,11 @@ test("custom directories do not read history outside them, and a live write is n
 
   // Fetching several gone conversations checks stored IDs once per cycle, not once per item.
   write("multi/history.jsonl", [
-    { session_id: id(10), ts: ago(40) / 1000, text: "First gone" },
-    { session_id: id(11), ts: ago(40) / 1000, text: "Second gone" },
-    { session_id: id(12), ts: ago(40) / 1000, text: "Third gone" },
+    line(10, "First gone"),
+    line(11, "Second gone"),
+    line(12, "Third gone"),
   ]);
-  const multi = await open("codex", join(dir, "multi"));
+  const multi = await open("claude-code", join(dir, "multi"));
   await multi.list({ form: 3 });
   await Promise.all([multi.read(10), multi.read(11), multi.read(12)]);
   expect(multi.listCalls()).toBe(1);
