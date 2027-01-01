@@ -556,6 +556,7 @@ export default {
     "请把它保存在本机以外的安全位置。它只显示一次。如果所有设备都丢失，只有它能解密你的内容。",
   "I have saved it": "我已保存",
   "Sowuu is not running": "Sowuu 未运行",
+  "Sowuu's background process is not responding.": "Sowuu 的后台进程没有响应。",
   "The context directory is missing": "找不到上下文目录",
   "Many resources disappeared": "大量内容消失",
   "Nothing is treated as deleted. Reconnect the disk, or restore the files here.":

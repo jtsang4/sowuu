@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { sha256 } from "./blobs.ts";
 import type { Core } from "./core.ts";
-import { NOT_RUNNING, OutOfReach } from "./messages.ts";
+import { NOT_RESPONDING, NOT_RUNNING, OutOfReach } from "./messages.ts";
 
 /**
  * How the command line and the desktop app reach the core of this device: HTTP over a Unix
@@ -245,7 +245,7 @@ export function call(home: string, method: string, params?: unknown): Promise<un
             : error,
       );
     const request = http.request(
-      { socketPath: path, path: `/${method}`, method: "POST", headers },
+      { socketPath: path, path: `/${method}`, method: "POST", headers, agent: false },
       (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -260,9 +260,7 @@ export function call(home: string, method: string, params?: unknown): Promise<un
     request.on("error", reject);
     // A process can hold the socket without answering. Allow for the login shell during startup.
     if (method === "status") {
-      request.setTimeout(15_000, () =>
-        request.destroy(new Error("Sowuu's background process is not responding.")),
-      );
+      request.setTimeout(15_000, () => request.destroy(new Error(NOT_RESPONDING)));
     }
     request.end(params === undefined ? "" : JSON.stringify(params));
   });
@@ -278,8 +276,9 @@ export function createClient(home: string): Client {
 export function subscribe(home: string, onEvent: (event: CoreEvent) => void): Promise<void> {
   const path = trustedSocket(home);
   if (!path) return Promise.resolve();
+  const options = { socketPath: path, path: "/events", agent: false };
   return new Promise((resolve) => {
-    const request = http.request({ socketPath: path, path: "/events" }, (response) => {
+    const request = http.request(options, (response) => {
       let buffer = "";
       response.setEncoding("utf8");
       response.on("data", (text: string) => {

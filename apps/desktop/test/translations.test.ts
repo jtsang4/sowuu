@@ -1,7 +1,16 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
-import { NOTICES, notSaved, PROBLEMS, REASONS, ROLES, TROUBLES } from "@sowuu/core/messages";
+import {
+  NOT_RESPONDING,
+  NOT_RUNNING,
+  NOTICES,
+  notSaved,
+  PROBLEMS,
+  REASONS,
+  ROLES,
+  TROUBLES,
+} from "@sowuu/core/messages";
 import { KNOWN } from "../../../extensions/agent-sessions/src/known.ts";
 import { inWindow } from "../src/renderer/wording.ts";
 import zh from "../src/renderer/zh.ts";
@@ -43,6 +52,8 @@ test("Chinese translations use one kind of quotation marks throughout", () => {
 
 test("every problem and notice of the core has a Chinese translation", () => {
   const texts = [
+    NOT_RUNNING,
+    NOT_RESPONDING,
     ...Object.values(PROBLEMS).map(inWindow),
     ...Object.values(NOTICES),
     ...Object.values(TROUBLES),

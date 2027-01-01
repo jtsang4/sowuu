@@ -1,5 +1,5 @@
 import type { Client } from "@sowuu/core/ipc";
-import { BUILT_IN, CANNOT_ACT, FROM_NPM, NOT_RUNNING } from "@sowuu/core/messages";
+import { BUILT_IN, CANNOT_ACT, FROM_NPM, NOT_RESPONDING, NOT_RUNNING } from "@sowuu/core/messages";
 import { t } from "@sowuu/ui";
 import type { AppEvent, AppState, Preferences } from "../bridge.ts";
 import { navigation } from "./navigation.svelte.ts";
@@ -64,6 +64,8 @@ class Live<M extends keyof Client> {
       let stopped = false;
       let running = false;
       let again = false;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      let retryDelay = 1000;
       const refresh = async () => {
         if (running) {
           again = true;
@@ -73,16 +75,24 @@ class Live<M extends keyof Client> {
         try {
           const answer = await call(method, params);
           if (stopped) return;
+          clearTimeout(retry);
+          retryDelay = 1000;
           remember(key, answer);
           this.data = answer;
           this.answered = params;
           this.failed = false;
         } catch (error) {
+          const { message } = error as Error;
           if (!stopped) {
             this.failed = true;
             this.answered = params;
+            if (message === NOT_RUNNING || message === NOT_RESPONDING) {
+              clearTimeout(retry);
+              retry = setTimeout(() => void refresh(), retryDelay);
+              retryDelay = Math.min(60_000, retryDelay * 2);
+            }
           }
-          console.warn(`${method}: ${(error as Error).message}`);
+          console.warn(`${method}: ${message}`);
         } finally {
           running = false;
           if (again && !stopped) {
@@ -101,6 +111,7 @@ class Live<M extends keyof Client> {
         this.refresh = undefined;
         watchers.delete(watcher);
         clearInterval(timer);
+        clearTimeout(retry);
       };
     });
   }

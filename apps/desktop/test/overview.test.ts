@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import type { ElectronApplication, Locator, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
+import { NOT_RESPONDING } from "@sowuu/core/messages";
 import type { ResourceChange, ResourceChanges } from "@sowuu/sdk";
 import { Demo, lineOf, opened } from "./demo.ts";
 import { askedFor, LETTER, pretend, stopPretending, writeGuesthouse } from "./guesthouse.ts";
@@ -737,6 +738,27 @@ test("does not reuse an all clear when a refresh fails", async () => {
     ask("failure", "Check the price?", "", { stage: "no" });
   }
   await nothingWaits();
+});
+
+test("recovers on its own after a transient status timeout", async () => {
+  await nothingWaits();
+  await app.evaluate(({ ipcMain }, message) => {
+    type Handler = (event: unknown, ...args: unknown[]) => unknown;
+    const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+    const call = real.get("call")!;
+    (globalThis as { realCall?: Handler }).realCall ??= call;
+    real.set("call", (event, name, ...rest) =>
+      name === "status" ? { error: message } : call(event, name, ...rest),
+    );
+  }, NOT_RESPONDING);
+  try {
+    await page.reload();
+    await headline("Could not check what’s waiting").waitFor();
+    await stopPretending(app);
+    await nothingWaits();
+  } finally {
+    await stopPretending(app);
+  }
 });
 
 test("names a source whose content may be old, and says that this is all so far", async () => {

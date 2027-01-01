@@ -169,6 +169,7 @@ export const byRole = <T extends Automatic>(all: T[]) =>
   }));
 
 export const NOT_RUNNING = "Sowuu is not running";
+export const NOT_RESPONDING = "Sowuu's background process is not responding.";
 
 export const ONLY_MIRRORS = "This device only mirrors, so it keeps no changes of its own.";
 
