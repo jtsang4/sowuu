@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import { join } from "node:path";
 import { localIso } from "@sowuu/sdk";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
@@ -268,4 +269,33 @@ test("ask accepts the same short paths as history for --about, --from, and --rep
   );
   expect(second.split("\n")[0]).not.toBe(firstPath);
   expect((await laptop.question(firstRel)).meta.status).toBe("withdrawn");
+});
+
+test("ask documents user-sent copyable drafts and stays within skill word limits", async () => {
+  const help = await laptop.script("ask", "--help");
+  expect(help).toContain("--step-words");
+  expect(help).toContain("--step-text");
+  expect(help).toContain("Copy");
+  expect(help).toMatch(/omit --step-with|Without --step-with/);
+
+  const said = await laptop.script(
+    "ask",
+    "--title",
+    "Send Zhou this reminder now?",
+    "--otherwise",
+    "Nothing goes out.",
+    "--step-words",
+    "Message Zhou",
+    "--step-text",
+    "Hi Zhou, please send the stamped drawings.",
+  );
+  expect(said).toContain("draft shown visibly to copy");
+
+  const skillDir = join(import.meta.dirname, "../skill");
+  const words = (name: string) =>
+    fs.readFileSync(join(skillDir, name), "utf8").split(/\s+/).filter(Boolean).length;
+  expect(words("SKILL.md")).toBeLessThanOrEqual(264);
+  expect(words("asking.md")).toBeLessThanOrEqual(621);
+  const asking = fs.readFileSync(join(skillDir, "asking.md"), "utf8");
+  expect(asking).toMatch(/copy and send themselves[\s\S]*step-text[\s\S]*step-words/);
 });

@@ -19,7 +19,7 @@ For background work or later decisions, external, irreversible, or paid actions 
 
 - **Skill script** (best): `step-script` + exact JSON `step-input`.
 - **Program, skill, or connection here**: `step-with`, short act in `step-words` (“Mail to Jo”), exact `step-text`. The page about this computer wins over read-only/wrong-sender tools.
-- **The person** (call, chat app, signature, missing tool): `step-words` (with number/address), `step-text`, empty `step-with`; ask in `title` if they can do it now.
+- **The person** (call, chat app, signature, missing tool or contact): put any draft they must read to decide or copy and send themselves into `step-text` with `step-words` (number/address if known) and empty `step-with` — it shows visibly on the card with a Copy button (never only in a note or `about`). Use `instead` for other outcomes; ask in `title` if they can do it now.
 
 Offer one, never two: put the agent part first and the rest in `next`. Name what a yes gives up in `title`. Keep messages short; never name button labels. Plain replies never approve; “Do it with this change” approves with their change. Consent holds once.
 

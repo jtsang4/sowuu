@@ -57,14 +57,18 @@ const input = {
   "step-words": {
     type: "text",
     description:
-      "The act, such as “Mail to Jo”. With --step-with, an agent that gets only this and --step-text does it after the person agreed. Without, the person does it",
+      "The act, such as “Mail to Jo”. With --step-with, an agent does it after approval. Without --step-with, the card shows --step-text visibly with a Copy button for the person to send or do themselves",
   },
   "step-with": {
     type: "string",
     description:
       "The program, skill or connection on this computer that can do it, as the page about this computer names it. Leave it out if nothing here can",
   },
-  "step-text": { type: "text", description: "The exact text that leaves, if one does" },
+  "step-text": {
+    type: "text",
+    description:
+      "Exact outgoing text or draft shown visibly on the card with a Copy button (use with --step-words; omit --step-with when the person sends it themselves)",
+  },
   "step-script": {
     type: "string",
     description: "Path of the script of a skill to run with these options, without an agent",
@@ -186,7 +190,9 @@ export default defineScript({
     const message = [
       "Asked. Nobody has answered yet, so go on with what does not depend on it, or end here.",
       act?.yours &&
-        "The card gives this to the person to do themselves, because no --step-with says what could do it. They click “Done” afterwards.",
+        (act.yours.text
+          ? "The card gives this to the person to do themselves, with the draft shown visibly to copy, because no --step-with was given. They click “Done” afterwards."
+          : "The card gives this to the person to do themselves, because no --step-with says what could do it. They click “Done” afterwards."),
       choices.length > 0 && `Answers to click: ${choices.map((c) => `[${c}]`).join(" ")}`,
       kept.length > 0 && `Not replaced:\n${kept.join("\n")}`,
       await afterAnswer(draft),
@@ -309,7 +315,9 @@ async function actOf(given: Given, root: string, resources: Reading): Promise<Ac
   if (!script) {
     if (given["step-input"]) throw new Error("--step-input needs --step-script");
     if (!words && text)
-      throw new Error("--step-text needs --step-words: what is done with the text");
+      throw new Error(
+        "--step-text needs --step-words: what is done with the text (omit --step-with to show a draft on the card with a Copy button for the person to send themselves)",
+      );
     const name = given["step-with"]?.trim();
     if (!words && name) throw new Error("--step-with needs --step-words: what is done with it");
     if (!words) return undefined;
