@@ -1,9 +1,10 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect } from "vite-plus/test";
 import type { Values } from "@sowuu/sdk";
 import { day, eventually, page, test } from "./place.ts";
-import type { Site } from "./place.ts";
+import type { Device, Site } from "./place.ts";
 
 const ISSUE = "https://github.com/acme/shop/issues/7";
 const issue = (body: string, comments: object[] = []) => ({
@@ -16,6 +17,8 @@ const issue = (body: string, comments: object[] = []) => ({
 });
 const troubleOf = (copy: { meta: Values }) =>
   (copy.meta.details as Values).trouble as Values | undefined;
+const database = (device: Device) =>
+  new DatabaseSync(fs.globSync(join(device.home, "**/kept.db"))[0]!);
 
 describe.concurrent("a copy", () => {
   test(
@@ -168,9 +171,7 @@ describe.concurrent("an answer that is not the page", () => {
       place.clock(0);
       await device.keep(url);
       // What a crash leaves behind: the server's name of a text that was never stored.
-      const { DatabaseSync } = await import("node:sqlite");
-      const [file] = fs.globSync(join(device.home, "**/kept.db"));
-      const db = new DatabaseSync(file!);
+      const db = database(device);
       db.exec(`UPDATE pages SET etag = '"two"', tagged = 'ffffffff'`);
       db.close();
       text = "two";
@@ -441,8 +442,12 @@ describe.concurrent("checks", () => {
     let asked = 0;
     web.pages["/a"] = (_, response) => void (asked++, response.end(page("A", "new text")));
     place.clock(10);
-    expect(await device.check()).toContain("Nothing new");
+    await device.check();
     expect(asked).toBe(0);
+    // What they deleted does not stay in the database of this device either.
+    const db = database(device);
+    expect(db.prepare("SELECT path FROM found").all()).toEqual([]);
+    db.close();
     expect(await device.keep(url)).toMatch(
       /FAILED[\s\S]*The person deleted this copy[\s\S]*undelete/,
     );
