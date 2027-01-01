@@ -63,6 +63,23 @@ test("search finds the sender of a mail and what an entry cancels, and shows the
   expect(found("pot ".repeat(2000))).toEqual([["Key", "It is under the pot."]]);
 });
 
+test("a long search still uses fields and keeps the same order as the limit grows", () => {
+  const store = openStore(tempDir());
+  const words = Array.from({ length: 60 }, (_, i) => `bird${i}`).join(" ");
+  for (const name of ["b", "a"]) {
+    store.put(`personal/note/${name}`, {
+      "index.md": `---\ndate: 2026-04-01\nfrom: Otter\n---\n# ${name}\n${words}`,
+    });
+  }
+  store.put("personal/note/c", { "index.md": `# c\nOtter ${words}` });
+  const query = words + " Otter";
+  const titles = (limit: number) => store.search(query, { limit }).map((item) => item.title);
+  expect(titles(2)).toEqual(["c", "a"]);
+  expect(titles(3)).toEqual(["c", "a", "b"]);
+  expect(store.countOf({ query })).toBe(3);
+  expect(store.search("Otter ".repeat(2000))).toHaveLength(3);
+});
+
 test("a number written with leading zeros keeps them, also in an existing collection", async () => {
   const dir = tempDir();
   let store = openStore(dir);

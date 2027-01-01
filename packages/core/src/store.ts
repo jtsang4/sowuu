@@ -501,10 +501,10 @@ export class Store {
     const rows = this.db.all<ResourceRow & { body: string; parts: string | null }>(
       `SELECT r.*, c.c2 AS body, f.parts FROM (
          SELECT r.rowid AS resource, s.id, round(s.score) AS score, r.updated ${sql}
-         ORDER BY score, r.updated DESC LIMIT ?
+         ORDER BY score, r.updated DESC, r.path LIMIT ?
        ) h JOIN resources r ON r.rowid = h.resource JOIN search_content c ON c.id = h.id
        LEFT JOIN search_files f ON f.path = r.path AND f.head = r.head
-       ORDER BY h.score, h.updated DESC`,
+       ORDER BY h.score, h.updated DESC, r.path`,
       ...values,
       limit,
     );
@@ -2728,18 +2728,29 @@ export class Store {
   }
 }
 
-const termsOf = (query: string) => query.trim().split(/\s+/).filter(Boolean);
+const termsOf = (query: string) => [...new Set(query.trim().split(/\s+/).filter(Boolean))];
 const jsonPath = (field: string) => `$.${JSON.stringify(field)}`;
 
-const MANY_WORDS = 50;
+const WORDS_PER_QUERY = 50;
 
 /**
- * What has every word in its title, its text or its fields. Fields have no index of their own. They are short and
- * already in `resources`, and reading all of them takes less time than most searches in the text.
+ * What has every word in its title, its text or its fields. The fields are already in `resources`.
  * CROSS JOIN makes SQLite begin with them, before it opens a text.
  * What needs a field for one of the words comes after everything that has them all in the text.
  */
-function withWords(terms: string[]) {
+function withWords(terms: string[]): { sql: string; values: string[] } {
+  // SQLite limits the depth of an expression. A long query must match every batch, once per resource.
+  if (terms.length > WORDS_PER_QUERY) {
+    const batches = [];
+    for (let i = 0; i < terms.length; i += WORDS_PER_QUERY)
+      batches.push(withWords(terms.slice(i, i + WORDS_PER_QUERY)));
+    const all = batches.map(({ sql }) => sql).join(" UNION ALL ");
+    return {
+      sql: `SELECT id, path, max(score) AS score FROM (${all}) GROUP BY id HAVING count(*) = ${batches.length}`,
+      values: batches.flatMap(({ values }) => values),
+    };
+  }
+
   const values: string[] = [];
   const and = (sql: string, ...of: string[]) => {
     values.push(...of);
@@ -2770,16 +2781,14 @@ function withWords(terms: string[]) {
     : "0 AS score FROM search_content WHERE 1";
   const inAll = ["SELECT id, c0 AS path, " + indexed, ...terms.filter(isShort).map(shortInText)];
   const text = inAll.join(" AND ");
-  // A pasted paragraph stands in no field, and SQLite refuses a condition with so many parts.
-  if (terms.length > MANY_WORDS) return { sql: text, values };
-  const some = terms.map(inFields).join(" OR ");
-  const every = terms.map((t) => `(${inFields(t)} OR ${inText(t)})`).join(" AND ");
+  const some = terms.map((t) => and("r.meta LIKE ?", likeInJson(t))).join(" OR ");
   const already = terms.map(inText).join(" AND ");
+  const every = terms.map((t) => `(${inFields(t)} OR ${inText(t)})`).join(" AND ");
   return {
     sql: `${text}
       UNION ALL
       SELECT id, c0 AS path, 1 AS score FROM resources r CROSS JOIN search_content ON c0 = r.path
-      WHERE (${some}) AND ${every} AND NOT (${already})`,
+      WHERE (${some}) AND NOT (${already}) AND ${every}`,
     values,
   };
 }
