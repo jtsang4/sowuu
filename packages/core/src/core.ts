@@ -1022,19 +1022,28 @@ export class Core {
     };
   }
 
-  /** Extensions that are off while something of theirs would wait for the person. */
+  /** Extensions that are off while something of theirs would wait for the person or is overdue. */
   #behindOff(now: number) {
     const waiting = this.actions.behindOff().filter(({ item, type }) => {
       const date = overviewDate(type, item.meta, now);
       return !item.conflicted && !(date && !date.isOverdue && date.end <= now);
     });
+    const shown = new Set(waiting.map(({ item }) => item.uri));
+    const late = this.actions.overdueBehindOff(now).filter(({ item }) => !shown.has(item.uri));
     const titles = new Map(this.extensions.list().map(({ id, title }) => [id, title]));
-    return [...Map.groupBy(waiting, ({ type }) => type.extension)].map(([id, items]) => ({
-      id,
-      title: titles.get(id)!,
-      count: items.length,
-      titles: items.slice(0, 3).map(({ item }) => item.title),
-    }));
+    const byOpen = Map.groupBy(waiting, ({ type }) => type.extension);
+    const byLate = Map.groupBy(late, ({ type }) => type.extension);
+    return [...new Set([...byOpen.keys(), ...byLate.keys()])].map((id) => {
+      const open = byOpen.get(id);
+      const items = open ?? byLate.get(id)!;
+      return {
+        id,
+        title: titles.get(id)!,
+        kind: (open ? "open" : "overdue") as "open" | "overdue",
+        count: items.length,
+        titles: items.slice(0, 3).map(({ item }) => item.title),
+      };
+    });
   }
 
   #onOverview(now: number) {

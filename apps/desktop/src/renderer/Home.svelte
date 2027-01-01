@@ -263,12 +263,16 @@
       {#if off.length > 0}
         <div class="mt-7">
           <Rows>
-            {#each off as { id, title, count: n, titles } (id)}
+            {#each off as { id, title, count: n, kind, titles } (id)}
               <Row
                 title={
-                  n === 1
-                    ? t("{title} is turned off (1 open)", { title: t(title) })
-                    : t("{title} is turned off ({n} open)", { title: t(title), n: count(n) })
+                  kind === "overdue"
+                    ? n === 1
+                      ? t("{title} is turned off (1 overdue)", { title: t(title) })
+                      : t("{title} is turned off ({n} overdue)", { title: t(title), n: count(n) })
+                    : n === 1
+                      ? t("{title} is turned off (1 open)", { title: t(title) })
+                      : t("{title} is turned off ({n} open)", { title: t(title), n: count(n) })
                 }
                 detail={titles.join(" · ")}
               >

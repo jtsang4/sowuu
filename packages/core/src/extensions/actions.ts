@@ -71,13 +71,26 @@ export class Actions implements Place {
 
   /** What is open after the date that its type names, the latest first, and when the next date passes. */
   overdue(now: number) {
-    const late: { item: ResourceSummary; type: TypeInfo; date: DateValue }[] = [];
+    return this.#overdueOf(this.types(), now);
+  }
+
+  /** Overdue items whose extension is turned off, unless an active type covers them. */
+  overdueBehindOff(now: number) {
+    const on = this.types();
+    const off = this.#manager.idleTypes().filter(({ isOff }) => isOff);
+    return this.#overdueOf(off, now).late.filter(
+      ({ item }) => !on.some(({ id }) => isWithin(item.type, id)),
+    );
+  }
+
+  #overdueOf<T extends TypeInfo>(types: T[], now: number) {
+    const late: { item: ResourceSummary; type: T; date: DateValue }[] = [];
     let next = Infinity;
     const isOpen = ({ date }: TypeInfo) =>
       // An unset field rules nothing out there.
       date?.overdue &&
       Object.fromEntries(Object.entries(date.overdue).map(([field, v]) => [field, [...v, null]]));
-    for (const { item, type } of this.#itemsOf(this.types(), isOpen)) {
+    for (const { item, type } of this.#itemsOf(types, isOpen)) {
       if (item.conflicted) continue;
       const standing = standingOf(item.meta, type.date!, now);
       if (standing.state === "overdue") late.push({ item, type, date: standing.date });

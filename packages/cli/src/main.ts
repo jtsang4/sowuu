@@ -623,7 +623,7 @@ program
         const waiting = open ? (open.waiting ?? open.count) : undefined;
         const isQuiet =
           waiting === 0 &&
-          !off?.length &&
+          !off?.some((x) => x.kind !== "overdue") &&
           [s.needs, s.conflicts, s.problems, refusals].every((x) => x.length === 0) &&
           known !== null &&
           !known.page?.change?.waiting &&
@@ -673,9 +673,9 @@ program
           lines.push(
             `Overdue: ${overdue.count - late.length} older. See \`sowuu status --limit ${overdue.count}\`.`,
           );
-        for (const { id, title, count, titles } of off ?? [])
+        for (const { id, title, count, kind, titles } of off ?? [])
           lines.push(
-            `Turned off: ${title} (${count} open, such as ${titles[0]}). Turn on with \`sowuu ext enable ${id}\`.`,
+            `Turned off: ${title} (${count} ${kind === "overdue" ? "overdue" : "open"}, such as ${titles[0]}). Turn on with \`sowuu ext enable ${id}\`.`,
           );
         for (const need of s.needs) lines.push(describeNeed(need));
         const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";

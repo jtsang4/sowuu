@@ -1182,7 +1182,7 @@ without a type, waits too, and no program can tell.
   the last 15 minutes. A running device has it every five. A shorter limit would call devices away that are not.
 - **Only what is set can wait.** `overview` of a type names values, and a field that is missing has none. Otherwise everything that
   somebody wrote by hand in such a folder would ask for an answer.
-- **Turning an extension off hides no question without a word.** One line says how many of its resources would wait if it
+- **Turning an extension off hides no question or overdue item without a word.** One line says how many of its resources would wait or are overdue if it
   were on, and turns it on again, on all devices. For this and for the names of kinds, each device remembers the types of the extensions that are installed,
   until another version or a removal replaces them. A device that joined while a built-in one was off does not know them.
 - **What is overdue and no card does not wait.** Many people have a long tail of old tasks, and a page that alarms

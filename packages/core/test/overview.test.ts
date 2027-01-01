@@ -205,6 +205,18 @@ test("what waits is gone while its extension is off, and there again after that"
   await core.act({ target: "personal/firing/vase", action: "accept" });
   await core.extensions.setEnabled("kiln", false);
   expect((await core.overview()).off).toEqual([]);
+
+  // Overdue items of a type without overview cards are also reported when their extension is off.
+  const books = await shelf();
+  lend(books, "Dune", "1996-05-10");
+  expect((await books.overview()).overdue.count).toBe(1);
+  await books.extensions.setEnabled("shelf", false);
+  expect(await books.overview()).toMatchObject({
+    overdue: { count: 0 },
+    off: [{ id: "shelf", title: "shelf", kind: "overdue", count: 1, titles: ["Dune"] }],
+  });
+  lend(books, "Dune", "1996-05-10", "true");
+  expect((await books.overview()).off).toEqual([]);
 });
 
 const LOANS = {
