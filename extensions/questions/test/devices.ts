@@ -1,5 +1,6 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
@@ -130,8 +131,15 @@ class Agent {
   }
 
   async remove(): Promise<void> {
+    const serverExited =
+      this.#server && this.#server.exitCode === null && this.#server.signalCode === null
+        ? once(this.#server, "exit")
+        : Promise.resolve();
     this.disconnect();
-    await Promise.allSettled(this.devices.map((device) => device.cli("daemon", "stop")));
+    await Promise.allSettled([
+      serverExited,
+      ...this.devices.map((device) => device.cli("daemon", "stop")),
+    ]);
     fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }

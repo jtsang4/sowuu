@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -123,7 +124,12 @@ export class Demo {
   async startServer(): Promise<{ url: string; token: string }> {
     const args = [CLI, "server", "--data", join(this.dir, "server"), "--port", "0"];
     const server = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "inherit"] });
-    this.#cleanups.push(() => server.kill());
+    this.#cleanups.push(async () => {
+      if (server.exitCode !== null || server.signalCode !== null) return;
+      const exited = once(server, "exit");
+      server.kill();
+      await exited;
+    });
     let output = "";
     for await (const chunk of server.stdout) {
       output += String(chunk);

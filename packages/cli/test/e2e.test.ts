@@ -359,6 +359,9 @@ test("changes hides unknown cli transport and names lost text but not a comma", 
 
 test("sowuu undo previews losses, keeps later edits, and prints the command to take itself back", async () => {
   const device = new Device("undo-cli");
+  onTestFinished(async () => {
+    await device.cli("daemon", "stop").catch(() => {});
+  });
   await device.cli("init", "--root", device.root, "--name", "Undo Box");
   device.write(
     "personal/plot/p1/index.md",
@@ -454,6 +457,9 @@ test("what was written for the user comes first, three of them, with the first s
 
 test("what does not fit is named with a command for it right above the next mark", async () => {
   const device = new Device("kitchen");
+  onTestFinished(async () => {
+    await device.cli("daemon", "stop").catch(() => {});
+  });
   await device.cli("init", "--root", device.root, "--name", "Kitchen");
   const { mark } = await device.json<ResourceChanges>("changes", "--since", "now");
   device.write("personal/recipe/plum/index.md", "# Plum cake\n");
@@ -1009,6 +1015,9 @@ test("the list of commands stays short, and the help of each has the details", a
 
 test("the instructions end with what this user has, and name a skill only while it is on", async () => {
   const device = new Device("arranged");
+  onTestFinished(async () => {
+    await device.cli("daemon", "stop").catch(() => {});
+  });
   await device.cli("init", "--root", device.root, "--name", "Arranged");
   device.write("personal/barn/gate/index.md", "# Gate\n");
   device.write("personal/barn/roof/index.md", "# Roof\n");

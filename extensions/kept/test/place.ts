@@ -1,6 +1,7 @@
 /** Devices with a server between them, a web site, programs of services, and a clock that a test can move. */
 import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import * as fs from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -70,10 +71,14 @@ export class Place {
   }
 
   async close(): Promise<void> {
+    const serverExited =
+      this.#server && this.#server.exitCode === null && this.#server.signalCode === null
+        ? once(this.#server, "exit")
+        : Promise.resolve();
     this.#server?.kill("SIGKILL");
     this.disconnect(true);
     this.#way?.close();
-    await Promise.allSettled(this.#devices.map((d) => d.stop()));
+    await Promise.allSettled([serverExited, ...this.#devices.map((d) => d.stop())]);
     fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 10 });
   }
 
