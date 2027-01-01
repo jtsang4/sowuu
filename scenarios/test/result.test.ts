@@ -263,6 +263,11 @@ test("sets only count as different if no run of one lies among those of the othe
   expect(row(set("a", [100]), set("b", [150]))).toContain("**worse?**");
   const [before, after] = [set("a", [100]), set("b", [150])];
   expect(compare([before, after])).not.toContain("Not comparable");
+  before.runs[0]!.facts.trouble = [
+    "Step 0: Agent call failed: Unsupported Claude command: --version",
+  ];
+  expect(compare([before, after])).toContain("--version");
+  expect(row(before, after)).toContain("**worse?**");
   after.runs[0]!.facts.trouble = ["Step 1: Unknown option: --unknown"];
   expect(compare([before, after])).toContain("the harness refused an agent call");
   expect(compare([before, after])).not.toContain("**worse");
@@ -272,6 +277,33 @@ test("sets only count as different if no run of one lies among those of the othe
   expect(compare([before, after])).not.toContain("**worse");
   after.runs[0]!.story = "t";
   expect(compare([before, after])).toContain("Not comparable:** the files of _smoke");
+});
+
+test("an old setup refusal outside home needs evidence that it was just a version check", () => {
+  withRecords([], (root) => {
+    const records = new Records(root.path("runs", "before", "one"));
+    const setup = new Records(root.path("beginnings", "one"));
+    records.write("run.json", { person: "one", phase: "judged", beginning: setup.dir });
+    records.write("facts.json", {
+      ...factsOf(scenario, root),
+      trouble: ["Step 0: Agent call failed: Outside the home directory"],
+    });
+    records.write("verdict.json", good());
+    const table = () => compare([{ label: "before", runs: readSet(root.dir, "before") }]);
+    expect(table()).toContain("Not comparable");
+    for (const arg of ["-p hello", "--version"]) {
+      const call = { id: "c", input: { command: `cd ../bin; claude ${arg}; claude --help` } };
+      const result = {
+        tool_use_id: "c",
+        content: [{ text: "Agent call failed: Outside the home directory" }],
+      };
+      setup.write(
+        "sessions/a1.jsonl",
+        [call, result].map((block) => JSON.stringify({ message: { content: [block] } })).join("\n"),
+      );
+      expect(table().includes("Not comparable")).toBe(arg !== "--version");
+    }
+  });
 });
 
 test("a limit or a lost connection stops the runs, and a mistake of an agent does not", () => {

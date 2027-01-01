@@ -56,7 +56,7 @@ If a person's files changed, the saved checks must reproduce the original finger
   The player gets the time, their own account of earlier moments and direct exchanges. Step titles and hidden events stay with the judge.
 - The table counts words shown, once per distinct line in each visit, plus replies. It lists the setup reply separately.
   These numbers describe how much there was to read. They can't tell how much the person read.
-- If the harness refuses a command, the report names it and the comparison omits the better and worse labels.
+- A refused version check gets a note in the comparison. Other harness refusals suppress the better and worse labels. The report lists the refusals.
 - The judge can be wrong. Before you change Sowuu because of a number, read the events behind it.
 - Two runs of the same version differ a lot. `compare` shows the middle value with the lowest and highest, and says "better" or "worse" only if no run of one
   set lies among those of the other. With less than three runs of each, it adds a question mark.

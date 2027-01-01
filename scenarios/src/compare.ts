@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Facts } from "./facts.ts";
 import type { Verdict } from "./judge.ts";
 import { MEASURES } from "./measures.ts";
@@ -13,6 +13,38 @@ export interface RunResult {
   models?: string;
   facts: Facts;
   verdict: Verdict;
+  versionCheck?: boolean;
+}
+
+/** Older setups checked the directory before looking at the command. Match the refusal to its shell call. */
+function versionCheck(out: string, run: RunState, { trouble }: Facts): boolean {
+  const error = "Agent call failed: Outside the home directory";
+  if (trouble?.length !== 1 || trouble[0] !== `Step 0: ${error}` || !run.beginning) return false;
+  const file = join(out, "beginnings", basename(run.beginning), "sessions/a1.jsonl");
+  if (!fs.existsSync(file)) return false;
+  const probes = new Set<string>();
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    if (!line.includes("--version") && !line.includes(error)) continue;
+    const { message } = JSON.parse(line) as {
+      message?: { content?: { id?: string; input?: { command?: string }; tool_use_id?: string }[] };
+    };
+    for (const block of message?.content ?? []) {
+      const command = block.input?.command ?? "";
+      if (
+        block.id &&
+        /\bclaude --version\b/.test(command) &&
+        !/\bclaude\s+-(?!-help|-version)/.test(command)
+      )
+        probes.add(block.id);
+      if (
+        block.tool_use_id &&
+        probes.has(block.tool_use_id) &&
+        JSON.stringify(block).includes(error)
+      )
+        return true;
+    }
+  }
+  return false;
 }
 
 export function runsIn(out: string, label: string): Records[] {
@@ -39,6 +71,7 @@ export function readSet(out: string, label: string): RunResult[] {
         story: facts.checkedStory ?? run.story,
         version: run.version,
         models: [run.worker, run.player, run.judge, run.effort].join(" "),
+        ...(versionCheck(out, run, facts) && { versionCheck: true }),
         facts,
         verdict,
       },
@@ -80,7 +113,14 @@ export function compare(sets: { label: string; runs: RunResult[] }[]): string {
   const table = (title: string, of: (run: RunResult) => boolean) => {
     const chosen = sets.map(({ label, runs }) => ({ label, runs: runs.filter(of) }));
     const head = chosen.map(({ label, runs }) => `${label} (${runs.length})`);
-    const refused = chosen.some(({ runs }) => runs.some(({ facts }) => facts.trouble?.length));
+    const trouble = chosen.flatMap(({ runs }) =>
+      runs.flatMap(({ facts, versionCheck }) =>
+        versionCheck ? ["--version"] : (facts.trouble ?? []),
+      ),
+    );
+    const refused = trouble.some(
+      (reason) => !/(?:^|Unsupported (?:Claude|codex) command: )--version$/.test(reason),
+    );
     const rows = MEASURES.map((measure) => {
       const values = chosen.map(({ runs }) =>
         runs.map(({ facts, verdict }) => measure.of(facts, verdict)),
@@ -96,7 +136,11 @@ export function compare(sets: { label: string; runs: RunResult[] }[]): string {
     });
     return [
       `## ${title}`,
-      ...(refused ? ["**Not comparable:** the harness refused an agent call. See report.md."] : []),
+      ...(refused
+        ? ["**Not comparable:** the harness refused an agent call. See report.md."]
+        : trouble.length
+          ? ["Note: the harness refused only --version checks."]
+          : []),
       "",
       `| | ${head.join(" | ")} |`,
       `| --- |${" ---: |".repeat(head.length)}`,
