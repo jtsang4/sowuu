@@ -51,40 +51,66 @@
     if (Number.isNaN(ms)) return "";
     return t("Checked {time}", { time: ago(ms) });
   });
-  const status = $derived(typeof meta.status === "string" ? meta.status : "ok");
+  const status = $derived(
+    typeof details.status === "string"
+      ? details.status
+      : typeof meta.status === "string"
+        ? meta.status
+        : "ok",
+  );
   const errorText = $derived(typeof details.error === "string" ? details.error : "");
   const loginCommand = $derived(
     typeof details.loginCommand === "string" ? details.loginCommand : "",
   );
   const movedTo = $derived(typeof details.movedTo === "string" ? details.movedTo : "");
   const note = $derived(typeof details.note === "string" ? details.note : "");
-  const watching = $derived(typeof meta.watching === "string" ? meta.watching : "active");
+  const watching = $derived(
+    meta.checking === "Off"
+      ? "stopped"
+      : typeof details.watching === "string"
+        ? details.watching
+        : typeof meta.watching === "string"
+          ? meta.watching
+          : "active",
+  );
   const origin = $derived(typeof details.origin === "string" ? details.origin : "fetched");
   const fetchedAt = $derived(typeof details.fetched === "string" ? details.fetched : "");
-  const unseen = $derived(status === "changed");
-  const smallCount = $derived(typeof details.smallEdits === "number" ? details.smallEdits : 0);
 
-  let smallExpandedFor = $state("");
-  let versionChoice = $state<{ uri: string; id: string }>({ uri: "", id: "current" });
-  const showSmall = $derived(smallExpandedFor === resource.uri);
-  const selectedId = $derived(versionChoice.uri === resource.uri ? versionChoice.id : "current");
+  // Seen happens by looking: keep an unread change visible for this visit, then remember its version
+  // so reopening the same version starts clean until a newer change arrives.
+  const seenKey = (uri: string) => `sowuu:kept:seen:${uri}`;
+  const visitVisibility = new Map<string, boolean>();
 
-  function toggleSmall() {
-    smallExpandedFor = showSmall ? "" : resource.uri;
+  function isUnseenVisit(uri: string, toVersion: string): boolean {
+    const key = `${uri}::${toVersion}`;
+    const cached = visitVisibility.get(key);
+    if (cached !== undefined) return cached;
+    let alreadySeen = false;
+    try {
+      alreadySeen = globalThis.localStorage?.getItem(seenKey(uri)) === toVersion;
+      if (!alreadySeen) globalThis.localStorage?.setItem(seenKey(uri), toVersion);
+    } catch {
+      // Storage unavailable; show once.
+    }
+    const show = !alreadySeen;
+    visitVisibility.set(key, show);
+    return show;
   }
+
+  $effect(() => {
+    const uri = resource.uri;
+    return () => {
+      for (const key of Array.from(visitVisibility.keys())) {
+        if (key.startsWith(`${uri}::`)) visitVisibility.delete(key);
+      }
+    };
+  });
+
+  let versionChoice = $state<{ uri: string; id: string }>({ uri: "", id: "current" });
+  const selectedId = $derived(versionChoice.uri === resource.uri ? versionChoice.id : "current");
 
   function selectVersion(id: string) {
     versionChoice = { uri: resource.uri, id };
-  }
-
-  function smallCountLabel(n: number): string {
-    return n === 1 ? t("1 small edit") : t("{n} small edits", { n });
-  }
-
-  function smallOnlyLabel(n: number): string {
-    return n === 1
-      ? t("1 small edit since the last notable change")
-      : t("{n} small edits since the last notable change", { n });
   }
 
   function morePassagesLabel(n: number): string {
@@ -352,24 +378,18 @@
   {/if}
 
   {#await diffPromise then diff}
-    {#if diff && (diff.passages.length > 0 || diff.smallEdits.length > 0 || smallCount > 0)}
-      {#if unseen && diff.passages.length > 0}
+    {#if diff}
+      {const allPassages = $derived([...diff.passages, ...(diff.smallEdits ?? [])])}
+      {#if allPassages.length > 0 && isUnseenVisit(resource.uri, diff.toVersion)}
         <section class="changes" aria-label={t("Changed passages")}>
           <div class="changes-head">
             <span class="changes-title">
               {t("Changed on {date}", { date: formatDay(diff.at) })}
             </span>
-            {#if smallCount > 0 || diff.smallEdits.length > 0}
-              <Button kind="ghost" onclick={toggleSmall}>
-                {showSmall
-                  ? t("Hide small edits")
-                  : smallCountLabel(Math.max(smallCount, diff.smallEdits.length))}
-              </Button>
-            {/if}
           </div>
           <div class="passage-list">
             {#each
-              diff.passages.slice(0, 8) as passage, idx (passage.file +
+              allPassages.slice(0, 8) as passage, idx (passage.file +
               ":" +
               passage.line +
               ":" +
@@ -377,43 +397,13 @@
             }
               {@render renderPassage(passage)}
             {/each}
-            {#if diff.passages.length > 8}
+            {#if allPassages.length > 8}
               <p class="more">
-                {morePassagesLabel(diff.passages.length - 8)}
+                {morePassagesLabel(allPassages.length - 8)}
               </p>
             {/if}
           </div>
-          {#if showSmall && diff.smallEdits.length > 0}
-            <div class="small-list">
-              <p class="small-heading">{t("Small edits (typos and spacing)")}</p>
-              {#each
-                diff.smallEdits.slice(0, 8) as edit, idx (edit.file + ":s:" + edit.line + ":" + idx)
-              }
-                {@render renderPassage(edit)}
-              {/each}
-            </div>
-          {/if}
         </section>
-      {:else if smallCount > 0 || diff.smallEdits.length > 0}
-        <div class="small-only">
-          <span>
-            {smallOnlyLabel(Math.max(smallCount, diff.smallEdits.length))}
-          </span>
-          {#if diff.smallEdits.length > 0}
-            <Button kind="ghost" onclick={toggleSmall}>
-              {showSmall ? t("Hide small edits") : t("Show small edits")}
-            </Button>
-          {/if}
-        </div>
-        {#if showSmall && diff.smallEdits.length > 0}
-          <div class="small-list">
-            {#each
-              diff.smallEdits.slice(0, 8) as edit, idx (edit.file + ":so:" + edit.line + ":" + idx)
-            }
-              {@render renderPassage(edit)}
-            {/each}
-          </div>
-        {/if}
       {/if}
     {/if}
   {/await}
@@ -547,8 +537,7 @@
     font-weight: 600;
     color: var(--ink);
   }
-  .passage-list,
-  .small-list {
+  .passage-list {
     display: grid;
     gap: 10px;
   }
@@ -681,19 +670,7 @@
     background: color-mix(in oklch, var(--ok) 14%, transparent);
     color: var(--ink);
   }
-  .small-heading,
   .more {
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .small-only {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 12px;
-    border-radius: 7px;
-    background: var(--sunken);
     font-size: 12px;
     color: var(--muted);
   }

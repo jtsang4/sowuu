@@ -11,9 +11,21 @@ import type { WatchPhase } from "./state.ts";
 import { contentHash, makeVersionId, MAX_VERSIONS, thinVersions } from "./versions.ts";
 import type { SnapshotOrigin, VersionEntry, VersionManifest } from "./versions.ts";
 
+export type CopyStatus =
+  | "ok"
+  | "changed"
+  | "login-expired"
+  | "no-access"
+  | "gone"
+  | "moved"
+  | "unavailable"
+  | "error";
+
 export interface KeptDetails {
   service?: string;
   serviceTitle?: string;
+  status?: CopyStatus;
+  watching?: WatchPhase;
   origin: SnapshotOrigin;
   fetched: string;
   checked: string;
@@ -35,9 +47,19 @@ export function readDetails(meta: Values | undefined): Partial<KeptDetails> {
   const str = (k: string) => (typeof nested[k] === "string" ? nested[k] : undefined);
   const num = (k: string) => (typeof nested[k] === "number" ? nested[k] : undefined);
   const origin = str("origin");
+  const status = (str("status") ?? (typeof meta.status === "string" ? meta.status : undefined)) as
+    | CopyStatus
+    | undefined;
+  const watching = (
+    meta.checking === "Off"
+      ? "stopped"
+      : (str("watching") ?? (typeof meta.watching === "string" ? meta.watching : undefined))
+  ) as WatchPhase | undefined;
   return {
     service: str("service") ?? (typeof meta.service === "string" ? meta.service : undefined),
     serviceTitle: str("serviceTitle"),
+    ...(status && { status }),
+    ...(watching && { watching }),
     ...(origin === "fetched" || origin === "handed-in" ? { origin } : {}),
     fetched: str("fetched"),
     checked: str("checked"),
@@ -76,15 +98,7 @@ export interface WatchMeta {
   watching: WatchPhase;
   pinned: boolean;
   checkedAt: string;
-  status:
-    | "ok"
-    | "changed"
-    | "login-expired"
-    | "no-access"
-    | "gone"
-    | "moved"
-    | "unavailable"
-    | "error";
+  status: CopyStatus;
   error?: string;
   loginCommand?: string;
   movedTo?: string;
@@ -143,7 +157,7 @@ export function composeSnapshot(
   const hash = contentHash(incoming.body, incoming.comments);
   const prevMeta = existing?.meta ?? {};
   const prevDetails = readDetails(prevMeta);
-  const wasUnseen = prevMeta.status === "changed";
+  const wasUnseen = prevDetails.status === "changed";
   const prevSmallCount = prevDetails.smallEdits ?? 0;
 
   // Identical content: refresh status/checked metadata without adding a duplicate version.
@@ -153,6 +167,7 @@ export function composeSnapshot(
       url: watch.url,
       versions: prevVersions,
     };
+    const nextStatus: CopyStatus = watch.status === "ok" && wasUnseen ? "changed" : watch.status;
     const details: Values = {
       service: watch.service,
       ...(watch.serviceTitle
@@ -160,6 +175,8 @@ export function composeSnapshot(
         : prevDetails.serviceTitle
           ? { serviceTitle: prevDetails.serviceTitle }
           : {}),
+      status: nextStatus,
+      watching: watch.watching,
       origin: prevLatest.origin,
       fetched: prevLatest.at,
       checked: watch.checkedAt,
@@ -170,9 +187,7 @@ export function composeSnapshot(
     };
     const meta: Values = {
       url: watch.url,
-      service: watch.service,
-      watching: watch.watching,
-      status: watch.status === "ok" && wasUnseen ? "changed" : watch.status,
+      checking: watch.watching === "stopped" || watch.watching === "manual" ? "Off" : "",
       details,
     };
     return {
@@ -301,6 +316,7 @@ export function composeSnapshot(
     }
   }
 
+  const nextStatus: CopyStatus = watch.status === "ok" && unseen ? "changed" : watch.status;
   const details: Values = {
     service: watch.service,
     ...(watch.serviceTitle
@@ -308,6 +324,8 @@ export function composeSnapshot(
       : prevDetails.serviceTitle
         ? { serviceTitle: prevDetails.serviceTitle }
         : {}),
+    status: nextStatus,
+    watching: watch.watching,
     origin: incoming.origin,
     fetched: incoming.at,
     checked: watch.checkedAt,
@@ -319,9 +337,7 @@ export function composeSnapshot(
 
   const meta: Values = {
     url: watch.url,
-    service: watch.service,
-    watching: watch.watching,
-    status: watch.status === "ok" && unseen ? "changed" : watch.status,
+    checking: watch.watching === "stopped" || watch.watching === "manual" ? "Off" : "",
     details,
   };
 
@@ -350,6 +366,13 @@ export function composeStatusOnly(
 ): SourceContent {
   const prev = existing.meta;
   const prevDetails = readDetails(prev);
+  const nextStatus =
+    patch.status !== undefined
+      ? patch.status === "ok" && prevDetails.status === "changed"
+        ? "changed"
+        : patch.status
+      : prevDetails.status;
+  const nextWatching = patch.watching ?? prevDetails.watching;
   const nextDetails: Values = {
     ...(prevDetails.service && { service: prevDetails.service }),
     ...(patch.serviceTitle
@@ -357,6 +380,8 @@ export function composeStatusOnly(
       : prevDetails.serviceTitle
         ? { serviceTitle: prevDetails.serviceTitle }
         : {}),
+    ...(nextStatus !== undefined && { status: nextStatus }),
+    ...(nextWatching !== undefined && { watching: nextWatching }),
     ...(prevDetails.origin && { origin: prevDetails.origin }),
     ...(prevDetails.fetched && { fetched: prevDetails.fetched }),
     ...(patch.checkedAt !== undefined
@@ -372,23 +397,9 @@ export function composeStatusOnly(
     ...(patch.loginCommand !== undefined && { loginCommand: patch.loginCommand }),
     ...(patch.movedTo !== undefined && { movedTo: patch.movedTo }),
   };
-  const nextStatus =
-    patch.status !== undefined
-      ? patch.status === "ok" && prev.status === "changed"
-        ? "changed"
-        : patch.status
-      : typeof prev.status === "string"
-        ? prev.status
-        : undefined;
   const meta: Values = {
     ...(typeof prev.url === "string" && { url: prev.url }),
-    ...(typeof prev.service === "string" && { service: prev.service }),
-    ...(patch.watching !== undefined
-      ? { watching: patch.watching }
-      : typeof prev.watching === "string"
-        ? { watching: prev.watching }
-        : {}),
-    ...(nextStatus !== undefined && { status: nextStatus }),
+    checking: nextWatching === "stopped" || nextWatching === "manual" ? "Off" : "",
     details: nextDetails,
   };
   return {

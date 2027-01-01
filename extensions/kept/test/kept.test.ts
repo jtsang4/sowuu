@@ -348,10 +348,10 @@ if (cmd === "docs +fetch") {
     expect(afterExpire).toContain("last saved copy is still here");
     const expiredItem = (
       await work.json<
-        { title: string; meta: { status?: string; details?: { loginCommand?: string } } }[]
+        { title: string; meta: { details?: { status?: string; loginCommand?: string } } }[]
       >("ls", "kept")
     ).find((r) => r.title === "Retry Spec");
-    expect(expiredItem?.meta.status).toBe("login-expired");
+    expect(expiredItem?.meta.details?.status).toBe("login-expired");
     expect(expiredItem?.meta.details?.loginCommand).toBe("lark-cli auth login");
     const stillThere = await work.cli("search", "Max retries");
     expect(stillThere).toContain("Retry Spec");

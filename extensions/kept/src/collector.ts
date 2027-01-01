@@ -9,7 +9,6 @@
  * - Collector actions: `keep` on `kept/offers`, and `checkNow` on `kept`.
  */
 import { createHash } from "node:crypto";
-import { dirname } from "node:path";
 import { defineCollector, Unavailable } from "@sowuu/sdk";
 import type {
   ActionResult,
@@ -19,7 +18,7 @@ import type {
   SourceContent,
   UpstreamItem,
 } from "@sowuu/sdk";
-import { composeSnapshot, composeStatusOnly } from "./compose.ts";
+import { composeSnapshot, composeStatusOnly, readDetails } from "./compose.ts";
 import { fetchMatched, resolveProgram } from "./fetch.ts";
 import { allRules, matchRule, serviceTitle } from "./rules.ts";
 import { ensureServiceSubscription, runSubscriptionNow, statusRoot } from "./sowuu.ts";
@@ -121,7 +120,7 @@ export default defineCollector((ctx: CollectorContext) => {
         }
       }
 
-      // Sync user-chosen pin/watch toggles from stored resources (which may have been clicked on another device).
+      // Sync user-chosen stop/resume checking toggle from stored resources.
       const storedResources = await ctx.resources.list(`kept/${service}`);
       const storedById = new Map<string, Resource>();
       for (const summary of storedResources) {
@@ -129,22 +128,14 @@ export default defineCollector((ctx: CollectorContext) => {
         const item = local.getById(id);
         if (item) {
           let dirty = false;
-          const isPinned = summary.meta.watching === "pinned";
-          if (isPinned !== item.pinned) {
-            item.pinned = isPinned;
-            dirty = true;
-          }
           if (
-            summary.meta.watching === "stopped" &&
+            summary.meta.checking === "Off" &&
             item.watch &&
             watchPhaseOf(item, now) !== "stopped"
           ) {
             item.watch = false;
             dirty = true;
-          } else if (
-            (summary.meta.watching === "active" || summary.meta.watching === "pinned") &&
-            !item.watch
-          ) {
+          } else if (summary.meta.checking === "" && !item.watch) {
             item.watch = true;
             item.lastUsed = now;
             dirty = true;
@@ -280,7 +271,8 @@ export default defineCollector((ctx: CollectorContext) => {
         // 3. Auto-stop watching after 30 quiet days (updating status once, without fetching).
         const phase = watchPhaseOf(item, now);
         if (phase === "stopped") {
-          if (existing && existing.meta.watching !== "stopped") {
+          const existingDetails = readDetails(existing?.meta);
+          if (existing && existingDetails.watching !== "stopped") {
             const content = composeStatusOnly(existing, { watching: "stopped" });
             prepared.set(item.id, { kind: "status", item, content });
             upstream.push({
@@ -321,11 +313,12 @@ export default defineCollector((ctx: CollectorContext) => {
           delete item.loginCommand;
           delete item.movedTo;
           local.saveItem(item);
+          const existingDetails = readDetails(existing?.meta);
           if (
             existing &&
             (hadError ||
-              (existing.meta.status !== "ok" && existing.meta.status !== "changed") ||
-              existing.meta.watching !== phase)
+              (existingDetails.status !== "ok" && existingDetails.status !== "changed") ||
+              existingDetails.watching !== phase)
           ) {
             const content = composeStatusOnly(existing, {
               checkedAt: nowIso,
@@ -628,140 +621,6 @@ export default defineCollector((ctx: CollectorContext) => {
       return {
         delete: true,
         message: `Keeping ${urls.length} ${urls.length === 1 ? "link" : "links"} from ${serviceTitle(service, localDir)}.`,
-      };
-    },
-  });
-
-  // Collector action: check a single kept resource right now on this device.
-  ctx.action("kept", "checkNow", {
-    title: "Check now",
-    description: "Fetch the latest version now on this device",
-    when: {
-      status: ["ok", "changed", "login-expired", "no-access", "moved", "error", "unavailable"],
-    },
-    async run({ resource }): Promise<ActionResult> {
-      const url = typeof resource.meta.url === "string" ? resource.meta.url : "";
-      if (!url) throw new Error("This page has no web address.");
-      const localDir = await ctx.localDir();
-      const local = new LocalStore(localDir);
-      const rules = allRules(localDir);
-      const matched = matchRule(url, rules);
-      const { service } = matched.rule;
-      if (service !== "web" && !local.isApproved(service)) {
-        throw new Unavailable(
-          `Checking ${serviceTitle(service, localDir)} is not set up on ${ctx.device.name}.`,
-        );
-      }
-
-      const contextDir = dirname(dirname(dirname(dirname(resource.dir))));
-      const id = itemIdFor(service, matched.url, (text) => ctx.safeId(text));
-      const existing = local.getById(id);
-      const now = Date.now();
-      const nowIso = new Date(now).toISOString();
-
-      const outcome = await fetchMatched(matched, {
-        contextDir,
-        etag: existing?.etag,
-        lastModified: existing?.lastModified,
-      });
-
-      if (outcome.status === "not-modified") {
-        if (existing) {
-          existing.lastChecked = now;
-          existing.lastUsed = now;
-          existing.lastStatus = "ok";
-          delete existing.lastError;
-          delete existing.loginCommand;
-          delete existing.movedTo;
-          local.saveItem(existing);
-        }
-        const okContent = composeStatusOnly(resource, {
-          checkedAt: nowIso,
-          status: "ok",
-        });
-        return {
-          set: okContent.meta,
-          message: "No changes since the last check.",
-        };
-      }
-
-      if (outcome.status === "ok") {
-        const watch = existing?.watch ?? true;
-        const pinned = existing?.pinned ?? resource.meta.watching === "pinned";
-        const phase = watchPhaseOf({ watch, pinned, lastUsed: now }, now);
-        const composed = composeSnapshot(
-          resource,
-          {
-            at: nowIso,
-            title: outcome.title,
-            body: outcome.body,
-            comments: outcome.comments,
-            origin: "fetched",
-            notes: outcome.notes,
-          },
-          {
-            url: matched.url,
-            service,
-            watching: phase,
-            pinned,
-            checkedAt: nowIso,
-            status: "ok",
-          },
-        );
-        local.saveItem({
-          id,
-          url: matched.url,
-          service,
-          ruleId: matched.rule.id,
-          watch,
-          pinned,
-          keptAt: existing?.keptAt ?? now,
-          lastChecked: now,
-          lastUsed: now,
-          etag: outcome.etag ?? existing?.etag,
-          lastModified: outcome.lastModified ?? existing?.lastModified,
-          lastStatus: "ok",
-          lastDiff: composed.diff ?? undefined,
-          lastVersion: composed.version,
-        });
-        const msg =
-          composed.changed === "changed"
-            ? "Updated with changed passages."
-            : composed.changed === "small"
-              ? "Updated with small edits only."
-              : "No changes since the last check.";
-        return {
-          title: composed.content.title,
-          set: composed.content.meta,
-          body: composed.content.body,
-          files: composed.content.files,
-          message: msg,
-        };
-      }
-
-      if (outcome.status === "unavailable") {
-        throw new Unavailable(outcome.message);
-      }
-
-      if (existing) {
-        existing.lastChecked = now;
-        existing.lastStatus = outcome.status;
-        existing.lastError = outcome.message;
-        existing.loginCommand =
-          outcome.status === "login-expired" ? outcome.loginCommand : undefined;
-        existing.movedTo = outcome.status === "moved" ? outcome.movedTo : undefined;
-        local.saveItem(existing);
-      }
-      const errContent = composeStatusOnly(resource, {
-        checkedAt: nowIso,
-        status: outcome.status,
-        error: outcome.message,
-        loginCommand: outcome.status === "login-expired" ? outcome.loginCommand : undefined,
-        movedTo: outcome.status === "moved" ? outcome.movedTo : undefined,
-      });
-      return {
-        set: errContent.meta,
-        message: outcome.message,
       };
     },
   });

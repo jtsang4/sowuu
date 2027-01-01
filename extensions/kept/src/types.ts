@@ -10,49 +10,27 @@ export default defineTypes((ctx) => {
     title: "Saved copy",
     plural: "Saved copies",
     description: "Readable copies of links you named, with versions and changed passages.",
-    filters: ["date", "service", "status", "watching"],
+    filters: ["date"],
     actions: {
-      markSeen: {
-        title: "Mark seen",
-        description: "Clear the change notice on this page",
-        when: { status: ["changed"] },
-        run() {
-          return {
-            set: { status: "ok" },
-            message: "Marked as seen.",
-          };
-        },
-      },
-      pin: {
-        title: "Keep watching",
-        description: "Keep checking this page even if you do not mention it for a month",
-        when: { watching: ["active", "cooling"] },
-        run() {
-          return {
-            set: { watching: "pinned" },
-            message: "Will keep watching this page.",
-          };
-        },
-      },
-      stopWatching: {
-        title: "Stop watching",
+      stopChecking: {
+        title: "Stop checking",
         description: "Stop automatic checks; the saved copy and its versions stay",
-        when: { watching: ["active", "cooling", "pinned"] },
+        when: { checking: [""] },
         run() {
           return {
-            set: { watching: "stopped" },
+            set: { checking: "Off" },
             message: "Stopped automatic checks. Saved versions stay.",
           };
         },
       },
-      resumeWatching: {
-        title: "Watch again",
+      resumeChecking: {
+        title: "Resume checking",
         description: "Check this page again while it is in use",
-        when: { watching: ["stopped"] },
+        when: { checking: ["Off"] },
         run() {
           return {
-            set: { watching: "active" },
-            message: "Watching resumed.",
+            set: { checking: "" },
+            message: "Automatic checks resumed.",
           };
         },
       },
