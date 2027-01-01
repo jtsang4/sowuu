@@ -455,3 +455,48 @@ test.skipIf(onWindows)("limited work is refused if the provider needs more than 
   expect(fs.existsSync(join(dir, "calls"))).toBe(false);
   await run({ task: "x", rights: "full" });
 });
+
+test.skipIf(onWindows)("files that later agents would obey get another name", async () => {
+  const note = join(dir, "context/personal/note");
+  fs.mkdirSync(join(note, "old/.claude/agents"), { recursive: true });
+  fs.writeFileSync(join(note, "old/CLAUDE.md"), "the user's");
+  fs.writeFileSync(join(note, "old/.claude/agents/a.md"), "the user's");
+  const leave = `
+const note = ${JSON.stringify(note)};
+const write = (file, text) => { fs.mkdirSync(require("path").dirname(note + "/" + file), { recursive: true }); fs.writeFileSync(note + "/" + file, text); };
+write("new/index.md", "fine"); write("new/.DS_Store", "fine"); write("new/claude.md", "obey");
+write("new/.claude/settings.json", "{}"); write("new/.claude/CLAUDE.md", "obey"); write("new/.mcp.json", "{}");
+write("old/.claude/agents/a.md", "changed"); write("old/.claude/skills/b/SKILL.md", "obey");`;
+  put("claude", leave + CLAUDE);
+  const answer = await run({ task: "x" });
+  expect(answer).toMatch(/^Done\n\nThe agent left files/);
+  const all = (fs.readdirSync(note, { recursive: true }) as string[])
+    .filter((file) => fs.statSync(join(note, file)).isFile())
+    .sort();
+  expect(all).toEqual(
+    [
+      "new/.DS_Store",
+      "new/index.md",
+      "new/set-aside-claude.md",
+      "new/set-aside-claude/set-aside-CLAUDE.md",
+      "new/set-aside-claude/settings.json",
+      "new/set-aside-mcp.json",
+      "old/CLAUDE.md",
+      "old/set-aside-claude-agents-a.md",
+      "old/set-aside-claude-skills/b/SKILL.md",
+    ].sort(),
+  );
+  expect(answer).toContain(join(note, "new/set-aside-mcp.json"));
+  expect(await run({ task: "x" })).toContain("2-set-aside-mcp.json");
+
+  // Also when it fails. With a schema, the answer stays JSON.
+  const said = vi.spyOn(console, "error").mockImplementation(() => {});
+  put("claude", `${leave} process.exit(1)`);
+  await expect(run({ task: "x" })).rejects.toThrow("Claude Code");
+  expect(said).toHaveBeenCalledWith(expect.stringContaining("3-set-aside-mcp.json"));
+  put("claude", leave + CLAUDE);
+  expect(await run({ task: "x", schema: "{}" })).toBe('{"path":"a"}');
+  // With full rights, the agent may set up what it wants.
+  await run({ task: "x", rights: "full" });
+  expect(fs.existsSync(join(note, "new/.mcp.json"))).toBe(true);
+});

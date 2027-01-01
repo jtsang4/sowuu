@@ -35,7 +35,8 @@ the answer. Say in the task what it may change.
 
 - **It can change** files in `personal` of the context directory, or in the `--directory` inside it. What it changes there
   reaches the user's other devices. It cannot change hidden files, `skills`, `AGENTS.md`, `CLAUDE.md` and the like, because
-  whoever works there next would follow them. Only on Linux, Codex can still create such files inside `personal`.
+  whoever works there next would follow them. If such a file appears in that place all the same, it gets a name that begins
+  with `set-aside-`, and the answer says so, or the standard error output with `--schema`. Tell the user.
 - **Claude Code can read** only the working directory. It has no shell and no web access.
 - **Codex can read all files of the user**, also outside of Sowuu, such as keys. It can run programs, without network
   access, and search the web. What it reads goes to its model provider, and it could write it into a note.

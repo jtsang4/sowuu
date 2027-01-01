@@ -6,6 +6,7 @@ import { Unavailable } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
 import { AGENTS } from "../../src/agents.ts";
 import type { Agent, AgentId } from "../../src/agents.ts";
+import { watchLeftovers } from "../../src/leftovers.ts";
 import { find, run } from "../../src/program.ts";
 import type { Start } from "../../src/program.ts";
 import { OtherProvider } from "../../src/provider.ts";
@@ -55,6 +56,7 @@ export default defineScript({
     const limited = (rights ?? (await own("rights"))) !== "full";
     let limits = null;
     let guide = GUIDE;
+    let setAside = (): string[] => [];
     const model = await own("model");
     if (limited) {
       if (!agent.limited) {
@@ -97,8 +99,10 @@ export default defineScript({
             "The content would go to another provider. Choose another agent, or let it act as you without asking: `sowuu ext set agent-providers rights=full`",
         );
       }
+      setAside = watchLeftovers(join(cwd, writable));
     }
     const scratch = await mkdtemp(join(tmpdir(), "sowuu-agent-"));
+    let note = "";
     const stopped = new AbortController();
     const stop = () => stopped.abort(new Error("Stopped"));
     const late = AbortSignal.timeout(minutes * 60_000);
@@ -108,7 +112,13 @@ export default defineScript({
       if (schema) await writeFile(join(scratch, "schema.json"), schema);
       const prompt = guide + "\n\nYour task:\n\n" + wanted;
       const job = { prompt, model, schema, scratch, limits };
-      const ended = await run(program, agent.start(job), { cwd, signal });
+      const ended = await run(program, agent.start(job), { cwd, signal }).finally(() => {
+        const files = setAside();
+        if (files.length === 0) return;
+        note = `The agent left files that later agents or programs would obey. They have another name now, and nothing was deleted: ${files.join(", ")}`;
+        // An answer in JSON has no place for it, and a failure no answer.
+        console.error(note);
+      });
       const forget = agent.forget?.(ended);
       // The answer counts, even if this fails.
       if (forget) {
@@ -119,7 +129,7 @@ export default defineScript({
       const answer = (await agent.answer(ended, job)).trim();
       if (!answer) throw new Error("It gave no answer");
       if (schema) parse(answer, "Its answer is not JSON");
-      console.log(answer);
+      console.log(note && !schema ? `${answer}\n\n${note}` : answer);
     } catch (error) {
       if (late.aborted) throw new Error(`${agent.title} was not done after ${minutes} minutes`);
       const { message } = (stopped.signal.aborted ? stopped.signal.reason : error) as Error;

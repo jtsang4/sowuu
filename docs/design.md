@@ -676,7 +676,9 @@ should not have to follow the versions of either.
 - **A limited agent leaves nothing behind that acts with more rights.** A hook in `.claude`, an MCP server in `.mcp.json`, or
   a line in `AGENTS.md` would work for whoever starts an agent there next, and each agent protects only its own files.
   So only content is writable: no hidden files, no instructions for agents, nothing in the root or in `skills`. The sandbox of
-  Codex on Linux cannot keep it from creating such files inside `personal`. They only count for an agent that works in that place.
+  Codex on Linux cannot keep it from creating such files inside `personal`. So on every system the script looks afterwards, and
+  gives what is new or changed there another name, without deleting it. This goes by a list of names, and does not happen
+  if the script itself is killed.
 - **The limits are lists of what is allowed**, so that a new version cannot widen them: the tools of Claude Code, the features of
   Codex, and the places to write. Every other feature that Codex names is turned off. A version that does not know one of the
   options does not start. The agent enforces the limits, and a prompt alone could not.

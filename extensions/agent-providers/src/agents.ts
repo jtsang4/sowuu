@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Unavailable } from "@sowuu/sdk";
 import type { SettingsReader } from "@sowuu/sdk";
+import { INSTRUCTIONS } from "./leftovers.ts";
 import type { Ended, Start } from "./program.ts";
 import { providerOfClaude, providerOfCodex } from "./provider.ts";
 
@@ -26,18 +27,6 @@ export interface Bounds {
   /** Runs the agent's own program, for what differs between its versions. */
   ask(start: Start): Promise<Ended>;
 }
-
-/**
- * Hidden files and these hold settings and instructions for agents. Whoever works there next follows them, perhaps
- * with full rights. An agent protects its own at most, and not those of another.
- */
-const INSTRUCTIONS = [
-  "CLAUDE.md",
-  "CLAUDE.local.md",
-  "AGENTS.md",
-  "AGENTS.override.md",
-  "GEMINI.md",
-];
 
 /** What Codex needs for limited work, and to reach its model. Everything else is off, also what a later version adds. */
 const CODEX_FEATURES = new Set([
