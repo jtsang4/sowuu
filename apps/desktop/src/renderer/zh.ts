@@ -340,6 +340,12 @@ export default {
   "Sowuu started without the login shell’s settings. Check the shell and run `sowuu daemon restart`.":
     "Sowuu 已启动，但未能读取登录 shell 的环境变量。请检查 shell，然后运行 `sowuu daemon restart`。",
   "Other version": "另一版本",
+  "Two devices moved the same file to different places. Both paths were kept.":
+    "两台设备把同一文件移到了不同位置。两处都保留了。",
+  "One device moved this file and another deleted it. The moved file was kept.":
+    "一台设备移动了文件，另一台删除了它。已保留移动后的文件。",
+  "Another file is in the way of this move. Check both versions.":
+    "移动的目标位置已有其他文件。请检查两个版本。",
   "Add index.md…": "添加 index.md…",
   "Add index.md": "添加 index.md",
   "Create index.md": "创建 index.md",

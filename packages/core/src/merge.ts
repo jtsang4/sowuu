@@ -10,7 +10,7 @@ import { INDEX, isPause, isSystemPath, NameSet, spell, spellingOf, typeOf } from
 
 export interface MergeIo {
   /** A common server revision, two first writes, or neither (including interrupted disk writes). */
-  from?: "shared" | "empty";
+  from?: "shared" | "empty" | "disk";
   /** Returns null when the content is no longer available. */
   read(entry: FileEntry): Buffer | null;
   put(path: string, content: Buffer): FileEntry;
@@ -20,7 +20,10 @@ export type MergeNote =
   | "kept-both"
   | "delete-undone"
   | "edit-restored"
-  | { kind: "delete-undone" | "edit-restored"; file: string };
+  | {
+      kind: "delete-undone" | "edit-restored" | "move-apart" | "move-delete" | "move-taken";
+      file: string;
+    };
 
 export interface MergeResult {
   snapshot: Snapshot;
@@ -164,16 +167,18 @@ function mergeContent(
   const t = byPath(theirs.files, lost);
   const notes: MergeNote[] = [];
   const authored = ours.kind === "authored" && theirs.kind === "authored";
-  // A missing old path could mean a move onto the new one.
   const singlePage = (r: Revision) =>
     r.files.length === 1 && r.files[0]?.path === INDEX && !r.conflicts.length && !r.origin;
-  const canAdd =
-    authored &&
-    (io.from === "shared"
-      ? base?.kind === "authored" &&
-        !base.deleted &&
-        [...b.keys()].every((path) => o.has(path) && t.has(path))
-      : io.from === "empty" && singlePage(ours) && singlePage(theirs));
+  const shared = authored && io.from !== "disk" && base?.kind === "authored" && !base.deleted;
+  const bothNew = authored && io.from === "empty" && singlePage(ours) && singlePage(theirs);
+  // Even an ambiguous move (two copies of a file) is not a first write at its destination.
+  const vanished = new Set<string>();
+  if (shared) {
+    for (const [path, file] of b) {
+      if (!o.has(path) || !t.has(path)) vanished.add(file.hash);
+    }
+    if (vanished.size) followMoves(b, o, t, notes);
+  }
   for (const path of new Set([...t.keys(), ...o.keys()])) {
     const [inBase, inOurs, inTheirs] = [b.get(path), o.get(path), t.get(path)];
     if (inOurs?.hash === inTheirs?.hash || inOurs?.hash === inBase?.hash) {
@@ -186,7 +191,11 @@ function mergeContent(
       if (authored) notes.push({ kind: inOurs ? "edit-restored" : "delete-undone", file: path });
     } else {
       let merged = null;
-      if (inBase || canAdd) {
+      if (
+        inBase ||
+        bothNew ||
+        (shared && !vanished.has(inOurs.hash) && !vanished.has(inTheirs.hash))
+      ) {
         merged = mergeFile(inBase ?? null, inOurs, inTheirs, io, authored);
       } else if (isSystemPath(ours.path) && path === INDEX) {
         // Nobody can settle a conflict in settings. The side already on the server wins ties.
@@ -252,6 +261,50 @@ export function fileMoves(
     if (from && to) moves.set(from, to);
   }
   return moves;
+}
+
+/** Use the new name for the base and the opposite edit. No inference can replace another entry. */
+function followMoves(
+  base: Map<string, FileEntry>,
+  ours: Map<string, FileEntry>,
+  theirs: Map<string, FileEntry>,
+  notes: MergeNote[],
+): void {
+  const before = [...base.values()];
+  const mine = fileMoves(before, [...ours.values()]);
+  const other = fileMoves(before, [...theirs.values()]);
+  const follow = (
+    moves: Map<string, string>,
+    opposite: Map<string, FileEntry>,
+    oppositeMoves: Map<string, string>,
+  ) => {
+    if (!moves.size) return;
+    const names = new NameSet();
+    for (const path of opposite.keys()) names.add(path);
+    for (const [from, to] of moves) {
+      const there = oppositeMoves.get(from);
+      if (there) {
+        if (there !== to) notes.push({ kind: "move-apart", file: to });
+        continue;
+      }
+      const file = opposite.get(from);
+      if (!file) {
+        notes.push({ kind: "move-delete", file: to });
+        continue;
+      }
+      if (names.add(to)) {
+        notes.push({ kind: "move-taken", file: to });
+        continue;
+      }
+      const original = base.get(from)!;
+      base.delete(from);
+      opposite.delete(from);
+      base.set(to, { ...original, path: to });
+      opposite.set(to, { ...file, path: to });
+    }
+  };
+  follow(mine, theirs, other);
+  follow(other, ours, mine);
 }
 
 /** Renaming `Docs` to `docs` is a change like any other: the side that did it decides. */

@@ -127,6 +127,9 @@ test("offline edits of the same line keep both versions until someone merges the
 
 test("offline additions to existing and new pages reach both devices exactly once", async () => {
   const { world, a, b } = await twoMachines("# Contents\n");
+  write(a.store, `${NOTE}/finished.md`, "finished\n");
+  await world.settle();
+  fs.unlinkSync(a.store.dirOf(`${NOTE}/finished.md`));
   for (const [m, line] of [
     [a, "Elm"],
     [b, "Ash"],
@@ -477,6 +480,77 @@ test("a directory can become a file, and a file and a directory with one name ar
     expect(read(store, lost)).toBe("in a directory\n");
     expect(store.problems()).toEqual([]);
   }
+});
+
+test.each(["move", "edit"])("edits follow moved files and folders, %s first", async (first) => {
+  const { world, a, b } = await twoMachines();
+  const files = {
+    "Old/17 Mill.md": "mill",
+    "Old/west/Gate.md": "gate",
+    "Old/scan.png": "\0image",
+    "one.md": "one",
+  };
+  for (const [path, text] of Object.entries(files)) write(a.store, `${NOTE}/${path}`, text);
+  await world.settle();
+  const dir = a.store.dirOf(NOTE);
+  fs.renameSync(join(dir, "Old"), join(dir, "New"));
+  fs.renameSync(join(dir, "one.md"), join(dir, "One page.md"));
+  write(b.store, `${NOTE}/Old/17 Mill.md`, "mill repaired");
+  write(b.store, `${NOTE}/Old/west/Gate.md`, "gate open");
+  write(b.store, `${NOTE}/one.md`, "new text");
+  await (first === "move" ? a : b).cycle();
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/New/17 Mill.md`)).toBe("mill repaired");
+    expect(read(store, `${NOTE}/New/west/Gate.md`)).toBe("gate open");
+    expect(read(store, `${NOTE}/New/scan.png`)).toBe("\0image");
+    expect(read(store, `${NOTE}/One page.md`)).toBe("new text");
+    expect(read(store, `${NOTE}/one.md`)).toBeNull();
+    expect(fs.existsSync(store.dirOf(`${NOTE}/Old`))).toBe(false);
+    expect(store.head(NOTE)?.conflicts).toEqual([]);
+    expect(store.notices()).toEqual([]);
+  }
+});
+
+test("different moves, deletion and a taken destination leave the alternatives available", async () => {
+  const { world, a, b } = await twoMachines();
+  for (const file of ["first", "second", "third"]) write(a.store, `${NOTE}/${file}`, file + "\n");
+  await world.settle();
+  const move = (m: Machine, from: string, to: string) =>
+    fs.renameSync(m.store.dirOf(`${NOTE}/${from}`), m.store.dirOf(`${NOTE}/${to}`));
+  move(a, "first", "left");
+  move(b, "first", "right");
+  move(a, "second", "away");
+  fs.unlinkSync(b.store.dirOf(`${NOTE}/second`));
+  move(b, "third", "taken");
+  write(a.store, `${NOTE}/third`, "edited\n");
+  write(a.store, `${NOTE}/taken`, "unrelated\n");
+  await world.settle();
+  for (const { store } of [a, b]) {
+    for (const name of ["left", "right"]) expect(read(store, `${NOTE}/${name}`)).toBe("first\n");
+    expect(read(store, `${NOTE}/away`)).toBe("second\n");
+    expect(read(store, `${NOTE}/third`)).toBe("edited\n");
+    expect(read(store, `${NOTE}/taken`)).toBe("unrelated\n");
+    const [copy] = store.head(NOTE)!.conflicts;
+    expect(read(store, `${NOTE}/conflicts/${copyName(copy!)}/taken`)).toBe("third\n");
+  }
+  const paths = b.store.notices().map((n) => n.path);
+  for (const file of ["left", "right", "away"]) expect(paths).toContain(`${NOTE}/${file}`);
+});
+
+test("one changed copy among duplicate files stays separate when a move is uncertain", async () => {
+  const { world, a, b } = await twoMachines();
+  for (const name of ["x", "y"]) write(a.store, `${NOTE}/old/${name}`, "same\n");
+  await world.settle();
+  fs.renameSync(a.store.dirOf(`${NOTE}/old`), a.store.dirOf(`${NOTE}/new`));
+  write(b.store, `${NOTE}/old/x`, "edited\n");
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/old/x`)).toBe("edited\n");
+    expect(read(store, `${NOTE}/new/x`)).toBe("same\n");
+    expect(read(store, `${NOTE}/new/y`)).toBe("same\n");
+  }
+  expect(b.store.notices().some((n) => n.path === `${NOTE}/old/x`)).toBe(true);
 });
 
 test("a directory that changes only its case is renamed everywhere", async () => {

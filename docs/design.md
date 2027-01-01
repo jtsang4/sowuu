@@ -450,6 +450,7 @@ and merges any local edits.
 | Added comments to the metadata                             | All comments. One can move to the end of the metadata                  |
 | Made a file and a directory with the same name             | Both versions are kept                                                 |
 | Changed the case of a name                                 | The new name                                                           |
+| Moved a file and edited it at its old path                 | The edited content at the new path when the move is unambiguous        |
 | Deleted and changed the same file or resource              | The change, with a notice naming the file or resource                  |
 | Pulled or computed the same synced or derived resource     | The one that was pulled or computed last, whichever arrives first      |
 | Have different reports of the same device                  | The one that the device wrote last                                     |
@@ -458,12 +459,17 @@ and merges any local edits.
 | Wanted a deleted resource back, on both                    | It is back if one of them still had it. Otherwise its source brings it |
 | Ran the same exclusive action, such as claiming a task     | The first one. The other device runs the action again and can refuse   |
 
+Within an authored resource, a move pairs a vanished file with a newly named file of identical nonempty content.
+There must be just one of each. A directory move works file by file. The first page stays at `index.md`.
+If the bytes changed during the move or several paths match, an edit at the old name stays there with a notice.
+Different destinations stay separate. A taken destination follows the usual conflict rules.
+
 Sowuu combines additions to authored text when every original line, including its ending, has exactly one
 place in order on both sides. At each gap it keeps identical additions once. Partial overlaps, ambiguous
 repetitions and unfinished lines in competing additions keep both versions. Metadata still follows its field rules.
 
 When a file was absent in the shared version, two first writes can start with the same complete lines.
-Sowuu keeps that opening once and combines the remaining additions if no old file disappeared in either version.
+Sowuu keeps that opening once and combines the remaining additions unless either version matches a vanished file.
 Two new resources at the same address can do this only for a single `index.md` with matching frontmatter.
 Each device must have completed a sync before creating its first revision. Only that upload carries its own ID
 as the optional sealed `firstWrite` field. An older device can carry it along safely because a different ID,
@@ -997,7 +1003,7 @@ where their makers say, or where their programs look. Pi is left out, because no
 
 ## 11. How the guarantees are tested
 
-A simulation runs several devices that edit, delete, resolve conflicts, lose the connection, and crash
+A simulation runs several devices that edit, append, move files and directories, delete, resolve conflicts, lose the connection, and crash
 at random. Files become directories, change the case of their names, cannot be read for a while, and
 change while Sowuu writes and right after it. The context directory goes away and comes back. The app
 and agents write at the same time. At the end, all devices must have the same files, and every piece of

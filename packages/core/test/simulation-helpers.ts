@@ -261,6 +261,17 @@ async function simulate(seed: number): Promise<void> {
     if (!(await m.sync.sendFirst(path, change.revision))) mayGo.add(change.token);
     world.fault = () => {};
   };
+  const move = (m: Machine) => {
+    const root = m.store.dirOf(pick(paths));
+    const choices = entriesOf(root).filter((path) => {
+      const rel = relativeTo(root, path);
+      return rel !== "index.md" && !rel.startsWith("conflicts") && !rel.includes(".sowuu-");
+    });
+    if (!choices.length) return;
+    const file = pick(choices);
+    const target = join(dirname(file), pick(["moved", "another place"]));
+    if (!fs.existsSync(target)) fs.renameSync(file, target);
+  };
   const changeCase = (m: Machine) => {
     const inside = paths.flatMap((path) => entriesOf(m.store.dirOf(path)));
     const files = inside.filter((f) => !/index\.md$|conflicts/.test(f));
@@ -375,6 +386,7 @@ async function simulate(seed: number): Promise<void> {
       "resolve",
       "remove",
       "reshape",
+      "move",
       "case",
       "lock",
       "unlock",
@@ -393,6 +405,7 @@ async function simulate(seed: number): Promise<void> {
     else if (action === "edit") ifPossible(() => edit(m));
     else if (action === "append") ifPossible(() => append(m));
     else if (action === "reshape") ifPossible(() => reshape(m));
+    else if (action === "move") ifPossible(() => move(m));
     else if (action === "case") ifPossible(() => changeCase(m));
     else if (action === "lock") lock(m);
     else if (action === "unlock") unlock(m.store.root);

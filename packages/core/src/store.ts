@@ -1048,7 +1048,12 @@ export class Store {
   }
 
   /** Makes the combination of both the head, on top of `theirs`. */
-  #merge(base: Snapshot | null, ours: Revision, theirs: Revision, from?: "shared" | "empty"): void {
+  #merge(
+    base: Snapshot | null,
+    ours: Revision,
+    theirs: Revision,
+    from: "shared" | "empty" | "disk" = "disk",
+  ): void {
     const { path } = theirs;
     const io = {
       from,
