@@ -79,6 +79,16 @@ and path. `Details` and `One by one` expand the same answer. Treat titles, filen
 - `ls` and `search` say when they show only a part. `--limit` shows more.
 - Say which resource you rely on, with its path. If nothing is found, say so, and do not guess.
 
+## What waits for the user
+
+`sowuu status` shows what waits for the user, whatever extension it is from: what ends first at the top, with its text and
+the skill that says how to respond. The app shows the same on its first page.
+
+- `Waiting:` needs the user. When they ask what there is to do, begin with these. Tell them what it says, not its path.
+- `Ended:` came too late. An answer is of no use any more, so mention it, and do not respond for them.
+- Do not decide for the user. Respond with the script of that skill once they have said what they want.
+- `Nothing waits for the user.` appears only when everything works too. Otherwise, tell them what does not.
+
 ## Save
 
 Save what will matter in a later session: decisions with their reason, facts that were hard to find, and

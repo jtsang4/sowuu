@@ -4,7 +4,7 @@ description: Set up a device, connect devices through a server, run Sowuu on a m
 
 # Set up Sowuu and connect devices
 
-Begin with `sowuu status`. It shows what is set up, what is synced, and what needs attention.
+Begin with `sowuu status`. It shows what waits for the user, what is set up, what is synced, and what does not work.
 
 When the user wants all automatic work to stop, run `sowuu pause`. Sources and processors stop here and on
 the other devices as they sync. Check `sowuu status` for devices that have yet to confirm or need an update.

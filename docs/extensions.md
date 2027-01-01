@@ -196,6 +196,8 @@ Some frontmatter fields have a meaning to Sowuu:
 
 - `date` is the time when the content happened, in ISO format. Lists sort by it. Without it, they
   sort by the time of the last change.
+- `until` is the time after which a response is of no use any more, as `2027-01-31` for the end of that day, or with a
+  time. It counts for what is on the [Overview](#types-and-actions).
 - Extensions run on the user's device, so `new Date()` has the user's time zone. Use it for "today" and
   "this week". `toISOString()` gives the date in UTC, which can be another day.
 - `status`, `assignee`, and `project` appear in `LIST.md`, the overview that Sowuu writes for each
@@ -640,6 +642,22 @@ occur for all others. `sowuu ls` and `sowuu search` take a period with `--since`
 **Groups.** `groupBy: { field: "project", plural: "Projects" }` names the field that says what a resource belongs to. The app
 then offers a list of these, the latest first, beside the list of everything. Those without the field stand under
 "Other". Choose values that are the same on every device.
+
+**Overview.** The first page of the app says whether something waits for the person. `overview` names the resources that do,
+in the same form as `when` of an action: `overview: { status: ["open"] }`. The app shows each with its title, its text, and
+the actions that are possible now. One click or one sentence should be enough, so:
+
+- Write the text for somebody who knows nothing of the work behind it: what it is about, and what happens without an answer.
+- Name actions by their result, such as "Move to Thursday". The first action with a single input of the type `string` or
+  `text` becomes a field on the page. Actions with more inputs open a form.
+- A [viewer](#pages-and-viewers) of the type draws the text there too. The app adds the title and the actions, so a viewer
+  repeats neither.
+- Use it only for what really waits for the person. A list of all open tasks would hide that.
+
+What ends first comes first, as the field `until` says, then the oldest by `date`. After `until`, the app says once that it is too
+late, and does not ask any more. Do not use `until` for a date after which the thing still has to be done. An extension that
+changes the state of its resource takes it off the Overview. `sowuu status` shows the same to agents, and the path of the
+skill that says how to respond.
 
 **Input.** A field has one of the types `string`, `text`, `number`, `boolean`, `enum`, `list`, and `resource`. A `list`
 holds texts. A `resource` is other content, and `of` names its type: `{ type: "resource", of: "project" }`. Its value is
@@ -1472,6 +1490,7 @@ means to start again when the cursor has an old form.
   `device`.
 - `ctx.settings` and `host.settings` do not exist in Sowuu 0.6.0 and earlier. There, an extension that reads them fails
   when it does so.
+- Sowuu 0.6.1 and earlier ignore `overview` and the field `until`. There, what waits is only in the list of its type.
 - Sowuu 0.6.1 and earlier ignore `absorbed`, `filters` and `groupBy`, refuse content with `keepsFiles`, and call `fetch` without `stored`. `host.readFile` does not
   exist there.
 - Sowuu is in early development. Until its first release, version 1 can still change.

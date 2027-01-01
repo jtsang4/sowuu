@@ -362,6 +362,10 @@ export interface TypeDefinition {
    * frontmatter has one of these values, for example `{ status: ["open"] }`. As in `when` of an action, a field
    * that is not set rules nothing out. They are the first thing on the Overview of the app, with their text
    * and their actions, and in `sowuu status`.
+   *
+   * The frontmatter field `until` says when a response is of no use any more, as `2027-01-31` or with a time. What
+   * ends first comes first, and what has ended is shown as missed. It is not for a date after which the thing still
+   * has to be done.
    */
   overview?: NonNullable<Action["when"]>;
   /** Omit when users cannot create this type directly. */
