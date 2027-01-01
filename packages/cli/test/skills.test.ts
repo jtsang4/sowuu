@@ -58,14 +58,16 @@ test("the arrangement of a user shows the largest types and leads to their skill
   const groups = [
     { path: "personal/hive/wood/laptop", count: 2 },
     { path: "personal/hive/wood/phone", count: 3 },
+    { path: "personal/hive/casa", count: 4 },
     { path: "team/tide", count: 9 },
     ...Array.from({ length: 30 }, (_, n) => ({ path: `personal/t${n}`, count: 1 })),
   ];
   const lines = describeArrangement(groups, skills).split("\n");
   // A topic of Sowuu has that name already.
   expect(lines[2]).toBe("     9  team/tide  (skill: sync-extension)");
-  expect(lines[3]).toBe("     5  personal/hive  (skill: bees)");
-  expect(lines).toContain("12 more types. See `sowuu ls`.");
+  expect(lines[3]).toBe("     5  personal/hive/wood  (skill: bees)");
+  expect(lines[4]).toBe("     4  personal/hive/casa");
+  expect(lines).toContain("13 more types. See `sowuu ls`.");
   expect(lines.at(-1)).toMatch(/^Other skills: other\./);
   expect(describeArrangement([], [])).toContain("Nothing yet.");
 });

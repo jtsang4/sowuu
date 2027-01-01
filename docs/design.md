@@ -1102,7 +1102,8 @@ people who have none. So tasks are named only for users who keep them.
 content, and a sentence about something that this user does not have makes the agent look for it. So:
 
 - **The general instructions name no extension and no type of one.** Any of them can be off. `sowuu skills context` ends with what this
-  user has: each type, how much is in it, and which skill belongs to it. That comes from the store when somebody asks.
+  user has, showing the 20 largest types with counts and a link to the rest through `sowuu ls`. Only folders covered by
+  the same skill at the same path are counted together. The list comes from the store when somebody asks.
 - **What matters in one situation is said by the command, in that situation.** Only who has two versions in front of them needs to know how to
   merge them. `read`, `ls` and `search` say that everything is paused when they show what a source brought in, and `status` names the
   skill with which to answer. The instructions do not repeat it.

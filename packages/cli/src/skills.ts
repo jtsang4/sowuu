@@ -49,18 +49,20 @@ export function describeArrangement(
   groups: { path: string; count: number }[],
   skills: { id: string; owns?: string[] }[],
 ): string {
-  const counts = new Map<string, number>();
+  const owners = skills.flatMap(({ id, owns = [] }) => owns.map((place) => ({ id, place })));
+  const counts = new Map<string, { count: number; skill?: string }>();
   for (const { path, count } of groups) {
-    const type = path.split("/", 2).join("/");
-    counts.set(type, (counts.get(type) ?? 0) + count);
+    const start = path.indexOf("/") + 1;
+    const name = path.slice(start);
+    const owner = owners.find(({ place }) => isWithin(name, place));
+    const type = owner ? path.slice(0, start) + owner.place : path;
+    counts.set(type, { count: (counts.get(type)?.count ?? 0) + count, skill: owner?.id });
   }
-  const types = [...counts].sort(([, a], [, b]) => b - a);
+  const types = [...counts].sort(([, a], [, b]) => b.count - a.count);
   const used = new Set<string>();
-  const lines = types.slice(0, MOST_TYPES).map(([type, count]) => {
-    const name = type.slice(type.indexOf("/") + 1);
-    const skill = skills.find(({ owns = [] }) => owns.some((place) => isWithin(place, name)));
-    if (skill) used.add(skill.id);
-    const hint = skill ? `  (skill: ${topicName(skill.id)})` : "";
+  const lines = types.slice(0, MOST_TYPES).map(([type, { count, skill }]) => {
+    if (skill) used.add(skill);
+    const hint = skill ? `  (skill: ${topicName(skill)})` : "";
     return `${String(count).padStart(6)}  ${type}${hint}`;
   });
   const more = types.length - lines.length;
