@@ -18,7 +18,12 @@
   import { textBelowTitle } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
-  const { item }: { item: OverviewItem } = $props();
+  interface Props {
+    item: OverviewItem;
+    /** Something on the page has just changed or moved, so a click can be meant for what was there before. */
+    moving: boolean;
+  }
+  const { item, moving }: Props = $props();
   const heading = $props.id();
   const { uri, title } = $derived(item);
   const isA = (id: string) => item.type === id || item.type.startsWith(`${id}/`);
@@ -38,18 +43,24 @@
   const others = $derived(actions.filter((action) => action !== spoken));
   const FIRST = 3;
 
-  let asking = $state<string | null>(null);
-  const asked = $derived(asking === null ? undefined : type?.actions[asking]);
+  /** The action in the dialog, and the version that was there when it opened. */
+  let asking = $state<{ name: string; shown: string } | null>(null);
+  const asked = $derived(asking ? type?.actions[asking.name] : undefined);
   const draft = $derived(`${uri}#sentence`);
-  let sentence = $state(untrack(() => draftOf(draft)?.text ?? ""));
+  const kept = untrack(() => draftOf(draft));
+  let sentence = $state(kept?.text ?? "");
+  /** The version that they had in front of them while they wrote. */
+  let answered = $state(kept?.base ?? untrack(() => item.revision));
   function keep(typed: string) {
     sentence = typed;
+    answered = item.revision;
     keepDraft(draft, typed ? { base: item.revision, text: typed } : null);
   }
 
   const act = new Task(
-    async (action: string, input?: Values) => {
-      const result = await call("act", { target: uri, action, input, actor: "desktop" });
+    async (action: string, shown: string, input?: Values) => {
+      // If another device or an agent was faster, nobody agrees to what they have not seen.
+      const result = await call("act", { target: uri, action, input, actor: "desktop", shown });
       asking = null;
       if (result.tentative) toast(t("Offline. Another device may have been first."));
       else if (result.message) toast(t(result.message));
@@ -57,15 +68,18 @@
     { inForm: true },
   );
   const choose = (name: string) => {
-    if (Object.keys(type?.actions[name]?.input ?? {}).length > 0) asking = name;
-    else void act.run(name);
+    const shown = item.revision;
+    if (Object.keys(type?.actions[name]?.input ?? {}).length > 0) asking = { name, shown };
+    else void act.run(name, shown);
   };
   async function say(event?: SubmitEvent) {
     event?.preventDefault();
     const field = sentenceOf(spoken?.[1].input);
     if (!spoken || !field || !sentence.trim() || act.busy) return;
-    await act.run(spoken[0], { [field]: sentence.trim() });
-    if (!act.error) keep("");
+    await act.run(spoken[0], answered, { [field]: sentence.trim() });
+    // After a refusal they look at it again, and the same words can still be right.
+    if (act.error) answered = item.revision;
+    else keep("");
   }
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
     // While somebody chooses a character, Enter takes it.
@@ -74,11 +88,15 @@
     void say();
   }
 
-  /** What is longer is cut off, so that the next one is in view. */
-  const TALL = 220;
+  /**
+   * A letter of fifteen lines with a question above it is shown whole. What is longer is cut off, so that the next one
+   * is not far. Then there is no action but to see the rest: nobody agrees to what they have not seen in full. The
+   * height is measured all the time, so this also holds when a picture or a new version makes it longer.
+   */
+  const TALL = 560;
   let height = $state(0);
   let all = $state(false);
-  const isCut = $derived(!all && height > TALL + 60);
+  const isCut = $derived(!all && height > TALL);
   const isSoon = $derived(item.until !== null && item.until - Date.now() < 24 * 3_600_000);
 </script>
 
@@ -114,22 +132,21 @@
         {/if}
       </div>
     </div>
-    {#if isCut}
-      <Button kind="ghost" class="-ml-2.5" onclick={() => (all = true)}>
-        {t("Show all of it")}
-      </Button>
-    {/if}
   {/if}
   <div class="mt-4 flex flex-wrap items-start gap-2">
-    {#each others.slice(0, FIRST) as [name, action] (name)}
-      <Button
-        disabled={act.busy}
-        title={action.description && t(action.description)}
-        onclick={() => choose(name)}
-      >
-        {t(action.title)}
-      </Button>
-    {/each}
+    {#if isCut}
+      <Button onclick={() => (all = true)}>{t("Show all of it")}</Button>
+    {:else}
+      {#each others.slice(0, FIRST) as [name, action] (name)}
+        <Button
+          disabled={act.busy || moving}
+          title={action.description && t(action.description)}
+          onclick={() => choose(name)}
+        >
+          {t(action.title)}
+        </Button>
+      {/each}
+    {/if}
     {#if spoken}
       {const [, action] = $derived(spoken)}
       {const field = $derived(Object.values(action.input ?? {})[0])}
@@ -146,7 +163,7 @@
         <Button type="submit" disabled={act.busy || !sentence.trim()}>{t(action.title)}</Button>
       </form>
     {/if}
-    {#if others.length > FIRST}
+    {#if others.length > FIRST && !isCut}
       <Menu
         label={t("More")}
         items={others
@@ -156,7 +173,7 @@
         <Ellipsis size={16} strokeWidth={1.6} />
       </Menu>
     {/if}
-    {#if actions.length === 0}
+    {#if actions.length === 0 && !isCut}
       <Button onclick={() => navigation.open(uri)}>{t("Show")}</Button>
     {/if}
   </div>
@@ -170,20 +187,21 @@
 {/snippet}
 
 {#if asked?.input && asking}
+  {const { name, shown } = $derived(asking)}
   <Dialog title={t(asked.title)} onclose={() => (asking = null)}>
     <FieldsForm
       fields={asked.input}
       submit={t(asked.title)}
       busy={act.busy}
       error={act.error}
-      onsubmit={(input) => act.run(asking as string, input)}
+      onsubmit={(input) => act.run(name, shown, input)}
     />
   </Dialog>
 {/if}
 
 <style>
   .cut {
-    mask-image: linear-gradient(#000 70%, transparent);
+    mask-image: linear-gradient(#000 85%, transparent);
   }
   .sentence {
     min-height: 28px;

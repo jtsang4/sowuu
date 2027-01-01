@@ -59,6 +59,24 @@
   );
   const above = $derived(new Set([...open, ...ended].map(({ uri }) => uri)));
 
+  /**
+   * After a change, for a moment: a second click of a double click must not answer what moved up, and nobody can have
+   * read a new version so fast.
+   */
+  let moving = $state(false);
+  const places = $derived(
+    overview && [...open.map(({ uri, revision }) => `${uri} ${revision}`), more].join(),
+  );
+  let before: string | undefined;
+  $effect(() => {
+    const isFirst = before === undefined;
+    before = places;
+    if (isFirst) return;
+    moving = true;
+    const timer = setTimeout(() => (moving = false), 1000);
+    return () => clearTimeout(timer);
+  });
+
   const headline = $derived.by(() => {
     if (!waiting.known) return t("Looking…");
     const n = waiting.count;
@@ -134,11 +152,11 @@
       {#if open.length + troubles.length > 0}
         <div class="mt-7 grid gap-3">
           {#each open.slice(0, FIRST) as item (item.uri)}
-            <Card {item} />
+            <Card {item} {moving} />
           {/each}
           {#if troubles.length > 0}<Troubles items={troubles} />{/if}
           {#if more}
-            {#each rest as item (item.uri)}<Card {item} />{/each}
+            {#each rest as item (item.uri)}<Card {item} {moving} />{/each}
             {#if overview.open.count > open.length}
               <p class="text-muted">
                 {t("{n} more follow when these are done.", {

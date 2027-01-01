@@ -776,6 +776,11 @@ sentence has to be able to rely on it.
 - **"Nothing" is said only when it is known.** While an extension starts, the page says that it is looking. Without contact
   to the other devices, it says since when, because something can wait there. It also names when the sources last worked.
 - **It is answered there.** The page shows the text and the actions of the type. An action that is refused keeps what was typed.
+- **Nobody agrees to what they have not seen.** Sowuu does not know which action matters, so this holds for all. Content that is
+  too long is cut, and then the only button shows the rest. This also holds when it becomes longer while it is open.
+  An answer in words stays possible. An action carries the version that was on the screen (`shown`), and the core
+  refuses it when there is a newer one, for an exclusive action also when only the server has it. For a second after something
+  on the page moved, its buttons do nothing, so that a double click does not answer the next one too.
 - **What ends first comes first, then the oldest.** The end is the field `until`, like `date` a field with a meaning for all
   content, so an agent can write it into a file without an extension. It is the time after which a response is of no
   use, and not a date by which something has to be done: a task is still there after it.

@@ -93,6 +93,51 @@ export default defineCollector((ctx) => ctx.source({
   return { source: `git:file://${repo}`, logOut: () => fs.rmSync(login) };
 }
 
+const LETTER_EN = `May I send this to the Hendriks family?
+
+> Dear Mrs and Mr Hendriks,
+>
+> Thank you for writing so openly. We are sorry to hear that your son is in hospital, and we hope that he will be well again soon.
+>
+> You cancelled two days after the free period had ended. The booking site would keep the deposit in this case. We do not want that, so we will send the 180 € back to your account this week. You do not have to do anything for it.
+>
+> If you would like to come later in the year, the room with the garden door is free from 12 to 19 April and again after 3 May. I can keep it for you until the end of January without a deposit.
+>
+> Breakfast is still from seven to ten, and the small bed for your daughter is in the room already.
+>
+> The road from the station is closed until the end of March. Please take the one along the river, and leave the car in front of the barn. The key is in the small box beside the door, and I will send you the number on the day before you arrive. If you come after nine in the evening, please ring the bell at the back, because we do not hear the one in front.
+>
+> With kind regards, and all the best for your son,
+>
+> The guesthouse at the mill
+
+Without an answer, nothing is sent and the booking site keeps the deposit.`;
+const LETTER_ZH = `可以把这封信发给韩家吗？
+
+> 韩先生、韩太太：
+>
+> 谢谢你们坦诚地告诉我们。听说孩子住院了，我们也很难过，希望他早日康复。
+>
+> 你们取消的时候，免费取消的期限已经过了两天，按规定订房网站会扣下押金。我们不想这样，所以这周会把 1200 元退回你们的账户，你们不用做任何事。
+>
+> 如果今年晚些时候还想来，带花园门的那间房 4 月 12 日到 19 日空着，5 月 3 日以后也空着。一月底以前我都可以替你们留着，不用押金。
+>
+> 早餐还是七点到十点，给女儿准备的小床已经放在房间里了。
+>
+> 从车站过来的路要封到三月底，请走河边那条，车停在谷仓前面就行。钥匙在门边的小盒子里，密码我会在你们到的前一天发过来。晚上九点以后到的话，请按后门的铃，前门的铃我们听不见。
+>
+> 附近的集市每周三和周六上午开，新鲜的面包和奶酪很好，孩子们喜欢那里的小马。从我们这里走路过去大约一刻钟，路上有一座旧桥，桥边夏天可以下水。
+>
+> 如果孩子出院以后有什么不能吃的，或者需要安静一点的房间，提前告诉我就好。
+>
+> 祝好，也祝孩子一切顺利。
+>
+> 磨坊民宿
+
+不回答的话，什么都不会发出去，订房网站会扣下押金。`;
+/** A question with an ordinary letter of about fifteen lines. */
+export const LETTER = { en: LETTER_EN, zh: LETTER_ZH };
+
 /** Lets the window hear an invented answer to one question, and the real one to all others. `askedFor` says what it asked. Questions
  * that contain `unknown` are refused. */
 export const pretend = (
@@ -107,6 +152,7 @@ export const pretend = (
       const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })
         ._invokeHandlers;
       const call = real.get("call")!;
+      (globalThis as { realCall?: Handler }).realCall ??= call;
       real.set("call", (event, name, ...rest) => {
         if (name !== method) return call(event, name, ...rest);
         Object.assign(globalThis, { askedFor: rest[0] });
@@ -116,6 +162,12 @@ export const pretend = (
     },
     { method, value, unknown },
   );
+
+export const stopPretending = (app: ElectronApplication) =>
+  app.evaluate(({ ipcMain }) => {
+    const real = (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })._invokeHandlers;
+    real.set("call", (globalThis as { realCall?: unknown }).realCall);
+  });
 
 export const askedFor = (app: ElectronApplication): Promise<unknown> =>
   app.evaluate(() => (globalThis as { askedFor?: unknown }).askedFor);

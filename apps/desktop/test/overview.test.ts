@@ -2,7 +2,7 @@ import type { ElectronApplication, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import type { ResourceChange, ResourceChanges } from "../src/renderer/changes.svelte.ts";
 import { Demo } from "./demo.ts";
-import { askedFor, pretend, writeGuesthouse } from "./guesthouse.ts";
+import { askedFor, LETTER, pretend, stopPretending, writeGuesthouse } from "./guesthouse.ts";
 
 // Somebody who opens the app for five minutes, and an extension that Sowuu has never heard of.
 const demo = new Demo();
@@ -106,6 +106,83 @@ test("shows what an extension asks the person, what ends first at the top, and t
   await page.getByRole("dialog").getByRole("button", { name: "Another day" }).click();
   await headline("Nothing is waiting for you").waitFor();
   expect(read("plumber")).toMatch(/stage: moved[\s\S]*day: Thursday/);
+});
+
+test("offers an action only beside all that it is about", async () => {
+  const yes = (name: string) => card(name).getByRole("button", { name: "Yes" });
+  const showAll = (name: string) => card(name).getByRole("button", { name: "Show all of it" });
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => `- Line ${i + 1}`).join("\n");
+
+  // A letter of usual length is there as a whole, with its actions.
+  ask("letter", "Send this?", LETTER.en, { until: at(1) });
+  await yes("Send this?").waitFor();
+  expect(await showAll("Send this?").count()).toBe(0);
+  const place = (await yes("Send this?").boundingBox())!;
+  const { innerHeight } = await page.evaluate(() => ({ innerHeight: window.innerHeight }));
+  expect(place.y + place.height).toBeLessThan(innerHeight);
+  ask("letter", "Send this?", "", { stage: "no" });
+
+  // What is longer is cut, and then there is nothing to click but the rest. An answer in words is always possible.
+  ask("long", "Accept the contract?", lines(60), { until: at(1) });
+  await showAll("Accept the contract?").waitFor();
+  expect(await card("Accept the contract?").getByRole("button").allTextContents()).toEqual(
+    expect.not.arrayContaining([expect.stringMatching(/Yes|No|Another day/)]),
+  );
+  await card("Accept the contract?").getByRole("textbox", { name: "Answer" }).waitFor();
+  await showAll("Accept the contract?").click();
+  await yes("Accept the contract?").click();
+  await eventually(() => expect(read("long")).toContain("stage: yes"));
+
+  // It becomes longer while it is open: another device or an agent writes, or a picture arrives.
+  ask("grows", "Buy these?", lines(3), { until: at(1) });
+  await yes("Buy these?").waitFor();
+  ask("grows", "Buy these?", lines(50), { until: at(1) });
+  await showAll("Buy these?").waitFor();
+  expect(await yes("Buy these?").count()).toBe(0);
+  ask("grows", "Buy these?", lines(3), { until: at(1) });
+  await yes("Buy these?").waitFor();
+  const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="500" height="1200"/>';
+  demo.write("desk", "personal/request/grows/files/plan.svg", picture);
+  ask("grows", "Buy these?", `${lines(3)}\n\n![Plan](files/plan.svg)`, { until: at(1) });
+  await showAll("Buy these?").waitFor();
+  expect(await yes("Buy these?").count()).toBe(0);
+  ask("grows", "Buy these?", "", { stage: "no" });
+  await headline("Nothing is waiting for you").waitFor();
+});
+
+test("never applies an answer to what was not on the screen", async () => {
+  ask("price", "Order the towels?", "They cost 40 €.", { until: at(1) });
+  await card("Order the towels?").getByText("40 €").waitFor();
+  // The window has not heard of the change yet.
+  const old = await page.evaluate(() =>
+    (window as unknown as { sowuu: { call: (...args: unknown[]) => unknown } }).sowuu.call(
+      "overview",
+      { complete: true },
+    ),
+  );
+  await pretend(app, "overview", old);
+  ask("price", "Order the towels?", "They cost 400 €.", { until: at(1) });
+  await demo.cli("desk", "scan");
+  await card("Order the towels?").getByRole("button", { name: "Yes" }).click();
+  const alert = card("Order the towels?").getByRole("alert");
+  await alert.getByText("It has changed since it was shown. Look at it again.").waitFor();
+  expect(read("price")).toContain("stage: asked");
+  await stopPretending(app);
+  await page.reload();
+  await card("Order the towels?").getByText("400 €").waitFor();
+
+  // A second click at the same place does not answer what moves up there.
+  ask("next", "Close the house in May?", "They cost 40 €.", { until: at(2) });
+  await headline("2 things are waiting for you").waitFor();
+  const first = card("Order the towels?").getByRole("button", { name: "No", exact: true });
+  await first.click({ trial: true });
+  const { x, y, width, height } = (await first.boundingBox())!;
+  await page.mouse.click(x + width / 2, y + height / 2);
+  await headline("One thing is waiting for you").waitFor();
+  await page.mouse.click(x + width / 2, y + height / 2);
+  await eventually(() => expect(read("price")).toContain("stage: no"));
+  await card("Close the house in May?").getByRole("button", { name: "No", exact: true }).click();
+  await headline("Nothing is waiting for you").waitFor();
 });
 
 test("says what is too late, and does not ask for it any more", async () => {
@@ -236,6 +313,18 @@ test("says what has happened since they last looked, and how much was collected"
     const { since } = (await askedFor(app)) as { since: string };
     expect(since).toMatch(/^\d{4}-\d\d-\d\d$/);
   });
+
+  // Of thousands, one answer has only the first. Nobody gets the rest on all of the next days.
+  await pretend(app, "changes", { ...answer, more: 3906 });
+  await look(30, "desk-12");
+  await page.reload();
+  await happened.getByText("3,906 more came after them").waitFor();
+  expect(await happened.getByText("40 changed").count()).toBe(0);
+  await headline("One thing is waiting for you").click();
+  const seen = await page.evaluate(() => localStorage.getItem("looked"));
+  expect(JSON.parse(seen!)).toMatchObject({ since: { mark: "desk-12" }, seen: { mark: null } });
+  await happened.getByRole("button", { name: "Show the next ones" }).click();
+  await eventually(async () => expect(await askedFor(app)).toEqual({ since: "desk-90" }));
 
   // The core does not know this mark any more. The day of the last look is still right.
   await pretend(app, "changes", answer, "forgotten-5");

@@ -163,6 +163,7 @@ export default {
   tomorrow: "明天",
   you: "你",
   Open: "打开",
+  "It has changed since it was shown. Look at it again.": "显示之后内容有变化，请再看一遍。",
   "Show all of it": "显示全文",
   "{n} files are not saved": "{n} 个文件没有保存",
   "For example {name}: {text}": "例如 {name}：{text}",
@@ -178,7 +179,8 @@ export default {
   "Something was removed": "删去了一些内容",
   "Nothing has changed.": "没有变化。",
   "You and your agents changed nothing.": "你和你的 Agent 没有改动。",
-  "{n} more changes are not shown here.": "另有 {n} 项变化没有显示在这里。",
+  "These are the first. {n} more came after them.": "这些是最早的，之后还有 {n} 项。",
+  "Show the next ones": "看后面的",
   "Collected from your sources": "自动收进来的",
   "The past year": "过去一年",
   "{n} things are kept here since {date}. A larger dot is a day with more of them.":

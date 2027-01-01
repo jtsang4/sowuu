@@ -1,5 +1,5 @@
 /**
- * Takes pictures of the Overview on five mornings: `node test/mornings.ts <directory> [language] [dark|light] [morning…]`
+ * Takes pictures of the Overview on several mornings: `node test/mornings.ts <directory> [language] [dark|light] [morning…]`
  *
  * Everything in it is invented: a guesthouse, its extension, and what the agents of its owner did there.
  */
@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import type { ResourceChange, ResourceChanges } from "../src/renderer/changes.svelte.ts";
 import { Demo } from "./demo.ts";
-import { pretend, writeGuesthouse } from "./guesthouse.ts";
+import { LETTER, pretend, writeGuesthouse } from "./guesthouse.ts";
 
 const HOUR = 3_600_000;
 const day = (offset: number) => {
@@ -16,12 +16,12 @@ const day = (offset: number) => {
   return date.toLocaleDateString("sv");
 };
 
-const MORNINGS = ["nothing", "two", "week", "first", "many"] as const;
+const MORNINGS = ["nothing", "two", "week", "first", "many", "letter"] as const;
 type Morning = (typeof MORNINGS)[number];
 /** What the booking mail brought since then. */
-const LETTERS = { nothing: 3, two: 16, week: 41, first: 0, many: 4300 };
+const LETTERS = { nothing: 3, two: 16, week: 41, first: 0, many: 40, letter: 3 };
 /** Hours since they looked last. */
-const AGO = { nothing: 10, two: 14, week: 7 * 24 + 11, first: 0, many: 10 };
+const AGO = { nothing: 10, two: 14, week: 7 * 24 + 11, first: 0, many: 10, letter: 10 };
 
 async function main(out: string, language: string, dark: boolean, only: string[]) {
   const zh = language.startsWith("zh");
@@ -43,6 +43,11 @@ async function main(out: string, language: string, dark: boolean, only: string[]
         "The repair takes about two hours, and the water is off meanwhile. No guests are booked that day.\n\nWithout an answer, nothing is agreed and the tap keeps dripping.",
         "修理大约两小时，期间停水。那天没有客人。\n\n不回答的话，什么都不约，水龙头继续漏。",
       ),
+    },
+    reply: {
+      title: say("The answer to the Hendriks family", "给韩家的回信"),
+      until: `${day(0)}T23:45`,
+      text: say(LETTER.en, LETTER.zh),
     },
     choir: {
       title: say("May the choir use the big room on Saturday?", "合唱团周六能用大房间吗？"),
@@ -102,7 +107,7 @@ async function main(out: string, language: string, dark: boolean, only: string[]
     const cli = (...args: string[]) => demo.cli(morning, ...args);
     await cli("init", "--root", demo.root(morning), "--name", "MacBook");
     if (morning !== "first") {
-      const { source, logOut } = writeGuesthouse(dir, morning === "many" ? 40 : LETTERS[morning]);
+      const { source, logOut } = writeGuesthouse(dir, LETTERS[morning]);
       await cli("ext", "add", source, "--yes");
       await cli("sub", "add", "guesthouse/mail");
       const put = (path: string, fields: Record<string, string | undefined>, text: string) => {
@@ -120,13 +125,14 @@ async function main(out: string, language: string, dark: boolean, only: string[]
         two: ["plumber", "deposit"],
         week: ["plumber", "choir"],
         many: [],
+        letter: ["reply"],
       } as const;
       for (const id of asked[morning]) {
         const { title, text, until } = { until: undefined, ...requests[id] };
         put(`request/${id}`, { title, stage: "asked", until }, text);
       }
       for (const [path, title, line] of things) put(path, { title }, line);
-      const more = { nothing: 9, two: 36, week: 130, many: 650 }[morning];
+      const more = { nothing: 9, two: 36, week: 130, many: 4950, letter: 9 }[morning];
       for (let n = 0; n < more; n++) {
         const date = new Date(Date.now() - (n + 2) * (more > 1000 ? 1 : 5) * HOUR).toISOString();
         put(
@@ -134,11 +140,6 @@ async function main(out: string, language: string, dark: boolean, only: string[]
           { title: `${say("Day sheet", "每日记录")} ${n + 1}`, date },
           say("Two rooms to clean, breakfast for nine", "打扫两间房，九人早餐"),
         );
-      }
-      // The source alone would take minutes to bring so many.
-      for (let n = 40; morning === "many" && n < LETTERS.many; n++) {
-        const date = new Date(Date.now() - n * HOUR).toISOString();
-        put(`letter/n${n}`, { title: `${say("Letter", "来信")} ${n}`, date }, "…");
       }
       await cli("scan");
       await cli("sub", "run");
@@ -167,7 +168,7 @@ async function main(out: string, language: string, dark: boolean, only: string[]
   };
 
   const answerFor = (morning: Morning): ResourceChanges => {
-    const shown = { nothing: 4, two: 7, week: 7, first: 0, many: 2 }[morning];
+    const shown = { nothing: 4, two: 7, week: 7, first: 0, many: 2, letter: 4 }[morning];
     const some =
       morning === "many" ? things.slice(-1).concat(things.slice(3, 4)) : things.slice(0, shown);
     const change = (
@@ -190,7 +191,7 @@ async function main(out: string, language: string, dark: boolean, only: string[]
       ],
     });
     const changes = some.map((thing, n) => change(...thing, n));
-    const rest = { nothing: 3, two: 20, week: 130, first: 0, many: 0 }[morning];
+    const rest = { nothing: 3, two: 20, week: 130, first: 0, many: 93, letter: 3 }[morning];
     for (let n = 0; n < rest; n++) {
       changes.push(
         change(
@@ -214,7 +215,8 @@ async function main(out: string, language: string, dark: boolean, only: string[]
       changes: changes.filter(({ time }) => time > Date.now() - AGO[morning] * HOUR),
       collected: count ? [{ origin, type: "letter", new: count, ...none, titles }] : [],
       same: 0,
-      more: 0,
+      // Somebody put a folder with thousands of notes here.
+      more: morning === "many" ? 3906 : 0,
       mark: "macbook-90",
       since: "macbook-12",
     };

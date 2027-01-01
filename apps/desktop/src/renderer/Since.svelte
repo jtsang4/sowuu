@@ -1,6 +1,6 @@
 <!-- What has happened since the person looked last: what people and agents wrote, and how much the sources brought. -->
 <script lang="ts">
-  import { count, Glyph, shortDate, t } from "@sowuu/ui";
+  import { Button, count, Glyph, shortDate, t } from "@sowuu/ui";
   import { amountsOf, authorOf, changesSince, gistOf } from "./changes.svelte.ts";
   import type { ResourceChange } from "./changes.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
@@ -19,16 +19,22 @@
   ];
   /** Days, or null for the last look. Who was never here sees a week. */
   let days = $state<number | null>(null);
+  /** Where an answer ended that did not have everything. */
+  let next = $state<string | null>(null);
   const isLast = $derived(days === null && looked.last !== null);
   const startOf = (day: string) => new Date(`${day}T00:00`).getTime();
   const since = $derived(
     isLast ? looked.since : { mark: null, time: startOf(dayBefore(days ?? 7)) },
   );
-  const answer = changesSince(() => since);
+  const from = $derived(next === null ? since : { ...since, mark: next });
+  const answer = changesSince(() => from);
   $effect(() => {
     // Another period says nothing about what they saw of the newest.
-    const mark = answer.data?.mark;
-    if (mark !== undefined && days === null) untrack(() => looked.shows(mark));
+    if (!answer.data || days !== null) return;
+    // Somebody who brought in thousands of files has looked, even if they did not read on to the last one. The mark would
+    // show them the rest on all of the next days, so the day counts instead.
+    const mark = answer.data.more > 0 ? "" : answer.data.mark;
+    untrack(() => looked.shows(mark));
   });
 
   const nameOf = kindNames();
@@ -64,7 +70,10 @@
         class="period field"
         aria-label={t("Time")}
         value={isLast ? "" : String(days ?? 7)}
-        onchange={({ currentTarget: { value } }) => (days = value === "" ? null : Number(value))}
+        onchange={({ currentTarget: { value } }) => {
+          days = value === "" ? null : Number(value);
+          next = null;
+        }}
       >
         {#if looked.last}
           <option value="">
@@ -81,7 +90,10 @@
       <h3 class="mt-4 flex h-7 items-center gap-2.5">
         <span class="text-muted"><Glyph {kind} /></span>
         <span class="font-medium">{nameOf(kind)}</span>
-        <span class="text-muted">{amounts}</span>
+        <!-- A part says nothing about how many there are. -->
+        {#if answer.data.more === 0 && next === null}
+          <span class="text-muted">{amounts}</span>
+        {/if}
       </h3>
       <ol class="-mr-3">
         {#each shown as change (change.uri)}
@@ -121,8 +133,10 @@
       </p>
     {/each}
     {#if answer.data.more > 0}
-      <p class="mt-3 text-muted">
-        {t("{n} more changes are not shown here.", { n: count(answer.data.more) })}
+      {const { mark, more } = $derived(answer.data)}
+      <p class="mt-3 flex items-center gap-3 text-muted">
+        {t("These are the first. {n} more came after them.", { n: count(more) })}
+        <Button onclick={() => (next = mark)}>{t("Show the next ones")}</Button>
       </p>
     {/if}
     {#if collected.length > 0}
