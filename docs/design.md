@@ -403,7 +403,9 @@ update, retries on startup, and merges local edits once updated.
   resource can do this only for a single `index.md` with identical frontmatter when the offline device proves it started
   from nothing after a completed sync (device-local proof ends on delete, upload, space change, or server restore).
 - **Deleted-file return notice.** The device where a file was deleted (within its last 20 revisions) gets a notice when a
-  merge restores it; more than three files group under their shared directory.
+  merge restores it; more than three files group under their shared directory. Whoever deleted a resource that another
+  device edited sees that `delete-undone` notice on Overview beside conflicts with `Show` and `Dismiss`, while the editing
+  device sees nothing new.
 - **Conflict copies.** Server content stays in place; the other side goes into `conflicts/<device>-<prefix>/` (6-char
   revision prefix; device slug or ID) and syncs to all devices. Deleting that directory resolves only the files shown on
   that device; `sowuu resolve` and the app require the full copy to be present. `LIST.md`, `sowuu ls`, and `sowuu status`

@@ -31,8 +31,14 @@ import { dateAt, inProgressUntil, matchesAmong, needsPerson, standingOf } from "
 import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
-import { NOT_RUNNING, NotSetUpError, ONLY_MIRRORS, OutOfReach, PROBLEMS } from "./messages.ts";
-import { isDiskFull } from "./messages.ts";
+import {
+  isDiskFull,
+  NOT_RUNNING,
+  NotSetUpError,
+  ONLY_MIRRORS,
+  OutOfReach,
+  PROBLEMS,
+} from "./messages.ts";
 import { byPath, changedFiles, type ChangedFile } from "./history.ts";
 import type { Changes, FileChange, FileVersion, Version } from "./history.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
@@ -885,7 +891,10 @@ export class Core {
       ...status,
       resources: this.store.count(),
       conflicts: this.store.conflicted(),
-      notices: this.store.notices(),
+      notices: this.store.notices().map((n) => {
+        const title = n.path ? this.store.row(n.path)?.title : undefined;
+        return { ...n, ...(title && { title }) };
+      }),
       savedEdits: this.store.savedEdits(),
       spaces,
     };

@@ -805,11 +805,17 @@ test("names a source whose content may be old, and says that this is all so far"
     await soFar();
     await page.getByText("Booking mail · May be old · No connection · Never up to date").waitFor();
     const unseen = [
-      { ...about, device: "Attic", kind: "unseen", lastSeen: Date.now() - 2 * 86_400_000 },
+      {
+        ...about,
+        values: ["work"],
+        device: "Attic",
+        kind: "unseen",
+        lastSeen: Date.now() - 2 * 86_400_000,
+      },
       {
         ...about,
         id: "r1",
-        title: "Evening look",
+        title: "demo-feed/evening",
         device: "Attic",
         kind: "unseen",
         lastSeen: Date.now() - 2 * 86_400_000,
@@ -829,9 +835,36 @@ test("names a source whose content may be old, and says that this is all so far"
     await page.reload();
     await soFar();
     await page
-      .getByText("Attic hasn’t been seen for 2 days. Nothing new from Booking mail, Evening look.")
+      .getByText(
+        "Attic hasn’t been seen for 2 days. Nothing new from Booking mail · work, Evening.",
+      )
       .waitFor();
     await page.getByRole("button", { name: /Attic out of reach/ }).waitFor();
+    // Whoever deleted a page that another device edited sees it back on the Overview with its title until dismissed.
+    const deleteUndone = [
+      {
+        id: 77,
+        time: Date.now(),
+        path: "personal/job/ostergotland-safety-manual",
+        title: "Safety manual",
+        kind: "delete-undone",
+        message: "Deleted here but changed on another device. The changed version was kept.",
+      },
+      {
+        id: 78,
+        time: Date.now(),
+        path: "personal/job/other-job",
+        kind: "edit-restored",
+        message: "Deleted on another device but changed here. The changed version was kept.",
+      },
+    ];
+    await pretend(app, "status", { ...status, notices: deleteUndone });
+    await page.reload();
+    await page.getByText("Safety manual").waitFor();
+    await page
+      .getByText("Deleted here but changed on another device. The changed version was kept.")
+      .waitFor();
+    expect(await page.getByText("Deleted on another device but changed here.").count()).toBe(0);
     // Agent-only repairs stay out of troubles; quiet at first, then one plain sentence after two days.
     const freshAgent = [
       {

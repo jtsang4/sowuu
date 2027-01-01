@@ -651,6 +651,7 @@ program
           waiting === 0 &&
           !off?.some((x) => x.kind !== "overdue") &&
           [s.needs, s.conflicts, s.problems, refusals].every((x) => x.length === 0) &&
+          !s.notices.some((n) => n.kind === "delete-undone") &&
           known !== null &&
           !known.page?.change?.waiting &&
           !s.paused;

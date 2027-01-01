@@ -55,6 +55,7 @@ export interface Unsettled {
   action?: { label: string; run: () => void };
   /** A source that only waits for approval. */
   approves?: string;
+  dismiss?: number;
 }
 
 /** More than this are one thing, or a folder that was copied here would hide everything else. */
@@ -64,6 +65,7 @@ const lastPart = (path: string) => path.split("/").at(-1) as string;
 export function troublesOf({
   conflicts,
   needs,
+  notices,
   paused,
   policy,
   problems,
@@ -144,6 +146,15 @@ export function troublesOf({
         },
       };
     }),
+    ...notices
+      .filter((n) => n.kind === "delete-undone" && n.path)
+      .map(({ id, path, title, message }): Unsettled => ({
+        id: `notice ${id}`,
+        title: title || visibleName(path!),
+        detail: t(message),
+        dismiss: id,
+        action: { label: t("Show"), run: () => navigation.open(path!) },
+      })),
     ...[...refusalsByReason(spaces)].map(([message, n]) => ({
       id: message,
       title:

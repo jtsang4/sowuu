@@ -17,7 +17,7 @@
 </script>
 
 <Rows>
-  {#each items as { id, title, detail, type, folder, action, approves } (id)}
+  {#each items as { id, title, detail, type, folder, action, approves, dismiss } (id)}
     <Row {title} {detail}>
       {#snippet icon()}
         {#if type}<Glyph kind={type} />{:else}<span class="dot"></span>{/if}
@@ -29,6 +29,11 @@
         <Button onclick={() => approve.run(approves)}>{t("Approve…")}</Button>
       {:else if action}
         <Button onclick={action.run}>{action.label}</Button>
+      {/if}
+      {#if dismiss !== undefined}
+        <Button kind="ghost" onclick={() => void call("dismissNotice", { id: dismiss })}>
+          {t("Dismiss")}
+        </Button>
       {/if}
     </Row>
   {/each}
