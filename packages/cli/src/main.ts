@@ -110,7 +110,7 @@ Commands that load the extension recompile changed code. Extension logs go to st
   sowuu dev ls my-list                       what arrived in the starter
   sowuu dev run <script>                     run a script of the skill
   sowuu dev press my-type create --title A   do what a button of the app does
-  sowuu dev shot my-page page.png            take a picture of a page
+  sowuu dev shot my-page page.png            take a picture of a page (needs the desktop app)
 
 \`sowuu ext new <directory>\` makes an extension with a guide for people and agents.`;
 
@@ -1568,9 +1568,9 @@ ext
         `Created ${dir}`,
         "",
         `  cd ${shown(directory)}`,
-        "  npm install        # types for the editor. pnpm and Bun work too",
-        "  sowuu dev check    # runs its sources and processors for real, apart from your own context",
+        "  sowuu dev check    # compiles and runs its sources and processors for real, apart from your own context",
         "",
+        "No Node.js or npm is needed: Sowuu compiles TypeScript and Svelte itself.",
         "Read AGENTS.md there next. It says how to write, try, and finish the extension.",
       ].join("\n"),
     );
@@ -2792,7 +2792,9 @@ function addTrialCommands(trial: Trial): void {
     );
   program
     .command("shot <target> <file>")
-    .description("Take a picture of a page or a resource in the desktop app, and print its text")
+    .description(
+      "Take a picture of a page or a resource (needs the desktop app), and print its text",
+    )
     .option("--dark", "in dark mode")
     .option("--language <code>", "`en` or `zh`", "en")
     .option("--size <width>x<height>", "of the window", "1240x800")

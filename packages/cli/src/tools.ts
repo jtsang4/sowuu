@@ -57,21 +57,32 @@ function isSystem(dir: string): boolean {
   return /^\/(s?bin|usr\/(?!local\/)|System\/|Library\/)/.test(dir + "/");
 }
 
+const pathEndings = () => (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";");
+const pathDirs = () => (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+const isExecutable = (file: string): boolean => {
+  const stat = attempt(() => fs.statSync(file), undefined);
+  return Boolean(stat?.isFile() && (onWindows || stat.mode & 0o111));
+};
+
+/** Whether an executable with this name exists on `PATH`. */
+export function hasProgram(name: string): boolean {
+  const names = onWindows ? pathEndings().map((ext) => `${name}${ext}`) : [name];
+  return pathDirs().some((dir) => names.some((file) => isExecutable(join(dir, file))));
+}
+
 function programsIn(dir: string): string[] {
-  const endings = (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";");
+  const endings = pathEndings();
   return inDirectory(dir).flatMap((name) => {
     const ending = extname(name);
     if (onWindows && !endings.includes(ending.toLowerCase())) return [];
-    const stat = attempt(() => fs.statSync(join(dir, name)), undefined);
-    if (!stat?.isFile() || (!onWindows && !(stat.mode & 0o111))) return [];
+    if (!isExecutable(join(dir, name))) return [];
     return onWindows ? name.slice(0, -ending.length) : name;
   });
 }
 
 /** What somebody chose by hand is in small directories, and what a package manager fills is large. */
 function programs(): Names {
-  const dirs = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
-  const each = [...new Set(dirs.map((dir) => resolve(dir)))]
+  const each = [...new Set(pathDirs().map((dir) => resolve(dir)))]
     .filter((dir) => !isSystem(dir))
     .map(programsIn)
     .sort((a, b) => a.length - b.length);

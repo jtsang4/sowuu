@@ -619,8 +619,8 @@ test("the types for pages fit the examples of the guide, and actions have to be 
   const { out: added } = await script("add", "--url", "https://example.com/2");
   expect((await script("finish", "--bookmark", added)).out).toContain("Marked as read");
   const { out } = await dev(extension, "check");
-  // Only the app can show the page.
-  expect(out.match(/^untried .*$/gm)).toEqual(["untried  sowuu dev shot <page or path> page.png"]);
+  // Only the app can show the page; without it, dev check warns beforehand instead of asking for dev shot.
+  expect(out).toMatch(/sowuu dev shot <page or path> page\.png.*desktop app/i);
 
   edit(join(extension, "ReadingList.svelte"), (text) => text.replace("host.act(", "host.akt("));
   const check = await dev(extension, "check");
@@ -761,6 +761,67 @@ test("ext rm removes the extension's automatic runs and says its content stays",
     expect(autoList).toEqual([]);
     expect((await local(["status"])).out).not.toContain("not installed");
     expect((await local(["ls", "removable"])).out).toContain("First observation");
+  } finally {
+    await local(["daemon", "stop"]);
+  }
+});
+
+test("ext new does not require npm install, dev shot notes the desktop app beforehand, and ext update names ext reload", async () => {
+  // 1. ext new does not send users without Node.js to npm install
+  const created = await run(dir, ["ext", "new", "no-node"]);
+  expect(created.code).toBe(0);
+  expect(created.out).not.toMatch(/^\s+npm install/m);
+  expect(created.out).toMatch(/No Node\.js|without Node/i);
+  const extDir = join(dir, "no-node");
+  trials.push(extDir);
+
+  // 2. dev --help and dev check say beforehand that dev shot needs the desktop app
+  const devHelp = await run(dir, ["dev", "--help"]);
+  expect(devHelp.log + devHelp.out).toMatch(/dev shot.*desktop app/i);
+  fs.writeFileSync(
+    join(extDir, "ui.ts"),
+    `import { defineUi } from "@sowuu/sdk/ui";
+export default defineUi((ctx) => ctx.page({ id: "p", title: "P", mount(t) { t.textContent = "hi"; return { destroy() {} }; } }));
+`,
+  );
+  edit(join(extDir, "package.json"), (text) =>
+    JSON.stringify({ ...JSON.parse(text), sowuu: { ...JSON.parse(text).sowuu, ui: "ui.ts" } }),
+  );
+  const noApp = await new Promise<Result>((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [CLI, "dev", "check"],
+      { cwd: extDir, env: { ...env, SOWUU_APP: "" } },
+      (error, out, log) =>
+        resolve({ code: error ? Number(error.code) : 0, out: out.trim(), log: log.trim() }),
+    );
+    child.stdin!.end();
+  });
+  expect(noApp.out).toMatch(/desktop app/i);
+  // With a fake app binary present, dev check still notes that dev shot needs the desktop app.
+  const fakeApp = join(dir, "fake-sowuu-app");
+  fs.writeFileSync(fakeApp, "");
+  const withApp = await new Promise<Result>((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [CLI, "dev", "check"],
+      { cwd: extDir, env: { ...env, SOWUU_APP: fakeApp } },
+      (error, out, log) =>
+        resolve({ code: error ? Number(error.code) : 0, out: out.trim(), log: log.trim() }),
+    );
+    child.stdin!.end();
+  });
+  expect(withApp.out).toContain("untried  sowuu dev shot <page or path> page.png");
+  expect(withApp.out).toMatch(/shot.*desktop app/i);
+
+  // 3. ext update on a local folder names `sowuu ext reload <id>`
+  const local = (args: string[]) => run(extDir, args, "", join(dir, "upd-home"));
+  await local(["init", "--root", join(dir, "upd-context"), "--name", "Bench"]);
+  try {
+    expect((await local(["ext", "add", ".", "--yes"])).code).toBe(0);
+    const upd = await local(["ext", "update", "no-node"]);
+    expect(upd.code).toBe(1);
+    expect(upd.log).toContain("sowuu ext reload no-node");
   } finally {
     await local(["daemon", "stop"]);
   }

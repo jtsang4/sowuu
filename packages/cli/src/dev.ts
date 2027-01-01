@@ -18,6 +18,7 @@ import { plural } from "./changes.ts";
 import { isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
 import { valueAt } from "./places.ts";
 import { loadScript } from "./script.ts";
+import { hasProgram } from "./tools.ts";
 
 /**
  * `sowuu dev <command>`: any command of this program, in a Sowuu that only the extension in the present
@@ -252,16 +253,28 @@ export async function checkAll(trial: Trial, client: Client, id: string): Promis
   const { source, pictured } = readState(trial);
   // Only the app can run them, and only a look at them shows whether they are right.
   const isUnseen = all.find((e) => e.id === id)?.hasUi && pictured !== source;
+  const hasApp = resolveApp() !== undefined;
   const untried = [
     ...report.untried,
     ...(skill.untried ?? []),
-    ...(isUnseen ? ["shot <page or path> page.png"] : []),
+    ...(isUnseen && hasApp ? ["shot <page or path> page.png  (needs the desktop app)"] : []),
   ];
+  const appWarning =
+    isUnseen && !hasApp
+      ? [
+          "Pages were not pictured because the desktop app is not installed here (`sowuu dev shot <page or path> page.png` needs the desktop app, or SOWUU_APP)",
+        ]
+      : [];
   return {
     ...report,
     passed: [...report.passed, ...(types.passed ?? []), ...(skill.passed ?? [])],
     errors: [...report.errors, ...(types.errors ?? []), ...(skill.errors ?? [])],
-    warnings: [...report.warnings, ...(types.warnings ?? []), ...(skill.warnings ?? [])],
+    warnings: [
+      ...report.warnings,
+      ...(types.warnings ?? []),
+      ...(skill.warnings ?? []),
+      ...appWarning,
+    ],
     untried: untried.map((command) => `sowuu dev ${command}`),
   };
 }
@@ -380,7 +393,14 @@ async function checkTypes(dir: string): Promise<Partial<CheckReport>> {
     };
     const isListed = packages.split(" ").every((name) => name in devDependencies);
     const install = isListed ? "npm install" : `npm install --save-dev ${packages}`;
-    return { warnings: [`Types were not checked. Run \`${install}\` in ${dir}`] };
+    const hasPkgManager = ["npm", "pnpm", "bun"].some(hasProgram);
+    return {
+      warnings: [
+        hasPkgManager
+          ? `Types were not checked (optional). Run \`${install}\` in ${dir} for type checking.`
+          : `Types were not checked (optional; needs Node.js and \`${install}\` in ${dir}).`,
+      ],
+    };
   }
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
   return new Promise((done) => {
@@ -423,7 +443,7 @@ export function describeReport({ id, passed, errors, warnings, untried }: CheckR
 // The desktop app
 
 /** `SOWUU_APP` names a program elsewhere. `SOWUU_APP_DIR` is for an app that is not packaged. */
-function findApp(): string {
+function resolveApp(): string | undefined {
   const { SOWUU_APP, LOCALAPPDATA = "" } = process.env;
   const own = process.versions.electron ? (appImage() ?? process.execPath) : undefined;
   const places = [
@@ -434,7 +454,11 @@ function findApp(): string {
     join(LOCALAPPDATA, "Programs/@sowuudesktop/Sowuu.exe"),
     "/opt/Sowuu/sowuu-desktop",
   ];
-  const found = places.find((path) => path && fs.existsSync(path));
+  return places.find((path) => path && fs.existsSync(path));
+}
+
+function findApp(): string {
+  const found = resolveApp();
   if (found) return found;
   throw new Error(
     `This needs the desktop app: ${RELEASES}\n` +

@@ -439,7 +439,14 @@ export class ExtensionManager {
   /** Returns null when the newest allowed version is already installed. */
   async findUpdate(id: string): Promise<InstallPlan | null> {
     const current = this.#settings.get(id)?.installed;
-    if (!current) throw new Error("Only extensions from npm or Git can be updated");
+    if (!current) {
+      if (this.#entries.get(id)?.wanted.origin === "local") {
+        throw new Error(
+          `Only extensions from npm or Git can be updated. "${id}" is from a local folder; run \`sowuu ext reload ${id}\` after changes.`,
+        );
+      }
+      throw new Error("Only extensions from npm or Git can be updated");
+    }
     const plan = await this.inspect(current.spec);
     const lock = this.#plans.get(plan.token)?.staged?.lock;
     if (lock?.integrity === current.integrity && lock?.commit === current.commit) {
