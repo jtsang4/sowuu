@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc -p ."
+    "typecheck": "svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings"
   },
   "devDependencies": {
     "@sowuu/sdk": "workspace:*",
@@ -17,6 +17,7 @@
     "title": "Questions",
     "description": "What only you can decide. Any agent can ask, and you answer with one click or one sentence, on any device.",
     "api": 1,
+    "collector": "src/collector.ts",
     "types": "src/types.ts",
     "skill": "skill",
     "translations": {
