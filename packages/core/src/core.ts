@@ -1466,7 +1466,7 @@ export class Core {
       const isTrouble = this.#troubleOf(subscription) !== null;
       // A local command can refer to a different file on another device.
       if (stopped.hint)
-        stopped.hint = "Run `sowuu status` on the collecting device for the repair command.";
+        stopped.hint = "Run `sowuu sub ls` on the collecting device for the next step.";
       report[isTrouble ? "subscriptions" : "quiet"][subscription.id] = stopped;
     }
     return report;

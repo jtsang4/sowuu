@@ -11,7 +11,10 @@ export class SourceError extends Error {
   name = "SourceError";
   constructor(message, hint) { super(message); this.hint = hint; }
 }
-export class Unavailable extends Error { name = "Unavailable"; }`,
+export class Unavailable extends Error {
+  name = "Unavailable";
+  constructor(message, hint) { super(message); this.hint = hint; }
+}`,
   "@sowuu/sdk/ui": "export const defineUi = (setup) => setup;",
   "@sowuu/sdk/script": "export const defineScript = (script) => script;",
 };

@@ -198,6 +198,33 @@ test("one failure is told to whoever asks, and only the second one needs the use
   expect(core.status()).toMatchObject({ needs: [], retrying: [] });
 });
 
+test("a next step for a login that is missing is told only on that device", async () => {
+  const dir = tempDir();
+  says(dir, "laptop", { a: "41 kg" });
+  const { laptop: core, server, join: connect } = await twoDevices(dir);
+  const collector = COLLECTOR.replace(
+    "{ defineCollector",
+    "{ Unavailable, defineCollector",
+  ).replace(
+    'new Error("The scale did not answer")',
+    'new Unavailable("Nobody is logged in", "sowuu skills mail")',
+  );
+  await install(core, publish(dir, { collector }));
+  await connect();
+  await met(core, server);
+  const { id } = await core.subscribe(SCALE);
+  await core.runSubscription({ id });
+  says(dir, "laptop", null);
+  await expect(core.runSubscription({ id })).rejects.toThrow("Nobody is logged in");
+  const failure = { kind: "unavailable", message: "Nobody is logged in" };
+  expect(core.status()).toMatchObject({ needs: [{ ...failure, hint: "sowuu skills mail" }] });
+  await eventually(() =>
+    expect(old(server, "a")).toMatchObject([
+      { ...failure, hint: expect.stringContaining("sowuu sub ls") },
+    ]),
+  );
+});
+
 test("the repair hint stays on the collecting device and clears on recovery", async () => {
   const dir = tempDir();
   says(dir, "laptop", { a: "41 kg" });
@@ -223,7 +250,7 @@ test("the repair hint stays on the collecting device and clears on recovery", as
   expect(core.status()).toMatchObject({ needs: [failure] });
   await eventually(() =>
     expect(old(server, "a")).toMatchObject([
-      { ...FAILED, hint: expect.stringContaining("sowuu status") },
+      { ...FAILED, hint: expect.stringContaining("sowuu sub ls") },
     ]),
   );
   expect(old(server, "a")[0]?.hint).not.toContain("sowuu skills mail");

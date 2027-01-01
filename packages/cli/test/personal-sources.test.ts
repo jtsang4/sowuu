@@ -133,5 +133,8 @@ test("approval pins the preview and a normal subscription keeps the last good en
   expect(kept).not.toContain("Reed");
   await expect(run("sub", "run", id)).rejects.toThrow();
   expect(await run("status")).toContain("has not been approved on this device");
+  expect(JSON.parse(await run("--json", "status")).needs).toMatchObject([
+    { id, kind: "unavailable", hint: "sowuu skills personal-sources" },
+  ]);
   expect(await run("read", saved.uri)).toContain("25 cm");
 });

@@ -483,10 +483,15 @@ export class SourceError extends Error {
  * logged in here, or a program is missing. The message says what the user can do about it.
  *
  * Sowuu does not treat it as a failure. It shows the message on all devices and tries again at the usual
- * interval.
+ * interval. A source can add a next step for agents, as in `SourceError`.
  */
 export class Unavailable extends Error {
   override name = "Unavailable";
+  readonly hint?: string;
+  constructor(message?: string, hint?: string) {
+    super(message);
+    this.hint = hint;
+  }
 }
 
 export type TypesSetup = (ctx: TypesContext) => void | Promise<void>;

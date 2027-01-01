@@ -168,11 +168,10 @@ export class Peer {
       } catch (error) {
         const text = describeError(error);
         // Each side has its own copy of the class.
-        const unavailable = (error as Error | undefined)?.name === "Unavailable";
+        const { name, hint: said } = (error ?? {}) as Partial<SourceError>;
+        const unavailable = name === "Unavailable";
         const hint =
-          error instanceof Error && error.name === "SourceError"
-            ? (error as SourceError).hint
-            : undefined;
+          (unavailable || name === "SourceError") && typeof said === "string" ? said : undefined;
         if (!controller.signal.aborted)
           this.#send({ type: "error", id, message: text, unavailable, hint });
       } finally {
@@ -186,7 +185,7 @@ export class Peer {
         const { message: text, unavailable, hint } = message;
         waiting?.reject(
           unavailable
-            ? new Unavailable(text)
+            ? new Unavailable(text, hint)
             : hint
               ? new SourceError(text, hint)
               : new Error(text),

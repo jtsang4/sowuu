@@ -713,7 +713,7 @@ export class Subscriptions {
         this.#save(id, {
           lastRun: Date.now(),
           error: (error as Error).message,
-          hint: error instanceof SourceError ? error.hint : undefined,
+          hint: unavailable || error instanceof SourceError ? error.hint : undefined,
           unavailable,
           failures: job.failures,
         });
