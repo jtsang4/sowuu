@@ -12,6 +12,7 @@ import type {
 import type { Outcome } from "@sowuu/sdk/script";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
+import { changesSince } from "./changes.ts";
 import { NOT_RUNNING, ONLY_MIRRORS, PROBLEMS } from "./messages.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
 import type { Revision } from "./model.ts";
@@ -575,8 +576,12 @@ export class Core {
   }
 
   /** What is different on this device since an earlier answer or a day. */
-  changes(_request: ChangesRequest = {}): ResourceChanges {
-    throw new Error("`changes` is not built yet");
+  changes(request: ChangesRequest = {}): ResourceChanges {
+    const { id, name } = this.store.device;
+    const others = this.#others();
+    return changesSince(this.store, request, (device) =>
+      device === id ? name : (others.get(device)?.name ?? null),
+    );
   }
 
   read({ uri, preview }: { uri: string; preview?: boolean }) {

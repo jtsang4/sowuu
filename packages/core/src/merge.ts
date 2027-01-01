@@ -23,7 +23,7 @@ export interface MergeResult {
   time?: number;
 }
 
-const MAX_TEXT = 4 * 1024 * 1024;
+export const MAX_TEXT = 4 * 1024 * 1024;
 
 /**
  * Three-way merge of a whole resource. `theirs` is already accepted by the server, `ours` is not.
@@ -264,9 +264,10 @@ function mergeFile(
 function readText(entry: FileEntry, io: MergeIo): string | null {
   if (entry.size > MAX_TEXT) return null;
   const content = io.read(entry);
-  if (!content || content.includes(0) || !isUtf8(content)) return null;
-  return content.toString("utf8");
+  return content && isText(content) ? content.toString("utf8") : null;
 }
+
+export const isText = (content: Buffer): boolean => !content.includes(0) && isUtf8(content);
 
 /** Returns null when both sides changed the same or touching lines. */
 export function mergeText(base: string, ours: string, theirs: string): string | null {

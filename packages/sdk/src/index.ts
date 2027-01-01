@@ -104,8 +104,10 @@ export type ResourceSummary = Pick<
 export interface ChangesRequest {
   /**
    * The `mark` of an earlier answer, or a day such as `2027-01-31`, which counts from its beginning. Without it, the
-   * answer begins with yesterday. A mark counts only on the device that gave it, because each device receives
-   * changes in an order of its own. Any other device throws an error that says so.
+   * answer begins with yesterday. `now` gives an empty answer with a mark to begin with.
+   *
+   * A mark counts only on the device that gave it, because each device receives changes in an order of its own, and
+   * only for the same `prefix` or a part of it. Anything else throws an error that says so.
    */
   since?: string;
   /** A type such as `todo`, or an address and all below it. The address of one resource shows all of its changes. */
@@ -157,8 +159,8 @@ export interface ResourceChange extends ResourceSummary {
   before?: string;
   /**
    * The files that differ. Absent if nobody can tell, because the version from before is not on this device any
-   * more. That is usual for content that a source brings in. Also absent for such content in an answer about many
-   * resources.
+   * more. That is usual for content that a source brings in. An answer about many resources also leaves them out for
+   * such content and for what was deleted, and then `shortened` is true.
    */
   files?: FileChange[];
   /** How many more files differ. */
@@ -182,10 +184,16 @@ export interface FileChange {
   from?: string;
   /** Bytes now, or before it was deleted. */
   size: number;
-  /** How many lines were added and removed. Absent if it is not compared, see `reason`. */
+  /**
+   * How many lines were added and removed, without blank ones, and without the fields and the title of a new
+   * resource. Absent if it is not compared, see `reason`.
+   */
   added?: number;
   removed?: number;
-  /** The places of a text that differ. They can have fewer lines than `added` and `removed` say. */
+  /**
+   * The places of a text that differ. They can have fewer lines than `added` and `removed` say. Of a file in
+   * `conflicts`, they show what the other side wrote.
+   */
   places?: TextChange[];
   /** Why there are no lines: it is not text, a version of it is not on this device, or it is too large to compare. */
   reason?: "binary" | "missing" | "large";

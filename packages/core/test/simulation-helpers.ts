@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { expect, test } from "vite-plus/test";
+import { changesSince } from "../src/changes.ts";
 import { allFiles, isHeld } from "../src/model.ts";
-import { copyName } from "../src/store.ts";
+import { copyName, filesOf } from "../src/store.ts";
 import type { Store } from "../src/store.ts";
 import { read, savedEdits, write } from "./helpers.ts";
 import { publish, World } from "./sync-helpers.ts";
@@ -61,6 +62,49 @@ function visible(store: Store): Record<string, string> {
     .filter((file) => !["LIST.md", "README.md", ".sowuu"].includes(basename(file)))
     .map((file) => [relativeTo(store.root, file), textOf(file)]);
   return Object.fromEntries(files.toSorted(([a], [b]) => (a! < b! ? -1 : 1)));
+}
+
+/**
+ * Somebody who comes back to a device with an old mark must hear of everything that is different, and of nothing
+ * else. Returns a check for that, which reads on as long as there is more.
+ */
+function lookAway(machine: Machine): () => void {
+  const ask = (since: string) =>
+    changesSince(machine.store, { since, prefix: "personal" }, (device) => device);
+  const states = () => {
+    const rows = machine.store.db.all<{ path: string; head: string }>(
+      "SELECT path, head FROM resources WHERE kind != 'system'",
+    );
+    return new Map(
+      rows.map(({ path, head }) => {
+        const revision = machine.store.revision(head)!;
+        const files = filesOf(revision).map(([file, { hash }]) => `${file} ${hash}`);
+        return [path, { head, files: revision.deleted ? null : files.toSorted().join("\n") }];
+      }),
+    );
+  };
+  const before = states();
+  const { mark: since } = ask("now");
+  return () => {
+    const told = new Map<string, string>();
+    for (let mark = since, more = 1; more > 0;) {
+      const part = ask(mark);
+      for (const { uri, change, files } of part.changes) {
+        told.set(uri.replace("sowuu://", ""), files || change !== "changed" ? change : "unknown");
+      }
+      ({ mark, more } = part);
+    }
+    for (const [path, { head, files }] of states()) {
+      const was = before.get(path);
+      const change = told.get(path);
+      if (files === null) expect(change, path).toBe(was?.files != null ? "deleted" : undefined);
+      else if (!was) expect(change, path).toBe("new");
+      else if (was.files === null) expect(change, path).toBe("back");
+      else if (was.files !== files) expect(["changed", "unknown"], path).toContain(change);
+      // Of pulled content, the version from before may be gone, and then it can only say that there was a change.
+      else if (was.head === head || change !== "unknown") expect(change, path).toBeUndefined();
+    }
+  };
 }
 
 /**
@@ -304,8 +348,10 @@ async function simulate(seed: number): Promise<void> {
     }
   };
 
+  const readers: (() => void)[] = [];
   for (let step = 0; step < STEPS; step++) {
     const m = pick(world.machines);
+    if (step % 4 === 0) readers.push(lookAway(m));
     const before = process.env.SIMULATION_TRACE ? visible(m.store) : {};
     const action = pick([
       "edit",
@@ -349,6 +395,7 @@ async function simulate(seed: number): Promise<void> {
     if (step % 10 === 9) {
       m.store.collectGarbage();
       await world.server.collectGarbage(Date.now() + 48 * 3600_000);
+      for (const read of readers) read();
     }
     if (process.env.SIMULATION_TRACE) {
       const after = visible(m.store);
@@ -377,6 +424,7 @@ async function simulate(seed: number): Promise<void> {
     expect(m.sync.status()).toMatchObject({ unsent: 0, rejected: [] });
     expect(m.store.problems()).toEqual([]);
     m.store.collectGarbage();
+    for (const read of readers) read();
     for (const path of paths) {
       const head = m.store.head(path);
       // Attachments of what passed by while a type was left out were never downloaded.
@@ -480,8 +528,10 @@ async function simulateCollecting(seed: number): Promise<void> {
     }
   };
 
+  const readers: (() => void)[] = [];
   for (let step = 0; step < STEPS; step++) {
     const m = pick(world.machines);
+    if (step % 4 === 0) readers.push(lookAway(m));
     const path = pathOf(pick(ids));
     const action = pick([
       "news",
@@ -509,6 +559,7 @@ async function simulateCollecting(seed: number): Promise<void> {
     if (step % 10 === 9) {
       m.store.collectGarbage();
       await world.server.collectGarbage(Date.now() + 48 * 3600_000);
+      for (const read of readers) read();
     }
     if (process.env.SIMULATION_TRACE) {
       const states = ids.map((id) => {
@@ -546,6 +597,7 @@ async function simulateCollecting(seed: number): Promise<void> {
   };
   await settle();
   check();
+  for (const read of readers) read();
   // Whatever happened before, the last word of the user counts.
   for (const id of ids) pick(world.machines).store.delete(pathOf(id));
   ids.forEach(change);

@@ -67,6 +67,23 @@ CREATE TABLE IF NOT EXISTS search_files (
   path TEXT PRIMARY KEY, head TEXT NOT NULL, size INTEGER NOT NULL, parts TEXT NOT NULL, omitted TEXT
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS search_omitted ON search_files(path) WHERE omitted IS NOT NULL;
+-- Each time a resource got another current version here, in that order. Times cannot say it, because a change from
+-- another device can be old. Row numbers of other tables cannot either, because VACUUM changes them.
+CREATE TABLE IF NOT EXISTS moves (
+  position INTEGER PRIMARY KEY, path TEXT NOT NULL, revision TEXT NOT NULL,
+  deleted INTEGER NOT NULL, time INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS moves_path ON moves(path, position);
+-- Triggers, so that an older Sowuu that opens this store notes its changes too.
+CREATE TRIGGER IF NOT EXISTS moves_first AFTER INSERT ON resources WHEN NEW.kind != 'system' BEGIN
+  INSERT INTO moves (path, revision, deleted, time)
+  VALUES (NEW.path, NEW.head, NEW.deleted, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+END;
+CREATE TRIGGER IF NOT EXISTS moves_next AFTER UPDATE OF head ON resources
+WHEN NEW.kind != 'system' AND NEW.head IS NOT OLD.head BEGIN
+  INSERT INTO moves (path, revision, deleted, time)
+  VALUES (NEW.path, NEW.head, NEW.deleted, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+END;
 `;
 
 /** `gone`: the item no longer exists at its source. Programs without the column still work with it. */
