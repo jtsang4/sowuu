@@ -1540,3 +1540,38 @@ test("keeps last visit separate for each SOWUU_HOME even with a shared user-data
     await second.child.close();
   }
 }, 45_000);
+
+test("surfaces server disk full and lost access in the sidebar and on Overview", async () => {
+  const real = await page.evaluate(() => window.sowuu.call("status"));
+  const space = (error: string, unsent: number) => ({
+    name: "personal",
+    server: "https://sync.example",
+    state: "offline" as const,
+    error,
+    lastSync: null,
+    cursor: 0,
+    unsent,
+    rejected: [],
+  });
+  try {
+    await pretend(app, "status", { ...real, spaces: [space("The server disk is full", 1)] });
+    await page.reload();
+    await headline("One thing is waiting for you").waitFor();
+    await page.getByRole("navigation").getByText("The server disk is full").waitFor();
+    await page
+      .getByRole("main")
+      .getByText("1 waiting. Your changes stay safe on this device.")
+      .waitFor();
+
+    await pretend(app, "status", { ...real, spaces: [space("This device has no access", 0)] });
+    await page.reload();
+    await page.getByRole("navigation").getByText("This device has no access").waitFor();
+    await page
+      .getByRole("main")
+      .getByText("Changes do not sync. Connect this device again.")
+      .waitFor();
+  } finally {
+    await stopPretending(app);
+    await page.reload();
+  }
+});

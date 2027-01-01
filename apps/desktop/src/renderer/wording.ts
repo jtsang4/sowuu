@@ -10,6 +10,19 @@ const IN_WINDOW: Record<string, string> = {
   [PROBLEMS.hasIndex]: "This folder is already saved, or is part of one that is.",
 };
 
+/** Network errors where the server could not be reached, as opposed to an error it answered with. */
+const UNREACHABLE =
+  /^(E[A-Z0-9_]+|UND_ERR_[A-Z0-9_]+|fetch failed\b|No server answers at this address\b|The connection went silent$|The operation was aborted\b|This operation was aborted\b)/;
+
+/** Why sync failed when the server answered with an error or refused access, rather than being out of reach. */
+export const syncProblem = ({
+  state,
+  error,
+}: {
+  state: string;
+  error: string | null;
+}): string | null => (state === "offline" && error && !UNREACHABLE.test(error) ? error : null);
+
 /** A message of the core as the window says it, before it is translated. */
 export const inWindow = (message: string): string => IN_WINDOW[message] ?? message;
 

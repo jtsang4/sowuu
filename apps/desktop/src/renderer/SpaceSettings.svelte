@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Client } from "@sowuu/core/ipc";
-  import { ago, Button, ConfirmButton, Dialog, Row, Rows, Section, t } from "@sowuu/ui";
+  import { ago, Button, ConfirmButton, count, Dialog, Row, Rows, Section, t } from "@sowuu/ui";
   import CopyBox from "./CopyBox.svelte";
   import { call, live, sayError, Task } from "./core.svelte.ts";
+  import { syncProblem } from "./wording.ts";
 
   interface Props {
     space: Awaited<ReturnType<Client["status"]>>["spaces"][number];
@@ -25,7 +26,11 @@
   const disconnect = new Task(() => call("disconnect", {}));
   const progress = $derived(
     space.state === "offline"
-      ? t("Offline, {n} waiting", { n: space.unsent })
+      ? syncProblem(space)
+        ? space.unsent > 0
+          ? t("{n} waiting", { n: count(space.unsent) })
+          : t("Not syncing")
+        : t("Offline, {n} waiting", { n: space.unsent })
       : space.lastSync
         ? t("Synced {time}", { time: ago(space.lastSync) })
         : t("Syncing…"),

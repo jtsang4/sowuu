@@ -5,7 +5,7 @@ import { inactive, PROBLEMS, refusalsByReason, TROUBLES } from "@sowuu/core/mess
 import type { Trouble } from "@sowuu/core/reports";
 import { count, fullDate, t } from "@sowuu/ui";
 import { navigation } from "./navigation.svelte.ts";
-import { inWindow, translateError } from "./wording.ts";
+import { inWindow, syncProblem, translateError } from "./wording.ts";
 
 /** How much a message shows, by the value of the parameter that core adds. */
 export const SHOWS = {
@@ -81,6 +81,29 @@ export function troublesOf({
   const others = problems.filter((problem) => !folders.includes(problem));
   const [first] = others;
   return [
+    ...spaces.flatMap((space): Unsettled[] => {
+      const error = syncProblem(space);
+      if (!error) return [];
+      const detail =
+        error === "This device has no access"
+          ? space.unsent > 0
+            ? t("{n} waiting. Connect this device again to sync.", { n: count(space.unsent) })
+            : t("Changes do not sync. Connect this device again.")
+          : space.unsent > 0
+            ? t("{n} waiting. Your changes stay safe on this device.", { n: count(space.unsent) })
+            : t("Your changes stay safe on this device, but do not sync.");
+      return [
+        {
+          id: `sync ${space.name}`,
+          title: translateError(error, t),
+          detail,
+          action: {
+            label: t("Show"),
+            run: () => navigation.go({ name: "settings", section: "sync" }),
+          },
+        },
+      ];
+    }),
     ...needs.map(({ subject, id, title, values, device, ...trouble }): Unsettled => {
       const text = textOf(trouble);
       const section = subject === "extension" ? "general" : "automatic";

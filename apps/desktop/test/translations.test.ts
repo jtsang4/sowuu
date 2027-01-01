@@ -12,7 +12,7 @@ import {
   TROUBLES,
 } from "@sowuu/core/messages";
 import { KNOWN } from "../../../extensions/agent-sessions/src/known.ts";
-import { inWindow, translateError } from "../src/renderer/wording.ts";
+import { inWindow, syncProblem, translateError } from "../src/renderer/wording.ts";
 import zh from "../src/renderer/zh.ts";
 
 const DIR = join(import.meta.dirname, "../src");
@@ -139,4 +139,19 @@ test("uses one word for conversations in English and Chinese UI text", () => {
     ),
   ) as Record<string, string>;
   expect(Object.entries(texts).filter(([, value]) => /会话|Agent 对话/.test(value))).toEqual([]);
+});
+
+test("syncProblem distinguishes server and access errors from unreachable network failures", () => {
+  expect(syncProblem({ state: "idle", error: null })).toBeNull();
+  expect(syncProblem({ state: "offline", error: "ECONNREFUSED" })).toBeNull();
+  expect(
+    syncProblem({ state: "offline", error: "No server answers at this address: fetch failed" }),
+  ).toBeNull();
+  expect(syncProblem({ state: "offline", error: "The connection went silent" })).toBeNull();
+  expect(syncProblem({ state: "offline", error: "The server disk is full" })).toBe(
+    "The server disk is full",
+  );
+  expect(syncProblem({ state: "offline", error: "This device has no access" })).toBe(
+    "This device has no access",
+  );
 });

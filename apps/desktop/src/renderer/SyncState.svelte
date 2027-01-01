@@ -3,6 +3,7 @@
   import { t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
+  import { syncProblem, translateError } from "./wording.ts";
 
   const status = live("status");
   const [text, tone] = $derived.by((): [string, string] => {
@@ -12,6 +13,8 @@
     const [space] = spaces;
     if (!space) return [t("Only on this device"), "bg-faint"];
     if (space.state === "offline") {
+      const problem = syncProblem(space);
+      if (problem) return [translateError(problem, t), "bg-danger"];
       return [t("Offline, {n} waiting", { n: space.unsent }), "bg-warn"];
     }
     return [space.state === "syncing" ? t("Syncing…") : t("Synced"), "bg-ok"];

@@ -17,6 +17,7 @@
   import Setup from "./Setup.svelte";
   import Since from "./Since.svelte";
   import Troubles from "./Troubles.svelte";
+  import { syncProblem } from "./wording.ts";
   import { Turn, unsent } from "./turn.svelte.ts";
   import Unsent from "./Unsent.svelte";
   import Waits from "./Waits.svelte";
@@ -231,7 +232,7 @@
           <p class="mt-2 text-lead text-muted">
             {t("Checking for changes on your other devices…")}
           </p>
-        {:else if alone}
+        {:else if alone && (alone.lastSync || !syncProblem(alone))}
           <p class="mt-2 text-lead text-warn">
             {alone.lastSync
               ? t("Last synced {time}. Newer changes may be on your other devices.", {
