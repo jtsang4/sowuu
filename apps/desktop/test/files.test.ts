@@ -214,14 +214,20 @@ test("collected links and pictures cannot act as app controls or reach outside",
   `,
   );
   await demo.cli("laptop", "ext", "add", dir, "--yes");
-  await demo.cli("laptop", "sub", "add", "post/letters");
+  const { id } = JSON.parse(await demo.cli("laptop", "--json", "sub", "add", "post/letters")) as {
+    id: string;
+  };
   await demo.cli("laptop", "sub", "run");
+  await demo.cli("laptop", "sub", "set", id, "--pause");
   await entry("Envelope").click();
   await link("Letter").waitFor();
   const outside = () => main().locator('a[href^="http"], a[href^="mailto"], iframe, object, img');
   expect(await outside().count()).toBe(0);
   await link("Letter").click();
   await link("Page").waitFor();
+  await main()
+    .getByText(/The source is paused/)
+    .waitFor();
   expect(await outside().count()).toBe(0);
   await link("Page").click();
   await main()
@@ -274,4 +280,25 @@ test("search hits open the matching file, including notes in a large folder", as
   await dialog().getByRole("button", { name: "notes/wood.md" }).click();
   await dialog().getByText("Birch bark").waitFor();
   await page.keyboard.press("Escape");
+});
+
+test("a file changed while its versions are open keeps that edit", async () => {
+  const dir = "personal/archive/coast";
+  const file = `${dir}/chart.md`;
+  demo.write("laptop", `${dir}/index.md`, "# Coast\n");
+  demo.write("laptop", file, "Original depth\n");
+  await demo.cli("laptop", "scan");
+  demo.write("laptop", file, "Wrong depth\n");
+  await demo.cli("laptop", "scan");
+  await entry("Coast").click();
+  await link("chart.md").click();
+  await button("Versions").click();
+  await version(1).click();
+  await dialog().getByText("Original depth").waitFor();
+  demo.write("laptop", file, "Corrected depth\n");
+  await demo.cli("laptop", "scan");
+  await eventually(async () => expect(await dialog().getByRole("listitem").count()).toBe(3));
+  await dialog().getByRole("button", { name: "Restore only this file" }).click();
+  await page.getByText(/The content changed/).waitFor();
+  expect(demo.read("laptop", file)).toBe("Corrected depth\n");
 });

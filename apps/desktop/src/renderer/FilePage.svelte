@@ -1,24 +1,42 @@
 <!-- One file of a resource, to read it and to bring it back by itself. -->
 <script lang="ts">
   import { ArrowLeft, Ellipsis } from "@lucide/svelte";
-  import { ago, Button, Code, count, Dialog, fileSize, IconButton } from "@sowuu/ui";
+  import type { Snippet } from "svelte";
+  import { ago, Button, Code, count, fileSize, IconButton } from "@sowuu/ui";
   import { imageSource, isImage, Markdown, Menu, t } from "@sowuu/ui";
   import Conflict from "./Conflict.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import Files from "./Files.svelte";
-  import History from "./History.svelte";
   import { addressOf, linksIn } from "./links.ts";
   import { navigation } from "./navigation.svelte.ts";
-  import { baseName, type FullResource, kindOfFile } from "./resource.ts";
+  import {
+    baseName,
+    type FullResource,
+    kindOfFile,
+    textBelowTitle,
+    markdownParts,
+  } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
-  const { resource, file }: { resource: FullResource; file: string } = $props();
+  const {
+    resource,
+    file,
+    sourceStatus,
+    onversions,
+  }: {
+    resource: FullResource;
+    file: string;
+    sourceStatus: Snippet;
+    onversions: () => void;
+  } = $props();
   const uri = $derived(resource.uri);
   const now = live("readFile", () => ({ uri, file }));
   const gone = $derived(now.data && "gone" in now.data ? now.data.gone : undefined);
   /** What a file that is gone was at last. */
   const last = live("readFile", () => (gone ? { uri, file, revision: gone.revision } : null));
-  const shown = $derived(gone ? last.data : now.data);
+  const shown = $derived(
+    !gone ? now.data : last.data?.revision === gone.revision ? last.data : undefined,
+  );
   const isDir = $derived(
     now.data === null && resource.files.some((f) => f.path.startsWith(`${file}/`)),
   );
@@ -34,13 +52,7 @@
   let all = $state(false);
   const text = $derived(shown && "text" in shown ? shown.text.replaceAll("\r\n", "\n") : null);
   const cut = $derived(text !== null && !all && text.length > FIRST ? text.slice(0, FIRST) : text);
-  const parts = $derived.by(() => {
-    if (text === null || !isMarkdown) return null;
-    const [, head, body = text] = /^---\n([\s\S]*?)\n---(?:\n|$)([\s\S]*)$/.exec(text) ?? [];
-    // The name stands above the text, so the same heading is not shown again.
-    const [line, heading] = /^\s*#[ \t]+(.+?)[ \t#]*(?:\n|$)/.exec(body) ?? [];
-    return { head, body: line && heading === title ? body.slice(line.length) : body };
-  });
+  const parts = $derived(text !== null && isMarkdown ? markdownParts(text) : null);
   const links = $derived(linksIn(uri, resource.files, file));
   const conflicts = $derived(resource.conflicts.filter((c) => c.files.includes(file)));
   /** The directories around the file, each with its address. */
@@ -51,7 +63,6 @@
       .map((segment, i, dirs) => ({ segment, path: dirs.slice(0, i + 1).join("/") })),
   );
 
-  let history = $state(false);
   let heading: HTMLElement;
   $effect(() => {
     if (navigation.arrived(uri, file)) heading.focus();
@@ -90,7 +101,7 @@
       {/each}
     </nav>
     {#if now.data}
-      <Button onclick={() => (history = true)}>{t("Versions")}</Button>
+      <Button onclick={onversions}>{t("Versions")}</Button>
     {/if}
     <Menu
       label={t("More")}
@@ -123,6 +134,7 @@
     {#if shown?.size != null}
       <p class="data mt-2 text-faint">{fileSize(shown.size)}</p>
     {/if}
+    {@render sourceStatus()}
     {#if gone}
       <section class="mt-6 rounded-xl bg-sunken p-4 shadow-[inset_0_0_0_1px_var(--line)]">
         {#if gone.to !== undefined}
@@ -174,7 +186,12 @@
           <div class="prose mb-6"><Code text={parts.head} language="yaml" /></div>
         {/if}
         {#if parts.body.trim()}
-          <Markdown authored={resource.kind === "authored"} text={parts.body} {uri} {links} />
+          <Markdown
+            authored={resource.kind === "authored"}
+            text={textBelowTitle({ body: parts.body, title })}
+            {uri}
+            {links}
+          />
         {/if}
       {:else if text !== null && cut !== null}
         <div class={["prose", isProse && "whitespace-pre-wrap"]}>
@@ -212,9 +229,3 @@
     {#if isDir}<Files {resource} dir={file} />{/if}
   </article>
 </main>
-
-{#if history}
-  <Dialog title={t("Versions")} onclose={() => (history = false)} wide>
-    <History {resource} {file} ondone={() => (history = false)} />
-  </Dialog>
-{/if}

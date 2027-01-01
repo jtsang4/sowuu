@@ -16,7 +16,7 @@
   }
   const { resource, file, ondone }: Props = $props();
   const uri = $derived(resource.uri);
-  const base = untrack(() => resource.revision);
+  let base = $state(untrack(() => resource.revision));
   /** The one file that is looked at. In the versions of a whole resource, a click on a name chooses it. */
   let only = $state(untrack(() => file));
   const PAGE = 50;
@@ -29,7 +29,8 @@
   const total = live("countVersions", () => ({ uri, file: only }));
   const list = $derived<Versions>(versions.data ?? []);
   const hasFiles = $derived(
-    resource.files.length > 1 || list.some((v) => v.changes.some((c) => c.file !== INDEX)),
+    resource.files.length > 1 ||
+      list.some((v) => v.count > 1 || v.changes.some((c) => c.file !== INDEX)),
   );
   /** At first the newest version that says something. One that only joins two others changed no file. */
   const at = $derived.by(() => {
@@ -84,20 +85,29 @@
     limit = PAGE;
   }
 
-  const restore = new Task(async (revision: string) => {
-    if (only === undefined) {
-      await call("restore", { uri, revision, base, actor: "desktop" });
-    } else {
-      const done = await call("restoreFile", { uri, file: only, revision, base, actor: "desktop" });
-      const values = { file: done.file, time: exactTime(done.time) };
-      toast(
-        done.changed
-          ? t("{file} is as it was at {time}. No other file changed.", values)
-          : t("{file} is like this already", values),
-      );
-    }
-    ondone();
-  });
+  const restore = new Task(
+    async (revision: string) => {
+      if (only === undefined) {
+        await call("restore", { uri, revision, base, actor: "desktop" });
+      } else {
+        const done = await call("restoreFile", {
+          uri,
+          file: only,
+          revision,
+          base,
+          actor: "desktop",
+        });
+        const values = { file: done.file, time: exactTime(done.time) };
+        toast(
+          done.changed
+            ? t("{file} is as it was at {time}. No other file changed.", values)
+            : t("{file} is like this already", values),
+        );
+      }
+      ondone();
+    },
+    { inForm: true },
+  );
   const canRestore = $derived.by(() => {
     if (!selected || at === 0 || selected.deleted) return false;
     return only === undefined
@@ -159,7 +169,13 @@
             type="button"
             title={ago(version.time)}
             aria-current={i === at}
-            onclick={() => (chosen = version.id)}
+            onclick={() => {
+              chosen = version.id;
+              if (i === 0) {
+                base = version.id;
+                restore.error = null;
+              }
+            }}
             class={[
               "block w-full rounded-lg px-2.5 py-1.5 text-left",
               i === at ? "bg-select" : "hover:bg-hover",
@@ -247,7 +263,9 @@
     {/if}
     <div class="mt-3 flex min-h-7 items-center justify-between gap-4">
       <span class="text-small text-faint">
-        {#if name === undefined}
+        {#if restore.error}
+          <span class="text-danger" role="alert">{restore.error}</span>
+        {:else if name === undefined}
           {t("Choose a file to see its versions and bring back only this one")}
         {:else if isMarked("removed")}
           {t("Marked lines are new in this version, crossed out ones were removed")}

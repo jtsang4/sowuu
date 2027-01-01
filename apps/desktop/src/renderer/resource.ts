@@ -56,3 +56,8 @@ export function matchedFile(matches?: FileMatch[], event?: MouseEvent) {
   const file = match?.conflict ? match.file.split("/").slice(2).join("/") : match?.file;
   return file === INDEX ? undefined : file;
 }
+
+export function markdownParts(text: string) {
+  const [, head = "", body = text] = /^---\n([\s\S]*?)\n---(?:\n|$)([\s\S]*)$/.exec(text) ?? [];
+  return { head, body };
+}

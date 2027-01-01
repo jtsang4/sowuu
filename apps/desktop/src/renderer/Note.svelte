@@ -3,15 +3,14 @@
   import { live } from "./core.svelte.ts";
 
   import { linksIn } from "./links.ts";
-  import type { FullResource } from "./resource.ts";
+  import { markdownParts, type FullResource } from "./resource.ts";
 
   const { resource, file }: { resource: FullResource; file: string } = $props();
   const uri = $derived(resource.uri);
   const content = live("readRevision", () => ({ uri, revision: resource.revision, file }));
   const note = $derived.by(() => {
     if (!content.data) return null;
-    const [, head = "", body = content.data] =
-      /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(content.data) ?? [];
+    const { head, body } = markdownParts(content.data.replaceAll("\r\n", "\n"));
     const field = (name: string) => new RegExp(`^${name}: "?(.*?)"?$`, "m").exec(head)?.[1];
     return { author: field("author"), time: Date.parse(field("time") ?? ""), body };
   });

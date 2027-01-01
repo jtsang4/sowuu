@@ -9,6 +9,7 @@
   import { call, live, Task } from "./core.svelte.ts";
   import Editor from "./Editor.svelte";
   import { extensionUi, viewerProps } from "./extensions.svelte.ts";
+  import FilePage from "./FilePage.svelte";
   import Files from "./Files.svelte";
   import History from "./History.svelte";
   import Mounted from "./Mounted.svelte";
@@ -23,10 +24,11 @@
   import type { FullResource } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
-  const { resource, hidden = false }: { resource: FullResource; hidden?: boolean } = $props();
+  const { resource, file }: { resource: FullResource; file?: string } = $props();
+  const hidden = $derived(file !== undefined);
   const uri = $derived(resource.uri);
   let editing = $state(untrack(() => draftOf(resource.uri) !== null));
-  let history = $state(false);
+  let history = $derived((void file, false));
   let asking = $state<{ name: string; seen: string } | null>(null);
 
   const types = live("types");
@@ -158,10 +160,7 @@
     >
       {resource.title}
     </h1>
-    {#if resource.gone}
-      <p class="mt-2 font-medium text-muted">{t("Gone at its source")}</p>
-    {/if}
-    {#if resource.kind === "synced" && resource.origin?.source}<ContentSource {uri} />{/if}
+    {@render sourceStatus()}
     <Properties {resource} />
     {#each resource.conflicts as conflict (conflict.id)}
       <Conflict {uri} revision={resource.revision} {conflict} />
@@ -228,8 +227,20 @@
     />
   </Dialog>
 {/if}
+{#snippet sourceStatus()}
+  {#if resource.gone}
+    <p class="mt-2 font-medium text-muted">{t("Gone at its source")}</p>
+  {/if}
+  {#if resource.kind === "synced" && resource.origin?.source}<ContentSource {uri} />{/if}
+{/snippet}
+
+{#if file !== undefined}
+  {#key file}
+    <FilePage {resource} {file} {sourceStatus} onversions={() => (history = true)} />
+  {/key}
+{/if}
 {#if history}
   <Dialog title={t("Versions")} onclose={() => (history = false)} wide>
-    <History {resource} ondone={() => (history = false)} />
+    <History {resource} {file} ondone={() => (history = false)} />
   </Dialog>
 {/if}
