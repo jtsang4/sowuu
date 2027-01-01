@@ -74,7 +74,7 @@ export const TROUBLES = {
   failed: "The extension did not start",
   missing: "The extension is not installed",
   "no-source": "The extension no longer offers this",
-  nobody: "No device does this now. The one that did was removed or left",
+  nobody: "No device does this now",
   paused: "The source is paused",
   removed: "The source was removed",
   unseen: "Last seen by the sync server",

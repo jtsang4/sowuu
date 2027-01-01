@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { Core } from "../src/core.ts";
+import { TROUBLES } from "../src/messages.ts";
 import { DeviceReports } from "../src/reports.ts";
 import type { DeviceReport } from "../src/reports.ts";
 import { eventually, openStore, read, savedEdits, startCore, tempDir, write } from "./helpers.ts";
@@ -275,6 +276,12 @@ test("another device's name in an item ID does not make it a collector", async (
   await eventually(() =>
     expect(old(server, "laptop/server")).toMatchObject([{ device: "laptop" }]),
   );
+  // The device is still here. The user only stopped collecting its data.
+  laptop.updateSubscription({ id, devices: [idOf(server)] });
+  const stopped = old(laptop, "laptop/server")[0]!;
+  expect(TROUBLES[stopped.kind]).toBe("No device does this now");
+  laptop.updateSubscription({ id, enabled: false });
+  expect(old(laptop, "laptop/server")).toMatchObject([{ kind: "paused" }]);
 });
 
 test("a state from an older version does not say when it succeeded if it failed since", async () => {

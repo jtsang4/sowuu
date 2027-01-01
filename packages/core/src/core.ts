@@ -671,7 +671,10 @@ export class Core {
       if (found.has(key)) continue;
       const stops = collected.flatMap(({ subscription: { id, title, enabled }, collectors }) => {
         const about = { subscription: id, title };
-        if (collectors.length === 0) return [{ ...about, device: null, kind: "nobody" as const }];
+        if (collectors.length === 0) {
+          const kind = enabled ? "nobody" : "paused";
+          return [{ ...about, device: null, kind } satisfies Outdated];
+        }
         return collectors.map(({ name, here, stopped }): Outdated | null => {
           // The other device may not have heard of it yet.
           const since = stopped?.since === undefined ? {} : { since: stopped.since };
