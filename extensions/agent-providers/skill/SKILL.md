@@ -64,6 +64,9 @@ the answer. Say in the task what it may change.
 - **The agent's own settings do not count**: no hooks, plugins, skills and MCP servers. Only the address and the model of
   the user's provider are taken from there, so that content goes nowhere else. If the provider needs more, such as a key,
   a proxy or Bedrock, the limited run is refused.
+- **The user's approved page for agents** (`sowuu agents`) is included read-only in limited runs when active on this
+  device, marked as the user's own words. Edits made during background work wait for approval and do not take effect on
+  their own. Nothing is included when no page is active or after it is withdrawn.
 - Settings of an administrator still apply, and can allow more.
 
 `--rights limited` requests these limits even on a device set to full. **`--rights full` lets the agent act as the user**

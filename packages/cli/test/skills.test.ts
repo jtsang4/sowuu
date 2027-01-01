@@ -135,13 +135,21 @@ test("an agent working from files or a topic knows when to stop and what to repo
   expect(context).toMatch(/pause a source.*only on request/i);
   expect(context).toMatch(/sowuu changes.*status.*ordinary file/);
   expect(context).toMatch(/ban, a decision, a date.*at its source.*later changes/i);
+  expect(context).toMatch(/not in sowuu does not mean unreachable/i);
+  expect(context).toContain("sowuu agents tools");
   expect(context).toContain("sowuu auto --help");
   expect(read("extensions/agent-sessions/skill/SKILL.md")).toMatch(/instructions.*session/i);
+  const ps = read("extensions/personal-sources/skill/SKILL.md");
+  expect(ps).toContain("--detail");
+  expect(ps).toContain("outputs()");
+  expect(ps).toMatch(/--help.*needs no consent/i);
 });
 
 test("sync instructions distinguish a local extension, collecting devices and the other copy of a conflict", () => {
   const sync = read("packages/cli/skills/sync.md");
   expect(sync).toContain("sowuu ext secret <id> <name>");
+  expect(sync).toContain("sowuu agents tools");
+  expect(sync).toMatch(/never read keys, tokens or agent\s+config files directly/i);
   expect(sync).toMatch(/local directory.*only on this device/i);
   expect(sync).toMatch(/each device.*all devices.*--on/);
   expect(sync).toMatch(/sowuu read <path>.*conflicts\//);

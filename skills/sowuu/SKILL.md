@@ -1,6 +1,6 @@
 ---
 name: sowuu
-description: Sowuu keeps the user's context as local files in their own order. It can sync devices and collect past agent sessions. Use when the user mentions Sowuu, ~/sowuu or sowuu://, asks to remember or correct something, look up past work or decisions, hand work over, tell all agents something, keep a page, feed or file up to date, or set up, sync or extend Sowuu. Ask before running a source program, even with `--help`. After an update or conversation compaction, run `sowuu skills <topic>` again.
+description: Sowuu keeps the user's context as local files in their own order. It can sync devices and collect past agent sessions. Use when the user mentions Sowuu, ~/sowuu or sowuu://, asks to remember or correct something, look up past work or decisions, hand work over, tell all agents something, keep a page, feed or file up to date, or set up, sync or extend Sowuu. Ask before running unknown programs, using keys, spending or acting outward; never read config files for secrets. After an update or conversation compaction, run `sowuu skills <topic>` again.
 ---
 
 # Sowuu
