@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import type { ChangesRequest } from "@sowuu/sdk";
 import { expect, test } from "vite-plus/test";
+import { PROBLEMS } from "../src/messages.ts";
 import { changesSince } from "../src/changes.ts";
 import { allFiles, isHeld } from "../src/model.ts";
 import { copyName, filesOf } from "../src/store.ts";
@@ -340,8 +341,22 @@ async function simulate(seed: number): Promise<void> {
     const { entry } = pick(steps);
     if (store.blobs.missing(entry!).length > 0) return;
     const now = store.blobs.read(head.files.find((f) => f.path === file)!)?.toString() ?? "";
+    const before = visible(store);
+    let next;
+    try {
+      next = store.restoreFile(path, file, entry!);
+    } catch (error) {
+      if (!(error instanceof Error && error.message === PROBLEMS.stale)) throw error;
+      expect(store.head(path)).toEqual(head);
+      expect(visible(store)).toEqual(before);
+      expect(
+        !fs.existsSync(store.dirOf(path)) ||
+          store.unfinished.has(path) ||
+          store.problems().some((p) => p.path.startsWith(path)),
+      ).toBe(true);
+      return;
+    }
     if (entry!.hash !== hash) for (const t of tokensIn(now)) mayGo.add(t);
-    const next = store.restoreFile(path, file, entry!);
     const others = (files: FileEntry[]) => files.filter((f) => f.path !== file);
     // Somebody can change more while the files are written. This is about the version itself.
     if (next.parent === head.id) expect(others(next.files)).toEqual(others(head.files));

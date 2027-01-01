@@ -918,7 +918,7 @@ export class Store {
       state === "missing" ||
       !this.rootIsPresent() ||
       this.unfinished.has(path) ||
-      this.isLinked(`${path}/${name}`) ||
+      this.#problems.scan.get(path)?.some((p) => covers(p.path, `${path}/${name}`)) ||
       [...this.#inner(path)].some((p) => covers(p, name))
     ) {
       throw new Error(PROBLEMS.stale);
