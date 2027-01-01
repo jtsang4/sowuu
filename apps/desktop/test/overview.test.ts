@@ -890,8 +890,8 @@ test("counts what is news to the person, each thing once", async () => {
     await page.reload();
   };
   const changes = page.getByRole("region", { name: "Changes" });
-  await show([cue, byHand, own, noted], { collected: letters, own: 1 });
-  await headline("3 changes").waitFor();
+  await show([cue, byHand, own, noted], { collected: letters });
+  await headline("4 changes").waitFor();
   await changes.getByText("Lid").waitFor();
   // The first line is the heading of the list.
   expect(await changes.getByRole("heading", { level: 2 }).count()).toBe(0);
@@ -902,8 +902,9 @@ test("counts what is news to the person, each thing once", async () => {
   await headline("301 changes").waitFor();
   await show([], { answered: true });
   await headline("Nothing else has changed").waitFor();
-  await show([own], { own: 1 });
-  await headline("Nothing else has changed").waitFor();
+  await show([own]);
+  await headline("One change").waitFor();
+  await changes.getByText("Lid").waitFor();
   await show([], { collected: letters });
   await headline("Only imports are new").waitFor();
   await show([]);
@@ -1048,6 +1049,17 @@ test("a page that an agent saved again and again is one change", async () => {
   await page.reload();
   const changes = page.getByRole("region", { name: "Changes" });
   await changes.getByRole("heading", { name: "One change so far", exact: true }).waitFor();
+  await page.evaluate(() =>
+    window.sowuu.call("write", {
+      uri: "sowuu://personal/note/desk-memo",
+      files: { "index.md": "# Desk memo\n\nSaved in the window.\n" },
+      actor: "desktop",
+    }),
+  );
+  await page.reload();
+  await changes.getByRole("heading", { name: "2 changes so far", exact: true }).waitFor();
+  await changes.getByText("Desk memo").waitFor();
+  await changes.getByText("Log").waitFor();
 });
 
 test("a date ahead does not stand under today", async () => {

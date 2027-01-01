@@ -103,7 +103,7 @@ export function changesSince(
   { since = yesterday(), prefix: given, overview }: ChangesRequest & { overview?: OverviewChanges },
   nameOf: (device: string) => string | null,
   authoredBy: AuthoredBy = () => null,
-): ResourceChanges & { own?: number; missed?: number; answered?: boolean } {
+): ResourceChanges & { missed?: number; answered?: boolean } {
   const prefix = given ? pathOf(given) : "";
   const span = spanOf(store, since, prefix);
   const isAlone = isResourcePath(prefix) && store.row(prefix) !== undefined;
@@ -138,7 +138,6 @@ export function changesSince(
   const earlier = new Set(overview?.earlier);
   let answered = false;
   let missed = 0;
-  let own = 0;
   for (const row of rows) {
     if (shown.has(row.revision)) continue;
     if (earlier.has(row.revision)) {
@@ -172,23 +171,15 @@ export function changesSince(
     if (overview && now) {
       if (change === "changed" && before.revision && onlySpacing(store, before.revision, now))
         continue;
-      if (now.device === store.device.id && now.actor === "desktop" && !now.merged) {
-        if (now.parent && cards.has(now.parent)) {
-          answered = true;
-          continue;
-        }
-        // An edit in this window can follow one by an agent, or a merge with another device.
-        const other = store.db.get(
-          `SELECT 1 FROM moves m LEFT JOIN revisions v ON m.revision = v.id
-           WHERE m.path = ? AND m.position > ? AND m.position <= ?
-           AND (v.data ->> 'actor' IS NOT 'desktop' OR v.data ->> 'device' IS NOT ?
-             OR v.data ->> 'merged' IS NOT NULL) LIMIT 1`,
-          row.path,
-          span.base,
-          span.upto,
-          store.device.id,
-        );
-        if (!other) own++;
+      if (
+        now.device === store.device.id &&
+        now.actor === "desktop" &&
+        !now.merged &&
+        now.parent &&
+        cards.has(now.parent)
+      ) {
+        answered = true;
+        continue;
       }
     }
     found.push(item);
@@ -244,7 +235,7 @@ export function changesSince(
     DAY.test(since) ? Date.parse(`${since}T00:00`) : undefined,
   );
   return {
-    ...(overview && { own, missed, answered }),
+    ...(overview && { missed, answered }),
     changes: listed.sort((a, b) => b.position - a.position).map(({ entry }) => entry),
     ...(authored.length > 0 && {
       authored: authored.map((item) => ({

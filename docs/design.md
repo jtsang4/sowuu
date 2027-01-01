@@ -1103,9 +1103,8 @@ counts these texts among the imports.
 
 Below it is what has happened since the person last looked, in groups by kind, the latest first by the time of writing. It is
 the answer that `sowuu changes` gives, which compares two states, so a page that an agent saved twenty times is one change. The
-number leaves out imports and changes of blank lines or line endings alone. A page changed only in the window on this
-device stays in the list but does not count. The command line reserves the name `desktop` for the window. An edit by
-an agent, an extension or another device counts even if the person edited the same page afterwards. Beside each title are the first words that are new, and the name of a file
+number leaves out imports, changes of blank lines or line endings alone, and direct answers to cards already shown on the Overview. Other pages edited in the window on this
+device stay in the list and count with it, so the number always agrees with what is shown. The command line reserves the name `desktop` for the window. Beside each title are the first words that are new, and the name of a file
 only where people know it by that, such as a photo. Every kind has the number of all that is different, and its next look begins after everything that
 was shown or counted. What sources brought in is only counted, because it can be thousands. The app keeps the time of the last look on this device only: it says what somebody
 saw in this window, and is no content. Only interaction with the loaded Overview counts as a look. An update after the last click can arrive in an empty room.

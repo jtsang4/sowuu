@@ -34,7 +34,7 @@ export class News {
   readonly count = $derived(
     (this.answer?.rest ?? []).reduce(
       (sum, r) => sum + r.new + r.changed + r.deleted + r.back,
-      this.changes.length - (this.answer?.own ?? 0),
+      this.changes.length,
     ),
   );
 }

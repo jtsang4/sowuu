@@ -574,16 +574,14 @@ test("the Overview counts every author before it groups the rest, and only hides
   put("mixed", "desktop", "edited");
   for (let i = 0; i < 210; i++) put(`entry${i}`, "desktop");
   const count = () => {
-    const { changes, rest, own, answered } = changesSince(
-      b.store,
-      { since, overview },
-      () => "Same name",
-    );
-    return [changes.length + rest.reduce((n, r) => n + r.new, 0), own, answered];
+    const answer = changesSince(b.store, { since, overview }, () => "Same name");
+    expect("own" in answer).toBe(false);
+    const { changes, rest, answered } = answer;
+    return [changes.length + rest.reduce((n, r) => n + r.new, 0), answered];
   };
-  expect(count()).toEqual([212, 210, true]);
+  expect(count()).toEqual([212, true]);
   put("ask", "helper", "new information");
-  expect(count()).toEqual([213, 210, false]);
+  expect(count()).toEqual([213, false]);
   const earlier = [b.store.head("personal/log/ask")!.id];
   expect(
     changesSince(b.store, { since, overview: { ...overview, earlier } }, () => null).missed,

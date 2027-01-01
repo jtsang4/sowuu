@@ -137,7 +137,7 @@
         : t("Otherwise only imports are new");
     if (news.answer.collected.length > 0)
       return isSoFar ? t("Only imports are new so far") : t("Only imports are new");
-    if (news.changes.length > 0 || news.answer.answered || authored.length > 0)
+    if (news.answer.answered || authored.length > 0)
       return isSoFar ? t("Nothing else has changed so far") : t("Nothing else has changed");
     return isSoFar ? t("No changes so far") : t("No changes");
   });
