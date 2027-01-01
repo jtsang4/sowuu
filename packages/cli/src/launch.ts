@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { call, createClient, NotRunningError } from "@sowuu/core/ipc";
 import type { Client } from "@sowuu/core/ipc";
 import { appImage, NotSetUpError, readConfig } from "@sowuu/core";
@@ -15,6 +15,16 @@ export function selfCommand(...args: string[]): [string, string[]] {
   return image
     ? [image, args]
     : [process.execPath, [lastingPath(process.argv[1] as string), ...args]];
+}
+
+/** The runtime and the entry point of this copy, also for commands started by a script or an agent. */
+export function exposeCommand(): void {
+  const cli = fs.realpathSync(process.argv[1]!);
+  const bin = join(dirname(cli), "bin");
+  const path = process.env.PATH?.split(delimiter) ?? [];
+  process.env.PATH = [bin, ...path.filter((dir) => dir !== bin)].join(delimiter);
+  process.env.SOWUU_NODE = process.execPath;
+  process.env.SOWUU_CLI = cli;
 }
 
 /** pnpm 10 starts a path that has the version in it and that an update removes. */

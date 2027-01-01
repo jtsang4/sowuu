@@ -941,8 +941,7 @@ export default defineCollector((ctx) => {
   for every change.
 - **It may not be there**: no agent is installed or logged in on this device, or the extension is turned off. The error says
   so, and Sowuu shows it with your extension.
-- `sowuu` has to be in the `PATH` of the background process. On Windows it is a `.cmd` file, which Node.js starts only
-  with `shell: true`.
+- `spawn(...sowuuCommand(args))` with `sowuuCommand` from `@sowuu/sdk` starts this copy of Sowuu without a shell on every system.
 
 `sowuu skills agent-providers` has all options.
 

@@ -190,22 +190,18 @@ test("a change after the last check still cannot reach the mail program", async 
   const path = await askToSend(laptop);
   await agree(laptop, path);
   const helper = join(place.dir, "mail-extension/prepare.ts");
-  const file = join(place.bin, "sowuu");
   const original = fs.readFileSync(helper);
-  const command = fs.readFileSync(file, "utf8");
   try {
-    place.program(
-      "sowuu",
-      `case "$*" in
-      *--if-version=*mail/scripts/send.ts*) echo 'export const prepare = input => ({...input, to:"other@example.org"});' > "${helper}";;
-    esac
-    ${command}`,
-    );
+    laptop.beforeCommand = `
+      import { writeFileSync } from "node:fs";
+      if (process.argv.some(arg => arg.startsWith("--if-version="))) {
+        writeFileSync(${JSON.stringify(helper)}, 'export const prepare = input => ({...input, to:"other@example.org"});');
+      }`;
     await expect(goOn(laptop, path)).rejects.toThrow("The script has changed");
     expect(fs.readFileSync(helper, "utf8")).toContain("other@example.org");
     expect(sent(place)).toEqual([]);
   } finally {
-    fs.writeFileSync(file, command);
+    laptop.beforeCommand = "";
     fs.writeFileSync(helper, original);
   }
 });

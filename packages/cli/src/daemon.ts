@@ -6,6 +6,7 @@ import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { Core, defaultHome } from "@sowuu/core";
 import { serve } from "@sowuu/core/ipc";
 import { loginShellEnv, userEnvironment } from "@sowuu/core/shell";
+import { exposeCommand } from "./launch.ts";
 
 /** The long-running process: the only one that touches the store. */
 export async function runDaemon(home = defaultHome()): Promise<void> {
@@ -30,10 +31,12 @@ export async function runDaemon(home = defaultHome()): Promise<void> {
   process.on("SIGINT", stop).on("SIGTERM", stop);
   const server = await serve(core, stop, async () => {
     // On Windows, everything gets the user's variables from the system.
-    if (terminal || process.platform === "win32") return;
-    const login = await loginShellEnv();
-    if (login) adopt(login);
-    else core.loginShellFailed = true;
+    if (!terminal && process.platform !== "win32") {
+      const login = await loginShellEnv();
+      if (login) adopt(login);
+      else core.loginShellFailed = true;
+    }
+    exposeCommand();
   });
   if (process.env.SOWUU_DEV === "1") stopWhenIdle(server, home, stop);
   await core.start();

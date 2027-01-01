@@ -252,3 +252,31 @@ wait`);
   const pid = Number(fs.readFileSync(join(dir, "helper"), "utf8"));
   await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
 });
+
+test("a collector and its children find this copy despite a missing or different command", async () => {
+  const { dir, env, cli } = device();
+  env.TERM = "dumb";
+  env.PATH = dir;
+  env.SOWUU_CLI = join(dir, "old");
+  const extension = source(dir);
+  fs.writeFileSync(
+    join(extension, "collector.ts"),
+    `
+    import { execFileSync } from "node:child_process";
+    import { sowuuCommand } from "@sowuu/sdk";
+    export default () => {
+      const [node, [file]] = sowuuCommand([]);
+      if (node !== process.execPath || file !== ${JSON.stringify(fs.realpathSync(CLI))}) throw new Error("Wrong copy");
+      const version = execFileSync(...sowuuCommand(["--version"]), { encoding: "utf8" });
+      const shell = process.platform === "win32";
+      const found = execFileSync("sowuu", ["--version"], { shell, encoding: "utf8" });
+      if (version.trim() !== found.trim()) throw new Error("Different versions");
+    };`,
+  );
+  expect(await cli("ext", "add", "--yes", extension)).toContain("Installed letters");
+  await cli("daemon", "stop");
+  fs.writeFileSync(join(dir, "sowuu"), "#!/bin/sh\necho old\n", { mode: 0o755 });
+  fs.writeFileSync(join(dir, "sowuu.cmd"), "@echo old\r\n");
+  await cli("daemon", "start");
+  expect(await cli("ext", "ls")).not.toContain("Different versions");
+});

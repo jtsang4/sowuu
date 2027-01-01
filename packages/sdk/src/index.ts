@@ -513,6 +513,16 @@ export function defineCollector(setup: CollectorSetup): CollectorSetup {
   return setup;
 }
 
+// The same declarations also serve viewers, which have no Node.js types.
+declare const process: { execPath: string; env: { SOWUU_CLI?: string } };
+
+/** In a collector or a script, use `spawn(...sowuuCommand(args))` to run this copy without a shell. */
+export function sowuuCommand(args: readonly string[]): [string, string[]] {
+  const cli = process.env.SOWUU_CLI;
+  if (!cli) throw new Error("Start this program through Sowuu");
+  return [process.execPath, [cli, ...args]];
+}
+
 /** The `sowuu` field in an extension's `package.json`. */
 export interface ExtensionManifest {
   title: string;

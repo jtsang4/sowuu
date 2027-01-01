@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { text } from "node:stream/consumers";
-
-const WINDOWS = process.platform === "win32";
+import { sowuuCommand } from "@sowuu/sdk";
 
 /** The exit code of a script that should be tried again soon, because nothing has happened yet. */
 export const SOON = 75;
@@ -27,11 +26,7 @@ export async function sowuu(
   { input = "", cwd, env, signal }: Options = {},
 ): Promise<string> {
   signal?.throwIfAborted();
-  // Windows starts it only through its shell, which would change some texts.
-  const unsafe = WINDOWS && args.find((arg) => /["%!\r\n]/.test(arg));
-  if (unsafe) throw new Error(`Windows cannot pass this on unchanged: ${unsafe}`);
-  const child = spawn("sowuu", WINDOWS ? args.map((arg) => `"${arg}"`) : args, {
-    shell: WINDOWS,
+  const child = spawn(...sowuuCommand(args), {
     windowsHide: true,
     cwd,
     env: { ...process.env, ...env },

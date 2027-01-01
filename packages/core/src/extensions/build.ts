@@ -1,12 +1,14 @@
 import * as fs from "node:fs";
 import { isBuiltin } from "node:module";
 import { basename, dirname, join } from "node:path";
+import { sowuuCommand } from "@sowuu/sdk";
 import { build, transform } from "esbuild";
 import type { BuildOptions, BuildResult, Plugin } from "esbuild";
 
 const SDK: Record<string, string> = {
   "@sowuu/sdk": `export const defineCollector = (setup) => setup;
 export const defineTypes = (setup) => setup;
+export const sowuuCommand = ${sowuuCommand.toString()};
 export class SourceError extends Error {
   name = "SourceError";
   constructor(message, hint) { super(message); this.hint = hint; }

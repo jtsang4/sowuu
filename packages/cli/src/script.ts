@@ -19,6 +19,7 @@ import type { Client } from "@sowuu/core/ipc";
 import { isWithin } from "@sowuu/core/names";
 import { encodeFiles } from "@sowuu/core/wire";
 import { z } from "zod";
+import { exposeCommand } from "./launch.ts";
 import { pathAt, placeOf, shown, uriAt } from "./places.ts";
 
 const definitionSchema = z.object({
@@ -102,6 +103,7 @@ export async function runScript(
         "the directory of that file, so put that in front",
     );
   }
+  exposeCommand();
   const { id, device, skillDir, definition } = await loadScript(client, path, ifVersion);
   const { description, input: fields = {} } = definition;
   const command = `sowuu run ${shown(file)}`;

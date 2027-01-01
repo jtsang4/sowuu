@@ -1,4 +1,3 @@
-import * as fs from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { Place } from "./devices.ts";
@@ -145,8 +144,11 @@ test("a step is either words or a script that exists, and never half of both", a
 });
 
 test("a question is asked even if nobody can say whether somebody goes on by itself", async () => {
-  const command = fs.readFileSync(join(place.bin, "sowuu"), "utf8");
-  place.program("sowuu", "echo 'Out of order' >&2; exit 127");
+  laptop.beforeCommand = `
+    if (process.argv.includes("sub") || process.argv.includes("--show-version")) {
+      console.error("Out of order");
+      process.exit(127);
+    }`;
   const path = await laptop.ask({
     ...draft,
     title: "Does Jo bring the chairs?",
@@ -156,7 +158,7 @@ test("a question is asked even if nobody can say whether somebody goes on by its
   await expect(
     laptop.ask({ ...draft, title: "With a step?", "step-script": "questions/scripts/ask.ts" }),
   ).rejects.toThrow("Out of order");
-  fs.writeFileSync(join(place.bin, "sowuu"), command);
+  laptop.beforeCommand = "";
   expect((await laptop.question(path)).meta).toMatchObject({ status: "open" });
 });
 

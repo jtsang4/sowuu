@@ -691,6 +691,8 @@ their `PATH` names stay, at the end. The profile cannot change the Sowuu home or
 `USER`, `LOGNAME`, `HOME` and `SHELL` from the account. The service file keeps `PATH` and `LANG` from the installation.
 A command in a terminal passes its own environment instead, including exports for just that command, and it stays until the
 next start. On Windows the Task Scheduler, the app and the terminal pass the user's environment directly.
+For extensions, scripts and their children, Sowuu puts its own command first in `PATH`. It uses the same runtime and
+copy even when the person installed only the app.
 
 Commands that arrive while the shell starts wait for the same process. The shell gets no input. If it fails or takes more
 than ten seconds, Sowuu uses the inherited environment and says so in `sowuu status` and the app until the next start. An

@@ -25,6 +25,7 @@ export default defineCollector((ctx) => {
   const failures = new Map<string, Failure>();
   /** Versions in which nothing is left to do. */
   const settled = new Map<string, string>();
+  let scanError: string | undefined;
   let withAgent: string | undefined;
 
   async function isWaiting(question: ResourceSummary): Promise<boolean> {
@@ -44,11 +45,14 @@ export default defineCollector((ctx) => {
     return false;
   }
 
-  async function goOn({ uri, dir }: ResourceSummary, signal: AbortSignal): Promise<void> {
-    const { root } = JSON.parse(await sowuu(["--json", "status"])) as { root: string };
-    const script = `${root}/skills/questions/scripts/go-on.ts`;
-    const env = { SOWUU_ACTOR: "questions" };
+  async function goOn(question: ResourceSummary, signal: AbortSignal): Promise<void> {
+    const { uri, dir, title } = question;
     try {
+      const { root } = JSON.parse(await sowuu(["--json", "status"], { signal })) as {
+        root: string;
+      };
+      const script = `${root}/skills/questions/scripts/go-on.ts`;
+      const env = { SOWUU_ACTOR: "questions" };
       await sowuu(["run", script, "--question", dir], { env, signal });
       failures.delete(uri);
     } catch (error) {
@@ -56,8 +60,16 @@ export default defineCollector((ctx) => {
       const { code, message } = error as Failed;
       const count = code === SOON ? 0 : (failures.get(uri)?.count ?? 0) + 1;
       const wait = WAITS[Math.min(Math.max(count - 1, 0), WAITS.length - 1)] as number;
-      const revision = (await ctx.resources.read(uri))?.revision ?? "";
-      failures.set(uri, { message, count, next: Date.now() + wait, revision });
+      // A failed agent can have released the question in a new revision. Even if the read fails,
+      // keep the original reason and let the next scan check the revision.
+      const current = await ctx.resources.read(uri).catch(() => null);
+      if (signal.aborted) return;
+      failures.set(uri, {
+        message: `“${title}” — ${message}`,
+        count,
+        next: Date.now() + wait,
+        revision: current?.revision ?? question.revision,
+      });
     }
   }
 
@@ -65,7 +77,10 @@ export default defineCollector((ctx) => {
     // The first answer comes first.
     const all = (await ctx.resources.list("question")).toReversed();
     for (const uri of failures.keys()) {
-      if (!all.some((question) => question.uri === uri)) failures.delete(uri);
+      if (!all.some((question) => question.uri === uri)) {
+        failures.delete(uri);
+        notify();
+      }
     }
     for (const question of all) {
       const { uri, revision, meta } = question;
@@ -103,10 +118,10 @@ export default defineCollector((ctx) => {
 
     /** It brings in nothing. The work is in `watch`, which has no end, and this says what does not work. */
     async changes() {
-      const [first] = failures.values();
-      if (!first) return { items: [] };
-      const more = failures.size > 1 ? ` (and ${failures.size - 1} more)` : "";
-      throw new Error(`An answered question waits: ${first.message}${more}`);
+      const messages = Array.from(failures.values(), (failure) => failure.message);
+      if (scanError) messages.unshift(scanError);
+      if (messages.length) throw new Error(messages.join("\n"));
+      return { items: [] };
     },
 
     fetch: async () => null,
@@ -115,13 +130,25 @@ export default defineCollector((ctx) => {
       while (!signal.aborted) {
         try {
           await look(signal, notify);
+          if (scanError) {
+            scanError = undefined;
+            notify();
+          }
         } catch (error) {
-          ctx.log(`Could not look for answers: ${(error as Error).message}`);
+          if (signal.aborted) return;
+          scanError = `Could not look for answers: ${(error as Error).message}`;
+          notify();
         }
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, LOOK);
-          signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
-        });
+        if (!signal.aborted)
+          await new Promise<void>((resolve) => {
+            const finish = () => {
+              clearTimeout(timer);
+              signal.removeEventListener("abort", finish);
+              resolve();
+            };
+            const timer = setTimeout(finish, LOOK);
+            signal.addEventListener("abort", finish, { once: true });
+          });
       }
     },
   });

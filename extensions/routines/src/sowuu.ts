@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { Unavailable } from "@sowuu/sdk";
+import { sowuuCommand, Unavailable } from "@sowuu/sdk";
 import type { ChangesRequest, Context, ResourceChange, ResourceChanges, Values } from "@sowuu/sdk";
 
 /** `notice` gets what the command says beside its result, for example about files that it renamed. */
@@ -11,17 +11,10 @@ export function sowuu(
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(
-      "sowuu",
-      args,
-      { signal, maxBuffer: 8 * 1024 * 1024 },
+      ...sowuuCommand(args),
+      { signal, windowsHide: true, maxBuffer: 8 * 1024 * 1024 },
       (error, out, log) => {
-        if (error?.code === "ENOENT")
-          reject(
-            new Unavailable(
-              "The background process did not find the command sowuu in its PATH. Routines need it, and do not work on Windows yet",
-            ),
-          );
-        else if (error) reject(new Error(log.trim() || error.message));
+        if (error) reject(new Error(log.trim() || error.message));
         else {
           if (log.trim()) notice?.(log.trim());
           resolve(out.trim());

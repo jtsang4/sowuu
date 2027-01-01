@@ -7,6 +7,7 @@ export default defineConfig({
   pack: {
     entry: { main: "src/main.ts", worker: "../core/src/extensions/worker.ts" },
     copy: [
+      { from: "bin", to: "dist" },
       // Extension pages are compiled against it when they are opened.
       { from: "../ui/src", to: "dist", rename: "ui" },
       ...[

@@ -1,6 +1,8 @@
-import * as fs from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, expect, test } from "vite-plus/test";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vite-plus/test";
+import type { CollectorContext, SourceDefinition } from "@sowuu/sdk";
+import collector from "../src/collector.ts";
+import * as program from "../src/program.ts";
 import { eventually, Place } from "./devices.ts";
 import type { Device } from "./devices.ts";
 import {
@@ -83,16 +85,15 @@ test("what does not work is said, and it goes on when the person has changed som
   const path = await askForTime(laptop);
   await answer(laptop, path, "18:00");
   await eventually(async () =>
-    expect(await laptop.cli("--json", "sub", "ls")).toContain(
-      "An answered question waits: Claude Code",
-    ),
+    expect(await laptop.cli("--json", "sub", "ls")).toContain("Which time should Jo get"),
   );
   expect(asked(place)).toHaveLength(1);
+  expect(await laptop.cli("--json", "sub", "ls")).toContain("Claude Code");
   agentSays(place, nothing);
   await answer(laptop, path, "And hurry");
   await arrives(laptop, path, "done");
   await eventually(async () =>
-    expect(await laptop.cli("--json", "sub", "ls")).not.toContain("waits"),
+    expect(await laptop.cli("--json", "sub", "ls")).not.toContain("Claude Code"),
   );
 });
 
@@ -128,3 +129,49 @@ test("done twice: a step that was ended together with Sowuu is for the person to
   });
   expect(sent(place)).toHaveLength(1);
 });
+
+test.each(["list", "status"])(
+  "a failed %s reaches Sources twice and clears on recovery",
+  async (where) => {
+    const question = {
+      uri: "sowuu://personal/question/doors",
+      title: "Tell Jo?",
+      meta: { device: "desk", status: "agreed" },
+      revision: "one",
+    };
+    const list = vi.fn(async () => [question]);
+    const problem = new Error("Out of order");
+    const fail = where === "list" ? list : vi.spyOn(program, "sowuu");
+    fail.mockRejectedValue(problem);
+    const read = vi.fn().mockRejectedValue(new Error("Cannot read"));
+    let source: SourceDefinition;
+    await collector({
+      source: (definition: SourceDefinition) => (source = definition),
+      device: { slug: "desk" },
+      resources: { list, read },
+    } as unknown as CollectorContext);
+    const controller = new AbortController();
+    const notify = vi.fn();
+    const call = { signal: controller.signal, params: {}, cursor: undefined };
+    vi.useFakeTimers();
+    const watching = source!.watch!({ ...call, notify });
+    try {
+      const why =
+        where === "list" ? "Could not look for answers: Out of order" : "“Tell Jo?” — Out of order";
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(source!.changes(call)).rejects.toThrow(why);
+      await vi.advanceTimersByTimeAsync(where === "list" ? 5000 : 60_000);
+      expect(notify).toHaveBeenCalledTimes(2);
+      await expect(source!.changes(call)).rejects.toThrow(why);
+      list.mockResolvedValue([]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(notify).toHaveBeenCalledTimes(3);
+      expect(await source!.changes(call)).toEqual({ items: [] });
+    } finally {
+      controller.abort();
+      await watching;
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  },
+);

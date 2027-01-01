@@ -35,7 +35,6 @@ export class Place {
 
   constructor() {
     fs.mkdirSync(this.bin);
-    this.program("sowuu", `exec "${process.execPath}" "${CLI}" "$@"`);
   }
 
   program(name: string, code: string): void {
@@ -91,6 +90,8 @@ export class Device {
   readonly #place: Place;
   /** Who acts there. */
   actor = "tester";
+  /** Runs in a command, before it reads the arguments, to simulate failure or a concurrent edit. */
+  beforeCommand = "";
 
   constructor(place: Place, name: string) {
     this.#place = place;
@@ -102,6 +103,9 @@ export class Device {
       ...process.env,
       PATH: [this.#place.bin, dirname(process.execPath), process.env.PATH].join(delimiter),
       SOWUU_HOME: this.home,
+      ...(this.beforeCommand && {
+        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(this.beforeCommand)}`,
+      }),
       SOWUU_ACTOR: this.actor,
       // Never the profile, the programs, the logins, or the sessions of whoever runs the tests.
       SHELL: "/usr/bin/false",

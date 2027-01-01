@@ -169,35 +169,24 @@ test("what the program says about files that it set aside reaches the person", a
   expect(result).toEqual({ title: "Evening", body: "It renamed note/diary/CLAUDE.md" });
 });
 
-test.skipIf(process.platform === "win32")(
-  "a routine on two devices runs on neither until the person chooses one",
-  async () => {
-    const params = { at: "19:00" };
-    const sub = { extension: "routines", source: "routine", id: "t1", params, enabled: true };
-    const bin = mkdtempSync(join(tmpdir(), "bin-"));
-    const answer = (devices: string[]) =>
-      writeFileSync(
-        join(bin, "sowuu"),
-        `#!/bin/sh\ncat <<'X'\n${JSON.stringify([{ ...sub, devices }])}\nX\n`,
-        { mode: 0o755 },
-      );
-    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+test("a routine chooses one device even without sowuu on PATH", async () => {
+  const params = { at: "19:00" };
+  const sub = { extension: "routines", source: "routine", id: "t1", params, enabled: true };
+  const bin = mkdtempSync(join(tmpdir(), "bin-"));
+  const command = join(bin, "my program.cjs");
+  const answer = (devices: string[]) =>
+    writeFileSync(command, `console.log(JSON.stringify(${JSON.stringify([{ ...sub, devices }])}))`);
+  vi.stubEnv("PATH", "");
+  vi.stubEnv("SOWUU_CLI", command);
+  try {
     answer(["pine", "birch"]);
     await expect(cli.subscription(params, signal)).rejects.toThrow("Choose one device");
     answer(["pine"]);
     expect(await cli.subscription(params, signal)).toEqual({ id: "t1", device: "pine" });
+  } finally {
     vi.unstubAllEnvs();
     rmSync(bin, { recursive: true });
-  },
-);
-
-test("without the command in the PATH, the reason is said", async () => {
-  vi.stubEnv("PATH", "/nowhere");
-  await expect(cli.sowuu(["status"])).rejects.toMatchObject({
-    name: "Unavailable",
-    message: expect.stringContaining("PATH"),
-  });
-  vi.unstubAllEnvs();
+  }
 });
 
 test("without cards, a question is in the report in the language of the wish", async () => {
