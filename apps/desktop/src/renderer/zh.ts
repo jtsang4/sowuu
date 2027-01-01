@@ -313,7 +313,6 @@ export default {
     "{file} 已恢复到 {time} 的样子，其他文件没有变动。",
   "{file} is like this already": "{file} 现在就是这样，无需恢复",
   Added: "新增",
-  "Brought back": "已恢复",
   "Moved from {file}": "从 {file} 移来",
   "Moved to {file}": "移到 {file}",
   "{file} and {n} more": "{file} 和另外 {n} 个",
