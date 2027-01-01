@@ -27,6 +27,8 @@ A setup takes six to ten minutes and is made once for each version. A run with f
 The same command goes on where it was interrupted, by you or by a limit of an account. A step that was not over happens again. If you end the program with
 `kill -9`, its agents go on until the same command runs again.
 
+Do not build a version while its stories run, because its app comes from that checkout. The command line program is a copy.
+
 ## Read a result
 
 Everything lies in `<this checkout>-stories`, outside of the repository, or in `--out`:
