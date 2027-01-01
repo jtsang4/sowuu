@@ -36,7 +36,8 @@ The reader is one synchronous JavaScript function without computer access:
 
 `html(tag)` returns inert elements with `attrs`, `text`, `first(tag)` and `all(tag)` (also RSS/Atom via `html("item")`).
 `csv()` returns rows by column name. Parse `text` for JSON or other formats. Return one entry per row, with a stable id;
-throw if a required field is missing or a unit changed. Pass `--empty` on the first read only if an empty list is normal.
+include optional fields like attachments or status in `body`, and throw if a required field is missing or a unit changed.
+Pass `--empty` on the first read only if an empty list is normal.
 
 Instead of `--file`, use `--url https://club.example/events`, or `--command '["calendar","list","--json"]'` for a trusted
 program with fixed arguments and complete paths (runs from home; keep it and its files outside the context directory).

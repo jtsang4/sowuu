@@ -229,7 +229,9 @@ test("only three questions can be open for the wish, including earlier ones", as
     questions: [q, q, q],
     settled: [],
   });
-  const ask = vi.fn(async () => "sowuu://personal/question/new");
+  const ask = vi.fn(
+    async (_root: string, _from: string, _draft: typeof q) => "sowuu://personal/question/new",
+  );
   const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
   expect(ask).toHaveBeenCalledOnce();
   expect(result.body).not.toContain("sowuu://personal/question/new");
@@ -265,7 +267,9 @@ test("questions ending within 24 hours can be filed up to five open, and unfiled
     ],
     settled: [],
   });
-  const ask = vi.fn(async () => "sowuu://personal/question/new");
+  const ask = vi.fn(
+    async (_root: string, _from: string, _draft: typeof q) => "sowuu://personal/question/new",
+  );
   const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
   expect(ask.mock.calls.map(([, , draft]) => draft.title)).toEqual([
     "Drive Mum tomorrow at 17:15?",
@@ -645,7 +649,9 @@ test("duplicate replaces entries do not bypass the three open question limit", a
   } as unknown as Context;
   const dup = { ...q, replaces: [all[0]!.uri, all[0]!.uri, all[0]!.uri], because: "Moved." };
   const agent = async () => ({ title: "", report: "", questions: [dup, q], settled: [] });
-  const ask = vi.fn(async () => "sowuu://personal/question/new");
+  const ask = vi.fn(
+    async (_root: string, _from: string, _draft: typeof q) => "sowuu://personal/question/new",
+  );
   const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
   expect(ask).toHaveBeenCalledOnce();
   expect(result.body).toContain("1 more");
@@ -668,7 +674,9 @@ test("a card that takes the place of another needs no place of its own", async (
   } as unknown as Context;
   const next = { ...q, replaces: [all[0]!.uri], because: "Rosa moved it." };
   const agent = async () => ({ title: "", report: "", questions: [next, q], settled: [] });
-  const ask = vi.fn(async () => "sowuu://personal/question/new");
+  const ask = vi.fn(
+    async (_root: string, _from: string, _draft: typeof q) => "sowuu://personal/question/new",
+  );
   await work(ctx, wish, [], signal, { agent, ask, withdraw });
   expect(ask).toHaveBeenCalledOnce();
   expect(ask).toHaveBeenCalledWith(expect.any(String), wish.uri, next, signal);
@@ -729,7 +737,7 @@ test("recently expired open cards are shown to the routine as missed and can be 
   );
 });
 
-test("agent-repairable source troubles are placed at the start of a routine task", async () => {
+test("failing, stale, and agent-repairable sources stand at the start of a routine task with their last good check", async () => {
   const ctx = { resources: { list: async () => [], read: async () => null } } as unknown as Context;
   const agent = vi.fn(async (_root: string, _task: string) => ({
     title: "",
@@ -737,16 +745,114 @@ test("agent-repairable source troubles are placed at the start of a routine task
     questions: [],
     settled: [],
   }));
+  const checked = new Date(2027, 2, 1, 10, 30).getTime();
   await work(ctx, wish, [], signal, { agent, ask: fileQuestion, withdraw }, [
     {
       name: "Program output · agenda",
       message: "The program’s output has changed.",
       hint: "sowuu run ~/sowuu/skills/personal-sources/scripts/sample.ts --name agenda",
-      since: new Date(2027, 2, 1, 10, 30).getTime(),
+      since: checked,
+    },
+    {
+      name: "Bank · account",
+      message: "Login expired",
+      since: checked,
     },
   ]);
   const task = agent.mock.calls[0]![1];
-  expect(task.startsWith("Sources needing an agent repair")).toBe(true);
+  expect(task.startsWith("Sources that failed or may be old")).toBe(true);
   expect(task).toContain("Program output · agenda");
   expect(task).toContain("sample.ts --name agenda");
+  expect(task).toContain("Bank · account: Login expired (last good check 2027-03-01 10:30)");
+});
+
+test("subscription reports failing, unavailable, unseen, and stale content sources, skipping routines and notifications", async () => {
+  const now = new Date(2027, 2, 5, 12, 0).getTime();
+  vi.useFakeTimers({ toFake: ["Date"], now });
+  onTestFinished(() => void vi.useRealTimers());
+  const params = { at: "19:00" };
+  const old = now - 36 * 3600_000;
+  const list = [
+    {
+      extension: "routines",
+      source: "routine",
+      id: "r1",
+      params,
+      enabled: true,
+      startsAgent: true,
+      devices: ["pine"],
+      leaving: [],
+      collectors: [{ name: "Pine", here: true, stopped: { kind: "error", message: "skip me" } }],
+    },
+    {
+      extension: "personal-sources",
+      source: "command",
+      title: "Program output",
+      values: ["bank"],
+      id: "s1",
+      params: {},
+      enabled: true,
+      devices: ["pine"],
+      leaving: [],
+      collectors: [
+        { name: "Pine", here: true, stopped: { kind: "error", message: "Timeout", since: old } },
+      ],
+    },
+    {
+      extension: "personal-sources",
+      source: "command",
+      title: "Program output",
+      values: ["mail"],
+      id: "s2",
+      params: {},
+      enabled: true,
+      interval: 3600,
+      state: { lastSuccess: old },
+      devices: ["pine"],
+      leaving: [],
+      collectors: [{ name: "Pine", here: true, stopped: null }],
+    },
+    {
+      extension: "kept",
+      source: "feed",
+      title: "Feed",
+      values: ["news"],
+      id: "s3",
+      params: {},
+      enabled: true,
+      devices: ["birch"],
+      leaving: [],
+      collectors: [{ name: "Birch", here: false, stopped: { kind: "unseen", lastSeen: old } }],
+    },
+    {
+      extension: "ntfy",
+      source: "topic",
+      title: "Notify",
+      id: "n1",
+      params: {},
+      enabled: true,
+      notifies: true,
+      devices: ["pine"],
+      leaving: [],
+      collectors: [
+        { name: "Pine", here: true, stopped: { kind: "error", message: "skip notify" } },
+      ],
+    },
+  ];
+  const bin = mkdtempSync(join(tmpdir(), "bin-"));
+  const command = join(bin, "sowuu.cjs");
+  writeFileSync(command, `console.log(JSON.stringify(${JSON.stringify(list)}))`);
+  vi.stubEnv("PATH", "");
+  vi.stubEnv("SOWUU_CLI", command);
+  try {
+    const found = await cli.subscription(params, signal);
+    expect(found.repairs).toEqual([
+      { name: "Program output · bank", message: "Timeout", since: old },
+      { name: "Program output · mail", message: "Has not updated recently", since: old },
+      { name: "Feed · news", message: "Collecting device has not synced", since: old },
+    ]);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(bin, { recursive: true, force: true });
+  }
 });

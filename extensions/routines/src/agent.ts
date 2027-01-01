@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Context, Resource, ResourceChange, ResourceSummary, Values } from "@sowuu/sdk";
 import { local } from "./schedule.ts";
-import { sowuu, type AgentRepair } from "./sowuu.ts";
+import { sowuu, type SourceNotice } from "./sowuu.ts";
 import { FAILURES } from "./words.ts";
 
 const string = { type: "string" };
@@ -326,17 +326,7 @@ function byRelevance(
   const isTouched = ({ meta }: ResourceSummary) =>
     Array.isArray(meta.about) && meta.about.some((a) => touched.has(String(a).split("#")[0]!));
   const rank = (q: ResourceSummary) =>
-    byEnd
-      ? related.has(q)
-        ? 0
-        : isTouched(q)
-          ? 1
-          : 2
-      : isTouched(q)
-        ? 0
-        : related.has(q)
-          ? 1
-          : 2;
+    byEnd ? (related.has(q) ? 0 : isTouched(q) ? 1 : 2) : isTouched(q) ? 0 : related.has(q) ? 1 : 2;
   const end = ({ meta }: ResourceSummary) => Date.parse(String(meta.until)) || Number.MAX_VALUE;
   return (a: ResourceSummary, b: ResourceSummary) =>
     rank(a) - rank(b) || (byEnd ? end(a) - end(b) : 0) || b.updated - a.updated;
@@ -351,7 +341,7 @@ export async function work(
   news: ResourceChange[],
   signal: AbortSignal,
   services = { agent, ask, withdraw },
-  repairs: AgentRepair[] = [],
+  repairs: SourceNotice[] = [],
 ) {
   const root = contextOf(wish);
   const zh = isChinese(wish);
@@ -413,11 +403,14 @@ export async function work(
   );
   const repairLines = repairs.map(
     ({ name, message, since, hint }) =>
-      `- ${name}: ${message ?? "Needs an agent to repair it"}${since ? ` (last up to date ${local(since)})` : ""}${hint ? ` — ${hint}` : ""}`,
+      `- ${name}: ${message}${since ? ` (last good check ${local(since)})` : ""}${hint ? ` — ${hint}` : ""}`,
   );
   const task = [
     ...(repairLines.length > 0
-      ? ["Sources needing an agent repair (their content may be old):", repairLines.join("\n")]
+      ? [
+          "Sources that failed or may be old (their content may be missing or out of date):",
+          repairLines.join("\n"),
+        ]
       : []),
     instructions,
     today(),

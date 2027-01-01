@@ -35,18 +35,29 @@ type Subscription = {
   id: string;
   devices: string[];
   leaving: string[];
+  enabled: boolean;
+  notifies?: boolean;
+  startsAgent?: boolean;
+  interval?: number;
+  state?: { lastSuccess?: number | null; error?: string | null };
   collectors: {
     name: string;
     here?: boolean;
     leaving?: boolean;
-    stopped?: { kind: string; message?: string; hint?: string; since?: number } | null;
+    away?: number | null;
+    stopped?: {
+      kind: string;
+      message?: string;
+      hint?: string;
+      since?: number;
+      lastSeen?: number;
+    } | null;
   }[];
-  enabled: boolean;
 };
 
-export interface AgentRepair {
+export interface SourceNotice {
   name: string;
-  message?: string;
+  message: string;
   hint?: string;
   since?: number;
 }
@@ -73,26 +84,48 @@ export const goesOn = (list: string) =>
       s.extension === "questions" &&
       s.source === "go-on" &&
       s.enabled &&
-      s.collectors.some(({ here, leaving }) => here && !leaving),
+      (s.collectors ?? []).some(({ here, leaving }) => here && !leaving),
   );
+
+const STALE_MIN = 24 * 3600_000;
 
 /** During a move the former device goes on until the new one has asked once. Only one may act. */
 export async function subscription(params: Values, signal: AbortSignal) {
   const raw = await sowuu(LIST, signal);
   const sub = find(raw, params);
   if (!sub?.enabled || sub.devices.length !== 1) throw new Unavailable(REASONS.device);
-  const repairs: AgentRepair[] = (JSON.parse(raw) as Subscription[])
-    .filter((s) => s.enabled)
-    .flatMap((s) =>
-      (s.collectors ?? [])
-        .filter((c) => !c.leaving && c.stopped?.kind === "agent")
-        .map(({ stopped }) => ({
-          name: [s.title, ...(s.values ?? [])].filter(Boolean).join(" · ") || s.id,
-          ...(stopped?.message && { message: stopped.message }),
-          ...(stopped?.hint && { hint: stopped.hint }),
-          ...(stopped?.since && { since: stopped.since }),
-        })),
-    );
+  const now = Date.now();
+  const repairs: SourceNotice[] = (JSON.parse(raw) as Subscription[])
+    .filter((s) => s.enabled && !s.notifies && !s.startsAgent && s.extension !== "routines")
+    .flatMap((s) => {
+      const name = [s.title, ...(s.values ?? [])].filter(Boolean).join(" · ") || s.id;
+      const stale = Math.max(STALE_MIN, 2 * (s.interval ?? 3600) * 1000);
+      const notice = (message: string, since?: number | null, hint?: string): SourceNotice[] => [
+        { name, message, ...(hint && { hint }), ...(since && { since }) },
+      ];
+      const last = s.state?.lastSuccess;
+      return (s.collectors ?? []).flatMap((c) => {
+        if (c.leaving) return [];
+        const { stopped } = c;
+        if (stopped && stopped.kind !== "paused") {
+          const message =
+            stopped.message ??
+            (stopped.kind === "unseen"
+              ? "Collecting device has not synced"
+              : stopped.kind === "agent"
+                ? "Needs an agent to repair it"
+                : "Not up to date");
+          return notice(
+            message,
+            stopped.since ?? stopped.lastSeen ?? (c.here ? last : null),
+            stopped.hint,
+          );
+        }
+        if (c.away) return notice("Collecting device has been offline", c.away);
+        if (c.here && last && now - last > stale) return notice("Has not updated recently", last);
+        return [];
+      });
+    });
   return {
     id: sub.id,
     device: sub.leaving[0] ?? sub.devices[0]!,
