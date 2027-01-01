@@ -1032,7 +1032,13 @@ test("one spoilt file among many comes back on both devices, and the others keep
   await expect(laptop.cli("history", file, "--limit", "0")).rejects.toThrow(
     "positive whole number",
   );
-  const own = await laptop.cli("history", file);
+  const history = await run(process.execPath, [CLI, "history", file], { env: laptop.env });
+  const own = history.stdout.trim();
+  expect(history.stderr).toContain("sowuu read <path> <version>");
+  expect(history.stderr).toContain("sowuu diff <path> <version>");
+  expect(history.stderr).toContain(
+    `sowuu restore <file> <version> --if-current ${own.split(" ")[0]}`,
+  );
   expect(await laptop.cli("history", file, "-n", "1")).toBe(own.split("\n")[0]);
   expect(own.split("\n").map((line) => line.split("  ")[2])).toEqual([
     "changed, 7 bytes",

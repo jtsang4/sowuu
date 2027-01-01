@@ -1186,6 +1186,13 @@ program
           )
           .join("\n"),
       );
+      if (!json && history[0]) {
+        const cli = program.name();
+        console.error(
+          `Inspect with \`${cli} read <path> <version>\` or \`${cli} diff <path> <version>\`.\n` +
+            `Restore just one file you wrote with \`${cli} restore <file> <version> --if-current ${history[0].id}\`.`,
+        );
+      }
     }),
   );
 
