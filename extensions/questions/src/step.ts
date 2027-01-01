@@ -19,7 +19,7 @@ import { rootOf } from "./places.ts";
 import { Failed, sowuu } from "./program.ts";
 import { checkScript, isOver, isScript, storedIn } from "./question.ts";
 import type { Step, StepByScript } from "./question.ts";
-import { usedBy, versionOf } from "./versions.ts";
+import { usedBy, versionOf, whatChanged } from "./versions.ts";
 
 export type Call = Pick<ScriptCall, "resources" | "device" | "skillDir">;
 
@@ -162,7 +162,7 @@ export async function begin(
   uri: string,
   call: Call,
   waits: boolean,
-): Promise<{ id: string; step: Step }> {
+): Promise<{ id: string; step: Step; change?: string }> {
   const { resources, device } = call;
   await checkConnection(uri, call);
   const question = await resources.read(uri);
@@ -181,7 +181,8 @@ export async function begin(
       const now = await asNow(question, step, call);
       if (!isSame(now, step)) {
         changed = now;
-        throw new NotAgreed({ kind: "changed" });
+        const what = whatChanged(step, now);
+        throw new NotAgreed({ kind: "changed", ...(what && { what }) });
       }
     } else {
       const means = await stillHere(step.with, rootOf(call.skillDir));
@@ -191,7 +192,9 @@ export async function begin(
     const who = { id, device: device.slug, ...(waits && { pid: process.pid }) };
     const { tentative } = await resources.update(uri, beginStep(who, question.revision));
     if (!tentative) {
-      if (!isOver(question.meta)) return { id, step: found as Step };
+      if (!isOver(question.meta)) {
+        return { id, step: found as Step, ...(agreed.change && { change: agreed.change }) };
+      }
       // The deadline passed while waiting for the server.
       await resources.update(uri, reopen({ kind: "refused", text: "It was too late." }, { id }));
       throw new Error("It was too late.");
@@ -206,6 +209,27 @@ export async function begin(
   throw new Error("The connection was lost. Nothing was done. Ask for consent again");
 }
 
+/** Readable summary of what was really sent, kept in the result beside the person's change words. */
+export function formatSent(step: Step, output?: string): string {
+  const quote = (text: string) => text.trimEnd().replace(/\r?\n/g, "  \n").replace(/^/gm, "> ");
+  const parts: string[] = [];
+  if (step.words) parts.push(step.words);
+  if (isScript(step)) {
+    const short: string[] = [];
+    const long: string[] = [];
+    for (const [k, v] of Object.entries(step.input)) {
+      if (typeof v === "string" && (v.includes("\n") || v.length > 60)) long.push(quote(v));
+      else short.push(`- **${k}:** ${typeof v === "string" ? v : JSON.stringify(v)}`);
+    }
+    if (short.length) parts.push(short.join("\n"));
+    parts.push(...long);
+  } else if (step.text) {
+    parts.push(quote(step.text));
+  }
+  if (output?.trim()) parts.push(output.trim());
+  return parts.join("\n\n") || "Done.";
+}
+
 const MINUTES = 10;
 
 /** Runs the script of a step that was begun, without any model, and notes what came of it. */
@@ -214,6 +238,7 @@ export async function runScript(
   id: string,
   step: StepByScript,
   call: Call,
+  { showSent = false } = {},
 ): Promise<string> {
   const file = join(rootOf(call.skillDir), "skills", step.script);
   const signal = AbortSignal.timeout(MINUTES * 60_000);
@@ -230,8 +255,9 @@ export async function runScript(
     await note(() => call.resources.update(uri, reopen({ kind: "unknown", text }, { id })));
     throw error;
   }
-  await note(() => call.resources.update(uri, finish(id, said || "Done.")));
-  return said;
+  const recorded = showSent ? formatSent(step, said) : said || "Done.";
+  await note(() => call.resources.update(uri, finish(id, recorded)));
+  return recorded;
 }
 
 /** What has happened has to be noted, also when Sowuu starts again at this moment. */

@@ -1,5 +1,5 @@
 import { defineScript } from "@sowuu/sdk/script";
-import { doInWords, goOn, hasAnswers } from "../../src/agent.ts";
+import { doInWords, goOn, hasAnswers, reviseStep } from "../../src/agent.ts";
 import { setMissing, troubleIn } from "../../src/changes.ts";
 import { rootOf } from "../../src/places.ts";
 import { SOON } from "../../src/program.ts";
@@ -50,10 +50,12 @@ export default defineScript({
         return;
       }
       // What a program has begun goes on until its end, because half of it would be worse.
-      const { id, step } = begun;
-      const result = isScript(step)
-        ? await runScript(uri, id, step, call)
-        : await doInWords(uri, id, step, call, stopped.signal);
+      const { id, step, change } = begun;
+      const result = change
+        ? await reviseStep(question, id, step, change, call, stopped.signal)
+        : isScript(step)
+          ? await runScript(uri, id, step, call)
+          : await doInWords(uri, id, step, call, stopped.signal);
       console.log(result);
       return;
     }

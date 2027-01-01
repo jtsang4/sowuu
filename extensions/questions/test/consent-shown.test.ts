@@ -70,7 +70,7 @@ test("done differently than shown: content that the step names has changed", asy
   expect((await laptop.question(path)).meta).toMatchObject({
     status: "open",
     consent: "asked",
-    trouble: { kind: "changed" },
+    trouble: { kind: "changed", what: "page" },
   });
   // With the text that is there now, they can agree again.
   await agree(laptop, path);
@@ -201,7 +201,7 @@ test("a change to a script's imported code also needs consent", async () => {
     expect(sent(place)).toEqual([]);
     expect((await laptop.question(path)).meta).toMatchObject({
       status: "open",
-      trouble: { kind: "changed" },
+      trouble: { kind: "changed", what: "script" },
     });
   } finally {
     fs.writeFileSync(helper, original);
@@ -291,7 +291,7 @@ test("an attachment edited on disk without scanning or outside the context still
   expect((await laptop.question(insideQ)).meta).toMatchObject({
     status: "open",
     consent: "asked",
-    trouble: { kind: "changed" },
+    trouble: { kind: "changed", what: "file" },
   });
 
   // File outside the context directory edited after consent.
@@ -305,7 +305,7 @@ test("an attachment edited on disk without scanning or outside the context still
   expect((await laptop.question(outsideQ)).meta).toMatchObject({
     status: "open",
     consent: "asked",
-    trouble: { kind: "changed" },
+    trouble: { kind: "changed", what: "file" },
   });
   // After seeing the updated file and agreeing again, it sends once.
   await agree(laptop, outsideQ);

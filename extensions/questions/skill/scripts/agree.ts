@@ -19,9 +19,13 @@ export default defineScript({
         "The code that this script prints with the step, so that nothing else can be agreed to",
     },
     said: { type: "text", description: "The words with which they agreed" },
+    change: {
+      type: "text",
+      description: "Changes the person asked for when agreeing (“Do it with this change”)",
+    },
   },
-  async run({ input: { question: uri, shown, said }, resources }) {
-    if (shown) return resources.update(uri, agree, { shown, said });
+  async run({ input: { question: uri, shown, said, change }, resources }) {
+    if (shown) return resources.update(uri, agree, { shown, said, change });
     const question = await resources.read(uri);
     const asked = question && askedIn(question);
     if (!question || !asked?.step) throw new Error("There is nothing to agree to. Use answer.ts");

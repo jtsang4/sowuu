@@ -150,7 +150,10 @@ export default defineScript({
     const { act } = draft;
     const same =
       (act && asked.find((q) => isOffered(act, storedIn(q)))) ??
-      asked.find((q) => plain(q.title) === plain(draft.title) && !replaced.includes(q));
+      asked.find(
+        (q) =>
+          plain(q.title) === plain(draft.title) && !replaced.includes(q) && q.uri !== draft.from,
+      );
     if (same) {
       const how = same.meta.status === "open" ? "nobody has answered yet" : "the person agreed";
       throw new Failed(

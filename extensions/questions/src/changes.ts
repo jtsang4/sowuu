@@ -11,6 +11,8 @@ export interface Agreed {
   time: string;
   /** Their words, when an agent passes them on. */
   said?: string;
+  /** Changes the person asked for when pressing “Do it with this change”. */
+  change?: string;
 }
 
 /** Somebody has begun. */
@@ -26,6 +28,8 @@ export interface Working {
   answers: string[];
 }
 
+export type ChangedWhat = "script" | "page" | "file";
+
 /** Why an agreed step waits for the person again. */
 export interface Trouble {
   /**
@@ -34,6 +38,8 @@ export interface Trouble {
    * file and not from a person who agreed.
    */
   kind: "unknown" | "refused" | "changed" | "edited";
+  /** Which part changed when `kind` is `changed`. */
+  what?: ChangedWhat;
   text?: string;
 }
 
@@ -45,9 +51,20 @@ const TROUBLES: Record<Trouble["kind"], string> = {
   edited: "The step was not done, because the file of the question was edited.",
 };
 
+const CHANGED_WHAT: Record<ChangedWhat, string> = {
+  script: "Not done, because the program that does this was updated. What it sends is the same.",
+  page: "Not done, because a page it names changed after you agreed.",
+  file: "Not done, because a file it uses changed after you agreed.",
+};
+
 /** The result kept alongside a warning, so that the next agent sees it too. */
-export const troubleText = (trouble: Trouble) =>
-  TROUBLES[trouble.kind] + (trouble.text ? ` ${trouble.text}` : "");
+export const troubleText = (trouble: Trouble) => {
+  const base =
+    trouble.kind === "changed" && trouble.what
+      ? CHANGED_WHAT[trouble.what]
+      : TROUBLES[trouble.kind];
+  return base + (trouble.text ? ` ${trouble.text}` : "");
+};
 
 /** Whoever works longer than this is gone. */
 export const LONGEST = 30 * 60_000;
@@ -120,16 +137,19 @@ export const agree = {
   input: {
     shown: { type: "string" },
     said: { type: "text" },
+    change: { type: "text" },
   },
   exclusive: true,
-  run({ resource, input: { shown, said }, seen }) {
+  run({ resource, input: { shown, said, change }, seen, actor }) {
     if (!askedIn(resource)?.step) {
       throw new Error("There is nothing to agree to. Answer in words");
     }
     if ((seen ?? shown) !== resource.revision) {
       throw new Error("The question has changed since it was shown. Look at it again");
     }
-    if (seen === undefined && !(typeof said === "string" && said.trim())) {
+    const words = typeof said === "string" && said.trim() ? said.trim() : undefined;
+    const delta = typeof change === "string" && change.trim() ? change.trim() : undefined;
+    if (seen === undefined && !words && !delta) {
       throw new Error("Pass the person's own words of consent with --said");
     }
     if (isOver(resource.meta)) {
@@ -138,9 +158,12 @@ export const agree = {
     const agreed: Agreed = {
       base: resource.revision,
       time: new Date().toISOString(),
-      ...(typeof said === "string" && { said }),
+      ...(words && { said: words }),
+      ...(delta && { change: delta }),
     };
+    const answerFile = delta ? writeAnswer(delta, actor) : undefined;
     return {
+      ...(answerFile && { files: { [answerFile.file]: answerFile.content } }),
       set: { status: "agreed", consent: "given", agreed: json(agreed), trouble: null },
       message: "Agreed",
     };
@@ -266,13 +289,17 @@ const mine = (meta: Values, id: string): Working => {
 };
 
 /** What came of it. Answers that came meanwhile are still new, and after a step, what remains is next. */
-export const finish = (id: string, result: string, { blocked = false } = {}): Action => ({
+export const finish = (
+  id: string,
+  result: string,
+  { blocked = false, carriedOut = true } = {},
+): Action => ({
   exclusive: true,
   run({ resource: { meta, files }, actor }) {
     const { answers, kind } = mine(meta, id);
     const isAnswered = newAnswers({ files, meta: { handled: { answers } } }).length > 0;
     const isLeft = files.some(({ path }) => path === NEXT);
-    const afterStep = kind === "step" && isLeft;
+    const afterStep = carriedOut && kind === "step" && isLeft;
     // If a follow-up could not be asked, keep the result in view without repeating the work.
     const more = afterStep || (isAnswered && isLeft);
     return {
@@ -280,7 +307,7 @@ export const finish = (id: string, result: string, { blocked = false } = {}): Ac
         status: more ? "answered" : blocked ? "blocked" : "done",
         ...(isLeft && { hasNext: true }),
         until: null,
-        consent: meta.consent === "given" ? "given" : "",
+        consent: carriedOut && meta.consent === "given" ? "given" : "",
         working: null,
         workingUntil: null,
         trouble: null,
@@ -288,6 +315,29 @@ export const finish = (id: string, result: string, { blocked = false } = {}): Ac
       },
       files: resultFile(result, actor),
       message: blocked ? "A follow-up question could not be saved." : "Done",
+    };
+  },
+});
+
+/** When “Do it with this change” was pressed with words that are not a yes: clear consent and treat as a plain answer. */
+export const declineStep = (id: string, result: string): Action => ({
+  exclusive: true,
+  run({ resource: { meta, files }, actor }) {
+    if (mine(meta, id).kind !== "step") throw new Error("Only a step can be declined");
+    const isLeft = files.some(({ path }) => path === NEXT);
+    return {
+      set: {
+        status: isLeft ? "answered" : "done",
+        ...(isLeft && { hasNext: true }),
+        until: null,
+        consent: "",
+        agreed: null,
+        working: null,
+        workingUntil: null,
+        trouble: null,
+      },
+      files: resultFile(result, actor),
+      message: "Answered",
     };
   },
 });

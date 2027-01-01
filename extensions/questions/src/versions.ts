@@ -3,6 +3,7 @@ import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Values } from "@sowuu/sdk";
+import type { ChangedWhat } from "./changes.ts";
 import { contentAt, meant, realFile } from "./places.ts";
 import { sowuu } from "./program.ts";
 import type { Reading } from "./places.ts";
@@ -103,4 +104,21 @@ export async function usedBy(
     }
   }
   return used;
+}
+
+/** What differs between the script version shown to the person and what is on disk now. */
+export function whatChanged(
+  before: { version: string; uses?: Record<string, string> },
+  after: { version: string; uses?: Record<string, string> },
+): ChangedWhat | undefined {
+  const bUses = before.uses ?? {};
+  const aUses = after.uses ?? {};
+  const keys = [...new Set([...Object.keys(bUses), ...Object.keys(aUses)])];
+  const diff = keys.filter((k) => bUses[k] !== aUses[k]);
+  const scriptChanged = before.version !== after.version;
+  if (diff.length === 0) return scriptChanged ? "script" : undefined;
+  if (scriptChanged) return undefined;
+  if (diff.some((k) => k.startsWith("sowuu://"))) return "page";
+  if (diff.some((k) => k.startsWith("file:") || k.startsWith("disk:"))) return "file";
+  return undefined;
 }

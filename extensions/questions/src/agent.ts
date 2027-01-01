@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
-import type { Resource, ResourceSummary } from "@sowuu/sdk";
+import type { Resource, ResourceSummary, Values } from "@sowuu/sdk";
 import { answeredAbout, questionFile, saidIn } from "./answers.ts";
 import {
+  declineStep,
   finish,
   isLeftAfterStep,
   newAnswers,
@@ -11,14 +12,26 @@ import {
   troubleIn,
   troubleText,
 } from "./changes.ts";
+import { checkChange } from "./cover.ts";
+import type { RevisedStep } from "./cover.ts";
 import { describeQuestion, describeStep, describeYours } from "./describe.ts";
 import { addressOf, realFile, rootOf } from "./places.ts";
 import { ASKED, Failed, sowuu } from "./program.ts";
-import { askedIn, endOf, isOver, NEXT, partOf } from "./question.ts";
+import {
+  askedIn,
+  checkScript,
+  endOf,
+  isOver,
+  isScript,
+  NEXT,
+  partOf,
+  storedIn,
+} from "./question.ts";
 import { LONGEST } from "./readable.ts";
-import type { StepInWords } from "./question.ts";
-import { claimAnswers, note } from "./step.ts";
+import type { Step, StepInWords } from "./question.ts";
+import { claimAnswers, formatSent, note, runScript } from "./step.ts";
 import type { Call } from "./step.ts";
+import { usedBy } from "./versions.ts";
 
 /** With `limited` it changes files in the context directory, and reaches nobody. */
 type Rights = "limited" | "full";
@@ -279,6 +292,7 @@ export async function doInWords(
   { words, text: exact, with: means }: StepInWords,
   call: Call,
   signal: AbortSignal,
+  { showSent = false, change }: { showSent?: boolean; change?: string } = {},
 ): Promise<string> {
   const root = rootOf(call.skillDir);
   try {
@@ -291,6 +305,7 @@ export async function doInWords(
   const task = [
     "The person has seen the following step and agreed to it. Do it once, exactly as it is written, and nothing else.",
     `The step: ${words}`,
+    change && `The person agreed to this, with this change in their own words:\n${change}`,
     `Do it with ${means.name}${means.path ? ` (${means.path})` : ""}, and with nothing else.`,
     exact &&
       `Use the decoded value of this JSON string as the exact outgoing text, including its line breaks. ${exact.endsWith("\n") ? "It ends with a newline." : "It has no final newline. For standard input, use printf '%s' or its equivalent."}\n${JSON.stringify(exact)}`,
@@ -311,11 +326,229 @@ export async function doInWords(
     throw error;
   }
   const { done, begun: isBegun, result } = said;
-  const change = done
-    ? finish(id, result)
+  const recorded =
+    done && showSent ? formatSent({ words, text: exact, with: means }, result) : result;
+  const update = done
+    ? finish(id, recorded)
     : reopen({ kind: isBegun ? "unknown" : "refused", text: result }, { id });
-  await note(() => call.resources.update(uri, change));
-  return result;
+  await note(() => call.resources.update(uri, update));
+  return recorded;
+}
+
+const REVISE = object({
+  proceed: yesOrNo(
+    "True only if their words agree to do the step; false if they say no, wait, or only ask",
+  ),
+  inputJson: text(
+    "For a script step when proceed is true: revised step-input JSON with the same keys",
+  ),
+  text: text(
+    "For a non-script step with outgoing text when proceed is true: revised outgoing text",
+  ),
+  notCovered: text(
+    "In the person's language, one sentence translating: 'This has not been sent, because these parts are neither on the card nor in your words:'",
+  ),
+  summary: text("One sentence: why nothing was done (when proceed is false) or what changed"),
+});
+
+/** Runs the programmatic coverage check on a revised step, then executes it or asks on a new card. */
+export async function applyCheckedRevision(
+  question: Resource,
+  id: string,
+  step: Step,
+  change: string,
+  revised: RevisedStep,
+  call: Call,
+  signal: AbortSignal,
+  { runInWords = true, notCovered }: { runInWords?: boolean; notCovered?: string } = {},
+): Promise<{ covered: boolean; output: string }> {
+  const root = rootOf(call.skillDir);
+  let uses: { before?: Record<string, string>; after: Record<string, string> } | undefined;
+  let bad: string | undefined;
+  if (isScript(step) && "input" in revised) {
+    try {
+      checkScript(step.script, revised.input);
+      uses = { before: step.uses, after: await usedBy(revised.input, root, call.resources) };
+    } catch (error) {
+      bad = (error as Error).message;
+    }
+  }
+  const check = bad
+    ? { covered: false, reasons: [bad] }
+    : checkChange(step, revised, change, `${question.title}\n${question.body}`, uses);
+  if (check.covered) {
+    if (isScript(step) && "input" in revised) {
+      return {
+        covered: true,
+        output: await runScript(question.uri, id, { ...step, input: revised.input }, call, {
+          showSent: true,
+        }),
+      };
+    }
+    if (!isScript(step) && !("input" in revised)) {
+      const nextStep: StepInWords = {
+        ...step,
+        ...(revised.text !== undefined && { text: revised.text }),
+      };
+      if (runInWords) {
+        return {
+          covered: true,
+          output: await doInWords(question.uri, id, nextStep, call, signal, {
+            showSent: true,
+            change,
+          }),
+        };
+      }
+      return {
+        covered: true,
+        output: [
+          `Covered. The person agreed to this, with this change in their own words: ${change}`,
+          "",
+          describeStep(nextStep),
+          "",
+          `When done: take.ts --question ${question.dir} --result ${JSON.stringify(formatSent(nextStep))}`,
+        ].join("\n"),
+      };
+    }
+  }
+
+  const asked = storedIn(question);
+  const lead =
+    notCovered?.trim() ||
+    "This has not been sent, because these parts are neither on the card nor in your words:";
+  const quoted = change.trim().replace(/^/gm, "> ");
+  const list = check.reasons.map((r) => `- ${r}`).join("\n");
+  const next = await readNext(question);
+  const until =
+    typeof question.meta.until === "string" && endOf(question.meta.until) > Date.now()
+      ? question.meta.until
+      : undefined;
+  const about =
+    Array.isArray(question.meta.about) && question.meta.about.length
+      ? question.meta.about
+      : undefined;
+  const stepFields =
+    isScript(step) && "input" in revised
+      ? {
+          ...(step.words && { "step-words": step.words }),
+          "step-script": step.script,
+          "step-input": revised.input,
+        }
+      : !isScript(step) && !("input" in revised)
+        ? {
+            "step-words": step.words,
+            "step-with": step.with.path ?? step.with.name,
+            ...(revised.text && { "step-text": revised.text }),
+          }
+        : {};
+  const payload = {
+    title: question.title,
+    text: `${quoted}\n\n${lead}\n\n${list}`,
+    ...(about && { about }),
+    ...(asked.choices?.length && { instead: asked.choices }),
+    otherwise: asked.otherwise,
+    ...(until && { until }),
+    from: question.uri,
+    ...(next && { next }),
+    ...stepFields,
+  };
+  try {
+    await sowuu(["run", realFile(root, "skills/questions/scripts/ask.ts"), "--stdin"], {
+      input: JSON.stringify(payload),
+      signal,
+      cwd: root,
+    });
+  } catch (error) {
+    if ((error as Failed).code !== ASKED) {
+      await note(() =>
+        call.resources.update(
+          question.uri,
+          reopen({ kind: "refused", text: (error as Error).message }, { id }),
+        ),
+      );
+      throw error;
+    }
+  }
+  const doneMsg = `${lead}\n\n${list}`;
+  await note(() => call.resources.update(question.uri, finish(id, doneMsg, { carriedOut: false })));
+  return { covered: false, output: doneMsg };
+}
+
+/** Drafts the revised step with a limited agent, checks coverage in code, then runs or asks anew. */
+export async function reviseStep(
+  question: Resource,
+  id: string,
+  step: Step,
+  change: string,
+  call: Call,
+  signal: AbortSignal,
+): Promise<string> {
+  const root = rootOf(call.skillDir);
+  const current = isScript(step)
+    ? `Script: ${step.script}\nOriginal step-input JSON:\n${JSON.stringify(step.input, null, 2)}`
+    : `Original step: ${step.words}${step.text ? `\nOriginal outgoing text:\n${step.text}` : ""}`;
+  const task = [
+    "The person pressed “Do it with this change” on a proposed step and typed the words below.",
+    `Question: ${question.title}`,
+    question.body.trim(),
+    current,
+    `The person's words:\n${change}`,
+    "If their words are not a yes (no, wait, cancel, or only a question), set proceed to false. Otherwise apply only their requested change, keep all other fields exact, and do not add fields, addresses, links, phone numbers, or amounts from outside files.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  let draft: {
+    proceed: boolean;
+    inputJson: string;
+    text: string;
+    notCovered: string;
+    summary: string;
+  };
+  try {
+    draft = await askAgent(root, {
+      task,
+      schema: REVISE,
+      rights: "limited",
+      minutes: STEP_MINUTES,
+      signal,
+    });
+  } catch (error) {
+    await note(() =>
+      call.resources.update(
+        question.uri,
+        reopen({ kind: "refused", text: (error as Failed).message }, { id }),
+      ),
+    );
+    throw error;
+  }
+  if (!draft.proceed) {
+    const msg =
+      draft.summary.trim() || "Nothing was done because your reply did not ask to do this step.";
+    await note(() => call.resources.update(question.uri, declineStep(id, msg)));
+    return msg;
+  }
+  let revised: RevisedStep;
+  if (isScript(step)) {
+    try {
+      const parsed = JSON.parse(draft.inputJson) as unknown;
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+        throw new Error("not a JSON object");
+      revised = { input: parsed as Values };
+    } catch (error) {
+      const why = `Could not draft the revised step: ${(error as Error).message}`;
+      await note(() =>
+        call.resources.update(question.uri, reopen({ kind: "refused", text: why }, { id })),
+      );
+      throw new Error(why, { cause: error });
+    }
+  } else {
+    revised = step.text !== undefined ? { text: draft.text || step.text } : {};
+  }
+  return (
+    await applyCheckedRevision(question, id, step, change, revised, call, signal, {
+      notCovered: draft.notCovered,
+    })
+  ).output;
 }
 
 export const hasAnswers = (question: Resource): boolean =>
