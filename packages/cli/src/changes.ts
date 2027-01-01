@@ -11,6 +11,7 @@ import { INDEX, uriOf } from "@sowuu/core/names";
 import { localDay } from "@sowuu/core/dates";
 import { lostText } from "@sowuu/core/lines";
 import { AUTHORED_FIRST } from "@sowuu/core/messages";
+import type { UndoItem, UndoResult } from "@sowuu/core/undo";
 import { shown } from "./places.ts";
 
 export const CHANGES_HELP = `
@@ -178,4 +179,41 @@ function describeCollected(group: CollectedChanges, command: string): string[] {
     ...titles.map((title) => `    ${inLine(title)}`),
     `    More: ${command}`,
   ];
+}
+
+export function describeUndo({ dryRun, items, counts, takeBack }: UndoResult, cli: string): string {
+  if (!items.length) return "Nothing to take back.";
+  const summary = [
+    counts.reverted && `${counts.reverted} reverted`,
+    counts.merged && `${counts.merged} keeping later edits`,
+    counts.conflict && `${counts.conflict} with conflicts`,
+    counts.restored && `${counts.restored} restored`,
+    counts.deleted && `${counts.deleted} deleted`,
+    counts.waiting && `${counts.waiting} waiting to return`,
+    counts.kept && `${counts.kept} kept`,
+    counts.skipped && `${counts.skipped} skipped`,
+    counts.missing && `${counts.missing} missing history`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const head = `${dryRun ? "Dry run — " : ""}${plural(items.length, "page")} (${summary}):`;
+  const row = (item: UndoItem) => {
+    const notes = [
+      item.removed + item.added > 0 ? `-${item.removed}/+${item.added}` : item.change,
+      item.lost && `lost: ${inLine(item.lost.slice(0, 80))}`,
+      item.steps > 1 &&
+        `changed ${item.steps} times in this stretch, cannot separate — check ${cli} history ${shown(item.dir)}`,
+      item.later === "kept" && "later edit kept",
+      item.later === "conflict" && "later edit clashes (conflict copy)",
+      item.written !== undefined && `written ${new Date(item.written).toLocaleString()}`,
+      item.reason && item.later !== "conflict" && item.reason,
+    ].filter(Boolean);
+    return `  ${shown(item.dir)}  ${inLine(item.title)}  (${notes.join(" · ")})`;
+  };
+  const back = takeBack
+    ? takeBack.revision
+      ? `Take this back: ${cli} undo ${shown(takeBack.dir!)} ${takeBack.revision}`
+      : `Take this back: ${cli} undo --since ${shown(takeBack.since!)} --until ${shown(takeBack.until!)}`
+    : null;
+  return [head, ...items.map(row), ...(back ? [back] : [])].join("\n");
 }

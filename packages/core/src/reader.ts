@@ -34,6 +34,7 @@ export const READING: {
     "history",
     "readFile",
     "compare",
+    "previewUndo",
     "deleted",
     "countOf",
     "listExtensions",

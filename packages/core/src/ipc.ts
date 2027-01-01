@@ -86,6 +86,8 @@ const METHODS = {
   readConflict: "none",
   restore: "none",
   restoreFile: "none",
+  undo: "none",
+  previewUndo: "none",
   write: "none",
   remove: "none",
   deleted: "none",

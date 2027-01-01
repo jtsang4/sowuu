@@ -53,7 +53,14 @@ import { VERSION } from "@sowuu/core/version";
 import type { Fields, Json } from "@sowuu/sdk";
 import { Command } from "commander";
 import { asked, describeAbout, describeWrote, repeatsTitle } from "./about.ts";
-import { CHANGES_HELP, describeAuthor, describeChanges, fileLabel, plural } from "./changes.ts";
+import {
+  CHANGES_HELP,
+  describeAuthor,
+  describeChanges,
+  describeUndo,
+  fileLabel,
+  plural,
+} from "./changes.ts";
 import type { Trial } from "./dev.ts";
 import { AGENTS_HELP, describeAgents, describeDevice, movedAgents, troublesOf } from "./agents.ts";
 import { sandboxNotice, staleNotice } from "./fresh.ts";
@@ -1364,6 +1371,57 @@ program
             ? `Restored ${fileAt(uri, result.file)} from ${new Date(result.time).toLocaleString()}${was}. Other files stay as they are.`
             : `${fileAt(uri, result.file)} is already like that.`,
         );
+      },
+    ),
+  );
+
+const collect = (value: string, list: string[]) => [...list, value];
+
+program
+  .command("undo [paths...]")
+  .summary("Take back a change or stretch while keeping later edits")
+  .description("Reverse one version or all changes in a time/mark stretch, preserving later edits")
+  .option("--since <time|mark>", "start of stretch (mark, YYYY-MM-DD, HH:MM, or YYYY-MM-DDTHH:MM)")
+  .option("--until <time|mark>", "end of stretch (defaults to now)")
+  .option(
+    "--except <path>",
+    "leave this path or folder alone (repeatable)",
+    collect,
+    [] as string[],
+  )
+  .option("--dry-run", "show what would be taken back without changing anything")
+  .addHelpText(
+    "after",
+    `
+  sowuu undo <path> [version] [--dry-run]
+  sowuu undo --since 02:00 --until 02:05 [path...] [--except <path>...] [--dry-run]`,
+  )
+  .action(
+    withClient(
+      async (
+        client,
+        paths: string[],
+        opts: { since?: string; until?: string; except: string[]; dryRun?: boolean },
+      ) => {
+        const { since, until, except, dryRun } = opts;
+        let request;
+        if (since !== undefined || until !== undefined) {
+          request = {
+            since,
+            until,
+            prefixes: paths.map(part),
+            except: except.map(part),
+          };
+        } else {
+          if (except.length) throw new Error("--except requires --since");
+          if (paths.length === 0 || paths.length > 2)
+            throw new Error("Give <path> [version], or --since <time|mark>");
+          request = { uri: await whole(client, paths[0]!), version: paths[1] };
+        }
+        const result = dryRun
+          ? await client.previewUndo(request)
+          : await client.undo({ ...request, actor: actor() });
+        print(result, () => describeUndo(result, program.name()));
       },
     ),
   );

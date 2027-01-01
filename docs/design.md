@@ -212,6 +212,12 @@ restores a version also takes the path of one file: `sowuu history`, `read`, `di
   under one other. If another file had the name before, the name means that one in the versions of its time.
 - Restoring a file makes a new revision in which only this file is different. Other files, and open conflicts, stay. The next
   device merges it like any other change, so what somebody wrote there in the other files stays too.
+- Taking back a change (`sowuu undo <path> [version]`, or `sowuu undo --since <time|mark> [--until <time|mark>] [path…] [--except …]`)
+  reverses that change under later edits by three-way merge with the current version as the local side, so later edits stay in place
+  and any clash leaves the earlier text beside them as an ordinary conflict copy. `--dry-run` lists every page in the stretch sorted
+  by lines removed first, flags pages edited several times within the stretch, and works in read-only sandboxes. Each page commits on
+  its own so repeating after an interruption does no harm, pages missing earlier history on this device are named and left alone, and
+  the output ends with the command that takes the undo back again.
 - Restore uses the current name, or the last one before deletion. It refuses a name taken by another file. Older contents
   remain readable. Missing pieces of the chosen file are requested from the server and verified before the change.
 - Restore checks the chosen file again after recording disk edits and after any download. The app checks from when the

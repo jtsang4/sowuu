@@ -446,12 +446,29 @@ function codeOf(store: Store, { base, before, upto }: Span, prefix: string, issu
   );
 }
 
+/** A whole-context mark for the current state on this device. */
+export const markNow = (store: Store): string => markAt(store, stateAt(store.lastMove()), "");
+
 /** The local move position that a whole-context mark from this device names, or null. */
 export function markPosition(store: Store, mark: string): number | null {
   const groups = MARK.exec(mark)?.groups;
   if (!groups || groups.before !== undefined || groups.of !== undefined) return null;
   const base = Number(groups.base);
   return codeOf(store, stateAt(base), "", false) === groups.code ? base : null;
+}
+
+/** Validates a whole-context mark from this device, or returns null if `value` is not a mark. */
+export function resolveMark(store: Store, value: string): number | null {
+  const groups = MARK.exec(value)?.groups;
+  if (!groups) return null;
+  const pos = markPosition(store, value);
+  if (pos !== null) return pos;
+  const instead = `Give a day or time instead, such as ${yesterday()}`;
+  throw new Error(
+    groups.slug === store.device.slug
+      ? `The mark ${value} does not fit what this device has noted, as after a backup was restored. ${instead}`
+      : `The mark ${value} is from the device "${groups.slug}". It counts only there, because each device receives changes in an order of its own. ${instead}`,
+  );
 }
 
 function spanOf(store: Store, since: string, prefix: string): Span {

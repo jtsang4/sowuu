@@ -46,6 +46,7 @@ sowuu status                             # what waits
 - `2027-01-31T18:00` is local time; add offsets for fixed instants; never fake past deadlines.
 - Link with `uri` from `sowuu ls <type> --json`: `[the plan](sowuu://personal/note/Roof%202019)`. Versions:
   `sowuu history <path>`.
-- Pause a source, `sowuu rm <path>`, or `sowuu auto notify` (“Tell me right away”) only on request.
+- Take back changes (`sowuu undo --dry-run`),
+  pause a source, `sowuu rm <path>`, `sowuu auto notify` (“Tell me right away”) only on request.
 - Stopping halfway? Note progress, attempts, open work, directory and branch.
 - Agents: `sowuu agents --help`. Reminders: `sowuu auto --help`.

@@ -349,6 +349,62 @@ test("changes hides unknown cli transport and names lost text but not a comma", 
   );
 });
 
+test("sowuu undo previews losses, keeps later edits, and prints the command to take itself back", async () => {
+  const device = new Device("undo-cli");
+  await device.cli("init", "--root", device.root, "--name", "Undo Box");
+  device.write(
+    "personal/plot/p1/index.md",
+    "# Plot 1\n\nHedge checked.\nAnnual fee is EUR 230.\nShed roof ok.\n",
+  );
+  device.write("personal/plot/p2/index.md", "# Plot 2\n\nHedge checked.\n");
+  await device.cli("scan");
+  const m0 = (await device.json<ResourceChanges>("changes", "--since", "now")).mark;
+
+  device.write(
+    "personal/plot/p1/index.md",
+    "# Plot 1\n\nHedge (spring).\nAnnual fee is EUR 150 (standardized).\nShed roof ok.\n",
+  );
+  device.write("personal/plot/p2/index.md", "# Plot 2\n\nHedge (spring).\n");
+  await device.cli("scan");
+  const m1 = (await device.json<ResourceChanges>("changes", "--since", "now")).mark;
+
+  device.write(
+    "personal/plot/p1/index.md",
+    device.read("personal/plot/p1/index.md") + "\nMorning deposit paid.\n",
+  );
+  await device.cli("scan");
+
+  const dry = await device.cli("undo", "--since", m0, "--until", m1, "--dry-run");
+  expect(dry).toContain("Dry run");
+  expect(dry).toContain("lost: Annual fee is EUR 230.");
+  expect(dry).toContain("later edit kept");
+  expect(dry.indexOf("Plot 1")).toBeLessThan(dry.indexOf("Plot 2"));
+
+  const out = await device.cli(
+    "undo",
+    "--since",
+    m0,
+    "--until",
+    m1,
+    "--except",
+    device.at("personal/plot/p2"),
+  );
+  expect(out).toContain("Take this back: sowuu undo ");
+  expect(device.read("personal/plot/p1/index.md")).toContain("EUR 230");
+  expect(device.read("personal/plot/p1/index.md")).toContain("Morning deposit paid.");
+  expect(device.read("personal/plot/p2/index.md")).toContain("Hedge (spring).");
+
+  // Run the printed "Take this back" command to reverse the undo itself
+  const backArgs = out
+    .split("Take this back: sowuu ")[1]!
+    .trim()
+    .split(/\s+/)
+    .map((s) => s.replace(/^"|"$/g, ""));
+  await device.cli(...backArgs);
+  expect(device.read("personal/plot/p1/index.md")).toContain("EUR 150 (standardized)");
+  expect(device.read("personal/plot/p1/index.md")).toContain("Morning deposit paid.");
+});
+
 test("what was written for the user comes first, three of them, with the first sentence and the source", () => {
   const time = Date.parse("2027-01-02T08:00");
   const authored = Array.from({ length: 5 }, (_, n) => ({

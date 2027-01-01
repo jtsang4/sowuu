@@ -319,6 +319,19 @@ const TRIED: Record<
       [parts, FIRST, "--if-current", LAST],
     ],
   },
+  undo: {
+    reads: [
+      [boiler, "--dry-run"],
+      [boiler, LAST, "--dry-run"],
+      ["--since", "2020-01-01", "--until", "2090-01-01", "--dry-run"],
+      ["--since", "2020-01-01", "--until", "2090-01-01", "note", "--except", boiler, "--dry-run"],
+    ],
+    errors: [["--since", "2090-01-01", "--until", "2020-01-01", "--dry-run"]],
+    asks: [
+      [boiler, LAST],
+      ["--since", "2020-01-01", "--until", "2090-01-01", "note", "--except", boiler],
+    ],
+  },
   // It finds no conflict, and says the same as outside.
   resolve: { errors: [[at("note/boiler"), "--use", "copy"]] },
   fetch: { asks: [[at("note/boiler")]] },

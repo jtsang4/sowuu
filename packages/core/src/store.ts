@@ -1189,6 +1189,19 @@ export class Store {
     return this.#commitAndWrite(path, snapshot, actor, revisionId);
   }
 
+  /** Saves a computed snapshot (such as a three-way take-back), absorbing recent disk edits first. */
+  apply(
+    path: string,
+    compute: (head: Revision | null) => Snapshot | null,
+    actor: string | null = null,
+  ): Revision | null {
+    this.#absorb(path);
+    const head = this.head(path);
+    const snapshot = compute(head);
+    if (!snapshot || (head && sameSnapshot(head, snapshot))) return head;
+    return this.#commitAndWrite(path, snapshot, actor);
+  }
+
   /**
    * Gives one file the content that it had in some version, under the name that it should have now. The other
    * files and open conflicts stay. Returns the head, which is the same if nothing was different.

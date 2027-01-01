@@ -25,6 +25,7 @@ import {
   type FileDiff,
   type OverviewChanges,
 } from "./changes.ts";
+import { runUndo, type UndoRequest, type UndoResult } from "./undo.ts";
 import type { DateValue } from "@sowuu/ui/dates";
 import { dateAt, inProgressUntil, matchesAmong, needsPerson, standingOf } from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
@@ -1997,6 +1998,24 @@ export class Core {
     base?: string;
   }): void {
     this.store.restore(contentPath(uri), revision, actor ?? null, base);
+  }
+
+  previewUndo(request: Omit<UndoRequest, "dryRun" | "actor">): Promise<UndoResult> {
+    return this.#undo({ ...request, dryRun: true });
+  }
+
+  undo(request: UndoRequest): Promise<UndoResult> {
+    if (!request.dryRun && this.store.policy.mirror) throw new Error(ONLY_MIRRORS);
+    return this.#undo(request);
+  }
+
+  #undo(request: UndoRequest): Promise<UndoResult> {
+    const slugs = new Map(this.#devices().map((d) => [d.id, d.slug]));
+    const slugOf = (id: string) =>
+      id === this.store.device.id ? this.store.device.slug : (slugs.get(id) ?? id);
+    return runUndo(this.store, request, this.#deviceNames(), slugOf, (paths, work) =>
+      this.#eachPath(paths, work),
+    );
   }
 
   /** Brings back one file from a version, under the name given. Nothing else changes. */
