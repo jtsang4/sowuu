@@ -1,12 +1,19 @@
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { listPeople, loadPerson, validateLoadedPerson } from "../src/fixtures.ts";
 import { LocalWebServer } from "../src/webserver.ts";
-import { inspectSowuuCheckout, installSowuuCli, MatterWorld } from "../src/world.ts";
+import { inspectSowuuCheckout, installSowuuCli, MatterWorld, scrubComputer } from "../src/world.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
+
+/** Worlds need the sandbox of macOS. Like `scenarios/test/world.test.ts`, the slow ones stay out of a plain test run. */
+const canBuildWorlds = process.platform === "darwin";
+const canTakeOverFolders =
+  canBuildWorlds &&
+  fs.existsSync(join(REPO_ROOT, "packages/cli/dist/main.mjs")) &&
+  process.env.PATH!.split(delimiter).some((dir) => fs.existsSync(join(dir, "claude")));
 
 function walkFilesFollowingLinks(root: string, prefix = ""): string[] {
   const out: string[] = [];
@@ -90,43 +97,46 @@ describe("matters people fixtures", () => {
     }
   });
 
-  it("builds isolated plain worlds with repos, CLI services, and sandboxed local HTTP", async () => {
-    const devon = await loadPerson("devon");
-    const world = new MatterWorld({ fixture: devon.fixture, mode: "no-sowuu" });
-    try {
-      await world.init({ fixture: devon.fixture, mode: "no-sowuu" });
+  it.skipIf(!canBuildWorlds)(
+    "builds isolated plain worlds with repos, CLI services, and sandboxed local HTTP",
+    async () => {
+      const devon = await loadPerson("devon");
+      const world = new MatterWorld({ fixture: devon.fixture, mode: "no-sowuu" });
+      try {
+        await world.init({ fixture: devon.fixture, mode: "no-sowuu" });
 
-      // Pretend CLI services work inside the sandbox
-      const mrRes = await world.runSandboxed("forge", ["show", "mrs", "418"]);
-      expect(mrRes.ok).toBe(true);
-      expect(mrRes.out).toContain("feat/outbox-dual-write");
+        // Pretend CLI services work inside the sandbox
+        const mrRes = await world.runSandboxed("forge", ["show", "mrs", "418"]);
+        expect(mrRes.ok).toBe(true);
+        expect(mrRes.out).toContain("feat/outbox-dual-write");
 
-      // Local web server is reachable inside the sandbox
-      const webRes = await world.runSandboxed("/usr/bin/curl", [
-        "-sf",
-        `${world.web.baseUrl}/docs/doc-104`,
-      ]);
-      expect(webRes.ok).toBe(true);
-      expect(webRes.out).toContain("Version: 3 (2027-03-03)");
+        // Local web server is reachable inside the sandbox
+        const webRes = await world.runSandboxed("/usr/bin/curl", [
+          "-sf",
+          `${world.web.baseUrl}/docs/doc-104`,
+        ]);
+        expect(webRes.ok).toBe(true);
+        expect(webRes.out).toContain("Version: 3 (2027-03-03)");
 
-      // Git repo tests execute cleanly inside the sandbox
-      const testRes = await world.runSandboxed(
-        "node",
-        ["--test"],
-        `${world.home}/code/dispatch-worker`,
-      );
-      expect(testRes.ok).toBe(true);
+        // Git repo tests execute cleanly inside the sandbox
+        const testRes = await world.runSandboxed(
+          "node",
+          ["--test"],
+          `${world.home}/code/dispatch-worker`,
+        );
+        expect(testRes.ok).toBe(true);
 
-      // Clock reports story date (2027-03-08)
-      const dateRes = await world.runSandboxed("date", ["+%Y-%m-%d"]);
-      expect(dateRes.ok).toBe(true);
-      expect(dateRes.out.trim()).toBe("2027-03-08");
-    } finally {
-      await world.close();
-    }
-  });
+        // Clock reports story date (2027-03-08)
+        const dateRes = await world.runSandboxed("date", ["+%Y-%m-%d"]);
+        expect(dateRes.ok).toBe(true);
+        expect(dateRes.out.trim()).toBe("2027-03-08");
+      } finally {
+        await world.close();
+      }
+    },
+  );
 
-  it(
+  it.skipIf(!canTakeOverFolders)(
     "places every plain-home file in the Sowuu home with the same folder and filename, plus real sessions and history",
     { timeout: 180_000 },
     async () => {
