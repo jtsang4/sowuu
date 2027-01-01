@@ -42,7 +42,8 @@ export function parseClaude(records: Iterable<unknown>, ofAgent = false): Sessio
       transcript.pieces("User", later, readable);
     }
     if (record.type !== "user" && record.type !== "assistant") continue;
-    if (record.isMeta || !isObject(record.message)) continue;
+    // When a conversation gets too long, Claude Code goes on with a summary of its own, in the name of the user.
+    if (record.isMeta || record.isCompactSummary || !isObject(record.message)) continue;
     transcript.at(record.timestamp);
     if (typeof record.cwd === "string") transcript.directory ??= record.cwd;
     const { content, model } = record.message;
@@ -113,4 +114,5 @@ export const claude: Adapter = {
   find: async (directories) => group(await piecesIn(directories)),
   read: (_, pieces) => read(pieces),
   name: nameOf,
+  parse: parseClaude,
 };

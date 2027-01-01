@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { defineCollector } from "@sowuu/sdk";
 import type { CollectorContext, SourceDefinition, StoredContent } from "@sowuu/sdk";
 import type { Adapter } from "./adapter.ts";
@@ -8,7 +9,7 @@ import { antigravity } from "./antigravity.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
 import { droid } from "./droid.ts";
-import { original, placesFor } from "./files.ts";
+import { original, placesFor, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
 import { grok } from "./grok.ts";
 import { kimi } from "./kimi.ts";
@@ -16,8 +17,8 @@ import { KNOWN } from "./known.ts";
 import type { AgentId } from "./known.ts";
 import { pi } from "./pi.ts";
 import { projectOf } from "./project.ts";
-import { resume } from "./session.ts";
-import type { Session } from "./session.ts";
+import { isObject, resume } from "./session.ts";
+import type { Session, Whole } from "./session.ts";
 
 /** A conversation that is still going is saved at most this often. */
 const ACTIVE = 10 * 60_000;
@@ -49,7 +50,7 @@ const params: SourceDefinition["params"] = {
 };
 
 /** Another number collects every conversation once more, after a change of what is stored for it. */
-const FORM = 2;
+const FORM = 3;
 
 const hashOf = (lines: string[]) =>
   createHash("sha256").update(lines.toSorted().join("\n")).digest("hex").slice(0, 20);
@@ -88,6 +89,24 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
     const isKept = typeof project === "string" && directory === before && !place.isThere;
     return isKept ? project : place.project;
   }
+  const prefix = `agent-session/${agent}`;
+  /** Each ID begins with the device. */
+  const own = `${ctx.device.slug}/`;
+  /** What Sowuu has, and the agent has deleted. */
+  async function onlyStored(): Promise<string[]> {
+    const all = await ctx.resources.list(`${prefix}/${ctx.device.slug}`);
+    const ids = all.map(({ uri }) => uri.slice(uri.lastIndexOf("/") + 1));
+    return ids.filter((id) => !found.has(id));
+  }
+  /** Reads the transcript that Sowuu kept. Its agents stay as they were stored. */
+  async function fromStored(item: string): Promise<Whole | null> {
+    const resource = await ctx.resources.read(`sowuu://personal/${prefix}/${item}`);
+    if (!resource || !adapter.parse) return null;
+    const records = await recordsOf(join(resource.dir, "original/session.jsonl.zst")).catch(
+      () => null,
+    );
+    return records && { session: adapter.parse(records), agents: [] };
+  }
   return {
     id: agent,
     title,
@@ -95,10 +114,10 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
     params,
     interval: 120,
     relation: "own",
-    writes: `agent-session/${agent}`,
+    writes: prefix,
     perDevice: true,
 
-    async changes({ params: { directory } }) {
+    async changes({ params: { directory }, cursor }) {
       const directories = typeof directory === "string" ? [directory] : adapter.directories;
       places.clear();
       const conversations = await adapter.find(directories);
@@ -106,27 +125,34 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
       found = new Map([...conversations].map(([id, pieces]) => [ctx.safeId(id), { id, pieces }]));
       const absorbed = adapter.absorbed?.() ?? [];
       const parts = Map.groupBy(absorbed, ({ into }) => into);
+      const isNewForm = !isObject(cursor) || cursor.form !== FORM;
+      const stored = adapter.parse && isNewForm ? await onlyStored() : [];
       // Agents delete old transcripts by themselves. Keeping them is the point, so that is not reported.
       return {
-        items: [...found].map(([item, { id, pieces }]) => ({
-          id: `${ctx.device.slug}/${item}`,
-          version: versionOf(
-            pieces,
-            parts.get(id)?.map((part) => part.id),
-          ),
-        })),
+        items: [
+          ...[...found].map(([item, { id, pieces }]) => ({
+            id: own + item,
+            version: versionOf(
+              pieces,
+              parts.get(id)?.map((part) => part.id),
+            ),
+          })),
+          ...stored.map((item) => ({ id: own + item, version: `${FORM}-stored` })),
+        ],
         absorbed: absorbed.map(({ id, into }) => ({
-          id: `${ctx.device.slug}/${ctx.safeId(id)}`,
-          into: `${ctx.device.slug}/${ctx.safeId(into)}`,
+          id: own + ctx.safeId(id),
+          into: own + ctx.safeId(into),
         })),
+        cursor: { form: FORM },
       };
     },
 
     async fetch({ id: item, params: { keepOriginal }, stored }) {
-      const conversation = found.get(item.slice(item.indexOf("/") + 1));
-      if (!conversation) return null;
-      const { id, pieces } = conversation;
-      const { session, agents: all } = await adapter.read(id, pieces);
+      const conversation = found.get(item.slice(own.length));
+      const { id, pieces } = conversation ?? { id: "", pieces: [] };
+      const whole = conversation ? await adapter.read(id, pieces) : await fromStored(item);
+      if (!whole) return null;
+      const { session, agents: all } = whole;
       const agents = all.filter((run) => run.session.text);
       if (session.turns === 0 && agents.length === 0) return null;
       const files: Record<string, string | Uint8Array> = {};

@@ -89,6 +89,39 @@ test("Claude Code: a session has its agents, those of workflows, and the outputs
   expect(names(later.files)).not.toContain("agents/a1.md");
 });
 
+test("Claude Code: a summary that it wrote itself is no message of the user, also where only Sowuu has the transcript", async () => {
+  const { dir, write } = directory();
+  const summary = claude("user", "This session is being continued. The user wants blue.", {
+    isCompactSummary: true,
+  });
+  const records = [claude("user", "Paint it red"), summary, claude("assistant", "Red it is")];
+  const text = "## User\n\nPaint it red\n\n## Assistant\n\nRed it is";
+  write(`-work-shop/${id(1)}.jsonl`, records);
+  write("sowuu/original/session.jsonl.zst", records);
+  const sowuu = new Map([[id(2), { dir: join(dir, "sowuu") }]]);
+  sowuu.set(id(3), { dir: join(dir, "nothing") });
+  const { list, read } = await open("claude-code", dir, true, sowuu);
+  const { items, cursor } = await list();
+  expect(items.map((item) => item.id)).toEqual([1, 2, 3].map((n) => `laptop/${id(n)}`));
+  expect((await read(1)).body).toBe(text);
+
+  // Its agents are still there, and their files are not written again.
+  const before = {
+    title: "Paint it red",
+    meta: { directory: "/work/shop", project: "acme/shop" },
+    body: `## User\n\nPaint it red\n\nThis session is being continued.\n\n## Agents\n\n- [Look](agents/a1.md)`,
+    files: { "agents/a1.md": "" },
+  };
+  const again = await read(2, before);
+  expect(again).toMatchObject({ meta: { project: "acme/shop", agents: 1 }, keepsFiles: true });
+  expect(again.body).toBe(`${text}\n\n## Agents\n\n- [Look](agents/a1.md)`);
+  expect(again.files).toEqual({});
+  // Without the transcript, what is stored stays.
+  expect(await read(3, before)).toBeNull();
+  // Once is enough.
+  expect((await list(cursor)).items).toHaveLength(1);
+});
+
 const said = (ordinal: number, role: string, text: string) => ({
   timestamp: "2026-12-01T10:00:00Z",
   ordinal,

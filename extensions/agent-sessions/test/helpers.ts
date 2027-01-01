@@ -2,7 +2,14 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
-import type { CollectorContext, SourceContent, SourceDefinition, StoredContent } from "@sowuu/sdk";
+import type {
+  CollectorContext,
+  Json,
+  Resource,
+  SourceContent,
+  SourceDefinition,
+  StoredContent,
+} from "@sowuu/sdk";
 import { onTestFinished } from "vite-plus/test";
 import setup from "../src/collector.ts";
 
@@ -23,7 +30,13 @@ export function directory() {
   return { dir, write };
 }
 
-export async function open(source: string, directory: string, keepOriginal = true) {
+/** `sowuu`: what Sowuu has already, by the ID of the conversation. */
+export async function open(
+  source: string,
+  directory: string,
+  keepOriginal = true,
+  sowuu = new Map<string, { dir: string }>(),
+) {
   const sources: SourceDefinition[] = [];
   const context = {
     device: { slug: "laptop" },
@@ -33,13 +46,17 @@ export async function open(source: string, directory: string, keepOriginal = tru
       if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(text)) throw new Error(`Not a valid ID: ${text}`);
       return text;
     },
+    resources: {
+      list: async () => [...sowuu.keys()].map((n) => ({ uri: `sowuu://personal/x/laptop/${n}` })),
+      read: async (uri: string) => (sowuu.get(uri.split("/").at(-1)!) as Resource) ?? null,
+    },
     source: (definition: SourceDefinition) => void sources.push(definition),
   };
   await setup(context as unknown as CollectorContext);
   const definition = sources.find((s) => s.id === source)!;
   const { signal } = new AbortController();
   const params = { directory, keepOriginal };
-  const list = () => definition.changes({ params, signal, cursor: undefined });
+  const list = (cursor?: Json) => definition.changes({ params, signal, cursor });
   const read = async (n: number | string, before?: SourceContent) => {
     const stored = before && { ...before, files: names(before.files).map((path) => ({ path })) };
     const call = { params, signal, id: `laptop/${typeof n === "string" ? n : id(n)}`, version: "" };

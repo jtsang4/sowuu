@@ -333,7 +333,9 @@ files belong together (`extensions/agent-sessions/src/adapter.ts`), and everythi
 - Text that an agent shortens at the source is added to what was stored. If the two do not meet exactly, something is in
   the text twice, because that is better than to lose it.
 - When Sowuu learns to store more of a conversation, it collects all of them once more. One that its agent has deleted
-  stays as it was, for example without a project.
+  stays as it was, for example without a project. Claude Code deletes soon, so its transcripts are then read from `original/`.
+- When a conversation gets too long, Claude Code goes on with a summary of its own, in the name of the user. It is left out, because
+  the user did not say it.
 
 **Limits.** Antigravity and the command line program of Grok shorten a transcript when it gets too long. The extension keeps
 what it stored before, but cannot get back what was shortened before it saw it. The format of the command line program of Grok

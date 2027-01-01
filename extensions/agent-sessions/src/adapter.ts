@@ -1,5 +1,5 @@
 import type { Piece } from "./files.ts";
-import type { Whole } from "./session.ts";
+import type { Session, Whole } from "./session.ts";
 
 /** How to read what one agent keeps on this device. */
 export interface Adapter {
@@ -13,6 +13,8 @@ export interface Adapter {
   read(id: string, pieces: Piece[]): Promise<Whole>;
   /** Where the original of a file goes, below `original/`. */
   name(piece: Piece, id: string): string;
+  /** Reads `original/session.jsonl` alone. For an agent that deletes its transcripts while Sowuu still has them. */
+  parse?(records: Iterable<unknown>): Session;
 }
 
 /**
