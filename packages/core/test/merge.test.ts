@@ -115,6 +115,22 @@ test("blank lines between paragraphs are no shared text", () => {
   expect(mergeText(log, log + "\nsame\nA\n", log + "\nsame\nB\n")).toBeNull();
 });
 
+test("an old blank line cannot split an added passage or repeat a shared task", () => {
+  const before = "start\n\nend\n";
+  expect(mergeText(before, "start\naa\n\nbb\n\nend\n", "start\ncc\n\ndd\n\nend\n")).toBe(
+    "start\ncc\n\ndd\n\naa\n\nbb\n\nend\n",
+  );
+  for (const [mine, other] of [
+    ["# Log\n\nx\n", "# Log\n\n\nx\n"],
+    ["# Log\n- x\n\n", "# Log\n\n- x\n"],
+    ["# Log\nfirst\n\nsecond\n", "# Log\nsecond\n\nthird\n"],
+  ] as const) {
+    expect(mergeText("# Log\n\n", mine, other)).toBeNull();
+    expect(mergeText("# Log\n\n", other, mine)).toBeNull();
+  }
+  expect(mergeText("# Log\n", "# Log\n\nfoo\n", "# Log\n\n\n")).toBeNull();
+});
+
 test("an overlapping edit is not proof of two complete additions", () => {
   for (const [before, mine, other] of [
     ["12", "123\n", "124\n"],

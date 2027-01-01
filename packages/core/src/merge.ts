@@ -383,7 +383,7 @@ function mergeFile(
   if (b == null || o == null || t == null) return null;
   const merged =
     !base && additions
-      ? mergeAdditions("", o, t, additions)
+      ? (mergeAdditions("", o, t, additions) ?? null)
       : ours.path === INDEX
         ? mergeDocument(b, o, t, additions)
         : mergeText(b, o, t, additions);
@@ -399,19 +399,21 @@ function readText(entry: FileEntry, io: MergeIo): string | null {
 export const isText = (content: Buffer): boolean => !content.includes(0) && isUtf8(content);
 
 const isBlank = (line: string) => line.trim() === "";
+// Keep line endings with their lines. Extending the last word is an edit, not an insertion.
+const wholeLines = (s: string) => (s ? s.split(/(?<=\n)/) : []);
 /** Of a list or a table, which a blank line would divide. */
 const isRow = (line: string) => /^\s*([-*+]\s|\d+[.)]\s|\|)/.test(line);
 
 /**
- * Positions of the base lines when there is exactly one way to keep them all in order. Blank lines
- * are all the same, so which of them is the old one makes no difference.
+ * Missing lines mean an ordinary edit (undefined). Ambiguous anchors need a decision (null).
+ * Blank lines stay in the gap between anchors, so they cannot split an added passage.
  */
-function anchors(base: string[], lines: string[]): number[] | null {
+function anchors(base: string[], lines: string[]): number[] | null | undefined {
   const positions: number[] = [];
   let at = 0;
   for (const line of base) {
     at = lines.indexOf(line, at);
-    if (at < 0) return null;
+    if (at < 0) return undefined;
     positions.push(at++);
   }
   at = lines.length;
@@ -428,57 +430,77 @@ function anchors(base: string[], lines: string[]): number[] | null {
  */
 type Additions = false | (() => void);
 
-/** When diff3 cannot separate the edits, keep complete additions at each gap, server first. */
+/** Two changed passages between the same nonblank lines, including their original separator. */
+function combineGap(gap: string, a: string, c: string): string | null {
+  if (!a.endsWith("\n") || !c.endsWith("\n")) return null;
+  if (isBlank(a) || isBlank(c)) {
+    if (c.startsWith(a) || c.endsWith("\n" + a)) return c;
+    if (a.startsWith(c) || a.endsWith("\n" + c)) return a;
+    return null;
+  }
+  const other = wholeLines(c);
+  const taken = new Set(other);
+  if (wholeLines(a).some((line) => !isBlank(line) && taken.has(line))) return null;
+  if (!gap) return c + a;
+  // The old separator must be at the same edge of each passage. The preceding newline
+  // belongs to the last line of text, so it cannot count towards a trailing separator.
+  if (!a.startsWith(gap) || !c.startsWith(gap)) {
+    return a.endsWith("\n" + gap) && c.endsWith("\n" + gap) ? c + a : null;
+  }
+  // Share the separator when there is one between paragraphs already, or it would split a list.
+  const rest = a.slice(gap.length);
+  const rows = isRow(rest) && isRow(other.at(-1)!);
+  return c + (c.endsWith("\n" + gap) || rows ? rest : a);
+}
+
+/** Keep complete additions at each gap, server first. Leave replacements and deletions to diff3. */
 function mergeAdditions(
   base: string,
   ours: string,
   theirs: string,
   onBothAdded: () => void,
-): string | null {
-  // Keep line endings with their lines. Extending the last word is an edit, not an insertion.
-  const lines = (s: string) => (s ? s.split(/(?<=\n)/) : []);
-  const [b, o, t] = [lines(base), lines(ours), lines(theirs)];
+): string | null | undefined {
+  const [b, o, t] = [wholeLines(base), wholeLines(ours), wholeLines(theirs)];
   if (!base) {
     if (!ours.endsWith("\n") || !theirs.endsWith("\n")) return null;
     // Two first pages can start with the same heading. A different header needs a decision.
     while (b.length < o.length && o[b.length] === t[b.length]) b.push(o[b.length]!);
   }
+  const left = anchors(b, o);
+  const right = anchors(b, t);
+  if (left === undefined || right === undefined) return undefined;
+  if (!left || !right) return null;
   // In a header, the order of lines matters and a field can be there only once. It also has to stay first.
   let header = -1;
   if ([ours, theirs].some((text) => /^\uFEFF?---[ \t]*\r?\n/.test(text))) {
     header = b.findIndex((line, i) => i > 0 && /^---[ \t]*\r?\n?$/.test(line));
     if (header < 0) return null;
   }
-  const left = anchors(b, o);
-  const right = anchors(b, t);
-  if (!left || !right) return null;
   const result: string[] = [];
   let isCombined = false;
-  let i = 0,
+  let start = 0,
+    i = 0,
     j = 0;
   for (let k = 0; k <= b.length; k++) {
+    if (k < b.length && isBlank(b[k]!)) continue;
     const x = left[k] ?? o.length,
       y = right[k] ?? t.length;
     if (i !== x || j !== y) {
-      const mine = o.slice(i, x),
-        other = t.slice(j, y);
-      const a = mine.join(""),
-        c = other.join("");
-      if ((a && !a.endsWith("\n")) || (c && !c.endsWith("\n"))) return null;
-      if (a === c || mine.every(isBlank)) result.push(c || a);
-      else if (other.every(isBlank)) result.push(a);
+      const gap = b.slice(start, k).join("");
+      const a = o.slice(i, x).join(""),
+        c = t.slice(j, y).join("");
+      if (a === c || a === gap) result.push(c);
+      else if (c === gap) result.push(a);
       else {
-        const taken = new Set(other);
-        if (mine.some((line) => !isBlank(line) && taken.has(line))) return null;
         if (k <= header) return null;
-        isCombined = true;
-        // In its own file, ours came after a blank line. Without one, two paragraphs would become one.
-        const gap = b[k - 1] ?? "";
-        const isApart = isBlank(gap) && !isBlank(mine[0]!) && !isBlank(other.at(-1)!);
-        result.push(c, isApart && !(isRow(mine[0]!) && isRow(other.at(-1)!)) ? gap : "", a);
+        const combined = combineGap(gap, a, c);
+        if (combined === null) return null;
+        result.push(combined);
+        if (combined !== a && combined !== c) isCombined = true;
       }
     }
     if (k < b.length) result.push(b[k]!);
+    start = k + 1;
     i = x + 1;
     j = y + 1;
   }
@@ -494,13 +516,18 @@ export function mergeText(
 ): string | null {
   if (ours === theirs || theirs === base) return ours;
   if (ours === base) return theirs;
+  // diff3 can match different blank lines on each side and silently repeat a shared addition.
+  if (additions && ours.length > base.length && theirs.length > base.length) {
+    const merged = mergeAdditions(base, ours, theirs, additions);
+    if (merged !== undefined) return merged;
+  }
   const lines = (text: string) => text.split("\n");
   const regions = diff3Merge(lines(ours), lines(base), lines(theirs), {
     excludeFalseConflicts: true,
   });
   const out: string[] = [];
   for (const region of regions) {
-    if (!region.ok) return additions ? mergeAdditions(base, ours, theirs, additions) : null;
+    if (!region.ok) return null;
     // As arguments of one call, the lines of a long file exceed the stack.
     for (const line of region.ok) out.push(line);
   }

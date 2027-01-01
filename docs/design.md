@@ -468,9 +468,11 @@ If the bytes changed during the move or several paths match, an edit at the old 
 Different destinations stay separate. A taken destination follows the usual conflict rules.
 If the other device added a new file under the old directory, it stays there with a notice asking where it belongs.
 
-Sowuu combines additions to authored text when every original line, including its ending, has exactly one
-place in order on both sides. At each gap it keeps identical additions once. Blank lines are not shared text:
-when both devices append a paragraph, both stay, with a blank line between them if each had one above. Partial overlaps, ambiguous repetitions and unfinished lines in competing additions keep both versions. Metadata still follows its field rules.
+Sowuu combines additions to authored text when all the original lines, including their endings, remain
+in order on both sides. Each nonblank line must have exactly one possible place. Blank lines stay with the
+passages between those lines. At each gap Sowuu keeps identical additions once. When both devices append
+a paragraph, both stay, with a blank line between them if each had one above. Partial overlaps, ambiguous
+repetitions and unfinished lines in competing additions keep both versions. Metadata still follows its field rules.
 In the header of any other file, different additions at one place keep both versions, since a field can be there only once.
 Two complete additions can still contradict each other, such as two phone numbers under one heading, or break the order of
 a numbered list. Sowuu cannot know this. The device that combines them names the file in a notice.
