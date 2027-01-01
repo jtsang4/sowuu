@@ -5,6 +5,7 @@
   import { extensionUi } from "./extensions.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
+  import { sidebarGroups } from "./sidebar.ts";
   import SidebarItem from "./SidebarItem.svelte";
   import SyncState from "./SyncState.svelte";
 
@@ -15,35 +16,21 @@
   }
   const { waiting, onsearch }: Props = $props();
 
-  interface Group {
-    prefix: string;
-    type: string;
-    count: number;
-    children: { prefix: string; label: string; count: number }[];
-  }
-
   const groups = live("groups");
   const status = live("status");
+  const subscriptions = live("listSubscriptions");
+  const types = live("types");
   const deleted = live("deleted", () => ({ limit: 1 }));
   const nameOf = kindNames();
-  const top = $derived.by(() => {
-    const found: Record<string, Group> = {};
-    for (const { path, count } of groups.data ?? []) {
-      const [space, type, ...rest] = path.split("/") as [string, string, ...string[]];
-      const prefix = `${space}/${type}`;
-      const group = (found[prefix] ??= { prefix, type, count: 0, children: [] });
-      group.count += count;
-      if (rest.length > 0) group.children.push({ prefix: path, label: rest.join(" / "), count });
-    }
-    // What all of them share says nothing: `claude-code / macbook` is `macbook` without Codex.
-    for (const { children } of Object.values(found)) {
-      const shared = children[0]?.label.split(" / ")[0];
-      if (children.length < 2 || !children.every((c) => c.label.startsWith(`${shared} / `)))
-        continue;
-      for (const child of children) child.label = child.label.slice(`${shared} / `.length);
-    }
-    return Object.values(found);
-  });
+  const top = $derived(
+    sidebarGroups(
+      groups.data ?? [],
+      status.data?.devices ?? [],
+      subscriptions.data ?? [],
+      types.data ?? [],
+      t,
+    ),
+  );
   const total = $derived(top.reduce((n, g) => n + g.count, 0));
   const view = $derived(navigation.view);
   const selected = $derived(view.name === "browse" ? view.prefix : null);

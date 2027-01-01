@@ -1074,10 +1074,22 @@ test("a page that an agent saved again and again is one change", async () => {
   await changes.getByRole("heading", { name: "2 changes so far", exact: true }).waitFor();
   await changes.getByText("Desk memo").waitFor();
   await changes.getByText("Log").waitFor();
+  // Generic CLI actor name is left out instead of showing "Cli".
+  await page.evaluate(() =>
+    window.sowuu.call("write", {
+      uri: "sowuu://personal/note/cli-memo",
+      files: { "index.md": "# Bench note\n\nSaved by command.\n" },
+      actor: "cli",
+    }),
+  );
+  await page.reload();
+  await changes.getByText("Bench note").waitFor();
+  expect(await changes.getByText(/\bCli\b/).count()).toBe(0);
 });
 
 test("a date ahead does not stand under today", async () => {
   const day = new Date(Date.now() + 48 * HOUR).toLocaleDateString("sv");
+  const todayDay = new Date().toLocaleDateString("sv");
   demo.write("desk", "personal/visit/fern/index.md", `---\ntitle: Fern\ndate: ${day}\n---\n`);
   await page
     .getByRole("navigation")
@@ -1086,6 +1098,10 @@ test("a date ahead does not stand under today", async () => {
   await page.getByRole("option", { name: /Fern/ }).waitFor();
   await page.getByText("Next 7 days", { exact: true }).waitFor();
   expect(await page.getByText("Today", { exact: true }).count()).toBe(0);
+  // A date-only entry for today must show "today", never "00:00".
+  demo.write("desk", "personal/visit/moss/index.md", `---\ntitle: Moss\ndate: ${todayDay}\n---\n`);
+  await page.getByRole("option", { name: /Moss/ }).waitFor();
+  expect(await page.getByRole("option", { name: /Moss/ }).textContent()).not.toContain("00:00");
   await page
     .getByRole("navigation")
     .getByRole("button", { name: /^Overview/ })

@@ -90,6 +90,11 @@ export function now(): number {
 }
 const thisYear = (date: Date) => date.getFullYear() === new Date(now()).getFullYear();
 const today = (date: Date) => date.toDateString() === new Date(now()).toDateString();
+const isLocalMidnight = (date: Date) =>
+  date.getHours() === 0 &&
+  date.getMinutes() === 0 &&
+  date.getSeconds() === 0 &&
+  date.getMilliseconds() === 0;
 
 /**
  * Time for today, date for anything older. A date from frontmatter, such as `2027-01-31`, can also be "today",
@@ -99,6 +104,8 @@ export function shortDate(value: number | string): string {
   const read = typeof value === "string" ? parseDate(value) : { start: value, hasTime: true };
   if (!read) return String(value);
   const date = new Date(read.start);
+  if (typeof value === "number" && today(date) && isLocalMidnight(date))
+    return relative.format(0, "day");
   if (read.hasTime && today(date)) return clock.format(date);
   if (typeof value === "string") {
     const midnight = (time: number) => new Date(time).setHours(0, 0, 0, 0);

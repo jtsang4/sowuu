@@ -2296,7 +2296,7 @@ export class Core {
         (v) => this.#titleFor(v),
         this.subscriptions.fieldsOf(s),
       ),
-      values: s.notifies ? [s.id.slice(-6)] : this.#inWords(s, s.params),
+      values: s.notifies ? [] : this.#inWords(s, s.params),
       collectors: this.#collectors(s),
     };
   }
@@ -2304,10 +2304,14 @@ export class Core {
   /** What tells one subscription from another: the short texts among its parameters, with titles instead of addresses. */
   #inWords(subscription: SubscriptionInfo, params: Values): string[] {
     const fields = this.subscriptions.fieldsOf(subscription);
-    return Object.entries(params).flatMap(([name, value]) => {
-      if (typeof value !== "string" || value === "" || fields[name]?.type === "text") return [];
-      return [this.#titleFor(value)];
-    });
+    const texts = Object.entries(params).filter(
+      (entry): entry is [string, string] =>
+        typeof entry[1] === "string" && entry[1] !== "" && fields[entry[0]]?.type !== "text",
+    );
+    // What a title stands for says more than a time or an option, so it comes first.
+    const linked = texts.filter(([, value]) => value.startsWith(URI_PREFIX));
+    const plain = texts.filter(([, value]) => !value.startsWith(URI_PREFIX));
+    return [...linked, ...plain].map(([, value]) => this.#titleFor(value));
   }
 
   /** The title instead of an address, and any other text as it is. */

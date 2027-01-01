@@ -53,10 +53,19 @@ export function changesSince(input: () => Since, overview: () => OverviewChanges
 const humanize = (actor: string) =>
   actor.replace(/(^|-)([a-z])/g, (_, dash: string, c: string) => (dash && " ") + c.toUpperCase());
 
+/** Who acted, when that is a person or a named program. Transport names like `cli` are left out. */
+export function actorName(actor: string | null | undefined): string | null {
+  if (!actor || actor === "cli") return null;
+  return actor === "desktop" ? t("you") : humanize(actor);
+}
+
 /** Who it was, if that is known. */
 export function authorOf({ by }: Pick<ResourceChange, "by">): string {
-  const actors = by.flatMap(({ actor }) => (actor ? [actor] : []));
-  return [...new Set(actors.map((a) => (a === "desktop" ? t("you") : humanize(a))))].join(t(", "));
+  const names = by.flatMap(({ actor }) => {
+    const name = actorName(actor);
+    return name ? [name] : [];
+  });
+  return [...new Set(names)].join(t(", "));
 }
 
 /** The other devices that it came from. */

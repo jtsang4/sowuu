@@ -3,6 +3,7 @@
   import { ArrowLeft } from "@lucide/svelte";
   import { ago, Button, count, exactTime, fileSize, t } from "@sowuu/ui";
   import { untrack } from "svelte";
+  import { actorName } from "./changes.svelte.ts";
   import { call, live, Task } from "./core.svelte.ts";
   import Lines from "./Lines.svelte";
   import { changedLines, wholeText } from "./lines.ts";
@@ -183,7 +184,7 @@
               {#if i === 0}<span class="text-small text-faint">{t("Current")}</span>{/if}
             </span>
             <span class="data block truncate text-muted">
-              {[version.deleted ? t("Deleted") : version.actor, version.deviceName]
+              {[version.deleted ? t("Deleted") : actorName(version.actor), version.deviceName]
                 .filter(Boolean)
                 .join(" @ ")}
             </span>

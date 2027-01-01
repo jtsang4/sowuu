@@ -190,8 +190,8 @@ test("an unseen question reaches the phone once, then the person answers on its 
   }
   await page.getByText(/Title and deadline/).waitFor();
   await page.getByRole("tab", { name: "Sources" }).click();
-  const row = `Phone (ntfy) · ${ways[0].id.slice(-6)}`;
-  await page.getByText(row, { exact: true }).waitFor();
+  await page.getByText("Phone (ntfy)", { exact: true }).waitFor();
+  expect(await page.getByText(ways[0].id.slice(-6)).count()).toBe(0);
   await page.getByText(/No message yet/).waitFor();
   // It brings nothing in, and the command asks for the number.
   expect(await button("Check now").count()).toBe(0);

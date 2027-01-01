@@ -5,6 +5,7 @@
 <script lang="ts">
   import type { KnowingAgents } from "@sowuu/core/core";
   import { ago, Button, Section, t } from "@sowuu/ui";
+  import { actorName } from "./changes.svelte.ts";
   import { call, Task } from "./core.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
 
@@ -17,7 +18,7 @@
   const { page } = $derived(known);
   const change = $derived(page?.change);
   const device = $derived(known.devices.find(({ id }) => id === change?.device));
-  const by = $derived([change?.actor, device?.name].filter(Boolean).join(" @ "));
+  const by = $derived([actorName(change?.actor), device?.name].filter(Boolean).join(" @ "));
 
   const lines = $derived([
     ...(change?.removed ?? []).map((text) => ({ text, isNew: false })),
