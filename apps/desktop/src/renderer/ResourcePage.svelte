@@ -166,7 +166,10 @@
       {resource.title}
     </h1>
     {@render sourceStatus()}
-    <Properties {resource} drawn={available ? viewer?.fields : undefined} />
+    <Properties
+      {resource}
+      drawn={!editing && broken !== resource.revision ? viewer?.fields : undefined}
+    />
     {#each resource.conflicts as conflict (conflict.id)}
       <Conflict {uri} revision={resource.revision} {conflict} />
     {/each}

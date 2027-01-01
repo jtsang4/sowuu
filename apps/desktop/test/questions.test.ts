@@ -151,8 +151,9 @@ test("a ten-line draft and its only approval button fit together before other an
 
 test("a question with photos is answered without scrolling, and not if one of them is missing", async () => {
   const photo = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200"><rect width="1600" height="1200" fill="teal"/></svg>`;
+  const title = "May we lift the lid?";
   const path = await ask({
-    title: "May we lift the lid?",
+    title,
     text: "The owner found a chip.\n\n![Keys](keys.svg)\n\n[![Plate](plate.svg)](plate.svg)",
     otherwise: "It stays closed.",
     choices: "Leave it closed,Ask the owner",
@@ -161,27 +162,87 @@ test("a question with photos is answered without scrolling, and not if one of th
   fs.writeFileSync(join(path, "keys.svg"), photo);
   await demo.cli("laptop", "scan");
   await sidebar(/^Overview/).click();
-  const lid = card("May we lift the lid?");
+  const lid = card(title);
+  const openPage = async () => {
+    await lid.getByRole("button", { name: title }).click();
+    await main().getByRole("heading", { level: 1, name: title }).waitFor();
+  };
   await lid.getByText("Some details couldn’t be shown. Actions are unavailable.").waitFor();
   expect(await lid.getByRole("button", { name: "Do it" }).count()).toBe(0);
   expect(await lid.getByRole("button", { name: "Ask the owner" }).count()).toBe(0);
 
-  await lid.getByRole("button", { name: "May we lift the lid?" }).click();
+  await openPage();
   await main().getByText("Some details couldn’t be shown. Actions are unavailable.").waitFor();
   expect(await main().getByRole("button", { name: "Do it" }).count()).toBe(0);
   expect(await main().getByRole("button", { name: "Ask the owner" }).count()).toBe(0);
   await sidebar(/^Overview/).click();
-  fs.writeFileSync(join(path, "plate.svg"), photo);
-  await demo.cli("laptop", "scan");
   const button = lid.getByRole("button", { name: "Do it" });
+
+  // Hold the linked picture open while the other one finishes loading.
+  const release = await app.evaluateHandle(({ net }) => {
+    const fetch = net.fetch.bind(net);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    net.fetch = async (url, options) => {
+      if (typeof url === "string" && url.endsWith("/plate.svg")) await promise;
+      return fetch(url, options);
+    };
+    return () => {
+      net.fetch = fetch;
+      resolve();
+    };
+  });
+  try {
+    fs.writeFileSync(join(path, "plate.svg"), photo);
+    await demo.cli("laptop", "scan");
+    const plate = lid.locator('img[alt="Plate"]');
+    await eventually(async () =>
+      expect(await plate.evaluate((i: HTMLImageElement) => i.complete)).toBe(false),
+    );
+    expect(await button.count()).toBe(0);
+    await openPage();
+    await main().locator('img[alt="Plate"]').waitFor({ state: "attached" });
+    expect(await main().getByRole("button", { name: "Do it" }).count()).toBe(0);
+    expect(await main().getByRole("button", { name: "Ask the owner" }).count()).toBe(0);
+    await sidebar(/^Overview/).click();
+  } finally {
+    await release.evaluate((finish) => finish());
+  }
   await button.waitFor();
-  await lid.getByRole("img", { name: "Plate" }).waitFor();
+  const plate = lid.getByRole("img", { name: "Plate" });
+  await plate.waitFor();
+
+  // The address stays the same when the owner replaces the picture.
+  fs.writeFileSync(join(path, "plate.svg"), photo.replaceAll("1600", "1200"));
+  await demo.cli("laptop", "scan");
+  await eventually(async () =>
+    expect(await plate.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1200),
+  );
   await lid.getByRole("button", { name: "Ask the owner" }).waitFor();
   const box = (await lid.boundingBox())!;
   const { y, height } = (await button.boundingBox())!;
   expect(y + height - box.y).toBeLessThan(560);
   await button.click();
   await eventually(async () => expect(await state(path)).toMatchObject({ status: "agreed" }));
+
+  await lid.getByRole("button", { name: enable }).waitFor();
+  fs.unlinkSync(join(path, "plate.svg"));
+  await demo.cli("laptop", "scan");
+  await lid.getByText("Some details couldn’t be shown. Actions are unavailable.").waitFor();
+  expect(await lid.getByRole("button", { name: enable }).count()).toBe(0);
+  await openPage();
+  await main().getByText("Some details couldn’t be shown. Actions are unavailable.").waitFor();
+  expect(await main().getByRole("button", { name: enable }).count()).toBe(0);
+  expect(await main().getByText("Consent", { exact: true }).count()).toBe(0);
+  expect(
+    await main()
+      .getByText(/^(agreed|given)$/)
+      .count(),
+  ).toBe(0);
+  fs.writeFileSync(join(path, "plate.svg"), photo);
+  await demo.cli("laptop", "scan");
+  await main().getByRole("button", { name: enable }).waitFor();
+  await main().getByRole("button", { name: "No longer needed" }).click();
+  await eventually(async () => expect(await state(path)).toMatchObject({ status: "withdrawn" }));
 });
 
 test("the card on the Overview agrees to what it shows, and to nothing that changed meanwhile", async () => {
