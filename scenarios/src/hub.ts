@@ -199,19 +199,22 @@ export class Hub {
     try {
       const shell = terminal(cwd, env, sandbox, (pid) => this.#pids.set(pid, session));
       const offered = plan.writable ? fileTools(cwd, env.HOME!, plan.writable) : { shell };
-      const result = await withTools(offered, (tools) =>
-        askClient({
-          choice: worker,
-          workerHome: plan.writable ? undefined : env.HOME,
-          limited: !!plan.writable,
-          system,
-          prompt: plan.prompt,
-          schema: plan.schema,
-          tools,
-          minutes: milliseconds() / 60000,
-          turns: plan.turns,
-          signal: controller.signal,
-        }),
+      const result = await withTools(
+        offered,
+        (tools) =>
+          askClient({
+            choice: worker,
+            workerHome: plan.writable ? undefined : env.HOME,
+            limited: !!plan.writable,
+            system,
+            prompt: plan.prompt,
+            schema: plan.schema,
+            tools,
+            minutes: milliseconds() / 60000,
+            turns: plan.turns,
+            signal: controller.signal,
+          }),
+        "parallel",
       );
       const { out, log, code, isLate, answer = "" } = result;
       Object.assign(session, { out, log, code, isLate });

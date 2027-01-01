@@ -334,6 +334,7 @@ test.skipIf(!canRun)(
         expect(await probe(command), command).not.toBe(0);
       expect(readFileSync(marker, "utf8")).toBe("private");
       expect(world.env.USER).toBe("smoke");
+      expect((await world.run("npm", ["config", "get", "offline"])).out.trim()).toBe("true");
       expect(world.env.CLAUDE_SECURESTORAGE_CONFIG_DIR).toBeUndefined();
     } finally {
       server.close();

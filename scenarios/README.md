@@ -23,7 +23,8 @@ node scenarios/src/main.ts compare before after
 judges, so that no model judges its own work. `--worker`, `--player`, and `--judge` change that. All three use high effort. The record names the models and effort, and comparisons mark a mismatch.
 All of this uses up the limits of your accounts.
 
-A setup takes six to ten minutes and is made once for each version. A run with four steps takes about seven more.
+Each person gets one setup per version by default. A setup can take over fifteen minutes. Time per step depends on how many agents it starts.
+`--beginnings 2 --runs 2` plays each person twice with independent setups. `--beginnings 1 --runs 2` plays two copies of the same setup.
 
 The same command goes on where it was interrupted, by you or by a limit of an account. A step that was not over happens again. If you end the program with
 `kill -9`, its agents go on until the same command runs again.
@@ -100,7 +101,7 @@ What still differs from a real computer:
   in the declared directory. The client checks see the supported flags and a signed-in account without any identifying details.
   Custom MCP servers, hooks and restricted Codex calls are unavailable.
 - Node.js, Python, `date`, and the files that agents write have the time of the story, and agents are told the date. Other programs see the real one.
-- A session that takes longer than five minutes is stopped. The setup gets twenty.
+- A session that takes longer than five minutes is stopped. The setup gets thirty.
 - The player reads the window as text with the order and the words of the real one. It does not see colours or pictures.
 
 ## Change it

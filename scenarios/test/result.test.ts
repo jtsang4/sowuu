@@ -14,6 +14,7 @@ import { reportOf } from "../src/report.ts";
 import type { RunState } from "../src/run.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
+import { withTools } from "../src/tools.ts";
 import { describePage } from "../src/window.ts";
 
 const scenario = loadScenario(join(import.meta.dirname, "../people/_smoke"));
@@ -261,5 +262,43 @@ test("the length of setup is separate from what is shown on later visits", () =>
     (records) => {
       expect(factsOf(scenario, records)).toMatchObject({ wordsRead: 1, setupWords: 3, said: 0 });
     },
+  );
+});
+
+test("a second worker command can finish while the first waits", async () => {
+  const first = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<string>();
+  const tools = {
+    wait: {
+      description: "",
+      input: {},
+      run: () => {
+        first.resolve();
+        return release.promise;
+      },
+    },
+    next: { description: "", input: {}, run: async () => "second" },
+  };
+  await withTools(
+    tools,
+    async (url) => {
+      const call = async (name: string) => {
+        const response = await fetch(url, {
+          method: "POST",
+          signal: AbortSignal.timeout(4000),
+          body: JSON.stringify({ id: 1, method: "tools/call", params: { name } }),
+        });
+        return response.text();
+      };
+      const waiting = call("wait");
+      await first.promise;
+      try {
+        expect(await call("next")).toContain("second");
+      } finally {
+        release.resolve("first");
+        await waiting;
+      }
+    },
+    "parallel",
   );
 });

@@ -111,7 +111,7 @@ async function run(given: string[]): Promise<void> {
     player: parseChoice(values.player),
     judge: parseChoice(values.judge),
     beginnings: numberOf("beginnings"),
-    minutes: { session: 5, setup: 20, visit: 15 },
+    minutes: { session: 5, setup: 30, visit: 15 },
     say: (text) => {
       const seconds = Math.round((Date.now() - began) / 1000);
       console.log(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}  ${text}`);

@@ -75,6 +75,8 @@ export class World {
       SHELL: "/bin/zsh",
       LANG: "en_US.UTF-8",
       TERM: "xterm-256color",
+      // A download cannot succeed in this sandbox. Retrying it takes minutes.
+      npm_config_offline: "true",
       TMPDIR: join(this.root, "tmp"),
       CLAUDE_CODE_TMPDIR: join(this.root, "tmp"),
       PATH: [join(this.root, "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"),

@@ -14,6 +14,7 @@ export interface Tool {
 export async function withTools<T>(
   tools: Record<string, Tool>,
   use: (url: string) => Promise<T>,
+  order: "serial" | "parallel" = "serial",
 ): Promise<T> {
   const path = `/${randomUUID()}`;
   // One after the other, because a person does one thing at a time.
@@ -32,8 +33,9 @@ export async function withTools<T>(
     if (method === "tools/call") {
       const tool = tools[params.name as string];
       if (!tool) throw new Error(`There is no ${String(params.name)}`);
-      const run = last.then(() => tool.run((params.arguments ?? {}) as Record<string, string>));
-      last = run.catch(() => {});
+      const call = () => tool.run((params.arguments ?? {}) as Record<string, string>);
+      const run = order === "serial" ? last.then(call) : call();
+      if (order === "serial") last = run.catch(() => {});
       try {
         return { content: [{ type: "text", text: await run }] };
       } catch (error) {

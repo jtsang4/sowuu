@@ -269,7 +269,12 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
       }
       if (run.next === 0) {
         for (const entry of new Records(it.from).entries())
-          if (entry.kind === "trouble") records.add(entry);
+          if (
+            entry.kind === "trouble" ||
+            (entry.kind === "session" && entry.isLate) ||
+            (entry.kind === "quiet" && entry.isCut)
+          )
+            records.add(entry);
       }
       await hub.start();
       for (const [index, step] of scenario.story.steps.entries()) {
