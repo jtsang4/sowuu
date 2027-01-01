@@ -69,7 +69,7 @@ test("the arrangement of a user shows the largest types and leads to their skill
   expect(lines[4]).toBe("     4  personal/hive/casa");
   expect(lines).toContain("13 more types. See `sowuu ls`.");
   expect(lines.at(-1)).toMatch(/^Other skills: other\./);
-  expect(describeArrangement([], [])).toContain("Nothing yet.");
+  expect(describeArrangement([], [])).toContain("No resources listed. Check `sowuu status`");
 });
 
 test("an extension cannot take the topic of another one that shares a name with Sowuu", () => {
