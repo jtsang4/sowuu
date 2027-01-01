@@ -1,8 +1,8 @@
 /** Reads one address. What comes back is either the text or the reason why there is none, never a guess. */
 import { execFile } from "node:child_process";
-import { accessSync, constants, realpathSync } from "node:fs";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { keyOf, withoutQuery } from "./address.ts";
 import { isHtml, readPage } from "./html.ts";
@@ -102,9 +102,13 @@ async function fetchPage(url: string, known: Known, signal: AbortSignal): Promis
     ...(known.modified && { "if-modified-since": known.modified }),
   };
   let response = await fetch(url, { signal, headers, redirect: "manual" });
-  for (let hops = 0; response.status >= 300 && response.status !== 304 && response.status < 400;) {
+  const isRedirect = (status: number) =>
+    status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+  for (let hops = 0; isRedirect(response.status);) {
     await response.body?.cancel();
-    const to = new URL(response.headers.get("location") ?? "", response.url || url).href;
+    const location = response.headers.get("location");
+    if (!location) return trouble("failed", "The site sent a redirect with no destination.");
+    const to = new URL(location, response.url || url).href;
     if (LOGIN_PLACE.test(withoutQuery(to)) && !LOGIN_PLACE.test(withoutQuery(url)))
       return trouble("login", "The page leads to a login.");
     if (keyOf(to) !== keyOf(url) || ++hops > 3) {
@@ -231,16 +235,24 @@ export async function read(
 
 /** The program as a full path, found as a terminal would find it. */
 export function findProgram(name: string): string | null {
-  const places = /[\\/]/.test(name)
-    ? [resolve(name)]
-    : (process.env.PATH ?? "")
-        .split(delimiter)
-        .filter(Boolean)
-        .map((dir) => join(dir, name));
+  const dirs = /[\\/]/.test(name)
+    ? [""]
+    : (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+  const exts =
+    process.platform === "win32"
+      ? ["", ...(process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean)]
+      : [""];
+  const places = dirs.flatMap((dir) => {
+    const base = dir ? join(dir, name) : resolve(name);
+    return exts.map((ext) =>
+      ext && !base.toLowerCase().endsWith(ext.toLowerCase()) ? base + ext : base,
+    );
+  });
   return (
     places.find((place) => {
       try {
-        accessSync(place, constants.X_OK);
+        if (!statSync(place).isFile()) return false;
+        if (process.platform !== "win32") accessSync(place, constants.X_OK);
         return true;
       } catch {
         return false;
@@ -249,18 +261,34 @@ export function findProgram(name: string): string | null {
   );
 }
 
+/** Resolves symlinks along the longest existing ancestor, even when the target does not exist yet. */
+function canonicalPath(path: string): string {
+  const tail: string[] = [];
+  let current = path;
+  for (;;) {
+    try {
+      return join(realpathSync.native(current), ...tail.toReversed());
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return path;
+      tail.push(basename(current));
+      current = parent;
+    }
+  }
+}
+
 /** Other devices can change what is in the context directory, and would decide what runs here. */
 export function checkOutside(context: string, parts: string[]): void {
   const root = realpathSync.native(context);
+  const rawRoot = resolve(context);
   for (const part of parts) {
-    let target = resolve(homedir(), part);
-    try {
-      target = realpathSync.native(target);
-    } catch {
-      // Not every part is a path.
-    }
+    const target = canonicalPath(resolve(homedir(), part));
     const way = relative(root, target);
-    if (part.includes(root) || (way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way)))
+    if (
+      part.includes(root) ||
+      part.includes(rawRoot) ||
+      (way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way))
+    )
       throw new Error(
         "Keep the program and its files outside the context directory. Other devices can change what is in there.",
       );

@@ -114,7 +114,7 @@ function compareFile(file: string, before: string, after: string): ChangedPassag
 
 function splitTableRow(line: string): string[] {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
-  return trimmed.split("|").map((cell) => cell.trim());
+  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.trim());
 }
 
 function isTableSeparator(line: string): boolean {

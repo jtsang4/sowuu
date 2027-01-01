@@ -63,8 +63,19 @@ function decoded(text: string): string {
   }
 }
 
-/** Where something leads, without the parts that can be secret. */
-export const withoutQuery = (address: string): string => address.replace(/[?#].*$/s, "");
+/** Where something leads, without credentials or query parts that can be secret. */
+export function withoutQuery(address: string): string {
+  try {
+    const url = new URL(address);
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    url.hash = "";
+    return url.href;
+  } catch {
+    return address.replace(/[?#].*$/s, "");
+  }
+}
 
 /** All addresses that a text names. */
 export function addressesIn(text: string): Set<string> {

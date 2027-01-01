@@ -1,11 +1,13 @@
 import * as fs from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, onTestFinished, test } from "vite-plus/test";
-import { addressesIn, clean, keyOf } from "../src/address.ts";
+import { addressesIn, clean, keyOf, withoutQuery } from "../src/address.ts";
 import { checkedFiles, Copy, handedFile, hashOf } from "../src/copy.ts";
 import { compare, describePassage, diffWords, inWords } from "../src/diff.ts";
-import { doubt, read } from "../src/fetch.ts";
+import { checkOutside, doubt, findProgram, read } from "../src/fetch.ts";
 import { isHtml, readPage } from "../src/html.ts";
 import { addRule, BUILT_IN, matchRule, removeRule } from "../src/rules.ts";
 import { isTime, State } from "../src/state.ts";
@@ -83,6 +85,60 @@ describe("a web page", () => {
     expect(readPage(html("<form><p>One</p></form>"), PLACE).text).toBe("One");
     const both = "<article><p>One</p></article><article><p>Two</p></article>";
     expect(readPage(html(both), PLACE).text).toBe("One\n\nTwo");
+    // A hidden login modal or a real medical consent section must not break a short public page.
+    const modal = readPage(
+      html(
+        '<div hidden><form><input type="password"></form></div><main><h1>Hours</h1><p>Open 8 to 5.</p></main>',
+      ),
+      PLACE,
+    );
+    expect(modal.asksForPassword).toBe(false);
+    expect(doubt(modal)).toBeNull();
+    const consent = readPage(
+      html(
+        '<main><section id="consent"><h2>Consent form</h2><p>Bring the signed form.</p></section></main>',
+      ),
+      PLACE,
+    );
+    expect(consent.text).toContain("Bring the signed form.");
+  });
+
+  test("does not leak redirect credentials, handles empty redirects, and checks program paths", async () => {
+    expect(withoutQuery("https://alice:S3CRET@evil.example/p?x=1#h")).toBe(
+      "https://evil.example/p",
+    );
+    const server = createServer((req, res) => {
+      if (req.url === "/cred")
+        res.writeHead(302, { location: "https://alice:S3CRET@evil.example/p?x=1" }).end();
+      else res.writeHead(302).end();
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    onTestFinished(() => {
+      server.close();
+      server.closeAllConnections();
+    });
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const cred = await read(`${base}/cred`, null, undefined, {}, new AbortController().signal);
+    expect(cred).toMatchObject({ trouble: { kind: "moved", to: "https://evil.example/p" } });
+    expect(JSON.stringify(cred)).not.toContain("S3CRET");
+    const empty = await read(`${base}/empty`, null, undefined, {}, new AbortController().signal);
+    expect(empty).toMatchObject({ trouble: { kind: "failed" } });
+
+    const dir = rules();
+    fs.mkdirSync(join(dir, "path/gh"), { recursive: true });
+    const prevPath = process.env.PATH;
+    process.env.PATH = join(dir, "path");
+    try {
+      expect(findProgram("gh")).toBeNull();
+    } finally {
+      process.env.PATH = prevPath;
+    }
+
+    const realCtx = join(dir, "real-ctx");
+    const symCtx = join(dir, "sym-ctx");
+    fs.mkdirSync(realCtx);
+    fs.symlinkSync(realCtx, symCtx);
+    expect(() => checkOutside(symCtx, [join(symCtx, "future-script.sh")])).toThrow("outside");
   });
 
   test("is told from Markdown", () => {
@@ -469,6 +525,12 @@ describe("changed passages", () => {
       { kind: "cell", row: "Pro", column: "Requests", before: "600", after: "300" },
     ]);
     expect(inWords([passage!])).toContain("Pro · Requests: 600 → 300");
+    // Escaped pipes inside cells stay in one column.
+    const esc = (v: string) => `| Item | Note |\n| --- | --- |\n| A\\|B | ${v} |`;
+    const [escPassage] = compare(of(esc("old")), of(esc("new")));
+    expect(describePassage(escPassage!)).toEqual([
+      { kind: "cell", row: "A\\|B", column: "Note", before: "old", after: "new" },
+    ]);
   });
 
   test("show each word that differs, also a single letter", () => {

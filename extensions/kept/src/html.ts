@@ -9,7 +9,8 @@ const SILENT =
   /^(?:script|style|noscript|template|svg|iframe|canvas|button|select|input|textarea|head|nav|footer)$/;
 const FRAME = /^(?:navigation|contentinfo|search|dialog|alertdialog)$/;
 const HIDDEN = /display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![.\d])/i;
-const EXTRA = /(?:^|\s)(?:cookie|consent|sr-only|visually-hidden|screen-reader-text)/i;
+const EXTRA =
+  /(?:^|\s)(?:cookie[-_]?(?:banner|notice|consent|popup|bar|wall|modal)|consent[-_]?(?:banner|notice|popup|bar|wall|modal)|sr-only|visually-hidden|screen-reader-text)/i;
 const BLOCK =
   /^(?:p|div|section|article|main|header|aside|figure|figcaption|address|details|summary|form|fieldset|dl|dt|dd|center|body|html)$/;
 
@@ -115,6 +116,26 @@ export interface Page {
   asksForPassword: boolean;
 }
 
+function hasVisiblePassword(nodes: Node[]): boolean {
+  for (const node of nodes) {
+    if (!isElement(node)) continue;
+    if (
+      isHidden(node) ||
+      FRAME.test(node.attribs.role ?? "") ||
+      EXTRA.test(node.attribs.class ?? "") ||
+      EXTRA.test(node.attribs.id ?? "")
+    )
+      continue;
+    if (node.name === "input") {
+      if (node.attribs.type === "password") return true;
+      continue;
+    }
+    if (SILENT.test(node.name)) continue;
+    if (hasVisiblePassword(node.children)) return true;
+  }
+  return false;
+}
+
 export function readPage(html: string, address: string): Page {
   const { children } = parseDocument(html);
   const named = (name: string) => all(children, (n) => n.name === name);
@@ -131,7 +152,7 @@ export function readPage(html: string, address: string): Page {
   return {
     title: oneLine(plain(named("title")[0]?.children ?? [])),
     text,
-    asksForPassword: named("input").some((n) => n.attribs.type === "password" && !isHidden(n)),
+    asksForPassword: hasVisiblePassword(children),
   };
 }
 
