@@ -228,6 +228,15 @@ test("what was seen or said on one device is not said on another", async () => {
   later(6 * HOUR);
   expect(said(second)).toBe(null);
   await eventually(() => expect(said(second)).toBe("late"));
+  const last = async () => (await first.overview()).open.items[0]?.notified;
+  await eventually(async () => expect(await last()).toMatchObject({ error: null }));
+  await second.stop();
+  await first.revoke({ device: second.store.device.id });
+  expect(await last()).toMatchObject({ error: null });
+  later(90 * MINUTE);
+  await first.sync();
+  expect(said(first)).toBe(null);
+  await first.stop();
 });
 
 const pager = { extension: "workshop", source: "pager", params: { number: "12" } };

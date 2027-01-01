@@ -2489,6 +2489,7 @@ export class Core {
     await this.#runner(space).space.revoke(device);
     this.subscriptions.release(device);
     this.extensions.release(device);
+    this.#notifications.remember(this.#others().get(device)?.notified);
     this.#reports.forget(device);
   }
 

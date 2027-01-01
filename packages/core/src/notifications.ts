@@ -116,6 +116,24 @@ export class Notifications {
     if (unseen.length > 0) this.#note(unseen, { seen: true });
   }
 
+  /** Keep what the person already saw or received when this device removes another one. */
+  remember(report?: Notified) {
+    if (!report) return;
+    const own = this.own;
+    for (const item of this.#endings()) {
+      const {
+        uri,
+        date: { end },
+      } = item;
+      if (report[uri]?.end !== end) continue;
+      const { seen, said } = this.about(item, [own, report]);
+      const delivered = [...said].filter(([, attempt]) => !attempt.error);
+      if (seen || delivered.length) own[uri] = { end, seen, said: Object.fromEntries(delivered) };
+    }
+    this.#store.db.setKv("notified", own);
+    this.#onChange();
+  }
+
   reports() {
     return [this.own, ...this.#others()];
   }
