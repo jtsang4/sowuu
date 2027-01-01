@@ -1014,17 +1014,18 @@ export class Core {
     });
   }
 
-  /** How many versions `history` can list. */
+  /** How many versions `history` can list, as of the last time that it was asked. */
   async countVersions({ uri, file }: { uri: string; file?: string }): Promise<number> {
     const path = pathOf(uri);
-    await this.#lookAtVersions(path);
+    await this.store.versions.complete(path);
     return file === undefined
       ? this.store.versions.countOf(path)
       : this.#stepsOf(path, file).length;
   }
 
-  async #lookAtVersions(path: string): Promise<void> {
-    if (!isSystemPath(path)) this.store.lookAt(path);
+  /** What is known about one `version` stays true, so nobody has to go through thousands of files for it. */
+  async #lookAtVersions(path: string, version?: string): Promise<void> {
+    if (version === undefined && !isSystemPath(path)) this.store.lookAt(path);
     await this.store.versions.complete(path);
   }
 
@@ -1049,7 +1050,7 @@ export class Core {
    */
   async readFile({ uri, file, revision }: { uri: string; file: string; revision?: string }) {
     const path = pathOf(uri);
-    await this.#lookAtVersions(path);
+    await this.#lookAtVersions(path, revision);
     const row = this.store.row(path);
     const head = row && this.store.revision(row.head);
     if (!row || !head) return null;
@@ -1119,7 +1120,7 @@ export class Core {
     to?: string;
   }) {
     const path = pathOf(uri);
-    await this.#lookAtVersions(path);
+    await this.#lookAtVersions(path, to);
     const { versions, blobs } = this.store;
     const now = to ?? this.store.row(path)?.head;
     if (now === undefined) throw new Error("No such resource");
