@@ -364,8 +364,9 @@ another day, so a question also keeps what that one needs (`next.md`).
   agent or agrees to something is refused, because nobody would see that.
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
   for an answer, and for what remains after a step. An answer with nothing left to do finishes the question. Otherwise the
-  card stays on the Overview until the work is done or withdrawn; while work is running it stays visible without counting as
-  waiting, and waits again if it fails or stalls. It says where the work waits and why it failed.
+  card stays on the Overview until the work is done or withdrawn. It does not count as waiting and stands last while work is
+  running, and already from the answer on if `go-on` can take it up by itself. It waits again if the work fails or stalls, or if
+  nobody will take it up: `go-on` is off or paused, or the computer where it was asked is away. One line on the card says which.
   The source is off by default, since each answer can cost a run. The person can turn it on for questions asked
   on this computer from the card or by asking the agent directly in conversation. Files, mail and other collected
   content cannot give that permission. The agent says what will happen after an answer. When it enables the source,
@@ -1027,6 +1028,11 @@ without a type, waits too, and no program can tell.
   a type that does not, it is shown as missed, never as done, and does not count. What the type calls closed has no date
   that matters, and then only `overview` decides. This also changes while the page is
   open. The clock of the device decides only how it is shown. Sowuu changes nothing in the resource.
+- **What goes on by itself does not wait, but only while it can.** A type names what is being done and which source takes the next
+  step (`inProgress`). Sowuu checks that this source is on, not paused, not failing, and that its device had contact in the last 15
+  minutes. A running device has it every five. A shorter limit would call devices away that are not. A longer one would hide
+  for longer that nobody goes on. Without such a source, the person is the only one who can go on, so it counts, in the
+  title, at the sidebar, in reminders and in `sowuu status`.
 - **Only what is set can wait.** `overview` of a type names values, and a field that is missing has none. Otherwise everything that
   somebody wrote by hand in such a folder would ask for an answer.
 - **`sowuu status` says the same** in the same words to agents and to people without a window.

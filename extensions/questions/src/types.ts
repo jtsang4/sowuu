@@ -1,5 +1,6 @@
 import { defineTypes } from "@sowuu/sdk";
 import { agree, answer, withdraw } from "./changes.ts";
+import { GO_ON } from "./go-on.ts";
 
 export default defineTypes((ctx) => {
   ctx.type({
@@ -12,7 +13,7 @@ export default defineTypes((ctx) => {
       { status: ["open", "agreed", "doing", "blocked"] },
       { status: ["answered"], hasNext: [true] },
     ],
-    inProgress: { when: { status: ["doing"] }, until: "workingUntil" },
+    inProgress: { when: { status: ["doing"] }, until: "workingUntil", source: GO_ON },
     actions: {
       agree: {
         title: "Do it",

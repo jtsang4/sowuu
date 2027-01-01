@@ -133,7 +133,7 @@ test("all of a step is on the page, and one click agrees to exactly that", async
   expect(await main().getByRole("link", { name: "Friday post" }).count()).toBe(1);
   expect(await main().getByText("About", { exact: true }).count()).toBe(0);
   await main().getByRole("button", { name: "Do it" }).click();
-  await main().getByText("You agreed.").waitFor();
+  await main().getByText("You agreed to this").waitFor();
   await main()
     .getByRole("button", { name: "Let my agent go on from answers on this computer" })
     .waitFor();
@@ -343,6 +343,9 @@ test("work stays on the card until the person lets it run here, once", async () 
   const shown = card(title);
   await shown.getByRole("button", { name: "Do it" }).click();
   await shown.getByText("Nobody will pick this up automatically.").waitFor();
+  // Nobody goes on, so it still needs the person.
+  await main().getByRole("heading", { level: 1, name: "One thing is waiting for you" }).waitFor();
+  await sidebar(/^Overview\s*1$/).waitFor();
   const start = shown.getByRole("button", { name: enable });
   await start.evaluate((button) => (button as HTMLButtonElement).click());
   expect(await list()).toHaveLength(0);
@@ -394,6 +397,64 @@ test("an answer with work left can resume its source, show a failure and be with
   await shown.waitFor({ state: "hidden" });
   expect((await state(path)).status).toBe("withdrawn");
 });
+
+// The agent is a shell script.
+test.skipIf(process.platform === "win32")(
+  "what was answered and goes on by itself does not count, stands last, and says so in one line",
+  async () => {
+    // It takes one answer after the other, and never comes to an end with the first.
+    const agent = join(demo.dir, "slow-agent");
+    fs.writeFileSync(
+      agent,
+      `#!/bin/sh
+case "$*" in
+  "features list") echo "shell_tool  stable  true" ;;
+  app-server) echo '{"id":2,"result":{"config":{}}}'; cat > /dev/null ;;
+  *--help|*status) ;;
+  *) exec sleep 600 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    const use = (program: string) =>
+      demo.cli("laptop", "ext", "set", "agent-providers", "agent=codex", `program=${program}`);
+    await use(agent);
+    const draft = { choices: "Yes,No", otherwise: "Nothing changes.", next: "Write it down." };
+    const titles = [
+      "Shall we oil the gate?",
+      "Shall we mow the meadow?",
+      "Shall we paint the shed?",
+    ];
+    const [gate, meadow, shed] = titles as [string, string, string];
+    for (const title of titles) await ask({ ...draft, title });
+    await card(gate).getByRole("button", { name: "Yes" }).click();
+    await card(gate).getByText("An agent goes on from here now.").waitFor({ timeout: 30_000 });
+    await card(meadow).getByRole("button", { name: "Yes" }).click();
+    await card(meadow).getByText("This computer will pick this up automatically.").waitFor();
+    await main().getByRole("heading", { level: 1, name: "One thing is waiting for you" }).waitFor();
+    await sidebar(/^Overview\s*1$/).waitFor();
+    expect(await main().getByRole("article").first().textContent()).toContain(shed);
+    expect(
+      await card(meadow)
+        .getByText(/saved|pending|waiting/)
+        .count(),
+    ).toBe(0);
+    const said = await demo.cli("laptop", "status");
+    expect(said).toMatch(new RegExp(`In progress: .*${meadow.replace("?", "\\?")}`));
+
+    const [subscription] = await list();
+    await demo.cli("laptop", "sub", "set", subscription!.id, "--pause");
+    await card(meadow).getByText("The source is paused").waitFor();
+    await card(gate).getByRole("button", { name: "No longer needed" }).click();
+    await main().getByRole("heading", { level: 1, name: "2 things are waiting for you" }).waitFor();
+    await sidebar(/^Overview\s*2$/).waitFor();
+    for (const title of [meadow, shed]) {
+      await card(title).getByRole("button", { name: "No longer needed" }).click();
+      await card(title).waitFor({ state: "hidden" });
+    }
+    await use(join(demo.dir, "missing-agent"));
+  },
+);
 
 test("only the device that can do the work offers to turn it on", async () => {
   const title = "Which room should I reserve?";
@@ -550,6 +611,7 @@ test("the card explains offline and older-version remote devices in plain senten
         values: [],
         trouble: null,
         stopped: null as { kind: string; lastSeen?: number } | null,
+        away: null as number | null,
       },
     ],
   };
@@ -562,6 +624,19 @@ test("the card explains offline and older-version remote devices in plain senten
     await pretend(app, "listSubscriptions", [baseSub]);
     await page.reload();
     await card(title).getByText("This runs automatically on Studio when it is online.").waitFor();
+
+    // It is asleep since a while. Nothing is old because of that, but nobody goes on either.
+    await pretend(app, "listSubscriptions", [
+      {
+        ...baseSub,
+        collectors: [{ ...baseSub.collectors[0], away: Date.now() - 20 * 60_000 }],
+      },
+    ]);
+    await page.reload();
+    await card(title)
+      .getByText(/^Studio was last seen .+\. It will pick this up when it is back online\.$/)
+      .waitFor();
+    await main().getByRole("heading", { level: 1, name: "One thing is waiting for you" }).waitFor();
 
     // Remote computer has been offline for over a day.
     await pretend(app, "listSubscriptions", [

@@ -19,14 +19,11 @@
     if (isMissed) return t("It is too late for an answer. Nothing was done.");
     switch (meta.status) {
       case "answered":
+        // The app says above this whether somebody goes on with what is left.
         if (!isLeft) return t("Answered.");
-        return meta.consent === "given"
-          ? t("The step is done. The remaining work is waiting.")
-          : t("Your answer is saved. Work is still pending.");
+        return meta.consent === "given" ? t("The step is done.") : undefined;
       case "agreed":
-        return isOver(meta)
-          ? t("Your approval expired before the step began.")
-          : t("You agreed. This step hasn’t started yet.");
+        return isOver(meta) ? t("Your approval expired before the step began.") : undefined;
       case "blocked":
         return t(
           "A follow-up question could not be saved. Reply to continue, or choose “No longer needed”.",
@@ -165,6 +162,7 @@
         step={asked.step}
         {host}
         {busy}
+        isAgreed={meta.consent === "given"}
         agree={isOpen && !isMissed && meta.consent === "asked" ? () => choose() : undefined}
       />
     {/if}

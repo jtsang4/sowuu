@@ -9,9 +9,10 @@
     step: Step;
     host: ViewerProps["host"];
     busy: boolean;
+    isAgreed: boolean;
     agree?: () => void;
   }
-  const { step, host, busy, agree }: Props = $props();
+  const { step, host, busy, isAgreed, agree }: Props = $props();
   /**
    * Content that an option names, by title, because a path says nothing. The step holds only for the version that was
    * there when it was asked.
@@ -55,7 +56,9 @@
 </script>
 
 <section>
-  {#if !agree}<p class="label">{t("This was proposed")}</p>{/if}
+  {#if !agree}
+    <p class="label">{isAgreed ? t("You agreed to this") : t("This was proposed")}</p>
+  {/if}
   {#if step.words}<p class="words">{step.words}</p>{/if}
   {#if exact}
     <blockquote>{exact}</blockquote>
