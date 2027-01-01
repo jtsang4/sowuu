@@ -1155,7 +1155,7 @@ export class Core {
       .replace(/\/+$/, "");
     const exists =
       this.actions.types().some(({ id }) => isWithin(id, bare) || isWithin(bare, id)) ||
-      this.store.groups().some(({ path }) => isWithin(barePath(path), bare)) ||
+      this.store.countOf({ prefix: `personal/${bare}` }) > 0 ||
       this.#notifications.rules().some(({ path }) => path === bare);
     if (!bare || !exists) throw new Error(`There is no type and nothing else at "${target}"`);
     this.#notifications.decide(bare, on);

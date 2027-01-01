@@ -200,6 +200,23 @@ test("people choose what they do not want to hear of, and the more exact choice 
   const mum = ask(core, "repair/妈妈 #2", 1);
   expect(core.notify({ target: mum, on: false })).toBe("repair/妈妈 #2");
   expect(said(core)).toBeNull();
+
+  // Pages of types no extension declares can also be muted and unmuted, while missing ones cannot.
+  const boat = core.write({
+    uri: "personal/note/boat",
+    files: { "index.md": "# Boat\n" },
+  }).uri;
+  const nested = core.write({
+    uri: "personal/work/bills/jan",
+    files: { "index.md": "# Jan\n" },
+  }).uri;
+  expect(core.notify({ target: "note/boat", on: false })).toBe("note/boat");
+  expect(core.notify({ target: boat, on: true })).toBe("note/boat");
+  expect(core.notify({ target: "work/bills/jan", on: false })).toBe("work/bills/jan");
+  expect(core.notify({ target: nested, on: true })).toBe("work/bills/jan");
+  expect(core.notify({ target: "work", on: false })).toBe("work");
+  expect(core.notify({ target: "work", on: true })).toBe("work");
+  expect(() => core.notify({ target: "note/missing", on: false })).toThrow(/no type/);
 });
 
 test("a pause is silent, and a notification that the system refused is no message", async () => {
