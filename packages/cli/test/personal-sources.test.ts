@@ -73,7 +73,8 @@ test("approval pins the preview and a normal subscription keeps the last good en
   fs.writeFileSync(file, "name,mm\nReed,500\nPine,250\n");
   await expect(run("sub", "run", id)).rejects.toThrow();
   expect(await run("read", saved.uri)).toContain("26 cm");
-  const hint = `sowuu run "${root}/skills/personal-sources/scripts/sample.ts" --name pond`;
+  const sample = `${root.replaceAll("\\", "/")}/skills/personal-sources/scripts/sample.ts`;
+  const hint = `sowuu run "${sample}" --name pond`;
   expect(await run("status")).toContain(hint);
   const stale = await run("read", saved.uri);
   expect(stale.split("\n")).toContain(`  ${hint}`);
