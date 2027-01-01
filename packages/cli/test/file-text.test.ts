@@ -117,6 +117,7 @@ test("built-in file-text indexes PDF and DOCX into search and read, and reports 
       // Word has no pages in the file.
       expect(out).toMatch(/lease\.docx {2}Notice/);
       expect(out).toContain("Notice period 90 days");
+      expect((await cli("search", "Deductible")).out).toContain("policy.pdf");
     },
     { timeout: 15_000, interval: 200 },
   );

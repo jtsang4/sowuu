@@ -1568,13 +1568,14 @@ test("search names the file, and says what it did not search when it finds few o
   laptop.write(path + "/saved.html", "<p>spare keys</p>");
   laptop.write("personal/papers/older/original/log", "raw");
   laptop.write("personal/papers/older/index.md", "# Earlier");
-  laptop.write(path + "/lease.pdf", "%PDF-1.7\n\0deadline");
+  // No extension reads this kind, so nothing changes while the test runs.
+  laptop.write(path + "/lease.dwg", "AC1032\n\0deadline");
   laptop.write(path + "/notes/2026-12-30.md", "Recommend East. Lee must agree.");
   await laptop.cli("scan");
   const search = (...args: string[]) =>
     run(process.execPath, [CLI, "search", ...args], { env: laptop.env });
   const hint =
-    "1 file was not searched, or only in part, such as lease.pdf. See `sowuu ls --unsearched papers`.";
+    "1 file was not searched, or only in part, such as lease.dwg. See `sowuu ls --unsearched papers`.";
   const thin = await search("movers", "--in", "papers");
   expect(thin.stdout).toContain("calls.txt  Call the movers.");
   expect(thin.stderr).toContain(hint);
@@ -1595,12 +1596,12 @@ test("search names the file, and says what it did not search when it finds few o
   const first = await run(process.execPath, [CLI, "ls", "--unsearched", "papers", "--limit", "1"], {
     env: laptop.env,
   });
-  expect(first.stdout).toContain("lease.pdf");
+  expect(first.stdout).toContain("lease.dwg");
   // The same number as in the hint above.
   expect(first.stderr).not.toContain("--limit");
   expect(first.stderr).toContain("Not in this list: 1 in `original/`");
   expect(await laptop.json("ls", "--unsearched", "papers")).toEqual([
-    { uri: "sowuu://" + path, dir: laptop.at(path), path: "lease.pdf", reason: "binary" },
+    { uri: "sowuu://" + path, dir: laptop.at(path), path: "lease.dwg", reason: "binary" },
   ]);
   expect(await laptop.json("search", "CC418")).toMatchObject([
     {

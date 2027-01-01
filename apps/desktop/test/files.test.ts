@@ -424,3 +424,51 @@ test("a file changed while its versions are open keeps that edit", async () => {
   await page.getByText(/The content changed/).waitFor();
   expect(demo.read("laptop", file)).toBe("Corrected depth\n");
 });
+
+test("text that was recognised in a picture is marked in every search", async () => {
+  await page.keyboard.press("Escape");
+  const source = join(demo.dir, "reader");
+  fs.mkdirSync(source);
+  fs.writeFileSync(
+    join(source, "package.json"),
+    JSON.stringify({
+      name: "slip-reader",
+      version: "1.0.0",
+      type: "module",
+      sowuu: { title: "Slip reader", api: 1, owns: [], collector: "collector.ts" },
+    }),
+  );
+  fs.writeFileSync(
+    join(source, "collector.ts"),
+    `import { defineCollector } from "@sowuu/sdk";
+    export default defineCollector((ctx) => {
+      ctx.extractor({
+        id: "slip", title: "Slips", extensions: [".slip"], methods: ["text", "ocr"], version: "1",
+        extract: async () => ({
+          status: "ok", pages: [{ page: 1, method: "ocr", text: "Ferritin 47 after the walk" }],
+        }),
+      });
+    });`,
+  );
+  const dir = "personal/archive/slips";
+  demo.write("laptop", `${dir}/index.md`, "# Slips\n\nFerritin is measured each year.\n");
+  demo.write("laptop", `${dir}/one.slip`, new Uint8Array([0, 1, 2]));
+  await demo.cli("laptop", "ext", "add", source, "--yes");
+  await vi.waitFor(
+    async () => expect(await demo.cli("laptop", "search", "Ferritin")).toContain("OCR"),
+    { timeout: 30_000, interval: 300 },
+  );
+  // The folder shows its search from some files on.
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9])
+    demo.write("laptop", `${dir}/note ${n}.txt`, "Nothing measured");
+  await demo.cli("laptop", "scan");
+  await entry("Slips").click();
+  await main().getByLabel("Search files").fill("Ferritin");
+  await main().getByText("OCR", { exact: true }).waitFor();
+  const marked = { hasText: /OCR.*Ferritin 47/s };
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Ferritin");
+  await dialog().locator("[data-match]", marked).waitFor();
+  expect(await dialog().locator("[data-match]", { hasText: "OCR" }).count()).toBe(1);
+  await page.keyboard.press("Escape");
+});
