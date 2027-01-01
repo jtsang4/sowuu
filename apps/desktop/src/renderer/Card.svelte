@@ -14,7 +14,7 @@
   import { end } from "./moments.ts";
   import Mounted from "./Mounted.svelte";
   import { navigation } from "./navigation.svelte.ts";
-  import { possible } from "./possible.ts";
+  import { forType, possible } from "./possible.ts";
   import { textBelowTitle } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
@@ -26,10 +26,9 @@
   const { item, moving }: Props = $props();
   const heading = $props.id();
   const { uri, title } = $derived(item);
-  const isA = (id: string) => item.type === id || item.type.startsWith(`${id}/`);
   const types = live("types");
-  const type = $derived(types.data?.find(({ id }) => isA(id)));
-  const viewer = $derived(extensionUi.viewers.find((v) => isA(v.type)));
+  const type = $derived(forType(item.type, types.data, (type) => type.id));
+  const viewer = $derived(forType(item.type, extensionUi.viewers, (viewer) => viewer.type));
   const text = $derived(textBelowTitle(item));
 
   /** The name of the input, if one sentence is all that an action takes. */

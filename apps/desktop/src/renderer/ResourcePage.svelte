@@ -13,7 +13,7 @@
   import History from "./History.svelte";
   import Mounted from "./Mounted.svelte";
   import { navigation } from "./navigation.svelte.ts";
-  import { possible } from "./possible.ts";
+  import { forType, possible } from "./possible.ts";
   import Properties from "./Properties.svelte";
   import { tick, untrack } from "svelte";
   import { draftOf } from "./drafts.ts";
@@ -28,10 +28,9 @@
   let history = $state(false);
   let asking = $state<{ name: string; seen: string } | null>(null);
 
-  const isA = (id: string) => resource.type === id || resource.type.startsWith(`${id}/`);
   const types = live("types");
-  const type = $derived(types.data?.find((x) => isA(x.id)));
-  const viewer = $derived(extensionUi.viewers.find((v) => isA(v.type)));
+  const type = $derived(forType(resource.type, types.data, (type) => type.id));
+  const viewer = $derived(forType(resource.type, extensionUi.viewers, (viewer) => viewer.type));
   let broken = $state<string>();
   const state = $derived(type && extensionUi.stateOf(type.extension));
   const incomplete = $derived(broken === resource.revision || state === "failed");

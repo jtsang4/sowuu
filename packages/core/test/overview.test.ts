@@ -67,6 +67,15 @@ test("a type says which of its resources belong on the Overview", async () => {
   expect(ids((await core.overview()).open)).toEqual(["bowl"]);
 });
 
+test("an id that is also the name of a nested type still uses the actions of its own type", async () => {
+  const core = await pottery();
+  put(core, "firing/log", { stage: "asked" });
+  const { open } = await core.overview();
+  expect(ids(open)).toEqual(["log"]);
+  await core.act({ target: "personal/firing/log", action: "accept" });
+  expect((await core.overview()).open.count).toBe(0);
+});
+
 test("an action does not apply to a version that the person has not seen", async () => {
   const core = await pottery();
   const target = "personal/firing/vase";

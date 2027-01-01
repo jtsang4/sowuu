@@ -55,12 +55,15 @@ export default defineTypes((ctx) => {
       return { set: { stage: "yes" } };
     } } },
   });
+  ctx.type({ id: "offer/parcel", title: "Parcel", overview: { ready: [true] },
+    actions: { collect: { title: "Collect", run: () => ({ set: { ready: false } }) } },
+  });
   ctx.type({ id: "guest", title: "Guest", plural: "Guests", create });
   ctx.type({ id: "letter", title: "Letter", plural: "Letters", create });
 });`,
     // The price is only in what it draws, not in the text.
     "ui.ts": `import { defineUi } from "@sowuu/sdk/ui";
-export default defineUi((ctx) => ctx.viewer({
+export default defineUi((ctx) => { ctx.viewer({
   type: "offer",
   mount(target, { resource, host }) {
     if (resource.meta.price === undefined) throw new Error("There is no price");
@@ -73,7 +76,12 @@ export default defineUi((ctx) => ctx.viewer({
     }
     return { destroy() { target.textContent = ""; } };
   },
-}));`,
+});
+ctx.viewer({ type: "offer/parcel", mount(target, { resource }) {
+  target.textContent = "Locker " + resource.meta.locker;
+  return { destroy() { target.textContent = ""; } };
+} });
+});`,
     "collector.ts": `import { existsSync } from "node:fs";
 import { defineCollector, Unavailable } from "@sowuu/sdk";
 export default defineCollector((ctx) => ctx.source({

@@ -3,7 +3,7 @@ import type { ActionResult, ResourceContent, Values } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
 import { format, update } from "../document.ts";
 import { CANNOT_ACT, ONLY_MIRRORS } from "../messages.ts";
-import { INDEX, isWithin, pathOf, randomId, uriOf } from "../names.ts";
+import { INDEX, isWithin, pathOf, randomId, typeOf, uriOf } from "../names.ts";
 import type { Resource } from "@sowuu/sdk";
 import type { Revision } from "../model.ts";
 import type { Store } from "../store.ts";
@@ -146,7 +146,7 @@ export class Actions implements Place {
   }
 
   #typeOf(path: string): (TypeInfo & { extension: string }) | undefined {
-    const bare = path.split("/").slice(1).join("/");
+    const bare = typeOf(path);
     return this.types()
       .filter((t) => isWithin(bare, t.id))
       .sort((a, b) => b.id.length - a.id.length)[0];

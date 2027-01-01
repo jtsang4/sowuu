@@ -108,6 +108,16 @@ test("shows what an extension asks the person, what ends first at the top, and t
   expect(read("plumber")).toMatch(/stage: moved[\s\S]*day: Thursday/);
 });
 
+test("a more specific type supplies its own viewer and actions", async () => {
+  const file = "personal/offer/parcel/a/index.md";
+  demo.write("desk", file, "---\ntitle: Parcel for Jo\nlocker: 14\nready: true\n---\n");
+  const parcel = card("Parcel for Jo");
+  await parcel.getByText("Locker 14").waitFor();
+  await parcel.getByRole("button", { name: "Collect" }).click();
+  await headline("Nothing is waiting for you").waitFor();
+  expect(demo.read("desk", file)).toContain("ready: false");
+});
+
 test("offers an action only beside all that it is about", async () => {
   const yes = (name: string) => card(name).getByRole("button", { name: "Yes" });
   const showAll = (name: string) => card(name).getByRole("button", { name: "Show all of it" });
