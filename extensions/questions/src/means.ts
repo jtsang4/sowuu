@@ -20,6 +20,8 @@ const OF_SYSTEM: RegExp | undefined = {
 function isProgram(file: string, root: string): boolean {
   try {
     accessSync(file, constants.X_OK);
+    // Windows starts no scripts for other shells, such as those that come with Git.
+    if (process.platform === "win32" && !/\.(exe|cmd|bat|com)$/i.test(file)) return false;
     return isAbsolute(file) && statSync(file).isFile() && within(root, file) === null;
   } catch {
     return false;
