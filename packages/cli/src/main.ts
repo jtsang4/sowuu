@@ -57,7 +57,17 @@ import {
   startDaemon,
   stopDaemon,
 } from "./launch.ts";
-import { pathAt, pathIn, placeOf, prefixAt, quoted, shown, uriAt, urisIn, valueAt } from "./places.ts";
+import {
+  pathAt,
+  pathIn,
+  placeOf,
+  prefixAt,
+  quoted,
+  shown,
+  uriAt,
+  urisIn,
+  valueAt,
+} from "./places.ts";
 import {
   addressFor,
   describeOutcome,

@@ -151,9 +151,9 @@ export class History {
   }
 
   #dropFrom(path: string, seq: number): void {
-    this.#db.transaction(() => {
-      this.#db.run("DELETE FROM changed_files WHERE path = ? AND seq >= ?", path, seq);
-      this.#db.run("DELETE FROM versions WHERE path = ? AND seq >= ?", path, seq);
+    this.#db.indexHistory(path, (run) => {
+      run("DELETE FROM changed_files WHERE path = ? AND seq >= ?", path, seq);
+      run("DELETE FROM versions WHERE path = ? AND seq >= ?", path, seq);
     });
   }
 
@@ -190,8 +190,8 @@ export class History {
     const before = parent && !parent.deleted ? byPath(parent.files) : state;
     // A deletion concerns all files alike. The version after it is compared with the one before it.
     const rows = deleted ? [] : rowsOf(before, byPath(revision.files));
-    this.#db.transaction(() => {
-      this.#db.run(
+    this.#db.indexHistory(path, (run) => {
+      run(
         `INSERT INTO versions (id, path, time, device, actor, deleted, parent, merged, count)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
@@ -206,7 +206,7 @@ export class History {
       );
       const { seq } = this.#db.get<{ seq: number }>("SELECT seq FROM versions WHERE id = ?", id)!;
       for (const { file, entry, other } of rows) {
-        this.#db.run(
+        run(
           "INSERT INTO changed_files (path, file, seq, entry, other) VALUES (?, ?, ?, ?, ?)",
           path,
           file,

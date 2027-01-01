@@ -209,3 +209,95 @@ test("a later page of changes still describes what the reader saw before cleanup
     change: "changed",
   });
 });
+
+test("the Overview and its changes agree on shown, missed and answered requests", async () => {
+  const core = await startCore(tempDir(), "studio");
+  const ask = (id: string, until: string) =>
+    core.write({
+      uri: `personal/question/${id}`,
+      files: { "index.md": `---\nstatus: open\nuntil: ${until}\n---\n# ${id}\n` },
+    });
+  const card = ask("paper", "2999-01-01");
+  const { mark: since } = core.changes({ since: "now" });
+  core.write({
+    uri: card.uri,
+    files: { "index.md": "---\nstatus: answered\n---\n# Cotton\n" },
+    actor: "desktop",
+  });
+  const shown = ask("ink", "2999-01-02");
+  const earlier = ask("proof", "2000-01-01");
+  const note = core.write({
+    uri: "personal/note/order",
+    files: { "index.md": "# Order\n" },
+    actor: "desktop",
+  });
+  await eventually(() => {
+    expect(core.store.db.kv<Known>(KNOWN)?.starting).toBe(false);
+    expect(core.store.historyAt(core.store.lastMove())).toBeDefined();
+  });
+  const reader = await openReader(core.home);
+  try {
+    const options = { complete: true, limit: 1 };
+    const overview = await reader.client.overview(options);
+    expect(overview).toEqual(await core.overview(options));
+    expect(overview.open.revisions).toEqual([shown.revision]);
+    expect(overview.ended.deadlines).toMatchObject([{ revision: earlier.revision }]);
+    const request = {
+      since,
+      overview: {
+        shown: overview.open.revisions,
+        earlier: [earlier.revision],
+        cards: [card.revision],
+      },
+    };
+    const changes = await reader.client.changes(request);
+    expect(changes).toEqual(core.changes(request));
+    expect(changes).toMatchObject({
+      own: 1,
+      missed: 1,
+      answered: true,
+      changes: [{ revision: note.revision, written: expect.any(Number) }],
+    });
+  } finally {
+    reader.close();
+  }
+});
+
+test.each([false, true])(
+  "a reader completes the file index only in memory (partly indexed: %s)",
+  async (partial) => {
+    const core = await startCore(tempDir(), "studio");
+    const uri = "personal/note/prints";
+    const file = "paper.txt";
+    const first = core.write({ uri, files: { "index.md": "# Prints\n", [file]: "cotton\n" } });
+    if (partial) await core.history({ uri });
+    core.write({ uri, files: { [file]: "linen\n" } });
+    await core.stop();
+    const state = join(core.home, "state.db");
+    const before = fs.readFileSync(state);
+    const reader = await openReader(core.home);
+    try {
+      const { client } = reader;
+      expect(await client.readFile({ uri, file, revision: first.revision })).toMatchObject({
+        text: "cotton\n",
+      });
+      expect(await client.history({ uri, file })).toMatchObject([
+        { file: { change: "changed" } },
+        { file: { change: "added" } },
+      ]);
+      expect((await client.compare({ uri, file })).files[0]?.hunks?.[0]?.lines).toEqual([
+        "-cotton",
+        "+linen",
+      ]);
+      await expect(client.restoreFile({ uri, file, revision: first.revision })).rejects.toThrow(
+        OutOfReach,
+      );
+    } finally {
+      reader.close();
+    }
+    expect(fs.readFileSync(state).equals(before)).toBe(true);
+    expect(fs.readdirSync(core.home).filter((name) => name.startsWith("state."))).toEqual([
+      "state.db",
+    ]);
+  },
+);

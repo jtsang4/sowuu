@@ -52,6 +52,23 @@ CREATE VIRTUAL TABLE search USING fts5(path UNINDEXED, title, body, tokenize = '
 PRAGMA user_version = 1;
 `;
 
+function historyTables(schema: "main" | "temp"): string {
+  return `
+-- What follows from the revisions, completed for a resource when somebody asks for its history.
+-- entry: the file from then on, or null if it went. other: its name before, or after if it went.
+CREATE TABLE IF NOT EXISTS ${schema}.versions (
+  seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, path TEXT NOT NULL, time REAL NOT NULL,
+  device TEXT NOT NULL, actor TEXT, deleted INTEGER NOT NULL, parent TEXT, merged TEXT, count INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS ${schema}.versions_path ON versions(path);
+CREATE TABLE IF NOT EXISTS ${schema}.changed_files (
+  path TEXT NOT NULL, file TEXT NOT NULL, seq INTEGER NOT NULL, entry TEXT, other TEXT,
+  PRIMARY KEY (path, file, seq)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ${schema}.changed_files_seq ON changed_files(seq);
+`;
+}
+
 /** Added since, for stores that exist already. */
 const ADDITIONS = `
 -- Reading settings on every status change should cost the same with thousands of notes.
@@ -100,18 +117,7 @@ WHEN NEW.kind != 'system' AND NEW.head IS NOT OLD.head BEGIN
   INSERT INTO moves (path, revision, deleted, time)
   VALUES (NEW.path, NEW.head, NEW.deleted, CAST(unixepoch('subsec') * 1000 AS INTEGER));
 END;
--- What follows from the revisions, completed for a resource when somebody asks for its history.
--- entry: the file from then on, or null if it went. other: its name before, or after if it went.
-CREATE TABLE IF NOT EXISTS versions (
-  seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, path TEXT NOT NULL, time REAL NOT NULL,
-  device TEXT NOT NULL, actor TEXT, deleted INTEGER NOT NULL, parent TEXT, merged TEXT, count INTEGER NOT NULL
-) STRICT;
-CREATE INDEX IF NOT EXISTS versions_path ON versions(path);
-CREATE TABLE IF NOT EXISTS changed_files (
-  path TEXT NOT NULL, file TEXT NOT NULL, seq INTEGER NOT NULL, entry TEXT, other TEXT,
-  PRIMARY KEY (path, file, seq)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS changed_files_seq ON changed_files(seq);
+${historyTables("main")}
 CREATE TABLE IF NOT EXISTS bases (id TEXT PRIMARY KEY, base TEXT NOT NULL) STRICT, WITHOUT ROWID;
 `;
 
@@ -135,6 +141,7 @@ export class Db {
   readonly readOnly: boolean;
   readonly #prepared = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
   #depth = 0;
+  #temporaryHistory = false;
 
   constructor(file: string, readOnly = false) {
     this.readOnly = readOnly;
@@ -177,9 +184,33 @@ export class Db {
     return statement;
   }
 
+  #run(sql: string, ...params: (string | number | null)[]): number {
+    return Number(this.#statement(sql).run(...params).changes);
+  }
+
   run(sql: string, ...params: (string | number | null)[]): number {
     if (this.readOnly) throw new OutOfReach();
-    return Number(this.#statement(sql).run(...params).changes);
+    return this.#run(sql, ...params);
+  }
+
+  /** When an index needs work, a reader shadows just the two derived tables in memory.
+   * The original database stays open read-only, in the same snapshot as the revisions. */
+  indexHistory(path: string, edit: (run: Db["run"]) => void): void {
+    const run = this.#run.bind(this);
+    if (!this.readOnly) return this.transaction(() => edit(run));
+    this.sql.exec("PRAGMA query_only = OFF");
+    try {
+      if (!this.#temporaryHistory) {
+        this.sql.exec(historyTables("temp"));
+        for (const table of ["versions", "changed_files"]) {
+          run(`INSERT INTO temp.${table} SELECT * FROM main.${table} WHERE path = ?`, path);
+        }
+        this.#temporaryHistory = true;
+      }
+      edit(run);
+    } finally {
+      this.sql.exec("PRAGMA query_only = ON");
+    }
   }
 
   get<T>(sql: string, ...params: (string | number | null)[]): T | undefined {

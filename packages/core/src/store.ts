@@ -267,17 +267,16 @@ export class Store {
     this.#isReserved = options.isReserved ?? (() => false);
     this.#skillFor = options.skillFor ?? (() => undefined);
     this.#dateFor = options.dateFor ?? (() => undefined);
-    if (options.reader) {
-      this.db = options.reader;
-      this.blobs = new Blobs(join(this.home, "blobs"), null);
-      return;
-    }
-    fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
-    this.db = new Db(join(this.home, "state.db"));
+    if (!options.reader) fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
+    this.db = options.reader ?? new Db(join(this.home, "state.db"));
     this.versions = new History(this.db);
     this.db.sql.function("in_fields", { deterministic: true }, (meta, word) =>
       Number(fieldWith(JSON.parse(meta as string) as Values, word as string) !== undefined),
     );
+    if (options.reader) {
+      this.blobs = new Blobs(join(this.home, "blobs"), null);
+      return;
+    }
     this.blobs = new Blobs(join(this.home, "blobs"), (hash) => {
       this.db.run("INSERT OR IGNORE INTO unflushed VALUES (?)", hash);
       this.#flushContent();
@@ -956,6 +955,7 @@ export class Store {
 
   /** Records what somebody has just done to the files, before the watcher sees it. */
   lookAt(path: string): void {
+    if (this.db.readOnly) return;
     this.#attempt(path, () => this.#absorb(path));
   }
 

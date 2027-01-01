@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createClient } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
@@ -88,9 +89,13 @@ function write(path: string, text: string): void {
   fs.writeFileSync(join(at(path), "index.md"), text);
 }
 
-/** Stand for the entry of the source and for its subscription, which get their names later. */
+const FIRST = "<first>";
+const LAST = "<last>";
+const boiler = at("note/boiler");
+const parts = join(boiler, "parts.csv");
 const FEED = "<feed>";
 const SUBSCRIPTION = "<subscription>";
+/** Versions, subscriptions and paths get their names during setup. */
 const named = new Map<string, string>();
 
 /**
@@ -147,8 +152,45 @@ const TRIED: Record<
     errors: [["--since", "bad"]],
     reads: [[], ["note"], ["--since", "now"], ["--since", "2020-01-01"]],
   },
-  read: { errors: [[at("note/no-such")]], reads: [[at("note/boiler")], [at("note/plan")], [FEED]] },
-  history: { reads: [[at("note/boiler")]] },
+  read: {
+    errors: [[at("note/no-such")], [join(boiler, "old.txt")], [parts, "unknown"]],
+    reads: [
+      [boiler],
+      [at("note/plan")],
+      [FEED],
+      [boiler, FIRST],
+      [join(boiler, "index.md")],
+      [parts],
+      [parts, FIRST],
+      [join(boiler, "old.txt"), FIRST],
+      [join(boiler, "plans")],
+      ["sowuu://personal/note/boiler/plans/Top%20view.md", FIRST],
+      [join(boiler, "photo.bin")],
+      [at("note/plan/house.bin")],
+    ],
+  },
+  history: {
+    reads: [
+      [boiler],
+      [boiler, "--limit", "1"],
+      [parts],
+      [parts, "-n", "1"],
+      [join(boiler, "plans/Top view.md")],
+    ],
+    errors: [[parts, "--limit", "0"], [join(boiler, "absent.txt")], [join(boiler, "plans")]],
+  },
+  diff: {
+    reads: [boiler, parts].flatMap((path) => [
+      [path],
+      [path, FIRST],
+      [path, FIRST, LAST],
+      [path, LAST, LAST],
+    ]),
+    errors: [
+      [boiler, "unknown"],
+      [parts, FIRST, "unknown"],
+    ],
+  },
   skills: { errors: [["unknown-topic"]], reads: [[], ["context"], ["todo"]] },
   agents: { reads: [[]] },
   "agents add": { asks: [[at("note/boiler"), "--all"]] },
@@ -173,7 +215,12 @@ const TRIED: Record<
   },
   pause: { asks: [[]] },
   resume: { asks: [[]] },
-  restore: { asks: [[at("note/boiler"), "abc"]] },
+  restore: {
+    asks: [
+      [boiler, FIRST],
+      [parts, FIRST, "--if-current", LAST],
+    ],
+  },
   // It finds no conflict, and says the same as outside.
   resolve: { errors: [[at("note/boiler"), "--use", "copy"]] },
   fetch: { asks: [[at("note/boiler")]] },
@@ -312,11 +359,32 @@ beforeAll(async () => {
   await there("sync");
   await there("daemon", "stop");
   write("note/boiler", "# Boiler\n\nThe valve is new. See sowuu://personal/note/me\n");
-  fs.writeFileSync(join(at("note/boiler"), "parts.csv"), "part,price\nvalve,12\n");
+  fs.writeFileSync(parts, "part,price\nvalve,10\n");
+  fs.writeFileSync(join(boiler, "old.txt"), "Keep the receipt.\n");
+  fs.writeFileSync(join(boiler, "sketch.md"), "# Sketch\n");
   fs.writeFileSync(join(at("note/boiler"), "photo.bin"), Buffer.from([0, 1, 2, 255]));
   write("note/me", "# Me\n\nI repair boilers.\n");
   write("note/old", "# Old\n");
   await sure("scan");
+  const client = createClient(home);
+  const version = async () => (await client.read({ uri: "personal/note/boiler" }))!.revision;
+  named.set(FIRST, await version());
+  fs.writeFileSync(parts, "part,price\nvalve,12\n");
+  fs.rmSync(join(boiler, "old.txt"));
+  fs.mkdirSync(join(boiler, "plans"));
+  fs.renameSync(join(boiler, "sketch.md"), join(boiler, "plans/Top view.md"));
+  await sure("scan");
+  named.set(LAST, await version());
+  expect(named.get(LAST)).not.toBe(named.get(FIRST));
+  for (const [id, until] of [
+    ["repair", "2999-01-01"],
+    ["order", "2000-01-01"],
+  ] as const) {
+    await client.write({
+      uri: `personal/question/${id}`,
+      files: { "index.md": `---\nstatus: open\nuntil: ${until}\n---\n# ${id} the valve?\n` },
+    });
+  }
   await sure("rm", at("note/old"));
   await sure("agents", "add", at("note/me"));
   await sure(
@@ -425,6 +493,9 @@ describe.each(Object.keys(ways))("in %s", (name) => {
       );
     }
     expect((await way("read", at("note/plan"))).out).toContain("(2000 bytes, not downloaded)");
+    const status = await way("status");
+    expect(status.out).toContain("Waiting: ");
+    expect(status.out).toContain("Missed: ");
   });
 
   test("everything else names the command to ask for", { timeout: 120_000 }, async () => {
