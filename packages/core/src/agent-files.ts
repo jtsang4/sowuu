@@ -72,9 +72,10 @@ export function findAgents(home: string, moved: NodeJS.ProcessEnv = {}): AgentFi
     let file = all.at(-1)!;
     try {
       file = all.find((path) => fs.lstatSync(path, { throwIfNoEntry: false })) ?? file;
-      const exists = fs.existsSync(file);
-      const real = exists ? fs.realpathSync(file) : join(fs.realpathSync(place), basename(file));
-      const linked = exists && file !== real && fs.lstatSync(file).isSymbolicLink();
+      const linked = fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+      const real = fs.existsSync(file)
+        ? fs.realpathSync(file)
+        : join(fs.realpathSync(place), basename(file));
       return [{ id, title, file, real, linked, limit }];
     } catch {
       // Report this file on its own even when its directory is inaccessible.
