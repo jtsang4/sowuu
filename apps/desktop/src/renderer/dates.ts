@@ -1,6 +1,7 @@
 import { standingOf } from "@sowuu/core/dates";
 import type { ResourceSummary, TypeDate, Values } from "@sowuu/sdk";
-import { fullDate, longDay, monthName, now, shortDate, t } from "@sowuu/ui";
+import { fullDate, longDay, monthName, now, parseDate, shortDate, t } from "@sowuu/ui";
+import { calendarDay, zonelessStart } from "@sowuu/ui/dates";
 
 /** What the type of a resource calls a field, as in its translations. */
 export const fieldName = (field: string): string =>
@@ -36,7 +37,13 @@ export function shownDate(
       return { text: isOverdue ? `${t("Overdue")} · ${text}` : text, isOverdue, title };
     }
   }
-  return isInItsOrder ? null : { text: shortDate(item.updated), isOverdue: false };
+  if (isInItsOrder) return null;
+  const day = calendarDay(item.meta.date);
+  if (day) {
+    const date = parseDate(day)!;
+    return { text: shortDate(day), isOverdue: false, title: longDay(date.start) };
+  }
+  return { text: shortDate(zonelessStart(item.meta.date) ?? item.updated), isOverdue: false };
 }
 
 /** The date that a page names itself can be ahead, such as that of an appointment. */
@@ -53,7 +60,7 @@ export function sectionOf(
   { meta, updated }: { meta: Values; updated: number },
   typeDate: TypeDate | undefined,
 ): string {
-  if (!typeDate) return periodOf(updated);
+  if (!typeDate) return periodOf(zonelessStart(meta.date) ?? updated);
   const standing = standingOf(meta, typeDate, now());
   if (standing.state === "overdue") return t("Overdue");
   if (standing.state === "undated") return t("No date");

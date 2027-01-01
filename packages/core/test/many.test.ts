@@ -1,7 +1,9 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
-import { eventually, openStore, startCore, tempDir } from "./helpers.ts";
+import { KNOWN } from "../src/core.ts";
+import { openReader } from "../src/reader.ts";
+import { eventually, openStore, read, startCore, tempDir } from "./helpers.ts";
 import { install, publish } from "./mail.ts";
 
 const TYPES = `
@@ -114,6 +116,49 @@ test("a date without a time belongs to that local day for matches and omitted fi
   expect(core.countOf({ ...filter, query: "otter" })).toBe(1);
   expect(core.unsearched(filter)).toMatchObject({ count: 1, files: [{ path: "map.pdf" }] });
   expect(core.unsearched({ ...filter, from: "2026-04-04" }).count).toBe(0);
+
+  // Moving to another time zone (or reading an older store saved in UTC) keeps the calendar day.
+  core.here({ zone: "Asia/Shanghai" });
+  core.store.put("personal/talk/day", {
+    "index.md": "---\ndate: 2027-03-05\nfrom: Heron\n---\n# Spring\n",
+  });
+  core.store.put("personal/talk/eve", {
+    "index.md": "---\ndate: 2027-03-04T20:00:00Z\n---\n# Eve\n",
+  });
+  core.store.flush();
+  for (const tz of ["UTC", "America/New_York", "America/Los_Angeles", "Asia/Shanghai"]) {
+    core.here({ zone: tz });
+    const dayFilter = { prefix: "talk", from: "2027-03-05", to: "2027-03-05" };
+    // Eve is 20:00 UTC on March 4, which is already March 5 in Shanghai, while Spring is March 5 everywhere.
+    expect(
+      core.list(dayFilter).map((r) => r.title),
+      tz,
+    ).toEqual(tz === "Asia/Shanghai" ? ["Eve", "Spring"] : ["Spring"]);
+    expect(
+      core.search({ ...dayFilter, query: "heron" }).map((r) => r.title),
+      tz,
+    ).toEqual(["Spring"]);
+    expect(core.countOf(dayFilter), tz).toBe(tz === "Asia/Shanghai" ? 2 : 1);
+    expect(
+      core.list({ prefix: "talk", to: "2027-03-04" }).map((r) => r.title),
+      tz,
+    ).not.toContain("Spring");
+    expect(read(core.store, "personal/talk/LIST.md"), tz).toContain(
+      "[Spring](day/index.md) 2027-03-05",
+    );
+  }
+  // An older store that saved UTC midnight still resolves 2027-03-05 in a read-only reader west of UTC.
+  core.store.db.run(
+    "UPDATE resources SET updated = ? WHERE path = 'personal/talk/day'",
+    Date.UTC(2027, 2, 5),
+  );
+  await eventually(() => expect(core.store.db.kv(KNOWN)).toBeDefined());
+  core.here({ zone: "America/Los_Angeles" });
+  const reader = await openReader(core.home);
+  onTestFinished(() => reader.close());
+  expect(
+    await reader.client.list({ prefix: "talk", from: "2027-03-05", to: "2027-03-05" }),
+  ).toMatchObject([{ title: "Spring", updated: Date.parse("2027-03-05T00:00") }]);
 });
 
 test("an old index gains files and their names without changing the resource", () => {

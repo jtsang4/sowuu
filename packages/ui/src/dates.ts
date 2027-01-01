@@ -21,6 +21,24 @@ export function parseDate(value: unknown): DateValue | null {
   return { start, end: time ? start : midnight.setHours(24), hasTime: time !== undefined };
 }
 
+const ZONED = /(?:[Zz]|[+-]\d\d:?\d\d)$/;
+
+/** A valid calendar day without a time, such as `2027-03-05`. Null for all else. */
+export function calendarDay(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  const parsed = parseDate(trimmed);
+  return parsed && !parsed.hasTime ? trimmed : null;
+}
+
+/** Local epoch start for a date or time without a time zone, read in the current zone. */
+export function zonelessStart(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (ZONED.test(trimmed)) return null;
+  return parseDate(trimmed)?.start ?? null;
+}
+
 /** Relative text for both past and future times, falling back to a calendar date beyond 30 days. */
 export function relativeTime(
   ms: number,

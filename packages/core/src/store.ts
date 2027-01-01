@@ -12,6 +12,7 @@ import type {
   Values,
 } from "@sowuu/sdk";
 import { Blobs } from "./blobs.ts";
+import { calendarDay, parseDate, zonelessStart } from "@sowuu/ui/dates";
 import { dateText, inOrder, localDay } from "./dates.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
@@ -296,6 +297,10 @@ export class Store {
     this.db.sql.function("in_fields", { deterministic: true }, (meta, word) =>
       Number(fieldWith(JSON.parse(meta as string) as Values, word as string) !== undefined),
     );
+    // Not deterministic: follows the current time zone when it changes.
+    this.db.sql.function("date_ms", (value) =>
+      typeof value === "string" ? (parseDate(value)?.start ?? null) : null,
+    );
     if (options.reader) {
       this.blobs = new Blobs(join(this.home, "blobs"), null);
       return;
@@ -502,7 +507,7 @@ export class Store {
     const { sql, values } = matching({ prefix, ...rest }, system);
     const date = this.#dateFor(prefix);
     const rows = this.db.all<ResourceRow>(
-      `SELECT r.* ${sql} ORDER BY r.updated DESC, r.path LIMIT ?`,
+      `SELECT r.* ${sql} ORDER BY ${RESOURCE_TIME} DESC, r.path LIMIT ?`,
       ...values,
       date ? -1 : limit,
     );
@@ -537,8 +542,8 @@ export class Store {
     // Sort only row numbers. A common word can match thousands of long documents.
     const rows = this.db.all<ResourceRow & { body: string; parts: string | null }>(
       `SELECT r.*, c.c2 AS body, f.parts FROM (
-         SELECT r.rowid AS resource, s.id, round(s.score) AS score, r.updated ${sql}
-         ORDER BY score, r.updated DESC, r.path LIMIT ?
+         SELECT r.rowid AS resource, s.id, round(s.score) AS score, ${RESOURCE_TIME} AS updated ${sql}
+         ORDER BY score, updated DESC, r.path LIMIT ?
        ) h JOIN resources r ON r.rowid = h.resource JOIN search_content c ON c.id = h.id
        LEFT JOIN search_files f ON f.path = r.path AND f.head = r.head
        ORDER BY h.score, h.updated DESC, r.path`,
@@ -611,7 +616,7 @@ export class Store {
   #unsearched(filter: Omit<Filter, "query">) {
     const { sql, values } = matching(filter);
     const from = `FROM search_files f
-      JOIN (SELECT r.path, r.head, r.updated ${sql}) r ON f.path = r.path AND f.head = r.head,
+      JOIN (SELECT r.path, r.head, ${RESOURCE_TIME} AS updated ${sql}) r ON f.path = r.path AND f.head = r.head,
       json_each(f.omitted) j WHERE f.omitted IS NOT NULL`;
     return { from, values, isOriginal: "json_extract(j.value, '$.reason') = 'original'" };
   }
@@ -658,7 +663,7 @@ export class Store {
     const { sql, values } = matching(filter);
     return this.db.all(
       `SELECT ${VALUE} AS value, count(DISTINCT r.path) AS count, max(r.updated) AS latest
-       FROM (SELECT r.path, r.meta, r.updated ${sql}) r, json_each(r.meta, ?) j
+       FROM (SELECT r.path, r.meta, ${RESOURCE_TIME} AS updated ${sql}) r, json_each(r.meta, ?) j
        WHERE ${HAS_VALUE} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ?`,
       ...values,
       jsonPath(field),
@@ -670,7 +675,7 @@ export class Store {
   latestOf(filter: Filter): { count: number; latest: number } | null {
     const { sql, values } = matching(filter);
     const found = this.db.get<{ count: number; latest: number }>(
-      `SELECT count(*) AS count, max(r.updated) AS latest ${sql}`,
+      `SELECT count(*) AS count, max(${RESOURCE_TIME}) AS latest ${sql}`,
       ...values,
     )!;
     return found.count > 0 ? found : null;
@@ -712,7 +717,7 @@ export class Store {
   backlinks(path: string): ResourceSummary[] {
     const rows = this.db.all<ResourceRow>(
       `SELECT r.* FROM links l JOIN resources r ON r.path = l.source
-       WHERE l.target = ? AND r.deleted = 0 ORDER BY r.updated DESC`,
+       WHERE l.target = ? AND r.deleted = 0 ORDER BY ${RESOURCE_TIME} DESC`,
       path,
     );
     return rows.map((row) => this.#summary(row));
@@ -753,16 +758,17 @@ export class Store {
   }
 
   #summary(row: ResourceRow): ResourceSummary {
+    const meta = JSON.parse(row.meta) as Values;
     return {
       uri: uriOf(row.path),
       dir: this.placeOf(row.path),
       type: row.type,
       title: row.title,
       revision: row.head,
-      updated: row.updated,
+      updated: zonelessStart(meta.date) ?? row.updated,
       ...(row.conflicts > 0 && { conflicted: true }),
       ...(row.gone > 0 && { gone: true }),
-      meta: JSON.parse(row.meta) as Values,
+      meta,
     };
   }
 
@@ -2922,9 +2928,10 @@ export class Store {
   }
 
   #writeList(group: string): void {
-    const rows = this.db.all<ResourceRow>(
-      `SELECT * FROM resources WHERE deleted = 0 AND disk IS NOT NULL AND kind != 'system'
-         AND instr(path, ? || '/') = 1 AND type = ? ORDER BY updated DESC, path`,
+    const rows = this.db.all<ResourceRow & { effective: number }>(
+      `SELECT r.*, ${RESOURCE_TIME} AS effective FROM resources r
+       WHERE r.deleted = 0 AND r.disk IS NOT NULL AND r.kind != 'system'
+         AND instr(r.path, ? || '/') = 1 AND r.type = ? ORDER BY effective DESC, r.path`,
       group,
       group.split("/").slice(1).join("/"),
     );
@@ -2954,7 +2961,7 @@ export class Store {
       if (r.conflicts > 0) status.push("CONFLICT");
       if (r.gone > 0) status.push(GONE);
       const page = relative(dirname(file), this.dirOf(`${r.path}/${INDEX}`)).replaceAll(sep, "/");
-      const date = dateText(meta, typeDate) ?? localDay(r.updated);
+      const date = dateText(meta, typeDate) ?? calendarDay(meta.date) ?? localDay(r.effective);
       const title = r.title.replace(/[[\]\n]/g, " ").slice(0, 160);
       return `- [${title}](${encodePath(page)}) ${[date, ...status].join(" · ")}`;
     });
@@ -3145,7 +3152,7 @@ function matching(filter: Filter, system = false) {
     values.push(...of);
   };
   if (prefix) and(BELOW, ...Array<string>(4).fill(prefix.normalize()));
-  if (between) and("r.updated >= ? AND r.updated < ?", ...between);
+  if (between) and(`${RESOURCE_TIME} >= ? AND ${RESOURCE_TIME} < ?`, ...between);
   for (const [field, value] of Object.entries(where)) {
     if (value === "")
       and(`NOT EXISTS (SELECT 1 FROM json_each(r.meta, ?) j WHERE ${HAS_VALUE})`, jsonPath(field));
@@ -3361,11 +3368,19 @@ function contentKey(file: string): string {
   return `${s.size}:${s.mtimeNs}:${s.ino}`;
 }
 
+/** A calendar day or local time in `meta.date` stays on that day in the current zone. */
+const ZONELESS_DATE =
+  "((r.meta ->> '$.date') GLOB '????-??-??' OR ((r.meta ->> '$.date') GLOB '????-??-??[T ]??:??*' AND NOT ((r.meta ->> '$.date') LIKE '%Z' OR (r.meta ->> '$.date') LIKE '%z' OR (r.meta ->> '$.date') LIKE '%+%' OR substr(r.meta ->> '$.date', 11) LIKE '%-%')))";
+const RESOURCE_TIME = `(CASE WHEN ${ZONELESS_DATE} THEN coalesce(date_ms(r.meta ->> '$.date'), r.updated) ELSE r.updated END)`;
+
 const DAY = /^\d{4}-\d\d-\d\d$/;
 
 /** Sources record when their content happened, which orders lists better than when it was pulled. */
 function contentTime(meta: Values): number | null {
   if (typeof meta.date !== "string") return null;
-  const time = Date.parse(DAY.test(meta.date) ? meta.date + "T00:00" : meta.date);
+  const parsed = parseDate(meta.date);
+  if (parsed) return parsed.start;
+  if (DAY.test(meta.date.trim())) return null;
+  const time = Date.parse(meta.date);
   return Number.isNaN(time) ? null : time;
 }
