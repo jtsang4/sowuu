@@ -1,0 +1,18 @@
+{
+  "Routines": "例行安排",
+  "Have your agent look after a wish at a chosen time or after changes. It can edit your context and leave reports and questions.": "让智能体定时或在内容变化后按你的话做事。它可以修改你的资料，留下报告并向你提问。",
+  "Routine": "例行安排",
+  "Look after a wish when there is news. Use the routines skill to approve the words and choose one device.": "有新变化时按你的话做事。用 routines 技能确认原文并选定一台设备。",
+  "Report": "报告",
+  "Reports": "报告",
+  "Wish": "你的要求",
+  "Local time": "当地时间",
+  "For example, 19:00": "例如 19:00",
+  "Days of the week": "每周哪几天",
+  "For example, mon,wed,fri": "例如 mon,wed,fri（周一、三、五）",
+  "After changes under": "以下目录发生变化时",
+  "Instead of a time, wait for five quiet minutes": "不设固定时间，等五分钟没有新变化后开始",
+  "Starts per day": "每天最多启动次数",
+  "Approved text": "已确认的原文",
+  "Starts per day across all routines": "这台设备上所有例行安排每天最多启动次数"
+}

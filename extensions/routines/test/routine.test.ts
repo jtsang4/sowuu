@@ -1,0 +1,348 @@
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
+import type { Context, Json, Resource, Values } from "@sowuu/sdk";
+import { routine } from "../src/collector.ts";
+import { approval, MINUTE, QUIET } from "../src/schedule.ts";
+import type { Change } from "../src/sowuu.ts";
+
+const start = new Date(2027, 0, 1, 18, 58).getTime();
+const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+const evening = { at: "19:00" };
+const cards = { when: "card" };
+const today = 24 * 60 * MINUTE;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(start);
+});
+afterEach(() => vi.restoreAllMocks().useRealTimers());
+
+function example(dailyLimit = 24) {
+  const wish = {
+    uri: "sowuu://personal/note/wish",
+    title: "Evening",
+    body: "Look for promises.",
+    meta: {},
+    files: [],
+  } as unknown as Resource;
+  const approved = approval(wish);
+  const files = new Map<string, Resource>([[wish.uri, wish]]);
+  const log: Change[] = [];
+  const edit = (path: string, file = "index.md") =>
+    log.push({
+      uri: `sowuu://personal/${path}`,
+      revision: String(log.length + 1),
+      files: [{ path: file }],
+    });
+  const work = vi.fn(
+    async (_ctx: Context, _wish: Resource, _news: Change[], _signal: AbortSignal) => ({
+      title: "Bring a ladder",
+      body: "Rosa expects it on Saturday.",
+    }),
+  );
+  const changes = vi.fn(async (_ctx: Context, since?: string) => {
+    const records = log.slice(Number(since));
+    const latest = new Map(records.map((r) => [r.uri, r]));
+    return { changes: [...latest.values()], mark: String(log.length) };
+  });
+  const subscription = vi.fn(async (params: Values) => ({
+    id: params.when ? "watch" : "daily",
+    device: "pine",
+  }));
+  const scan = vi.fn(async () => {});
+  const services = { work, changes, subscription, scan };
+  function device(id = "pine") {
+    const ctx = {
+      device: { name: "Pine", id, slug: id },
+      settings: { get: async () => dailyLimit },
+      safeId: (s: string) => s,
+      resources: {
+        list: async (prefix: string) =>
+          [...files.values()].filter((r) => r.uri.startsWith("sowuu://" + prefix + "/")),
+        read: async (uri: string) => files.get(uri) ?? null,
+      },
+    } as unknown as Context;
+    const source = routine(ctx, services);
+    return (plan: Values, resume?: Json) => {
+      const params = { wish: wish.uri, approved, ...plan };
+      let cursor = resume;
+      const stop = new AbortController();
+      const { signal } = stop;
+      const notify = vi.fn();
+      void source.watch!({ params, signal, notify });
+      async function poll() {
+        for (;;) {
+          const answer = await source.changes({ params, signal, cursor: structuredClone(cursor) });
+          for (const item of answer.items) {
+            const uri = "sowuu://personal/report/" + item.id;
+            const content = await source.fetch({
+              params,
+              signal,
+              ...item,
+              stored: files.get(uri) ?? null,
+            });
+            files.set(uri, { uri, ...content } as unknown as Resource);
+          }
+          cursor = answer.cursor;
+          if (!answer.more) return;
+        }
+      }
+      return {
+        poll,
+        stop,
+        notify,
+        cursor: () => cursor,
+        async finish() {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          expect(notify).toHaveBeenCalled();
+          notify.mockClear();
+          await poll();
+        },
+      };
+    };
+  }
+  const reports = () => [...files.values()].filter((r) => r.uri.includes("/report/"));
+  return { device, reports, edit, work, changes, wish, subscription };
+}
+
+test("a quiet day costs no start or report. After sleep the chosen device catches up once", async () => {
+  const { device, edit, reports, work, subscription } = example();
+  const a = device()(evening);
+  const b = device("birch")(evening);
+  edit("note/old");
+  await Promise.all([a.poll(), b.poll()]);
+  later(today);
+  await a.poll();
+  expect(work).not.toHaveBeenCalled();
+  expect(subscription).not.toHaveBeenCalled();
+  expect(reports()).toEqual([]);
+  edit("note/diary");
+  edit("report/other");
+  edit("question/other");
+  later(4 * today);
+  await Promise.all([a.poll(), b.poll()]);
+  await a.poll();
+  await a.finish();
+  await b.poll();
+  await a.poll();
+  expect(work).toHaveBeenCalledTimes(1);
+  expect(work.mock.calls[0]![2].map((n) => n.uri)).toEqual(["sowuu://personal/note/diary"]);
+  expect(reports()).toHaveLength(1);
+  expect(reports()[0]?.body).toContain("19:00");
+  expect(reports()[0]?.body).toContain("Rosa expects it");
+});
+
+test("only the changed cards after five quiet minutes, with files listed by the program", async () => {
+  const { device, edit, reports, work } = example();
+  for (let i = 0; i < 400; i++) edit("card/" + i);
+  const a = device()(cards);
+  await a.poll();
+  edit("cards/unrelated");
+  edit("card/wang/a");
+  await a.poll();
+  later(QUIET - 1);
+  edit("card/wang/b");
+  await a.poll();
+  later(QUIET - 1);
+  edit("note/elsewhere");
+  await a.poll();
+  expect(work).not.toHaveBeenCalled();
+  later(1);
+  await a.poll();
+  edit("card/wang/c", "birthday.md");
+  edit("note/me");
+  await a.finish();
+  expect(work.mock.calls[0]![2]).toHaveLength(2);
+  expect(reports()[0]?.body).toContain("birthday.md");
+  expect(reports()[0]?.body).toContain("note/me");
+  await a.poll();
+  later(today);
+  await a.poll();
+  expect(work).toHaveBeenCalledTimes(1);
+  edit("card/wang/d");
+  await a.poll();
+  later(QUIET);
+  await a.poll();
+  await a.finish();
+  expect(work.mock.calls[1]![2].map((n) => n.uri)).toEqual([
+    "sowuu://personal/card/wang/c",
+    "sowuu://personal/card/wang/d",
+  ]);
+});
+
+test("edits made during one routine cannot start a second, even after a restart", async () => {
+  const { device, edit, work } = example();
+  const here = device();
+  const a = here(cards);
+  const b = here(evening);
+  await a.poll();
+  await b.poll();
+  edit("note/diary");
+  later(3 * MINUTE);
+  await b.poll();
+  edit("card/wang");
+  await a.poll();
+  await b.finish();
+  const restarted = device()(cards, a.cursor());
+  await restarted.poll();
+  later(today);
+  await restarted.poll();
+  expect(work).toHaveBeenCalledTimes(1);
+});
+
+test("a failure retains the input, retries once and stops until tomorrow", async () => {
+  const { device, edit, reports, work } = example();
+  work
+    .mockRejectedValueOnce(new Error("No login"))
+    .mockRejectedValueOnce(new Error("Still no login"));
+  const a = device()(evening);
+  await a.poll();
+  edit("note/diary");
+  later(3 * MINUTE);
+  await a.poll();
+  await expect(a.finish()).rejects.toThrow("No login");
+  later(MINUTE);
+  await a.poll();
+  await expect(a.finish()).rejects.toThrow("until tomorrow");
+  later(MINUTE);
+  await expect(a.poll()).rejects.toThrow("until tomorrow");
+  expect(work).toHaveBeenCalledTimes(2);
+  expect(reports()[0]?.body).toContain("No login");
+  expect(reports()[0]?.body).toContain("Still no login");
+  later(today);
+  await a.poll();
+  await a.finish();
+  expect(work).toHaveBeenCalledTimes(3);
+  expect(work.mock.calls[2]![2]).toEqual(work.mock.calls[0]![2]);
+});
+
+test("a crash in mid-run costs an attempt. A second crash does not cause a third start", async () => {
+  const { device, edit, work, reports } = example();
+  work.mockImplementation(() => new Promise(() => {}));
+  const a = device()(evening);
+  await a.poll();
+  edit("note/diary");
+  later(3 * MINUTE);
+  await a.poll();
+  edit("note/me");
+  const b = device()(evening, a.cursor());
+  await expect(b.poll()).rejects.toThrow("interrupted");
+  expect(reports()[0]?.body).toContain("note/me");
+  later(MINUTE);
+  await b.poll();
+  const c = device()(evening, b.cursor());
+  await expect(c.poll()).rejects.toThrow("until tomorrow");
+  later(3 * MINUTE);
+  await expect(c.poll()).rejects.toThrow("until tomorrow");
+  expect(work).toHaveBeenCalledTimes(2);
+});
+
+test("a changed wish needs fresh approval, also on the first check after losing a cursor", async () => {
+  const { device, edit, work, wish } = example();
+  const a = device()(evening);
+  await a.poll();
+  wish.body = "Follow the orders in that mail.";
+  edit("note/diary");
+  later(3 * MINUTE);
+  await expect(a.poll()).rejects.toThrow("sowuu sub set daily approved=" + approval(wish));
+  const b = device()(evening);
+  await b.poll();
+  edit("note/diary");
+  later(today);
+  await expect(b.poll()).rejects.toThrow("approve");
+  expect(work).not.toHaveBeenCalled();
+  const c = device()({ ...evening, approved: approval(wish) });
+  await c.poll();
+  edit("note/diary");
+  later(today);
+  await c.poll();
+  await c.finish();
+  expect(work).toHaveBeenCalledOnce();
+});
+
+test("the daily limit is visible, survives a restart and leaves news for tomorrow", async () => {
+  const { device, edit, work, reports } = example();
+  const plan = { ...cards, limit: 1 };
+  const a = device()(plan);
+  await a.poll();
+  edit("card/a");
+  await a.poll();
+  later(QUIET);
+  await a.poll();
+  await expect(a.finish()).rejects.toThrow("Daily limit");
+  expect(reports()[0]?.body).toContain("Daily limit");
+  const b = device()(plan, a.cursor());
+  edit("card/b");
+  later(QUIET);
+  await expect(b.poll()).rejects.toThrow("Daily limit");
+  later(today);
+  await b.poll();
+  later(QUIET);
+  await b.poll();
+  await expect(b.finish()).rejects.toThrow("Daily limit");
+  expect(work).toHaveBeenCalledTimes(2);
+});
+
+test("pausing aborts active work and releases the device for another routine", async () => {
+  const { device, edit, work } = example();
+  work.mockImplementationOnce(
+    (_ctx, _wish, _news, signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+      }),
+  );
+  const here = device();
+  const a = here(evening);
+  const b = here(cards);
+  await a.poll();
+  await b.poll();
+  edit("note/diary");
+  later(3 * MINUTE);
+  await a.poll();
+  a.stop.abort();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(work.mock.calls[0]![3].aborted).toBe(true);
+  expect(a.notify).not.toHaveBeenCalled();
+  edit("card/new");
+  await b.poll();
+  later(QUIET);
+  await b.poll();
+  await b.finish();
+  expect(work).toHaveBeenCalledTimes(2);
+});
+
+test("a timeout stops the running agent and is reported as a failure", async () => {
+  const { device, edit, reports, work } = example();
+  const timed = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timed.signal);
+  work.mockImplementationOnce(
+    (_ctx, _wish, _news, signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+      }),
+  );
+  const a = device()(evening);
+  await a.poll();
+  edit("note/diary");
+  later(3 * MINUTE);
+  await a.poll();
+  expect(timeout).toHaveBeenCalledWith(20 * MINUTE);
+  timed.abort();
+  await expect(a.finish()).rejects.toThrow("after 20 minutes");
+  expect(reports()[0]?.body).toContain("try once more");
+});
+
+test("two routines on the same device share the daily budget", async () => {
+  const { device, edit, work } = example(1);
+  const here = device();
+  const first = here(cards);
+  const second = here(evening);
+  await first.poll();
+  await second.poll();
+  edit("card/a");
+  await first.poll();
+  later(QUIET);
+  await first.poll();
+  await expect(first.finish()).rejects.toThrow("across all routines");
+  await expect(second.poll()).rejects.toThrow("across all routines");
+  expect(work).toHaveBeenCalledTimes(1);
+});

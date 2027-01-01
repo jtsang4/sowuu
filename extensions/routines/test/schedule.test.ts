@@ -1,0 +1,34 @@
+import type { Values } from "@sowuu/sdk";
+import { expect, test } from "vite-plus/test";
+import { directory, local, schedule } from "../src/schedule.ts";
+
+test("the device's clock decides the day, even across a weekend or a new year", () => {
+  const { next } = schedule({ at: "19:00", days: ["Mon", "fri"] });
+  const time = new Date(2026, 11, 31, 23, 55).getTime();
+  expect(local(next!(time))).toBe("2027-01-01 19:00");
+  expect(local(next!(next!(time)))).toBe("2027-01-04 19:00");
+  expect(local(schedule({ at: "00:00" }).next!(time))).toBe("2027-01-01 00:00");
+});
+
+test("a directory means the same thing on another device", () => {
+  for (const path of [
+    "card/wang",
+    "sowuu://personal/card/wang",
+    "personal/card/wang/",
+    directory("/ctx", "/ctx/personal/card/wang"),
+  ]) {
+    expect(schedule({ when: path }).when).toBe("personal/card/wang");
+  }
+  expect(() => directory("/ctx", "/somewhere/else")).toThrow();
+  for (const input of [
+    {},
+    { at: "24:00" },
+    { at: "17:00", days: ["fry"] },
+    { when: "../card" },
+    { when: "card", days: ["sat"] },
+    { when: "card", at: "19:00" },
+    { when: "card", limit: 0 },
+  ] as Values[]) {
+    expect(() => schedule(input)).toThrow();
+  }
+});

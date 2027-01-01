@@ -744,6 +744,23 @@ as with an update. The regular subscription controls stop it. A rejected respons
 place. The approval and the samples stay on this device, also after the subscription was removed, until the script
 `forget.ts` deletes them.
 
+### Routines
+
+A wish can be any text. The optional extension `routines` keeps the time or directory to watch and a fingerprint of the
+approved title and body in a subscription. A direct edit names no author, so changed words wait for approval even
+when the person may have written them. One chosen device checks its own clock and changes. It starts with the next
+change, waits for five quiet minutes after an edit, and catches up once after sleep.
+
+Only news starts a fresh agent, always with limited rights. The wish is the instruction. Changes and earlier answers
+are material. The program files the questions, or includes them in the daily report when there is no `questions`
+extension. The report lists the files that changed during the run. A direct edit by the person at the same time can
+also be among them. These revisions can inform the next run but cannot start one by themselves.
+
+The source saves the attempt in its cursor before it starts. Its watch stays open while the agent works and wakes the
+source for the result. Pausing cancels the work. A failure, an interruption or the 20-minute timeout leaves the input
+for one retry that day. By default each routine can start six times a day and all routines on one device together 24.
+The reports and Sources say when something stops the work.
+
 ### Development
 
 Most extensions will be written by an agent that starts without knowledge of Sowuu, on a computer that
