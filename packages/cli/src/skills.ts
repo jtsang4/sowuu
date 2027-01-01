@@ -73,7 +73,9 @@ export function describeArrangement(
   return [
     "## What is here",
     "",
-    ...(lines.length > 0 ? lines : ["No resources listed. Check `sowuu status` for files that could not be saved."]),
+    ...(lines.length > 0
+      ? lines
+      : ["No resources listed. Check `sowuu status` for files that could not be saved."]),
     ...(more > 0 ? [`${more} more types. See \`sowuu ls\`.`] : []),
     ...(others.length > 0
       ? ["", `Other skills: ${others.join(", ")}. \`sowuu skills\` says what each is for.`]

@@ -75,6 +75,14 @@ test("one command lets the agents know a page, and one takes it back", async () 
     expect(read(file)).toContain("`~/sowuu/personal/note/me/index.md`");
   }
 
+  const instructions = [
+    read(".codex/AGENTS.md"),
+    fs.readFileSync(join(import.meta.dirname, "../../../skills/sowuu/SKILL.md"), "utf8"),
+    await cli("skills", "context"),
+    await cli("skills", "todo"),
+  ];
+  expect(instructions.join("\n").trim().split(/\s+/).length).toBeLessThanOrEqual(1000);
+
   write(PAGE, `${TEXT}\nShort answers, please.\n`);
   await eventually(() => expect(read(".codex/AGENTS.md")).toContain("Short answers"));
   expect(await cli("agents")).toMatch(
