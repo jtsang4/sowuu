@@ -1084,10 +1084,10 @@ An older Sowuu ignores the new entries in device reports. Answers and pauses sti
 - **One page about the user**, if they want, is in the instructions of each agent. See [below](#what-agents-know-from-the-start).
 - **The command line** (`sowuu`) finds, reads, and restores any content, with `--json` for programs. Its commands are the
   same whatever extensions there are. `sowuu ls --unsearched` lists files that search skips or covers
-  only in part, with the reason. A search that finds nothing says how many there are, without those in
-  `original/`. `sowuu read` prints the whole text of a resource and previews up to eight current text attachments.
+  only in part, with the reason. A search that finds nothing says how many there are. Both leave out `original/`, the raw
+  data of a source, so that one question has one answer, and the list says how many that are. `sowuu read` prints the whole text of a resource and previews up to eight current text attachments.
   With `--json`, it gives the text and the complete file list, and `search` gives the first `snippet` and the
-  `matches` with their file names and excerpts.
+  `matches` with their paths and excerpts.
 - **Skills** tell agents what to do. People install one short skill, which leads to `sowuu skills`. The instructions come
   from there, so they fit the installed version.
 

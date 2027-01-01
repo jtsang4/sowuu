@@ -73,8 +73,8 @@ export const baseName = (path: string): string => path.slice(path.lastIndexOf("/
 export function matchedFile(matches?: FileMatch[], event?: MouseEvent) {
   const at = (event?.target as Element | undefined)?.closest<HTMLElement>("[data-match]")?.dataset
     .match;
-  const match = matches?.find((m) => m.file === at) ?? matches?.[0];
-  const file = match?.conflict ? match.file.split("/").slice(2).join("/") : match?.file;
+  const match = matches?.find((m) => m.path === at) ?? matches?.[0];
+  const file = match?.conflict ? match.path.split("/").slice(2).join("/") : match?.path;
   return file === INDEX ? undefined : file;
 }
 

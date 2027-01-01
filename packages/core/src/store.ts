@@ -555,23 +555,25 @@ export class Store {
   countUnsearched(filter: Omit<Filter, "query">): { count: number; original: number } {
     const { from, values, isOriginal } = this.#unsearched(filter);
     return this.db.get<{ count: number; original: number }>(
-      `SELECT count(*) AS count, count(*) FILTER (WHERE ${isOriginal}) AS original ${from}`,
+      `SELECT count(*) FILTER (WHERE NOT ${isOriginal}) AS count,
+         count(*) FILTER (WHERE ${isOriginal}) AS original ${from}`,
       ...values,
     )!;
   }
 
-  /** A list of raw transcripts can be very long, so the other files come first. */
+  /** Raw source data is only counted. Its text is in the other files, and the list would be very long. */
   unsearched(filter: Omit<Filter, "query">, limit = -1) {
     const { from, values, isOriginal } = this.#unsearched(filter);
     const rows = this.db.all<{ path: string; item: string }>(
-      `SELECT f.path, j.value AS item ${from} ORDER BY ${isOriginal}, r.updated DESC, f.path LIMIT ?`,
+      `SELECT f.path, j.value AS item ${from} AND NOT ${isOriginal}
+       ORDER BY r.updated DESC, f.path LIMIT ?`,
       ...values,
       limit,
     );
-    return rows.map(({ path, item }) => ({
-      dir: this.placeOf(path),
-      ...(JSON.parse(item) as Omission),
-    }));
+    return rows.map(({ path, item }) => {
+      const { file, reason } = JSON.parse(item) as Omission;
+      return { uri: uriOf(path), dir: this.placeOf(path), path: file, reason };
+    });
   }
 
   /** The addresses of everything that a list or a search would find without a limit. */

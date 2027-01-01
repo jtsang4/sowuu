@@ -19,7 +19,10 @@ export interface Omission {
   reason: "original" | "missing" | "binary" | "encoded" | "partial" | "limit";
 }
 
-/** A cutoff can fall inside a character. Only an incomplete last character may be dropped. */
+/**
+ * The text of a file, or null if it has none to search or to compare.
+ * A cutoff can fall inside a character. With `partial`, an incomplete last one is dropped.
+ */
 export function decode(bytes: Buffer, partial: boolean): string | null {
   const bom = bytes.length >= 2 ? bytes.readUInt16BE() : 0;
   const encoding = bom === 0xfeff ? "utf-16be" : bom === 0xfffe ? "utf-16le" : "utf-8";
@@ -117,7 +120,7 @@ export function previews(indexed: { body: string; parts: string; omitted: string
 }
 
 export interface FileMatch {
-  file: string;
+  path: string;
   snippet: string;
   /** When a field matched, the same excerpt in pieces so the window can translate its name. */
   parts?: { field?: string; text: string }[];
@@ -178,7 +181,7 @@ export function excerpts(
       const heading = file === INDEX && /^#{1,3}[ \t]+(.+?)[ \t#]*\r?\n/.exec(text);
       const skip = heading && heading[1] === title ? heading[0].length : 0;
       matches.push({
-        file,
+        path: file,
         snippet: snippet(text.slice(skip), Math.max(0, at - skip)),
         ...(conflict && { conflict: true }),
       });
@@ -194,10 +197,10 @@ export function excerpts(
       pieces.push({ field: found.name, text });
   }
   if (pieces.length) {
-    const body = matches[0]?.file === INDEX ? matches.shift()!.snippet : "";
+    const body = matches[0]?.path === INDEX ? matches.shift()!.snippet : "";
     if (body) pieces.push({ text: body });
     const line = pieces.map(({ field, text }) => (field ? `${field}: ${text}` : text)).join(" · ");
-    matches.unshift({ file: INDEX, snippet: line, parts: pieces });
+    matches.unshift({ path: INDEX, snippet: line, parts: pieces });
   }
   return matches;
 }

@@ -806,15 +806,19 @@ program
       const filter = { prefix: below(prefix), where, from, to };
       if (unsearched) {
         const found = await client.unsearched({ ...filter, limit: Number(limit) });
-        const { files, count, indexing } = found;
+        const { files, count, original, indexing } = found;
         print(files, () =>
           files
             .map(
-              ({ dir, file, reason }) => `${shown(dir + "/" + file)}  ${reasonForOmission[reason]}`,
+              ({ dir, path, reason }) => `${shown(dir + "/" + path)}  ${reasonForOmission[reason]}`,
             )
             .join("\n"),
         );
         sayRest(files.length, count);
+        if (original > 0)
+          console.error(
+            `Not in this list: ${original} in \`original/\`, the raw data of a source. Search never covers it.`,
+          );
         if (indexing) console.error("Still indexing files. This list is incomplete.");
         return;
       }
@@ -869,8 +873,8 @@ program
       print(found, () =>
         found
           .map((r) => {
-            const lines = r.matches?.map(({ file, snippet, conflict }) =>
-              `    ${conflict ? "Other version: " : ""}${file}  ${snippet}`.trimEnd(),
+            const lines = r.matches?.map(({ path, snippet, conflict }) =>
+              `    ${conflict ? "Other version: " : ""}${path}  ${snippet}`.trimEnd(),
             );
             return [
               `${shown(r.dir)}  ${titleOf(r)}`,
@@ -892,7 +896,7 @@ program
           throw error;
         });
       if (coverage?.indexing) console.error("Still indexing files. Results may be incomplete.");
-      const missed = coverage && coverage.count - coverage.original;
+      const missed = coverage?.count;
       // When something was found, this would follow nearly every search, and nobody would read it.
       if (total > 0 || !missed) return;
       const list = [
@@ -904,7 +908,7 @@ program
       ].join(" ");
       const files = missed === 1 ? "1 file was" : `${missed} files were`;
       console.error(
-        `${files} not searched, or only in part, such as ${coverage.files[0]!.file}. See \`${list}\`.`,
+        `${files} not searched, or only in part, such as ${coverage.files[0]!.path}. See \`${list}\`.`,
       );
     }),
   );

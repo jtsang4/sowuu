@@ -14,16 +14,16 @@
   const isPage = (file: string) => /^(conflicts\/[^/]+\/)?index\.md$/.test(file);
 </script>
 
-{#each matches as match (match.file)}
+{#each matches as match (match.path)}
   <span
-    data-match={match.file}
+    data-match={match.path}
     class={["text-small text-muted", compact ? "block truncate" : "mt-0.5 line-clamp-2"]}
   >
     {#if match.conflict}
       <span class="mr-1.5 font-medium text-warn">{t("Other version")}</span>
     {/if}
-    {#if !isPage(match.file)}
-      <span class="data mr-1.5" title={match.file}>{match.file}</span>
+    {#if !isPage(match.path)}
+      <span class="data mr-1.5" title={match.path}>{match.path}</span>
     {/if}
     {#each match.parts ?? [] as part, i (i)}
       {#if i > 0}{" · "}{/if}

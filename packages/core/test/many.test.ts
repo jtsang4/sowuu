@@ -112,7 +112,7 @@ test("a date without a time belongs to that local day for matches and omitted fi
   const filter = { prefix: "talk", from: "2026-04-03", to: "2026-04-03" };
   expect(core.search({ ...filter, query: "otter" })).toHaveLength(1);
   expect(core.countOf({ ...filter, query: "otter" })).toBe(1);
-  expect(core.unsearched(filter)).toMatchObject({ count: 1, files: [{ file: "map.pdf" }] });
+  expect(core.unsearched(filter)).toMatchObject({ count: 1, files: [{ path: "map.pdf" }] });
   expect(core.unsearched({ ...filter, from: "2026-04-04" }).count).toBe(0);
 });
 
@@ -140,7 +140,7 @@ test("an old index gains files and their names without changing the resource", (
   store.close();
   store = openStore(dir);
   expect(found("zebra")).toEqual(["Session"]);
-  expect(store.search("walrus")).toMatchObject([{ matches: [{ file: "files/log.txt" }] }]);
+  expect(store.search("walrus")).toMatchObject([{ matches: [{ path: "files/log.txt" }] }]);
   expect(store.history("personal/talk/a")).toHaveLength(1);
   expect(fs.existsSync(join(store.home, "state.db"))).toBe(true);
 });
@@ -216,8 +216,8 @@ test("one large file does not keep others out of the search, or the end out of t
   expect(store.search("other")).toHaveLength(1);
   expect(store.search("invisible")).toHaveLength(0);
   expect(store.unsearched({})).toMatchObject([
-    { file: "index.md", reason: "partial" },
-    { file: "a-large.log", reason: "partial" },
+    { path: "index.md", reason: "partial" },
+    { path: "a-large.log", reason: "partial" },
   ]);
   expect(store.read("personal/talk/a")!.body.trimEnd()).toMatch(/last words$/);
 });
@@ -233,7 +233,7 @@ test("a resource has a limit for the search, and another version of its text com
   });
   const found = () => logs.filter((word) => store.search(word).length > 0);
   expect(found()).toEqual(logs.slice(0, 4));
-  expect(store.unsearched({})).toMatchObject([{ file: "log5", reason: "limit" }]);
+  expect(store.unsearched({})).toMatchObject([{ path: "log5", reason: "limit" }]);
 
   store.integrate(note);
   // It is larger than every other file, and those come in the order of their size.
@@ -282,15 +282,15 @@ test("text is found by its contents, once per resource, with each word in its fi
     ["bookcase", "utf16"],
     ["Trip", "index.md"],
   ]) {
-    expect(store.search(query!)).toMatchObject([{ matches: [{ file }] }]);
+    expect(store.search(query!)).toMatchObject([{ matches: [{ path: file }] }]);
   }
   const query = "noon movers CC418";
   expect(store.search(query)).toMatchObject([
     {
       matches: [
-        { file: "index.md", snippet: expect.stringContaining("noon") },
-        { file: "files/plan", snippet: "Reserve the movers." },
-        { file: "files/quote.csv", snippet: expect.stringContaining("CC418") },
+        { path: "index.md", snippet: expect.stringContaining("noon") },
+        { path: "files/plan", snippet: "Reserve the movers." },
+        { path: "files/quote.csv", snippet: expect.stringContaining("CC418") },
       ],
     },
   ]);
@@ -301,9 +301,9 @@ test("text is found by its contents, once per resource, with each word in its fi
   expect(
     store
       .unsearched({ prefix: "papers" })
-      .map((f) => f.file)
+      .map((f) => f.path)
       .sort(),
-  ).toEqual(["files/report", "image.md", "invalid", "original/also.md", "original/session.jsonl"]);
+  ).toEqual(["files/report", "image.md", "invalid"]);
   const previous = store.head(path)!;
   store.put(path, { "index.md": "# Trip", "files/plan": "No more boxes." });
   expect(store.search("movers")).toEqual([]);
@@ -397,14 +397,14 @@ test("text of a mail or a calendar is found however it is encoded, or named as n
     ["trampoline", "forwarded.eml"],
     ["sandwich", "day.ics"],
   ] as const) {
-    expect(store.search(query), query).toMatchObject([{ matches: [{ file }] }]);
+    expect(store.search(query), query).toMatchObject([{ matches: [{ path: file }] }]);
   }
   expect(store.search("parasol")).toHaveLength(1);
   // The letters of an encoded attachment are no text.
   expect(store.search(base64("%PDF walnut").slice(0, 8))).toEqual([]);
-  expect(store.unsearched({}).sort((a, b) => (a.file < b.file ? -1 : 1))).toMatchObject([
-    { file: "pdf.eml", reason: "encoded" },
-    { file: "strange.eml", reason: "encoded" },
+  expect(store.unsearched({}).sort((a, b) => (a.path < b.path ? -1 : 1))).toMatchObject([
+    { path: "pdf.eml", reason: "encoded" },
+    { path: "strange.eml", reason: "encoded" },
   ]);
 });
 
@@ -422,8 +422,8 @@ test("the index notices when an older version wrote its text for the same revisi
   store.close();
   store = openStore(dir);
   await eventually(() => expect(store.indexing).toBe(false));
-  expect(store.search("walrus")).toMatchObject([{ matches: [{ file: "b.txt" }] }]);
-  expect(store.unsearched({})).toMatchObject([{ file: "pdf" }]);
+  expect(store.search("walrus")).toMatchObject([{ matches: [{ path: "b.txt" }] }]);
+  expect(store.unsearched({})).toMatchObject([{ path: "pdf" }]);
 });
 
 test("one file that cannot be read does not keep the others out of the search", async () => {

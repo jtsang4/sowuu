@@ -117,6 +117,29 @@ test("files of one resource are new, changed, renamed, deleted, or no text", asy
   ]);
 });
 
+test("what search does not take for text is not compared line by line either, and the other way round", () => {
+  const store = openStore(tempDir());
+  const path = "personal/note/health";
+  const utf16 = (text: string) => Buffer.from(`\ufeff${text}`, "utf16le");
+  store.put(path, {
+    "index.md": "# Health\n",
+    "check.pdf": "%PDF-1.4\n1 0 obj\n",
+    "list.txt": utf16("salt\n"),
+  });
+  const { mark } = changesSince(store, { since: "now" }, () => null);
+  store.put(path, {
+    "index.md": "# Health\n",
+    "check.pdf": "%PDF-1.4\n2 0 obj\n",
+    "list.txt": utf16("salt\nplums\n"),
+  });
+  const [change] = changesSince(store, { since: mark }, () => null).changes;
+  expect(change!.files).toMatchObject([
+    { path: "check.pdf", reason: "binary" },
+    { path: "list.txt", places: [{ added: ["plums"] }] },
+  ]);
+  expect(store.unsearched({})).toMatchObject([{ path: "check.pdf", reason: "binary" }]);
+});
+
 test("new, deleted, back, taken back, and what came and went", () => {
   const store = openStore(tempDir());
   const put = (id: string, text: string) => store.put(`personal/note/${id}`, { "index.md": text });

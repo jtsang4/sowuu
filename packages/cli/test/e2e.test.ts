@@ -1230,16 +1230,17 @@ test("search names the file, and says what it did not search when it finds nothi
     env: laptop.env,
   });
   expect(first.stdout).toContain("lease.pdf");
-  expect(first.stderr).toContain("1 of 2. Show more with --limit.");
-  expect(await laptop.json("ls", "--unsearched", "papers")).toMatchObject([
-    { file: "lease.pdf", reason: "binary" },
-    { file: "original/log", reason: "original" },
+  // The same number as in the hint above.
+  expect(first.stderr).not.toContain("--limit");
+  expect(first.stderr).toContain("Not in this list: 1 in `original/`");
+  expect(await laptop.json("ls", "--unsearched", "papers")).toEqual([
+    { uri: "sowuu://" + path, dir: laptop.at(path), path: "lease.pdf", reason: "binary" },
   ]);
   expect(await laptop.json("search", "CC418")).toMatchObject([
     {
       title: "Moving day",
       snippet: "Subject: Booking CC418",
-      matches: [{ file: "booking.eml" }],
+      matches: [{ path: "booking.eml" }],
     },
   ]);
   await eventually(async () =>

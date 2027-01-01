@@ -115,7 +115,7 @@ test("offline edits of the same line keep both versions until someone merges the
       {
         conflicted: true,
         matches: [
-          { file: `conflicts/${copy}/index.md`, conflict: true, snippet: "plan from devbox" },
+          { path: `conflicts/${copy}/index.md`, conflict: true, snippet: "plan from devbox" },
         ],
       },
     ]);
@@ -1517,9 +1517,9 @@ test("only downloaded text is searchable, including after fetching and excluding
   write(a.store, `${NOTE}/when.ics`, "SUMMARY:Sandwich");
   write(a.store, `${NOTE}/mail`, "Subject: CC418\n" + "a".repeat(100));
   await world.settle();
-  expect(b.store.search("sandwich")).toMatchObject([{ matches: [{ file: "when.ics" }] }]);
+  expect(b.store.search("sandwich")).toMatchObject([{ matches: [{ path: "when.ics" }] }]);
   expect(b.store.search("CC418")).toEqual([]);
-  expect(b.store.unsearched({})).toMatchObject([{ file: "mail", reason: "missing" }]);
+  expect(b.store.unsearched({})).toMatchObject([{ path: "mail", reason: "missing" }]);
   b.store.pin(NOTE);
   await b.sync.fetchContent(b.store.head(NOTE)!);
   b.store.refresh(NOTE);
