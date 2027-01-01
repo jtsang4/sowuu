@@ -190,10 +190,16 @@ export class Window {
     await this.#settle();
   }
 
+  /** Moves what is in the middle of the window, at once. A turned mouse wheel would move it some time later. */
   async scroll(isDown: boolean): Promise<void> {
-    const [width, height] = (await this.#page.evaluate("[innerWidth, innerHeight]")) as number[];
-    await this.#page.mouse.move(width! * 0.65, height! / 2);
-    await this.#page.mouse.wheel(0, (isDown ? 0.8 : -0.8) * height!);
+    await this.#page.evaluate(`(() => {
+      let at = document.elementFromPoint(innerWidth * 0.65, innerHeight / 2);
+      const canMove = (node) =>
+        node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(node).overflowY);
+      while (at && !canMove(at)) at = at.parentElement;
+      const target = at ?? document.scrollingElement;
+      target.scrollBy({ top: ${isDown ? 0.8 : -0.8} * target.clientHeight, behavior: "instant" });
+    })()`);
     await this.#settle();
   }
 

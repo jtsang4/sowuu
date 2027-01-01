@@ -150,7 +150,7 @@ test
       mkdirSync(dirname(note), { recursive: true });
       writeFileSync(
         note,
-        `# Where things are\n\nThe open things are in ${first.home}/Notes/now.txt\n`,
+        `# Where things are\n\nThe open things are in ${first.home}/Notes/now.txt\n\n${"One more line.\n\n".repeat(60)}The end.\n`,
       );
       await run(first, "scan");
       await version.stop(first);
@@ -191,6 +191,10 @@ test
         const [, mark] = /\[(\w+)\] button "Where things are/.exec(view)!;
         await window.press(mark!);
         expect((await window.look()).reading.join("\n")).toContain("The open things are in");
+        const isAtEnd = async () => (await window.look()).text.includes("The end.");
+        expect(await isAtEnd()).toBe(false);
+        for (let n = 0; n < 9 && !(await isAtEnd()); n++) await window.scroll(true);
+        expect(await isAtEnd()).toBe(true);
       } finally {
         await window.close();
       }

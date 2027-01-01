@@ -1,9 +1,9 @@
 # Tove Lind
 
 I am 41 and repair bicycles in a shed behind my house. Two days a week I also drive the school bus. I live with my daughter
-Ida, who is nine, and a cat.
+Ida, who is eight, and a cat.
 
-**Right now.** The van needs a new tyre before the inspection. Ida's birthday is on {{day+3}} and I promised a cake. I owe a
+**Right now.** The van needs a new tyre before the inspection. Ida turns nine on {{day+3}} and I promised a cake. I owe a
 customer, Per, an answer about his old touring bike.
 
 **How I keep my things.** One file for everything that is open, `Notes/now.txt`, newest at the top. When something is over I put an x
