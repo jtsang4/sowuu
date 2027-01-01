@@ -1,13 +1,13 @@
 import type { OverviewItem } from "@sowuu/core/core";
-import { locale, t } from "@sowuu/ui";
+import { localDateFormat, locale, t } from "@sowuu/ui";
 
-const clock = new Intl.DateTimeFormat(locale, {
+const clock = localDateFormat({
   hour: "2-digit",
   minute: "2-digit",
   hour12: false,
 });
-const date = new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric" });
-const long = new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric" });
+const date = localDateFormat({ weekday: "short", month: "short", day: "numeric" });
+const long = localDateFormat({ weekday: "long", month: "long", day: "numeric" });
 
 export const today = (): string => long.format(Date.now());
 

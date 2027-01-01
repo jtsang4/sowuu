@@ -111,6 +111,39 @@ test("shows what an extension asks the person, what ends first at the top, and t
   expect(read("plumber")).toMatch(/stage: moved[\s\S]*day: Thursday/);
 });
 
+test("a journey moves a local deadline but keeps a fixed appointment at its instant", async () => {
+  const day = `${new Date().getFullYear() + 1}-03-05`;
+  ask("local", "Call back?", "", { until: `${day} 17:00` });
+  ask("fixed", "Meet the train?", "", { until: `${day}T17:00Z` });
+  await headline("2 things are waiting for you").click();
+  const session = await page.context().newCDPSession(page);
+  const travel = (timezoneId: string) =>
+    session.send("Emulation.setTimezoneOverride", { timezoneId });
+  const until = (title: string) =>
+    card(title)
+      .getByText(/^Until /)
+      .innerText();
+  try {
+    await travel("UTC");
+    await page.keyboard.press("Tab");
+    await eventually(async () => expect(await until("Meet the train?")).toMatch(/17:00$/));
+    await travel("Asia/Kolkata");
+    await page.keyboard.press("Tab");
+    await eventually(async () => {
+      expect(await until("Call back?")).toMatch(/17:00$/);
+      expect(await until("Meet the train?")).toMatch(/22:30$/);
+      const { next } = await page.evaluate(() => window.sowuu.call("overview", {}));
+      expect(next).toBe(Date.parse(`${day}T11:30Z`));
+    });
+  } finally {
+    await travel("");
+    await session.detach();
+    await headline("2 things are waiting for you").click();
+    for (const id of ["local", "fixed"]) ask(id, "Settled", "", { stage: "yes" });
+    await headline("Nothing is waiting for you").waitFor();
+  }
+});
+
 test("a more specific type supplies its own viewer and actions", async () => {
   const file = "personal/offer/parcel/a/index.md";
   demo.write("desk", file, "---\ntitle: Parcel for Jo\nlocker: 14\nready: true\n---\n");

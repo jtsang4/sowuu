@@ -6,7 +6,10 @@
 
   const { value }: { value: Json } = $props();
   const text = $derived(typeof value === "string" ? value : JSON.stringify(value));
-  const date = $derived(parseDate(value));
+  const date = $derived.by(() => {
+    const parsed = parseDate(value);
+    return parsed && (parsed.hasTime ? fullDate : longDay)(parsed.start);
+  });
   const linked = live("read", () => (text.startsWith("sowuu://") ? { uri: text } : null));
   /** What it was called, if somebody deleted it. */
   const deleted = live("deleted", () =>
@@ -27,7 +30,7 @@
 {:else if text.startsWith("sowuu://")}
   <a href={text} class="text-accent hover:underline">{linked.data?.title ?? text}</a>
 {:else if date}
-  {(date.hasTime ? fullDate : longDay)(date.start)}
+  {date}
 {:else if /[\\/]/.test(text)}
   <span class="truncate font-mono text-small" title={text}>
     {text.replace(/^(\/Users|\/home|[A-Z]:\\Users)[\\/][^\\/]+/, "~")}

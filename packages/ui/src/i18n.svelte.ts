@@ -38,19 +38,43 @@ export function t(text: string, values: Record<string, string | number> = {}): s
   return template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
 }
 
-const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, options);
-const day = format({ month: "short", day: "numeric" });
-const dayOfYear = format({ year: "numeric", month: "short", day: "numeric" });
-const clock = format({ hour: "2-digit", minute: "2-digit", hour12: false });
-const second = format({
+const watchZone = createSubscriber((update) => {
+  const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let last = zone();
+  const check = () => {
+    const next = zone();
+    if (next === last) return;
+    last = next;
+    update();
+  };
+  const events = ["focus", "pointerdown", "keydown"];
+  for (const event of events) window.addEventListener(event, check);
+  return () => {
+    for (const event of events) window.removeEventListener(event, check);
+  };
+});
+
+/** Intl remembers the zone at creation. Keep a formatter until the person travels. */
+export function localDateFormat(options: Intl.DateTimeFormatOptions) {
+  const formatter = $derived.by(() => {
+    watchZone();
+    return new Intl.DateTimeFormat(locale, options);
+  });
+  return { format: (date: Date | number) => formatter.format(date) };
+}
+
+const day = localDateFormat({ month: "short", day: "numeric" });
+const dayOfYear = localDateFormat({ year: "numeric", month: "short", day: "numeric" });
+const clock = localDateFormat({ hour: "2-digit", minute: "2-digit", hour12: false });
+const second = localDateFormat({
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
   hour12: false,
 });
-const full = format({ dateStyle: "medium", timeStyle: "short" });
-const month = format({ month: "long" });
-const monthOfYear = format({ year: "numeric", month: "long" });
+const full = localDateFormat({ dateStyle: "medium", timeStyle: "short" });
+const month = localDateFormat({ month: "long" });
+const monthOfYear = localDateFormat({ year: "numeric", month: "long" });
 const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
 
 const everyMinute = createSubscriber((update) => {
@@ -59,6 +83,7 @@ const everyMinute = createSubscriber((update) => {
 });
 /** The present time. What shows it is shown again each minute, so that "today" is right after midnight too. */
 export function now(): number {
+  watchZone();
   everyMinute();
   return Date.now();
 }

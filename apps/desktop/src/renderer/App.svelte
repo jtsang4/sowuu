@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Logo, provideContent, t } from "@sowuu/ui";
-  import { app, live } from "./core.svelte.ts";
+  import { app, live, onResourceChange } from "./core.svelte.ts";
   import { content } from "./extensions.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
   import Toasts from "./Toasts.svelte";
@@ -18,13 +18,21 @@
   });
 
   /** Times without a zone are read where the person is, also by devices that are somewhere else. */
+  let reported: string | undefined;
   function here() {
     if (app.state.phase !== "ready" || !document.hasFocus()) return;
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    if (reported === timeZone) return;
+    reported = timeZone;
     // A background process from before an update does not know it.
-    window.sowuu.call("here", { zone: timeZone }).catch(() => {});
+    window.sowuu.call("here", { zone: timeZone }).catch(() => (reported = undefined));
   }
-  $effect(here);
+  $effect(() => {
+    reported = undefined;
+    here();
+    // A report from another device can arrive while this window still has focus.
+    return onResourceChange(() => (reported = undefined));
+  });
 
   /** Links work the same wherever they are: in texts, in extension pages and in the app itself. */
   function followLink(event: MouseEvent) {
@@ -37,7 +45,7 @@
   }
 </script>
 
-<svelte:window onfocus={here} onpointerdown={here} />
+<svelte:window onfocus={here} onpointerdown={here} onkeydown={here} />
 <svelte:document onclick={followLink} />
 
 {#if app.state.phase === "ready"}

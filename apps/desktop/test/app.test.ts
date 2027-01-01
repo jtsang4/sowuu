@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import { join } from "node:path";
+import { createClient } from "@sowuu/core/ipc";
 import type { ElectronApplication, Locator, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { writeBees } from "./bees.ts";
@@ -717,8 +718,15 @@ test("says where the person is, so that other devices read times as they do", as
   const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
   const zoneAt = async (device: string) =>
     (JSON.parse(await demo.cli(device, "--json", "status")) as { zone: string | null }).zone;
-  await page.getByRole("heading").first().click();
-  await eventually(async () => expect(await zoneAt("MacBook")).toBe(zone));
+  const heading = page.getByRole("heading").first();
+  await heading.click();
+  await eventually(async () => expect(await zoneAt("devbox")).toBe(zone));
+
+  // Another computer is used while this window stays open. Only using it again takes the next turn.
+  const away = zone === "UTC" ? "Asia/Shanghai" : "UTC";
+  await createClient(demo.home("devbox")).here({ zone: away });
+  await eventually(async () => expect(await zoneAt("MacBook")).toBe(away));
+  await heading.click();
   await eventually(async () => expect(await zoneAt("devbox")).toBe(zone));
 });
 
