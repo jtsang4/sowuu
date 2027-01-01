@@ -1,10 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { defineCollector, Unavailable } from "@sowuu/sdk";
-import type { Context, Json, Resource, SourceContent, SourceDefinition, Values } from "@sowuu/sdk";
+import type {
+  Context,
+  Json,
+  Resource,
+  ResourceChange,
+  SourceContent,
+  SourceDefinition,
+  Values,
+} from "@sowuu/sdk";
 import { MINUTES, work } from "./agent.ts";
 import { approval, day, local, MINUTE, QUIET, schedule } from "./schedule.ts";
 import { changes, sowuu, subscription } from "./sowuu.ts";
-import type { Change } from "./sowuu.ts";
 
 type Attempt = {
   id: string;
@@ -51,7 +58,7 @@ const keyOf = (params: Values) =>
       .sort()
       .map((name) => [name, params[name]]),
   );
-const version = (c: Change) => c.revision;
+const version = (c: ResourceChange) => c.revision;
 
 const nothing = (cursor: State, more = false) => ({ items: [], cursor, more });
 
@@ -65,14 +72,14 @@ function checkWish(wish: Resource | null, params: Values, id: string): asserts w
     );
 }
 
-function material(change: Change, when?: string) {
+function material(change: ResourceChange, when?: string) {
   if (change.origin?.extension === "routines") return false;
   const path = change.uri.slice("sowuu://".length);
   if (when) return path === when || path.startsWith(when + "/");
   return !/^personal\/(question|report)\//.test(path);
 }
 
-function during(changed: Change[]) {
+function during(changed: ResourceChange[]) {
   return changed
     .filter((c) => material(c))
     .map((c) => {
@@ -123,10 +130,10 @@ async function record(
   }
   // A direct edit may still be waiting for the file watcher.
   await use.scan();
-  const changed = (await use.changes(ctx, attempt.before)).changes;
+  const { changes: changed, since } = await use.changes(ctx, attempt.before);
   for (const row of changed) {
     if (!row.moreFiles && row.files) continue;
-    const detail = await use.changes(ctx, attempt.before, row.uri);
+    const detail = await use.changes(ctx, since, row.uri);
     row.files = detail.changes.find((c) => c.uri === row.uri)?.files;
   }
 

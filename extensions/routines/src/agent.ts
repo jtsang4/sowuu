@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { Context, Resource, Values } from "@sowuu/sdk";
-import type { Change } from "./sowuu.ts";
+import type { Context, Resource, ResourceChange, Values } from "@sowuu/sdk";
 import { sowuu } from "./sowuu.ts";
 
 const string = { type: "string" };
@@ -119,7 +118,7 @@ function statusOf({ status, until }: Values) {
 export async function work(
   ctx: Context,
   wish: Resource,
-  news: Change[],
+  news: ResourceChange[],
   signal: AbortSignal,
   services = { agent, ask },
 ) {

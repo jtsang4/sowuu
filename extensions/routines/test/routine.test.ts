@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
-import type { Context, Json, Resource, Values } from "@sowuu/sdk";
+import type { Context, Json, Resource, ResourceChange, Values } from "@sowuu/sdk";
 import { routine } from "../src/collector.ts";
 import { approval, MINUTE, QUIET } from "../src/schedule.ts";
-import type { Change } from "../src/sowuu.ts";
 
 const start = new Date(2027, 0, 1, 18, 58).getTime();
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
@@ -26,15 +25,21 @@ function example(dailyLimit = 24) {
   } as unknown as Resource;
   const approved = approval(wish);
   const files = new Map<string, Resource>([[wish.uri, wish]]);
-  const log: Change[] = [];
+  const log: ResourceChange[] = [];
   const edit = (path: string, file = "index.md") =>
     log.push({
       uri: `sowuu://personal/${path}`,
       revision: String(log.length + 1),
-      files: [{ path: file }],
+      title: path,
+      type: path.split("/")[0]!,
+      dir: "/context/personal/" + path,
+      change: "changed",
+      by: [],
+      time: Date.now(),
+      files: [{ path: file, change: "changed", size: 1 }],
     });
   const work = vi.fn(
-    async (_ctx: Context, _wish: Resource, _news: Change[], _signal: AbortSignal) => ({
+    async (_ctx: Context, _wish: Resource, _news: ResourceChange[], _signal: AbortSignal) => ({
       title: "Bring a ladder",
       body: "Rosa expects it on Saturday.",
     }),
@@ -42,7 +47,7 @@ function example(dailyLimit = 24) {
   const changes = vi.fn(async (_ctx: Context, since?: string) => {
     const records = log.slice(Number(since));
     const latest = new Map(records.map((r) => [r.uri, r]));
-    return { changes: [...latest.values()], mark: String(log.length) };
+    return { changes: [...latest.values()], mark: String(log.length), since: since ?? "0" };
   });
   const subscription = vi.fn(async (params: Values) => ({
     id: params.when ? "watch" : "daily",

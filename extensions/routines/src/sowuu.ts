@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { Unavailable } from "@sowuu/sdk";
-import type { Context, Values } from "@sowuu/sdk";
+import type { ChangesRequest, Context, ResourceChange, ResourceChanges, Values } from "@sowuu/sdk";
 
 export function sowuu(args: string[], signal?: AbortSignal, input = ""): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -44,34 +44,29 @@ export async function subscription(params: Values, signal: AbortSignal) {
   return { id: sub.id, device: sub.devices[0]! };
 }
 
-export type Change = {
-  uri: string;
-  revision: string;
-  title?: string;
-  change?: string;
-  shortened?: boolean;
-  files?: { path: string }[];
-  origin?: { extension: string };
-  moreFiles?: number;
+type Page = Pick<ResourceChanges, "changes" | "mark" | "since"> & {
+  more?: number;
+  rest?: { request: ChangesRequest }[];
 };
-type Batch = { changes: Change[]; mark: string };
-type Page = Batch & { more: number };
 
-export async function changes(ctx: Context, since?: string, prefix?: string): Promise<Batch> {
-  const resources = ctx.resources as Context["resources"] & {
-    changes?(options: { since?: string; prefix?: string }): Promise<Page>;
-  };
-  if (!resources.changes)
-    throw new Unavailable("Update Sowuu to see what changed since the last run");
-  const changes: Change[] = [];
-  if (!since) {
-    const { mark } = await resources.changes({ since: "now", prefix });
-    return { changes, mark };
+/** A summary's mark already covers all its folders. Their own marks only continue that folder. */
+export async function changes(ctx: Context, since = "now", prefix?: string) {
+  const requests: ChangesRequest[] = [{ since, prefix }];
+  const found = new Map<string, ResourceChange>();
+  let mark = since;
+  let start = since;
+  for (const request of requests) {
+    const page: Page = await ctx.resources.changes(request);
+    if (request === requests[0]) start = page.since;
+    if (request.prefix === prefix) mark = page.mark;
+    for (const row of page.changes) {
+      if (prefix || !row.origin) found.set(row.uri, row);
+    }
+    if (page.rest) {
+      for (const group of page.rest) requests.push(group.request);
+    } else if (page.more) {
+      requests.push({ prefix: request.prefix, since: page.mark });
+    }
   }
-  for (;;) {
-    const page: Page = await resources.changes({ since, prefix });
-    changes.push(...page.changes);
-    if (!page.more) return { changes, mark: page.mark };
-    since = page.mark;
-  }
+  return { changes: [...found.values()], mark, since: start };
 }
