@@ -292,7 +292,6 @@ export default {
   "This file moved. Restore it at its new path.": "文件已移动，请到新位置恢复。",
   "The content of this version is not on this device": "本机没有这个版本的内容",
   "Restore this version": "恢复此版本",
-  "Changed {time}": "{time} 修改",
   "{file} is back": "已恢复 {file}",
   "Back to {name}": "返回“{name}”",
   "Where this file is": "文件所在位置",

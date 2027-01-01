@@ -44,7 +44,7 @@ import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
 import { DeviceReports } from "./reports.ts";
 import { Pause } from "./pause.ts";
 import type { DeviceReport, Trouble } from "./reports.ts";
-import { copyName, Store } from "./store.ts";
+import { copyName, filesOf, Store } from "./store.ts";
 import type { CollectedItem, DiskPolicy, FieldValue, Filter, Notice } from "./store.ts";
 import { createSigningKeys, parseInvite, recoverySecret } from "./sync/crypto.ts";
 import type { SigningKeys } from "./sync/crypto.ts";
@@ -1058,65 +1058,62 @@ export class Core {
    * there is none.
    */
   async readFile({ uri, file, revision }: { uri: string; file: string; revision?: string }) {
-    const path = pathOf(uri);
-    await this.#lookAtVersions(path, revision);
+    const path = contentPath(uri);
+    if (revision === undefined) this.store.lookAt(path);
     const row = this.store.row(path);
     const head = row && this.store.revision(row.head);
     if (!row || !head) return null;
-    const name = this.store.versions.nameOf(path, file);
-    const copy = head.conflicts
-      .flatMap((c) =>
-        c.files.map((f) => ({ file: `conflicts/${copyName(c)}/${f.path}`, entry: f })),
-      )
-      .find((c) => c.file === file);
-    if (name === null && !copy) return null;
-    const steps = name === null ? [] : this.store.versions.ofFile(path, name);
-    const at =
-      steps.length > 0 ? this.store.versions.fileIn(path, steps, revision ?? head.id) : null;
-    const entry = copy && revision === undefined ? copy.entry : at?.entry;
-    const last = steps.find((s) => s.entry !== null);
-    const skipped = new Set(JSON.parse(row.skipped) as string[]);
     const base = {
       uri: uriOf(path),
       dir: this.store.placeOf(path),
-      file: copy?.file ?? at?.file ?? (name as string),
       kind: head.kind,
       ...(head.origin?.goneUpstream && { goneUpstream: true }),
       revision: revision ?? head.id,
-      /** When it became what it is now, and who did that. */
-      changed: steps[0] && {
-        time: steps[0].time,
-        device: this.#deviceNames()(steps[0].device),
-        actor: steps[0].actor,
-      },
     };
-    if (!entry) {
-      return {
-        ...base,
-        size: null,
-        /** The last version that had it, and its new name if it was moved. */
-        gone: last && {
-          revision: last.id,
-          time: (steps[0] as FileVersion).time,
-          ...(steps[0]?.other !== undefined && { to: steps[0].other }),
-        },
-      };
+    // Reading today's file needs only today's list, even before the first request for history.
+    const current = filesOf(head);
+    const folded = fold(file);
+    const here = current.find(([name]) => fold(name) === folded);
+    let name = here?.[0] ?? file;
+    let entry = here?.[1];
+    if (revision !== undefined || !entry) {
+      const { versions } = this.store;
+      await versions.complete(path);
+      const known = versions.nameOf(path, file);
+      if (!known) return null;
+      const steps = versions.ofFile(path, known);
+      const at = revision && versions.fileIn(path, steps, revision);
+      if (!at) {
+        const last = steps.find((s) => s.entry);
+        return {
+          ...base,
+          file: known,
+          size: null,
+          gone: last && {
+            revision: last.id,
+            time: steps[0]!.time,
+            ...(steps[0]?.other !== undefined && { to: steps[0].other }),
+          },
+        };
+      }
+      ({ file: name, entry } = at);
     }
     return {
       ...base,
+      file: name,
       size: entry.size,
       hash: entry.hash,
       ...textOf(this.store.blobs, entry),
       /** Whether exactly this is on the disk, under this name. */
       onDisk:
-        row.disk !== null &&
-        !skipped.has(base.file) &&
-        (copy !== undefined ||
-          head.files.some((f) => f.path === base.file && f.hash === entry.hash)),
+        row.disk === head.id &&
+        here?.[0] === name &&
+        here[1].hash === entry.hash &&
+        !(JSON.parse(row.skipped) as string[]).includes(name),
       /** The same file in the other versions of a conflict, in the directory of the resource. */
       conflicts: head.conflicts
-        .filter((c) => c.files.some((f) => f.path === base.file))
-        .map((c) => ({ device: c.device, file: `conflicts/${copyName(c)}/${base.file}` })),
+        .filter((c) => c.files.some((f) => f.path === name))
+        .map((c) => ({ device: c.device, file: `conflicts/${copyName(c)}/${name}` })),
     };
   }
 

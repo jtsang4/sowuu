@@ -476,11 +476,11 @@ test("a file that is saved while its history is completed does not disturb it", 
   let time = Date.now();
   const clock = vi.spyOn(Date, "now").mockImplementation(() => (time += 50));
   onTestFinished(() => clock.mockRestore());
-  const asked = core.readFile({ uri, file: GATE });
+  const asked = core.history({ uri, file: GATE });
   await new Promise((resolve) => setImmediate(resolve));
   put(core.store, { [GATE]: "the last\n" });
   core.store.refresh(HOUSE);
-  expect(await asked).toMatchObject({ text: "the last\n" });
+  expect((await asked)[0]!.id).toBe(core.store.head(HOUSE)!.id);
 });
 
 test("a list goes on until a version that it must have", async () => {
@@ -549,4 +549,12 @@ test("a skipped old version is fetched by itself and a newer edit from sync wins
   await eventually(() => expect(now(a.store, GATE)).toBe(long));
   expect(now(b.store, GATE)).toBe(long);
   expect(now(b.store, "other.txt")).toBeNull();
+});
+
+test("reading a current file does not build the history of the folder", async () => {
+  const core = await house();
+  await change(core, { [GATE]: "today" });
+  const build = vi.spyOn(core.store.versions, "complete");
+  expect(await core.readFile({ uri, file: GATE })).toMatchObject({ text: "today" });
+  expect(build).not.toHaveBeenCalled();
 });

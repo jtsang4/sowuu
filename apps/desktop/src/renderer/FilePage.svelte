@@ -2,7 +2,7 @@
 <script lang="ts">
   import { ArrowLeft, Ellipsis } from "@lucide/svelte";
   import { ago, Button, Code, count, Dialog, fileSize, IconButton } from "@sowuu/ui";
-  import { exactTime, isImage, Markdown, Menu, t } from "@sowuu/ui";
+  import { isImage, Markdown, Menu, t } from "@sowuu/ui";
   import Conflict from "./Conflict.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import Files from "./Files.svelte";
@@ -23,18 +23,6 @@
     now.data === null && resource.files.some((f) => f.path.startsWith(`${file}/`)),
   );
   const isMissing = $derived(now.data === null && !isDir);
-
-  const lastChange = $derived(now.data?.changed);
-  const details = $derived(
-    lastChange && !gone
-      ? [
-          t("Changed {time}", { time: exactTime(lastChange.time) }),
-          lastChange.actor,
-          lastChange.device,
-          shown?.size != null && fileSize(shown.size),
-        ].filter(Boolean)
-      : [],
-  );
 
   const name = $derived(baseName(file));
   const isMarkdown = $derived(/\.(md|markdown|mdx)$/i.test(file));
@@ -132,10 +120,8 @@
     >
       {title}
     </h1>
-    {#if details.length > 0}
-      <p class="data mt-2 text-faint" title={lastChange && ago(lastChange.time)}>
-        {details.join(" · ")}
-      </p>
+    {#if shown?.size != null}
+      <p class="data mt-2 text-faint">{fileSize(shown.size)}</p>
     {/if}
     {#if gone}
       <section class="mt-6 rounded-xl bg-sunken p-4 shadow-[inset_0_0_0_1px_var(--line)]">

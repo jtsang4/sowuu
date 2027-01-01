@@ -178,8 +178,8 @@ restores a version also takes the path of one file: `sowuu history`, `read`, `di
 - Content of an extension can be read and compared by file, but not put back, because its source would overwrite it.
 - A revision has the complete list of files. With 1,000 revisions of 10,000 files, that is a gigabyte to read. So the database has
   a table with the changed files of each revision (`packages/core/src/history.ts`). It follows from the revisions, stays on
-  the device, and is completed when somebody asks for a history: about six seconds for so many revisions once, in small steps, and
-  then a fraction of a second. Saving and syncing do not wait for it, and an older Sowuu that adds revisions does no harm.
+  the device, and is completed in small steps when somebody asks for a history. Reading a present file, saving and syncing
+  do not wait for it. An older Sowuu can keep adding revisions.
 - A version that only joins what two devices changed names no files. Each side names its own, compared with the last version
   that both knew. The device notes which one that was when it merges, since what came between may never have arrived here.
 - A comparison of a whole resource stops after two seconds or 400,000 characters, and only names the files after that. Each of
