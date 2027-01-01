@@ -29,7 +29,7 @@ export default defineTypes((ctx) => {
         ...answer,
       },
       withdraw: {
-        title: "No longer needed",
+        title: "Dismiss",
         description: "Nobody has to answer, and nothing is done",
         ...withdraw,
       },

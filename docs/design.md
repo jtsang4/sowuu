@@ -909,10 +909,10 @@ works and is the same.
 - **What an agent has to set up is not offered as a form.** Its source brings a sentence (`setup`) to give to the agent.
 - **A way to send messages changes only with the number from a new test message**, here as on the command line. Until then the
   old one works. Where messages go is never shown, not even in the form that changes it.
-- **An empty page is not in the sidebar.** The page of an extension that `owns` content appears with the first of it.
-  Until then ⌘K and the extension's row under **General** open it.
+- **An empty page is not offered.** The page of an extension that `owns` content appears in the sidebar, ⌘K and
+  **General** only once there is some of its content.
 
-**Pause all** there, **Pause automatic runs** on the Overview, or `sowuu auto pause` stops sources, processors and notifications on this device at once and on
+**Pause automatic runs** in **Automatic** or on the Overview, or `sowuu auto pause`, stops sources, processors and notifications on this device at once and on
 the others as they sync. The button appears when an open item or rule can trigger reminders, a source is active or a processor is on. Saving,
 history and sync continue. Actions, scripts and checks the user starts run separately, so they can finish and still
 work during a pause, except manual runs of sources that start an agent, which stop on pause and refuse to start while
@@ -1226,17 +1226,17 @@ without a type, waits too, and no program can tell.
 - **`sowuu status` says the same** in the same words to agents and to people without a window.
 
 Then comes what a source wrote for the person (`authored` in its definition), such as the report of a routine. Nobody else has
-seen it, so it must not vanish in the count of thousands of imports. It is the latest three with the whole title and the first
+seen it, so it must not vanish in the count of thousands of collected items. It is the latest three with the whole title and the first
 sentence, and the number of the others. It goes with the next visit, as the changes do, and asks for nothing.
 `sowuu changes` lists the same ones in the same order. Each device looks the word up in the extension that it has. The
 content does not contain it, so what is there already counts too, and a device with an older version or without the extension
-counts these texts among the imports.
+counts these texts among the collected items.
 
 Below it is what has happened since the person last looked, in groups by kind, the latest first by the time of writing.
 Below the others is that about which nothing is left to do, as its type says, such as a question that was closed. It is
 the answer that `sowuu changes` gives, which compares two states, so a page that an agent saved twenty times is one change,
 except that pages created and deleted since the last look still appear unless the same known agent both made and deleted them. The
-number leaves out imports, changes of blank lines or line endings alone, and direct answers to cards already shown on the Overview. Other pages edited in the window on this
+number leaves out collected items, changes of blank lines or line endings alone, and direct answers to cards already shown on the Overview. Other pages edited in the window on this
 device stay in the list and count with it, so the number always agrees with what is shown. The command line reserves the name `desktop` for the window, and `changes` and `history` leave out the generic transport name `cli` rather than naming an unknown writer. Beside each title are the words that were lost if the change removed prose, or else the first words that are new, and the name of a file
 only where people know it by that, such as a photo. Every kind has the number of all that is different, and its next look begins after everything that
 was shown or counted. What sources brought in is only counted, because it can be thousands. The app keeps the mark of the last look on this device, and shares up to where its person has looked in the device's report (`looked: { time, seq, mark }`), with the server's number and random mark for the last change on screen so that differing clocks and restored backups decide nothing. A device sends it at most once in 30 minutes or with the next report that goes out anyway. The Overview counts from the latest look across devices, while anything not synced or that the other device could not show stays new; a remote clock in the future never hides missed deadlines. Only interaction with the loaded Overview counts as a look; `sowuu changes` and limited runs do not. An update after the last click can arrive in an empty room. An older Sowuu neither sends nor breaks on it.
@@ -1432,7 +1432,7 @@ the user can choose **one page about themselves**, and each of their agents gets
   instructions, with no agent-written rules, which is the default at setup. Without a page, nothing else works less.
 - **Origin stays visible.** When an agent selects a new or changed page, or edits the page, Sowuu heads the copy with
   "Written down by agents. Only what is quoted is the user's own words; what the user says now and their own files go
-  first." An unknown disk write or "Seen" never turns an agent's draft into the person's own page; only editing it in
+  first." An unknown disk write or "Dismiss" never turns an agent's draft into the person's own page; only editing it in
   the app (`desktop`), approving a waiting change in the app, or choosing it from a person's terminal does. `sowuu read`
   also names the agent that wrote the latest version of an authored resource.
 - **Nothing happens without a yes.** It covers the agents on this device, also those that are installed there later. The user

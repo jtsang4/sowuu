@@ -51,7 +51,7 @@
             {t("Undo")}
           </Button>
           <Button disabled={moving} onclick={() => void accept.run(revision)}>
-            {waiting ? t("Approve changes") : t("Seen")}
+            {waiting ? t("Approve changes") : t("Dismiss")}
           </Button>
         </div>
       {/snippet}

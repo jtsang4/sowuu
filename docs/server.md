@@ -182,7 +182,7 @@ To update, take a backup, check out the desired version in the same directory, t
 
 ## Retention and privacy
 
-Devices keep the history they have seen for authored files. They clean up superseded imports and
+Devices keep the history they have seen for authored files. They clean up superseded collected and
 derived files about once a day when idle. The server checks hourly for chunks left unreferenced
 for over 24 hours. Monitor disk and bucket usage. Authored history can grow indefinitely.
 Keep independent backups of device files too. Deletions sync, and a fresh device gets the latest

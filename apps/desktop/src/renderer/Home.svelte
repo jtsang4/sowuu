@@ -152,11 +152,11 @@
     const isPageNews = page?.change && !page.change.waiting;
     const n = news.count + (isPageNews ? 1 : 0);
     const removed = news.deleted;
-    const imported = news.answer.collected.reduce(
+    const collected = news.answer.collected.reduce(
       (sum, g) => sum + g.new + g.changed + g.deleted + g.back,
       0,
     );
-    if (n > 0 && imported > 0) {
+    if (n > 0 && collected > 0) {
       const other = n - removed;
       const changes =
         removed === n
@@ -172,8 +172,8 @@
               ? t("1 change")
               : t("{n} changes", { n: count(n) });
       return isSoFar
-        ? t("{changes}, {imported} imported so far", { changes, imported: count(imported) })
-        : t("{changes}, {imported} imported", { changes, imported: count(imported) });
+        ? t("{changes}, {collected} collected so far", { changes, collected: count(collected) })
+        : t("{changes}, {collected} collected", { changes, collected: count(collected) });
     }
     if (removed > 0 && removed === n) {
       if (removed === 1) return isSoFar ? t("One page deleted so far") : t("One page deleted");
@@ -193,10 +193,12 @@
     if (n === 1) return isSoFar ? t("One change so far") : t("One change");
     if (news.answer.collected.length > 0 && authored.length > 0)
       return isSoFar
-        ? t("Otherwise only imports are new so far")
-        : t("Otherwise only imports are new");
+        ? t("Otherwise only collected content is new so far")
+        : t("Otherwise only collected content is new");
     if (news.answer.collected.length > 0)
-      return isSoFar ? t("Only imports are new so far") : t("Only imports are new");
+      return isSoFar
+        ? t("Only collected content is new so far")
+        : t("Only collected content is new");
     if (news.answer.answered || authored.length > 0)
       return isSoFar ? t("Nothing else has changed so far") : t("Nothing else has changed");
     return isSoFar ? t("No changes so far") : t("No changes");

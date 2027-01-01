@@ -10,7 +10,7 @@ export default defineTypes((ctx) => {
     filters: ["date"],
     actions: {
       stopChecking: {
-        title: "Stop checking",
+        title: "Pause checking",
         description: "The copy and its versions stay",
         when: { checking: [""] },
         run: () => ({ set: { checking: "Off" }, message: "This page is no longer checked." }),

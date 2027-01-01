@@ -776,7 +776,7 @@ test("lets the agents here know a page, and shows what changes in it until it wa
   const list = Array.from({ length: 300 }, (_, i) => `- 第 ${i + 1} 条：请用中文回复。`).join("\n");
   demo.write("MacBook", "personal/note/me/index.md", `# About me\n\nI keep sheep.\n${list}\n`);
   await page.getByText("第 300 条：请用中文回复。").waitFor();
-  await button("Seen").click();
+  await button("Dismiss").click();
   await page.getByText("“About me” changed").waitFor({ state: "detached" });
   expect(known()).toContain("I keep sheep.");
 
@@ -881,7 +881,7 @@ test("one click pauses automatic runs and shows when the other device has stoppe
   await sidebar("Everything").click();
   await button("Automatic runs paused").click();
   await button("Resume").click();
-  await button("Pause all").waitFor();
+  await button("Pause automatic runs").waitFor();
   await sidebar("Overview").click();
   await eventually(async () => {
     expect(JSON.parse(await demo.cli("devbox", "--json", "status"))).toMatchObject({

@@ -295,7 +295,7 @@
         detail={t("You can stop all of this on all your devices. Saving and sync continue.")}
       >
         <Button disabled={pauseAll.busy} onclick={pauseAll.run}>
-          <Pause size={14} />{t("Pause all")}
+          <Pause size={14} />{t("Pause automatic runs")}
         </Button>
       </Row>
     </Rows>

@@ -152,6 +152,27 @@ test("uses one word for conversations in English and Chinese UI text", () => {
   expect(Object.entries(texts).filter(([, value]) => /会话|Agent 对话/.test(value))).toEqual([]);
 });
 
+test("uses one word per concept across app and built-in extensions", () => {
+  expect("Pause all" in zh).toBe(false);
+  expect("Seen" in zh).toBe(false);
+  expect("Open" in zh).toBe(false);
+  expect(zh.Show).toBe("查看");
+  expect(zh["Turn off"]).toBe("停用");
+  expect(zh["Mute {kind}"]).not.toContain("关闭");
+  expect(Object.entries(zh).filter(([, v]) => /采集|导入|智能体|全部暂停/.test(v))).toEqual([]);
+  const extensions = join(import.meta.dirname, "../../../extensions");
+  for (const name of fs.readdirSync(extensions)) {
+    const texts = JSON.parse(fs.readFileSync(join(extensions, name, "zh.json"), "utf8")) as Record<
+      string,
+      string
+    >;
+    expect(
+      Object.entries(texts).filter(([, v]) => /采集|导入|智能体|没有 agent/.test(v)),
+      name,
+    ).toEqual([]);
+  }
+});
+
 test("syncProblem distinguishes server and access errors from unreachable network failures", () => {
   expect(syncProblem({ state: "idle", error: null })).toBeNull();
   expect(syncProblem({ state: "offline", error: "ECONNREFUSED" })).toBeNull();

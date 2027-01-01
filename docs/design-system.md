@@ -133,3 +133,15 @@ export default defineUi((ctx) => {
 
 Style a page with a `<style>` block and the tokens above. Tailwind classes work only inside this
 repository. Pages without Svelte implement `Mount` from `@sowuu/sdk/ui` with plain DOM code.
+
+## Words
+
+| Action or thing                                        | English                       | Chinese                |
+| ------------------------------------------------------ | ----------------------------- | ---------------------- |
+| Pull content from a source                             | collect / collected           | 收集                   |
+| AI agent                                               | agent                         | Agent                  |
+| Pause all automatic runs                               | Pause automatic runs / Resume | 暂停自动运行 / 恢复    |
+| End a dialog vs a feature vs reminders                 | Close / Turn off / Mute       | 关闭 / 停用 / 不再提醒 |
+| View a page or folder vs launch it                     | Show / Open                   | 查看 / 打开            |
+| Clear a notice or unneeded card                        | Dismiss                       | 忽略                   |
+| Detach a source, device or extension vs delete content | Remove / Delete               | 移除 / 删除            |

@@ -225,7 +225,7 @@ Reminders due between 22:00 and 08:00 move to 20:00 the evening before. If somet
 and ends before 10:00, a computer you’re using can tell you right away. Your phone waits until 07:00 and
 skips anything that has already ended.
 
-**Automatic** in the settings and `sowuu auto` show everything that runs by itself. **Pause all** there or `sowuu auto pause` stops
+**Automatic** in the settings and `sowuu auto` show everything that runs by itself. **Pause automatic runs** there or `sowuu auto pause` stops
 all of it, also the notifications. Saving and sync continue.
 `sowuu status` shows which devices have yet to confirm. Use `sowuu auto resume` to start again.
 

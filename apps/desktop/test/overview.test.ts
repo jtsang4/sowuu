@@ -23,7 +23,7 @@ const eventually = (check: () => void | Promise<void>) =>
 const headline = (name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 /** Then the first line says what is new. */
 const NEWS =
-  /^(No changes|(One|\d+) changes?(, \d+ imported)?|Nothing else has changed|Only imports are new)( so far)?$/;
+  /^(No changes|(One|\d+) changes?(, \d+ collected)?|Nothing else has changed|Only collected content is new)( so far)?$/;
 const nothingWaits = () =>
   eventually(async () =>
     expect((await page.getByRole("heading", { level: 1 }).textContent())!.trim()).toMatch(NEWS),
@@ -74,7 +74,7 @@ afterAll(async () => {
 
 test("the first line says how much is new, and nothing that Sowuu cannot know", async () => {
   // Three letters came too, and are named beside the change so the numbers agree.
-  await headline("1 change, 3 imported").waitFor();
+  await headline("1 change, 3 collected").waitFor();
   const changes = page.getByRole("region", { name: "Changes" });
   await changes.getByText("Family Brandt").waitFor();
   await changes.getByText("3 new").waitFor();
@@ -86,7 +86,7 @@ test("the first line says how much is new, and nothing that Sowuu cannot know", 
 test("a refresh after the last click is still news in the morning", async () => {
   const saved = await getLooked();
   const seen = async () => JSON.parse((await getLooked())!).seen;
-  await headline("1 change, 3 imported").click();
+  await headline("1 change, 3 collected").click();
   const last = await seen();
   expect(last.mark).toBeTruthy();
   demo.write(
@@ -885,7 +885,7 @@ test("a change to the page about the person waits for them, or is news, and the 
     expect(headings[0]).toBe("“About me” changed");
   });
   expect(await happened.getByText("About me").count()).toBe(1);
-  await button("Seen").click();
+  await button("Dismiss").click();
   await news.waitFor({ state: "detached" });
   await happened.getByText("About me").waitFor();
   await demo.cli("desk", "agents", "rm");
@@ -1170,7 +1170,7 @@ test("counts what is news to the person, each thing once", async () => {
   };
   const changes = page.getByRole("region", { name: "Changes" });
   await show([cue, byHand, own, noted], { collected: letters });
-  await headline("4 changes, 41 imported").waitFor();
+  await headline("4 changes, 41 collected").waitFor();
   await changes.getByText("Lid").waitFor();
   // The first line is the heading of the list.
   expect(await changes.getByRole("heading", { level: 2 }).count()).toBe(0);
@@ -1185,7 +1185,7 @@ test("counts what is news to the person, each thing once", async () => {
   await headline("One change").waitFor();
   await changes.getByText("Lid").waitFor();
   await show([], { collected: letters });
-  await headline("Only imports are new").waitFor();
+  await headline("Only collected content is new").waitFor();
   await show([]);
   await headline("No changes").waitFor();
   await show([], { notedFrom: Date.now() - HOUR });
@@ -1301,7 +1301,7 @@ test("what was written for the person comes after what waits, whole, and is gone
   // Nothing waits, so it is the first line, and is not said twice.
   await show({ authored: all.slice(0, 1), collected: letters });
   await headline("One thing was written for you").waitFor();
-  await changes.getByRole("heading", { name: "Otherwise only imports are new" }).waitFor();
+  await changes.getByRole("heading", { name: "Otherwise only collected content is new" }).waitFor();
   expect(await written.getByRole("heading").count()).toBe(0);
 
   await show(

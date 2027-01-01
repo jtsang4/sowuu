@@ -166,7 +166,7 @@
       {/if}
     {/each}
     {#if collected.length > 0}
-      <h3 class="mt-6 text-small text-faint">{t("Imported automatically")}</h3>
+      <h3 class="mt-6 text-small text-faint">{t("Collected automatically")}</h3>
       <ul class="-mr-3 mt-1">
         {#each
           collected as { type, origin, actor, titles, ...numbers } (JSON.stringify([

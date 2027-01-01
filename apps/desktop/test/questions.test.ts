@@ -122,7 +122,7 @@ test("a step that is about saved content links it by title instead of repeating 
   ]) {
     await open(title);
     await main().getByRole("heading", { level: 1, name: title }).waitFor();
-    await main().getByRole("button", { name: "No longer needed" }).click();
+    await main().getByRole("button", { name: "Dismiss" }).click();
     await main().getByText("Nobody has to answer this any more.").waitFor();
   }
 });
@@ -183,7 +183,7 @@ test("all of a step is on the page, and one click agrees to exactly that", async
       status: "agreed",
     });
   });
-  await main().getByRole("button", { name: "No longer needed" }).click();
+  await main().getByRole("button", { name: "Dismiss" }).click();
   await eventually(async () => expect(await state(letter)).toMatchObject({ status: "withdrawn" }));
 });
 
@@ -227,7 +227,7 @@ test("a ten-line draft and its only approval button fit together before other an
       .getByRole("button", { name: "Do it" })
       .count(),
   ).toBe(1);
-  await shown.getByRole("button", { name: "No longer needed" }).click();
+  await shown.getByRole("button", { name: "Dismiss" }).click();
   await shown.waitFor({ state: "hidden" });
   await stopPretending(app);
 });
@@ -328,7 +328,7 @@ test("a question with photos is answered without scrolling, and not if one of th
   fs.writeFileSync(join(path, "plate.svg"), photo);
   await demo.cli("laptop", "scan");
   await main().getByRole("button", { name: enable }).waitFor();
-  await main().getByRole("button", { name: "No longer needed" }).click();
+  await main().getByRole("button", { name: "Dismiss" }).click();
   await eventually(async () => expect(await state(path)).toMatchObject({ status: "withdrawn" }));
 });
 
@@ -368,9 +368,9 @@ test("the card on the Overview agrees to what it shows, and to nothing that chan
   await page.reload();
   expect(await state(second)).toMatchObject({ status: "open", consent: "asked" });
   const settled = await opened(page, "May Jo come at six?");
-  await settled.getByRole("button", { name: "No longer needed" }).click();
+  await settled.getByRole("button", { name: "Dismiss" }).click();
   await settled.waitFor({ state: "hidden" });
-  await shown.getByRole("button", { name: "No longer needed" }).click();
+  await shown.getByRole("button", { name: "Dismiss" }).click();
   await shown.waitFor({ state: "hidden" });
 });
 
@@ -461,7 +461,7 @@ test("while its program is gone, a card is for the person, and then offers the s
   install();
   await look();
   await shown.getByRole("button", { name: "Do it" }).waitFor();
-  const dismiss = shown.getByRole("button", { name: "No longer needed" });
+  const dismiss = shown.getByRole("button", { name: "Dismiss" });
   await eventually(async () => expect(await dismiss.isEnabled()).toBe(true));
   await dismiss.click();
   await shown.waitFor({ state: "hidden" });
@@ -487,7 +487,7 @@ test("what could not be done says on its line that it needs the person again", a
   await card(title)
     .getByText(/^This was begun, and nobody knows/)
     .waitFor();
-  await card(title).getByRole("button", { name: "No longer needed" }).click();
+  await card(title).getByRole("button", { name: "Dismiss" }).click();
   await card(title).waitFor({ state: "hidden" });
 });
 
@@ -518,7 +518,7 @@ test("what nobody went on from says on its line since when, and what would help"
   await stopPretending(app);
   await page.reload();
   for (const title of ["Shall we wax the floor?", "Shall we air the cellar?"]) {
-    await (await opened(page, title)).getByRole("button", { name: "No longer needed" }).click();
+    await (await opened(page, title)).getByRole("button", { name: "Dismiss" }).click();
     await card(title).waitFor({ state: "hidden" });
   }
 });
@@ -561,7 +561,7 @@ test("an answer with work left can resume its source, show a failure and be with
   await reason.waitFor();
   await sidebar(/^Overview/).click();
   expect(await list()).toHaveLength(1);
-  await shown.getByRole("button", { name: "No longer needed" }).click();
+  await shown.getByRole("button", { name: "Dismiss" }).click();
   await shown.waitFor({ state: "hidden" });
   expect((await state(path)).status).toBe("withdrawn");
 });
@@ -623,12 +623,12 @@ esac
     const [subscription] = await list();
     await demo.cli("laptop", "sub", "set", subscription!.id, "--pause");
     await card(meadow).getByText("The source is paused").waitFor();
-    await (await opened(page, gate)).getByRole("button", { name: "No longer needed" }).click();
+    await (await opened(page, gate)).getByRole("button", { name: "Dismiss" }).click();
     await lineOf(page, meadow).getByText("Waiting for an agent").waitFor();
     await main().getByRole("heading", { level: 1, name: "One thing is waiting for you" }).waitFor();
     await sidebar(/^Overview\s*1$/).waitFor();
     for (const title of [meadow, shed]) {
-      await (await opened(page, title)).getByRole("button", { name: "No longer needed" }).click();
+      await (await opened(page, title)).getByRole("button", { name: "Dismiss" }).click();
       await card(title).waitFor({ state: "hidden" });
     }
     await use(join(demo.dir, "missing-agent"));
@@ -675,7 +675,7 @@ test("the number falls with each answer, also when nobody goes on by itself", as
   await card(gate).getByRole("button", { name: enable }).waitFor();
   expect(await demo.cli("laptop", "status")).toContain("Nothing known waits for the user");
   for (const title of titles) {
-    await (await opened(page, title)).getByRole("button", { name: "No longer needed" }).click();
+    await (await opened(page, title)).getByRole("button", { name: "Dismiss" }).click();
     await card(title).waitFor({ state: "hidden" });
   }
 });
@@ -695,7 +695,7 @@ test("only the device that can do the work offers to turn it on", async () => {
   await shown.getByRole("button", { name: "The hall" }).click();
   await shown.getByText("Open Sowuu on studio to turn this on there.").waitFor();
   expect(await shown.getByRole("button", { name: enable }).count()).toBe(0);
-  await shown.getByRole("button", { name: "No longer needed" }).click();
+  await shown.getByRole("button", { name: "Dismiss" }).click();
   await shown.waitFor({ state: "hidden" });
 });
 
@@ -903,7 +903,7 @@ test("the card explains offline and older-version remote devices in plain senten
   } finally {
     await stopPretending(app);
     await page.reload();
-    await card(title).getByRole("button", { name: "No longer needed" }).click();
+    await card(title).getByRole("button", { name: "Dismiss" }).click();
     await card(title).waitFor({ state: "hidden" });
   }
 });
@@ -925,7 +925,7 @@ test("card file links open files whose folder and name have other scripts, space
   await card(title).getByRole("link", { name: "妈妈 › 吃药 #1" }).click();
   await main().getByText("早上两片。").waitFor();
   await sidebar(/^Overview/).click();
-  await card(title).getByRole("button", { name: "No longer needed" }).click();
+  await card(title).getByRole("button", { name: "Dismiss" }).click();
   await card(title).waitFor({ state: "hidden" });
 });
 
@@ -991,8 +991,8 @@ test("long program names wrap cleanly, expired cards hide the source offer, and 
   expect(overflow).toBeLessThanOrEqual(1);
   expect(await shown.getByRole("button", { name: "Copy" }).isVisible()).toBe(true);
 
-  // Keyboard Enter on "No longer needed" works after the brief cooldown.
-  const dismiss = shown.getByRole("button", { name: "No longer needed" });
+  // Keyboard Enter on "Dismiss" works after the brief cooldown.
+  const dismiss = shown.getByRole("button", { name: "Dismiss" });
   await eventually(async () => expect(await dismiss.isEnabled()).toBe(true));
   await dismiss.focus();
   await page.keyboard.press("Enter");
@@ -1019,7 +1019,7 @@ test("long program names wrap cleanly, expired cards hide the source offer, and 
   await open(expiredTitle);
   await main().getByText("It is too late for an answer. Nothing was done.").waitFor();
   expect(await main().getByRole("button", { name: enable }).count()).toBe(0);
-  await main().getByRole("button", { name: "No longer needed" }).click();
+  await main().getByRole("button", { name: "Dismiss" }).click();
   await main().getByText("Nobody has to answer this any more.").waitFor();
 });
 
@@ -1042,7 +1042,7 @@ test("the text of a card that was just opened is there for a screen reader, and 
   await choice.evaluate((button: HTMLElement) => button.click());
   expect(await second.count()).toBe(1);
   for (const title of titles) {
-    await (await opened(page, title)).getByRole("button", { name: "No longer needed" }).click();
+    await (await opened(page, title)).getByRole("button", { name: "Dismiss" }).click();
     await card(title).waitFor({ state: "hidden" });
   }
 });
@@ -1067,7 +1067,7 @@ test("typing on a step card offers 'Do it with this change', shows progress then
     const changeBtn = shown.getByRole("button", { name: "Do it with this change" });
     await changeBtn.waitFor();
     await eventually(async () =>
-      expect(await shown.getByRole("button", { name: "No longer needed" }).isEnabled()).toBe(true),
+      expect(await shown.getByRole("button", { name: "Dismiss" }).isEnabled()).toBe(true),
     );
     await changeBtn.click();
     await eventually(async () => expect((await state(path)).status).toBe("agreed"));
@@ -1124,7 +1124,7 @@ test("typing on a step card offers 'Do it with this change', shows progress then
       )
       .waitFor();
     await main().getByRole("button", { name: "Do it", exact: true }).waitFor();
-    await main().getByRole("button", { name: "No longer needed" }).click();
+    await main().getByRole("button", { name: "Dismiss" }).click();
     await main().getByText("Nobody has to answer this any more.").waitFor();
   } finally {
     await stopPretending(app);

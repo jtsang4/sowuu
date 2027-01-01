@@ -39,7 +39,7 @@
             : undefined;
       case "blocked":
         return t(
-          "A follow-up question could not be saved. Reply to continue, or choose “No longer needed”.",
+          "A follow-up question could not be saved. Reply to continue, or choose “Dismiss”.",
         );
       case "done":
         return resource.files.some(({ path }) => RESULT.test(path)) ? t("Done") : t("Answered.");

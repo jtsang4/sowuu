@@ -29,7 +29,7 @@
   "Codex was not found on this device. Install it, or name its program with `sowuu ext set agent-providers program=<path>`": "这台设备上找不到 Codex。请安装它，或用 `sowuu ext set agent-providers program=<路径>` 指定程序位置",
   "Antigravity was not found on this device. Install it, or name its program with `sowuu ext set agent-providers program=<path>`": "这台设备上找不到 Antigravity。请安装它，或用 `sowuu ext set agent-providers program=<路径>` 指定程序位置",
   "Pi was not found on this device. Install it, or name its program with `sowuu ext set agent-providers program=<path>`": "这台设备上找不到 Pi。请安装它，或用 `sowuu ext set agent-providers program=<路径>` 指定程序位置",
-  "There is no agent on this device. Install Claude Code, Codex, Antigravity, or Pi, and log in there": "这台设备上没有 agent。请安装 Claude Code、Codex、Antigravity 或 Pi，并在其中登录",
+  "There is no agent on this device. Install Claude Code, Codex, Antigravity, or Pi, and log in there": "这台设备上没有 Agent。请安装 Claude Code、Codex、Antigravity 或 Pi，并在其中登录",
   "Antigravity cannot run with limited rights. Choose Claude Code or Codex on this device": "Antigravity 不能在有限权限下运行。请在这台设备上改选 Claude Code 或 Codex",
   "Pi cannot run with limited rights. Choose Claude Code or Codex on this device": "Pi 不能在有限权限下运行。请在这台设备上改选 Claude Code 或 Codex",
   "This version of Claude Code is too old for limited rights. Update it": "这个版本的 Claude Code 太旧，不支持有限权限。请更新它",

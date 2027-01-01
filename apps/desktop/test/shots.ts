@@ -109,7 +109,7 @@ try {
   await demo.cli("devbox", "sync");
   await page.getByText(zh ? /均已确认暂停/ : /All known devices have confirmed/).waitFor();
   await shot("04-confirmed");
-  await page.getByRole("button", { name: zh ? "恢复自动运行" : "Resume" }).click();
+  await page.getByRole("button", { name: zh ? "恢复" : "Resume" }).click();
   await page.getByRole("button", { name: zh ? "暂停自动运行" : "Pause automatic runs" }).waitFor();
   await page.keyboard.press("ControlOrMeta+k");
   await shot("04-palette");
@@ -234,7 +234,7 @@ try {
     .first()
     .click();
   await shot("12-known-change");
-  await page.getByRole("button", { name: zh ? "知道了" : "Seen", exact: true }).click();
+  await page.getByRole("button", { name: zh ? "忽略" : "Dismiss", exact: true }).click();
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
 
   // The other device has a login that this one lacks, and then loses it.

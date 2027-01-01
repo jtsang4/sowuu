@@ -258,7 +258,7 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
   // While everything is paused, nothing says that it runs. What was paused on its own stays so afterwards.
   await row("Phone (ntfy)").getByRole("switch").click();
   await row("Phone (ntfy)").getByText("Title, deadline and text").waitFor();
-  await button("Pause all").click();
+  await button("Pause automatic runs").click();
   await page.getByText("Automatic runs paused").waitFor();
   for (const name of ["On this computer", "Phone (ntfy)"])
     await row(name).getByText("Goes on when you resume").waitFor();
