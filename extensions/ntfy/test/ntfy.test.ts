@@ -1,0 +1,134 @@
+import { execFile } from "node:child_process";
+import * as fs from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
+
+// The real command and the real background process. Only ntfy is not the real one.
+const CLI = join(import.meta.dirname, "../../../packages/cli/dist/main.mjs");
+const MINUTE = 60_000;
+
+interface Message {
+  topic: string;
+  title: string;
+  message: string;
+}
+async function service() {
+  const got: Message[] = [];
+  const state = { status: 200 };
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (part) => (body += part));
+    request.on("end", () => {
+      if (state.status === 200) got.push(JSON.parse(body) as Message);
+      response.writeHead(state.status).end("{}");
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void server.close());
+  return { got, state, host: `127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
+function device() {
+  const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-ntfy-"));
+  const clock = join(dir, "clock");
+  const shim = join(dir, "clock.mjs");
+  fs.writeFileSync(
+    shim,
+    `import { readFileSync } from "node:fs";
+const now = Date.now;
+Date.now = () => { try { return now() + Number(readFileSync(${JSON.stringify(clock)}, "utf8")); } catch { return now(); } };
+// A minute is over sooner.
+const every = setInterval;
+globalThis.setInterval = (run, time, ...rest) => every(run, time === 60_000 ? 200 : time, ...rest);`,
+  );
+  const env = {
+    PATH: process.env.PATH,
+    SystemRoot: process.env.SystemRoot,
+    HOME: dir,
+    USERPROFILE: dir,
+    SOWUU_HOME: join(dir, "home"),
+    NODE_OPTIONS: `--import=${pathToFileURL(shim).href}`,
+  };
+  const sowuu = async (...args: string[]) =>
+    (await promisify(execFile)(process.execPath, [CLI, ...args], { env })).stdout.trim();
+  onTestFinished(async () => {
+    await sowuu("daemon", "stop").catch(() => {});
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+  });
+  const later = (minutes: number) => fs.writeFileSync(clock, String(minutes * MINUTE));
+  return { root: join(dir, "context"), sowuu, later };
+}
+const soon = (check: () => Promise<void> | void) =>
+  vi.waitFor(check, { timeout: 20_000, interval: 100 });
+
+test("somebody connects their phone, and hears there of what ends soon", async () => {
+  const { got, state, host } = await service();
+  const { root, sowuu, later } = device();
+  await sowuu("init", "--root", root, "--name", "shelf");
+  expect(await sowuu("notify")).toContain("Nowhere else");
+  const params = ["topic=kiln-4f7a91c2", `server=http://${host}`, "shows=all"];
+  expect(await sowuu("notify", "add", "ntfy/phone", ...params)).toContain(
+    `${host} can read it, and all that come later.`,
+  );
+  expect(got).toEqual([
+    {
+      topic: "kiln-4f7a91c2",
+      title: "Can the plumber come on Friday?",
+      message: expect.stringContaining(`${host} can read this.\nYour number for Sowuu: `),
+    },
+  ]);
+  await expect(sowuu("notify", "confirm", "12")).rejects.toThrow("not the number");
+  const number = /\d{4}$/.exec(got[0]!.message)![0];
+  expect(await sowuu("notify", "confirm", number)).toMatch(
+    /^Phone \(ntfy\) is on: \w+, sent by shelf/,
+  );
+  expect(await sowuu("notify")).toContain("topic=kiln-4f7a91c2");
+
+  // A type of the person's own, without any other extension that would know of messages.
+  const extension = join(root, "../repairs");
+  fs.mkdirSync(extension);
+  const manifest = { title: "Repairs", api: 1, owns: ["repair"], types: "types.ts" };
+  fs.writeFileSync(
+    join(extension, "package.json"),
+    JSON.stringify({ name: "repairs", version: "1.0.0", type: "module", sowuu: manifest }),
+  );
+  fs.writeFileSync(
+    join(extension, "types.ts"),
+    `export default (ctx) => ctx.type({ id: "repair", title: "Repair", date: { field: "by" }, overview: { stage: ["asked"] }, create: { run: () => ({ title: "Repair", body: "" }) } });`,
+  );
+  await sowuu("ext", "add", extension, "--yes");
+  const ask = async (id: string, title: string, text: string) => {
+    const by = new Date(Date.now() + 200 * MINUTE).toISOString();
+    fs.mkdirSync(join(root, "personal/repair", id), { recursive: true });
+    fs.writeFileSync(
+      join(root, "personal/repair", id, "index.md"),
+      `---\ntitle: ${title}\nstage: asked\nby: ${by}\n---\n${text}\n`,
+    );
+    await sowuu("scan");
+  };
+  await ask("kiln", "窑门关不上了", "门".repeat(3000));
+  state.status = 503;
+  later(11);
+  await soon(async () =>
+    expect(await sowuu("status", "--json")).toContain("The service answers 503"),
+  );
+  state.status = 200;
+  later(22);
+  await soon(() => expect(got).toHaveLength(2));
+  expect(got[1]).toMatchObject({ topic: "kiln-4f7a91c2", title: "窑门关不上了" });
+  expect(got[1]!.message).toMatch(/^Until \d\d:\d\d( tomorrow)?\n\n门+…$/);
+  expect(Buffer.byteLength(got[1]!.message)).toBeLessThanOrEqual(4096);
+
+  await ask("shelf", "The shelf is loose", "It holds the glazes.");
+  await sowuu("notify", "off", join(root, "personal/repair/shelf"));
+  later(120);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  expect(got).toHaveLength(2);
+  await sowuu("notify", "on", "repair/shelf");
+  await soon(() => expect(got[2]?.title).toBe("The shelf is loose"));
+});

@@ -22,6 +22,8 @@ export default defineConfig({
         { from: `../../extensions/${name}/src`, to: `dist/extensions/${name}` },
         { from: `../../extensions/${name}/skill`, to: `dist/extensions/${name}` },
       ]),
+      { from: "../../extensions/ntfy/{package,zh}.json", to: "dist/extensions/ntfy" },
+      { from: "../../extensions/ntfy/src", to: "dist/extensions/ntfy" },
     ],
     format: "esm",
     platform: "node",

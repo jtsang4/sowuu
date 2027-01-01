@@ -1,5 +1,5 @@
 import { SourceError, Unavailable } from "@sowuu/sdk";
-import type { Changes, FileContent, Json, Values } from "@sowuu/sdk";
+import type { Changes, FileContent, Json, NotifierMessage, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { format, sameJson } from "../document.ts";
 import type { FileEntry } from "../model.ts";
@@ -76,6 +76,8 @@ export interface SubscriptionInfo extends Subscription {
   params: Values;
   /** Whether this device collects it. */
   here: boolean;
+  /** It sends messages to the person and collects nothing. */
+  notifies: boolean;
   /** Why this device does not collect it although it should. */
   blocked: Exclude<NotReady, "starting"> | "no-source" | null;
   state: SubscriptionState;
@@ -86,8 +88,14 @@ const NO_DEVICE = "Choose at least one device, or pause it";
 const PARALLEL = 4;
 const MAX_BACKOFF = 6 * 3600;
 
+/** What to send, as the parameters of the notifier want it. */
+export type Compose = (params: Values) => NotifierMessage;
+
 interface Job {
   key: string;
+  notifies: boolean;
+  /** What a notifier has to send. */
+  compose?: Compose;
   subscription: Subscription;
   /** All that apply on this device. */
   params: Values;
@@ -149,6 +157,7 @@ export class Subscriptions {
       params: split(this.#fieldsOf(s), s.params).shared,
       title: this.titleOf(s),
       here: this.#isHere(s),
+      notifies: this.#find(s)?.source.notifies ?? false,
       blocked: this.#blocked(s),
       state: this.#state(id),
     }));
@@ -254,6 +263,8 @@ export class Subscriptions {
     relation?: "own" | "followed";
     /** IDs of the devices that collect it. This one unless said otherwise. */
     devices?: string[];
+    /** The person has read the number in a first message. Without it, a notifier is not added. */
+    confirmed?: boolean;
   }): SubscriptionInfo {
     const { extension, source: name, params = {} } = request;
     const found = this.#find({ extension, source: name });
@@ -263,6 +274,10 @@ export class Subscriptions {
       throw new Error(`No source "${extension}/${name}"${why}`);
     }
     const { source } = found;
+    if (source.notifies && !request.confirmed) {
+      const add = command(`notify add ${extension}/${name}`);
+      throw new Error(`It sends messages to the user, so add it with \`${add}\``);
+    }
     const fields = source.params ?? {};
     const devices = request.devices ?? [this.#store.device.id];
     if (devices.length === 0) throw new Error(NO_DEVICE);
@@ -437,6 +452,35 @@ export class Subscriptions {
     this.reconcile();
   }
 
+  /** Sends a first message, before anything is stored. Returns who can read it. */
+  async try(
+    { extension: id, source, params = {} }: Parameters<Subscriptions["add"]>[0],
+    compose: (params: Values, readers: string) => NotifierMessage,
+  ): Promise<string> {
+    const found = this.#find({ extension: id, source });
+    if (!found?.source.notifies) throw new Error(`There is no notifier "${id}/${source}"`);
+    const about = { notifier: source, params: validate(found.source.params ?? {}, params) };
+    const readers = await found.extension.call("collector", "readers", about);
+    const message = compose(about.params, readers);
+    await found.extension.call("collector", "send", { ...about, message });
+    return readers;
+  }
+
+  /** Gives a notifier a message. Returns null if it was sent, or why not, or nothing if it could not try. */
+  async send(id: string, compose: Compose): Promise<string | null | undefined> {
+    const job = this.#jobs.get(id);
+    if (!job?.notifies || job.run || this.isPaused) return undefined;
+    try {
+      job.compose = compose;
+      await this.#execute(id, job);
+      return null;
+    } catch (error) {
+      return this.isPaused || job.abort.signal.aborted ? undefined : (error as Error).message;
+    } finally {
+      job.compose = undefined;
+    }
+  }
+
   /** Checks now and waits for the result. */
   async run(id: string): Promise<SubscriptionState> {
     // The settings and the extensions can be a moment ahead of the jobs.
@@ -455,6 +499,8 @@ export class Subscriptions {
         `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`${command(`sub rm ${id}`)}\``,
       );
     }
+    if (job.notifies)
+      throw new Error("It has nothing to send. Sowuu gives it each message in time");
     // A request from the user has its own lifetime, even when a scheduled check is in progress.
     while (job.run) await job.run.catch(() => {});
     job.abort.signal.throwIfAborted();
@@ -490,6 +536,7 @@ export class Subscriptions {
       const abort = new AbortController();
       const job: Job = {
         key,
+        notifies: found.source.notifies ?? false,
         subscription,
         params,
         abort,
@@ -655,6 +702,8 @@ export class Subscriptions {
   }
 
   #schedule(id: string, job: Job, delay: number): void {
+    // Only the time says when there is a message.
+    if (job.notifies) return;
     if (job.abort.signal.aborted || this.#automatic.signal.aborted) return;
     clearTimeout(job.timer);
     // setTimeout cannot count beyond 24 days.
@@ -743,6 +792,13 @@ export class Subscriptions {
     if (!found) throw new Error("The extension is not ready");
     const missing = this.#missing(id, found, job.params);
     if (missing) throw new Unavailable(missing);
+    if (found.source.notifies) {
+      const { params, compose } = job;
+      if (!compose) return;
+      const call = { notifier: found.source.id, params, message: compose(params) };
+      await found.extension.call("collector", "send", call, { signal, automatic: !manual });
+      return;
+    }
     await this.#manager.collect(() =>
       found.extension.with(
         "collector",

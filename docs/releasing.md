@@ -121,4 +121,33 @@ SOWUU_APP=$app/MacOS/Sowuu SOWUU_COMMAND=$app/Resources/bin/sowuu \
   pnpm vp test run apps/desktop/test/{app,terminal}.test.ts packages/cli/test/installed.test.ts
 ```
 
+### See a notification
+
+The tests end right before the system, because macOS refuses notifications of an app without a certificate. So look at one by hand with a signed
+build, which gets a home of its own here. `CSC_NAME` has to be set while you build it.
+
+```sh
+export SOWUU_HOME=$(mktemp -d)/home
+sowuu=$app/Resources/bin/sowuu
+$sowuu init --root "$(dirname $SOWUU_HOME)/context" --name Trial
+mkdir -p "$SOWUU_HOME/../kiln" && cd "$SOWUU_HOME/../kiln"
+echo '{"name":"kiln","version":"1.0.0","type":"module","sowuu":{"title":"Kiln","api":1,"types":"types.ts","owns":["firing"]}}' > package.json
+echo 'export default (ctx) => ctx.type({ id: "firing", title: "Firing", date: { field: "by" }, overview: {}, create: { run: () => ({ title: "Firing", body: "" }) } });' > types.ts
+$sowuu ext add "$PWD" --yes
+$app/MacOS/Sowuu --user-data-dir="$SOWUU_HOME/../app" &
+```
+
+1. In the app, open **Settings**, so that the Overview is not on the screen.
+2. Write something that ends in two hours:
+
+   ```sh
+   mkdir -p "$SOWUU_HOME/../context/personal/firing/vase"
+   printf -- '---\ntitle: Collect the vase\nby: %s\n---\nIt is on the left shelf.\n' "$(date -v+2H +%Y-%m-%dT%H:%M)" \
+     > "$SOWUU_HOME/../context/personal/firing/vase/index.md"
+   ```
+
+3. Move the mouse now and then. After one to two minutes, macOS asks whether Sowuu may send notifications. Allow it.
+4. The notification says "Collect the vase", "Until …", and "It is on the left shelf." A click opens it in the app.
+5. If nothing comes, the card on the Overview says why. End with `$sowuu daemon stop` and delete the directory.
+
 After a change to the logo, draw the icon files again: `pnpm --filter @sowuu/desktop icons`.

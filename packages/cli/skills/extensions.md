@@ -48,5 +48,5 @@ sowuu ls my-list
 For repairs, compare `sowuu sub ls` and saved entries with the source. Test changes in `dev` first.
 Apply approved edits with `sowuu ext reload my-list` and verify with `sowuu sub run <id>`.
 
-For paging, device-specific data, entries that wait for an answer of the user, actions, processors, pages or publishing, read the relevant sections
+For paging, device-specific data, entries that wait for an answer of the user, actions, processors, notifiers that reach the user on their phone, pages or publishing, read the relevant sections
 of `.sowuu/docs/extensions.md` or `sowuu skills extension-guide`. Examples are in `.sowuu/examples`.

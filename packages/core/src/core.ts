@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { join } from "node:path";
@@ -194,9 +195,18 @@ export interface OverviewItem extends Resource {
   date: (DateValue & { isOverdue: boolean }) | null;
   /** The instructions for agents that say how to work with it, or null if there are none. */
   skill: string | null;
-  /** The last time that Sowuu told the person about it because it ends soon. */
-  notified: { at: number; error: string | null; off: boolean } | null;
+  /**
+   * The last time that Sowuu told the person about it because it ends soon. `way` is the title of a notifier, or null for
+   * a computer. `off`: they do not want to hear of it any more.
+   */
+  notified: { way: string | null; at: number; error: string | null; off: boolean } | null;
 }
+
+/** What `tryNotifier` takes, as for a source. */
+type NewNotifier = Pick<
+  Parameters<Subscriptions["add"]>[0],
+  "extension" | "source" | "params" | "devices"
+>;
 
 /** What a list or a search looks for. */
 export interface Matching {
@@ -384,6 +394,9 @@ export class Core {
   #firstScan?: Promise<void>;
   #config: Config;
   #maintenance: NodeJS.Timeout | undefined;
+  #telling: NodeJS.Timeout | undefined;
+  /** A notifier whose first message is on its way to the person. */
+  #trying?: { request: NewNotifier; number: string; left: number };
   #away = new Set<string>();
   #dates: TypeDates | undefined;
   /** Of this device itself. */
@@ -504,6 +517,7 @@ export class Core {
     this.events.emit("status");
     for (const runner of this.#spaces.values()) runner.start();
     this.#maintenance = setInterval(() => this.#collect(), 10 * 60_000).unref();
+    this.#telling = setInterval(() => void this.tell(), 60_000).unref();
   }
 
   #collect(): void {
@@ -533,6 +547,7 @@ export class Core {
     await this.#pause.settled();
     const watching = this.#watcher.stop();
     clearInterval(this.#maintenance);
+    clearInterval(this.#telling);
     this.#reports.stop();
     this.#agentNote.stop();
     await this.subscriptions.stop();
@@ -550,7 +565,7 @@ export class Core {
     const bare = path.split("/").slice(1).join("/");
     return this.extensions.ready().some(({ package: { manifest }, contributions }) => {
       const { sources, types } = contributions;
-      if (sources.some((s) => isWithin(bare, s.writes))) return true;
+      if (sources.some((s) => !s.notifies && isWithin(bare, s.writes))) return true;
       const owned = manifest.owns.some((o) => isWithin(bare, o));
       return owned && !types.some((type) => type.create && isWithin(bare, type.id));
     });
@@ -766,10 +781,11 @@ export class Core {
         const path = pathOf(uri);
         const skill = this.#skills.for(path);
         const file = skill === undefined ? null : this.store.placeOf(`${SKILLS}/${skill}/SKILL.md`);
-        const said = date ? [...this.#notifications.about({ uri, date }).said.values()] : [];
-        const last = said.sort((a, b) => b.at - a.at)[0];
+        const said = date ? [...this.#notifications.about({ uri, date }).said] : [];
+        const [id, last] = said.sort(([, a], [, b]) => b.at - a.at)[0] ?? [];
+        const way = this.subscriptions.list().find((s) => s.id === id)?.title ?? null;
         const off = !this.#notifications.isOn(barePath(uri));
-        const notified = last ? { at: last.at, error: last.error ?? null, off } : null;
+        const notified = last ? { way, at: last.at, error: last.error ?? null, off } : null;
         return [{ ...resource, kind: this.store.row(path)!.kind, date, skill: file, notified }];
       }),
     });
@@ -828,8 +844,8 @@ export class Core {
    * said before, it takes away what is not in `waiting`.
    */
   notifyHere({ inUse }: { inUse: boolean }): { show: Notification | null; waiting: string[] } {
-    const due = inUse && this.#mayNotify() ? this.#notifications.due() : [];
-    const show = due.length > 0 ? this.#compose(due) : null;
+    const due = inUse && this.#mayNotify() ? this.#notifications.due(COMPUTER) : [];
+    const show = due.length > 0 ? this.#notifications.compose(due, this.#language) : null;
     this.#notifications.said(due, COMPUTER);
     return { show, waiting: this.#notifications.unseen().map(({ uri }) => uri) };
   }
@@ -840,8 +856,46 @@ export class Core {
     this.#notifications.said(items, COMPUTER, error);
   }
 
-  #compose(items: Ending[]): Notification {
-    return this.#notifications.compose(items, this.#language);
+  /** Every minute: gives the notifiers that run here what nobody has seen in time. All devices know the same order. */
+  async tell(): Promise<void> {
+    const ways = this.listSubscriptions()
+      .filter(({ notifies, enabled }) => notifies && enabled)
+      .flatMap(({ id, collectors }) => collectors.map(({ here }) => ({ id, here })));
+    if (!ways.some(({ here }) => here) || !this.#mayNotify()) return;
+    for (const [place, { id, here }] of ways.entries()) {
+      const due = here ? this.#notifications.due(id, { place, of: ways.length }) : [];
+      if (due.length === 0) continue;
+      const message = this.#notifications.compose(due, this.#language);
+      const error = await this.subscriptions.send(id, ({ shows }) =>
+        this.#notifications.within(message, shows, this.#language),
+      );
+      if (error !== undefined) this.#notifications.said(due, id, error ?? undefined);
+    }
+  }
+
+  /**
+   * Sends a first message with a number. Only whoever reads it can tell that it arrives, and that it may show what it
+   * shows there. So nothing is on before they have given the number to `confirmNotifier`.
+   */
+  async tryNotifier(request: NewNotifier): Promise<{ readers: string }> {
+    this.#assertKnown(request.devices ?? []);
+    if (!this.extensions.get(request.extension)) await this.extensions.started();
+    const number = String(randomInt(1000, 10_000));
+    const readers = await this.subscriptions.try(request, ({ shows }, readers) =>
+      this.#notifications.example(shows, this.#language, readers, number),
+    );
+    this.#trying = { request, number, left: 3 };
+    return { readers };
+  }
+
+  confirmNotifier({ number }: { number: string }): ListedSubscription {
+    const trying = this.#trying;
+    if (!trying) throw new Error("No message waits for its number. Add it again.");
+    const isRight = number.trim() === trying.number;
+    if (isRight || --trying.left === 0) this.#trying = undefined;
+    if (!isRight) throw new Error("That is not the number in the message.");
+    const { id } = this.subscriptions.add({ ...trying.request, confirmed: true });
+    return this.listSubscriptions().find((s) => s.id === id) as ListedSubscription;
   }
 
   /** The person has these in front of them. */
@@ -850,7 +904,8 @@ export class Core {
   }
 
   notifications() {
-    return { rules: this.#notifications.rules() };
+    const ways = this.listSubscriptions().filter(({ notifies }) => notifies);
+    return { rules: this.#notifications.rules(), ways };
   }
 
   /** `target` is a resource, or a type and all below it. Returns what that is. */
@@ -1803,7 +1858,11 @@ export class Core {
   listSubscriptions(): ListedSubscription[] {
     return this.subscriptions.list().map((subscription) => ({
       ...subscription,
-      values: this.#inWords(subscription.params),
+      // What a message shows does not tell two notifiers apart.
+      values: this.#inWords({
+        ...subscription.params,
+        ...(subscription.notifies && { shows: null }),
+      }),
       collectors: this.#collectors(subscription),
     }));
   }
@@ -2041,7 +2100,7 @@ export class Core {
     }
     const reported = new Set<string>();
     for (const subscription of this.listSubscriptions()) {
-      const { id, title, values, enabled, devices, collectors, extension } = subscription;
+      const { id, title, values, enabled, devices, collectors, extension, notifies } = subscription;
       if (!enabled) continue;
       const about = { subject: "subscription", id, title, values } as const;
       if (collectors.length === 0) needs.push({ ...about, device: null, kind: "nobody" });
@@ -2049,6 +2108,8 @@ export class Core {
       for (const { name, here, leaving, trouble, stopped } of collectors) {
         if (leaving) continue;
         const device = here ? null : name;
+        // Nothing here is old because of it.
+        if (!trouble && notifies) continue;
         if (!trouble && stopped?.kind === "error") retrying.push({ ...about, device, ...stopped });
         if (noneWorking && stopped?.kind === "unseen")
           unseen.push({ ...about, device, ...stopped });

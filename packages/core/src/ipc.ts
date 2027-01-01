@@ -49,6 +49,8 @@ const METHODS = [
   "notifyFailed",
   "notifications",
   "notify",
+  "tryNotifier",
+  "confirmNotifier",
   "search",
   "unsearched",
   "changes",

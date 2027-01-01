@@ -7,6 +7,7 @@ import type {
   ChangesRequest,
   Fields,
   Json,
+  NotifierMessage,
   ProcessorDefinition,
   ProcessorOutput,
   Resource,
@@ -25,6 +26,8 @@ import type { Part } from "./build.ts";
 /** What an extension registered, without its functions. */
 export interface SourceInfo extends Omit<SourceDefinition, "changes" | "fetch" | "watch"> {
   watches: boolean;
+  /** It brings nothing in. Sowuu gives it messages instead. */
+  notifies?: boolean;
 }
 export interface ActionInfo extends Omit<ActionDefinition, "run"> {
   /** The collector does it, so it needs what that needs of a device. */
@@ -63,6 +66,8 @@ export interface WorkerApi {
   }): SourceContent | null;
   /** Runs until cancelled. */
   watch(call: { source: string; params: Values; token: string }): void;
+  readers(call: { notifier: string; params: Values }): string;
+  send(call: { notifier: string; params: Values; message: NotifierMessage }): void;
   create(call: { type: string; input: Values; actor: string }): ResourceContent;
   act(call: {
     type: string;

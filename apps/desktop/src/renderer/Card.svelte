@@ -276,13 +276,19 @@
     <div class="mt-2 empty:hidden"><Problem text={act.error} /></div>
   {/if}
   {#if item.notified && type}
-    {const { at, error } = $derived(item.notified)}
+    {const { way, at, error } = $derived(item.notified)}
     {const kind = $derived(nameOf(type.id))}
     <p class="mt-3 text-small text-muted">
       <span class={[error && "text-warn"]}>
         {error
-          ? t("The notification failed {time}: {reason}", { time: moment(at), reason: t(error) })
-          : t("Notified {time}", { time: moment(at) })}
+          ? t("{way} failed {time}: {reason}", {
+              way: way ? t(way) : t("Notification on a computer"),
+              time: moment(at),
+              reason: t(error),
+            })
+          : way
+            ? t("Sent to {way} {time}", { way: t(way), time: moment(at) })
+            : t("Notified {time}", { time: moment(at) })}
       </span>
       {#if !item.notified.off}
         ·

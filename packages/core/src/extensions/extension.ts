@@ -99,7 +99,10 @@ export class Extension {
         cause: error,
       });
     }
-    const prefixes = [...offered.sources.map((s) => s.writes), ...offered.types.map((t) => t.id)];
+    const prefixes = [
+      ...offered.sources.flatMap((s) => (s.notifies ? [] : [s.writes])),
+      ...offered.types.map((t) => t.id),
+    ];
     const foreign = prefixes.find((p) => !owns.some((o) => isWithin(p, o)));
     if (foreign) throw new Error(`It writes "${foreign}" without listing it in "owns"`);
     return (this.contributions = offered);

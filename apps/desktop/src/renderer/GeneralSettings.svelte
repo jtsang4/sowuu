@@ -92,6 +92,9 @@
           : t("While the app is open")
       }
     />
+    {#each notifications.data?.ways ?? [] as { id, title } (id)}
+      <Row title={t(title)} detail={t("Ten minutes later, if nobody has seen it")} />
+    {/each}
     {#each notifications.data?.rules ?? [] as { path, on } (path)}
       {const kind = $derived(nameOf(path))}
       <Row title={on ? t("Also for {kind}", { kind }) : t("Not for {kind}", { kind })}>

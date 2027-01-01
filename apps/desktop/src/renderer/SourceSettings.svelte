@@ -77,8 +77,10 @@
   const available = $derived(
     sources.data?.filter(
       (s) =>
-        (!s.perDevice && Object.keys(s.params ?? {}).length > 0) ||
-        !subscriptions.data?.some((x) => x.extension === s.extension && x.source === s.id),
+        // One that sends messages needs a number from the first message, which the command asks for.
+        !s.notifies &&
+        ((!s.perDevice && Object.keys(s.params ?? {}).length > 0) ||
+          !subscriptions.data?.some((x) => x.extension === s.extension && x.source === s.id)),
     ) ?? [],
   );
   /** What can be changed about a subscription, unless its extension is not ready. */
@@ -101,7 +103,7 @@
         {#each subscriptions.data as item (item.id)}
           <Row title={nameOf(item)}>
             {#snippet detail()}<Collectors {item} named={devices.length > 1} />{/snippet}
-            {#if item.here && item.enabled && !item.blocked}
+            {#if item.here && item.enabled && !item.blocked && !item.notifies}
               <Button kind="ghost" disabled={item.state.running} onclick={() => run.run(item.id)}>
                 {t("Check now")}
               </Button>
@@ -168,15 +170,17 @@
       }}
     >
       <DeviceChoice
-        question={t("Which devices collect it?")}
+        question={item.notifies ? t("Which devices send it?") : t("Which devices collect it?")}
         hint={
-          item.devices === "all"
-            ? t(
-                "Each device has its own. Devices that join later collect theirs too, until you leave them out here.",
-              )
-            : t(
-                "Usually one, where you are logged in. The present one goes on until the new one has succeeded.",
-              )
+          item.notifies
+            ? t("Choose one that is always on. Nothing is sent while all of them sleep.")
+            : item.devices === "all"
+              ? t(
+                  "Each device has its own. Devices that join later collect theirs too, until you leave them out here.",
+                )
+              : t(
+                  "Usually one, where you are logged in. The present one goes on until the new one has succeeded.",
+                )
         }
         {devices}
         bind:chosen

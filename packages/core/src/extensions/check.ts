@@ -62,8 +62,11 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
     if (owner === id && !sources.some((s) => s.id === source)) parts.subscriptions.remove(old);
   }
   const params: Values[] = [];
-  for (const source of sources)
-    params.push(...(await checkSource(source, extension, parts, report)));
+  for (const source of sources) {
+    if (source.notifies)
+      report.untried.push(`notify add ${id}/${source.id}${paramsOf(source.params ?? {})}`);
+    else params.push(...(await checkSource(source, extension, parts, report)));
+  }
 
   if (processors.length > 0) {
     const failed = await parts.processors.runNow(extension);

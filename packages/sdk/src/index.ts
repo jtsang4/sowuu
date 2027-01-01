@@ -457,6 +457,31 @@ export interface TypesContext extends Context {
   type(definition: TypeDefinition): void;
 }
 
+/** What the person reads. Sowuu has left out what they do not want to leave their devices. */
+export interface NotifierMessage {
+  title: string;
+  /** One line in their language that says how long there is time, such as "Until 18:00". */
+  until: string;
+  /** Empty unless the person wants it in their messages. It can be long. */
+  text: string;
+}
+
+/**
+ * A way to reach somebody who is not at Sowuu, such as an app on their phone. Sowuu decides when to say something, and
+ * what. The person chooses the devices that send, and types back a number from a first message before it is on.
+ */
+export interface NotifierDefinition {
+  id: string;
+  title: string;
+  description?: string;
+  /** What the user can choose. The name `shows` is taken by Sowuu. */
+  params?: Record<string, Setting>;
+  /** Who else can read the messages, such as `ntfy.sh`. The first message names them. */
+  readers(params: Values): string;
+  /** Throw if the service did not take it. Then Sowuu shows why, and tries again. */
+  send(call: SourceCall & NotifierMessage): void | Promise<void>;
+}
+
 /**
  * For the part that depends on a device. It runs only where the user chose, but what it registers is
  * noted once, when the extension is installed. So register the same on every device.
@@ -467,6 +492,7 @@ export interface CollectorContext extends Context {
   /** Credentials stay on this device and are never synced. */
   secrets: { get(name: string): Promise<string | undefined> };
   source(definition: SourceDefinition): void;
+  notifier(definition: NotifierDefinition): void;
   processor(definition: ProcessorDefinition): void;
   /**
    * An action that needs something of the device, such as a login to send an answer. It runs on the device

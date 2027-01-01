@@ -193,6 +193,8 @@ const withClient =
   async (...args: A) =>
     run(await connect(home), ...args);
 
+const append = (value: string, others: string[] = []) => [...others, value];
+
 const ago = (time: number) => {
   const minutes = Math.round((Date.now() - time) / 60_000);
   if (minutes < 1) return "just now";
@@ -477,16 +479,67 @@ const notify = program
   .description("Tell the user what ends soon, unless they have seen it")
   .action(
     withClient(async (client) => {
-      const { rules } = await client.notifications();
+      const { rules, ways } = await client.notifications();
       const pause = (await client.status()).automaticPause;
-      print({ rules }, () =>
+      print({ rules, ways }, () =>
         [
           ...(pause ? [describePause(pause)] : []),
           "Four hours before something ends, unless the user has seen it on any device.",
           "On a computer: while the app is running there and somebody uses it.",
+          ...ways.map(
+            (way) =>
+              `${way.title}  ${way.id}  ${describeValues(way.params)}  ${describePulling(way)}`,
+          ),
+          ways.length
+            ? `Ten minutes later, if nobody has seen it. Change or remove it with \`${program.name()} sub set\` and \`sub rm\`.`
+            : `Nowhere else. See \`${program.name()} notify add --help\`.`,
           ...rules.map(({ path, on }) => `${on ? "Also for" : "Not for"} ${path}`),
         ].join("\n"),
       );
+    }),
+  );
+notify
+  .command("add <notifier> [params...]")
+  .description("Reach the user on their phone too, for example `notify add ntfy/phone topic=…`")
+  .option("--on <device>", "device that sends, by name or ID, or `here`. Repeat it", append)
+  .addHelpText(
+    "after",
+    `
+For ntfy/phone, the user installs the app ntfy and subscribes to a topic there. Whoever knows the topic can read the
+messages, so it has to be long and random. It can also be on a server of their own: server=https://…
+
+Messages have the title and the end. shows=all adds the text, and shows=nothing leaves out the title.
+It sends one message with a number. Ask the user for it. It proves that they get the messages.`,
+  )
+  .action(
+    withClient(async (client, name: string, params: string[], flags: { on?: string[] }) => {
+      const [extension = "", source = ""] = name.split("/");
+      const { readers } = await client.tryNotifier({
+        extension,
+        source,
+        params: await valuesFor(client, params, await paramsOf(client, extension, source)),
+        devices: flags.on && (await findDevices(client, flags.on)),
+      });
+      print({ readers }, () =>
+        [
+          `A message with a number is on its way. ${readers} can read it, and all that come later.`,
+          `Turn it on with \`${program.name()} notify confirm <number>\`.`,
+          ...(flags.on
+            ? []
+            : [
+                "This device sends. Nothing comes while it sleeps, so choose one that is always on with `--on`.",
+              ]),
+        ].join("\n"),
+      );
+    }),
+  );
+notify
+  .command("confirm <number>")
+  .description("Turn on what `notify add` tried, with the number that the user read")
+  .action(
+    withClient(async (client, number: string) => {
+      const added = await client.confirmNotifier({ number });
+      print(added, () => `${added.title} is on: ${added.id}, sent by ${describeCollectors(added)}`);
     }),
   );
 for (const on of [false, true]) {
@@ -1526,7 +1579,6 @@ ext
 
 type SubscribeFlags = { every?: string; on?: string[] };
 
-const append = (value: string, others: string[] = []) => [...others, value];
 const ON = "device that collects it, by name or ID, or `here`. Repeat it for several";
 
 /** IDs of the devices that the user named. */
@@ -1635,7 +1687,8 @@ function describePulling(s: Subscriptions[number]): string {
     return `paused${lastSuccess ? `, last up to date ${dateAndTime(lastSuccess)}` : ""}`;
   }
   const failed = !s.blocked && (s.state.failures > 0 || s.state.unavailable);
-  const checked = lastRun ? `, ${failed ? "failed" : "checked"} here ${ago(lastRun)}` : "";
+  const done = s.notifies ? "sent" : "checked";
+  const checked = lastRun ? `, ${failed ? "failed" : done} here ${ago(lastRun)}` : "";
   return `by ${describeCollectors(s)}${s.here ? checked : ""}`;
 }
 
@@ -1652,7 +1705,7 @@ sub
     withClient(async (client, id: string | undefined) => {
       const all = (await client.listSubscriptions()).filter(
         // Whoever turned the extension off does not expect it to pull.
-        (s) => s.enabled && s.here && s.blocked !== "off",
+        (s) => s.enabled && s.here && s.blocked !== "off" && (!s.notifies || s.id === id),
       );
       const results = await Promise.all(
         (id ? [id] : all.map((s) => s.id)).map(async (id) => {

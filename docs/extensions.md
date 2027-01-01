@@ -24,6 +24,7 @@ They can add these things:
 | ----------- | ----------- | ------------------------------------------------------ | --------------------------------------- |
 | a source    | `collector` | pulls content from a service or from files             | [Sources](#sources)                     |
 | a processor | `collector` | writes new resources when other resources change       | [Processors](#processors)               |
+| a notifier  | `collector` | reaches the person on their phone or elsewhere         | [Notifiers](#notifiers)                 |
 | a type      | `types`     | says how to create a resource and which actions it has | [Types and actions](#types-and-actions) |
 | a page      | `ui`        | a screen of its own in the desktop app                 | [Pages and viewers](#pages-and-viewers) |
 | a viewer    | `ui`        | shows one type of resource in the desktop app          | [Pages and viewers](#pages-and-viewers) |
@@ -869,6 +870,43 @@ const { changes, rest, mark: next } = await ctx.resources.changes({ since: mark,
 - A mark counts only on the device that gave it, and only for the same `prefix` or a part of it. `changes` throws an error otherwise. So
   do not put a mark into a resource that other devices use, or keep one for each `ctx.device.slug`.
 
+## Notifiers
+
+A notifier is a way to reach somebody who is not at a computer. Sowuu decides when to say something, which is rarely, and what.
+The extension only carries it:
+
+```ts
+import { defineCollector } from "@sowuu/sdk";
+
+export default defineCollector((ctx) => {
+  ctx.notifier({
+    id: "pager",
+    title: "Pager",
+    params: { number: { type: "string", label: "Number", required: true } },
+    readers: () => "The operator of the pager",
+    async send({ params, title, until, text, signal }) {
+      const response = await fetch("https://pager.example.com/", {
+        method: "POST",
+        body: JSON.stringify({ to: params.number, message: [title, until, text].join("\n") }),
+        signal,
+      });
+      if (!response.ok) throw new Error(`The service answers ${response.status}`);
+    },
+  });
+});
+```
+
+- `until` is one line in the language of the person, such as "Until 18:00". `text` is empty unless they want it outside of Sowuu, and
+  can be long. Cut it if the service has a limit.
+- `readers` says who can read the messages besides the person, by a name that they know.
+- Throw if the service did not take the message. Sowuu shows the reason, lets the next device try, and comes back to this one. Use
+  [`Unavailable`](#when-a-device-cannot-do-it) when a login is missing. Return only when the service has it, or it is sent twice.
+- Sowuu adds the parameter `shows`, with which people choose how much a message contains.
+
+The person turns it on with `sowuu notify add <extension>/<notifier>` and the number from a first message. They choose the
+devices, pause it and remove it like a source. Try it with `sowuu dev notify add`. That sends a real message.
+Sowuu calls `send` for what has a [`date`](#types-and-actions) and is on the Overview, whatever extension it is from.
+
 ## Let an agent do it
 
 Some work needs a model that reads, compares, and decides. The built-in extension `agent-providers` gives such a task to
@@ -1557,6 +1595,7 @@ means to start again when the cursor has an old form.
 - Sowuu 0.6.1 and earlier ignore `overview`. There, what waits is only in the list of its type.
 - Sowuu 0.6.1 and earlier ignore `absorbed`, `filters` and `groupBy`, refuse content with `keepsFiles`, and call `fetch` without `stored`. `host.readFile` does not
   exist there.
+- `ctx.notifier` does not exist in Sowuu 0.9.1 and earlier. A collector that calls it does not start there.
 - Sowuu is in early development. Until its first release, version 1 can still change.
 - Collectors and types run on Node.js 24 or newer. Pages run in the Chromium of the app.
 - Prefixes in `owns` and the form of IDs are your contract with the user. When you change them, old

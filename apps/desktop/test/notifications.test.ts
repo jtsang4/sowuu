@@ -1,8 +1,10 @@
 import * as fs from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ElectronApplication, Page } from "playwright";
-import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vite-plus/test";
 import { Demo } from "./demo.ts";
 import { writeGuesthouse } from "./guesthouse.ts";
 
@@ -45,6 +47,9 @@ beforeAll(async () => {
     shim,
     `import { readFileSync } from "node:fs";
 const now = Date.now;
+const every = setInterval;
+// A minute is over sooner.
+globalThis.setInterval = (run, time, ...rest) => every(run, time === 60_000 ? 200 : time, ...rest);
 Date.now = () => { try { return now() + Number(readFileSync(${JSON.stringify(clock)}, "utf8")); } catch { return now(); } };`,
   );
   const { source } = writeGuesthouse(demo.dir);
@@ -137,3 +142,41 @@ test.skipIf(process.env.SOWUU_APP)(
     await page.getByText("Not for Requests").waitFor({ state: "detached" });
   },
 );
+
+test("says on the card what was sent to a phone, and lets people choose who sends it", async () => {
+  const got: { title: string; message: string }[] = [];
+  const ntfy = createServer((request, response) => {
+    let body = "";
+    request.on("data", (part) => (body += part));
+    request.on("end", () => {
+      got.push(JSON.parse(body) as (typeof got)[number]);
+      response.end("{}");
+    });
+  });
+  await new Promise<void>((resolve) => ntfy.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void ntfy.close());
+  const host = `127.0.0.1:${(ntfy.address() as AddressInfo).port}`;
+
+  const topic = ["topic=guests-51ce80d2", `server=http://${host}`];
+  await demo.cli("desk", "notify", "add", "ntfy/phone", ...topic);
+  await demo.cli("desk", "notify", "confirm", /\d{4}$/.exec(got[0]!.message)![0]);
+  await page.getByText("Phone (ntfy)").waitFor();
+  await page.getByRole("tab", { name: "Sources" }).click();
+  const row = `Phone (ntfy) · guests-51ce80d2 · http://${host}`;
+  await page.getByText(row, { exact: true }).waitFor();
+  await page.getByText(/No message yet/).waitFor();
+  // It brings nothing in, and the command asks for the number.
+  expect(await button("Check now").count()).toBe(0);
+  expect(await page.getByText("Messages in the app ntfy").count()).toBe(0);
+
+  await button(/^Everything/).click();
+  ask("boiler", "May the boiler be off?", 5);
+  await page.getByRole("option", { name: "May the boiler be off?" }).waitFor();
+  later(65 + 130);
+  await eventually(() => expect(got[1]?.title).toBe("May the boiler be off?"));
+  await button(/^Overview/).click();
+  await card("May the boiler be off?")
+    .getByText(/^Sent to Phone \(ntfy\) today/)
+    .waitFor();
+  expect(await page.getByText(/sources have been checked|was last checked/).count()).toBe(0);
+});

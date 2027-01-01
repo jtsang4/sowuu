@@ -1013,7 +1013,27 @@ What waits can be of no use before the person looks again. So Sowuu tells them, 
   have not seen. It goes away when somebody has seen it or answered anywhere. If the system refuses it, the card says why.
 - **During a pause nobody speaks**, and every place that names the pause says so.
 
-An older Sowuu says nothing, and ignores what the others note. An answer given there ends it all the same.
+**Notifiers.** An extension can carry the same message to somebody who is not at a computer, with `ctx.notifier`. Sowuu knows no
+service. It decides when something is said and what, or every extension would repeat the part that can flood people.
+
+- **The computer comes first.** Ten minutes after it was due, or after a computer said it, the first chosen device sends. If the others
+  do not hear that it was sent, or seen, the next one sends ten minutes later, and so on. A device that failed tries again after all others had their turn.
+  One that sends and crashes before it notes that sends twice.
+- **A notifier is a kind of source** that brings nothing in, so devices, pause, settings and failures work the same. It has no
+  interval. Nothing that it says can be old.
+- **Nothing is on before a person has read the first message.** It has an invented example, who else can read it, and a
+  number that has to be given back. So they have seen that it arrives, and what it shows. An agent that can read the messages
+  itself could give the number too. The number protects from mistakes, not from such an agent.
+- **What is not wanted outside never reaches the extension.** By default it gets the title and the end. `shows=all` adds the text, and
+  `shows=nothing` takes away the title.
+- **Sent is not read.** No service says whether somebody read it. A message on a phone stays there after the answer. Nobody can answer there,
+  because whoever knows the address of a topic could then speak for the person.
+- While all chosen devices sleep, nothing is sent. Choose one that is always on.
+
+The language is that of the app where the person used it last, and it travels with their [time zone](#times-without-a-time-zone).
+
+An older Sowuu says nothing, and ignores what the others note. An answer given there ends it all the same. It cannot run an
+extension that has a notifier, and shows that as a problem of the extension.
 
 ## 9. Access for agents
 

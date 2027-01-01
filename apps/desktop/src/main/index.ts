@@ -273,6 +273,8 @@ if (app.requestSingleInstanceLock()) {
     if (window?.isMinimized()) window.restore();
     window?.focus();
   });
+  // Without the ID of its shortcut, Windows shows no notification. It is the `appId` of the installer.
+  if (process.platform === "win32") app.setAppUserModelId("com.skemind.sowuu");
   void app.whenReady().then(() => {
     if (shot) app.dock?.hide();
     protocol.handle(FILES, async (request) => {

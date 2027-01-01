@@ -6,7 +6,9 @@ import type {
   ChangesRequest,
   CollectorContext,
   CollectorSetup,
+  NotifierDefinition,
   ProcessorDefinition,
+  Setting,
   SourceDefinition,
   TypeDefinition,
   TypesContext,
@@ -20,8 +22,16 @@ import type { Contributions, HostApi, Message, Observed, PartInit, WorkerApi } f
 /** Entry point of the process that runs one extension. Each part is loaded when it is needed. */
 
 const sources = new Map<string, SourceDefinition>();
+const notifiers = new Map<string, NotifierDefinition>();
 const types = new Map<string, TypeDefinition>();
 const processors = new Map<string, ProcessorDefinition>();
+/** Every notifier has it. What it excludes never reaches `send`. */
+const SHOWS: Setting = {
+  type: "enum",
+  label: "What a message shows",
+  options: ["title", "all", "nothing"],
+  default: "title",
+};
 /** Actions of the collector, by type and name. */
 const deviceActions = new Map<string, Map<string, ActionDefinition>>();
 
@@ -66,6 +76,9 @@ const handlers: Handlers = {
       await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
     }
   },
+  readers: ({ notifier, params }) => find(notifiers, notifier).readers(params),
+  send: ({ notifier, params, message }, signal) =>
+    find(notifiers, notifier).send({ ...message, params, signal }),
   async create({ type, input, actor }) {
     const { create } = find(types, type);
     if (!create) throw new Error(`"${type}" cannot be created directly`);
@@ -163,6 +176,7 @@ async function load({ part, bundle, device }: PartInit): Promise<void> {
       },
     },
     source: (definition) => void sources.set(definition.id, definition),
+    notifier: (definition) => void notifiers.set(definition.id, definition),
     processor: (definition) => void processors.set(definition.id, definition),
     action(type, name, definition) {
       const others = deviceActions.get(type) ?? new Map<string, ActionDefinition>();
@@ -185,7 +199,18 @@ function describe(): Contributions {
     };
   };
   const all = {
-    sources: [...sources.values()].map((s) => ({ ...s, watches: s.watch !== undefined })),
+    sources: [
+      ...[...sources.values()].map((s) => ({ ...s, watches: s.watch !== undefined })),
+      ...[...notifiers.values()].map(({ params, ...n }) => ({
+        ...n,
+        params: { ...params, shows: SHOWS },
+        interval: 60,
+        relation: "own",
+        writes: "",
+        watches: false,
+        notifies: true,
+      })),
+    ],
     types: [...types.values()].map((t) => ({
       ...t,
       create: t.create ? { input: t.create.input ?? {} } : null,

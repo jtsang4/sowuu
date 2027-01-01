@@ -199,6 +199,17 @@ What an extension lets you set is under **Settings** in its row, or in `sowuu ex
 While the app is running, it tells you what ends within four hours and you have not seen on any device. **Not for …** on a
 card or `sowuu notify off todo` stops that for a type.
 
+Ten minutes later, it can reach you on your phone. Install [ntfy](https://ntfy.sh), which needs no account, and subscribe to
+a long random topic there. Whoever knows the topic can read the messages, and so can the server:
+
+```sh
+sowuu notify add ntfy/phone topic=<your topic> --on "Home server"   # sends a message with a number
+sowuu notify confirm <number>                                       # from then on
+```
+
+Messages have the title and the end. `shows=all` adds the text, and `shows=nothing` leaves out the title. `server=https://…`
+is for a server of your own.
+
 **Pause automatic runs** on the Overview or `sowuu pause` stops automatic runs and notifications. Saving and sync continue.
 `sowuu status` shows which devices have yet to confirm. Use `sowuu resume` to start again.
 

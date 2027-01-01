@@ -1,3 +1,4 @@
+import type { NotifierMessage } from "@sowuu/sdk";
 import { z } from "zod";
 import { isWithin, pathOf } from "./names.ts";
 import { Settings } from "./settings.ts";
@@ -7,6 +8,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** Long enough to do something about it, and late enough that most of it is done by then. */
 const LEAD = 4 * HOUR;
+/** So long somebody has to see it, before the next device or way says it. */
+const STEP = 10 * MINUTE;
 /** As the way of a notification: the app on a computer. All others are IDs of subscriptions. */
 export const COMPUTER = "computer";
 
@@ -43,16 +46,29 @@ export interface Notification {
   text: string;
 }
 
+const wordsFor = (language: string) => (language.startsWith("zh") ? WORDS.zh : WORDS.en);
 const WORDS = {
   en: {
     until: (time: string, isToday: boolean) => `Until ${time}${isToday ? "" : " tomorrow"}`,
     day: (isToday: boolean) => (isToday ? "Until the end of today" : "Until the end of tomorrow"),
     more: (n: number) => `, and ${n} more`,
+    hidden: "Something waits for you",
+    title: "Can the plumber come on Friday?",
+    text: "It takes two hours, and the water is off meanwhile.",
+    about: "This is an example of how Sowuu tells you what ends soon.",
+    readers: (names: string) => `${names} can read this.`,
+    number: (number: string) => `Your number for Sowuu: ${number}`,
   },
   zh: {
     until: (time: string, isToday: boolean) => `${isToday ? "今天" : "明天"} ${time} 截止`,
     day: (isToday: boolean) => (isToday ? "今天之内" : "明天之内"),
     more: (n: number) => `，另有 ${n} 项`,
+    hidden: "有一件事在等你",
+    title: "水管工周五可以来吗？",
+    text: "需要两个小时，期间停水。",
+    about: "这是一个示例：快要截止的事，Sowuu 会这样告诉你。",
+    readers: (names: string) => `${names} 能读到这些内容。`,
+    number: (number: string) => `在 Sowuu 中输入的数字：${number}`,
   },
 };
 
@@ -133,13 +149,24 @@ export class Notifications {
     );
   }
 
-  /** What the app on this computer has to say now. */
-  due(): Ending[] {
+  /**
+   * What there is to say now. The app on a computer comes first. Of all others, each waits for its turn after that,
+   * so that a sleeping device or a broken service only costs time. Whatever failed here waits for a whole round.
+   */
+  due(way: string, turn?: { place: number; of: number }): Ending[] {
     const now = Date.now();
-    if (this.#isTooSoon(COMPUTER, now)) return [];
+    if (this.#isTooSoon(way, now)) return [];
     return this.unseen().filter((item) => {
       const { said } = this.about(item);
-      return now >= startOf(item) && !this.own[item.uri]?.said[COMPUTER] && !arrived(said);
+      const own = this.own[item.uri];
+      const tried = own?.end === item.date.end ? own.said[way] : undefined;
+      const start = startOf(item);
+      if (!turn) return now >= start && !tried && !arrived(said);
+      const onComputer = said.get(COMPUTER)?.at ?? 0;
+      said.delete(COMPUTER);
+      if (arrived(said)) return false;
+      const next = tried && tried.at + STEP * turn.of;
+      return now >= (next ?? Math.max(start, onComputer) + STEP * (turn.place + 1));
     });
   }
 
@@ -150,7 +177,7 @@ export class Notifications {
 
   compose(items: Ending[], language: string): Notification {
     const [first, ...others] = items as [Ending, ...Ending[]];
-    const words = language.startsWith("zh") ? WORDS.zh : WORDS.en;
+    const words = wordsFor(language);
     const { start, hasTime } = first.date;
     const day = new Date(start);
     const isToday = day.toDateString() === new Date().toDateString();
@@ -166,6 +193,21 @@ export class Notifications {
           ?.body.replace(/^\s*# .*\n/, "")
           .trim() ?? "",
     };
+  }
+
+  /** Leaves out what the person does not want to leave their devices. */
+  within({ title, until, text }: NotifierMessage, shows: unknown, language: string) {
+    if (shows === "all") return { title, until, text };
+    return { title: shows === "nothing" ? wordsFor(language).hidden : title, until, text: "" };
+  }
+
+  /** Looks as a real one will, and says the rest below. */
+  example(shows: unknown, language: string, readers: string, number: string) {
+    const words = wordsFor(language);
+    const until = words.until("18:00", true);
+    const message = this.within({ title: words.title, until, text: words.text }, shows, language);
+    const about = [words.about, words.readers(readers), words.number(number)].join("\n");
+    return { ...message, text: [message.text, about].filter(Boolean).join("\n\n") };
   }
 
   /** Each message of a day makes the next one wait twice as long, or ten agents would ring all day. */

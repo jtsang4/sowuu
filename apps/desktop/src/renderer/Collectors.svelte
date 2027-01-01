@@ -14,11 +14,15 @@
   const next = $derived(collectors.find((c) => !c.leaving)?.name ?? t("another device"));
 
   const progress = $derived(
-    state.running
-      ? t("Checking…")
-      : state.lastRun
-        ? t("Checked {time}", { time: ago(state.lastRun) })
-        : t("Not checked yet"),
+    item.notifies
+      ? state.lastSuccess
+        ? t("Last message {time}", { time: ago(state.lastSuccess) })
+        : t("No message yet")
+      : state.running
+        ? t("Checking…")
+        : state.lastRun
+          ? t("Checked {time}", { time: ago(state.lastRun) })
+          : t("Not checked yet"),
   );
   function stateOf({ here, stopped, leaving }: (typeof collectors)[number]): string {
     if (leaving) return t("Stops once {device} has succeeded", { device: next });
