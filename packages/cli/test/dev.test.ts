@@ -741,3 +741,27 @@ export default defineCollector((ctx) => {
   expect(exited.out).toContain("collector.ts:6");
   expect(await readLog()).toMatch(/process\.exit\(0\)[\s\S]*collector\.ts:6/);
 });
+
+test("ext rm removes the extension's automatic runs and says its content stays", async () => {
+  const extension = await create("removable");
+  const local = (args: string[], input = "") => run(extension, args, input, join(dir, "rm-home"));
+  await local(["init", "--root", join(dir, "rm-context"), "--name", "Bench"]);
+  try {
+    expect((await local(["ext", "add", ".", "--yes"])).code).toBe(0);
+    const added = await local(["auto", "add", "removable/list"]);
+    const subId = added.out.match(/Added: (\S+)/)![1]!;
+    expect((await local(["auto", "run", subId])).code).toBe(0);
+    expect((await local(["ls", "removable"])).out).toContain("First observation");
+
+    const removed = await local(["ext", "rm", "removable"]);
+    expect(removed.code).toBe(0);
+    expect(removed.out).toBe("Removed removable and its 1 automatic run. Its content stays.");
+
+    const autoList = JSON.parse((await local(["--json", "auto", "ls"])).out) as unknown[];
+    expect(autoList).toEqual([]);
+    expect((await local(["status"])).out).not.toContain("not installed");
+    expect((await local(["ls", "removable"])).out).toContain("First observation");
+  } finally {
+    await local(["daemon", "stop"]);
+  }
+});

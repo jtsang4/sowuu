@@ -659,7 +659,8 @@ test("an item names its source in words, and what can be done about it here", as
   write(core.store, "personal/note/plan/index.md", "# Garden plan\n");
   await core.scan();
   const collector = COLLECTOR.replace("params: {", 'params: { about: { type: "resource" },');
-  await install(core, publish(dir, { collector }));
+  const repo = publish(dir, { collector });
+  await install(core, repo);
   const about = "sowuu://personal/note/plan";
   const { id } = await core.subscribe({ ...SCALE, params: { about } });
   await core.runSubscription({ id });
@@ -678,10 +679,13 @@ test("an item names its source in words, and what can be done about it here", as
   };
   expect(from(core, "a")).toMatchObject(paused);
   core.updateSubscription({ id, enabled: true });
-  await core.removeExtension({ id: "mail" });
+  // Removing only the extension (as an older Sowuu did) leaves the subscription missing its extension.
+  await core.extensions.remove("mail");
   const missing = { title: "mail/scale", stopped: { kind: "missing" }, canCheck: false };
   expect(from(core, "a")).toMatchObject({ ...missing, subscription: id, reach: "everywhere" });
-  await core.unsubscribe({ id });
+  // Re-installing and removing through core.removeExtension removes the subscription along with it.
+  await install(core, repo);
+  await core.removeExtension({ id: "mail" });
   const removed = { subscription: null, stopped: { kind: "removed" }, reach: null };
   expect(from(core, "a")).toMatchObject(removed);
 });

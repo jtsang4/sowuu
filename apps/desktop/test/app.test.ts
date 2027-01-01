@@ -1314,8 +1314,8 @@ test("says what is gone at its source, and that content can be old when its sour
   await cli("config", "--mode", "full");
   await choose("Automatic");
   await page.getByText("Hive scale · Orchard", { exact: true }).waitFor();
-  await cli("ext", "rm", "bees");
   for (const id of [calendar, scale]) await cli("sub", "rm", id, "--clear", "--yes");
+  await cli("ext", "rm", "bees");
 });
 
 test("properties hide agent-only relation and make web addresses clickable without duplicating kept details", async () => {

@@ -1772,8 +1772,17 @@ ext
   );
 ext
   .command("rm <id>")
-  .description("Remove an extension. What it collected stays")
-  .action(withClient(async (client, id: string) => client.removeExtension({ id })));
+  .description("Remove an extension and its automatic runs. Its content stays")
+  .action(
+    withClient(async (client, id: string) => {
+      const result = await client.removeExtension({ id });
+      print(result, () =>
+        result.removed > 0
+          ? `Removed ${id} and its ${plural(result.removed, "automatic run")}. Its content stays.`
+          : `Removed ${id}. Its content stays.`,
+      );
+    }),
+  );
 for (const [name, enabled] of [
   ["enable", true],
   ["disable", false],

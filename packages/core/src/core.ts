@@ -2305,9 +2305,33 @@ export class Core {
   enableExtension({ id, enabled }: { id: string; enabled: boolean }) {
     return this.extensions.setEnabled(id, enabled);
   }
-  async removeExtension({ id }: { id: string }): Promise<void> {
+  async removeExtension({ id }: { id: string }): Promise<{ id: string; removed: number }> {
+    const origin = this.extensions.list().find((e) => e.id === id)?.origin;
     await this.extensions.remove(id);
     this.processors.forget(id);
+    const stillPresent = this.extensions.list().some((e) => e.id === id);
+    let removed = 0;
+    if (!stillPresent) {
+      const here = this.store.device.id;
+      for (const sub of this.subscriptions.list()) {
+        if (sub.extension !== id) continue;
+        if (
+          origin === "local" &&
+          Array.isArray(sub.devices) &&
+          sub.devices.some((d) => d !== here)
+        ) {
+          this.subscriptions.assign(
+            sub.id,
+            sub.devices.filter((d) => d !== here),
+            this.#devices().map((d) => d.id),
+          );
+        } else {
+          this.subscriptions.remove(sub.id);
+        }
+        removed++;
+      }
+    }
+    return { id, removed };
   }
   /** Chooses the device that runs the extension's processors. */
   processOn({ id, device }: { id: string; device: string }) {

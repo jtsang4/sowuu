@@ -573,10 +573,10 @@ export default {
   "Delete {n} resources on all devices?": "在所有设备上删除 {n} 项内容？",
   "Each device keeps its earlier versions, but the files disappear.":
     "各设备仍保留历史版本，但文件会消失。",
-  "It stops on all your devices. What it brought in stays.":
-    "它会在你的所有设备上停用，已导入的内容仍会保留。",
-  "What it brought in stays. Its directory is not touched.":
-    "已导入的内容仍会保留，扩展目录不受影响。",
+  "It and its automatic runs are removed on all your devices. What it brought in stays.":
+    "它和它的自动运行会从你的所有设备上移除，已导入的内容仍会保留。",
+  "Its automatic runs are removed. What it brought in stays. Its directory is not touched.":
+    "它的自动运行会被移除，已导入的内容仍会保留，扩展目录不受影响。",
   "Synced {time}": "同步于{time}",
   Server: "服务器",
   "It stores only encrypted content and cannot read names or text.":

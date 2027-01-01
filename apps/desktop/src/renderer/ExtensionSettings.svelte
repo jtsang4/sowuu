@@ -126,8 +126,12 @@
         question={t("Remove {device}?", { device: t(item.title) })}
         consequence={
           item.origin === "local"
-            ? t("What it brought in stays. Its directory is not touched.")
-            : t("It stops on all your devices. What it brought in stays.")
+            ? t(
+                "Its automatic runs are removed. What it brought in stays. Its directory is not touched.",
+              )
+            : t(
+                "It and its automatic runs are removed on all your devices. What it brought in stays.",
+              )
         }
         onconfirm={() => remove.run(item.id)}
       />
