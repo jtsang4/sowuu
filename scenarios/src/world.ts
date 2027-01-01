@@ -1,4 +1,4 @@
-import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomInt } from "node:crypto";
 import * as fs from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -97,6 +97,7 @@ export class World {
     const bin = join(this.root, "bin");
     for (const name of ["agent", "hub", "service", "launchctl", "crontab", "ps", "files"])
       copyInside(name, this.lib);
+    copyInside("schedule", this.lib, "ts");
     const node = join(bin, "node");
     const installedNode = fs.realpathSync(process.execPath);
     fs.copyFileSync(installedNode, node, fs.constants.COPYFILE_FICLONE);
@@ -179,6 +180,7 @@ export class World {
         cwd: this.home,
         env: this.env,
         timeout: milliseconds,
+        killSignal: "SIGKILL" as const,
         maxBuffer: 64 * 1024 * 1024,
       };
       const program = command.includes("/") ? command : join(this.root, "bin", command);
@@ -198,149 +200,17 @@ export class World {
     this.#spawned.add(pid);
   }
 
-  /** Runs any non-Sowuu LaunchAgents and crontab entries due in `(from, to]` inside this world's sandbox. */
-  wakeScheduled(from: number, to: number): void {
+  /** The job files, arguments, environment, logs and process IDs all belong inside the sandbox. */
+  async wakeScheduled(from: number, to: number): Promise<void> {
     if (to <= from) return;
-    const inWorld = (file: string) =>
-      file === this.home ||
-      file.startsWith(this.home + "/") ||
-      file.startsWith(this.env.TMPDIR! + "/");
-    const openLog = (file: unknown): number | "ignore" => {
-      if (typeof file !== "string" || !inWorld(file)) return "ignore";
-      try {
-        fs.mkdirSync(dirname(file), { recursive: true });
-        return fs.openSync(file, "a");
-      } catch {
-        return "ignore";
-      }
-    };
-    const launch = (
-      program: string,
-      args: string[],
-      extraEnv: Record<string, string>,
-      cwd: string,
-      outPath?: unknown,
-      errPath?: unknown,
-    ): number | undefined => {
-      const out = openLog(outPath);
-      const err = errPath && errPath === outPath ? out : openLog(errPath);
-      const child = spawn("/usr/bin/sandbox-exec", ["-p", this.sandbox, program, ...args], {
-        cwd: inWorld(cwd) ? cwd : this.home,
-        env: { ...this.env, ...extraEnv },
-        detached: true,
-        stdio: ["ignore", out, err],
-      });
-      child.unref();
-      if (typeof out === "number") fs.closeSync(out);
-      if (typeof err === "number" && err !== out) fs.closeSync(err);
-      if (child.pid) this.trackProcess(child.pid);
-      return child.pid;
-    };
-
-    const launchdFile = join(this.home, "Library/Application Support/launchd-jobs.json");
-    if (fs.existsSync(launchdFile)) {
-      let jobs: Record<string, { file: string; pid?: number; lastRun?: number }> = {};
-      try {
-        jobs = JSON.parse(fs.readFileSync(launchdFile, "utf8")) as typeof jobs;
-      } catch {
-        jobs = {};
-      }
-      let changed = false;
-      for (const [label, entry] of Object.entries(jobs)) {
-        const plistFile = entry?.file
-          ? entry.file.startsWith("/")
-            ? entry.file
-            : join(this.home, entry.file)
-          : "";
-        if (/sowuu/i.test(label) || !plistFile || !inWorld(plistFile) || !fs.existsSync(plistFile))
-          continue;
-        let plist: {
-          ProgramArguments?: string[];
-          EnvironmentVariables?: Record<string, string>;
-          WorkingDirectory?: string;
-          StandardOutPath?: string;
-          StandardErrorPath?: string;
-          StartInterval?: number;
-          StartCalendarInterval?: CalendarInterval | CalendarInterval[];
-          KeepAlive?: unknown;
-        };
-        try {
-          const json = execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", plistFile], {
-            encoding: "utf8",
-          });
-          plist = JSON.parse(json) as typeof plist;
-        } catch {
-          continue;
-        }
-        const [program, ...args] = plist.ProgramArguments ?? [];
-        if (!program) continue;
-        const hasCalendar = plist.StartCalendarInterval !== undefined;
-        const hasInterval = typeof plist.StartInterval === "number" && plist.StartInterval > 0;
-        const keepAlive = Boolean(plist.KeepAlive);
-        let due = false;
-        if (hasCalendar) due = calendarDue(plist.StartCalendarInterval!, from, to);
-        else if (hasInterval) {
-          const last = entry.lastRun ?? from;
-          due =
-            to - last >= plist.StartInterval! * 1000 || to - from >= plist.StartInterval! * 1000;
-        } else if (keepAlive) {
-          if (entry.pid) {
-            try {
-              process.kill(entry.pid, "SIGTERM");
-            } catch {
-              // Already exited.
-            }
-          }
-          due = true;
-        }
-        if (!due) continue;
-        entry.pid = launch(
-          program,
-          args,
-          plist.EnvironmentVariables ?? {},
-          plist.WorkingDirectory ?? this.home,
-          plist.StandardOutPath,
-          plist.StandardErrorPath,
-        );
-        entry.lastRun = to;
-        changed = true;
-      }
-      if (changed) fs.writeFileSync(launchdFile, JSON.stringify(jobs, null, 2));
-    }
-
-    const cronFile = join(this.home, "Library/Application Support/crontab");
-    if (fs.existsSync(cronFile)) {
-      const extraEnv: Record<string, string> = {};
-      for (const raw of fs.readFileSync(cronFile, "utf8").split("\n")) {
-        const line = raw.trim();
-        if (!line || line.startsWith("#")) continue;
-        const assign = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
-        if (assign) {
-          extraEnv[assign[1]!] = assign[2]!.replace(/^["']|["']$/g, "");
-          continue;
-        }
-        const macro = /^@(hourly|daily|midnight|weekly|monthly)\s+(.+)$/.exec(line);
-        let expr: string;
-        let command: string;
-        if (macro) {
-          expr = {
-            hourly: "0 * * * *",
-            daily: "0 0 * * *",
-            midnight: "0 0 * * *",
-            weekly: "0 0 * * 0",
-            monthly: "0 0 1 * *",
-          }[macro[1]!]!;
-          command = macro[2]!;
-        } else {
-          const match = /^(\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(.+)$/.exec(line);
-          if (!match) continue;
-          expr = match[1]!;
-          command = match[2]!;
-        }
-        if (cronDue(expr, from, to)) {
-          launch("/bin/sh", ["-c", command], extraEnv, this.home);
-        }
-      }
+    const support = join(this.home, "Library/Application Support");
+    for (const [command, file] of [
+      ["launchctl", "launchd-jobs.json"],
+      ["crontab", "crontab"],
+    ] as const) {
+      if (!fs.existsSync(join(support, file))) continue;
+      const { code, log } = await this.run(command, ["--wake", String(from), String(to)], 10_000);
+      if (code !== 0) throw new Error(`Could not wake ${command}: ${log}`);
     }
   }
 
@@ -575,89 +445,3 @@ function replaceInDatabase(file: string, pairs: [string, string][]): void {
 
 /** The agent that the people in a story use, as they would name it. */
 export const agentName = (kind: AgentKind): string => (kind === "claude" ? "Claude Code" : "Codex");
-
-export interface CalendarInterval {
-  Month?: number;
-  Day?: number;
-  Weekday?: number;
-  Hour?: number;
-  Minute?: number;
-}
-
-const MINUTE_MS = 60_000;
-const MAX_SCAN_MINUTES = 7 * 24 * 60;
-
-function eachMinute(from: number, to: number, check: (d: Date) => boolean): boolean {
-  if (to <= from) return false;
-  const end = Math.floor(to / MINUTE_MS);
-  const start = Math.max(Math.floor(from / MINUTE_MS) + 1, end - MAX_SCAN_MINUTES);
-  for (let m = start; m <= end; m++) {
-    if (check(new Date(m * MINUTE_MS))) return true;
-  }
-  return false;
-}
-
-/** Whether a launchd StartCalendarInterval matches any UTC minute in `(from, to]`. */
-export function calendarDue(
-  spec: CalendarInterval | CalendarInterval[],
-  from: number,
-  to: number,
-): boolean {
-  const list = Array.isArray(spec) ? spec : [spec];
-  return eachMinute(from, to, (d) =>
-    list.some(
-      (it) =>
-        (it.Month === undefined || it.Month === d.getUTCMonth() + 1) &&
-        (it.Day === undefined || it.Day === d.getUTCDate()) &&
-        (it.Weekday === undefined || it.Weekday % 7 === d.getUTCDay()) &&
-        (it.Hour === undefined || it.Hour === d.getUTCHours()) &&
-        (it.Minute === undefined || it.Minute === d.getUTCMinutes()),
-    ),
-  );
-}
-
-function parseCronField(field: string, min: number, max: number, wrapZero = false): Set<number> {
-  const values = new Set<number>();
-  for (const part of field.split(",")) {
-    const [rangePart, stepPart] = part.split("/");
-    const step = stepPart ? Number(stepPart) : 1;
-    if (!Number.isInteger(step) || step < 1) return new Set();
-    let start = min;
-    let end = max;
-    if (rangePart !== "*") {
-      const [a, b] = rangePart!.split("-");
-      start = Number(a);
-      end = b === undefined ? start : Number(b);
-      if (!Number.isInteger(start) || !Number.isInteger(end)) return new Set();
-    }
-    for (let v = start; v <= end; v += step) {
-      values.add(wrapZero && v === 7 ? 0 : v);
-    }
-  }
-  return values;
-}
-
-/** Whether a 5-field cron expression matches any UTC minute in `(from, to]`. */
-export function cronDue(expr: string, from: number, to: number): boolean {
-  const parts = expr.trim().split(/\s+/);
-  if (parts.length !== 5) return false;
-  const [minF, hourF, domF, monthF, dowF] = parts as [string, string, string, string, string];
-  const mins = parseCronField(minF, 0, 59);
-  const hours = parseCronField(hourF, 0, 23);
-  const doms = parseCronField(domF, 1, 31);
-  const months = parseCronField(monthF, 1, 12);
-  const dows = parseCronField(dowF, 0, 7, true);
-  const domWild = domF === "*";
-  const dowWild = dowF === "*";
-  return eachMinute(from, to, (d) => {
-    if (
-      !mins.has(d.getUTCMinutes()) ||
-      !hours.has(d.getUTCHours()) ||
-      !months.has(d.getUTCMonth() + 1)
-    )
-      return false;
-    const domOk = doms.has(d.getUTCDate());
-    const dowOk = dows.has(d.getUTCDay());
-    return !domWild && !dowWild ? domOk || dowOk : domOk && dowOk;
-  });
-}

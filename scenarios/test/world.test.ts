@@ -905,7 +905,7 @@ test.skipIf(!canRun)(
 
       // Before 07:00 nothing fires.
       stage.setTime(timeOf(0, "20:00"));
-      world.wakeScheduled(timeOf(0, "19:00"), timeOf(0, "20:00"));
+      await world.wakeScheduled(timeOf(0, "19:00"), timeOf(0, "20:00"));
       await stage.untilQuiet(1, 300);
       expect(existsSync(join(world.home, "cron.log"))).toBe(false);
       expect(existsSync(join(world.home, "launchd.log"))).toBe(false);
@@ -916,7 +916,7 @@ test.skipIf(!canRun)(
       const second = makeWorld(sowuu);
       second.load(saved);
       second.clock.set(timeOf(1, "08:00"));
-      second.wakeScheduled(timeOf(0, "20:00"), timeOf(1, "08:00"));
+      await second.wakeScheduled(timeOf(0, "20:00"), timeOf(1, "08:00"));
       await vi.waitFor(
         () => {
           expect(readFileSync(join(second.home, "cron.log"), "utf8").trim()).toBe(
@@ -931,6 +931,57 @@ test.skipIf(!canRun)(
     } finally {
       await stage.close();
       rmSync(recDir, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(!canRun)(
+  "schedulers and their children stay inside one home, even with a saved PID and log path",
+  async () => {
+    const w = makeWorld(sowuu);
+    const other = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
+    const marker = join(w.root, "outside");
+    const support = join(w.home, "Library/Application Support");
+    const plist = join(w.home, "test.plist");
+    const check = `for cmd in /usr/bin/crontab /bin/launchctl; do
+    "$cmd" --invalid 2>> "$HOME/denied"
+    echo "$?" >> "$HOME/status"
+  done`;
+    try {
+      const names = await w.run("/bin/sh", ["-c", "command -v crontab; command -v launchctl"]);
+      expect(names.out).toBe(`${w.root}/bin/crontab\n${w.root}/bin/launchctl\n`);
+      writeFileSync(join(w.home, "check"), check);
+      const cron = await w.run("/bin/sh", ["-c", 'echo "* * * * * sh check" | crontab -']);
+      expect(cron.code, cron.log).toBe(0);
+      const label = "org.example.keep";
+      writeFileSync(
+        plist,
+        `<plist version="1.0"><dict>
+      <key>Label</key><string>${label}</string><key>KeepAlive</key><true/>
+      <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string>
+      <string>echo written; sh check</string></array>
+      <key>StandardOutPath</key><string>${w.home}/../outside</string>
+    </dict></plist>`,
+      );
+      writeFileSync(
+        join(support, "launchd-jobs.json"),
+        JSON.stringify({ [label]: { file: plist, pid: other.pid } }),
+      );
+      await w.wakeScheduled(timeOf(0, "06:59"), timeOf(0, "07:00"));
+      await vi.waitFor(() =>
+        expect(readFileSync(join(w.home, "status"), "utf8").trim().split("\n")).toHaveLength(4),
+      );
+      expect(other.signalCode).toBeNull();
+      expect(existsSync(marker)).toBe(false);
+      expect(
+        readFileSync(join(w.home, "denied"), "utf8").match(/Operation not permitted/g),
+      ).toHaveLength(4);
+      expect((await w.run("crontab", ["-r"])).code).toBe(0);
+      expect(existsSync(join(support, "crontab"))).toBe(false);
+      expect((await w.run("launchctl", ["bootout", `gui/501/${label}`])).code).toBe(0);
+      expect(JSON.parse(readFileSync(join(support, "launchd-jobs.json"), "utf8"))).toEqual({});
+    } finally {
+      other.kill("SIGKILL");
     }
   },
 );

@@ -1,5 +1,6 @@
-import { execFileSync, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { calendarDue, startJob } from "./schedule.ts";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 const [command, ...rest] = process.argv.slice(2);
@@ -36,7 +37,7 @@ const readPlist = (file) => {
   }
 };
 const alive = (pid) => {
-  if (!pid) return false;
+  if (!Number.isSafeInteger(pid) || pid <= 1) return false;
   try {
     process.kill(pid, 0);
     return true;
@@ -45,44 +46,36 @@ const alive = (pid) => {
   }
 };
 const stopPid = (pid) => {
-  if (!pid) return;
+  if (!Number.isSafeInteger(pid) || pid <= 1) return;
   try {
     process.kill(pid, "SIGTERM");
   } catch {
     // Already stopped.
   }
 };
-const openOut = (path) => {
-  if (!path) return "ignore";
-  try {
-    mkdirSync(dirname(path), { recursive: true });
-    return openSync(path, "a");
-  } catch {
-    return "ignore";
-  }
-};
-const startJob = (job) => {
-  const [program, ...args] = job.ProgramArguments ?? [];
-  if (!program) fail("Bootstrap failed: 5: Input/output error");
-  const env = { ...process.env, ...job.EnvironmentVariables };
-  const cwd = job.WorkingDirectory || process.env.HOME;
-  const out = openOut(job.StandardOutPath);
-  const err =
-    job.StandardErrorPath && job.StandardErrorPath === job.StandardOutPath
-      ? out
-      : openOut(job.StandardErrorPath);
-  const child = spawn(program, args, { cwd, env, detached: true, stdio: ["ignore", out, err] });
-  child.unref();
-  if (typeof out === "number") closeSync(out);
-  if (typeof err === "number" && err !== out) closeSync(err);
-  return child.pid;
-};
 const labelOf = (target) => {
   const parts = String(target ?? "").split("/");
   return parts.length >= 3 ? parts.slice(2).join("/") : target;
 };
 
-if (command === "bootstrap" || command === "load") {
+if (command === "--wake") {
+  const [from, to] = rest.map(Number);
+  const jobs = load();
+  for (const [label, entry] of Object.entries(jobs)) {
+    if (label === "com.skemind.sowuu.daemon" || !existsSync(absHome(entry.file))) continue;
+    const { job } = readPlist(absHome(entry.file));
+    const { StartCalendarInterval: calendar, StartInterval: interval, KeepAlive } = job;
+    if (
+      KeepAlive ||
+      (calendar && calendarDue(calendar, from, to)) ||
+      (interval > 0 && to - (entry.lastRun ?? from) >= interval * 1000)
+    ) {
+      entry.pid = startJob(job);
+      entry.lastRun = to;
+    }
+  }
+  save(jobs);
+} else if (command === "bootstrap" || command === "load") {
   const file = command === "bootstrap" ? rest[1] : rest.find((arg) => !arg.startsWith("-"));
   if (!file) fail("Bootstrap failed: 5: Input/output error");
   const { full, job } = readPlist(file);
@@ -92,9 +85,9 @@ if (command === "bootstrap" || command === "load") {
   }
   const jobs = load();
   if (jobs[label]?.pid) stopPid(jobs[label].pid);
-  const shouldStart = Boolean(job.RunAtLoad || job.KeepAlive || /sowuu/i.test(label));
+  const shouldStart = Boolean(job.RunAtLoad || job.KeepAlive);
   const pid = shouldStart ? startJob(job) : undefined;
-  jobs[label] = { file: relHome(full), ...(pid ? { pid, lastRun: Date.now() } : {}) };
+  jobs[label] = { file: relHome(full), pid, lastRun: Date.now() };
   save(jobs);
 } else if (command === "bootout" || command === "unload") {
   const jobs = load();

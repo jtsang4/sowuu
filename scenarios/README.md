@@ -88,7 +88,7 @@ Make `people/<name>/` with these files, and run `check <name>` until it finds no
 
 Each run has its own directory with a home, context, commands and clock. Shell commands, Sowuu and its background processes run in a macOS sandbox.
 They can use system programs, read the installation, work in the temporary home and talk to services over local sockets. They cannot reach the internet,
-create symbolic links, use the keychain or control other applications. The judge's shell has read-only access to the evidence. The player gets only the
+create symbolic links, use the keychain or control other applications. The sandbox blocks the system crontab and launchctl. Their local replacements read schedules and open job logs inside that same sandbox. The judge's shell has read-only access to the evidence. The player gets only the
 window controls and the actions of the person.
 
 The official model clients run separately with temporary configurations and their built-in file and shell tools disabled. Claude Code authenticates normally

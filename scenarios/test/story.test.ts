@@ -10,7 +10,7 @@ import { lint } from "../src/lint.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
 import { applyStep, eventTimes, MAX_STOPS, planStops, StepTimeline } from "../src/story.ts";
-import { calendarDue, cronDue } from "../src/world.ts";
+import { calendarDue, cronDue } from "../src/inside/schedule.ts";
 
 const SMOKE = join(import.meta.dirname, "../people/_smoke");
 const dir = fs.mkdtempSync(join(tmpdir(), "scenarios-"));

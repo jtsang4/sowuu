@@ -206,7 +206,7 @@ export function sandboxProfile(open: { read: string[]; write: string[] }): strin
   (literal "/tmp") (subpath "/private/var/select") (subpath "/private/var/db/timezone") (literal "/private/etc/localtime"))
 (allow file-read* file-write-data (literal "/dev/null") (subpath "/dev/fd"))
 (allow file-read* file-map-executable process-exec ${paths([...system, ...open.read, ...open.write])})
-(deny process-exec (literal "/usr/bin/security") (literal "/bin/ps") (literal "/bin/launchctl")
+(deny process-exec (literal "/usr/bin/security") (literal "/bin/ps") (literal "/bin/launchctl") (literal "/usr/bin/crontab")
   (literal "/usr/bin/osascript") (literal "/usr/bin/open") (literal "/usr/bin/pbpaste")
   (literal "/usr/bin/pbcopy") (literal "/usr/sbin/screencapture") (literal "/usr/bin/shortcuts"))
 ${

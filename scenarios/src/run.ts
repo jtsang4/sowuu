@@ -16,7 +16,7 @@ import type { Version } from "./version.ts";
 import { visit } from "./visit.ts";
 
 /** Bump whenever harness mechanics, judging, or fair-play rules change incompatibly. */
-export const HARNESS_VERSION = 2;
+export const HARNESS_VERSION = 3;
 
 export interface Config {
   /** The directory for everything that runs leave behind. */
@@ -350,7 +350,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
       stage.note({ kind: "wake" });
       timeline.applyDue(stop, services, world.home, false);
       await version.wake(world);
-      world.wakeScheduled(lastWake, stop);
+      await world.wakeScheduled(lastWake, stop);
       await stage.untilQuiet();
       lastWake = stop;
     }
@@ -358,7 +358,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
     stage.setTime(time);
     const says = timeline.applyDue(time, services, world.home, true);
     await version.wake(world);
-    world.wakeScheduled(lastWake, time);
+    await world.wakeScheduled(lastWake, time);
     await stage.untilQuiet();
 
     const heard: { said: string; answer: string }[] = [];

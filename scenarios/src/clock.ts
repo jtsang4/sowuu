@@ -6,10 +6,10 @@ import { stamp } from "./dates.ts";
  * Puts a script into the computer of an invented person. Agents read what is behind a command that they do not know, so its
  * comments stay outside.
  */
-export function copyInside(name: string, dir: string): void {
-  const text = fs.readFileSync(join(import.meta.dirname, `inside/${name}.mjs`), "utf8");
+export function copyInside(name: string, dir: string, extension = "mjs"): void {
+  const text = fs.readFileSync(join(import.meta.dirname, `inside/${name}.${extension}`), "utf8");
   const code = text.replace(/^\s*\/\*\*[\s\S]*?\*\/\n|^\s*\/\/.*\n/gm, "");
-  fs.writeFileSync(join(dir, `${name}.mjs`), code);
+  fs.writeFileSync(join(dir, `${name}.${extension}`), code);
 }
 
 /**
