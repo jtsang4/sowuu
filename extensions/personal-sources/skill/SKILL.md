@@ -55,7 +55,7 @@ the person run `sowuu ext secret personal-sources club` in their terminal, then 
 The header value comes from the secret with the same name as the source.
 
 To keep one source per program when it has several lists, pass an array of fixed commands for the same executable and
-read each stdout with `outputs()`:
+read each stdout with `outputs()` (or `csv(i)` / `html(tag, i)` for output `i`):
 
     --command '[["bank","list","accounts"],["bank","list","transactions"]]'
 

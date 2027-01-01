@@ -41,7 +41,12 @@ export interface Source {
     code: string;
     good: Sample;
     detailCache?: Record<string, DetailEntry>;
-    failed?: { text: string; details?: Record<string, string>; reason: string };
+    failed?: {
+      text: string;
+      details?: Record<string, string>;
+      detailErrors?: Record<string, string>;
+      reason: string;
+    };
     /** Why the last read brought no input at all. */
     unread?: string;
     pending?: { receipt: string; sample: Sample };

@@ -1,9 +1,18 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vite-plus/test";
+import { resolveSource } from "../src/details.ts";
 import { readDetail, readInput, select } from "../src/input.ts";
 import { open } from "../src/state.ts";
 
@@ -138,7 +147,8 @@ test("--detail validates safe ids strictly and multi-command requires one progra
   expect(detail.kind).toBe("program");
   if (detail.kind === "program") {
     expect(await readDetail(detail.detail!, "m_12-a", dir)).toBe("m_12-a");
-    for (const bad of ["-rf", "--help", "../etc", "a b", "m1;echo", "a/b", ""]) {
+    expect(await readDetail(detail.detail!, "msg@example", dir)).toBe("msg@example");
+    for (const bad of ["-rf", "--help", "@.netrc", "../etc", "a b", "m1;echo", "a/b", ""]) {
       await expect(readDetail(detail.detail!, bad, dir)).rejects.toThrow(/Unsafe id/);
     }
   }
@@ -165,4 +175,81 @@ test("--detail validates safe ids strictly and multi-command requires one progra
   });
   const combined = await readInput(multi, "multi", secrets, dir);
   expect(JSON.parse(combined)).toEqual(["first", "second"]);
+});
+
+test("shared detail targetIds cache per row without thrashing or leaking stale text on failure", async () => {
+  const dir = temporary();
+  const context = join(dir, "ctx");
+  mkdirSync(context);
+  const countFile = join(dir, "count");
+  const failFile = join(dir, "fail");
+  writeFileSync(countFile, "0");
+  const script = `
+    const fs = require("fs");
+    const n = Number(fs.readFileSync(${JSON.stringify(countFile)}, "utf8")) + 1;
+    fs.writeFileSync(${JSON.stringify(countFile)}, String(n));
+    if (fs.existsSync(${JSON.stringify(failFile)})) process.exit(1);
+    process.stdout.write("full-" + process.argv[1]);
+  `;
+  const input = select({
+    command: JSON.stringify([process.execPath, "-e", "1"]),
+    detail: JSON.stringify([process.execPath, "-e", script, "{id}"]),
+  });
+  const code = `function items(text) {
+    return JSON.parse(text).map(x => ({
+      id: x.id,
+      title: x.title,
+      body: detail(x.ref) ?? x.summary,
+      detail: x.ref,
+    }));
+  }`;
+  const sample1 = JSON.stringify([
+    { id: "r1", ref: "shared1", title: "One", summary: "sum-1" },
+    { id: "r2", ref: "shared1", title: "Two", summary: "sum-2" },
+  ]);
+  const first = await resolveSource({
+    code,
+    text: sample1,
+    input,
+    context,
+    allowEmpty: false,
+    isPreview: false,
+  });
+  expect(first.result.rows.map((r) => r.body)).toEqual(["full-shared1", "full-shared1"]);
+  expect(Number(readFileSync(countFile, "utf8"))).toBe(1);
+
+  // Second check with unchanged summaries hits per-row cache (0 extra reads)
+  const second = await resolveSource({
+    code,
+    text: sample1,
+    input,
+    context,
+    allowEmpty: false,
+    previous: first.result,
+    cache: first.cache,
+    isPreview: false,
+  });
+  expect(Number(readFileSync(countFile, "utf8"))).toBe(1);
+  expect(second.detailErrors).toEqual({});
+
+  // When r2 changes and the fresh fetch fails, neither r1 nor r2 gets stale or silently cut text
+  writeFileSync(failFile, "1");
+  const sampleChanged = JSON.stringify([
+    { id: "r1", ref: "shared1", title: "One", summary: "sum-1" },
+    { id: "r2", ref: "shared1", title: "Two", summary: "sum-2-edited" },
+  ]);
+  const third = await resolveSource({
+    code,
+    text: sampleChanged,
+    input,
+    context,
+    allowEmpty: false,
+    previous: second.result,
+    cache: second.cache,
+    isPreview: false,
+  });
+  expect(third.detailErrors.r1).toBeDefined();
+  expect(third.detailErrors.r2).toBeDefined();
+  expect(third.result.rows.find((r) => r.id === "r1")?.body).toBe("sum-1");
+  expect(third.result.rows.find((r) => r.id === "r2")?.body).toBe("sum-2-edited");
 });

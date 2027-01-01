@@ -101,10 +101,17 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
           if (!live.failed || live.unread) {
             delete live.unread;
             const failedDetails =
-              error instanceof DetailConversionError ? error.details : undefined;
+              error instanceof DetailConversionError && Object.keys(error.details).length > 0
+                ? error.details
+                : undefined;
+            const failedErrors =
+              error instanceof DetailConversionError && Object.keys(error.detailErrors).length > 0
+                ? error.detailErrors
+                : undefined;
             live.failed ??= {
               text,
               ...(failedDetails && { details: failedDetails }),
+              ...(failedErrors && { detailErrors: failedErrors }),
               reason: (error as Error).message.slice(0, 300),
             };
             db.save(saved);

@@ -41,7 +41,7 @@ test("even a preview needs permission to run a program or use a key", async () =
   await expect(preview()).rejects.toThrow("--approved");
   expect(fs.existsSync(marker)).toBe(false);
   await expect(script("try", "--url", "https://club.example", "--header", "X-Key")).rejects.toThrow(
-    "--approved",
+    "Ask before using a key. After the person agrees, pass --approved.",
   );
   expect(await preview("--approved")).toContain("Oak,35");
   expect(fs.existsSync(marker)).toBe(true);
@@ -332,6 +332,100 @@ else if (cmd === "show" && kind === "messages") {
   );
   await run("sub", "run", id);
   expect(await run("read", m1.uri)).toContain("Updated bike note 70 EUR");
+
+  // Repair when Pass 1 fails (so failed.details is absent) must mark changed/new rows Incomplete, never silent cut/stale text
+  writeState({
+    failShow: [],
+    contacts: [{ id: "c1", name: "Per", phone: "0123" }],
+    messages: [
+      {
+        id: "m1",
+        title: "Bike",
+        summary: "edited… (cut)",
+        full: "Updated bike note 70 EUR",
+        extra: 1,
+      },
+      {
+        id: "m2",
+        title: "Cake",
+        summary: "changed-summary… (cut)",
+        full: "Fresh cake text 99.00",
+        extra: 1,
+      },
+      {
+        id: "m4",
+        title: "Fresh",
+        summary: "cut-summary… (cut)",
+        full: "Fresh m4 full text",
+        extra: 1,
+      },
+    ],
+  });
+  // Make the saved list break Pass 1 by replacing the contacts shape so listTargets fails before fetching details
+  fs.writeFileSync(
+    statePath,
+    JSON.stringify({
+      failShow: [],
+      contacts: { wrapped: [{ id: "c1", name: "Per", phone: "0123" }] },
+      messages: [
+        {
+          id: "m1",
+          title: "Bike",
+          summary: "edited… (cut)",
+          full: "Updated bike note 70 EUR",
+          extra: 1,
+        },
+        {
+          id: "m2",
+          title: "Cake",
+          summary: "changed-summary… (cut)",
+          full: "Fresh cake text 99.00",
+          extra: 1,
+        },
+        {
+          id: "m4",
+          title: "Fresh",
+          summary: "cut-summary… (cut)",
+          full: "Fresh m4 full text",
+          extra: 1,
+        },
+      ],
+    }),
+  );
+  await expect(run("sub", "run", id)).rejects.toThrow();
+  const fix2 = join(dir, "box-fix2.js");
+  fs.writeFileSync(
+    fix2,
+    `function items() {
+      const [contactsRaw, msgsRaw] = outputs();
+      const parsedContacts = JSON.parse(contactsRaw);
+      const contacts = Array.isArray(parsedContacts) ? parsedContacts : parsedContacts.wrapped;
+      const out = [];
+      for (const c of contacts) out.push({ id: "c-" + c.id, title: c.name, body: c.phone, detail: false });
+      for (const m of JSON.parse(msgsRaw)) {
+        const full = detail(m.id) ? JSON.parse(detail(m.id)) : m;
+        out.push({ id: m.id, title: m.title, body: full.text, detail: m.id });
+      }
+      return out;
+    }`,
+  );
+  await runBox("repair", "--reader", fix2, "--expect", "4");
+  await run("sub", "run", id); // apply repaired pending sample offline
+  const m2Repaired = await run("read", m2.uri);
+  expect(m2Repaired).toContain("[Incomplete:");
+  expect(m2Repaired).toContain("changed-summary… (cut)");
+  expect(m2Repaired).not.toContain("Full cake price 42.00"); // never stale cached text
+  const m4 = (await list()).find((r) => r.title === "Fresh")!;
+  expect(await run("read", m4.uri)).toContain("[Incomplete:");
+  // Unchanged m1 keeps its cached detail cleanly
+  expect(await run("read", m1.uri)).toContain("Updated bike note 70 EUR");
+  expect(await run("read", m1.uri)).not.toContain("[Incomplete:");
+  // Second live check fetches missing details and clears Incomplete
+  await run("sub", "run", id);
+  expect(await run("read", m2.uri)).toContain("Fresh cake text 99.00");
+  expect(await run("read", m2.uri)).not.toContain("[Incomplete:");
+  expect(await run("read", m4.uri)).toContain("Fresh m4 full text");
+  expect(await run("read", m4.uri)).not.toContain("[Incomplete:");
 
   await run("sub", "rm", id);
   await runBox("forget");

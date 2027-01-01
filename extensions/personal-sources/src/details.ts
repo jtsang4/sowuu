@@ -9,11 +9,20 @@ const CONCURRENCY = 4;
 
 export class DetailConversionError extends Error {
   readonly details: Record<string, string>;
-  constructor(message: string, details: Record<string, string>, cause: unknown) {
+  readonly detailErrors: Record<string, string>;
+  constructor(
+    message: string,
+    details: Record<string, string>,
+    detailErrors: Record<string, string>,
+    cause: unknown,
+  ) {
     super(message, { cause });
     this.details = details;
+    this.detailErrors = detailErrors;
   }
 }
+
+export const detailCacheKey = (rowId: string, targetId: string) => `${rowId}\0${targetId}`;
 
 export interface Resolved {
   result: Result;
@@ -65,15 +74,16 @@ export async function resolveSource({
   const toFetch: { rowId: string; targetId: string; sig: string }[] = [];
 
   for (const target of targets) {
-    const prev = cache[target.targetId];
+    const key = detailCacheKey(target.rowId, target.targetId);
+    const prev = cache[key] ?? cache[target.targetId];
     if (prev && prev.sig === target.sig && prev.error === undefined && prev.text !== undefined) {
-      nextCache[target.targetId] = prev;
+      nextCache[key] = prev;
       details[target.targetId] = prev.text;
     } else if (toFetch.length < MAX_DETAILS) {
       toFetch.push(target);
     } else {
       const reason = `Exceeded ${MAX_DETAILS} detail reads in one check.`;
-      nextCache[target.targetId] = { sig: target.sig, error: reason };
+      nextCache[key] = { sig: target.sig, error: reason };
       detailErrors[target.rowId] = reason;
     }
   }
@@ -100,17 +110,29 @@ export async function resolveSource({
 
   let failedCount = 0;
   let firstError = "";
+  const failedTargets = new Map<string, string>();
   for (const target of toFetch) {
+    const key = detailCacheKey(target.rowId, target.targetId);
     const outcome = fetched.get(target.targetId)!;
     if (outcome.text !== undefined) {
-      nextCache[target.targetId] = { sig: target.sig, text: outcome.text };
+      nextCache[key] = { sig: target.sig, text: outcome.text };
       details[target.targetId] = outcome.text;
     } else {
       const reason = outcome.error ?? "detail command failed";
-      nextCache[target.targetId] = { sig: target.sig, error: reason };
+      nextCache[key] = { sig: target.sig, error: reason };
       detailErrors[target.rowId] = reason;
+      failedTargets.set(target.targetId, reason);
       failedCount++;
       if (!firstError) firstError = reason;
+    }
+  }
+  // If a fresh read for a shared targetId failed, remove any cached copy and mark every row using it incomplete.
+  for (const [targetId, reason] of failedTargets) {
+    delete details[targetId];
+    for (const target of targets) {
+      if (target.targetId !== targetId) continue;
+      detailErrors[target.rowId] ??= reason;
+      nextCache[detailCacheKey(target.rowId, targetId)] = { sig: target.sig, error: reason };
     }
   }
 
@@ -124,8 +146,8 @@ export async function resolveSource({
       ? await trial(code, text, allowEmpty, { details, multi })
       : await convert(code, text, previous, allowEmpty, known, { details, multi });
   } catch (error) {
-    if (Object.keys(details).length > 0) {
-      throw new DetailConversionError((error as Error).message, details, error);
+    if (Object.keys(details).length > 0 || Object.keys(detailErrors).length > 0) {
+      throw new DetailConversionError((error as Error).message, details, detailErrors, error);
     }
     throw error;
   }

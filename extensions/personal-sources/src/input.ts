@@ -43,8 +43,8 @@ const MAX_LISTS = 10;
 const tooLong = "The input exceeds the 256 KiB sample limit.";
 const run = promisify(execFile);
 
-/** Strict identifier for `--detail` substitution: no leading hyphen, whitespace, slashes or control chars. */
-export const SAFE_ID = /^[A-Za-z0-9._:@][A-Za-z0-9._:@-]{0,127}$/;
+/** Strict identifier for `--detail` substitution: no leading hyphen, @, whitespace, slashes or control chars. */
+export const SAFE_ID = /^[A-Za-z0-9._:][A-Za-z0-9._:@-]{0,127}$/;
 
 function resolveProgram(program: string): string {
   const paths = /[\\/]/.test(program)

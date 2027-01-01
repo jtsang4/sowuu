@@ -30,7 +30,7 @@ export default defineScript({
     approved: {
       type: "boolean",
       description:
-        "The person agreed (or asked to carry their affairs on with tools already here) to run this read or use the key",
+        "The person agreed to use the key or run the program (reading with programs already here is covered when they asked to carry their affairs on)",
     },
     empty: { type: "boolean", description: "This list may legitimately be empty" },
     reader: { type: "string", description: "File defining function items(text)" },
@@ -45,9 +45,11 @@ export default defineScript({
         `${name} is already connected. Use sample.ts --name ${name} on this device. The input is already saved. To read something else under this name, run forget.ts --name ${name} first.`,
       );
     if (url || file || command || header || detail) {
-      if ((command || header) && !input.approved)
+      if (header && !input.approved)
+        throw new Error("Ask before using a key. After the person agrees, pass --approved.");
+      if (command && !input.approved)
         throw new Error(
-          "Ask before the first run of a program or use of a key. After the person agrees (or if their request covers reading tools already here), pass --approved.",
+          "Ask before the first run of a program (reading with programs already here is covered when the person asked to carry their affairs on). Then pass --approved.",
         );
       const selected = select({ url, header, file, command, detail });
       if (source && JSON.stringify(source.input) !== JSON.stringify(selected))

@@ -224,4 +224,128 @@ test("newline-delimited JSON grows from one item to several and still catches un
   // A single JSON object changing keys without becoming NDJSON is still caught
   const changedSingle = JSON.stringify({ id: "m1", subject: "Bike", text: "Hi", other: 1 }) + "\n";
   await expect(convert(code, changedSingle, first)).rejects.toThrow(/structure/);
+
+  // Upgrade compatibility: single-line JSON emits only its own structure form, and multi-line NDJSON emits ["text"]
+  expect(first.forms).toHaveLength(1);
+  expect(first.forms).not.toContain("ndjson");
+  expect(second.forms).toEqual(["text"]);
+  const legacyNdjson = { rows: second.rows, forms: ["text"], common: [] };
+  expect((await convert(code, two, legacyNdjson, false, ["text"])).rows).toHaveLength(2);
+  // JSON array cannot silently turn into NDJSON
+  const arrCode = `function items(text) {
+    const s = text.trim();
+    const list = s.startsWith("[") ? JSON.parse(s) : s.split("\\n").map(l => JSON.parse(l));
+    return list.map(m => ({ id: m.id, title: m.subject, body: m.text }));
+  }`;
+  const asArray = await convert(
+    arrCode,
+    JSON.stringify([{ id: "m1", subject: "Bike", text: "Hi" }]),
+  );
+  await expect(convert(arrCode, two, asArray)).rejects.toThrow(/structure/);
+});
+
+test("single-line JSON rows with one primitive array field grow cleanly to NDJSON", async () => {
+  const code = `function items(text) {
+    return text.trim().split("\\n").map(l => {
+      const m = JSON.parse(l);
+      return { id: m.id, title: m.subject, body: m.labels.join(",") };
+    });
+  }`;
+  // One label on line 1, then a second line arrives
+  const oneLabel = JSON.stringify({ id: "m1", subject: "Bike", labels: ["inbox"] }) + "\n";
+  const twoLines =
+    oneLabel + JSON.stringify({ id: "m2", subject: "Cake", labels: ["work", "urgent"] }) + "\n";
+  const first1 = await convert(code, oneLabel);
+  expect((await convert(code, twoLines, first1)).rows).toHaveLength(2);
+
+  // Two labels on line 1 does not trigger Expected 2 entries, received 1
+  const twoLabels = JSON.stringify({ id: "m1", subject: "Bike", labels: ["inbox", "work"] }) + "\n";
+  const first2 = await convert(code, twoLabels);
+  expect(first2.rows).toHaveLength(1);
+  expect(
+    (
+      await convert(
+        code,
+        twoLabels + JSON.stringify({ id: "m2", subject: "Cake", labels: ["inbox"] }) + "\n",
+        first2,
+      )
+    ).rows,
+  ).toHaveLength(2);
+});
+
+test("multi-list sources keep per-list empty, count, CSV/HTML and selective detail checks", async () => {
+  const multiCode = `function items() {
+    const [a, b] = outputs();
+    return [...JSON.parse(a), ...JSON.parse(b)].map(x => ({
+      id: x.id,
+      title: x.id,
+      body: x.body,
+      detail: x.cut ? x.id : undefined,
+    }));
+  }`;
+  const manyB = Array.from({ length: 10 }, (_, i) => ({ id: `b${i}`, body: "ok" }));
+  const initial = JSON.stringify([
+    JSON.stringify([
+      { id: "a1", body: "acc 1" },
+      { id: "a2", body: "acc 2" },
+      { id: "a3", body: "acc 3" },
+    ]),
+    JSON.stringify(manyB),
+  ]);
+  const first = await convert(multiCode, initial, undefined, false, undefined, { multi: true });
+  expect(first.rows).toHaveLength(13);
+
+  // Selective detail: when no row sets detail to truthy/string, zero detail targets are selected
+  expect(await listTargets(multiCode, initial, false, true)).toEqual([]);
+  // Shorthand `{ id, title, body, detail }` with undefined also stays selective
+  const shorthandCode = `function items(text) {
+    return JSON.parse(text).map(x => { const detail = x.cut ? x.id : undefined; return { id: x.id, title: x.id, body: x.body, detail }; });
+  }`;
+  expect(
+    await listTargets(shorthandCode, JSON.stringify([{ id: "a1", body: "ok" }]), false),
+  ).toEqual([]);
+  // A string literal or comment containing "detail:" must not turn a non-selective reader into selective
+  const titleDetailCode = `function items(text) {
+    // detail: comment should not trigger selective mode
+    return JSON.parse(text).map(x => ({ id: x.id, title: "Order detail: " + x.id, body: x.body }));
+  }`;
+  expect(
+    await listTargets(titleDetailCode, JSON.stringify([{ id: "a1", body: "ok" }]), false),
+  ).toHaveLength(1);
+
+  // One list becoming [] is caught even when > half of total entries remain (13 -> 10)
+  const emptyFirst = JSON.stringify([JSON.stringify([]), JSON.stringify(manyB)]);
+  await expect(
+    convert(multiCode, emptyFirst, first, false, undefined, { multi: true }),
+  ).rejects.toThrow(/structure/);
+
+  // Dropping entries in a counted multi-list source is caught
+  const dropCode = `function items() {
+    const [a] = outputs();
+    return [JSON.parse(a)[0]].map(x => ({ id: x.id, title: x.id, body: x.body }));
+  }`;
+  await expect(
+    convert(dropCode, initial, undefined, false, undefined, { multi: true }),
+  ).rejects.toThrow(/Expected 13 entries/);
+
+  // csv(i) and html(tag, i) work in multi-list mode, and HTML common checks hold
+  const mixedCode = `function items() {
+    return [
+      ...csv(0).map(r => ({ id: "c-" + r.id, title: r.id, body: r.v })),
+      ...html("li", 1).map(l => ({ id: "h-" + l.attrs.id, title: l.attrs.id, body: l.text })),
+    ];
+  }`;
+  const mixed = JSON.stringify([
+    "id,v\n1,ok\n",
+    '<ul><li id="a"><i>Sat</i><b>New</b></li><li id="b"><i>Sun</i></li></ul>',
+  ]);
+  const mixedFirst = await convert(mixedCode, mixed, undefined, false, undefined, { multi: true });
+  expect(mixedFirst.rows).toHaveLength(3);
+  const mixedLost = JSON.stringify([
+    "id,v\n1,ok\n",
+    '<ul><li id="a">Sat</li><li id="b">Sun</li></ul>',
+  ]);
+  await expect(
+    convert(mixedCode, mixedLost, mixedFirst, false, undefined, { multi: true }),
+  ).rejects.toThrow(/structure/);
 });
