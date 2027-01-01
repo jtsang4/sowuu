@@ -150,6 +150,29 @@
     const isPageNews = page?.change && !page.change.waiting;
     const n = news.count + (isPageNews ? 1 : 0);
     const removed = news.deleted;
+    const imported = news.answer.collected.reduce(
+      (sum, g) => sum + g.new + g.changed + g.deleted + g.back,
+      0,
+    );
+    if (n > 0 && imported > 0) {
+      const other = n - removed;
+      const changes =
+        removed === n
+          ? removed === 1
+            ? t("One page deleted")
+            : t("{n} pages deleted", { n: count(removed) })
+          : removed > 0
+            ? t("{changes}, {deleted} deleted", {
+                changes: other === 1 ? t("1 change") : t("{n} changes", { n: count(other) }),
+                deleted: count(removed),
+              })
+            : n === 1
+              ? t("1 change")
+              : t("{n} changes", { n: count(n) });
+      return isSoFar
+        ? t("{changes}, {imported} imported so far", { changes, imported: count(imported) })
+        : t("{changes}, {imported} imported", { changes, imported: count(imported) });
+    }
     if (removed > 0 && removed === n) {
       if (removed === 1) return isSoFar ? t("One page deleted so far") : t("One page deleted");
       return isSoFar
@@ -267,7 +290,9 @@
           {#if troubles.length > 0}<Troubles items={troubles} />{/if}
         </div>
       {/if}
-      {#if overview.overdue}<Overdue {...overview.overdue} />{/if}
+      {#if overview.overdue}
+        <Overdue {...overview.overdue} besides={waiting.count > 0} />
+      {/if}
       {#if off.length > 0}
         <div class="mt-7">
           <Rows>

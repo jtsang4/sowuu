@@ -10,7 +10,8 @@
     count: total,
     items,
     places,
-  }: Awaited<ReturnType<Client["overview"]>>["overdue"] = $props();
+    besides = false,
+  }: Awaited<ReturnType<Client["overview"]>>["overdue"] & { besides?: boolean } = $props();
   const FIRST = 4;
   const nameOf = kindNames();
   const shown = $derived(items.slice(0, FIRST));
@@ -27,7 +28,13 @@
 {#if total > 0}
   <section class="mt-11" aria-label={t("Overdue")}>
     <h2 class="wide text-lead font-semibold">
-      {total === 1 ? t("One thing is overdue") : t("{n} things are overdue", { n: count(total) })}
+      {besides
+        ? total === 1
+          ? t("One other thing is overdue")
+          : t("{n} other things are overdue", { n: count(total) })
+        : total === 1
+          ? t("One thing is overdue")
+          : t("{n} things are overdue", { n: count(total) })}
     </h2>
     <ol class="-mr-3 mt-2">
       {#each shown as { uri, type, title, date } (uri)}

@@ -23,7 +23,7 @@ const eventually = (check: () => void | Promise<void>) =>
 const headline = (name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 /** Then the first line says what is new. */
 const NEWS =
-  /^(No changes|(One|\d+) changes?|Nothing else has changed|Only imports are new)( so far)?$/;
+  /^(No changes|(One|\d+) changes?(, \d+ imported)?|Nothing else has changed|Only imports are new)( so far)?$/;
 const nothingWaits = () =>
   eventually(async () =>
     expect((await page.getByRole("heading", { level: 1 }).textContent())!.trim()).toMatch(NEWS),
@@ -73,8 +73,8 @@ afterAll(async () => {
 });
 
 test("the first line says how much is new, and nothing that Sowuu cannot know", async () => {
-  // Three letters came too, and are no headline.
-  await headline("One change").waitFor();
+  // Three letters came too, and are named beside the change so the numbers agree.
+  await headline("1 change, 3 imported").waitFor();
   const changes = page.getByRole("region", { name: "Changes" });
   await changes.getByText("Family Brandt").waitFor();
   await changes.getByText("3 new").waitFor();
@@ -86,7 +86,7 @@ test("the first line says how much is new, and nothing that Sowuu cannot know", 
 test("a refresh after the last click is still news in the morning", async () => {
   const saved = await getLooked();
   const seen = async () => JSON.parse((await getLooked())!).seen;
-  await headline("One change").click();
+  await headline("1 change, 3 imported").click();
   const last = await seen();
   expect(last.mark).toBeTruthy();
   demo.write(
@@ -1170,7 +1170,7 @@ test("counts what is news to the person, each thing once", async () => {
   };
   const changes = page.getByRole("region", { name: "Changes" });
   await show([cue, byHand, own, noted], { collected: letters });
-  await headline("4 changes").waitFor();
+  await headline("4 changes, 41 imported").waitFor();
   await changes.getByText("Lid").waitFor();
   // The first line is the heading of the list.
   expect(await changes.getByRole("heading", { level: 2 }).count()).toBe(0);
@@ -1488,6 +1488,11 @@ test("somebody with forty old things sees the latest four, and no alarm", async 
     .getByRole("navigation")
     .getByRole("button", { name: /^Overview/ })
     .click();
+  // When something is waiting above them, overdue items say they are in addition to what waits.
+  ask("late-wait", "Check roof?", "Body.", { until: at(2) });
+  await headline("One thing is waiting for you").waitFor();
+  await late.getByRole("heading", { name: "40 other things are overdue" }).waitFor();
+  ask("late-wait", "Settled", "", { stage: "no" });
   for (let n = 1; n <= 40; n++) chore(n, true);
   await late.waitFor({ state: "detached" });
   await stopPretending(app);
