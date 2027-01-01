@@ -94,7 +94,7 @@ test("a question with photos is answered without scrolling, and not if one of th
   const photo = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200"><rect width="1600" height="1200" fill="teal"/></svg>`;
   const path = await ask({
     title: "May we lift the lid?",
-    text: "The owner found a chip.\n\n![Keys](keys.svg)\n\n![Plate](plate.svg)",
+    text: "The owner found a chip.\n\n![Keys](keys.svg)\n\n[![Plate](plate.svg)](plate.svg)",
     otherwise: "It stays closed.",
     choices: "Leave it closed,Ask the owner",
     "step-words": "Lift the lid",

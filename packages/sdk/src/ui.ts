@@ -33,6 +33,7 @@ export interface Mounted<Props> {
 }
 
 export type PageProps = { host: UiHost };
+
 /** Somewhere a link can lead. */
 export interface Place {
   href: string;
@@ -58,7 +59,7 @@ export type ViewerProps = {
   host: UiHost;
   resource: Resource;
   /** Pass to Markdown to show the same pictures and links as the page. */
-  markdown?: MarkdownSource;
+  markdown?: MarkdownSource & { text: string };
 };
 
 export interface UiContext {

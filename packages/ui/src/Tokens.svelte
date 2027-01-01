@@ -10,12 +10,14 @@
 
   interface Props {
     tokens?: Token[];
-    source?: MarkdownSource;
+    source?: MarkdownSource & { inLink?: boolean };
     onlyText?: boolean;
   }
   const { tokens = [], source, onlyText }: Props = $props();
   const list = $derived(withoutHtml(tokens) as (MarkedToken | Extra | NameLink)[]);
 
+  /** A picture in the label still has to load. The label cannot start another link. */
+  const label = $derived(source && { ...source, inLink: true });
   const link = (href: string) =>
     href.startsWith("sowuu://") || (source?.authored && /^(https?|mailto):/i.test(href));
 </script>
@@ -45,25 +47,27 @@
     <del><Self tokens={token.tokens} {source} {onlyText} /></del>
   {:else if token.type === "link"}
     {const href = $derived(decode(token.href))}
-    {const places = $derived(source?.links?.(href, "path"))}
+    {const places = $derived(!source?.inLink && source?.links?.(href, "path"))}
     {#if places}
-      <Lead {places}><Self tokens={token.tokens} /></Lead>
-    {:else if link(href)}
-      <a {href}><Self tokens={token.tokens} /></a>
+      <Lead {places}><Self tokens={token.tokens} source={label} {onlyText} /></Lead>
+    {:else if !source?.inLink && link(href)}
+      <a {href}><Self tokens={token.tokens} source={label} {onlyText} /></a>
     {:else}
-      <Self tokens={token.tokens} />
+      <Self tokens={token.tokens} {source} {onlyText} />
     {/if}
   {:else if isPicture(token)}
     {const { src, alt, places } = $derived(pictureOf(token, source))}
     {#if src}
       {#if !onlyText}<img {src} {alt} loading="lazy" />{/if}
     {:else if places}
-      <span data-missing-picture><Lead {places}>{alt}</Lead></span>
+      <span data-missing-picture>
+        {#if source?.inLink}{alt}{:else}<Lead {places}>{alt}</Lead>{/if}
+      </span>
     {:else}
       <span class="text-muted">[{alt}]</span>
     {/if}
   {:else if token.type === "name"}
-    {const places = $derived(source?.links?.(decode(token.target), "name"))}
+    {const places = $derived(!source?.inLink && source?.links?.(decode(token.target), "name"))}
     {#if places}
       <Lead {places}>{decode(token.text)}</Lead>
     {:else}
