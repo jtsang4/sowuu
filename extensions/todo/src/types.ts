@@ -20,16 +20,9 @@ export default defineTypes((ctx) => {
     id: "todo",
     title: "Task",
     plural: "Tasks",
-    date: { field: "due", order: "asc", overdue: { status: change.OPEN } },
+    date: { field: "due", overdue: { status: change.OPEN } },
     create: change.newTask,
     actions: {
-      done: { title: "Complete", ...change.finish },
-      reopen: { title: "Reopen", ...change.reopen },
-      note: {
-        title: "Add note",
-        description: "Record progress or a finding without changing the description",
-        ...change.note,
-      },
       claim: {
         title: "Claim",
         description: "Take the task, so that nobody else works on it",
@@ -38,15 +31,18 @@ export default defineTypes((ctx) => {
         ...change.claim(ctx.device),
       },
       release: { title: "Release", description: "Give the task back", ...change.release },
+      done: { title: "Complete", ...change.finish },
+      cancel: { title: "Cancel task", ...change.cancel },
+      reopen: { title: "Reopen", ...change.reopen },
       edit: {
         title: "Edit",
         ...change.edit,
         input: { ...change.changes, status: { type: "enum", label: "Status", options: STATUS } },
       },
-      cancel: {
-        title: "Cancel task",
-        description: "Close this task without completing it",
-        ...change.cancel,
+      note: {
+        title: "Add note",
+        description: "Record progress or a finding without changing the description",
+        ...change.note,
       },
     },
   });

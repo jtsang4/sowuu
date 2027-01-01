@@ -101,6 +101,7 @@ const METHODS = [
   "unsubscribe",
   "runSubscription",
   "types",
+  "dates",
   "act",
 ] as const satisfies readonly (keyof Core)[];
 

@@ -279,10 +279,13 @@ Sources bring in thousands of resources, so nothing may assume that somebody goe
 - A type names what it can be narrowed down by (`filters`). Sowuu offers only values that occur.
 - A type can also name what its resources belong to (`groupBy`), such as a project. That is one more condition, so
   everything that works for a list also works inside a group: words, a period, selecting and deleting.
-- A type can name the date field that matters for its resources (`date`), with an optional order (`asc` or `desc`) and
-  an `overdue` condition. Lists, `sowuu ls`, and `LIST.md` show and order by that field instead of the last change.
-  The overview and `--since`/`--until` period filters stay on the activity time so clicking a day in the overview
-  opens the same resources.
+- A type can name the date that matters for its resources (`date`), such as when a task is due. Lists, `sowuu ls`, and
+  `LIST.md` then show it instead of the last change and are in its order: what comes next is first. For what still has
+  to be done after that date, the type says when that is so (`overdue`). Without it, a date just passes.
+  - A day without a time lasts until midnight on the clock of each device. Periods, the overview, and a list of several
+    types stay with the last change.
+  - `LIST.md` does not say "overdue", because the file stays the same when a day passes.
+  - Each device remembers what its types say, so that lists keep their order while an extension starts.
 - Deleting and restoring take many addresses. Sowuu does it in small steps, so that it answers other requests
   meanwhile.
 

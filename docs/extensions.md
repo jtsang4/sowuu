@@ -616,17 +616,20 @@ that do the same for agents.
 
 **Names.** The app shows `plural` in the sidebar and `title` for a single resource.
 
-**Date.** If another frontmatter field matters more in lists than the last change, declare it with `date`:
+**Date.** Lists show when a resource changed last. If another date matters more, name its field:
 
-```ts
-date: { field: "due", order: "asc", overdue: { status: ["open", "doing"] } }
-```
+| For example                   | `date`                                                     | After that date |
+| ----------------------------- | ---------------------------------------------------------- | --------------- |
+| A concert, an offer that ends | `{ field: "start" }`                                       | It has passed   |
+| A task, a bill                | `{ field: "due", overdue: { status: ["open", "doing"] } }` | It is overdue   |
 
-Lists, search results, `sowuu ls`, and `LIST.md` show that field instead of the last change. With `order: "asc"`, the
-earliest date comes first and resources without a valid date follow by last change. With `overdue`, a past date is
-marked overdue in lists, `sowuu ls`, and the resource page while the frontmatter matches (using the same condition form
-as `when` on an action), and non-matching resources follow at the end of the list by last change. Types without `date`
-stay as they are.
+Lists, `sowuu ls`, and `LIST.md` then show this date, with the name of the field in front of it. What is overdue or comes
+next is first, then what has no date, then what has passed, the latest first. `overdue` has the form of `when` of an
+action. With other values, such as for a task that is done, the date does not count any more, and the task is at the end.
+
+The value is a day such as `2027-01-31`, which lasts until midnight, or a time such as `2027-01-31T18:00`, which is local
+unless it names a zone. Anything else counts as no date. For the time when content was made, put it
+into the frontmatter field `date`, which needs no declaration.
 
 **Filters.** If there can be hundreds of resources, name the fields by which people narrow them down, for example
 `filters: ["date", "directory", "model"]`. Above the list, the app offers a period for `date`, and the values that
@@ -677,7 +680,7 @@ information, not proof.
 **In the app.** The first two available actions are buttons, and the rest are in a menu. An action
 with the name `edit` starts with the present title, fields, and text in its form. The text goes into
 an input with the name `description`. Files in `notes/` that end with `.md` appear as notes below the
-text; if the type has an available `note` action, its button appears below those notes too.
+text, and the button of an action with the name `note` is there too.
 
 Users and agents can also create and edit such resources as plain files. Do not rely on any field.
 
@@ -1135,17 +1138,17 @@ export default defineUi((ctx) => {
 
 Both receive a `host`, which reaches the content through these methods:
 
-| Method                       | Effect                                                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `list(prefix)`               | Resources of a type or below a path such as `feed/news`, ordered by the type's `date` or newest first, at most 5000 |
-| `read(uri)`                  | One resource with its text, or `null`                                                                               |
-| `readFile(resource, path)`   | The text of one of its files, or `null` if it is not on this device                                                 |
-| `act(target, action, input)` | Runs an action. For `create`, the target is a type                                                                  |
-| `remove(uri)`                | Deletes a resource. The app says so and offers to undo it                                                           |
-| `onChange(prefix, callback)` | Calls back after changes. Returns a function that stops it                                                          |
-| `open(uri)`                  | Shows a resource                                                                                                    |
-| `settings.get(name)`         | One of the [settings](#settings) of the extension                                                                   |
-| `toast(text, kind)`          | Shows a short message. The kind is `info` or `error`                                                                |
+| Method                       | Effect                                                                              |
+| ---------------------------- | ----------------------------------------------------------------------------------- |
+| `list(prefix)`               | Resources of a type or below a path such as `feed/news`, as in a list, at most 5000 |
+| `read(uri)`                  | One resource with its text, or `null`                                               |
+| `readFile(resource, path)`   | The text of one of its files, or `null` if it is not on this device                 |
+| `act(target, action, input)` | Runs an action. For `create`, the target is a type                                  |
+| `remove(uri)`                | Deletes a resource. The app says so and offers to undo it                           |
+| `onChange(prefix, callback)` | Calls back after changes. Returns a function that stops it                          |
+| `open(uri)`                  | Shows a resource                                                                    |
+| `settings.get(name)`         | One of the [settings](#settings) of the extension                                   |
+| `toast(text, kind)`          | Shows a short message. The kind is `info` or `error`                                |
 
 The app shows the `title` of a page above it, so a page does not repeat it. A page cannot call the collector, and the window blocks requests and images from the network. Pull
 data with a source, and show the resources.

@@ -1,69 +1,42 @@
-import { expect, test } from "vite-plus/test";
-import { dayDiff, formatShortDate, isPastDate, isTodayDate, parseIsoDate } from "../src/dates.ts";
+import { afterEach, expect, test } from "vite-plus/test";
+import { parseDate } from "../src/dates.ts";
 
-function makeFormatters(locale: string, zh: Record<string, string> = {}) {
-  const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, options);
-  return {
-    clock: format({ hour: "2-digit", minute: "2-digit", hour12: false }),
-    day: format({ month: "short", day: "numeric" }),
-    dayOfYear: format({ year: "numeric", month: "short", day: "numeric" }),
-    translate: (text: string) => zh[text] ?? text,
-  };
-}
+const zone = process.env.TZ;
+afterEach(() => {
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
+});
+const utc = (ms: number) => new Date(ms).toISOString().slice(0, 16);
 
-const ZH = { Today: "今天", Tomorrow: "明天", Yesterday: "昨天" };
-
-test("formats calendar day strings without a fake midnight clock time", () => {
-  const now = new Date(2027, 0, 1, 13, 7, 0);
-  const en = makeFormatters("en");
-  const zh = makeFormatters("zh-CN", ZH);
-
-  expect(formatShortDate("2027-01-01", en, now)).toBe("Today");
-  expect(formatShortDate("2027-01-01", zh, now)).toBe("今天");
-  expect(formatShortDate("2027-01-02", en, now)).toBe("Tomorrow");
-  expect(formatShortDate("2027-01-02", zh, now)).toBe("明天");
-  expect(formatShortDate("2026-12-31", en, now)).toBe("Yesterday");
-  expect(formatShortDate("2026-12-31", zh, now)).toBe("昨天");
-  expect(formatShortDate("2027-01-15", en, now)).toBe("Jan 15");
-  expect(formatShortDate("2027-01-15", zh, now)).toBe("1月15日");
-  expect(formatShortDate("2026-12-20", en, now)).toBe("Dec 20, 2026");
-  expect(formatShortDate("2026-12-20", zh, now)).toBe("2026年12月20日");
+test("a day lasts until midnight where the person is, and a time that names a zone is the same moment everywhere", () => {
+  const ends = ["Asia/Shanghai", "America/Los_Angeles", "Pacific/Kiritimati"].map((name) => {
+    process.env.TZ = name;
+    expect(utc(parseDate("2027-01-31T18:00+01:00")!.end)).toBe("2027-01-31T17:00");
+    return utc(parseDate("2027-01-31")!.end);
+  });
+  expect(ends).toEqual(["2027-01-31T16:00", "2027-02-01T08:00", "2027-01-31T10:00"]);
+  process.env.TZ = "Europe/Berlin";
+  // The clocks change on this day, so it has 23 hours.
+  const { start, end } = parseDate("2027-03-28")!;
+  expect((end - start) / 3_600_000).toBe(23);
+  expect(utc(parseDate("2027-03-28T18:00")!.start)).toBe("2027-03-28T16:00");
+  expect(parseDate("2027-03-28 18:00")).toEqual(parseDate("2027-03-28T18:00"));
 });
 
-test("keeps clock times for epoch numbers and ISO timestamps today", () => {
-  const now = new Date(2027, 0, 1, 13, 7, 0);
-  const en = makeFormatters("en");
-  const earlierToday = new Date(2027, 0, 1, 9, 45, 0);
-
-  expect(formatShortDate(earlierToday.getTime(), en, now)).toBe("09:45");
-  expect(formatShortDate(earlierToday.toISOString(), en, now)).toBe("09:45");
-  expect(formatShortDate(new Date(2027, 0, 15, 9, 45, 0).getTime(), en, now)).toBe("Jan 15");
-});
-
-test("passes invalid dates through unchanged and never marks them past or today", () => {
-  const now = new Date(2027, 0, 1, 13, 7, 0);
-  const en = makeFormatters("en");
-
-  for (const bad of ["", "soon", "2027-02-30", "2027-13-01", "2027-02-30T10:00:00Z"]) {
-    expect(parseIsoDate(bad)).toBeNull();
-    expect(formatShortDate(bad, en, now)).toBe(bad);
-    expect(isPastDate(bad, now)).toBe(false);
-    expect(isTodayDate(bad, now)).toBe(false);
+test("what is no date is none, and no other day either", () => {
+  for (const value of [
+    "",
+    "soon",
+    "2027-02-30",
+    "2027-13-01",
+    "2027-1-5",
+    "2027-02-30T10:00",
+    "2027-01-31T25:00",
+    "2027-01-31 or later",
+    2027,
+    null,
+    ["2027-01-31"],
+  ]) {
+    expect(parseDate(value), String(value)).toBeNull();
   }
-});
-
-test("computes past, today, and calendar day differences across year boundaries", () => {
-  const now = new Date(2027, 0, 1, 13, 7, 0);
-
-  expect(isPastDate("2026-12-31", now)).toBe(true);
-  expect(isPastDate("2027-01-01", now)).toBe(false);
-  expect(isPastDate("2027-01-02", now)).toBe(false);
-  expect(isPastDate(new Date(2027, 0, 1, 9, 0, 0).toISOString(), now)).toBe(true);
-  expect(isPastDate(new Date(2027, 0, 1, 18, 0, 0).toISOString(), now)).toBe(false);
-
-  expect(isTodayDate("2027-01-01", now)).toBe(true);
-  expect(isTodayDate("2026-12-31", now)).toBe(false);
-  expect(dayDiff(new Date(2026, 11, 31), now)).toBe(-1);
-  expect(dayDiff(new Date(2027, 0, 1), now)).toBe(0);
-  expect(dayDiff(new Date(2027, 0, 2), now)).toBe(1);
 });

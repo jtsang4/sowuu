@@ -1,59 +1,63 @@
-import { dateOf, isActiveForDate, isOverdue, isPast, isToday, localDay } from "@sowuu/core/dates";
+import { standingOf } from "@sowuu/core/dates";
 import type { ResourceSummary, TypeDate, Values } from "@sowuu/sdk";
-import { fullDate, longDay, monthName, shortDate, t } from "@sowuu/ui";
+import { fullDate, longDay, monthName, now, shortDate, t } from "@sowuu/ui";
+
+/** What the type of a resource calls a field, as in its translations. */
+export const fieldName = (field: string): string =>
+  t(field.charAt(0).toUpperCase() + field.slice(1));
+
+/** The start of a day, counted from today. */
+const midnight = (days = 0) => new Date(now()).setHours(24 * days, 0, 0, 0);
 
 export interface ShownDate {
-  /** Compact date text for lists and search results. */
   text: string;
-  /** Whether the date is overdue (renders in danger colour together with a word). */
-  overdue: boolean;
-  /** Full date tooltip with field name, when shown from a type's declared date field. */
+  isOverdue: boolean;
+  /** All of it, when `text` is shorter. */
   title?: string;
 }
 
-/** Formats the date that matters for a resource row in lists or search results. */
-export function shownDateOf(
+/**
+ * The date beside a title: the one that its type names, such as "Due tomorrow", or else the last change. A list in
+ * the order of the first kind leaves the last change out, because it would look like one more of them.
+ */
+export function shownDate(
   item: Pick<ResourceSummary, "meta" | "updated">,
   typeDate: TypeDate | undefined,
-  fieldLabel?: string,
-): ShownDate {
-  const parsed = dateOf(item.meta, typeDate);
-  if (!parsed || !typeDate) return { text: shortDate(item.updated), overdue: false };
-  const raw = item.meta[typeDate.field] as string;
-  const full = parsed.kind === "day" ? longDay(parsed.ms) : fullDate(parsed.ms);
-  const label = fieldLabel ?? typeDate.field.charAt(0).toUpperCase() + typeDate.field.slice(1);
-  return {
-    text: shortDate(raw),
-    overdue: isOverdue(item.meta, typeDate),
-    title: `${t(label)}: ${full}`,
-  };
+  isInItsOrder = false,
+): ShownDate | null {
+  const value = typeDate && item.meta[typeDate.field];
+  if (typeDate && typeof value === "string" && value.trim()) {
+    const standing = standingOf(item.meta, typeDate, now());
+    const isOverdue = standing.state === "overdue";
+    if (standing.state !== "closed") {
+      const text = `${fieldName(typeDate.field)} ${shortDate(value)}`;
+      const { date } = "date" in standing ? standing : {};
+      const title = date ? (date.hasTime ? fullDate : longDay)(date.start) : value;
+      return { text: isOverdue ? `${text} · ${t("Overdue")}` : text, isOverdue, title };
+    }
+  }
+  return isInItsOrder ? null : { text: shortDate(item.updated), isOverdue: false };
 }
 
-/** Section heading for a list item, monotonic with the list's sort order. */
+function periodOf(ms: number, today = t("Today")): string {
+  if (ms >= midnight()) return today;
+  if (ms >= midnight(-1)) return t("Yesterday");
+  if (ms >= midnight(-6)) return t("Past week");
+  return monthName(ms);
+}
+
+/** The heading above a resource in a list, which is in the order of the same date. */
 export function sectionOf(
-  item: { meta: Values; updated: number },
+  { meta, updated }: { meta: Values; updated: number },
   typeDate: TypeDate | undefined,
-  now = new Date(),
 ): string {
-  const [y, m, d] = [now.getFullYear(), now.getMonth(), now.getDate()];
-  const dayStart = (offset: number) => new Date(y, m, d + offset).getTime();
-  const midnight = dayStart(0);
-  const tomorrow = dayStart(1);
-  const yesterday = dayStart(-1);
-  const pastWeek = dayStart(-6);
-  const descending = (ms: number) => {
-    if (ms >= tomorrow) return t("Upcoming");
-    if (ms >= midnight) return t("Today");
-    if (ms >= yesterday) return t("Yesterday");
-    if (ms >= pastWeek) return t("Past week");
-    return monthName(ms);
-  };
-  if (!typeDate) return descending(item.updated);
-  if (!isActiveForDate(item.meta, typeDate)) return t("Closed");
-  const parsed = dateOf(item.meta, typeDate);
-  if (!parsed) return t("No date");
-  if (typeDate.order !== "asc") return descending(parsed.sortMs);
-  if (isPast(parsed, now)) return typeDate.overdue ? t("Overdue") : t("Earlier");
-  if (isToday(parsed, now)) return t("Today");
-  return parsed.day <= localDay(new Date(y, m, d + 7)) ? t("Next 7 days") : t("Later");
+  if (!typeDate) return periodOf(updated);
+  const standing = standingOf(meta, typeDate, now());
+  if (standing.state === "overdue") return t("Overdue");
+  if (standing.state === "undated") return t("No date");
+  if (standing.state === "closed") return t("Closed");
+  const { start } = standing.date;
+  if (standing.state === "past") return periodOf(start, t("Earlier today"));
+  if (start < midnight(1)) return t("Today");
+  return start < midnight(8) ? t("Next 7 days") : t("Later");
 }

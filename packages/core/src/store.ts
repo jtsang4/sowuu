@@ -4,7 +4,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { FileContent, Resource, ResourceSummary, TypeDate, Values } from "@sowuu/sdk";
 import { Blobs } from "./blobs.ts";
-import { compareByTypeDate, dateOf, localDay } from "./dates.ts";
+import { dateText, inOrder, localDay } from "./dates.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
 import { mergeRevisions, remainingCopy, sortFiles } from "./merge.ts";
@@ -75,7 +75,7 @@ export interface StoreOptions {
   isReserved?: (path: string) => boolean;
   /** The skill that says how to work with the resources in a directory, by its ID. */
   skillFor?: (path: string) => string | undefined;
-  /** The date field and list order of the type at a prefix, if it defines one. */
+  /** The date that matters for the resources below a prefix, if their type names one. */
   dateFor?: (prefix: string) => TypeDate | undefined;
 }
 
@@ -437,33 +437,24 @@ export class Store {
     return rows.map((r) => JSON.parse(r.data) as Revision);
   }
 
-  /** Live resources below a prefix. The prefix may omit the space: `todo` or `personal/todo`. */
+  /**
+   * Live resources below a prefix, in the order of the date that their type names, or else the newest first.
+   * The prefix may omit the space: `todo` or `personal/todo`.
+   */
   list(
     prefix = "",
     options: Omit<Filter, "prefix" | "query"> & { limit?: number; system?: boolean } = {},
   ): ResourceSummary[] {
     const { limit = -1, system = false, ...rest } = options;
     const { sql, values } = matching({ prefix, ...rest }, system);
-    const typeDate = system ? undefined : this.#dateFor(prefix);
-    if (typeDate) {
-      const rows = this.db.all<ResourceRow>(`SELECT r.* ${sql}`, ...values);
-      const parsed = rows.map((row) => ({ row, meta: JSON.parse(row.meta) as Values }));
-      parsed.sort((a, b) =>
-        compareByTypeDate(
-          { meta: a.meta, updated: a.row.updated, path: a.row.path },
-          { meta: b.meta, updated: b.row.updated, path: b.row.path },
-          typeDate,
-        ),
-      );
-      const shown = limit < 0 ? parsed : parsed.slice(0, limit);
-      return shown.map(({ row, meta }) => this.#summary(row, meta));
-    }
+    const date = this.#dateFor(prefix);
     const rows = this.db.all<ResourceRow>(
       `SELECT r.* ${sql} ORDER BY r.updated DESC, r.path LIMIT ?`,
       ...values,
-      limit,
+      date ? -1 : limit,
     );
-    return rows.map((row) => this.#summary(row));
+    const found = rows.map((row) => this.#summary(row));
+    return date ? inOrder(found, date).slice(0, limit < 0 ? undefined : limit) : found;
   }
 
   count(): number {
@@ -681,7 +672,7 @@ export class Store {
     return titleOf(parse(text ?? ""), path.split("/").at(-1)!);
   }
 
-  #summary(row: ResourceRow, meta?: Values): ResourceSummary {
+  #summary(row: ResourceRow): ResourceSummary {
     return {
       uri: uriOf(row.path),
       dir: this.placeOf(row.path),
@@ -691,7 +682,7 @@ export class Store {
       updated: row.updated,
       ...(row.conflicts > 0 && { conflicted: true }),
       ...(row.gone > 0 && { gone: true }),
-      meta: meta ?? (JSON.parse(row.meta) as Values),
+      meta: JSON.parse(row.meta) as Values,
     };
   }
 
@@ -2443,26 +2434,16 @@ export class Store {
       }
       return;
     }
+    const items = rows.map((row) => ({ row, meta: JSON.parse(row.meta) as Values }));
     const typeDate = this.#dateFor(group);
-    const parsed = rows.map((row) => ({ row, meta: JSON.parse(row.meta) as Values }));
-    if (typeDate) {
-      parsed.sort((a, b) =>
-        compareByTypeDate(
-          { meta: a.meta, updated: a.row.updated, path: a.row.path },
-          { meta: b.meta, updated: b.row.updated, path: b.row.path },
-          typeDate,
-        ),
-      );
-    }
-    const lines = parsed.map(({ row: r, meta }) => {
+    const lines = (typeDate ? inOrder(items, typeDate) : items).map(({ row: r, meta }) => {
       const status = ["status", "assignee", "project"]
         .filter((key) => typeof meta[key] === "string" && meta[key] !== "")
         .map((key) => `${key}: ${meta[key] as string}`);
       if (r.conflicts > 0) status.push("CONFLICT");
       if (r.gone > 0) status.push(GONE);
       const id = r.path.slice(group.length + 1);
-      const found = dateOf(meta, typeDate);
-      const date = found ? `${typeDate!.field}: ${found.day}` : localDay(r.updated);
+      const date = dateText(meta, typeDate) ?? localDay(r.updated);
       const title = r.title.replace(/[[\]\n]/g, " ").slice(0, 160);
       return `- [${title}](${id}/${INDEX}) ${[date, ...status].join(" · ")}`;
     });

@@ -1,7 +1,6 @@
 <script lang="ts">
-  import type { ResourceSummary } from "@sowuu/sdk";
   import type { UiHost } from "@sowuu/sdk/ui";
-  import { parseIsoDate, StatusMark, t } from "@sowuu/ui";
+  import { StatusMark, t } from "@sowuu/ui";
   import { untrack } from "svelte";
   import Card from "./Card.svelte";
   import { statusOf, Tasks, text } from "./tasks.svelte.ts";
@@ -27,20 +26,6 @@
   const shown = $derived(
     (tasks.list ?? []).filter((x) => project === "" || text(x.meta, "project") === project),
   );
-
-  function orderColumn(list: ResourceSummary[], status: Status): ResourceSummary[] {
-    const items = list.filter((x) => statusOf(x) === status);
-    if (status === "done") {
-      return items.toSorted((a, b) => b.updated - a.updated || a.uri.localeCompare(b.uri));
-    }
-    return items.toSorted((a, b) => {
-      const left = parseIsoDate(text(a.meta, "due"))?.sortMs ?? null;
-      const right = parseIsoDate(text(b.meta, "due"))?.sortMs ?? null;
-      if (left !== null && right !== null && left !== right) return left - right;
-      if (left !== null || right !== null) return left !== null ? -1 : 1;
-      return b.updated - a.updated || a.uri.localeCompare(b.uri);
-    });
-  }
 
   async function add(event: SubmitEvent) {
     event.preventDefault();
@@ -68,7 +53,7 @@
   {/if}
   <div class="columns">
     {#each COLUMNS as column (column.status)}
-      {const all = $derived(orderColumn(shown, column.status))}
+      {const all = $derived(shown.filter((x) => statusOf(x) === column.status))}
       {const cut = $derived(column.status === "done" && !allDone ? DONE_SHOWN : all.length)}
       <section
         aria-label={t(column.title)}

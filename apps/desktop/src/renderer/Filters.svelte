@@ -1,5 +1,6 @@
 <!-- Narrows down a long list by time, and by the fields that its type names. -->
 <script lang="ts">
+  import { fieldName } from "./dates.ts";
   import type { Client } from "@sowuu/core/ipc";
   import { count, t } from "@sowuu/ui";
   import { deviceNames } from "./kinds.svelte.ts";
@@ -21,7 +22,6 @@
   const fields = $derived(offered?.fields ?? []);
   const devices = deviceNames();
 
-  const label = (field: string) => t(field.charAt(0).toUpperCase() + field.slice(1));
   const lastPart = (value: string) => value.split(/[\\/]/).findLast(Boolean) ?? value;
   /** The end of a path is enough, unless two of them end the same. */
   function nameOf(field: string, value: string, all: { value: string }[]): string {
@@ -98,12 +98,12 @@
           { wide: fields.length === 3 },
           chosen ? "text-accent" : "text-muted",
         ]}
-        aria-label={label(field)}
-        title={chosen || label(field)}
+        aria-label={fieldName(field)}
+        title={chosen || fieldName(field)}
         value={chosen}
         onchange={(event) => choose(field, event.currentTarget.value)}
       >
-        <option value="">{label(field)}</option>
+        <option value="">{fieldName(field)}</option>
         {#each options as { value, count: n } (value)}
           <option {value}>{nameOf(field, value, options)} ({count(n)})</option>
         {/each}

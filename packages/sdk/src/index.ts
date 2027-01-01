@@ -323,16 +323,18 @@ export interface Creation {
 }
 
 /**
- * Which frontmatter field holds the date that matters for a type, such as `due` or `start`. Lists
- * and `LIST.md` show it in place of the last change. With `order: "asc"`, the earliest comes first
- * and resources without a valid date follow by last change. With `overdue`, a date in the past
- * counts as overdue while the frontmatter matches (in the same form as `when` on an action), and
- * non-matching resources follow at the end of the list by last change.
+ * The date of a resource that matters more than its last change, such as when a task is due, a concert begins, or
+ * an answer is of no use any more.
  */
 export interface TypeDate {
+  /** The frontmatter field. It has a day such as `2027-01-31`, or a time such as `2027-01-31T18:00`. */
   field: string;
-  order?: "asc" | "desc";
-  /** When a past date counts as overdue, in the same form as `when` on an action. */
+  /**
+   * For what still has to be done after that date: while the frontmatter has one of these values, for example
+   * `{ status: ["open"] }`, a date that has passed is shown as overdue. With other values, the date does not count
+   * any more. As in `when` of an action, a field that is not set rules nothing out. Without `overdue`, a date just
+   * passes, as that of a concert does.
+   */
   overdue?: Record<string, readonly Json[]>;
 }
 
@@ -343,10 +345,7 @@ export interface TypeDefinition {
   /** Name for many of them, for example "Tasks". */
   plural?: string;
   description?: string;
-  /**
-   * Frontmatter field holding the date that matters in lists and `LIST.md`, how lists order by it,
-   * and optionally when a past date counts as overdue.
-   */
+  /** Lists show this date and are in its order: what comes next is first. Omit it for the last change. */
   date?: TypeDate;
   /**
    * Fields by which users narrow down a long list, for example `["date", "directory"]`. `date`

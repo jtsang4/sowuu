@@ -13,7 +13,8 @@ import type { Outcome } from "@sowuu/sdk/script";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
 import { changesSince } from "./changes.ts";
-import { typeForPrefix } from "./dates.ts";
+import { dateAt } from "./dates.ts";
+import type { TypeDates } from "./dates.ts";
 import { NOT_RUNNING, ONLY_MIRRORS, PROBLEMS } from "./messages.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
 import type { Revision } from "./model.ts";
@@ -270,7 +271,7 @@ export class Core {
   #config: Config;
   #maintenance: NodeJS.Timeout | undefined;
   #away = new Set<string>();
-  #typeDates = "[]";
+  #dates: TypeDates | undefined;
 
   constructor(home: string, options: CoreOptions = {}) {
     const config = readConfig(home);
@@ -286,7 +287,7 @@ export class Core {
       policy: config.policy,
       isReserved: (path) => this.#isReserved(path),
       skillFor: (path) => this.#skills.for(path),
-      dateFor: (prefix) => typeForPrefix(this.actions?.types(), prefix)?.date,
+      dateFor: (prefix) => dateAt(this.dates(), prefix),
     });
     this.#skills = new SkillFiles(this.store);
     this.extensions = new ExtensionManager({
@@ -295,13 +296,7 @@ export class Core {
       host: (extension) => this.#hostFor(extension),
       onChange: () => {
         this.#skills.update(this.extensions.skills());
-        const typeDates = JSON.stringify(
-          this.actions.types().map(({ id, date }) => [id, date ?? null]),
-        );
-        if (typeDates !== this.#typeDates) {
-          this.#typeDates = typeDates;
-          this.store.refreshLists();
-        }
+        this.#rememberDates();
         this.subscriptions.reconcile();
         this.processors.kick();
         this.events.emit("status");
@@ -1352,6 +1347,26 @@ export class Core {
   }
   runSubscription({ id }: { id: string }) {
     return this.subscriptions.run(id);
+  }
+
+  /**
+   * What the types say about the date that matters. It is remembered, so that lists keep their order, and nobody
+   * has to wait, while an extension starts or cannot start.
+   */
+  dates(): TypeDates {
+    return (this.#dates ??= this.store.db.kv<TypeDates>("dates") ?? []);
+  }
+
+  #rememberDates(): void {
+    const on = this.extensions.skills();
+    const dates = [
+      ...this.actions.types().map(({ extension, id, date }) => ({ extension, id, date })),
+      ...this.dates().filter(({ extension }) => on.get(extension) === null),
+    ].sort((a, b) => (a.id < b.id ? -1 : 1));
+    if (JSON.stringify(dates) === JSON.stringify(this.dates())) return;
+    this.#dates = dates;
+    this.store.db.setKv("dates", dates);
+    this.store.refreshLists();
   }
 
   /** `complete` waits for extensions that are still starting. */

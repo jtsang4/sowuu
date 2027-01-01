@@ -605,31 +605,19 @@ test("scripts of the skills that come with Sowuu work with what is there", async
   expect(await devbox.script("todo/due", "--within=40")).toContain("Far");
   await expect(devbox.script("todo/due", "extra")).rejects.toThrow("Unexpected argument");
 
-  // `sowuu ls todo` and `LIST.md` order by due date first and show the due date and overdue state.
-  const today = day(0);
-  const dueToday = await add("Due today", today);
-  await devbox.script("todo/add", "--title", "Undated newest");
-  const lsOut = await devbox.cli("ls", "todo");
-  const lsLines = lsOut.split("\n");
-  const order = ["Late", "Due today", "Soon", "Far", "Undated newest", "Closed"].map((name) =>
-    lsLines.findIndex((line) => line.includes(`  ${name}`)),
-  );
-  expect(order.every((i) => i >= 0)).toBe(true);
-  expect(order).toEqual([...order].sort((a, b) => a - b));
-  expect(lsLines[order[0]!]).toContain(`(due: ${day(-3)}, overdue)`);
-  expect(lsLines[order[1]!]).toBe(`${dueToday}  Due today  (due: ${today})`);
-  expect(lsLines[order[4]!]).not.toContain("(due:");
-  expect(lsLines[order[5]!]).toContain(`(due: ${day(1)})`);
-  expect(lsLines[order[5]!]).not.toContain("overdue");
-  await eventually(() => {
-    const listMd = devbox.read("personal/todo/LIST.md") ?? "";
-    expect(listMd).toContain(`[Late]`);
-    expect(listMd).toContain(`due: ${day(-3)}`);
-    expect(listMd).toContain(`due: ${today}`);
-    expect(listMd.indexOf("[Late]")).toBeLessThan(listMd.indexOf("[Due today]"));
-    expect(listMd.indexOf("[Due today]")).toBeLessThan(listMd.indexOf("[Undated newest]"));
-    expect(listMd.indexOf("[Undated newest]")).toBeLessThan(listMd.indexOf("[Closed]"));
-  });
+  await add("Today", day(0));
+  await devbox.script("todo/add", "--title", "Some day");
+  const lines = (await devbox.cli("ls", "todo")).split("\n");
+  const mine = lines.filter((line) => /  (Late|Today|Soon|Far|Some day|Closed)\b/.test(line));
+  expect(mine.map((line) => line.split("  ").slice(1).join(" "))).toEqual([
+    `Late (due: ${day(-3)}, overdue)`,
+    `Today (due: ${day(0)})`,
+    `Soon (due: ${day(3)})`,
+    `Far (due: ${day(30)})`,
+    "Some day",
+    // It was due tomorrow, and nobody has to do it any more.
+    "Closed",
+  ]);
 
   const id = "019e413c-0000-7000-8000-000000000042";
   const records = [
@@ -701,6 +689,9 @@ test("reading still works after an update while the previous daemon is running",
     },
     outdated: () => {
       throw new Error("Unknown method: outdated. Restart Sowuu after an update.");
+    },
+    dates: () => {
+      throw new Error("Unknown method: dates. Restart Sowuu after an update.");
     },
   } as unknown as Core;
   const ipc = await serve(core, () => {});

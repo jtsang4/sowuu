@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { dateOf, isActiveForDate, isOverdue, isToday } from "@sowuu/core/dates";
-  import type { TypeInfo } from "@sowuu/core/extensions/protocol";
-  import { isStatus, STATUS_NAME, StatusMark, t } from "@sowuu/ui";
+  import { dateOfType, standingOf } from "@sowuu/core/dates";
+  import { isStatus, now, STATUS_NAME, StatusMark, t } from "@sowuu/ui";
+  import { live } from "./core.svelte.ts";
+  import { fieldName } from "./dates.ts";
   import { deviceNames } from "./kinds.svelte.ts";
   import PropertyValue from "./PropertyValue.svelte";
   import type { FullResource } from "./resource.ts";
 
-  const { resource, type }: { resource: FullResource; type?: TypeInfo } = $props();
+  const { resource }: { resource: FullResource } = $props();
   const devices = deviceNames();
   const HIDDEN = new Set(["title", "type", "uri"]);
   const entries = $derived(
@@ -14,16 +15,10 @@
       ([key, value]) => !HIDDEN.has(key) && value !== null && value !== "",
     ),
   );
-  const label = (key: string) => t(key.charAt(0).toUpperCase() + key.slice(1));
-  const typeDate = $derived(type?.date);
-  const parsedDate = $derived(dateOf(resource.meta, typeDate));
-  const overdue = $derived(isOverdue(resource.meta, typeDate));
-  const dueToday = $derived(
-    typeDate !== undefined &&
-      parsedDate !== null &&
-      !overdue &&
-      isActiveForDate(resource.meta, typeDate) &&
-      isToday(parsedDate),
+  const dates = live("dates");
+  const typeDate = $derived(dateOfType(dates.data, resource.type));
+  const isOverdue = $derived(
+    typeDate !== undefined && standingOf(resource.meta, typeDate, now()).state === "overdue",
   );
 </script>
 
@@ -31,20 +26,22 @@
   <dl class="mt-5 flex flex-wrap gap-x-8 gap-y-3 border-y border-line py-3.5">
     {#each entries as [key, value] (key)}
       <div class="min-w-0">
-        <dt class="text-small text-faint">{label(key)}</dt>
-        <dd class="mt-0.5 flex min-w-0 items-center gap-1.5 truncate select-text">
+        <dt class="text-small text-faint">{fieldName(key)}</dt>
+        <dd
+          class={[
+            "mt-0.5 flex min-w-0 items-center gap-1.5 truncate select-text",
+            isOverdue && key === typeDate?.field && "font-medium text-danger",
+          ]}
+        >
           {#if key === "status" && isStatus(value)}<StatusMark status={value} size={14} />{/if}
           {#if key === "device" && typeof value === "string"}
             {devices.nameOf(value)}
-          {:else if key === typeDate?.field && overdue}
-            <span class="font-medium text-danger"><PropertyValue {value} /> · {t("Overdue")}</span>
-          {:else if key === typeDate?.field && dueToday}
-            <span class="font-medium"><PropertyValue {value} /> · {t("Today")}</span>
           {:else}
             <PropertyValue
               value={key === "status" && isStatus(value) ? (STATUS_NAME[value] ?? value) : value}
             />
           {/if}
+          {#if isOverdue && key === typeDate?.field}· {t("Overdue")}{/if}
         </dd>
       </div>
     {/each}

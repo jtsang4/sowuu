@@ -1,4 +1,5 @@
-import { formatShortDate } from "./dates.ts";
+import { createSubscriber } from "svelte/reactivity";
+import { parseDate } from "./dates.ts";
 
 /** What the user chose, or the language of the system. It stays the same while the page is there. */
 export const locale: string =
@@ -20,10 +21,7 @@ let dictionary = $state.raw<Record<string, string>>(
         Open: "待办",
         Overdue: "已逾期",
         "Show the rest ({n} characters)": "显示其余 {n} 个字符",
-        Today: "今天",
-        Tomorrow: "明天",
         Undo: "撤销",
-        Yesterday: "昨天",
         "just now": "刚刚",
       }
     : {},
@@ -55,12 +53,35 @@ const month = format({ month: "long" });
 const monthOfYear = format({ year: "numeric", month: "long" });
 const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
 
-const thisYear = (date: Date) => date.getFullYear() === new Date().getFullYear();
-const today = (date: Date) => date.toDateString() === new Date().toDateString();
+const everyMinute = createSubscriber((update) => {
+  const timer = setInterval(update, 60_000);
+  return () => clearInterval(timer);
+});
+/** The present time. What shows it is shown again each minute, so that "today" is right after midnight too. */
+export function now(): number {
+  everyMinute();
+  return Date.now();
+}
+const thisYear = (date: Date) => date.getFullYear() === new Date(now()).getFullYear();
+const today = (date: Date) => date.toDateString() === new Date(now()).toDateString();
 
-/** Time for today on timestamps; Today / Tomorrow / Yesterday or date for calendar day strings. */
+/**
+ * Time for today, date for anything older. A date from frontmatter, such as `2027-01-31`, can also be "today",
+ * "tomorrow", or "yesterday". Text that is no date stays as it is.
+ */
 export function shortDate(value: number | string): string {
-  return formatShortDate(value, { clock, day, dayOfYear, translate: t });
+  const read = typeof value === "string" ? parseDate(value) : { start: value, hasTime: true };
+  if (!read) return String(value);
+  const date = new Date(read.start);
+  if (read.hasTime && today(date)) return clock.format(date);
+  if (typeof value === "string") {
+    const midnight = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+    const days = Math.round((midnight(read.start) - midnight(now())) / 86_400_000);
+    if (Math.abs(days) <= 1) return relative.format(days, "day");
+    // Last December is clear without its year in January.
+    if (Math.abs(days) < 180) return day.format(date);
+  }
+  return (thisYear(date) ? day : dayOfYear).format(date);
 }
 
 /** Tells versions apart that were made within a minute. */

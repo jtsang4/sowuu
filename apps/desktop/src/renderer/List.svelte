@@ -1,13 +1,13 @@
 <script lang="ts">
   import { ArrowLeft, Ellipsis, Search, Trash2 } from "@lucide/svelte";
-  import { typeForName, typeForPrefix } from "@sowuu/core/dates";
+  import { dateAt, dateOfType } from "@sowuu/core/dates";
   import type { ResourceSummary } from "@sowuu/sdk";
   import { Button, IconButton, longDay, Menu, t, Tabs } from "@sowuu/ui";
   import { tick } from "svelte";
   import Clear from "./Clear.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import Create from "./Create.svelte";
-  import { sectionOf } from "./dates.ts";
+  import { sectionOf, shownDate } from "./dates.ts";
   import Entry from "./Entry.svelte";
   import Filters from "./Filters.svelte";
   import { grouping } from "./grouping.svelte.ts";
@@ -36,16 +36,18 @@
   /** Grows with "Show more" and starts again in another list. */
   let limit = $derived((void scope, PAGE));
   const selection = $derived((void scope, new Selection()));
-  const types = live("types");
-  const type = $derived(typeForPrefix(types.data, view.prefix));
-  const typeDateKey = $derived(JSON.stringify(type?.date ?? null));
+  const dates = live("dates");
+  /** The date that decides the order here. Without one, it is the last change. */
+  const typeDate = $derived(dateAt(dates.data, view.prefix));
+  const ordering = $derived(JSON.stringify(typeDate));
   const filters = live("filters", () => ({ ...filter, where }));
   const groups = $derived(filters.data?.groups ?? null);
   /** The group that is open. It is empty for what belongs to none. */
   const group = $derived(groups ? where[groups.field] : undefined);
   const isGrouped = $derived(grouping.isOn && groups !== null && group === undefined);
   const listed = live("list", () => {
-    void typeDateKey;
+    // It has another order when the type names another date.
+    void ordering;
     return words || isGrouped ? null : { ...filter, where, limit };
   });
   const found = live("search", () =>
@@ -77,10 +79,9 @@
   let clearing = $state<{ prefix: string; name: string } | null>(null);
 
   const periods = $derived.by(() => {
-    const now = new Date();
     const periods: { name: string; items: Item[] }[] = [];
     for (const item of items ?? []) {
-      const name = words || day ? "" : sectionOf(item, type?.date, now);
+      const name = words || day ? "" : sectionOf(item, typeDate);
       const last = periods.at(-1);
       if (last?.name === name) last.items.push(item);
       else periods.push({ name, items: [item] });
@@ -266,26 +267,15 @@
       aria-multiselectable="true"
       onkeydown={onlistkeydown}
     >
-      {#each periods as { name, items: group }, i (`${name}-${i}`)}
+      {#each periods as { name, items: group }, i (`${i} ${name}`)}
         <div role="group" aria-label={name}>
           {#if name}
-            <h2
-              class={[
-                "sticky top-0 z-1 bg-paper px-3 pt-3 pb-1.5 text-small",
-                name === t("Overdue") ? "font-medium text-danger" : "text-faint",
-              ]}
-            >
-              {name}
-            </h2>
+            <h2 class="sticky top-0 z-1 bg-paper px-3 pt-3 pb-1.5 text-small text-faint">{name}</h2>
           {/if}
           {#each group as item (item.uri)}
-            {const itemType = $derived(typeForName(types.data, item.type))}
             <Entry
               {item}
-              typeDate={itemType?.date}
-              dateLabel={
-                itemType?.date ? itemType.create?.input[itemType.date.field]?.label : undefined
-              }
+              date={shownDate(item, dateOfType(dates.data, item.type), typeDate && !words)}
               detail={detailOf(item, deviceOf)}
               {words}
               selected={item.uri === view.uri}

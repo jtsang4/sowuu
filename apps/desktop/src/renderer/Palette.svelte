@@ -2,10 +2,10 @@
 <script lang="ts">
   import type { FileMatch } from "@sowuu/core/search";
   import { Search } from "@lucide/svelte";
-  import { typeForName } from "@sowuu/core/dates";
+  import { dateOfType } from "@sowuu/core/dates";
   import { Glyph, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
-  import { shownDateOf } from "./dates.ts";
+  import { shownDate } from "./dates.ts";
   import type { ShownDate } from "./dates.ts";
   import { extensionUi } from "./extensions.svelte.ts";
   import { detailOf, deviceNames } from "./kinds.svelte.ts";
@@ -43,8 +43,8 @@
     setting("device", "This device"),
   ]);
   const devices = deviceNames();
+  const dates = live("dates");
   const deviceOf = $derived(devices.matters() ? devices.nameOf : undefined);
-  const types = live("types");
   const found = live("search", () => (words ? { query: words, limit: LIMIT } : null));
   /** Whether there can be more than the last row, which then leads to all of them. */
   const isCut = $derived(words !== "" && found.data?.length === LIMIT);
@@ -111,15 +111,10 @@
   <div id="choices" role="listbox" class="min-h-0 overflow-y-auto border-t border-line p-2">
     {#if words}
       {#each found.data ?? [] as item, i (item.uri)}
-        {const itemType = $derived(typeForName(types.data, item.type))}
         {@render choice(i, item.type, {
           ...item,
+          date: shownDate(item, dateOfType(dates.data, item.type)),
           detail: item.gone ? t("Gone at its source") : detailOf(item, deviceOf),
-          date: shownDateOf(
-            item,
-            itemType?.date,
-            itemType?.date ? itemType.create?.input[itemType.date.field]?.label : undefined,
-          ),
         })}
       {:else}
         {#if found.data}<p class="py-8 text-center text-muted">{t("Nothing here")}</p>{/if}
@@ -142,7 +137,7 @@
     title: string;
     matches?: FileMatch[];
     snippet?: string;
-    date?: ShownDate;
+    date?: ShownDate | null;
     detail?: string;
   },
 )}
@@ -173,12 +168,12 @@
       {/if}
     </span>
     {#if item.date}
-      <span class={["mt-px max-w-44 text-right", i === at ? "text-muted" : "text-faint"]}>
+      <span class={["mt-px max-w-48 text-right", i === at ? "text-muted" : "text-faint"]}>
         <span
-          class={["data block whitespace-nowrap", item.date.overdue && "font-medium text-danger"]}
+          class={["data block truncate", item.date.isOverdue && "font-medium text-danger"]}
           title={item.date.title}
         >
-          {item.date.overdue ? `${item.date.text} · ${t("Overdue")}` : item.date.text}
+          {item.date.text}
         </span>
         <span class="block truncate text-small">{item.detail}</span>
       </span>

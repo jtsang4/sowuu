@@ -156,6 +156,9 @@ importers:
       '@sowuu/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@sowuu/ui':
+        specifier: workspace:*
+        version: link:../ui
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
