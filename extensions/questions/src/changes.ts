@@ -113,7 +113,10 @@ export const answer = {
   },
 } as const satisfies Action;
 
-/** Consent to exactly the step that is shown, once. */
+/**
+ * Consent to exactly the step that is shown, once. A click brings the version that was on the screen, and a script the
+ * code of what it printed. Without either, nobody knows what the person saw.
+ */
 export const agree = {
   when: { status: ["open"], consent: ["asked"] },
   input: {
@@ -121,9 +124,9 @@ export const agree = {
     said: { type: "text", label: "The words of the person" },
   },
   exclusive: true,
-  async run({ resource, input: { shown, said }, actor }) {
+  async run({ resource, input: { shown, said }, actor, seen }) {
     const { step, code } = await checkShown(resource);
-    if (typeof shown === "string" && shown !== code) {
+    if (seen === undefined ? shown !== code : seen !== resource.revision) {
       throw new Error("The question has changed since it was shown. Look at it again");
     }
     if (isOver(resource.meta)) {

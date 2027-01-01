@@ -1839,7 +1839,9 @@ function addTrialCommands(trial: Trial): void {
           root(),
         );
         if (!input) return;
-        const outcome = await client.act({ target, action, input, actor: actor() });
+        // Whoever presses a button has looked at what is there now.
+        const seen = isNew ? undefined : (await client.read({ uri: target }))?.revision;
+        const outcome = await client.act({ target, action, input, actor: actor(), seen });
         await printOutcome(client, outcome);
       }),
     );

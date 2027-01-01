@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "vite-plus/test";
+import type { Resource } from "@sowuu/sdk";
+import { agree as agreeTo } from "../src/changes.ts";
 import { Place } from "./devices.ts";
 import type { Device } from "./devices.ts";
 import {
@@ -39,6 +41,14 @@ test("done differently than shown: what the person saw has to be what they agree
     laptop.script("agree", "--question", laptop.at(path), "--shown", "0123456789abcdef"),
   ).rejects.toThrow("has changed since it was shown");
   expect((await laptop.question(path)).meta.status).toBe("open");
+
+  // A button of the app brings the version that was on the screen instead of the code.
+  const now = (await laptop.question(path)) as unknown as Resource;
+  const click = (seen?: string) =>
+    agreeTo.run({ resource: now, input: {}, actor: "desktop", ...(seen && { seen }) });
+  await expect(click("an-earlier-version")).rejects.toThrow("has changed since it was shown");
+  await expect(click()).rejects.toThrow("has changed since it was shown");
+  expect((await click(now.revision)).set).toMatchObject({ status: "agreed" });
 });
 
 test("done differently than shown: content that the step names has changed", async () => {

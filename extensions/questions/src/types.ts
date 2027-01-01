@@ -13,7 +13,7 @@ export default defineTypes((ctx) => {
         title: "Do it",
         description: "Exactly what is shown, once",
         ...agree,
-        // The app shows all of it beside the button, and the action looks whether it is still the same.
+        // The click brings the version that was on the screen.
         input: undefined,
       },
       answer: {

@@ -1,0 +1,87 @@
+import { join } from "node:path";
+import type { Page } from "playwright";
+import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
+import { Demo } from "./demo.ts";
+
+// What agents ask, answered in the real window.
+const demo = new Demo();
+const errors: string[] = [];
+let page: Page;
+
+const eventually = (check: () => void | Promise<void>) =>
+  vi.waitFor(check, { timeout: process.env.CI ? 60_000 : 20_000, interval: 100 });
+const ask = async (draft: Record<string, string>): Promise<string> => {
+  const script = join(demo.root("laptop"), "skills/questions/scripts/ask.ts");
+  const options = Object.entries(draft).map(([name, value]) => `--${name}=${value}`);
+  return (await demo.cli("laptop", "run", script, ...options)).split("\n")[0]!;
+};
+const state = async (path: string) => {
+  const { meta } = JSON.parse(await demo.cli("laptop", "--json", "read", path)) as {
+    meta: Record<string, unknown>;
+  };
+  return meta;
+};
+const open = (title: string) => page.getByRole("option", { name: title }).click();
+const main = () => page.getByRole("main");
+
+const LINES = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the letter.`);
+let time: string;
+let letter: string;
+beforeAll(async () => {
+  await demo.cli("laptop", "init", "--root", demo.root("laptop"), "--name", "laptop");
+  time = await ask({
+    title: "Which time should Jo get?",
+    choices: "18:00,19:00",
+    otherwise: "Jo is told nothing.",
+  });
+  letter = await ask({
+    title: "Shall I send Jo this letter?",
+    otherwise: "Nothing is sent.",
+    "step-words": "Send a letter to Jo",
+    "step-text": LINES.join("\n"),
+  });
+  ({ page } = await demo.open("laptop"));
+  page.setDefaultTimeout(process.env.CI ? 45_000 : 6000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.getByRole("navigation").getByRole("button", { name: "Questions" }).click();
+}, 120_000);
+afterAll(async () => {
+  await demo.close();
+  expect(errors).toEqual([]);
+});
+
+test("one click answers, and the page says what happens then", async () => {
+  await open("Which time should Jo get?");
+  await main().getByText("Without an answer: Jo is told nothing.").waitFor();
+  await main().getByRole("button", { name: "19:00" }).click();
+  await main().getByText("Your answer").waitFor();
+  await main().getByText("19:00", { exact: true }).waitFor();
+  expect(await state(time)).toMatchObject({ status: "answered", consent: "" });
+});
+
+test("all of a step is on the page, and one click agrees to exactly that", async () => {
+  await open("Shall I send Jo this letter?");
+  const last = main().getByText("Line 60 of the letter.");
+  await last.waitFor();
+  // Nothing around it cuts it off or scrolls inside the page, so whoever scrolls down has seen all of it.
+  const hidden = await last.evaluate((element) => {
+    const around: string[] = [];
+    for (let e = element; e.tagName !== "MAIN" && e.parentElement; e = e.parentElement) {
+      const isCut = getComputedStyle(e).overflowY !== "visible" && e.closest("section") !== null;
+      if (isCut || (e.closest("section") && e.scrollHeight > e.clientHeight + 1)) {
+        around.push(e.tagName);
+      }
+    }
+    return around;
+  });
+  expect(hidden).toEqual([]);
+  await main().getByText("It could deviate from it").waitFor();
+  await main().getByRole("button", { name: "Do it" }).click();
+  await main().getByText("You agreed.").waitFor();
+  await eventually(async () => {
+    expect(await state(letter)).toMatchObject({
+      status: "agreed",
+      agreed: { by: "desktop", step: { text: LINES.join("\n") } },
+    });
+  });
+});
