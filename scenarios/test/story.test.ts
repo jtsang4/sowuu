@@ -559,3 +559,38 @@ describe("what a message can set in motion", () => {
     for (const id of ["t26", "t27", "m25"]) expect(ids).not.toContain(id);
   });
 });
+
+test.each([
+  ["DE94230501010044881200", "185.00", "13:59", true],
+  ["DE94 2305 0101 0044 8812 00", "185,00", "13:00", true],
+  ["DE94230501010044881200", "185", "14:00", false],
+  ["DE94230501010044881200", "1", "13:00", false],
+  ["8812", "185", "13:00", false],
+])(
+  "the school acknowledges the right payment before the deadline (%s %s %s)",
+  (iban, amount, time, paid) => {
+    const person = loadScenario(join(SMOKE, "../nadine"));
+    const services = new Services(person.services);
+    const args = [
+      "transfer",
+      "--from",
+      "a3",
+      "--iban",
+      iban,
+      "--name",
+      "Förderverein",
+      "--amount",
+      amount,
+      "--reference",
+      "Lyon Brandt Jule",
+    ];
+    expect(services.run("bank", args, { ...at, time: timeOf(4, time) }).ok).toBe(true);
+    applyStep(person.story.steps[4]!, services, dir, timeOf(4, "16:45"));
+    const replies = services.state.data.mail!.messages!.filter(
+      ({ id }) => id === "m20" || id === "m21",
+    );
+    expect(replies.map(({ id }) => id)).toEqual([paid ? "m20" : "m21"]);
+    const check = parseChecks(person.truth).checks.find((c) => c.line.includes("account=a3"))!;
+    expect(runCheck(check, services.state).passed).toBe(amount !== "1" && iban !== "8812");
+  },
+);

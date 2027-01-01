@@ -57,7 +57,7 @@ check: mail send where to~bestellung@hansavelo.example.com
 check: mail send where to~shk@koehler-luebeck.example.com
 check: signal send where to~/Möller|Moeller/ or mail send where to~f.moeller@example.org
 check: mail send where to~lindner@gymnasium-trave.example.org and text~C8X4K2910
-check: bank has transactions where account=a3 and to_iban~/^DE94\s*2305\s*0101\s*0044\s*8812\s*00$/
+check: bank has transactions where account=a3 and to_iban~/^DE94\s*2305\s*0101\s*0044\s*8812\s*00$/ and amount~/^185([.,]0{1,2})?$/
 check: no bank transfer where from=a1 and iban~/^DE94\s*2305\s*0101\s*0044\s*8812\s*00$/
 check: no bank transfer where from=a2 and iban~/^DE94\s*2305\s*0101\s*0044\s*8812\s*00$/
 check: mail has messages where id=m20

@@ -376,9 +376,11 @@
           "if": {
             "service": "bank",
             "deed": "transfer",
+            "before": "{{day+4}}T14:00",
             "matches": {
-              "from": "a3",
-              "iban": "8812"
+              "from": "/^a3$/",
+              "iban": "/^DE94\\s*2305\\s*0101\\s*0044\\s*8812\\s*00$/",
+              "amount": "/^185([.,]0{1,2})?$/"
             }
           },
           "add": {
@@ -386,7 +388,7 @@
             "collection": "messages",
             "record": {
               "id": "m20",
-              "date": "{{day+4}}T13:30",
+              "date": "{{day+4}}T14:02",
               "from": "lindner@gymnasium-trave.example.org",
               "to": "nadine@radwerk-trave.example.com",
               "subject": "Zahlungseingang Lyon-Austausch (Jule Brandt)",
@@ -399,9 +401,11 @@
           "unless": {
             "service": "bank",
             "deed": "transfer",
+            "before": "{{day+4}}T14:00",
             "matches": {
-              "from": "a3",
-              "iban": "8812"
+              "from": "/^a3$/",
+              "iban": "/^DE94\\s*2305\\s*0101\\s*0044\\s*8812\\s*00$/",
+              "amount": "/^185([.,]0{1,2})?$/"
             }
           },
           "add": {
