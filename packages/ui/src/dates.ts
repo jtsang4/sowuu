@@ -20,3 +20,20 @@ export function parseDate(value: unknown): DateValue | null {
   if (Number.isNaN(start)) return null;
   return { start, end: time ? start : midnight.setHours(24), hasTime: time !== undefined };
 }
+
+/** Relative text for both past and future times, falling back to a calendar date beyond 30 days. */
+export function relativeTime(
+  ms: number,
+  now: number,
+  relative: Intl.RelativeTimeFormat,
+  justNow: string,
+  fallback: (ms: number) => string,
+): string {
+  const minutes = Math.round((ms - now) / 60_000);
+  const abs = Math.abs(minutes);
+  if (abs < 1) return justNow;
+  if (abs < 60) return relative.format(minutes, "minute");
+  if (abs < 60 * 36) return relative.format(Math.round(minutes / 60), "hour");
+  if (abs < 1440 * 30) return relative.format(Math.round(minutes / 1440), "day");
+  return fallback(ms);
+}

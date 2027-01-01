@@ -247,11 +247,15 @@ const append = (value: string, others: string[] = []) => [...others, value];
 
 const ago = (time: number) => {
   const minutes = Math.round((Date.now() - time) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  return minutes < 2880
-    ? `${Math.round(minutes / 60)} h ago`
-    : `${Math.round(minutes / 1440)} days ago`;
+  const abs = Math.abs(minutes);
+  if (abs < 1) return "just now";
+  const amount =
+    abs < 60
+      ? `${abs} min`
+      : abs < 2880
+        ? `${Math.round(abs / 60)} h`
+        : `${Math.round(abs / 1440)} days`;
+  return minutes < 0 ? `in ${amount}` : `${amount} ago`;
 };
 
 /** On the clock of this device, in the form that `--since` and `LIST.md` have. */

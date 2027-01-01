@@ -1,5 +1,5 @@
 import { createSubscriber } from "svelte/reactivity";
-import { parseDate } from "./dates.ts";
+import { parseDate, relativeTime } from "./dates.ts";
 
 /** What the user chose, or the language of the system. It stays the same while the page is there. */
 export const locale: string =
@@ -122,12 +122,7 @@ export const monthName = (ms: number): string =>
   (thisYear(new Date(ms)) ? month : monthOfYear).format(ms);
 
 export function ago(ms: number): string {
-  const minutes = Math.round((ms - Date.now()) / 60_000);
-  if (minutes > -1) return t("just now");
-  if (minutes > -60) return relative.format(minutes, "minute");
-  if (minutes > -60 * 36) return relative.format(Math.round(minutes / 60), "hour");
-  if (minutes > -1440 * 30) return relative.format(Math.round(minutes / 1440), "day");
-  return shortDate(ms);
+  return relativeTime(ms, now(), relative, t("just now"), shortDate);
 }
 
 export const count = (n: number): string => n.toLocaleString(locale);

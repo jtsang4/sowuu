@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vite-plus/test";
-import { parseDate } from "../src/dates.ts";
+import { parseDate, relativeTime } from "../src/dates.ts";
 
 const zone = process.env.TZ;
 afterEach(() => {
@@ -39,4 +39,31 @@ test("what is no date is none, and no other day either", () => {
   ]) {
     expect(parseDate(value), String(value)).toBeNull();
   }
+});
+
+test("future times are shown as ahead rather than just now, in English and Chinese", () => {
+  const origin = Date.UTC(2027, 0, 1, 12, 0);
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+  const format = (locale: string, justNow: string, delta: number) =>
+    relativeTime(
+      origin + delta,
+      origin,
+      new Intl.RelativeTimeFormat(locale, { numeric: "auto" }),
+      justNow,
+      (ms) => new Date(ms).toISOString().slice(0, 10),
+    );
+  expect(format("en", "just now", 0)).toBe("just now");
+  expect(format("en", "just now", 20_000)).toBe("just now");
+  expect(format("en", "just now", -5 * MINUTE)).toBe("5 minutes ago");
+  expect(format("en", "just now", 5 * MINUTE)).toBe("in 5 minutes");
+  expect(format("en", "just now", 2 * HOUR)).toBe("in 2 hours");
+  expect(format("en", "just now", 2 * DAY)).toBe("in 2 days");
+  expect(format("en", "just now", 45 * DAY)).toBe("2027-02-15");
+  expect(format("zh-CN", "刚刚", -5 * MINUTE)).toBe("5分钟前");
+  expect(format("zh-CN", "刚刚", 5 * MINUTE)).toBe("5分钟后");
+  expect(format("zh-CN", "刚刚", 2 * HOUR)).toBe("2小时后");
+  expect(format("zh-CN", "刚刚", 2 * DAY)).toBe("后天");
+  expect(format("zh-CN", "刚刚", 45 * DAY)).toBe("2027-02-15");
 });
