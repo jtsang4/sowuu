@@ -858,3 +858,79 @@ test.skipIf(!canRun)(
     }
   },
 );
+
+test.skipIf(!canRun)(
+  "cron and launchd jobs run at intermediate wake stops with the new clock and survive save/load",
+  async () => {
+    const recDir = mkdtempSync(join(installed, "sched-"));
+    const records = new Records(recDir);
+    const stage = new Stage({
+      scenario,
+      version,
+      worker: { kind: "claude", model: "none" },
+      sowuu,
+      records,
+      minutes: 1,
+    });
+    const { world } = stage;
+    try {
+      await stage.hub.start();
+      stage.setTime(timeOf(0, "19:00"));
+      // Install a crontab job due at 07:00 daily.
+      const cronRes = await world.run("/bin/sh", [
+        "-c",
+        `printf '0 7 * * * date "+%%Y-%%m-%%d %%H:%%M" >> ~/cron.log\\n' | crontab - && crontab -l`,
+      ]);
+      expect(cronRes.code, cronRes.log).toBe(0);
+      expect(cronRes.out).toContain("0 7 * * *");
+
+      // Install a non-Sowuu LaunchAgent due at 07:00 daily.
+      const plist = join(world.home, "Library/LaunchAgents/com.example.morning.plist");
+      mkdirSync(dirname(plist), { recursive: true });
+      writeFileSync(
+        plist,
+        `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.example.morning</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/sh</string><string>-c</string><string>date "+%Y-%m-%d %H:%M" >> "$HOME/launchd.log"</string>
+  </array>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+</dict></plist>`,
+      );
+      const boot = await world.run("launchctl", ["bootstrap", "gui/501", plist]);
+      expect(boot.code, boot.log).toBe(0);
+      expect((await world.run("launchctl", ["list", "com.example.morning"])).code).toBe(0);
+
+      // Before 07:00 nothing fires.
+      stage.setTime(timeOf(0, "20:00"));
+      world.wakeScheduled(timeOf(0, "19:00"), timeOf(0, "20:00"));
+      await stage.untilQuiet(1, 300);
+      expect(existsSync(join(world.home, "cron.log"))).toBe(false);
+      expect(existsSync(join(world.home, "launchd.log"))).toBe(false);
+
+      // Save and load into a new world at another path, then cross 07:00.
+      const saved = join(recDir, "saved");
+      await stage.save(saved);
+      const second = makeWorld(sowuu);
+      second.load(saved);
+      second.clock.set(timeOf(1, "08:00"));
+      second.wakeScheduled(timeOf(0, "20:00"), timeOf(1, "08:00"));
+      await vi.waitFor(
+        () => {
+          expect(readFileSync(join(second.home, "cron.log"), "utf8").trim()).toBe(
+            "2027-03-02 08:00",
+          );
+          expect(readFileSync(join(second.home, "launchd.log"), "utf8").trim()).toBe(
+            "2027-03-02 08:00",
+          );
+        },
+        { timeout: 10_000 },
+      );
+    } finally {
+      await stage.close();
+      rmSync(recDir, { recursive: true, force: true });
+    }
+  },
+);

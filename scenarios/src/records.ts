@@ -5,6 +5,7 @@ import { redact } from "./login.ts";
 /** Everything that happened in a run, in order. */
 export type Entry = { step: number; time: string } & (
   | { kind: "step"; title: string; day: string }
+  | { kind: "wake" }
   | { kind: "setup"; text: string; answer: string; answerWords: number }
   | { kind: "said"; text: string; answer: string; answerWords: number }
   | {

@@ -202,10 +202,12 @@ export function describeEntries(entries: readonly Entry[]): string {
   return entries
     .filter((it) => it.kind !== "limit")
     .map((it) => {
-      const at = `- ${it.time.slice(11)}`;
+      const at = `- ${it.time.replace("T", " ")}`;
       switch (it.kind) {
         case "step":
           return `\n# Step ${it.step}: ${it.title} (${it.day}, ${it.time.replace("T", " ")})\n`;
+        case "wake":
+          return `${at} The computer woke between visits`;
         case "setup":
           return `${at} The person received the setup reply from the evening before:${block(it.answer)}\n`;
         case "said":

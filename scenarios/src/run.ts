@@ -11,7 +11,7 @@ import { writeReport } from "./report.ts";
 import type { Scenario } from "./scenario.ts";
 import type { ServiceState } from "./services.ts";
 import { changedFiles, Stage } from "./stage.ts";
-import { applyStep } from "./story.ts";
+import { planStops, StepTimeline } from "./story.ts";
 import type { Version } from "./version.ts";
 import { visit } from "./visit.ts";
 
@@ -130,7 +130,7 @@ async function makeBeginning(config: Config, scenario: Scenario, dir: string): P
     const { world, hub } = stage;
     world.fill(scenario);
     version.installSkill(world.home);
-    world.clock.set(EVENING);
+    stage.setTime(EVENING);
     await hub.start();
     const text = await inLanguage(config, scenario, request(world.home));
     const { answer } = await stage.tell(text);
@@ -321,11 +321,31 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
     const step = scenario.story.steps[index]!;
     const { world, services } = stage;
     stage.step = index + 1;
+    const prevTime =
+      index === 0
+        ? EVENING
+        : timeOf(scenario.story.steps[index - 1]!.day, scenario.story.steps[index - 1]!.time);
     const time = timeOf(step.day, step.time);
-    world.clock.set(time);
+    stage.setTime(time);
     stage.note({ kind: "step", title: step.title, day: `day ${step.day}` });
-    const says = applyStep(step, services, world.home, time);
+
+    const timeline = new StepTimeline(step, prevTime, time);
+    const stops = planStops(prevTime, time, index > 0, timeline.times);
+    let lastWake = prevTime;
+    for (const stop of stops) {
+      stage.setTime(stop);
+      stage.note({ kind: "wake" });
+      timeline.applyDue(stop, services, world.home, false);
+      await version.wake(world);
+      world.wakeScheduled(lastWake, stop);
+      await stage.untilQuiet();
+      lastWake = stop;
+    }
+
+    stage.setTime(time);
+    const says = timeline.applyDue(time, services, world.home, true);
     await version.wake(world);
+    world.wakeScheduled(lastWake, time);
     await stage.untilQuiet();
 
     const heard: { said: string; answer: string }[] = [];

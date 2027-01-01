@@ -47,7 +47,7 @@ export class Stage {
   step = 0;
   readonly #options: StageOptions;
   #interruption: string | undefined;
-  readonly #began = Date.now();
+  #since = Date.now();
 
   constructor(options: StageOptions) {
     this.#options = options;
@@ -84,6 +84,13 @@ export class Stage {
     });
   }
 
+  /** Validates sessions, sets the world's clock, and starts a new timestamp window for files written next. */
+  setTime(time: number): void {
+    this.world.checkSessions();
+    this.world.clock.set(time);
+    this.#since = Date.now();
+  }
+
   note(happening: Happening): void {
     const time = stamp(this.world.clock.now());
     this.#options.records.add({ step: this.step, time, ...happening });
@@ -103,7 +110,7 @@ export class Stage {
     if (what === "start") return;
     const conversation = /"session_id":"([\w-]+)"|session id: (\S+)/.exec(`${out}\n${log}`);
     const name = conversation?.[1] ?? conversation?.[2];
-    if (name) this.world.shiftTimes(this.#began, name);
+    if (name) this.world.shiftTimes(this.#since, name);
     const { records } = this.#options;
     records.write(`sessions/${id}.jsonl`, out);
     records.write(
@@ -152,7 +159,7 @@ export class Stage {
         break;
       since = Date.now();
     }
-    if (!isCut) this.world.shiftTimes(this.#began);
+    if (!isCut) this.world.shiftTimes(this.#since);
     this.note({ kind: "quiet", seconds: Math.round((Date.now() - began) / 1000), isCut });
     this.checkInterruption();
   }

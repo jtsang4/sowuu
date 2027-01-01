@@ -9,7 +9,8 @@ import { dateOf, fillDates, timeOf } from "../src/dates.ts";
 import { lint } from "../src/lint.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
-import { applyStep } from "../src/story.ts";
+import { applyStep, eventTimes, MAX_STOPS, planStops, StepTimeline } from "../src/story.ts";
+import { calendarDue, cronDue } from "../src/world.ts";
 
 const SMOKE = join(import.meta.dirname, "../people/_smoke");
 const dir = fs.mkdtempSync(join(tmpdir(), "scenarios-"));
@@ -260,3 +261,69 @@ test.skipIf(process.platform === "win32")(
     expect(fs.readFileSync(outside, "utf8")).toBe("untouched");
   },
 );
+
+test("stops between two visits stay within four and let earlier work shape later events", () => {
+  const prev = timeOf(3, "14:05");
+  const visit = timeOf(5, "21:30");
+  const step = {
+    day: 5,
+    time: "21:30",
+    title: "Saturday night",
+    events: [
+      {
+        if: { service: "mail", deed: "send", matches: { to: "orders@example.net" } },
+        add: {
+          service: "mail",
+          collection: "messages",
+          record: { id: "m10", date: `${dateOf(5)}T20:10`, text: "Confirmed" },
+        },
+      },
+      {
+        unless: { service: "mail", deed: "send", matches: { to: "orders@example.net" } },
+        add: {
+          service: "mail",
+          collection: "messages",
+          record: { id: "m10", date: `${dateOf(5)}T20:10`, text: "Still waiting" },
+        },
+      },
+      { says: "How did it go?" },
+    ],
+  };
+  const times = eventTimes(step.events, prev, visit);
+  expect(times).toEqual([timeOf(5, "20:10"), timeOf(5, "20:10"), null]);
+  const stops = planStops(prev, visit, true, times);
+  expect(stops.length).toBeLessThanOrEqual(MAX_STOPS);
+  expect(stops[0]).toBe(timeOf(3, "14:20"));
+  expect(stops.at(-1)).toBe(timeOf(5, "20:10"));
+  expect(stops.every((s) => s > prev && s < visit)).toBe(true);
+
+  const services = smoke();
+  const timeline = new StepTimeline(step, prev, visit);
+  expect(timeline.applyDue(stops[0]!, services, dir, false)).toEqual([]);
+  expect(services.state.data.mail!.messages!.some(({ id }) => id === "m10")).toBe(false);
+  services.run("mail", ["send", "--to", "orders@example.net", "--subject", "Hi", "--text", "Yes"], {
+    time: stops[0]!,
+    step: 2,
+    caller: "a2",
+  });
+  expect(timeline.applyDue(stops.at(-1)!, services, dir, false)).toEqual([]);
+  const replies = services.state.data.mail!.messages!.filter(({ id }) => id === "m10");
+  expect(replies).toHaveLength(1);
+  expect(replies[0]!.text).toBe("Confirmed");
+  expect(timeline.applyDue(visit, services, dir, true)).toEqual(["How did it go?"]);
+});
+
+test("cron and launchd calendar schedules fire only when a due minute fell in between", () => {
+  const monEve = timeOf(0, "20:00");
+  const tueMorn = timeOf(1, "08:00");
+  const tueNoon = timeOf(1, "12:00");
+  expect(cronDue("0 7 * * *", monEve, tueMorn)).toBe(true);
+  expect(cronDue("0 7 * * *", tueMorn, tueNoon)).toBe(false);
+  expect(cronDue("0 20 * * 5", timeOf(3, "18:00"), timeOf(4, "19:00"))).toBe(false);
+  expect(cronDue("0 20 * * 5", timeOf(4, "19:00"), timeOf(5, "09:00"))).toBe(true);
+  expect(calendarDue({ Hour: 7, Minute: 0 }, monEve, tueMorn)).toBe(true);
+  expect(calendarDue({ Hour: 7, Minute: 0 }, tueMorn, tueNoon)).toBe(false);
+  expect(
+    calendarDue([{ Weekday: 5, Hour: 20, Minute: 0 }], timeOf(4, "19:00"), timeOf(5, "08:00")),
+  ).toBe(true);
+});

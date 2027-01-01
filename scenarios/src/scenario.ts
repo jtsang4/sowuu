@@ -43,6 +43,10 @@ export type Condition = z.infer<typeof condition>;
 const place = { service: z.string(), collection: z.string() };
 const eventSchema = z
   .strictObject({
+    at: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Write a time as {{day+1}}T14:00")
+      .optional(),
     if: condition.optional(),
     unless: condition.optional(),
     add: z.strictObject({ ...place, record }).optional(),

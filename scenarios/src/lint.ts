@@ -95,8 +95,15 @@ function lintStory({ services, story, home }: Scenario, { mistakes, doubts }: Fi
     const where = `story.json: step ${n + 1} (${step.title})`;
     const time = timeOf(step.day, step.time);
     if (time <= before) mistakes.push(`${where}: it is not after the step before`);
+    const prev = before;
     before = time;
     for (const event of step.events) {
+      if (event.at) {
+        const at = Date.parse(`${event.at}Z`);
+        if (at <= prev || at > time) {
+          mistakes.push(`${where}: ${event.at} is not between the previous step and this one`);
+        }
+      }
       for (const condition of [event.if, event.unless]) {
         if (condition)
           mistakes.push(...wrongCondition(condition, where, service(condition.service)));
