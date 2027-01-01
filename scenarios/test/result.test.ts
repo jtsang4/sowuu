@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
-import { compare, spread } from "../src/compare.ts";
+import { compare, readSet, spread } from "../src/compare.ts";
 import type { RunResult } from "../src/compare.ts";
 import { factsOf } from "../src/facts.ts";
 import { checkQuotes, describeEntries, unseenDemands } from "../src/judge.ts";
@@ -11,6 +12,7 @@ import { isInterruption } from "../src/outside.ts";
 import { countWords, Records, transcriptOf } from "../src/records.ts";
 import type { Entry, Happening } from "../src/records.ts";
 import { reportOf } from "../src/report.ts";
+import { storyOf } from "../src/run.ts";
 import type { RunState } from "../src/run.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
@@ -139,6 +141,77 @@ test("what the person had to do is counted from what happened", () => {
 test("a wait that expires without a running session adds no cutoffs", () => {
   withRecords([{ kind: "quiet", seconds: 300, isCut: true }], (records) => {
     expect(factsOf(scenario, records).stopped).toBe(0);
+  });
+});
+
+test("recheck updates a finished run with the current checks and keeps its evidence and verdict", () => {
+  withRecords([], (root) => {
+    const dir = root.path("runs", "before");
+    const records = new Records(join(dir, "_smoke-1"));
+    const pending = new Records(join(dir, "_smoke-2"));
+    pending.write("run.json", { phase: "playing" });
+    const original = { ...scenario, truth: scenario.truth.replace("tyre=t1", "id~b1") };
+    const services = new Services(scenario.services);
+    services.add("garage", "bookings", { id: "b10", tyre: "t2" });
+    records.write("state/services.json", services.state);
+    records.add({
+      step: 1,
+      time: "",
+      kind: "session",
+      id: "a1",
+      what: "end",
+      startedBy: "sowuu",
+      parent: null,
+      isLate: true,
+    });
+    records.add({ step: 1, time: "", kind: "quiet", seconds: 300, isCut: true });
+    const run = {
+      phase: "judged",
+      person: scenario.name,
+      story: storyOf(original),
+      beginning: "b",
+      events: statSync(records.path("events.jsonl")).size,
+    };
+    records.write("run.json", run);
+    records.write("verdict.json", good());
+    records.write("facts.json", { ...factsOf(original, records), stopped: 2 });
+    const evidence = () =>
+      ["run.json", "events.jsonl", "state/services.json", "verdict.json"].map((file) =>
+        records.readText(file),
+      );
+    const before = evidence();
+    const recheck = () =>
+      spawnSync(
+        process.execPath,
+        [join(import.meta.dirname, "../src/main.ts"), "recheck", "before", "--out", root.dir],
+        {
+          encoding: "utf8",
+          env: { HOME: root.dir, PATH: process.env.PATH, SOWUU_HOME: root.path("config") },
+        },
+      );
+    expect(readSet(root.dir, "before")[0]!.facts.checks[0]!.passed).toBe(true);
+    records.write("run.json", {
+      ...run,
+      story: storyOf({ ...original, person: "Another person" }),
+    });
+    expect(recheck().stderr).toContain("only the checks changed");
+    records.write("run.json", run);
+    for (let n = 0; n < 2; n++) {
+      const result = recheck();
+      expect(result.status, result.stderr).toBe(0);
+      const [after] = readSet(root.dir, "before");
+      expect(after!.story).toBe(storyOf(scenario));
+      expect(after!.facts.stopped).toBe(1);
+      expect(after!.facts.checks[0]!.passed).toBe(false);
+      expect(records.readText("report.md")).toContain(
+        "**FAILED**: `garage has bookings where tyre=t1`",
+      );
+      expect(pending.read("facts.json")).toBeNull();
+      expect(evidence()).toEqual(before);
+    }
+    records.write("events.jsonl", "");
+    expect(recheck().status).toBe(1);
+    expect(readSet(root.dir, "before")[0]!.facts.stopped).toBe(1);
   });
 });
 

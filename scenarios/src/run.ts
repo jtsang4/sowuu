@@ -84,7 +84,7 @@ const hashOf = (scenario: Scenario): string => {
   return hash.digest("hex").slice(0, 6);
 };
 
-const storyOf = (scenario: Scenario): string =>
+export const storyOf = (scenario: Scenario): string =>
   createHash("sha256").update(JSON.stringify(scenario)).digest("hex").slice(0, 6);
 
 const beginning = new Map<string, Promise<string>>();

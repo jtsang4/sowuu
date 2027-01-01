@@ -2,12 +2,16 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { compare, readSet } from "./compare.ts";
+import { compare, readSet, runsIn } from "./compare.ts";
+import { factsOf } from "./facts.ts";
+import type { Facts } from "./facts.ts";
+import type { Verdict } from "./judge.ts";
 import { lint } from "./lint.ts";
 import { parseChoice } from "./login.ts";
 import { Interrupted } from "./outside.ts";
-import { play } from "./run.ts";
-import type { Config } from "./run.ts";
+import { reportOf } from "./report.ts";
+import { play, storyOf } from "./run.ts";
+import type { Config, RunState } from "./run.ts";
 import { loadScenario } from "./scenario.ts";
 import { abandonAll } from "./stage.ts";
 import { Version } from "./version.ts";
@@ -26,6 +30,7 @@ const HELP = `Lets real agents carry the affairs of invented people on. See scen
       --beginnings <n>      how many setups the runs begin from (default: 1)
       --worker, --player, --judge <model>     such as claude:claude-opus-5-6 or codex:gpt-6.3-astra
       --out <dir>           for the results (default: beside this checkout, or $SCENARIOS_OUT)
+  node scenarios/src/main.ts recheck <label> [--out <dir>]    updates the facts and reports of finished runs
   node scenarios/src/main.ts compare <label> <label…>    shows several sets in a table
       --out <dir>
 `;
@@ -86,16 +91,55 @@ const numberOf = (name: "runs" | "parallel" | "beginnings"): number => {
   throw new Error(`--${name} has to be a number above 0`);
 };
 
+function checkedPerson(dir: string) {
+  const { mistakes } = lint(dir);
+  if (mistakes.length > 0) throw new Error(`${basename(dir)}:\n${mistakes.join("\n")}`);
+  return loadScenario(dir);
+}
+
+function recheck(args: string[]): void {
+  const [label] = args;
+  if (args.length !== 1 || !label || label.includes("/") || label === "." || label === "..")
+    throw new Error("Name one label to recheck");
+  const runs = runsIn(outDir(), label);
+  const updates = runs.flatMap((records) => {
+    const run = records.read<RunState>("run.json");
+    if (run?.phase !== "judged") return [];
+    const verdict = records.read<Verdict>("verdict.json");
+    if (!verdict || !run.events || fs.statSync(records.path("events.jsonl")).size !== run.events)
+      throw new Error(`Incomplete record in ${records.dir}`);
+    if (!fs.readdirSync(PEOPLE).includes(run.person))
+      throw new Error(`Unknown person in ${records.dir}`);
+    const scenario = checkedPerson(join(PEOPLE, run.person));
+    const story = storyOf(scenario);
+    const previous = records.read<Facts>("facts.json");
+    const last = previous?.checkedStory ?? run.story;
+    if (story !== last) {
+      // Restore the saved checks in memory to verify that nothing else about the person changed.
+      const lines = previous?.checks.map(({ line }) => `check: ${line}`).join("\n");
+      const truth = scenario.truth.replace(/^check: .*(?:\ncheck: .*)*/m, () => lines ?? "");
+      if (!lines || storyOf({ ...scenario, truth }) !== last)
+        throw new Error(`Cannot verify that only the checks changed for ${records.dir}`);
+    }
+    const facts = factsOf(scenario, records);
+    if (story !== run.story) facts.checkedStory = story;
+    return [{ records, facts, report: reportOf(scenario, facts, verdict, run) }];
+  });
+  for (const { records, facts, report } of updates) {
+    records.write("facts.json", facts);
+    records.write("report.md", report);
+  }
+  console.log(
+    `${label}: rechecked ${updates.length} runs, skipped ${runs.length - updates.length} unfinished`,
+  );
+}
+
 async function run(given: string[]): Promise<void> {
   if (process.platform !== "darwin")
     throw new Error("This runs only on macOS, whose sandbox it uses");
   const names = given.length === 1 && given[0] === "all" ? everybody() : given;
   if (names.length === 0) throw new Error("Name a person, or `all`");
-  const people = names.map(personDir).map((dir) => {
-    const { mistakes } = lint(dir);
-    if (mistakes.length > 0) throw new Error(`${basename(dir)}:\n${mistakes.join("\n")}`);
-    return loadScenario(dir);
-  });
+  const people = names.map(personDir).map(checkedPerson);
   const version = new Version(values.version ?? join(HERE, ".."));
   if (version.isBehind) {
     console.warn(
@@ -162,6 +206,7 @@ try {
   if (values.help || !command) console.log(HELP);
   else if (command === "check") check(args);
   else if (command === "run") await run(args);
+  else if (command === "recheck") recheck(args);
   else if (command === "compare") {
     console.log(compare(args.map((label) => ({ label, runs: readSet(outDir(), label) }))));
   } else {

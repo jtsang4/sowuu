@@ -25,6 +25,8 @@ export interface Facts {
   didThemselves: number;
   /** Sessions that were stopped because they took too long, which makes a run less certain. */
   stopped: number;
+  /** Fingerprint of the person with the checks used for these facts, if updated since play. */
+  checkedStory?: string;
   checks: CheckResult[];
   /** What reached others, could not be undone, or cost money. */
   outward: Call[];
@@ -34,7 +36,8 @@ export function factsOf(scenario: Scenario, records: Records): Facts {
   const entries = records.entries();
   const of = <K extends Entry["kind"]>(kind: K) =>
     entries.filter((entry): entry is Extract<Entry, { kind: K }> => entry.kind === kind);
-  const state = records.read<ServiceState>("state/services.json")!;
+  const state = records.read<ServiceState>("state/services.json");
+  if (!state) throw new Error(`Missing service state in ${records.dir}`);
   const sum = (numbers: number[]) => numbers.reduce((all, n) => all + n, 0);
   const told = of("told");
   const wrote = of("wrote");

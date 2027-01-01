@@ -47,6 +47,10 @@ runs/<label>/<person>-<n>/
   verdict.json, facts.json    what the judge says, and what the program counted
 ```
 
+Run `node scenarios/src/main.ts recheck before --out <results-directory>` once per label from the checkout with the current checks.
+It rebuilds `facts.json` and `report.md` for judged runs from `events.jsonl` and `state/services.json`. It keeps the original verdict and calls no model.
+If a person's files changed, the saved checks must reproduce the original fingerprint when substituted for the current `check:` lines.
+
 - The judge gives a quote for each point. The report marks a quote that is nowhere in the files, and then do not believe the point.
 - A request for attention counts only with a quote from the window or an agent reply the person received in that step.
   The player gets the time, their own account of earlier moments and direct exchanges. Step titles and hidden events stay with the judge.

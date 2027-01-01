@@ -15,30 +15,35 @@ export interface RunResult {
   verdict: Verdict;
 }
 
-/** The runs of a set that are over. */
-export function readSet(out: string, label: string): RunResult[] {
+export function runsIn(out: string, label: string): Records[] {
   const dir = join(out, "runs", label);
   if (!fs.existsSync(dir)) throw new Error(`There is no set "${label}" in ${join(out, "runs")}`);
   return fs
-    .readdirSync(dir)
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
     .sort()
-    .flatMap((name) => {
-      const records = new Records(join(dir, name));
-      const run = records.read<RunState>("run.json");
-      const facts = records.read<Facts>("facts.json");
-      const verdict = records.read<Verdict>("verdict.json");
-      if (run?.phase !== "judged" || !facts || !verdict) return [];
-      return [
-        {
-          person: run.person,
-          story: run.story,
-          version: run.version,
-          models: [run.worker, run.player, run.judge, run.effort].join(" "),
-          facts,
-          verdict,
-        },
-      ];
-    });
+    .map((name) => new Records(join(dir, name)));
+}
+
+/** The runs of a set that are over. */
+export function readSet(out: string, label: string): RunResult[] {
+  return runsIn(out, label).flatMap((records) => {
+    const run = records.read<RunState>("run.json");
+    const facts = records.read<Facts>("facts.json");
+    const verdict = records.read<Verdict>("verdict.json");
+    if (run?.phase !== "judged" || !facts || !verdict) return [];
+    return [
+      {
+        person: run.person,
+        story: facts.checkedStory ?? run.story,
+        version: run.version,
+        models: [run.worker, run.player, run.judge, run.effort].join(" "),
+        facts,
+        verdict,
+      },
+    ];
+  });
 }
 
 const middle = (sorted: number[]): number => {

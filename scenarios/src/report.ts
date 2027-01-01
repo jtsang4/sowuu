@@ -36,6 +36,8 @@ export function reportOf(
     `Agents ${run.worker}, person ${run.player}, judge ${run.judge}. Effort ${run.effort}. ${run.steps} steps in ${Math.round(run.seconds / 60)} minutes. Begun from \`${run.beginning.split("/").at(-1)}\`.`,
     facts.trouble?.length &&
       `**The harness could not run every command.**\n\n${facts.trouble.join("\n\n")}`,
+    facts.checkedStory &&
+      "The automatic checks changed after the judge read this run. The verdict is the original one.",
     verdict.summary,
     facts.stopped > 0 &&
       `**Sessions cut off by a time limit: ${facts.stopped}.** This may have affected the result.`,
