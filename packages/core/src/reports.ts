@@ -4,6 +4,7 @@ import { notifiedSchema } from "./notifications.ts";
 import type { Notified } from "./notifications.ts";
 import { Settings } from "./settings.ts";
 import { canonical as canonicalJson } from "./document.ts";
+import { isDiskFull } from "./messages.ts";
 import type { Store } from "./store.ts";
 import type { Zone } from "./zone.ts";
 
@@ -91,6 +92,7 @@ const reportSchema = z.object({
     .catch(undefined),
   /** Up to where somebody looked at the Overview there. Versions until 0.9.1 do not say it. */
   looked: lookedSchema.optional().catch(undefined),
+  diskFull: z.boolean().optional().catch(undefined),
 });
 export type DeviceReport = z.infer<typeof reportSchema>;
 
@@ -110,6 +112,7 @@ export class DeviceReports {
   readonly #settings: Settings<DeviceReport>;
   readonly #collect: () => DeviceReport;
   readonly #isShared: () => boolean;
+  diskFull = false;
   #timer: NodeJS.Timeout | undefined;
   /** When the timer fires, on the clock of `performance`. */
   #due = Infinity;
@@ -183,12 +186,18 @@ export class DeviceReports {
     return reportSchema.parse(JSON.parse(JSON.stringify(this.#collect())));
   }
 
+  noteFull(full: boolean): void {
+    if (this.diskFull === full) return;
+    this.diskFull = full;
+    this.#store.events.emit("problems");
+  }
+
   #write(): void {
     if (!this.#isShared()) return;
     const { id } = this.#store.device;
     const next = this.#read();
     const last = this.#settings.get(id);
-    if (last && canonical(last) === canonical(next)) return;
+    if (last && !this.diskFull && canonical(last) === canonical(next)) return;
     const now = performance.now();
     // Repeated failures of one source must not delay the first failure of another.
     const failures = Object.keys(next.quiet).filter(
@@ -207,7 +216,14 @@ export class DeviceReports {
       if (time + MINOR_NEWS <= now) this.#toldFailure.delete(key);
     }
     for (const key of failures) this.#toldFailure.set(key, now);
-    this.#settings.set(id, next);
+    try {
+      this.#settings.set(id, next);
+      this.noteFull(false);
+    } catch (error) {
+      if (!isDiskFull(error)) throw error;
+      this.noteFull(true);
+      this.touch(10_000);
+    }
   }
 }
 
@@ -241,6 +257,7 @@ function canonical(report: DeviceReport, withMinor = true): string {
     version,
     rest.canPause,
     left,
+    rest.diskFull,
     list(extensions),
     list(subscriptions),
     list(

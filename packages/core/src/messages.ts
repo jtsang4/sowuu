@@ -115,6 +115,12 @@ export const NOTICES = {
 
 export const GONE = "gone at its source";
 
+export function isDiskFull(e: unknown): boolean {
+  const { code, errcode, message } = (e ?? {}) as Record<string, unknown>;
+  const full = code === "ERR_SQLITE_ERROR" && /disk is full/i.test(String(message));
+  return code === "ENOSPC" || errcode === 13 || full;
+}
+
 type Say = (k: string, v?: Record<string, string | number>) => string;
 const fill: Say = (k, v = {}) => k.replace(/\{(\w+)\}/g, (_, n) => String(v[n] ?? ""));
 type Away = {
@@ -149,12 +155,11 @@ export function unseenLines(
       const h = Math.max(1, Math.round((Date.now() - seen) / 3_600_000));
       const names = [...set];
       const head = names.slice(0, names.length > 3 ? 2 : 3).join(say(", "));
-      const list =
-        names.length > 3 ? say("{name} and {n} more", { name: head, n: names.length - 2 }) : head;
+      const more = names.length > 3;
       return say("{device} hasn’t been seen for {duration}. Nothing new from {names}.", {
         device,
         duration: h < 48 ? fmt("hour", h) : fmt("day", Math.round(h / 24)),
-        names: list,
+        names: more ? say("{name} and {n} more", { name: head, n: names.length - 2 }) : head,
       });
     });
 }

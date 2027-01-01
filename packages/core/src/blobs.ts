@@ -45,8 +45,13 @@ export class Blobs {
     fs.mkdirSync(join(this.#dir, hash.slice(0, 2)), { recursive: true });
     const temp = `${target}.${randomId(6)}`;
     this.#beforePut(hash);
-    fs.writeFileSync(temp, content);
-    fs.renameSync(temp, target);
+    try {
+      fs.writeFileSync(temp, content);
+      fs.renameSync(temp, target);
+    } catch (error) {
+      fs.rmSync(temp, { force: true });
+      throw error;
+    }
     return hash;
   }
 

@@ -5,11 +5,17 @@ import { delimiter } from "node:path";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { Core, defaultHome, stopCompiler } from "@sowuu/core";
 import { serve } from "@sowuu/core/ipc";
+import { isDiskFull } from "@sowuu/core/messages";
 import { loginShellEnv, userEnvironment } from "@sowuu/core/shell";
 import { exposeCommand } from "./launch.ts";
 
 /** The long-running process: the only one that touches the store. */
 export async function runDaemon(home = defaultHome()): Promise<void> {
+  for (const ev of ["uncaughtException", "unhandledRejection"] as const) {
+    process.on(ev, (error: unknown) => {
+      if (!isDiskFull(error)) throw error;
+    });
+  }
   // A terminal may have chosen a different account for just this command. A service can
   // have TERM too, so only the command that started us can tell us to use its environment.
   const terminal = process.env.SOWUU_FROM_TERMINAL === "1";

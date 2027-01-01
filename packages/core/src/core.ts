@@ -32,6 +32,7 @@ import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
 import { NOT_RUNNING, NotSetUpError, ONLY_MIRRORS, OutOfReach, PROBLEMS } from "./messages.ts";
+import { isDiskFull } from "./messages.ts";
 import { byPath, changedFiles, type ChangedFile } from "./history.ts";
 import type { Changes, FileChange, FileVersion, Version } from "./history.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
@@ -780,7 +781,9 @@ export class Core {
       if (this.#lastKnown === text) return;
       this.store.db.setKv(KNOWN, known);
       this.#lastKnown = text;
+      this.#reports.noteFull(false);
     } catch (error) {
+      if (isDiskFull(error)) this.#reports.noteFull(true);
       console.error("Could not save Sowuu's status", error);
     }
   }
@@ -2836,6 +2839,7 @@ export class Core {
       extract: this.extractors.capabilities(),
       looked:
         savedLooked && this.#hasPlace(savedLooked.seq, savedLooked.mark) ? savedLooked : undefined,
+      diskFull: this.store.problems().some((p) => p.message === PROBLEMS.full) || undefined,
     };
     const said = (message: string | null) => (message ? { message } : {});
     for (const { id, error, state } of this.extensions.list()) {
@@ -2906,6 +2910,18 @@ export class Core {
           "Sowuu started without the login shell’s settings. Check the shell and run `sowuu daemon restart`.",
       });
     }
+    const disk = (id: string, title: string, device: string | null) =>
+      needs.push({
+        subject: "device",
+        id,
+        title,
+        device,
+        kind: "unavailable",
+        message: PROBLEMS.full,
+      });
+    if (this.#reports.diskFull && !this.store.problems().some((p) => p.message === PROBLEMS.full))
+      disk("disk", "This device", null);
+    for (const [id, o] of others) if (!o.left && o.diskFull) disk(`disk:${id}`, o.name, o.name);
     const processing = this.processors.troubles();
     for (const { id, title, processorsOn } of this.extensions.list()) {
       if (!processorsOn) continue;

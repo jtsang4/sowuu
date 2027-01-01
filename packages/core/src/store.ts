@@ -22,7 +22,15 @@ import { linksIn, parse, titleOf } from "./document.ts";
 import { History } from "./history.ts";
 import { mergeRevisions, remainingCopy, sortFiles } from "./merge.ts";
 import type { Reason } from "./messages.ts";
-import { GONE, NOTICES, notSaved, ONLY_MIRRORS, PROBLEMS, REASONS } from "./messages.ts";
+import {
+  GONE,
+  isDiskFull,
+  NOTICES,
+  notSaved,
+  ONLY_MIRRORS,
+  PROBLEMS,
+  REASONS,
+} from "./messages.ts";
 import type { ConflictCopy, FileEntry, Kind, Origin, Revision, Snapshot } from "./model.ts";
 import {
   allFiles,
@@ -471,7 +479,7 @@ export class Store {
   }
 
   /** Waits until no more content arrives, because flushing slows everything else down. */
-  #flushContent(): void {
+  #flushContent(delay = 1000): void {
     if (this.#flushing) return void this.#flushing.refresh();
     this.#flushing = setTimeout(() => {
       this.#flushing = undefined;
@@ -485,8 +493,11 @@ export class Store {
           JSON.stringify(flushed),
         );
         if (this.db.get("SELECT 1 FROM unflushed LIMIT 1")) this.#flushContent();
-      })();
-    }, 1000).unref();
+      })().catch((error: unknown) => {
+        if (!isDiskFull(error)) throw error;
+        this.#flushContent(10_000);
+      });
+    }, delay).unref();
   }
 
   #adoptRoot(): void {
@@ -1672,12 +1683,14 @@ export class Store {
       return;
     }
     for (const path of missing) {
-      if (this.#attempt(path, () => this.#absorb(path)) !== "missing") continue;
-      const head = this.head(path) as Revision;
-      const gone = deletionOf(head, false);
-      this.db.transaction(() => {
-        const { id } = this.#commit(path, gone, { parent: head.id, merged: null, actor: null });
-        this.db.run("UPDATE resources SET disk = ?, writing = NULL WHERE path = ?", id, path);
+      this.#attempt(path, () => {
+        if (this.#absorb(path) !== "missing") return;
+        const head = this.head(path) as Revision;
+        const gone = deletionOf(head, false);
+        this.db.transaction(() => {
+          const { id } = this.#commit(path, gone, { parent: head.id, merged: null, actor: null });
+          this.db.run("UPDATE resources SET disk = ?, writing = NULL WHERE path = ?", id, path);
+        });
       });
     }
     for (const path of emptied) this.#attempt(path, () => this.#absorb(path));
@@ -1997,7 +2010,7 @@ export class Store {
         if (basename(rel) === LIST && isGenerated(join(this.dirOf(path), rel))) continue;
         if (!reason) files.set(rel, this.#hash(path, rel));
       } catch (error) {
-        if (codeOf(error) === "ENOSPC") throw error;
+        if (isDiskFull(error)) throw error;
         reason = reasonFor(error);
       }
       if (reason === REASONS.changing) this.unfinished.add(path);
@@ -3738,7 +3751,7 @@ function reasonFor(error: unknown): Reason {
 function failure(error: unknown): string {
   if (codeOf(error) === "ENAMETOOLONG") return notSaved(REASONS.long);
   if (error instanceof BusyError) return PROBLEMS.busy;
-  if (codeOf(error) === "ENOSPC") return PROBLEMS.full;
+  if (isDiskFull(error)) return PROBLEMS.full;
   return isDenied(error) ? PROBLEMS.denied : (error as Error).message;
 }
 

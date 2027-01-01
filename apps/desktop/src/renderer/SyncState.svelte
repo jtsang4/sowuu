@@ -18,6 +18,8 @@
       return [t("Offline, {n} waiting", { n: space.unsent }), "bg-warn"];
     }
     if (space.state === "idle") {
+      const peer = status.data.needs.find((n) => n.subject === "device" && n.device && n.message);
+      if (peer) return [translateError(peer.message!, t), "bg-danger"];
       const away = [...new Set(unseen.flatMap((u) => (u.device ? [u.device] : [])))];
       if (away.length) return [t("{device} out of reach", { device: away.join(", ") }), "bg-warn"];
     }

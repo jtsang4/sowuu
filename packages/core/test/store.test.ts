@@ -398,6 +398,61 @@ test("an unfinished write is reported and completed later", async () => {
   expect(store.unfinished.size).toBe(0);
 });
 
+test("an edit made while the disk is full stays intact on disk, and DeviceReports survives ENOSPC and recovers", async () => {
+  const { DeviceReports } = await import("../src/reports.ts");
+  const store = openStore(tempDir());
+  store.put(NOTE, { "index.md": "before\n" });
+  const originalPut = store.blobs.put.bind(store.blobs);
+  let failPut = true;
+  store.blobs.put = (content) => {
+    if (failPut) throw Object.assign(new Error("no space"), { code: "ENOSPC" });
+    return originalPut(content);
+  };
+  write(store, `${NOTE}/index.md`, "edited while disk was full\n");
+  await store.scan();
+  expect(read(store, `${NOTE}/index.md`)).toBe("edited while disk was full\n");
+  expect(store.problems()).toMatchObject([
+    { path: NOTE, message: expect.stringContaining("disk is full") },
+  ]);
+  expect([...store.unfinished]).toEqual([NOTE]);
+
+  const reports = new DeviceReports(
+    store,
+    () => ({
+      name: "remote-box",
+      platform: "linux",
+      version: "1",
+      left: false,
+      extensions: {},
+      subscriptions: {},
+      quiet: {},
+      diskFull: true,
+    }),
+    () => true,
+  );
+  reports.touch(0);
+  await new Promise((r) => setTimeout(r, 40));
+  expect(reports.diskFull).toBe(true);
+
+  failPut = false;
+  await store.scan();
+  expect(store.problems()).toEqual([]);
+  expect(store.read(NOTE)?.body).toBe("edited while disk was full\n");
+  reports.touch(0);
+  await new Promise((r) => setTimeout(r, 40));
+  expect(reports.diskFull).toBe(false);
+  reports.stop();
+
+  const { isDiskFull } = await import("../src/messages.ts");
+  expect(isDiskFull({ code: "ENOSPC" })).toBe(true);
+  expect(
+    isDiskFull({ code: "ERR_SQLITE_ERROR", errcode: 13, message: "database or disk is full" }),
+  ).toBe(true);
+  expect(isDiskFull({ code: "ERR_SQLITE_ERROR", errcode: 10, message: "disk I/O error" })).toBe(
+    false,
+  );
+});
+
 test("an edit of synced content between a crash and the next start is kept aside", async () => {
   const dir = tempDir();
   let store = openStore(dir);

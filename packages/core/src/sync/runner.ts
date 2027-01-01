@@ -1,3 +1,4 @@
+import { isDiskFull, PROBLEMS } from "../messages.ts";
 import type { SpaceSync, SyncStatus } from "./space.ts";
 
 export interface SpaceStatus extends SyncStatus {
@@ -145,9 +146,10 @@ export class SyncRunner {
       this.#set("idle", null);
       this.#later(POLL);
     } catch (error) {
-      this.#set("offline", describe(error));
+      const message = describe(error);
+      this.#set("offline", message);
       this.#later(Math.min(MAX_WAIT, 2000 * 2 ** this.#failures++));
-      throw error;
+      throw new Error(message, { cause: error });
     }
   }
 
@@ -196,6 +198,7 @@ export class SyncRunner {
 }
 
 export function describe(error: unknown): string {
+  if (isDiskFull(error)) return PROBLEMS.full;
   const { message, cause } = error as Error & { cause?: { code?: string; message?: string } };
   // Node's fetch hides the useful part, such as ECONNREFUSED, in the cause.
   return cause?.code ?? (cause?.message ? `${message}: ${cause.message}` : message);

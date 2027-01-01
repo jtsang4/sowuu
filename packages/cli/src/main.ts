@@ -50,6 +50,8 @@ import {
   ROLES,
   TROUBLES,
   unseenLines,
+  notSaved,
+  REASONS,
 } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import { inEnglish, sentenceOf } from "@sowuu/core/summary";
@@ -1481,6 +1483,7 @@ program
           print({ problems }, () =>
             problems.map((p) => `${visibleName(p.path)}: ${p.message}`).join("\n"),
           );
+          if (unsavedOf(problems).length > 0) process.exitCode = 1;
         }
       },
     ),
@@ -1802,8 +1805,15 @@ function describeWaiting(item: OverviewItem, dates: TypeDates): string {
 const describeSubject = ({ title, values, device, ...trouble }: Need) =>
   `${sourceName({ title, values })}${device === null ? "" : ` on ${device}`}: ${describeTrouble(trouble)}`;
 
+/** Why something that belongs here could not be saved. Other problems are how things are, and no command fails for them. */
+const UNSAVED = new Set<string>([PROBLEMS.full, PROBLEMS.denied, notSaved(REASONS.permission)]);
+const unsavedOf = (problems: { path: string; message: string }[]) =>
+  problems.filter((p) => UNSAVED.has(p.message));
+
 function describeNeed(need: Need): string {
   const { subject, id, device, kind } = need;
+  if (subject === "device")
+    return `Waiting: ${device ? `${device}: ` : ""}${describeTrouble(need)}`;
   const command = subject === "subscription" ? `auto set ${id} --on` : `ext process-on ${id}`;
   const choose = `hoose another device with \`sowuu ${command} <device>\``;
   const advice = kind === "nobody" ? `C${choose}` : device ? `Repair it there, or c${choose}` : "";
@@ -2604,12 +2614,15 @@ program
   .action(
     withClient(async (client) => {
       await client.sync();
-      const { spaces, resources } = await client.status();
-      print({ resources }, () =>
-        spaces.length > 0
-          ? `Synced with ${spaces.map((s) => s.server).join(", ")}. ${amount(resources)} here`
-          : "This device is not connected to a server. See `sowuu connect` and `sowuu join`.",
+      const { spaces, resources, problems } = await client.status();
+      const unsaved = unsavedOf(problems);
+      const summary = spaces.length
+        ? `Synced with ${spaces.map((s) => s.server).join(", ")}. ${amount(resources)} here`
+        : "This device is not connected to a server. See `sowuu connect` and `sowuu join`.";
+      print({ resources, ...(unsaved.length && { problems: unsaved }) }, () =>
+        [summary, ...unsaved.map((p) => `${visibleName(p.path)}: ${p.message}`)].join("\n"),
       );
+      if (unsaved.length) process.exitCode = 1;
     }),
   );
 
@@ -3016,7 +3029,7 @@ const KEEPS_RUNNING = new Set(["server", "run"]);
 program.hook("postAction", async (_, command) => {
   const isTop = command.parent === program;
   if (KEEPS_RUNNING.has(command.name()) && (isTop || command.parent?.name() === "daemon")) return;
-  await finish(0);
+  await finish(process.exitCode ? 1 : 0);
 });
 
 /** An agent can ask for a command that its sandbox does not allow, and needs to know which one. */

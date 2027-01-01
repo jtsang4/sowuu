@@ -297,7 +297,10 @@ its files came from, the hash of each file, which files it skipped, and any unfi
   never followed and nothing outside the context directory is read, sent, or modified. Replacing a missing context
   directory creates a new ID so an old returning disk pauses instead of treating stale files as edits (only text absent
   from all versions counts, as a conflict). If more than 10 resources and more than a fifth of all resources disappear or
-  empty to zero bytes at once, or the root directory vanishes, Sowuu records no deletions and asks first.
+  empty to zero bytes at once, or the root directory vanishes, Sowuu records no deletions and asks first. On a full disk
+  (`ENOSPC` or `SQLITE_FULL`), the daemon stays running, reports unsaved files (`sowuu scan` and `sowuu sync` exit
+  non-zero, as they do without permission to read a file), shares `diskFull` with peers if it can still write its report, and recovers automatically once space
+  returns.
 - **Local search index.** `search` stores text as written (remaining usable by older Sowuu versions), while `search_w` and
   `search_files` store folded words, CJK pairs, full filenames, and offsets. After an update, gaps fill lazily while
   searches warn that results may be incomplete; unreadable files retry every minute after all others.

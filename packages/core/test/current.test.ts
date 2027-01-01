@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { Core } from "../src/core.ts";
-import { TROUBLES, unseenLines } from "../src/messages.ts";
+import { TROUBLES } from "../src/messages.ts";
 import { DeviceReports } from "../src/reports.ts";
+import { unseenLines } from "../src/messages.ts";
 import type { DeviceReport } from "../src/reports.ts";
 import { eventually, openStore, read, savedEdits, startCore, tempDir, write } from "./helpers.ts";
 import { extension, idOf, install, met, publish, twoDevices } from "./mail.ts";
@@ -1089,4 +1090,36 @@ test("a silent collector is reported once it misses its schedule, even after a q
   ).toEqual([
     "remote-box hasn’t been seen for 2 days. Nothing new from Inbox, Evening look and 2 more.",
   ]);
+});
+
+test("a peer with a full disk reports it to other devices and clears once room returns", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await connect();
+  await met(laptop, server);
+  laptop.store.put("personal/note/a", { "index.md": "one\n" });
+  const originalPut = laptop.store.blobs.put.bind(laptop.store.blobs);
+  let failOnce = true;
+  laptop.store.blobs.put = (content) => {
+    if (failOnce && Buffer.from(content).includes("BIG")) {
+      throw Object.assign(new Error("full"), { code: "ENOSPC" });
+    }
+    return originalPut(content);
+  };
+  fs.writeFileSync(join(laptop.store.root, "personal/note/a/index.md"), "BIG edit\n");
+  await laptop.scan();
+  await laptop.sync();
+  await eventually(async () => {
+    await server.sync();
+    expect(server.status().needs).toMatchObject([
+      { subject: "device", device: "laptop", message: expect.stringContaining("disk is full") },
+    ]);
+  });
+  failOnce = false;
+  await laptop.scan();
+  await laptop.sync();
+  await eventually(async () => {
+    await server.sync();
+    expect(server.status().needs).toEqual([]);
+  });
 });

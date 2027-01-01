@@ -2191,3 +2191,21 @@ export default defineCollector(async () => {
   expect(() => process.kill(daemonPid, 0)).toThrow();
   expect(() => process.kill(workerPid, 0)).toThrow();
 });
+test("sowuu scan and sync exit non-zero when a file could not be saved", async () => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return;
+  const d = new Device("unsaved-exit");
+  onTestFinished(async () => {
+    fs.chmodSync(join(d.root, "personal/note/locked/index.md"), 0o644);
+    await d.cli("daemon", "stop").catch(() => {});
+  });
+  await d.cli("init", "--root", d.root, "--name", "Exit Box");
+  const file = join(d.root, "personal/note/locked/index.md");
+  fs.mkdirSync(dirname(file), { recursive: true });
+  fs.writeFileSync(file, "# Locked\n");
+  fs.chmodSync(file, 0o000);
+  await expect(d.cli("scan")).rejects.toThrow();
+  await expect(d.cli("sync")).rejects.toThrow();
+  fs.chmodSync(file, 0o644);
+  await d.cli("scan");
+  await d.cli("sync");
+});
