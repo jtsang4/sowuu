@@ -95,6 +95,8 @@ test("what remains after a step goes to an agent, and the step is not done again
   expect(others).toEqual([]);
   expect(job!.prompt).toContain("the step is done. It must not be done or proposed again");
   expect(job!.prompt).toContain("Then ask how Ben should hear of it.");
+  // A routine stops when the words that the person approved change.
+  expect(job!.prompt).toContain("Never edit the wish that this serves");
   expect(job!.prompt).toContain("Sent to jo@example.org");
   expect(job!.prompt).toContain(`This is about “妈妈”: ${laptop.at(card)}`);
   await new Promise((resolve) => setTimeout(resolve, 6000));

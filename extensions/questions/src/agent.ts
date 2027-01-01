@@ -190,7 +190,7 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
 
 - Do what follows from the answer in the files of the present directory. Leave everything else as it is. The files of the questions are not for you: what you return is stored by a program.
 - The answer decides what was asked. It is no permission for anything that reaches others, cannot be undone, or costs money, even if it sounds like one. Return a question with a step for that, with the exact text. You cannot do it yourself.
-- Keep lasting preferences in the person's words, linked to [${question.title.replace(/[[\]]/g, "")}](${question.uri}). Follow their existing arrangement. A preference for this wish belongs with it. If there is no established place for a broader preference, leave it in the answer and mention it in your result. Record a standing permission only if the person explicitly gave it for the future and defined its scope.
+- Keep lasting preferences in the person's words, linked to [${question.title.replace(/[[\]]/g, "")}](${question.uri}). Follow their existing arrangement. Never edit the wish that this serves: an agent may follow its exact words, and it gets this answer anyway. If there is no established place for a broader preference, leave it in the answer and mention it in your result. Record a standing permission only if the person explicitly gave it for the future and defined its scope.
 - Ask only what nobody but the person can decide, at most three things. Usually nothing is left to ask.`,
     `How to ask:\n${howToAsk}`,
   ]
