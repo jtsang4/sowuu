@@ -45,9 +45,8 @@ sowuu dev sub run
 ```
 
 The starter collects one example row in a trial space. Replace the body of `rows` in `rows.ts` with the
-read you want. Keep `rows` read-only: `sowuu dev check` runs it for real (and calls it twice), with your
-full rights, even though the trial keeps your real context and credentials separate. Return a stable `key`, a `title`, an ISO `date` and a searchable `body` per entry. Check the
-format and units first. Throw on a broken response. Use `signal` to stop slow work when the user cancels.
+read you want. It must only read, because `sowuu dev check` runs it for real, several times. Return a stable
+`key`, a `title`, an ISO `date` and a searchable `body` per entry. Check the format and units first. Throw on a broken response. Use `signal` to stop slow work when the user cancels.
 The starter's `collector.ts` turns keys into IDs and hashes the content for versions. It rejects duplicate
 keys and empty lists. If an empty list is normal, check the response proves it before allowing it.
 Entries left out of the list stay where they are.
@@ -706,7 +705,8 @@ that do the same for agents.
 | A task, a bill                | `{ field: "due", overdue: { status: ["open", "doing"] } }` | It is overdue   |
 
 Lists, `sowuu ls`, and `LIST.md` then show this date, with the name of the field in front of it, and a period
-(`--since`, `--until`, or the time filter) checks the same date. What is overdue or comes
+(`--since`, `--until`, or the time filter) checks the same date. It leaves out what has none, which an empty value
+finds: `sowuu ls todo --where due=`. What is overdue or comes
 next is first, then what has no date, then what has passed, the latest first. `overdue` has the form of `when` of an
 action. With other values, such as for a task that is done, the date does not count any more, and the task is at the end.
 
@@ -1497,8 +1497,8 @@ stay out of it. It is not a sandbox: code still runs with your rights, so networ
 Sowuu, and external programs act for real.
 
 ```sh
-sowuu dev check                    # types, skill, and live sources and processors
-sowuu dev pause                    # skip sources and processors in automatic runs and dev check
+sowuu dev check                    # types, skill, sources and processors. They run for real
+sowuu dev pause                    # no source or processor runs, also not in the check
 sowuu dev sub add bookmarks/feed   # and all other commands that work with content
 sowuu dev run skill/scripts/add.ts --url https://example.com
 sowuu dev press bookmark create --url https://example.com   # does what the button in the app does
@@ -1518,10 +1518,9 @@ sowuu dev reset                    # empties it. Credentials stay
 
 `sowuu dev check` ends with 0 when all is well, with 1 after an error, and with 2 when something is left to
 try, such as settings that are required and have no value. It runs every enabled source that has a
-subscription or needs no parameters (calling `changes` twice and fetching items), and every processor, for
-real. Notifiers, actions, and scripts are never run by `sowuu dev check` — put anything that sends messages
-or changes things outside Sowuu in one of those, not in a source or processor. To check compilation, types,
-and the skill without running sources or processors, run `sowuu dev pause` first (until `sowuu dev resume`).
+subscription or needs no parameters, several times, and every processor, all for real. It never runs notifiers,
+actions or scripts, so what sends or changes something outside Sowuu belongs there. After `sowuu dev pause`, it
+checks the rest and runs no source or processor until `sowuu dev resume`.
 It fails if something is wrong, and warns about what usually shows only later:
 
 - versions that change although the content does not, so that each check saves everything again

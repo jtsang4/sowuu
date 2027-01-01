@@ -113,8 +113,8 @@ Try the extension in this directory in a separate space without sync. Its code s
 network calls, files outside Sowuu, and external programs act for real.
 Commands that load the extension recompile changed code. Extension logs go to standard error.
 
-  sowuu dev check                            types, skill, and live sources and processors
-  sowuu dev pause                            skip sources and processors in automatic runs and \`dev check\`
+  sowuu dev check                            types, skill, sources and processors. They run for real
+  sowuu dev pause                            no source or processor runs, also not in the check
   sowuu dev sub run                          check the sources again
   sowuu dev ls my-list                       what arrived in the starter
   sowuu dev run <script>                     run a script of the skill
@@ -1590,7 +1590,7 @@ ext
         "",
         `  cd ${shown(directory)}`,
         "  npm install        # types for the editor. pnpm and Bun work too",
-        "  sowuu dev check    # checks types and runs sources and processors for real (separate from your context)",
+        "  sowuu dev check    # runs its sources and processors for real, apart from your own context",
         "",
         "Read AGENTS.md there next. It says how to write, try, and finish the extension.",
       ].join("\n"),
@@ -2390,7 +2390,7 @@ function addTrialCommands(trial: Trial): void {
   program
     .command("check")
     .description(
-      "Compile, check types and skill, and run sources and processors for real (not notifiers; pause to skip runs)",
+      "Compile, check types and skill, and run sources and processors for real, unless paused",
     )
     .action(
       withClient(async (client) => {
