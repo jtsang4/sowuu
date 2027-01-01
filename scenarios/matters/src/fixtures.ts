@@ -93,6 +93,28 @@ export function validateLoadedPerson(loaded: LoadedPerson): string[] {
     }
   }
 
+  // The page about the person must tell both sides the same things. A fact named on one side only (an installed
+  // command, a folder, the portal address) hands that side a head start that has nothing to do with Sowuu.
+  const lines = (body: string) =>
+    body
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+  const sowuuLines = lines(fixture.meNote.sowuuBody);
+  for (const line of lines(fixture.meNote.plainBody)) {
+    if (!sowuuLines.includes(line)) {
+      errors.push(`me page: plain side says what the Sowuu side does not: ${JSON.stringify(line)}`);
+    }
+  }
+  const plainLines = lines(fixture.meNote.plainBody);
+  for (const line of sowuuLines) {
+    if (!plainLines.includes(line) && !/sowuu/i.test(line)) {
+      errors.push(
+        `me page: Sowuu side says what the plain side does not, without naming Sowuu: ${JSON.stringify(line)}`,
+      );
+    }
+  }
+
   // Check unique IDs and valid regexes
   const reqIds = new Set<string>();
   for (const req of truth.requests) {

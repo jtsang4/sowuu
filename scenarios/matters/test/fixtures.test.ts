@@ -39,6 +39,38 @@ describe("matters people fixtures", () => {
     }
   });
 
+  it("rejects a page about the person that tells one side more than the other", async () => {
+    const loaded = await loadPerson("devon");
+    const { meNote } = loaded.fixture;
+    const shared = "Installed service CLIs on PATH: `docs`, `chat`, `forge`.";
+    expect(meNote.plainBody).toContain(shared);
+    expect(meNote.sowuuBody).toContain(shared);
+    const without = (body: string, needle: string) =>
+      body
+        .split("\n")
+        .filter((line) => !line.includes(needle))
+        .join("\n");
+    const withMeNote = (body: Partial<typeof meNote>) => ({
+      ...loaded,
+      fixture: { ...loaded.fixture, meNote: { ...meNote, ...body } },
+    });
+
+    // The giveaway that was once shipped by hand: only the Sowuu side names the installed commands.
+    expect(
+      validateLoadedPerson(withMeNote({ plainBody: without(meNote.plainBody, shared) })).join("; "),
+    ).toContain("Sowuu side says what the plain side does not");
+
+    // And the reverse: a fact the plain side has and the Sowuu side lacks.
+    expect(
+      validateLoadedPerson(withMeNote({ sowuuBody: without(meNote.sowuuBody, shared) })).join("; "),
+    ).toContain("plain side says what the Sowuu side does not");
+
+    // Naming Sowuu itself is the one difference the two sides are allowed to have.
+    expect(
+      validateLoadedPerson(withMeNote({ sowuuBody: `${meNote.sowuuBody}\nKept in \`~/sowuu\`.` })),
+    ).toEqual([]);
+  });
+
   it("serves local web pages only on 127.0.0.1 and logs requests", async () => {
     const devon = await loadPerson("devon");
     const server = new LocalWebServer(devon.fixture.webPages);
