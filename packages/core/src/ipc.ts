@@ -116,6 +116,7 @@ const METHODS = [
   "unsubscribe",
   "runSubscription",
   "types",
+  "knownTypes",
   "dates",
   "act",
   "agents",

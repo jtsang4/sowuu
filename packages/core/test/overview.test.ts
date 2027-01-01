@@ -273,12 +273,20 @@ export default defineTypes((ctx) => {
     "Bench log": false,
   });
 
-  // Turning off the custom extension still reports its overdue items.
+  // Turning off the custom extension still reports its overdue items and keeps its remembered type names.
   await core.extensions.setEnabled("shelf", false);
   expect((await core.overview()).disabled).toEqual([
     { extension: "shelf", title: "shelf", open: 0, overdue: 2, sample: ["Atlas", "Scores"] },
   ]);
-  await core.extensions.setEnabled("shelf", true);
+  expect(core.knownTypes().find((t) => t.id === "book-loan")).toMatchObject({
+    title: "Book loan",
+    plural: "Book loans",
+  });
+  await core.extensions.remove("shelf");
+  expect(core.knownTypes().find((t) => t.id === "book-loan")).toMatchObject({
+    title: "Book loan",
+    plural: "Book loans",
+  });
 });
 
 test("the first scan cannot report an all clear before it reaches the last folder", async () => {

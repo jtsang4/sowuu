@@ -20,6 +20,7 @@
   const status = live("status");
   const subscriptions = live("listSubscriptions");
   const types = live("types");
+  const knownTypes = live("knownTypes");
   const deleted = live("deleted", () => ({ limit: 1 }));
   const nameOf = kindNames();
   const top = $derived(
@@ -27,7 +28,7 @@
       groups.data ?? [],
       status.data?.devices ?? [],
       subscriptions.data ?? [],
-      types.data ?? [],
+      [...(knownTypes.data ?? []), ...(types.data ?? [])],
       t,
     ),
   );

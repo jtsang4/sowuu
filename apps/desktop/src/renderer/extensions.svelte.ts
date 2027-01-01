@@ -131,6 +131,7 @@ class ExtensionUi {
 
   follow(): void {
     const extensions = live("listExtensions");
+    const remembered = live("knownTypes");
     const wanted = $derived((extensions.data ?? []).filter((e) => e.hasUi));
     const translated = new Set<string>();
     /** By extension and build. A change of the status meanwhile must not start it again. */
@@ -139,6 +140,13 @@ class ExtensionUi {
     $effect.pre(() => {
       for (const { id, build, translations } of extensions.data ?? []) {
         const key = `${id}|${build}`;
+        if (translated.has(key)) continue;
+        translated.add(key);
+        untrack(() => addTranslations(translations));
+      }
+      for (const { extension, id, translations } of remembered.data ?? []) {
+        if (!translations) continue;
+        const key = `known:${extension}:${id}`;
         if (translated.has(key)) continue;
         translated.add(key);
         untrack(() => addTranslations(translations));
