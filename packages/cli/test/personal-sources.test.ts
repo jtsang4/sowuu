@@ -76,7 +76,7 @@ test("approval pins the preview and a normal subscription keeps the last good en
   const hint = `sowuu run "${root}/skills/personal-sources/scripts/sample.ts" --name pond`;
   expect(await run("status")).toContain(hint);
   const stale = await run("read", saved.uri);
-  expect(stale).toContain(hint);
+  expect(stale.split("\n")).toContain(`  ${hint}`);
   expect(stale).toContain('"File · pond" may be old');
   expect(await run("status")).toContain("File · pond: The file has changed.");
   expect(stale).toContain("last up to date");

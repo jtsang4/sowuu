@@ -27,6 +27,7 @@
     "translations": {
       "zh": "zh.json"
     },
-    "collector": "src/collector.ts"
+    "collector": "src/collector.ts",
+    "types": "src/types.ts"
   }
 }
