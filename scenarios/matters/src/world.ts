@@ -191,6 +191,8 @@ export class MatterWorld {
     for (const dir of [this.home, this.bin, this.lib, tmp]) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
+    // The world owns a directory from here on, so `closeAllWorlds` must know it even if the rest of setup throws.
+    openWorlds.add(this);
     for (const dir of [".claude", ".codex", ".kimi-code"]) {
       fs.mkdirSync(join(this.home, dir), { recursive: true });
     }
@@ -219,7 +221,6 @@ export class MatterWorld {
     };
 
     this.#installBaseCommands(options);
-    openWorlds.add(this);
   }
 
   get deviceName(): string {
