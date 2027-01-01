@@ -1,13 +1,31 @@
 <script lang="ts">
+  import type { ExtensionInfo } from "@sowuu/core/extensions/manager";
   import type { Client } from "@sowuu/core/ipc";
   import { Button, fileSize, Glyph, Row, Rows, Section, Switch, t } from "@sowuu/ui";
   import Agents from "./Agents.svelte";
+  import Configure from "./Configure.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
 
   const status = live("status");
   const groups = live("groups");
+  const extensions = live("listExtensions");
+  const sources = live("sources");
   const nameOf = kindNames();
+  let configuring = $state.raw<ExtensionInfo | null>(null);
+  /** Per-device helper extensions without sources or owned places (such as background agent setup). */
+  const deviceHelpers = $derived(
+    (extensions.data ?? []).filter((ext) => {
+      const fields = Object.values(ext.settings.fields);
+      return (
+        ext.state !== "disabled" &&
+        ext.owns.length === 0 &&
+        fields.length > 0 &&
+        fields.every((f) => f.perDevice) &&
+        !(sources.data ?? []).some((s) => s.extension === ext.id)
+      );
+    }),
+  );
   const configure = new Task((change: Parameters<Client["configure"]>[0]) =>
     call("configure", change),
   );
@@ -63,6 +81,17 @@
     </Rows>
   </Section>
   <Agents />
+  {#if deviceHelpers.length > 0}
+    <div class="mt-4">
+      <Rows>
+        {#each deviceHelpers as ext (ext.id)}
+          <Row title={t(ext.title)} detail={t(ext.description)}>
+            <Button onclick={() => (configuring = ext)}>{t("Settings")}</Button>
+          </Row>
+        {/each}
+      </Rows>
+    </div>
+  {/if}
   <Section title={t("Sync mode")}>
     {#each MODES as [id, label, hint] (id)}
       <label class="flex items-start gap-3 py-1.5">
@@ -145,4 +174,7 @@
       </Rows>
     </Section>
   {/await}
+{/if}
+{#if configuring}
+  <Configure extension={configuring} onclose={() => (configuring = null)} />
 {/if}

@@ -9,7 +9,6 @@
   import DeviceChoice from "./DeviceChoice.svelte";
 
   type Source = Awaited<ReturnType<Client["sources"]>>[number];
-
   interface Props {
     source: Source;
     devices: KnownDevice[];
@@ -60,7 +59,6 @@
     },
     { inForm: true },
   );
-
   const confirm = new Task(
     async () => {
       await call("confirmNotifier", { number: code.trim() });
@@ -70,15 +68,29 @@
   );
 </script>
 
+{#snippet options(hint?: string)}
+  <Labeled label={t("What a message shows")} {hint}>
+    <select class="field" bind:value={shows}>
+      {#each SHOWS_OPTIONS as [value, label] (value)}
+        <option {value}>{label}</option>
+      {/each}
+    </select>
+  </Labeled>
+  {#if devices.length > 1 || chosen.length === 0}
+    <DeviceChoice
+      question={t("Send from")}
+      hint={t(
+        "Choose a computer that stays awake. Nothing sends while all chosen computers sleep.",
+      )}
+      {devices}
+      bind:chosen
+    />
+  {/if}
+{/snippet}
+
 <Dialog title={t(source.title)} {onclose}>
   {#if readers !== null}
-    <form
-      class="space-y-4"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void confirm.run();
-      }}
-    >
+    <form class="space-y-4" onsubmit={(e) => (e.preventDefault(), void confirm.run())}>
       <p class="text-muted">
         {t(
           "Test message sent. {readers} can read your reminders. Enter the code from that message.",
@@ -112,52 +124,11 @@
       error={sendTest.error}
       onsubmit={(values) => sendTest.run(values)}
     >
-      <Labeled label={t("What a message shows")}>
-        <select class="field" bind:value={shows}>
-          {#each SHOWS_OPTIONS as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      </Labeled>
-      {#if devices.length > 1 || chosen.length === 0}
-        <DeviceChoice
-          question={t("Send from")}
-          hint={t(
-            "Choose a computer that stays awake. Nothing sends while all chosen computers sleep.",
-          )}
-          {devices}
-          bind:chosen
-        />
-      {/if}
+      {@render options()}
     </FieldsForm>
   {:else}
-    <form
-      class="space-y-4"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void sendTest.run();
-      }}
-    >
-      <Labeled
-        label={t("What a message shows")}
-        hint={t("Changing what is sent asks for a new confirmation code.")}
-      >
-        <select class="field" bind:value={shows}>
-          {#each SHOWS_OPTIONS as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      </Labeled>
-      {#if devices.length > 1 || chosen.length === 0}
-        <DeviceChoice
-          question={t("Send from")}
-          hint={t(
-            "Choose a computer that stays awake. Nothing sends while all chosen computers sleep.",
-          )}
-          {devices}
-          bind:chosen
-        />
-      {/if}
+    <form class="space-y-4" onsubmit={(e) => (e.preventDefault(), void sendTest.run())}>
+      {@render options(t("Changing what is sent asks for a new confirmation code."))}
       {#if Object.keys(destFields).length > 0}
         <Button kind="ghost" onclick={() => (changeDestination = true)}>
           {t("Change destination address…")}

@@ -76,7 +76,7 @@ export function troublesOf({
   return [
     ...needs.map(({ subject, id, title, values, device, ...trouble }): Unsettled => {
       const text = textOf(trouble);
-      const section = subject === "extension" ? "extensions" : "automatic";
+      const section = subject === "extension" ? "general" : "automatic";
       return {
         id: `${subject} ${id} ${device}`,
         title: nameOf({ title, values }),

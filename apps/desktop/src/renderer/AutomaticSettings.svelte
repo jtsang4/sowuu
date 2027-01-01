@@ -309,35 +309,48 @@
   }
 </script>
 
+{#snippet directRows(withDetail: boolean)}
+  {#each
+    directGroups as entry (entry.kind === "many"
+      ? entry.title
+      : `${entry.source.extension}/${entry.source.id}`)
+  }
+    {#if entry.kind === "many"}
+      <Row
+        title={t(entry.title)}
+        detail={`${entry.items
+          .slice(0, 2)
+          .map((s) => t(s.title))
+          .join(t(", "))}, +${entry.items.length - 2}`}
+      >
+        <Button onclick={() => (picking = { title: t(entry.title), items: entry.items })}>
+          {t("Choose…")}
+        </Button>
+      </Row>
+    {:else}
+      <Row
+        title={t(entry.source.title)}
+        detail={withDetail && entry.source.description ? t(entry.source.description) : undefined}
+      >
+        <Button disabled={subscribe.busy} onclick={() => add(entry.source)}>{t("Add")}</Button>
+      </Row>
+    {/if}
+  {/each}
+{/snippet}
+
+{#snippet setupRows()}
+  {#each setupGroups as group (group.key)}
+    <Row title={t(group.title)} detail={t(group.prompt)}>
+      <Button onclick={() => copyText(t(group.prompt))}>{t("Copy")}</Button>
+    </Row>
+  {/each}
+{/snippet}
+
 {#if subscriptions.data && sources.data && status.data}
   {#if isEmpty}
     <Section title={t("Nothing runs yet")}>
       <Rows>
-        {#each
-          directGroups as entry (entry.kind === "many"
-            ? entry.title
-            : `${entry.source.extension}/${entry.source.id}`)
-        }
-          {#if entry.kind === "many"}
-            <Row
-              title={t(entry.title)}
-              detail={`${entry.items
-                .slice(0, 2)
-                .map((s) => t(s.title))
-                .join(t(", "))}, +${entry.items.length - 2}`}
-            >
-              <Button onclick={() => (picking = { title: t(entry.title), items: entry.items })}>
-                {t("Choose…")}
-              </Button>
-            </Row>
-          {:else}
-            <Row title={t(entry.source.title)}>
-              <Button disabled={subscribe.busy} onclick={() => add(entry.source)}>
-                {t("Add")}
-              </Button>
-            </Row>
-          {/if}
-        {/each}
+        {@render directRows(false)}
         <Row title={t("Messages to you")} detail={t("On this computer")}>
           {#if notifierSources.length > 0}
             <Button onclick={openAddNotifier}>{t("Add…")}</Button>
@@ -347,13 +360,7 @@
     </Section>
     {#if setupGroups.length > 0}
       <Section title={t("Ask your agent")}>
-        <Rows>
-          {#each setupGroups as group (group.key)}
-            <Row title={t(group.title)} detail={t(group.prompt)}>
-              <Button onclick={() => copyText(t(group.prompt))}>{t("Copy")}</Button>
-            </Row>
-          {/each}
-        </Rows>
+        <Rows>{@render setupRows()}</Rows>
       </Section>
     {/if}
   {:else}
@@ -436,39 +443,8 @@
     {#if directGroups.length > 0 || setupGroups.length > 0}
       <Section title={t("Add more")} hint={t("Paste copied sentences into your agent.")}>
         <Rows>
-          {#each
-            directGroups as entry (entry.kind === "many"
-              ? entry.title
-              : `${entry.source.extension}/${entry.source.id}`)
-          }
-            {#if entry.kind === "many"}
-              <Row
-                title={t(entry.title)}
-                detail={`${entry.items
-                  .slice(0, 2)
-                  .map((s) => t(s.title))
-                  .join(t(", "))}, +${entry.items.length - 2}`}
-              >
-                <Button onclick={() => (picking = { title: t(entry.title), items: entry.items })}>
-                  {t("Choose…")}
-                </Button>
-              </Row>
-            {:else}
-              <Row
-                title={t(entry.source.title)}
-                detail={entry.source.description && t(entry.source.description)}
-              >
-                <Button disabled={subscribe.busy} onclick={() => add(entry.source)}>
-                  {t("Add")}
-                </Button>
-              </Row>
-            {/if}
-          {/each}
-          {#each setupGroups as group (group.key)}
-            <Row title={t(group.title)} detail={t(group.prompt)}>
-              <Button onclick={() => copyText(t(group.prompt))}>{t("Copy")}</Button>
-            </Row>
-          {/each}
+          {@render directRows(true)}
+          {@render setupRows()}
         </Rows>
       </Section>
     {/if}

@@ -19,6 +19,7 @@ import { remove } from "./remove.ts";
 
 export interface Page {
   id: string;
+  extension: string;
   title: string;
   mount: Mount<PageProps>;
   host: UiHost;
@@ -101,7 +102,7 @@ async function load(id: string): Promise<Loaded> {
     const module = (await import(/* @vite-ignore */ url)) as { default: UiSetup };
     const host = hostFor(id);
     const context: UiContext = {
-      page: (page) => loaded.pages.push({ ...page, id: `${id}/${page.id}`, host }),
+      page: (page) => loaded.pages.push({ ...page, id: `${id}/${page.id}`, extension: id, host }),
       viewer: (viewer) => loaded.viewers.push({ ...viewer, extension: id, host }),
     };
     module.default(context);

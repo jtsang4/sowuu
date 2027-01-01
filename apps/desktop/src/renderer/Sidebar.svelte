@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight, Pause, Search, Settings2 } from "@lucide/svelte";
+  import { isWithin } from "@sowuu/core/names";
   import { Button, count, IconButton, Logo, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { extensionUi } from "./extensions.svelte.ts";
@@ -18,6 +19,7 @@
   const { waiting, onsearch }: Props = $props();
 
   const groups = live("groups");
+  const extensions = live("listExtensions");
   const status = live("status");
   const subscriptions = live("listSubscriptions");
   const types = live("knownTypes");
@@ -32,11 +34,21 @@
       t,
     ),
   );
+  const ownedPaths = $derived(
+    (groups.data ?? []).map(({ path }) => path.slice(path.indexOf("/") + 1)),
+  );
   const total = $derived(top.reduce((n, g) => n + g.count, 0));
   const broken = $derived(
     (status.data?.needs ?? []).filter(({ subject }) => subject === "subscription"),
   );
   const view = $derived(navigation.view);
+  const visiblePages = $derived(
+    extensionUi.pages.filter((page) => {
+      if (view.name === "page" && view.id === page.id) return true;
+      const owns = extensions.data?.find((e) => e.id === page.extension)?.owns ?? [];
+      return owns.length === 0 || owns.some((o) => ownedPaths.some((p) => isWithin(p, o)));
+    }),
+  );
   const selected = $derived(view.name === "browse" ? view.prefix : null);
   const browse = (prefix: string) => navigation.go({ name: "browse", prefix, uri: null });
   const mac = window.sowuu.platform === "darwin";
@@ -79,7 +91,7 @@
       active={view.name === "home"}
       onclick={() => navigation.go({ name: "home" })}
     />
-    {#each extensionUi.pages as page (page.id)}
+    {#each visiblePages as page (page.id)}
       <SidebarItem
         icon={page.id}
         label={t(page.title)}

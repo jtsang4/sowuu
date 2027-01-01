@@ -841,7 +841,9 @@ name against its built-in extensions before asking npm, even for extensions that
 
 Everything that runs by itself — sources that start the person's agent, sources that bring content in, and message
 destinations — lives in one place: **Automatic** in Settings and `sowuu auto` on the command line. Broken items appear
-first, with a quiet warning in the sidebar when something fails.
+first, with a quiet warning in the sidebar when something fails. Installing and toggling extensions lives under
+**General**, and an extension page whose extension `owns` a place appears in the sidebar once that place has content
+(remaining reachable through ⌘K and from the extension's row in Settings while empty).
 
 **Pause all** in **Automatic**, **Pause automatic runs** on the Overview, or `sowuu auto pause` stops sources, processors and notifications on this device at once and on
 the others as they sync. The button appears when a type can trigger reminders, a source is active or a processor is on. Saving,

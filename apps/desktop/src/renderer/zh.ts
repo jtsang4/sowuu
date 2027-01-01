@@ -437,6 +437,8 @@ export default {
   "Copy for agent": "复制给 Agent",
   "More actions": "更多操作",
   "{n} sources need attention": "{n} 个来源需要处理",
+  "Built-in extensions ({n})": "内置扩展（{n}）",
+  "Open {name}": "打开{name}",
   "Stops messages here. Computer reminders stay on.": "停止发到这里。电脑提醒保持开启。",
   "Won’t start your agent again. What it wrote stays.": "不再启动你的 Agent。它写下的内容会保留。",
   "Stops checking for updates. What arrived stays.": "不再检查更新。已经收到的内容会保留。",

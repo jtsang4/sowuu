@@ -17,7 +17,9 @@ const sidebar = (name: string | RegExp) =>
 const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const row = (name: string) =>
   page.locator("div.min-h-14").filter({
-    has: page.getByText(new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`)),
+    has: page.getByText(
+      new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( \\d+\\.\\d+\\.\\d+)?\\s*$`),
+    ),
   });
 
 function writeTestExt(dir: string) {
@@ -221,4 +223,37 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
   await sidebar("Settings").click();
   await button("Resume").click();
   await page.getByText("Automatic runs are on").waitFor();
+});
+
+test("folds Extensions into General, hides empty owned pages from sidebar, and keeps Board reachable via ⌘K and Settings", async () => {
+  // Four Settings tabs: Automatic, Sync, This device, General (no separate Extensions tab).
+  const tabs = await page.getByRole("tab").allTextContents();
+  expect(tabs.map((x) => x.trim())).toEqual(["Automatic", "Sync", "This device", "General"]);
+
+  // Per-device helper extension (Agent providers) is directly configurable under This device.
+  await page.getByRole("tab", { name: "This device", exact: true }).click();
+  await row("Agent providers").getByRole("button", { name: "Settings" }).waitFor();
+
+  // Board is absent from the sidebar while there are zero tasks.
+  expect(await sidebar("Board").count()).toBe(0);
+
+  // Reachable from Settings → General → Built-in extensions → Projects and tasks → Open Board.
+  await page.getByRole("tab", { name: "General", exact: true }).click();
+  await page.locator("summary", { hasText: "Built-in extensions" }).click();
+  await row("Projects and tasks").getByRole("button", { name: "Open Board" }).click();
+  await page.getByLabel("Add a task").waitFor();
+  // Visible in sidebar while currently open; disappears again when leaving while still empty.
+  await sidebar("Board").waitFor();
+  await sidebar(/^Overview/).click();
+  expect(await sidebar("Board").count()).toBe(0);
+
+  // Reachable via ⌘K typing "Board", and appears permanently in sidebar once a task exists.
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog");
+  await palette.getByRole("combobox").fill("Board");
+  await palette.getByRole("option", { name: "Board" }).click();
+  await page.getByLabel("Add a task").fill("First task");
+  await page.keyboard.press("Enter");
+  await sidebar(/^Overview/).click();
+  await sidebar("Board").waitFor();
 });

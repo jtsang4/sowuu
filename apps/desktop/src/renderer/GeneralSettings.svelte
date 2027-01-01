@@ -3,6 +3,7 @@
   import { Button, Row, Rows, Section, Switch, t, Tabs } from "@sowuu/ui";
   import type { Preferences } from "../bridge.ts";
   import { app, live, Task } from "./core.svelte.ts";
+  import ExtensionSettings from "./ExtensionSettings.svelte";
 
   const status = live("status");
   const chosen = $derived(app.preferences);
@@ -102,6 +103,7 @@
     </Rows>
   </Section>
 {/if}
+<ExtensionSettings />
 <Section title={t("About")}>
   <Rows>
     <Row

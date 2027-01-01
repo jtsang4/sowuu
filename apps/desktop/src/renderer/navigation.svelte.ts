@@ -4,7 +4,7 @@ import { toast } from "./toasts.svelte.ts";
 import { call } from "./core.svelte.ts";
 import { decoded } from "./links.ts";
 
-export type SettingsSection = "general" | "automatic" | "extensions" | "sync" | "device";
+export type SettingsSection = "automatic" | "sync" | "device" | "general";
 
 /** Values that fields must have. */
 export type Conditions = Record<string, string>;

@@ -41,11 +41,13 @@
     })),
     { icon: "everything", title: t("Everything"), view: { name: "browse", prefix: "", uri: null } },
     setting("automatic", "Automatic"),
-    setting("general", "General"),
-    setting("extensions", "Extensions"),
     setting("sync", "Sync"),
     setting("device", "This device"),
+    setting("general", "General"),
   ]);
+  const matchedPlaces = $derived(
+    words ? places.filter((p) => p.title.toLowerCase().includes(words.toLowerCase())) : [],
+  );
   const devices = deviceNames();
   const dates = live("dates");
   const deviceOf = $derived(devices.matters() ? devices.nameOf : undefined);
@@ -66,7 +68,9 @@
   );
   /** Whether there can be more than the last row, which then leads to all of them. */
   const isCut = $derived(words !== "" && !related && found?.length === LIMIT);
-  const size = $derived(words ? (found?.length ?? 0) + (isCut ? 1 : 0) : places.length);
+  const size = $derived(
+    words ? matchedPlaces.length + (found?.length ?? 0) + (isCut ? 1 : 0) : places.length,
+  );
 
   /** The event of the browser comes later. Until then, the keys that open it again would close it. */
   function close() {
@@ -74,18 +78,29 @@
     onclose();
   }
   function choose(index: number, event?: MouseEvent) {
-    const place = places[index];
-    const resource = found?.[index];
-    const all = isCut && index === LIMIT;
-    if (words ? !resource && !all : !place) return;
+    if (!words) {
+      const place = places[index];
+      if (!place) return;
+      close();
+      navigation.go(place.view);
+      return;
+    }
+    if (index < matchedPlaces.length) {
+      close();
+      navigation.go(matchedPlaces[index]!.view);
+      return;
+    }
+    const resourceIndex = index - matchedPlaces.length;
+    const resource = found?.[resourceIndex];
+    const all = isCut && resourceIndex === LIMIT;
+    if (!resource && !all) return;
     close();
     if (all) navigation.go({ name: "browse", prefix: "", uri: null, query: words });
-    else if (words)
+    else
       navigation.open(
         addressOf(resource!.uri, matchedFile(resource!.matches, event) ?? ""),
         isMoreMatches(event) ? words : undefined,
       );
-    else navigation.go(place!.view);
   }
   function onkeydown(event: KeyboardEvent) {
     if (event.key === "Enter" && !event.isComposing) {
@@ -132,18 +147,25 @@
   </label>
   <div id="choices" role="listbox" class="min-h-0 overflow-y-auto border-t border-line p-2">
     {#if words}
+      {#each matchedPlaces as place, i (place.title)}
+        {@render choice(i, place.icon, place)}
+      {/each}
       {#each found ?? [] as item, i (item.uri)}
-        {@render choice(i, item.type, {
+        {@render choice(matchedPlaces.length + i, item.type, {
           ...item,
           date: shownDate(item, dateOfType(dates.data, item.type)),
           source: item.by === "user" ? t("You wrote") : item.by && t("You or a program"),
           detail: item.gone ? t("Gone at its source") : detailOf(item, deviceOf),
         })}
       {:else}
-        {#if found}<p class="py-8 text-center text-muted">{t("Nothing here")}</p>{/if}
+        {#if found && matchedPlaces.length === 0}
+          <p class="py-8 text-center text-muted">{t("Nothing here")}</p>
+        {/if}
       {/each}
       {#if isCut}
-        {@render choice(LIMIT, "everything", { title: t("Show all in a list") })}
+        {@render choice(matchedPlaces.length + LIMIT, "everything", {
+          title: t("Show all in a list"),
+        })}
       {/if}
     {:else}
       {#each places as place, i (place.title)}

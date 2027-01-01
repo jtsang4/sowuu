@@ -244,9 +244,15 @@ test("keeps unsaved text, and merges or asks when somebody else was faster", asy
 });
 
 test("the task board of an extension creates, completes and deletes tasks", async () => {
-  await sidebar("Board").click();
+  // With no tasks yet, Board stays out of the sidebar and opens through ⌘K.
+  expect(await sidebar("Board").count()).toBe(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog");
+  await palette.getByRole("combobox").fill("Board");
+  await palette.getByRole("option", { name: "Board" }).click();
   await page.getByLabel("Add a task").fill("Ship it");
   await page.keyboard.press("Enter");
+  await sidebar("Board").waitFor();
   const column = (name: string) => page.getByRole("region", { name });
   await column("Open").getByText("Ship it").waitFor();
   await page.getByRole("checkbox", { name: /Ship it/ }).click();
@@ -873,7 +879,7 @@ test("an extension and a source are set up in the settings, here and on the othe
 
   // What only the user can enter is asked for right after the installation.
   await sidebar("Settings").click();
-  await tab("Extensions");
+  await tab("General");
   await page.getByPlaceholder("@me/sowuu-crm").fill(source);
   await button("Continue").click();
   await dialog.getByRole("button", { name: "Install" }).click();
@@ -884,11 +890,12 @@ test("an extension and a source are set up in the settings, here and on the othe
   await dialog.getByText("Only on this device").waitFor();
   await save();
 
-  // A page of the extension reads them too, and follows a change.
-  await sidebar("Forecast").click();
+  // Before Weather has any content, Forecast stays out of the sidebar and opens from its extension row.
+  expect(await sidebar("Forecast").count()).toBe(0);
+  await row("Weather").getByRole("button", { name: "Open Forecast" }).click();
   await page.getByText("Roof in kelvin").waitFor();
   await sidebar("Settings").click();
-  await tab("Extensions");
+  await tab("General");
   await row("Weather").getByRole("button", { name: "Settings" }).click();
   expect(await dialog.getByLabel("Name of the station").inputValue()).toBe("Roof");
   // Which credentials there are arrives after the dialog has opened.
@@ -897,7 +904,7 @@ test("an extension and a source are set up in the settings, here and on the othe
   );
   await dialog.getByLabel("Unit").selectOption("celsius");
   await save();
-  await sidebar("Forecast").click();
+  await row("Weather").getByRole("button", { name: "Open Forecast" }).click();
   await page.getByText("Roof in celsius").waitFor();
 
   const more = async (target: ReturnType<typeof row>, label: string) => {

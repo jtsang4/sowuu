@@ -209,10 +209,11 @@ try {
     .fill(zh ? "设备" : "device");
   await shot("10-search");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
-  for (const [i, name] of ["general", "sources", "extensions", "sync", "device"].entries()) {
+  for (const [i, name] of ["automatic", "sync", "device", "general"].entries()) {
     await page.getByRole("tab").nth(i).click();
     await shot(`12-${name}`);
   }
+  await page.getByRole("tab").nth(2).click();
   fs.mkdirSync(join(demo.dir, "MacBook", "codex"), { recursive: true });
   await page.getByRole("button", { name: zh ? "选择页面…" : "Choose a page…" }).click();
   await shot("12-let-know");
@@ -239,7 +240,7 @@ try {
   // The other device has a login that this one lacks, and then loses it.
   const mail = writeMail(demo.dir, zh);
   await cli("ext", "add", mail.source, "--yes");
-  await page.getByRole("tab").nth(1).click();
+  await page.getByRole("tab").nth(0).click();
   await page.getByText(zh ? "星标邮件" : "Starred messages").waitFor();
   await page
     .getByRole("button", { name: zh ? "添加" : "Add", exact: true })
@@ -253,20 +254,22 @@ try {
   await shot("14-add-source");
   await page.getByRole("dialog").locator("button[type=submit]").click();
   await page.waitForTimeout(4000);
-  await demo.cli("devbox", "sub", "run");
+  await demo.cli("devbox", "auto", "run");
   await page.waitForTimeout(2500);
   await shot("15-sources-both");
   mail.logOut();
   // It fails, as it should.
-  await demo.cli("devbox", "sub", "run").catch(() => {});
+  await demo.cli("devbox", "auto", "run").catch(() => {});
   await page.waitForTimeout(5000);
   await shot("15-sources-trouble");
-  const change = page.getByRole("button", { name: zh ? "设备" : "Devices", exact: true });
-  await change.first().click();
+  const more = page.getByRole("button", { name: zh ? "更多操作" : "More actions", exact: true });
+  await more.last().click();
+  await page.getByRole("menuitem", { name: zh ? "设备…" : "Devices…", exact: true }).click();
   await shot("15-choose-each");
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
-  await change.last().click();
+  await more.first().click();
+  await page.getByRole("menuitem", { name: zh ? "设备…" : "Devices…", exact: true }).click();
   await page.getByRole("dialog").getByLabel("Dev Box").uncheck();
   await page
     .getByRole("dialog")
@@ -276,7 +279,7 @@ try {
   await page.getByRole("dialog").locator("button[type=submit]").click();
   await page.waitForTimeout(3000);
   await shot("15-handover");
-  await page.getByRole("tab").nth(2).click();
+  await page.getByRole("tab").nth(3).click();
   await shot("15-extensions");
   await page.getByPlaceholder("@me/sowuu-crm").fill(mail.source);
   await page.locator("form button[type=submit]").first().click();
@@ -284,7 +287,7 @@ try {
   await shot("15-install");
   await page.keyboard.press("Escape");
   await cli("ext", "add", writeWeather(demo.dir, zh).source, "--yes");
-  await cli("sub", "add", "weather/reports", "city=lima");
+  await cli("auto", "add", "weather/reports", "city=lima");
   await page
     .getByRole("button", { name: zh ? "设置" : "Settings", exact: true })
     .last()
@@ -294,23 +297,17 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await shot("16-extensions");
-  await page.getByRole("tab").nth(1).click();
-  await page
-    .locator("main")
-    .getByRole("button", { name: zh ? "设置" : "Settings", exact: true })
-    .last()
-    .click();
+  await page.getByRole("tab").nth(0).click();
+  await more.last().click();
+  await page.getByRole("menuitem", { name: zh ? "设置…" : "Settings…", exact: true }).click();
   await page.getByRole("dialog").waitFor();
   await shot("16-source-settings");
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await shot("16-sources");
-  await cli("sub", "set", sessions.id, "directory=/srv/claude/projects", "--for", "Dev Box");
-  await page
-    .locator("main")
-    .getByRole("button", { name: zh ? "设置" : "Settings", exact: true })
-    .first()
-    .click();
+  await cli("auto", "set", sessions.id, "directory=/srv/claude/projects", "--for", "Dev Box");
+  await more.first().click();
+  await page.getByRole("menuitem", { name: zh ? "设置…" : "Settings…", exact: true }).click();
   await page.getByRole("dialog").waitFor();
   await shot("17-each-device");
   await page.keyboard.press("Escape");
@@ -360,23 +357,20 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
-  await page.getByRole("tab").nth(1).click();
-  await page
-    .locator("main")
-    .getByRole("button", { name: zh ? "移除" : "Remove", exact: true })
-    .first()
-    .click();
+  await page.getByRole("tab").nth(0).click();
+  await more.first().click();
+  await page.getByRole("menuitem", { name: zh ? "移除" : "Remove", exact: true }).click();
   await page.getByRole("checkbox", { name: zh ? /同时删除/ : /Also delete/ }).check();
   await shot("18-remove-source");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: zh ? "取消" : "Cancel" })
     .click();
-  await page.getByRole("tab").nth(4).click();
+  await page.getByRole("tab").nth(2).click();
   await page.getByText(zh ? "搜索索引和记录" : "Search index and records").scrollIntoViewIfNeeded();
   await shot("18-storage");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
-  await page.getByRole("tab").nth(3).click();
+  await page.getByRole("tab").nth(1).click();
   await shot("15-devices");
   await sidebar
     .getByRole("button", { name: zh ? "概览" : "Overview" })
@@ -408,14 +402,14 @@ try {
   await page.getByRole("option").first().click();
   await shot("19-may-be-old");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
-  await page.getByRole("tab").nth(1).click();
+  await page.getByRole("tab").nth(0).click();
   // It is also among the sources to add, further down.
   await page
     .getByText(zh ? "蜂箱秤" : "Hive scale", { exact: true })
     .first()
     .scrollIntoViewIfNeeded();
   await shot("19-failed-once");
-  await cli("sub", "run").catch(() => {});
+  await cli("auto", "run").catch(() => {});
   await shot("19-failed-twice");
   await sidebar
     .getByRole("button", { name: zh ? "概览" : "Overview" })
@@ -423,7 +417,7 @@ try {
     .click();
   await shot("19-home");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
-  await page.getByRole("tab").nth(3).click();
+  await page.getByRole("tab").nth(1).click();
   await page.getByRole("button", { name: zh ? "添加设备" : "Add a device" }).click();
   await shot("13-invite");
   await page.keyboard.press("Escape");
