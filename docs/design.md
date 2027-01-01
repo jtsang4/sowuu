@@ -167,7 +167,7 @@ compares two states of the same device, for any kind of content and down to sing
 - **Whoever asks keeps a mark**, such as `laptop-1857-3fa9c2`, which the last answer gave. Sowuu remembers no readers. The name of
   the device in it is for people. The last part belongs to what this device noted until that position. So a mark from
   another device, or one that is younger than a backup that was restored, is refused and not misunderstood. To tell
-  them apart, Sowuu gives each position a random name the first time it issues a mark there (`histories`). A day works too, for a start.
+  them apart, Sowuu gives each position a random name the first time it issues a mark there (`marks`). A day works too, for a start.
 - **A mark for a part is not one for the whole.** Who asked about tasks only has heard nothing of the notes, so the mark says
   what it is about, and a question about more is refused.
 - **Nothing is left out silently.** A long answer ends where it is full, and its mark goes on exactly there. All parts
@@ -182,9 +182,9 @@ compares two states of the same device, for any kind of content and down to sing
 - **An older Sowuu that opens the same database notes its changes too**, because triggers of the database do it.
   A database from before gets the order from its history. What arrived from other devices until then has no time of its
   arrival, and an answer that goes back so far says so.
-- Together with old versions of synced content, a device forgets the order between them, and keeps when the resource was
-  there or deleted. So no mark becomes too old, and nothing that is different is missing. Content that a source changed and
-  changed back then counts as changed, because nobody can compare it any more.
+- When discarding old versions of collected content, a device keeps when each resource appeared or was deleted, and
+  its last move in each answer that can be read on. So even after cleanup, the remaining parts still name it.
+  Content that a source changed and changed back then counts as changed, because nobody can compare it any more.
 
 **Limit.** For a change from another device, the answer names who made the last version that it sent, and not everybody who worked
 on it there in between. A file from the last seconds is missing until Sowuu has looked at it, and one that cannot be read

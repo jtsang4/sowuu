@@ -273,7 +273,7 @@ export class Store {
     const now = Date.now();
     this.db.transaction(() => {
       this.db.run("DELETE FROM moves");
-      this.db.run("DELETE FROM histories");
+      this.db.run("DELETE FROM marks");
       this.db.run(
         `WITH known AS (
            SELECT v.rowid AS n, v.path, v.id, json_extract(v.data, '$.deleted') AS deleted,
@@ -319,13 +319,15 @@ export class Store {
       .last;
   }
 
-  /** Even a position reached by an older program gets its own name when somebody first asks for a mark. */
-  historyAt(position: number, issue: boolean): string | undefined {
-    const sql = "SELECT name FROM histories WHERE position = ?";
-    const known = this.db.get<{ name: string }>(sql, position);
-    if (known || !issue) return known?.name;
-    const name = randomId(12);
-    this.db.run("INSERT INTO histories (position, name) VALUES (?, ?)", position, name);
+  /** Look up a mark, or, with a base, issue one for this part of the history. */
+  historyAt(position: number, base?: number): string | undefined {
+    const known = this.db.get<{ name: string; base: number }>(
+      "SELECT name, base FROM marks WHERE position = ?",
+      position,
+    );
+    if (base === undefined || (known && known.base <= base)) return known?.name;
+    const name = known?.name ?? randomId(12);
+    this.db.run("INSERT OR REPLACE INTO marks VALUES (?, ?, ?)", position, name, base);
     return name;
   }
 
@@ -2403,8 +2405,8 @@ export class Store {
   }
 
   /**
-   * Of versions that are gone, it is enough to know since when the resource was there or deleted. So whatever
-   * somebody compares with, the answer is the same as with all of them.
+   * For older versions of collected content, keep when it arrived or was deleted. Also keep the last move of each
+   * resource in a past answer, as a later part still has to mention it even when its text is gone.
    */
   #forgetMoves(): void {
     this.db.run(
@@ -2414,8 +2416,10 @@ export class Store {
              lead(m.position) OVER each AS next
            FROM moves m JOIN resources r ON r.path = m.path WHERE r.kind IN ('synced', 'derived')
            WINDOW each AS (PARTITION BY m.path ORDER BY m.position)
-         ) WHERE was IS deleted AND next IS NOT NULL
+         ) m WHERE was IS deleted AND next IS NOT NULL
            AND revision NOT IN (SELECT id FROM revisions)
+           AND NOT EXISTS (SELECT 1 FROM marks
+             WHERE position >= m.position AND position < m.next AND base < m.position)
        )`,
     );
   }

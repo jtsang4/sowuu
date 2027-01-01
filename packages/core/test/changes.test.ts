@@ -65,7 +65,8 @@ test("twenty changes of a long text are one, with the lines that differ and who 
     { actor: null, device: "laptop" },
   ]);
   expect(store.revision(changes[0]!.before!)).toMatchObject({ path: DIARY, parent: null });
-  expect(rest).toMatchObject({ collected: [], same: 0, more: 0, since: mark });
+  expect(rest).toMatchObject({ collected: [], same: 0, more: 0 });
+  expect(ask(store, { since: rest.since })).toEqual({ changes, ...rest });
   expect(ask(store, { since: rest.mark })).toMatchObject({ changes: [], mark: rest.mark });
 });
 
@@ -215,6 +216,7 @@ test("all parts of a long answer are about one moment, and the next answer begin
   expect(part.changes.length + part.more).toBe(60);
   expect(part.more).toBeGreaterThan(20);
   const said = say(part.changes);
+  const start = part.since;
   // The first part told of n0 and n1, and a later one will tell of n58 and n59.
   store.restore("personal/note/n0", old.id);
   store.delete("personal/note/n1");
@@ -222,7 +224,7 @@ test("all parts of a long answer are about one moment, and the next answer begin
   store.delete("personal/note/n59");
   while (part.more > 0) {
     part = ask(store, { since: part.mark });
-    expect(part.since).toBe(since);
+    expect(part.since).toBe(start);
     expect(part.same).toBe(0);
     said.push(...say(part.changes));
   }
@@ -241,24 +243,40 @@ test("a version that a source replaced while somebody read a long answer is stil
   const store = openStore(tempDir());
   const pull = (n: number, text: string) =>
     store.put(`personal/article/n${n}`, { "index.md": `${text}\n` }, pulled);
+  pull(249, "before");
   const since = markOf(store);
   for (let n = 0; n < 250; n++) pull(n, "one");
   const first = ask(store, { since, prefix: "article" });
   expect(first.more).toBeGreaterThan(0);
   pull(0, "two");
   pull(249, "two");
+  store.db.setKv("compact", true);
   store.collectGarbage();
   const second = ask(store, { since: first.mark, prefix: "article" });
   expect(second.changes).toHaveLength(first.more);
   expect(second.changes.at(-1)).toMatchObject({
     uri: "sowuu://personal/article/n249",
-    change: "new",
+    change: "changed",
   });
   const next = ask(store, { since: second.mark, prefix: "article" });
   expect(brief(next.changes)).toEqual([
     ["article/n0", "changed"],
     ["article/n249", "changed"],
   ]);
+});
+
+test("reading the rest of a shortened change compares the same versions", () => {
+  const store = openStore(tempDir());
+  const put = (text: string) => store.put(DIARY, { "index.md": text });
+  put("first");
+  const since = markOf(store);
+  const shown = put("new line\n".repeat(40));
+  const answer = ask(store, { since });
+  expect(answer.changes[0]?.shortened).toBe(true);
+  put("later");
+  const detail = ask(store, { since: answer.since, prefix: DIARY });
+  expect(detail.changes[0]).toMatchObject({ revision: shown.id, files: [{ added: 40 }] });
+  expect(ask(store, { since: answer.mark }).changes[0]?.before).toBe(shown.id);
 });
 
 test("what is too long is shortened and says so, and is complete for one resource", () => {

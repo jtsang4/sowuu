@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS moves (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS moves_path ON moves(path, position);
 -- One random name per position used in a mark. A restored backup can reach that position by a different history.
-CREATE TABLE IF NOT EXISTS histories (position INTEGER PRIMARY KEY, name TEXT NOT NULL) STRICT;
+-- base: the earliest start of an answer that can be continued up to this position.
+CREATE TABLE IF NOT EXISTS marks (position INTEGER PRIMARY KEY, name TEXT NOT NULL, base INTEGER NOT NULL) STRICT;
 -- Triggers, so that an older Sowuu that opens this store notes its changes too.
 CREATE TRIGGER IF NOT EXISTS moves_first AFTER INSERT ON resources WHEN NEW.kind != 'system' BEGIN
   INSERT INTO moves (path, revision, deleted, time)

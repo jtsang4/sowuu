@@ -138,7 +138,7 @@ export interface ResourceChanges {
    * more, so nothing is left out.
    */
   mark: string;
-  /** The mark of what this answer compares with. With a `prefix`, it shows one part of the answer in detail. */
+  /** To read this same answer from the start, pass this as `since`. Add a `prefix` for details. */
   since: string;
   /**
    * Milliseconds. Only when the answer begins before this device noted when changes arrive. Until then it goes by the

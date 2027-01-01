@@ -138,8 +138,8 @@ export function changesSince(
     collected: [...collected.values()],
     same,
     more,
+    since: markAt(store, { base, upto, after: 0 }, prefix),
     mark: markAt(store, more > 0 ? { base, upto, after } : stateAt(upto), prefix),
-    since: markAt(store, stateAt(base), prefix),
     ...(notedFrom !== undefined && { notedFrom }),
   };
 }
@@ -161,13 +161,13 @@ const stateAt = (position: number): Span => ({ base: position, upto: position, a
 /** The name of the device is for people. The code says whether the mark is from here, and from this history. */
 function markAt(store: Store, span: Span, prefix: string): string {
   const { base, after, upto } = span;
-  const rest = after ? `+${after}-${upto}` : "";
+  const rest = base !== upto ? `+${after}-${upto}` : "";
   return `${store.device.slug}-${base}-${codeOf(store, span, prefix, true)}${rest}${prefix && `/${prefix}`}`;
 }
 
 /** Two devices can have noted the same, and still differ after it. */
 function codeOf(store: Store, { base, after, upto }: Span, prefix: string, issue: boolean) {
-  const name = store.historyAt(upto, issue);
+  const name = store.historyAt(upto, issue ? base : undefined);
   return (
     name &&
     createHash("sha256")
