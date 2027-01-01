@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { finderOf, linkKey } from "../src/links.ts";
+import { finderOf, linkKey, partsOf } from "../src/links.ts";
 
 test("a link is the same however somebody writes it", () => {
   const key = linkKey("https://insurer.example/aids/stairlift");
@@ -8,6 +8,8 @@ test("a link is the same however somebody writes it", () => {
     "https://insurer.example/aids/stairlift#prices",
     "https://insurer.example/aids/stairlift?utm_source=mail&fbclid=1",
     "https://insurer.example/aids/stairlift?from=from_copylink",
+    "https://insurer.example:443/aids/stairlift",
+    "http://insurer.example:80/aids/stairlift",
   ])
     expect(linkKey(link)).toBe(key);
   for (const other of [
@@ -15,10 +17,21 @@ test("a link is the same however somebody writes it", () => {
     "https://insurer.example/aids/Stairlift",
     "https://insurer.example/aids/stairlift?page=2",
     "https://insurer.example:8080/aids/stairlift",
+    "https://m.insurer.example/aids/stairlift",
     "https://insurer.example/aids/stairlift#/prices",
+    "https://insurer.example/aids/stairlift#!prices",
   ])
     expect(linkKey(other)).not.toBe(key);
+  // Encoded delimiters must never collapse into distinct paths, parameters or hash routes.
+  expect(linkKey("https://a.example/items/a%2Fb")).not.toBe(linkKey("https://a.example/items/a/b"));
+  expect(linkKey("https://a.example/items/a%2fb")).toBe(linkKey("https://a.example/items/a%2Fb"));
+  expect(linkKey("https://a.example/s?q=a%26b=1")).not.toBe(linkKey("https://a.example/s?q=a&b=1"));
+  expect(linkKey("https://a.example/a?k=1%23/x")).not.toBe(linkKey("https://a.example/a?k=1#/x"));
+  expect(linkKey("https://a.example/a?id=1")).not.toBe(linkKey("https://a.example/a?id=2"));
   expect(linkKey("https://a.example/%E8%B4%B9%E7%94%A8")).toBe(linkKey("https://a.example/费用"));
+  expect(linkKey("https://例子.example/费用")).toBe(
+    linkKey("https://xn--fsqu00a.example/%E8%B4%B9%E7%94%A8"),
+  );
   for (const text of ["stairlift", "sowuu://personal/note/a", "mailto:a@b.example", "https://"])
     expect(linkKey(text)).toBeNull();
 });
@@ -43,6 +56,18 @@ test("a text names a link, also within a sentence, but not one that only begins 
     "https://xa.example/wiki/Lift_(stairs)",
   ])
     expect(names(text), text).toBe(false);
+
+  // Non-Latin paths before fullwidth punctuation, and Unicode IDN domains.
+  const findCn = finderOf(new Set([linkKey("https://a.example/费用")!]), new Set());
+  expect(findCn("看https://a.example/费用，谢谢")).toBe(1);
+  expect(findCn("看https://a.example/费用（说明）")).toBe(1);
+  const findIdn = finderOf(new Set([linkKey("https://例子.example/a")!]), new Set());
+  expect(findIdn("see https://例子.example/a and more")).toBe(4);
+  expect(partsOf(linkKey("https://a.example/wiki/Lift_(stairs)")!)).toContain(
+    "a.example/wiki/Lift_%28stairs%29",
+  );
+  expect(partsOf(linkKey("https://例子.example/a")!)).toContain("例子.example/a");
+  expect(partsOf(linkKey("https://münchen.example:8080/a")!)).toContain("münchen.example:8080/a");
 });
 
 test("a text names content by its address or its path", () => {

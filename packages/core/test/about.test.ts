@@ -111,6 +111,18 @@ test("nobody can put words into the mouth of the user with a file of this name",
   expect(ask([{ link: LINK }])).toMatchObject({ wrote: [], othersCount: 1 });
 });
 
+test("encoded links, non-Latin paths before punctuation, and IDN domains are found through the store", () => {
+  const { talk, ask } = world();
+  talk("parens", 1, [{ text: "see https://a.example/wiki/Lift_%28stairs%29" }]);
+  talk("cn", 2, [{ text: "看https://a.example/费用，谢谢" }]);
+  talk("idn", 3, [{ text: "see https://例子.example/a" }]);
+  talk("slash", 4, [{ text: "see https://a.example/items/a/b" }]);
+  expect(ids(ask([{ link: "https://a.example/wiki/Lift_(stairs)" }]).wrote)).toEqual(["parens"]);
+  expect(ids(ask([{ link: "https://a.example/费用" }]).wrote)).toEqual(["cn"]);
+  expect(ids(ask([{ link: "https://例子.example/a" }]).wrote)).toEqual(["idn"]);
+  expect(ids(ask([{ link: "https://a.example/items/a%2Fb" }]).wrote)).toEqual([]);
+});
+
 test("a search by words shows what the user wrote where they used all of them", () => {
   const { store, talk } = world();
   talk("theirs", 4, [{ text: "Measure the stairs" }, { text: "Never on Sundays", by: "unknown" }]);
