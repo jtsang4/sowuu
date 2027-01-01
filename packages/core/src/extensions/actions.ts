@@ -1,5 +1,5 @@
 import { Unavailable } from "@sowuu/sdk";
-import type { ActionResult, ResourceContent, Values } from "@sowuu/sdk";
+import type { ActionResult, ResourceContent, ResourceSummary, Values } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
 import { format, update } from "../document.ts";
 import { CANNOT_ACT, ONLY_MIRRORS } from "../messages.ts";
@@ -45,6 +45,18 @@ export class Actions implements Place {
       .flatMap(({ id, contributions }) =>
         contributions.types.map((t) => ({ ...t, extension: id })),
       );
+  }
+
+  /** The resources that belong on the Overview, as their types say. */
+  onOverview(): ResourceSummary[] {
+    return this.types().flatMap(({ id, overview }) =>
+      overview
+        ? this.#store
+            .list(id, { when: overview })
+            // A type below this one decides for itself.
+            .filter(({ uri }) => this.#typeOf(pathOf(uri))?.id === id)
+        : [],
+    );
   }
 
   /** `target` is a resource, or a type such as `todo` for the action `create`. */

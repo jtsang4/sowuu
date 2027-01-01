@@ -775,7 +775,9 @@ test("status counts refused resources by reason and keeps the details in JSON", 
     { resource: "opaque-3", message: "Update this device." },
   ];
   status.spaces[0]!.rejected = rejected;
-  const core = { home: device.home, status: () => status } as Core;
+  const none = { count: 0, items: [] };
+  const overview = async () => ({ open: none, ended: none, starting: false });
+  const core = { home: device.home, status: () => status, overview } as unknown as Core;
   const ipc = await serve(core, () => {});
   try {
     expect(await device.json("status")).toMatchObject({ spaces: [{ rejected }] });
@@ -787,6 +789,49 @@ test("status counts refused resources by reason and keeps the details in JSON", 
     expect(text).toContain("Refused changes to 1 resource: Invalid change.");
   } finally {
     await new Promise((resolve) => ipc.close(resolve));
+  }
+});
+
+test("status begins with what waits for the user, for agents and for people without a window", async () => {
+  const device = new Device("pottery");
+  await device.cli("init", "--root", device.root, "--name", "Pottery");
+  try {
+    expect(await device.cli("status")).toContain("Nothing waits for the user.");
+    const source = join(dir, "kiln");
+    const manifest = { title: "Kiln", api: 1, types: "types.ts", owns: ["firing"], skill: "skill" };
+    const files = {
+      "package.json": JSON.stringify({ name: "kiln", version: "1.0.0", sowuu: manifest }),
+      "types.ts": `import { defineTypes } from "@sowuu/sdk";
+export default defineTypes((ctx) => ctx.type({ id: "firing", title: "Firing", overview: { stage: ["asked"] } }));`,
+      "skill/SKILL.md": "---\nname: kiln\ndescription: Firing for others\n---\n\nAsk first.\n",
+    };
+    for (const [name, text] of Object.entries(files)) {
+      fs.mkdirSync(dirname(join(source, name)), { recursive: true });
+      fs.writeFileSync(join(source, name), text);
+    }
+    await device.cli("ext", "add", source, "--yes");
+    const vase =
+      "---\ntitle: Fire two vases?\nstage: asked\nuntil: 2999-03-10T18:00\n---\n40 cm high.\n";
+    device.write("personal/firing/vase/index.md", vase);
+    device.write(
+      "personal/firing/cup/index.md",
+      vase.replace("2999", "2026").replace("two vases", "a cup"),
+    );
+    device.write("personal/firing/plate/index.md", vase.replace("asked", "done"));
+    await device.cli("scan");
+    expect(await device.cli("status")).toContain(
+      [
+        `Waiting: ${device.at("personal/firing/vase")}  Fire two vases?  (until 2999-03-10 18:00)`,
+        "    40 cm high.",
+        `    How to respond: ${device.at("skills/kiln/SKILL.md")}`,
+        `Ended: ${device.at("personal/firing/cup")}  Fire a cup?  (2026-03-10 18:00)`,
+      ].join("\n"),
+    );
+    expect(await device.json("status")).toMatchObject({
+      overview: { open: { count: 1, items: [{ title: "Fire two vases?" }] }, ended: { count: 1 } },
+    });
+  } finally {
+    await device.cli("daemon", "stop");
   }
 });
 

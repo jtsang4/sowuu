@@ -4,7 +4,7 @@ import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { createConfig, defaultHome, NotSetUpError, readConfig, VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
-import type { Collected, ContentSource, Need, Outdated } from "@sowuu/core/core";
+import type { Collected, ContentSource, Need, Outdated, OverviewItem } from "@sowuu/core/core";
 import { dateOfType, dateText, standingOf } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
@@ -426,13 +426,14 @@ program
 
 program
   .command("status")
-  .description("Show what is synced and what needs attention")
+  .description("Show what waits for the user, what is synced, and what does not work")
   .action(
     withClient(async (client) => {
       const s = await client.status();
+      const { open, ended, starting } = await client.overview({ complete: true, limit: 10 });
       // After an update, an older process can still be running. The next lines say so.
       const known = await client.agents().catch(() => null);
-      print(s, () => {
+      print({ ...s, overview: { open, ended, starting } }, () => {
         const lines = [`${s.root}  ${s.resources} resources  (${s.device.name}, ${s.version})`];
         if (s.version !== VERSION) lines.push("Updated. Apply it with `sowuu daemon restart`.");
         if (s.automaticPause) lines.push(describePause(s.automaticPause));
@@ -459,6 +460,24 @@ program
             "  Undo with `sowuu undelete`, or record the deletion with `sowuu scan --confirm-deletions`.",
           );
         }
+        const isQuiet =
+          open.count + s.needs.length + s.conflicts.length + s.problems.length === 0 && !s.paused;
+        if (starting)
+          lines.push("Extensions are still starting, so something can be missing here.");
+        else if (isQuiet) {
+          const isAlone = s.spaces.some(({ state }) => state === "offline");
+          lines.push(
+            `Nothing waits for the user${isAlone ? ", unless another device has it" : ""}.`,
+          );
+        }
+        for (const item of open.items) lines.push(describeWaiting(item));
+        if (open.count > open.items.length) {
+          lines.push(`Waiting: ${open.count - open.items.length} more`);
+        }
+        for (const { dir, title, until } of ended.items.slice(0, 5)) {
+          lines.push(`Ended: ${shown(dir)}  ${title}  (${moment(until!)})`);
+        }
+        if (ended.count > 5) lines.push(`Ended: ${ended.count - 5} more`);
         for (const need of s.needs) lines.push(describeNeed(need));
         const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
         for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);
@@ -1014,6 +1033,27 @@ function describeSettings(
 
 const describeElsewhere = (elsewhere: Extensions[number]["elsewhere"]) =>
   elsewhere.map((trouble) => `    on ${trouble.device}: ${describeTrouble(trouble)}`);
+
+/** The end of a day is midnight, and nobody means the next day by that. */
+function moment(time: number): string {
+  const last = new Date(time - 1);
+  const isMidnight = new Date(time).toTimeString().startsWith("00:00");
+  const day = (isMidnight ? last : new Date(time)).toLocaleDateString("sv");
+  return isMidnight ? day : `${day} ${new Date(time).toTimeString().slice(0, 5)}`;
+}
+
+/** Enough to decide whether to look at it, or even to answer. */
+const LONGEST_TEXT = 400;
+function describeWaiting({ dir, title, body, until, skill }: OverviewItem): string {
+  const text = body.replace(/^\s*#[ \t]+.*\n/, "").trim();
+  const isLong = text.length > LONGEST_TEXT;
+  const part = isLong ? `${text.slice(0, LONGEST_TEXT).trimEnd()} … (see \`sowuu read\`)` : text;
+  return [
+    `Waiting: ${shown(dir)}  ${title}${until === null ? "" : `  (until ${moment(until)})`}`,
+    ...part.split("\n").filter((line) => line.trim()),
+    ...(skill ? [`How to respond: ${shown(skill)}`] : []),
+  ].join("\n    ");
+}
 
 const describeSubject = ({ title, device, ...trouble }: Need) =>
   `${title}${device === null ? "" : ` on ${device}`}: ${describeTrouble(trouble)}`;

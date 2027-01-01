@@ -1,0 +1,119 @@
+import { join } from "node:path";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import type { Core } from "../src/core.ts";
+import { eventually, files, startCore, tempDir } from "./helpers.ts";
+import { install, publish } from "./mail.ts";
+
+/** A pottery where people ask to have something fired. Sowuu knows nothing of it. */
+const TYPES = `
+import { defineTypes } from "@sowuu/sdk";
+export default defineTypes((ctx) => {
+  ctx.type({
+    id: "firing", title: "Firing", overview: { stage: ["asked", 2], paid: [true] },
+    actions: { accept: { title: "Accept", when: { stage: ["asked"] }, run: () => ({ set: { stage: "accepted" } }) } },
+  });
+  ctx.type({ id: "firing/log", title: "Log" });
+  ctx.type({ id: "glaze", title: "Glaze" });
+});`;
+const shape = {
+  name: "kiln",
+  owns: ["firing", "glaze"],
+  types: TYPES,
+  collector: `import { defineCollector } from "@sowuu/sdk"; export default defineCollector(() => {});`,
+};
+
+async function pottery(): Promise<Core> {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, shape));
+  await eventually(() => expect(core.extensions.get("kiln")).toBeDefined());
+  return core;
+}
+
+function put(core: Core, path: string, fields: Record<string, string>, text = "") {
+  const lines = Object.entries(fields).map(([name, value]) => `${name}: ${value}`);
+  const index = `---\n${lines.join("\n")}\n---\n${text}\n`;
+  core.write({ uri: `personal/${path}`, files: { "index.md": index } });
+}
+const ids = ({ items }: { items: { uri: string }[] }) =>
+  items.map(({ uri }) => uri.split("/").at(-1));
+
+test("a type says which of its resources belong on the Overview", async () => {
+  const core = await pottery();
+  expect(await core.overview()).toMatchObject({ open: { count: 0, items: [] }, starting: false });
+  put(core, "firing/vase", { stage: "asked", date: "2026-05-02" }, "Two vases, 40 cm high.");
+  put(core, "firing/bowl", { stage: "2", paid: "true", date: "2026-05-01" });
+  put(core, "firing/plate", { stage: "accepted" });
+  put(core, "firing/cup", { stage: "asked", paid: "false" });
+  put(core, "firing/text", { stage: '"2"' });
+  // As in `when` of an action, a field that is not set rules nothing out.
+  put(core, "firing/byhand", { title: "Tiles", date: "2026-05-03" });
+  // These types did not ask for it.
+  put(core, "firing/log/may", { stage: "asked" });
+  put(core, "glaze/blue", { stage: "asked" });
+  put(core, "note/other", { stage: "asked" });
+
+  const { open, ended } = await core.overview();
+  expect(ids(open)).toEqual(["bowl", "vase", "byhand"]);
+  expect(open.items[1]).toMatchObject({ type: "firing", until: null, meta: { stage: "asked" } });
+  expect(open.items[1]!.body).toContain("Two vases");
+  expect(ended.count).toBe(0);
+  const some = await core.overview({ limit: 1 });
+  expect([some.open.count, ids(some.open)]).toEqual([3, ["bowl"]]);
+
+  await core.act({ target: "personal/firing/vase", action: "accept" });
+  core.remove({ uri: "personal/firing/byhand" });
+  expect(ids((await core.overview()).open)).toEqual(["bowl"]);
+});
+
+test("what ends first is first, then the oldest, and what has ended is apart", async () => {
+  const core = await pottery();
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T12:00") });
+  onTestFinished(() => void vi.useRealTimers());
+  put(core, "firing/old", { date: "2026-01-01" });
+  put(core, "firing/new", { date: "2026-02-01" });
+  put(core, "firing/vague", { date: "2026-03-01", until: "soon" });
+  put(core, "firing/today", { date: "2027-03-09", until: "2027-03-10" });
+  put(core, "firing/evening", { date: "2027-03-09", until: "2027-03-10T18:00" });
+  put(core, "firing/week", { date: "2025-01-01", until: "2027-03-17" });
+  put(core, "firing/noon", { until: "2027-03-10T11:59" });
+  put(core, "firing/yesterday", { until: "2027-03-09" });
+
+  const { open, ended } = await core.overview();
+  expect(ids(open)).toEqual(["evening", "today", "week", "old", "new", "vague"]);
+  expect(open.items.map(({ until }) => until)).toEqual([
+    new Date("2027-03-10T18:00").getTime(),
+    new Date("2027-03-11T00:00").getTime(),
+    new Date("2027-03-18T00:00").getTime(),
+    null,
+    null,
+    null,
+  ]);
+  expect(ids(ended)).toEqual(["noon", "yesterday"]);
+  vi.setSystemTime(new Date("2027-03-10T18:01"));
+  expect(ids((await core.overview()).ended)).toEqual(["evening", "noon", "yesterday"]);
+});
+
+test("an extension that does not start is named, because what it would show is missing", async () => {
+  const dir = tempDir();
+  const sowuu = { title: "Kiln", api: 1, types: "types.ts", owns: ["firing"] };
+  files(join(dir, "builtin/kiln"), {
+    "package.json": { name: "kiln", version: "1.0.0", sowuu },
+    "types.ts": `throw new Error("no clay");`,
+  });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "builtin") });
+  const { starting } = await core.overview({ complete: true });
+  expect(starting).toBe(false);
+  expect(core.status().needs).toEqual([
+    {
+      subject: "extension",
+      id: "kiln",
+      title: "Kiln",
+      device: null,
+      kind: "failed",
+      message: expect.stringContaining("no clay"),
+    },
+  ]);
+});

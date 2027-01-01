@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import type {
   ActionResult,
   ChangesRequest,
+  Resource,
   ResourceChanges,
   ResourceContent,
   Values,
@@ -164,6 +165,14 @@ interface PossibleSource {
   collectors: Collector[];
 }
 
+/** A resource that its type puts on the Overview. */
+export interface OverviewItem extends Resource {
+  /** Milliseconds. What the field `until` says, or null if it says nothing. A day lasts until it is over. */
+  until: number | null;
+  /** The instructions for agents that say how to work with it, or null if there are none. */
+  skill: string | null;
+}
+
 /** What a list or a search looks for. */
 export interface Matching {
   prefix?: string;
@@ -208,6 +217,13 @@ function startOf(day: string): Date {
     throw new Error(`Write a date like 2027-01-31, not "${day}"`);
   }
   return date;
+}
+
+/** When a resource ends. A day without a time lasts until midnight, on the clock of this device. */
+function endOf({ until }: Values): number | null {
+  if (typeof until !== "string") return null;
+  const time = Date.parse(/^\d{4}-\d\d-\d\d$/.test(until) ? `${until}T24:00` : until);
+  return Number.isNaN(time) ? null : time;
 }
 
 /** What sources brought in, by prefix or by subscription. */
@@ -664,8 +680,35 @@ export class Core {
     return this.store.groups();
   }
 
-  overview() {
-    return this.store.overview();
+  /**
+   * What the person has to see: the resources that belong here as their types say, what ends first, then the oldest.
+   * What has ended is apart, the latest first. While an extension is `starting`, others can be missing. With
+   * `complete`, the answer waits for that.
+   */
+  async overview({ limit = 20, complete = false }: { limit?: number; complete?: boolean } = {}) {
+    if (complete) await this.extensions.started();
+    const now = Date.now();
+    const found = this.actions.onOverview().map((item) => ({ ...item, until: endOf(item.meta) }));
+    const byEnd = ({ until }: { until: number | null }) => until ?? Infinity;
+    const open = found
+      .filter((item) => byEnd(item) > now)
+      .sort((a, b) => (byEnd(a) === byEnd(b) ? a.updated - b.updated : byEnd(a) - byEnd(b)));
+    const ended = found.filter((item) => byEnd(item) <= now).sort((a, b) => byEnd(b) - byEnd(a));
+    const withText = (items: typeof found) => ({
+      count: items.length,
+      items: items.slice(0, limit).flatMap(({ uri, until }): OverviewItem[] => {
+        const resource = this.store.read(uri);
+        const skill = this.#skills.for(pathOf(uri));
+        const file = skill === undefined ? null : this.store.placeOf(`${SKILLS}/${skill}/SKILL.md`);
+        return resource ? [{ ...resource, until, skill: file }] : [];
+      }),
+    });
+    return {
+      open: withText(open),
+      ended: withText(ended),
+      starting: this.extensions.list().some(({ state }) => state === "starting"),
+      ...this.store.overview(),
+    };
   }
 
   search({ limit, ...request }: Matching & { query: string; limit?: number }) {
@@ -1455,6 +1498,15 @@ export class Core {
         if (!trouble || (devices === "all" && trouble.kind !== "error")) continue;
         needs.push({ ...about, device, ...trouble });
       }
+    }
+    for (const { id, title, state, error } of this.extensions.list()) {
+      // Its sources say so themselves.
+      const isSaid = this.subscriptions
+        .list()
+        .some((s) => s.extension === id && s.enabled && s.here && s.blocked === "failed");
+      if (state !== "failed" || isSaid) continue;
+      const said = error === null ? {} : { message: error };
+      needs.push({ subject: "extension", id, title, device: null, kind: "failed", ...said });
     }
     return { needs, retrying, unseen };
   }
