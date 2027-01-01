@@ -15,6 +15,7 @@
   import { grouping } from "./grouping.svelte.ts";
   import Groups from "./Groups.svelte";
   import { detailOf, deviceNames, kindNames } from "./kinds.svelte.ts";
+  import { dayBefore } from "./moments.ts";
   import { navigation } from "./navigation.svelte.ts";
   import type { View } from "./navigation.svelte.ts";
   import { removeAll } from "./remove.ts";
@@ -65,7 +66,10 @@
   const place = $derived(
     view.prefix === "" ? t("Everything") : nameOf(view.prefix.split("/").slice(1).join("/")),
   );
-  const day = $derived(view.from && view.from === view.to ? view.from : null);
+  /** A single day is the title. Today has a name in the filter already. */
+  const day = $derived(
+    view.from && view.from === view.to && view.to !== dayBefore(0) ? view.from : null,
+  );
   const title = $derived(day ? longDay(Date.parse(`${day}T00:00`)) : place);
   let input: HTMLInputElement;
 

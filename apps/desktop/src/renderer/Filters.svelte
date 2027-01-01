@@ -40,7 +40,7 @@
   /** Whether the user wants to enter dates, before there are any. In another list this starts again. */
   let isEntering = $derived((void filter.prefix, false));
   const preset = $derived(
-    filter.from && !filter.to
+    filter.from && filter.to === dayBefore(0)
       ? PERIODS.find((p) => dayBefore(p.before) === filter.from)
       : undefined,
   );
@@ -49,8 +49,13 @@
   );
   function chooseTime(value: string) {
     isEntering = value === CUSTOM;
-    if (!isEntering)
-      onchange({ from: value ? dayBefore(Number(value)) : undefined, to: undefined });
+    if (isEntering) return;
+    // A date can be ahead, such as that of a deadline, and is not in the past days then.
+    onchange(
+      value
+        ? { from: dayBefore(Number(value)), to: dayBefore(0) }
+        : { from: undefined, to: undefined },
+    );
   }
 </script>
 

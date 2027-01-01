@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { Demo } from "./demo.ts";
@@ -158,6 +159,31 @@ test("sessions of a period are shown, searched and chosen", async () => {
   await page.getByLabel("Last day").waitFor({ state: "detached" });
   await leaveProject(SHOP);
   await total(written);
+});
+
+test("what is due later is not in the past days", async () => {
+  const ask = join(demo.root("laptop"), "skills/questions/scripts/ask.ts");
+  const question = (title: string, days: number) => {
+    const until = new Date();
+    until.setDate(until.getDate() + days);
+    const day = new Intl.DateTimeFormat("sv").format(until);
+    const given = ["--title", title, "--otherwise", "It stays as it is.", "--until", day];
+    return demo.cli("laptop", "run", ask, ...given, "--next", "Tell the harbour.");
+  };
+  await question("Which berth is ours today?", 0);
+  await question("Which colour gets the boat?", 14);
+  await sidebar("Questions").click();
+  await total(2);
+  const period = page.getByLabel("Time", { exact: true });
+  for (const name of ["Past 7 days", "Today"]) {
+    await period.selectOption(name);
+    await total(1);
+    await rows().filter({ hasText: "berth" }).waitFor();
+    expect(await period.locator("option:checked").textContent()).toBe(name);
+    await page.getByRole("heading", { name: "Questions", exact: true }).waitFor();
+  }
+  await period.selectOption("Any time");
+  await total(2);
 });
 
 test("sessions are shown by project, also when they are searched", async () => {
