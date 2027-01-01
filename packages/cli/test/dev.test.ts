@@ -96,6 +96,18 @@ test("a new extension works at once and leaves the user's own context alone", as
   expect((await run(dir, ["ext", "new", "star-list"])).log).toContain("is not empty");
 });
 
+test("a trial can be paused independently, even with a stopped daemon or broken extension", async () => {
+  const extension = await create("quiet");
+  expect((await dev(extension, "pause")).out).toContain("sowuu dev resume");
+  expect((await dev(extension, "sub", "add", "quiet/example")).code).toBe(0);
+  expect((await dev(extension, "sub", "run")).code).toBe(0);
+  await dev(extension, "daemon", "stop");
+  fs.writeFileSync(join(extension, "collector.ts"), "export default (");
+  expect((await dev(extension, "status")).out).toContain("Automatic runs paused");
+  expect((await dev(extension, "resume")).out).toBe("Automatic runs resumed.");
+  expect(fs.existsSync(join(home, "config.json"))).toBe(false);
+});
+
 test("changes apply by themselves, and mistakes are reported where they are", async () => {
   const extension = await create("mistakes");
   dropSkill(extension);

@@ -155,6 +155,9 @@ sowuu sub set <id> --on "Home server"       # takes over once it has succeeded t
 
 What an extension lets you set is under **Settings** in its row, or in `sowuu ext set <id>`.
 
+**Pause all** on the Overview or `sowuu pause` stops automatic runs. Saving and sync continue.
+`sowuu status` shows which devices have yet to confirm. Use `sowuu resume` to start again.
+
 An extension runs with all rights of your user. Install only what you trust.
 
 To write one, ask your agent, for example: "Write a Sowuu extension that keeps my starred GitHub

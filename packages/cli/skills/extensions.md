@@ -58,6 +58,8 @@ npm install                               # once, for the types. pnpm and Bun wo
 sowuu dev check                           # after each change: types, start, sources, processors
 sowuu dev sub add my-extension/articles   # subscribe. Parameters follow as name=value
 sowuu dev sub run                         # pull now, and print errors
+sowuu dev pause                           # stop automatic runs in this trial space only
+sowuu dev resume                          # let them run again
 sowuu dev ls article                      # what arrived
 sowuu dev read <path>                     # one resource, and the names of its files
 sowuu dev ext set my-extension name=value # its settings. Without values, show them

@@ -6,6 +6,11 @@ import { serve } from "@sowuu/core/ipc";
 /** The long-running process: the only one that touches the store. */
 export async function runDaemon(home = defaultHome()): Promise<void> {
   const core = new Core(home);
+  // A pause that starts the daemon must reach it before the first scheduled check.
+  if (process.env.SOWUU_START_PAUSED === "1") {
+    delete process.env.SOWUU_START_PAUSED;
+    await core.pause();
+  }
   let stopping = false;
   const stop = () => {
     if (stopping) return;

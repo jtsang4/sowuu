@@ -39,7 +39,7 @@ export function logFile(home: string): string {
 }
 
 /** Starts the background process and waits until it answers. */
-export async function startDaemon(home: string): Promise<void> {
+export async function startDaemon(home: string, paused = false): Promise<void> {
   if (!readConfig(home)) throw new NotSetUpError();
   fs.mkdirSync(join(home, "logs"), { recursive: true });
   const log = fs.openSync(logFile(home), "a", 0o600);
@@ -47,7 +47,7 @@ export async function startDaemon(home: string): Promise<void> {
   const child = spawn(command, args, {
     detached: true,
     stdio: ["ignore", log, log],
-    env: { ...process.env, SOWUU_HOME: home },
+    env: { ...process.env, SOWUU_HOME: home, ...(paused && { SOWUU_START_PAUSED: "1" }) },
     windowsHide: true,
   });
   let exit: number | null | undefined;

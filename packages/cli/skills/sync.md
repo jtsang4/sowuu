@@ -6,6 +6,11 @@ description: Set up a device, connect devices through a server, run Sowuu on a m
 
 Begin with `sowuu status`. It shows what is set up, what is synced, and what needs attention.
 
+When the user wants all automatic work to stop, run `sowuu pause`. Sources and processors stop here and on
+the other devices as they sync. Check `sowuu status` for devices that have yet to confirm or need an update.
+Saving, history, sync and manual actions continue. Run `sowuu resume` when the user asks to start again.
+To pause just one source, use `sowuu sub set <id> --pause`. It stays paused until `sowuu sub set <id> --resume`.
+
 ## One device
 
 ```sh
@@ -95,18 +100,18 @@ Let the user decide which device collects, because another one can be logged in 
 
 ## Repair
 
-| What you see                      | What to do                                                                                    |
-| --------------------------------- | --------------------------------------------------------------------------------------------- |
-| `Update Sowuu on this device`     | `sowuu update`, or update the app. A refused change is tried again automatically              |
-| `Update the Sowuu server`         | Update the server. The devices resume syncing by themselves                                   |
-| `Updated. Apply it with …`        | `sowuu daemon restart`                                                                        |
-| `PAUSED: … is not available`      | The directory or its disk is missing. Bring it back. Do not run `init` again                  |
-| `PAUSED: … resources disappeared` | Ask the user. `sowuu undelete` brings them back, `sowuu scan --confirm-deletions` confirms it |
-| `Conflict: …`                     | See `sowuu skills context`                                                                    |
-| A source shows an error           | `sowuu sub ls` has the message. `sowuu sub run <id>` tries again                              |
-| `Attention: …`                    | Something of an extension needs the user. The line says on which device, and what to do       |
-| An extension failed               | `sowuu ext ls` has the message                                                                |
-| Something else                    | `sowuu daemon logs` prints where the log is                                                   |
+| What you see                                | What to do                                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `Update Sowuu on this device`               | `sowuu update`, or update the app. A refused change is tried again automatically              |
+| `Update the Sowuu server`                   | Update the server. The devices resume syncing by themselves                                   |
+| `Updated. Apply it with …`                  | `sowuu daemon restart`                                                                        |
+| `DELETIONS PAUSED: … is not available`      | The directory or its disk is missing. Bring it back. Do not run `init` again                  |
+| `DELETIONS PAUSED: … resources disappeared` | Ask the user. `sowuu undelete` brings them back, `sowuu scan --confirm-deletions` confirms it |
+| `Conflict: …`                               | See `sowuu skills context`                                                                    |
+| A source shows an error                     | `sowuu sub ls` has the message. `sowuu sub run <id>` tries again                              |
+| `Attention: …`                              | Something of an extension needs the user. The line says on which device, and what to do       |
+| An extension failed                         | `sowuu ext ls` has the message                                                                |
+| Something else                              | `sowuu daemon logs` prints where the log is                                                   |
 
 Files stay on the disk through all of this. Never delete `~/.sowuu`, because it holds the keys and the
 history. If `SOWUU_HOME` is set, they are there.

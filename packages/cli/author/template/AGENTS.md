@@ -8,6 +8,7 @@ and it fits the installed version. The complete guide is in `.sowuu/docs/extensi
 
 ```sh
 sowuu dev check    # after each change. Uses a trial space, apart from the user's own context
+sowuu dev pause    # stop automatic runs in this trial space until `sowuu dev resume`
 ```
 
 `sowuu dev` writes the directory `.sowuu` with the guide, types, and examples. Do not edit or commit it.

@@ -7,6 +7,7 @@ import { defaultRoot } from "@sowuu/core/config";
 import type { Collected, Need } from "@sowuu/core/core";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
+import { createClient } from "@sowuu/core/ipc";
 import { isWithin } from "@sowuu/core/names";
 import { refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
@@ -280,6 +281,49 @@ setupOptions(program.command("init").description("Set up this device")).action(
   },
 );
 
+type AutomaticPause = NonNullable<Awaited<ReturnType<Client["pause"]>>>;
+
+function describePause(pause: AutomaticPause): string {
+  const { device, since, stopping, sending, pending, older, confirmed } = pause;
+  const when = new Date(since).toLocaleString("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  });
+  const lines = [
+    stopping ? "Stopping automatic runs…" : `Automatic runs paused since ${when} from ${device}.`,
+  ];
+  if (sending) lines.push("Waiting to sync the pause.");
+  if (pending.length)
+    lines.push(`No confirmation yet from ${pending.join(", ")}. Work may still be running there.`);
+  if (older.length) lines.push(`Older versions keep running. Update Sowuu on ${older.join(", ")}.`);
+  if (!sending && !stopping && !pending.length && !older.length && confirmed)
+    lines.push("All known devices have confirmed.");
+  lines.push(`Resume with \`${program.name()} resume\`.`);
+  return lines.join("\n");
+}
+
+function printPause(automaticPause: AutomaticPause | null): void {
+  print({ automaticPause }, () =>
+    automaticPause ? describePause(automaticPause) : "Automatic runs resumed.",
+  );
+}
+
+program
+  .command("pause")
+  .description("Stop automatic sources and processors on all devices. Saving and sync continue")
+  .action(async () => {
+    const starting = !(await isRunning(home));
+    if (starting) await startDaemon(home, true);
+    const client = createClient(home);
+    const started = starting && (await client.status()).automaticPause;
+    printPause(started || (await client.pause()));
+  });
+
+program
+  .command("resume")
+  .description("Resume automatic runs on all devices. Individually paused sources stay paused")
+  .action(withClient(async (client) => printPause(await client.resume())));
+
 program
   .command("status")
   .description("Show what is synced and what needs attention")
@@ -289,6 +333,7 @@ program
       print(s, () => {
         const lines = [`${s.root}  ${s.resources} resources  (${s.device.name}, ${s.version})`];
         if (s.version !== VERSION) lines.push("Updated. Apply it with `sowuu daemon restart`.");
+        if (s.automaticPause) lines.push(describePause(s.automaticPause));
         for (const space of s.spaces) {
           const detail =
             space.error ?? (space.lastSync ? `synced ${ago(space.lastSync)}` : "starting");
@@ -304,10 +349,11 @@ program
               ? `The trial space of ${trial.dir}`
               : "Only on this device. See `sowuu connect` and `sowuu join`.",
           );
-        if (s.paused?.reason === "root-missing") lines.push(`PAUSED: ${s.root} is not available.`);
+        if (s.paused?.reason === "root-missing")
+          lines.push(`DELETIONS PAUSED: ${s.root} is not available.`);
         if (s.paused?.reason === "many-deletions") {
           lines.push(
-            `PAUSED: ${s.paused.count} resources disappeared, for example ${s.paused.sample.slice(0, 1).map(place).join("")}.`,
+            `DELETIONS PAUSED: ${s.paused.count} resources disappeared, for example ${s.paused.sample.slice(0, 1).map(place).join("")}.`,
             "  Undo with `sowuu undelete`, or record the deletion with `sowuu scan --confirm-deletions`.",
           );
         }
@@ -1363,6 +1409,11 @@ function addTrialCommands(trial: Trial): void {
       );
     }
     if (name === "reset" || `${name} ${command.name()}` === "daemon stop") return;
+    if (["pause", "resume", "status"].includes(name)) {
+      createConfig(home, { root: trial.root, name: "Trial" });
+      process.env.SOWUU_DEV = "1";
+      return;
+    }
     ({ id, error: broken } = await prepare(trial));
     if (broken && !WORKS_WHEN_BROKEN.has(name)) throw new Error(broken);
   });

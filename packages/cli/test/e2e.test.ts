@@ -135,6 +135,36 @@ test("work continues offline, survives a killed process and arrives later", asyn
   });
 });
 
+test("an offline pause survives a crash and names who has yet to stop", async () => {
+  await eventually(async () => {
+    expect((await laptop.json<ReturnType<Core["status"]>>("status")).devices).toHaveLength(2);
+  });
+  const { pid } = await laptop.json<{ pid: number }>("status");
+  server.kill();
+  try {
+    const text = await laptop.cli("pause");
+    process.kill(pid, "SIGKILL");
+    expect(text).toContain("No confirmation yet from Dev Box");
+    const status = await laptop.cli("status");
+    expect(status).toContain("Automatic runs paused since");
+    expect(status).toContain("from Laptop");
+    expect(status).toContain("Waiting to sync the pause");
+    expect(await devbox.json("status")).toMatchObject({ automaticPause: null });
+    await laptop.script("todo/add", "--title", "While away");
+  } finally {
+    await startServer();
+  }
+  await laptop.cli("sync");
+  await eventually(async () => {
+    expect(await devbox.cli("status")).toContain("from Laptop");
+    expect(await laptop.cli("status")).toContain("All known devices have confirmed");
+  });
+  expect(await devbox.cli("resume")).toBe("Automatic runs resumed.");
+  await eventually(async () => {
+    expect(await laptop.json("status")).toMatchObject({ automaticPause: null });
+  });
+});
+
 test("collected content is cleared on all devices, and a deleted item stays away until wanted", async () => {
   const { sessions } = laptop;
   const write = (n: number) => {
