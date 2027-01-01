@@ -655,6 +655,10 @@ test("a task goes from the list to the end with the commands of its skill", asyn
   expect(await laptop.script("todo/claim", "--task", task.split("/personal/")[1]!)).toBe(
     `${task}\nClaimed by tester@laptop`,
   );
+  const id = task.split("/").at(-1)!;
+  for (const page of [`todo/${id}`, `personal/todo/${id}/index.md`, task])
+    expect(await laptop.json("notify", "off", page)).toEqual({ path: `todo/${id}`, on: false });
+  await laptop.cli("notify", "on", `todo/${id}`);
   // Another agent of the same kind on the same device has the same name.
   await expect(laptop.script("todo/claim", "--task", task)).rejects.toThrow(
     "Already claimed by tester@laptop. Unless that was you, choose another task",
