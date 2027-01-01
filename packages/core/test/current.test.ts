@@ -441,6 +441,34 @@ test("an item that two subscriptions list goes on with the other one when its ow
   expect(from(core, "a")).toMatchObject({ subscription: forest.id });
 });
 
+test("when a different source takes over an unchanged item, its name and controls go together", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const collector = `
+    import { defineCollector } from "@sowuu/sdk";
+    export default defineCollector((ctx) => {
+      for (const id of ["daily", "weekly"]) ctx.source({
+        id, title: id, interval: 3600, relation: "own", writes: "mail",
+        async changes() { return { items: [{ id: "a", version: "1" }] }; },
+        async fetch() { return { title: "Weight", body: "41 kg" }; },
+      });
+    });`;
+  await install(core, publish(dir, { collector }));
+  const daily = await core.subscribe({ extension: "mail", source: "daily" });
+  await core.runSubscription({ id: daily.id });
+  const weekly = await core.subscribe({ extension: "mail", source: "weekly" });
+  await core.runSubscription({ id: weekly.id });
+  expect(from(core, "a")?.subscription).toBe(daily.id);
+  core.updateSubscription({ id: daily.id, enabled: false });
+  await core.runSubscription({ id: weekly.id });
+  expect(from(core, "a")).toMatchObject({
+    title: "weekly",
+    subscription: weekly.id,
+    stopped: null,
+    canCheck: true,
+  });
+});
+
 test("a source can be stopped from another device, unless that one sends nothing", async () => {
   const dir = tempDir();
   const { laptop, server, join: connect } = await twoDevices(dir);

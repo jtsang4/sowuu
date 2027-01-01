@@ -821,10 +821,15 @@ export class Subscriptions {
       const origin = this.#store.head(path)?.origin;
       const previous = origin?.subscription;
       // Two subscriptions can share an item. Its owner stays the same until somebody stops that one.
-      if (previous && previous !== id && !this.#entry(previous)?.row.enabled) {
+      if (!previous || previous === id || this.#entry(previous)?.row.enabled) {
+        if (origin?.goneUpstream) this.#store.markGone(path, false);
+        return;
+      }
+      if (origin.extension === extension.id && origin.source === source.id) {
         this.#store.markGone(path, false, id);
-      } else if (origin?.goneUpstream) this.#store.markGone(path, false);
-      return;
+        return;
+      }
+      // A different source has its own versions and must supply its own content and origin.
     }
     // The user deleted it. New upstream activity does not bring it back.
     if (this.#store.isHeld(path)) return;

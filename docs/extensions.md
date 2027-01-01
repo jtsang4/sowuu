@@ -219,7 +219,8 @@ The user subscribes to a source with `sowuu sub add <extension>/<source>`, or in
 app. Each subscription has its own parameters and its own cursor. The app asks for the parameters when the
 user adds the source, and shows them later under **Settings** in the row of the subscription. On the command line,
 `sowuu sub set <id> name=value` changes them. A parameter of the type `resource` takes a path
-there, and the app shows its title. The source then starts without a cursor, on every device that collects. Items whose version is already stored are not fetched again.
+there, and the app shows its title. The source then starts without a cursor, on every device that collects. Items whose version
+is already stored from this source are not fetched again.
 
 ### Pull only what is new
 
