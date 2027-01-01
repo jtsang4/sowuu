@@ -54,7 +54,10 @@ export interface ResourceContent {
   meta?: Values;
   /** Markdown body of `index.md`. */
   body: string;
-  /** Files relative to the resource directory, for example `original/response.json`. */
+  /**
+   * Files relative to the resource directory, for example `files/prices.csv`. Search finds the text in them, except
+   * in `original/`, which is for raw data from the source.
+   */
   files?: Record<string, FileContent>;
 }
 

@@ -27,8 +27,8 @@ sowuu ls agent-session --since 2027-01-01 --until 2027-01-31
 sowuu read ~/sowuu/personal/agent-session/codex/laptop/019e41
 ```
 
-- It prints `index.md`, which has what the user and the agent said, and which tools ran. The names of the other files
-  come first.
+- It prints `index.md`, which has what the user and the agent said, and which tools ran. Of a long
+  session, it prints the beginning and the end. Open `index.md` for the rest. Parts of other files follow.
 - At its end, `## Agents` lists the agents that worked for the session. What each of them did is in `agents/` beside
   `index.md`. A search finds that too.
 - `original/` has the complete files of the agent, with the output of the tools. They are compressed. Look there only

@@ -181,7 +181,10 @@ An extension supplies the content as data, and Sowuu writes the files:
 | `files` | Other files, by relative path. The value is a string or a `Uint8Array` |
 
 Put the main text in `body` and attachments in `files/`. Search finds text attachments in their own
-format and names the matching file. Use `original/` for raw source data to keep out of search.
+format and names the matching file.
+
+**Search never finds what is in `original/`.** Use it only for raw data from the source, and put everything worth
+finding into `body` or another file.
 
 File names must work on every system. A name that contains one of `< > : " | ? * \`, that ends with a
 dot or a space, or that Windows reserves makes the whole resource fail. So do two names that differ
