@@ -149,7 +149,8 @@ test.skipIf(process.env.SOWUU_APP)(
   },
 );
 
-test("says on the card what was sent to a phone, and lets people choose who sends it", async () => {
+test("an unseen question reaches the phone once, then the person answers on its card", async () => {
+  await button("Settings").click();
   const got: { title: string; message: string }[] = [];
   const ntfy = createServer((request, response) => {
     let body = "";
@@ -181,14 +182,49 @@ test("says on the card what was sent to a phone, and lets people choose who send
   expect(await button("Check now").count()).toBe(0);
   expect(await page.getByText("Messages in the app ntfy").count()).toBe(0);
 
-  await button(/^Everything/).click();
-  ask("boiler", "May the boiler be off?", 5);
-  await page.getByRole("option", { name: "May the boiler be off?" }).waitFor();
-  later(65 + 130);
-  await eventually(() => expect(got[1]?.title).toBe("Sowuu · May the boiler be off?"));
+  // Leave the app in Settings so the question stays unseen.
+  await app.evaluate(({ powerMonitor }) => {
+    powerMonitor.getSystemIdleState = () => "idle";
+  });
+  const title = "Which day should we reserve for the workshop?";
+  const asked = await demo.cli(
+    "desk",
+    "run",
+    join(demo.root("desk"), "skills/questions/scripts/ask.ts"),
+    "--title",
+    title,
+    "--choices",
+    "Friday,Monday",
+    "--otherwise",
+    "The room will be released.",
+    "--until",
+    new Date(start + 6 * 60 * MINUTE).toISOString(),
+  );
+  const path = asked.split("\n")[0]!;
+  expect(asked).toContain("Asked.");
+  expect(got).toHaveLength(1);
+  later(130);
+  await eventually(() =>
+    expect(got[1]).toMatchObject({ title: `Sowuu · ${title}`, message: "Due today at 16:00" }),
+  );
   await button(/^Overview/).click();
-  await card("May the boiler be off?")
-    .getByText(/^Sent to Phone \(ntfy\) (today|tomorrow)/)
-    .waitFor();
+  const question = card(title);
+  await question.getByText(/^Sent to Phone \(ntfy\) (today|tomorrow)/).waitFor();
   expect(await page.getByText(/sources have been checked|was last checked/).count()).toBe(0);
+  await question.getByRole("button", { name: "Friday" }).click();
+  await question.waitFor({ state: "detached" });
+  const answer = JSON.parse(await demo.cli("desk", "--json", "read", path));
+  expect(answer.meta).toMatchObject({ status: "answered", consent: "" });
+  const replies = join(path, "answers");
+  const files = fs.readdirSync(replies);
+  expect(files).toHaveLength(1);
+  expect(fs.readFileSync(join(replies, files[0]!), "utf8")).toMatch(/\nFriday\n$/);
+  // Several more checks while the question would still be in time.
+  await app.evaluate(({ powerMonitor }) => {
+    powerMonitor.getSystemIdleState = () => "active";
+  });
+  later(270);
+  await page.waitForTimeout(800);
+  expect(got).toHaveLength(2);
+  expect((await said()).some((item) => item.title === title)).toBe(false);
 });
