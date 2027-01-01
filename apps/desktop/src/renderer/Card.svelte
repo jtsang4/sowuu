@@ -6,7 +6,6 @@
   import { Ellipsis } from "@lucide/svelte";
   import type { OverviewItem } from "@sowuu/core/core";
   import type { Field, Values } from "@sowuu/sdk";
-  import { matchesAmong } from "@sowuu/core/dates";
   import {
     Button,
     Dialog,
@@ -21,16 +20,15 @@
   import { tick, untrack } from "svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import { draftOf, keepDraft } from "./drafts.ts";
-  import { extensionUi, viewerProps } from "./extensions.svelte.ts";
+  import { extensionUi } from "./extensions.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
   import { looked } from "./looked.svelte.ts";
   import { end, moment } from "./moments.ts";
-  import Mounted from "./Mounted.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import { forType, possible } from "./possible.ts";
   import { checkPictures, type Pictures, markdownOf } from "./resource.ts";
-  import SourceOffer from "./SourceOffer.svelte";
   import { toast } from "./toasts.svelte.ts";
+  import Viewer from "./Viewer.svelte";
 
   interface Props {
     item: OverviewItem;
@@ -191,17 +189,13 @@
       <div bind:clientHeight={height}>
         {#if viewer}
           {#key item.revision}
-            {#if !isPartial && viewer.source && matchesAmong(item.meta, viewer.source.when ?? {})}
-              <SourceOffer
-                extension={viewer.extension}
-                offer={viewer.source}
-                meta={item.meta}
-                onOverview
-              />
-            {/if}
-            <Mounted
-              mount={viewer.mount}
-              props={viewerProps(viewer, item, content)}
+            <Viewer
+              {viewer}
+              resource={item}
+              markdown={content}
+              {type}
+              available={!isPartial}
+              onOverview
               fallback={plain}
               onfailure={() => (broken = item.revision)}
             />

@@ -1329,6 +1329,11 @@ starting. Only the app takes the click. `when` follows the rules of `overview` (
 `null` is listed, and an array matches any clause); omit `when` to offer it always. If the source must run on a
 particular device, `device` names the field with its slug. Other devices show where to turn it on.
 
+The viewer gets `sourceRuns`: `true` if that source is turned on where it is needed, `false` if nobody would do the work,
+and nothing until the app knows. Offer a button only while it is `true`, so that a click has the effect it names. The
+source can still wait for its device. While the condition `inProgress.source.when` of the type does not match yet, the app
+shows its offer below the viewer, and only if something is missing.
+
 ```ts bookmarks/ui.ts
 import { defineUi } from "@sowuu/sdk/ui";
 import { addTranslations, fromSvelte } from "@sowuu/ui";

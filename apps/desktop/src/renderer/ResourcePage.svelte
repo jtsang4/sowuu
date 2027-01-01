@@ -3,7 +3,6 @@
 
   import { ArrowLeft, Copy, Ellipsis, Lock } from "@lucide/svelte";
   import type { Values } from "@sowuu/sdk";
-  import { matchesAmong } from "@sowuu/core/dates";
   import { Button, Dialog, FieldsForm, IconButton, Markdown, Menu, t } from "@sowuu/ui";
   import type { MenuItem } from "@sowuu/ui";
   import Backlinks from "./Backlinks.svelte";
@@ -11,12 +10,11 @@
   import ContentSource from "./ContentSource.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import Editor from "./Editor.svelte";
-  import { extensionUi, viewerProps } from "./extensions.svelte.ts";
+  import { extensionUi } from "./extensions.svelte.ts";
   import FilePage from "./FilePage.svelte";
   import Files from "./Files.svelte";
   import History from "./History.svelte";
   import { looked } from "./looked.svelte.ts";
-  import Mounted from "./Mounted.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import { forType, possible } from "./possible.ts";
   import Properties from "./Properties.svelte";
@@ -24,8 +22,8 @@
   import { draftOf } from "./drafts.ts";
   import { remove } from "./remove.ts";
   import { checkPictures, type Pictures, markdownOf, type FullResource } from "./resource.ts";
-  import SourceOffer from "./SourceOffer.svelte";
   import { toast } from "./toasts.svelte.ts";
+  import Viewer from "./Viewer.svelte";
   import WroteAbout from "./WroteAbout.svelte";
 
   const {
@@ -195,12 +193,12 @@
         <Editor {resource} onclose={leaveEditor} />
       {:else if viewer}
         {#key type?.overview && resource.revision}
-          {#if available && viewer.source && matchesAmong(resource.meta, viewer.source.when ?? {})}
-            <SourceOffer extension={viewer.extension} offer={viewer.source} meta={resource.meta} />
-          {/if}
-          <Mounted
-            mount={viewer.mount}
-            props={viewerProps(viewer, resource, content)}
+          <Viewer
+            {viewer}
+            {resource}
+            markdown={content}
+            {type}
+            {available}
             fallback={plain}
             onfailure={() => (broken = resource.revision)}
           />

@@ -66,6 +66,11 @@ export type ViewerProps = {
   resource: Resource;
   /** Pass to Markdown to show the same pictures and links as the page. */
   markdown?: MarkdownSource & { text: string };
+  /**
+   * Whether the source that this viewer names in `source` is turned on where it is needed. It can still wait for its
+   * device. Absent until the app knows it, and without a `source`.
+   */
+  sourceRuns?: boolean;
 };
 
 export interface ViewerDefinition {

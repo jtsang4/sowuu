@@ -41,10 +41,12 @@ export function viewerProps(
   { host }: Viewer,
   resource: ViewerProps["resource"],
   markdown: ViewerProps["markdown"],
+  sourceRuns: ViewerProps["sourceRuns"],
 ): ViewerProps {
   return {
     resource,
     markdown,
+    sourceRuns,
     host: {
       ...host,
       act(target, action, input) {

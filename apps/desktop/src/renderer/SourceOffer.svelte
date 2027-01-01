@@ -1,53 +1,27 @@
 <!-- The app owns the offer and the click. The viewer only names a source of its own. -->
 <script lang="ts">
-  import type { Values } from "@sowuu/sdk";
-  import type { ViewerDefinition } from "@sowuu/sdk/ui";
   import { Button, fullDate, Problem, t } from "@sowuu/ui";
-  import { call, live, Task } from "./core.svelte.ts";
+  import { call, Task } from "./core.svelte.ts";
+  import type { sourceState } from "./sourceState.svelte.ts";
   import { textOf } from "./troubles.ts";
 
   interface Props {
     extension: string;
-    offer: NonNullable<ViewerDefinition["source"]>;
-    meta: Values;
+    state: ReturnType<ReturnType<typeof sourceState>>;
     onOverview?: boolean;
+    /** The person has not decided yet, so only what is missing is said. */
+    isBefore?: boolean;
   }
-  const { extension, offer, meta, onOverview = false }: Props = $props();
-  const status = live("status");
-  const sources = live("sources");
-  const subscriptions = live("listSubscriptions");
-  const source = $derived(
-    sources.data?.find((s) => s.extension === extension && s.id === offer.id),
-  );
-  const fields = $derived(Object.entries(source?.params ?? {}));
-  const needsInput = $derived(
-    fields.some(([, field]) => field.required && (field.default == null || field.default === "")),
-  );
-  const subscription = $derived(
-    subscriptions.data?.find(
-      (s) =>
-        s.extension === extension &&
-        s.source === offer.id &&
-        fields.every(
-          ([key, field]) =>
-            field.perDevice || JSON.stringify(s.params[key]) === JSON.stringify(field.default),
-        ),
-    ),
-  );
-  const slug = $derived(offer.device ? meta[offer.device] : undefined);
-  const device = $derived(
-    status.data?.devices.find((d) => (offer.device ? d.slug === slug : d.here)),
-  );
-  const collector = $derived(subscription?.collectors.find((c) => c.id === device?.id));
+  const { extension, state, onOverview = false, isBefore = false }: Props = $props();
+  const { status, source, subscription, device, collector, name } = $derived(state);
+  const paused = $derived(state.isPaused);
   const stopped = $derived(
     collector?.stopped ??
       (collector?.away ? { kind: "unseen" as const, lastSeen: collector.away } : null),
   );
-  const paused = $derived(subscription?.enabled === false);
-  const name = $derived(device?.name ?? (typeof slug === "string" ? slug : ""));
   const turnOn = new Task(
     async (event: MouseEvent) => {
-      if (!event.isTrusted || !device?.here || !source || needsInput) return;
+      if (!event.isTrusted || !device?.here || !source || state.needsInput) return;
       const resume = paused && subscription?.id;
       if (!collector) await call("subscribe", { extension, source: source.id });
       if (resume) await call("updateSubscription", { id: resume, enabled: true });
@@ -56,15 +30,15 @@
   );
 </script>
 
-<div class="my-3 grid justify-items-start gap-2 text-base" aria-live="polite">
-  {#if status.failed || sources.failed || subscriptions.failed}
+<div class="my-3 grid empty:hidden justify-items-start gap-2 text-base" aria-live="polite">
+  {#if state.hasFailed}
     <p class="text-warn">{t("Could not check whether this runs automatically.")}</p>
-  {:else if source && !needsInput && status.data && subscriptions.data}
+  {:else if source && !state.needsInput && state.isKnown}
     {#if !name && !device}
       <p class="text-warn">{t("Could not check whether this runs automatically.")}</p>
-    {:else if collector && !paused && status.data.automaticPause}
+    {:else if collector && !paused && status?.automaticPause}
       <p class="text-warn">
-        {#if !device?.here && status.data.automaticPause.older.includes(name)}
+        {#if !device?.here && status?.automaticPause.older.includes(name)}
           {t(
             "{device} runs an older version that keeps running while paused. Update Sowuu there.",
             { device: name },
@@ -96,11 +70,13 @@
         {/if}
       </p>
     {:else if collector && !paused}
-      <p class="font-medium text-ok">
-        {device?.here
-          ? t("This computer will pick this up automatically.")
-          : t("This runs automatically on {device} when it is online.", { device: name })}
-      </p>
+      {#if !isBefore}
+        <p class="font-medium text-ok">
+          {device?.here
+            ? t("This computer will pick this up automatically.")
+            : t("This runs automatically on {device} when it is online.", { device: name })}
+        </p>
+      {/if}
     {:else if !device?.here}
       <p class="text-warn">
         {t("Open Sowuu on {device} to turn this on there.", { device: name })}
