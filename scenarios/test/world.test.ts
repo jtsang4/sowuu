@@ -38,6 +38,8 @@ const canRun =
   process.platform === "darwin" &&
   process.env.PATH!.split(delimiter).some((dir) => existsSync(join(dir, "claude")));
 const scenario = loadScenario(join(import.meta.dirname, "../people/_smoke"));
+// The runner's deadline includes Electron startup and shutdown as well as the visit.
+const desktopTest = { timeout: 120_000 };
 const worlds: World[] = [];
 const makeWorld = (sowuu: string) => {
   const world = new World({
@@ -136,6 +138,7 @@ test
   .skipIf(!canRun)
   .concurrent(
     "a world can be kept and go on at another path, in the time of the story",
+    desktopTest,
     async () => {
       const first = makeWorld(sowuu);
       first.fill(scenario);
@@ -170,8 +173,6 @@ test
       second.clock.set(timeOf(3, "16:00"));
       await version.wake(second);
       expect(await version.isBusy(second)).toBe(false);
-      const status = await run(second, "status");
-      expect(status).toContain("Home-Mac");
 
       // The extensions that come with it compile, as on any computer.
       expect(await run(second, "ext", "ls")).not.toContain("failed");
@@ -182,19 +183,27 @@ test
       expect(
         (await run(second, "history", "sowuu://personal/note/where")).trim().split("\n"),
       ).toHaveLength(1);
-      expect(await run(second, "status")).not.toMatch(/Problem|Conflict|PAUSED|moved aside/);
+      const status = await run(second, "status");
+      expect(status).toContain("Home-Mac");
+      expect(status).not.toMatch(/Problem|Conflict|PAUSED|moved aside/);
       expect(readFileSync(join(second.home, "sowuu/personal/note/LIST.md"), "utf8")).toContain(
         "2027-02-28",
       );
 
       const window = await Window.open(version, second, "en");
       try {
-        const { text: view } = await window.look();
-        // What the Overview says differs between versions. The list beside it does not.
-        expect(view).toMatch(/button "Notes 1"/);
-        const [, mark] = /\[(\w+)\] button "Where things are/.exec(view)!;
-        await window.press(mark!);
-        expect((await window.look()).reading.join("\n")).toContain("The open things are in");
+        const press = async (label: RegExp) => {
+          const { controls, text } = await window.look();
+          const ref = [...controls].find(([, name]) => label.test(name))?.[0];
+          if (!ref) throw new Error(`Missing ${label} in the window\n${text}`);
+          await window.press(ref);
+        };
+        // The library contains the note even when it predates the last visit to Overview.
+        await press(/^button "Notes 1"/);
+        await press(/^option "Where things are\b/);
+        expect((await window.look()).reading.join("\n")).toContain(
+          `The open things are in ${second.home}/Notes/now.txt`,
+        );
         const isAtEnd = async () => (await window.look()).text.includes("The end.");
         expect(await isAtEnd()).toBe(false);
         for (let n = 0; n < 9 && !(await isAtEnd()); n++) await window.scroll(true);
@@ -474,6 +483,7 @@ test.skipIf(!canRun)(
 
 test.skipIf(!canRun)(
   "typing and pressing by the short mark works on a real page in a frame",
+  desktopTest,
   async () => {
     const world = makeWorld(sowuu);
     const app = join(world.root, "frame.cjs");
