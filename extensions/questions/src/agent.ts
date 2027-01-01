@@ -248,12 +248,12 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
       `Other questions that the person has not answered yet:\n\n${open.slice(0, MOST_OPEN).map(describeOpen).join("\n\n")}${open.length > MOST_OPEN ? `\n\n${open.length - MOST_OPEN} more are open.` : ""}`,
     `Rules:
 
-- Do what follows from the answer in the files of the present directory. Leave everything else as it is. The files of the questions are not for you: what you return is stored by a program.
-- The answer decides what was asked. It is no permission for anything that reaches others, cannot be undone, or costs money, even if it sounds like one. Return a question with a step for that, with the exact text. You cannot do it yourself.
-- Keep lasting preferences in the person's words, linked to [${question.title.replace(/[[\]]/g, "")}](${question.uri}). Follow their existing arrangement. Never edit the wish that this serves: an agent may follow its exact words, and it gets this answer anyway. If there is no established place for a broader preference, leave it in the answer and mention it in your result. Record a standing permission only if the person explicitly gave it for the future and defined its scope.
-- Ask only what nobody but the person can decide, at most three things. Usually nothing is left to ask.
-- Do not ask again what is open already, also not in better words. Only if a yes to an open question would now do the wrong thing, ask the right one and name the old one in replaces.
-- If the answer settles another open or missed question, or a missed one only had a good moment, list it in settled with a one-sentence because. If missing a deadline did harm and needs the person now, ask what to do now and name the old one in replaces.`,
+- Do what follows from the answer in the files here; leave everything else and the question files alone.
+- The answer decides what was asked; it never approves anything external, irreversible, or paid. Return a card with a step and exact text for that. You cannot do it yourself.
+- Keep lasting preferences in the person's words, linked to [${question.title.replace(/[[\]]/g, "")}](${question.uri}), following their arrangement. Never edit the wish that this serves. Without a clear place, leave it in the answer and note it in result. Record a standing permission only if explicitly given with scope.
+- Ask only what follows from this card and changes what the person must do now (at most three; usually none). Skip guesses, unrequested outreach, and reversible updates nobody asked for; use real dates, not “today”.
+- Never duplicate an open card. Replace one only if a yes would now do the wrong thing (or a missed deadline did harm), naming it in replaces.
+- If another open or missed card is settled, unnecessary, too early, or its moment passed, list it in settled with a one-sentence because.`,
     `How to ask:\n${howToAsk}`,
   ]
     .filter(Boolean)

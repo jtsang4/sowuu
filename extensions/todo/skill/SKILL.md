@@ -5,7 +5,9 @@ description: Tasks and projects, for users who keep them here or ask for one. Us
 
 # Tasks and projects
 
-Use only these scripts for changes. Claim before starting so two agents don't take the same task.
+Use only these scripts for changes. Without a shell, you may set `status: done` in a task's `index.md`
+if the news proves it is done, adding one sentence saying why. Claim before starting so two agents
+don't take the same task.
 
 ```sh
 sowuu ls todo --where status=open    # overdue and dated first. Filter with --where project=<path>
