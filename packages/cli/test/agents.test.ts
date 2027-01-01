@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { AGENT_VARIABLES } from "@sowuu/core/agent-files";
+import { describeDevice } from "../src/agents.ts";
 
 // Real processes with a home directory of their own. The one of whoever runs the tests stays as it is.
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
@@ -344,3 +345,19 @@ test.skipIf(process.platform === "win32")(
     await cli("agents", "rm");
   },
 );
+
+test("another device that has not synced yet says waiting for sync, not no supported agents found", () => {
+  const base = { id: "studio", name: "Marta Studio", slug: "marta-studio", here: false };
+  expect(describeDevice({ ...base, on: true, state: "older", agents: [] })).toEqual([
+    "Marta Studio: waiting for sync",
+  ]);
+  expect(describeDevice({ ...base, on: true, state: "unknown", agents: [] })).toEqual([
+    "Marta Studio: waiting for sync or a Sowuu update",
+  ]);
+  expect(describeDevice({ ...base, on: true, state: "current", agents: [] })).toEqual([
+    "Marta Studio: no supported agents found",
+  ]);
+  expect(describeDevice({ ...base, on: false, state: "current", agents: [] })).toEqual([
+    "Marta Studio: page off",
+  ]);
+});

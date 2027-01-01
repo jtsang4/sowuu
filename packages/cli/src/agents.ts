@@ -61,6 +61,7 @@ const ALL = "Include all devices, including future ones: sowuu agents add --all"
 export function describeDevice({ name, id, here, on, state, agents }: KnowingDevice): string[] {
   const title = `${name ?? id}${here ? " (this device)" : ""}`;
   if (state === "unknown" && on) return [`${title}: waiting for sync or a Sowuu update`];
+  if (state === "older" && on && agents.length === 0) return [`${title}: waiting for sync`];
   if (!on && agents.length === 0) return [`${title}: page off`];
   if (agents.length === 0) return [`${title}: no supported agents found`];
   const width = (key: "title" | "file") => Math.max(...agents.map((agent) => agent[key].length));
