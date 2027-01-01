@@ -62,7 +62,7 @@ export interface AgentFile {
 }
 
 /** The agents on this device. */
-export function findAgents(home: string, moved: Record<string, string> = {}): AgentFile[] {
+export function findAgents(home: string, moved: NodeJS.ProcessEnv = {}): AgentFile[] {
   return PROGRAMS.flatMap(({ id, title, variable, dir, files, limit = Infinity }) => {
     const place = resolve(home, (variable && moved[variable]) || dir);
     if (!fs.existsSync(place)) return [];

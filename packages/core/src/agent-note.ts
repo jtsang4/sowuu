@@ -8,7 +8,7 @@ import { parse } from "./document.ts";
 import { differences } from "./lines.ts";
 import { NOTICES } from "./messages.ts";
 import type { Revision } from "./model.ts";
-import { INDEX, pathOf, randomId, uriOf } from "./names.ts";
+import { pathOf, INDEX, randomId, uriOf } from "./names.ts";
 import { Settings } from "./settings.ts";
 import { ASIDE } from "./store.ts";
 import type { Store } from "./store.ts";
@@ -59,35 +59,6 @@ export const noteReportSchema = z.object({
   agents: z.record(z.string(), agentReportSchema),
 });
 export type NoteReport = z.infer<typeof noteReportSchema>;
-
-/** What became different since the user looked, or what waits until they have. */
-export interface NoteChange {
-  revision: string;
-  /** Agents do not have it yet, because nobody was there when it was made. */
-  waiting: boolean;
-  deleted: boolean;
-  added: string[];
-  removed: string[];
-  time: number;
-  actor: string | null;
-  device: string;
-}
-
-export interface Preview {
-  text: string;
-  agents: AgentReport[];
-}
-
-export interface KnownNote {
-  uri: string;
-  title: string;
-  /** Of the text that agents get. */
-  characters: number;
-  /** So long that it should be shortened. */
-  long: boolean;
-  deleted: boolean;
-  change: NoteChange | null;
-}
 
 /** Whoever works in the window of the app has the whole text in front of them. */
 const PERSON = "desktop";
@@ -173,7 +144,7 @@ export class AgentNote {
   }
 
   /** Null until the user has chosen a page. */
-  describe(): KnownNote | null {
+  describe() {
     const row = this.#row;
     if (!row) return null;
     const head = this.#store.head(row.note);
@@ -214,23 +185,37 @@ export class AgentNote {
    * What agents would get of a page, word for word, and the files that it would go into here. `text` is for a
    * page that is not written yet.
    */
-  preview(uri: string, text?: string): Preview {
+  preview(uri: string, text?: string) {
     const path = pathOf(uri);
-    const agents = findAgents(this.#home, this.#store.db.kv(MOVED));
+    const current = text === undefined ? this.#current(path) : undefined;
+    const agents = this.#agents();
     return {
-      text: this.#write(path, text ?? this.#current(path).text ?? ""),
+      uri,
+      revision: current?.revision,
+      text: this.#write(path, text ?? current?.text ?? ""),
       agents: agents.map((agent) => this.#describe(agent, 0)),
     };
   }
 
   /** `moved`: where the shell of the user says that agents have their files. */
-  add(uri: string | undefined, everywhere: boolean, moved?: Record<string, string>): void {
+  add({
+    uri,
+    revision,
+    everywhere,
+    moved,
+  }: {
+    uri?: string;
+    revision?: string;
+    everywhere?: boolean;
+    moved?: Record<string, string>;
+  }): void {
     const row = this.#row;
     const path = uri ? pathOf(uri) : row?.note;
     if (!path) throw new Error("Say which page is about you");
     if (uri) {
       this.#store.refresh(path);
       const now = this.#current(path);
+      if (revision && revision !== now.revision) throw new Error(CHANGED);
       const before = row?.note === path ? row.before : [];
       this.#save({ note: path, agreed: now, seen: now, before });
     }
@@ -338,7 +323,8 @@ export class AgentNote {
   #judge(): void {
     const row = this.#row;
     const head = row && this.#store.head(row.note);
-    if (!head || !this.#isUsed() || head.id === row.agreed.revision) return;
+    if (!head || !this.#local.has(head.id) || !this.#isUsed() || row.before.includes(head.id))
+      return;
     const text = this.#textOf(head);
     if (text === undefined || text === row.agreed.text) return;
     if ((text?.length ?? 0) > LONGEST || !this.#isAgreed(head, row)) return;
@@ -399,13 +385,18 @@ export class AgentNote {
     return entry && this.#store.blobs.read(entry)?.toString("utf8");
   }
 
+  #agents() {
+    const moved = this.#store.db.kv<Record<string, string>>(MOVED);
+    return findAgents(this.#home, moved ?? (this.#home === homedir() ? process.env : {}));
+  }
+
   #renew(): void {
     const row = this.#row;
     const isOn = row !== undefined && this.isOn(this.#store.device.id);
     const text = isOn && row.agreed.text !== null ? this.#write(row.note, row.agreed.text) : null;
     const { db } = this.#store;
     const files: Record<string, string> = db.kv(FILES) ?? {};
-    const agents = text === null ? [] : findAgents(this.#home, db.kv(MOVED));
+    const agents = text === null ? [] : this.#agents();
     const report: NoteReport["agents"] = {};
     const wanted = new Set(agents.map(({ real }) => real));
     for (const real of new Set([...Object.keys(files), ...wanted])) {

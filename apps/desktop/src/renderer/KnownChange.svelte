@@ -1,6 +1,6 @@
 <!-- What changed in the page that every agent knows, until the user has seen it. News, and never a request. -->
 <script lang="ts">
-  import { ago, Button, count, Section, t } from "@sowuu/ui";
+  import { ago, Button, Section, t } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
 
@@ -10,7 +10,6 @@
   const device = $derived(known.data?.devices.find(({ id }) => id === change?.device));
   const by = $derived([change?.actor, device?.name].filter(Boolean).join(" @ "));
 
-  const MOST = 6;
   const lines = $derived([
     ...(change?.removed ?? []).map((text) => ({ text, isNew: false })),
     ...(change?.added ?? []).map((text) => ({ text, isNew: true })),
@@ -21,7 +20,7 @@
 
 {#if note && change}
   {const { revision, waiting, deleted, time } = $derived(change)}
-  <div class="mt-9">
+  <div class="mt-9 min-w-0">
     <Section
       title={waiting ? t("Not yet known to your agents") : t("Your agents know something new")}
       hint={
@@ -46,8 +45,8 @@
       {#if deleted}
         <p class="text-muted">{t("This page is deleted")}</p>
       {:else}
-        <ul>
-          {#each lines.slice(0, MOST) as { text, isNew }, index (index)}
+        <ul class="max-h-72 overflow-y-auto whitespace-pre-wrap wrap-anywhere">
+          {#each lines as { text, isNew }, index (index)}
             <li class={["flex gap-2.5", !isNew && "text-muted"]}>
               <span class="font-mono text-faint" aria-label={isNew ? t("New") : t("Before")}>
                 {isNew ? "+" : "−"}
@@ -56,11 +55,6 @@
             </li>
           {/each}
         </ul>
-        {#if lines.length > MOST}
-          <p class="mt-1 text-muted">
-            {t("{n} more lines", { n: count(lines.length - MOST) })}
-          </p>
-        {/if}
       {/if}
       <p class="mt-2 text-small text-faint">
         {[by, ago(time)].filter(Boolean).join(" · ")}

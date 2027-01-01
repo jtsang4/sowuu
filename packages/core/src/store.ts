@@ -121,6 +121,7 @@ export interface DeletedResource {
 
 /** Which resources a list, a search or a selection is about. */
 export interface Filter {
+  authored?: boolean;
   /** A type, or an address and all below it. */
   prefix?: string;
   /** Every word has to be in the title or the text. */
@@ -2560,7 +2561,10 @@ const termsOf = (query: string) => query.trim().split(/\s+/).filter(Boolean);
 const jsonPath = (field: string) => `$.${JSON.stringify(field)}`;
 
 /** The part of a query after its columns. `s` has the text, if there are words to look for. */
-function matching({ prefix = "", query = "", between, where = {} }: Filter, system = false) {
+function matching(
+  { prefix = "", query = "", between, where = {}, authored }: Filter,
+  system = false,
+) {
   const terms = termsOf(query);
   // The index works on three-character pieces, so shorter terms need a plain comparison.
   const isShort = (term: string) => /^.{1,2}$/u.test(term);
@@ -2578,6 +2582,7 @@ function matching({ prefix = "", query = "", between, where = {} }: Filter, syst
     if (long.length > 0) values.push(long.map((t) => `"${t.replaceAll('"', '""')}"`).join(" "));
   }
   const conditions = ["r.deleted = 0", `(r.kind = 'system') = ${Number(system)}`];
+  if (authored) conditions.push("r.kind = 'authored'");
   const and = (condition: string, ...of: (string | number)[]) => {
     conditions.push(condition);
     values.push(...of);

@@ -197,9 +197,7 @@ try {
     await page.getByRole("tab").nth(i).click();
     await shot(`12-${name}`);
   }
-  for (const agent of [".claude", ".codex"]) {
-    fs.mkdirSync(join(demo.user("MacBook"), agent), { recursive: true });
-  }
+  fs.mkdirSync(join(demo.dir, "MacBook", "codex"), { recursive: true });
   await page.getByRole("button", { name: zh ? "让它们了解你…" : "Let them know you…" }).click();
   await shot("12-let-know");
   await page.getByRole("dialog").locator("button[type=submit]").click();

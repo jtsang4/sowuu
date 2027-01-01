@@ -425,3 +425,34 @@ test("Undo checks what is on disk before writing and restores attachments after 
     "saved",
   );
 });
+
+test("the picker lists only authored pages and agreement covers the previewed version", async () => {
+  const { core, claude } = await withNote(tempDir());
+  core.store.put("personal/note/a", { "index.md": "Copied" }, { kind: "synced" });
+  core.store.put("personal/note/b", { "index.md": "Generated" }, { kind: "derived" });
+  core.store.put("personal/note/c", { "index.md": "# Me" });
+  expect(
+    core
+      .list({ authored: true })
+      .map((p) => p.uri)
+      .sort(),
+  ).toEqual(["sowuu://personal/note/c", NOTE]);
+  const preview = core.previewAgents({ uri: NOTE });
+  write(core.store, FILE, TEXT + "Changed");
+  expect(() => core.addAgents({ uri: NOTE, revision: preview.revision })).toThrow("again");
+  expect(claude.read()).toBeNull();
+  expect(() => core.write({ uri: NOTE, base: null, files: { "index.md": "Another" } })).toThrow(
+    "again",
+  );
+  expect(core.read({ uri: NOTE })?.body).toContain("Changed");
+});
+
+test("a moved line in a long list appears in the review, down to its last item", async () => {
+  const { core, claude } = await withNote(tempDir());
+  const list = Array.from({ length: 300 }, (_, i) => `- 第 ${i + 1} 条：请用中文回复。`);
+  await edit(core, list.join("\n"));
+  core.addAgents({ uri: NOTE });
+  expect(claude.read()).toContain(list.join("\n"));
+  await edit(core, [list[299], ...list.slice(0, -1)].join("\n"));
+  expect(change(core)).toMatchObject({ removed: [list[299]], added: [list[299]] });
+});

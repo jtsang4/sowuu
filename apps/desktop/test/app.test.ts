@@ -630,7 +630,7 @@ test("shows where a file is that had to be moved aside", async () => {
 });
 
 test("lets the agents here know a page, and shows what changes in it until it was seen", async () => {
-  const claude = join(demo.user("MacBook"), ".claude/CLAUDE.md");
+  const claude = join(demo.sessions("MacBook"), "../CLAUDE.md");
   const known = () => fs.readFileSync(claude, "utf8");
   fs.mkdirSync(join(claude, ".."), { recursive: true });
   fs.writeFileSync(claude, "Use tabs.\n");
@@ -638,7 +638,7 @@ test("lets the agents here know a page, and shows what changes in it until it wa
   await page.getByRole("tab", { name: "This device" }).click();
   await button("Let them know you…").click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByText("~/.claude/CLAUDE.md").waitFor();
+  await dialog.getByText(/claude\/CLAUDE.md/).waitFor();
   await dialog.getByLabel("Text").fill("# About me\n\nI keep bees.\n");
   await dialog.getByText("What they get, word for word").click();
   await dialog.locator("pre").getByText("I keep bees.").waitFor();
@@ -656,7 +656,9 @@ test("lets the agents here know a page, and shows what changes in it until it wa
   await button("Undo").click();
   await page.getByText("Your agents know something new").waitFor({ state: "detached" });
   await eventually(() => expect(known()).toContain("I keep bees."));
-  demo.write("MacBook", "personal/note/me/index.md", "# About me\n\nI keep sheep.\n");
+  const list = Array.from({ length: 300 }, (_, i) => `- 第 ${i + 1} 条：请用中文回复。`).join("\n");
+  demo.write("MacBook", "personal/note/me/index.md", `# About me\n\nI keep sheep.\n${list}\n`);
+  await page.getByText("第 300 条：请用中文回复。").waitFor();
   await button("Seen").click();
   await page.getByText("Your agents know something new").waitFor({ state: "detached" });
   expect(known()).toContain("I keep sheep.");

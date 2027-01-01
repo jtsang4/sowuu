@@ -16,7 +16,7 @@ import { changesSince } from "./changes.ts";
 import { dateAt } from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
-import type { AgentReport, KnownNote, Preview } from "./agent-note.ts";
+import type { AgentReport } from "./agent-note.ts";
 import { NOT_RUNNING, ONLY_MIRRORS, PROBLEMS } from "./messages.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
 import type { Revision } from "./model.ts";
@@ -218,7 +218,7 @@ export interface KnowingDevice extends KnownDevice {
   agents: ({ id: string } & AgentReport)[];
 }
 export interface KnowingAgents {
-  note: KnownNote | null;
+  note: ReturnType<AgentNote["describe"]>;
   /** Also on devices that join later. */
   everywhere: boolean;
   /** This one first. */
@@ -567,7 +567,7 @@ export class Core {
 
   // Resources
 
-  list({ limit = 200, ...request }: Matching & { limit?: number }) {
+  list({ limit = 200, ...request }: Matching & { limit?: number; authored?: boolean }) {
     const { prefix, query: _, ...filter } = filterOf(request);
     return this.store.list(prefix, { limit, ...filter });
   }
@@ -779,7 +779,7 @@ export class Core {
   }: {
     uri: string;
     files: SentFiles;
-    base?: string;
+    base?: string | null;
     actor?: string;
   }) {
     const path = contentPath(uri);
@@ -787,6 +787,8 @@ export class Core {
     const revision = this.store.put(
       path,
       (head) => {
+        if (base === null && head && !head.deleted)
+          throw new Error("The page has changed again. Look at it first");
         if (head && !head.deleted && head.kind !== "authored") {
           throw new Error(
             "This content comes from an extension and is read-only. Write a note instead.",
@@ -1427,25 +1429,13 @@ export class Core {
     return { note, everywhere: this.#agentNote.isEverywhere, devices };
   }
   /** See `AgentNote.preview`. */
-  previewAgents({ uri, text }: { uri: string; text?: string }): Preview {
+  previewAgents({ uri, text }: { uri: string; text?: string }) {
     this.#lookFor(contentPath(uri));
     return this.#agentNote.preview(uri, text);
   }
-  /**
-   * Lets the agents on this device know the user, or those on all devices. Without `uri`, the page stays
-   * the same. `moved` has what a shell says about the places of their files.
-   */
-  addAgents({
-    uri,
-    everywhere = false,
-    moved,
-  }: {
-    uri?: string;
-    everywhere?: boolean;
-    moved?: Record<string, string>;
-  }): void {
-    if (uri) this.#lookFor(contentPath(uri));
-    this.#agentNote.add(uri, everywhere, moved);
+  addAgents(request: Parameters<AgentNote["add"]>[0]): void {
+    if (request.uri) contentPath(request.uri);
+    this.#agentNote.add(request);
     this.events.emit("status");
   }
   removeAgents({ where = "here" }: { where?: "here" | "everywhere" | "elsewhere" } = {}): void {
