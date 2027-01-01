@@ -462,7 +462,8 @@ function textOf(root: string, file: string, body: string, tooLong: number | null
   const long = tooLong
     ? `
 - The note has grown to ${tooLong} characters, and every session reads all of it. When you change it next, shorten it to less
-  than ${LONG}: drop what no longer holds, and move what only matters sometimes to a page of its own.`
+  than ${LONG}. Move what only matters sometimes to a page of its own, also what comes back every year. Drop only what is
+  over for good. Then tell me what you moved and, one by one, what you dropped.`
     : "";
   return `# What my agents know about me
 

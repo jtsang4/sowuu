@@ -808,7 +808,8 @@ the user can choose **one page about themselves**, and each of their agents gets
 - **The section has a few fixed sentences and the page, and nothing else**: no titles and no excerpts of other content,
   because those can come from outside. Content that a source brought in cannot be the page.
 - **Nothing is cut.** Above 4,000 characters, the section asks the next agent that changes the page to shorten it, and
-  `sowuu status` says so.
+  `sowuu status` says so. The agent has to name what it dropped. Without that sentence, agents dropped a list that is needed once
+  a year as outdated, and only said that they had moved things.
 
 **A change of the page counts at once**, or a correction would have to be repeated to the next agent. The app shows what changed, with a way
 back, until the user has seen it. **One kind of change waits until then**: what was made by work that Sowuu itself began while nobody was

@@ -239,7 +239,9 @@ test("a long note asks for shortening and is not cut", async () => {
   core.addAgents({ uri: NOTE });
   expect(claude.read()).not.toContain("has grown");
   await edit(core, `${TEXT}\n${"I like the sea. ".repeat(400)}\nThe end.\n`);
-  expect(claude.read()).toMatch(/has grown to \d+ characters[^]*The end\./);
+  expect(claude.read()).toMatch(
+    /has grown to \d+ characters[^]*tell me what you moved and, one by one, what you dropped[^]*The end\./,
+  );
   expect(core.agents().note).toMatchObject({ long: true });
 });
 
