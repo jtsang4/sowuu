@@ -902,6 +902,10 @@ test("status does not say that nothing waits while a change to the page about th
     expect(text).not.toContain("Nothing known waits");
     change.waiting = false;
     expect(await device.cli("status")).toContain("Nothing known waits for the user");
+    core.agents = () => {
+      throw new Error("Unavailable");
+    };
+    expect(await device.cli("status")).not.toContain("Nothing known waits");
   } finally {
     await new Promise((resolve) => ipc.close(resolve));
   }

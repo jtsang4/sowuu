@@ -933,6 +933,7 @@ without a type, waits too, and no program can tell.
   normal case, and nobody can do anything about the list.
 - **Everything is there once.** What waits, what was missed, and a conflict are not among the changes below. An answer in
   this window disappears with its card for this visit. A later edit to the same page is news again.
+  When a request has two versions, the person compares them first. A deadline that arrives already missed is news too.
 - **It is answered there,** without scrolling where possible. The page shows the text, the actions of the type, and then the
   pictures in small. A click shows one in full. An action that is refused keeps what was typed.
 - **Nobody agrees to what they have not seen.** Sowuu does not know which action matters, so this holds for all. Content that is

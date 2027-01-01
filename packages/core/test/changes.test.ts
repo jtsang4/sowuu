@@ -418,6 +418,10 @@ test("the Overview counts every author before it groups the rest, and only hides
   expect(count()).toEqual([212, 210]);
   put("ask", "helper", "new information");
   expect(count()).toEqual([213, 210]);
+  const earlier = [b.store.head("personal/log/ask")!.id];
+  expect(
+    changesSince(b.store, { since, overview: { ...overview, earlier } }, () => null).missed,
+  ).toBe(1);
 });
 
 test("a new page with many fields still shows its first words, each line once", () => {

@@ -27,15 +27,16 @@
   let more = $state(false);
   const rest = $derived(open.slice(FIRST));
 
-  /** It is no use to hear of it for ever. */
-  const ended = $derived(
-    (overview?.ended.items ?? []).filter(
-      ({ date }) => (date?.end ?? 0) > Math.min(looked.since.time, weekAgo()),
-    ),
+  /** Count the whole period, even when only the first few fit on the page. */
+  const deadlines = $derived(
+    (
+      overview?.ended.deadlines ??
+      overview?.ended.items.map(({ revision, date }) => ({ revision, end: date!.end })) ??
+      []
+    ).filter(({ end }) => end > Math.min(looked.since.time, weekAgo())),
   );
-  const moreEnded = $derived(
-    overview && ended.length === overview.ended.items.length && ended.length < overview.ended.count,
-  );
+  const ended = $derived(overview?.ended.items.slice(0, deadlines.length) ?? []);
+  const recent = $derived(deadlines.filter(({ end }) => end > looked.since.time));
   const page = $derived(waiting.agents?.page);
 
   // Only a direct answer to a card shown on this visit can disappear with it.
@@ -47,11 +48,12 @@
     return {
       shown: [
         ...(overview?.open.revisions ?? open.map(({ revision }) => revision)),
-        ...ended.map(({ revision }) => revision),
+        ...recent.map(({ revision }) => revision),
         ...(status?.conflicts ?? []).map(({ revision }) => revision),
         ...(page?.change ? [page.change.revision] : []),
       ],
       cards: [...cards.revisions],
+      earlier: deadlines.slice(recent.length).map(({ revision }) => revision),
     };
   });
 
@@ -85,7 +87,7 @@
   });
   /** It stays for a week, and is the news of one morning. */
   const missed = $derived.by(() => {
-    const n = ended.filter(({ date }) => date!.end > looked.since.time).length;
+    const n = recent.length + (news.before === null ? (news.answer?.missed ?? 0) : 0);
     if (n > 1) return t("{n} deadlines were missed", { n: count(n) });
     return n === 1 ? t("One deadline was missed") : null;
   });
@@ -213,7 +215,7 @@
           {/if}
         </div>
       {/if}
-      {#if missed}{@render deadlines()}{/if}
+      {#if missed}{@render missedList()}{/if}
       <!-- What an agent left for the person belongs here: after what waits, and before what has changed. -->
       {#if empty}
         <Setup empty />
@@ -225,12 +227,12 @@
           {/if}
         </Since>
       {/if}
-      {#if !missed && ended.length > 0}{@render deadlines()}{/if}
+      {#if !missed && ended.length > 0}{@render missedList()}{/if}
     </div>
   {/if}
 </main>
 
-{#snippet deadlines()}
+{#snippet missedList()}
   <div class="mt-11">
     <Section title={t("Missed deadlines")}>
       <Rows>
@@ -241,7 +243,7 @@
           </Row>
         {/each}
       </Rows>
-      {#if moreEnded}
+      {#if deadlines.length > ended.length}
         <Button onclick={() => (waiting.limit += 20)}>{t("Show more")}</Button>
       {/if}
     </Section>

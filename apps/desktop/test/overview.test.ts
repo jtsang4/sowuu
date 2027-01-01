@@ -497,6 +497,19 @@ test("the end arrives in the open window, even when nobody writes anything", asy
   await nothingWaits();
 });
 
+test("counts missed deadlines past the first page without repeating them below", async () => {
+  const numbers = Array.from({ length: 23 }, (_, n) => n);
+  for (const n of numbers) ask(`late${n}`, `Late booking ${n}`, "", { until: at(-1) });
+  await headline("23 deadlines were missed").waitFor();
+  const changes = page.getByRole("region", { name: "Changes" });
+  await changes.getByText("Family Brandt").waitFor();
+  expect(await changes.getByText(/^Late booking/).count()).toBe(0);
+  await button("Show more").click();
+  await eventually(async () => expect(await page.getByText(/^Late booking/).count()).toBe(23));
+  for (const n of numbers) ask(`late${n}`, `Late booking ${n}`, "", { stage: "no" });
+  await nothingWaits();
+});
+
 test("says what is too late, and does not ask for it any more", async () => {
   ask("choir", "May the choir come?", "They look elsewhere.", { until: at(-30) });
   await headline("One deadline was missed").waitFor();

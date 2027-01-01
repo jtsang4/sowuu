@@ -724,12 +724,16 @@ export class Core {
   async overview({ limit = 20, complete = false }: { limit?: number; complete?: boolean } = {}) {
     if (complete) await Promise.all([this.#firstScan, this.extensions.started()]);
     const now = Date.now();
-    const found = this.actions.onOverview().map(({ item, type }) => ({
-      uri: item.uri,
-      revision: item.revision,
-      updated: item.updated,
-      date: overviewDate(type, item.meta, now),
-    }));
+    // A person needs both versions before answering a request. The conflict already asks them to compare.
+    const found = this.actions
+      .onOverview()
+      .filter(({ item }) => !item.conflicted)
+      .map(({ item, type }) => ({
+        uri: item.uri,
+        revision: item.revision,
+        updated: item.updated,
+        date: overviewDate(type, item.meta, now),
+      }));
     const byEnd = ({ date }: Pick<OverviewItem, "date">) => date?.end ?? Infinity;
     const missed = (item: (typeof found)[number]) => byEnd(item) <= now && !item.date?.isOverdue;
     const open = found
@@ -738,7 +742,6 @@ export class Core {
     const ended = found.filter(missed).sort((a, b) => byEnd(b) - byEnd(a));
     const withText = (items: typeof found) => ({
       count: items.length,
-      revisions: items.map(({ revision }) => revision),
       items: items.slice(0, limit).flatMap(({ uri, date }): OverviewItem[] => {
         const resource = this.store.read(uri);
         const skill = this.#skills.for(pathOf(uri));
@@ -747,8 +750,11 @@ export class Core {
       }),
     });
     return {
-      open: withText(open),
-      ended: withText(ended),
+      open: { ...withText(open), revisions: open.map(({ revision }) => revision) },
+      ended: {
+        ...withText(ended),
+        deadlines: ended.map(({ revision, date }) => ({ revision, end: date!.end })),
+      },
       next: open.find(({ date }) => date && !date.isOverdue)?.date?.end ?? null,
       starting:
         this.#state === "starting" ||
@@ -773,7 +779,7 @@ export class Core {
   /** What is different on this device since an earlier answer or a day. */
   changes(
     request: ChangesRequest & { overview?: OverviewChanges } = {},
-  ): ResourceChanges & { own?: number } {
+  ): ResourceChanges & { own?: number; missed?: number } {
     const { id, name } = this.store.device;
     const others = this.#others();
     return changesSince(this.store, request, (device) =>

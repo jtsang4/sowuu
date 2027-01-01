@@ -142,6 +142,21 @@ test("only the date of the type counts, and some dates pass without ending the w
   expect(next).toBe(Date.parse("2027-03-10T16:01Z"));
 });
 
+test("a request with two versions waits for comparison before it asks for an answer", async () => {
+  const core = await pottery();
+  ask(core, "cup", { title: "Fire at six?" });
+  ask(core, "other", { title: "Fire at nine?" });
+  const path = "personal/firing/cup";
+  core.store.integrate({
+    ...core.store.head("personal/firing/other")!,
+    device: "shed",
+    path,
+    id: "otherside",
+  });
+  expect(core.status().conflicts.map(({ uri }) => uri)).toEqual([`sowuu://${path}`]);
+  expect(ids((await core.overview()).open)).toEqual(["other"]);
+});
+
 test("names all that waits, also what the page does not show yet", async () => {
   const core = await pottery();
   for (let n = 0; n < 5; n++) ask(core, `cup${n}`, {});

@@ -504,18 +504,21 @@ program
         const isQuiet =
           open?.count === 0 &&
           [s.needs, s.conflicts, s.problems, refusals].every((x) => x.length === 0) &&
-          !known?.page?.change?.waiting &&
+          known !== null &&
+          !known.page?.change?.waiting &&
           !s.paused;
         if (!open)
           lines.push("Restart with `sowuu daemon restart` to check what waits for the user.");
         else if (starting)
           lines.push("Extensions are still starting, so something can be missing here.");
+        else if (!known) lines.push("Could not check the page for agents. See `sowuu agents`.");
         else if (isQuiet) {
           const isAlone =
             (s.unseen ?? []).length > 0 ||
             s.spaces.some(({ state, lastSync }) => state !== "idle" || !lastSync);
+          const soFar = isAlone || (s.retrying ?? []).length > 0;
           lines.push(
-            `Nothing known waits for the user${isAlone ? " so far. Another device may have more" : ""}.`,
+            `Nothing known waits for the user${soFar ? " so far" : ""}.${isAlone ? " Another device may have more." : ""}`,
           );
         }
         for (const item of open?.items ?? []) lines.push(describeWaiting(item));
