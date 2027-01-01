@@ -22,7 +22,7 @@ Changes are grouped by resource, latest first. Use “More” for details and it
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** What comes from elsewhere must not look like a line of its own, or control the terminal. */
-const inLine = (text: string) => text.replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
+export const inLine = (text: string) => text.replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
 
 /** The answer for people and agents. They asked about `path`, which is at the address `prefix`. */
 export function describeChanges(found: ResourceChanges, path?: string, prefix?: string): string {

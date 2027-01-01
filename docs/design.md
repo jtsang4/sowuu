@@ -327,7 +327,8 @@ files belong together (`extensions/agent-sessions/src/adapter.ts`), and everythi
 - Agents clean up their files after some weeks. What was stored stays.
 - Every conversation belongs to a project (`project`): the owner and name of its repository, which are the same on every
   device and in every worktree. Without a repository it is the path from the home directory. All temporary directories
-  are one project, and so are directories that only differ by a date.
+  are one project, and so are directories that only differ by a date. The core gives this name (`folder.ts`), because a search
+  for a folder has to come to the same one.
 - Databases are only read. When a program has one open, the extension reads it together with its log. After a crash, it
   reads a copy, because SQLite would write beside the original.
 - Work that Sowuu gives to an agent in the background is no conversation of the user, and is left out.
@@ -1125,6 +1126,18 @@ An older Sowuu ignores the new entries in device reports. Answers and pauses sti
   data of a source, so that one question has one answer, and the list says how many that are. `sowuu read` prints the whole text of a resource and previews up to eight current text attachments.
   With `--json`, it gives the text and the complete file list, and `search` gives the first `snippet` and the
   `matches` with their paths and excerpts.
+- **A search takes what somebody has at hand**: a link, an address, a folder. What belongs to it is what names exactly this, one
+  step away and never further, so a page that links to everything leads nowhere. Nothing is guessed from similar words.
+  - The answer begins with what the user wrote in these places (`said` of a source), because a ban or a decision often
+    stands in a conversation that the agent does not know, in a sentence that does not name the matter. So all passages of such
+    a place are there, if the user named the thing in it, or if it belongs to the folder. Where only an agent named it, there is one line.
+  - What the source cannot attribute comes apart from that and says so. Hiding it would hide most of what people say to agents
+    through other apps. No text can claim to be from the user: only the code of a source can, and only in content that it collects.
+  - The words take at most 6,000 characters. Repeats come once, long passages lose their middle, and then the oldest
+    go. An answer that left something out says how much, and that a ban can be among it.
+  - A copy and the link in its field `url` are one thing. Links count as the same without the scheme, `www.`, tracking fields,
+    the slash at the end, and the place in the page. A folder is known by its repository, as in `ctx.folderName`, or by its path.
+  - A search by words shows passages of the user in the same way where they used all of the words, with at most 2,000 characters.
 - **Skills** tell agents what to do. People install one short skill, which leads to `sowuu skills`. The instructions come
   from there, so they fit the installed version.
 

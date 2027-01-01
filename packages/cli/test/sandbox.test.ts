@@ -588,6 +588,7 @@ test("without the background process, the last state is there and says so", asyn
     // The results have slashes on every system.
     expect(out).toContain(at("note/boiler").replaceAll(sep, "/"));
     expect(err).toMatch(/^Sowuu is not running\. Local snapshot from .*`sowuu daemon start`/);
+    expect((await way("search", at("note/boiler"))).out).toContain("Kept here:");
     expect((await way("read", at("note/late"))).err).toContain("Read its files directly");
     expect((await way("daemon", "start")).err).toContain(
       "`sowuu daemon start` outside the sandbox",

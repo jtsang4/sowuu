@@ -103,12 +103,9 @@ export function indexedText(blobs: Blobs, body: string, files: [string, FileEntr
 /** Show the last names first so that recent dated notes fit even in a long series. */
 export function previews(indexed: { body: string; parts: string; omitted: string | null }) {
   const omitted = JSON.parse(indexed.omitted ?? "[]") as Omission[];
-  const parts = JSON.parse(indexed.parts) as Part[];
-  const files = parts.flatMap(({ file, end }, i) => {
-    if (file === INDEX || file.startsWith(CONFLICTS + "/")) return [];
-    const text = indexed.body.slice(parts[i - 1]!.end + 2, end).trim();
-    return text ? [{ file, text }] : [];
-  });
+  const files = textsOf(indexed).flatMap(({ file, text }) =>
+    file !== INDEX && text.trim() ? [{ file, text: text.trim() }] : [],
+  );
   files.sort((a, b) => (a.file < b.file ? 1 : -1));
   return {
     omitted,
@@ -118,6 +115,17 @@ export function previews(indexed: { body: string; parts: string; omitted: string
     })),
   };
 }
+
+/** The text of each file, except for other versions of them. */
+export const textsOf = (indexed: { body: string; parts: string }) => {
+  const parts = JSON.parse(indexed.parts) as Part[];
+  return parts
+    .map(({ file, end }, i) => ({
+      file,
+      text: indexed.body.slice(i === 0 ? 0 : parts[i - 1]!.end + 2, end),
+    }))
+    .filter(({ file }) => !file.startsWith(CONFLICTS + "/"));
+};
 
 export interface FileMatch {
   path: string;
@@ -205,7 +213,7 @@ export function excerpts(
   return matches;
 }
 
-function snippet(body: string, at: number): string {
+export function snippet(body: string, at: number): string {
   const start = Math.max(0, at - 60);
   const part = body
     .slice(start, at + 140)

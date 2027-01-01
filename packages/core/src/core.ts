@@ -1,3 +1,5 @@
+import { about, withWrote } from "./about.ts";
+import type { About, Thing, Wrote } from "./about.ts";
 import { randomInt } from "node:crypto";
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
@@ -71,7 +73,14 @@ import { Pause } from "./pause.ts";
 import type { PauseStatus } from "./pause.ts";
 import type { DeviceReport, Trouble } from "./reports.ts";
 import { copyName, filesOf, Store } from "./store.ts";
-import type { CollectedItem, DiskPolicy, FieldValue, Filter, Notice } from "./store.ts";
+import type {
+  CollectedItem,
+  DiskPolicy,
+  FieldValue,
+  Filter,
+  Notice,
+  SearchResult,
+} from "./store.ts";
 import { createSigningKeys, parseInvite, recoverySecret } from "./sync/crypto.ts";
 import type { SigningKeys } from "./sync/crypto.ts";
 import { SyncRunner } from "./sync/runner.ts";
@@ -1154,9 +1163,27 @@ export class Core {
     return bare;
   }
 
-  search({ limit, ...request }: Matching & { query: string; limit?: number }) {
+  /** `wrote`: how many characters of what the user wrote come with what they used all the words in. */
+  search({
+    limit,
+    wrote = 0,
+    ...request
+  }: Matching & { query: string; limit?: number; wrote?: number }): (SearchResult & {
+    wrote?: (Wrote & { more?: number })[];
+  })[] {
     const { query = "", ...filter } = filterOf(request);
-    return this.store.search(query, { limit, ...filter });
+    const found = this.store.search(query, { limit, ...filter });
+    return wrote > 0 ? withWrote(this.store, found, query, wrote) : found;
+  }
+
+  /** What belongs to something, and first of all what the user wrote about it. `query` narrows it. */
+  about({
+    things,
+    size,
+    limit,
+    ...request
+  }: Matching & { things: Thing[]; size?: number; limit?: number }): About {
+    return about(this.store, things, filterOf(request), { size, limit });
   }
 
   unsearched({ limit, ...request }: Omit<Matching, "query"> & { limit?: number }) {

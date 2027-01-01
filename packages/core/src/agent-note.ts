@@ -462,7 +462,7 @@ function textOf(root: string, file: string, body: string, tooLong: number | null
 \`${root}\` holds my notes, on all my devices. Agents read and write there with their file tools or with \`sowuu\`.
 
 - Look there before an answer that depends on people, dates, or what was done or decided, and before you publish, send,
-  order, or delete anything: \`sowuu search <one word>\`, such as a name, or the name of the present folder. For any other
+  order, or delete anything: \`sowuu search <one word>\`, such as a name, or a link or folder just as it is. For any other
   question do not look, and do not mention it.
 - Before acting or relying on a page, check first whatever limits your action (a ban, a decision, a date) at its source
   and look once for later changes: \`sowuu search <name>\` (add \`--since YYYY-MM-DD\` if dated), other words and any other

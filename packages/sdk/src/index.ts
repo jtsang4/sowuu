@@ -545,6 +545,12 @@ export interface NotifierDefinition extends Pick<SourceDefinition, "id" | "title
 export interface CollectorContext extends Context {
   /** A directory shared by this extension's collector and scripts on this device. It never syncs. */
   localDir(): Promise<string>;
+  /**
+   * A name for a directory of this device that means the same on all of them: the owner and name of its repository, such as
+   * `acme/shop`, or the path from the home directory, such as `~/garden`. Put it in a field, and `sowuu search <folder>`
+   * finds the resource. Pass the address of the repository if you know it. The directory can be gone.
+   */
+  folderName(directory: string, repository?: string | null): string;
   /** Credentials stay on this device and are never synced. */
   secrets: { get(name: string): Promise<string | undefined> };
   source(definition: SourceDefinition): void;

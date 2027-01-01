@@ -1,21 +1,40 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /**
- * Which project a directory belongs to, so that its conversations are found together. The address of the
- * repository is the same on every device and in every worktree. Without one, it is the path from the home
- * directory, or one place for all that is temporary. `repository` is an address that the agent wrote down itself. The directory can be gone.
+ * A name for a directory of this device that means the same on all of them, so that what belongs to it is found
+ * together. The address of a repository is the same everywhere, also in every worktree. Without one, it is the path from
+ * the home directory, or one place for all that is temporary. `repository`: its address, if it is known already. The
+ * directory can be gone.
  */
-export function projectOf(directory: string | null, repository?: string | null): string | null {
+export function sharedNameOf(directory: string, repository?: string | null): string {
   const named = repository && nameOf(repository);
   if (named) return named;
-  if (!directory || !isAbsolute(directory)) return directory;
+  if (!isAbsolute(directory)) return directory;
   const found = repositoryOf(directory);
   const remote = found && remoteOf(found.git);
   return (remote && nameOf(remote)) || fromHome(found?.root ?? directory);
 }
 
+/** All that a field can have for this directory: its name, if that is for nothing else, and its path. */
+export function namesOfFolder(directory: string): string[] {
+  const own = repositoryOf(directory) ? sharedNameOf(directory) : TOGETHER;
+  const places = [directory, real(directory)];
+  const names = [own, ...places, ...places.map(shortPath)];
+  return [...new Set(names)].filter((name) => name !== TOGETHER);
+}
+
+function real(directory: string): string {
+  try {
+    return realpathSync.native(directory);
+  } catch {
+    return directory;
+  }
+}
+
+/** Agents make many temporary directories, each for one conversation. Together they are one place. */
+const TOGETHER = "/tmp";
 const TEMPORARY = [
   "/tmp/",
   "/private/tmp/",
@@ -25,10 +44,12 @@ const TEMPORARY = [
 ];
 
 function fromHome(directory: string): string {
-  // Agents make many of them, each for one conversation. Together they are one place.
-  if (TEMPORARY.some((place) => (directory + sep).startsWith(place))) return "/tmp";
+  if (TEMPORARY.some((place) => (directory + sep).startsWith(place))) return TOGETHER;
   // The same goes for directories that have the day in their name.
-  const path = directory.replace(/[\\/]\d{4}-\d\d-\d\d([\\/].*)?$/, "") || directory;
+  return shortPath(directory.replace(/[\\/]\d{4}-\d\d-\d\d([\\/].*)?$/, "") || directory);
+}
+
+function shortPath(path: string): string {
   const rest = relative(homedir(), path);
   if (rest === "") return "~";
   return rest.startsWith("..") || isAbsolute(rest) ? path : `~/${rest.split(sep).join("/")}`;

@@ -11,6 +11,7 @@ import type {
   StoredContent,
 } from "@sowuu/sdk";
 import { onTestFinished } from "vite-plus/test";
+import { sharedNameOf } from "../../../packages/core/src/folder.ts";
 import setup from "../src/collector.ts";
 
 export const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -50,6 +51,7 @@ export async function open(
       list: async () => [...sowuu.keys()].map((n) => ({ uri: `sowuu://personal/x/laptop/${n}` })),
       read: async (uri: string) => (sowuu.get(uri.split("/").at(-1)!) as Resource) ?? null,
     },
+    folderName: sharedNameOf,
     source: (definition: SourceDefinition) => void sources.push(definition),
   };
   await setup(context as unknown as CollectorContext);

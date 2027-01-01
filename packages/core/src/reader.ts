@@ -24,6 +24,7 @@ export const READING: {
     "groups",
     "overview",
     "search",
+    "about",
     "unsearched",
     "changes",
     "read",

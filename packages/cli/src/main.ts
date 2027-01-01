@@ -31,6 +31,7 @@ import {
 import type { Trouble } from "@sowuu/core/reports";
 import type { Fields, Json } from "@sowuu/sdk";
 import { Command } from "commander";
+import { asked, describeAbout, describeWrote } from "./about.ts";
 import { CHANGES_HELP, describeAuthor, describeChanges, fileLabel, plural } from "./changes.ts";
 import { runDaemon } from "./daemon.ts";
 import {
@@ -819,7 +820,10 @@ interface ListFlags {
   deleted?: boolean;
   unsearched?: boolean;
 }
-type SearchFlags = Omit<ListFlags, "deleted" | "unsearched"> & { in?: string };
+type SearchFlags = Omit<ListFlags, "deleted" | "unsearched" | "limit"> & {
+  in?: string;
+  limit?: string;
+};
 const below = (prefix?: string) => prefix && prefixAt(root(), prefix);
 
 const reasonForOmission = {
@@ -917,23 +921,52 @@ program
     }),
   );
 
+const SEARCH_HELP = `
+Give a link, a path in the context, or a folder just as it is. The answer begins with what the user wrote about it.
+Several narrow each other, as words do.
+
+  sowuu search login timeout
+  sowuu search https://example.com/spec
+  sowuu search . export`;
+
 program
-  .command("search <words...>")
-  .summary("Find resources with every word in text or fields")
+  .command("search <words-or-things...>")
+  .summary("Find resources by words, or all about a link, a path or a folder")
   .description(
-    "Find resources with every word in their text or fields and name the first match for each word",
+    "Find resources with every word in their text or fields, or all about a link, a path in the context, or a folder",
   )
   .option("--in <prefix>", "only this type or directory")
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
   .option("--since <date>", "content dated this day or later, such as 2027-01-31")
   .option("--until <date>", "content dated this day or earlier")
-  .option("-n, --limit <count>", "", "20")
+  .option("-n, --limit <count>", "how many resources")
+  .addHelpText("after", SEARCH_HELP)
   .action(
-    withClient(async (client, words: string[], flags: SearchFlags) => {
+    withClient(async (client, given: string[], flags: SearchFlags) => {
       const { in: part, where, since: from, until: to } = flags;
-      const limit = Number(flags.limit);
+      const { things, words } = asked(root(), given);
       const filter = { query: words.join(" "), prefix: below(part), where, from, to };
-      const found = await client.search({ ...filter, limit });
+      if (things.length > 0) {
+        const limit = flags.limit ? Number(flags.limit) : undefined;
+        const found = await client.about({ ...filter, things, limit });
+        const { itself, wrote, others } = found;
+        const all = [...itself, ...wrote, ...others];
+        const again = [
+          "sowuu search",
+          ...given.map(shown),
+          ...(filter.prefix ? [`--in ${shown(filter.prefix)}`] : []),
+          ...Object.entries(where ?? {}).map(([field, value]) => `--where "${field}=${value}"`),
+          ...(from ? [`--since ${from}`] : []),
+        ].join(" ");
+        const hasFolder = things.some((thing) => "folder" in thing);
+        print(found, () => (all.length > 0 ? describeAbout(found, again, hasFolder) : ""));
+        await sayOutdated(client, all);
+        if (all.length === 0)
+          console.error("Nothing found. For recent edits, run `sowuu scan`. Or search for a word.");
+        return;
+      }
+      const limit = Number(flags.limit ?? 20);
+      const found = await client.search({ ...filter, limit, wrote: 2000 });
       print(found, () =>
         found
           .map((r) => {
@@ -942,7 +975,7 @@ program
             );
             return [
               `${shown(r.dir)}  ${titleOf(r)}`,
-              ...(lines?.length ? lines : [`    ${r.snippet}`]),
+              ...(r.wrote ? describeWrote(r.wrote) : lines?.length ? lines : [`    ${r.snippet}`]),
             ].join("\n");
           })
           .join("\n"),

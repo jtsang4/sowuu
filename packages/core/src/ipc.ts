@@ -52,6 +52,7 @@ const METHODS = [
   "tryNotifier",
   "confirmNotifier",
   "search",
+  "about",
   "unsearched",
   "changes",
   "read",

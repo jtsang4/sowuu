@@ -14,6 +14,7 @@ import type {
   TypesContext,
   TypesSetup,
 } from "@sowuu/sdk";
+import { sharedNameOf } from "../folder.ts";
 import { safeFileName, safeId } from "../names.ts";
 import { Peer } from "./protocol.ts";
 import { automaticFlag, endPrograms, processGroups } from "./programs.ts";
@@ -168,6 +169,7 @@ async function load({ part, bundle, device }: PartInit): Promise<void> {
   }
   const context: CollectorContext = {
     localDir: () => host("localDir", undefined),
+    folderName: sharedNameOf,
     ...common,
     secrets: {
       get(name) {

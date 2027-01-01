@@ -945,6 +945,11 @@ test("scripts of the skills that come with Sowuu work with what is there", async
     expect(found).toBeDefined();
     session = found!.dir;
   });
+  expect(await devbox.cli("search", "walrus")).toContain("Sent in the user's name");
+  const plan = devbox.at("personal/note/plan");
+  const about = await devbox.cli("search", plan);
+  expect(about).toContain(`Kept here:\n${plan}`);
+  expect((await devbox.json<{ itself: object[] }>("search", "note/plan")).itself).toHaveLength(1);
   const original = join(devbox.root, "skills/agent-sessions/scripts/original.ts");
   // Byte for byte, also through a pipe.
   const { stdout } = await run(process.execPath, [CLI, "run", original, "--session", session], {

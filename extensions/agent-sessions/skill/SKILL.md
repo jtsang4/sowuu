@@ -10,6 +10,7 @@ Each session is a directory, `~/sowuu/personal/agent-session/<agent>/<device>/<i
 ```sh
 sowuu search deploy --in agent-session/codex --where project=acme/shop
 sowuu ls agent-session --since 2027-01-01 --until 2027-01-31
+sowuu search .       # those of this folder or repository, with what the user wrote in them
 sowuu read <path>    # what the user and the agent said, and which tools ran
 ```
 

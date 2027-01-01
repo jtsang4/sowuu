@@ -16,7 +16,6 @@ import { kimi } from "./kimi.ts";
 import { KNOWN } from "./known.ts";
 import type { AgentId } from "./known.ts";
 import { pi } from "./pi.ts";
-import { projectOf } from "./project.ts";
 import { isObject, resumed, saidIn } from "./session.ts";
 import type { Session, Whole } from "./session.ts";
 
@@ -77,12 +76,12 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
   /** By directory. Many conversations have the same one, and a look at some places on the disk is slow. */
   const places = new Map<string | null, { isThere: boolean; project: string | null }>();
   function projectIn({ directory, repository }: Session, stored: StoredContent | null) {
-    if (repository) return projectOf(directory, repository);
+    if (repository) return ctx.folderName(directory ?? "", repository) || null;
     let place = places.get(directory);
     if (!place) {
       place = {
         isThere: directory !== null && existsSync(directory),
-        project: projectOf(directory),
+        project: directory && ctx.folderName(directory),
       };
       places.set(directory, place);
     }

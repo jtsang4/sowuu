@@ -63,7 +63,7 @@ import {
 import { README } from "./readme.ts";
 import { readSaid } from "./said.ts";
 import { excerpts, fieldWith, indexedText, MAX_INDEXED, previews } from "./search.ts";
-import type { Omission } from "./search.ts";
+import type { FileMatch, Omission } from "./search.ts";
 
 export interface Device {
   id: string;
@@ -150,6 +150,12 @@ export interface Filter {
   where?: Record<string, string>;
   /** Each of these fields has exactly one of these values. One that is not set counts as `null`. */
   among?: Record<string, readonly Json[]>;
+}
+
+export interface SearchResult extends ResourceSummary {
+  /** The first of the matches. */
+  snippet: string;
+  matches: FileMatch[];
 }
 
 export interface FieldValue {
@@ -523,7 +529,7 @@ export class Store {
     return this.db.all<ResourceRow>(sql).map((row) => this.#summary(row));
   }
 
-  search(query: string, options: Omit<Filter, "query"> & { limit?: number } = {}) {
+  search(query: string, options: Omit<Filter, "query"> & { limit?: number } = {}): SearchResult[] {
     const { limit = 20, ...rest } = options;
     const terms = termsOf(query);
     if (terms.length === 0) return [];
@@ -547,6 +553,55 @@ export class Store {
       const matches = excerpts(indexed.body, indexed.parts, summary, terms);
       return { ...summary, snippet: matches[0]?.snippet ?? "", matches };
     });
+  }
+
+  /**
+   * What has one of these texts in its words or fields, refers to one of these addresses, or has one of these values in a
+   * field, the newest first. Whoever needs to know more looks at the text, which is not read before.
+   */
+  containing(
+    { texts, addresses, values }: { texts: string[]; addresses: string[]; values: string[] },
+    filter: Filter = {},
+  ) {
+    const found = matching(filter);
+    const inText = texts.map((text) => `"${text.replaceAll('"', '""')}"`).join(" OR ");
+    const inFields = [...texts.map((text) => likeInJson(text)), ...values.map(likeInJson)];
+    const conditions = [
+      ...(inText
+        ? [
+            "r.path IN (SELECT c0 FROM search JOIN search_content ON id = search.rowid WHERE search MATCH ?)",
+          ]
+        : []),
+      "r.path IN (SELECT source FROM links WHERE target IN (SELECT value FROM json_each(?)))",
+      "r.path IN (SELECT value FROM json_each(?))",
+      ...inFields.map(() => "r.meta LIKE ?"),
+    ];
+    const rows = this.db.all<ResourceRow>(
+      `SELECT r.* ${found.sql} AND (${conditions.join(" OR ")}) ORDER BY r.updated DESC, r.path`,
+      ...found.values,
+      ...(inText ? [inText] : []),
+      JSON.stringify(addresses),
+      JSON.stringify(addresses),
+      ...inFields,
+    );
+    return rows.map((row) => ({
+      path: row.path,
+      kind: row.kind,
+      summary: this.#summary(row),
+      text: () => this.#searched(row.path, row.head),
+    }));
+  }
+
+  /** The text that a search looks at, with the files it comes from. */
+  #searched(path: string, head: string): { body: string; parts: string; omitted: string | null } {
+    return (
+      this.db.get(
+        `SELECT c.c2 AS body, f.parts, f.omitted FROM search_files f
+         JOIN search_content c ON c.c0 = f.path WHERE f.path = ? AND f.head = ?`,
+        path,
+        head,
+      ) ?? this.#textForSearch(this.revision(head)!)
+    );
   }
 
   get indexing(): boolean {
@@ -646,13 +701,7 @@ export class Store {
 
   /** Read the same revision as the resource, even while its files are being written to disk. */
   preview(head: Revision) {
-    const indexed =
-      this.db.get<{ body: string; parts: string; omitted: string | null }>(
-        `SELECT c.c2 AS body, f.parts, f.omitted FROM search_files f
-       JOIN search_content c ON c.c0 = f.path WHERE f.path = ? AND f.head = ?`,
-        head.path,
-        head.id,
-      ) ?? this.#textForSearch(head);
+    const indexed = this.#searched(head.path, head.id);
     return {
       ...previews(indexed),
       excluded: this.#isExcluded(head.path),
@@ -694,6 +743,12 @@ export class Store {
     }
     const text = version && this.#indexText(version);
     return titleOf(parse(text ?? ""), path.split("/").at(-1)!);
+  }
+
+  /** Only content, as in lists. */
+  summary(path: string): ResourceSummary | null {
+    const row = this.row(path);
+    return row && !row.deleted && row.kind !== "system" ? this.#summary(row) : null;
   }
 
   #summary(row: ResourceRow): ResourceSummary {

@@ -99,11 +99,19 @@ export function prefixAt(root: string, given: string): string {
   return withoutIndex(path);
 }
 
-/** A filter can also contain ordinary text such as a repository name, `acme/shop`. */
-export function valueAt(root: string, text: string): string {
+/** The address of content if a text can only mean that. It can also be ordinary, such as a repository name, `acme/shop`. */
+export function contentAt(root: string, text: string): string | null {
   const uri = uriAt(root, text);
   const isMeant = isPath(unquoted(text)) || text.startsWith(URI_PREFIX);
-  return uri && (isMeant || fs.existsSync(join(root, pathOf(uri), INDEX))) ? uri : text;
+  return uri && (isMeant || fs.existsSync(join(root, pathOf(uri), INDEX))) ? uri : null;
+}
+
+export const valueAt = (root: string, text: string): string => contentAt(root, text) ?? text;
+
+/** A folder or a file of this device that is there. A name without a slash is a word. */
+export function folderAt(text: string): string | null {
+  const isNamed = isPath(unquoted(text)) || unquoted(text).includes("/");
+  return isNamed && fs.existsSync(pathAt(text)) ? pathAt(text) : null;
 }
 
 function directories(dir: string): string[] {

@@ -6,7 +6,7 @@ between devices. \`sowuu skills context\` shows what is here.
 
 - Each resource has a \`<space>/<type>/<id>/index.md\` with metadata and text. For links, use \`uri\` from
   \`sowuu ls <type> --json\`, e.g. \`sowuu://personal/note/Roof%202019\`. Files beside it are attachments.
-- Search text and fields with \`sowuu search <words>\`, or search files with \`rg\`. Check \`sowuu ls --unsearched\` for
+- Search text and fields with \`sowuu search <words, or a link, path or folder>\`, or search files with \`rg\`. Check \`sowuu ls --unsearched\` for
   gaps. Search skips raw data in \`original/\`. Use \`sowuu read <path>\` to check whether collected content may be old.
 - Follow the user's organization, language and format. Extend existing pages in place. For a new one, create
   \`<space>/<type>/<name>/index.md\`. Follow existing names, and quote paths with spaces.

@@ -14,6 +14,7 @@ Read `LIST.md` and attachments directly with file tools or `rg`.
 ```sh
 sowuu search plum                        # all words must match, in text or fields
 sowuu search plum --in recipe --since 2026-09-01
+sowuu search https://example.com/plum    # link, path or folder: first what the user wrote about it
 sowuu ls recipe --where season=autumn
 sowuu read ~/sowuu/personal/recipe/plum-cake
 sowuu changes --since 2027-01-31         # new, changed or deleted here

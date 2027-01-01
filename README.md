@@ -150,6 +150,8 @@ a `LIST.md`, and a text search finds the rest. An agent can edit and create file
 
 ```sh
 sowuu search login timeout
+sowuu search https://example.com/spec   # all about a link, and first of all what you wrote about it
+sowuu search . export                   # the same for a folder, here with a word
 sowuu changes                        # what is different since yesterday, or since you last asked
 sowuu ls todo --where status=open
 sowuu read ~/sowuu/personal/todo/k3f9x2

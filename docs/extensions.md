@@ -236,6 +236,8 @@ Some frontmatter fields have a meaning to Sowuu:
   `archived`.
 - A `sowuu://` address in any field or in the body is a link. The other resource shows it as
   a backlink.
+- Any field can name the folder that something belongs to. Take the name from `ctx.folderName(directory, repository)`, such as
+  `acme/shop` or `~/garden`. It is the same on every device, and `sowuu search <folder>` finds it.
 - `url` is the web address that this content comes from, such as that of a document of which the resource is a copy. Give one
   address, and only if the resource is that content. Sowuu then takes the two for one thing: a search for the address finds this
   resource first, and then what names either of them. An address that the content only mentions stays in the text.
@@ -1656,7 +1658,7 @@ means to start again when the cursor has an old form.
 - Sowuu 0.6.1 and earlier ignore `overview`. There, what waits is only in the list of its type.
 - Sowuu 0.6.1 and earlier ignore `absorbed`, `filters` and `groupBy`, refuse content with `keepsFiles`, and call `fetch` without `stored`. `host.readFile` does not
   exist there.
-- Sowuu 0.9.1 and earlier refuse content with `said`.
+- Sowuu 0.9.1 and earlier refuse content with `said`, and have no `ctx.folderName`.
 - `ctx.notifier` does not exist in Sowuu 0.9.1 and earlier. A collector that calls it does not start there.
 - Sowuu is in early development. Until its first release, version 1 can still change.
 - Collectors and types run on Node.js 24 or newer. Pages run in the Chromium of the app.
