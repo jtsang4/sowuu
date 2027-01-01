@@ -1024,6 +1024,9 @@ service. It decides when something is said and what, or every extension would re
 - **Nothing is on before a person has read the first message.** It has an invented example, who else can read it, and a
   number that has to be given back. So they have seen that it arrives, and what it shows. An agent that can read the messages
   itself could give the number too. The number protects from mistakes, not from such an agent.
+  The subscription ID depends on the extension, the notifier and all its parameters. A change to the destination
+  or to what a message contains needs a new confirmation, even if an older device changes it.
+  A device taken off the list stops sending as soon as it hears of the change. During a pause even the example waits for a new request.
 - **What is not wanted outside never reaches the extension.** By default it gets the title and the end. `shows=all` adds the text, and
   `shows=nothing` takes away the title.
 - **Sent is not read.** No service says whether somebody read it. A message on a phone stays there after the answer. Nobody can answer there,

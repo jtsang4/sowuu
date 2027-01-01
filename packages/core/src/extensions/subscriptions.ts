@@ -1,7 +1,8 @@
 import { SourceError, Unavailable } from "@sowuu/sdk";
 import type { Changes, FileContent, Json, NotifierMessage, Values } from "@sowuu/sdk";
 import { z } from "zod";
-import { format, sameJson } from "../document.ts";
+import { sha256 } from "../blobs.ts";
+import { canonical, format, sameJson } from "../document.ts";
 import type { FileEntry } from "../model.ts";
 import { INDEX, isResourcePath, isWithin, NameSet, randomId, safeId } from "../names.ts";
 import { Settings } from "../settings.ts";
@@ -85,6 +86,9 @@ export interface SubscriptionInfo extends Subscription {
 
 const SPACE = "personal";
 const NO_DEVICE = "Choose at least one device, or pause it";
+/** The ID survives edits by older devices, including ones that do not know about confirmation. */
+const destination = (extension: string, source: string, params: Values) =>
+  sha256(canonical([extension, source, params])).slice(0, 24);
 const PARALLEL = 4;
 const MAX_BACKOFF = 6 * 3600;
 
@@ -234,7 +238,9 @@ export class Subscriptions {
    * What has no value here and needs one, as a person can repair it. All devices show it, so it names
    * this one.
    */
-  #missing(id: string, { source }: Found, params: Values): string | null {
+  #missing(id: string, { source, extension }: Found, params: Values): string | null {
+    if (source.notifies && destination(extension.id, source.id, params) !== id)
+      return "The message settings changed. Confirm them again with `sowuu notify add`.";
     const lacking = Object.entries(source.params ?? {}).find(
       ([name, { required, perDevice }]) => required && perDevice && params[name] === undefined,
     );
@@ -252,20 +258,21 @@ export class Subscriptions {
     return reason ?? (this.#find(subscription) ? null : "no-source");
   }
 
-  add(request: {
-    extension: string;
-    source: string;
-    /** `perDevice` ones apply on each device that is chosen here. */
-    params?: Values;
-    /** `perDevice` values by the ID of the device. */
-    deviceParams?: Record<string, Values>;
-    interval?: number;
-    relation?: "own" | "followed";
-    /** IDs of the devices that collect it. This one unless said otherwise. */
-    devices?: string[];
-    /** The person has read the number in a first message. Without it, a notifier is not added. */
-    confirmed?: boolean;
-  }): SubscriptionInfo {
+  add(
+    request: {
+      extension: string;
+      source: string;
+      /** `perDevice` ones apply on each device that is chosen here. */
+      params?: Values;
+      /** `perDevice` values by the ID of the device. */
+      deviceParams?: Record<string, Values>;
+      interval?: number;
+      relation?: "own" | "followed";
+      /** IDs of the devices that collect it. This one unless said otherwise. */
+      devices?: string[];
+    },
+    tried?: string,
+  ): SubscriptionInfo {
     const { extension, source: name, params = {} } = request;
     const found = this.#find({ extension, source: name });
     if (!found) {
@@ -274,7 +281,7 @@ export class Subscriptions {
       throw new Error(`No source "${extension}/${name}"${why}`);
     }
     const { source } = found;
-    if (source.notifies && !request.confirmed) {
+    if (source.notifies && !tried) {
       const add = command(`notify add ${extension}/${name}`);
       throw new Error(`It sends messages to the user, so add it with \`${add}\``);
     }
@@ -283,8 +290,14 @@ export class Subscriptions {
     if (devices.length === 0) throw new Error(NO_DEVICE);
     const { shared, own } = sort(fields, params, devices, request.deviceParams);
     const valid = validate(sharedFields(fields), shared);
+    if (tried && (!source.notifies || tried !== destination(extension, name, valid)))
+      throw new Error("The message settings changed. Run `sowuu notify add` again.");
     const same = this.list().find(
-      (s) => s.extension === extension && s.source === name && sameJson(s.params, valid),
+      (s) =>
+        (!tried || s.id === tried) &&
+        s.extension === extension &&
+        s.source === name &&
+        sameJson(s.params, valid),
     );
     if (same) {
       for (const [device, values] of own) {
@@ -301,6 +314,7 @@ export class Subscriptions {
         this.#own.set(ownerOf(same.id, same), device, values);
       }
       this.#change(same.id, {
+        ...(tried && { enabled: true }),
         except: same.except.filter((device) => !devices.includes(device)),
         ...(same.devices !== "all" && {
           devices: [...new Set([...same.devices, ...devices])],
@@ -310,7 +324,7 @@ export class Subscriptions {
       this.reconcile();
       return this.list().find((s) => s.id === same.id) as SubscriptionInfo;
     }
-    const id = randomId(8);
+    const id = tried ?? randomId(8);
     const row: Subscription = {
       extension,
       source: name,
@@ -342,7 +356,8 @@ export class Subscriptions {
       deviceParams = {},
       devices,
       undo,
-      ...change
+      enabled,
+      interval,
     }: {
       enabled?: boolean;
       undo?: string;
@@ -357,7 +372,16 @@ export class Subscriptions {
       throw new Error("The source changed. Check its settings before resuming.");
     if (!entry || entry.id !== id) throw new Error("No such subscription");
     const { row, twins } = entry;
-    if (Object.keys({ ...params, ...deviceParams }).length === 0) {
+    const change = {
+      ...(enabled !== undefined && { enabled }),
+      ...(interval !== undefined && { interval }),
+    };
+    const edits = Object.keys({ ...params, ...deviceParams }).length > 0;
+    if ((edits || interval !== undefined) && this.#find(row)?.source.notifies)
+      throw new Error(
+        "To change what is sent or where, use `sowuu notify add` and confirm the new message.",
+      );
+    if (!edits) {
       this.#change(id, change, twins);
       return row.enabled && change.enabled === false ? this.#revision(id, row, twins) : null;
     }
@@ -402,6 +426,7 @@ export class Subscriptions {
       this.#change(id, { except: [...unseen, ...left] });
       return;
     }
+    if (this.#find(row)?.source.notifies) return this.#change(id, { devices: chosen, leaving: [] });
     // During a change these are the ones that have shown that they can do it.
     const proven = (row.leaving.length > 0 ? row.leaving : row.devices).filter((d) =>
       known.includes(d),
@@ -456,18 +481,21 @@ export class Subscriptions {
   async try(
     { extension: id, source, params = {} }: Parameters<Subscriptions["add"]>[0],
     compose: (params: Values, readers: string) => NotifierMessage,
-  ): Promise<string> {
+  ) {
+    if (this.isPaused) throw new Error("Notifications are paused.");
+    const options = { signal: this.#automatic.signal, automatic: true };
     const found = this.#find({ extension: id, source });
     if (!found?.source.notifies) throw new Error(`There is no notifier "${id}/${source}"`);
     const about = { notifier: source, params: validate(found.source.params ?? {}, params) };
-    const readers = await found.extension.call("collector", "readers", about);
+    const readers = await found.extension.call("collector", "readers", about, options);
     const message = compose(about.params, readers);
-    await found.extension.call("collector", "send", { ...about, message });
-    return readers;
+    await found.extension.call("collector", "send", { ...about, message }, options);
+    return { readers, tried: destination(id, source, about.params) };
   }
 
   /** Gives a notifier a message. Returns null if it was sent, or why not, or nothing if it could not try. */
   async send(id: string, compose: Compose): Promise<string | null | undefined> {
+    this.reconcile();
     const job = this.#jobs.get(id);
     if (!job?.notifies || job.run || this.isPaused) return undefined;
     try {
@@ -796,7 +824,15 @@ export class Subscriptions {
       const { params, compose } = job;
       if (!compose) return;
       const call = { notifier: found.source.id, params, message: compose(params) };
-      await found.extension.call("collector", "send", call, { signal, automatic: !manual });
+      try {
+        await found.extension.call("collector", "send", call, { signal, automatic: true });
+      } catch (error) {
+        // Extension errors, including their causes and hints, can contain the address or the message.
+        const reason = (error as Error).message;
+        throw new Error(
+          /^HTTP [45]\d\d$/.test(reason) ? reason : "The service did not accept the message.",
+        );
+      }
       return;
     }
     await this.#manager.collect(() =>

@@ -11,6 +11,16 @@ function shortened(text: string): string {
   return `${start}…`;
 }
 
+function address(server: unknown, topic: unknown) {
+  if (typeof topic !== "string" || !/^[a-zA-Z0-9_-]+$/.test(topic))
+    throw new Error("Use one subscription name with letters, digits, underscores or hyphens.");
+  const url = new URL(String(server));
+  const local = url.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(url.hostname);
+  if ((!local && url.protocol !== "https:") || url.href !== url.origin + "/")
+    throw new Error("Use the HTTPS address of the server without a path, login or query.");
+  return url;
+}
+
 export default defineCollector((ctx) => {
   ctx.notifier({
     id: "phone",
@@ -26,16 +36,17 @@ export default defineCollector((ctx) => {
       },
       server: { type: "string", label: "Server", default: "https://ntfy.sh" },
     },
-    readers: ({ server }) => new URL(server as string).host,
+    readers: ({ server, topic }) => address(server, topic).host,
     async send({ params: { topic, server }, title, until, text, signal }) {
       const message = shortened([until, text].filter(Boolean).join("\n\n"));
       // As JSON, because a header cannot have a title in every language.
-      const response = await fetch(new URL(server as string), {
+      const response = await fetch(address(server, topic), {
+        redirect: "error",
         method: "POST",
         body: JSON.stringify({ topic, title, message }),
         signal,
       });
-      if (!response.ok) throw new Error(`The service answers ${response.status}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
     },
   });
 });

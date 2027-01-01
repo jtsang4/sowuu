@@ -887,10 +887,11 @@ export default defineCollector((ctx) => {
     async send({ params, title, until, text, signal }) {
       const response = await fetch("https://pager.example.com/", {
         method: "POST",
+        redirect: "error",
         body: JSON.stringify({ to: params.number, message: [title, until, text].join("\n") }),
         signal,
       });
-      if (!response.ok) throw new Error(`The service answers ${response.status}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
     },
   });
 });
@@ -899,8 +900,9 @@ export default defineCollector((ctx) => {
 - `until` is one line in the language of the person, such as "Until 18:00". `text` is empty unless they want it outside of Sowuu, and
   can be long. Cut it if the service has a limit.
 - `readers` says who can read the messages besides the person, by a name that they know.
-- Throw if the service did not take the message. Sowuu shows the reason, lets the next device try, and comes back to this one. Use
-  [`Unavailable`](#when-a-device-cannot-do-it) when a login is missing. Return only when the service has it, or it is sent twice.
+- Throw if the service did not take the message. Sowuu reports HTTP status codes such as `HTTP 503` and keeps other error
+  details out of shared reports, since they can include the address. Return only when the service has the message.
+- Put the entire destination in `params`. Changing a parameter needs a new confirmation. Use HTTPS and refuse redirects.
 - Sowuu adds the parameter `shows`, with which people choose how much a message contains.
 
 The person turns it on with `sowuu notify add <extension>/<notifier>` and the number from a first message. They choose the

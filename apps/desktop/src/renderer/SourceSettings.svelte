@@ -108,7 +108,7 @@
                 {t("Check now")}
               </Button>
             {/if}
-            {#if Object.keys(fieldsOf(item)).length > 0}
+            {#if !item.notifies && Object.keys(fieldsOf(item)).length > 0}
               <Button kind="ghost" onclick={() => (editing = item)}>
                 {t("Settings")}
               </Button>

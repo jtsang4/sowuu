@@ -396,7 +396,7 @@ export class Core {
   #maintenance: NodeJS.Timeout | undefined;
   #telling: NodeJS.Timeout | undefined;
   /** A notifier whose first message is on its way to the person. */
-  #trying?: { request: NewNotifier; number: string; left: number };
+  #trying?: { request: NewNotifier; number: string; left: number; tried: string };
   #away = new Set<string>();
   #dates: TypeDates | undefined;
   /** Of this device itself. */
@@ -881,10 +881,10 @@ export class Core {
     this.#assertKnown(request.devices ?? []);
     if (!this.extensions.get(request.extension)) await this.extensions.started();
     const number = String(randomInt(1000, 10_000));
-    const readers = await this.subscriptions.try(request, ({ shows }, readers) =>
+    const { readers, tried } = await this.subscriptions.try(request, ({ shows }, readers) =>
       this.#notifications.example(shows, this.#language, readers, number),
     );
-    this.#trying = { request, number, left: 3 };
+    this.#trying = { request, tried, number, left: 3 };
     return { readers };
   }
 
@@ -894,7 +894,8 @@ export class Core {
     const isRight = number.trim() === trying.number;
     if (isRight || --trying.left === 0) this.#trying = undefined;
     if (!isRight) throw new Error("That is not the number in the message.");
-    const { id } = this.subscriptions.add({ ...trying.request, confirmed: true });
+    this.#assertKnown(trying.request.devices ?? []);
+    const { id } = this.subscriptions.add(trying.request, trying.tried);
     return this.listSubscriptions().find((s) => s.id === id) as ListedSubscription;
   }
 
@@ -2102,7 +2103,7 @@ export class Core {
     for (const subscription of this.listSubscriptions()) {
       const { id, title, values, enabled, devices, collectors, extension, notifies } = subscription;
       if (!enabled) continue;
-      const about = { subject: "subscription", id, title, values } as const;
+      const about = { subject: "subscription", id, title, values: notifies ? [] : values } as const;
       if (collectors.length === 0) needs.push({ ...about, device: null, kind: "nobody" });
       const noneWorking = collectors.every((c) => c.stopped);
       for (const { name, here, leaving, trouble, stopped } of collectors) {

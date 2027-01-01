@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import type { Core } from "../src/core.ts";
+import { format } from "../src/document.ts";
 import { eventually, startCore, tempDir } from "./helpers.ts";
 import { install, met, publish, twoDevices } from "./mail.ts";
 
@@ -31,7 +32,8 @@ export default defineCollector((ctx) => {
     id: "pager", title: "Pager", params: { number: { type: "string", required: true } },
     readers: ({ number }) => "The operator of " + number,
     send({ params, title, until, text }) {
-      if (existsSync(join(DIR, "refuse"))) throw new Error("The line is busy");
+      if (existsSync(join(DIR, "leak"))) throw new Error(params.number + " " + text);
+      if (existsSync(join(DIR, "refuse"))) throw new Error("HTTP 503");
       const message = { from: ctx.device.slug, to: params.number, title, until, text };
       appendFileSync(join(DIR, "sent"), JSON.stringify(message) + "\\n");
     },
@@ -282,7 +284,8 @@ test("ten minutes after the computer, somebody who has not seen it gets one mess
   expect(open.items[0]?.notified).toMatchObject({ way: "Pager", error: null });
   expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [kiln] });
 
-  core.updateSubscription({ id, params: { shows: "all" } });
+  await core.unsubscribe({ id });
+  await add(core, dir, { ...pager, params: { ...pager.params, shows: "all" } });
   const shelf = ask(core, "repair/shelf", 3, "The left one.");
   const drill = ask(core, "loan/drill", 2, "With both batteries.");
   core.seen({ uris: [shelf] });
@@ -290,9 +293,9 @@ test("ten minutes after the computer, somebody who has not seen it gets one mess
   await core.pause();
   await core.tell();
   await core.resume();
-  expect(sent(dir)).toHaveLength(1);
+  expect(sent(dir)).toHaveLength(0);
   await core.tell();
-  expect(sent(dir).slice(1)).toMatchObject([{ title: "drill", text: "With both batteries." }]);
+  expect(sent(dir)).toMatchObject([{ title: "drill", text: "With both batteries." }]);
   expect(core.notifyHere({ inUse: false }).waiting).toContain(drill);
 });
 
@@ -305,11 +308,11 @@ test("a service that does not take a message is named, and gets it later", async
   const notified = async () => (await core.overview()).open.items[0]?.notified;
   later(11 * MINUTE);
   await core.tell();
-  expect(await notified()).toMatchObject({ way: "Pager", error: "The line is busy" });
+  expect(await notified()).toMatchObject({ way: "Pager", error: "HTTP 503" });
   expect(core.status().needs).toEqual([]);
   later(11 * MINUTE);
   await core.tell();
-  expect(core.status().needs).toMatchObject([{ id, kind: "error", message: "The line is busy" }]);
+  expect(core.status().needs).toMatchObject([{ id, kind: "error", message: "HTTP 503" }]);
   expect(core.status()).toMatchObject({ retrying: [], unseen: [] });
   fs.rmSync(join(dir, "refuse"));
   await core.tell();
@@ -363,4 +366,53 @@ test("of several devices, the next one sends only if the one before did not", as
   later(HOUR);
   await tell(laptop);
   expect(sent(dir)[1]).toMatchObject({ from: "laptop", title: "shelf" });
+});
+
+test("only the settings tried by the person can send, even after an older device edits them", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await core.pause();
+  await expect(core.tryNotifier(pager)).rejects.toThrow(/paused/);
+  expect(sent(dir)).toEqual([]);
+  await core.resume();
+  const forged = { ...pager, confirmed: true };
+  await expect(core.subscribe(forged)).rejects.toThrow("notify add");
+  const { id } = await add(core, dir);
+  for (const params of [
+    { number: "someone-else", shows: "title" },
+    { number: "12", shows: "all" },
+  ])
+    expect(() => core.updateSubscription({ id, params })).toThrow("notify add");
+  const path = "personal/system/subscription/" + id;
+  const row = core.store.list(path, { system: true })[0]!.meta;
+  core.store.put(
+    path,
+    { "index.md": format({ ...row, params: { number: "someone-else", shows: "all" } }, "") },
+    { kind: "system" },
+  );
+  ask(core, "repair/kiln", 3, "Private");
+  later(20 * MINUTE);
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+  expect(core.status().needs).toMatchObject([
+    { id, message: expect.stringContaining("notify add") },
+  ]);
+});
+
+test("a service error cannot put the address or the body into a report", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  const { id } = await add(core, dir, {
+    ...pager,
+    params: { number: "private-address", shows: "all" },
+  });
+  fs.writeFileSync(join(dir, "leak"), "");
+  ask(core, "repair/kiln", 3, "Private");
+  later(20 * MINUTE);
+  await core.tell();
+  later(20 * MINUTE);
+  await core.tell();
+  expect(core.status().needs[0]?.id).toBe(id);
+  expect(JSON.stringify(core.status().needs)).not.toMatch(/private-address|Private/);
+  expect(JSON.stringify(core.store.db.kv("notified"))).not.toMatch(/private-address|Private/);
 });

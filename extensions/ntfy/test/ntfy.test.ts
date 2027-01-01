@@ -19,11 +19,12 @@ interface Message {
 }
 async function service() {
   const got: Message[] = [];
-  const state = { status: 200 };
+  const state = { status: 200, redirect: "" };
   const server = createServer((request, response) => {
     let body = "";
     request.on("data", (part) => (body += part));
     request.on("end", () => {
+      if (state.redirect) return response.writeHead(307, { location: state.redirect }).end();
       if (state.status === 200) got.push(JSON.parse(body) as Message);
       response.writeHead(state.status).end("{}");
     });
@@ -114,9 +115,7 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   await ask("kiln", "窑门关不上了", "门".repeat(3000));
   state.status = 503;
   later(11);
-  await soon(async () =>
-    expect(await sowuu("status", "--json")).toContain("The service answers 503"),
-  );
+  await soon(async () => expect(await sowuu("status", "--json")).toContain("HTTP 503"));
   state.status = 200;
   later(22);
   await soon(() => expect(got).toHaveLength(2));
@@ -131,4 +130,22 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   expect(got).toHaveLength(2);
   await sowuu("notify", "on", "repair/shelf");
   await soon(() => expect(got[2]?.title).toBe("The shelf is loose"));
+});
+
+test("a confirmation stays on the chosen server, even when it redirects the post", async () => {
+  const chosen = await service();
+  const other = await service();
+  chosen.state.redirect = "http://" + other.host;
+  const { root, sowuu } = device();
+  await sowuu("init", "--root", root, "--name", "desk");
+  const add = (...values: string[]) => sowuu("notify", "add", "ntfy/phone", ...values);
+  const server = "server=http://" + chosen.host;
+  await expect(add("topic=one,two", server)).rejects.toThrow("one subscription");
+  await expect(add("topic=one", server + "/elsewhere")).rejects.toThrow("HTTPS");
+  await expect(add("topic=one", server)).rejects.toThrow();
+  expect(other.got).toEqual([]);
+  chosen.state.redirect = "";
+  await sowuu("pause");
+  await expect(add("topic=one", server)).rejects.toThrow(/paused/);
+  expect(chosen.got).toEqual([]);
 });
