@@ -86,7 +86,9 @@ test("a conversion that exhausts the engine leaves the next one unharmed and say
   );
   await expect(
     convert("function items() { let a = []; for (;;) a.push({}) }", "x"),
-  ).rejects.toThrow(/stopped with/);
+  ).rejects.toThrow(
+    /The conversion (?:stopped with ".+"|worked for more than a second and was stopped)/,
+  );
   expect((await convert(make('"fine"'), "text")).rows[0]?.body).toBe("fine");
   await expect(trial(make("String(Math.random())"), "text", false)).rejects.toThrow(/different/);
 });
