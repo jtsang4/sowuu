@@ -42,6 +42,13 @@ test("only named zones count, and a device can take its turn after an unfamiliar
   expect(core.status().zone).toBe("Asia/Shanghai");
   core.here({ zone: "Asia/Shanghai" });
   expect(core.store.db.kv("zone")).toEqual({ name: "Asia/Shanghai", turn: 9 });
+  report("Europe/London", 11);
+  core.here({ zone: "Europe/London" });
+  expect(core.store.db.kv("zone")).toEqual({ name: "Asia/Shanghai", turn: 9 });
+  core.store.delete("personal/system/device/other");
+  core.store.flush();
+  expect(core.status().zone).toBe("Europe/London");
+  expect(core.store.db.kv("zone")).toEqual({ name: "Europe/London", turn: 11 });
 });
 
 test("a device can leave, come back, and move to another server", async () => {

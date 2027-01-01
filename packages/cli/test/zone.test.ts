@@ -185,7 +185,8 @@ test("a server on another clock reads and writes dates where the person is", asy
 
   await shelf.sowuu("daemon", "restart");
   await means("2027-02-10T18:00", "2027-02-10T10:00:00.000Z");
-  // Without the others, a device knows only where the app was used on itself.
+  // This device was last used in Shanghai too, even though it did not have to tell the others.
   await shelf.sowuu("disconnect");
-  await means("2027-02-10T18:00", "2027-02-10T17:00:00.000Z");
+  expect((await shelf.client.status()).zone).toBe("Asia/Shanghai");
+  await means("2027-02-10T18:00", "2027-02-10T10:00:00.000Z");
 });

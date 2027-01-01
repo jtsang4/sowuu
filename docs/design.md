@@ -304,7 +304,8 @@ what ends at 18:00 would end eight hours later for it, and with it every "today"
   commands, and scripts. The name brings summer time with it. The background process updates `TZ` in running extensions.
   Scripts and programs such as agents inherit it when they start and keep it until they finish.
 - **No clock decides which computer was the last.** Each new zone gets the next number. It is only noted when it differs
-  from the one that holds. If two computers take the same number offline, the first name in alphabetical order wins.
+  from the one that holds. A computer used in the same zone remembers that locally, in case it stops syncing or the
+  other computer is removed. If two computers take the same number offline, the first name in alphabetical order wins.
   A device uses the latest name it knows, but counts even a name its version of Node.js does not know yet.
 - **A time that names its zone** (`2027-01-31T18:00+01:00`) is the same moment everywhere. Sources and agents write it so
   when it belongs to a place or comes from elsewhere.

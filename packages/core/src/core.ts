@@ -1439,14 +1439,17 @@ export class Core {
     return this.#spaces.size > 0 ? this.#reports.others() : new Map();
   }
 
-  #zones(): Zone[] {
+  #zones() {
     const others = [...this.#others().values()].map(({ zone }) => zone);
-    return newestFirst([this.store.db.kv<Zone>("zone"), ...others]);
+    const { db } = this.store;
+    const own = db.kv<Zone>("zone");
+    const same = db.kv<Zone>("sameZone");
+    return { own, same, ordered: newestFirst([own, ...others, same]) };
   }
 
   /** The latest name this version of Node.js understands. */
-  #latestZone(): string | undefined {
-    for (const zone of this.#zones()) {
+  #latestZone(ordered = this.#zones().ordered): string | undefined {
+    for (const zone of ordered) {
       const name = zoneName(zone.name);
       if (name) return name;
     }
@@ -1457,9 +1460,20 @@ export class Core {
     const name = zoneName(zone);
     if (!name) return;
     // A newer device may know a name that we do not. Our turn still comes after its turn.
-    const [latest] = this.#zones();
-    if (latest && name === zoneName(latest.name)) return;
-    this.store.db.setKv("zone", { name, turn: (latest?.turn ?? 0) + 1 } satisfies Zone);
+    const {
+      own,
+      same,
+      ordered: [latest],
+    } = this.#zones();
+    const { db } = this.store;
+    if (latest && name === zoneName(latest.name)) {
+      // Remember a journey locally even when another computer already said it.
+      if (latest !== own && (same?.turn !== latest.turn || same.name !== latest.name)) {
+        db.setKv("sameZone", latest);
+      }
+      return;
+    }
+    db.setKv("zone", { name, turn: (latest?.turn ?? 0) + 1 } satisfies Zone);
     this.#followZone();
     this.events.emit("status");
   }
@@ -1470,7 +1484,13 @@ export class Core {
    */
   #followZone(): void {
     if (this.#ownZone === undefined) return;
-    const zone = this.#latestZone() ?? this.#ownZone;
+    const { ordered, same } = this.#zones();
+    // If the other report disappeared, ours is the only record of that visit.
+    if (same && ordered[0] === same) {
+      this.store.db.setKv("zone", same);
+      this.#reports.touch();
+    }
+    const zone = this.#latestZone(ordered) ?? this.#ownZone;
     if (zone === this.#zone) return;
     this.#zone = zone;
     setZone(zone);
