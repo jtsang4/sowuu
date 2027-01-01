@@ -382,7 +382,7 @@ function mergeFile(
   const texts = [base, ours, theirs].map((entry) => (entry ? readText(entry, io) : ""));
   const [b, o, t] = texts;
   if (b == null || o == null || t == null) return null;
-  const isMarkdown = MARKDOWN.test(ours.path);
+  const isMarkdown = !!additions && MARKDOWN.test(ours.path);
   const merged =
     !base && additions
       ? mergeAdditions("", o, t, additions, isMarkdown)
@@ -426,6 +426,9 @@ function anchors(base: string[], lines: string[]): number[] | null {
 }
 
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
+const opensHeader = /^\uFEFF?---[ \t]*\r?\n/;
+const headerEnd = (lines: string[]) =>
+  lines.findIndex((line, i) => i > 0 && /^---[ \t]*\r?\n?$/.test(line));
 
 /** What a line belongs to: a heading with its level, or a fence or header with level 0. */
 interface Above {
@@ -599,8 +602,8 @@ function mergeAdditions(
   if (!left || !right) return undefined;
   // In a header, the order of lines matters and a field can be there only once. It also has to stay first.
   let header = -1;
-  if ([ours, theirs].some((text) => /^\uFEFF?---[ \t]*\r?\n/.test(text))) {
-    header = b.findIndex((line, i) => i > 0 && /^---[ \t]*\r?\n?$/.test(line));
+  if (opensHeader.test(ours) || opensHeader.test(theirs)) {
+    header = headerEnd(b);
     if (header < 0) return null;
   }
   const result: string[] = [];
@@ -644,7 +647,7 @@ export function mergeText(
   ours: string,
   theirs: string,
   additions: Additions = () => {},
-  isMarkdown = true,
+  isMarkdown = !!additions,
 ): string | null {
   if (ours === theirs || theirs === base) return ours;
   if (ours === base) return theirs;
@@ -653,8 +656,20 @@ export function mergeText(
     const merged = mergeAdditions(base, ours, theirs, additions, isMarkdown);
     if (merged !== undefined) return merged;
   }
-  const lines = (text: string) => text.split("\n");
-  const regions = diff3Merge(lines(ours), lines(base), lines(theirs), {
+  const [b, o, t] = [base.split("\n"), ours.split("\n"), theirs.split("\n")];
+  // A body edit can accompany a field added at different places in the two headers.
+  if ((additions || isMarkdown) && opensHeader.test(ours) && opensHeader.test(theirs)) {
+    const before = opensHeader.test(base) ? headerEnd(b) : -1;
+    const left = headerEnd(o);
+    const right = headerEnd(t);
+    if (
+      left > before &&
+      right > before &&
+      o.slice(0, left + 1).join("\n") !== t.slice(0, right + 1).join("\n")
+    )
+      return null;
+  }
+  const regions = diff3Merge(o, b, t, {
     excludeFalseConflicts: true,
   });
   const out: string[] = [];
@@ -664,7 +679,7 @@ export function mergeText(
     for (const line of region.ok) out.push(line);
   }
   const merged = out.join("\n");
-  return additions && isMarkdown && !staysInPlace(base, ours, theirs, merged) ? null : merged;
+  return isMarkdown && !staysInPlace(base, ours, theirs, merged) ? null : merged;
 }
 
 /** Frontmatter merges per field and never conflicts; the body merges as text. */
@@ -678,7 +693,7 @@ export function mergeDocument(
     return mergeFields(base, ours, theirs, additions);
   } catch {
     // Valid YAML can still refer to parts that only one side has.
-    return mergeText(base, ours, theirs, false);
+    return mergeText(base, ours, theirs, false, !!additions);
   }
 }
 
@@ -689,7 +704,7 @@ function mergeFields(
   additions: Additions,
 ): string | null {
   const [b, o, t] = [split(base), split(ours), split(theirs)];
-  if (!b || !o || !t) return mergeText(base, ours, theirs, false);
+  if (!b || !o || !t) return mergeText(base, ours, theirs, false, !!additions);
   const body = mergeText(b.body, o.body, t.body, additions);
   if (body === null) return null;
   const head = (text: string, part: { body: string }) =>

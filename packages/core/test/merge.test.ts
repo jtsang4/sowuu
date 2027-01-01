@@ -272,6 +272,21 @@ test("different additions to the header of any file are not put one after the ot
   ).toBeNull();
   expect(mergeText("text\n", "first\ntext\n", "---\na: 1\n---\ntext\n")).toBeNull();
   expect(mergeText(card, card + "ours\n", card + "theirs\n")).toBe(card + "theirs\nours\n");
+  // An edit of the body sends the whole file through the ordinary three-way merge.
+  const page = "---\ntitle: Boiler\nassignee: Ada\n---\n\n# Work\n\n- Wait\n- Check\n";
+  const mine = page.replace("title:", "status: open\ntitle:").replace("Wait", "Leave");
+  const other = page.replace("Ada", "Ada\nstatus: done");
+  expect(mergeText(page, mine, other)).toBeNull();
+  expect(mergeText(page, mine, page + "- Lock up\n")).toBe(mine + "- Lock up\n");
+});
+
+test("a custom header still leaves the body of index.md under its own headings", () => {
+  const page = "---\nproject = 'Oak'\n---\n## Ada\n- Unit 2\n";
+  const mine = page + "- Paid\n";
+  expect(mergeDocument(page, mine, page.replace("- Unit", "## Ben\n- Unit"))).toBeNull();
+  expect(mergeDocument(page, mine, page.replace("Ada", "Ada Brown"))).toBe(
+    mine.replace("Ada", "Ada Brown"),
+  );
 });
 
 /** Lines of a small vocabulary repeat, as blank lines, fences and brackets do. */

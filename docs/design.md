@@ -473,7 +473,9 @@ in order on both sides. Each nonblank line must have exactly one possible place.
 passages between those lines. At each gap Sowuu keeps identical additions once. When both devices append
 a paragraph, both stay, with a blank line between them if each had one above. Partial overlaps, ambiguous
 repetitions and unfinished lines in competing additions keep both versions. Metadata still follows its field rules.
-In the header of any other file, different additions keep both versions, since a field can be there only once.
+In a header delimited by `---` in any other file, different additions keep both versions, since a field
+can be there only once. If Sowuu cannot read the fields of `index.md`, it checks the placement of edits
+in the plain text of the file.
 In Markdown, Sowuu keeps both versions if a new or moved heading would take in a line added or replaced
 on the other device, or if that line would cross the boundary of a fenced code block or a header.
 A heading can still get another name or go away while somebody writes below it. A device can also add a
