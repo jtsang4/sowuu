@@ -205,6 +205,7 @@ test("the notice of an undone deletion names the file whichever edit arrived fir
   fs.unlinkSync(b.store.dirOf(`${NOTE}/b.md`));
   write(a.store, `${NOTE}/b.md`, "new b\n");
   await world.settle();
+  expect(a.store.notices()).toMatchObject([{ kind: "delete-undone", path: `${NOTE}/a.md` }]);
   expect(b.store.notices()).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ kind: "edit-restored", path: `${NOTE}/a.md` }),

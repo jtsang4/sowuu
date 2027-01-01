@@ -1016,6 +1016,9 @@ export class Store {
       if (row && this.#buildsOn(row, theirs.id)) {
         // Our own earlier revision, whose acceptance we had not heard of.
       } else if (!row || row.head === row.server || row.head === theirs.id) {
+        if (theirs.merged && theirs.kind === "authored" && row?.head === theirs.parent) {
+          this.#reportReturns(theirs);
+        }
         this.#setHead(theirs);
       } else {
         const base = row.server ? this.revision(row.server) : null;
@@ -1035,6 +1038,22 @@ export class Store {
       );
     });
     this.#show(path, state);
+  }
+
+  /** The other device did the merge, but the person who deleted the file is here. */
+  #reportReturns(merged: Revision): void {
+    const sent = this.revision(merged.parent!);
+    if (!sent?.parent || sent.device !== this.device.id || sent.deleted) return;
+    const before = this.revision(sent.parent);
+    if (!before) return;
+    const missing = new Map(before.files.map((f) => [fold(f.path), f.hash]));
+    for (const file of sent.files) missing.delete(fold(file.path));
+    for (const file of merged.files) {
+      const hash = missing.get(fold(file.path));
+      if (hash && file.hash !== hash) {
+        this.notice("delete-undone", `${merged.path}/${file.path}`, NOTICES["delete-undone"]);
+      }
+    }
   }
 
   /** Whether the server already replaced this revision with the one this device builds on. */
