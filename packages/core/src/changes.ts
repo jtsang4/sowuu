@@ -89,7 +89,7 @@ export function changesSince(
   store: Store,
   { since = yesterday(), prefix: given, overview }: ChangesRequest & { overview?: OverviewChanges },
   nameOf: (device: string) => string | null,
-): ResourceChanges & { own?: number; missed?: number } {
+): ResourceChanges & { own?: number; missed?: number; answered?: boolean } {
   const prefix = given ? pathOf(given) : "";
   const span = spanOf(store, since, prefix);
   const isAlone = isResourcePath(prefix) && store.row(prefix) !== undefined;
@@ -121,6 +121,7 @@ export function changesSince(
   const shown = new Set(overview?.shown);
   const cards = new Set(overview?.cards);
   const earlier = new Set(overview?.earlier);
+  let answered = false;
   let missed = 0;
   let own = 0;
   for (const row of rows) {
@@ -144,7 +145,10 @@ export function changesSince(
       if (change === "changed" && before.revision && onlySpacing(store, before.revision, now))
         continue;
       if (now.device === store.device.id && now.actor === "desktop" && !now.merged) {
-        if (now.parent && cards.has(now.parent)) continue;
+        if (now.parent && cards.has(now.parent)) {
+          answered = true;
+          continue;
+        }
         // An edit in this window can follow one by an agent, or a merge with another device.
         const other = store.db.get(
           `SELECT 1 FROM moves m LEFT JOIN revisions v ON m.revision = v.id
@@ -209,7 +213,7 @@ export function changesSince(
     DAY.test(since) ? Date.parse(`${since}T00:00`) : undefined,
   );
   return {
-    ...(overview && { own, missed }),
+    ...(overview && { own, missed, answered }),
     changes: listed.sort((a, b) => b.position - a.position).map(({ entry }) => entry),
     collected: collectedOf(store, collected),
     same: goesOn ? same.filter((position) => position > last).length : same.length,

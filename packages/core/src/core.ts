@@ -2,14 +2,7 @@ import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type {
-  ActionResult,
-  ChangesRequest,
-  Resource,
-  ResourceChanges,
-  ResourceContent,
-  Values,
-} from "@sowuu/sdk";
+import type { ActionResult, ChangesRequest, Resource, ResourceContent, Values } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
@@ -777,9 +770,7 @@ export class Core {
   }
 
   /** What is different on this device since an earlier answer or a day. */
-  changes(
-    request: ChangesRequest & { overview?: OverviewChanges } = {},
-  ): ResourceChanges & { own?: number; missed?: number } {
+  changes(request: ChangesRequest & { overview?: OverviewChanges } = {}) {
     const { id, name } = this.store.device;
     const others = this.#others();
     return changesSince(this.store, request, (device) =>

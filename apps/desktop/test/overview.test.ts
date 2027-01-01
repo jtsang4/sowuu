@@ -642,17 +642,10 @@ test("a change to the page about the person waits for them, or is news, and the 
 });
 
 test("counts a source that does not work among what waits", async () => {
-  // The failure can arrive before the new times of the sources.
-  const previous = await page.evaluate(() => window.sowuu.call("listSubscriptions"));
-  await pretend(app, "listSubscriptions", previous);
-  try {
-    logOut();
-    await demo.cli("desk", "sub", "run").catch(() => {});
-    await headline("One thing is waiting for you").waitFor();
-    await page.getByText(/^Nobody is logged in.* · Last up to date: .+$/).waitFor();
-  } finally {
-    await stopPretending(app);
-  }
+  logOut();
+  await demo.cli("desk", "sub", "run").catch(() => {});
+  await headline("One thing is waiting for you").waitFor();
+  await page.getByText(/^Nobody is logged in.* · Last up to date: .+$/).waitFor();
   await button("Show").first().click();
   await page.getByRole("tab", { name: "Sources", selected: true }).waitFor();
   await page
@@ -902,6 +895,8 @@ test("counts what is news to the person, each thing once", async () => {
     rest: [{ ...none, new: 300, place, request: { prefix: place, since: "a" } }],
   });
   await headline("301 changes").waitFor();
+  await show([], { answered: true });
+  await headline("Nothing else has changed").waitFor();
   await show([own], { own: 1 });
   await headline("Nothing else has changed").waitFor();
   await show([], { collected: letters });

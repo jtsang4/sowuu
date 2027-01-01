@@ -87,7 +87,10 @@
   });
   /** It stays for a week, and is the news of one morning. */
   const missed = $derived.by(() => {
-    const n = recent.length + (news.before === null ? (news.answer?.missed ?? 0) : 0);
+    // Only a mark can distinguish a late arrival from a deadline the person already saw that day.
+    const n =
+      recent.length +
+      (news.isLast && news.since.mark && !news.byDay ? (news.answer?.missed ?? 0) : 0);
     if (n > 1) return t("{n} deadlines were missed", { n: count(n) });
     return n === 1 ? t("One deadline was missed") : null;
   });
@@ -115,7 +118,7 @@
     if (n === 1) return isSoFar ? t("One change so far") : t("One change");
     if (news.answer.collected.length > 0)
       return isSoFar ? t("Only imports are new so far") : t("Only imports are new");
-    if (news.changes.length > 0)
+    if (news.changes.length > 0 || news.answer.answered)
       return isSoFar ? t("Nothing else has changed so far") : t("Nothing else has changed");
     return isSoFar ? t("No changes so far") : t("No changes");
   });
@@ -124,6 +127,7 @@
       news.before === null &&
       news.answer &&
       !news.byDay &&
+      !news.answer.answered &&
       !page?.change &&
       !news.changes.length &&
       !news.answer.rest.length &&
