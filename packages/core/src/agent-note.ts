@@ -4,7 +4,7 @@ import { basename, join, relative } from "node:path";
 import { z } from "zod";
 import { findAgents, repositoryOf, writeSection } from "./agent-files.ts";
 import type { AgentFile } from "./agent-files.ts";
-import { parse, titleOf } from "./document.ts";
+import { parse } from "./document.ts";
 import { NOTICES } from "./messages.ts";
 import type { Revision } from "./model.ts";
 import { INDEX, pathOf, randomId, uriOf } from "./names.ts";
@@ -381,38 +381,34 @@ export class AgentNote {
     const isOn = row !== undefined && this.isOn(this.#store.device.id);
     const text = isOn && row.agreed.text !== null ? this.#write(row.note, row.agreed.text) : null;
     const { db } = this.#store;
-    /** Files with a section, and whether Sowuu made them. */
-    const files: Record<string, boolean> = db.kv(FILES) ?? {};
+    const files: Record<string, string> = db.kv(FILES) ?? {};
     const agents = text === null ? [] : findAgents(this.#home, db.kv(MOVED));
-    const onEdit = (file: string) => (edit: string) => this.#setAside(file, edit);
-
-    const wanted = new Set(agents.map(({ real }) => real));
-    for (const [file, isOurs] of Object.entries(files)) {
-      if (wanted.has(file)) continue;
-      try {
-        if (fs.existsSync(file)) writeSection(file, null, { isOurs, onEdit: onEdit(file) });
-        delete files[file];
-      } catch (error) {
-        console.error(`Could not take the note out of ${file}`, error);
-      }
-    }
     const report: NoteReport["agents"] = {};
-    /** Two agents can have links to the same file. */
-    const ends = new Map<string, number | Error>();
-    for (const agent of agents) {
-      const { real } = agent;
-      if (!ends.has(real)) {
-        files[real] ??= !fs.existsSync(real);
-        // First, so that a crash cannot leave a section that nobody takes out.
+    const wanted = new Set(agents.map(({ real }) => real));
+    for (const real of new Set([...Object.keys(files), ...wanted])) {
+      const keep = wanted.has(real);
+      if (!files[real]) {
+        files[real] = randomId(16);
         db.setKv(FILES, files);
-        try {
-          const options = { isOurs: files[real], onEdit: onEdit(real) };
-          ends.set(real, writeSection(real, text, options));
-        } catch (error) {
-          ends.set(real, error as Error);
-        }
       }
-      report[agent.id] = this.#describe(agent, ends.get(real)!);
+      let end: number | Error;
+      try {
+        end = writeSection(real, keep ? text : null, files[real], (bytes) =>
+          this.#setAside(real, bytes),
+        );
+        if (!keep) delete files[real];
+      } catch (error) {
+        end = error as Error;
+        if (!keep)
+          report[files[real]!] = {
+            title: basename(real),
+            file: this.#short(real),
+            state: "failed",
+            message: end.message,
+          };
+      }
+      for (const agent of agents)
+        if (agent.real === real) report[agent.id] = this.#describe(agent, end);
     }
     db.setKv(FILES, files);
     this.#report = { revision: text === null ? null : row!.agreed.revision, agents: report };
@@ -423,9 +419,7 @@ export class AgentNote {
     return {
       title,
       file: this.#short(file),
-      ...(real !== file && fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()
-        ? { target: this.#short(real) }
-        : {}),
+      ...(real !== file ? { target: this.#short(real) } : {}),
       ...(repository && { repository: this.#short(repository) }),
       ...(typeof end === "number"
         ? { state: end > limit ? "cut" : "ready" }
@@ -433,10 +427,10 @@ export class AgentNote {
     };
   }
 
-  #setAside(file: string, text: string): void {
+  #setAside(file: string, text: Buffer): void {
     const dir = join(this.#store.home, ASIDE, "agents", randomId(6));
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(join(dir, basename(file)), text);
+    fs.writeFileSync(join(dir, basename(file)), text, { mode: 0o600 });
     this.#store.notice("agent-section", this.#row?.note ?? null, NOTICES["agent-section"]);
   }
 
@@ -451,7 +445,10 @@ export class AgentNote {
     const body = bodyOf(text);
     const root = this.#short(this.#store.root);
     const length = [...body].length;
-    return textOf(root, `${root}/${path}/${INDEX}`, body, length > LONG ? length : null);
+    return textOf(root, `${root}/${path}/${INDEX}`, body, length > LONG ? length : null).replaceAll(
+      "<!-- sowuu:",
+      "<!-- sowuu-",
+    );
   }
 }
 

@@ -75,10 +75,11 @@ export function describeDevice({ name, id, here, on, state, agents }: KnowingDev
 /** What of it somebody has to know who asks how Sowuu is. */
 export function troublesOf({ note, devices }: KnowingAgents, place: (uri: string) => string) {
   const [here] = devices;
-  if (!note || !devices.some(({ on }) => on)) return [];
+  if (!note) return [];
   return [
     note.change?.waiting && "The page about you changed while nobody was there. See `sowuu agents`",
-    note.long &&
+    devices.some(({ on }) => on) &&
+      note.long &&
       `The page about you has ${note.characters} characters, and every session reads it. Shorten it: ${place(note.uri)}`,
     ...(here?.agents ?? [])
       .filter(({ state }) => state !== "ready")

@@ -399,8 +399,10 @@ export default {
   "This page is too long for every session": "这篇笔记太长，不适合每次会话都读",
   "The page has changed again. Look at it first": "笔记又有了新改动，请先看一看",
   "This version of the note is not on this device": "这个版本不在本机",
-  "One of the two marks around the part of Sowuu is missing. Delete the rest of it":
-    "文件里 Sowuu 那一段的首尾标记缺了一个。请把剩下的部分删掉",
+  "The marks in this file are damaged or duplicated. Check the file before trying again":
+    "文件里的标记已损坏或重复。请检查文件后重试",
+  "This file is read-only, linked more than once or not a regular file":
+    "文件只读、有多个硬链接或不是普通文件",
   "Another program keeps changing this file": "有别的程序在不断修改这个文件",
   "Sync mode": "同步方式",
   "Send and receive": "发送和接收",

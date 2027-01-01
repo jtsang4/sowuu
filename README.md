@@ -112,7 +112,9 @@ sowuu agents rm                             # takes it back
 
 Sowuu puts the page into the file that the agent reads at the start of each session, such as `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`, as a
 marked part. The rest of the file stays as it is. It works for Claude Code, Codex, Antigravity, Factory Droid, Grok, and
-Kimi Code, also for those that you install later. With `--all`, it is for all your devices.
+Kimi Code, including those you install later. With `--all`, it is for all your devices. If you keep these files in Git,
+the page can go into a commit. Before uninstalling Sowuu, run `sowuu agents rm` (or `sowuu agents rm --all` for all
+devices). Removing the program alone leaves the last copy in each file.
 
 Correct one of your agents, and the others know it in their next session. The app shows each change of the page, with a way back. What an agent changed in the
 background waits until you have seen it.

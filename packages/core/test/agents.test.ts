@@ -20,7 +20,9 @@ test("nothing is written without a yes, and taking it back leaves no trace", asy
   expect(codex.read()).toContain(preview.text);
   expect(fs.readFileSync(claude.path).subarray(0, mine.length)).toEqual(mine);
   for (const file of [claude, codex]) {
-    expect(file.read()).toContain("\n## Me\n\nI keep bees.\n\n### How I want things\n");
+    expect(file.read()?.replaceAll("\r\n", "\n")).toContain(
+      "\n## Me\n\nI keep bees.\n\n### How I want things\n",
+    );
   }
   expect(core.agents()).toMatchObject({
     note: { uri: NOTE, title: "Me", change: null, long: false },
@@ -50,7 +52,7 @@ test("text that others add around the section stays when it is renewed and when 
   codex.write(`zero\n${codex.read()}two\n`);
   await edit(core, TEXT.replace("bees", "goats"));
   expect(codex.read()).toMatch(
-    /^zero\none\n<!-- sowuu:begin [^]*I keep goats[^]*sowuu:end -->\ntwo\n$/,
+    /^zero\none\n<!-- sowuu:begin [^]*I keep goats[^]*sowuu:end \w+ -->\ntwo\n$/,
   );
   core.removeAgents();
   expect(codex.read()).toBe("zero\nonetwo\n");
@@ -181,7 +183,7 @@ test("an edit of the section is moved aside", async () => {
   ]);
   expect(core.status().notices).toMatchObject([{ kind: "agent-section" }]);
   // Without one of its marks nobody knows where it ends.
-  claude.write(claude.read()!.replace("<!-- sowuu:end -->", ""));
+  claude.write(claude.read()!.replace(/<!-- sowuu:end \w+ -->/, ""));
   const damaged = claude.read();
   await edit(core, TEXT);
   expect(claude.read()).toBe(damaged);
@@ -260,11 +262,75 @@ test("only a page of the user can be the note, and nothing in it ends the sectio
 
 test("a file that changes while it is written is read again", () => {
   const file = join(tempDir(), "CLAUDE.md");
-  writeSection(file, "one", { isOurs: true, onEdit: () => {} });
+  writeSection(file, "one", "test", () => {});
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("one", "mine"));
   let edits = 0;
   // Somebody saves the file at the worst moment.
   const onEdit = () => edits++ === 0 && fs.appendFileSync(file, "added\n");
-  writeSection(file, "two", { isOurs: true, onEdit });
+  writeSection(file, "two", "test", onEdit);
   expect(fs.readFileSync(file, "utf8")).toMatch(/\ntwo\n[^]*added\n$/);
+});
+
+test("a stray, doubled or damaged mark never claims the user's text, even on removal", async () => {
+  const { core, claude, codex } = await withNote(tempDir());
+  const stray = "Mine\n<!-- sowuu:end -->\n";
+  claude.write(stray);
+  core.addAgents({ uri: NOTE });
+  expect(claude.read()).toBe(stray);
+  const section = codex.read()!;
+  for (const damaged of [
+    section + "Mine\n" + section,
+    section.replace("sowuu:begin", "damaged"),
+    section.replace("sowuu:end", "damaged") + "Mine\n<!-- sowuu:end -->\n",
+  ]) {
+    codex.write(damaged);
+    core.removeAgents();
+    expect(codex.read()).toBe(damaged);
+    expect(core.agents().devices[0]!.agents).toContainEqual(
+      expect.objectContaining({ state: "failed" }),
+    );
+    core.addAgents({});
+    expect(codex.read()).toBe(damaged);
+  }
+  codex.write(section);
+  core.removeAgents();
+  expect(codex.read()).toBeNull();
+});
+
+test("a CRLF file stays CRLF, including both ends of the section", async () => {
+  const { core, claude } = await withNote(tempDir());
+  claude.write("Mine\r\n");
+  core.addAgents({ uri: NOTE });
+  expect(claude.read()).not.toMatch(/(?<!\r)\n/);
+  claude.write(claude.read() + "Also mine\r\n");
+  await edit(core, TEXT + "More\n");
+  core.removeAgents();
+  expect(claude.read()).toBe("Mine\r\nAlso mine\r\n");
+});
+
+test.skipIf(process.platform === "win32")(
+  "a read-only file and a broken link are left alone",
+  async () => {
+    const { core, claude, codex } = await withNote(tempDir());
+    claude.write("Private");
+    fs.chmodSync(claude.path, 0o444);
+    fs.symlinkSync("missing", codex.path);
+    core.addAgents({ uri: NOTE });
+    expect(claude.read()).toBe("Private");
+    expect(fs.readlinkSync(codex.path)).toBe("missing");
+    expect(fs.existsSync(codex.path)).toBe(false);
+    expect(core.agents().devices[0]!.agents.map((a) => a.state)).toEqual(["failed", "failed"]);
+  },
+);
+
+test("a crash after moving the file leaves the original recoverable on removal", () => {
+  const dir = tempDir();
+  const file = join(dir, "CLAUDE.md");
+  fs.writeFileSync(file, "Mine");
+  writeSection(file, "page", "test", () => {});
+  fs.renameSync(file, join(dir, ".sowuu-test"));
+  fs.writeFileSync(join(dir, ".sowuu-test.new"), "partial");
+  writeSection(file, null, "test", () => {});
+  expect(fs.readFileSync(file, "utf8")).toBe("Mine");
+  expect(fs.readdirSync(dir)).toEqual(["CLAUDE.md"]);
 });

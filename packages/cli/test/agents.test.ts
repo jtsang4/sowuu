@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
 import * as fs from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
-import { AGENT_VARIABLES, findAgents } from "@sowuu/core/agent-files";
+import { AGENT_VARIABLES } from "@sowuu/core/agent-files";
 
 // Real processes with a home directory of their own. The one of whoever runs the tests stays as it is.
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
@@ -21,6 +21,8 @@ const env: NodeJS.ProcessEnv = {
   SOWUU_ACTOR: "tester",
 };
 for (const name of AGENT_VARIABLES) delete env[name];
+env.CLAUDE_CONFIG_DIR = join(home, ".claude");
+env.CODEX_HOME = join(home, ".codex");
 
 const run = async (args: string[], more: NodeJS.ProcessEnv = {}): Promise<string> =>
   (
@@ -143,19 +145,19 @@ test("an agent that an extension started changes nothing for the others", async 
 test("the files are where the shell says, and nothing is left behind", async () => {
   const other = join(dir, "other");
   fs.mkdirSync(other, { recursive: true });
+  const elsewhere = join(dir, "elsewhere/CLAUDE.md");
+  write(elsewhere, "Mine");
   await run(["agents", "add"], { CLAUDE_CONFIG_DIR: other });
+  expect(fs.readFileSync(elsewhere, "utf8")).toBe("Mine");
   expect(fs.readFileSync(join(other, "CLAUDE.md"), "utf8")).toContain(SECRET);
   expect(read(".claude/CLAUDE.md")).toBe("Use tabs.\n");
+  const file = join(other, "CLAUDE.md");
+  const original = fs.readFileSync(file, "utf8");
+  write(file, original.replace("sowuu:end", "broken"));
+  await expect(cli("agents", "rm")).rejects.toThrow("damaged");
+  expect(await cli("status")).toContain("sowuu agents");
+  write(file, original);
   await cli("agents", "rm");
   expect(fs.readdirSync(other)).toEqual([]);
   expect(read(".codex/AGENTS.md")).toBeNull();
-});
-
-test("the real home directory was never touched", () => {
-  // `HOME` does not change what the system says about the user.
-  const { homedir } = userInfo();
-  expect(homedir).not.toBe(home);
-  for (const { file } of findAgents(homedir)) {
-    if (fs.existsSync(file)) expect(fs.readFileSync(file, "utf8")).not.toContain(SECRET);
-  }
 });

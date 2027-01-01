@@ -1488,10 +1488,13 @@ agents
     withClient(async (client, { all = false }: { all?: boolean }) => {
       await client.removeAgents({ where: all ? "everywhere" : "here" });
       const known = await client.agents();
+      if (known.devices[0]?.agents.some(({ state }) => state === "failed")) {
+        throw new Error(describeDevice(known.devices[0]).join("\n"));
+      }
       print(known, () =>
         all
-          ? "Your agents know nothing about you any more, on other devices as soon as they are there"
-          : "The agents on this device know nothing about you any more",
+          ? "Removed the page here. Other devices will remove it when they sync."
+          : "Removed the page from the agent instructions on this device.",
       );
     }),
   );

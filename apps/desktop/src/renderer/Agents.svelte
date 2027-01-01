@@ -102,7 +102,7 @@
     {#if note && (here.on || here.agents.length > 0 || others.length > 0)}
       <div class="mt-3">
         <Rows>
-          {#if here.on}
+          {#if here.on || here.agents.length > 0}
             {#each here.agents as agent (agent.id)}
               <Row title={agent.title} error={troubleOf(agent)}>
                 {#snippet detail()}

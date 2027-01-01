@@ -804,7 +804,9 @@ the user can choose **one page about themselves**, and each of their agents gets
   can say it for all devices instead. The list of agents shows for every device what is true there, from its report.
 - **Sowuu writes one marked section, and everything around it stays as it is.** Taking it back removes the section, and the file
   too if Sowuu made it and nothing else is in it. An edit of the section is moved to `saved-edits`. If the file is a link, the
-  link stays, and two agents with the same file share a section.
+  link stays, and two agents with the same file share a section. Both marks identify that file on this device.
+  Sowuu leaves damaged or duplicated marks alone and reports a failure, including on removal. It checks the bytes of
+  the file it moves aside before installing a replacement, and never overwrites a file another program put in its place.
 - **The section has a few fixed sentences and the page, and nothing else**: no titles and no excerpts of other content,
   because those can come from outside. Content that a source brought in cannot be the page.
 - **Nothing is cut.** Above 4,000 characters, the section asks the next agent that changes the page to shorten it, and
