@@ -142,7 +142,7 @@ test("a restart keeps the pause, a manual check works, and missed intervals are 
   expect(core.status()).toMatchObject({ paused: null, automaticPause: paused });
   write("Second");
   write("Third");
-  expect(core.history({ uri })).toHaveLength(3);
+  expect(await core.history({ uri })).toHaveLength(3);
   core.processors.kick(0);
   core.subscriptions.notify(id);
   await wait(650);

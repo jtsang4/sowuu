@@ -1094,6 +1094,7 @@ export class Core {
       dir: this.store.placeOf(path),
       file: copy?.file ?? at?.file ?? (name as string),
       kind: head.kind,
+      ...(head.origin?.goneUpstream && { goneUpstream: true }),
       revision: revision ?? head.id,
       /** When it became what it is now, and who did that. */
       changed: steps[0] && {

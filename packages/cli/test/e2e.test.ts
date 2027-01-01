@@ -368,7 +368,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
           try { return { items: [{ id: "meadow", version: readFileSync(${JSON.stringify(weight)}, "utf8") }] }; }
           catch { throw new Error("The scale did not answer"); }
         },
-        async fetch({ version }) { return { title: "Meadow", body: version }; } });
+        async fetch({ version }) { return { title: "Meadow", body: version, files: { "last.txt": version } }; } });
     });`,
   );
   fs.writeFileSync(visits, '["nine"]');
@@ -473,6 +473,14 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
       expect(await device.cli("read", "sowuu://personal/hive/meadow")).toMatch(line);
       expect(await device.json("read", "sowuu://personal/hive/meadow")).toMatchObject({
         source: { subscription: scale, stopped: { kind: "error" } },
+      });
+      const last = "sowuu://personal/hive/meadow/last.txt";
+      const file = await everything("read", last);
+      expect(file.stdout).toBe("41 kg");
+      expect(file.stderr).toMatch(line);
+      expect(await device.json("read", last)).toMatchObject({
+        text: "41 kg",
+        source: {subscription: scale, stopped: {kind:"error"}},
       });
       expect(await device.json("ls", "hive")).toHaveLength(1);
       const status = await device.cli("status");
@@ -808,6 +816,9 @@ test("reading still works after an update while the previous daemon is running",
     unsearched: () => {
       throw new Error("Unknown method: unsearched. Restart Sowuu after an update.");
     },
+    locate: () => {
+      throw new Error("Unknown method: locate. Restart Sowuu after an update.");
+    },
     outdated: () => {
       throw new Error("Unknown method: outdated. Restart Sowuu after an update.");
     },
@@ -825,6 +836,7 @@ test("reading still works after an update while the previous daemon is running",
       ["ls", "visit"],
       ["search", "Morning"],
       ["read", uri],
+      ["read", join(item.dir, "index.md")],
     ]) {
       const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env: device.env });
       expect(stdout).toContain("Valley");
@@ -872,8 +884,17 @@ test("one spoilt file among many comes back on both devices, and the others keep
   await eventually(() => expect(laptop.read(`${house}/Mill/Card 3.md`)).toContain("later"));
 
   const file = join(laptop.root, gate);
+  const index = join(laptop.root, house, "index.md");
+  expect(await laptop.cli("read", index)).toBe("# House");
+  laptop.write(`${house}/index.md`, "# Other title\n");
+  await laptop.cli("scan");
+  await laptop.cli("restore", index, first!.id);
+  expect(laptop.read(gate)).toBe("spoilt\n");
+  expect(laptop.read(`${house}/index.md`)).toBe("# House\n");
   const all = await laptop.cli("history", join(laptop.root, house));
   expect(all.split("\n").map((line) => line.split("  ")[2])).toEqual([
+    "changed index.md",
+    "changed index.md",
     "changed Mill/Card 3.md",
     "changed Mill/17 Gate.md",
     "added Mill/17 Gate.md, Mill/Card 0.md and 20 more",

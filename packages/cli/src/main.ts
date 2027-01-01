@@ -810,13 +810,14 @@ async function readFile(client: Client, uri: string, file: string, revision?: st
       ].join("\n"),
     );
   }
+  const source = found.kind === "synced" ? await ifKnown(client.sourceOf({ uri })) : null;
+  if (program.opts<{ json?: boolean }>().json) return print({ ...found, source }, () => "");
+  if (found.goneUpstream) console.error(GONE);
+  if (source) console.error(describeSource(source));
   for (const c of found.conflicts) {
     console.error(`CONFLICT with ${c.device}. The other version: ${fileAt(uri, c.file)}`);
   }
-  if ("text" in found) {
-    if (program.opts<{ json?: boolean }>().json) return print(found, () => "");
-    return writeAll(found.text);
-  }
+  if ("text" in found) return writeAll(found.text);
   const why = {
     missing: revision
       ? "Its content in this version is not on this device."
@@ -836,12 +837,20 @@ program
   .description("Print a resource or one of its files, as it is or as it was in a version")
   .action(
     withClient(async (client, path: string, version: string | undefined) => {
-      const { uri, file } = await located(client, path);
+      const { uri, file } = await located(client, path).catch((error: unknown) => {
+        if (
+          version !== undefined ||
+          !(error instanceof Error && error.message.startsWith("Unknown method: locate."))
+        )
+          throw error;
+        return { uri: content(path), file: undefined };
+      });
       if (version !== undefined || (file !== undefined && file !== "index.md")) {
         return readFile(client, uri, file ?? "index.md", version);
       }
       const r = await client.read({ uri, preview: !program.opts().json });
       if (!r) throw new Error(`There is no content at ${path}`);
+      if (file && r.files.length > 1) return readFile(client, uri, file);
       const source = r.kind === "synced" ? await ifKnown(client.sourceOf({ uri })) : null;
       print({ ...r, source }, () => {
         const meta = Object.entries(r.meta).map(
