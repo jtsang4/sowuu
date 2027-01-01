@@ -119,6 +119,8 @@ export function previews(indexed: { body: string; parts: string; omitted: string
 export interface FileMatch {
   file: string;
   snippet: string;
+  /** When a field matched, the same excerpt in pieces so the window can translate its name. */
+  parts?: { field?: string; text: string }[];
   conflict?: boolean;
 }
 
@@ -183,14 +185,19 @@ export function excerpts(
       if (!remaining.length) break;
     }
   }
-  const fields = remaining.flatMap((word) => {
+  const pieces: NonNullable<FileMatch["parts"]> = [];
+  for (const word of remaining) {
     const found = fieldWith(meta, word);
-    return found ? [`${found.name}: ${snippet(found.value, found.at)}`] : [];
-  });
-  if (fields.length) {
-    const text = matches[0]?.file === INDEX ? matches.shift()!.snippet : "";
-    const lines = [...new Set(fields), ...(text ? [text] : [])];
-    matches.unshift({ file: INDEX, snippet: lines.join(" · ") });
+    if (!found) continue;
+    const text = snippet(found.value, found.at);
+    if (!pieces.some((piece) => piece.field === found.name && piece.text === text))
+      pieces.push({ field: found.name, text });
+  }
+  if (pieces.length) {
+    const body = matches[0]?.file === INDEX ? matches.shift()!.snippet : "";
+    if (body) pieces.push({ text: body });
+    const line = pieces.map(({ field, text }) => (field ? `${field}: ${text}` : text)).join(" · ");
+    matches.unshift({ file: INDEX, snippet: line, parts: pieces });
   }
   return matches;
 }

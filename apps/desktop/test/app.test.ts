@@ -415,7 +415,7 @@ test("what is due is clear at a glance, in lists, on the board, and on the page 
   await todo("note", "--task", late, "--text", "Morning or afternoon?");
   await todo("add", "--title", "Flight check-in", "--due", day(0));
   await todo("add", "--title", "Tax form", "--due", day(400));
-  await todo("add", "--title", "Roof", "--due", "next spring");
+  await todo("add", "--title", "Roof", "--due", "next spring", "--tags", "屋顶维修");
   const settled = await todo("add", "--title", "Settled", "--due", day(1));
   await todo("done", "--task", settled);
 
@@ -485,6 +485,16 @@ test("speaks another language everywhere at once, and stays where the user is", 
     "截止 昨天 · 已逾期",
     "截止 今天",
   ]);
+  await sidebar("全部").click();
+  const query = "维修 spring";
+  await page.getByLabel("在“全部”中搜索").fill(query);
+  const match = /标签：屋顶维修.*截止：next spring/;
+  await page.getByRole("option", { name: match }).waitFor();
+  await page.keyboard.press("ControlOrMeta+k");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").fill(query);
+  await dialog.getByRole("option", { name: match }).waitFor();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("ControlOrMeta+,");
   await page.getByRole("tab", { name: "English" }).click();
   await page.getByRole("tab", { name: "General", selected: true }).waitFor();

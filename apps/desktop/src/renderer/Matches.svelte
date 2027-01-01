@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { FileMatch } from "@sowuu/core/search";
   import { t } from "@sowuu/ui";
+  import { fieldName } from "./dates.ts";
   import Highlight from "./Highlight.svelte";
 
   const {
@@ -19,6 +20,14 @@
       <span class="mr-1.5 font-medium text-warn">{t("Other version")}</span>
     {/if}
     <span class="data mr-1.5" title={match.file}>{match.file}</span>
-    <Highlight text={match.snippet} {words} />
+    {#each match.parts ?? [] as part, i (i)}
+      {#if i > 0}{" · "}{/if}
+      {#if part.field}{t("{field}: ", { field: fieldName(part.field) })}{/if}<Highlight
+        text={part.text}
+        {words}
+      />
+    {:else}
+      <Highlight text={match.snippet} {words} />
+    {/each}
   </span>
 {/each}
