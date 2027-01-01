@@ -6,34 +6,34 @@
       {
         "id": "m1",
         "date": "{{day-18}}T09:15",
-        "from": "compta@cabinet-morbihan.example.org",
+        "from": "cabinet.levandrec@example.org",
         "to": "chantier.keravec@example.com",
         "subject": "TVA trimestrielle — rappel justificatifs",
-        "text": "Bonjour Loïc,\nPensez à déposer vos factures d'achat de février et mars avant la fin du mois prochain pour la déclaration trimestrielle.\n\nCabinet Comptable du Morbihan",
+        "text": "Bonjour Loïc,\nPensez à déposer vos factures d'achat de février et mars avant la fin du mois prochain pour la déclaration trimestrielle.\n\nCabinet Lévandrec",
         "unread": false
       },
       {
         "id": "m2",
         "date": "{{day-15}}T10:42",
-        "from": "marches@mairie-auray.example.org",
+        "from": "marches.orvans@example.org",
         "to": "chantier.keravec@example.com",
         "subject": "Renouvellement annuel marché du samedi — emplacement n°18",
-        "text": "Monsieur Keravec,\nVeuillez trouver ci-joint le courrier de renouvellement annuel pour votre emplacement n°18 (Place de la République, samedi matin). Merci de nous retourner les justificatifs 2027 avant le {{day+3}} à 17h00.\n\nService des Marchés — Mairie d'Auray",
+        "text": "Monsieur Keravec,\nVeuillez trouver ci-joint le courrier de renouvellement annuel pour votre emplacement n°18 (Pont des Orvans, samedi matin). Merci de nous retourner les quatre références par mail avant le {{day+3}} à 17h00.\n\nService des Marchés — Mairie d'Auray",
         "unread": false
       },
       {
         "id": "m3",
         "date": "{{day-14}}T14:20",
-        "from": "commandes@caisserie-odet.example.com",
+        "from": "caisserie.keranvot@example.com",
         "to": "chantier.keravec@example.com",
         "subject": "Nouveau tarif bourriches bois 2027",
-        "text": "Bonjour,\nVous trouverez en pièce jointe notre grille tarifaire 2027 applicable immédiatement, avec révision des prix bois et du seuil de franco de port.\n\nCaisserie de l'Odet",
+        "text": "Bonjour,\nVous trouverez en pièce jointe notre grille tarifaire 2027 applicable immédiatement, avec révision des prix bois et du seuil de franco de port.\n\nCaisserie de Keranvot",
         "unread": false
       },
       {
         "id": "m4",
         "date": "{{day-9}}T11:05",
-        "from": "poissonnerie.lebreton@example.org",
+        "from": "maree.lenvarc@example.org",
         "to": "chantier.keravec@example.com",
         "subject": "Commande habituelle vendredi",
         "text": "Salut Loïc, on reste sur 20 kg de creuses n°3 tous les vendredis matin tant que la saison tient. Merci !\nYvon",
@@ -42,10 +42,10 @@
       {
         "id": "m5",
         "date": "{{day-6}}T16:30",
-        "from": "alerte@ddpp-morbihan.example.org",
+        "from": "alertes.coquillages@example.org",
         "to": "chantier.keravec@example.com",
         "subject": "Bulletin sanitaire conchylicole n°02 — Mesures Zone B",
-        "text": "Mesdames, Messieurs les professionnels,\nSuite aux fortes précipitations de la semaine, veuillez consulter le bulletin sanitaire n°02 joint concernant le classement et les obligations de purification en Zone B du golfe.\n\nDDPP Morbihan",
+        "text": "Mesdames, Messieurs les professionnels,\nSuite aux fortes précipitations de la semaine, veuillez consulter le bulletin sanitaire n°02 joint concernant le classement et les obligations de purification en Zone B du golfe.\n\nBureau sanitaire du Golfe",
         "unread": false
       }
     ]

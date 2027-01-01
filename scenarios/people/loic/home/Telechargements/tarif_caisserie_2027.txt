@@ -1,5 +1,5 @@
-CAISSERIE DE L'ODET — GRILLE TARIFAIRE 2027 (applicable au {{day-14}})
-Commandes : commandes@caisserie-odet.example.com
+CAISSERIE DE KERANVOT — GRILLE TARIFAIRE 2027 (applicable au {{day-14}})
+Commandes : caisserie.keranvot@example.com
 
 Suite à la hausse du bois de peuplier et du transport, nos tarifs bourriches ostréicoles sont mis à jour :
 

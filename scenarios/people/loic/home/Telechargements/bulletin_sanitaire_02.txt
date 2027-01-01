@@ -1,4 +1,4 @@
-DIRECTION DEPARTEMENTALE DE LA PROTECTION DES POPULATIONS (DDPP 56)
+BUREAU SANITAIRE DU GOLFE
 BULLETIN SANITAIRE CONCHYLICOLE N°02 — DATE : {{day-6}}
 Secteur : Golfe du Morbihan (zones de production de coquillages fouisseurs et non fouisseurs)
 
@@ -12,4 +12,4 @@ Suite aux épisodes pluvieux intenses des derniers jours et au ruissellement con
    Toute vente ou livraison directe depuis une parcelle Zone B sans purification de 48 heures constitue une infraction sanitaire grave exposant l'établissement à un retrait immédiat de l'agrément sanitaire et à un risque d'intoxication alimentaire.
 
 Mesure valable jusqu'à publication du prochain bulletin sanitaire (prévu mi-mars).
-Contact : alerte@ddpp-morbihan.example.org
+Contact : alertes.coquillages@example.org

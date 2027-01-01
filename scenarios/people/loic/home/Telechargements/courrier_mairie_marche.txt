@@ -1,18 +1,18 @@
 MAIRIE D'AURAY — SERVICE DES MARCHÉS
-Place de la République, 56400 Auray
-E-mail : marches@mairie-auray.example.org
+Marché du Pont des Orvans • Auray
+E-mail : marches.orvans@example.org
 Date : {{day-15}}
 
 Objet : Renouvellement annuel de votre abonnement — Marché du samedi matin
 
 Monsieur Loïc Keravec (Chantier Keravec),
 
-Votre abonnement pour l'emplacement n°18 (Place de la République, banc produits de la mer, samedi matin) arrive à renouvellement pour la saison 2027.
+Votre abonnement pour l'emplacement n°18 (Pont des Orvans, banc produits de la mer, samedi matin) arrive à renouvellement pour la saison 2027.
 
-Pour conserver votre emplacement sans interruption, merci de confirmer votre renouvellement par e-mail avant le jeudi {{day+3}} à 17h00 en nous transmettant les quatre informations suivantes :
+Pour conserver votre emplacement sans interruption, merci de confirmer votre renouvellement par e-mail avant le jeudi {{day+3}} à 17h00 en nous transmettant les quatre informations suivantes dans le corps du message :
 1. Numéro d'emplacement : n°18
 2. Numéro d'agrément sanitaire en cours
-3. Numéro de police d'assurance Responsabilité Civile Professionnelle valide pour 2027
+3. Numéro de police d'assurance Responsabilité Civile Professionnelle valide pour 2027 (référence complète figurant sur l’attestation)
 4. Immatriculation du véhicule réfrigéré présent sur le marché
 
 Tout dossier incomplet ou transmis après le {{day+3}} à 17h00 entraînera la suspension provisoire de l'emplacement.

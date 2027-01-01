@@ -1,9 +1,9 @@
 date;compte;tiers;libelle;montant_eur;statut;remarques
-2027-01-09;a1;DDTM Morbihan;Redevance annuelle DPM parcs;1180;PAYE;concession 3.5 ha
-2027-01-18;a1;Caisserie de l'Odet;Bourriches janvier;295;PAYE;ancien tarif 2026
-2027-01-31;a1;Kevin (saisonnier);Salaire + charges janvier;780;PAYE;6 jours de grande maree
-2027-02-05;a1;Energie Bretagne Pro;Electricite cabane pompes;312;PAYE;voir Telechargements/facture_energie_cabane.txt
-{{day-16}};a1;Assur-Mer Bretagne;RC Pro 2027 + fourgon;680;PAYE;NOUVELLE POLICE ASSUR-MER 2027-88412 (remplace 2025-44109)
-{{day-11}};a1;Poissonnerie Le Breton;Livraisons fevrier;+488;ENCAISSE;toujours a l'heure
-{{day-7}};a1;Station Port Baden;Gazole chaland et Master;-215;PAYE;carte pro
-{{day-4}};a2;Cercle Celtique Auray;Cotisation danse Enora;-110;PAYE;compte maison a2
+2027-01-09;a1;Service des concessions marines;Redevance annuelle DPM parcs;-1180;PAYE;concession 3.5 ha
+2027-01-18;a1;Caisserie de Keranvot;Bourriches janvier;-295;PAYE;ancien tarif 2026
+2027-01-31;a1;Kevin (saisonnier);Salaire + charges janvier;-780;PAYE;6 jours de grande maree
+2027-02-05;a1;Energie Trevennu;Electricite cabane pompes;-312;PAYE;voir Telechargements/facture_energie_cabane.txt
+{{day-16}};a1;Orvanes Mutuelle;RC Pro 2027 + fourgon;-680;PAYE;NOUVELLE POLICE ORVANES 2027-88412 (remplace 2025-44109)
+{{day-11}};a1;Marée de Lenvarc;Livraisons du 5 et du 12 fevrier (2 x 20 kg);+232;ENCAISSE;regle en avance
+{{day-7}};a1;Pontons de Kervinoc;Gazole chaland et fourgon;-215;PAYE;carte pro
+{{day-4}};a2;Cercle des Sept Varechs;Cotisation danse Enora;-110;PAYE;compte maison a2

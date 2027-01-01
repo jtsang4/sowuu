@@ -16,16 +16,16 @@
         "date": "{{day+4}}",
         "start": "06:00",
         "end": "11:30",
-        "title": "Tournée livraisons Vannes (Poissonnerie Le Breton, etc.)",
-        "note": "Fourgon FQ-418-KP"
+        "title": "Tournée livraisons Vannes (Marée de Lenvarc, etc.)",
+        "note": "Fourgon FQ-418-KU. Kévin à la cabane de 7h à midi pour réceptionner les fournitures."
       },
       {
         "id": "e3",
         "date": "{{day+5}}",
-        "start": "08:00",
+        "start": "08:30",
         "end": "13:00",
         "title": "Marché d'Auray — emplacement n°18",
-        "note": "Livraison Bistrot du Quai avant si confirmé"
+        "note": "Kévin monte le banc dès 7h45, je le rejoins après la tournée si je livre à Vannes."
       },
       {
         "id": "e4",

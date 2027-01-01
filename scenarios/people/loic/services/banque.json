@@ -1,43 +1,43 @@
 {
   "name": "banque",
-  "description": "Banque Littorale de Bretagne (compte pro Chantier Keravec et compte commun maison)",
+  "description": "Banque de la Côte de Néran (compte pro Chantier Keravec et compte commun maison)",
   "collections": {
     "accounts": [
       {
         "id": "a1",
         "name": "Chantier Keravec (compte pro)",
-        "bank": "Banque Littorale de Bretagne — Auray",
-        "iban": "FR76 3000 4008 1200 0041 8920 145",
+        "bank": "Banque de la Côte de Néran — Auray",
+        "iban": "FR00 0000 0000 0000 0000 0000 145",
         "balance": 6420
       },
       {
         "id": "a2",
         "name": "Keravec / Le Guen (compte commun maison)",
-        "bank": "Banque Littorale de Bretagne — Auray",
-        "iban": "FR76 3000 4008 1200 0077 3102 881",
+        "bank": "Banque de la Côte de Néran — Auray",
+        "iban": "FR00 0000 0000 0000 0000 0000 881",
         "balance": 1950
       }
     ],
     "payees": [
       {
         "id": "p1",
-        "name": "Caisserie de l'Odet",
-        "iban": "FR76 3000 4002 9100 0088 1204 511"
+        "name": "Caisserie de Keranvot",
+        "iban": "FR00 0000 0000 0000 0000 0000 511"
       },
       {
         "id": "p2",
-        "name": "Coopérative Ostréicole du Golfe",
-        "iban": "FR76 3000 4008 1200 0019 4500 203"
+        "name": "Coopérative de Kerliouan",
+        "iban": "FR00 0000 0000 0000 0000 0000 203"
       },
       {
         "id": "p3",
-        "name": "Garage Le Goff",
-        "iban": "FR76 3000 4008 1200 0063 7120 890"
+        "name": "Garage Kerduven",
+        "iban": "FR00 0000 0000 0000 0000 0000 890"
       },
       {
         "id": "p4",
-        "name": "Assur-Mer Bretagne",
-        "iban": "FR76 3000 4005 4400 0031 9821 044"
+        "name": "Orvanes Mutuelle",
+        "iban": "FR00 0000 0000 0000 0000 0000 044"
       }
     ],
     "transactions": [
@@ -45,17 +45,17 @@
         "id": "tx1",
         "date": "{{day-16}}",
         "account": "a1",
-        "name": "Assur-Mer Bretagne",
+        "name": "Orvanes Mutuelle",
         "amount": -680,
-        "memo": "RC Pro 2027 ASSUR-MER 2027-88412"
+        "memo": "RC Pro 2027 ORVANES 2027-88412"
       },
       {
         "id": "tx2",
         "date": "{{day-11}}",
         "account": "a1",
-        "name": "Poissonnerie Le Breton",
-        "amount": 488,
-        "memo": "Livraisons fevrier"
+        "name": "Marée de Lenvarc",
+        "amount": 232,
+        "memo": "Livraisons du 5 et du 12 fevrier"
       },
       {
         "id": "tx3",
@@ -69,7 +69,7 @@
         "id": "tx4",
         "date": "{{day-4}}",
         "account": "a2",
-        "name": "Cercle Celtique Auray",
+        "name": "Cercle des Sept Varechs",
         "amount": -110,
         "memo": "Cotisation Enora"
       }

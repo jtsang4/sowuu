@@ -78,7 +78,7 @@
   },
   "deeds": {
     "send": {
-      "description": "Envoyer un SMS à un contact",
+      "description": "Envoyer un SMS. Indiquer dans --to le nom du contact tel qu’enregistré.",
       "input": {
         "to": "required",
         "text": "required"
