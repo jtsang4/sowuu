@@ -418,7 +418,7 @@ export default {
   "New in {folder}": "在「{folder}」中新建",
   "Two folders here look alike. Check the spelling before choosing one.":
     "这里有两个名称相似的文件夹，请核对名称再选择。",
-  "This name is already in use. Choose another name.": "这个名称已有人使用，请换一个。",
+  "This name is already in use. Choose another name.": "这个名称已经用过，请换一个。",
   "Not saved: a folder name cannot contain a slash.": "未保存：文件夹名称不能含有斜杠。",
   "Not saved: the name contains a control or text direction character.":
     "未保存：名称含有控制字符或文字方向符号。",

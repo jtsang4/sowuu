@@ -69,26 +69,22 @@ test("sets up this device and writes notes as files", async () => {
   );
 });
 
-test("a plain collection creates beside its other pages and explains unusable names", async () => {
+test("a plain collection creates beside its other pages, and any title will do", async () => {
   demo.write("MacBook", "personal/妈妈/信/index.md", "# A letter\n");
   await demo.cli("MacBook", "scan");
   await sidebar("妈妈").click();
   await button("New in 妈妈").click();
   const form = page.getByRole("dialog");
-  for (const [name, problem] of [
-    ["aux.txt", "reserved on Windows"],
-    ["a/b", "a slash"],
-    ["信", "already in use"],
-  ] as const) {
-    await form.getByLabel("Title").fill(name);
-    await form.getByRole("button", { name: "Create" }).click();
-    await form.getByText(problem, { exact: false }).waitFor();
-  }
-  await form.getByLabel("Title").fill("Roof #2");
+  await form.getByLabel("Title").fill("信");
+  await form.getByRole("button", { name: "Create" }).click();
+  await form.getByText("already in use", { exact: false }).waitFor();
+  await form.getByLabel("Title").fill("Roof #2: who pays?");
   await form.getByLabel("Text").fill("Tile samples");
   await form.getByRole("button", { name: "Create" }).click();
   await page.locator("main").getByText("Tile samples").waitFor();
-  expect(demo.read("MacBook", "personal/妈妈/Roof #2/index.md")).toContain("Tile samples");
+  expect(demo.read("MacBook", "personal/妈妈/Roof #2 who pays/index.md")).toBe(
+    "# Roof #2: who pays?\n\nTile samples\n",
+  );
   expect(demo.read("MacBook", "personal/妈妈/信/index.md")).toContain("A letter");
   expect(await page.getByTitle("Copy address").textContent()).toContain("Roof #2");
   await sidebar("Everything").click();

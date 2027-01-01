@@ -24,13 +24,12 @@
   let creating = $state(false);
 
   const send = async (input: Values) => {
-    const name = typeof input.title === "string" ? input.title : undefined;
     const { uri } = type
-      ? await call("act", { target: folder, action: "create", input, actor: "desktop", name })
+      ? await call("act", { target: folder, action: "create", input, actor: "desktop" })
       : await call("createIndex", {
           path: folder,
-          name,
-          text: `# ${name}\n\n${input.description ?? ""}\n`,
+          name: input.title as string,
+          text: `# ${input.title}\n\n${input.description ?? ""}\n`,
         });
     creating = false;
     onopen(uri);

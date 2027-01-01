@@ -6,7 +6,9 @@ import { CHUNK } from "../src/blobs.ts";
 import { Db } from "../src/db.ts";
 import {
   fileNameProblem,
+  folderName,
   isResourcePath,
+  nameProblem,
   safeFileName,
   safeId,
   pathOf,
@@ -786,6 +788,24 @@ test("creating a page preserves the name a person entered and never claims a sib
   expect(() => create("nested/id")).toThrow("slash");
   await store.scan();
   expect(store.history(first.path)).toHaveLength(1);
+});
+
+test("a title becomes the nearest name that every system can store", () => {
+  for (const [title, name] of [
+    ["Did she call back?", "Did she call back"],
+    ["Re: roof, 24/7", "Re roof, 24-7"],
+    ["妈妈：药？", "妈妈：药？"],
+    ["Cafe\u0301", "Café"],
+    ["  The end... ", "The end"],
+    ["aux.txt", "_aux.txt"],
+    ["conflicts", "_conflicts"],
+    ["draft.tmp", "draft.tmp_"],
+    ["???", ""],
+  ] as const) {
+    expect(folderName(title), title).toBe(name);
+  }
+  for (const title of ["x".repeat(300), "界".repeat(300), "👩‍👩‍👧".repeat(60)])
+    expect(nameProblem(folderName(title))).toBeNull();
 });
 
 test("a link counts wherever a sentence goes on after it", () => {

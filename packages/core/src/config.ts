@@ -3,8 +3,8 @@ import { homedir, hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { notSaved, PROBLEMS } from "./messages.ts";
-import { isIgnored, nameProblem, randomId } from "./names.ts";
+import { PROBLEMS } from "./messages.ts";
+import { folderName, isIgnored, randomId } from "./names.ts";
 
 export const policySchema = z.object({
   mirror: z.boolean().optional(),
@@ -74,11 +74,9 @@ export function createConfig(home: string, options: { root?: string; name?: stri
   } else if (existing) return existing;
   if (adopted && existing) return existing;
   const name = options.name ?? hostname().replace(/\.(local|lan|home)$/i, "");
-  const problem = nameProblem(name.normalize());
-  if (problem && options.name) throw new Error(notSaved(problem));
   const config: Config = {
     root: resolve(options.root ?? defaultRoot()),
-    device: { id: randomId(20), name, slug: problem ? "device" : name.normalize() },
+    device: { id: randomId(20), name, slug: folderName(name) || "device" },
     policy: {},
     receiveOnly: false,
   };

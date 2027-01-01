@@ -11,6 +11,7 @@ import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import type { CoreOptions } from "../src/core.ts";
 import { Installer } from "../src/extensions/installer.ts";
+import { pathOf } from "../src/names.ts";
 import { Settings } from "../src/settings.ts";
 import {
   commitAll,
@@ -653,4 +654,20 @@ test("requests that arrive before the extensions run wait for them", async () =>
   expect(page).toContain("Add a task");
   expect(source.source).toBe("codex");
   await expect(core.act({ target: "nothing", action: "create" })).rejects.toThrow("not a type");
+});
+
+test("what somebody writes as a title is accepted, and older devices can read a new task", async () => {
+  const core = await startCore(tempDir(), "laptop", {}, "Ann: Work / Home?");
+  expect(core.store.device).toMatchObject({ name: "Ann: Work / Home?", slug: "Ann Work Home" });
+  for (let i = 0; i < 2; i++) {
+    const input = { title: "Did she call back? " + "x".repeat(120) };
+    const { uri } = await core.act({ target: "personal/todo", action: "create", input });
+    expect(core.store.read(uri)?.title).toBe(input.title);
+    expect(core.store.head(pathOf(uri))?.minFormat).toBeUndefined();
+  }
+  const note = { path: "personal/note", name: "Roof: 24/7?", text: "# Roof: 24/7?\n" };
+  const { uri } = await core.createIndex(note);
+  expect(pathOf(uri)).toBe("personal/note/Roof 24-7");
+  expect(core.store.read(uri)?.title).toBe("Roof: 24/7?");
+  await expect(core.createIndex(note)).rejects.toThrow("already in use");
 });

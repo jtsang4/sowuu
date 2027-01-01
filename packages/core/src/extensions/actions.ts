@@ -63,7 +63,6 @@ export class Actions implements Place {
   /** `target` is a resource, or a type such as `todo` for the action `create`. */
   async act(request: {
     target: string;
-    name?: string;
     action: string;
     input?: Values;
     actor?: string;
@@ -75,7 +74,7 @@ export class Actions implements Place {
     const isKnown =
       action === "create" ? this.#creatable(path) : this.#typeOf(path)?.actions[action];
     if (!isKnown) await this.#manager.started();
-    if (action === "create") return this.#create(path, input, actor, request.name);
+    if (action === "create") return this.#create(path, input, actor);
     const type = this.#typeOf(path);
     const definition = type?.actions[action];
     if (!type || !definition) {
@@ -143,23 +142,11 @@ export class Actions implements Place {
     return write() === undefined ? "outdated" : "saved";
   }
 
-  create(
-    type: string,
-    content: ResourceContent,
-    actor: string,
-    space = SPACE,
-    name?: string,
-  ): Outcome {
+  create(type: string, content: ResourceContent, actor: string, space = SPACE): Outcome {
     this.#refuseOnMirror();
-    const prefix = `${space}/${type}`;
-    const files = {
-      ...content.files,
-      [INDEX]: format({ title: content.title, ...content.meta }, content.body),
-    };
-    const { path } =
-      name === undefined
-        ? this.#store.put(`${prefix}/${randomId(6)}`, files, { kind: "authored", actor })
-        : this.#store.create(prefix, name, files, actor);
+    const path = `${space}/${type}/${randomId(6)}`;
+    const text = format({ title: content.title, ...content.meta }, content.body);
+    this.#store.put(path, { ...content.files, [INDEX]: text }, { kind: "authored", actor });
     return { uri: uriOf(path), dir: this.#store.placeOf(path), message: null, tentative: false };
   }
 
@@ -188,7 +175,7 @@ export class Actions implements Place {
     return this.types().find((t) => target === t.id || target.endsWith(`/${t.id}`));
   }
 
-  async #create(target: string, input: Values, actor: string, name?: string): Promise<Outcome> {
+  async #create(target: string, input: Values, actor: string): Promise<Outcome> {
     const type = this.#creatable(target);
     if (!type?.create)
       throw new Error(this.#absent(target) ?? `"${target}" is not a type that can be created`);
@@ -197,13 +184,7 @@ export class Actions implements Place {
     const extension = this.#manager.get(type.extension);
     if (!extension) throw new Error(this.#absent(target));
     const answer = await extension.call("types", "create", { type: type.id, input: valid, actor });
-    return this.create(
-      type.id,
-      checkContent(answer, `\`create\` of "${type.id}"`),
-      actor,
-      space,
-      name,
-    );
+    return this.create(type.id, checkContent(answer, `\`create\` of "${type.id}"`), actor, space);
   }
 
   #read(path: string): Resource {

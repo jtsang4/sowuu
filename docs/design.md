@@ -118,8 +118,10 @@ finds nothing names what is similar and does nothing. Where a command takes a ty
   IDs, revisions and cursors stay out. A date matches the full day or a more precise time. Numbers keep their leading
   zeros. Latin words and numbers match from the start of a word, Chinese anywhere. Results with every word in the
   title or text come first.
-- In a writable collection, **+** creates a folder there with the name the person enters. Changing the title
-  later leaves that address alone. Extensions can generate IDs so two offline devices choose different addresses.
+- In a writable collection, **+** creates a folder there, named after the title that the person enters. What some
+  system cannot store is left out of the name, so "Did she call?" is fine. Changing the title later leaves that
+  address alone. What an extension creates, such as a task, gets a random ID instead: two offline devices choose
+  different addresses, two tasks can have one title, and older devices can read them.
 - Search includes collection and folder names even when the heading is different. `LIST.md` links to each
   first page. Link targets percent-encode each segment once. The list contains no summary, so it needs
   no model. Sowuu writes it again as soon as something else changes it.

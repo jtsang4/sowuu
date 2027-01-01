@@ -31,6 +31,8 @@ import {
   addressKey,
   INDEX,
   linkPath,
+  folderName,
+  randomId,
   nameProblem,
   isPause,
   isResourcePath,
@@ -1783,7 +1785,8 @@ export class Core {
   async createIndex({ path, text, name }: { path: string; text: string; name?: string }) {
     await this.extensions.started();
     if (name !== undefined) {
-      const page = this.store.create(path, name, { [INDEX]: text }, "desktop");
+      const folder = folderName(name) || randomId(6);
+      const page = this.store.create(path, folder, { [INDEX]: text }, "desktop");
       return { uri: uriOf(page.path) };
     }
     await this.scan();

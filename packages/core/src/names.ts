@@ -40,6 +40,26 @@ export function nameProblem(name: string): Reason | null {
   return fileNameProblem(name);
 }
 
+/**
+ * A folder for what somebody called "Did she call?" or "Roof 24/7". It keeps their words and leaves out only
+ * what some system cannot store. Empty when nothing is left.
+ */
+export function folderName(title: string): string {
+  let name = title
+    .normalize()
+    .toWellFormed()
+    .replace(new RegExp(control, "gu"), " ")
+    .replace(/(?<=[\p{L}\p{N}])[<>:"|?*\\/]+(?=[\p{L}\p{N}])/gu, "-")
+    .replace(/[<>:"|?*\\/]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[. ]+/, "");
+  const letters = Array.from(name).slice(0, 90);
+  while (bytes.encode(letters.join("")).length > 240) letters.pop();
+  name = letters.join("").replace(/[. ]+$/, "");
+  // What is left can still mean something else, such as "aux" or "conflicts".
+  return (name && [name, `_${name}`, `${name}_`].find((n) => !nameProblem(n))) || "";
+}
+
 export function addressProblem(path: string): Reason | null {
   if (path.length > 400) return REASONS.long;
   for (const part of path.split("/")) {
