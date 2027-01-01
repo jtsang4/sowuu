@@ -32,7 +32,11 @@
   const types = live("types");
   const type = $derived(types.data?.find((x) => isA(x.id)));
   const viewer = $derived(extensionUi.viewers.find((v) => isA(v.type)));
-  const offered = $derived(possible(type?.actions ?? {}, resource.meta));
+  let broken = $state<string>();
+  const state = $derived(type && extensionUi.stateOf(type.extension));
+  const incomplete = $derived(broken === resource.revision || state === "failed");
+  const available = $derived(!incomplete && state === "complete" && !editing);
+  const offered = $derived(available ? possible(type?.actions ?? {}, resource.meta) : []);
   /** A note is added where the notes are, and all else from the header. */
   const actions = $derived(offered.filter(([name]) => name !== "note"));
   const note = $derived(offered.find(([name]) => name === "note")?.[1]);
@@ -135,7 +139,8 @@
       tabindex="-1"
       title={resource.title}
       class={[
-        "wide line-clamp-3 font-semibold text-balance outline-none select-text",
+        "wide wrap-anywhere font-semibold text-balance outline-none select-text",
+        !type?.overview && "line-clamp-3",
         resource.title.length > 60 ? "text-heading" : "text-title",
       ]}
     >
@@ -153,18 +158,28 @@
       {#if editing}
         <Editor {resource} onclose={leaveEditor} />
       {:else if viewer}
-        <Mounted mount={viewer.mount} props={viewerProps(viewer, resource)} fallback={plain} />
+        {#key type?.overview && resource.revision}
+          <Mounted
+            mount={viewer.mount}
+            props={viewerProps(viewer, resource)}
+            fallback={plain}
+            onfailure={() => (broken = resource.revision)}
+          />
+        {/key}
       {:else}
         {@render plain()}
       {/if}
     </div>
+    {#if incomplete}
+      <p class="mt-3 text-warn">{t("Something here cannot be shown, so no button is offered.")}</p>
+    {/if}
     <Files {resource} addNote={note && addNote} />
     <Backlinks links={resource.backlinks} />
   </article>
 </main>
 
 {#snippet plain()}
-  {#if text.trim()}<Markdown {text} {uri} />{/if}
+  {#if text.trim()}<Markdown {text} {uri} complete={!!type?.overview} />{/if}
 {/snippet}
 
 {#snippet addNote()}
@@ -190,9 +205,9 @@
           : undefined
       }
       submit={t("Save")}
-      busy={act.busy}
+      busy={act.busy || !available}
       error={act.error}
-      onsubmit={(input) => act.run(name, seen, input)}
+      onsubmit={(input) => available && act.run(name, seen, input)}
     />
   </Dialog>
 {/if}

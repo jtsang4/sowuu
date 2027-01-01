@@ -7,7 +7,7 @@
   import type { OverviewItem } from "@sowuu/core/core";
   import type { Field, Values } from "@sowuu/sdk";
   import { Button, Dialog, FieldsForm, Glyph, Markdown, Menu, Problem, t } from "@sowuu/ui";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import { draftOf, keepDraft } from "./drafts.ts";
   import { extensionUi, viewerProps } from "./extensions.svelte.ts";
@@ -75,7 +75,7 @@
   async function say(event?: SubmitEvent) {
     event?.preventDefault();
     const field = sentenceOf(spoken?.[1].input);
-    if (!spoken || !field || !sentence.trim() || act.busy) return;
+    if (!spoken || !field || !sentence.trim() || act.busy || unavailable) return;
     await act.run(spoken[0], answered, { [field]: sentence.trim() });
     // After a refusal they look at it again, and the same words can still be right.
     if (act.error) answered = item.revision;
@@ -95,17 +95,27 @@
    */
   const TALL = 560;
   let height = $state(0);
-  let all = $state(false);
-  const isCut = $derived(!all && height > TALL);
+  let expanded = $state<string>();
+  const isCut = $derived(expanded !== item.revision && height > TALL);
+  let body = $state<HTMLElement>();
+  async function expand() {
+    expanded = item.revision;
+    await tick();
+    body?.focus();
+  }
 
   /** A viewer shows more than the text, so without it nobody knows what an action is about. */
-  let isBroken = $state(false);
+  let broken = $state<string>();
   const ui = $derived(type ? extensionUi.stateOf(type.extension) : "loading");
-  const isPartial = $derived(isBroken || ui === "failed");
+  const isPartial = $derived(broken === item.revision || ui === "failed");
+  const unavailable = $derived(isCut || isPartial || ui === "loading");
   const isSoon = $derived(item.date !== null && item.date.time - Date.now() < 24 * 3_600_000);
 </script>
 
-<article class="rounded-xl bg-raised px-5 pt-4 pb-4.5 shadow-raised" aria-labelledby={heading}>
+<article
+  class="min-w-0 wrap-anywhere rounded-xl bg-raised px-5 pt-4 pb-4.5 shadow-raised"
+  aria-labelledby={heading}
+>
   <div class="flex items-center gap-2 text-small text-muted">
     <Glyph kind={item.type} size={14} />
     <span class="flex-1">{type ? t(type.title) : ""}</span>
@@ -118,23 +128,33 @@
     {/if}
   </div>
   <h2 id={heading} class="mt-1.5 text-heading font-semibold text-balance">
-    <button type="button" class="text-left hover:underline" onclick={() => navigation.open(uri)}>
+    <button
+      type="button"
+      class="max-w-full text-left hover:underline"
+      onclick={() => navigation.open(uri)}
+    >
       {title}
     </button>
   </h2>
   {#if viewer || text.trim()}
     <div
-      class={["mt-1.5 overflow-hidden select-text", isCut && "cut"]}
+      bind:this={body}
+      tabindex="-1"
+      inert={isCut || (!!viewer && moving)}
+      aria-hidden={isCut}
+      class={["mt-1.5 select-text outline-none", isCut ? "cut overflow-hidden" : "overflow-x-auto"]}
       style:max-height={isCut ? `${TALL}px` : undefined}
     >
       <div bind:clientHeight={height}>
         {#if viewer}
-          <Mounted
-            mount={viewer.mount}
-            props={viewerProps(viewer, item)}
-            fallback={plain}
-            onfailure={() => (isBroken = true)}
-          />
+          {#key item.revision}
+            <Mounted
+              mount={viewer.mount}
+              props={viewerProps(viewer, item)}
+              fallback={plain}
+              onfailure={() => (broken = item.revision)}
+            />
+          {/key}
         {:else}
           {@render plain()}
         {/if}
@@ -143,7 +163,7 @@
   {/if}
   <div class="mt-4 flex flex-wrap items-start gap-2">
     {#if isCut}
-      <Button onclick={() => (all = true)}>{t("Show all of it")}</Button>
+      <Button onclick={expand}>{t("Show all of it")}</Button>
     {:else if isPartial}
       <p class="basis-full text-warn">
         {t("Something here cannot be shown, so no button is offered.")}
@@ -159,23 +179,25 @@
         </Button>
       {/each}
     {/if}
-    {#if spoken}
+    {#if spoken && !isCut && !isPartial}
       {const [, action] = $derived(spoken)}
       {const field = $derived(Object.values(action.input ?? {})[0])}
-      <form class="flex min-w-60 flex-1 items-start gap-2" onsubmit={say}>
+      <form class="flex min-w-0 flex-1 basis-60 items-start gap-2" onsubmit={say}>
         <textarea
           rows="1"
-          class="sentence field"
+          class="sentence field min-w-0"
           aria-label={t(action.title)}
           placeholder={t(field?.label ?? action.title)}
           value={sentence}
           oninput={(event) => keep(event.currentTarget.value)}
           {onkeydown}
         ></textarea>
-        <Button type="submit" disabled={act.busy || !sentence.trim()}>{t(action.title)}</Button>
+        <Button type="submit" disabled={act.busy || moving || unavailable || !sentence.trim()}>
+          {t(action.title)}
+        </Button>
       </form>
     {/if}
-    {#if others.length > FIRST && !isCut && !isPartial && ui !== "loading"}
+    {#if others.length > FIRST && !unavailable && !moving && !act.busy}
       <Menu
         label={t("More")}
         items={others
@@ -185,7 +207,7 @@
         <Ellipsis size={16} strokeWidth={1.6} />
       </Menu>
     {/if}
-    {#if actions.length === 0 && !isCut}
+    {#if actions.length === 0 && !unavailable}
       <Button onclick={() => navigation.open(uri)}>{t("Show")}</Button>
     {/if}
   </div>
@@ -195,7 +217,7 @@
 </article>
 
 {#snippet plain()}
-  {#if text.trim()}<Markdown {text} {uri} />{/if}
+  {#if text.trim()}<Markdown {text} {uri} complete />{/if}
 {/snippet}
 
 {#if asked?.input && asking}
@@ -204,9 +226,9 @@
     <FieldsForm
       fields={asked.input}
       submit={t(asked.title)}
-      busy={act.busy}
+      busy={act.busy || unavailable}
       error={act.error}
-      onsubmit={(input) => act.run(name, seen, input)}
+      onsubmit={(input) => !unavailable && act.run(name, seen, input)}
     />
   </Dialog>
 {/if}

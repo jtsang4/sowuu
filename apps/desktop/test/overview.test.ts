@@ -122,13 +122,13 @@ test("offers an action only beside all that it is about", async () => {
   expect(place.y + place.height).toBeLessThan(innerHeight);
   ask("letter", "Send this?", "", { stage: "no" });
 
-  // What is longer is cut, and then there is nothing to click but the rest. An answer in words is always possible.
+  // What is longer is cut, and then there is nothing to click but the rest. Even a text input can authorize an action.
   ask("long", "Accept the contract?", lines(60), { until: at(1) });
   await showAll("Accept the contract?").waitFor();
   expect(await card("Accept the contract?").getByRole("button").allTextContents()).toEqual(
     expect.not.arrayContaining([expect.stringMatching(/Yes|No|Another day/)]),
   );
-  await card("Accept the contract?").getByRole("textbox", { name: "Answer" }).waitFor();
+  expect(await card("Accept the contract?").getByRole("textbox").count()).toBe(0);
   await showAll("Accept the contract?").click();
   await yes("Accept the contract?").click();
   await eventually(() => expect(read("long")).toContain("stage: yes"));
@@ -148,6 +148,54 @@ test("offers an action only beside all that it is about", async () => {
   expect(await yes("Buy these?").count()).toBe(0);
   ask("grows", "Buy these?", "", { stage: "no" });
   await headline("Nothing is waiting for you").waitFor();
+});
+
+test("a cut also covers buttons inside a viewer, including for the keyboard", async () => {
+  const file = "personal/offer/long/index.md";
+  const title = "Order the " + "x".repeat(180) + "?";
+  const text = "Details. ".repeat(600);
+  demo.write("desk", file, `---\ntitle: ${title}\nprice: 80\nbutton: true\n---\n${text}`);
+  const window = await app.browserWindow(page);
+  const bounds = await window.evaluate((w) => w.getBounds());
+  try {
+    await window.evaluate((w) => {
+      w.setSize(760, 600);
+      w.webContents.setZoomFactor(1.6);
+    });
+    const article = card(title);
+    const expand = article.getByRole("button", { name: "Show all of it" });
+    await expand.waitFor();
+    const book = article.getByRole("button", { name: "Book at this price" });
+    await article.getByRole("button", { name: title }).focus();
+    await page.keyboard.press("Tab");
+    expect(await expand.evaluate((e) => document.activeElement === e)).toBe(true);
+    expect(await book.count()).toBe(0);
+    expect(await article.ariaSnapshot()).not.toContain("Book at this price");
+    expect(
+      await article.evaluate(
+        (e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth,
+      ),
+    ).toBe(true);
+    await expand.press("Enter");
+    await book.click({ trial: true });
+    await book.press("Enter");
+    await eventually(() => expect(demo.read("desk", file)).toContain("stage: yes"));
+  } finally {
+    await window.evaluate((w, size) => {
+      w.webContents.setZoomFactor(1);
+      w.setBounds(size);
+    }, bounds);
+    demo.write("desk", file, "---\nstage: no\nprice: 80\n---\n");
+  }
+});
+
+test("expanding a long card reveals the end even past the Markdown preview", async () => {
+  ask("terms", "Sign the lease?", "A long clause. ".repeat(3000) + "The price doubles.");
+  const article = card("Sign the lease?");
+  await article.getByRole("button", { name: "Show all of it" }).click();
+  await article.getByRole("button", { name: "Yes" }).waitFor();
+  expect(await article.textContent()).toContain("The price doubles.");
+  ask("terms", "Sign the lease?", "", { stage: "no" });
 });
 
 test("offers no action while a part of it cannot be shown", async () => {
@@ -181,6 +229,14 @@ test("offers no action while a part of it cannot be shown", async () => {
   await card("Repair the roof?").getByText("Something here cannot be shown").waitFor();
   expect(await accept.count()).toBe(0);
 
+  await button("Repair the roof?").click();
+  await headline("Repair the roof?").waitFor();
+  await page.getByText("Something here cannot be shown").waitFor();
+  expect(await button("Accept").count()).toBe(0);
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Overview/ })
+    .click();
   offer("stage: no");
   await headline("Nothing is waiting for you").waitFor();
 });

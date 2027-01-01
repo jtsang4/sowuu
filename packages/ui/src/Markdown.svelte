@@ -11,15 +11,17 @@
 
   interface Props {
     text: string;
+    /** The caller controls how much to show, for example before offering an action. */
+    complete?: boolean;
     /** Address of the resource, for its images. */
     uri: string;
   }
-  const { text, uri }: Props = $props();
+  const { text, uri, complete = false }: Props = $props();
 
   const FIRST = 40_000;
   let all = $state(false);
   const cut = $derived.by(() => {
-    if (all || text.length <= FIRST) return text.length;
+    if (complete || all || text.length <= FIRST) return text.length;
     return Math.max(text.lastIndexOf("\n", FIRST), FIRST / 2);
   });
   const shown = $derived(
