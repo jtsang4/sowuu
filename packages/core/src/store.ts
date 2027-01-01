@@ -46,7 +46,7 @@ import {
   uriOf,
 } from "./names.ts";
 import { README } from "./readme.ts";
-import { excerpts, indexedText, MAX_INDEXED, previews } from "./search.ts";
+import { excerpts, fieldWith, indexedText, MAX_INDEXED, previews } from "./search.ts";
 import type { Omission } from "./search.ts";
 
 export interface Device {
@@ -268,6 +268,9 @@ export class Store {
     fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
     this.db = new Db(join(this.home, "state.db"));
     this.versions = new History(this.db);
+    this.db.sql.function("in_fields", { deterministic: true }, (meta, word) =>
+      Number(fieldWith(JSON.parse(meta as string) as Values, word as string) !== undefined),
+    );
     this.blobs = new Blobs(join(this.home, "blobs"), (hash) => {
       this.db.run("INSERT OR IGNORE INTO unflushed VALUES (?)", hash);
       this.#flushContent();
@@ -509,8 +512,9 @@ export class Store {
       const indexed = r.parts
         ? { body: r.body, parts: r.parts }
         : this.#textForSearch(this.revision(r.head)!);
-      const matches = excerpts(indexed.body, indexed.parts, r.title, terms);
-      return { ...this.#summary(r), snippet: matches[0]?.snippet ?? "", matches };
+      const summary = this.#summary(r);
+      const matches = excerpts(indexed.body, indexed.parts, summary, terms);
+      return { ...summary, snippet: matches[0]?.snippet ?? "", matches };
     });
   }
 
@@ -2698,24 +2702,77 @@ export class Store {
 const termsOf = (query: string) => query.trim().split(/\s+/).filter(Boolean);
 const jsonPath = (field: string) => `$.${JSON.stringify(field)}`;
 
+const MANY_WORDS = 50;
+
+/**
+ * What has every word in its title, its text or its fields. Fields have no index of their own. They are short and
+ * already in `resources`, and reading all of them takes less time than most searches in the text.
+ * CROSS JOIN makes SQLite begin with them, before it opens a text.
+ * What needs a field for one of the words comes after everything that has them all in the text.
+ */
+function withWords(terms: string[]) {
+  const values: string[] = [];
+  const and = (sql: string, ...of: string[]) => {
+    values.push(...of);
+    return sql;
+  };
+  const quoted = (term: string) => `"${term.replaceAll('"', '""')}"`;
+  // The index works on three-character pieces, so shorter terms need a plain comparison.
+  const isShort = (term: string) => /^.{1,2}$/u.test(term);
+  const shortInText = (term: string) =>
+    /[a-z]/i.test(term)
+      ? and("instr(lower(c1 || char(10) || c2), lower(?))", term)
+      : and("(instr(c1, ?) OR instr(c2, ?))", term, term);
+  const inText = (term: string) =>
+    isShort(term)
+      ? shortInText(term)
+      : and("id IN (SELECT rowid FROM search WHERE search MATCH ?)", quoted(term));
+  // LIKE alone knows neither names from values nor capitals beyond A-Z, but it rules out nearly everything.
+  const inFields = (term: string) =>
+    and("CASE WHEN r.meta LIKE ? THEN in_fields(r.meta, ?) ELSE 0 END", likeInJson(term), term);
+
+  const long = terms.filter((t) => !isShort(t));
+  const indexed = long.length
+    ? and(
+        `bm25(search, 0, 8, 1) AS score FROM search JOIN search_content ON id = search.rowid
+         WHERE search MATCH ?`,
+        long.map(quoted).join(" "),
+      )
+    : "0 AS score FROM search_content WHERE 1";
+  const inAll = ["SELECT id, c0 AS path, " + indexed, ...terms.filter(isShort).map(shortInText)];
+  const text = inAll.join(" AND ");
+  // A pasted paragraph stands in no field, and SQLite refuses a condition with so many parts.
+  if (terms.length > MANY_WORDS) return { sql: text, values };
+  const some = terms.map(inFields).join(" OR ");
+  const every = terms.map((t) => `(${inFields(t)} OR ${inText(t)})`).join(" AND ");
+  const already = terms.map(inText).join(" AND ");
+  return {
+    sql: `${text}
+      UNION ALL
+      SELECT id, c0 AS path, 1 AS score FROM resources r CROSS JOIN search_content ON c0 = r.path
+      WHERE (${some}) AND ${every} AND NOT (${already})`,
+    values,
+  };
+}
+
+/** SQLite refuses long patterns, and the beginning of a word is enough to rule out the others. */
+const likeInJson = (term: string) =>
+  `%${JSON.stringify(/^.{0,100}/u.exec(term)![0])
+    .slice(1, -1)
+    .replace(/%|[^\0-\x7f]/g, (c) =>
+      c === "%" || c.toLowerCase() !== c.toUpperCase() ? "_" : c,
+    )}%`;
+
 /** The part of a query after its columns. `s` has the text, if there are words to look for. */
 function matching(filter: Filter, system = false) {
   const { prefix = "", query = "", between, where = {}, among = {}, authored } = filter;
   const terms = termsOf(query);
-  // The index works on three-character pieces, so shorter terms need a plain comparison.
-  const isShort = (term: string) => /^.{1,2}$/u.test(term);
-  const long = terms.filter((t) => !isShort(t));
-  const short = terms.filter(isShort);
   const values: (string | number)[] = [];
   let from = "resources r";
   if (terms.length > 0) {
-    const hits =
-      long.length > 0
-        ? `SELECT id, c0 AS path, c1 AS title, c2 AS body, bm25(search, 0, 8, 1) AS score
-           FROM search JOIN search_content ON id = search.rowid WHERE search MATCH ?`
-        : "SELECT id, c0 AS path, c1 AS title, c2 AS body, 0 AS score FROM search_content";
-    from = `(${hits}) s JOIN resources r ON r.path = s.path`;
-    if (long.length > 0) values.push(long.map((t) => `"${t.replaceAll('"', '""')}"`).join(" "));
+    const hits = withWords(terms);
+    from = `(${hits.sql}) s JOIN resources r ON r.path = s.path`;
+    values.push(...hits.values);
   }
   const conditions = ["r.deleted = 0", `(r.kind = 'system') = ${Number(system)}`];
   if (authored) conditions.push("r.kind = 'authored'");
@@ -2725,10 +2782,6 @@ function matching(filter: Filter, system = false) {
   };
   if (prefix) and(BELOW, prefix, prefix, prefix, prefix);
   if (between) and("r.updated >= ? AND r.updated < ?", ...between);
-  for (const term of short) {
-    if (/[a-z]/i.test(term)) and("instr(lower(s.title || char(10) || s.body), lower(?))", term);
-    else and("(instr(s.title, ?) OR instr(s.body, ?))", term, term);
-  }
   for (const [field, value] of Object.entries(where)) {
     if (value === "")
       and(`NOT EXISTS (SELECT 1 FROM json_each(r.meta, ?) j WHERE ${HAS_VALUE})`, jsonPath(field));

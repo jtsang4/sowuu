@@ -1094,7 +1094,7 @@ test("connect accepts an existing token beginning with -V and -V still prints th
 
 test("search names the file, and says what it did not search when it finds nothing", async () => {
   const path = "personal/papers/move";
-  laptop.write(path + "/index.md", "# Moving day\n");
+  laptop.write(path + "/index.md", "---\nfirm: Otter & Sons\n---\n# Moving day\n");
   laptop.write(path + "/calls.txt", "Call the movers.");
   laptop.write(path + "/booking.eml", "Subject: Booking CC418");
   laptop.write(path + "/lunch.ics", "SUMMARY:Order a sandwich");
@@ -1110,6 +1110,9 @@ test("search names the file, and says what it did not search when it finds nothi
   const thin = await search("movers", "--in", "papers");
   expect(thin.stdout).toContain("calls.txt  Call the movers.");
   expect(thin.stderr).toBe("");
+  expect((await search("otter", "movers")).stdout).toBe(
+    `${laptop.at(path)}  Moving day\n    index.md  firm: Otter & Sons\n    calls.txt  Call the movers.\n`,
+  );
   const hint =
     "1 file was not searched, or only in part, such as lease.pdf. See `sowuu ls --unsearched papers`.";
   expect((await search("deadline", "--in", "papers")).stderr).toContain(hint);

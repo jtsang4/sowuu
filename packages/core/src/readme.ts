@@ -23,7 +23,7 @@ with one kind of content, read its \`SKILL.md\`. \`LIST.md\` names the right one
 ## Finding things
 
 - Browse a type through its \`LIST.md\`, or search text with \`rg\`.
-- \`sowuu search <words>\` finds text across files and names the matching files. \`sowuu ls --unsearched\`
+- \`sowuu search <words>\` finds text and fields across files and names the matching files. \`sowuu ls --unsearched\`
   lists what it skips, including \`original/\`, and what it searches only in part.
 - \`sowuu read <path of a resource>\` shows its text and previews text attachments.
 - \`sowuu read\`, \`search\` and \`ls\` also say when collected content may be old. The files cannot say that.

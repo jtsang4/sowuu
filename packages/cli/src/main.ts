@@ -790,7 +790,7 @@ program
 
 program
   .command("search <words...>")
-  .description("Find resources that contain every word and show the matching files")
+  .description("Find resources with every word in their text or fields and show the matches")
   .option("--in <prefix>", "only this type or directory")
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
   .option("--since <date>", "only from this day on, such as 2027-01-31")

@@ -1,3 +1,4 @@
+import type { Values } from "@sowuu/sdk";
 import type { Blobs } from "./blobs.ts";
 import { parse } from "./document.ts";
 import { mailText } from "./mail.ts";
@@ -121,8 +122,38 @@ export interface FileMatch {
   conflict?: boolean;
 }
 
+/** Texts and numbers of a field. A list has several. */
+const valuesIn = (value: unknown): string[] =>
+  typeof value === "string" || typeof value === "number"
+    ? [String(value)]
+    : value && typeof value === "object"
+      ? Object.values(value).flatMap(valuesIn)
+      : [];
+
+/**
+ * Where a field has this word. Identifiers and hashes contain nearly every short word and number somewhere, so
+ * in a field it has to begin where a word begins. Not every script separates words, so this is only for a-z and digits.
+ */
+export function fieldWith(meta: Values, word: string) {
+  const wanted = word.toLowerCase();
+  const isPlain = /^[a-z0-9]/.test(wanted);
+  for (const [name, field] of Object.entries(meta)) {
+    for (const value of valuesIn(field)) {
+      const text = value.toLowerCase();
+      for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + 1)) {
+        if (!isPlain || at === 0 || !/[a-z0-9]/.test(text[at - 1]!)) return { name, value, at };
+      }
+    }
+  }
+}
+
 /** Show each word where it first occurs, without continuing into a neighbouring file. */
-export function excerpts(body: string, parts: string, title: string, words: string[]) {
+export function excerpts(
+  body: string,
+  parts: string,
+  { title, meta }: { title: string; meta: Values },
+  words: string[],
+) {
   const matches: FileMatch[] = [];
   let remaining = words.map((word) => word.toLowerCase());
   let start = 0;
@@ -148,6 +179,15 @@ export function excerpts(body: string, parts: string, title: string, words: stri
       });
       if (!remaining.length) break;
     }
+  }
+  const fields = remaining.flatMap((word) => {
+    const found = fieldWith(meta, word);
+    return found ? [`${found.name}: ${snippet(found.value, found.at)}`] : [];
+  });
+  if (fields.length) {
+    const text = matches[0]?.file === INDEX ? matches.shift()!.snippet : "";
+    const lines = [...new Set(fields), ...(text ? [text] : [])];
+    matches.unshift({ file: INDEX, snippet: lines.join(" · ") });
   }
   return matches;
 }

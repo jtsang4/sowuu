@@ -43,7 +43,7 @@ the full path of the script, and do not change into its directory.
 ```sh
 sowuu ls                              # the types, with counts
 sowuu ls todo                         # one type: what comes next, or the newest
-sowuu search login timeout            # resources that contain every word
+sowuu search login timeout            # resources with every word in their text or fields
 sowuu search deploy --in agent-session
 sowuu ls agent-session --since 2027-01-01 --until 2027-01-31   # by the date of the content, not of a change
 sowuu ls agent-session --where project=acme/shop               # by any field. Repeat it for several

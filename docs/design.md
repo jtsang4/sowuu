@@ -107,6 +107,9 @@ turns a path into the address, since only it knows the present directory. It tak
   It recognises UTF-8 and UTF-16 attachments with a byte order mark by their contents. In a mail it decodes the
   headers and the parts that are text, and in calendars and contacts it joins wrapped lines. It reads up to 1 MB per
   file, with 4 MB besides `index.md` per resource.
+- Search also finds the values of the fields of `index.md`, such as who sent a mail or what an entry cancels, and shows
+  the field as the match. What has every word in its text comes first. In a field, a word has to begin where a word
+  begins, because identifiers and hashes contain nearly every short word and number somewhere.
   Within those 4 MB, the `index.md` of each conflict copy comes first, then the smallest files.
 - An address contains nothing that can change, such as a title or a project.
 - New resources get a random ID. With numbers, two offline devices would both create task 12.
@@ -415,6 +418,9 @@ write or upload is not finished.
   small batches while it answers requests. A restart continues with the revisions still missing. An older version
   that opens the same database changes the text without that record. The size of the text shows it afterwards, and
   Sowuu indexes the resource again. A file that cannot be read is tried again every minute, after all others.
+- Fields are not in that index. Each search reads all of them from the list of resources. With 50,000 invented items
+  this took between 5 and 85 ms more processor time for each search. A second index would have taken 46 MB and had to be built on
+  every device.
 - Sowuu waits until a file is quiet before it reads it. File events only say where to look. A full
   scan every five minutes finds what they missed.
 - A new version is marked as not yet written in the same step that makes it current. A crash, a full

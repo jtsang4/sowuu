@@ -32,6 +32,37 @@ test("files written directly become resources with history", async () => {
   expect(read(store, "personal/note/LIST.md")).toContain("[First](a1/index.md)");
 });
 
+test("search finds the sender of a mail and what an entry cancels, and shows the field", async () => {
+  const store = openStore(tempDir());
+  const add = (id: string, text: string) => write(store, `personal/${id}/index.md`, text);
+  const found = (query: string) =>
+    store.search(query).map(({ title, matches }) => [title, ...matches.map((m) => m.snippet)]);
+  add("mail/1", "---\nfrom: Ömer Falk <omer@mail.example>\n---\n# Key\n\nIt is under the pot.\n");
+  add("mail/2", "---\nto: [Ines, Omar]\n---\n# Thanks\n\nGreetings to Ömer Falk.\n");
+  add("register/1", "---\ncancels: 2026-0221\n---\n# Queen of hive 7\n\nShe was never there.\n");
+  add("register/2", '---\nauthor: 张伟\nisbn: 9781\n---\n# 50% "off"\n\nA book.\n');
+  await store.scan();
+
+  // What has it in the text comes first, as it did before fields were searched.
+  expect(found("ömer")).toEqual([
+    ["Thanks", "Greetings to Ömer Falk."],
+    ["Key", "from: Ömer Falk <omer@mail.example>"],
+  ]);
+  expect(found("2026-0221")).toEqual([["Queen of hive 7", "cancels: 2026-0221"]]);
+  expect(found("0221")).toHaveLength(1);
+  expect(found("pot FALK")).toEqual([
+    ["Key", "from: Ömer Falk <omer@mail.example> · It is under the pot."],
+  ]);
+  expect(found("omar")).toEqual([["Thanks", "to: Omar"]]);
+  expect(found("张伟 9781")).toEqual([['50% "off"', "author: 张伟 · isbn: 9781"]]);
+  expect(store.search("falk", { prefix: "personal/register" })).toEqual([]);
+  expect(store.countOf({ query: "falk" })).toBe(2);
+  // Only values count, and only where a word begins: an identifier has every short word somewhere.
+  for (const query of ["cancels", "mer@", "221", "falk 2026-0221", "x".repeat(60_000)])
+    expect(found(query)).toEqual([]);
+  expect(found("pot ".repeat(2000))).toEqual([["Key", "It is under the pot."]]);
+});
+
 test("synced content is restored and the edit is kept aside", async () => {
   const store = openStore(tempDir());
   const path = "personal/lark/meeting/m1";
