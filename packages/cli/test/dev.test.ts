@@ -100,7 +100,8 @@ test("a new extension works at once and leaves the user's own context alone", as
 test("the printed starter installs from its own directory with consent", async () => {
   const extension = await create("my-list");
   const skill = (await run(dir, ["skills", "extensions"])).out;
-  expect(skill).toContain("sowuu ext add .");
+  expect(skill).toMatch(/full rights.*approval.*sowuu ext add \. --yes/s);
+  expect(skill).toMatch(/approved edits.*sowuu ext reload my-list/);
   const local = (args: string[], input = "") => run(extension, args, input, join(dir, "local"));
   await local(["init", "--root", join(dir, "context"), "--name", "Studio"]);
   try {
@@ -108,13 +109,14 @@ test("the printed starter installs from its own directory with consent", async (
     expect(install).toMatchObject({ code: 0, out: "Installed my-list 0.1.0" });
     expect(install.log).toContain("on this device only");
     expect(install.log).not.toContain("Says it uses:");
-    for (const command of ["sub add my-list/list", "sub run", "ls my-list"]) {
-      expect(skill).toContain(`sowuu ${command}`);
-      const result = await local(command.split(" "));
-      expect(result.code).toBe(0);
-      if (command === "ls my-list") expect(result.out).toContain("First observation");
-    }
-    expect((await local(["sub", "run"])).out).toContain("Nothing new");
+    expect(skill).toContain("sowuu sub add my-list/list");
+    const { out } = await local(["sub", "add", "my-list/list"]);
+    const id = out.match(/Subscribed: (\S+)/)![1]!;
+    expect(skill).toContain("sowuu sub run <id>");
+    expect((await local(["sub", "run", id])).code).toBe(0);
+    expect(skill).toContain("sowuu ls my-list");
+    expect((await local(["ls", "my-list"])).out).toContain("First observation");
+    expect((await local(["sub", "run", id])).out).toContain("Nothing new");
   } finally {
     await local(["daemon", "stop"]);
   }
