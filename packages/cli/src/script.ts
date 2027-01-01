@@ -226,7 +226,7 @@ function servicesFor(
   client: Client,
   id: string,
   actor: string,
-): Pick<ScriptCall, "safeId" | "safeFileName" | "settings" | "secrets" | "resources"> {
+): Pick<ScriptCall, "safeId" | "safeFileName" | "settings" | "secrets" | "localDir" | "resources"> {
   const ask = async <M extends keyof ScriptApi>(
     method: M,
     params: Parameters<ScriptApi[M]>[0],
@@ -235,6 +235,7 @@ function servicesFor(
   return {
     safeId,
     safeFileName,
+    localDir: () => ask("localDir", undefined),
     settings: { get: async (name) => (await ask("setting", name)) ?? undefined },
     secrets: { get: async (name) => (await ask("secret", name)) ?? undefined },
     resources: {

@@ -153,6 +153,7 @@ async function load({ part, bundle, device }: PartInit): Promise<void> {
     return (module.default as TypesSetup)(context);
   }
   const context: CollectorContext = {
+    localDir: () => host("localDir", undefined),
     ...common,
     secrets: {
       get(name) {

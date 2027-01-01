@@ -92,6 +92,7 @@ export interface Observed {
 export interface HostApi {
   log(message: string): void;
   notify(token: string): void;
+  localDir(): string;
   secret(name: string): string | undefined;
   setting(name: string): Json | undefined;
   list(prefix: string): ResourceSummary[];

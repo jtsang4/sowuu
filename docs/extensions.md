@@ -400,6 +400,11 @@ The address of a server belongs with the token if actions of the collector need 
 know the parameters of a subscription, so read the address with `ctx.secrets.get("server")` in both places. Never
 send a token to an address from the fields of a resource, because anyone who can edit the resource could change it.
 
+For files that a collector and its scripts need on this device, use `await ctx.localDir()` in the collector
+and `await localDir()` in a script. Sowuu creates the directory for this extension ID outside the context directory.
+It stays across restarts, updates and removal. Nothing in it syncs. A trial has its own directory,
+which `sowuu dev reset` clears. Use `secrets` for credentials.
+
 ### Data that lives on each device
 
 The user chooses which devices collect a subscription, usually one. Set `perDevice: true` when each device
@@ -1092,6 +1097,7 @@ what does not exist.
 | `settings`               | [Settings](#settings) of the extension                                                                                                      |
 | `secrets`                | [Credentials](#secrets) of the extension on this device                                                                                     |
 | `device`                 | This device, with `name` and `slug`                                                                                                         |
+| `localDir()`             | Returns the directory shared with the collector on this device                                                                              |
 | `skillDir`               | Where the skill is. Read files that come with it with `join(skillDir, "assets/report.html")`                                                |
 | `safeId`, `safeFileName` | As in `ctx`                                                                                                                                 |
 

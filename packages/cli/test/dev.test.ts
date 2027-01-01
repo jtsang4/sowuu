@@ -314,6 +314,61 @@ export default defineScript({
   expect((await run("fly")).log).toContain('"how" must be one of throw, crash, code');
 });
 
+test("a script and its collector share local files, separate in a trial and after a reset", async () => {
+  const extension = await create("local-files");
+  const file = join(extension, "skill/scripts/save.ts");
+  fs.mkdirSync(dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    `import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { defineScript } from "@sowuu/sdk/script";
+export default defineScript({
+  description: "Save a sample on this device",
+  async run({ localDir }) {
+    const dir = await localDir();
+    writeFileSync(join(dir, "sample"), "here");
+    console.log(dir);
+  }
+});`,
+  );
+  fs.writeFileSync(
+    join(extension, "rows.ts"),
+    `import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { CollectorContext } from "@sowuu/sdk";
+export async function rows(ctx: CollectorContext, signal: AbortSignal) {
+  const title = existsSync(join(await ctx.localDir(), "sample")) ? "Present" : "Missing";
+  return [{key:"a", title, body:title, date:"2027-01-01"}];
+}`,
+  );
+  const saved = await dev(extension, "run", file);
+  expect(saved.code).toBe(0);
+  expect(saved.out.startsWith(join(home, "dev"))).toBe(true);
+  expect((await dev(extension, "check")).code).toBe(0);
+  expect((await dev(extension, "ls", "local-files")).out).toContain("Present");
+  const local = (args: string[]) => run(extension, args, "", join(dir, "other"));
+  try {
+    await local(["init", "--root", join(dir, "other-content"), "--name", "Desk"]);
+    await local(["ext", "add", ".", "--yes"]);
+    await local(["sub", "add", "local-files/list"]);
+    await local(["sub", "run"]);
+    expect((await local(["ls", "local-files"])).out).toContain("Missing");
+    const live = await local(["run", file]);
+    expect(live.out.startsWith(join(dir, "other"))).toBe(true);
+    expect(live.out).not.toBe(saved.out);
+    await local(["daemon", "stop"]);
+    await local(["sub", "sources"]);
+    expect(await local(["sub", "run"])).toMatchObject({ code: 0 });
+    expect((await local(["ls", "local-files"])).out).toContain("Present");
+    await dev(extension, "reset");
+    expect(fs.existsSync(join(saved.out, "sample"))).toBe(false);
+    expect(fs.existsSync(join(live.out, "sample"))).toBe(true);
+  } finally {
+    await local(["daemon", "stop"]);
+  }
+});
+
 test("a script finds its own files, and finishes its work when nobody reads on", async () => {
   const extension = await create("working");
   fs.mkdirSync(join(extension, "skill/assets"));

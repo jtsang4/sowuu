@@ -316,7 +316,7 @@ function contentPath(uri: string): string {
 /** What the process of a script can ask for. */
 export interface ScriptApi extends Pick<
   HostApi,
-  "secret" | "setting" | "list" | "read" | "search" | "changesSince"
+  "localDir" | "secret" | "setting" | "list" | "read" | "search" | "changesSince"
 > {
   create(call: {
     type: string;
@@ -519,6 +519,18 @@ export class Core {
     return {
       log: (message) => console.log(`${new Date().toISOString()} [${extension}] ${message}`),
       notify: (token) => this.subscriptions.notify(token),
+      localDir: () => {
+        const dir = join(fs.realpathSync.native(this.home), "extension-data", extension);
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        const path = fs.realpathSync.native(dir);
+        if (
+          path !== dir ||
+          path === fs.realpathSync.native(this.store.root) ||
+          pathBelow(this.store.root, path)
+        )
+          throw new Error("Local extension data must be outside the context directory");
+        return path;
+      },
       secret: (name) => this.secrets.get(`extension:${extension}:${name}`),
       list: (prefix) => this.store.list(prefix),
       read: (uri) => this.store.read(uri),
@@ -1270,6 +1282,7 @@ export class Core {
     };
     const checkUri = (uri: string) => check(pathOf(uri).split("/").slice(1).join("/"));
     const api: ScriptApi = {
+      localDir: () => host.localDir(),
       secret: (name) => host.secret(name),
       setting: (name) => host.setting(name),
       list: (prefix) => host.list(prefix),

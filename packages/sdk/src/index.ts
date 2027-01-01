@@ -454,6 +454,8 @@ export interface TypesContext extends Context {
  * noted once, when the extension is installed. So register the same on every device.
  */
 export interface CollectorContext extends Context {
+  /** A directory shared by this extension's collector and scripts on this device. It never syncs. */
+  localDir(): Promise<string>;
   /** Credentials stay on this device and are never synced. */
   secrets: { get(name: string): Promise<string | undefined> };
   source(definition: SourceDefinition): void;

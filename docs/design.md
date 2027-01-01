@@ -465,6 +465,7 @@ content stay there, and the command says so. A mirror keeps no edits of its own,
 | Parameters of a source                            | Sync. Those marked as `perDevice`, such as a directory, have a value for each device         |
 | Settings of extensions                            | Sync, except those that the extension marks as `perDevice`, such as the path of a program    |
 | Extensions from a local directory                 | Stay on the device                                                                           |
+| Local files of a collector and its scripts        | Stay on this device, outside the context directory                                           |
 | Credentials, search index, settings of the device | Stay on the device                                                                           |
 
 **Collecting and using are separate.** Not every device can get content from elsewhere, because a login, a program,
