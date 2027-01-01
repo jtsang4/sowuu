@@ -233,3 +233,39 @@ test("what was answered about one file of a folder says nothing about the next f
   expect(await ask("陈夏的书放哪里？", "陈夏")).not.toContain("下周");
   expect(await ask("陈冬的琴放哪里？", "陈冬")).toContain("“下周”");
 });
+
+test("ask accepts the same short paths as history for --about, --from, and --replaces", async () => {
+  const first = await laptop.script(
+    "ask",
+    "--title",
+    "Keep the short path test open?",
+    "--otherwise",
+    "Nothing changes.",
+    "--about",
+    "note/days",
+    "--about",
+    "personal/note/kin/陈家/陈冬.md",
+    "--from",
+    "personal/note/days",
+  );
+  const firstPath = first.split("\n")[0]!;
+  const firstRel = firstPath.slice(laptop.root.length + 1);
+  const firstShort = firstRel.replace(/^personal\//, "");
+  expect((await laptop.question(firstRel)).meta).toMatchObject({
+    about: ["sowuu://personal/note/days", "sowuu://personal/note/kin#陈家/陈冬.md"],
+    from: "sowuu://personal/note/days",
+  });
+  const second = await laptop.script(
+    "ask",
+    "--title",
+    "Replace the short path test?",
+    "--otherwise",
+    "Nothing changes.",
+    "--replaces",
+    firstShort,
+    "--because",
+    "Updated.",
+  );
+  expect(second.split("\n")[0]).not.toBe(firstPath);
+  expect((await laptop.question(firstRel)).meta.status).toBe("withdrawn");
+});

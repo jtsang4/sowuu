@@ -769,6 +769,24 @@ export function localIso(time: number | Date = Date.now()): string {
   return `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}.${ms}${sign}${two(Math.floor(abs / 60))}:${two(abs % 60)}`;
 }
 
+/**
+ * Turns a short context path such as `note/plan` or `personal/note/plan` into its path below the
+ * context directory (`personal/note/plan`). Null for explicit paths (`/...`, `./...`, `~/...`,
+ * `C:\...`), addresses with a scheme, bare names without `/`, or paths containing `..`.
+ */
+export function shortPath(text: string): string | null {
+  // Extensions get the source of this function, so it uses nothing from outside it.
+  const trimmed = text.trim();
+  if (/^[\\/]|^(?:~|\.\.?|[a-z]:)(?:[\\/]|$)/i.test(trimmed)) return null;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return null;
+  const normalized = trimmed.replaceAll("\\", "/").normalize().replace(/\/+$/, "");
+  if (!normalized.includes("/")) return null;
+  if (normalized.split("/").some((part) => !part || part === "." || part === "..")) return null;
+  return normalized === "personal" || normalized.startsWith("personal/")
+    ? normalized
+    : `personal/${normalized}`;
+}
+
 /** The `sowuu` field in an extension's `package.json`. */
 export interface ExtensionManifest {
   title: string;

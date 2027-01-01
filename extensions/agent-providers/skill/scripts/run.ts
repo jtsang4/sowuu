@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { text } from "node:stream/consumers";
 import { promisify } from "node:util";
-import { sowuuCommand, Unavailable } from "@sowuu/sdk";
+import { shortPath, sowuuCommand, Unavailable } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
 import { AGENTS } from "../../src/agents.ts";
 import type { Agent, AgentId } from "../../src/agents.ts";
@@ -88,7 +89,9 @@ export default defineScript({
     const wanted = task ?? (check || process.stdin.isTTY ? "" : await text(process.stdin));
     if (!check && !wanted.trim())
       throw new Error("There is no task. Use --task or the standard input");
-    let cwd = directory ? resolve(directory) : contextOf(skillDir);
+    const root = contextOf(skillDir);
+    const short = directory && !existsSync(directory) ? shortPath(directory) : null;
+    let cwd = directory ? (short ? join(root, short) : resolve(directory)) : root;
 
     const own = (name: string) => settings.get(name) as Promise<string | undefined>;
     const { agent, program } = choose(await own("agent"), await own("program"));

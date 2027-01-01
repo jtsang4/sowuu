@@ -20,6 +20,8 @@ Content returned by sources, actions, and processors has `{ title, meta?, body, 
 - `title` and `meta` become YAML frontmatter (`null` omits a field; nested objects stay hidden in the app).
 - `body` is Markdown; `files` maps relative paths to `string | Uint8Array` (search indexes them, except `original/`).
 - Standard fields: `date` (ISO date `2027-03-05` or zoned timestamp; `new Date()` uses the user's local zone, not UTC), `status` (`open`, `doing`, `done`, `canceled`, `active`, `archived`), `assignee`, `project`, `url` (canonical web URL). Any `sowuu://` URI creates a backlink.
+- `localIso(time?)` from `@sowuu/sdk` formats a moment on the user's local clock with milliseconds and offset (e.g. `2027-01-02T03:45:12.345+08:00`) for timestamps written into pages.
+- `shortPath(text)` from `@sowuu/sdk` expands short context paths (`note/plan`, `personal/note/plan`) to `personal/...` in scripts that take paths outside `type: "resource"` fields.
 
 ## A source (`collector.ts`)
 

@@ -1,6 +1,7 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { shortPath } from "@sowuu/sdk";
 import type { Resource } from "@sowuu/sdk";
 import { partOf } from "./question.ts";
 
@@ -75,8 +76,12 @@ export function meant(given: string, root: string): { path: string; part?: strin
     })),
   ];
   return all.flatMap(({ path, ...rest }) => {
-    const below = within(root, path);
-    return below ? [{ path: below.normalize(), ...rest }] : [];
+    const direct = within(root, path)?.normalize();
+    const short = existsSync(path) ? null : shortPath(path);
+    const inPersonal = direct === "personal" || direct?.startsWith("personal/");
+    const below =
+      inPersonal && !path.replaceAll(sep, "/").startsWith("personal/") ? direct : (short ?? direct);
+    return below ? [{ path: below, ...rest }] : [];
   });
 }
 

@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { shortPath } from "@sowuu/sdk";
 import {
   INDEX,
   isResourcePath,
@@ -61,12 +62,17 @@ const inSpace = (path: string) => (isWithin(path, SPACE) ? path : `${SPACE}/${pa
  * a path, which begins at the present directory.
  */
 function shortAt(root: string, text: string): string | null {
-  const address = text.replaceAll(sep, "/").normalize().replace(/\/+$/, "");
-  if (isPath(text) || !address.includes("/") || fs.existsSync(text)) return null;
+  if (fs.existsSync(text)) return null;
+  const address = shortPath(text);
+  if (!address) return null;
   // In a directory of the context, a path stays relative also when nothing is there. Otherwise `rm note/plan`,
   // given twice, would delete one page and then another.
-  if (isWithin(within(root, text) ?? "", SPACE) && !isWithin(address, SPACE)) return null;
-  return inSpace(address);
+  if (
+    isWithin(within(root, text) ?? "", SPACE) &&
+    !text.replaceAll(sep, "/").startsWith(`${SPACE}/`)
+  )
+    return null;
+  return address;
 }
 
 /**

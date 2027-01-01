@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { shortPath } from "@sowuu/sdk";
 import { afterAll, expect, onTestFinished, test } from "vite-plus/test";
 import { nearby, pathIn, placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "../src/places.ts";
 import { addressFor } from "../src/script.ts";
@@ -98,6 +99,25 @@ test.skipIf(process.platform === "win32")("a link to the context leads to the sa
 test("a part of the context is a type or a directory", () => {
   expect(prefixAt(root, "todo")).toBe("todo");
   expect(prefixAt(root, "agent-session/codex/")).toBe("personal/agent-session/codex");
+});
+
+test("shortPath turns short context paths into personal/... and leaves explicit or unsafe paths alone", () => {
+  expect(shortPath("note/plan")).toBe("personal/note/plan");
+  expect(shortPath("personal/note/plan/")).toBe("personal/note/plan");
+  expect(shortPath("note/kin/陈家/陈冬.md")).toBe("personal/note/kin/陈家/陈冬.md");
+  for (const bad of [
+    "plan",
+    "/abs/note/plan",
+    "./note/plan",
+    "../note/plan",
+    "~/sowuu/personal/note/plan",
+    "C:\\context\\note\\plan",
+    "sowuu://personal/note/plan",
+    "note/../secret",
+    "note//plan",
+  ]) {
+    expect(shortPath(bad), bad).toBeNull();
+  }
   expect(prefixAt(root, "note/plan/index.md")).toBe("personal/note/plan");
   expect(prefixAt(root, "sowuu://personal/todo")).toBe("personal/todo");
   expect(prefixAt(root, join(root, "personal/todo"))).toBe("personal/todo");
