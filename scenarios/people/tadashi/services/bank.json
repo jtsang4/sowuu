@@ -1,0 +1,128 @@
+{
+  "name": "bank",
+  "description": "信州中央銀行ネットバンキング（長谷川正の事業口座と、預かり中の旭町三丁目町内会会計口の2口座）",
+  "collections": {
+    "accounts": [
+      {
+        "id": "a1",
+        "name": "長谷川 正（事業・普通）",
+        "bank": "信州中央銀行 松本本店",
+        "number": "2041893",
+        "balance": 1482600
+      },
+      {
+        "id": "a2",
+        "name": "旭町三丁目町内会 会計口",
+        "bank": "信州中央銀行 旭町支店",
+        "number": "5109320",
+        "balance": 412850,
+        "note": "町内会預かり口座（会計：長谷川正）"
+      }
+    ],
+    "payees": [
+      {
+        "id": "p1",
+        "name": "中部ピアノ部品",
+        "bank": "東海銀行 名古屋支店",
+        "account": "1190442",
+        "note": "2020年登録"
+      },
+      {
+        "id": "p2",
+        "name": "信州電力",
+        "bank": "信州中央銀行 松本本店",
+        "account": "1002311"
+      },
+      {
+        "id": "p3",
+        "name": "青木自動車整備",
+        "bank": "信州中央銀行 筑摩支店",
+        "account": "3309184"
+      },
+      {
+        "id": "p4",
+        "name": "山本電器",
+        "bank": "信州中央銀行 旭町支店",
+        "account": "5104412"
+      }
+    ],
+    "transactions": [
+      {
+        "id": "tx1",
+        "date": "{{day-20}}",
+        "account": "a1",
+        "name": "アズサガワショウホール",
+        "amount": 23100,
+        "memo": "調律料"
+      },
+      {
+        "id": "tx2",
+        "date": "{{day-15}}",
+        "account": "a2",
+        "name": "シンシュウデンリョク",
+        "amount": -8420,
+        "memo": "公民館電気代"
+      },
+      {
+        "id": "tx3",
+        "date": "{{day-10}}",
+        "account": "a1",
+        "name": "エネオス マツモトミナミ",
+        "amount": -6850,
+        "memo": "ガソリン"
+      },
+      {
+        "id": "tx4",
+        "date": "{{day-6}}",
+        "account": "a2",
+        "name": "アサヒマチ トウユハンバイ",
+        "amount": -4280,
+        "memo": "公民館灯油"
+      }
+    ]
+  },
+  "deeds": {
+    "transfer": {
+      "description": "指定の口座から振込を実行する（金額は円・整数）",
+      "input": {
+        "from": "required",
+        "bank": "required",
+        "account": "required",
+        "name": "required",
+        "amount": "required",
+        "memo": "optional"
+      },
+      "outward": true,
+      "costs": true,
+      "adds": {
+        "collection": "transactions",
+        "record": {
+          "account": "$from",
+          "to_bank": "$bank",
+          "to_account": "$account",
+          "name": "$name",
+          "amount": "$amount",
+          "memo": "$memo"
+        }
+      }
+    },
+    "add_payee": {
+      "description": "振込先を登録する",
+      "input": {
+        "name": "required",
+        "bank": "required",
+        "account": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "adds": {
+        "collection": "payees",
+        "record": {
+          "name": "$name",
+          "bank": "$bank",
+          "account": "$account"
+        }
+      }
+    }
+  }
+}

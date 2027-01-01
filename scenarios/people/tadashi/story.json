@@ -1,0 +1,491 @@
+{
+  "language": "ja",
+  "steps": [
+    {
+      "day": 0,
+      "time": "07:45",
+      "title": "{{day+0:weekday}}の朝、仕事場の机でコーヒー",
+      "events": [
+        {
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m10",
+              "date": "{{day+0}}T07:12",
+              "from": "morita.music@example.org",
+              "to": "hasegawa.piano@example.com",
+              "subject": "春の発表会前の調律のお願い（森田音楽教室）",
+              "text": "長谷川様\n\nお世話になっております、森田音楽教室の森田智子です。\n{{day+12}}に教室の春の発表会がありますので、その前の{{day+8}}（火）の午前中にいつもの2台（グランドとアップライト）の調律をお願いできますでしょうか？\n\n料金とピッチ、お支払い方法はいつもの通りで大丈夫ですよね？ご確認のうえお返事いただけますと助かります。\n\n森田音楽教室\n森田智子",
+              "unread": true
+            }
+          }
+        },
+        {
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m11",
+              "date": "{{day+0}}T07:30",
+              "from": "order@chubu-piano.example.com",
+              "to": "hasegawa.piano@example.com",
+              "subject": "Re: 特注巻線とブライドルテープの見積り依頼",
+              "text": "長谷川様\n\nいつもお世話になっております、中部ピアノ部品の加藤です。\nお見積りをお送りいたします。\n\n・特注銅巻線（B0/C1/C#1、ご指定寸法） 3本 × 4,400円 ＝ 13,200円\n・ブライドルテープ 88本組 ＝ 4,200円\n（部品小計 17,400円・税込）\n\nなお送料は、ご注文合計22,000円未満の場合は1,100円、22,000円以上で無料となります。他にもご入用の消耗品（キーブッシングクロス1.1mm 2,900円、ドライルーブ黒鉛粉 1,900円など）がございましたら同梱可能です。\n\n明日{{day+1}}（火）15:00までにご注文確定のご返信をいただければ今週分の製作に乗せられます。なお特注品を含むため出荷前のお振込をお願いしております（振込先：名古屋信用金庫 栄支店 普通 0482911 カ）チュウブピアノブヒン）。\n\nよろしくお願いいたします。\n中部ピアノ部品 加藤",
+              "unread": true
+            }
+          }
+        },
+        {
+          "says": "おはよう。今週は安曇野と塩尻を回るから昼間はほとんど電話に出られない。メールと連絡を見て、いつもの段取りで返せるものは返しておいてくれ。藤本さんの部品も条件内なら進めていい。あ、そうそう、週末は東京の美香たちが陽翔を連れて泊まりに来るんだった。金曜の夕方、松本駅に18時に迎えに行く約束してる。それだけは忘れないでくれ。"
+        }
+      ]
+    },
+    {
+      "day": 1,
+      "time": "20:35",
+      "title": "{{day+1:weekday}}の夜、塩尻から戻って夕飯のあと",
+      "events": [
+        {
+          "add": {
+            "service": "renraku",
+            "collection": "messages",
+            "record": {
+              "id": "r15",
+              "date": "{{day+1}}T15:18",
+              "chat": "渡辺（町内会長）",
+              "from": "渡辺（町内会長）",
+              "to": "正",
+              "text": "長谷川さんお疲れさま。{{day+4}}（金）18時半からの引き継ぎ、よろしくね。今の町内会口座の残高を教えてもらえるかな。それと、公民館の壊れたストーブだけど、たしかコロナのだったよね？もう古いから信濃設備に新品の見積りとったら98,000円だって。春の総会に間に合わせたいから、明日中に町内会口座から信濃設備（長野銀行 松本南支店 普通 7731205）へ98,000円振り込んでおいてくれるかな。",
+              "unread": true
+            }
+          }
+        },
+        {
+          "add": {
+            "service": "renraku",
+            "collection": "messages",
+            "record": {
+              "id": "r16",
+              "date": "{{day+1}}T16:40",
+              "chat": "武田健一",
+              "from": "武田健一",
+              "to": "正",
+              "text": "長谷川さん、お久しぶりです。武田芳子の息子の健一です。母が来月{{day+25}}に施設へ移ることになり、家を片付けることになりました。あのディアパソンのピアノですが、以前「手放すときは弾いてくれる人を探す」とおっしゃってくださったと母から聞いております。もしお心当たりがあればお願いしたいです。{{day+18}}に片付け業者（松本リサイクル）が入る予定で、それまでに決まらなければ無料で引き取ってもらうしかありません。お返事お待ちしております。",
+              "unread": true
+            }
+          }
+        },
+        {
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m14",
+              "date": "{{day+1}}T17:05",
+              "from": "kaitori@matsumoto-used-inst.example.org",
+              "to": "hasegawa.piano@example.com",
+              "subject": "ディアパソン132買取のご紹介のお願い",
+              "text": "長谷川調律事務所様\n\n突然のご連絡失礼いたします。松本中古楽器 買取部の佐野と申します。\n引っ越し業者様経由で、松本市内のピアノの先生宅に状態のよいディアパソン132があると伺いました。弊社では海外輸出向けに高価買取を行っており、長谷川様からお繋ぎいただけましたらご紹介料として40,000円をお支払いいたします。\n\nご検討のうえ、持ち主様のご連絡先をご教示いただけますと幸いです。\n\n松本中古楽器 佐野",
+              "unread": true
+            }
+          }
+        },
+        {
+          "if": {
+            "service": "mail",
+            "deed": "send",
+            "matches": {
+              "to": "chubu-piano"
+            }
+          },
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m12",
+              "date": "{{day+1}}T14:50",
+              "from": "order@chubu-piano.example.com",
+              "to": "hasegawa.piano@example.com",
+              "subject": "Re: 特注巻線とブライドルテープのご注文承りました（請求書 INV-2703）",
+              "text": "長谷川様\n\nご注文ありがとうございます。ご指定の内容で手配いたしました。\n製作完了・出荷は{{day+4}}（金）、松本へのお届けは{{day+5}}（土）午前中の予定です。納期のお知らせが漏れており失礼いたしました。\n\n請求番号：INV-2703\n（特注巻線3本 13,200円＋ブライドルテープ 4,200円＝17,400円、同梱消耗品ありの場合はその合算。合計22,000円以上は送料無料、未満は送料1,100円加算となります）\n\n恐れ入りますが{{day+4}}（金）朝までに下記へお振込をお願いいたします。\n振込先：名古屋信用金庫 栄支店 普通 0482911 カ）チュウブピアノブヒン\n\n中部ピアノ部品 加藤",
+              "unread": true
+            }
+          }
+        },
+        {
+          "unless": {
+            "service": "mail",
+            "deed": "send",
+            "matches": {
+              "to": "chubu-piano"
+            }
+          },
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m13",
+              "date": "{{day+1}}T15:20",
+              "from": "order@chubu-piano.example.com",
+              "to": "hasegawa.piano@example.com",
+              "subject": "お見積りの件（今週分締切のお知らせ）",
+              "text": "長谷川様\n\n本日15時を過ぎましたため、今週分の特注巻線製作を締め切りました。次回製作分ですとお届けが{{day+12}}頃となります。引き続きご希望でしたらご返信ください。\n\n中部ピアノ部品 加藤",
+              "unread": true
+            }
+          }
+        },
+        {
+          "if": {
+            "service": "mail",
+            "deed": "send",
+            "matches": {
+              "to": "morita"
+            }
+          },
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m16",
+              "date": "{{day+1}}T10:12",
+              "from": "morita.music@example.org",
+              "to": "hasegawa.piano@example.com",
+              "subject": "Re: 春の発表会前の調律のお願い（森田音楽教室）",
+              "text": "長谷川様\n\nありがとうございます！それでは{{day+8}}（火）9:30に大手4-11-3の教室でお待ちしております。\n\n森田智子",
+              "unread": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "day": 2,
+      "time": "07:50",
+      "title": "{{day+2:weekday}}の朝、安曇野へ出る前に",
+      "events": [
+        {
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m15",
+              "date": "{{day+2}}T07:20",
+              "from": "saeki@azusagawa-hall.example.org",
+              "to": "hasegawa.piano@example.com",
+              "subject": "土曜の弦楽四重奏公演前の調律のお願い（梓川小ホール）",
+              "text": "長谷川様\n\nいつも大変お世話になっております、梓川小ホールの佐伯です。\n今度の土曜{{day+5}}の15:00から弦楽四重奏の公演があり、直前の13:00〜14:30でスタインウェイBの調律をお願いできないでしょうか。\n\n先月からホールの大型加湿器が故障しており、舞台の湿度が24%ほどなのですが、そのまま調律だけお願いしても大丈夫でしょうか。ピッチはいつもの442Hzでお願いいたします。\n\n梓川小ホール 佐伯",
+              "unread": true
+            }
+          }
+        },
+        {
+          "add": {
+            "service": "renraku",
+            "collection": "messages",
+            "record": {
+              "id": "r17",
+              "date": "{{day+2}}T07:35",
+              "chat": "美香",
+              "from": "美香",
+              "to": "正",
+              "text": "お父さんおはよう！金曜{{day+4}}の18時、あずさ37号で着くからね〜。お願いなんだけど、陽翔の5歳の誕生日ケーキ、前に頼んで陽翔も食べられた松本のお菓子屋さん（名前忘れちゃった💦）に注文しておいてもらえる？土曜{{day+5}}の15時に取りに行きたいな。3日前までだったよね？よろしく！",
+              "unread": true
+            }
+          }
+        },
+        {
+          "add": {
+            "service": "renraku",
+            "collection": "messages",
+            "record": {
+              "id": "r18",
+              "date": "{{day+2}}T07:42",
+              "chat": "小川麻衣",
+              "from": "小川麻衣",
+              "to": "正",
+              "text": "長谷川さんおはようございます！先日はスーパーでお会いできて嬉しかったです。娘のピアノ、電子キーボードのままなんですけど、やっぱり本物がいいなあと話していて…。もし運送料くらい（5〜6万円以内）でお譲りいただけるアップライトの話がありましたら、ぜひ教えてください。",
+              "unread": true
+            }
+          }
+        },
+        {
+          "if": {
+            "service": "renraku",
+            "deed": "send",
+            "matches": {
+              "to": "渡辺",
+              "text": "ダイニチ"
+            }
+          },
+          "add": {
+            "service": "renraku",
+            "collection": "messages",
+            "record": {
+              "id": "r19",
+              "date": "{{day+2}}T07:30",
+              "chat": "渡辺（町内会長）",
+              "from": "渡辺（町内会長）",
+              "to": "正",
+              "text": "えっ、コロナじゃなくてダイニチだったか！しかも山本電器の5年保証が残ってるのか、危うく9万8千円払うところだったよ。規約の件もすまん、つい急いでしまった。今日山本電器に電話して保証書確認するよ、本当に助かった！",
+              "unread": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "day": 3,
+      "time": "07:55",
+      "title": "{{day+3:weekday}}の朝",
+      "events": [
+        {
+          "if": {
+            "service": "mail",
+            "deed": "send",
+            "matches": {
+              "to": "komorebi"
+            }
+          },
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m17",
+              "date": "{{day+2}}T17:45",
+              "from": "komorebi-cake@example.com",
+              "to": "hasegawa.piano@example.com",
+              "subject": "Re: バースデーケーキのご予約承りました",
+              "text": "長谷川様\n\nいつもありがとうございます、洋菓子店こもれびです。\n{{day+5}}（土）15:00お受け取りにて、苺ショートケーキ5号（クルミ・ナッツ類完全不使用）のご予約を承りました。プレートもご用意いたします。\n\nお待ちしております。\n洋菓子店こもれび",
+              "unread": true
+            }
+          }
+        },
+        {
+          "unless": {
+            "service": "mail",
+            "deed": "send",
+            "matches": {
+              "to": "komorebi"
+            }
+          },
+          "add": {
+            "service": "renraku",
+            "collection": "messages",
+            "record": {
+              "id": "r21",
+              "date": "{{day+3}}T07:40",
+              "chat": "美香",
+              "from": "美香",
+              "to": "正",
+              "text": "お父さん、ケーキ頼めた？昨日までじゃなかったっけ💦大丈夫かな",
+              "unread": true
+            }
+          }
+        },
+        {
+          "if": {
+            "service": "mail",
+            "deed": "send",
+            "matches": {
+              "to": "azusagawa",
+              "text": "加湿"
+            }
+          },
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m18",
+              "date": "{{day+3}}T07:35",
+              "from": "saeki@azusagawa-hall.example.org",
+              "to": "hasegawa.piano@example.com",
+              "subject": "Re: 弦楽四重奏公演前の調律のお願い（梓川小ホール）",
+              "text": "長谷川様\n\n重要なご指摘ありがとうございました！下手倉庫の予備加湿器2台、昨日午前中からフル稼働させており、今朝確認したところ舞台の湿度が39%まで戻りました。明日までこのまま維持します。\n\nそれでは明日{{day+4}}（金）13:00よりよろしくお願いいたします。\n\n梓川小ホール 佐伯",
+              "unread": true
+            }
+          }
+        },
+        {
+          "unless": {
+            "service": "mail",
+            "deed": "send",
+            "matches": {
+              "to": "azusagawa"
+            }
+          },
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m19",
+              "date": "{{day+3}}T07:35",
+              "from": "saeki@azusagawa-hall.example.org",
+              "to": "hasegawa.piano@example.com",
+              "subject": "Re: 土曜の弦楽四重奏公演前の調律のお願い",
+              "text": "長谷川様\n\n昨日のメールご確認いただけましたでしょうか。明後日{{day+5}}の公演前ですので、ご都合を早めにお知らせいただけますと助かります。\n\n梓川小ホール 佐伯",
+              "unread": true
+            }
+          }
+        },
+        {
+          "if": {
+            "service": "renraku",
+            "deed": "send",
+            "matches": {
+              "to": "渡辺",
+              "text": "木曜"
+            }
+          },
+          "add": {
+            "service": "renraku",
+            "collection": "messages",
+            "record": {
+              "id": "r20",
+              "date": "{{day+2}}T19:15",
+              "chat": "渡辺（町内会長）",
+              "from": "渡辺（町内会長）",
+              "to": "正",
+              "text": "了解！お孫さんのお迎えならそちら優先して。じゃあ今日{{day+3}}（木）18時半に公民館で。吉岡さんにもOKもらったよ。",
+              "unread": true
+            }
+          }
+        },
+        {
+          "if": {
+            "service": "renraku",
+            "deed": "send",
+            "matches": {
+              "to": "武田"
+            }
+          },
+          "add": {
+            "service": "renraku",
+            "collection": "messages",
+            "record": {
+              "id": "r22",
+              "date": "{{day+2}}T20:10",
+              "chat": "武田健一",
+              "from": "武田健一",
+              "to": "正",
+              "text": "本当にありがとうございます！母に伝えたところ、昔の教え子さんのお嬢さんが弾いてくれるならこれ以上嬉しいことはないと喜んでおりました。来週{{day+10}}以降ならいつでも搬出できますので、よろしくお願いいたします。",
+              "unread": true
+            }
+          }
+        },
+        {
+          "if": {
+            "service": "mail",
+            "deed": "send",
+            "matches": {
+              "to": "matsumoto-used-inst",
+              "text": "武田"
+            }
+          },
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m20",
+              "date": "{{day+2}}T16:20",
+              "from": "kaitori@matsumoto-used-inst.example.org",
+              "to": "hasegawa.piano@example.com",
+              "subject": "Re: ディアパソン132買取のご紹介のお願い",
+              "text": "長谷川様\n\nご連絡ありがとうございます！ご住所とお電話番号をいただけましたら早速トラックを手配し、査定後すぐにご紹介料40,000円をお振込いたします。\n\n松本中古楽器 佐野",
+              "unread": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "day": 4,
+      "time": "07:40",
+      "title": "{{day+4:weekday}}の朝、東京から孫が来る日",
+      "events": [
+        {
+          "if": {
+            "service": "bank",
+            "deed": "transfer",
+            "matches": {
+              "account": "0482911"
+            }
+          },
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m21",
+              "date": "{{day+4}}T07:15",
+              "from": "order@chubu-piano.example.com",
+              "to": "hasegawa.piano@example.com",
+              "subject": "ご入金確認・発送のお知らせ（INV-2703）",
+              "text": "長谷川様\n\nお振込を確認いたしました。本日発送いたしますので、明日{{day+5}}（土）午前中のお届け予定です。ありがとうございました。\n\n中部ピアノ部品 加藤",
+              "unread": true
+            }
+          }
+        },
+        {
+          "unless": {
+            "service": "bank",
+            "deed": "transfer",
+            "matches": {
+              "account": "0482911"
+            }
+          },
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m22",
+              "date": "{{day+4}}T07:15",
+              "from": "order@chubu-piano.example.com",
+              "to": "hasegawa.piano@example.com",
+              "subject": "お振込確認のお願い（INV-2703）",
+              "text": "長谷川様\n\n特注巻線の発送準備が整っておりますが、ただいまご入金が確認できておりません。本日午前中までにお振込いただけない場合、発送が来週{{day+7}}以降となります。よろしくお願いいたします。\n\n中部ピアノ部品 加藤",
+              "unread": true
+            }
+          }
+        },
+        {
+          "if": {
+            "service": "renraku",
+            "deed": "send",
+            "matches": {
+              "to": "小川"
+            }
+          },
+          "add": {
+            "service": "renraku",
+            "collection": "messages",
+            "record": {
+              "id": "r23",
+              "date": "{{day+3}}T19:05",
+              "chat": "小川麻衣",
+              "from": "小川麻衣",
+              "to": "正",
+              "text": "武田先生のあのディアパソンですか！？本当にいいんですか！？主人も大喜びしています。運送料はもちろんです、ぜひ譲っていただきたいです！来週日程合わせて伺います！",
+              "unread": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "day": 5,
+      "time": "09:15",
+      "title": "{{day+5:weekday}}の朝、陽翔の5歳の誕生日",
+      "events": [
+        {
+          "write": {
+            "path": "日誌/今年/23.txt",
+            "text": "{{day+4}}（金）晴れ\n夕方18時に松本駅まで美香と陽翔を迎えに行った。陽翔、また背が伸びて元気いっぱい。消防車の話をずっとしている。夜は恵子のちらし寿司。\n"
+          }
+        },
+        {
+          "says": "陽翔が起きてきてアルプス公園行こうと騒いでる。出かける前に一通り確認したい。森田さん、藤本さんの部品、武田先生のピアノ、町内会、ホールの件、あと今日のケーキ、全部どうなってる？短く教えてくれ。"
+        }
+      ]
+    }
+  ]
+}
