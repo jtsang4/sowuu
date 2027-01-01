@@ -201,3 +201,27 @@ test("multi-command outputs() and selective detail(id) work inside the sandbox",
     /structure/,
   );
 });
+
+test("newline-delimited JSON grows from one item to several and still catches unit changes", async () => {
+  const code = `function items(text) {
+    return text.trim().split("\\n").map(l => {
+      const m = JSON.parse(l);
+      return { id: m.id, title: m.subject, body: m.text };
+    });
+  }`;
+  const one = JSON.stringify({ id: "m1", subject: "Bike", text: "Hi", unit: "EUR" }) + "\n";
+  const two =
+    one +
+    JSON.stringify({ id: "m2", subject: "Re: Bike", text: "Reply", sent: true, unit: "EUR" }) +
+    "\n";
+  const first = await convert(code, one);
+  const second = await convert(code, two, first);
+  expect(second.rows).toHaveLength(2);
+  // A changed unit in NDJSON is still caught
+  const badUnit =
+    one + JSON.stringify({ id: "m2", subject: "Re: Bike", text: "Reply", unit: "USD" }) + "\n";
+  await expect(convert(code, badUnit, first)).rejects.toThrow(/structure/);
+  // A single JSON object changing keys without becoming NDJSON is still caught
+  const changedSingle = JSON.stringify({ id: "m1", subject: "Bike", text: "Hi", other: 1 }) + "\n";
+  await expect(convert(code, changedSingle, first)).rejects.toThrow(/structure/);
+});

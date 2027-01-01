@@ -123,13 +123,41 @@ function structure(value: unknown, depth = 0): string {
 
 const plain = (text: string): Input => ({ forms: ["text"], unproven: hash(text) });
 
-/** JSON with one list, or null for other text, such as one JSON value for each line. */
+function unitForms(value: unknown, depth = 0, out = new Set<string>()): string[] {
+  if (depth > 64 || !value || typeof value !== "object") return [...out];
+  if (Array.isArray(value)) {
+    for (const item of value) unitForms(item, depth + 1, out);
+    return [...out];
+  }
+  for (const [k, v] of Object.entries(value)) {
+    if (unit.test(k) && typeof v === "string") out.add(hash(JSON.stringify(["unit", k, v])));
+    else unitForms(v, depth + 1, out);
+  }
+  return [...out];
+}
+
+/** JSON with one list, newline-delimited JSON objects, or a single JSON object. */
 function json(text: string): Input | null {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    return null;
+    const lines = text.split(/\r?\n/).filter((line) => line.trim());
+    if (lines.length < 2) return null;
+    const rows: unknown[] = [];
+    for (const line of lines) {
+      let item: unknown;
+      try {
+        item = JSON.parse(line);
+      } catch {
+        return null;
+      }
+      if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+      rows.push(item);
+    }
+    const units = new Set<string>();
+    for (const row of rows) unitForms(row, 0, units);
+    return { forms: ["ndjson", ...units] };
   }
   const list = (rows: unknown[], around: unknown): Input => ({
     forms: [...new Set([structure(around), ...rows.map((row) => structure(row))])],
@@ -141,7 +169,17 @@ function json(text: string): Input | null {
     Array.isArray(entry[1]),
   );
   const [name, rows] = lists[0] ?? [];
-  if (lists.length !== 1 || !name || !rows) return { forms: [structure(value)] };
+  if (lists.length !== 1 || !name || !rows) {
+    // A single JSON object may also be a 1-row NDJSON stream that grows to 2+ lines later.
+    const isSingleLineObj =
+      value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      !text.trim().includes("\n");
+    return {
+      forms: [structure(value), ...(isSingleLineObj ? ["ndjson", ...unitForms(value)] : [])],
+    };
+  }
   return list(rows, { ...object, [name]: [] });
 }
 
