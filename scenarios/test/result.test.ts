@@ -181,6 +181,9 @@ test("sets only count as different if no run of one lies among those of the othe
   expect(row(set("a", [100]), set("b", [150]))).toContain("**worse?**");
   const [before, after] = [set("a", [100]), set("b", [150])];
   expect(compare([before, after])).not.toContain("Not comparable");
+  after.runs[0]!.models = "another model";
+  expect(compare([before, after])).toContain("the models or their effort differ");
+  expect(compare([before, after])).not.toContain("**worse");
   after.runs[0]!.story = "t";
   expect(compare([before, after])).toContain("Not comparable:** the files of _smoke");
 });

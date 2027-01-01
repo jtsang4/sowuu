@@ -10,6 +10,7 @@ export interface RunResult {
   person: string;
   story: string;
   version: string;
+  models?: string;
   facts: Facts;
   verdict: Verdict;
 }
@@ -27,7 +28,16 @@ export function readSet(out: string, label: string): RunResult[] {
       const facts = records.read<Facts>("facts.json");
       const verdict = records.read<Verdict>("verdict.json");
       if (run?.phase !== "judged" || !facts || !verdict) return [];
-      return [{ person: run.person, story: run.story, version: run.version, facts, verdict }];
+      return [
+        {
+          person: run.person,
+          story: run.story,
+          version: run.version,
+          models: [run.worker, run.player, run.judge, run.effort].join(" "),
+          facts,
+          verdict,
+        },
+      ];
     });
 }
 
@@ -60,6 +70,8 @@ function difference(before: number[], after: number[], better: "more" | "less" |
 /** One table for all people together, and one for each of them. The first set is what the others are compared with. */
 export function compare(sets: { label: string; runs: RunResult[] }[]): string {
   const [first] = sets;
+  const differentModels =
+    new Set(sets.flatMap(({ runs }) => runs.map((run) => run.models))).size > 1;
   const table = (title: string, of: (run: RunResult) => boolean) => {
     const chosen = sets.map(({ label, runs }) => ({ label, runs: runs.filter(of) }));
     const head = chosen.map(({ label, runs }) => `${label} (${runs.length})`);
@@ -68,7 +80,10 @@ export function compare(sets: { label: string; runs: RunResult[] }[]): string {
         runs.map(({ facts, verdict }) => measure.of(facts, verdict)),
       );
       const cells = values.map((list, n) => {
-        const mark = n === 0 ? "" : difference(values[0]!, list, measure.better);
+        const mark =
+          n === 0 || differentModels || changed.length > 0
+            ? ""
+            : difference(values[0]!, list, measure.better);
         return `${spread(list)}${mark && ` **${mark}**`}`;
       });
       return `| ${measure.name.replace(/^ +/, "– ")} | ${cells.join(" | ")} |`;
@@ -90,6 +105,7 @@ export function compare(sets: { label: string; runs: RunResult[] }[]): string {
     return new Set(runs.map(({ story }) => story)).size > 1;
   });
   return [
+    ...(differentModels ? ["**Not comparable:** the models or their effort differ."] : []),
     ...(changed.length > 0
       ? [`**Not comparable:** the files of ${changed.join(", ")} changed between these runs.`]
       : []),

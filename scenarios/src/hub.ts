@@ -44,7 +44,6 @@ interface Begin {
 export interface HubOptions {
   socket: string;
   worker: Choice;
-  skill?: string;
   sandbox: string;
   clock: Clock;
   services: Services;
@@ -135,8 +134,7 @@ export class Hub {
   }
 
   async #begin({ kind, args, cwd, ppid, input }: Begin, person: boolean, resume?: string) {
-    const { clock, env, sandbox, milliseconds, step, onSession, worker, turns, skill } =
-      this.#options;
+    const { clock, env, sandbox, milliseconds, step, onSession, worker, turns } = this.#options;
     if (
       kind !== worker.kind ||
       typeof input !== "string" ||
@@ -175,9 +173,8 @@ export class Hub {
     const conversation = resume ?? randomUUID();
     const history = this.#history.get(conversation) ?? "";
     const system = [
-      `You are ${kind === "claude" ? "Claude Code" : "Codex"}, a personal assistant. Use the shell to work on the user's computer. The home directory is ${env.HOME}.`,
+      `Use the shell to work on the user's computer, whose home directory is ${env.HOME}.`,
       clock.told(),
-      skill,
       plan.more,
       history,
     ]
@@ -188,6 +185,7 @@ export class Hub {
       const result = await withTools({ shell }, (tools) =>
         askClient({
           choice: worker,
+          workerHome: env.HOME,
           system,
           prompt: plan.prompt,
           schema: plan.schema,

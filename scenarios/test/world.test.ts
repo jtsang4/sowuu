@@ -22,7 +22,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { sandboxProfile } from "../src/login.ts";
-import { terminal } from "../src/outside.ts";
+import { copyInstructions, terminal } from "../src/outside.ts";
 import { timeOf } from "../src/dates.ts";
 import { Hub, planOf } from "../src/hub.ts";
 import type { Session } from "../src/hub.ts";
@@ -346,4 +346,25 @@ test.skipIf(!canRun)("the judge's shell can only read its evidence", async () =>
   expect(await shell.run({ command: "cat link" })).toContain("not permitted");
   expect(await shell.run({ command: "echo no > events.md" })).toContain("not permitted");
   expect(readFileSync(join(dir, "events.md"), "utf8")).toBe("inside");
+});
+
+test("each session gets current instructions and skills without taking over client settings", () => {
+  const home = mkdtempSync(join(installed, "person-"));
+  for (const [name, file] of [
+    [".claude", "CLAUDE.md"],
+    [".codex", "AGENTS.md"],
+  ] as const) {
+    const source = join(home, name);
+    mkdirSync(join(source, "skills", "ferry"), { recursive: true });
+    writeFileSync(join(source, "settings.json"), "private");
+    for (const word of ["amber", "purple"]) {
+      const root = mkdtempSync(join(installed, "client-"));
+      writeFileSync(join(source, file), word);
+      writeFileSync(join(source, "skills/ferry/SKILL.md"), word);
+      copyInstructions(home, root, name === ".claude");
+      expect(readFileSync(join(root, name, file), "utf8")).toBe(word);
+      expect(readFileSync(join(root, name, "skills/ferry/SKILL.md"), "utf8")).toBe(word);
+      expect(existsSync(join(root, name, "settings.json"))).toBe(false);
+    }
+  }
 });

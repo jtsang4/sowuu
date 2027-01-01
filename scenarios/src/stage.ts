@@ -1,6 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Hub } from "./hub.ts";
 import type { Session } from "./hub.ts";
@@ -69,7 +67,6 @@ export class Stage {
     this.hub = new Hub({
       socket,
       worker,
-      skill: readFileSync(join(options.version.dir, "skills/sowuu/SKILL.md"), "utf8"),
       sandbox,
       clock,
       services: this.services,

@@ -20,7 +20,8 @@ node scenarios/src/main.ts compare before after
 ```
 
 `--version` takes any built checkout of Sowuu. Opus works, Sonnet plays the person, and a model of OpenAI
-judges, so that no model judges its own work. `--worker`, `--player`, and `--judge` change that. All of this uses up the limits of your accounts.
+judges, so that no model judges its own work. `--worker`, `--player`, and `--judge` change that. All three use high effort. The record names the models and effort, and comparisons mark a mismatch.
+All of this uses up the limits of your accounts.
 
 A setup takes six to ten minutes and is made once for each version. A run with four steps takes about seven more.
 
@@ -90,6 +91,8 @@ earlier exchanges along when somebody replies. The window of the app stays hidde
 
 What still differs from a real computer:
 
+- Workers use their own system prompt. At each start, the client loads a fresh copy of the home instruction file and skill descriptions.
+  For reading, searching, editing and running programs, every version has the same shell tool in place of the clients' built-in tools.
 - Node.js, Python, `date`, and the files that agents write have the time of the story, and agents are told the date. Other programs see the real one.
 - A session that takes longer than five minutes is stopped. The setup gets twenty.
 - The player reads the window as text with the order and the words of the real one. It does not see colours or pictures.

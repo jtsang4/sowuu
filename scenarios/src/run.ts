@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { timeOf } from "./dates.ts";
 import { judge } from "./judge.ts";
 import type { Choice } from "./login.ts";
-import { choiceText } from "./login.ts";
+import { choiceText, EFFORT } from "./login.ts";
 import { askOutside } from "./outside.ts";
 import { countWords, Records } from "./records.ts";
 import { writeReport } from "./report.ts";
@@ -41,6 +41,7 @@ export interface RunState {
   worker: string;
   player: string;
   judge: string;
+  effort: string;
   beginning: string;
   /** The world has to keep its path. */
   world: string;
@@ -100,9 +101,15 @@ function installed({ version, out }: Config): string {
 /** The computer after the setup. It is made once and then kept, for every run with the same version and agent. */
 export function begin(config: Config, scenario: Scenario, n: number): Promise<string> {
   const { version, worker, out } = config;
-  const name = [scenario.name, hashOf(scenario), version.name, worker.kind, worker.model, n].join(
-    "-",
-  );
+  const name = [
+    scenario.name,
+    hashOf(scenario),
+    version.name,
+    worker.kind,
+    worker.model,
+    EFFORT,
+    n,
+  ].join("-");
   const dir = join(out, "beginnings", name);
   const known = beginning.get(dir) ?? makeBeginning(config, scenario, dir);
   beginning.set(dir, known);
@@ -139,6 +146,8 @@ async function makeBeginning(config: Config, scenario: Scenario, dir: string): P
       version: version.name,
       text,
       answer,
+      worker: choiceText(worker),
+      effort: EFFORT,
       sessions: hub.count,
       seconds: Math.round((session.until! - session.from) / 1000),
       isLate: session.isLate,
@@ -180,6 +189,15 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
   }
   if (state && state.story !== storyOf(scenario)) {
     throw new Error(`The files of ${scenario.name} have changed since. Choose another --label`);
+  }
+  if (
+    state &&
+    (state.effort !== EFFORT ||
+      state.worker !== choiceText(worker) ||
+      state.player !== choiceText(player) ||
+      state.judge !== choiceText(config.judge))
+  ) {
+    throw new Error("This run used different models or effort. Choose another --label");
   }
   if (state?.phase === "judged") {
     say(`${name}: done already`);
@@ -227,6 +245,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
       story: storyOf(scenario),
       label,
       version: version.name,
+      effort: EFFORT,
       worker: choiceText(worker),
       player: choiceText(player),
       judge: choiceText(config.judge),

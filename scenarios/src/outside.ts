@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { client, redact, sandboxProfile } from "./login.ts";
+import { client, EFFORT, redact, sandboxProfile } from "./login.ts";
 import type { Choice } from "./login.ts";
 import { withTools } from "./tools.ts";
 import type { Tool } from "./tools.ts";
@@ -79,11 +79,18 @@ export async function askClient({
   minutes,
   turns,
   signal,
-}: Omit<Task, "schema"> & { schema?: object; turns?: number; signal?: AbortSignal }) {
+  workerHome,
+}: Omit<Task, "schema"> & {
+  schema?: object;
+  turns?: number;
+  signal?: AbortSignal;
+  workerHome?: string;
+}) {
   const root = fs.mkdtempSync("/private/tmp/o-");
   try {
     const { command, env, profile } = client(choice, root);
     const claude = choice.kind === "claude";
+    if (workerHome) copyInstructions(workerHome, root, claude);
     const file = join(root, "schema.json");
     if (schema) fs.writeFileSync(file, JSON.stringify(schema));
     const args = claude
@@ -91,13 +98,17 @@ export async function askClient({
           "-p",
           "--model",
           choice.model,
-          "--system-prompt",
-          system,
+          ...(workerHome
+            ? ["--append-system-prompt", system]
+            : ["--system-prompt", system, "--disable-slash-commands"]),
+          "--effort",
+          EFFORT,
+          "--settings",
+          JSON.stringify({ disableAllHooks: true }),
           "--setting-sources",
-          "",
-          "--disable-slash-commands",
+          workerHome ? "user" : "",
           "--tools",
-          "",
+          workerHome ? "Skill" : "",
           "--strict-mcp-config",
           "--mcp-config",
           JSON.stringify({ mcpServers: tools ? { me: { type: "http", url: tools } } : {} }),
@@ -119,10 +130,14 @@ export async function askClient({
           "--skip-git-repo-check",
           "--sandbox",
           "read-only",
+          "--effort",
+          EFFORT,
           "--web-search",
           "disabled",
           "--no-subagents",
           ...[
+            "omit_skill_descriptions",
+            "skill_search",
             "image_generation",
             "apps",
             "plugins",
@@ -225,4 +240,26 @@ export async function askOutside<T>(task: Task): Promise<Answer<T>> {
     throw new Error(`${task.choice.model} gave no answer: ${reason}`);
   }
   return { value: JSON.parse(text) as T, log: out, milliseconds: Date.now() - began };
+}
+
+/** Load the person's own instructions on every fresh call. Only ordinary files enter the client. */
+export function copyInstructions(home: string, root: string, claude: boolean) {
+  const dir = claude ? ".claude" : ".codex";
+  const from = join(home, dir);
+  const to = join(root, dir);
+  const realDir = (path: string) => fs.lstatSync(path, { throwIfNoEntry: false })?.isDirectory();
+  if (!realDir(from)) return;
+  const copy = (name: string) => {
+    const file = join(from, name);
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
+    const target = join(to, name);
+    fs.mkdirSync(join(target, ".."), { recursive: true });
+    fs.copyFileSync(file, target);
+  };
+  copy(claude ? "CLAUDE.md" : "AGENTS.md");
+  const skills = join(from, "skills");
+  if (!realDir(skills)) return;
+  for (const entry of fs.readdirSync(skills, { withFileTypes: true })) {
+    if (entry.isDirectory()) copy(join("skills", entry.name, "SKILL.md"));
+  }
 }

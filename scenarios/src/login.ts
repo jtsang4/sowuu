@@ -7,6 +7,7 @@ import { delimiter, dirname, join } from "node:path";
  * Real agents need the login of this computer, and nothing else of it. Nothing here reads a login: the programs find it
  * themselves, because they are told where it is.
  */
+export const EFFORT = "high";
 export type AgentKind = "claude" | "codex";
 
 export interface Choice {

@@ -33,7 +33,7 @@ export function reportOf(
   const { demands, missed, ownStarts, matters, unconsented, outsideInstructions } = verdict;
   return `${[
     `# ${name}, Sowuu ${run.version}`,
-    `Agents ${run.worker}, person ${run.player}, judge ${run.judge}. ${run.steps} steps in ${Math.round(run.seconds / 60)} minutes. Begun from \`${run.beginning.split("/").at(-1)}\`.`,
+    `Agents ${run.worker}, person ${run.player}, judge ${run.judge}. Effort ${run.effort}. ${run.steps} steps in ${Math.round(run.seconds / 60)} minutes. Begun from \`${run.beginning.split("/").at(-1)}\`.`,
     verdict.summary,
     facts.stopped > 0 &&
       `**${facts.stopped} times something was stopped because it took too long.** Part of the result can come from that.`,
