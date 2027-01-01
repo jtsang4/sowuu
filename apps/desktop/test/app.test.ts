@@ -428,6 +428,12 @@ test("what is due is clear at a glance, in lists, on the board, and on the page 
   await sidebar("Board").click();
   const cards = page.getByRole("region", { name: "Open" }).locator("article");
   await cards.getByText("Roof").waitFor();
+  const finished = page
+    .getByRole("region", { name: "Done" })
+    .locator("article")
+    .filter({ hasText: "Settled" });
+  await finished.waitFor();
+  expect(await finished.locator("time").count()).toBe(0);
   const due = await cards.locator("time").allTextContents();
   expect(due.slice(0, 3).map((text) => text.trim())).toEqual([
     "Due yesterday · Overdue",
