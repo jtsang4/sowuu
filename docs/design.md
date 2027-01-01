@@ -500,6 +500,7 @@ Most differences between devices then need no rules at all:
 - An action that needs a login runs where someone starts it, or says why it cannot. Passing it on to another device
   would mean to act there without anyone watching.
 - Two devices that each subscribed to their own data before they were connected have two entries. They count as one.
+  A pause on either entry holds until the user resumes the source.
 - When extensions from two devices write to the same place, all devices use the same one: first those that come with
   Sowuu, then local ones, then by ID.
 

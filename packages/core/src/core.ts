@@ -771,14 +771,14 @@ export class Core {
     { path, origin, device }: ReturnType<Store["origins"]>[number],
     all: ListedSubscription[],
   ): PossibleSource[] {
-    // Subscriptions to each device's own data can have twins from before they were connected.
-    const matching = all.filter(
-      (s) => s.extension === origin.extension && s.source === origin.source,
+    const possible = all.filter(
+      (s) =>
+        s.extension === origin.extension &&
+        s.source === origin.source &&
+        (!origin.subscription ||
+          s.id === origin.subscription ||
+          s.twins.includes(origin.subscription)),
     );
-    const exact = matching.find((s) => s.id === origin.subscription);
-    const possible = exact
-      ? [exact]
-      : matching.filter((s) => !origin.subscription || s.devices === "all");
     return possible.map((s) => ({
       subscription: s,
       collectors: s.collectors.filter((c) =>

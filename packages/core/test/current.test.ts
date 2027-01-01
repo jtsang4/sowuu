@@ -475,6 +475,59 @@ test("a source can be stopped from another device, unless that one sends nothing
   expect(from(laptop, "a")).toMatchObject({ subscription: id, reach: "here" });
 });
 
+test("a pause made before joining still holds when both devices subscribed to their own data", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  const collector = COLLECTOR.replace('writes: "mail"', 'writes: "mail", perDevice: true');
+  const source = publish(dir, { collector });
+  const devices = [laptop, server];
+  for (const core of devices) {
+    const device = core.store.device.slug;
+    says(dir, device, { [device]: "41 kg" });
+    await install(core, source);
+    const { id } = await core.subscribe(SCALE);
+    await core.runSubscription({ id });
+  }
+  // Pause the entry that will be hidden when the two count as one.
+  const first = laptop.listSubscriptions()[0]!.id;
+  const second = server.listSubscriptions()[0]!.id;
+  const id = first < second ? first : second;
+  if (first < second) server.updateSubscription({ id: second, enabled: false });
+  else laptop.updateSubscription({ id: first, enabled: false });
+  await connect();
+  await met(laptop, server);
+  await eventually(() => {
+    for (const core of devices) expect(core.list({ prefix: "mail" })).toHaveLength(2);
+  });
+  for (const core of devices) {
+    for (const item of ["laptop", "server"]) {
+      expect(from(core, item)).toMatchObject({ subscription: id, stopped: { kind: "paused" } });
+    }
+  }
+  laptop.updateSubscription({ id, enabled: true });
+  await eventually(() => expect(from(server, "server")?.canCheck).toBe(true));
+});
+
+test("a removed subscription to each device's data cannot be mistaken for a different one", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  says(dir, "laptop", { "laptop/a": "41 kg" });
+  says(dir, "laptop", { "laptop/b": "39 kg" }, "forest");
+  const collector = COLLECTOR.replace('writes: "mail"', 'writes: "mail", perDevice: true');
+  await install(core, publish(dir, { collector }));
+  const meadow = await core.subscribe(SCALE);
+  await core.runSubscription({ id: meadow.id });
+  const forest = await core.subscribe({ ...SCALE, params: { place: "forest" } });
+  await core.runSubscription({ id: forest.id });
+  await core.unsubscribe({ id: meadow.id });
+  expect(from(core, "laptop/a")).toMatchObject({
+    stopped: { kind: "removed" },
+    subscription: null,
+    reach: null,
+    canCheck: false,
+  });
+});
+
 test("a pause says that it is for all devices even before this one knows another", async () => {
   const dir = tempDir();
   const { laptop, server, join: connect } = await twoDevices(dir);

@@ -68,6 +68,8 @@ export const hasFailed = ({ failures, unavailable }: SubscriptionState): boolean
 
 export interface SubscriptionInfo extends Subscription {
   id: string;
+  /** Earlier entries that count as this one. Items can still name them. */
+  twins: string[];
   title: string;
   /** Those that are the same on all devices. `ownParams` has the others. */
   params: Values;
@@ -139,9 +141,10 @@ export class Subscriptions {
   }
 
   list(): SubscriptionInfo[] {
-    const list = this.#all().map(([id, s]) => ({
+    const list = this.#all().map(({ id, row: s, twins }) => ({
       ...s,
       id,
+      twins,
       params: split(this.#fieldsOf(s), s.params).shared,
       title: this.titleOf(s),
       here: this.#isHere(s),
@@ -158,27 +161,29 @@ export class Subscriptions {
 
   /**
    * Two devices that subscribed to their own data before they were connected have two entries for the
-   * same thing. Every device then uses the same one of them.
+   * same thing. Every device uses the lowest ID, but a pause on either entry still holds.
    */
-  #all(): [string, Subscription][] {
-    const all = [...this.#settings.all()];
-    return all.filter(
-      ([id, s]) =>
-        s.devices !== "all" || !all.some(([other, o]) => other < id && this.#isSame(s, o)),
-    );
+  #all() {
+    const groups: { id: string; row: Subscription; twins: string[] }[] = [];
+    const entries = [...this.#settings.all()].sort(([a], [b]) => (a < b ? -1 : 1));
+    for (const [id, row] of entries) {
+      const same = row.devices === "all" && groups.find((g) => this.#isSame(g.row, row));
+      if (same) {
+        same.twins.push(id);
+        same.row.enabled &&= row.enabled;
+      } else groups.push({ id, row, twins: [] });
+    }
+    return groups;
+  }
+
+  #entry(id: string) {
+    return this.#all().find((s) => s.id === id || s.twins.includes(id));
   }
 
   /** The `perDevice` parameters that apply on a device. */
   ownParams(id: string, device: string): Values {
     const row = this.#row(id);
     return ownValues(this.#fieldsOf(row), this.#own.get(ownerOf(id, row), device), row.params);
-  }
-
-  /** IDs of the other entries that count as the same. */
-  #twins(id: string, row: Subscription): string[] {
-    return [...this.#settings.all()].flatMap(([other, s]) =>
-      other !== id && this.#isSame(s, row) ? [other] : [],
-    );
   }
 
   #isSame(a: Subscription, b: Subscription): boolean {
@@ -318,8 +323,11 @@ export class Subscriptions {
       devices?: string[];
     },
   ): void {
-    if (Object.keys({ ...params, ...deviceParams }).length === 0) return this.#change(id, change);
-    const row = this.#row(id);
+    const entry = this.#entry(id);
+    if (!entry || entry.id !== id) throw new Error("No such subscription");
+    const { row, twins } = entry;
+    if (Object.keys({ ...params, ...deviceParams }).length === 0)
+      return this.#change(id, change, twins);
     const found = this.#find(row);
     if (!found) throw new Error(`The extension "${row.extension}" is not ready`);
     const fields = found.source.params ?? {};
@@ -333,8 +341,8 @@ export class Subscriptions {
       const before = split(fields, row.params);
       next.params = { ...before.own, ...amend(sharedFields(fields), before.shared, shared) };
     }
-    if (!sameJson(next.params, row.params)) {
-      const twins = this.#twins(id, row);
+    const changed = !sameJson(next.params, row.params);
+    if (changed) {
       const isTaken = [...this.#settings.all()].some(
         ([other, s]) => other !== id && !twins.includes(other) && this.#isSameSource(s, next),
       );
@@ -343,7 +351,7 @@ export class Subscriptions {
       for (const twin of twins) this.#settings.delete(twin);
     }
     for (const [device, values] of own) this.#own.set(ownerOf(id, row), device, values);
-    this.#change(id, next);
+    this.#change(id, next, changed ? [] : twins);
     this.reconcile();
   }
 
@@ -374,11 +382,12 @@ export class Subscriptions {
     return row;
   }
 
-  #change(id: string, change: Partial<Subscription>): void {
+  #change(id: string, change: Partial<Subscription>, twins: string[] = []): void {
     const row = this.#row(id);
-    const next = { ...row, ...change };
+    const next = subscriptionSchema.parse({ ...row, ...change });
+    if (change.enabled) for (const twin of twins) this.#change(twin, { enabled: true });
     if (sameJson(next, row)) return;
-    this.#settings.set(id, subscriptionSchema.parse(next));
+    this.#settings.set(id, next);
     this.reconcile();
   }
 
@@ -397,10 +406,10 @@ export class Subscriptions {
 
   /** What was already pulled stays. */
   remove(id: string): void {
-    const removed = this.#settings.get(id);
+    const removed = this.#entry(id);
     if (removed) {
-      for (const entry of [...this.#twins(id, removed), id]) this.#settings.delete(entry);
-      const owner = ownerOf(id, removed);
+      for (const entry of [...removed.twins, removed.id]) this.#settings.delete(entry);
+      const owner = ownerOf(id, removed.row);
       if (!this.#hasOwner(owner)) this.#own.forget({ owner });
     }
     this.#store.db.setKv(`cursor:${id}`, undefined);
@@ -442,7 +451,7 @@ export class Subscriptions {
       string,
       Pick<Job, "key" | "subscription" | "params"> & { found: Found }
     >();
-    for (const [id, subscription] of this.#all()) {
+    for (const { id, row: subscription } of this.#all()) {
       const found = this.#find(subscription);
       if (!subscription.enabled || !this.#isHere(subscription) || !found) continue;
       // Who else collects it changes nothing here.
@@ -812,7 +821,7 @@ export class Subscriptions {
       const origin = this.#store.head(path)?.origin;
       const previous = origin?.subscription;
       // Two subscriptions can share an item. Its owner stays the same until somebody stops that one.
-      if (previous && previous !== id && !this.#settings.get(previous)?.enabled) {
+      if (previous && previous !== id && !this.#entry(previous)?.row.enabled) {
         this.#store.markGone(path, false, id);
       } else if (origin?.goneUpstream) this.#store.markGone(path, false);
       return;
