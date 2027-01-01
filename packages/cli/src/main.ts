@@ -249,10 +249,26 @@ const describeOutdated = (source: Outdated) => {
   return `Content from "${source.title}" may be old${where}: ${describeTrouble(source)}`;
 };
 
+/** A CLI update can precede the next start of the background process. */
+async function outdatedFor(client: Client, uris: string[]): Promise<Outdated[] | undefined> {
+  if (uris.length === 0) return [];
+  try {
+    return await client.outdated({ uris });
+  } catch (error) {
+    if (!(error instanceof Error && error.message.startsWith("Unknown method: outdated.")))
+      throw error;
+    console.error("Run `sowuu daemon restart` to see whether collected content may be old.");
+    return undefined;
+  }
+}
+
 /** Says once for each source that what it brought in may be old. */
 async function sayOutdated(client: Client, list: { uri: string }[]): Promise<void> {
-  const outdated = await client.outdated({ uris: list.map(({ uri }) => uri) });
-  for (const source of outdated) console.error(describeOutdated(source));
+  const outdated = await outdatedFor(
+    client,
+    list.map(({ uri }) => uri),
+  );
+  for (const source of outdated ?? []) console.error(describeOutdated(source));
 }
 
 const amount = (n: number) => `${n} ${n === 1 ? "resource" : "resources"}`;
@@ -399,9 +415,9 @@ program
           );
         }
         for (const need of s.needs) lines.push(describeNeed(need));
-        for (const need of s.retrying)
+        for (const need of s.retrying ?? [])
           lines.push(`Failed once, Sowuu tries again: ${describeSubject(need)}`);
-        for (const need of s.unseen) lines.push(describeSubject(need));
+        for (const need of s.unseen ?? []) lines.push(describeSubject(need));
         for (const r of s.conflicts) lines.push(`Conflict: ${shown(r.dir)}  ${r.title}`);
         for (const p of s.problems) lines.push(`Problem: ${p.path}: ${p.message}`);
         for (const n of s.notices.slice(0, 10)) {
@@ -620,7 +636,7 @@ program
       const uri = content(path);
       const r = await client.read({ uri, preview: !program.opts().json });
       if (!r) throw new Error(`There is no content at ${path}`);
-      const outdated = await client.outdated({ uris: [uri] });
+      const outdated = r.kind === "synced" ? await outdatedFor(client, [uri]) : [];
       print({ ...r, outdated }, () => {
         const meta = Object.entries(r.meta).map(
           ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`,
@@ -629,7 +645,7 @@ program
           `# ${r.title}`,
           shown(r.dir),
           ...(r.gone ? [`It is ${GONE}. Sowuu keeps it.`] : []),
-          ...outdated.map(describeOutdated),
+          ...(outdated ?? []).map(describeOutdated),
           ...meta,
           ...r.backlinks.map((b) => `referred to by: ${shown(b.dir)}  ${titleOf(b)}`),
           ...r.conflicts.flatMap((c) => [
@@ -1103,8 +1119,10 @@ sub
                     ? [`    ${here ? "here" : (name ?? "?")}: ${JSON.stringify(params)}`]
                     : [],
                 ),
-                ...s.collectors.flatMap(({ name, here, stopped }) => {
-                  const why = s.enabled ? (stopped ?? (here ? watching(s) : null)) : null;
+                ...s.collectors.flatMap(({ name, here, stopped, trouble }) => {
+                  const why = s.enabled
+                    ? (stopped ?? trouble ?? (here ? watching(s) : null))
+                    : null;
                   return why
                     ? [`    ${here ? "here" : (name ?? "?")}: ${describeTrouble(why)}`]
                     : [];
@@ -1130,7 +1148,7 @@ function describePulling(s: Subscriptions[number]): string {
   if (!s.enabled) {
     return `paused${lastSuccess ? `, last up to date ${dateAndTime(lastSuccess)}` : ""}`;
   }
-  const failed = !s.blocked && s.collectors.some((c) => c.here && c.stopped);
+  const failed = !s.blocked && (s.state.failures > 0 || s.state.unavailable);
   const checked = lastRun ? `, ${failed ? "failed" : "checked"} here ${ago(lastRun)}` : "";
   return `by ${describeCollectors(s)}${s.here ? checked : ""}`;
 }

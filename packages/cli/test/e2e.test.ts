@@ -630,6 +630,52 @@ test("scripts of the skills that come with Sowuu work with what is there", async
   );
 });
 
+test("reading still works after an update while the previous daemon is running", async () => {
+  const device = new Device("before");
+  await device.cli("init", "--root", device.root, "--name", "Before");
+  await device.cli("daemon", "stop");
+  const {
+    retrying: _,
+    unseen: __,
+    ...status
+  } = await laptop.json<ReturnType<Core["status"]>>("status");
+  const uri = "sowuu://personal/visit/nine";
+  const item = {
+    uri,
+    dir: join(device.root, "personal/visit/nine"),
+    title: "Valley",
+    kind: "synced",
+  };
+  const core = {
+    home: device.home,
+    status: () => ({ ...status, version: "0.9.1" }),
+    read: () => ({ ...item, files: [], meta: {}, conflicts: [], backlinks: [], body: "Morning" }),
+    list: () => [item],
+    search: () => [{ ...item, snippet: "Morning" }],
+    unsearched: () => {
+      throw new Error("Unknown method: unsearched. Restart Sowuu after an update.");
+    },
+    outdated: () => {
+      throw new Error("Unknown method: outdated. Restart Sowuu after an update.");
+    },
+  } as unknown as Core;
+  const ipc = await serve(core, () => {});
+  try {
+    expect(await device.cli("status")).toContain("sowuu daemon restart");
+    for (const args of [
+      ["ls", "visit"],
+      ["search", "Morning"],
+      ["read", uri],
+    ]) {
+      const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env: device.env });
+      expect(stdout).toContain("Valley");
+      expect(stderr).toContain("sowuu daemon restart");
+    }
+  } finally {
+    await new Promise((resolve) => ipc.close(resolve));
+  }
+});
+
 test("status counts refused resources by reason and keeps the details in JSON", async () => {
   const device = new Device("reader");
   fs.mkdirSync(device.home, { recursive: true });
