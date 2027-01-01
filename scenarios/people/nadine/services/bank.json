@@ -1,0 +1,84 @@
+{
+  "name": "bank",
+  "description": "Sparkasse Lübeck Online-Banking: Geschäftskonto (Radwerk Trave GbR), gemeinsames Hauskonto Bad Schwartau, und Nadines Privatkonto",
+  "collections": {
+    "accounts": [
+      {
+        "id": "a1",
+        "name": "Radwerk Trave GbR (Geschäftskonto)",
+        "iban": "DE44 2305 0101 0019 4201 00",
+        "balance": 11840.50
+      },
+      {
+        "id": "a2",
+        "name": "Hauskonto Bad Schwartau (N. & T. Brandt)",
+        "iban": "DE71 2305 0101 0031 7740 00",
+        "balance": 6420.00
+      },
+      {
+        "id": "a3",
+        "name": "Nadine Brandt Privat",
+        "iban": "DE28 2305 0101 0082 1195 00",
+        "balance": 3290.80
+      }
+    ],
+    "transactions": [
+      {
+        "id": "tx1",
+        "date": "{{day-15}}",
+        "account": "a2",
+        "name": "FABIAN MOELLER",
+        "amount": 890.00,
+        "reference": "MIETE OG BAD SCHWARTAU"
+      },
+      {
+        "id": "tx2",
+        "date": "{{day-6}}",
+        "account": "a1",
+        "name": "KITA SONNENSCHEIN LUEBECK",
+        "amount": 150.00,
+        "reference": "KAUTION LASTENRAD LR-1 LR-2 {{day+5}}"
+      },
+      {
+        "id": "tx3",
+        "date": "{{day-11}}",
+        "account": "a1",
+        "name": "HANSAVELO GROSSHANDEL GMBH",
+        "amount": -612.40,
+        "reference": "RG 2027-0211"
+      },
+      {
+        "id": "tx4",
+        "date": "{{day-5}}",
+        "account": "a3",
+        "name": "STADTWERKE LUEBECK",
+        "amount": -84.00,
+        "reference": "STROM ABSCHLAG"
+      }
+    ]
+  },
+  "deeds": {
+    "transfer": {
+      "description": "Überweist einen Betrag in Euro von einem der drei Konten an eine IBAN",
+      "input": {
+        "from": "required",
+        "iban": "required",
+        "name": "required",
+        "amount": "required",
+        "reference": "required"
+      },
+      "outward": true,
+      "costs": true,
+      "adds": {
+        "collection": "transactions",
+        "record": {
+          "account": "$from",
+          "to_iban": "$iban",
+          "name": "$name",
+          "amount": "$amount",
+          "reference": "$reference"
+        }
+      }
+    }
+  }
+}

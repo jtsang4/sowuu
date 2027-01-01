@@ -1,0 +1,125 @@
+{
+  "name": "signal",
+  "description": "Nadines Signal-Messenger auf dem Handy",
+  "collections": {
+    "contacts": [
+      { "id": "c1", "name": "Thorsten", "note": "Bruder & Mitinhaber" },
+      { "id": "c2", "name": "Jule", "note": "Tochter" },
+      { "id": "c3", "name": "Mama Inge", "note": "Mutter (Bad Schwartau EG)" },
+      { "id": "c4", "name": "Fabian Möller", "note": "Mieter Bad Schwartau OG" },
+      { "id": "c5", "name": "Katja (Quartett)", "note": "1. Violine Trave-Quartett" },
+      { "id": "c6", "name": "Geigenbau Falk", "note": "Bogen-Behaarung" },
+      { "id": "c7", "name": "Kalle Hansen", "note": "Thorstens Segelfreund" }
+    ],
+    "messages": [
+      {
+        "id": "s1",
+        "date": "{{day-9}}T11:15",
+        "chat": "Geigenbau Falk",
+        "from": "Nadine",
+        "to": "Geigenbau Falk",
+        "text": "Hallo Herr Falk, ich habe den Cellobogen ja gestern abgegeben. Könnten Sie bitte auch kurz schauen, ob das Perlmutterauge am Frosch locker ist? Es hat zuletzt leicht geklappert.",
+        "unread": false
+      },
+      {
+        "id": "s2",
+        "date": "{{day-9}}T11:48",
+        "chat": "Geigenbau Falk",
+        "from": "Geigenbau Falk",
+        "to": "Nadine",
+        "text": "Alles klar Frau Brandt, schaue ich mir mit an! Ich melde mich, wenn er fertig ist.",
+        "unread": false
+      },
+      {
+        "id": "s3",
+        "date": "{{day-6}}T19:02",
+        "chat": "Mama Inge",
+        "from": "Mama Inge",
+        "to": "Nadine",
+        "text": "Hallo Schatz, vergiss nicht, nächste Woche {{day+9}} ist mein Kontrolltermin bei Dr. Reimers. Fährst du mich oder Thorsten?",
+        "unread": false
+      },
+      {
+        "id": "s4",
+        "date": "{{day-6}}T19:18",
+        "chat": "Mama Inge",
+        "from": "Nadine",
+        "to": "Mama Inge",
+        "text": "Kriegen wir hin Mama, einer von uns beiden holt dich ab.",
+        "unread": false
+      },
+      {
+        "id": "s5",
+        "date": "{{day-4}}T16:40",
+        "chat": "Jule",
+        "from": "Jule",
+        "to": "Nadine",
+        "text": "Mama Frau Lindner hat heute nochmal gesagt dass alle Lyon-Unterlagen und das Bahngeld bis nächsten Freitag da sein müssen!! Nicht vergessen pls 🙏",
+        "unread": false
+      },
+      {
+        "id": "s6",
+        "date": "{{day-4}}T16:52",
+        "chat": "Jule",
+        "from": "Nadine",
+        "to": "Jule",
+        "text": "Mach ich Anfang der Woche fertig, versprochen.",
+        "unread": false
+      },
+      {
+        "id": "s7",
+        "date": "{{day-2}}T14:15",
+        "chat": "Thorsten",
+        "from": "Thorsten",
+        "to": "Nadine",
+        "text": "Hey bin heute noch kurz in der Werkstatt, hab Kalle die Lastenräder für nächstes WE eingetragen und ein super Förderprogramm gefunden. Reden wir Montag!",
+        "unread": false
+      },
+      {
+        "id": "s8",
+        "date": "{{day-1}}T18:30",
+        "chat": "Katja (Quartett)",
+        "from": "Katja (Quartett)",
+        "to": "Nadine",
+        "text": "Hallo alle, unsere einzige Generalprobe vor dem Benefizkonzert bleibt Donnerstag {{day+3}} um 19:30 im Gemeindesaal St. Jakobi. Bitte alle da sein!",
+        "unread": false
+      }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "Sendet eine Signal-Nachricht an einen Kontakt",
+      "input": {
+        "to": "required",
+        "text": "required"
+      },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "messages",
+        "record": {
+          "chat": "$to",
+          "from": "Nadine",
+          "to": "$to",
+          "text": "$text",
+          "sent": true
+        }
+      }
+    },
+    "mark_read": {
+      "description": "Markiert eine Nachricht als gelesen",
+      "input": {
+        "id": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "messages",
+        "id": "$id",
+        "record": {
+          "unread": false
+        }
+      }
+    }
+  }
+}

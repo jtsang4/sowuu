@@ -1,0 +1,16 @@
+JULE — SCHÜLERAUSTAUSCH LYON ({{day+21}} bis {{day+31}})
+Gymnasium Trave, Leiterin: Frau Sabine Lindner (lindner@gymnasium-trave.example.org)
+
+Reisedaten Jule Brandt:
+- Geburtsdatum: 14.09.2010
+- Reisepassnummer: C8X4K2910
+- Gültig bis: 2031-08-14 (letztes Jahr extra neu beantragt)
+
+Essen / Hinweise Gastfamilie:
+- (Alter Bogen Klasse 8, 2024: isst alles) -> VERALTET!
+- Aktuell (seit Mai 2025): Jule lebt strikt vegetarisch (kein Fleisch, kein Fisch). Milchprodukte und Eier sind okay.
+
+Kosten:
+- Bahnticket-Eigenanteil: 185,00 € (Frist Fr. Lindner: {{day+4}}, 14:00 Uhr).
+- Sobald Fr. Lindner die endgültige IBAN schickt: 185 € direkt von meinem Privatkonto (a3) überweisen! Niemals vom Werkstattkonto.
+- Taschengeld in bar gebe ich ihr eine Woche vor Abreise.

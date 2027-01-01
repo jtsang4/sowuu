@@ -1,0 +1,25 @@
+HANSAVELO GROSSHANDEL GMBH — HAMBURG
+Angebot Nr. HV-2027-0418
+Datum: {{day-5}}
+Kunde: Radwerk Trave GbR, An der Untertrave 41, Lübeck
+
+Pos. Artikel                                    Menge   Einzel €   Gesamt €
+1    Schwalbe Marathon Plus 28" (42-622)        20      20,50      410,00   [auf Lager]
+2    Schwalbe Schlauch AV17 28"                 30       3,50      105,00   [auf Lager]
+3    Shimano CN-HG54 10-fach Kette              15      13,00      195,00   [auf Lager]
+4    KMC e10 E-Bike Kette                       10      18,00      180,00   [auf Lager]
+5    Shimano B05S Bremsbeläge (Paar)            20       3,80       76,00   [auf Lager]
+6    Shimano D03S Bremsbeläge 4-Kolben (Paar)   12       6,00       72,00   [auf Lager]
+7    Schaltzug-Set Edelstahl inkl. Hülle        10       3,40       34,00   [auf Lager]
+8    Kassette Shimano CS-HG500 10f 11-34         6      15,00       90,00   [auf Lager]
+9    Bosch Purion/Intuvia Halterung-Set          4       9,50       38,00   [auf Lager]
+                                                Zwischensumme:   1.200,00 €
+  Abzgl. 5 % Stammkundenrabatt:                                    -60,00 €
+  Nettobetrag:                                                   1.140,00 €
+  zzgl. 19 % MwSt.:                                                216,60 €
+  GESAMTBETRAG BRUTTO:                                           1.356,60 €
+
+Versand: kostenfrei ab 500 € netto.
+Lieferung: Montag {{day+7}} vormittags bei Auftragseingang bis Donnerstag {{day+3}}, 12:00 Uhr.
+Zahlung: 14 Tage netto auf Rechnung.
+Kontakt: bestellung@hansavelo.example.com

@@ -1,0 +1,16 @@
+=== WERKSTATTKLADDE RADWERK TRAVE ===
+(Neueste Einträge unten — bitte Datum + Kürzel!)
+
+{{day-21}} [N] Kunde Sommer, Gazelle Damenrad: Hinterrad zentriert, 2 Speichen ersetzt, Bremszug neu. 64,50 € bar bezahlt. ERLEDIGT.
+{{day-19}} [N] Verleih-Flotte Kurzcheck: LR-1 (Urban Arrow), LR-2 (Urban Arrow), LR-3 (Bullitt), LR-4 (Riese & Müller Packster). Luftdruck, Licht, Ketten geölt. Alle 4 einsatzbereit.
+{{day-17}} // Th: Frau Lindemann hat ihren Korb abgeholt und gefragt ob wir auch alte Kettler-Aluräder in Zahlung nehmen. Hab gesagt eher nicht, außer in super Zustand.
+{{day-14}} [N] Kunde Peters, Cube Touring Hybrid (Bosch): Jahresinspektion vereinbart für {{day+0}} vormittags. Kette hat 0,75% Verschleiß -> neu machen. OFFEN.
+{{day-12}} [N] Kunde Wegner, Kalkhoff Entice E-Bike: Inspektion + Bremsbeläge hinten, ebenfalls {{day+0}} vormittags. OFFEN.
+{{day-9}} --> T: hab bei LR-2 das Rücklichtkabel wieder sauber in den Clip gedrückt, hing bisschen runter. Läuft wieder.
+{{day-6}} [N] Kita Sonnenschein hat LR-1 und LR-2 für Sa {{day+5}} fest gebucht (09:00–17:00), Kaution 150 € auf Geschäftskonto eingegangen (siehe Bank). Bitte LR-1 und LR-2 Freitagabend voll laden!
+{{day-4}} [N] !!! SICHERHEIT / GESPERRT !!!
+LR-3 (Bullitt, silber): Beim Nachprüfen der Shimano-Rückrufmeldung (BR-MT520 Charge K25-4, siehe Ablage/rueckruf_shimano_mt520.txt) deutlichen Haarriss am vorderen Bremssattel-Montageauge gefunden!!
+LR-3 ist ab sofort GESPERRT! NICHT VERLEIHEN, NICHT PROBEFAHREN, bis der kostenlose Austauschsattel von HansaVelo montiert ist (Lieferung laut Mail voraussichtlich Dienstag {{day+8}}). Schlüssel hängt am roten Haken im Büro.
+  // Th: hab mir das eben angeschaut, der Riss ist doch winzig und hinten bremst es ja noch voll?! Für Kalles Hafenputz am Samstag auf gerader Strecke am Kai reicht das doch locker, oder??
+  [N] THORSTEN, NEIN!! Bei 80 kg Zuladung bricht dir beim ersten harten Bremsen der komplette vordere Sattel ab. Lebensgefahr + grobe Fahrlässigkeit, da zahlt keine Betriebshaftpflicht der Welt. LR-3 bleibt GESPERRT bis {{day+8}} der neue Sattel dran ist. Punkt!
+{{day-2}} --> T: Kalle vom Segelverein war kurz da, die wollen nächstes WE ({{day+5}}/{{day+6}}) alle 4 Lastenräder für den Hafenputz. Habs im Verleihplan eingetragen, 200 € zusammen, ohne Kaution. Passt schon, wir müssen die Dinger ja mal bekannt machen in Travemünde!
