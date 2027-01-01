@@ -20,18 +20,12 @@ const draft = {
 };
 
 test("a question has what somebody needs to answer it, and what the next agent needs", async () => {
+  // prettier-ignore
   const said = await laptop.script(
-    "ask",
-    ...["--title", draft.title, "--otherwise", draft.otherwise],
-    ...[
-      "--text",
-      "Your diary has “doors 18:00, music 19:00”.",
-      "--about",
-      laptop.at("personal/note/days"),
-    ],
-    ...["--about", laptop.at("personal/note/kin/陈家/陈冬.md")],
-    ...["--choices", "18:00", "--choices", "19:00", "--until", "2999-05-04T12:00"],
-    ...["--next", "Write to Jo."],
+    "ask", "--title", draft.title, "--otherwise", draft.otherwise,
+    "--text", "Your diary has “doors 18:00, music 19:00”.",
+    "--about", laptop.at("personal/note/days"), "--about", laptop.at("personal/note/kin/陈家/陈冬.md"),
+    "--choices", "18:00", "--choices", "19:00", "--until", "2999-05-04T12:00", "--next", "Write to Jo.",
   );
   const [path = "", ...rest] = said.split("\n");
   expect(rest.join("\n")).toContain("Answers to click: [18:00] [19:00]");

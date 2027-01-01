@@ -1,0 +1,131 @@
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, expect, test } from "vite-plus/test";
+import { Place } from "./devices.ts";
+import type { Device } from "./devices.ts";
+import {
+  addAgent,
+  addDays,
+  agentSays,
+  answer,
+  arrives,
+  asked,
+  askForTime,
+  forget,
+  goOn,
+  nothing,
+  number,
+} from "./helpers.ts";
+
+// From an answer to what follows from it, with a stand-in for the agent.
+const place = new Place();
+let laptop: Device;
+beforeAll(async () => {
+  addAgent(place);
+  laptop = await place.device("laptop");
+  await addDays(laptop);
+});
+afterAll(() => place.remove());
+beforeEach(() => forget(place));
+
+test("what the agent cannot decide is asked, and what nobody could answer goes back to it once", async () => {
+  const path = await askForTime(laptop);
+  await answer(laptop, path, "18:00. Show me before you send it.");
+  const question = {
+    title: `May Jo get this, number ${number()}?`,
+    text: "You wanted to see it first.",
+    about: [],
+    choices: ["No"],
+    otherwise: "Nothing is sent.",
+    until: "",
+    "step-words": "Send this to Jo.",
+    "step-text": "Doors open at 18:00.",
+    "step-script": "",
+    "step-input": "",
+    next: "",
+  };
+  agentSays(
+    place,
+    { result: "I wrote the message.", questions: [{ ...question, title: "Run `send`?" }] },
+    { result: "I wrote the message.", questions: [question] },
+  );
+  await goOn(laptop, path);
+  const [, again] = asked(place);
+  expect(again!.prompt).toContain("Refused: --title has code: `send`");
+  const open = await laptop.json<{ dir: string; title: string }[]>(
+    "ls",
+    "question",
+    "--where",
+    "status=open",
+  );
+  const found = open.find((q) => q.title === question.title)!;
+  const followUp = await laptop.json<{ meta: object }>("read", found.dir);
+  expect(followUp.meta).toMatchObject({
+    consent: "asked",
+    from: `sowuu://${path}`,
+    asked: { step: { words: "Send this to Jo.", text: "Doors open at 18:00." } },
+  });
+  // What remains is handed on, although the agent forgot it.
+  expect(fs.readFileSync(join(found.dir, "next.md"), "utf8")).toContain("Tell Jo one time.");
+});
+
+test("an answer is lost: one that comes while somebody works leads to another look", async () => {
+  const path = await askForTime(laptop);
+  await answer(laptop, path, "18:00");
+  agentSays(place, async () => {
+    const { existsSync } = require("fs");
+    while (!existsSync(process.env.QUESTIONS_TEST + "/mail-go"))
+      await new Promise((r) => setTimeout(r, 50));
+    return { result: "Noted.", questions: [] };
+  });
+  const running = goOn(laptop, path);
+  await arrives(laptop, path, "doing");
+  expect(await answer(laptop, path, "No, 19:00")).toContain(
+    "It has begun already. Your answer is kept",
+  );
+  fs.writeFileSync(join(place.dir, "mail-go"), "");
+  await running;
+  expect((await laptop.question(path)).meta.status).toBe("answered");
+  await goOn(laptop, path);
+  expect(asked(place).at(-1)!.prompt).toContain("    No, 19:00");
+  expect((await laptop.question(path)).meta.status).toBe("done");
+});
+
+test("an answer is lost: when nobody asks any more, whoever answers hears of it", async () => {
+  const path = await askForTime(laptop);
+  await laptop.script("withdraw", "--question", laptop.at(path));
+  await expect(answer(laptop, path, "18:00")).rejects.toThrow("Nobody asks this any more");
+});
+
+test("an agent that fails or ends in the middle leaves the answer for the next one", async () => {
+  const path = await askForTime(laptop);
+  await answer(laptop, path, "18:00");
+  agentSays(place, () => {
+    throw new Error("Out of credit");
+  });
+  await expect(goOn(laptop, path)).rejects.toThrow("Out of credit");
+  expect((await laptop.question(path)).meta.status).toBe("answered");
+
+  agentSays(place, () => new Promise((resolve) => setTimeout(resolve, 60_000)));
+  const running = goOn(laptop, path);
+  await arrives(laptop, path, "doing");
+  const { working } = (await laptop.question(path)).meta;
+  process.kill((working as { pid: number }).pid, "SIGKILL");
+  await expect(running).rejects.toThrow();
+  agentSays(place, nothing);
+  await goOn(laptop, path);
+  expect((await laptop.question(path)).meta.status).toBe("done");
+});
+
+test("an agent in a session takes an answer, and says later what came of it", async () => {
+  const path = await askForTime(laptop);
+  const at = laptop.at(path);
+  await expect(laptop.script("take", "--question", at)).rejects.toThrow("Nobody has answered yet");
+  await answer(laptop, path, "18:00");
+  const text = await laptop.script("take", "--question", at);
+  expect(text).toContain("    18:00");
+  expect(text).toContain(`${at}/next.md`);
+  await expect(laptop.script("take", "--question", at)).rejects.toThrow("is at it since");
+  await laptop.script("take", "--question", at, "--result", "Jo knows.");
+  expect((await laptop.question(path)).meta.status).toBe("done");
+});

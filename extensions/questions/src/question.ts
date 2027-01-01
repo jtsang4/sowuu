@@ -27,6 +27,8 @@ export interface Asked {
   choices?: string[];
   otherwise: string;
   step?: Step;
+  /** The source `go-on` was there when it was asked, so nobody has to do anything after the answer. */
+  goesOn?: boolean;
   /** Of everything that is shown, so that nobody agrees to something else. */
   code: string;
 }
@@ -41,6 +43,7 @@ export interface Draft {
   step?: Step;
   next?: string;
   from?: string;
+  goesOn?: boolean;
 }
 
 /** For the next agent: what this is part of, what was tried, what remains. */
@@ -53,7 +56,7 @@ export async function codeOf(shown: {
   title: string;
   text: string;
   until?: Json;
-  asked: Omit<Asked, "code" | "by">;
+  asked: Pick<Asked, "choices" | "otherwise" | "step">;
 }): Promise<string> {
   const { title, text, until = null, asked } = shown;
   const { choices = [], otherwise, step = null } = asked;
@@ -74,11 +77,12 @@ function sorted(value: Json): Json {
 /** `device` is where it is asked. An agent there goes on, because the logins and the files of the work are there. */
 export const newQuestion = (draft: Draft, device: string): Creation => ({
   async run({ actor }) {
-    const { title, text = "", until, next, choices, otherwise, step, about, from } = draft;
+    const { title, text = "", until, next, choices, otherwise, step, about, from, goesOn } = draft;
     const shown = { ...(choices?.length && { choices }), otherwise, ...(step && { step }) };
     const asked: Asked = {
       by: actor,
       ...shown,
+      ...(goesOn && { goesOn }),
       code: await codeOf({ title, text, until, asked: shown }),
     };
     return {

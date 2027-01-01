@@ -1,0 +1,56 @@
+import { defineScript } from "@sowuu/sdk/script";
+import { doInWords, goOn, hasAnswers } from "../../src/agent.ts";
+import { troubleIn } from "../../src/changes.ts";
+import { SOON } from "../../src/program.ts";
+import { isScript } from "../../src/question.ts";
+import { begin, Later, runScript, tidy } from "../../src/step.ts";
+import type { Begun } from "../../src/step.ts";
+
+export default defineScript({
+  description:
+    "Does the step that the person agreed to, or gives their answer to a fresh agent, and notes what came of it. The source questions/go-on does the same by itself.",
+  input: {
+    question: {
+      type: "resource",
+      of: "question",
+      required: true,
+      description: "Path of the question",
+    },
+  },
+  async run({ input: { question: uri }, resources, device, skillDir }) {
+    const call = { resources, device, skillDir };
+    const stopped = new AbortController();
+    for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+      process.on(name, () => stopped.abort(new Error("Stopped")));
+    }
+    await tidy(uri, call);
+    const question = await resources.read(uri);
+    if (question && question.meta.status === "open" && troubleIn(question)) {
+      console.log("Only the person can say how it goes on, and the question is open again.");
+      return;
+    }
+    if (question?.meta.status === "agreed") {
+      let begun: Begun;
+      try {
+        begun = await begin(uri, call, true);
+      } catch (error) {
+        if (!(error instanceof Later)) throw error;
+        console.error(error.message);
+        process.exitCode = SOON;
+        return;
+      }
+      // What a program has begun goes on until its end, because half of it would be worse.
+      const result = isScript(begun.agreed.step)
+        ? await runScript(uri, begun, call)
+        : await doInWords(uri, begun, call, stopped.signal);
+      console.log(result);
+      return;
+    }
+    if (!question || !hasAnswers(question)) {
+      throw new Error(
+        "There is no new answer with something left to do. For others, there is take.ts",
+      );
+    }
+    console.log(await goOn(question, call, stopped.signal));
+  },
+});

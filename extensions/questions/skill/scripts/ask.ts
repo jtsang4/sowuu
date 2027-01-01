@@ -1,12 +1,12 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { text as textOf } from "node:stream/consumers";
-import type { ResourceSummary, Values } from "@sowuu/sdk";
+import type { Values } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
-import { answersOf } from "../../src/answers.ts";
+import { answeredAbout } from "../../src/answers.ts";
 import { addressOf, rootOf, within } from "../../src/places.ts";
+import { usedBy, versionOf } from "../../src/versions.ts";
 import type { Reading } from "../../src/places.ts";
+import { sowuu } from "../../src/program.ts";
 import { endOf, newQuestion } from "../../src/question.ts";
 import type { Draft, Step } from "../../src/question.ts";
 import { plain, problemsOf } from "../../src/readable.ts";
@@ -90,6 +90,7 @@ export default defineScript({
       until,
       step: await stepOf(given, root, resources),
       next,
+      goesOn: await goesOn(),
       from: given.from && (await address(given.from)),
     };
     const problems = problemsOf(draft);
@@ -107,15 +108,33 @@ export default defineScript({
     const outcome = await resources.create("question", newQuestion(draft, device.slug));
     const { choices = [] } = draft;
     const before = await answeredAbout(draft.about ?? [], all, resources);
+    // Something is left to do after the answer. Nobody knows that better than the one who asks.
+    const isLeft = (next ?? draft.step) !== undefined;
     const message = [
       "Asked. Nobody has answered yet, so go on with what does not depend on it, or end here.",
       choices.length > 0 && `Answers to click: ${choices.map((c) => `[${c}]`).join(" ")}`,
+      isLeft &&
+        !draft.goesOn &&
+        "On this device, nobody goes on from the answer by itself. If the person wants that, run: sowuu sub add questions/go-on",
       before.length > 0 &&
         `Answered earlier about the same. If one of these settles it, take the question back with withdraw.ts:\n${before.join("\n")}`,
     ];
     return { ...outcome, message: message.filter(Boolean).join("\n") };
   },
 });
+
+/** Whether the person has chosen that answers are acted on here. */
+async function goesOn(): Promise<boolean> {
+  const all = JSON.parse(await sowuu(["--json", "sub", "ls"])) as {
+    extension: string;
+    source: string;
+    enabled: boolean;
+    here: boolean;
+  }[];
+  return all.some(
+    (s) => s.extension === "questions" && s.source === "go-on" && s.enabled && s.here,
+  );
+}
 
 type Given = Partial<
   Record<Exclude<keyof typeof input, "about" | "choices" | "stdin">, string> &
@@ -190,57 +209,4 @@ async function stepOf(given: Given, root: string, resources: Reading): Promise<S
     version,
     ...(Object.keys(uses).length > 0 && { uses }),
   };
-}
-
-/** Of a script, or null if it is not there. */
-function versionOf(root: string, script: string): string | null {
-  try {
-    const code = readFileSync(join(root, "skills", script));
-    return createHash("sha256").update(code).digest("hex").slice(0, 16);
-  } catch {
-    return null;
-  }
-}
-
-/** Content that a value names can change after the person has seen it. */
-async function usedBy(
-  values: Values,
-  root: string,
-  { read }: Reading,
-): Promise<Record<string, string>> {
-  const used: Record<string, string> = {};
-  for (const value of Object.values(values).flat()) {
-    if (typeof value !== "string" || !/^(sowuu:\/\/|[~/.]|[A-Z]:)\S+$/.test(value)) continue;
-    const address = await addressOf(value, root, { read }).catch(() => null);
-    const resource = address && (await read(address.split("#")[0] as string));
-    if (resource) used[resource.uri] = resource.revision;
-  }
-  return used;
-}
-
-const MOST = 5;
-
-/** What was answered about the same content, the latest first, as the lines of a list. */
-async function answeredAbout(
-  about: string[],
-  all: ResourceSummary[],
-  { read }: Reading,
-): Promise<string[]> {
-  const bare = (address: string) => address.split("#")[0] as string;
-  const wanted = new Set(about.map(bare));
-  const candidates = all
-    .filter(
-      ({ meta }) =>
-        Array.isArray(meta.about) &&
-        meta.about.some((a) => typeof a === "string" && wanted.has(bare(a))),
-    )
-    .sort((a, b) => b.updated - a.updated);
-  const lines: string[] = [];
-  for (const { uri } of candidates) {
-    if (lines.length === MOST) break;
-    const question = await read(uri);
-    const last = question && (await answersOf(question)).at(-1);
-    if (last) lines.push(`- ${question.title} → “${last.text}”\n  ${question.dir}`);
-  }
-  return lines;
 }

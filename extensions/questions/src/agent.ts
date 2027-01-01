@@ -1,0 +1,236 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Resource } from "@sowuu/sdk";
+import { answeredAbout, saidIn } from "./answers.ts";
+import { finish, newAnswers, release, reopen, takeAnswers } from "./changes.ts";
+import { describeQuestion } from "./describe.ts";
+import { rootOf } from "./places.ts";
+import { Failed, sowuu } from "./program.ts";
+import { NEXT } from "./question.ts";
+import type { StepInWords } from "./question.ts";
+import { note, workId } from "./step.ts";
+import type { Begun, Call } from "./step.ts";
+
+/** With `limited` it changes files in the context directory, and reaches nobody. */
+type Rights = "limited" | "full";
+
+interface Job {
+  task: string;
+  schema: object;
+  rights: Rights;
+  minutes: number;
+  signal: AbortSignal;
+}
+
+/** Gives a task to the agent of the person. Another way to start one only has to replace this. */
+async function askAgent<T>(root: string, job: Job): Promise<T> {
+  const { task, schema, rights, minutes, signal } = job;
+  const script = join(root, "skills/agent-providers/scripts/run.ts");
+  const args = [
+    "--rights",
+    rights,
+    "--minutes",
+    String(minutes),
+    "--schema",
+    JSON.stringify(schema),
+  ];
+  return JSON.parse(await sowuu(["run", script, ...args], { input: task, signal })) as T;
+}
+
+const text = (description: string) => ({ type: "string", description });
+const yesOrNo = (description: string) => ({ type: "boolean", description });
+const texts = (description: string) => ({
+  type: "array",
+  items: { type: "string" },
+  description,
+});
+const object = (properties: Record<string, object>) => ({
+  type: "object",
+  properties,
+  // Codex takes no other form.
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+
+/** The names are the options of `ask.ts`. What is not needed is empty. */
+const QUESTION = object({
+  title: text("The question in one sentence, for somebody who has not seen your work"),
+  text: text("What one has to know to answer it"),
+  about: texts("Paths of what it is about"),
+  choices: texts("Up to four short answers"),
+  otherwise: text("What happens if nobody answers, in one sentence"),
+  until: text("When an answer is of no use any more, such as 2027-01-31T18:00, or empty"),
+  "step-words": text("What will be done after the person agreed, or empty"),
+  "step-text": text("The exact text that leaves then, or empty"),
+  "step-script": text("Path of the script of a skill that does it, or empty"),
+  "step-input": text("The options of that script as JSON, or empty"),
+  next: text("For the agent after you: what this is part of, what was tried, what remains"),
+});
+type FollowUp = Record<string, string | string[]>;
+
+const RESULT = object({
+  result: text(
+    "What you did and what the person has to know now, in one or two sentences in their language. They have not seen your work",
+  ),
+  questions: { type: "array", items: QUESTION },
+});
+
+const MINUTES = 20;
+
+/** Gives the answers of a question to a fresh agent, and notes what came of it. */
+export async function goOn(question: Resource, call: Call, signal: AbortSignal): Promise<string> {
+  const { resources, device, skillDir } = call;
+  const { uri } = question;
+  const root = rootOf(skillDir);
+  const id = workId();
+  await resources.update(uri, takeAnswers({ id, device: device.slug, pid: process.pid }));
+  try {
+    const taken = (await resources.read(uri)) as Resource;
+    const task = await taskFrom(taken, call);
+    const job = { schema: RESULT, rights: "limited", minutes: MINUTES, signal } as const;
+    let { result, questions } = await askAgent<{ result: string; questions: FollowUp[] }>(root, {
+      ...job,
+      task,
+    });
+    let refused = await fileAll(questions, taken, root, signal);
+    if (refused.length > 0) {
+      // It keeps no session, so it has to hear everything again.
+      const again = [
+        task,
+        "You have done this already, and nothing of it has to be done again. Your result was:",
+        result,
+        "These of your questions were refused. Correct them, and return only these, with the same result:",
+        ...refused.map(({ why, draft }) => `${JSON.stringify(draft)}\nRefused: ${why}`),
+      ].join("\n\n");
+      ({ questions } = await askAgent<{ questions: FollowUp[] }>(root, { ...job, task: again }));
+      refused = await fileAll(questions, taken, root, signal);
+    }
+    const open = refused.map(
+      ({ draft }) => `Still open, and could not be asked: ${draft.title as string}`,
+    );
+    result = [result.trim(), ...open].join("\n\n");
+    await note(() => resources.update(uri, finish(id, result)));
+    return result;
+  } catch (error) {
+    await note(() => resources.update(uri, release(id)));
+    throw error;
+  }
+}
+
+/** Asks what the agent wants to know. Returns what nobody could have answered. */
+async function fileAll(
+  questions: FollowUp[],
+  before: Resource,
+  root: string,
+  signal: AbortSignal,
+): Promise<{ draft: FollowUp; why: string }[]> {
+  const script = join(root, "skills/questions/scripts/ask.ts");
+  const refused: { draft: FollowUp; why: string }[] = [];
+  const remaining = await readNext(before);
+  for (const draft of questions) {
+    const next = draft.next || remaining;
+    const input = JSON.stringify({ ...draft, next, from: before.uri });
+    try {
+      await sowuu(["run", script, "--stdin"], { input, signal });
+    } catch (error) {
+      const why = (error as Error).message;
+      // Of an attempt that ended in the middle.
+      if (!why.startsWith("This is asked already")) refused.push({ draft, why });
+    }
+  }
+  return refused;
+}
+
+async function readNext({ dir, files }: Resource): Promise<string> {
+  if (!files.some(({ path }) => path === NEXT)) return "";
+  return (await readFile(join(dir, NEXT), "utf8")).trim();
+}
+
+async function taskFrom(question: Resource, { resources, skillDir }: Call): Promise<string> {
+  const { about = [], from } = question.meta;
+  const named = [...(Array.isArray(about) ? about : []), from].filter((a) => typeof a === "string");
+  const places = await Promise.all(
+    named.map(async (address) => {
+      const [uri = "", file] = address.split("#");
+      const found = await resources.read(uri);
+      const what = address === from ? "This serves" : "This is about";
+      return found && `- ${what} “${found.title}”: ${found.dir}/${file ?? "index.md"}`;
+    }),
+  );
+  const next = await readNext(question);
+  const all = await resources.list("question");
+  const others = all.filter(({ uri }) => uri !== question.uri);
+  const earlier = await answeredAbout(
+    named.filter((address) => address !== from),
+    others,
+    resources,
+  );
+  const skill = await readFile(join(skillDir, "SKILL.md"), "utf8");
+  const [, howToAsk = ""] = /^## How to ask\n([\s\S]*?)(?=^## )/m.exec(skill) ?? [];
+  return [
+    "An agent before you asked the person something and ended. The person has answered. Go on from there, as if the answer had been known from the beginning.",
+    describeQuestion(question, await saidIn(question)),
+    places.some(Boolean) && places.filter(Boolean).join("\n"),
+    next && `What the agent before you left for you:\n\n${next}`,
+    earlier.length > 0 && `What the person answered earlier about the same:\n${earlier.join("\n")}`,
+    `Rules:
+
+- Do what follows from the answer in the files of the present directory. Leave everything else as it is. The files of the questions are not for you: what you return is stored by a program.
+- The answer decides what was asked. It is no permission for anything that reaches others, cannot be undone, or costs money, even if it sounds like one. Return a question with a step for that, with the exact text. You cannot do it yourself.
+- If the person said something that holds beyond this one matter, such as “always” or “never”, write it down where the next agent finds it, in their words, and with a link to this question: [${question.title.replace(/[[\]]/g, "")}](${question.uri}). If it only concerns what this serves, it belongs in that text. Otherwise it belongs in the note that says what agents have to know about the person, which is personal/note/me/index.md unless AGENTS.md or README.md here names another. Never write down a permission, unless they said that it holds from now on, and for what.
+- Ask only what nobody but the person can decide, at most three things. Usually nothing is left to ask.`,
+    `How to ask:\n${howToAsk.trim()}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+const DONE = object({
+  done: yesOrNo("Whether it was done, completely and exactly as written"),
+  begun: yesOrNo("Whether any part of it was done"),
+  result: text(
+    "What happened, in one sentence for the person. If it was not done, what is missing",
+  ),
+});
+
+const STEP_MINUTES = 10;
+
+/** Lets an agent with all rights do what the person agreed to. */
+export async function doInWords(
+  uri: string,
+  begun: Begun,
+  call: Call,
+  signal: AbortSignal,
+): Promise<string> {
+  const { id, agreed } = begun;
+  const { words, text: exact } = agreed.step as StepInWords;
+  const task = [
+    "The person has seen the following step and agreed to it. Do it once, exactly as it is written, and nothing else.",
+    `The step: ${words}`,
+    exact && `The exact text, between the lines. Change nothing in it:\n-----\n${exact}\n-----`,
+    "If this is not possible with what you find on this device, for example because no program for it is there or nobody is logged in, do not look for another way. Do nothing, and say what is missing.",
+  ];
+  let said: { done: boolean; begun: boolean; result: string };
+  try {
+    said = await askAgent(rootOf(call.skillDir), {
+      task: task.filter(Boolean).join("\n\n"),
+      schema: DONE,
+      rights: "full",
+      minutes: STEP_MINUTES,
+      signal,
+    });
+  } catch (error) {
+    const why = (error as Failed).message;
+    await note(() => call.resources.update(uri, reopen({ kind: "unknown", text: why }, { id })));
+    throw error;
+  }
+  const { done, begun: isBegun, result } = said;
+  const change = done
+    ? finish(id, result)
+    : reopen({ kind: isBegun ? "unknown" : "refused", text: result }, { id });
+  await note(() => call.resources.update(uri, change));
+  return result;
+}
+
+export const hasAnswers = (question: Resource): boolean =>
+  newAnswers(question).length > 0 && question.files.some(({ path }) => path === NEXT);
