@@ -430,16 +430,17 @@ const opensHeader = /^\uFEFF?---[ \t]*\r?\n/;
 const headerEnd = (lines: string[]) =>
   lines.findIndex((line, i) => i > 0 && /^---[ \t]*\r?\n?$/.test(line));
 
-/** What a line belongs to: a heading with its level, or a fence or header with level 0. */
+/** A block (0), heading (1–6) or list item (7 plus indentation) that a line belongs to. */
 interface Above {
   level: number;
   line: string;
 }
 /** A line that could be a heading, a fence, or the end of a header. */
 const isMark = (line: string) => /^[> \t\uFEFF]*(#|`{3}|~{3}|(-+|=+)\s*$)/.test(line);
+const isItem = (line: string) => /^[ \t]*(?:[-*+]|\d+[.)])\s/.test(line);
 
 /** For each line of a Markdown text, the headings above it and the block around it. */
-function placesIn(lines: string[]): Above[][] {
+function placesIn(lines: string[], nested: boolean): Above[][] {
   const places: Above[][] = [];
   const isEnd = (line: string) => /^---\s*$/.test(line);
   let headings: Above[] = [];
@@ -452,6 +453,12 @@ function placesIn(lines: string[]): Above[][] {
       places.push(block.place);
       if (block.end.test(text)) block = null;
       continue;
+    }
+    if (nested && text) {
+      const level = 7 + line.search(/\S/);
+      if ((headings.at(-1)?.level ?? 0) >= level)
+        headings = headings.filter((h) => h.level < level);
+      if (isItem(line)) headings = [...headings, { level, line }];
     }
     const fence = /^(`{3,})[^`]*$|^(~{3,})/.exec(text);
     if (fence) {
@@ -489,7 +496,9 @@ function staysInPlace(base: string, ours: string, theirs: string, merged: string
   const b = base.split("\n");
   const o = ours.split("\n");
   const t = theirs.split("\n");
-  if (![b, o, t].some((lines) => lines.some(isMark))) return true;
+  const nested = [ours, theirs].some((text) => /^[ \t]+\S/m.test(text));
+  const markers = nested ? [isMark, isItem] : [isMark];
+  if (!markers.some((is) => [b, o, t].some((lines) => lines.some(is)))) return true;
   // The same sequence of headings or fences can enclose different lines. Look for marks
   // in the edits, including a closing fence removed here and inserted further down.
   const inspect = (lines: string[]) => {
@@ -497,11 +506,13 @@ function staysInPlace(base: string, ours: string, theirs: string, merged: string
     let changesMarks = false;
     const newMarks: number[] = [];
     for (const { old, now } of edits) {
-      const before = b.slice(...old).filter(isMark).length;
-      const after = lines.slice(...now).filter(isMark).length;
-      if (before || after) changesMarks = true;
-      if (after <= before) continue;
-      for (let i = now[0]; i < now[1]; i++) if (isMark(lines[i]!)) newMarks.push(i);
+      for (const is of markers) {
+        const before = b.slice(...old).filter(is).length;
+        const after = lines.slice(...now).filter(is).length;
+        if (before || after) changesMarks = true;
+        if (after <= before) continue;
+        for (let i = now[0]; i < now[1]; i++) if (is(lines[i]!)) newMarks.push(i);
+      }
     }
     return { lines, edits, changesMarks, newMarks };
   };
@@ -509,14 +520,14 @@ function staysInPlace(base: string, ours: string, theirs: string, merged: string
   const right = inspect(t);
   if (!left.changesMarks && !right.changesMarks) return true;
   const m = merged.split("\n");
-  const inMerged = placesIn(m);
+  const inMerged = placesIn(m, nested);
   const without = (list: Above[], others: Above[]) =>
     list.filter((a) => !others.some(({ level, line }) => level === a.level && line === a.line));
 
   const stays = ({ lines: side, edits }: typeof left, other: typeof left) => {
     if (!other.changesMarks) return true;
-    const places = placesIn(side);
-    const inOther = placesIn(other.lines);
+    const places = placesIn(side, nested);
+    const inOther = placesIn(other.lines, nested);
     /** Headings and fences that did not only get another name. */
     const fresh = new Set(other.newMarks.map((n) => inOther[n]!.at(-1)?.line));
     const isMoved = (was: Above[], now: Above[]) => {

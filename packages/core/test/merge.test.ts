@@ -190,6 +190,16 @@ test("moving a heading or a block boundary can also put an edit in the wrong pla
   expect(mergeText(card, shorter, card.replace("unpaid", "paid"))).toBeNull();
 });
 
+test("an indented entry cannot change owners when another person joins the list", () => {
+  const list = "- Ada\n  - April\n  - Deposit due\n";
+  const other = list.replace("- Ada\n", "- Ada\n- Ben\n");
+  expect(mergeText(list, list + "  - May paid\n", other)).toBeNull();
+  expect(mergeText(list, other, list.replace("due", "paid"))).toBeNull();
+  expect(mergeText(list, list + "  - May paid\n", list.replace("Ada", "Ada Brown"))).toBe(
+    "- Ada Brown\n  - April\n  - Deposit due\n  - May paid\n",
+  );
+});
+
 test("sections that two devices begin follow each other, and a task can follow a sentence", () => {
   const day = "# Monday\n\n";
   const [ran, read] = ["## Morning\n\nRan.\n", "## Evening\n\nRead.\n"];

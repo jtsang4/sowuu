@@ -479,8 +479,8 @@ in the plain text of the file.
 In Markdown, Sowuu keeps both versions if a new or moved heading would take in a line added or replaced
 on the other device, or if that line would cross the boundary of a fenced code block or a header.
 A heading can still get another name or go away while somebody writes below it. A device can also add a
-section while another changes a line elsewhere. Competing list entries stay separate when a continuation
-could attach to the wrong item.
+section while another changes a line elsewhere. Sowuu keeps both versions when a new list item would
+take in an indented entry written under another item.
 Two complete additions can still contradict each other, such as two phone numbers under one heading, or break the order of
 a numbered list. Sowuu cannot know this. The device that combines them names the file in a notice.
 
