@@ -24,6 +24,7 @@ export function describeService(home: string, platform = process.platform): Serv
   const env = {
     SOWUU_HOME: home,
     PATH: process.env.PATH ?? "",
+    ...(process.env.LANG && { LANG: process.env.LANG }),
     ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
   };
   if (platform === "linux") {

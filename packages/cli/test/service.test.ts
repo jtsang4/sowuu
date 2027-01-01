@@ -38,15 +38,16 @@ test("the scheduled task runs as the current user without a time limit", () => {
   expect(task.disable.map(([, args]) => args[0])).toEqual(["/End", "/Delete"]);
 });
 
-test("no service definition copies the user’s login", () => {
+test("the service keeps the terminal’s locale without recording credentials", () => {
+  vi.stubEnv("LANG", "fr_CA.UTF-8");
   vi.stubEnv("LETTER_KEY", "invented-login");
   try {
     const home = "/tmp/context";
-    for (const service of [
-      describeService(home, "linux"),
-      describeService(home, "darwin"),
-      windowsTask(home, "S-1-0-0"),
-    ]) {
+    const unit = describeService(home, "linux");
+    const agent = describeService(home, "darwin");
+    expect(unit.content).toContain('Environment="LANG=fr_CA.UTF-8"');
+    expect(agent.content).toContain("<key>LANG</key><string>fr_CA.UTF-8</string>");
+    for (const service of [unit, agent, windowsTask(home, "S-1-0-0")]) {
       expect(service.content).not.toMatch(/LETTER_KEY|invented-login/);
     }
   } finally {
