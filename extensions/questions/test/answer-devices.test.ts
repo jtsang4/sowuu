@@ -48,6 +48,8 @@ test("a fresh agent with limited rights gets all that it needs to go on", async 
 
   const [job] = asked(place);
   expect(job!.args).not.toContain("--dangerously-skip-permissions");
+  expect(job!.prompt).not.toContain("personal/note/me");
+  expect(job!.prompt).not.toContain("scripts/ask.ts");
   for (const part of [
     "Your diary has “doors 18:00, music 19:00”.",
     "    Jo always wants the time the doors open.",

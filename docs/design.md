@@ -291,7 +291,8 @@ another day, so a question also keeps what that one needs (`next.md`).
 - **An answer is not consent.** An answer decides what was asked, stays true, and can be given in any words. Consent is for one
   step that reaches others, costs money, or cannot be undone. It holds once, for exactly what was shown, and no later than
   `until`. The asking device turns a local deadline into an instant. Enforcement depends on the devices’ clocks, and
-  the deadline applies to starting work. It cannot stop an operation in progress. Only the button "Do it" and `agree.ts` give it, and no sentence does, because whether "yes, but …" agrees would be a guess.
+  the deadline applies to starting work. Only the button "Do it" and `agree.ts` give consent. An answer takes it back
+  if received before the step begins. A device cannot act on an unsynced "wait" elsewhere or recall work already started.
 - **The step is fixed before the person sees it.** What they agree to is copied with a code of everything that was shown. The
   click brings the version that was on the screen. Sowuu checks the revisions of resources it recognizes in script
   options before claiming a step. The claim does not lock those resources against later edits.
