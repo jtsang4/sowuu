@@ -26,7 +26,8 @@ export default defineScript({
   async run({ input }) {
     const dir = process.env.QUESTIONS_TEST;
     appendFileSync(dir + "/mail.log", JSON.stringify(input) + "\\n");
-    while (input.slow && !existsSync(dir + "/mail-go")) await new Promise((r) => setTimeout(r, 50));
+    // Without its directory, the test is over.
+    while (input.slow && existsSync(dir) && !existsSync(dir + "/mail-go")) await new Promise((r) => setTimeout(r, 50));
     if (input.to.includes("fail")) throw new Error("The mail server did not answer");
     console.log("Sent to " + input.to);
   },

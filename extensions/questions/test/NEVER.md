@@ -1,7 +1,7 @@
 # What must never happen
 
 A question can lead to something that reaches others, cannot be undone, or costs money. Each line has a test with
-the same words in one of the files `consent-*.test.ts` or in `answer.test.ts`.
+the same words in one of the files `consent-*.test.ts`, `answer*.test.ts`, or `rules.test.ts`.
 
 | Never                       | What prevents it                                                                                                                                |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
