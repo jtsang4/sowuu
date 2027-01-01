@@ -68,6 +68,7 @@ import {
   fieldWith,
   fileNamesOf,
   foldSearch,
+  hasForms,
   indexableFields,
   indexedText,
   isCjkBigram,
@@ -316,8 +317,6 @@ export class Store {
     const fns: Record<string, (...args: never[]) => number | string> = {
       in_fields: (m: string, w: string) =>
         Number(fieldWith(JSON.parse(m) as Values, w) !== undefined),
-      in_fields_similar: (m: string, w: string) =>
-        Number(fieldWith(JSON.parse(m) as Values, w, true) !== undefined),
       fold_search: (s: unknown) => (typeof s === "string" ? foldSearch(s) : ""),
       has_file: (p: string | null, o: string | null, q: string) =>
         Number(foldSearch(fileNamesOf(p, o)).includes(q)),
@@ -582,12 +581,7 @@ export class Store {
     const { limit, fileLimit, ...rest } = options;
     const terms = termsOf(query);
     if (terms.length === 0) return [];
-    const hasW = this.db.hasTable("search_w");
-    const { sql, values } = this.#matching(
-      { query, ...rest },
-      false,
-      this.#dateFor(rest.prefix ?? ""),
-    );
+    const { sql, values } = this.#matching({ query, ...rest });
     const foldedTerms = [...new Set(terms.map(foldSearch).filter(Boolean))];
     const titleRank = `CASE WHEN fold_search(r.title) = ? THEN 0
       WHEN ${foldedTerms.map(() => "instr(fold_search(r.title), ?) > 0").join(" AND ")} THEN 1
@@ -624,7 +618,6 @@ export class Store {
       const { matches, more } = excerpts(indexed, summary, terms, {
         limit: fileLimit ?? (r.path === only ? (limit ?? MAX_FILES_OF_ONE) : share),
         newer: (files) => this.#fileTimes(r.path, files),
-        similar: hasW,
       });
       return {
         ...summary,
@@ -746,19 +739,19 @@ export class Store {
 
   /** The addresses of everything that a list or a search would find without a limit. */
   addresses(filter: Filter): string[] {
-    const { sql, values } = this.#matching(filter, false, this.#dateFor(filter.prefix ?? ""));
+    const { sql, values } = this.#matching(filter);
     const rows = this.db.all<{ path: string }>(`SELECT r.path ${sql} ORDER BY r.path`, ...values);
     return rows.map(({ path }) => uriOf(path));
   }
 
   countOf(filter: Filter): number {
-    const { sql, values } = this.#matching(filter, false, this.#dateFor(filter.prefix ?? ""));
+    const { sql, values } = this.#matching(filter);
     return this.db.get<{ n: number }>(`SELECT count(*) AS n ${sql}`, ...values)!.n;
   }
 
   /** The values of a field, the most frequent first. */
   valuesOf(field: string, filter: Filter, limit = 500): FieldValue[] {
-    const { sql, values } = this.#matching(filter, false, this.#dateFor(filter.prefix ?? ""));
+    const { sql, values } = this.#matching(filter);
     return this.db.all(
       `SELECT ${VALUE} AS value, count(DISTINCT r.path) AS count, max(r.updated) AS latest
        FROM (SELECT r.path, r.meta, ${RESOURCE_TIME} AS updated ${sql}) r, json_each(r.meta, ?) j
@@ -771,7 +764,7 @@ export class Store {
 
   /** How many there are, and the time of the latest. Null if there is none. */
   latestOf(filter: Filter): { count: number; latest: number } | null {
-    const { sql, values } = this.#matching(filter, false, this.#dateFor(filter.prefix ?? ""));
+    const { sql, values } = this.#matching(filter);
     const found = this.db.get<{ count: number; latest: number }>(
       `SELECT count(*) AS count, max(${RESOURCE_TIME}) AS latest ${sql}`,
       ...values,
@@ -2789,69 +2782,59 @@ export class Store {
     return indexedText(this.blobs, body, files);
   }
 
+  /** Other forms of the words of a query that occur somewhere. */
   #variantsFor(terms: readonly string[]): Map<string, string[]> {
     const map = new Map<string, string[]>();
-    for (const f of new Set(terms.map(foldSearch))) {
-      const range = wordFormRange(f);
-      if (!range) continue;
-      const accepted = pickWordForms(
-        f,
-        this.db.all(
-          "SELECT term, doc FROM search_w_vocab WHERE term >= ? AND term < ? LIMIT 1000",
-          ...range,
-        ),
+    for (const term of terms.filter(hasForms)) {
+      const word = foldSearch(term);
+      const rows = this.db.all<{ term: string; doc: number }>(
+        "SELECT term, doc FROM search_w_vocab WHERE term >= ? AND term < ? LIMIT 1000",
+        ...wordFormRange(word)!,
       );
-      if (accepted.length) map.set(f, accepted);
+      map.set(word, pickWordForms(word, rows));
     }
     return map;
   }
 
-  #matching(filter: Filter, system = false, date?: TypeDate) {
-    const hasW = this.db.hasTable("search_w");
-    const terms = termsOf(filter.query ?? "");
-    const variants = hasW && terms.length > 0 ? this.#variantsFor(terms) : undefined;
-    return matching(filter, system, date, hasW, hasW && this.db.kv("search-w") === true, variants);
+  #matching(filter: Filter) {
+    const arePairsReady = !this.#indexing && this.db.kv(WORDS_INDEXED) === true;
+    const variants = this.#variantsFor(termsOf(filter.query ?? ""));
+    return matching(filter, false, this.#dateFor(filter.prefix ?? ""), arePairsReady, variants);
   }
 
-  #dropSearchW(id: number): void {
-    this.db.run("DELETE FROM search_w WHERE rowid = ?", id);
-    this.db.run("DELETE FROM search_w_rows WHERE id = ?", id);
-  }
-
-  #syncSearchW(path: string, head: string, meta?: Values): boolean {
-    const row = this.db.get<{
-      id: number;
-      c1: string;
-      c2: string;
-      parts: string | null;
-      omitted: string | null;
-      meta: string;
-    }>(
-      `SELECT c.id, c.c1, c.c2, f.parts, f.omitted, r.meta FROM search_content c
-       JOIN resources r ON r.path = c.c0 LEFT JOIN search_files f ON f.path = c.c0 WHERE c.c0 = ?`,
-      path,
-    );
-    if (!row) return false;
-    for (const old of this.db.all<{ id: number }>(
-      "SELECT id FROM search_w_rows WHERE path = ? OR id = ?",
-      path,
-      row.id,
-    ))
-      this.#dropSearchW(old.id);
-    this.db.run("INSERT INTO search_w_rows (id, path, head) VALUES (?, ?, ?)", row.id, path, head);
+  /** `search` knows words only as they were written. This adds other spellings, pairs of Chinese characters, and names. */
+  #indexWords(path: string, head: string, text: ReturnType<typeof indexedText> | null): void {
     this.db.run(
-      "INSERT INTO search_w(rowid, title, body, files, fields) VALUES (?, ?, ?, ?, ?)",
-      row.id,
-      withCjkBigrams(foldSearch(row.c1)),
-      withCjkBigrams(foldSearch(row.c2)),
-      foldSearch(fileNamesOf(row.parts, row.omitted)),
-      withCjkBigrams(foldSearch(indexableFields(meta ?? (JSON.parse(row.meta) as Values)))),
+      "DELETE FROM search_w WHERE rowid = (SELECT id FROM search_w_rows WHERE path = ?)",
+      path,
     );
-    return true;
+    this.db.run("DELETE FROM search_w_rows WHERE path = ?", path);
+    if (!text) return;
+    const { id, named, meta } = this.db.get<{ id: number; named: string; meta: string }>(
+      `SELECT c.id, c.c1 AS named, r.meta FROM search_content c JOIN resources r ON r.path = c.c0
+       WHERE c.c0 = ?`,
+      path,
+    )!;
+    const pairs = (of: string) => withCjkBigrams(foldSearch(of));
+    // An older Sowuu can have left another resource under this number.
+    this.db.run(
+      "INSERT OR REPLACE INTO search_w_rows (id, path, head) VALUES (?, ?, ?)",
+      id,
+      path,
+      head,
+    );
+    this.db.run(
+      "INSERT OR REPLACE INTO search_w(rowid, title, body, files, fields) VALUES (?, ?, ?, ?, ?)",
+      id,
+      pairs(named),
+      pairs(text.body),
+      foldSearch(fileNamesOf(text.parts, text.omitted)),
+      pairs(indexableFields(JSON.parse(meta) as Values)),
+    );
   }
 
   /** File boundaries and the text they refer to change in one transaction. */
-  #index(revision: Revision, title: string, body?: string, meta?: Values): boolean {
+  #index(revision: Revision, title: string, body?: string): boolean {
     const { path, deleted, kind, id } = revision;
     const text = deleted || kind === "system" ? null : this.#textForSearch(revision, body);
     const named = title + "\n" + path.slice(path.indexOf("/") + 1);
@@ -2873,7 +2856,7 @@ export class Store {
           text.body,
         )
       ) {
-        this.#syncSearchW(path, id, meta);
+        this.#indexWords(path, id, text);
         return false;
       }
     } else this.db.run("DELETE FROM search_files WHERE path = ?", path);
@@ -2885,27 +2868,23 @@ export class Store {
     );
     if (text) {
       this.db.run("INSERT INTO search VALUES (?, ?, ?)", path, named, text.body);
-      this.#syncSearchW(path, id, meta);
       if (body === undefined) this.#links(path, parse(this.#indexText(revision) ?? ""));
-    } else {
-      const old = this.db.get<{ id: number }>("SELECT id FROM search_w_rows WHERE path = ?", path);
-      if (old) this.#dropSearchW(old.id);
     }
+    this.#indexWords(path, id, text);
     return true;
   }
 
-  /** Older versions indexed only Markdown, and leave `search_w` untouched when opened in between.
-   * Comparing heads, rowids and sizes catches everything to fill or update in small background slices. */
+  /** Older versions indexed only Markdown. Leave their results available between small batches.
+   * Comparing heads, row numbers and sizes also catches what an older program did since the last run. */
   #indexOthers(after = "", changed = 0, unreadable: readonly string[] = []): void {
     if (!this.db.sql.isOpen) return;
-    // Earlier stores read 007 as 7, a day without a time as midnight in UTC, and kept SVG markup.
-    const [refresh, refreshSvg] = [!this.db.kv("indexed-fields"), !this.db.kv("indexed-svg")];
+    // Earlier stores read 007 as 7 and a day without a time as midnight in UTC.
+    const refresh = !this.db.kv("indexed-fields");
     const rows = this.db.all<{
       path: string;
       title: string;
       head: string;
       missing: number;
-      wMissing: number;
       numbered: number | null;
       day: string | null;
     }>(
@@ -2913,40 +2892,25 @@ export class Store {
            (f.head IS NOT r.head
              OR c.c1 IS NOT r.title || char(10) || substr(r.path,instr(r.path,'/')+1)
              OR ((f.omitted IS NOT NULL OR json_array_length(f.parts) > 1) AND f.parts ->> '$[0].names' IS NULL)
-             OR (? AND lower(f.parts) LIKE '%.svg"%')
-             OR f.size IS NOT octet_length(c.c2)) AS missing,
-           (c.id IS NULL OR w.id IS NOT c.id OR w.head IS NOT r.head) AS wMissing,
+             OR f.size IS NOT octet_length(c.c2)
+             OR w.id IS NOT c.id OR w.head IS NOT r.head) AS missing,
            CASE WHEN ? THEN EXISTS (SELECT 1 FROM json_tree(r.meta) WHERE type IN ('integer','real')) END AS numbered,
            CASE WHEN ? AND (r.meta ->> '$.date') GLOB '????-??-??' THEN r.meta ->> '$.date' END AS day
        FROM resources r LEFT JOIN search_files f ON f.path = r.path
        LEFT JOIN search_content c ON c.c0 = r.path LEFT JOIN search_w_rows w ON w.path = r.path
        WHERE r.path > ? AND r.deleted = 0 AND r.kind != 'system'
-         AND (missing OR wMissing OR numbered OR day IS NOT NULL)
+         AND (missing OR numbered OR day IS NOT NULL)
          AND r.path NOT IN (SELECT value FROM json_each(?))
        ORDER BY r.path LIMIT 64`,
-      Number(refreshSvg),
       Number(refresh),
       Number(refresh),
       after,
       JSON.stringify(unreadable),
     );
     if (!rows.length) {
-      const orphans = this.db.all<{ id: number }>(
-        `SELECT w.id FROM search_w_rows w WHERE NOT EXISTS (
-           SELECT 1 FROM resources r JOIN search_content c ON c.c0 = r.path
-           WHERE r.path = w.path AND r.deleted = 0 AND r.kind != 'system' AND c.id = w.id AND r.head = w.head
-         ) LIMIT 64`,
-      );
-      if (orphans.length) {
-        this.db.transaction(() => orphans.forEach(({ id }) => this.#dropSearchW(id)));
-        return void setImmediate(() =>
-          this.#indexOthers(after, changed + orphans.length, unreadable),
-        );
-      }
       if (unreadable.length) return void setTimeout(() => this.#indexOthers(), 60_000).unref();
       if (refresh) this.db.setKv("indexed-fields", true);
-      if (refreshSvg) this.db.setKv("indexed-svg", true);
-      if (!this.db.kv("search-w")) this.db.setKv("search-w", true);
+      if (!this.db.kv(WORDS_INDEXED)) this.db.setKv(WORDS_INDEXED, true);
       if (this.#indexing) {
         this.#indexing = false;
         this.events.emit("change", []);
@@ -2955,10 +2919,13 @@ export class Store {
       return;
     }
     this.#indexing = true;
-    const [until, before] = [Date.now() + 10, after];
+    const until = Date.now() + 10;
+    const before = after;
     let current = "";
     try {
       this.db.transaction(() => {
+        // An older Sowuu leaves this set when it writes. A reader has nothing else to go by.
+        if (this.db.kv(WORDS_INDEXED)) this.db.setKv(WORDS_INDEXED, undefined);
         for (const row of rows) {
           current = row.path;
           if (row.numbered) {
@@ -2976,8 +2943,9 @@ export class Store {
               this.db.run("UPDATE resources SET updated = ? WHERE path = ?", time, row.path);
           }
           if (row.missing) {
-            if (this.#index(this.revision(row.head)!, row.title)) changed++;
-          } else if (row.wMissing && this.#syncSearchW(row.path, row.head)) changed++;
+            this.#index(this.revision(row.head)!, row.title);
+            changed++;
+          }
           after = row.path;
           if (Date.now() >= until) break;
         }
@@ -2994,21 +2962,20 @@ export class Store {
     setImmediate(() => this.#indexOthers(after, changed, unreadable));
   }
 
-  /** Fold the old FTS entries into the new ones a few pages at a time. A merge that
-   * only writes the command itself (one change) is finished. */
+  /** Fold the old FTS entries into the new ones a few pages at a time. Merges that
+   * only write the commands themselves (two changes) are finished. */
   #mergeIndex(pages: number): void {
     if (!this.db.sql.isOpen) return;
     const changes = () => this.db.get<{ n: number }>("SELECT total_changes() AS n")!.n;
     const before = changes();
-    const tables = this.db.hasTable("search_w") ? ["search", "search_w"] : ["search"];
     try {
-      for (const t of tables)
-        this.db.run(`INSERT INTO ${t}(${t}, rank) VALUES ('merge', ?)`, pages);
+      this.db.run("INSERT INTO search(search, rank) VALUES ('merge', ?)", pages);
+      this.db.run("INSERT INTO search_w(search_w, rank) VALUES ('merge', ?)", pages);
     } catch (error) {
       console.error("Could not compact the search index", error);
       return;
     }
-    if (changes() > before + tables.length) setImmediate(() => this.#mergeIndex(16));
+    if (changes() > before + 2) setImmediate(() => this.#mergeIndex(16));
   }
 
   /** The disk is behind from here on. `writing` says so in the same step, whatever happens next. */
@@ -3040,7 +3007,7 @@ export class Store {
         this.#isWanted(row, revision),
         contentTime(doc.meta) ?? revision.time,
       );
-      this.#index(revision, title, doc.body, doc.meta);
+      this.#index(revision, title, doc.body);
       if (row && !row.deleted && revision.deleted) this.#removed++;
       this.#links(path, revision.deleted || revision.kind === "system" ? undefined : doc);
     });
@@ -3194,8 +3161,7 @@ export class Store {
     this.db.setKv(COMPACT, undefined);
     this.#removed = 0;
     this.db.run("INSERT INTO search(search) VALUES ('optimize')");
-    if (this.db.hasTable("search_w"))
-      this.db.run("INSERT INTO search_w(search_w) VALUES ('optimize')");
+    this.db.run("INSERT INTO search_w(search_w) VALUES ('optimize')");
     this.db.sql.exec("VACUUM");
   }
 
@@ -3266,22 +3232,25 @@ const jsonPath = (field: string) => `$.${JSON.stringify(field)}`;
 
 const WORDS_PER_QUERY = 50;
 
+/** Whether everything here has its entry in `search_w`. */
+const WORDS_INDEXED = "search-w";
+
 /**
  * What has every word in its title, its text or its fields. The fields are already in `resources`.
  * CROSS JOIN makes SQLite begin with them, before it opens a text.
  * What needs a field for one of the words comes after everything that has them all in the text.
+ * Then comes what has them in another spelling (1), and last what has other forms of them (2).
  */
 function withWords(
   terms: string[],
-  hasW = false,
-  wReady = false,
+  arePairsReady = false,
   variants?: ReadonlyMap<string, readonly string[]>,
 ): { sql: string; values: string[] } {
   // SQLite limits the depth of an expression. A long query must match every batch, once per resource.
   if (terms.length > WORDS_PER_QUERY) {
     const batches = [];
     for (let i = 0; i < terms.length; i += WORDS_PER_QUERY)
-      batches.push(withWords(terms.slice(i, i + WORDS_PER_QUERY), hasW, wReady, variants));
+      batches.push(withWords(terms.slice(i, i + WORDS_PER_QUERY), arePairsReady, variants));
     const all = batches.map(({ sql }) => sql).join(" UNION ALL ");
     return {
       sql: `SELECT id, path, max(tier) AS tier, max(score) AS score FROM (${all}) GROUP BY id HAVING count(*) = ${batches.length}`,
@@ -3290,127 +3259,99 @@ function withWords(
   }
 
   const values: string[] = [];
-  const and = (sql: string, ...of: string[]) => (values.push(...of), sql);
+  const and = (sql: string, ...of: string[]) => {
+    values.push(...of);
+    return sql;
+  };
   const quoted = (term: string) => `"${term.replaceAll('"', '""')}"`;
-  const parsed = terms.map((raw) => {
-    const folded = foldSearch(raw);
-    const bigram = isCjkBigram(folded);
-    return {
-      raw,
-      folded,
-      bigram,
-      dot: folded.includes(".") && /[\p{L}\p{N}]/u.test(folded),
-      short: !bigram && /^.{1,2}$/u.test(folded),
-      word: /^[\p{L}\p{N}]+$/u.test(folded),
-      variants: variants?.get(folded) ?? [],
-    };
-  });
-  type Term = (typeof parsed)[number];
-  const W_FROM = `FROM search_w JOIN search_w_rows w ON w.id = search_w.rowid
-    JOIN resources r ON r.path = w.path AND r.head = w.head
-    JOIN search_content c ON c.id = w.id AND c.c0 = w.path
-    JOIN search_files f ON f.path = w.path AND f.head = w.head AND f.size = octet_length(c.c2)
-    WHERE search_w MATCH ?`;
-  const wIds = (expr: string) => and(`SELECT w.id ${W_FROM}`, expr);
-  const shortInText = (t: Term) =>
-    /[a-z]/i.test(t.raw)
-      ? and("instr(lower(c1 || char(10) || c2), lower(?))", t.raw)
-      : and("(instr(c1, ?) OR instr(c2, ?))", t.raw, t.raw);
-  const inExactText = (t: Term) =>
-    t.bigram && wReady
-      ? `id IN (${wIds(`{title body} : ${quoted(t.folded)}`)})`
-      : t.short || t.bigram
-        ? shortInText(t)
-        : and("id IN (SELECT rowid FROM search WHERE search MATCH ?)", quoted(t.raw));
-  const inFields = (t: Term) =>
-    and("CASE WHEN r.meta LIKE ? THEN in_fields(r.meta, ?) ELSE 0 END", likeInJson(t.raw), t.raw);
+  /** After a change by an older Sowuu, the head is another one, and the words from before do not count. */
+  const inWords = (columns: string, words: readonly string[], join: " OR " | " ") =>
+    and(
+      `SELECT w.id AS id FROM search_w JOIN search_w_rows w ON w.id = search_w.rowid
+       JOIN resources r ON r.path = w.path AND r.head = w.head WHERE search_w MATCH ?`,
+      `{${columns}} : (${words.map(quoted).join(join)})`,
+    );
+  // The index works on three-character pieces, so shorter terms need a plain comparison.
+  const isShort = (term: string) => /^.{1,2}$/u.test(term);
+  const shortInText = (term: string) => {
+    if (arePairsReady && isCjkBigram(term)) return `id IN (${inWords("title body", [term], " ")})`;
+    return /[a-z]/i.test(term)
+      ? and("instr(lower(c1 || char(10) || c2), lower(?))", term)
+      : and("(instr(c1, ?) OR instr(c2, ?))", term, term);
+  };
+  const inText = (term: string) =>
+    isShort(term)
+      ? shortInText(term)
+      : and("id IN (SELECT rowid FROM search WHERE search MATCH ?)", quoted(term));
+  // LIKE alone knows neither names from values nor capitals beyond A-Z, but it rules out nearly everything.
+  const inFields = (term: string) =>
+    and("CASE WHEN r.meta LIKE ? THEN in_fields(r.meta, ?) ELSE 0 END", likeInJson(term), term);
 
-  const [long, cjk2, tiny] = [
-    parsed.filter((t) => !t.bigram && !t.short),
-    parsed.filter((t) => t.bigram),
-    parsed.filter((t) => t.short),
+  const long = terms.filter((t) => !isShort(t));
+  const indexed = long.length
+    ? and(
+        `bm25(search, 0, 8, 1) AS score FROM search JOIN search_content ON id = search.rowid
+         WHERE search MATCH ?`,
+        long.map(quoted).join(" "),
+      )
+    : "0 AS score FROM search_content WHERE 1";
+  const inAll = [
+    "SELECT id, c0 AS path, 0 AS tier, " + indexed,
+    ...terms.filter(isShort).map(shortInText),
   ];
-  const tier0a = long.length
-    ? [
-        and(
-          `SELECT id, c0 AS path, 0 AS tier, bm25(search, 0, 8, 1) AS score FROM search JOIN search_content ON id = search.rowid WHERE search MATCH ?`,
-          long.map((t) => quoted(t.raw)).join(" "),
-        ),
-        ...[...cjk2, ...tiny].map(inExactText),
-      ].join(" AND ")
-    : wReady && cjk2.length
-      ? [
-          and(
-            `SELECT c.id, c.c0 AS path, 0 AS tier, bm25(search_w, 8, 1, 0, 0) AS score ${W_FROM}`,
-            cjk2.map((t) => `{title body} : ${quoted(t.folded)}`).join(" "),
-          ),
-          ...tiny.map(inExactText),
-        ].join(" AND ")
-      : `SELECT id, c0 AS path, 0 AS tier, 0 AS score FROM search_content WHERE ${parsed.map(shortInText).join(" AND ")}`;
-  const tier0b = `SELECT id, c0 AS path, 0 AS tier, 1 AS score FROM resources r CROSS JOIN search_content ON c0 = r.path
-    WHERE (${parsed.map((t) => and("r.meta LIKE ?", likeInJson(t.raw))).join(" OR ")})
-      AND ${parsed.map((t) => `(${inFields(t)} OR ${inExactText(t)})`).join(" AND ")}`;
-  const tiers = [tier0a, tier0b];
+  const some = terms.map((t) => and("r.meta LIKE ?", likeInJson(t))).join(" OR ");
+  const every = terms.map((t) => `(${inFields(t)} OR ${inText(t)})`).join(" AND ");
+  const tiers = [
+    inAll.join(" AND "),
+    `SELECT id, c0 AS path, 0 AS tier, 1 AS score FROM resources r CROSS JOIN search_content ON c0 = r.path
+     WHERE (${some}) AND ${every}`,
+  ];
 
-  if (hasW) {
-    const single = parsed.length === 1;
-    const wExpr = (t: Term, sim: boolean) =>
-      (sim && t.variants.length ? (single ? t.variants : [t.folded, ...t.variants]) : [t.folded])
-        .map(quoted)
-        .join(" OR ");
-    const wTier = (tier: 1 | 2) => {
-      const sim = tier === 2;
-      const drivers = parsed.flatMap((t) => {
-        if (t.short) return [];
-        const useW = t.dot || t.bigram || t.word || (sim && t.variants.length > 0);
-        const makeW = () =>
-          t.dot
-            ? wIds(
-                `files : (${t.folded
-                  .match(/[\p{L}\p{N}]+/gu)!
-                  .map(quoted)
-                  .join(" ")})`,
-              )
-            : wIds(`{title body fields} : (${wExpr(t, sim)})`);
-        if (single || t.bigram) return useW ? [makeW()] : [];
-        const viaV1 = and("SELECT rowid AS id FROM search WHERE search MATCH ?", quoted(t.raw));
-        return useW ? [`SELECT id FROM (${viaV1} UNION ${makeW()})`] : [viaV1];
+  /** Everything with a word in this tier or a better one. Null if the word has nothing to add. */
+  const withWord = (term: string, tier: 1 | 2): string | null => {
+    const word = foldSearch(term);
+    const isPair = isCjkBigram(word);
+    if (isShort(term) && !isPair) return null;
+    const ways = [];
+    // For a single word, the first tier has these already.
+    if (terms.length > 1 && !isPair)
+      ways.push(and("SELECT rowid AS id FROM search WHERE search MATCH ?", quoted(term)));
+    const pieces = word.match(/[\p{L}\p{N}]+/gu) ?? [];
+    if (pieces[0] === word) {
+      const forms = (tier === 2 && variants?.get(word)) || [];
+      ways.push(inWords("title body fields", [word, ...forms], " OR "));
+    } else if (/^\p{L}+(?:[-'’]\p{L}+)+$/u.test(word)) {
+      const text = "SELECT fold_search(c1 || char(10) || c2) FROM search_content WHERE id = w.id";
+      const same = `(instr((${text}), ?) OR in_fields(r.meta, ?))`;
+      ways.push(inWords("title body fields", pieces, " ") + and(` AND ${same}`, word, term));
+    } else if (word.includes(".") && pieces.length) {
+      const named = "(SELECT has_file(parts, omitted, ?) FROM search_files WHERE path = w.path)";
+      ways.push(inWords("files", pieces, " ") + and(` AND ${named}`, word));
+    }
+    return ways.length ? `SELECT id FROM (${ways.join(" UNION ")})` : null;
+  };
+  for (const tier of [1, 2] as const) {
+    if (tier === 2 && !terms.some((t) => variants?.get(foldSearch(t))?.length)) continue;
+    const sets = terms.flatMap((t) => withWord(t, tier) ?? []);
+    if (!sets.length) continue;
+    const short = terms
+      .filter((t) => isShort(t) && !isCjkBigram(foldSearch(t)))
+      .map((t) => {
+        const text = and("instr(fold_search(c.c1 || char(10) || c.c2), ?)", foldSearch(t));
+        return ` AND (${text} OR ${and("in_fields(r.meta, ?)", t)})`;
       });
-      if (!drivers.length) return;
-      const check = (t: Term) =>
-        t.short
-          ? `(${and("instr(fold_search(c.c1 || char(10) || c.c2), ?)", t.folded)} OR ${and("in_fields(r.meta, ?)", t.raw)})`
-          : `(${[
-              and(
-                `${sim && t.variants.length ? "in_fields_similar" : "in_fields"}(r.meta, ?)`,
-                t.raw,
-              ),
-              ...(t.dot ? [and("has_file(f.parts, f.omitted, ?)", t.folded)] : []),
-              ...(!single && !t.bigram
-                ? [and("c.id IN (SELECT rowid FROM search WHERE search MATCH ?)", quoted(t.raw))]
-                : []),
-              ...(t.bigram || t.word || (sim && t.variants.length)
-                ? [`c.id IN (${wIds(`{title body} : (${wExpr(t, sim)})`)})`]
-                : []),
-            ].join(" OR ")})`;
-      tiers.push(
-        `SELECT c.id, c.c0 AS path, ${tier} AS tier, 0 AS score
-         FROM (${drivers.join(" INTERSECT ")}) d JOIN search_content c ON c.id = d.id
-         JOIN resources r ON r.path = c.c0 LEFT JOIN search_files f ON f.path = r.path AND f.head = r.head
-         WHERE ${parsed.map(check).join(" AND ")}`,
-      );
-    };
-    if (parsed.some((t) => (!t.bigram && t.word) || t.dot)) wTier(1);
-    if (parsed.some((t) => t.variants.length)) wTier(2);
+    tiers.push(
+      `SELECT c.id, c.c0 AS path, ${tier} AS tier, 0 AS score FROM (${sets.join(" INTERSECT ")}) d
+       JOIN search_content c ON c.id = d.id JOIN resources r ON r.path = c.c0 WHERE 1${short.join("")}`,
+    );
   }
   return {
-    sql: `SELECT id, path, tier, score, min(tier * 1000000 + score) AS _best
+    sql: `SELECT id, path, tier, score, min(tier * 1000000 + score) AS best
           FROM (${tiers.join(" UNION ALL ")}) GROUP BY id`,
     values,
   };
 }
 
-/** SQLite refuses long patterns, and the beginning of a word is enough to rule out the others. */
 const likeInJson = (term: string) =>
   `%${JSON.stringify(/^.{0,100}/u.exec(term)![0])
     .slice(1, -1)
@@ -3426,8 +3367,7 @@ function matching(
   filter: Filter,
   system = false,
   date?: TypeDate,
-  hasW = false,
-  wReady = false,
+  arePairsReady = false,
   variants?: ReadonlyMap<string, readonly string[]>,
 ) {
   const { prefix = "", query = "", between, where = {}, among = {}, authored } = filter;
@@ -3435,7 +3375,7 @@ function matching(
   const values: (string | number)[] = [];
   let from = "resources r";
   if (terms.length > 0) {
-    const hits = withWords(terms, hasW, wReady, variants);
+    const hits = withWords(terms, arePairsReady, variants);
     from = `(${hits.sql}) s JOIN resources r ON r.path = s.path`;
     values.push(...hits.values);
   }

@@ -904,8 +904,7 @@ test("a link counts wherever a sentence goes on after it", () => {
   ]);
 });
 
-test("search indexes only readable text of SVG files, never markup, and refreshes older stores", async () => {
-  const dir = tempDir();
+test("search indexes only readable text of SVG files, never markup", () => {
   const svg = [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">`,
@@ -918,7 +917,7 @@ test("search indexes only readable text of SVG files, never markup, and refreshe
     `  <text><tspan><![CDATA[Load < 10t]]></tspan><tspan>North&#x20;wharf</tspan></text>`,
     `  <path d="M10 20 L300 400`,
   ].join("\n");
-  let store = openStore(dir);
+  const store = openStore(tempDir());
   store.put("personal/note/harbor", {
     "index.md": "# Harbor Archive\n\nOld waterfront maps.\n",
     "maps/pier-1931.svg": svg,
@@ -943,37 +942,4 @@ test("search indexes only readable text of SVG files, never markup, and refreshe
   ]) {
     expect(store.search(markup), markup).toEqual([]);
   }
-
-  // Simulate an older store that had raw SVG markup indexed before `indexed-svg`.
-  const oldBody = "Old waterfront maps.\n\n" + svg;
-  store.db.transaction(() => {
-    store.db.run(
-      "DELETE FROM search WHERE rowid IN (SELECT id FROM search_content WHERE c0 = ?)",
-      "personal/note/harbor",
-    );
-    store.db.run(
-      "INSERT INTO search VALUES (?, ?, ?)",
-      "personal/note/harbor",
-      "Harbor Archive\nnote/harbor\nmaps/pier-1931.svg",
-      oldBody,
-    );
-    store.db.run(
-      "UPDATE search_files SET size = ?, parts = ? WHERE path = ?",
-      Buffer.byteLength(oldBody),
-      JSON.stringify([
-        { file: "index.md", end: "Old waterfront maps.".length },
-        { file: "maps/pier-1931.svg", end: oldBody.length },
-      ]),
-      "personal/note/harbor",
-    );
-    store.db.setKv("indexed-svg", undefined);
-  });
-  expect(store.search("sans-serif")).toHaveLength(1);
-  store.close();
-
-  store = openStore(dir);
-  await eventually(() => expect(store.db.kv("indexed-svg")).toBe(true));
-  expect(store.search("sans-serif")).toEqual([]);
-  expect(store.search("crane")[0]!.matches[0]!.snippet).toContain("Harbor crane #2 & dock");
-  store.close();
 });

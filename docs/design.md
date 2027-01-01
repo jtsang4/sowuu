@@ -108,14 +108,18 @@ finds nothing names what is similar and does nothing. Where a command takes a ty
   so they are not repeated in the file, where they could become wrong.
 - A search finds words across the files of one resource and in their names. Letters with and without accents find each
   other in both directions, including `ß`/`ss`, `ł`/`l`, `ø`/`o`, `æ`/`ae`, `œ`/`oe`, and Cyrillic `ё`/`е`, while keeping
-  Chinese, Korean, Russian `й`, and Japanese dakuten (`が`/`ぱ`/`ビ`) distinct. Pure alphabetic words of five or more
-  letters also find close word forms after exact hits, without per-language dictionaries; numbers, codes, links, and
-  file names stay exact. Exact hits always come first (resources whose title matches before folders with many matching
-  files) and are never pushed out of a limit by similar word forms. Each resource shows five files, or down to two when
+  Chinese, Korean, Russian `й`, and Japanese dakuten (`が`/`ぱ`/`ビ`) distinct. This holds for whole words, also with a
+  hyphen, and not for a part of a word. A letter that a Mac wrote in pieces is the same letter. Words of five or more
+  letters also find close word forms after exact hits, without per-language dictionaries. Numbers, codes, links, and
+  file names stay exact, and so does a word in capitals only, which is more often a code. Resources with all words as
+  they were asked for come first (and of these the ones whose title matches), so similar ones never push them out of a
+  limit. Within a resource, a file with all words, one of them in another form, comes before a file with only some of
+  them. Every line with another form says so, because agents often see only single lines of an answer.
+  Each resource shows five files, or down to two when
   many folders match, so that a large one does not push the others out and an agent does not read long lists. Then it
   says how many more there are and the command that lists them. A search in one resource shows fifty. Each word
   that is in any file is in one of those shown, as far as there is room. Text from a conflict copy is marked as the
-  other version, and similar-only hits are marked as similar words.
+  other version.
 - Names of files count as text, not as a title. Plain words match names without their ending, so `json` or `pdf` does
   not pull every attachment ahead of text; a query with a dot such as `poster.pdf` matches exact file names with their
   ending. Names of files without text, such as pictures, count too.
@@ -492,13 +496,13 @@ write or upload is not finished.
 | A write was not finished                  | Sowuu stopped in the middle. It completes the write, and keeps edits made since |
 | The whole directory is missing then       | It comes back, with a notice if the user deleted it                             |
 
-- The search index belongs to the device. The exact trigram table (`search`) and database version stay compatible with
-  older releases; a second, contentless word index (`search_w`, `search_w_vocab`, and `search_w_rows`) adds folded
-  spellings, close word forms, two-character CJK bigrams, and full file names. Each entry records the revision it covers
-  and where each file ends (`search_files`), so a search shows excerpts without opening files. On an existing device,
-  Sowuu fills `search_w` in small background batches while `search` keeps answering; restarts, full disks, and edits
-  made by an older Sowuu opened in between are caught and indexed automatically. A file that cannot be read is tried
-  again every minute, after all others.
+- The search index belongs to the device. The table `search` has the text as it was written, and an older Sowuu can
+  still use it. `search_w` beside it has other spellings of whole words, pairs of Chinese characters, and full names of
+  files. Each entry records the revision it covers, and `search_files` where each file ends, so a search can show
+  excerpts without opening files. After an update, Sowuu fills gaps in small batches while it answers requests, and
+  every search says until then that its results may be incomplete. A restart continues with what is still missing. What
+  an older Sowuu changes in between belongs to another revision. It is found as it was written at once, and in other
+  spellings when it is indexed again. A file that cannot be read is tried again every minute, after all others.
 - Sowuu waits until a file is quiet before it reads it. File events only say where to look. A full
   scan every five minutes finds what they missed.
 - A new version is marked as not yet written in the same step that makes it current. A crash, a full

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { KNOWN } from "../src/core.ts";
+import { Db } from "../src/db.ts";
 import { pathOf } from "../src/names.ts";
 import { openReader } from "../src/reader.ts";
 import { foldSearch, foldWithOffsets, isWordForm, splitMatches } from "../src/search.ts";
@@ -171,7 +172,17 @@ test("multilingual diacritics, close word forms, exact codes, and precision guar
   expect(ids("pier-1931.svg")).toEqual(["parts/v14"]);
   expect(ids("00123")).toEqual(["parts/v14"]);
   expect(ids("2027-03-14")).toEqual(["parts/v14"]);
-  for (const noise of ["rates", "plates", "cars", "fines", "internal", "organise", "123", "221"]) {
+  for (const noise of [
+    "rates",
+    "plates",
+    "cars",
+    "fines",
+    "internal",
+    "organise",
+    "123",
+    "221",
+    "2027",
+  ]) {
     expect(ids(noise), noise).toEqual([]);
   }
   expect(isWordForm("internal", "international")).toBe(false);
@@ -223,6 +234,98 @@ test("exact hits never lose a limit slot to similar hits, neither across resourc
   expect(all.matches.slice(6).every((m) => m.path.startsWith("sim-") && m.similar)).toBe(true);
 });
 
+test("what an older Sowuu changed is found at once, also while the disk is full", async () => {
+  const dir = tempDir();
+  let store = openStore(dir);
+  const at = (i: number) => `personal/note/n${String(i).padStart(3, "0")}`;
+  for (let i = 0; i < 300; i++) store.put(at(i), { "index.md": `# N ${i}\n\nCafé 45 € Meier\n` });
+  await eventually(() => expect(store.db.kv("search-w")).toBe(true));
+  store.db.transaction(() => {
+    for (let i = 0; i < 300; i++) {
+      store.put(at(i), { "index.md": `# N ${i}\n\n飞书 48 € Maier\n` });
+      // v0.9.1 knows neither table, and its entry in `search` has another name.
+      const [path, title] = [at(i), `N ${i}`];
+      const { id } = store.db.get<{ id: number }>(
+        "SELECT id FROM search_content WHERE c0 = ?",
+        path,
+      )!;
+      store.db.run("UPDATE search SET title = ? WHERE rowid = ?", title, id);
+      store.db.run("DELETE FROM search_files WHERE path = ?", path);
+      store.db.run("UPDATE search_w_rows SET head = 'before' WHERE path = ?", path);
+      store.db.run("DELETE FROM search_w WHERE rowid = ?", id);
+      store.db.run(
+        "INSERT INTO search_w(rowid, title, body, files, fields) VALUES (?, ?, 'cafe 45 € meier', '', '')",
+        id,
+        title,
+      );
+    }
+  });
+  store.close();
+
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  store = openStore(dir);
+  const pages = store.db.get<{ page_count: number }>("PRAGMA page_count")!.page_count;
+  store.db.sql.exec(`PRAGMA max_page_count = ${pages}`);
+  const counts = () => ["飞书", "Maier", "Meier", "cafe"].map((query) => store.countOf({ query }));
+  expect(store.indexing).toBe(true);
+  expect(counts()).toEqual([300, 300, 0, 0]);
+  // A program in a sandbox reads the same file meanwhile.
+  const reader = openStore(dir, "laptop", {
+    reader: new Db(join(dir, "home", "state.db"), true),
+  });
+  expect(reader.countOf({ query: "飞书" })).toBe(300);
+  reader.db.close();
+  await eventually(() => expect(log).toHaveBeenCalled());
+  expect(counts()).toEqual([300, 300, 0, 0]);
+  // Without space, even the mark of a complete index can stay from before.
+  store.db.setKv("search-w", true);
+  expect(counts()).toEqual([300, 300, 0, 0]);
+  store.close();
+
+  store = openStore(dir);
+  await eventually(() => expect(store.indexing).toBe(false));
+  expect(counts()).toEqual([300, 300, 0, 0]);
+});
+
+test("letters from another system, names with a hyphen, and codes of letters", async () => {
+  const store = openStore(tempDir());
+  write(
+    store,
+    "personal/note/mac/index.md",
+    "# 整備\n\n冷たいビールと비용을 정리, Trần\n".normalize("NFD"),
+  );
+  write(store, "personal/note/mac/more.txt", "ガイド 회의록\n".normalize("NFD"));
+  store.put("personal/note/names", {
+    "index.md":
+      "---\nfrom: Zoë Müller-Lüdenscheidt\n---\n# Names\n\nIn Saint-Étienne. Saint Peter, Étienne.\n",
+  });
+  store.put("personal/note/other", { "index.md": "# Other\n\nEtienne met a saint.\n" });
+  store.put("personal/note/flight", { "index.md": "# Flight\n\nXKQWTA, two bags\n" });
+  await store.scan();
+  const found = (query: string) => store.search(query).map((r) => [r.title, r.similar ?? false]);
+
+  for (const word of ["ビール", "비용", "비용을", "ガイド", "회의록", "Tran", "整備"]) {
+    expect(found(word), word).toEqual([["整備", false]]);
+  }
+  expect(found("Saint-Etienne")).toEqual([["Names", false]]);
+  expect(found("Zoe Muller-Ludenscheidt")).toEqual([["Names", false]]);
+  // A code is another code when one letter differs. A word in small letters may have another ending.
+  expect(found("XKQWTE")).toEqual([]);
+  expect(found("XKQWTE bag")).toEqual([]);
+  expect(found("XKQWTA")).toEqual([["Flight", false]]);
+  for (const [query, text] of [
+    ["A12", "A13"],
+    ["2026", "2027"],
+    ["v0.9.1", "v0.9.2"],
+    ["invoice2026", "invoice2027"],
+    ["M12345", "M12346"],
+    ["XKQWTE", "XKQWTA"],
+  ] as const) {
+    expect(splitMatches(text, query), query).toEqual([{ text, found: false }]);
+  }
+});
+
 test("exact file names with endings are found without boosting formats, and a matching title beats 40 matching files", async () => {
   const store = openStore(tempDir());
   store.put("personal/note/poster-folder", {
@@ -249,6 +352,7 @@ test("exact file names with endings are found without boosting formats, and a ma
     { title: "Prints", matches: [{ path: "sheets/poster.pdf" }] },
   ]);
   expect(store.search("pdf")).toEqual([]);
+  expect(store.search("export.pdf")).toEqual([]);
   expect(store.search("json").map((r) => r.title)).toEqual(["JSON notes"]);
   expect(store.search("export.json").map((r) => r.title)).toEqual(["Prints"]);
   expect(store.search("roof").map((r) => r.title)).toEqual(["Roof", "Archive"]);
@@ -290,11 +394,6 @@ test("search_w backfill survives crash, full disk, concurrent edits, two program
   core.store.db.sql.exec("VACUUM");
   await core.stop();
 
-  // 0. Sandbox reader works on a store never touched by this version (no `search_w` table yet).
-  const snap0 = await openReader(opts.home);
-  expect((await snap0.client.search({ query: "hydraulic" })).length).toBeGreaterThan(0);
-  snap0.close();
-
   // 1. Full disk (SQLITE_FULL) during backfill: exact `search` stays live and `user_version` stays 1.
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   onTestFinished(() => log.mockRestore());
@@ -331,7 +430,6 @@ test("search_w backfill survives crash, full disk, concurrent edits, two program
   await eventually(() => expect(store.db.kv("search-w")).toBe(true));
   await eventually(() => expect(store.indexing).toBe(false));
   expect(store.db.get<{ user_version: number }>("PRAGMA user_version")!.user_version).toBe(1);
-  expect(store.db.hasTable("search")).toBe(true);
   expect(store.search("unicorn")).toHaveLength(1);
   expect(store.search("Note 001")).toEqual([]);
   expect(store.search("Muller Strasse")).toHaveLength(1);
@@ -370,8 +468,6 @@ test("search_w backfill survives crash, full disk, concurrent edits, two program
   expect(store.search("Lodz")).toHaveLength(1);
   expect(store.search("faktury")).toMatchObject([{ title: "Łódź", similar: true }]);
   expect(store.search("飞书")).toHaveLength(1);
-  expect(
-    store.db.get("SELECT 1 FROM search_w_rows WHERE path = ?", "personal/note/n002"),
-  ).toBeUndefined();
+  expect(store.search("Note 002")).toEqual([]);
   store.close();
 });

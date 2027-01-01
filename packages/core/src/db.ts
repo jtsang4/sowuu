@@ -181,15 +181,6 @@ export class Db {
     }
   }
 
-  hasTable(name: string): boolean {
-    return (
-      this.get<{ n: number }>(
-        "SELECT 1 AS n FROM sqlite_master WHERE type = 'table' AND name = ?",
-        name,
-      ) !== undefined
-    );
-  }
-
   #checkVersion(): number {
     const { user_version } = this.get<{ user_version: number }>("PRAGMA user_version")!;
     // The second has addresses that the first release cannot read.

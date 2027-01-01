@@ -72,6 +72,10 @@ const lcpOf = (a: string, b: string) => {
   return i;
 };
 
+/** Whether other forms of a word are close to it. Letters in capitals only are more often a code. */
+export const hasForms = (word: string) =>
+  wordFormRange(foldSearch(word)) !== null && word !== word.toUpperCase();
+
 /** `[start, end)` prefix range in `search_w_vocab` for close word forms, or null if exact only. */
 export function wordFormRange(folded: string): [string, string] | null {
   if (folded.length < 5 || !PURE_ALPHA.test(folded)) return null;
@@ -111,7 +115,7 @@ export const pickWordForms = (f: string, rows: { term: string; doc: number }[]):
     .map((r) => r.term);
 
 /** Folded ranges where a word matches `folded` either directly or as a close word form. */
-function variantRanges(folded: string, term: string, similar = true): [number, number][] {
+function variantRanges(folded: string, term: string, similar: boolean): [number, number][] {
   const ranges: [number, number][] = [];
   for (let at = folded.indexOf(term); at >= 0; at = folded.indexOf(term, at + term.length))
     ranges.push([at, at + term.length]);
@@ -133,15 +137,15 @@ const matchKind = (folded: string, term: string, similar: boolean): 0 | 1 | 2 =>
 
 /** Whether `text` matches a query word (folded exact, or a close word form when eligible). */
 export const matchesWord = (text: string, word: string): boolean =>
-  !foldSearch(word) || variantRanges(foldSearch(text), foldSearch(word)).length > 0;
+  !foldSearch(word) || variantRanges(foldSearch(text), foldSearch(word), hasForms(word)).length > 0;
 
 /** Matching pieces of a text for highlighting search words, folded and including close word forms. */
 export function splitMatches(text: string, words: string): { text: string; found: boolean }[] {
-  const terms = words.trim().split(/\s+/).map(foldSearch).filter(Boolean);
+  const terms = words.trim().split(/\s+/).filter(Boolean);
   if (!terms.length || !text) return [{ text, found: false }];
   const { folded, toOrig } = foldWithOffsets(text);
   const ranges = terms
-    .flatMap((t) => variantRanges(folded, t))
+    .flatMap((t) => variantRanges(folded, foldSearch(t), hasForms(t)))
     .map(([s, e]): [number, number] => [toOrig ? toOrig[s]! : s, toOrig ? toOrig[e]! : e])
     .sort((a, b) => a[0] - b[0] || b[1] - a[1]);
   if (!ranges.length) return [{ text, found: false }];
@@ -222,6 +226,8 @@ export function svgText(xml: string): string {
 }
 
 export function indexedText(blobs: Blobs, body: string, files: [string, FileEntry][]) {
+  // A Mac can write an accent or a Korean syllable in pieces. A query always has it in one.
+  body = body.normalize();
   const texts = new Map<string, string>();
   const omitted: Omission[] = [];
   let left = 4 * MAX_INDEXED;
@@ -264,7 +270,7 @@ export function indexedText(blobs: Blobs, body: string, files: [string, FileEntr
       if (mail && !mail.isComplete && !partial) omitted.push({ file, reason: "encoded" });
       text = mail?.text ?? unfold(text);
     }
-    texts.set(file, text);
+    texts.set(file, text.normalize());
   }
   // Keep the order of the resource, so the current copy wins when a word occurs in both.
   const parts: Part[] = [{ file: INDEX, end: body.length, names: true }];
@@ -344,9 +350,9 @@ function* searchableFields(meta: Values): Generator<[string, string]> {
   }
 }
 
-/** Searchable scalar values from frontmatter fields, joined for the full-text index. */
+/** What counts of the fields, one word at a time. A day is found only as a whole, like in `fieldWith`. */
 export const indexableFields = (meta: Values): string =>
-  [...searchableFields(meta)].map(([, value]) => value).join("\n");
+  [...searchableFields(meta)].flatMap(([, value]) => (day.test(value) ? [] : value)).join("\n");
 
 /** Full sub-file names of a resource (with endings), capped at MAX_INDEXED characters. */
 export const fileNamesOf = (parts: string | null, omitted: string | null): string =>
@@ -399,9 +405,13 @@ function nameOf(file: string): string {
 }
 
 /** Where the most words are close to each other, and there the first place (in original offsets). */
-function bestPlace(display: string, terms: readonly string[], similar: boolean): number {
+function bestPlace(
+  display: string,
+  terms: readonly string[],
+  similar: (term: string) => boolean,
+): number {
   const { folded, toOrig } = foldWithOffsets(display);
-  const hitsByTerm = terms.map((term) => variantRanges(folded, term, similar));
+  const hitsByTerm = terms.map((term) => variantRanges(folded, term, similar(term)));
   let [best, most] = [0, 0];
   for (const ranges of hitsByTerm) {
     for (const [at] of ranges.slice(0, 6)) {
@@ -432,25 +442,25 @@ export function excerpts(
   {
     limit = MAX_FILE_MATCHES,
     newer,
-    similar = true,
   }: {
     limit?: number;
     newer?: (files: string[]) => ReadonlyMap<string, number>;
-    similar?: boolean;
   } = {},
 ): { matches: FileMatch[]; more: number } {
   const terms = [...new Set(words.map(foldSearch).filter(Boolean))];
   if (!terms.length) return { matches: [], more: 0 };
+  const withForms = new Set(words.filter(hasForms).map(foldSearch));
+  const similar = (term: string) => withForms.has(term);
   const texts = JSON.parse(parts) as Part[];
   const [index] = texts as [Part, ...Part[]];
   // The title is shown above the files, so the page itself begins after it.
   const heading = /^#{1,3}[ \t]+(.+?)[ \t#]*(?:\r?\n|$)/.exec(body.slice(0, index.end));
-  const pageStart = heading?.[1] === title ? heading[0].length : 0;
+  const pageStart = heading?.[1] === title.normalize() ? heading[0].length : 0;
   const titled = foldSearch(title);
-  const titleKinds = terms.map((t) => matchKind(titled, t, similar));
+  const titleKinds = terms.map((t) => matchKind(titled, t, similar(t)));
   const nameMatch = (file: string, t: string) => {
     const target = foldSearch(t.includes(".") ? ownFile(file) : nameOf(file));
-    return target ? matchKind(target, t, similar) : 0;
+    return target ? matchKind(target, t, similar(t)) : 0;
   };
   const count = (k: number[], min: number) => k.filter((x) => x >= min).length;
 
@@ -458,7 +468,7 @@ export function excerpts(
   let start = pageStart;
   for (const { file, end } of texts) {
     const text = foldSearch(body.slice(start, end));
-    const kinds = terms.map((t) => Math.max(matchKind(text, t, similar), nameMatch(file, t)));
+    const kinds = terms.map((t) => Math.max(matchKind(text, t, similar(t)), nameMatch(file, t)));
     if (file === INDEX && (kinds.some(Boolean) || (titleKinds.every(Boolean) && text.trim())))
       titleKinds.forEach((k, i) => (kinds[i] = Math.max(kinds[i]!, k)));
     if (kinds.some(Boolean)) hits.push({ file, start, end, kinds });
@@ -506,7 +516,7 @@ export function excerpts(
   let fieldSimilar = false;
   for (const [i, term] of terms.entries()) {
     const covered = titleKinds[i]! > 0 || hits.some((h) => h.kinds[i]! > 0);
-    const found = covered ? undefined : fieldWith(meta, term, similar);
+    const found = covered ? undefined : fieldWith(meta, term, similar(term));
     if (!found) continue;
     if (found.similar) fieldSimilar = true;
     const text = snippet(found.value, found.at);
