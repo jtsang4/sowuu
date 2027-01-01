@@ -398,7 +398,14 @@ function readText(entry: FileEntry, io: MergeIo): string | null {
 
 export const isText = (content: Buffer): boolean => !content.includes(0) && isUtf8(content);
 
-/** Positions of the base lines when there is exactly one way to keep them all in order. */
+const isBlank = (line: string) => line.trim() === "";
+/** Of a list or a table, which a blank line would divide. */
+const isRow = (line: string) => /^\s*([-*+]\s|\d+[.)]\s|\|)/.test(line);
+
+/**
+ * Positions of the base lines when there is exactly one way to keep them all in order. Blank lines
+ * are all the same, so which of them is the old one makes no difference.
+ */
 function anchors(base: string[], lines: string[]): number[] | null {
   const positions: number[] = [];
   let at = 0;
@@ -410,7 +417,7 @@ function anchors(base: string[], lines: string[]): number[] | null {
   at = lines.length;
   for (let i = base.length - 1; i >= 0; i--) {
     at = lines.lastIndexOf(base[i]!, at - 1);
-    if (positions[i] !== at) return null;
+    if (positions[i] !== at && !isBlank(base[i]!)) return null;
   }
   return positions;
 }
@@ -458,15 +465,17 @@ function mergeAdditions(
       const a = mine.join(""),
         c = other.join("");
       if ((a && !a.endsWith("\n")) || (c && !c.endsWith("\n"))) return null;
-      result.push(c);
-      if (a !== c) {
+      if (a === c || mine.every(isBlank)) result.push(c || a);
+      else if (other.every(isBlank)) result.push(a);
+      else {
         const taken = new Set(other);
-        if (mine.some((line) => taken.has(line))) return null;
-        if (a && c) {
-          if (k <= header) return null;
-          isCombined = true;
-        }
-        result.push(a);
+        if (mine.some((line) => !isBlank(line) && taken.has(line))) return null;
+        if (k <= header) return null;
+        isCombined = true;
+        // In its own file, ours came after a blank line. Without one, two paragraphs would become one.
+        const gap = b[k - 1] ?? "";
+        const isApart = isBlank(gap) && !isBlank(mine[0]!) && !isBlank(other.at(-1)!);
+        result.push(c, isApart && !(isRow(mine[0]!) && isRow(other.at(-1)!)) ? gap : "", a);
       }
     }
     if (k < b.length) result.push(b[k]!);

@@ -668,7 +668,8 @@ async function simulateFolder(seed: number): Promise<number> {
   const folder = "personal/note/archive";
   const start = ["list.md", "a/one.md", "a/two.md", "a/b/three.md", "c/four.md"];
   let count = 0;
-  const line = () => `<t${++count}>\n`;
+  /** A line of a list, or a paragraph. */
+  const line = () => `${chance(0.3) ? "\n" : ""}<t${++count}>\n`;
   for (const file of start) write(world.machines[0]!.store, `${folder}/${file}`, `# ${file}\n`);
   for (const file of ["same/1", "same/2"])
     write(world.machines[0]!.store, `${folder}/${file}`, "equal\n");

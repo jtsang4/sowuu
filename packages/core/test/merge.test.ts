@@ -92,8 +92,27 @@ test("both additions fit at one gap, in server order, without changing other lin
 });
 
 test("a shared empty page can have a common opening and two new blocks", () => {
-  expect(mergeText("", "# Log\n\nB\n", "# Log\n\nA\n")).toBe("# Log\n\nA\nB\n");
+  expect(mergeText("", "# Log\n\nB\n", "# Log\n\nA\n")).toBe("# Log\n\nA\n\nB\n");
   expect(mergeText("", "A\n", "B\n")).toBe("B\nA\n");
+});
+
+test("blank lines between paragraphs are no shared text", () => {
+  const log = "# Log\n\nMonday\n";
+  expect(mergeText(log, log + "\nI called Anna.\n", log + "\nThe boiler is fixed.\n")).toBe(
+    log + "\nThe boiler is fixed.\n\nI called Anna.\n",
+  );
+  expect(mergeText("", "# Day\n\nAnna\n\nBen\n", "# Day\n\nboiler\n\npump\n")).toBe(
+    "# Day\n\nboiler\n\npump\n\nAnna\n\nBen\n",
+  );
+  expect(mergeText("", "# Day\n\n- Anna\n", "# Day\n\n- boiler\n")).toBe(
+    "# Day\n\n- boiler\n- Anna\n",
+  );
+  const two = "one\n\ntwo\n";
+  expect(mergeText(two, "one\n\nA\n\ntwo\n", "one\n\nB\n\ntwo\n")).toBe("one\n\nB\n\nA\n\ntwo\n");
+  const heard = vi.fn();
+  expect(mergeText(log, log + "\n", log + "\nTuesday\n", heard)).toBe(log + "\nTuesday\n");
+  expect(heard).not.toHaveBeenCalled();
+  expect(mergeText(log, log + "\nsame\nA\n", log + "\nsame\nB\n")).toBeNull();
 });
 
 test("an overlapping edit is not proof of two complete additions", () => {

@@ -146,7 +146,7 @@ test("offline additions to existing and new pages reach both devices exactly onc
   await world.settle();
   for (const { store } of [a, b]) {
     expect(read(store, `${NOTE}/index.md`)).toBe("# Contents\nElm\nAsh\n");
-    expect(read(store, `${NOTE}/new.md`)).toBe("# Mill\n\nElm\nAsh\n");
+    expect(read(store, `${NOTE}/new.md`)).toBe("# Mill\n\nElm\n\nAsh\n");
     expect(store.head(NOTE)?.conflicts.flatMap((c) => c.files.map((f) => f.path))).toEqual([
       "header.md",
       "image",
