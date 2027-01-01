@@ -478,6 +478,7 @@ export class Core {
   /** Of this device itself. */
   #ownZone: string | undefined;
   #zone = "";
+  #verifiedLooked?: { move: number; key: string; ok: boolean };
 
   constructor(home: string, options: CoreOptions = {}) {
     const config = readConfig(home);
@@ -598,6 +599,11 @@ export class Core {
     });
     this.store.events.on("notice", () => this.events.emit("status"));
     this.store.events.on("problems", () => this.events.emit("status"));
+    this.store.events.on("reset", (space) => {
+      if (space !== "personal") return;
+      this.#verifiedLooked = undefined;
+      this.#reports.refresh();
+    });
     // The daemon serves requests while the first scan is still running.
     for (const name of this.secrets.names(SPACE_SECRET)) {
       const secret = this.secrets.get(SPACE_SECRET + name) as string;
@@ -1244,17 +1250,41 @@ export class Core {
     if (upto === null) return null;
     const runner = this.#spaces.get("personal");
     if (!runner) return null;
-    const seq = runner.space.syncedSeq(upto);
-    if (seq === null || !runner.space.sends) return seq;
+    const place = runner.space.syncedPlace(upto);
+    if (!place || !runner.space.sends) return place?.seq ?? null;
     const now = Date.now();
-    const prev = this.store.db.kv<Looked>("looked");
-    if (prev && seq <= prev.seq && now - prev.time < MINOR_NEWS) return seq;
-    this.store.db.setKv("looked", {
-      time: now,
-      seq: Math.max(seq, prev?.seq ?? 0),
-    } satisfies Looked);
+    const saved = this.store.db.kv<Looked>("looked");
+    const prev = saved && this.#hasPlace(saved.seq, saved.mark) ? saved : undefined;
+    if (prev && place.seq <= prev.seq && prev.time <= now && now - prev.time < MINOR_NEWS) {
+      return place.seq;
+    }
+    const chosen = prev && prev.seq > place.seq ? { seq: prev.seq, mark: prev.mark } : place;
+    this.store.db.setKv("looked", { time: now, ...chosen } satisfies Looked);
     this.#reports.touch();
-    return seq;
+    return place.seq;
+  }
+
+  /** Whether `(seq, mark)` belongs to this space's current server history. */
+  #hasPlace(seq: number, mark: string): boolean {
+    const space = this.store.db.kv<string>("space:personal");
+    if (!space) return false;
+    const pos = this.store.db.kv<{ seq: number; newest?: { seq: number } }>(
+      `sync:${space}:position`,
+    );
+    if (!pos || seq > Math.max(pos.seq, pos.newest?.seq ?? 0)) return false;
+    const move = this.store.lastMove();
+    const key = `${space}:${seq}:${mark}`;
+    if (this.#verifiedLooked?.move === move && this.#verifiedLooked.key === key) {
+      return this.#verifiedLooked.ok;
+    }
+    const ok =
+      this.store.db.get(
+        "SELECT 1 FROM moves WHERE seq = ? AND mark = ? AND instr(path, 'personal/') = 1 LIMIT 1",
+        seq,
+        mark,
+      ) !== undefined;
+    this.#verifiedLooked = { move, key, ok };
+    return ok;
   }
 
   notifications() {
@@ -2501,12 +2531,19 @@ export class Core {
   }
 
   /** The furthest another device of this person has looked at the Overview. */
-  #otherLooked(): Looked | null {
-    let best: Looked | null = null;
+  #otherLooked(): { time: number | null; seq: number } | null {
+    const now = Date.now();
+    let best: { seq: number; time: number | null } | null = null;
     for (const { looked } of this.#others().values()) {
-      if (!looked) continue;
-      if (!best || looked.seq > best.seq || (looked.seq === best.seq && looked.time > best.time)) {
-        best = looked;
+      if (!looked || !this.#hasPlace(looked.seq, looked.mark)) continue;
+      // A remote clock ahead of this device must not hide missed deadlines or show a future time.
+      const time = looked.time <= now ? looked.time : null;
+      if (
+        !best ||
+        looked.seq > best.seq ||
+        (looked.seq === best.seq && time !== null && (best.time === null || time > best.time))
+      ) {
+        best = { seq: looked.seq, time };
       }
     }
     return best;
@@ -2515,6 +2552,7 @@ export class Core {
   /** What does not work here, for the other devices. */
   #report(): DeviceReport {
     const { name, slug } = this.store.device;
+    const savedLooked = this.store.db.kv<Looked>("looked");
     const report: DeviceReport = {
       name,
       slug,
@@ -2529,7 +2567,8 @@ export class Core {
       zone: this.store.db.kv<Zone>("zone"),
       notified: this.#notifications.own,
       extract: this.extractors.capabilities(),
-      looked: this.store.db.kv<Looked>("looked"),
+      looked:
+        savedLooked && this.#hasPlace(savedLooked.seq, savedLooked.mark) ? savedLooked : undefined,
     };
     const said = (message: string | null) => (message ? { message } : {});
     for (const { id, error, state } of this.extensions.list()) {

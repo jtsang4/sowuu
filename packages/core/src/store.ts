@@ -293,6 +293,7 @@ export class Store {
     change: [paths: string[]];
     notice: [Notice];
     problems: [];
+    reset: [space: string];
   }>();
   /** Resources with files that could not be read or written just now. The watcher tries them again. */
   readonly unfinished = new Set<string>();
@@ -1241,25 +1242,28 @@ export class Store {
   /** Another space knows nothing of what the previous one accepted. */
   enterSpace(name: string, id: string): void {
     if (this.db.kv(`space:${name}`) === id) return;
-    this.db.transaction(() => {
-      this.startOver(name, id);
-      this.db.setKv(`space:${name}`, id);
-    });
+    this.#reset(name, id, true);
   }
 
   /** Forgets what the server has, so that the next sync compares everything again. */
   startOver(name: string, id: string): void {
+    this.#reset(name, id, false);
+  }
+
+  #reset(name: string, id: string, enter: boolean): void {
     this.db.transaction(() => {
       this.db.run(
         "UPDATE resources SET server = NULL, inflight = NULL WHERE instr(path, ? || '/') = 1",
         name,
       );
-      this.db.run("UPDATE moves SET seq = NULL WHERE instr(path, ? || '/') = 1", name);
+      this.db.run("UPDATE moves SET seq = NULL, mark = NULL WHERE instr(path, ? || '/') = 1", name);
       this.db.run("DELETE FROM uploaded WHERE space = ?", id);
       this.db.setKv(`observed:${name}`, undefined);
       if (name === "personal") this.db.setKv("looked", undefined);
       for (const key of ["position", "rejected"]) this.db.setKv(`sync:${id}:${key}`, undefined);
+      if (enter) this.db.setKv(`space:${name}`, id);
     });
+    this.events.emit("reset", name);
   }
 
   /** Only a complete exchange can tell us that an address has never been used. */
@@ -1288,7 +1292,7 @@ export class Store {
   }
 
   /** Records the server's latest revision and combines it with local changes. */
-  integrate(theirs: Revision, seq?: number): void {
+  integrate(theirs: Revision, seq?: number, mark?: string): void {
     const { path } = theirs;
     // Without this, an edit is merged later, when the files are written.
     const state = this.#attempt(path, () => this.#absorb(path));
@@ -1314,7 +1318,7 @@ export class Store {
         theirs.id,
         path,
       );
-      if (seq !== undefined) this.noteSeq(path, theirs.id, seq);
+      if (seq !== undefined) this.noteSeq(path, theirs.id, seq, mark);
     });
     this.#show(path, state);
     if (theirs.deleted) this.#retryBlocked();
@@ -1413,25 +1417,27 @@ export class Store {
     return false;
   }
 
-  markAccepted(path: string, revisionId: string, seq?: number): void {
+  markAccepted(path: string, revisionId: string, seq?: number, mark?: string): void {
     this.db.transaction(() => {
       this.db.run(
         "UPDATE resources SET server = ?, inflight = NULL WHERE path = ?",
         revisionId,
         path,
       );
-      if (seq !== undefined) this.noteSeq(path, revisionId, seq);
+      if (seq !== undefined) this.noteSeq(path, revisionId, seq, mark);
     });
     this.#touch(path);
   }
 
-  /** Notes the server's number for a revision that is already in `moves`. */
-  noteSeq(path: string, revisionId: string, seq: number): void {
+  /** Notes the server's number and mark for a revision that is already in `moves`. */
+  noteSeq(path: string, revisionId: string, seq: number, mark?: string): void {
     this.db.run(
-      "UPDATE moves SET seq = ? WHERE path = ? AND revision = ? AND seq IS NULL",
+      "UPDATE moves SET seq = ?, mark = coalesce(mark, ?) WHERE path = ? AND revision = ? AND (seq IS NULL OR (mark IS NULL AND ? IS NOT NULL))",
       seq,
+      mark ?? null,
       path,
       revisionId,
+      mark ?? null,
     );
   }
 

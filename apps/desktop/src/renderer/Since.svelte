@@ -68,7 +68,9 @@
     >
       {#if looked.last}
         <option value="">
-          {t("Since your last visit · {time}", { time: moment(looked.last.time) })}
+          {looked.last.hasTime === false
+            ? t("Since your last visit")
+            : t("Since your last visit · {time}", { time: moment(looked.last.time) })}
         </option>
       {/if}
       {#each PERIODS.slice(0, 3) as { name, before } (before)}

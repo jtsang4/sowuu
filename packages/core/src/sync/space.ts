@@ -199,8 +199,8 @@ export class SpaceSync {
     return syncStatus(this.#store, this.membership.name, this.membership.space, this.sends);
   }
 
-  /** Highest server change shown up to `upto`, with no earlier commit missing or refused. */
-  syncedSeq(upto: number): number | null {
+  /** Highest server change shown up to `upto`, with its random mark and no earlier commit missing or refused. */
+  syncedPlace(upto: number): Place | null {
     let ceiling = this.#position.seq;
     for (const { seq } of Object.values(this.#rejected())) ceiling = Math.min(ceiling, seq - 1);
     const { name } = this.membership;
@@ -210,13 +210,13 @@ export class SpaceSync {
       name,
     )?.seq;
     if (unseen != null) ceiling = Math.min(ceiling, unseen - 1);
-    const seq = this.#store.db.get<{ seq: number | null }>(
-      "SELECT max(seq) AS seq FROM moves WHERE position <= ? AND seq IS NOT NULL AND seq <= ? AND instr(path, ? || '/') = 1",
+    const row = this.#store.db.get<Place>(
+      "SELECT seq, mark FROM moves WHERE position <= ? AND seq IS NOT NULL AND mark IS NOT NULL AND seq <= ? AND instr(path, ? || '/') = 1 ORDER BY seq DESC LIMIT 1",
       upto,
       ceiling,
       name,
-    )?.seq;
-    return seq && seq > 0 ? seq : null;
+    );
+    return row && row.seq > 0 ? row : null;
   }
 
   listen(onChange: () => void, signal: AbortSignal): Promise<void> {
@@ -361,7 +361,7 @@ export class SpaceSync {
     const { path } = revision;
     const row = this.#store.row(path);
     if (row?.server === revision.id) {
-      this.#store.noteSeq(path, revision.id, commit.seq);
+      this.#store.noteSeq(path, revision.id, commit.seq, commit.mark);
       return null;
     }
     if (this.#store.isSuperseded(path, revision.id)) {
@@ -378,7 +378,7 @@ export class SpaceSync {
     // The content of a revision that was just replaced may be gone. Its successor follows.
     if (lacking.length > 0 && !(await this.#find(commit))) return "replaced";
     this.#rememberUploaded(revision);
-    this.#store.integrate(revision, commit.seq);
+    this.#store.integrate(revision, commit.seq, commit.mark);
     if (isPause(path)) this.#store.flush();
     this.#store.reportSync(path, null);
     return null;
@@ -559,7 +559,7 @@ export class SpaceSync {
       const result = await this.#api.commit(commit);
       if (result.status === "accepted") {
         this.#remember(result);
-        this.#store.markAccepted(path, head.id, result.seq);
+        this.#store.markAccepted(path, head.id, result.seq, result.mark);
         return true;
       }
       this.#store.db.run("UPDATE resources SET inflight = NULL WHERE path = ?", path);

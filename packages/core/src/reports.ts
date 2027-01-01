@@ -49,6 +49,8 @@ export type Trouble = z.infer<typeof troubleSchema>;
 export const lookedSchema = z.object({
   time: z.number(),
   seq: z.int().positive(),
+  /** Server's random mark for `seq`, so a backup restore reusing numbers cannot hide new changes. */
+  mark: z.string().min(1),
 });
 export type Looked = z.infer<typeof lookedSchema>;
 
@@ -152,6 +154,14 @@ export class DeviceReports {
 
   resume(): void {
     this.#isStopped = false;
+  }
+
+  /** Drops a stale `looked` from this device's stored report immediately after a server reset. */
+  refresh(): void {
+    if (this.#isStopped) return;
+    const last = this.#settings.get(this.#store.device.id);
+    if (!last?.looked) return;
+    this.#settings.set(this.#store.device.id, this.#read());
   }
 
   forget(device: string): void {

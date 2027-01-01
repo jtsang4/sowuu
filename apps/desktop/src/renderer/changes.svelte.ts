@@ -11,6 +11,8 @@ export interface Since {
   time: number;
   /** The latest server change that another device already showed. */
   seq?: number;
+  /** False when the remote clock was ahead of this device, so its time is not shown. */
+  hasTime?: boolean;
 }
 
 /** What has changed since then, as live data. */

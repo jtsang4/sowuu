@@ -16,7 +16,7 @@ interface Look {
   /** When they were here last, and what they saw then. */
   seen: Since | null;
 }
-type RemoteLook = { time: number; seq: number };
+type RemoteLook = { time: number | null; seq: number };
 
 /**
  * When the person looked at the Overview last, on this device or another. Only what they do counts,
@@ -41,12 +41,17 @@ class Looked {
     const local = this.#look.since;
     const remote = this.#other();
     if (!remote) return local;
-    if (!local) return { mark: null, time: remote.time, seq: remote.seq };
-    return {
-      mark: local.mark,
-      time: remote.seq > (local.seq ?? 0) ? remote.time : local.time,
-      seq: remote.seq,
-    };
+    if (!local) {
+      return remote.time !== null
+        ? { mark: null, time: remote.time, seq: remote.seq }
+        : { mark: null, time: weekAgo(), seq: remote.seq, hasTime: false };
+    }
+    if (remote.seq > (local.seq ?? 0)) {
+      return remote.time !== null
+        ? { mark: local.mark, time: remote.time, seq: remote.seq }
+        : { mark: local.mark, time: local.time, seq: remote.seq, hasTime: false };
+    }
+    return { mark: local.mark, time: local.time, seq: remote.seq };
   });
   /** What to compare with. */
   readonly since = $derived<Since>(this.last ?? { mark: null, time: weekAgo() });

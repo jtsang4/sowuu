@@ -1,4 +1,8 @@
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { DiskStorage, listen, SyncServer } from "@sowuu/server";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import { Core } from "../src/core.ts";
 import { format } from "../src/document.ts";
 import { openReader } from "../src/reader.ts";
 import { DeviceReports } from "../src/reports.ts";
@@ -60,7 +64,7 @@ test("changes seen on one device are not new on the other, while later edits sta
   expect(edited.files?.[0]?.places?.flatMap((p) => p.added)).toEqual(["Second line."]);
 });
 
-test("clocks that differ by an hour in either direction do not hide or repeat changes", async () => {
+test("clocks that are ahead or behind do not hide or repeat changes", async () => {
   const dir = tempDir();
   const { laptop, server: home, join } = await twoDevices(dir);
   await join();
@@ -77,16 +81,19 @@ test("clocks that differ by an hour in either direction do not hide or repeat ch
     expect(home.changes({ since: homeStart, overview: OVERVIEW }).changes).toHaveLength(3),
   );
 
-  // Laptop clock is 1 hour ahead of home when its person looks.
+  // Laptop clock is 1 year ahead of home when its person looks.
   const firstView = laptop.changes({ since: "2020-01-01", overview: OVERVIEW });
-  shift = HOUR;
+  shift = 365 * 24 * HOUR;
   const { seq: seqAhead } = laptop.seen({ mark: firstView.mark });
   shift = 0;
   expect(seqAhead).toBeGreaterThan(0);
-  await eventually(() => expect(home.status().looked?.seq).toBe(seqAhead));
+  await eventually(() => expect(home.status().looked).toEqual({ seq: seqAhead, time: null }));
   expect(home.changes({ since: homeStart, overview: OVERVIEW }).changes).toEqual([]);
+  // Once the clock is corrected, looking again at the same place heals the saved visit time.
+  expect(laptop.seen({ mark: firstView.mark }).seq).toBe(seqAhead);
+  expect(laptop.store.db.kv<{ time: number }>("looked")!.time).toBeLessThanOrEqual(Date.now());
 
-  // A change written on home (whose clock is 1 hour behind laptop's `looked.time`) stays new.
+  // A change written on home (whose clock is behind laptop's future visit time) stays new.
   writeNote(home, "after-ahead");
   await eventually(() =>
     expect(titles(laptop.changes({ since: firstView.mark, overview: OVERVIEW }).changes)).toEqual([
@@ -163,8 +170,8 @@ test("a refused commit caps the reported sequence below what this device could n
   a.store.put("personal/note/first", { "index.md": "one\n" });
   await a.cycle();
   await b.cycle();
-  const beforeRefused = b.sync.syncedSeq(b.store.lastMove());
-  expect(beforeRefused).toBeGreaterThan(0);
+  const beforeRefused = b.sync.syncedPlace(b.store.lastMove());
+  expect(beforeRefused?.seq).toBeGreaterThan(0);
 
   // A newer format commit on NOTE is refused by b, while a later commit on another note succeeds.
   await publish(a, NOTE, { minFormat: 99 });
@@ -172,13 +179,13 @@ test("a refused commit caps the reported sequence below what this device could n
   await a.cycle();
   await b.cycle();
   expect(b.sync.status().rejected).toHaveLength(1);
-  expect(b.sync.syncedSeq(b.store.lastMove())).toBe(beforeRefused);
+  expect(b.sync.syncedPlace(b.store.lastMove())).toEqual(beforeRefused);
 });
 
 test("pushing past an unpulled commit from another device does not skip over it", async () => {
   const { world, a, b } = await twoMachines();
-  const base = a.sync.syncedSeq(a.store.lastMove());
-  expect(base).toBeGreaterThan(0);
+  const base = a.sync.syncedPlace(a.store.lastMove());
+  expect(base?.seq).toBeGreaterThan(0);
 
   // `b` pushes seq N+1 while `a` has not pulled it; `a` then pushes its own note at seq N+2 via sendFirst.
   b.store.put("personal/note/from-b", { "index.md": "from b\n" });
@@ -186,11 +193,11 @@ test("pushing past an unpulled commit from another device does not skip over it"
   a.store.put("personal/note/from-a", { "index.md": "from a\n" });
   expect(await a.sync.sendFirst("personal/note/from-a", null)).toBe(true);
   // `a` has not pulled `from-b`, so its contiguous synced sequence stays at `base`.
-  expect(a.sync.syncedSeq(a.store.lastMove())).toBe(base);
+  expect(a.sync.syncedPlace(a.store.lastMove())).toEqual(base);
 
   // Once `a` pulls `from-b`, its synced sequence advances past both commits.
   await world.settle();
-  expect(a.sync.syncedSeq(a.store.lastMove())).toBeGreaterThan(base!);
+  expect(a.sync.syncedPlace(a.store.lastMove())?.seq).toBeGreaterThan(base!.seq);
 });
 
 test("single device, v0.9.1 reports, and sandboxed readers neither break nor count as visits", async () => {
@@ -249,30 +256,170 @@ test("looked reports go out at most once in 30 minutes and ride with any report 
 
   // Initial startup report, then the first visit goes out without waiting 30 minutes.
   expect(await after(3000, {})).toBe(1);
-  expect(await after(3000, { looked: { time: 1000, seq: 6 } })).toBe(2);
-  expect(latest()).toEqual({ time: 1000, seq: 6 });
+  expect(await after(3000, { looked: { time: 1000, seq: 6, mark: "m6" } })).toBe(2);
+  expect(latest()).toEqual({ time: 1000, seq: 6, mark: "m6" });
 
   // Further visits within 30 minutes do not write extra reports.
-  expect(await after(5 * 60_000, { looked: { time: 2000, seq: 7 } })).toBe(2);
-  expect(await after(5 * 60_000, { looked: { time: 3000, seq: 8 } })).toBe(2);
+  expect(await after(5 * 60_000, { looked: { time: 2000, seq: 7, mark: "m7" } })).toBe(2);
+  expect(await after(5 * 60_000, { looked: { time: 3000, seq: 8, mark: "m8" } })).toBe(2);
 
   // When another report goes out anyway, the latest `looked` rides along.
   expect(
     await after(3000, {
-      looked: { time: 3000, seq: 8 },
+      looked: { time: 3000, seq: 8, mark: "m8" },
       subscriptions: { mail: { kind: "error", since: 1 } },
     }),
   ).toBe(3);
-  expect(latest()).toEqual({ time: 3000, seq: 8 });
+  expect(latest()).toEqual({ time: 3000, seq: 8, mark: "m8" });
 
   // Another visit right after waits the full 30 minutes before writing on its own.
   expect(
     await after(10 * 60_000, {
-      looked: { time: 4000, seq: 9 },
+      looked: { time: 4000, seq: 9, mark: "m9" },
       subscriptions: { mail: { kind: "error", since: 1 } },
     }),
   ).toBe(3);
   await vi.advanceTimersByTimeAsync(21 * 60_000);
   expect(stored()).toBe(4);
-  expect(latest()).toEqual({ time: 4000, seq: 9 });
+  expect(latest()).toEqual({ time: 4000, seq: 9, mark: "m9" });
+});
+
+test("a server restored from a backup cannot hide new changes that reuse old numbers", async () => {
+  const dir = tempDir();
+  const dataDir = join(dir, "server");
+  const startAt = async (source: string, port = 0) => {
+    const server = new SyncServer({
+      dataDir: source,
+      storage: new DiskStorage(join(source, "blobs")),
+    });
+    const listening = await listen(server, { port, hostname: "127.0.0.1" });
+    return {
+      port: listening.port,
+      server: `http://127.0.0.1:${listening.port}`,
+      token: server.accessToken,
+      close: listening.close,
+    };
+  };
+  let running = await startAt(dataDir);
+  onTestFinished(() => running.close());
+
+  const [laptop, home, phone] = await Promise.all([
+    startCore(dir, "laptop"),
+    startCore(dir, "home"),
+    startCore(dir, "phone"),
+  ]);
+  await laptop.connect({ server: running.server, token: running.token });
+  await home.join({ invite: await laptop.invite() });
+  await phone.join({ invite: await laptop.invite() });
+  await met(laptop, home, phone);
+
+  writeNote(laptop, "before-backup");
+  await eventually(() =>
+    expect(phone.read({ uri: "sowuu://personal/note/before-backup" })).toBeTruthy(),
+  );
+  await Promise.all([laptop.sync(), home.sync(), phone.sync()]);
+  // Stop phone at the backup point; it will write new notes after the restore.
+  await phone.stop();
+
+  // Take a backup of the server here, before the next batch of changes and the laptop's visit.
+  const backup = join(dir, "backup");
+  await running.close();
+  fs.cpSync(dataDir, backup, { recursive: true });
+  running = await startAt(dataDir, running.port);
+
+  for (let n = 1; n <= 5; n++) writeNote(laptop, `old-${n}`);
+  await eventually(() => expect(home.read({ uri: "sowuu://personal/note/old-5" })).toBeTruthy());
+  await eventually(() => laptop.sync());
+  const beforeRestore = laptop.changes({ since: "2020-01-01", overview: OVERVIEW });
+  const { seq: oldSeq } = laptop.seen({ mark: beforeRestore.mark });
+  expect(oldSeq).toBeGreaterThan(0);
+  await eventually(() => expect(home.status().looked?.seq).toBe(oldSeq));
+  const homeBefore = home.changes({ since: "now" }).mark;
+
+  // Stop both laptop and home; restore the server to the backup.
+  await laptop.stop();
+  await home.stop();
+  await running.close();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+  fs.cpSync(backup, dataDir, { recursive: true });
+  running = await startAt(dataDir, running.port);
+
+  const sync = (core: Core) => eventually(() => core.sync());
+  // Phone writes 5 brand-new notes on the restored server; they reuse the exact seq numbers laptop saw.
+  const phoneBack = new Core(phone.home, { userHome: join(dir, "phone-user") });
+  onTestFinished(async () => {
+    if (phoneBack.store.db.sql.isOpen) await phoneBack.stop();
+  });
+  await phoneBack.start();
+  const phoneBefore = phoneBack.changes({ since: "now" }).mark;
+  for (let n = 1; n <= 5; n++) writeNote(phoneBack, `after-restore-${n}`);
+  await sync(phoneBack);
+  await sync(phoneBack);
+
+  // Home comes back (sees isRestored, pulls after-restore-1..5 at the reused seq numbers) and syncs with phone.
+  const homeBack = new Core(home.home, { userHome: join(dir, "home-user") });
+  onTestFinished(async () => {
+    if (homeBack.store.db.sql.isOpen) await homeBack.stop();
+  });
+  await homeBack.start();
+  await sync(homeBack);
+  await sync(phoneBack);
+
+  // None of the new notes written after the restore may be hidden on home or phone by laptop's old report.
+  const homeNew = titles(homeBack.changes({ since: homeBefore, overview: OVERVIEW }).changes);
+  const phoneNew = titles(phoneBack.changes({ since: phoneBefore, overview: OVERVIEW }).changes);
+  for (let n = 1; n <= 5; n++) {
+    expect(homeNew).toContain(`after-restore-${n}`);
+    expect(phoneNew).toContain(`after-restore-${n}`);
+  }
+  expect(homeBack.status().looked).toBeNull();
+  expect(phoneBack.status().looked).toBeNull();
+
+  // When laptop comes back to the restored server, its own looked sequence comes down to the new server.
+  const laptopBack = new Core(laptop.home, { userHome: join(dir, "laptop-user") });
+  onTestFinished(async () => {
+    if (laptopBack.store.db.sql.isOpen) await laptopBack.stop();
+  });
+  await laptopBack.start();
+  await sync(laptopBack);
+  await sync(laptopBack);
+  expect(laptopBack.store.db.kv("looked")).toBeUndefined();
+  // Even if an old higher sequence were still stored locally, a new visit brings it down.
+  laptopBack.store.db.setKv("looked", { time: Date.now(), seq: oldSeq! + 50, mark: "stale-mark" });
+  const laptopAfter = laptopBack.changes({ since: "2020-01-01", overview: OVERVIEW });
+  const { seq: nextSeq } = laptopBack.seen({ mark: laptopAfter.mark });
+  expect(nextSeq).toBeLessThan(oldSeq! + 50);
+  expect(laptopBack.store.db.kv<{ seq: number }>("looked")?.seq).toBe(nextSeq);
+});
+
+test("a revoked device that joins again does not hide changes made while it was gone", async () => {
+  const dir = tempDir();
+  const { laptop, server: home, join } = await twoDevices(dir);
+  await join();
+  await met(laptop, home);
+
+  writeNote(laptop, "before-revoke");
+  await eventually(() =>
+    expect(home.read({ uri: "sowuu://personal/note/before-revoke" })).toBeTruthy(),
+  );
+  await laptop.sync();
+  const { mark } = laptop.changes({ since: "2020-01-01", overview: OVERVIEW });
+  const { seq } = laptop.seen({ mark });
+  await eventually(() => expect(home.status().looked?.seq).toBe(seq));
+
+  // Revoke laptop on home; its old report is forgotten and new changes happen while it is gone.
+  await laptop.disconnect();
+  await home.revoke({ device: laptop.store.device.id });
+  const homeBefore = home.changes({ since: "now" }).mark;
+  writeNote(home, "while-revoked");
+  await home.sync();
+  expect(home.status().looked).toBeNull();
+
+  // Laptop joins the space again; `while-revoked` stays new on home and laptop's old visit only covers `before-revoke`.
+  await laptop.join({ invite: await home.invite() });
+  await laptop.sync();
+  await home.sync();
+  expect(titles(home.changes({ since: homeBefore, overview: OVERVIEW }).changes)).toEqual([
+    "while-revoked",
+  ]);
 });

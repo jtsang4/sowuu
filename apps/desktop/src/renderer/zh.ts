@@ -233,6 +233,7 @@ export default {
   "Show all of it": "显示全文",
   "{n} files are not saved": "{n} 个文件没有保存",
   "For example {name}: {text}": "例如 {name}：{text}",
+  "Since your last visit": "自上次查看以来",
   "Since your last visit · {time}": "自上次查看以来（{time}）",
   "{n} more": "还有 {n} 项",
   "{n} new": "新增 {n}",
