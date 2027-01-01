@@ -1,44 +1,60 @@
-<!-- What a source wrote for the person and nobody has seen elsewhere: a few whole titles, and the others when asked. -->
+<!-- What a source wrote for the person and nobody has seen elsewhere: short ones whole, longer ones open in place. -->
 <script lang="ts">
   import { AUTHORED_FIRST } from "@sowuu/core/messages";
   import type { AuthoredChange } from "@sowuu/sdk";
-  import { count, Glyph, Rows, shortDate, t } from "@sowuu/ui";
+  import { count, Glyph, Markdown, Rows, shortDate, t } from "@sowuu/ui";
   import { writtenAt } from "./changes.svelte.ts";
+  import { call } from "./core.svelte.ts";
   import { looked } from "./looked.svelte.ts";
-  import { navigation } from "./navigation.svelte.ts";
+  import { markdownOf, type FullResource } from "./resource.ts";
 
-  interface Props {
-    items: AuthoredChange[];
-    /** Unless the first line of the page says it already. */
-    heading: string | null;
-  }
-  const { items, heading }: Props = $props();
+  const { items, heading }: { items: AuthoredChange[]; heading: string | null } = $props();
   let all = $state(false);
   const shown = $derived(all ? items : items.slice(0, AUTHORED_FIRST));
+  const reads: Record<string, Promise<FullResource | null>> = {};
+  const readOf = (uri: string, rev: string) =>
+    (reads[rev] ??= call("read", { uri }).catch(() => null));
+  let open = $state.raw<Record<string, boolean>>({});
+  const isShort = (text: string) =>
+    text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").length <= 420 &&
+    text.split(/\n+/).filter(Boolean).length <= 4;
 </script>
 
 <section class="mt-11" aria-label={t("Written for you")}>
   {#if heading !== null}<h2 class="wide mb-3.5 text-lead font-semibold">{heading}</h2>{/if}
   <Rows>
     {#each shown as item (item.uri)}
-      <button
-        type="button"
-        onclick={() => navigation.open(item.uri)}
-        class="flex w-full gap-3.5 px-4 py-3 text-left transition-colors duration-120 hover:bg-hover focus-visible:-outline-offset-2"
-      >
+      <div class="flex w-full gap-3.5 px-4 py-3 text-left">
         <span class="mt-0.5 text-muted"><Glyph kind={item.type} /></span>
-        <span class="min-w-0 flex-1">
-          <span class="block font-medium break-words" {@attach looked.title(item.revision)}>
-            {item.title}
-          </span>
-          {#if item.begins}
-            <span class="mt-0.5 block break-words text-muted">{item.begins}</span>
-          {/if}
-          <span class="mt-0.5 block text-small text-faint">
-            {[t(item.sourceTitle), shortDate(writtenAt(item))].join(" · ")}
-          </span>
-        </span>
-      </button>
+        <div class="min-w-0 flex-1">
+          <p class="font-medium break-words" {@attach looked.title(item.revision)}>{item.title}</p>
+          {#await readOf(item.uri, item.revision)}
+            {#if item.begins}<p class="mt-0.5 break-words text-muted">{item.begins}</p>{/if}
+          {:then full}
+            {const md = $derived(full ? markdownOf(full, true) : null)}
+            {const short = $derived(!md?.text.trim() || isShort(md.text.trim()))}
+            {const expanded = $derived(Boolean(open[item.uri]))}
+            {#if md?.text.trim() && (short || expanded)}
+              <div class="mt-1 select-text"><Markdown {...md} complete /></div>
+            {:else if item.begins}
+              <p class="mt-0.5 break-words text-muted">{item.begins}</p>
+            {/if}
+            <p class="mt-1 flex flex-wrap items-center gap-x-3 text-small text-faint">
+              <span>{[t(item.sourceTitle), shortDate(writtenAt(item))].join(" · ")}</span>
+              {#if !short}
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  class="text-accent hover:underline"
+                  onclick={() => (open = { ...open, [item.uri]: !expanded })}
+                >
+                  {expanded ? t("Show less") : t("Show more")}
+                </button>
+              {/if}
+            </p>
+          {/await}
+        </div>
+      </div>
     {/each}
   </Rows>
   {#if items.length > shown.length}

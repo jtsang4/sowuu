@@ -93,6 +93,7 @@ export default {
   All: "全部",
   Other: "其他",
   "Show more": "显示更多",
+  "Show less": "收起",
   "New {type}": "新建{type}",
   "New {type}…": "新建{type}…",
   Create: "创建",

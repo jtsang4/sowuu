@@ -1310,7 +1310,8 @@ test("what was written for the person comes after what waits, whole, and is gone
   );
   await headline("One thing is waiting for you").waitFor();
   await written.getByRole("heading", { name: "5 things were written for you" }).waitFor();
-  expect(await written.getByRole("button").count()).toBe(4);
+  expect(await written.getByText("Report 3").count()).toBe(0);
+  await written.getByRole("button", { name: "2 more" }).waitFor();
   await written.getByText("Two rooms are wet.").waitFor();
   const title = written.getByText(long);
   expect(await title.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
@@ -1719,4 +1720,82 @@ test("overdue items shown on Overview are not repeated in Changes, and all-new g
   expect(await changes.getByRole("button", { name: /Clean attic filter/ }).count()).toBe(0);
   const paintRow = await changes.getByRole("button", { name: /Paint garden gate/ }).textContent();
   expect(paintRow).not.toContain("New");
+});
+
+test("short authored reports stand whole on Overview and longer ones open in place", async () => {
+  const shortUri = "sowuu://personal/brief/short";
+  const longUri = "sowuu://personal/brief/long";
+  demo.write(
+    "desk",
+    "personal/brief/short/index.md",
+    "# Morning brief\n\nTwo rooms are dry.\n\nThe roof check is done.\n",
+  );
+  demo.write(
+    "desk",
+    "personal/brief/long/index.md",
+    "# Weekly summary\n\nFirst paragraph of the weekly summary.\n\nSecond paragraph with room details.\n\nThird paragraph with contractor schedule.\n\nFourth paragraph with budget notes.\n\nFifth paragraph with the final phone number 03 555 0199.\n",
+  );
+  await demo.cli("desk", "scan");
+  const { revision: shortRev } = JSON.parse(await demo.cli("desk", "--json", "read", shortUri));
+  const { revision: longRev } = JSON.parse(await demo.cli("desk", "--json", "read", longUri));
+  const now = Date.now();
+  try {
+    await pretend(app, "changes", {
+      changes: [],
+      authored: [
+        {
+          uri: shortUri,
+          dir: "personal/brief",
+          type: "brief",
+          title: "Morning brief",
+          revision: shortRev,
+          change: "new",
+          time: now,
+          written: now,
+          by: [{ actor: "routine", device: null }],
+          begins: "Two rooms are dry.",
+          sourceTitle: "Routine",
+        },
+        {
+          uri: longUri,
+          dir: "personal/brief",
+          type: "brief",
+          title: "Weekly summary",
+          revision: longRev,
+          change: "new",
+          time: now - 1000,
+          written: now - 1000,
+          by: [{ actor: "routine", device: null }],
+          begins: "First paragraph of the weekly summary.",
+          sourceTitle: "Routine",
+        },
+      ],
+      collected: [],
+      same: 0,
+      rest: [],
+      since: "a",
+      mark: "b",
+    });
+    await page.reload();
+    const written = page.getByRole("region", { name: "Written for you" });
+    // Short report stands whole without a click.
+    await written.getByText("The roof check is done.").waitFor();
+    // Long report shows its opening sentence and opens in place without leaving Overview.
+    await written.getByText("First paragraph of the weekly summary.").waitFor();
+    expect(await written.getByText(/03 555 0199/).count()).toBe(0);
+    const toggle = written.getByRole("button", { name: "Show more" });
+    await toggle.waitFor();
+    expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+    await toggle.click();
+    const collapse = written.getByRole("button", { name: "Show less" });
+    await collapse.waitFor();
+    expect(await collapse.getAttribute("aria-expanded")).toBe("true");
+    await written.getByText(/03 555 0199/).waitFor();
+    expect(await page.getByRole("listbox", { name: "Resources" }).count()).toBe(0);
+    await collapse.click();
+    expect(await written.getByText(/03 555 0199/).count()).toBe(0);
+  } finally {
+    await stopPretending(app);
+    await page.reload();
+  }
 });
