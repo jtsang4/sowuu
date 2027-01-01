@@ -82,9 +82,11 @@ test("a pause stops even the helpers of a source and leaves an action in the sam
   const uri = "sowuu://personal/tick/one";
   core.write({ uri, files: { "index.md": "One" } });
   const { id } = await core.subscribe(ticks);
-  await eventually(() => expect(fs.existsSync(join(dir, "child"))).toBe(true));
-  const pids = [Number(events(dir)[0]), Number(fs.readFileSync(join(dir, "child"), "utf8"))];
-  expect(pids.every((pid) => Number.isInteger(pid) && pid > 1)).toBe(true);
+  const pids = await eventually(() => {
+    const ids = [Number(events(dir)[0]), Number(fs.readFileSync(join(dir, "child"), "utf8"))];
+    expect(ids.every((pid) => Number.isInteger(pid) && pid > 1)).toBe(true);
+    return ids;
+  });
   const finish = () => fs.writeFileSync(join(dir, "finish"), "");
   onTestFinished(() => {
     finish();
@@ -112,6 +114,30 @@ test("a pause stops even the helpers of a source and leaves an action in the sam
     lastRun: null,
     error: null,
   });
+});
+
+test("a source blocked in synchronous code cannot hold up a pause", async () => {
+  const dir = tempDir();
+  const options = fixture(
+    dir,
+    `
+    ctx.source({ ...source, changes() {
+      log(String(process.pid));
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000);
+      return { items: [] };
+    } });
+  `,
+  );
+  const core = await startCore(dir, "desk", options);
+  await core.subscribe(ticks);
+  const pid = await eventually(() => {
+    const id = Number(events(dir)[0]);
+    expect(id).toBeGreaterThan(1);
+    return id;
+  });
+  await core.pause();
+  expect(() => process.kill(pid, 0)).toThrow();
+  expect(core.status().notices).toEqual([]);
 });
 
 test("a restart keeps the pause, a manual check works, and missed intervals are due just once", async () => {
@@ -199,12 +225,15 @@ test("each device confirms this pause after stopping, even a mirror, and edits s
   await eventually(() => expect(box.read({ uri })?.body).toContain("During the pause"));
   box.updateSubscription({ id, enabled: false });
   await box.sync();
-  box.configure({ receiveOnly: true, policy: { mirror: true } });
+  box.configure({ receiveOnly: true });
+  box.write({ uri, files: { "index.md": "Only on the box" } });
   await box.resume();
   await eventually(() => expect(desk.status().automaticPause).toBeNull());
   expect(events(dir)).toEqual(["watch", "stop"]);
+  box.configure({ policy: { mirror: true } });
   await desk.pause();
   await eventually(() => expect(desk.status().automaticPause?.pending).toEqual([]));
+  expect(desk.read({ uri })?.body).toContain("During the pause");
   expect(box.status().automaticPause?.device).toBe("desk");
   await desk.resume();
   await eventually(() => expect(box.status().automaticPause).toBeNull());
