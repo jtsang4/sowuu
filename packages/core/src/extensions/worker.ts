@@ -91,8 +91,8 @@ function find<T>(map: Map<string, T>, id: string): T {
 const handlers: Handlers = {
   load,
   describe,
-  changes: ({ source, params, cursor }, signal) =>
-    find(sources, source).changes({ params, cursor, signal }),
+  changes: ({ source, params, cursor, manual }, signal) =>
+    find(sources, source).changes({ params, cursor, manual, signal }),
   fetch: ({ source, params, id, version, stored, cleared }, signal) =>
     find(sources, source).fetch({ params, id, version, stored, cleared, signal }),
   async watch({ source, params, token }, signal) {

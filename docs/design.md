@@ -884,7 +884,8 @@ works and is the same.
 **Pause all** there, **Pause automatic runs** on the Overview, or `sowuu auto pause` stops sources, processors and notifications on this device at once and on
 the others as they sync. The button appears when a type can trigger reminders, a source is active or a processor is on. Saving,
 history and sync continue. Actions, scripts and checks the user starts run separately, so they can finish and still
-work during a pause. A trial space has its own pause (`sowuu dev auto pause`).
+work during a pause, except manual runs of sources that start an agent, which stop on pause and refuse to start while
+paused. A trial space has its own pause (`sowuu dev auto pause`).
 
 - Each pause is a separate system resource. `sowuu auto resume` removes all the pauses the device knows about. A
   simultaneous pause elsewhere therefore holds until someone who has seen it resumes. What was paused on its own stays paused. Nobody edits a pause, so its end

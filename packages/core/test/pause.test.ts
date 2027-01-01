@@ -319,3 +319,64 @@ test("an older device is named separately from devices that have yet to confirm"
   }
   expect(await core.pause()).toMatchObject({ older: ["older"], pending: ["away"] });
 });
+
+test("pause stops a manual startsAgent run, blocks starting while paused, and concurrent manual runs start once", async () => {
+  const dir = tempDir();
+  const core = await startCore(
+    dir,
+    "desk",
+    fixture(
+      dir,
+      `
+    ctx.source({
+      ...source,
+      startsAgent: true,
+      interval: 3600,
+      async changes({ signal }) {
+        log("start");
+        signal.addEventListener("abort", () => log("aborted"));
+        if (existsSync(${JSON.stringify(join(dir, "block"))})) {
+          await new Promise((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        log("done");
+        return { items: [] };
+      },
+    });
+  `,
+    ),
+  );
+  const { id } = await core.subscribe(ticks);
+  await eventually(() => expect(events(dir)).toContain("done"));
+  fs.writeFileSync(join(dir, "events"), "");
+
+  // (c) Two manual runs at once start the agent only once.
+  const [first, second] = await Promise.all([
+    core.runSubscription({ id }),
+    core.runSubscription({ id }),
+  ]);
+  expect(first.error).toBeNull();
+  expect(second.error).toBeNull();
+  expect(events(dir)).toEqual(["start", "done"]);
+
+  // (b) Pause all stops an in-flight manual run, refuses a new one while paused, and resume lets it run again.
+  fs.writeFileSync(join(dir, "events"), "");
+  fs.writeFileSync(join(dir, "block"), "");
+  const inFlight = core.runSubscription({ id });
+  const stopped = expect(inFlight).rejects.toThrow("Automatic runs are paused");
+  await eventually(() => expect(events(dir)).toEqual(["start"]));
+  await core.pause();
+  await stopped;
+  await eventually(() => expect(events(dir)).toContain("aborted"));
+  await expect(core.runSubscription({ id })).rejects.toThrow("Automatic runs are paused");
+  expect(events(dir).filter((e) => e === "start")).toHaveLength(1);
+
+  fs.rmSync(join(dir, "block"));
+  await core.resume();
+  await eventually(() => expect(events(dir).filter((e) => e === "done").length).toBeGreaterThan(0));
+  const beforeManual = events(dir).filter((e) => e === "start").length;
+  await core.runSubscription({ id });
+  expect(events(dir).filter((e) => e === "start")).toHaveLength(beforeManual + 1);
+});

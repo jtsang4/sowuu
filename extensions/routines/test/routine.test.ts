@@ -65,7 +65,8 @@ function example(dailyLimit: number | (() => number) = 24) {
   const scan = vi.fn(async () => {});
   const check = vi.fn(async () => "Codex can start with limited rights");
   const services = { check, work, changes, isAuthored, subscription, scan };
-  function device(id = "pine", watches = true) {
+  /** Without `watches`, somebody runs it by hand. With `later`, it is the first check after a start. */
+  function device(id = "pine", watches: boolean | "later" = true) {
     const ctx = {
       device: { name: "Pine", id, slug: id },
       settings: { get: async () => (typeof dailyLimit === "function" ? dailyLimit() : dailyLimit) },
@@ -83,10 +84,15 @@ function example(dailyLimit: number | (() => number) = 24) {
       const stop = new AbortController();
       const { signal } = stop;
       const notify = vi.fn();
-      if (watches) void source.watch!({ params, signal, notify });
+      if (watches === true) void source.watch!({ params, signal, notify });
       async function poll() {
         for (;;) {
-          const answer = await source.changes({ params, signal, cursor: structuredClone(cursor) });
+          const answer = await source.changes({
+            params,
+            signal,
+            cursor: structuredClone(cursor),
+            manual: !watches,
+          });
           for (const item of answer.items) {
             const uri = "sowuu://personal/report/" + item.id;
             const content = await source.fetch({
@@ -1483,4 +1489,129 @@ test("a spring-forward across midnight in Nuuk runs once for each day", async ()
     if (zone === undefined) delete process.env.TZ;
     else process.env.TZ = zone;
   }
+});
+
+test("the first check after adding a routine, before Sowuu watches, starts no agent", async () => {
+  const { device, edit, work } = example();
+  edit("card/one");
+  for (const plan of [evening, cards]) {
+    const added = device("pine", "later")(plan);
+    await added.poll();
+    later(60 * MINUTE);
+    await added.poll();
+  }
+  expect(work).not.toHaveBeenCalled();
+});
+
+test("running a scheduled routine by hand before its time runs it now and skips repeating today's slot", async () => {
+  const { device, edit, reports, work } = example();
+  // Start at 18:58 before the 19:00 slot.
+  const scheduled = device()(evening);
+  await scheduled.poll();
+  edit("note/diary");
+
+  // Manual run (no watch in that process) runs immediately before 19:00.
+  const byHand = device("pine", false)(evening, scheduled.cursor());
+  await byHand.poll();
+  expect(work).toHaveBeenCalledTimes(1);
+  expect(reports()).toHaveLength(1);
+  expect(reports()[0]?.title).toBe("Bring a ladder");
+
+  // When 19:00 arrives today, the scheduled watcher sees the updated cursor and does not repeat today's run.
+  later(3 * MINUTE);
+  const laterToday = device()(evening, byHand.cursor());
+  await laterToday.poll();
+  expect(work).toHaveBeenCalledTimes(1);
+
+  // The next day's 19:00 slot runs normally.
+  later(today);
+  await laterToday.poll();
+  await laterToday.finish();
+  expect(work).toHaveBeenCalledTimes(2);
+});
+
+test("running a brand-new or watched routine by hand works immediately without repeating", async () => {
+  const { device, edit, reports, work } = example();
+
+  // Brand-new routine (no cursor yet) runs on the first manual check.
+  const fresh = device("pine", false)(evening);
+  await fresh.poll();
+  expect(work).toHaveBeenCalledTimes(1);
+  expect(reports()).toHaveLength(1);
+
+  // Watched routine ignores the 5-minute quiet window on a manual run and does not repeat after 5 minutes.
+  edit("card/one");
+  const watched = device()(cards);
+  await watched.poll();
+  edit("card/two");
+  later(MINUTE);
+  const handWatched = device("pine", false)(cards, watched.cursor());
+  await handWatched.poll();
+  expect(work).toHaveBeenCalledTimes(2);
+  later(10 * MINUTE);
+  const afterQuiet = device()(cards, handWatched.cursor());
+  await afterQuiet.poll();
+  expect(work).toHaveBeenCalledTimes(2);
+
+  // Timed + watched routine runs on demand, skips 19:00 if nothing else changes, and catches later edits.
+  const both = { ...evening, ...cards };
+  const timedWatched = device()(both);
+  await timedWatched.poll();
+  const handBoth = device("pine", false)(both, timedWatched.cursor());
+  await handBoth.poll();
+  expect(work).toHaveBeenCalledTimes(3);
+  later(3 * MINUTE);
+  const atSlot = device()(both, handBoth.cursor());
+  await atSlot.poll();
+  expect(work).toHaveBeenCalledTimes(3);
+  edit("card/three");
+  later(today);
+  await atSlot.poll();
+  await atSlot.finish();
+  expect(work).toHaveBeenCalledTimes(4);
+});
+
+test("repeated manual runs obey both the per-routine and per-device daily start limits, even after failures", async () => {
+  const { device, work } = example(5);
+  const limited = device("pine", false)({ ...evening, limit: 2 });
+  await limited.poll();
+  await limited.poll();
+  expect(work).toHaveBeenCalledTimes(2);
+  await expect(limited.poll()).rejects.toThrow(REASONS.spentUntilTime);
+  await expect(limited.poll()).rejects.toThrow(REASONS.spentUntilTime);
+  expect(work).toHaveBeenCalledTimes(2);
+
+  // Failing manual runs also consume starts so calling auto run repeatedly cannot bypass the limit.
+  const failing = example(5);
+  failing.work.mockRejectedValue(new Error("Agent failed"));
+  const runFailing = failing.device("pine", false)({ ...evening, limit: 2 });
+  await runFailing.poll();
+  await runFailing.poll();
+  expect(failing.work).toHaveBeenCalledTimes(2);
+  await expect(runFailing.poll()).rejects.toThrow(REASONS.spentUntilTime);
+  expect(failing.work).toHaveBeenCalledTimes(2);
+
+  // Device-wide dailyLimit also holds under repeated manual runs.
+  const tight = example(1);
+  const runTight = tight.device("pine", false)({ ...evening, limit: 5 });
+  await runTight.poll();
+  expect(tight.work).toHaveBeenCalledTimes(1);
+  await expect(runTight.poll()).rejects.toThrow(REASONS.allSpentUntilTime);
+  expect(tight.work).toHaveBeenCalledTimes(1);
+});
+
+test("aborting a manual run stops the running agent", async () => {
+  const { device, work } = example();
+  work.mockImplementationOnce(
+    (_ctx, _wish, _news, signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+      }),
+  );
+  const byHand = device("pine", false)(evening);
+  const pending = byHand.poll();
+  await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(1));
+  byHand.stop.abort(new Error("Automatic runs are paused"));
+  await expect(pending).rejects.toThrow("Automatic runs are paused");
+  expect(work.mock.calls[0]![3].aborted).toBe(true);
 });

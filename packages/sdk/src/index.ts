@@ -354,7 +354,8 @@ export interface SourceDefinition {
    * from, and the app shows the name of that device.
    */
   perDevice?: boolean;
-  changes(call: SourceCall & { cursor: Json | undefined }): Promise<Changes>;
+  /** `manual` is set when somebody asks for this check now. A source that starts an agent then does so before its time. */
+  changes(call: SourceCall & { cursor: Json | undefined; manual?: boolean }): Promise<Changes>;
   /** Called only when the stored version differs. Return `null` to skip the item. */
   fetch(
     call: SourceCall & {

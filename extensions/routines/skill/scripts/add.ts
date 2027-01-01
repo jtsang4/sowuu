@@ -109,7 +109,5 @@ export default defineScript({
         "It can ask, but nobody here goes on after an answer yet. If the person agreed to that too, run sowuu auto add questions/go-on",
       );
     if (!installed) console.error("For automatic startup at login, use sowuu service install.");
-    // The first check saves the starting point before the person makes another edit.
-    await sowuu(["auto", "run", id]);
   },
 });

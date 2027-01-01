@@ -104,6 +104,7 @@ type Run = "manual" | { message: Notification; signal: AbortSignal };
 interface Job {
   key: string;
   notifies: boolean;
+  startsAgent: boolean;
   subscription: Subscription;
   /** All that apply on this device. */
   params: Values;
@@ -112,6 +113,7 @@ interface Job {
   /** When the timer fires, on the clock of `performance`. */
   due: number;
   run: Promise<void> | null;
+  manual: Promise<void> | null;
   again: boolean;
   /** The source has to list everything once more, so the position of the present run is worth nothing. */
   startsOver: boolean;
@@ -562,9 +564,20 @@ export class Subscriptions {
     }
     if (job.notifies)
       throw new Error("It has nothing to send. Sowuu gives it each message in time");
+    // Two manual runs at once share the in-flight run so an agent is started only once.
+    if (job.manual) {
+      await job.manual;
+      return this.#state(id);
+    }
     // A request from the user has its own lifetime, even when a scheduled check is in progress.
     while (job.run) await job.run.catch(() => {});
+    if (job.manual) {
+      await job.manual;
+      return this.#state(id);
+    }
     job.abort.signal.throwIfAborted();
+    if (job.startsAgent && this.isPaused)
+      throw new Error("Automatic runs are paused. Run `sowuu auto resume` first.");
     await this.#execute(id, job, "manual");
     return this.#state(id);
   }
@@ -598,12 +611,14 @@ export class Subscriptions {
       const job: Job = {
         key,
         notifies: found.source.notifies ?? false,
+        startsAgent: Boolean(found.source.startsAgent),
         subscription,
         params,
         abort,
         timer: undefined,
         due: Infinity,
         run: null,
+        manual: null,
         again: false,
         startsOver: false,
         watching: false,
@@ -814,9 +829,10 @@ export class Subscriptions {
     }
     const manual = run === "manual";
     const signals = [job.abort.signal];
-    if (!manual) signals.push(this.#automatic.signal);
+    if (!manual || job.startsAgent) signals.push(this.#automatic.signal);
     if (run && !manual) signals.push(run.signal);
     const signal = AbortSignal.any(signals);
+    let pending: Promise<void>;
     const attempt = async () => {
       try {
         do {
@@ -842,7 +858,11 @@ export class Subscriptions {
           this.#watch(id, job, found);
         }
       } catch (error) {
-        if (signal.aborted) throw error;
+        if (signal.aborted) {
+          if (manual && job.startsAgent && this.isPaused)
+            throw new Error("Automatic runs are paused");
+          throw error;
+        }
         const unavailable = error instanceof Unavailable;
         // It costs little to ask again, and the user may log in at any time.
         job.failures = unavailable ? 0 : job.failures + 1;
@@ -862,6 +882,7 @@ export class Subscriptions {
         throw error;
       } finally {
         job.run = null;
+        if (job.manual === pending) job.manual = null;
         if (manual && job.again) this.#schedule(id, job, 0);
         const { interval } = job.subscription;
         const backoff = Math.min(interval * 2 ** job.failures, Math.max(interval, MAX_BACKOFF));
@@ -870,9 +891,11 @@ export class Subscriptions {
         this.#onChange();
       }
     };
-    job.run = Promise.resolve().then(attempt);
+    pending = Promise.resolve().then(attempt);
+    job.run = pending;
+    if (manual) job.manual = pending;
     this.#onChange();
-    return job.run;
+    return pending;
   }
 
   async #pull(id: string, job: Job, signal: AbortSignal, run?: Run): Promise<void> {
@@ -896,7 +919,7 @@ export class Subscriptions {
     await this.#manager.collect(() =>
       found.extension.with(
         "collector",
-        (process) => this.#pullFrom(process, found, id, job, signal),
+        (process) => this.#pullFrom(process, found, id, job, signal, run === "manual"),
         run !== "manual",
       ),
     );
@@ -908,6 +931,7 @@ export class Subscriptions {
     id: string,
     job: Job,
     signal: AbortSignal,
+    manual = false,
   ): Promise<void> {
     const { params } = job;
     const { extension, source } = found;
@@ -915,7 +939,10 @@ export class Subscriptions {
     for (;;) {
       job.startsOver = false;
       const cursor = this.#store.db.kv<Json>(`cursor:${id}`);
-      const changes = checkChanges(await process.call("changes", { ...call, cursor }, { signal }));
+      const options = { signal, ...(manual && source.startsAgent && { timeout: Infinity }) };
+      const changes = checkChanges(
+        await process.call("changes", { ...call, cursor, manual }, options),
+      );
       const pathFor = (item: string) => {
         const path = `${SPACE}/${source.writes}/${item}`;
         const owned = extension.package.manifest.owns.some((o) => isWithin(path, `${SPACE}/${o}`));

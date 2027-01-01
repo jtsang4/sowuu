@@ -63,7 +63,12 @@ export interface WorkerApi {
   load(init: PartInit): void;
   /** What the loaded parts registered. */
   describe(call: null): Contributions;
-  changes(call: { source: string; params: Values; cursor: Json | undefined }): Changes;
+  changes(call: {
+    source: string;
+    params: Values;
+    cursor: Json | undefined;
+    manual?: boolean;
+  }): Changes;
   fetch(call: {
     source: string;
     params: Values;

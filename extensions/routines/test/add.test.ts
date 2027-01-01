@@ -72,7 +72,8 @@ test("a new wish is an ordinary note, the subscription and stop command belong t
     "at=19:00",
     "days=Mon,Fri",
   ]);
-  expect(sowuu).toHaveBeenLastCalledWith(["auto", "run", "t1"]);
+  // This would start the agent at once, before the time the person chose.
+  expect(sowuu.mock.calls.map(([args]) => args)).not.toContainEqual(["auto", "run", "t1"]);
   expect(said()).toContain("Pine");
   expect(said().split("\n")[0]).toMatch(
     /Claude Code.*context directory.*Codex.*every file.*model providers/,

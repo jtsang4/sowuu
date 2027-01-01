@@ -52,7 +52,8 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
 - Setup checks whether the agent can start with limited rights. If it cannot, the command gives the reason and creates
   nothing. If this happens later, Automatic and `sowuu auto ls` show the reason. Sowuu keeps the news and checks again
   hourly, without a report or a counted start. Work resumes automatically when the check succeeds.
-- `sowuu auto ls` shows which device runs it and whether it is paused. `sowuu auto pause <id>` stops it,
+- `sowuu auto ls` shows which device runs it and whether it is paused. `sowuu auto run <id>` tries a routine now without
+  repeating its regular slot if that would run the same check again. `sowuu auto pause <id>` stops it,
   `resume` lets it continue. After a change to its words, time or limit, such as `sowuu auto set <id> at=18:00`, it goes
   on with everything new since it looked last. Each chosen day gets one look: if today’s has already happened, a later
   time takes effect on the next chosen day. With another `when`, it starts from then on.

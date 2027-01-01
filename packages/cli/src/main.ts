@@ -1887,10 +1887,12 @@ function describePulling(s: Subscriptions[number]): string {
 }
 
 /** A source also runs by itself, so finding nothing can be a surprise. */
-const describePulled = (r: { new: number | null; since: number | null }) =>
+const describePulled = (r: { new: number | null; since: number | null; startsAgent?: boolean }) =>
   r.new
     ? `${r.new} new or changed`
-    : `Nothing new${r.since ? `, last checked ${ago(r.since)}` : ""}`;
+    : r.startsAgent
+      ? "Ran, nothing to report"
+      : `Nothing new${r.since ? `, last checked ${ago(r.since)}` : ""}`;
 
 /** With the name that the app shows. `fields` says which parameters only `--json` has. */
 const describeSubscription = (
@@ -2168,23 +2170,28 @@ they show, and ask before the test. Only the user can read out the number in it.
     );
   auto
     .command("run [id]")
-    .description("Check now and wait. Without an ID, all that this device collects")
+    .description(
+      "Check now and wait. With an ID, runs it now (including a routine); without one, checks all content sources on this device",
+    )
     .action(
       withClient(async (client, id: string | undefined) => {
-        const all = (await client.listSubscriptions()).filter(
-          // Whoever turned the extension off does not expect it to pull.
-          (s) => s.enabled && s.here && s.blocked !== "off" && !s.notifies,
+        const listed = await client.listSubscriptions();
+        const all = listed.filter(
+          // Whoever turned the extension off does not expect it to pull, and bulk checks do not start paid routines.
+          (s) => s.enabled && s.here && s.blocked !== "off" && !s.notifies && !s.startsAgent,
         );
         const results = await Promise.all(
           (id ? [id] : all.map((s) => s.id)).map(async (id) => {
-            const before = all.find((s) => s.id === id)?.state;
+            const sub = listed.find((s) => s.id === id);
+            const before = sub?.state;
             const since = before?.lastRun ?? null;
+            const startsAgent = Boolean(sub?.startsAgent);
             try {
               const { stored } = await client.runSubscription({ id });
-              return { id, new: stored - (before?.stored ?? 0), since, error: null };
+              return { id, new: stored - (before?.stored ?? 0), since, startsAgent, error: null };
             } catch (error) {
               if (error instanceof OutOfReach) throw error;
-              return { id, new: null, since, error: (error as Error).message };
+              return { id, new: null, since, startsAgent, error: (error as Error).message };
             }
           }),
         );

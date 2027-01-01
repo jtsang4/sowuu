@@ -176,6 +176,7 @@ function after(
   now: number,
   written: string[],
   error?: string,
+  manual = false,
 ) {
   const { day: stateDay, chosen, count, starts } = state;
   const started = Math.min(attempt.start, now);
@@ -195,7 +196,7 @@ function after(
   if (!error) return next;
   next.pending = true;
   const limit = spent(state, plan, attempt.deviceLimit, attempt.subscription);
-  if (!limit && next.failures < 2) next.retry = now + MINUTE;
+  if (!manual && !limit && next.failures < 2) next.retry = now + MINUTE;
   else {
     const message = REASONS[plan.next ? "failedUntilTime" : "failedUntilMidnight"];
     next.error = {
@@ -216,6 +217,7 @@ async function record(
   plan: Plan,
   uri: string,
   job: Run | undefined,
+  manual = false,
 ): Promise<{ id: string; content?: SourceContent; next: State }> {
   const result = job?.result ?? { error: FAILURES.interrupted };
   // Each run has its own report. Nothing that is filed later comes back to one that the person deleted.
@@ -243,7 +245,7 @@ async function record(
 
   const failure = "error" in result ? result.error : undefined;
   const revisions = changed.map(version);
-  const next = after(state, attempt, plan, now, revisions, failure);
+  const next = after(state, attempt, plan, now, revisions, failure, manual);
   const files = during(changed);
   // The person has nothing to read or do after a run without a result, or before the second try.
   if (!files.length && ("body" in result ? !result.body : next.retry)) return { id, next };
@@ -405,7 +407,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         { once: true },
       );
     },
-    async changes({ cursor, params, signal }) {
+    async changes({ cursor, params, signal, manual = false }) {
       if (process.platform === "win32") throw new Unavailable(REASONS.windows);
       const plan = schedule(params);
       const uri = params.wish as string;
@@ -413,7 +415,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       const today = day(now);
       const key = keyOf(params);
       const watch = watches.get(key);
-      const state = cursor as State | undefined;
+      let state = cursor as State | undefined;
       if (!state) {
         const sub = await use.subscription(params, signal);
         const from = await lookedElsewhere(ctx, sub, plan, now);
@@ -427,9 +429,17 @@ export function routine(ctx: Context, use = services): SourceDefinition {
           ...(looked && { looked }),
           chosen: key,
         };
-        const first = { ...begins, day: today, count: 0, starts: 0, failures: 0, own: [] };
+        const first: State = {
+          ...begins,
+          day: today,
+          count: 0,
+          starts: 0,
+          failures: 0,
+          own: [],
+        };
         // Whoever just added it without approved words should not wait for the next check to see them.
-        return nothing(first, !params.approved);
+        if (!manual) return nothing(first, !params.approved);
+        state = first;
       }
       if (state.chosen !== key) {
         state.chosen = key;
@@ -444,7 +454,8 @@ export function routine(ctx: Context, use = services): SourceDefinition {
 
       const attempt = state.attempt;
       if (attempt) {
-        // A check by hand runs in another process, which cannot know whether the agent still works.
+        // A check by hand runs in another process, which cannot know whether the agent still works. So does the first
+        // check after the start, before Sowuu watches.
         if (!watch) return nothing(state);
         const job = running?.attempt.id === attempt.id ? running : undefined;
         if (job?.start) {
@@ -490,6 +501,15 @@ export function routine(ctx: Context, use = services): SourceDefinition {
           delete state.error;
         }
       }
+      // Manual runs retry immediately after a person fixes a login or transient failure.
+      if (manual) {
+        delete state.unavailable;
+        if (state.error && !isLimitError(state.error)) {
+          delete state.error;
+          delete state.retry;
+          state.failures = 0;
+        }
+      }
       // If the clock was ahead when a time was noted, that is later than it can be, and not waited for.
       const waits = (until: number, longest: number) => now < until && until <= now + longest;
       // Earlier cursors stored `next` instead of `checked`.
@@ -513,16 +533,17 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       if (state.unavailable && (waits(state.unavailable.checkAt, HOUR) || running))
         throw new Unavailable(state.unavailable.message, state.unavailable.hint);
       if (state.error) throw new Unavailable(state.error.message, state.error.hint);
-      if (state.retry && waits(state.retry, MINUTE)) return nothing(state);
+      if (!manual && state.retry && waits(state.retry, MINUTE)) return nothing(state);
       const wish = await requireAuthored(await ctx.resources.read(uri), signal);
       if (!isApproved(wish, params))
         checkWish(wish, params, (await use.subscription(params, signal)).id);
-      if (!watch || running) return nothing(state);
+      if (running || !(manual || watch)) return nothing(state);
 
-      if (!state.retry && now < next) return nothing(state);
+      if (!manual && !state.retry && now < next) return nothing(state);
       // Whoever opens the computer shortly before the time needs no look for a day that was missed as well.
       const coming = plan.nextSlot?.(now);
       if (
+        !manual &&
         !state.retry &&
         !state.unavailable &&
         coming &&
@@ -542,7 +563,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       }
       const fresh = news.filter((c) => !outputs.has(version(c)));
       // At a chosen time without a directory, the day itself is news.
-      if (plan.when && !fresh.length && !(state.pending && news.length)) {
+      if (!manual && plan.when && !fresh.length && !(state.pending && news.length)) {
         delete state.retry;
         delete state.pending;
         state.failures = 0;
@@ -556,12 +577,17 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         if (due) state.looked = due;
         return nothing(state);
       }
-      if (!plan.next && !state.retry && fresh.some((c) => c.time > now - QUIET && c.time <= now))
+      if (
+        !manual &&
+        !plan.next &&
+        !state.retry &&
+        fresh.some((c) => c.time > now - QUIET && c.time <= now)
+      )
         return nothing(state);
 
       const sub = await use.subscription(params, signal);
       signal.throwIfAborted();
-      if (running || watch.signal.aborted) return nothing(state);
+      if (running || watch?.signal.aborted) return nothing(state);
       if (sub.device !== ctx.device.id) {
         if (sub.moves) {
           const from = await lookedElsewhere(ctx, sub, plan, now);
@@ -584,12 +610,13 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         delete state.unavailable;
         return nothing(state, true);
       }
-      if (running || signal.aborted || watch.signal.aborted) return nothing(state);
+      if (running || signal.aborted || watch?.signal.aborted) return nothing(state);
       try {
         await use.check(contextOf(wish), signal);
       } catch (error) {
         signal.throwIfAborted();
         const message = error instanceof Error ? error.message : String(error);
+        if (manual) throw new Unavailable(message);
         state.unavailable = { message, checkAt: Date.now() + HOUR };
         // The host saves the cursor only when the call succeeds. The next call shows the reason.
         return nothing(state, true);
@@ -597,38 +624,68 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       delete state.unavailable;
       // The agent can also edit files outside the watched directory.
       const before = (await use.changes(ctx)).mark;
-      if (running || signal.aborted || watch.signal.aborted) return nothing(state);
+      if (running || signal.aborted || watch?.signal.aborted) return nothing(state);
+      // A manual run of a timed routine without a watched folder counts as today's look so the regular slot does not repeat it.
+      const attemptDue = manual && plan.next && !plan.when ? today : due;
       const begun: Attempt = {
         chinese: isChinese(wish),
         deviceLimit,
         id: randomUUID(),
         start: now,
         day: today,
-        ...(due && { due }),
+        ...(attemptDue && { due: attemptDue }),
         mark: batch.mark,
         before,
         subscription: sub.id,
       };
-      running = {
-        signal: watch.signal,
-        attempt: begun,
-        inputs: new Set(news.map(version)),
-        async start() {
-          const timeout = AbortSignal.timeout(MINUTES * MINUTE);
-          const stop = AbortSignal.any([timeout, watch.signal]);
+      const inputs = new Set(news.map(version));
+      const execute = async (parentSignal: AbortSignal) => {
+        const timeout = AbortSignal.timeout(MINUTES * MINUTE);
+        const stop = AbortSignal.any([timeout, parentSignal]);
+        stop.throwIfAborted();
+        const current = await ctx.resources.read(wish.uri);
+        try {
+          await requireAuthored(current, stop);
+          checkWish(current, params, sub.id);
+          const result = await use.work(ctx, current, news, stop);
           stop.throwIfAborted();
-          const current = await ctx.resources.read(wish.uri);
-          try {
-            await requireAuthored(current, stop);
-            checkWish(current, params, sub.id);
-            const result = await use.work(ctx, current, news, stop);
-            stop.throwIfAborted();
-            return result;
-          } catch (error) {
-            if (timeout.aborted) throw new Error(FAILURES.late);
-            throw error;
-          }
-        },
+          return result;
+        } catch (error) {
+          if (timeout.aborted) throw new Error(FAILURES.late);
+          throw error;
+        }
+      };
+
+      if (manual) {
+        const starts = ++device.starts;
+        let result: Result;
+        try {
+          result = await execute(signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          result = { error: error instanceof Error ? error.message : String(error) };
+        }
+        const manualState: State = { ...state, count: state.count + 1, starts };
+        const job: Run = { signal, attempt: begun, inputs, result };
+        const {
+          id,
+          content,
+          next: nextState,
+        } = await record(ctx, use, manualState, begun, plan, uri, job, true);
+        if (!content) {
+          if ("error" in result) throw new Error(result.error);
+          return nothing(nextState);
+        }
+        reports.set(key, { title: content.title, body: content.body, meta: content.meta });
+        return { items: [{ id, version: begun.id }], cursor: nextState };
+      }
+
+      const until = watch!.signal;
+      running = {
+        signal: until,
+        attempt: begun,
+        inputs,
+        start: () => execute(until),
       };
       const starts = ++device.starts;
       return nothing({ ...state, count: state.count + 1, starts, attempt: begun }, true);
