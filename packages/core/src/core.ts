@@ -13,7 +13,7 @@ import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
 import { NOT_RUNNING, ONLY_MIRRORS, PROBLEMS } from "./messages.ts";
-import { compareFile, textOf } from "./compare.ts";
+import { compareFile, LONGEST, textOf } from "./compare.ts";
 import type { FileDiff } from "./compare.ts";
 import { differences } from "./history.ts";
 import type { FileChange, FileVersion, Version } from "./history.ts";
@@ -84,6 +84,8 @@ export interface RevisionSummary {
   /** How many of them are different from the version before, and the first of those. */
   changed: number;
   changes: FileChange[];
+  /** What happened to each of them. Null if that differs. */
+  all: FileChange["change"] | null;
   /** All of them, if somebody asked for that. */
   files?: { path: string; size: number }[];
   /** Comes with `files`. False when this device would have to download the content first. */
@@ -321,8 +323,21 @@ export interface CoreOptions {
 const READ_ONLY = "This content comes from an extension and is read-only. Write a note instead.";
 /** How many of the files that a version changed `history` names. */
 const NAMED = 20;
-/** After so many lines, a comparison only names the other files. */
-const MOST_LINES = 2000;
+/** After so much, in characters or in ms, a comparison of a resource only names the other files. */
+const MOST_COMPARED = 400_000;
+const LONGEST_COMPARISON = 2000;
+/** A directory can be written differently now than when it had the file. */
+function inPresentDirectories(file: string, files: FileEntry[]): string {
+  const segments = file.split("/");
+  for (let depth = segments.length - 1; depth > 0; depth--) {
+    const dir = fold(`${segments.slice(0, depth).join("/")}/`);
+    const known = files.find((f) => fold(f.path).startsWith(dir));
+    if (known) {
+      return [...known.path.split("/").slice(0, depth), ...segments.slice(depth)].join("/");
+    }
+  }
+  return file;
+}
 const SPACE_SECRET = "space:";
 const SIGNING_SECRET = "signing";
 const LONGEST_GOODBYE = 5000;
@@ -958,7 +973,8 @@ export class Core {
 
   /**
    * The versions of a resource with what each one changed, or of one file in it, newest first. `before` is a
-   * version to go on after. `files` adds the complete list for each version, which takes long if there are many.
+   * version to go on after. `limit` gives way to `until`, a version that the list must have. `files` adds the
+   * complete list for each version, which takes long if there are many.
    */
   async history({
     uri,
@@ -966,12 +982,14 @@ export class Core {
     limit,
     before,
     files,
+    until,
   }: {
     uri: string;
     file?: string;
     limit?: number;
     before?: string;
     files?: boolean;
+    until?: string;
   }): Promise<RevisionSummary[]> {
     const path = pathOf(uri);
     await this.#lookAtVersions(path);
@@ -982,10 +1000,12 @@ export class Core {
     if (file !== undefined) {
       const steps = this.#stepsOf(path, file);
       const from = before === undefined ? 0 : steps.findIndex((s) => s.id === before) + 1;
-      return steps.slice(from, limit === undefined ? undefined : from + limit).map((step) => ({
+      const most = limit && Math.max(limit, steps.findIndex((s) => s.id === until) + 1 - from);
+      return steps.slice(from, most === undefined ? undefined : from + most).map((step) => ({
         ...summary(step),
         changed: 1,
         changes: [],
+        all: null,
         file: {
           name: step.file,
           change: step.change,
@@ -1001,7 +1021,8 @@ export class Core {
       isHere.set(entry.hash, known);
       return known;
     };
-    return versions.versions(path, { limit, before }).map((version) => {
+    const most = limit && until ? Math.max(limit, versions.countSince(path, until)) : limit;
+    return versions.versions(path, { limit: most, before }).map((version) => {
       const all = files ? (this.store.revision(version.id)?.files ?? []) : null;
       return {
         ...summary(version),
@@ -1035,9 +1056,10 @@ export class Core {
       const isDir = this.store
         .head(path)
         ?.files.some((f) => fold(f.path).startsWith(`${fold(file)}/`));
+      const isOrWas = isDir ? "is" : this.store.versions.hasDir(path, file) && "was";
       throw new Error(
-        isDir
-          ? `${file} is a directory in ${this.store.placeOf(path)}. Name one file, or the whole resource`
+        isOrWas
+          ? `${file} ${isOrWas} a directory in ${this.store.placeOf(path)}. Name one file, or the whole resource`
           : `There never was a file ${file} in ${this.store.placeOf(path)}`,
       );
     }
@@ -1073,6 +1095,12 @@ export class Core {
       file: copy?.file ?? at?.file ?? (name as string),
       kind: head.kind,
       revision: revision ?? head.id,
+      /** When it became what it is now, and who did that. */
+      changed: steps[0] && {
+        time: steps[0].time,
+        device: steps[0].device,
+        actor: steps[0].actor,
+      },
     };
     if (!entry) {
       return {
@@ -1089,6 +1117,7 @@ export class Core {
     return {
       ...base,
       size: entry.size,
+      hash: entry.hash,
       ...textOf(this.store.blobs, entry),
       /** Whether exactly this is on the disk, under this name. */
       onDisk:
@@ -1134,9 +1163,15 @@ export class Core {
       const at = steps.findIndex((s) => s.id === last);
       const first =
         from ??
+        versions.baseOf(last) ??
         (at >= 0 ? steps[at + 1]?.id : versions.before(path, versions.version(path, last))?.id);
       const [old, next] = [first, last].map((id) => id && versions.fileIn(path, steps, id));
-      const [a, b] = [old ? old.entry : undefined, next ? next.entry : undefined];
+      const moved = steps[at]?.change === "moved" && steps[at].entry === null && steps[at].other;
+      // Seen from its old name, it is still there.
+      const gone = moved
+        ? this.store.revision(last)?.files.find((f) => f.path === moved)
+        : undefined;
+      const [a, b] = [old ? old.entry : undefined, next ? next.entry : gone];
       const name = b?.path ?? a?.path ?? file;
       const change: FileChange = !b
         ? { file: name, change: "deleted" }
@@ -1152,15 +1187,29 @@ export class Core {
         files: isSame ? [] : [compareFile(blobs, change, a, b)],
       };
     }
-    let lines = 0;
-    const compared = (change: FileChange, a: FileEntry | undefined, b: FileEntry | undefined) => {
-      if (lines > MOST_LINES) {
-        return { ...change, sizes: [a?.size ?? null, b?.size ?? null] } satisfies FileDiff;
+    let length = 0;
+    let time = 0;
+    const compared = async (
+      changes: (FileChange & { before?: FileEntry; after?: FileEntry })[],
+    ): Promise<FileDiff[]> => {
+      const files: FileDiff[] = [];
+      for (const { before: a, after: b, ...change } of changes) {
+        const named: FileDiff = { ...change, sizes: [a?.size ?? null, b?.size ?? null] };
+        const left = LONGEST_COMPARISON - time;
+        if (length > MOST_COMPARED || left <= 0) {
+          files.push(named);
+          continue;
+        }
+        const started = performance.now();
+        const diff = compareFile(blobs, change, a, b, Math.min(left, LONGEST));
+        time += performance.now() - started;
+        // A file without text needs some room too.
+        const own = (diff.hunks ?? []).flatMap((h) => h.lines).reduce((n, l) => n + l.length, 100);
+        length += Math.min(own, MOST_COMPARED);
+        files.push(own > MOST_COMPARED ? { ...named, why: "large" } : diff);
+        await new Promise((resolve) => setImmediate(resolve));
       }
-      const diff = compareFile(blobs, change, a, b);
-      // A file without text has a line too.
-      lines += 1 + (diff.hunks ?? []).reduce((sum, hunk) => sum + hunk.lines.length, 0);
-      return diff;
+      return files;
     };
     const filesOf = (version: Version | null) =>
       (version && this.store.revision(version.id)?.files) ?? [];
@@ -1170,9 +1219,7 @@ export class Core {
       return {
         from: side(versions.before(path, version), true),
         to: side(version, filesOf(version).every(isHere)),
-        files: versions
-          .entries(path, version)
-          .map(({ before, after, ...change }) => compared(change, before, after)),
+        files: await compared(versions.entries(path, version)),
       };
     }
     const [before, after] = [from, now].map((id) => versions.version(path, id));
@@ -1181,8 +1228,12 @@ export class Core {
     return {
       from: side(before, old.every(isHere)),
       to: side(after, next.every(isHere)),
-      files: differences(old, next).map((change) =>
-        compared(change, a!.get(change.from ?? change.file), b!.get(change.file)),
+      files: await compared(
+        differences(old, next).map((change) => ({
+          ...change,
+          before: a!.get(change.from ?? change.file),
+          after: b!.get(change.file),
+        })),
       ),
     };
   }
@@ -1233,7 +1284,9 @@ export class Core {
     const steps = this.#stepsOf(path, file);
     const old = this.store.versions.fileIn(path, steps, revision);
     if (!old) throw new Error(`${file} is not in this version`);
-    const name = head.files.find((f) => fold(f.path) === fold(file))?.path ?? steps[0]!.file;
+    const name =
+      head.files.find((f) => fold(f.path) === fold(file))?.path ??
+      inPresentDirectories(steps[0]!.file, head.files);
     const next = this.store.restoreFile(path, name, old.entry, actor ?? null);
     const { time } = this.store.versions.version(path, revision);
     return { file: name, was: old.file, time, changed: next.id !== head.id };

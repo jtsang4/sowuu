@@ -1048,6 +1048,7 @@ export class Store {
         const ours = this.revision(row.head) as Revision;
         const isNew = !row.server && this.#isFirstWrite(ours);
         this.#merge(base, ours, theirs, base ? "shared" : isNew ? "empty" : undefined);
+        if (base && this.row(path)?.head !== theirs.id) this.versions.noteBase(theirs.id, base.id);
       }
       this.db.run(
         "UPDATE resources SET server = ?, inflight = NULL WHERE path = ?",

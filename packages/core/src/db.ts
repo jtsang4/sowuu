@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS changed_files (
   PRIMARY KEY (path, file, seq)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS changed_files_seq ON changed_files(seq);
+CREATE TABLE IF NOT EXISTS bases (id TEXT PRIMARY KEY, base TEXT NOT NULL) STRICT, WITHOUT ROWID;
 `;
 
 /** `gone`: the item no longer exists at its source. Programs without the column still work with it. */

@@ -24,8 +24,8 @@ export interface FileDiff extends FileChange {
 }
 
 const MAX_TEXT = 4 * 1024 * 1024;
-/** Two long texts without anything in common would keep everyone else waiting. */
-const LONGEST = 1000;
+/** In ms. Two long texts without anything in common would keep everyone else waiting. */
+export const LONGEST = 1000;
 
 export function textOf(blobs: Blobs, entry: FileEntry): { text: string } | { why: NoText } {
   if (blobs.missing(entry).length > 0) return { why: "missing" };
@@ -45,13 +45,14 @@ export function compareFile(
   change: FileChange,
   before: FileEntry | undefined,
   after: FileEntry | undefined,
+  timeout: number = LONGEST,
 ): FileDiff {
   const result = { ...change, sizes: [before?.size ?? null, after?.size ?? null] as const };
   const [old, now] = [before, after].map((entry) => (entry ? textOf(blobs, entry) : { text: "" }));
   const failed = [old!, now!].find((side) => "why" in side);
   if (failed && "why" in failed) return { ...result, sizes: [...result.sizes], why: failed.why };
   const [from, to] = [old, now].map((side) => (side as { text: string }).text);
-  const patch = structuredPatch("", "", from!, to!, "", "", { context: 3, timeout: LONGEST });
+  const patch = structuredPatch("", "", from!, to!, "", "", { context: 3, timeout });
   const text = patch ? { hunks: patch.hunks } : { why: "large" as const };
   return { ...result, sizes: [...result.sizes], ...text };
 }

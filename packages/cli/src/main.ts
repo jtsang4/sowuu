@@ -872,6 +872,7 @@ function describeVersion({
   count,
   changed,
   changes,
+  all,
   file,
 }: RevisionSummary): string {
   if (file) {
@@ -895,8 +896,7 @@ function describeVersion({
   const isOnlyText = changes.every((c) => c.file === "index.md");
   if (count === 1 && isOnlyText) return "1 file";
   if (changed === 0) return merged ? "merged from two devices" : `${count} files, none changed`;
-  const kinds = new Set(changes.map((c) => c.change));
-  const verb = kinds.size === 1 ? changes[0]!.change : "changed";
+  const verb = all ?? "changed";
   const few = changes.slice(0, changed > 3 ? 2 : 3);
   const names = few.map((c) => {
     const name = c.from === undefined ? c.file : `${c.from} to ${c.file}`;

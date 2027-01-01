@@ -168,7 +168,7 @@ restores a version also takes the path of one file: `sowuu history`, `read`, `di
 
 - The history of a resource names the files that each version changed. That of a file has only its own changes, and goes on
   under its old name where it was moved. A file counts as moved when exactly the same content left one name and appeared
-  under one other.
+  under one other. If another file had the name before, the name means that one in the versions of its time.
 - Restoring a file makes a new revision in which only this file is different. Other files, and open conflicts, stay. The next
   device merges it like any other change, so what somebody wrote there in the other files stays too.
 - A file returns under the name that somebody gives, also when it was called something else then. If a file with a name that
@@ -179,7 +179,10 @@ restores a version also takes the path of one file: `sowuu history`, `read`, `di
   a table with the changed files of each revision (`packages/core/src/history.ts`). It follows from the revisions, stays on
   the device, and is completed when somebody asks for a history: about six seconds for so many revisions once, in small steps, and
   then a fraction of a second. Saving and syncing do not wait for it, and an older Sowuu that adds revisions does no harm.
-- A version that only joins what two devices changed names no files. Each side names its own.
+- A version that only joins what two devices changed names no files. Each side names its own, compared with the last version
+  that both knew. The device notes which one that was when it merges, since what came between may never have arrived here.
+- A comparison of a whole resource stops after two seconds or 400,000 characters, and only names the files after that. Each of
+  them can be compared by itself.
 - In the app, each file has a page with its text, its versions, and a button that brings back only this file. The versions of
   the resource lead there too, because whoever finds that something was spoilt sees first when, and then which file. What the
   app cannot show says what it is and where it lies. A file that was deleted or moved still has its page.

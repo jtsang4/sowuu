@@ -21,8 +21,10 @@
   const PAGE = 50;
   let limit = $state(PAGE);
   let chosen = $state<string | null>(null);
+  /** The version chosen before the list changed between the resource and one file. It must be in the new one. */
+  let until = $state<string>();
 
-  const versions = live("history", () => ({ uri, file: only, limit }));
+  const versions = live("history", () => ({ uri, file: only, limit, until }));
   const total = live("countVersions", () => ({ uri, file: only }));
   const devices = live("devices");
   const list = $derived<Versions>(versions.data ?? []);
@@ -31,10 +33,16 @@
   );
   /** At first the newest version that says something. One that only joins two others changed no file. */
   const at = $derived.by(() => {
-    const found = list.findIndex((v) =>
-      chosen === null ? !hasFiles || v.changed > 0 || v.deleted : v.id === chosen,
-    );
-    return Math.max(0, found);
+    if (chosen === null) {
+      return Math.max(
+        0,
+        list.findIndex((v) => !hasFiles || v.changed > 0 || v.deleted),
+      );
+    }
+    const found = list.findIndex((v) => v.id === chosen);
+    // Until the list of the file is there, showing nothing is better than another version.
+    const isOther = (list[0]?.file === undefined) !== (only === undefined);
+    return found < 0 && !isOther ? 0 : found;
   });
   const selected = $derived(list[at]);
   /** Whether the right side shows one text, or a list of files with what changed in each. */
@@ -68,12 +76,10 @@
   });
   const isMarked = (mark: string) => lines.some((line) => line.mark === mark);
 
-  function look(at: string) {
+  function look(at?: string) {
+    until = selected?.id;
+    chosen = until ?? null;
     only = at;
-    limit = PAGE;
-  }
-  function lookAtAll() {
-    only = undefined;
     limit = PAGE;
   }
 
@@ -133,7 +139,7 @@
 {#if only !== undefined}
   <p class="mb-2 flex h-7 items-center gap-1">
     {#if file === undefined}
-      <Button kind="ghost" class="-ml-2.5" onclick={lookAtAll}>
+      <Button kind="ghost" class="-ml-2.5" onclick={() => look()}>
         <ArrowLeft size={14} strokeWidth={1.6} />{t("All files")}
       </Button>
     {/if}

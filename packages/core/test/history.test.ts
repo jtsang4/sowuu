@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import type { Core } from "../src/core.ts";
 import { Store } from "../src/store.ts";
 import { openStore, read, savedEdits, startCore, tempDir, write } from "./helpers.ts";
@@ -340,4 +340,140 @@ test("versions that an older Sowuu or another device added are completed", async
   await store.scan();
   const sizes = (await versionsOf(store, GATE)).map((v) => v.entry?.size);
   expect(sizes).toEqual([6, 4, 4, CARDS[GATE].length]);
+});
+
+test("a name that two files had one after the other means each in its time", async () => {
+  const core = await house({ "index.md": "# House\n", "plan.md": "old plan\n" });
+  await change(core, { "plan-new.md": "new plan\n" });
+  const [both] = await core.history({ uri });
+  await change(core, { "plan.md": null });
+  await change(core, { "plan-new.md": "new plan, longer\n" });
+  const [between] = await core.history({ uri });
+  await change(core, { "plan-new.md": null, "plan.md": "new plan, longer\n" });
+
+  expect((await steps(core, "plan.md")).map(({ name, change: c }) => `${c} ${name}`)).toEqual([
+    "moved plan.md",
+    "changed plan-new.md",
+    "deleted plan.md",
+    "added plan.md",
+  ]);
+  const text = async (revision: string) => {
+    const found = await core.readFile({ uri, file: "plan.md", revision });
+    return found && "text" in found ? found.text : null;
+  };
+  expect(await text(both!.id)).toBe("old plan\n");
+  expect(await text(between!.id)).toBe("new plan, longer\n");
+  await core.restoreFile({ uri, file: "plan.md", revision: both!.id });
+  expect(now(core.store, "plan.md")).toBe("old plan\n");
+});
+
+test("each device is named only for what it changed itself", async () => {
+  const { world, a, b } = await twoHouses({
+    "index.md": "# House\n",
+    "1.md": "a\n\nb\n\ne\n",
+    "2.md": "two\n",
+  });
+  put(a.store, { "1.md": "A\n\nb\n\ne\n" });
+  // The first of these never arrives on the laptop, only the second.
+  put(b.store, { "2.md": "two and\n" });
+  await b.cycle();
+  put(b.store, { "1.md": "a\n\nb\n\nE\n", "2.md": "two and more\n" });
+  await b.cycle();
+  await world.settle();
+  expect(now(a.store, "1.md")).toBe("A\n\nb\n\nE\n");
+
+  const [merged, theirs] = await changesOf(a.store);
+  expect(theirs).toEqual(["changed 1.md", "changed 2.md"]);
+  expect(merged).toEqual(["changed 1.md"]);
+  const sent = a.store.versions.versions(HOUSE)[1]!;
+  const before = a.store.versions.entries(HOUSE, sent)[0]!.before!;
+  expect(a.store.blobs.read(before)!.toString()).toBe("a\n\nb\n\ne\n");
+
+  // A file that only the laptop changed.
+  put(a.store, { "1.md": "only here\n" });
+  put(b.store, { "2.md": "2\n" });
+  await b.cycle();
+  put(b.store, { "2.md": "22\n" });
+  await b.cycle();
+  await world.settle();
+  expect((await changesOf(a.store)).slice(0, 2)).toEqual([[], ["changed 2.md"]]);
+});
+
+test("a comparison of much text names what it leaves out, and lets others work", async () => {
+  const lines = (seed: number) =>
+    Array.from({ length: 10_000 }, (_, i) => `line ${(i * (7919 + seed * 613)) % 10_007}`).join(
+      "\n",
+    );
+  const many = (seed: number) =>
+    Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`${n}.md`, lines(seed * n)]));
+  const core = await house({ "index.md": "# House\n", ...many(1), "long.json": "1".repeat(3e6) });
+  await change(core, { ...many(5), "long.json": "2".repeat(3e6) });
+  let longest = 0;
+  let last = performance.now();
+  const timer = setInterval(() => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  }, 5);
+  const { files } = await core.compare({ uri });
+  clearInterval(timer);
+  expect(files).toHaveLength(7);
+  expect(files.some((f) => f.hunks === undefined)).toBe(true);
+  expect(JSON.stringify(files).length).toBeLessThan(5e6);
+  expect(longest).toBeLessThan(2500);
+});
+
+test("a deleted file returns into its directory, also when that is written differently now", async () => {
+  const core = await house();
+  await change(core, { [GATE]: null });
+  fs.renameSync(join(core.store.root, HOUSE, "Mill"), join(core.store.root, HOUSE, "other"));
+  fs.renameSync(join(core.store.root, HOUSE, "other"), join(core.store.root, HOUSE, "mill"));
+  await core.scan();
+  const { id } = (await steps(core, GATE)).find((s) => s.change === "added")!;
+  await core.restoreFile({ uri, file: GATE, revision: id });
+  expect(now(core.store, "mill/17 Gate.md")).toBe(CARDS[GATE]);
+});
+
+test("the old name of a moved file tells where it went, and a deleted directory that it was one", async () => {
+  const core = await house();
+  await change(core, { [GATE]: null, "gate.md": CARDS[GATE] });
+  const { files } = await core.compare({ uri, file: GATE });
+  expect(files).toMatchObject([{ file: "gate.md", change: "moved", from: GATE, hunks: [] }]);
+  await change(core, { "Mill/18 Wheel.md": null });
+  await expect(core.history({ uri, file: "Mill" })).rejects.toThrow(/Mill was a directory/);
+});
+
+test("a version says whether it did the same to all of its files", async () => {
+  const of = (dir: string) =>
+    Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`${dir}/${i}.md`, `${dir} ${i}\n`]));
+  const core = await house({ "index.md": "# House\n", ...of("z") });
+  await change(core, {
+    ...of("a"),
+    ...Object.fromEntries(Object.keys(of("z")).map((file) => [file, null])),
+  });
+  const [mixed, first] = await core.history({ uri });
+  expect([mixed!.changed, mixed!.all, first!.all]).toEqual([60, null, "added"]);
+});
+
+test("a file that is saved while its history is completed does not disturb it", async () => {
+  const core = await house();
+  for (let n = 0; n < 5; n++) await change(core, { [GATE]: `${n}\n` });
+  // So slow that it pauses after each version.
+  let time = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => (time += 50));
+  onTestFinished(() => clock.mockRestore());
+  const asked = core.readFile({ uri, file: GATE });
+  await new Promise((resolve) => setImmediate(resolve));
+  put(core.store, { [GATE]: "the last\n" });
+  core.store.refresh(HOUSE);
+  expect(await asked).toMatchObject({ text: "the last\n" });
+});
+
+test("a list goes on until a version that it must have", async () => {
+  const core = await house();
+  for (let n = 0; n < 6; n++) await change(core, { [GATE]: `${n}\n` });
+  await change(core, { "Mill/18 Wheel.md": "later\n" });
+  const until = (await core.history({ uri })).at(-2)!.id;
+  expect(await core.history({ uri, limit: 2, until })).toHaveLength(7);
+  expect((await core.history({ uri, file: GATE, limit: 2, until })).at(-1)!.id).toBe(until);
+  expect(await core.history({ uri, file: GATE, limit: 2 })).toHaveLength(2);
 });

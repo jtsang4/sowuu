@@ -78,17 +78,14 @@ export function linksIn(uri: string, files: Files, at = "index.md"): FindLink {
     if (up > 0) {
       const around = uri.slice("sowuu://".length).split("/").slice(0, -up);
       const other = [...around, ...to.split("/")].filter(Boolean);
+      const [resource, file] = [other.slice(0, 3), other.slice(3).join("/")];
       // Whether something is there shows when it is opened.
-      return other.length < 3
-        ? []
-        : [
-            {
-              href: addressOf(`sowuu://${other.slice(0, 3).join("/")}`, other.slice(3).join("/")),
-              label: to,
-            },
-          ];
+      const canBe = resource.length === 3 && resource.every((s) => /^[a-z0-9][a-z0-9-]*$/.test(s));
+      return canBe ? [{ href: addressOf(`sowuu://${resource.join("/")}`, file), label: to }] : [];
     }
-    const found = to === "" ? "" : (exactly(to) ?? exactly(follow([], path).to));
+    // Some editors write paths from the top, but never with dots.
+    const fromTop = path.startsWith(".") ? undefined : exactly(follow([], path).to);
+    const found = to === "" ? "" : (exactly(to) ?? fromTop);
     return found === undefined ? [] : [place(found)];
   };
 
@@ -110,7 +107,8 @@ export function linksIn(uri: string, files: Files, at = "index.md"): FindLink {
     // A name can have a `#` itself, but mostly a heading follows.
     const whole = by === "path" ? decoded(target) : target;
     const found = find(whole);
-    if (found.length > 0 || !target.includes("#")) return found;
+    const isHere = found.some(({ href }) => href === uri || href.startsWith(`${uri}/`));
+    if (isHere || !target.includes("#")) return found;
     const file = target.slice(0, target.indexOf("#"));
     return find(by === "path" ? decoded(file) : file);
   };

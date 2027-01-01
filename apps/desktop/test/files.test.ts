@@ -99,6 +99,24 @@ test("one spoilt file comes back, and the others keep what is new", async () => 
   await main().getByText("lifted with an iron rod").waitFor();
 });
 
+test("an image that was restored is shown as it is now", async () => {
+  const width = () =>
+    main()
+      .getByAltText("wheel.svg")
+      .evaluate((node) => (node as HTMLImageElement).naturalWidth);
+  await link("drawing of the wheel").click();
+  await eventually(async () => expect(await width()).toBe(420));
+  const small = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>';
+  demo.write("laptop", `${folder.dir}/Drawings/wheel.svg`, small);
+  await eventually(async () => expect(await width()).toBe(40));
+  await button("Versions").click();
+  await version(1).click();
+  await dialog().getByRole("button", { name: "Restore only this file" }).click();
+  await eventually(async () => expect(await width()).toBe(420));
+  await link("The mill by the brook").click();
+  await link("17 Gate").click();
+});
+
 test("a file in conflict shows both versions, and a deleted one comes back", async () => {
   await demo.cli("studio", "daemon", "stop");
   demo.write("laptop", `${folder.dir}/${folder.gate}`, folder.before.replace("142", "143"));

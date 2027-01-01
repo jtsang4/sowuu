@@ -30,6 +30,7 @@ test("a path is meant from the directory of its file", () => {
   expect(from("Mill/18 Race.md", "/Garden/Gate.md")).toEqual(["Garden/Gate.md"]);
   // Some editors write every path from the top.
   expect(from("Mill/18 Race.md", "Garden/Gate.md")).toEqual(["Garden/Gate.md"]);
+  expect(from("Garden/Trees/Pear.md", "../Mill.md")).toEqual([]);
   expect(from("index.md", "Garden/")).toEqual(["Garden"]);
   expect(from("index.md", "Yard")).toEqual(["Yard/index.md"]);
   expect(from("Mill/18 Race.md", "../index.md")).toEqual([URI]);
@@ -41,7 +42,10 @@ test("a path out of the resource means another one", () => {
   expect(from("Mill/18 Race.md", "../../../note/trip/day 1.md")).toEqual([
     "sowuu://personal/note/trip/day 1.md",
   ]);
-  expect(from("index.md", "../../../../etc/hosts")).toEqual([]);
+  expect(from("index.md", "../boat/index.md#sails")).toEqual(["sowuu://personal/archive/boat"]);
+  for (const nowhere of ["../../../../etc/hosts", "../README.md", "../LICENSE.txt", "../../x"]) {
+    expect(from("index.md", nowhere)).toEqual([]);
+  }
 });
 
 test("a name means the nearest file, and all of them if none is near", () => {

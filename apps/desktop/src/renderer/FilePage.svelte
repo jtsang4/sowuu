@@ -24,9 +24,8 @@
   );
   const isMissing = $derived(now.data === null && !isDir);
 
-  const changes = live("history", () => (now.data ? { uri, file, limit: 1 } : null));
   const devices = live("devices");
-  const lastChange = $derived(changes.data?.[0]);
+  const lastChange = $derived(now.data?.changed);
   const details = $derived(
     lastChange && !gone
       ? [
@@ -178,7 +177,11 @@
         <p class="text-muted">{t("There is no file {file} here", { file })}</p>
       {:else if shown && "onDisk" in shown && shown.onDisk && isImage(file)}
         <div class="prose">
-          <img src={addressOf(uri.replace("sowuu:", "sowuu-file:"), file)} alt={name} />
+          <!-- With the hash, because the browser keeps what it has loaded from an address. -->
+          <img
+            src="{addressOf(uri.replace('sowuu:', 'sowuu-file:'), file)}?{shown.hash}"
+            alt={name}
+          />
         </div>
       {:else if parts}
         {#if parts.head}

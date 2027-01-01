@@ -10,6 +10,13 @@ export interface FileChange {
   from?: string;
 }
 
+export interface Changes {
+  changed: number;
+  changes: FileChange[];
+  /** What happened to each file. Null if that differs. */
+  all: FileChange["change"] | null;
+}
+
 /** What is known about a version without reading the list of its files. */
 export interface Version {
   seq: number;
@@ -77,26 +84,32 @@ export class History {
 
   async #complete(path: string): Promise<void> {
     this.#dropIncomplete(path);
-    const missing = this.#db.all<{ id: string }>(
+    let state: Files | undefined;
+    let pauseAt = Date.now() + PAUSE;
+    // While this goes on, more can be saved.
+    for (let missing; (missing = this.#missing(path)).length > 0;) {
+      state ??= this.#state(path);
+      let next = this.#revision(missing[0]!.id);
+      for (const i of missing.keys()) {
+        const revision = next;
+        const after = missing[i + 1];
+        next = after ? this.#revision(after.id) : null;
+        if (revision) this.#add(revision, next, state);
+        if (Date.now() < pauseAt) continue;
+        await new Promise((resolve) => setImmediate(resolve));
+        if (!this.#db.sql.isOpen) return;
+        pauseAt = Date.now() + PAUSE;
+      }
+    }
+  }
+
+  #missing(path: string): { id: string }[] {
+    return this.#db.all(
       `SELECT id FROM revisions WHERE path = ? AND id NOT IN (SELECT id FROM versions WHERE path = ?)
        ORDER BY rowid`,
       path,
       path,
     );
-    if (missing.length === 0) return;
-    const state = this.#state(path);
-    let pauseAt = Date.now() + PAUSE;
-    let next = this.#revision(missing[0]!.id);
-    for (const i of missing.keys()) {
-      const revision = next;
-      const after = missing[i + 1];
-      next = after ? this.#revision(after.id) : null;
-      if (revision) this.#add(revision, next, state);
-      if (Date.now() < pauseAt) continue;
-      await new Promise((resolve) => setImmediate(resolve));
-      if (!this.#db.sql.isOpen) return;
-      pauseAt = Date.now() + PAUSE;
-    }
   }
 
   /** Each file as the last version that changed it left it. */
@@ -132,13 +145,30 @@ export class History {
       "SELECT DISTINCT path FROM versions WHERE id NOT IN (SELECT id FROM revisions)",
     );
     for (const { path } of gone) if (!this.#running.has(path)) this.#dropIncomplete(path);
+    this.#db.run("DELETE FROM bases WHERE id NOT IN (SELECT id FROM revisions)");
+  }
+
+  /** What another device sent is joined with changes made here. `base` is the last version that both knew. */
+  noteBase(id: string, base: string): void {
+    this.#db.run("INSERT OR REPLACE INTO bases (id, base) VALUES (?, ?)", id, base);
+  }
+
+  /** What such a version was made from, as far as this device has it. Not what was here before it arrived. */
+  baseOf(id: string): string | null {
+    const base = this.#db.get<{ base: string }>(
+      "SELECT base FROM bases WHERE id = ? AND base IN (SELECT id FROM revisions)",
+      id,
+    );
+    return base?.base ?? null;
   }
 
   #add(revision: Revision, next: Revision | null, state: Files): void {
     const { id, path, deleted } = revision;
     // What another device sent stands beside what was changed here, until the merge that follows joins both.
+    // An older Sowuu did not note on what it was based.
     const isSide = next?.merged != null && next.parent === id;
-    const parent = isSide && revision.parent ? this.#revision(revision.parent) : null;
+    const base = this.baseOf(id) ?? (isSide ? revision.parent : null);
+    const parent = base === null ? null : this.#revision(base);
     const before = parent && !parent.deleted ? filesOf(parent.files) : state;
     // A deletion concerns all files alike. The version after it is compared with the one before it.
     const rows = deleted ? [] : rowsOf(before, filesOf(revision.files));
@@ -200,8 +230,10 @@ export class History {
     );
   }
 
-  /** What this device had before a version. */
-  before(path: string, { seq }: Version): Version | null {
+  /** The version that another one changed. */
+  before(path: string, { id, seq }: Version): Version | null {
+    const base = this.baseOf(id);
+    if (base !== null) return this.version(path, base);
     return this.versions(path, { limit: 1 }, seq)[0] ?? null;
   }
 
@@ -219,6 +251,15 @@ export class History {
       .n;
   }
 
+  /** How many versions a list has that ends with this one. */
+  countSince(path: string, id: string): number {
+    return this.#db.get<{ n: number }>(
+      "SELECT count(*) AS n FROM versions WHERE path = ? AND seq >= ?",
+      path,
+      this.#seqOf(path, id),
+    )!.n;
+  }
+
   #seqOf(path: string, id: string): number {
     const row = this.#db.get<{ seq: number }>(
       "SELECT seq FROM versions WHERE id = ? AND path = ?",
@@ -229,8 +270,8 @@ export class History {
     return row.seq;
   }
 
-  /** What a version changed: how many files, and the first of them. */
-  changes(path: string, { seq }: Version, limit = -1): { changed: number; changes: FileChange[] } {
+  /** What a version changed: how many files, the first of them, and what it did if that is the same for all. */
+  changes(path: string, { seq }: Version, limit = -1): Changes {
     const rows = this.#db.all<Row>(
       `SELECT file, seq, entry, other FROM changed_files
        WHERE seq = ? AND ${IS_CHANGE} ORDER BY file LIMIT ?`,
@@ -241,13 +282,25 @@ export class History {
       `SELECT count(*) AS n FROM changed_files WHERE seq = ? AND ${IS_CHANGE}`,
       seq,
     )!;
-    return { changed: n, changes: rows.map((row) => this.#change(path, row)) };
+    const changes = rows.map((row) => this.#change(path, row));
+    const kind = changes[0]?.change ?? null;
+    let isSame = changes.every(({ change }) => change === kind);
+    if (isSame && n > changes.length) {
+      const others = this.#db.all<Row>(
+        `SELECT file, seq, entry, other FROM changed_files
+         WHERE seq = ? AND ${IS_CHANGE} ORDER BY file LIMIT -1 OFFSET ?`,
+        seq,
+        changes.length,
+      );
+      isSame = others.every((row) => this.#change(path, row).change === kind);
+    }
+    return { changed: n, changes, all: isSame ? kind : null };
   }
 
   /** What a version changed, with each file before and after. */
   entries(
     path: string,
-    { seq }: Version,
+    { id, seq }: Version,
   ): (FileChange & { before?: FileEntry; after?: FileEntry })[] {
     const read = (entry: string | null | undefined) =>
       entry ? (JSON.parse(entry) as FileEntry) : undefined;
@@ -255,10 +308,13 @@ export class History {
       `SELECT file, seq, entry, other FROM changed_files WHERE seq = ? AND ${IS_CHANGE} ORDER BY file`,
       seq,
     );
+    const base = this.baseOf(id);
+    const old = base === null ? null : filesOf(this.#revision(base)?.files ?? []);
     return rows.map((row) => {
       const change = this.#change(path, row);
-      const old = this.#last(path, change.from ?? change.file, seq);
-      return { ...change, before: read(old?.entry), after: read(row.entry) };
+      const name = change.from ?? change.file;
+      const before = old ? old.get(name) : read(this.#last(path, name, seq)?.entry);
+      return { ...change, before, after: read(row.entry) };
     });
   }
 
@@ -288,40 +344,48 @@ export class History {
     return names.find((known) => fold(known.file) === fold(file))?.file ?? null;
   }
 
-  /** The versions in which one file changed, newest first. Goes on with the old name where it was moved. */
+  /** Whether some version had files in this directory. */
+  hasDir(path: string, dir: string): boolean {
+    const names = this.#db.all<{ file: string }>(
+      "SELECT DISTINCT file FROM changed_files WHERE path = ?",
+      path,
+    );
+    return names.some(({ file }) => fold(file).startsWith(`${fold(dir)}/`));
+  }
+
+  /**
+   * The versions in which one file changed, newest first. Where it was moved here, they go on with its old name,
+   * back to when another file had this one. So a name means one file in each version.
+   */
   ofFile(path: string, file: string): FileVersion[] {
-    const found: FileVersion[] = [];
-    const names = new Set<string>();
-    let name: string | null = file;
-    let end = Number.MAX_SAFE_INTEGER;
-    while (name !== null) {
-      names.add(name);
-      const rows: (VersionRow & Row)[] = this.#db.all(
+    const found = new Map<number, FileVersion>();
+    const collect = (name: string, from: number, end: number): void => {
+      const rows = this.#db.all<VersionRow & Row>(
         `SELECT ${COLUMNS}, c.file, c.entry, c.other FROM changed_files c JOIN versions v ON v.seq = c.seq
-         WHERE c.path = ? AND c.file = ? AND c.seq < ? ORDER BY c.seq DESC`,
+         WHERE c.path = ? AND c.file = ? AND c.seq >= ? AND c.seq < ? ORDER BY c.seq DESC`,
         path,
         name,
+        from,
         end,
       );
-      name = null;
-      for (const row of rows) {
+      for (const [i, row] of rows.entries()) {
         const { entry, other, file: at, ...version } = row;
+        const known = found.get(row.seq);
         // Seen from the new name, leaving the old one is the same step.
-        if (entry === null && other !== null && names.has(other)) continue;
-        found.push({
+        if (known?.entry) continue;
+        found.set(row.seq, {
           ...toVersion(version),
           file: at,
           change: entry === null && other !== null ? "moved" : this.#change(path, row).change,
           ...(other !== null && { other }),
           entry: entry === null ? null : (JSON.parse(entry) as FileEntry),
         });
-        if (entry === null || other === null) continue;
-        name = other;
-        end = row.seq;
-        break;
+        if (entry !== null && other !== null) collect(other, rows[i + 1]?.seq ?? from, row.seq);
       }
-    }
-    return this.#withDeletions(path, found);
+    };
+    collect(file, 0, Number.MAX_SAFE_INTEGER);
+    const steps = [...found.values()].toSorted((a, b) => b.seq - a.seq);
+    return this.#withDeletions(path, steps);
   }
 
   /** Adds when the whole resource went away and came back while it had the file. */
@@ -345,8 +409,8 @@ export class History {
   }
 
   /**
-   * A file in a version, whatever it was called then. `steps` come from `ofFile`. They know the names, and the
-   * version itself knows what it has.
+   * A file in a version: the one that had this name, or else the one that came to have it. `steps` come from
+   * `ofFile`. They know the names, and the version itself knows what it has.
    */
   fileIn(
     path: string,
@@ -355,8 +419,15 @@ export class History {
   ): { file: string; entry: FileEntry } | null {
     const seq = this.#seqOf(path, id);
     const files = filesOf(this.#revision(id)?.files ?? []);
-    const names = [steps.find((s) => s.seq <= seq) ?? steps.at(-1), steps[0]];
-    const entry = names.map((step) => files.get(step?.file ?? "")).find((found) => found);
+    const at = steps.findIndex((s) => s.seq <= seq);
+    const later = at < 0 ? steps.at(-1) : steps[at - 1];
+    const names = [
+      steps[0]?.file,
+      steps[at]?.file,
+      // It was moved only after this version, where it did not change.
+      later?.entry ? (later.other ?? later.file) : undefined,
+    ];
+    const entry = names.map((name) => files.get(name ?? "")).find((found) => found);
     return entry ? { file: entry.path, entry } : null;
   }
 }
