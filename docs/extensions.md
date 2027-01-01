@@ -976,7 +976,7 @@ export default defineCollector((ctx) => {
   if the files are not enough. Antigravity and Pi refuse limited work.
 - **Leave the decision to the user.** The agent is asked to return a question about anything it cannot do or that needs
   consent. Make room for it in the answer and pass it on to the built-in extension `questions`, which shows it on every device:
-  `sowuu run <root>/skills/questions/scripts/ask.ts --stdin` takes it as JSON, with the names in `sowuu skills questions`. If
+  `sowuu run <root>/skills/questions/scripts/ask.ts --stdin` takes it as JSON, with the names in `asking.md` of that skill. If
   you only need an answer, ask it to change nothing and write the result yourself within `owns`. Limited runs can still change
   files, and the user can allow individual MCP tools. Their servers run outside the limits.
 - **`--rights full` lets the agent act as the user without asking**, with their usual tools and settings. Only request

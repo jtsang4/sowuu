@@ -1127,8 +1127,9 @@ What an extension offers to agents is a skill: a directory with a `SKILL.md`, wh
 order to do things, and with scripts that do it. An extension adds no commands to `sowuu`. Such commands would be
 different on each computer, and no agent could know them without a second kind of documentation.
 
-- **Agents load it only when they need it.** The skill that people install leads to `sowuu skills`, and `LIST.md` of a type leads to the
-  skill for its content. So many extensions do not fill the context of an agent.
+- **Agents load it only when they need it.** The list at the end of `sowuu skills context` and `LIST.md` of a type lead to the
+  skill for its content. So many extensions do not fill the context of an agent. What few agents need, such as how to repair a
+  source, is in a second file beside `SKILL.md`, which names it.
 - **It is copied into the context directory**, because that is where agents read. Each device writes the copy from the extension
   that it has. It does not sync: what an agent follows as an instruction must come from code that the user
   installed, and never from content.
