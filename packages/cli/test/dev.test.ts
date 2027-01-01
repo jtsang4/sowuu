@@ -85,7 +85,11 @@ test("a new extension works at once and leaves the user's own context alone", as
 
   const { out } = await dev(extension, "--json", "ls", "star-list");
   const [{ uri }] = JSON.parse(out) as [{ uri: string }];
-  expect((await dev(extension, "read", uri)).out).toContain("This is the item");
+  const item = (await dev(extension, "read", uri)).out;
+  expect(item).toContain("This is the item");
+  expect(item).toMatch(
+    /sowuu dev sub run (\w+).*Pause it in this trial: `sowuu dev sub set \1 --pause/,
+  );
   expect((await dev(extension, "sub", "run")).out).toContain("Nothing new, last checked just now");
   expect(fs.existsSync(join(home, "config.json"))).toBe(false);
   expect(fs.existsSync(join(extension, ".sowuu/docs/extensions.md"))).toBe(true);

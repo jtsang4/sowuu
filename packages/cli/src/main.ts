@@ -281,12 +281,17 @@ function describeSource(source: ContentSource): string {
     !stopped?.since && last,
   ];
   const isPaused = stopped?.kind === "paused";
-  const where = source.reach === "everywhere" ? "on all devices" : "on this device";
+  const sub = `${program.name()} sub`;
+  const where = trial
+    ? "in this trial"
+    : source.reach === "everywhere"
+      ? "on all devices"
+      : "on this device";
   const commands = [
-    source.canCheck && `Check now: \`sowuu sub run ${id}\``,
+    source.canCheck && `Check now: \`${sub} run ${id}\``,
     source.reach &&
-      `${isPaused ? "Resume" : "Pause"} it ${where}: \`sowuu sub set ${id} ${isPaused ? "--resume" : "--pause"}\``,
-    !id && stopped?.kind !== "removed" && "Several can have brought it in: `sowuu sub ls`",
+      `${isPaused ? "Resume" : "Pause"} it ${where}: \`${sub} set ${id} ${isPaused ? "--resume" : "--pause"}\``,
+    !id && stopped?.kind !== "removed" && `Several can have brought it in: \`${sub} ls\``,
   ];
   return [`source: ${state.filter(Boolean).join(", ")}`, ...commands.filter(Boolean)].join(". ");
 }
