@@ -740,11 +740,16 @@ test("lets the agents here know a page, and shows what changes in it until it wa
   await page.getByRole("tab", { name: "This device" }).click();
   await page.getByText(/Sowuu instructions only/).waitFor();
   const hereSwitch = page.getByRole("switch", { name: "On this device" });
+  /** A click before the window shows the last one would ask for the same again. */
+  const isOn = (on: boolean) =>
+    eventually(async () => expect(await hereSwitch.getAttribute("aria-checked")).toBe(String(on)));
   await hereSwitch.click();
   await eventually(() => expect(known()).toBe("Use tabs.\n"));
+  await isOn(false);
   // Switching off without a page keeps the switch visible so it can be undone immediately.
   await hereSwitch.click();
   await eventually(() => expect(known()).toContain("# Sowuu context"));
+  await isOn(true);
   await hereSwitch.click();
   await eventually(() => expect(known()).toBe("Use tabs.\n"));
   await button("Choose a page…").click();

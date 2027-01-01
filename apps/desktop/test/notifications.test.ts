@@ -258,37 +258,40 @@ test.skipIf(process.env.SOWUU_APP)(
     later(t0);
     await button("Settings").click();
     // Routine row switch toggles Tell me right away for its own report folder.
-    demo.write(
-      "desk",
-      "personal/note/school/index.md",
-      "# School closure\nTell me if school closes.\n",
-    );
-    await demo.cli("desk", "scan");
-    const sub = JSON.parse(
-      await demo.cli(
+    // Routines do not run on Windows, and a row that says so has no switch.
+    if (process.platform !== "win32") {
+      demo.write(
         "desk",
-        "--json",
-        "auto",
-        "add",
-        "routines/routine",
-        "wish=sowuu://personal/note/school",
-        "approved=School closure\n\nTell me if school closes.",
-        "when=note",
-      ),
-    ) as { id: string };
-    const toggle = page.getByRole("switch", { name: "Tell me right away" });
-    await toggle.waitFor();
-    await toggle.click();
-    await eventually(async () => expect(await toggle.getAttribute("aria-checked")).toBe("true"));
-    expect(await demo.cli("desk", "auto")).toContain(`Tell me right away: report/${sub.id}`);
-    // One thing, one control: the routine is not duplicated under Messages to you.
-    expect(await page.getByText(/Tell me right away · Routine/).count()).toBe(0);
-    await demo.cli("desk", "auto", "notify", `report/${sub.id}`, "--for", "when school closes");
-    await page.getByText("when school closes").waitFor();
-    expect(await page.getByText(/Tell me right away · Routine/).count()).toBe(0);
-    await toggle.click();
-    await eventually(async () => expect(await toggle.getAttribute("aria-checked")).toBe("false"));
-    await page.getByText("when school closes").waitFor({ state: "detached" });
+        "personal/note/school/index.md",
+        "# School closure\nTell me if school closes.\n",
+      );
+      await demo.cli("desk", "scan");
+      const sub = JSON.parse(
+        await demo.cli(
+          "desk",
+          "--json",
+          "auto",
+          "add",
+          "routines/routine",
+          "wish=sowuu://personal/note/school",
+          "approved=School closure\n\nTell me if school closes.",
+          "when=note",
+        ),
+      ) as { id: string };
+      const toggle = page.getByRole("switch", { name: "Tell me right away" });
+      await toggle.waitFor();
+      await toggle.click();
+      await eventually(async () => expect(await toggle.getAttribute("aria-checked")).toBe("true"));
+      expect(await demo.cli("desk", "auto")).toContain(`Tell me right away: report/${sub.id}`);
+      // One thing, one control: the routine is not duplicated under Messages to you.
+      expect(await page.getByText(/Tell me right away · Routine/).count()).toBe(0);
+      await demo.cli("desk", "auto", "notify", `report/${sub.id}`, "--for", "when school closes");
+      await page.getByText("when school closes").waitFor();
+      expect(await page.getByText(/Tell me right away · Routine/).count()).toBe(0);
+      await toggle.click();
+      await eventually(async () => expect(await toggle.getAttribute("aria-checked")).toBe("false"));
+      await page.getByText("when school closes").waitFor({ state: "detached" });
+    }
 
     // Plain folder opted in via CLI shows under Messages to you, alerts, and turns off on its page.
     fs.mkdirSync(join(demo.root("desk"), "personal/kiln-alerts"), { recursive: true });
