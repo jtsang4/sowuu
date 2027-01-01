@@ -41,7 +41,7 @@ test("done twice: what was begun is not begun again, also after a crash", async 
 });
 
 test("done twice: a program that fails may have done it, so the person decides", async () => {
-  const path = await askToSend(laptop, { to: "fail@example.org" });
+  const path = await askToSend(laptop, { to: "fail@example.org", text: "Letter 1" });
   await agree(laptop, path);
   await expect(goOn(laptop, path)).rejects.toThrow("The mail server did not answer");
   expect((await laptop.question(path)).meta).toMatchObject({
@@ -56,8 +56,8 @@ test("done after its end: neither agreeing nor doing is possible then", async ()
   // Long enough to ask and agree on a busy computer.
   const soon = new Date(Date.now() + 10_000).toISOString();
   const [late, agreed] = await Promise.all([
-    askToSend(laptop, mail, { until: soon }),
-    askToSend(laptop, mail, { until: soon }),
+    askToSend(laptop, undefined, { until: soon }),
+    askToSend(laptop, undefined, { until: soon }),
   ]);
   await agree(laptop, agreed);
   await new Promise((resolve) => setTimeout(resolve, Date.parse(soon) - Date.now() + 100));
@@ -71,7 +71,7 @@ test("done after its end: neither agreeing nor doing is possible then", async ()
   await expect(
     laptop.script("answer", "--question", laptop.at(late), "--text", "Yes"),
   ).rejects.toThrow("too late");
-  await laptop.script("withdraw", "--question", laptop.at(late));
+  await laptop.script("withdraw", "--question", laptop.at(late), "--because", "It is settled");
   expect((await laptop.question(late)).meta.status).toBe("withdrawn");
 });
 
@@ -96,7 +96,7 @@ test("a conversational agreement needs the person's words", async () => {
 });
 
 test("a preview cannot be replayed after a step with an unknown outcome", async () => {
-  const path = await askToSend(laptop, { to: "fail@example.org" });
+  const path = await askToSend(laptop, { to: "fail@example.org", text: "Letter 2" });
   const args = ["--question", laptop.at(path)];
   const preview = await laptop.script("agree", ...args);
   const [, shown = ""] = /--shown (\w+)/.exec(preview)!;
@@ -109,7 +109,7 @@ test("a preview cannot be replayed after a step with an unknown outcome", async 
 });
 
 test("a failed step with a concurrent answer and no follow-up reopens with its warning", async () => {
-  const path = await askToSend(laptop, { to: "fail@example.org", slow: true });
+  const path = await askToSend(laptop, { to: "fail@example.org", text: "Letter 3", slow: true });
   await agree(laptop, path);
   const running = goOn(laptop, path);
   await eventually(() => expect(sent(place)).toHaveLength(1));

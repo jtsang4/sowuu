@@ -6,11 +6,15 @@ import type { Device } from "./devices.ts";
 import {
   addAgent,
   addDays,
+  addMail,
+  addPigeon,
   agentSays,
+  agree,
   answer,
   arrives,
   asked,
   askForTime,
+  askToSend,
   forget,
   goOn,
   nothing,
@@ -22,6 +26,7 @@ const place = new Place();
 let laptop: Device;
 beforeAll(async () => {
   addAgent(place);
+  addPigeon(place);
   laptop = await place.device("laptop");
   await addDays(laptop);
 });
@@ -36,14 +41,17 @@ test("what the agent cannot decide is asked, and what nobody could answer goes b
     text: "You wanted to see it first.",
     // It works in the context directory, so its paths begin there.
     about: ["personal/note/days"],
-    choices: ["No"],
+    instead: ["No"],
     otherwise: "Nothing is sent.",
     until: "",
     "step-words": "Send this to Jo.",
     "step-text": "Doors open at 18:00.",
+    "step-with": "pigeon",
     "step-script": "",
     "step-input": "",
     next: "",
+    replaces: [],
+    because: "",
   };
   agentSays(
     place,
@@ -65,7 +73,10 @@ test("what the agent cannot decide is asked, and what nobody could answer goes b
     consent: "asked",
     from: `sowuu://${path}`,
     about: ["sowuu://personal/note/days"],
-    asked: { step: { words: "Send this to Jo.", text: "Doors open at 18:00." } },
+    asked: {
+      choices: ["No"],
+      step: { words: "Send this to Jo.", text: "Doors open at 18:00.", with: { name: "pigeon" } },
+    },
   });
   // What remains is handed on, although the agent forgot it.
   expect(fs.readFileSync(join(found.dir, "next.md"), "utf8")).toContain("Tell Jo one time.");
@@ -98,7 +109,7 @@ test("an answer is lost: one that comes while somebody works leads to another lo
 
 test("an answer is lost: when nobody asks any more, whoever answers hears of it", async () => {
   const path = await askForTime(laptop);
-  await laptop.script("withdraw", "--question", laptop.at(path));
+  await laptop.script("withdraw", "--question", laptop.at(path), "--because", "It is settled");
   await expect(answer(laptop, path, "18:00")).rejects.toThrow("Nobody asks this any more");
 });
 
@@ -157,7 +168,7 @@ test("a question that is refused and then left out is not lost without a word", 
   expect(await laptop.cli("status")).toContain(laptop.at(path));
   await expect(goOn(laptop, path)).rejects.toThrow("There is no new answer");
   expect(asked(place)).toHaveLength(2);
-  await laptop.script("withdraw", "--question", laptop.at(path));
+  await laptop.script("withdraw", "--question", laptop.at(path), "--because", "It is settled");
   expect(await laptop.cli("status")).not.toContain(laptop.at(path));
   // It is told the limits before it runs into them.
   expect(asked(place)[0]!.args.join(" ")).toContain("at most 60 characters");
@@ -190,9 +201,47 @@ test("a link cannot pass an unrelated file to an agent as the instructions for n
 test("putting away an answer also stops an agent that was about to take it", async () => {
   const path = await askForTime(laptop);
   await answer(laptop, path, "18:00");
-  await laptop.script("withdraw", "--question", laptop.at(path));
+  // An agent cannot do that. What the person decided is theirs.
+  await expect(
+    laptop.script("withdraw", "--question", laptop.at(path), "--because", "It is settled"),
+  ).rejects.toThrow();
+  const file = `${path}/index.md`;
+  laptop.write(file, laptop.read(file)!.replace("status: answered", "status: withdrawn"));
+  await laptop.cli("scan");
   agentSays(place, nothing);
   await expect(goOn(laptop, path)).rejects.toThrow();
   await expect(laptop.script("take", "--question", laptop.at(path))).rejects.toThrow();
   expect(asked(place)).toEqual([]);
+});
+
+test("the status tells what waits for the person from what they decided and nobody goes on with", async () => {
+  const path = await askForTime(laptop);
+  const lines = async () => {
+    const all = (await laptop.cli("status", "--limit", "50")).split("\n");
+    const first = all.findIndex((line) => line.includes(laptop.at(path)));
+    const rest = all.slice(first + 1);
+    return [
+      all[first],
+      ...rest.slice(
+        0,
+        rest.findIndex((line) => !line.startsWith(" ")),
+      ),
+    ].join("\n");
+  };
+  expect(await lines()).toMatch(/^Waiting: [^]+When the user has decided: sowuu skills questions$/);
+  await answer(laptop, path, "18:00");
+  const said = await lines();
+  expect(said).toMatch(
+    /^Waiting for an agent: [^]+The user has decided, and nobody has gone on since \d{4}-\d\d-\d\d \(it is not turned on\)\.\n    To go on: sowuu skills questions$/,
+  );
+  expect(said).not.toContain("When the user");
+
+  // At its end it is late, and the person hears that nobody did what they agreed to.
+  await addMail(laptop, place);
+  const until = new Date(Date.now() + 4000).toISOString();
+  const short = await askToSend(laptop, undefined, { until });
+  await agree(laptop, short);
+  await new Promise((resolve) => setTimeout(resolve, Date.parse(until) - Date.now() + 50));
+  const status = (await laptop.cli("status", "--limit", "50")).split("\n");
+  expect(status.find((line) => line.includes(laptop.at(short)))).toMatch(/^Waiting: /);
 });

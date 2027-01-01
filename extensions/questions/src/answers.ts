@@ -2,14 +2,13 @@ import { readFile } from "node:fs/promises";
 import type { Resource, ResourceSummary } from "@sowuu/sdk";
 import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
 import type { Said } from "./answer.ts";
-import { realFile } from "./places.ts";
-import { partOf } from "./question.ts";
+import { realFile, rootAbove } from "./places.ts";
 import type { Reading } from "./places.ts";
 
 /** A link can replace a file on disk while the stored version still lists it. */
-export async function questionFile({ dir, uri }: Resource, file: string): Promise<string> {
-  const path = decodeURIComponent(uri.slice("sowuu://".length));
-  return readFile(realFile(dir.slice(0, -path.length), path + "/" + file), "utf8");
+export async function questionFile(question: Resource, file: string): Promise<string> {
+  const path = decodeURIComponent(question.uri.slice("sowuu://".length));
+  return readFile(realFile(rootAbove(question), path + "/" + file), "utf8");
 }
 
 /** Everything that the person said about a question and what came of it, the earliest first. */
@@ -28,13 +27,12 @@ export async function answeredAbout(
   all: ResourceSummary[],
   { read }: Reading,
 ): Promise<string[]> {
-  const bare = (address: string) => partOf(address).place;
-  const wanted = new Set(about.map(bare));
+  // Down to the file, because some people keep everything in one place.
+  const wanted = new Set(about);
   const candidates = all
     .filter(
       ({ meta }) =>
-        Array.isArray(meta.about) &&
-        meta.about.some((a) => typeof a === "string" && wanted.has(bare(a))),
+        Array.isArray(meta.about) && meta.about.some((a) => typeof a === "string" && wanted.has(a)),
     )
     .sort((a, b) => b.updated - a.updated);
   const lines: string[] = [];

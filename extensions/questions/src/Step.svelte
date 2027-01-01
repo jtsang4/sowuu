@@ -1,24 +1,29 @@
-<!-- What "Do it" does, letter by letter. Nobody agrees to what they cannot see. -->
+<!-- What an agent does after "Do it", or what the person does themselves, letter by letter. -->
 <script lang="ts">
   import type { ViewerProps } from "@sowuu/sdk/ui";
   import { Button, t } from "@sowuu/ui";
   import { isScript } from "./question.ts";
-  import type { Step } from "./question.ts";
+  import type { Act } from "./question.ts";
 
   interface Props {
-    step: Step;
+    act: Act;
     host: ViewerProps["host"];
     busy: boolean;
     isAgreed: boolean;
-    agree?: () => void;
+    /** Agrees to the step, or says that the person has done their part. Absent once it is decided. */
+    onclick?: () => void;
+    /** Whether somebody would do the step. Unknown at first. */
+    runs?: boolean;
   }
-  const { step, host, busy, isAgreed, agree }: Props = $props();
+  const { act, host, busy, isAgreed, onclick, runs }: Props = $props();
+  const { step, yours } = $derived(act);
+  const script = $derived(step && isScript(step) ? step : undefined);
   /**
    * Content that an option names, by title, because a path says nothing. The step holds only for the version that was
    * there when it was asked.
    */
   const uses = $derived(
-    Object.keys((isScript(step) && step.uses) || {}).filter((used) => used.startsWith("sowuu://")),
+    Object.keys(script?.uses ?? {}).filter((used) => used.startsWith("sowuu://")),
   );
   const plain = (address: string) => {
     try {
@@ -39,14 +44,14 @@
   }
   const named = $derived(Promise.all(uses.map((uri) => host.read(uri).catch(() => null))));
   const values = $derived(
-    isScript(step)
-      ? Object.entries(step.input).map(([name, value]) => ({
-          name,
-          value: typeof value === "string" ? value : JSON.stringify(value),
-        }))
-      : [],
+    Object.entries((script ?? yours)?.input ?? {}).map(([name, value]) => ({
+      name,
+      value: typeof value === "string" ? value : JSON.stringify(value),
+    })),
   );
-  const exact = $derived(isScript(step) ? undefined : step.text);
+  const means = $derived(step && !isScript(step) ? step.with : undefined);
+  const exact = $derived(step && isScript(step) ? undefined : (step ?? yours)?.text);
+  const words = $derived((step ?? yours)?.words);
 
   let isCopied = $state(false);
   async function copy(text: string) {
@@ -56,10 +61,12 @@
 </script>
 
 <section>
-  {#if !agree}
+  {#if yours}
+    <p class="label">{onclick ? t("For you to do") : t("This was for you to do")}</p>
+  {:else if !onclick}
     <p class="label">{isAgreed ? t("You agreed to this") : t("This was proposed")}</p>
   {/if}
-  {#if step.words}<p class="words">{step.words}</p>{/if}
+  {#if words}<p class="words">{words}</p>{/if}
   {#if exact}
     <blockquote>{exact}</blockquote>
   {/if}
@@ -83,15 +90,35 @@
       {/each}
     </dl>
   {/if}
-  {#if isScript(step)}<p class="program">{step.script}</p>{/if}
-  {#if agree || exact}
+  {#if script || means?.path}<p class="program">{script?.script ?? means?.path}</p>{/if}
+  {#if yours?.missing}
+    <p class="missing">
+      {t(
+        "Your agent can’t do this now: {program} was not found on the computer where this was asked.",
+        {
+          program: yours.missing,
+        },
+      )}
+    </p>
+  {/if}
+  {#if onclick || exact}
     <div class="controls">
-      {#if agree}
-        <Button kind="primary" disabled={busy} onclick={agree}>{t("Do it")}</Button>
+      {#if onclick && yours}
+        <Button kind="primary" disabled={busy} {onclick}>{t("Done")}</Button>
+      {:else if onclick && runs === false}
+        <!-- Without somebody who does it, a click would only look like one. -->
         <p class="label">
-          {isScript(step)
-            ? t("Run this script once with these exact values.")
-            : t("Your agent gets full access for this step, once. It may make a mistake.")}
+          {t("“Do it” appears here once your agent may go on from answers. See below.")}
+        </p>
+      {:else if onclick}
+        <Button kind="primary" disabled={busy || !runs} {onclick}>{t("Do it")}</Button>
+        <p class="label">
+          {means
+            ? t(
+                "Your agent does this once with {program}. It gets full access for it and may make a mistake.",
+                { program: means.name },
+              )
+            : t("Run this script once with these exact values.")}
         </p>
       {/if}
       {#if exact}
@@ -110,6 +137,7 @@
     background: var(--sunken);
     box-shadow: inset 0 0 0 1px var(--line);
     user-select: text;
+    overflow-wrap: anywhere;
   }
   .label,
   dt {
@@ -129,21 +157,26 @@
   blockquote,
   dd {
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
   blockquote {
     margin: 8px 0 0;
     padding-left: 12px;
     border-left: 2px solid var(--line-strong);
   }
+  .missing {
+    margin-top: 8px;
+    color: var(--muted);
+  }
   .controls {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     margin-top: 12px;
   }
   .controls .label {
-    flex: 1;
+    flex: 1 1 180px;
+    min-width: 0;
   }
   .label + .words {
     margin-top: 4px;

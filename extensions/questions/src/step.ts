@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Resource } from "@sowuu/sdk";
 import type { ScriptCall } from "@sowuu/sdk/script";
@@ -13,9 +14,10 @@ import {
   workingIn,
 } from "./changes.ts";
 import type { Agreed } from "./changes.ts";
+import { stillHere } from "./means.ts";
 import { rootOf } from "./places.ts";
 import { Failed, sowuu } from "./program.ts";
-import { askedIn, checkScript, isOver, isScript } from "./question.ts";
+import { checkScript, isOver, isScript, storedIn } from "./question.ts";
 import type { Step, StepByScript } from "./question.ts";
 import { usedBy, versionOf } from "./versions.ts";
 
@@ -25,6 +27,12 @@ export const workId = (): string => crypto.randomUUID().slice(0, 8);
 
 /** Another attempt later can work, and the agreement stays. */
 export class Later extends Error {}
+
+/** What should do it can come back, so the card and the agreement stay as they are. */
+const notHere = (name: string, { meta }: Resource) =>
+  new Error(
+    `${name} was not found on this computer. Nothing was done, and the agreement stays. It was asked on ${meta.device as string}`,
+  );
 
 export const isAlive = (pid: number): boolean => {
   try {
@@ -103,8 +111,30 @@ export async function claimAnswers(
   throw new Later("The connection was lost, so it waits");
 }
 
+/**
+ * What should do the step of an open question and is not here now. Null if nothing is missing, and undefined if this
+ * device cannot tell. This happens every few seconds, so it only looks at files.
+ */
+export async function missingFor(
+  { meta }: Pick<Resource, "meta">,
+  root: string,
+  device: string,
+): Promise<string | null | undefined> {
+  const step = meta.status === "open" && !isOver(meta) && storedIn({ meta })?.step;
+  if (!step || meta.device !== device) return undefined;
+  if (isScript(step)) {
+    return existsSync(join(root, "skills", step.script)) ? null : step.script.split("/")[0];
+  }
+  if (!step.with?.path) return undefined;
+  return (await stillHere(step.with, root)) ? null : step.with.name;
+}
+
 /** The script, and the content that its values name, as they are now. */
-async function asNow(step: StepByScript, { resources, skillDir }: Call): Promise<StepByScript> {
+async function asNow(
+  question: Resource,
+  step: StepByScript,
+  { resources, skillDir }: Call,
+): Promise<StepByScript> {
   const root = rootOf(skillDir);
   const { uses: _, ...rest } = step;
   try {
@@ -115,11 +145,7 @@ async function asNow(step: StepByScript, { resources, skillDir }: Call): Promise
   } catch {
     throw new NotAgreed({ kind: "changed" });
   }
-  const [skill = ""] = step.script.split("/");
-  throw new NotAgreed({
-    kind: "refused",
-    text: `The program for it is not on this device. It belongs to the extension ${skill}.`,
-  });
+  throw notHere(step.script, question);
 }
 
 const isSame = (a: StepByScript, b: StepByScript) => {
@@ -141,25 +167,31 @@ export async function begin(
   await checkConnection(uri, call);
   const question = await resources.read(uri);
   const agreed = question && agreedIn(question);
-  const step = question && askedIn(question)?.step;
-  if (!question || question.meta.status !== "agreed" || !agreed || !step) {
+  const step = question && storedIn(question)?.step;
+  if (!question || question.meta.status !== "agreed" || !agreed) {
     throw new Error("Nobody has agreed to this");
   }
   const id = workId();
   let changed: Step | undefined;
+  let found = step;
   try {
     await checkAuthor(question, agreed);
+    if (!step) throw new NotAgreed({ kind: "refused" });
     if (isScript(step)) {
-      const now = await asNow(step, call);
+      const now = await asNow(question, step, call);
       if (!isSame(now, step)) {
         changed = now;
         throw new NotAgreed({ kind: "changed" });
       }
+    } else {
+      const means = await stillHere(step.with, rootOf(call.skillDir));
+      if (!means) throw notHere(step.with.name, question);
+      found = { ...step, with: means };
     }
     const who = { id, device: device.slug, ...(waits && { pid: process.pid }) };
     const { tentative } = await resources.update(uri, beginStep(who, question.revision));
     if (!tentative) {
-      if (!isOver(question.meta)) return { id, step };
+      if (!isOver(question.meta)) return { id, step: found as Step };
       // The deadline passed while waiting for the server.
       await resources.update(uri, reopen({ kind: "refused", text: "It was too late." }, { id }));
       throw new Error("It was too late.");

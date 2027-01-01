@@ -5,6 +5,9 @@ import { sowuuCommand } from "@sowuu/sdk";
 
 /** The exit code of a script that should be tried again soon, because nothing has happened yet. */
 export const SOON = 75;
+/** Those of `ask.ts` if the same is asked already, and if nothing here is called what `--step-with` says. */
+export const ASKED = 73;
+export const NOT_HERE = 69;
 
 export class Failed extends Error {
   readonly code: number | null;
@@ -13,6 +16,17 @@ export class Failed extends Error {
     this.code = code;
   }
 }
+
+/** Ends a script with the code of its failure, so that whoever started it need not read the text. */
+export const coded =
+  <C, R>(run: (call: C) => Promise<R>) =>
+  (call: C): Promise<R | undefined> =>
+    run(call).catch((error: unknown) => {
+      if (!(error instanceof Failed) || error.code === null) throw error;
+      console.error(error.message);
+      process.exitCode = error.code;
+      return undefined;
+    });
 
 interface Options {
   input?: string;

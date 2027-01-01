@@ -3,9 +3,12 @@ import type { ResourceSummary } from "@sowuu/sdk";
 import { hasAnswers } from "./agent.ts";
 import { isGone, troubleIn, workingIn } from "./changes.ts";
 import { Failed, SOON, sowuu } from "./program.ts";
-import { isAlive } from "./step.ts";
+import { rootAbove } from "./places.ts";
+import { isAlive, missingFor } from "./step.ts";
 
 const LOOK = 5000;
+/** A program can be away for a moment while it is updated. */
+const GONE = 30_000;
 /** An agent that fails has cost something already, so it is not asked again all the time. */
 const WAITS = [60_000, 600_000, 3600_000, 24 * 3600_000];
 /** An answer that comes from another device can meet a question that is done. Later than this, nobody waits for it. */
@@ -25,13 +28,29 @@ export default defineCollector((ctx) => {
   const failures = new Map<string, Failure>();
   /** Versions in which nothing is left to do. */
   const settled = new Map<string, string>();
+  /** Since when nothing here could do the step of a question. */
+  const gone = new Map<string, number>();
   let scanError: string | undefined;
   let withAgent: string | undefined;
+
+  /** A button with nothing behind it is not offered for long, and comes back with what was missing. */
+  async function isOtherNow(question: ResourceSummary): Promise<boolean> {
+    const { uri, meta } = question;
+    const missing = await missingFor(question, rootAbove(question), ctx.device.slug);
+    if (!missing || meta.missing) {
+      gone.delete(uri);
+      return missing === null && !!meta.missing;
+    }
+    const since = gone.get(uri) ?? Date.now();
+    gone.set(uri, since);
+    return Date.now() - since >= GONE;
+  }
 
   async function isWaiting(question: ResourceSummary): Promise<boolean> {
     const { uri, meta, revision, updated } = question;
     if (meta.device !== ctx.device.slug || settled.get(uri) === revision) return false;
     if (meta.status === "agreed") return true;
+    if (meta.status === "open") return isOtherNow(question);
     if (meta.status === "doing") {
       const working = workingIn(question);
       return working !== undefined && isGone(working, isAlive, ctx.device.slug);
@@ -98,7 +117,7 @@ export default defineCollector((ctx) => {
         continue;
       }
       // Two agents at the same time could change the same file. A step that was agreed to waits for nobody.
-      const needsAgent = meta.status !== "agreed";
+      const needsAgent = meta.status !== "agreed" && meta.status !== "open";
       if (needsAgent && withAgent) continue;
       if (needsAgent) withAgent = uri;
       const run = goOn(question, signal).finally(() => {

@@ -1,12 +1,19 @@
 // What a question is, and how one begins. This runs in the app too, so nothing of Node.js is here.
 import type { Creation, Json, Resource, Values } from "@sowuu/sdk";
 
-/** What is done after the person agreed: by a program, or by an agent that gets these words. */
+/** What is done after the person agreed: by a program, or by an agent that gets these words and has the means. */
 export type Step = StepInWords | StepByScript;
 export interface StepInWords {
   words: string;
   /** What leaves, letter by letter. */
   text?: string;
+  with: Means;
+}
+/** With what an agent does it. It was there when it was asked. */
+export interface Means {
+  name: string;
+  /** Of a program. A skill or a connection of the agent has none. */
+  path?: string;
 }
 export interface StepByScript {
   /** Says for a person what the script does. */
@@ -34,13 +41,26 @@ export function checkScript(script: string, input: Values): void {
   }
 }
 
+/** What only the person can do, because nothing here can. */
+export interface Yours {
+  words: string;
+  /** What they send or say, letter by letter. */
+  text?: string;
+  /** Of a script. */
+  input?: Values;
+  /** What should do it, and is not there now. */
+  missing?: string;
+}
+
+/** A card offers what an agent does, or what the person does, and never both: nobody could say what a click means. */
+export type Act = { step: Step; yours?: never } | { yours: Yours; step?: never };
+
 /** What was asked. Whoever wants to ask something else asks again. */
-export interface Asked {
+export type Asked = {
   by: string;
   choices?: string[];
   otherwise: string;
-  step?: Step;
-}
+} & (Act | { step?: never; yours?: never });
 
 export interface Draft {
   title: string;
@@ -49,7 +69,7 @@ export interface Draft {
   choices?: string[];
   otherwise: string;
   until?: string;
-  step?: Step;
+  act?: Act;
   next?: string;
   from?: string;
 }
@@ -57,24 +77,39 @@ export interface Draft {
 /** For the next agent: what this is part of, what was tried, what remains. */
 export const NEXT = "next.md";
 
-export const askedIn = ({ meta }: Pick<Resource, "meta">) => meta.asked as unknown as Asked;
+/** What was stored. What the card offers can be less. */
+export const storedIn = ({ meta }: Pick<Resource, "meta">) => meta.asked as unknown as Asked;
+
+/**
+ * What the card offers now. A step is for the person while nothing here can do it: `missing` names what is not there, and
+ * goes away when it is back.
+ */
+export function askedIn(question: Pick<Resource, "meta">): Asked {
+  const stored = storedIn(question);
+  const { step, ...rest } = stored ?? {};
+  const missing = question.meta.missing as string | undefined;
+  if (!step || (!missing && (isScript(step) || step.with?.name))) return stored;
+  const { words = isScript(step) ? step.script : "" } = step;
+  const exact = isScript(step) ? { input: step.input } : step.text && { text: step.text };
+  return { ...rest, yours: { words, ...exact, ...(missing && { missing }) } };
+}
 
 /** `device` is where it is asked. An agent there goes on, because the logins and the files of the work are there. */
 export const newQuestion = (draft: Draft, device: string): Creation => ({
   run({ actor }) {
-    const { title, text = "", until, next, choices, otherwise, step, about, from } = draft;
+    const { title, text = "", until, next, choices, otherwise, act, about, from } = draft;
     const asked: Asked = {
       by: actor,
       ...(choices?.length && { choices }),
       otherwise,
-      ...(step && { step }),
+      ...act,
     };
     return {
       title,
       meta: {
         status: "open",
         // Empty without a step, so that "Do it" is not offered.
-        consent: step ? "asked" : "",
+        consent: act?.step ? "asked" : "",
         ...(about?.length && { about }),
         ...(from && { from }),
         date: new Date().toISOString(),
@@ -88,6 +123,19 @@ export const newQuestion = (draft: Draft, device: string): Creation => ({
     };
   },
 });
+
+/** Whether a card offers the same to the letter already. An agent that can do what was the person's is something new. */
+export function isOffered(act: Act, before: Asked): boolean {
+  const all = ({ step, yours }: Asked | Act) => {
+    if (!step) return yours && JSON.stringify([yours.words, yours.text]);
+    if (!isScript(step)) return JSON.stringify([step.words, step.text]);
+    const values = Object.entries(step.input).toSorted(([x], [y]) => (x < y ? -1 : 1));
+    return JSON.stringify([step.script, values]);
+  };
+  if (all(act) !== all(before) || (act.step && before.yours)) return false;
+  const means = ({ step }: Asked | Act) => step && !isScript(step) && step.with.name;
+  return !act.step || means(act) === means(before);
+}
 
 /** The moment in `until`. A day lasts until its end on the asking device. */
 export function endOf(until: string): number {

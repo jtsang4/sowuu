@@ -7,7 +7,7 @@
   import Said from "./Said.svelte";
   import Step from "./Step.svelte";
 
-  const { host, resource, markdown }: ViewerProps = $props();
+  const { host, resource, markdown, sourceRuns }: ViewerProps = $props();
   const { uri, meta } = $derived(resource);
   const asked = $derived(askedIn(resource));
   const trouble = $derived(troubleIn(resource));
@@ -103,6 +103,13 @@
     return list;
   });
 
+  /** The one button of what is offered. What the person did themselves is an answer like any other. */
+  const decide = $derived.by(() => {
+    if (!isOpen || isMissed) return undefined;
+    if (asked.yours) return () => choose(t("Done"));
+    return asked.step && meta.consent === "asked" ? () => choose() : undefined;
+  });
+
   let busy = $state(false);
   let error = $state<string | null>(null);
   async function choose(text?: string) {
@@ -157,19 +164,24 @@
       <Markdown {...markdown} text={resource.body} {uri} complete />
     {/if}
 
-    {#if asked.step}
+    {#if asked.step || asked.yours}
       <Step
-        step={asked.step}
+        act={asked}
         {host}
         {busy}
         isAgreed={meta.consent === "given"}
-        agree={isOpen && !isMissed && meta.consent === "asked" ? () => choose() : undefined}
+        onclick={decide}
+        runs={sourceRuns}
       />
     {/if}
 
     {#if isOpen && !isMissed}
       <Problem text={error} />
-      {#if asked.step}<p class="other">{t("Other answers won’t approve this step.")}</p>{/if}
+      {#if asked.step}
+        <p class="other">{t("Other answers won’t approve this step.")}</p>
+      {:else if asked.yours && asked.choices?.length}
+        <p class="other">{t("Or instead:")}</p>
+      {/if}
       {#if asked.choices?.length}
         <div class="choices">
           {#each asked.choices as choice (choice)}
@@ -241,6 +253,14 @@
     gap: 8px;
     /* The outline of a button is outside of it, and a card cuts off what is outside of this. */
     padding: 1px;
+  }
+  .choices :global(button) {
+    height: auto;
+    min-height: 28px;
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+    padding-block: 4px;
   }
   .other,
   .otherwise,

@@ -2,10 +2,12 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { Place } from "./devices.ts";
 import type { Device } from "./devices.ts";
+import { addPigeon } from "./helpers.ts";
 
 const place = new Place();
 let laptop: Device;
 beforeAll(async () => {
+  addPigeon(place);
   laptop = await place.device("laptop");
   laptop.write("personal/note/days/index.md", "# Days\n\n## 3 May\n\nHall, 4 May. Tell Jo.\n");
   laptop.write("personal/note/kin/index.md", "# 家谱\n");
@@ -57,7 +59,9 @@ test("a question has what somebody needs to answer it, and what the next agent n
       "--otherwise",
       "x",
     ),
-  ).rejects.toThrow(`This is asked already, and nobody has answered yet: ${path}`);
+  ).rejects.toThrow(
+    `This is asked already, and nobody has answered yet, so nothing new was stored: ${path}`,
+  );
 });
 
 test("what a question is about can have any name", async () => {
@@ -123,11 +127,17 @@ test("a step is either words or a script that exists, and never half of both", a
   const step = (extra: object) =>
     laptop.ask({ title: `Step ${Math.random()}?`, otherwise: "x", ...extra });
   const words = await laptop.question(
-    await step({ "step-words": "Send it.", "step-text": "Hello" }),
+    await step({ "step-words": "Send it.", "step-text": "Hello", "step-with": "pigeon" }),
   );
   expect(words.meta).toMatchObject({
     consent: "asked",
-    asked: { step: { words: "Send it.", text: "Hello" } },
+    asked: {
+      step: {
+        words: "Send it.",
+        text: "Hello",
+        with: { name: "pigeon", path: expect.stringContaining(place.bin) },
+      },
+    },
   });
   const script = join(laptop.root, "skills/questions/scripts/ask.ts");
   const program = await laptop.question(
@@ -145,6 +155,7 @@ test("a step is either words or a script that exists, and never half of both", a
       uses: { [days.uri]: days.revision },
     },
   });
+  await expect(step({ "step-with": "pigeon" })).rejects.toThrow("needs --step-words");
   await expect(step({ "step-text": "Hello" })).rejects.toThrow("--step-text needs --step-words");
   await expect(step({ "step-input": { to: "a" } })).rejects.toThrow("needs --step-script");
   // As the card names it, and with the text a second time, as agents like to do.
@@ -194,4 +205,16 @@ test("the same deadline reaches devices in different time zones", async () => {
     const local = until.includes("T") ? until : until + "T23:59:59.999";
     expect((await laptop.question(path)).meta.until).toBe(new Date(local).toISOString());
   }
+});
+
+test("what was answered about one file of a folder says nothing about the next file", async () => {
+  laptop.write("personal/note/kin/陈家/陈夏.md", "阿岚还了书。\n");
+  await laptop.cli("scan");
+  const about = (file: string) => laptop.at(`personal/note/kin/陈家/${file}.md`);
+  const ask = (title: string, file: string) =>
+    laptop.script("ask", "--title", title, "--otherwise", "x", "--about", about(file));
+  const [winter = ""] = (await ask("陈冬的琴什么时候还？", "陈冬")).split("\n");
+  await laptop.script("answer", "--question", winter, "--text", "下周");
+  expect(await ask("陈夏的书放哪里？", "陈夏")).not.toContain("下周");
+  expect(await ask("陈冬的琴放哪里？", "陈冬")).toContain("“下周”");
 });

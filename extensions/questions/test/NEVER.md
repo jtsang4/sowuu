@@ -1,7 +1,7 @@
 # What must never happen
 
 A question can lead to something that reaches others, cannot be undone, or costs money. Each line has a test with
-the same words in one of the files `consent-*.test.ts`, `answer*.test.ts`, or `rules.test.ts`.
+the same words in one of the files `consent-*.test.ts`, `means.test.ts`, `answer*.test.ts`, or `rules.test.ts`.
 
 | Never                       | What prevents it                                                                                                                                |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -13,3 +13,4 @@ the same words in one of the files `consent-*.test.ts`, `answer*.test.ts`, or `r
 | done by an edit of a file   | The agreement has to be the direct successor of the version shown, and not an edit                                                              |
 | done because of a sentence  | “Do it” or a trusted agent reporting explicit consent with agree.ts. A sentence through answer.ts never agrees                                  |
 | an answer is lost           | Each one is a file of its own. One that comes too late is refused aloud, or leads to another look                                               |
+| offered without a means     | `ask.ts` looks for what should do it. While it is not there, the card is the person's, and no agent starts. Without `go-on` there is no button  |

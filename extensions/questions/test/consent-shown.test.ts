@@ -8,6 +8,7 @@ import type { Device } from "./devices.ts";
 import {
   addAgent,
   addMail,
+  addPigeon,
   agentSays,
   agree,
   asked,
@@ -23,6 +24,7 @@ const place = new Place();
 let laptop: Device;
 beforeAll(async () => {
   addAgent(place);
+  addPigeon(place);
   laptop = await place.device("laptop");
   await addMail(laptop, place);
 });
@@ -135,7 +137,11 @@ test("done by an edit of a file: only a button or a script agrees", async () => 
 });
 
 test("a step in words goes to an agent with full rights, which gets nothing else", async () => {
-  const words = { "step-words": "Send this mail to Jo.", "step-text": "Doors at 18:00." };
+  const words = {
+    "step-words": "Send this mail to Jo.",
+    "step-text": "Doors at 18:00.",
+    "step-with": "pigeon",
+  };
   const ask = () =>
     laptop.ask({ title: `In words ${number()}?`, otherwise: "x", next: "SECRET PLAN", ...words });
   const path = await ask();
@@ -146,6 +152,7 @@ test("a step in words goes to an agent with full rights, which gets nothing else
   const [job] = asked(place);
   expect(job!.args).toContain("--dangerously-skip-permissions");
   expect(job!.prompt).toContain("Send this mail to Jo.");
+  expect(job!.prompt).toMatch(/Do it with pigeon \(.+pigeon/);
   expect(job!.prompt).toContain("no final newline");
   expect(job!.prompt).toContain(JSON.stringify(words["step-text"]));
   expect(job!.prompt).not.toContain("SECRET PLAN");
@@ -349,6 +356,7 @@ test("when no agent is installed, a step in words reports not done instead of un
     otherwise: "Nothing is sent.",
     "step-words": "Send Jo a note.",
     "step-text": "See you Friday.",
+    "step-with": "pigeon",
   });
   await agree(laptop, path);
   laptop.beforeCommand = 'process.env.PATH = "";';

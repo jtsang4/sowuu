@@ -43,6 +43,16 @@ export default defineScript({
   await device.cli("ext", "add", dir, "--yes");
 }
 
+/** A program that an agent can send with. Nobody starts it here. */
+export function addPigeon(place: Place): void {
+  const file = join(place.dir, "pigeon.cjs");
+  fs.writeFileSync(file, "");
+  place.program("pigeon", file);
+}
+export function removePigeon(place: Place): void {
+  for (const name of ["pigeon", "pigeon.exe"]) fs.rmSync(join(place.bin, name), { force: true });
+}
+
 /** What was sent, in this order. */
 export function sent(place: Place): Record<string, unknown>[] {
   const file = join(place.dir, "mail.log");
@@ -98,10 +108,10 @@ export const mail = {
   to: "jo@example.org",
   text: "Doors open at 18:00.\nSee you, “Robin” & co. $HOME",
 };
-/** A question with a step that the mail program does. */
+/** A question with a step that the mail program does. Each mail is another one, because the same is not asked twice. */
 export const askToSend = (
   device: Device,
-  input: object = mail,
+  input: object = { ...mail, text: `${mail.text} ${number()}` },
   more: object = {},
 ): Promise<string> =>
   device.ask({

@@ -64,7 +64,7 @@ test("nothing goes on by itself before the person wants it, and the one who asks
 
 test("an answer and an agreement are acted on, each once", async () => {
   agentSays(place, nothing);
-  const [first, second] = [await askForTime(laptop), await askToSend(laptop)];
+  const [first, second] = [await askForTime(laptop), await askToSend(laptop, mail)];
   // Nobody left anything to do here, so no agent is started.
   const third = await askForTime(laptop, { next: undefined });
   await answer(laptop, third, "19:00");

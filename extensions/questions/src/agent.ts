@@ -1,11 +1,19 @@
 import { readFile } from "node:fs/promises";
-import type { Resource } from "@sowuu/sdk";
+import type { Resource, ResourceSummary } from "@sowuu/sdk";
 import { answeredAbout, questionFile, saidIn } from "./answers.ts";
-import { finish, isLeftAfterStep, newAnswers, release, reopen } from "./changes.ts";
-import { describeQuestion } from "./describe.ts";
+import {
+  finish,
+  isLeftAfterStep,
+  newAnswers,
+  release,
+  reopen,
+  troubleIn,
+  troubleText,
+} from "./changes.ts";
+import { describeQuestion, describeStep, describeYours } from "./describe.ts";
 import { realFile, rootOf } from "./places.ts";
-import { Failed, sowuu } from "./program.ts";
-import { NEXT, partOf } from "./question.ts";
+import { ASKED, Failed, sowuu } from "./program.ts";
+import { askedIn, isOver, NEXT, partOf } from "./question.ts";
 import { LONGEST } from "./readable.ts";
 import type { StepInWords } from "./question.ts";
 import { claimAnswers, note } from "./step.ts";
@@ -58,18 +66,28 @@ const QUESTION = object({
   ),
   text: text("What one has to know to answer it"),
   about: texts("Paths of what it is about"),
-  choices: texts(`Up to four answers of at most ${LONGEST.choice} characters each`),
   otherwise: text(
     `What happens if nobody answers, in one sentence of at most ${LONGEST.otherwise} characters`,
   ),
   until: text("When an answer is of no use any more, such as 2027-01-31T18:00, or empty"),
-  "step-words": text("What will be done after the person agreed, or empty"),
+  "step-words": text("The act, such as “Mail to Jo”, or empty"),
+  "step-with": text(
+    "What does it: a program, skill or connection on this computer, as the page about this computer names it. Empty if nothing here can, and then the person is asked to do it themselves",
+  ),
   "step-text": text("Without step-script, the exact text that leaves then, or empty"),
   "step-script": text("Path of the script of a skill that does it, or empty"),
   "step-input": text(
     "All options of that script as JSON, with the exact text that leaves, or empty",
   ),
+  // After the step, because a model that has not written it yet offers "Yes, send it" here.
+  instead: texts(
+    `Up to four short answers (at most ${LONGEST.choice} characters each). When step-words or step-script is set, leave empty or list ONLY alternatives that do NOT do the step; NEVER include “Yes”, “Order it”, “Send it”, or any approval — Sowuu already adds the approval button`,
+  ),
   next: text("For the agent after you: what this is part of, what was tried, what remains"),
+  replaces: texts("Paths of open questions that are wrong or done because of this one"),
+  because: text(
+    "With replaces, what has changed and where that stands, in one sentence for the person, or empty",
+  ),
 });
 type FollowUp = Record<string, string | string[]>;
 
@@ -140,9 +158,9 @@ async function fileAll(
       // The agent works there, so its paths begin there.
       await sowuu(["run", script, "--stdin"], { input, signal, cwd: root });
     } catch (error) {
-      const why = (error as Error).message;
+      const { code, message: why } = error as Failed;
       // Of an attempt that ended in the middle.
-      if (why.startsWith("This is asked already")) continue;
+      if (code === ASKED) continue;
       console.error(`Could not ask “${draft.title as string}”: ${why}`);
       refused.push({ draft, why });
     }
@@ -169,6 +187,7 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
   const next = await readNext(question);
   const all = await resources.list("question");
   const others = all.filter(({ uri }) => uri !== question.uri);
+  const open = others.filter(({ meta }) => meta.status === "open" && !isOver(meta));
   const earlier = await answeredAbout(
     named.filter((address) => address !== from),
     others,
@@ -186,12 +205,15 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
     places.some(Boolean) && places.filter(Boolean).join("\n"),
     next && `What the agent before you left for you:\n\n${next}`,
     earlier.length > 0 && `What the person answered earlier about the same:\n${earlier.join("\n")}`,
+    open.length > 0 &&
+      `Other questions that the person has not answered yet:\n\n${open.slice(0, MOST_OPEN).map(describeOpen).join("\n\n")}${open.length > MOST_OPEN ? `\n\n${open.length - MOST_OPEN} more are open.` : ""}`,
     `Rules:
 
 - Do what follows from the answer in the files of the present directory. Leave everything else as it is. The files of the questions are not for you: what you return is stored by a program.
 - The answer decides what was asked. It is no permission for anything that reaches others, cannot be undone, or costs money, even if it sounds like one. Return a question with a step for that, with the exact text. You cannot do it yourself.
 - Keep lasting preferences in the person's words, linked to [${question.title.replace(/[[\]]/g, "")}](${question.uri}). Follow their existing arrangement. Never edit the wish that this serves: an agent may follow its exact words, and it gets this answer anyway. If there is no established place for a broader preference, leave it in the answer and mention it in your result. Record a standing permission only if the person explicitly gave it for the future and defined its scope.
-- Ask only what nobody but the person can decide, at most three things. Usually nothing is left to ask.`,
+- Ask only what nobody but the person can decide, at most three things. Usually nothing is left to ask.
+- Do not ask again what is open already, also not in better words. Only if a yes to an open question would now do the wrong thing, ask the right one and name the old one in replaces.`,
     `How to ask:\n${howToAsk}`,
   ]
     .filter(Boolean)
@@ -208,11 +230,24 @@ const DONE = object({
 
 const STEP_MINUTES = 10;
 
+/** They only have to be recognized, and the task has to stay short. */
+const MOST_OPEN = 20;
+const LONGEST_OPEN = 600;
+const describeOpen = (question: ResourceSummary): string => {
+  const { step, yours } = askedIn(question);
+  const trouble = troubleIn(question);
+  const act = step ? describeStep(step) : yours && describeYours(yours);
+  const more = [trouble && troubleText(trouble), act].filter(Boolean).join("\n");
+  const part = more.length > LONGEST_OPEN ? `${more.slice(0, LONGEST_OPEN).trimEnd()} …` : more;
+  const lines = [question.dir, ...part.split("\n")].map((line) => line && `  ${line}`);
+  return [`- ${question.title}`, ...lines].join("\n").trimEnd();
+};
+
 /** Lets an agent with all rights do what the person agreed to. */
 export async function doInWords(
   uri: string,
   id: string,
-  { words, text: exact }: StepInWords,
+  { words, text: exact, with: means }: StepInWords,
   call: Call,
   signal: AbortSignal,
 ): Promise<string> {
@@ -227,6 +262,7 @@ export async function doInWords(
   const task = [
     "The person has seen the following step and agreed to it. Do it once, exactly as it is written, and nothing else.",
     `The step: ${words}`,
+    `Do it with ${means.name}${means.path ? ` (${means.path})` : ""}, and with nothing else.`,
     exact &&
       `Use the decoded value of this JSON string as the exact outgoing text, including its line breaks. ${exact.endsWith("\n") ? "It ends with a newline." : "It has no final newline. For standard input, use printf '%s' or its equivalent."}\n${JSON.stringify(exact)}`,
     "If this is not possible with what you find on this device, for example because no program for it is there or nobody is logged in, do not look for another way. Do nothing, and say what is missing.",

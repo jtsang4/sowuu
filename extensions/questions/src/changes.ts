@@ -1,7 +1,7 @@
 // What can happen to a question. The buttons of the app and the scripts of the skill share these rules.
 import type { Action, Json, Resource, Values } from "@sowuu/sdk";
 import { ANSWER, writeAnswer } from "./answer.ts";
-import { askedIn, isOver, NEXT } from "./question.ts";
+import { askedIn, isOver, NEXT, storedIn } from "./question.ts";
 import type { Step } from "./question.ts";
 
 /** What the person agreed to. */
@@ -153,15 +153,40 @@ const resultFile = (text: string, actor: string): Record<string, string> => {
   return { [file.replace("answers/", "results/")]: content };
 };
 
+const WITHDRAWN = {
+  status: "withdrawn",
+  consent: "",
+  agreed: null,
+  workingUntil: null,
+  trouble: null,
+} as const;
+
 /** Nobody has to answer any more. */
 export const withdraw: Action = {
   when: { status: ["open", "answered", "agreed", "blocked"] },
   exclusive: true,
-  run: () => ({
-    set: { status: "withdrawn", consent: "", agreed: null, workingUntil: null, trouble: null },
-    message: "No longer asked",
-  }),
+  run: () => ({ set: WITHDRAWN, message: "No longer asked" }),
 };
+
+/**
+ * An agent takes back what still waits for the person, and never what they have decided. What a mail says can lead it
+ * to that, so the reason stays with the question, where the person finds it and can bring the question back.
+ */
+export const takeBack = (because: string): Action => ({
+  when: { status: ["open", "blocked"] },
+  exclusive: true,
+  run({ actor }) {
+    if (!because.trim()) throw new Error("--because has to say why nobody has to answer any more");
+    return { set: WITHDRAWN, files: resultFile(because, actor), message: "No longer asked" };
+  },
+});
+
+/** Marks that what should do the step is not there, or that it is back. The step itself stays as it was asked. */
+export const setMissing = (missing: string | null): Action => ({
+  when: { status: ["open"] },
+  exclusive: true,
+  run: () => ({ set: { missing } }),
+});
 
 type Who = Pick<Working, "id" | "device" | "pid">;
 
@@ -286,7 +311,6 @@ export const reopen = (
     const { meta } = resource;
     if (id) mine(meta, id);
     else if (meta.status !== "agreed") throw new Error("Nobody has agreed to this");
-    const asked = askedIn(resource);
     const answers = workingIn(resource)?.answers ?? answerFiles(resource);
     const isAnswered =
       newAnswers({ files: resource.files, meta: { handled: { answers } } }).length > 0;
@@ -297,11 +321,11 @@ export const reopen = (
         status: more ? "answered" : "open",
         ...(more && { until: null }),
         ...(isLeft && { hasNext: true }),
-        consent: asked.step ? "asked" : "",
+        consent: "asked",
         agreed: null,
         working: null,
         workingUntil: null,
-        ...(step && { asked: json({ ...asked, step }) }),
+        ...(step && { asked: json({ ...storedIn(resource), step }) }),
         trouble: json(trouble),
       },
       // An answer removes the trouble, and whoever goes on from it has to know.

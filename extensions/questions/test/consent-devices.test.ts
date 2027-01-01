@@ -32,7 +32,7 @@ afterAll(() => place.remove());
 beforeEach(() => forget(place));
 
 test("what was agreed to on another device is done exactly as shown, by no model", async () => {
-  const path = await askToSend(laptop);
+  const path = await askToSend(laptop, mail);
   await arrives(phone, path, "open");
   const shown = await phone.script("agree", "--question", phone.at(path));
   expect(shown).toContain("to: jo@example.org");
@@ -58,7 +58,7 @@ test("done on two devices: of two that begin at the same moment, one does it", a
   await addMail(phone, place);
   for (let round = 0; round < 3; round++) {
     forget(place);
-    const path = await askToSend(laptop);
+    const path = await askToSend(laptop, mail);
     await agree(laptop, path);
     await arrives(phone, path, "agreed");
     const both = await Promise.allSettled([goOn(laptop, path), goOn(phone, path)]);
@@ -68,7 +68,7 @@ test("done on two devices: of two that begin at the same moment, one does it", a
 });
 
 test("done on two devices: nothing begins while the server cannot be asked", async () => {
-  const path = await askToSend(laptop);
+  const path = await askToSend(laptop, mail);
   await agree(laptop, path);
   await arrives(phone, path, "agreed");
   place.disconnect();
@@ -86,7 +86,7 @@ test("done on two devices: nothing begins while the server cannot be asked", asy
 });
 
 test('done after "wait": any later sentence takes the agreement back', async () => {
-  const path = await askToSend(laptop);
+  const path = await askToSend(laptop, mail);
   await agree(laptop, path);
   await arrives(phone, path, "agreed");
   await phone.script("answer", "--question", phone.at(path), "--text", "Wait, yes, but later");
@@ -97,7 +97,7 @@ test('done after "wait": any later sentence takes the agreement back', async () 
 });
 
 test('done after "wait": both offline, and the agreement arrives last', async () => {
-  const path = await askToSend(laptop);
+  const path = await askToSend(laptop, mail);
   await arrives(phone, path, "open");
   place.disconnect();
   await phone.script("answer", "--question", phone.at(path), "--text", "Wait!");
@@ -128,11 +128,48 @@ test('done after "wait": both offline, and the agreement arrives last', async ()
 test("disconnecting keeps a synced agreement from running on two devices", async () => {
   const other = await place.device("other");
   await addMail(other, place);
-  const path = await askToSend(laptop);
+  const letter = { ...mail, text: `${mail.text} (disconnect)` };
+  const path = await askToSend(laptop, letter);
   await agree(laptop, path);
   await arrives(other, path, "agreed");
   await other.cli("disconnect");
   await goOn(laptop, path);
   await expect(goOn(other, path)).rejects.toMatchObject({ code: 75 });
-  expect(sent(place)).toEqual([mail]);
+  expect(sent(place)).toEqual([letter]);
+});
+
+test("another device without the program cannot hand over or strip the asking device's step", async () => {
+  // Ask on laptop with a program that exists only at a path outside place.bin.
+  const onlyHere = join(
+    place.dir,
+    process.platform === "win32" ? "only-laptop.exe" : "only-laptop",
+  );
+  fs.writeFileSync(onlyHere, "#!/bin/sh\necho ok\n", { mode: 0o755 });
+  const path = await laptop.ask({
+    title: "Run only on laptop?",
+    otherwise: "Nothing runs.",
+    "step-words": "Send via only-laptop",
+    "step-text": "Hello",
+    "step-with": onlyHere,
+  });
+  await arrives(phone, path, "open");
+  // Phone cannot hand over an open card belonging to laptop.
+  fs.rmSync(onlyHere);
+  try {
+    await expect(goOn(phone, path)).rejects.toThrow("There is no new answer");
+    expect((await laptop.question(path)).meta).toMatchObject({
+      status: "open",
+      consent: "asked",
+    });
+    // Even after agreement, running go-on on phone refuses without turning laptop's card into `yours`.
+    await agree(phone, path);
+    await arrives(laptop, path, "agreed");
+    await expect(goOn(phone, path)).rejects.toThrow("It was asked on laptop");
+    expect((await laptop.question(path)).meta).toMatchObject({
+      status: "agreed",
+      consent: "given",
+    });
+  } finally {
+    fs.rmSync(onlyHere, { force: true });
+  }
 });

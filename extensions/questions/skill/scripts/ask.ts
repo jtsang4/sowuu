@@ -1,15 +1,24 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { text as textOf } from "node:stream/consumers";
-import type { Values } from "@sowuu/sdk";
+import type { ResourceSummary, Values } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
 import { answeredAbout } from "../../src/answers.ts";
+import { takeBack } from "../../src/changes.ts";
+import { findMeans } from "../../src/means.ts";
 import { addressOf, rootOf, within } from "../../src/places.ts";
 import { usedBy, versionOf } from "../../src/versions.ts";
 import type { Reading } from "../../src/places.ts";
-import { sowuu } from "../../src/program.ts";
-import { checkScript, endOf, newQuestion } from "../../src/question.ts";
-import type { Draft, Step } from "../../src/question.ts";
+import { ASKED, coded, Failed, NOT_HERE, sowuu } from "../../src/program.ts";
+import {
+  checkScript,
+  endOf,
+  isOffered,
+  isOver,
+  newQuestion,
+  storedIn,
+} from "../../src/question.ts";
+import type { Act, Draft } from "../../src/question.ts";
 import { plain, problemsOf } from "../../src/readable.ts";
 
 const input = {
@@ -29,7 +38,12 @@ const input = {
   choices: {
     type: "list",
     description:
-      "A short answer that one click gives. Repeat it for more, up to four. A comma begins another one too",
+      "A short answer that one click gives. Repeat it for more, up to four. A comma begins another one too. Beside a step, use --instead",
+  },
+  instead: {
+    type: "list",
+    description:
+      "With a step: what the person can choose in its place. Never the step in other words, because such an answer does nothing",
   },
   otherwise: {
     type: "string",
@@ -42,7 +56,12 @@ const input = {
   "step-words": {
     type: "text",
     description:
-      "What will be done after the person agreed, for an agent that gets only this and --step-text",
+      "The act, such as “Mail to Jo”. With --step-with, an agent that gets only this and --step-text does it after the person agreed. Without, the person does it",
+  },
+  "step-with": {
+    type: "string",
+    description:
+      "The program, skill or connection on this computer that can do it, as the page about this computer names it. Leave it out if nothing here can",
   },
   "step-text": { type: "text", description: "The exact text that leaves, if one does" },
   "step-script": {
@@ -59,19 +78,31 @@ const input = {
       "For the agent that goes on from the answer: what this is part of, what was tried, what remains",
   },
   from: { type: "string", description: "Path of the wish or the question that it serves" },
+  replaces: {
+    type: "list",
+    description:
+      "Path of an open question that is wrong or done because of this one. Repeat it for more. Never because you can say it better",
+  },
+  because: {
+    type: "text",
+    description:
+      "With --replaces: what has changed and where that stands, in one sentence for the person, who may have seen the old question",
+  },
   stdin: {
     type: "boolean",
     description:
       "Read all of this as JSON from the standard input, for texts with commas or many lines",
   },
 } as const;
-const LISTS = ["about", "choices"];
+const LISTS = ["about", "choices", "instead", "replaces"] as const;
+const isList = (name: string): name is List => (LISTS as readonly string[]).includes(name);
+type List = (typeof LISTS)[number];
 
 export default defineScript({
   description:
     "Asks the person for a decision. They answer with one click or one sentence, on any device.",
   input,
-  async run({ input: options, resources, skillDir, device }) {
+  run: coded(async ({ input: options, resources, skillDir, device }) => {
     const given = options.stdin ? await readAll() : options;
     const { title = "", otherwise = "", until, next } = given;
     if (!title.trim()) throw new Error("--title is missing: the question in one sentence");
@@ -86,12 +117,19 @@ export default defineScript({
       title: title.replace(/\s+/g, " ").trim(),
       text: given.text?.trim(),
       about: await Promise.all((given.about ?? []).map(address)),
-      choices: given.choices?.map((choice) => choice.trim()).filter(Boolean),
+      choices: [...(given.choices ?? []), ...(given.instead ?? [])]
+        .map((choice) => choice.trim())
+        .filter(Boolean),
       otherwise: otherwise.trim(),
-      step: await stepOf(given, root, resources),
+      act: await actOf(given, root, resources),
       next,
       from: given.from && (await address(given.from)),
     };
+    if (draft.act && given.choices?.length) {
+      throw new Error(
+        "A step has a button of its own, so --choices beside it would only look like an approval. Put what the person can choose in its place into --instead, and nothing that means yes",
+      );
+    }
     const problems = problemsOf(draft);
     if (problems.length > 0) throw new Error(problems.join("\n"));
     if (until !== undefined && !(endOf(until) > Date.now())) {
@@ -103,25 +141,83 @@ export default defineScript({
     if (until !== undefined) draft.until = new Date(endOf(until)).toISOString();
 
     const all = await resources.list("question");
-    const same = all.find((q) => q.meta.status === "open" && plain(q.title) === plain(draft.title));
-    if (same) throw new Error(`This is asked already, and nobody has answered yet: ${same.dir}`);
+    const replaced = await replacedBy(given, address, all);
+    const asked = all.filter(
+      ({ meta }) =>
+        ["agreed", "doing"].includes(meta.status as string) ||
+        (meta.status === "open" && !isOver(meta)),
+    );
+    const { act } = draft;
+    const same =
+      (act && asked.find((q) => isOffered(act, storedIn(q)))) ??
+      asked.find((q) => plain(q.title) === plain(draft.title) && !replaced.includes(q));
+    if (same) {
+      const how = same.meta.status === "open" ? "nobody has answered yet" : "the person agreed";
+      throw new Failed(
+        `This is asked already, and ${how}, so nothing new was stored: ${same.dir}`,
+        ASKED,
+      );
+    }
 
     const outcome = await resources.create("question", newQuestion(draft, device.slug));
+    // The new one comes first, so that nothing is lost if this ends in the middle.
+    const because = `${given.because?.trim()}\n\n[${draft.title.replace(/[[\]]/g, "")}](${outcome.uri})`;
+    const kept: string[] = [];
+    for (const { uri, dir } of replaced) {
+      await resources
+        .update(uri, takeBack(because))
+        .catch((error: unknown) => kept.push(`${dir}: ${(error as Error).message}`));
+    }
+    if (kept.length > 0 && kept.length === replaced.length) {
+      // Somebody was faster, and one matter has one card.
+      const trouble = `Nothing was replaced, so nothing new is asked:\n${kept.join("\n")}`;
+      await resources.update(outcome.uri, takeBack(trouble));
+      throw new Error(trouble);
+    }
     const { choices = [] } = draft;
     const before = await answeredAbout(draft.about ?? [], all, resources);
     const message = [
       "Asked. Nobody has answered yet, so go on with what does not depend on it, or end here.",
+      act?.yours &&
+        "The card gives this to the person to do themselves, because no --step-with says what could do it. They click “Done” afterwards.",
       choices.length > 0 && `Answers to click: ${choices.map((c) => `[${c}]`).join(" ")}`,
+      kept.length > 0 && `Not replaced:\n${kept.join("\n")}`,
       await afterAnswer(draft),
       before.length > 0 &&
         `Answered earlier about the same. If one of these settles it, take the question back with withdraw.ts:\n${before.join("\n")}`,
     ];
     return { ...outcome, message: message.filter(Boolean).join("\n") };
-  },
+  }),
 });
 
+/** The questions that this one takes the place of. Only what still waits for the person can be taken away. */
+async function replacedBy(
+  { replaces = [], because }: Given,
+  address: (path: string) => Promise<string>,
+  all: ResourceSummary[],
+): Promise<ResourceSummary[]> {
+  const given = [...new Set(await Promise.all(replaces.filter(Boolean).map(address)))];
+  if (given.length > 0 && !because?.trim()) {
+    throw new Error(
+      "--replaces needs --because: what has changed and where that stands. The person may have seen the old question",
+    );
+  }
+  return given.flatMap((uri) => {
+    const old = all.find((question) => question.uri === uri);
+    if (!old) throw new Error(`--replaces takes the path of a question, and not ${uri}`);
+    const { status } = old.meta;
+    if (status !== "open" && status !== "blocked") {
+      throw new Error(
+        `--replaces only takes away what still waits for the person, and this is ${status as string}. Go on from there: ${old.dir}`,
+      );
+    }
+    return [old];
+  });
+}
+
 /** What the asker needs to pass on even if the person never opens the question. */
-async function afterAnswer({ step, next }: Draft): Promise<string> {
+async function afterAnswer({ act, next }: Draft): Promise<string> {
+  const step = act?.step;
   const tell = "In your final reply, tell the person what happens after they answer.";
   if (!step && !next) return `${tell} Their answer is saved. No more work is planned.`;
   try {
@@ -171,8 +267,7 @@ async function afterAnswer({ step, next }: Draft): Promise<string> {
 }
 
 type Given = Partial<
-  Record<Exclude<keyof typeof input, "about" | "choices" | "stdin">, string> &
-    Record<"about" | "choices", string[]>
+  Record<Exclude<keyof typeof input, List | "stdin">, string> & Record<List, string[]>
 >;
 
 /** The same names as the options. `step-input` can be an object there. */
@@ -192,25 +287,35 @@ async function readAll(): Promise<Given> {
         );
       }
       if (name === "step-input" && typeof value === "object") return [name, JSON.stringify(value)];
-      const isRight = LISTS.includes(name)
+      const isRight = isList(name)
         ? Array.isArray(value) && value.every((item) => typeof item === "string")
         : typeof value === "string";
       if (!isRight)
-        throw new Error(
-          `"${name}" has to be ${LISTS.includes(name) ? "a list of texts" : "a text"}`,
-        );
+        throw new Error(`"${name}" has to be ${isList(name) ? "a list of texts" : "a text"}`);
       return [name, value];
     }),
   ) as Given;
 }
 
-async function stepOf(given: Given, root: string, resources: Reading): Promise<Step | undefined> {
+async function actOf(given: Given, root: string, resources: Reading): Promise<Act | undefined> {
   const { "step-words": words, "step-text": text, "step-script": script } = given;
   if (!script) {
     if (given["step-input"]) throw new Error("--step-input needs --step-script");
     if (!words && text)
       throw new Error("--step-text needs --step-words: what is done with the text");
-    return words ? { words: words.trim(), ...(text && { text }) } : undefined;
+    const name = given["step-with"]?.trim();
+    if (!words && name) throw new Error("--step-with needs --step-words: what is done with it");
+    if (!words) return undefined;
+    const act = { words: words.trim(), ...(text && { text }) };
+    if (!name) return { yours: act };
+    const means = await findMeans(name, root);
+    if (means) return { step: { ...act, with: means } };
+    if (/\/scripts\/[^/]+\.ts$/.test(name))
+      throw new Error("A script of a skill goes into --step-script, and not into --step-with");
+    throw new Failed(
+      `${name} was not found in the PATH of this command, and is no skill or connection of an agent here. If it is elsewhere or comes with the system, give its full path. If something else here can do it, as the page about this computer says, name that. If not, leave --step-with out and ask the person to do it themselves, also in the title`,
+      NOT_HERE,
+    );
   }
   const skills = join(root, "skills");
   // As the card and the lists name it, or as a path.
@@ -242,11 +347,12 @@ async function stepOf(given: Given, root: string, resources: Reading): Promise<S
     throw new Error("With --step-script, the text belongs in --step-input");
   }
   const uses = await usedBy(values as Values, root, resources);
-  return {
+  const step = {
     ...(words && { words: words.trim() }),
     script: path,
     input: values as Values,
     version,
     ...(Object.keys(uses).length > 0 && { uses }),
   };
+  return { step };
 }

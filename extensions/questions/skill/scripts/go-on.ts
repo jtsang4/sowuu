@@ -1,9 +1,10 @@
 import { defineScript } from "@sowuu/sdk/script";
 import { doInWords, goOn, hasAnswers } from "../../src/agent.ts";
-import { troubleIn } from "../../src/changes.ts";
+import { setMissing, troubleIn } from "../../src/changes.ts";
+import { rootOf } from "../../src/places.ts";
 import { SOON } from "../../src/program.ts";
 import { isScript } from "../../src/question.ts";
-import { begin, Later, runScript, tidy } from "../../src/step.ts";
+import { begin, Later, missingFor, runScript, tidy } from "../../src/step.ts";
 
 export default defineScript({
   description:
@@ -28,6 +29,12 @@ export default defineScript({
     await tidy(uri, call);
     const question = await resources.read(uri);
     if (stopped.signal.aborted) return;
+    const missing = question && (await missingFor(question, rootOf(skillDir), device.slug));
+    if (question && missing !== undefined && missing !== (question.meta.missing ?? null)) {
+      await resources.update(uri, setMissing(missing));
+      console.log(missing ? `${missing} is not here now.` : "It can be done here again.");
+      return;
+    }
     if (question && question.meta.status === "open" && troubleIn(question)) {
       console.log("Only the person can say how it goes on, and the question is open again.");
       return;

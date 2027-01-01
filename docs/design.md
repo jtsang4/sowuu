@@ -374,7 +374,24 @@ they reach every device, and the answer outlives the session in which they were 
 another day, so a question also keeps what that one needs (`next.md`).
 
 - **The person knows nothing of the work.** `ask.ts` refuses paths, addresses, and code in what is read at a glance, a question
-  without what happens if nobody answers, and one that is open already. It tells the asker what was answered about the same before.
+  without what happens if nobody answers, and one that is open already. It tells the asker what was answered about the same before,
+  down to the file.
+- **A card offers what an agent does or what the person does, and never both.** Nobody could say what a click on a card with both
+  would mean, so the program goes first and whoever goes on asks for the rest. A step in words names what does it (`step-with`):
+  a program, or a skill or connection of the agent. `ask.ts` looks for it and refuses what is not there. Without a name the card
+  is the person's: the text to copy, and "Done", which is an answer like any other. The page about this computer counts for more than
+  a program that was found, because `ask.ts` cannot know that a program only reads. No list says which programs are good enough.
+  The card shows the whole path of the program, as it shows the script, and the person judges.
+- **"Do it" is there only while somebody would do it.** The viewer hears from the app whether `go-on` is turned on. If not, the
+  card offers that first, and turning it on agrees to nothing. While the program is not there, the card is the person's, and it
+  offers the step again once the program is back. If they have agreed already, the agreement stays, no agent starts, and the
+  source tries again and says what is missing. A program can be away only during an update, and that must not undo a decision.
+- **One matter, one card.** The same step to the letter is not stored twice. An agent can replace an open card (`replaces`) if it is
+  wrong or done, not to say it better. A mail could talk it into that, so the reason is required and stays with the old
+  card, where the changes of the day show it, and the earlier version brings the card back. What the person has decided
+  cannot be replaced. Whoever goes on from an answer sees all open cards.
+- **Whether a step is allowed is decided in one place**, by `agree`. If something the person said earlier should cover a step one
+  day, it belongs there, without a card beforehand and with a trace afterwards.
 - **An answer is not consent.** An answer decides what was asked, stays true, and can be given in any words. Consent is for one
   step that reaches others, costs money, or cannot be undone. It holds once, for exactly what was shown, and the step has to
   begin before `until`. Only the button "Do it" and `agree.ts` give it, and no sentence does, because whether "yes, but …" agrees
@@ -388,13 +405,11 @@ another day, so a question also keeps what that one needs (`next.md`).
   left. So the step is not repeated, and the person decides. The price is a step that sometimes has to be agreed to twice.
 - **A script is better than words.** The script of a skill runs without a model, with the options as they were shown, and only
   if its compiled code and the content named in the options are still the same versions. What it reads from elsewhere while it runs
-  is up to the script. Words go to an agent with full rights, and the person is told that it could deviate. A script that starts an
+  is up to the script. Words go to an agent with full rights, which hears what to do it with, and the person is told that it could deviate. A script that starts an
   agent or agrees to something is refused, because nobody would see that.
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
   for an answer, and for what remains after a step. An answer with nothing left to do finishes the question. Otherwise the
-  card stays on the Overview until the work is done or withdrawn. It does not count as waiting and stands last while work is
-  running, and already from the answer on if `go-on` can take it up by itself. It waits again if the work fails or stalls, or if
-  nobody will take it up: `go-on` is off or paused, or the computer where it was asked is away. One line on the card says which.
+  card stays on the Overview until the work is done or withdrawn, and [nobody forgets it](#what-waits-for-the-person).
   The source is off by default, since each answer can cost a run. The person can turn it on for questions asked
   on this computer from the card or by asking the agent directly in conversation. Files, mail and other collected
   content cannot give that permission. The agent says what will happen after an answer. When it enables the source,

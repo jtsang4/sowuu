@@ -18,6 +18,10 @@ export function rootOf(skillDir: string): string {
   return dirname(skills);
 }
 
+/** The same from any content in it. */
+export const rootAbove = ({ dir, uri }: Pick<Resource, "dir" | "uri">): string =>
+  dir.slice(0, -decodeURIComponent(uri.slice(PREFIX.length)).length);
+
 /** A file in the context must still be at its recorded path when we read it. */
 export function realFile(root: string, path: string): string {
   const actual = realpathSync.native(join(root, path));
