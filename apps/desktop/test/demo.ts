@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { AGENT_VARIABLES } from "@sowuu/core/agent-files";
 import { _electron } from "playwright";
 import type { ElectronApplication, Page } from "playwright";
 
@@ -28,8 +29,9 @@ export class Demo {
   /** Never the real sessions or agents of whoever runs this. */
   #env(device: string): Record<string, string> {
     fs.mkdirSync(this.user(device), { recursive: true });
+    const own = Object.entries(process.env).filter(([name]) => !AGENT_VARIABLES.includes(name));
     return {
-      ...(process.env as Record<string, string>),
+      ...(Object.fromEntries(own) as Record<string, string>),
       HOME: this.user(device),
       USERPROFILE: this.user(device),
       SOWUU_HOME: this.home(device),
@@ -54,6 +56,15 @@ export class Demo {
       ...(process.env.CI && { ELECTRON_DISABLE_SANDBOX: "1" }),
     };
     return (await run(process.execPath, [CLI, "dev", ...args], { cwd, env })).stdout.trim();
+  }
+
+  /** Changes files as a program does that works while nobody watches. */
+  async unwatched(page: Page, change: () => void): Promise<void> {
+    const working = (running: boolean) =>
+      page.evaluate((input) => window.sowuu.call("working", input), { pid: process.pid, running });
+    await working(true);
+    change();
+    await working(false);
   }
 
   write(device: string, file: string, content: string | Uint8Array): void {

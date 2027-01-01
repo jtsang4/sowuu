@@ -775,7 +775,8 @@ The Overview of the app begins with one sentence: how many things wait, or that 
 sentence has to be able to rely on it.
 
 - **All of it is in one place:** resources that their type puts there, conflicts, sources and extensions that do not work, refused
-  changes, files that are not saved, and a paused directory. All count, because a source that fails can hide the one
+  changes, files that are not saved, a paused directory, and a change to [the page about them](#what-agents-know-from-the-start)
+  that waits for approval. All count, because a source that fails can hide the one
   message that matters.
 - **"Nothing" is said only when it is known.** During the first scan and while extensions start, the page shows what it
   has found so far and says that it is still checking. Offline, it names the last sync because something can wait on
@@ -878,8 +879,8 @@ the user can choose **one page about themselves**, and each of their agents gets
   `sowuu status` says so. The agent has to name what it dropped. Without that sentence, agents dropped a list that is needed once
   a year as outdated, and only said that they had moved things.
 
-**Ordinary edits count from the next session.** The Overview shows the changes since the user last looked, with Undo.
-A change made during unattended work waits for the user to approve it. Otherwise, one line from an email could become
+**Ordinary edits count from the next session.** The Overview shows the changes since the user last looked, with Undo,
+above what else has happened. A change made during unattended work waits for the user to approve it, and counts among what waits for them. Otherwise, one line from an email could become
 an instruction in every session.
 
 - **Only an agreed copy of the page goes into the instructions.** It syncs as a system resource, together with the

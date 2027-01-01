@@ -53,7 +53,10 @@
   const moreEnded = $derived(
     overview && ended.length === overview.ended.items.length && ended.length < overview.ended.count,
   );
-  const above = $derived(new Set([...open, ...ended].map(({ uri }) => uri)));
+  const page = $derived(waiting.agents?.page);
+  const above = $derived(
+    new Set([...open, ...ended, ...(page?.change ? [page] : [])].map(({ uri }) => uri)),
+  );
 
   /**
    * After a change, for a moment: a second click of a double click must not answer what moved up, and nobody can have
@@ -61,7 +64,12 @@
    */
   let moving = $state(false);
   const places = $derived(
-    overview && [...open.map(({ uri, revision }) => `${uri} ${revision}`), more].join(),
+    overview &&
+      [
+        ...open.map(({ uri, revision }) => `${uri} ${revision}`),
+        page?.change?.revision,
+        more,
+      ].join(),
   );
   let before: string | undefined;
   $effect(() => {
@@ -198,11 +206,14 @@
       {#if status.paused}
         <div class="mt-7"><Paused paused={status.paused} /></div>
       {/if}
-      {#if open.length + troubles.length > 0}
+      {#if open.length + troubles.length + waiting.pageChange > 0}
         <div class="mt-7 grid gap-3">
           {#each open.slice(0, FIRST) as item (item.uri)}
             <Card {item} {moving} />
           {/each}
+          {#if waiting.agents && waiting.pageChange}
+            <KnownChange known={waiting.agents} {moving} />
+          {/if}
           {#if troubles.length > 0}<Troubles items={troubles} />{/if}
           {#if more}
             {#each rest as item (item.uri)}<Card {item} {moving} />{/each}
@@ -241,10 +252,12 @@
           </Section>
         </div>
       {/if}
+      {#if waiting.agents && !waiting.pageChange}
+        <KnownChange known={waiting.agents} {moving} />
+      {/if}
       {#if total === 0}
         <Setup />
       {:else}
-        <KnownChange />
         <Since {above} />
         <section class="mt-12">
           <h2 class="wide text-lead font-semibold">{t("The past year")}</h2>

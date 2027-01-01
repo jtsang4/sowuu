@@ -140,7 +140,6 @@ export default {
   Closed: "已结束",
   "Nothing here yet": "这里还是空的",
   "Checking for requests…": "正在查看是否有事需要你处理…",
-  ", ": "，",
   "Nothing is waiting for you": "目前没有需要你处理的事",
   "No requests found": "暂时没发现需要你处理的事",
   "Sowuu does not look for requests in {folders}.":
@@ -452,7 +451,6 @@ export default {
     "下次会话开始时，Agent 会读到更新后的“{title}”。",
   "Approve changes": "确认改动",
   Seen: "知道了",
-  New: "新",
   Before: "原来",
   "Show the page": "打开页面",
   "There is no such page": "找不到这一页",

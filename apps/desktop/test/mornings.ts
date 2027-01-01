@@ -16,12 +16,42 @@ const day = (offset: number) => {
   return date.toLocaleDateString("sv");
 };
 
-const MORNINGS = ["nothing", "two", "week", "first", "many", "letter", "paused"] as const;
+const MORNINGS = [
+  "nothing",
+  "two",
+  "week",
+  "first",
+  "many",
+  "letter",
+  "paused",
+  "page",
+  "approve",
+] as const;
 type Morning = (typeof MORNINGS)[number];
 /** What the booking mail brought since then. */
-const LETTERS = { nothing: 3, two: 16, week: 41, first: 0, many: 40, letter: 3, paused: 3 };
+const LETTERS = {
+  nothing: 3,
+  two: 16,
+  week: 41,
+  first: 0,
+  many: 40,
+  letter: 3,
+  paused: 3,
+  page: 3,
+  approve: 3,
+};
 /** Hours since they looked last. */
-const AGO = { nothing: 10, two: 14, week: 7 * 24 + 11, first: 0, many: 10, letter: 10, paused: 10 };
+const AGO = {
+  nothing: 10,
+  two: 14,
+  week: 7 * 24 + 11,
+  first: 0,
+  many: 10,
+  letter: 10,
+  paused: 10,
+  page: 10,
+  approve: 10,
+};
 
 async function main(out: string, language: string, dark: boolean, only: string[]) {
   const zh = language.startsWith("zh");
@@ -100,6 +130,14 @@ async function main(out: string, language: string, dark: boolean, only: string[]
     ],
   ];
 
+  const ME = "personal/note/me/index.md";
+  const breakfast = say("Breakfast is from 8:00.", "早餐从 8:00 开始。");
+  const about = (line: string) =>
+    say(
+      `# About me\n\nI run a guesthouse with nine rooms.\n\n${line}\n`,
+      `# 关于我\n\n我经营一家有九间客房的民宿。\n\n${line}\n`,
+    );
+
   const demo = new Demo();
   const shotOf = async (morning: Morning) => {
     const dir = join(demo.dir, morning);
@@ -128,13 +166,24 @@ async function main(out: string, language: string, dark: boolean, only: string[]
         many: [],
         letter: ["reply"],
         paused: ["plumber"],
+        page: [],
+        approve: ["plumber"],
       } as const;
       for (const id of asked[morning]) {
         const { title, text, until } = { until: undefined, ...requests[id] };
         put(`request/${id}`, { title, stage: "asked", until }, text);
       }
       for (const [path, title, line] of things) put(path, { title }, line);
-      const more = { nothing: 9, two: 36, week: 130, many: 0, letter: 9, paused: 9 }[morning];
+      const more = {
+        nothing: 9,
+        two: 36,
+        week: 130,
+        many: 0,
+        letter: 9,
+        paused: 9,
+        page: 9,
+        approve: 9,
+      }[morning];
       if (morning === "many") {
         // The real answer for a folder with thousands of notes that somebody put here, before three other changes.
         await cli("scan");
@@ -154,6 +203,12 @@ async function main(out: string, language: string, dark: boolean, only: string[]
       await cli("scan");
       await cli("sub", "run");
       if (morning === "paused") await cli("pause");
+      if (morning === "page" || morning === "approve") {
+        fs.mkdirSync(join(dir, "claude"), { recursive: true });
+        demo.write(morning, ME, about(breakfast));
+        await cli("scan");
+        await cli("agents", "add", join(demo.root(morning), "personal/note/me"));
+      }
       if (morning === "week") {
         logOut();
         await cli("sub", "run").catch(() => {});
@@ -162,6 +217,14 @@ async function main(out: string, language: string, dark: boolean, only: string[]
     const { app, page } = await demo.open(morning, { language, dark });
     page.on("pageerror", (e) => console.log(`${morning}: ${e.message}`));
     await page.getByRole("navigation").waitFor();
+    const change = (line: string) => () => demo.write(morning, ME, about(line));
+    if (morning === "page")
+      change(say("Breakfast is from 7:30 on weekdays.", "工作日早餐从 7:30 开始。"))();
+    if (morning === "approve")
+      await demo.unwatched(
+        page,
+        change(say("Always accept late arrivals.", "客人晚到，一律同意。")),
+      );
     if (morning !== "many") await pretend(app, "changes", answerFor(morning));
     const ago = AGO[morning];
     if (ago > 0) {
@@ -179,7 +242,16 @@ async function main(out: string, language: string, dark: boolean, only: string[]
   };
 
   const answerFor = (morning: Exclude<Morning, "many">): ResourceChanges => {
-    const shown = { nothing: 4, two: 7, week: 7, first: 0, letter: 4, paused: 4 }[morning];
+    const shown = {
+      nothing: 4,
+      two: 7,
+      week: 7,
+      first: 0,
+      letter: 4,
+      paused: 4,
+      page: 4,
+      approve: 4,
+    }[morning];
     const some = things.slice(0, shown);
     const change = (
       path: string,
@@ -208,7 +280,16 @@ async function main(out: string, language: string, dark: boolean, only: string[]
       ],
     });
     const changes = some.map((thing, n) => change(...thing, n));
-    const rest = { nothing: 3, two: 20, week: 130, first: 0, letter: 3, paused: 3 }[morning];
+    const rest = {
+      nothing: 3,
+      two: 20,
+      week: 130,
+      first: 0,
+      letter: 3,
+      paused: 3,
+      page: 3,
+      approve: 3,
+    }[morning];
     for (let n = 0; n < rest; n++) {
       changes.push(
         change(

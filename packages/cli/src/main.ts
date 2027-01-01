@@ -477,6 +477,7 @@ program
           [s.needs, s.conflicts, s.problems, refusals, unchecked ?? []].every(
             (x) => x.length === 0,
           ) &&
+          !known?.page?.change?.waiting &&
           !s.paused;
         if (!open)
           lines.push("Restart with `sowuu daemon restart` to check what waits for the user.");

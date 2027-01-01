@@ -1,13 +1,22 @@
-<!-- What changed in the page that every agent knows, until the user has seen it. News, and never a request. -->
+<!--
+  What changed in the page that every agent knows, until the user has seen it. It is news, or a request if it happened
+  during work that nobody watched: then no agent gets it before they approve.
+-->
 <script lang="ts">
+  import type { KnowingAgents } from "@sowuu/core/core";
   import { ago, Button, Section, t } from "@sowuu/ui";
-  import { call, live, Task } from "./core.svelte.ts";
+  import { call, Task } from "./core.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
 
-  const known = live("agents");
-  const page = $derived(known.data?.page);
+  interface Props {
+    known: KnowingAgents;
+    /** Something on the page has just moved, so a click can be meant for what was there before. */
+    moving: boolean;
+  }
+  const { known, moving }: Props = $props();
+  const { page } = $derived(known);
   const change = $derived(page?.change);
-  const device = $derived(known.data?.devices.find(({ id }) => id === change?.device));
+  const device = $derived(known.devices.find(({ id }) => id === change?.device));
   const by = $derived([change?.actor, device?.name].filter(Boolean).join(" @ "));
 
   const lines = $derived([
@@ -20,7 +29,9 @@
 
 {#if page && change}
   {const { revision, waiting, deleted, time } = $derived(change)}
-  <div class="mt-9 min-w-0">
+  <div
+    class={["min-w-0", waiting ? "rounded-xl bg-raised px-5 pt-4 pb-4.5 shadow-raised" : "mt-12"]}
+  >
     <Section
       title={waiting ? t("Review changes to your page") : t("Your page changed")}
       hint={
@@ -35,8 +46,10 @@
     >
       {#snippet action()}
         <div class="flex gap-2">
-          <Button kind="ghost" onclick={() => void undo.run(revision)}>{t("Undo")}</Button>
-          <Button onclick={() => void accept.run(revision)}>
+          <Button kind="ghost" disabled={moving} onclick={() => void undo.run(revision)}>
+            {t("Undo")}
+          </Button>
+          <Button disabled={moving} onclick={() => void accept.run(revision)}>
             {waiting ? t("Approve changes") : t("Seen")}
           </Button>
         </div>

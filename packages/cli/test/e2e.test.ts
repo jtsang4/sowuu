@@ -845,6 +845,30 @@ test("status counts refused resources by reason and keeps the details in JSON", 
   }
 });
 
+test("status does not say that nothing waits while a change to the page about the user does", async () => {
+  const device = new Device("biographer");
+  fs.mkdirSync(device.home, { recursive: true });
+  const { spaces: _, ...status } = await laptop.json<ReturnType<Core["status"]>>("status");
+  const none = { count: 0, items: [] };
+  const change = { waiting: true };
+  const core = {
+    home: device.home,
+    status: () => ({ ...status, spaces: [], needs: [], conflicts: [], problems: [], paused: null }),
+    overview: () => ({ open: none, ended: none, starting: false, unchecked: [] }),
+    agents: () => ({ page: { uri: "sowuu://personal/note/me", change }, devices: [] }),
+  } as unknown as Core;
+  const ipc = await serve(core, () => {});
+  try {
+    const text = await device.cli("status");
+    expect(text).toContain("waiting for approval");
+    expect(text).not.toContain("Nothing waits");
+    change.waiting = false;
+    expect(await device.cli("status")).toContain("Nothing waits for the user");
+  } finally {
+    await new Promise((resolve) => ipc.close(resolve));
+  }
+});
+
 test("status begins with what waits for the user, for agents and for people without a window", async () => {
   const device = new Device("pottery");
   await device.cli("init", "--root", device.root, "--name", "Pottery");
