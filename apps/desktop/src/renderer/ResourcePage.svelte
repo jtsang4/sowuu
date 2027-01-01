@@ -18,7 +18,7 @@
   import { tick, untrack } from "svelte";
   import { draftOf } from "./drafts.ts";
   import { remove } from "./remove.ts";
-  import { textBelowTitle } from "./resource.ts";
+  import { checkPictures, type Pictures, textBelowTitle } from "./resource.ts";
   import type { FullResource } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
@@ -33,8 +33,14 @@
   const viewer = $derived(forType(resource.type, extensionUi.viewers, (viewer) => viewer.type));
   let broken = $state<string>();
   const ui = $derived(type && extensionUi.stateOf(type.extension));
-  const incomplete = $derived(broken === resource.revision || ui === "failed");
-  const available = $derived(!incomplete && ui === "complete" && !editing);
+  let pictures = $state<Pictures>("loading");
+  const watch = checkPictures((state) => (pictures = state));
+  const incomplete = $derived(
+    broken === resource.revision || ui === "failed" || (type?.overview && pictures === "failed"),
+  );
+  const blocked = $derived(!!type?.overview && (pictures !== "ready" || !!resource.conflicted));
+  const inertBody = $derived(blocked && !editing && !!viewer);
+  const available = $derived(!incomplete && !blocked && ui === "complete" && !editing);
   const offered = $derived(available ? possible(type?.actions ?? {}, resource.meta) : []);
   /** A note is added where the notes are, and all else from the header. */
   const actions = $derived(offered.filter(([name]) => name !== "note"));
@@ -153,7 +159,12 @@
     {#each resource.conflicts as conflict (conflict.id)}
       <Conflict {uri} revision={resource.revision} {conflict} />
     {/each}
-    <div class="mt-7">
+    <div
+      class="mt-7"
+      {@attach type?.overview ? watch : undefined}
+      inert={inertBody}
+      aria-hidden={inertBody}
+    >
       {#if editing}
         <Editor {resource} onclose={leaveEditor} />
       {:else if viewer}

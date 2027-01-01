@@ -100,7 +100,7 @@
 {#if asked}
   <div class="question">
     {#if resource.body.trim()}
-      <div class="text"><Markdown text={resource.body} {uri} /></div>
+      <div class="text"><Markdown text={resource.body} {uri} complete /></div>
     {/if}
     {#await places then list}
       {#if list.length > 0}
@@ -170,7 +170,7 @@
   </div>
 {:else if resource.body.trim()}
   <!-- Somebody wrote the file by hand. -->
-  <Markdown text={resource.body} {uri} />
+  <Markdown text={resource.body} {uri} complete />
 {/if}
 
 <style>

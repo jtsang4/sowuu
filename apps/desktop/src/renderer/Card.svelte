@@ -25,7 +25,7 @@
   import Mounted from "./Mounted.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import { forType, possible } from "./possible.ts";
-  import { textBelowTitle } from "./resource.ts";
+  import { checkPictures, type Pictures, textBelowTitle } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
   interface Props {
@@ -40,6 +40,7 @@
   const type = $derived(forType(item.type, types.data, (type) => type.id));
   const viewer = $derived(forType(item.type, extensionUi.viewers, (viewer) => viewer.type));
   const text = $derived(textBelowTitle(item));
+  const pictures = $derived(viewer ? [] : imagesIn(text, uri));
 
   /** The name of the input, if one sentence is all that an action takes. */
   function sentenceOf(input: Record<string, Field> = {}): string | null {
@@ -84,7 +85,7 @@
   async function say(event?: SubmitEvent) {
     event?.preventDefault();
     const field = sentenceOf(spoken?.[1].input);
-    if (!spoken || !field || !sentence.trim() || act.busy || unavailable) return;
+    if (!spoken || !field || !sentence.trim() || act.busy || moving || unavailable) return;
     await act.run(spoken[0], answered, { [field]: sentence.trim() });
     // After a refusal they look at it again, and the same words can still be right.
     if (act.error) answered = item.revision;
@@ -106,7 +107,10 @@
   let height = $state(0);
   let picturesHeight = $state(0);
   let expanded = $state<string>();
-  const isCut = $derived(expanded !== item.revision && height + picturesHeight > TALL);
+  const isCut = $derived(
+    expanded !== item.revision &&
+      (viewer || text.trim() ? height : 0) + (pictures.length ? picturesHeight : 0) > TALL,
+  );
   let body = $state<HTMLElement>();
   async function expand() {
     expanded = item.revision;
@@ -122,28 +126,20 @@
    * Small and below the actions, so that one can read and answer without scrolling. They belong to what is asked, so
    * nothing can be answered before all of them are there. A click shows one in full.
    */
-  const pictures = $derived(
-    (viewer ? [] : imagesIn(text, uri)).map((picture) => ({
-      ...picture,
-      key: `${item.revision} ${picture.src}`,
-    })),
-  );
-  let loaded = $state<Record<string, boolean>>({});
+  let pictureState = $state<Pictures>("loading");
+  const watch = checkPictures((state) => (pictureState = state));
   let enlarged = $state.raw<{ src: string; alt: string } | null>(null);
-
   const isPartial = $derived(
-    broken === item.revision ||
-      ui === "failed" ||
-      pictures.some(({ key }) => loaded[key] === false),
+    broken === item.revision || ui === "failed" || pictureState === "failed",
   );
-  const isLoading = $derived(
-    ui === "loading" || pictures.some(({ key }) => loaded[key] === undefined),
-  );
+  const isLoading = $derived(ui === "loading" || pictureState === "loading");
   const unavailable = $derived(isCut || isPartial || isLoading);
+  const inertBody = $derived(isCut || (!!viewer && (moving || unavailable)));
   const isSoon = $derived(item.date !== null && item.date.end - Date.now() < 24 * 3_600_000);
 </script>
 
 <article
+  {@attach watch}
   class="min-w-0 wrap-anywhere rounded-xl bg-raised px-5 pt-4 pb-4.5 shadow-raised"
   aria-labelledby={heading}
 >
@@ -171,11 +167,8 @@
     <div
       bind:this={body}
       tabindex="-1"
-      inert={isCut || (!!viewer && moving)}
-      aria-hidden={isCut}
-      onerrorcapture={({ target }) => {
-        if (target instanceof HTMLImageElement) broken = item.revision;
-      }}
+      inert={inertBody}
+      aria-hidden={inertBody}
       class={[
         "text mt-1.5 select-text outline-none",
         isCut ? "cut overflow-hidden" : "overflow-x-auto",
@@ -222,6 +215,7 @@
       <form class="flex min-w-0 flex-1 basis-60 items-start gap-2" onsubmit={say}>
         <textarea
           rows="1"
+          readonly={moving}
           class="sentence field min-w-0"
           aria-label={t(action.title)}
           placeholder={t(field?.label ?? action.title)}
@@ -251,7 +245,7 @@
   {#if pictures.length > 0}
     <div class={["mt-4", isCut && "max-h-30 overflow-hidden"]} inert={isCut} aria-hidden={isCut}>
       <ul class="flex flex-wrap gap-2" bind:clientHeight={picturesHeight}>
-        {#each pictures as { key, src, alt } (key)}
+        {#each pictures as { src, alt } (item.revision + src)}
           <li>
             <button
               type="button"
@@ -260,13 +254,7 @@
               title={alt}
               onclick={() => (enlarged = { src, alt })}
             >
-              <img
-                {src}
-                {alt}
-                class="h-30 max-w-full rounded-lg object-contain"
-                onload={() => (loaded[key] = true)}
-                onerror={() => (loaded[key] = false)}
-              />
+              <img {src} {alt} class="h-30 max-w-full rounded-lg object-contain" />
             </button>
           </li>
         {/each}
@@ -288,9 +276,9 @@
     <FieldsForm
       fields={asked.input}
       submit={t(asked.title)}
-      busy={act.busy || unavailable}
+      busy={act.busy || moving || unavailable}
       error={act.error}
-      onsubmit={(input) => !unavailable && act.run(name, seen, input)}
+      onsubmit={(input) => !moving && !unavailable && act.run(name, seen, input)}
     />
   </Dialog>
 {/if}
@@ -307,7 +295,7 @@
   }
   /* Those in the text of a viewer stay where it puts them, and must not push its buttons out of the window either. */
   .text :global(.prose img) {
-    max-height: 120px;
+    max-height: 104px;
   }
   .sentence {
     min-height: 28px;

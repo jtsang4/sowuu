@@ -96,6 +96,7 @@ test("a question with photos is answered without scrolling, and not if one of th
     title: "May we lift the lid?",
     text: "The owner found a chip.\n\n![Keys](keys.svg)\n\n![Plate](plate.svg)",
     otherwise: "It stays closed.",
+    choices: "Leave it closed,Ask the owner",
     "step-words": "Lift the lid",
   });
   fs.writeFileSync(join(path, "keys.svg"), photo);
@@ -104,12 +105,19 @@ test("a question with photos is answered without scrolling, and not if one of th
   const lid = card("May we lift the lid?");
   await lid.getByText("Some details couldn’t be shown. Actions are unavailable.").waitFor();
   expect(await lid.getByRole("button", { name: "Do it" }).count()).toBe(0);
+  expect(await lid.getByRole("button", { name: "Ask the owner" }).count()).toBe(0);
 
+  await lid.getByRole("button", { name: "May we lift the lid?" }).click();
+  await main().getByText("Some details couldn’t be shown. Actions are unavailable.").waitFor();
+  expect(await main().getByRole("button", { name: "Do it" }).count()).toBe(0);
+  expect(await main().getByRole("button", { name: "Ask the owner" }).count()).toBe(0);
+  await sidebar(/^Overview/).click();
   fs.writeFileSync(join(path, "plate.svg"), photo);
   await demo.cli("laptop", "scan");
   const button = lid.getByRole("button", { name: "Do it" });
   await button.waitFor();
   await lid.getByRole("img", { name: "Plate" }).waitFor();
+  await lid.getByRole("button", { name: "Ask the owner" }).waitFor();
   const box = (await lid.boundingBox())!;
   const { y, height } = (await button.boundingBox())!;
   expect(y + height - box.y).toBeLessThan(560);

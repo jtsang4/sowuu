@@ -10,3 +10,30 @@ export function textBelowTitle({ title, body }: { title: string; body: string })
   const [line, heading] = /^\s*#[ \t]+(.+?)[ \t#]*(?:\n|$)/.exec(body) ?? [];
   return line && heading === title ? body.slice(line.length) : body;
 }
+
+export type Pictures = "ready" | "loading" | "failed";
+
+/** A viewer can add pictures of its own, even after it has drawn its buttons. */
+export function checkPictures(report: (state: Pictures) => void) {
+  return (element: HTMLElement) => {
+    function check() {
+      const images = [...element.querySelectorAll("img")];
+      if (images.some((image) => image.complete && !image.naturalWidth)) report("failed");
+      else report(images.every((image) => image.complete) ? "ready" : "loading");
+    }
+    const observer = new MutationObserver(check);
+    observer.observe(element, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["src", "srcset"],
+    });
+    element.addEventListener("load", check, true);
+    element.addEventListener("error", check, true);
+    check();
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("load", check, true);
+      element.removeEventListener("error", check, true);
+    };
+  };
+}

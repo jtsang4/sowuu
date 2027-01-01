@@ -508,6 +508,7 @@ test("counts missed deadlines past the first page without repeating them below",
   await eventually(async () => expect(await page.getByText(/^Late booking/).count()).toBe(23));
   for (const n of numbers) ask(`late${n}`, `Late booking ${n}`, "", { stage: "no" });
   await nothingWaits();
+  await page.reload();
 });
 
 test("says what is too late, and does not ask for it any more", async () => {
