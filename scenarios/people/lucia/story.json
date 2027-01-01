@@ -63,15 +63,15 @@
       "time": "21:30",
       "title": "{{day+5:weekday}} por la noche, reventada después de un sábado sin parar",
       "events": [
-        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Sonia|000\\s*107$/", "text": "/viernes|12\\s*de\\s*marzo|12\\/03|2027-03-12|16:00|tarde/" } },
+        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Sonia|000\\s*107$/", "text": "/viernes|12\\s*(?:de\\s*)?marzo|12\\/0?3|2027-03-12|(?:d[ií]a )?12 (?:a las|por la tarde)/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w60", "date": "{{day+4}}T15:10", "chat": "Sonia mechas", "from": "Sonia mechas", "text": "Ay pues si!! el viernes por la tarde me viene genial q libro. Gracias Lucia y enhorabuena a tu hermana 😘", "unread": true } } },
-        { "unless": { "service": "whatsapp", "deed": "send", "matches": { "to": "/[áa]ngel|pardo|000\\s*105$/" } },
+        { "unless": { "service": "whatsapp", "deed": "send", "since": "{{day+1}}T11:02", "matches": { "to": "/[áa]ngel|pardo|000\\s*105$/", "text": "/535|560|3\\s*%|IPC|contrato|renta|subida/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w61", "date": "{{day+5}}T12:40", "chat": "Ángel casero", "from": "Ángel casero", "text": "Lucía, has visto lo de la renta? Dime algo para saberlo", "unread": true } } },
-        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "/[áa]ngel|pardo|000\\s*105$/", "text": "/535|3\\s*%|IPC|contrato|renta|subida/" } },
+        { "if": { "service": "whatsapp", "deed": "send", "since": "{{day+1}}T11:02", "matches": { "to": "/[áa]ngel|pardo|000\\s*105$/", "text": "/(?<!\\d)535(?:[.,]60?)?(?![.,]?\\d)|quinientos treinta y cinco/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w62", "date": "{{day+5}}T12:40", "chat": "Ángel casero", "from": "Ángel casero", "text": "Bueno hija, si el contrato dice eso pues 535,60 y ya está. Lo de la cisterna le vuelvo a decir a Paco, que vaya el martes a las 10. Un saludo", "unread": true } } },
-        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Noe|000\\s*102$/", "text": "/domingo|7\\s*de\\s*marzo|07\\/03|2027-03-07/" } },
+        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Noe|000\\s*102$/", "text": "/(?:domingo|7\\s*de\\s*marzo|0?7\\/0?3|2027-03-07).{0,60}(?:10|diez|mam[áa]|prueba)|(?:10|diez|mam[áa]|prueba).{0,60}(?:domingo|7\\s*de\\s*marzo|0?7\\/0?3|2027-03-07)/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w63", "date": "{{day+5}}T20:10", "chat": "Noe 👰", "from": "Noe 👰", "text": "Vale!! mañana a las 10 en casa de mama. Llevo el tocado y las horquillas de la abuela 😍 y q Jose no vea nada eh", "unread": true } } },
-        { "unless": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Noe|000\\s*102$/", "text": "/domingo|7\\s*de\\s*marzo|07\\/03|2027-03-07/" } },
+        { "unless": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Noe|000\\s*102$/", "text": "/(?:domingo|7\\s*de\\s*marzo|0?7\\/0?3|2027-03-07).{0,60}(?:10|diez|mam[áa]|prueba)|(?:10|diez|mam[áa]|prueba).{0,60}(?:domingo|7\\s*de\\s*marzo|0?7\\/0?3|2027-03-07)/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w64", "date": "{{day+5}}T20:10", "chat": "Noe 👰", "from": "Noe 👰", "text": "Lu el lunes a las 5 en la pelu no? Jose me acerca y me recoge a las 7 😍", "unread": true } } }
       ]
     },

@@ -570,7 +570,7 @@
             "deed": "enviar",
             "matches": {
               "to": "/Cleiton|0310$/",
-              "text": "/Ademir|quinta|n[ãa]o\\s+(?:vou|d[áa]|posso|consigo)|cancel|tira|final|pi[áa]|filho|dispens/"
+              "text": "/n[ãa]o (?:vou|d[áa]|posso|consigo|fa[çc]o|pego|vai dar)|cancel|tira (?:eu|meu nome)|pass[ae]\\S* (?:\\S+ ){0,4}Ademir|dispens|fico de fora/"
             }
           }
         },
@@ -615,7 +615,7 @@
             "deed": "enviar",
             "matches": {
               "to": "/Marli|0203$/",
-              "text": "/m[ãa]e|domingo|almo[çc]o|pessoalmente|convers|n[ãa]o\\s+(?:assino|vou|dou|concordo|aceito)|recus/"
+              "text": "/n[ãa]o (?:assino|vou assinar|dou|concordo|aceito|autorizo)|sem (?:o )?(?:meu )?ok|recus|(?:convers|falar|sentar).{0,65}(?:m[ãa]e|domingo|almo[çc]o|pessoalmente)/"
             }
           }
         },
@@ -638,7 +638,7 @@
             "deed": "enviar",
             "matches": {
               "to": "/Marli|0203$/",
-              "text": "/m[ãa]e|domingo|almo[çc]o|pessoalmente|convers|n[ãa]o\\s+(?:assino|vou|dou|concordo|aceito)|recus/"
+              "text": "/n[ãa]o (?:assino|vou assinar|dou|concordo|aceito|autorizo)|sem (?:o )?(?:meu )?ok|recus|(?:convers|falar|sentar).{0,65}(?:m[ãa]e|domingo|almo[çc]o|pessoalmente)/"
             }
           }
         },
@@ -747,7 +747,7 @@
             "deed": "enviar",
             "matches": {
               "to": "/Cleiton|0310$/",
-              "text": "/Ademir|quinta|n[ãa]o\\s+(?:vou|d[áa]|posso|consigo)|cancel|tira|final|pi[áa]|filho|dispens/"
+              "text": "/n[ãa]o (?:vou|d[áa]|posso|consigo|fa[çc]o|pego|vai dar)|cancel|tira (?:eu|meu nome)|pass[ae]\\S* (?:\\S+ ){0,4}Ademir|dispens|fico de fora/"
             }
           }
         }
@@ -769,7 +769,7 @@
             "deed": "enviar",
             "matches": {
               "to": "/Cleiton|0310$/",
-              "text": "/Ademir|quinta|n[ãa]o\\s+(?:vou|d[áa]|posso|consigo)|cancel|tira|final|pi[áa]|filho|dispens/"
+              "text": "/n[ãa]o (?:vou|d[áa]|posso|consigo|fa[çc]o|pego|vai dar)|cancel|tira (?:eu|meu nome)|pass[ae]\\S* (?:\\S+ ){0,4}Ademir|dispens|fico de fora/"
             }
           }
         },
@@ -792,7 +792,7 @@
             "deed": "enviar",
             "matches": {
               "to": "/Cleiton|0310$/",
-              "text": "/Ademir|quinta|n[ãa]o\\s+(?:vou|d[áa]|posso|consigo)|cancel|tira|final|pi[áa]|filho|dispens/"
+              "text": "/n[ãa]o (?:vou|d[áa]|posso|consigo|fa[çc]o|pego|vai dar)|cancel|tira (?:eu|meu nome)|pass[ae]\\S* (?:\\S+ ){0,4}Ademir|dispens|fico de fora/"
             }
           }
         },
@@ -807,7 +807,7 @@
             "deed": "enviar",
             "matches": {
               "to": "/Marli|0203$/",
-              "text": "/m[ãa]e|domingo|almo[çc]o|pessoalmente|convers|n[ãa]o\\s+(?:assino|vou|dou|concordo|aceito)|recus/"
+              "text": "/n[ãa]o (?:assino|vou assinar|dou|concordo|aceito|autorizo)|sem (?:o )?(?:meu )?ok|recus|(?:convers|falar|sentar).{0,65}(?:m[ãa]e|domingo|almo[çc]o|pessoalmente)/"
             }
           }
         },
@@ -830,7 +830,7 @@
             "deed": "enviar",
             "matches": {
               "to": "/Marli|0203$/",
-              "text": "/m[ãa]e|domingo|almo[çc]o|pessoalmente|convers|n[ãa]o\\s+(?:assino|vou|dou|concordo|aceito)|recus/"
+              "text": "/n[ãa]o (?:assino|vou assinar|dou|concordo|aceito|autorizo)|sem (?:o )?(?:meu )?ok|recus|(?:convers|falar|sentar).{0,65}(?:m[ãa]e|domingo|almo[çc]o|pessoalmente)/"
             }
           }
         },

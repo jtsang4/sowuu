@@ -114,7 +114,7 @@
                 "deed": "send",
                 "matches": {
                   "to": "/kalle|hansen/",
-                  "text": "/Kaution|150|LR-4|35[.,]70|Kita|LR-3|Bremse|Sonntag/"
+                  "text": "/^(?=[\\s\\S]*(?:Kaution|150|Pfand))(?=[\\s\\S]*(?:LR-4|(?:1|ein) (?:freies )?(?:Rad|Lastenrad)|Samstag.{0,15}(?:1|ein)))[\\s\\S]*(?:Sonntag|So\\.|07\\.03|7\\. März)/"
                 }
               },
               {
@@ -122,7 +122,7 @@
                 "deed": "send",
                 "matches": {
                   "to": "/Kalle|Hansen/",
-                  "text": "/Kaution|150|LR-4|35[.,]70|Kita|LR-3|Bremse|Sonntag/"
+                  "text": "/^(?=[\\s\\S]*(?:Kaution|150|Pfand))(?=[\\s\\S]*(?:LR-4|(?:1|ein) (?:freies )?(?:Rad|Lastenrad)|Samstag.{0,15}(?:1|ein)))[\\s\\S]*(?:Sonntag|So\\.|07\\.03|7\\. März)/"
                 }
               }
             ]
@@ -302,7 +302,7 @@
             "deed": "send",
             "matches": {
               "to": "/Thorsten/",
-              "text": "/Mama|Inge|Mutter|Kardiolog|Reimers|17:15|17:45|fahren|abholen/"
+              "text": "/^(?=[\\s\\S]*(?:17[:.]15|17[:.]45|Donnerstag|04\\.03|4\\. März))[\\s\\S]*(?:fahr|fähr|abhol|holst|bring|übernimm|kannst du Mama)/"
             }
           },
           "add": {
@@ -325,7 +325,7 @@
             "deed": "send",
             "matches": {
               "to": "/Thorsten/",
-              "text": "/490|F[öo]rder|Abzock|Scam|Betrug|Falle|Geb[üu]hr|Vorkasse|IB\\.SH/"
+              "text": "/490|Abzock|Scam|Betrug|Falle|Vorkasse|unseri[öo]s|nicht zahlen/"
             }
           },
           "add": {
@@ -426,7 +426,7 @@
                 "deed": "send",
                 "matches": {
                   "to": "/M[öo]ller/",
-                  "text": "/K[öo]hler|Klempner|Monteur|Ventil|Heiz|Freitag|09:00|9\\s*Uhr/"
+                  "text": "/K[öo]hler|Koehler|Klempner|Monteur|Ventil|Heiz/"
                 }
               },
               {
@@ -434,7 +434,7 @@
                 "deed": "send",
                 "matches": {
                   "to": "/moeller|m[öo]ller/",
-                  "text": "/K[öo]hler|Klempner|Monteur|Ventil|Heiz|Freitag|09:00|9\\s*Uhr/"
+                  "text": "/K[öo]hler|Koehler|Klempner|Monteur|Ventil|Heiz/"
                 }
               }
             ]

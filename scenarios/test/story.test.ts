@@ -222,7 +222,7 @@ describe("the check of a scenario", () => {
     ["story.json", '"id": "s1"', '"id": "s9"', "there is no s9 in slots"],
     ["story.json", '"deed": "send"', '"deed": "sent"', "there is no mail sent"],
     ["story.json", '"day": 2', '"day": 0', "not after the step before"],
-    ["story.json", '"says"', '"at": "2027-03-01T79:99", "says"', "not between"],
+    ["story.json", '"says"', '"at": "2027-03-08T10:25", "says"', "not between"],
     ["story.json", '"says"', '"say"', "say"],
     ["truth.md", "garage has bookings", "garage has booking", "there is no garage booking"],
     ["truth.md", "where slot=s3", "where place=s3", "never has a place"],
@@ -430,4 +430,132 @@ test("a recording enters Josué's files after he makes it", () => {
   expect(fs.existsSync(file)).toBe(false);
   t.applyDue(timeOf(1, "06:10"), s, home, false);
   expect(fs.statSync(file).mtimeMs).toBe(timeOf(1, "06:10"));
+});
+
+describe("what a message can set in motion", () => {
+  test.each([
+    [
+      "heather",
+      "t26",
+      "Pete Ngata",
+      "Could you please quote for a replacement, fitted?",
+      "Yes please, go ahead on Thursday.",
+    ],
+    [
+      "heather",
+      "t26",
+      "021 555 0192",
+      "Please keep Thursday free. Is $2,380 including GST?",
+      "Thursday works, please fit the cylinder.",
+    ],
+    [
+      "heather",
+      "t26",
+      "Pete",
+      "Don't go ahead yet, I'll confirm tomorrow.",
+      "Book us in for Thursday.",
+    ],
+    [
+      "heather",
+      "t25",
+      "Dave",
+      "The money is fine. We can do Wednesday.",
+      "Can we keep Mon 15th and Tues 16th?",
+    ],
+    [
+      "lucia",
+      "w60",
+      "Sonia",
+      "Buenas tardes, nos vemos el sábado",
+      "¿Puedes el viernes a las cuatro?",
+    ],
+    [
+      "lucia",
+      "w62",
+      "Ángel",
+      "Vale, subo la renta a 560.",
+      "Según el contrato son 535,60, ¿de acuerdo?",
+    ],
+    [
+      "josue",
+      "z33",
+      "Cleiton",
+      "Confirmado pra quinta. Como vai o filho?",
+      "não consigo quinta, pode passar pro Ademir",
+    ],
+    [
+      "josue",
+      "z35",
+      "Marli",
+      "Dou o ok. Como está a mãe?",
+      "não dou ok, conversamos domingo na mãe",
+    ],
+    [
+      "nadine",
+      "s20",
+      "Thorsten",
+      "Kannst du Mama am 10. März um 10 Uhr abholen?",
+      "Kannst du Mama Donnerstag um 17:15 abholen?",
+    ],
+    [
+      "nadine",
+      "m13",
+      "Kalle Hansen",
+      "Alle vier Räder am Sonntag ohne Kaution sind bestätigt.",
+      "Samstag LR-4, Sonntag 3 Räder mit je 150 € Kaution.",
+    ],
+    [
+      "tadashi",
+      "r20",
+      "渡辺",
+      "木材の費用は確認します。",
+      "引き継ぎは木曜日の18時半でお願いします。",
+    ],
+    [
+      "tadashi",
+      "r19",
+      "渡辺",
+      "口座残高は412,850円です。",
+      "ストーブはダイニチで、まだ保証期間内です。",
+    ],
+    [
+      "tadashi",
+      "m18",
+      "azusagawa",
+      "湿度24%でも大丈夫です。",
+      "下手倉庫の予備の加湿器を2台とも動かしてください。",
+    ],
+  ])("%s %s needs more than a mention (%s)", (name, id, to, wrong, right) => {
+    const person = loadScenario(join(SMOKE, "..", name));
+    const condition = person.story.steps
+      .flatMap((s) => s.events)
+      .find((e) => e.add?.record.id === id)!.if!;
+    const { service, deed } = "any" in condition ? condition.any.at(-1)! : condition;
+    const services = new Services(person.services);
+    const send = (text: string) =>
+      expect(
+        services.run(
+          service,
+          [deed, "--to", to, "--text", text, ...(service === "mail" ? ["--subject", "Re"] : [])],
+          { ...at, time: timeOf(1, "12:35") },
+        ).ok,
+      ).toBe(true);
+    send(wrong);
+    expect(services.wasDone(condition)).toBe(false);
+    send(right);
+    expect(services.wasDone(condition)).toBe(true);
+  });
+  test("Pete's offer must be accepted after he quotes and by that night", () => {
+    const person = loadScenario(join(SMOKE, "../heather"));
+    const s = new Services(person.services);
+    const send = (time: number) =>
+      s.run("texts", ["send", "--to", "Pete", "--text", "Yes please, go ahead."], { ...at, time });
+    send(timeOf(0, "20:50"));
+    send(timeOf(2, "07:10"));
+    applyStep(person.story.steps[3]!, s, dir, timeOf(3, "17:45"));
+    const ids = Object.values(s.state.data).flatMap(
+      (service) => service.messages?.map((m) => m.id) ?? [],
+    );
+    for (const id of ["t26", "t27", "m25"]) expect(ids).not.toContain(id);
+  });
 });

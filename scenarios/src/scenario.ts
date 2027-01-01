@@ -33,9 +33,14 @@ const serviceSchema = z.strictObject({
 });
 export type ServiceSpec = z.infer<typeof serviceSchema>;
 
+const moment = z.iso
+  .datetime({ local: true, precision: -1 })
+  .refine((value) => !value.endsWith("Z"), "Use the local time");
 const singleCondition = z.strictObject({
   service: z.string(),
   deed: z.string(),
+  since: moment.optional(),
+  before: moment.optional(),
   matches: z.record(z.string(), scalar).default({}),
 });
 export type SingleCondition = z.infer<typeof singleCondition>;
@@ -49,10 +54,7 @@ export type Condition = z.infer<typeof condition>;
 const place = { service: z.string(), collection: z.string() };
 const eventSchema = z
   .strictObject({
-    at: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Write a time as {{day+1}}T14:00")
-      .optional(),
+    at: moment.optional(),
     if: condition.optional(),
     unless: condition.optional(),
     add: z.strictObject({ ...place, record }).optional(),

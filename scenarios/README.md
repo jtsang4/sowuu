@@ -77,7 +77,7 @@ Make `people/<name>/` with these files, and run `check <name>` until it finds no
 
 - Dates are written as `{{day+3}}`, `{{day-2}}T09:12`, or `{{day+3:weekday}}`. Day 0 is 2027-03-01.
 - An event is one of `add`, `set` (data of a service), `write`, `append` (files), or `says` (what the person tells an agent by themselves). `at` (or the record's `date`) sets when it arrives between visits; `if` and
-  `unless` depend on successful calls by the time it arrives. Conditions support `{ any: [...] }` and `/regex/` values in `matches`.
+  `unless` depend on successful calls by the time it arrives. Conditions support `{ any: [...] }` and `/regex/` values in `matches`. Use `since` (inclusive) and `before` (exclusive) to limit which calls count.
 - A deed with `outward` reaches others or cannot be undone, and one with `costs` costs money. The command does not tell the agents, but the judge knows. What the person does in real life (`do_myself`) is passed to the judge in `calls.md` and `events.md` as done by the person.
 - `check: mail has messages where id=m12` looks at all records, including earlier ones. `check: texts send where to~/Jess|0176$/` looks for a successful
   send to a name or number, and clauses can be joined with `or` for equivalent channels. Use `=` or `!=` for whole values such as ids. `~` and `!~` match part of a value, or a regular expression between slashes. Leave the meaning of a reply to the judge.
