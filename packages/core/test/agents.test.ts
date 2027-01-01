@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { writeSection } from "../src/agent-files.ts";
-import { format } from "../src/document.ts";
 import { at, change, edit, NOTE, TEXT, withNote, FILE } from "./agents-helpers.ts";
 import { savedEdits, tempDir, write } from "./helpers.ts";
 
@@ -347,7 +346,7 @@ test("an agent-added page stays labeled as written by agents across unknown disk
   expect(claude.read()).toContain("# What my agents know about me");
 });
 
-test("recreating a deleted page on disk, clicking Seen, chaining edits, re-adding, dropping, and legacy rows preserve authorship", async () => {
+test("recreating a deleted page on disk, clicking Seen, chaining edits, re-adding, and dropping preserve authorship", async () => {
   const { core, claude } = await withNote(tempDir());
   // Point 3: deleting an agent page then recreating on disk keeps it marked as written by agents.
   core.addAgents({ uri: NOTE, actor: "claude-code" });
@@ -398,31 +397,6 @@ test("recreating a deleted page on disk, clicking Seen, chaining edits, re-addin
   core.addAgents({ noPage: true });
   expect(core.agents().page).toBeNull();
   expect(claude.read()).toContain("# Sowuu context");
-
-  // Point 9: a stored row without byAgent falls back to the author of its agreed revision.
-  core.write({
-    uri: NOTE,
-    files: { "index.md": `${TEXT}\nLegacy agent.\n` },
-    actor: "claude-code",
-  });
-  core.store.flush();
-  const rev = core.store.head("personal/note/me")!;
-  const legacy = {
-    page: {
-      note: "personal/note/me",
-      agreed: { revision: rev.id, text: `${TEXT}\nLegacy agent.\n` },
-      seen: { revision: rev.id, text: `${TEXT}\nLegacy agent.\n` },
-    },
-    before: [rev.id],
-  };
-  core.store.put(
-    "personal/system/agents/note",
-    { "index.md": format(legacy, "") },
-    { kind: "system" },
-  );
-  core.store.flush();
-  expect(core.agents().page).toMatchObject({ byAgent: true });
-  expect(claude.read()).toContain("# Written down by agents");
 });
 
 test("a file that changes while it is written is read again", () => {
