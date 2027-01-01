@@ -149,7 +149,10 @@
         </div>
       {/if}
       <Problem text={error} />
-      <p class="otherwise">{t("Without an answer: {otherwise}", { otherwise: asked.otherwise })}</p>
+      <div class="otherwise">
+        <p>{t("Without an answer: {otherwise}", { otherwise: asked.otherwise })}</p>
+        <p>{t("An answer by itself sends and pays nothing.")}</p>
+      </div>
     {/if}
 
     {#await said then list}

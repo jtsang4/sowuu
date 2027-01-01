@@ -53,11 +53,12 @@ test("done twice: a program that fails may have done it, so the person decides",
 });
 
 test("done after its end: neither agreeing nor doing is possible then", async () => {
-  const soon = new Date(Date.now() + 4000).toISOString();
-  const [late, agreed] = [
-    await askToSend(laptop, mail, { until: soon }),
-    await askToSend(laptop, mail, { until: soon }),
-  ];
+  // Long enough to ask and agree on a busy computer.
+  const soon = new Date(Date.now() + 10_000).toISOString();
+  const [late, agreed] = await Promise.all([
+    askToSend(laptop, mail, { until: soon }),
+    askToSend(laptop, mail, { until: soon }),
+  ]);
   await agree(laptop, agreed);
   await new Promise((resolve) => setTimeout(resolve, Date.parse(soon) - Date.now() + 100));
   await expect(agree(laptop, late)).rejects.toThrow("It is too late for this");

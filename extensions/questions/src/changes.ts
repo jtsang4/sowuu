@@ -104,8 +104,8 @@ export const answer = {
 export const agree = {
   when: { status: ["open"], consent: ["asked"] },
   input: {
-    shown: { type: "string", label: "Version that was shown" },
-    said: { type: "text", label: "The words of the person" },
+    shown: { type: "string" },
+    said: { type: "text" },
   },
   exclusive: true,
   run({ resource, input: { shown, said }, actor, seen }) {
