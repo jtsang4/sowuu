@@ -31,7 +31,16 @@ export default {
   "Could not check whether this runs automatically.": "无法确认是否已开启自动处理。",
   "Nobody will pick this up automatically.": "目前没有人会自动接手。",
   "This computer will pick this up automatically.": "这台电脑会自动处理。",
-  "This runs automatically on {device}.": "“{device}”会自动处理。",
+  "This runs automatically on {device} when it is online.": "“{device}”在线时会自动处理。",
+  "{device} was last seen {time}. It will pick this up when it is back online.":
+    "“{device}”上次在线是 {time}，重新联网后会自动处理。",
+  "{device} is offline. It will pick this up when it is back online.":
+    "“{device}”已离线，重新联网后会自动处理。",
+  "Automatic runs are paused. Resume them to continue.": "自动运行已暂停，恢复后会继续处理。",
+  "Automatic runs are paused. Resume them so {device} can continue.":
+    "自动运行已暂停，恢复后“{device}”会继续处理。",
+  "{device} runs an older version that keeps running while paused. Update Sowuu there.":
+    "“{device}”运行的是旧版本，暂停期间仍会继续运行。请更新那台设备上的 Sowuu。",
   "Open Sowuu on {device} to turn this on there.": "请在“{device}”上打开 Sowuu，开启自动处理。",
   "This applies to all devices, including new ones.":
     "这项设置适用于所有设备，也包括以后加入的设备。",

@@ -2,7 +2,7 @@
 <script lang="ts">
   import type { Values } from "@sowuu/sdk";
   import type { ViewerDefinition } from "@sowuu/sdk/ui";
-  import { Button, Problem, t } from "@sowuu/ui";
+  import { Button, fullDate, Problem, t } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
   import { textOf } from "./troubles.ts";
 
@@ -58,24 +58,44 @@
   {:else if source && !needsInput && status.data && subscriptions.data}
     {#if !name && !device}
       <p class="text-warn">{t("Could not check whether this runs automatically.")}</p>
-    {:else if status.data.automaticPause}
+    {:else if collector && !paused && status.data.automaticPause}
       <p class="text-warn">
-        {device?.here
-          ? t("Automatic runs paused")
-          : t("On {device}: {text}", { device: name, text: t("Automatic runs paused") })}
+        {#if !device?.here && status.data.automaticPause.older.includes(name)}
+          {t(
+            "{device} runs an older version that keeps running while paused. Update Sowuu there.",
+            { device: name },
+          )}
+        {:else}
+          {device?.here
+            ? t("Automatic runs are paused. Resume them to continue.")
+            : t("Automatic runs are paused. Resume them so {device} can continue.", {
+                device: name,
+              })}
+        {/if}
       </p>
     {:else if collector?.stopped && !paused}
       <p class="whitespace-pre-wrap text-warn">
-        <!-- The Overview already gives the reason once for the whole source. -->
-        {onOverview && collector.stopped.kind === "error"
-          ? t("Automatic work failed on {device}.", { device: name })
-          : t("On {device}: {text}", { device: name, text: textOf(collector.stopped) })}
+        {#if collector.stopped.kind === "unseen"}
+          {collector.stopped.lastSeen
+            ? t("{device} was last seen {time}. It will pick this up when it is back online.", {
+                device: name,
+                time: fullDate(collector.stopped.lastSeen),
+              })
+            : t("{device} is offline. It will pick this up when it is back online.", {
+                device: name,
+              })}
+        {:else if onOverview && collector.stopped.kind === "error"}
+          <!-- The Overview already gives the reason once for the whole source. -->
+          {t("Automatic work failed on {device}.", { device: name })}
+        {:else}
+          {t("On {device}: {text}", { device: name, text: textOf(collector.stopped) })}
+        {/if}
       </p>
     {:else if collector && !paused}
       <p class="font-medium text-ok">
         {device?.here
           ? t("This computer will pick this up automatically.")
-          : t("This runs automatically on {device}.", { device: name })}
+          : t("This runs automatically on {device} when it is online.", { device: name })}
       </p>
     {:else if !device?.here}
       <p class="text-warn">

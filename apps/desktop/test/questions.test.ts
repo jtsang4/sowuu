@@ -454,3 +454,113 @@ test("older-device answers without follow-up work do not stick on the Overview o
   );
   await sidebar(/^Overview/).click();
 });
+
+test("the card explains offline and older-version remote devices in plain sentences", async () => {
+  const title = "Send the choir schedule to Studio?";
+  const path = await ask({
+    title,
+    choices: "Wait,Send later",
+    otherwise: "Nothing changes.",
+    next: "Update the choir calendar.",
+  });
+  const file = join(path, "index.md");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("device: laptop", "device: studio"));
+  await demo.cli("laptop", "scan");
+  const shown = card(title);
+  await shown.getByRole("button", { name: "Wait" }).click();
+  await shown.getByText("Open Sowuu on studio to turn this on there.").waitFor();
+
+  const baseStatus = await page.evaluate(() => window.sowuu.call("status"));
+  const remoteDevice = { id: "dev-studio", name: "Studio", slug: "studio", here: false };
+  const baseSub = {
+    id: "sub-go-on",
+    extension: "questions",
+    source: "go-on",
+    params: {},
+    devices: ["dev-studio"],
+    except: [],
+    leaving: [],
+    interval: 300,
+    relation: "own",
+    enabled: true,
+    twins: [],
+    title: enable,
+    here: false,
+    blocked: null,
+    state: {
+      running: false,
+      lastRun: null,
+      lastSuccess: null,
+      lastChange: null,
+      stored: 0,
+      error: null,
+      unavailable: false,
+      failures: 0,
+    },
+    values: [],
+    collectors: [
+      {
+        ...remoteDevice,
+        leaving: false,
+        params: {},
+        values: [],
+        trouble: null,
+        stopped: null as { kind: string; lastSeen?: number } | null,
+      },
+    ],
+  };
+
+  try {
+    await pretend(app, "status", {
+      ...baseStatus,
+      devices: [...baseStatus.devices, remoteDevice],
+    });
+    await pretend(app, "listSubscriptions", [baseSub]);
+    await page.reload();
+    await card(title).getByText("This runs automatically on Studio when it is online.").waitFor();
+
+    // Remote computer has been offline for over a day.
+    await pretend(app, "listSubscriptions", [
+      {
+        ...baseSub,
+        collectors: [
+          {
+            ...baseSub.collectors[0],
+            stopped: { kind: "unseen", lastSeen: Date.now() - 48 * 3_600_000 },
+          },
+        ],
+      },
+    ]);
+    await page.reload();
+    await card(title)
+      .getByText(/^Studio was last seen .+\. It will pick this up when it is back online\.$/)
+      .waitFor();
+
+    // Automatic runs paused while the remote device runs an older version that ignores pauses.
+    await pretend(app, "status", {
+      ...baseStatus,
+      devices: [...baseStatus.devices, remoteDevice],
+      automaticPause: {
+        device: "laptop",
+        since: Date.now() - 60_000,
+        stopping: false,
+        sending: false,
+        confirmed: 0,
+        pending: [],
+        older: ["Studio"],
+      },
+    });
+    await pretend(app, "listSubscriptions", [baseSub]);
+    await page.reload();
+    await card(title)
+      .getByText(
+        "Studio runs an older version that keeps running while paused. Update Sowuu there.",
+      )
+      .waitFor();
+  } finally {
+    await stopPretending(app);
+    await page.reload();
+    await card(title).getByRole("button", { name: "No longer needed" }).click();
+    await card(title).waitFor({ state: "hidden" });
+  }
+});
