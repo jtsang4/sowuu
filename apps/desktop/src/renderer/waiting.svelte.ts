@@ -7,6 +7,7 @@ export class Waiting {
   // It changes with the time too, when something ends.
   readonly #overview = live("overview", () => ({ limit: this.limit }), 60_000);
   readonly #status = live("status");
+  readonly #sources = live("listSubscriptions");
 
   constructor() {
     $effect(() => {
@@ -24,6 +25,7 @@ export class Waiting {
       (this.#overview.data !== undefined && !this.overview),
   );
   readonly status = $derived(this.#status.data);
+  readonly sources = $derived(this.#sources.failed ? undefined : this.#sources.data);
   readonly troubles = $derived(this.status ? troublesOf(this.status) : []);
   /** While an extension starts, nobody can say that nothing waits. */
   readonly known = $derived(

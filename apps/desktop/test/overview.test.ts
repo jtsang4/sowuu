@@ -439,11 +439,18 @@ test("does not reuse an all clear when a refresh fails", async () => {
 });
 
 test("counts a source that does not work among what waits", async () => {
-  logOut();
-  await demo.cli("desk", "sub", "run").catch(() => {});
-  await headline("One thing is waiting for you").waitFor();
-  await page.getByText(/^Nobody is logged in.* · Last up to date: .+$/).waitFor();
-  expect(await page.getByText("last checked").count()).toBe(0);
+  // The failure can arrive before the new times of the sources.
+  const previous = await page.evaluate(() => window.sowuu.call("listSubscriptions"));
+  await pretend(app, "listSubscriptions", previous);
+  try {
+    logOut();
+    await demo.cli("desk", "sub", "run").catch(() => {});
+    await headline("One thing is waiting for you").waitFor();
+    await page.getByText(/^Nobody is logged in.* · Last up to date: .+$/).waitFor();
+    expect(await page.getByText("last checked").count()).toBe(0);
+  } finally {
+    await stopPretending(app);
+  }
   await button("Show").first().click();
   await page.getByRole("tab", { name: "Sources", selected: true }).waitFor();
   await page

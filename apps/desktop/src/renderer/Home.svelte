@@ -19,7 +19,6 @@
   const { waiting }: { waiting: Waiting } = $props();
   const { overview, status, troubles } = $derived(waiting);
   const groups = live("groups");
-  const subscriptions = live("listSubscriptions");
   const nameOf = kindNames();
   let only = $state<string | null>(null);
 
@@ -82,7 +81,8 @@
 
   /** When all that is collected here was looked at, if all of it works. */
   const checked = $derived.by(() => {
-    const here = (subscriptions.data ?? []).filter((s) => s.enabled && s.here && !s.blocked);
+    if (status?.needs.some(({ subject }) => subject === "subscription")) return null;
+    const here = (waiting.sources ?? []).filter((s) => s.enabled && s.here && !s.blocked);
     const times = here.map(({ state }) => state.lastRun);
     const isFine = here.every(({ state }) => !state.error);
     if (times.length === 0 || !isFine || times.includes(null)) return null;
