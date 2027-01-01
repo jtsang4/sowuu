@@ -33,12 +33,14 @@ export interface View {
   text: string;
   /** Only what there is to read, a line for each piece, without the menu of the app. */
   reading: string[];
+  controls: Map<string, string>;
 }
 
 /** Turns a page into what somebody sees of it. What is outside of the window is left away, and said to be there. */
 export function describePage(nodes: (Node | string)[], height: number): View {
   const lines: string[] = [];
   const reading: string[] = [];
+  const controls = new Map<string, string>();
   let isMore = false;
   const walk = (node: Node | string, depth: number, isMenu: boolean): void => {
     if (typeof node === "string") return write(node, depth, isMenu);
@@ -64,6 +66,8 @@ export function describePage(nodes: (Node | string)[], height: number): View {
         isField && `contains "${content}"`,
         states.length > 0 && `(${states.join(", ")})`,
       ];
+      const label = shown.slice(1).filter(Boolean).join(" ");
+      if (node.ref) controls.set(node.ref, label);
       lines.push("  ".repeat(depth) + shown.filter(Boolean).join(" "));
       if (!isMenu) reading.push(...[name, content].filter(Boolean));
       // The options of a field, and what can be used inside of an entry.
@@ -111,7 +115,7 @@ export function describePage(nodes: (Node | string)[], height: number): View {
   };
   for (const node of nodes) walk(node, 0, false);
   if (isMore) lines.push("(There is more further down.)");
-  return { text: lines.join("\n"), reading };
+  return { text: lines.join("\n"), reading, controls };
 }
 
 /** Text in a few pieces, such as a word in bold. */

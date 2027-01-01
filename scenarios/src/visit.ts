@@ -79,7 +79,7 @@ You know only what is written above, what you remember, and what you see with yo
 your agents do are not in front of you. So never claim to have seen something there.
 
 - \`look\` shows what is in the window of Sowuu right now. \`press\`, \`write\`, and \`scroll\` are your hands. They show \
-the window again afterwards. A mark such as [e12] says what you press or write into.
+the window again afterwards. Use the full mark, including the frame prefix, such as [f1e12], to press or write.
 - \`tell_agent\` starts your agent and tells it something. That is work for you, so do it only if this person would: something matters to \
 them, and they see that nothing happened, or that it went wrong, and Sowuu gives them no way to say so there.
 - \`do_myself\` is for what you do in real life, such as a call, if this person would do it now.
@@ -92,20 +92,33 @@ as this person would.
 
 Write to Sowuu and to your agent in the language of this person. The answer at the end is not part of the story. Give it in English.`;
 
+/** Accept the element part alone only when one visible control has it. */
+export function controlMark(controls: View["controls"], mark: string): string {
+  const ref = mark.trim().replace(/^\[([a-z0-9]+)\]$/, "$1");
+  if (/^e\d+$/.test(ref)) {
+    const found = [...controls.keys()].filter(
+      (key) => key === ref || (/^f\d+e\d+$/.test(key) && key.endsWith(ref)),
+    );
+    if (found.length === 1) return found[0]!;
+  } else if (controls.has(ref)) return ref;
+  throw new Error(
+    `No unique control [${ref}]. Look again and use the full mark, including the frame prefix, for example [f1e12].`,
+  );
+}
+
 /** Lets the person live through one moment. */
 export async function visit(options: VisitOptions): Promise<{ visit: Visit; log: string }> {
   const { scenario, step, version, world, player, memory, heard, note, tell } = options;
   const { language } = scenario.story;
   let window: Window | undefined;
   const seen = new Set<string>();
-  const names = new Map<string, string>();
+  let names = new Map<string, string>();
 
   /** Counts a line only the first time, because nobody reads it again after each click. */
-  const show = ({ text, reading }: View): string => {
+  const show = ({ text, reading, controls }: View): string => {
     world.checkSessions();
     const fresh = reading.filter((line) => !seen.has(line) && seen.add(line));
-    names.clear();
-    for (const [, ref, what] of text.matchAll(/\[(\w+)\] (.*)/g)) names.set(ref!, what!);
+    names = controls;
     note({ kind: "saw", text, words: countWords(fresh.join("\n"), language) });
     return text;
   };
@@ -123,11 +136,7 @@ export async function visit(options: VisitOptions): Promise<{ visit: Visit; log:
     await current.picture(options.picture());
     return text;
   };
-  const named = (ref: string): string => {
-    const clean = ref.replace(/[[\]]/g, "");
-    if (!names.has(clean)) throw new Error(`There is no [${clean}] in the window now`);
-    return clean;
-  };
+  const fullMark = "The full mark shown in the window, including the frame prefix, such as f1e12.";
 
   const tools: Record<string, Tool> = {
     look: {
@@ -136,26 +145,43 @@ export async function visit(options: VisitOptions): Promise<{ visit: Visit; log:
       run: async () => show(await (await opened()).look()),
     },
     press: {
-      description: "Press something in the window",
-      input: { mark: "The mark of what you press, such as e12" },
+      description: "Press a control by its full mark, such as f1e12",
+      input: { mark: fullMark },
       run: async ({ mark = "" }) => {
-        const ref = named(mark);
-        note({ kind: "pressed", what: names.get(ref)! });
-        return after((current) => current.press(ref));
+        const ref = controlMark(names, mark);
+        return after(async (current) => {
+          try {
+            await current.press(ref);
+          } catch {
+            throw new Error(
+              `Could not press [${ref}]. Look again and use the full mark, such as [f1e12].`,
+            );
+          }
+          note({ kind: "pressed", what: names.get(ref)! });
+        });
       },
     },
     write: {
-      description: "Write into a field of the window, or choose an entry of a list by its text",
+      description:
+        "Use the full mark, such as f1e12, to fill a field or select an entry by its text",
       input: {
-        mark: "The mark of the field",
+        mark: fullMark,
         text: "What you write",
         "enter?": "`yes` to press Enter afterwards",
       },
       run: async ({ mark = "", text = "", enter }) => {
-        const ref = named(mark);
+        const ref = controlMark(names, mark);
         const words = countWords(text, language);
-        note({ kind: "wrote", where: names.get(ref)!, text, words });
-        return after((current) => current.write(ref, text, enter === "yes"));
+        return after(async (current) => {
+          try {
+            await current.write(ref, text, enter === "yes");
+          } catch {
+            throw new Error(
+              `Could not write to [${ref}]. Look again and use the full mark, such as [f1e12].`,
+            );
+          }
+          note({ kind: "wrote", where: names.get(ref)!, text, words });
+        });
       },
     },
     scroll: {

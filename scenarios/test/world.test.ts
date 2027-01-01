@@ -29,6 +29,7 @@ import type { Session } from "../src/hub.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
 import { Version } from "../src/version.ts";
+import { controlMark } from "../src/visit.ts";
 import { Window } from "../src/window.ts";
 import { relocate, World } from "../src/world.ts";
 
@@ -467,5 +468,39 @@ test.skipIf(!canRun)(
     expect(await sub.read!.run({ path: "../../README.md" })).toContain(
       "Outside the working directory",
     );
+  },
+);
+
+test.skipIf(!canRun)(
+  "typing and pressing by the short mark works on a real page in a frame",
+  async () => {
+    const world = makeWorld(sowuu);
+    const app = join(world.root, "frame.cjs");
+    const html = `<main><iframe srcdoc="<input aria-label='Answer'><button onclick='this.textContent=this.previousElementSibling.value'>Send</button>"></iframe></main>`;
+    writeFileSync(
+      app,
+      `const {app,BrowserWindow}=require("electron");
+    app.whenReady().then(()=>{global.win=new BrowserWindow({show:false});win.loadURL(${JSON.stringify("data:text/html," + encodeURIComponent(html))});});`,
+    );
+    const framed = Object.create(version) as Version;
+    framed.app = (w) => {
+      const { electron, args } = version.app(w);
+      args[args.indexOf(join(version.dir, "apps/desktop"))] = app;
+      return { electron, args };
+    };
+    const win = await Window.open(framed, world, "en");
+    try {
+      const mark = async (name: string) => {
+        const { controls, text } = await win.look();
+        const full = [...controls].find(([, label]) => label.includes(name))?.[0];
+        expect(full, text).toMatch(/^f\d+e\d+$/);
+        return controlMark(controls, full!.replace(/^f\d+/, ""));
+      };
+      await win.write(await mark("Answer"), "Violet", false);
+      await win.press(await mark("Send"));
+      expect((await win.look()).text).toContain('button "Violet"');
+    } finally {
+      await win.close();
+    }
   },
 );

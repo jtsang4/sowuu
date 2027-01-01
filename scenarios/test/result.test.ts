@@ -15,6 +15,7 @@ import type { RunState } from "../src/run.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
 import { withTools } from "../src/tools.ts";
+import { controlMark } from "../src/visit.ts";
 import { describePage } from "../src/window.ts";
 
 const scenario = loadScenario(join(import.meta.dirname, "../people/_smoke"));
@@ -301,4 +302,21 @@ test("a second worker command can finish while the first waits", async () => {
     },
     "parallel",
   );
+});
+
+test("a short mark must identify one visible control, even across frames", () => {
+  const frame = (ref: string, y: number) => ({
+    role: "iframe",
+    children: [{ role: "button", ref, name: "Answer", box: box(y) }],
+  });
+  const { controls } = describePage(
+    [frame("f1e35", 20), frame("f2e35", 800), { text: "[f3e35] button" }, frame("f2e135", 50)],
+    600,
+  );
+  expect(controlMark(controls, "[e35]")).toBe("f1e35");
+  expect(() => controlMark(controls, "35")).toThrow("f1e12");
+  expect(() => controlMark(controls, "f4e35")).toThrow("full mark");
+  const both = describePage([frame("f1e35", 20), frame("f2e35", 30)], 600);
+  expect(() => controlMark(both.controls, "e35")).toThrow("full mark");
+  expect(controlMark(both.controls, "[f2e35]")).toBe("f2e35");
 });
