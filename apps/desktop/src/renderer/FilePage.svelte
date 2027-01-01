@@ -24,14 +24,13 @@
   );
   const isMissing = $derived(now.data === null && !isDir);
 
-  const devices = live("devices");
   const lastChange = $derived(now.data?.changed);
   const details = $derived(
     lastChange && !gone
       ? [
           t("Changed {time}", { time: exactTime(lastChange.time) }),
           lastChange.actor,
-          devices.data?.find((d) => d.id === lastChange.device)?.name,
+          lastChange.device,
           shown?.size != null && fileSize(shown.size),
         ].filter(Boolean)
       : [],

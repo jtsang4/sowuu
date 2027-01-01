@@ -891,3 +891,21 @@ test("extensions and the app get the same answer", async () => {
   expect(await digest(day(0))).toEqual({ since, ...rest });
   await expect(digest("phone-1-abcdef")).rejects.toThrow('from the device "phone"');
 });
+
+test("changes, diff and history agree when a move is ambiguous or a PDF looks like text", async () => {
+  const core = await startCore(tempDir(), "desk");
+  const uri = "sowuu://" + DIARY;
+  const put = (files: Record<string, string>) =>
+    core.store.put(DIARY, { "index.md": "# Trip", ...files });
+  put({ a: "same", b: "same", c: "", "map.pdf": "%PDF-1" });
+  const since = markOf(core.store);
+  put({ d: "same", e: "", "map.pdf": "%PDF-2" });
+  const files = core.changes({ since }).changes[0]!.files!;
+  const diff = (await core.compare({ uri })).files;
+  expect(files.map((f) => [f.path, f.from, f.reason])).toEqual(
+    diff.map((f) => [f.file, f.from, f.why]),
+  );
+  expect((await core.history({ uri }))[0]!.changes).toEqual(
+    diff.map(({ file, change }) => ({ file, change })),
+  );
+});

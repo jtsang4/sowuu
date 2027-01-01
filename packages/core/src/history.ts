@@ -169,9 +169,9 @@ export class History {
     const isSide = next?.merged != null && next.parent === id;
     const base = this.baseOf(id) ?? (isSide ? revision.parent : null);
     const parent = base === null ? null : this.#revision(base);
-    const before = parent && !parent.deleted ? filesOf(parent.files) : state;
+    const before = parent && !parent.deleted ? byPath(parent.files) : state;
     // A deletion concerns all files alike. The version after it is compared with the one before it.
-    const rows = deleted ? [] : rowsOf(before, filesOf(revision.files));
+    const rows = deleted ? [] : rowsOf(before, byPath(revision.files));
     this.#db.transaction(() => {
       this.#db.run(
         `INSERT INTO versions (id, path, time, device, actor, deleted, merged, count)
@@ -209,11 +209,7 @@ export class History {
   }
 
   /** Newest first. */
-  versions(
-    path: string,
-    { limit = -1, before }: { limit?: number; before?: string } = {},
-    end = before === undefined ? Number.MAX_SAFE_INTEGER : this.#seqOf(path, before),
-  ): Version[] {
+  versions(path: string, limit = -1, end = Number.MAX_SAFE_INTEGER): Version[] {
     const rows = this.#db.all<VersionRow>(
       `SELECT ${COLUMNS} FROM versions v WHERE v.path = ? AND v.seq < ? ORDER BY v.seq DESC LIMIT ?`,
       path,
@@ -234,7 +230,7 @@ export class History {
   before(path: string, { id, seq }: Version): Version | null {
     const base = this.baseOf(id);
     if (base !== null) return this.version(path, base);
-    return this.versions(path, { limit: 1 }, seq)[0] ?? null;
+    return this.versions(path, 1, seq)[0] ?? null;
   }
 
   /** The last version that changed a file. */
@@ -243,7 +239,7 @@ export class History {
       "SELECT max(seq) AS seq FROM changed_files WHERE path = ?",
       path,
     )!;
-    return seq === null ? null : (this.versions(path, { limit: 1 }, seq + 1)[0] ?? null);
+    return seq === null ? null : (this.versions(path, 1, seq + 1)[0] ?? null);
   }
 
   countOf(path: string): number {
@@ -298,10 +294,7 @@ export class History {
   }
 
   /** What a version changed, with each file before and after. */
-  entries(
-    path: string,
-    { id, seq }: Version,
-  ): (FileChange & { before?: FileEntry; after?: FileEntry })[] {
+  entries(path: string, { id, seq }: Version): ChangedFile[] {
     const read = (entry: string | null | undefined) =>
       entry ? (JSON.parse(entry) as FileEntry) : undefined;
     const rows = this.#db.all<Row>(
@@ -309,7 +302,7 @@ export class History {
       seq,
     );
     const base = this.baseOf(id);
-    const old = base === null ? null : filesOf(this.#revision(base)?.files ?? []);
+    const old = base === null ? null : byPath(this.#revision(base)?.files ?? []);
     return rows.map((row) => {
       const change = this.#change(path, row);
       const name = change.from ?? change.file;
@@ -328,9 +321,7 @@ export class History {
   }
 
   #change(path: string, { file, seq, entry, other }: Row): FileChange {
-    if (entry === null) return { file, change: "deleted" };
-    if (other !== null) return { file, change: "moved", from: other };
-    return { file, change: this.#last(path, file, seq)?.entry ? "changed" : "added" };
+    return describe(file, entry, other, !!this.#last(path, file, seq)?.entry);
   }
 
   /** The name as it was written, if only its case differs. Null if no version has such a file. */
@@ -418,7 +409,7 @@ export class History {
     id: string,
   ): { file: string; entry: FileEntry } | null {
     const seq = this.#seqOf(path, id);
-    const files = filesOf(this.#revision(id)?.files ?? []);
+    const files = byPath(this.#revision(id)?.files ?? []);
     const at = steps.findIndex((s) => s.seq <= seq);
     const later = at < 0 ? steps.at(-1) : steps[at - 1];
     const names = [
@@ -432,7 +423,8 @@ export class History {
   }
 }
 
-const filesOf = (files: readonly FileEntry[]): Files => new Map(files.map((f) => [f.path, f]));
+export const byPath = (files: readonly FileEntry[]): Files =>
+  new Map(files.map((f) => [f.path, f]));
 
 const toVersion = (row: VersionRow): Version => ({
   ...row,
@@ -447,27 +439,44 @@ interface Changed {
 }
 
 function rowsOf(before: Files, after: Files): Changed[] {
-  const gone = [...before.values()].filter((f) => !after.has(f.path));
-  const added = [...after.values()].filter((f) => !before.has(f.path));
-  const to = fileMoves(gone, added);
+  const gone = [...before.keys()].filter((file) => !after.has(file));
+  // A conflict copy has a place of its own, different from the path of the file it copies.
+  const originals = (files: Files, names: string[]) =>
+    names.flatMap((file) => (files.get(file)?.path === file ? [files.get(file)!] : []));
+  const added = gone.length ? [...after.keys()].filter((file) => !before.has(file)) : [];
+  const to = fileMoves(originals(before, gone), originals(after, added));
   const from = new Map([...to].map(([old, now]) => [now, old]));
-  return [
-    ...gone.map(({ path }) => ({ file: path, entry: null, other: to.get(path) })),
-    ...[...after.values()]
-      .filter((f) => before.get(f.path)?.hash !== f.hash)
-      .map((entry) => ({ file: entry.path, entry, other: from.get(entry.path) })),
-  ];
+  const rows: Changed[] = gone.map((file) => ({ file, entry: null, other: to.get(file) }));
+  for (const [file, entry] of after) {
+    if (before.get(file)?.hash !== entry.hash) rows.push({ file, entry, other: from.get(file) });
+  }
+  return rows;
+}
+
+export interface ChangedFile extends FileChange {
+  before?: FileEntry;
+  after?: FileEntry;
 }
 
 /** The files that differ between two complete versions, by name. */
-export function differences(before: FileEntry[], after: FileEntry[]): FileChange[] {
-  const old = filesOf(before);
-  return rowsOf(old, filesOf(after))
+export function changedFiles(before: Files, after: Files): ChangedFile[] {
+  return rowsOf(before, after)
     .filter(({ entry, other }) => entry !== null || other === undefined)
-    .map(({ file, entry, other }): FileChange => {
-      if (entry === null) return { file, change: "deleted" };
-      if (other !== undefined) return { file, change: "moved", from: other };
-      return { file, change: old.has(file) ? "changed" : "added" };
-    })
+    .map(({ file, entry, other }): ChangedFile => ({
+      ...describe(file, entry, other, before.has(file)),
+      before: before.get(other ?? file),
+      after: entry ?? undefined,
+    }))
     .toSorted((a, b) => (a.file < b.file ? -1 : 1));
+}
+
+function describe(
+  file: string,
+  entry: unknown,
+  from: string | null | undefined,
+  existed: boolean,
+): FileChange {
+  if (entry === null) return { file, change: "deleted" };
+  if (from) return { file, change: "moved", from };
+  return { file, change: existed ? "changed" : "added" };
 }

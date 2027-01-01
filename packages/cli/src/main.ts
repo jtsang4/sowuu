@@ -16,7 +16,7 @@ import type { Trouble } from "@sowuu/core/reports";
 import type { Fields, Json } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
 import { Command } from "commander";
-import { CHANGES_HELP, describeChanges } from "./changes.ts";
+import { CHANGES_HELP, describeAuthor, describeChanges, fileLabel } from "./changes.ts";
 import { runDaemon } from "./daemon.ts";
 import {
   checkAll,
@@ -905,14 +905,10 @@ function describeVersion({
   const isOnlyText = changes.every((c) => c.file === "index.md");
   if (count === 1 && isOnlyText) return "1 file";
   if (changed === 0) return merged ? "merged from two devices" : `${count} files, none changed`;
-  const verb = all ?? "changed";
   const few = changes.slice(0, changed > 3 ? 2 : 3);
-  const names = few.map((c) => {
-    const name = c.from === undefined ? c.file : `${c.from} to ${c.file}`;
-    return c.change === verb ? name : `${name} (${c.change})`;
-  });
+  const names = few.map((c, i) => fileLabel(c.file, all && i ? "" : c.change, c.from));
   const rest = changed > few.length ? ` and ${changed - few.length} more` : "";
-  return `${verb} ${names.join(", ")}${rest}`;
+  return names.join(", ") + rest;
 }
 
 program
@@ -929,7 +925,12 @@ program
       print(history, () =>
         history
           .map((r) =>
-            [r.id, new Date(r.time).toLocaleString(), describeVersion(r), r.actor ?? ""]
+            [
+              r.id,
+              new Date(r.time).toLocaleString(),
+              describeVersion(r),
+              describeAuthor({ actor: r.actor, device: r.deviceName }),
+            ]
               .join("  ")
               .trimEnd(),
           )
@@ -962,7 +963,7 @@ program
         found.files
           .flatMap(({ file: name, from: old, change, sizes, hunks, why }) => {
             const bytes = sizes.map((n) => (n === null ? "none" : size(n))).join(" to ");
-            const title = `${old === undefined ? name : `${old} to ${name}`}  ${change}`;
+            const title = fileLabel(name, change, old);
             if (!hunks) {
               const reason =
                 why &&

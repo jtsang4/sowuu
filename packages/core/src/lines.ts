@@ -125,3 +125,56 @@ function onlyOnce(a: Int32Array, inA: Range, b: Int32Array, inB: Range): [number
   for (let pair = ends.at(-1); pair; pair = pair.before) pairs.push([pair.x, pair.y]);
   return pairs.reverse();
 }
+
+/** A unified diff, including up to three unchanged lines either side. Positions begin at 1. */
+export interface Hunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: string[];
+}
+
+export function hunksOf(before: string, after: string): Hunk[] {
+  const split = (text: string) => (text ? text.split(/(?<=\n)/) : []);
+  const old = split(before);
+  const now = split(after);
+  const hunks: Hunk[] = [];
+  const ranges = differences(old, now);
+  for (const [
+    i,
+    {
+      old: [a, b],
+      now: [x, y],
+    },
+  ] of ranges.entries()) {
+    const start = Math.max(0, a - 3);
+    const end = Math.min(old.length, b + 3, ranges[i + 1]?.old[0] ?? Infinity);
+    let h = hunks.at(-1);
+    if (!h || h.oldStart - 1 + h.oldLines < start) {
+      h = {
+        oldStart: start + 1,
+        newStart: x - (a - start) + 1,
+        oldLines: 0,
+        newLines: 0,
+        lines: [],
+      };
+      hunks.push(h);
+    }
+    const lines = h.lines;
+    const add = (sign: string, source: string[], from: number, to: number) => {
+      for (let j = from; j < to; j++) {
+        const line = source[j]!;
+        lines.push(sign + line.replace(/\n$/, ""));
+        if (!line.endsWith("\n")) lines.push("\\ No newline at end of file");
+      }
+    };
+    add(" ", old, h.oldStart - 1 + h.oldLines, a);
+    add("-", old, a, b);
+    add("+", now, x, y);
+    add(" ", old, b, end);
+    h.oldLines = end - h.oldStart + 1;
+    h.newLines = y + (end - b) - h.newStart + 1;
+  }
+  return hunks;
+}

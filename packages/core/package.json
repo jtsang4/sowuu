@@ -14,7 +14,6 @@
   "dependencies": {
     "@sowuu/sdk": "workspace:*",
     "@sowuu/ui": "workspace:*",
-    "diff": "10.0.1",
     "esbuild": "0.28.2",
     "node-diff3": "4.0.0",
     "npm": "12.2.3",

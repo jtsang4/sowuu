@@ -876,6 +876,7 @@ test("one spoilt file among many comes back on both devices, and the others keep
   await laptop.cli("scan");
   const [first] = await laptop.json<{ id: string }[]>("history", join(laptop.root, house));
   await eventually(() => expect(devbox.read(gate)).toContain("oak"));
+  const { mark } = await laptop.json<ResourceChanges>("changes", "--since", "now");
   laptop.write(gate, "spoilt\n");
   await laptop.cli("scan");
   await eventually(() => expect(devbox.read(gate)).toBe("spoilt\n"));
@@ -899,6 +900,9 @@ test("one spoilt file among many comes back on both devices, and the others keep
     "changed Mill/17 Gate.md",
     "added Mill/17 Gate.md, Mill/Card 0.md and 20 more",
   ]);
+  expect(await laptop.cli("changes", join(laptop.root, house), "--since", mark)).toContain(
+    "changed Mill/17 Gate.md",
+  );
   const own = await laptop.cli("history", file);
   expect(own.split("\n").map((line) => line.split("  ")[2])).toEqual([
     "changed, 7 bytes",

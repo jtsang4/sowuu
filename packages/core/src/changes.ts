@@ -12,11 +12,15 @@ import type {
   TextChange,
   UnlistedChanges,
 } from "@sowuu/sdk";
-import { differences } from "./lines.ts";
-import { isPulled, isText, MAX_TEXT } from "./merge.ts";
+import { differences, hunksOf, type Hunk } from "./lines.ts";
+import { decode } from "./search.ts";
+import type { Blobs } from "./blobs.ts";
+import type { FileChange as HistoryChange } from "./history.ts";
+import { changedFiles } from "./history.ts";
+import { isPulled, MAX_TEXT } from "./merge.ts";
 import type { FileEntry, Revision } from "./model.ts";
 import { CONFLICTS, INDEX, isResourcePath, isWithin, pathOf, uriOf } from "./names.ts";
-import { BELOW, filesOf } from "./store.ts";
+import { BELOW, filesOf, copyName } from "./store.ts";
 import type { ResourceRow, Store } from "./store.ts";
 
 /** One line of `moves`: a resource got another current version on this device. */
@@ -520,6 +524,40 @@ const sizeOf = ({ title, files = [] }: ResourceChange) =>
 
 // Files
 
+/** Why there is no text to show. `large`: too much of it. */
+type NoText = NonNullable<FileChange["reason"]>;
+
+export interface FileDiff extends HistoryChange {
+  /** In bytes, before and after. Null where there is no file. */
+  sizes: [before: number | null, after: number | null];
+  hunks?: Hunk[];
+  why?: NoText;
+}
+
+export function textOf(blobs: Blobs, entry: FileEntry): { text: string } | { why: NoText } {
+  if (blobs.missing(entry).length > 0) return { why: "missing" };
+  if (entry.size > MAX_TEXT) return { why: "large" };
+  const content = blobs.read(entry);
+  if (!content) return { why: "missing" };
+  const text = decode(content, false);
+  return text === null ? { why: "binary" } : { text };
+}
+
+export function compareFile(
+  blobs: Blobs,
+  change: HistoryChange,
+  before?: FileEntry,
+  after?: FileEntry,
+): FileDiff {
+  const result: FileDiff = { ...change, sizes: [before?.size ?? null, after?.size ?? null] };
+  if (before && before.hash === after?.hash) return { ...result, hunks: [] };
+  const old = before ? textOf(blobs, before) : { text: "" };
+  if ("why" in old) return { ...result, ...old };
+  const now = after ? textOf(blobs, after) : { text: "" };
+  if ("why" in now) return { ...result, ...now };
+  return { ...result, hunks: hunksOf(old.text, now.text) };
+}
+
 function compareFiles(
   store: Store,
   before: Revision | null,
@@ -528,12 +566,15 @@ function compareFiles(
   limits: Limits,
 ): Pick<ResourceChange, "files" | "moreFiles" | "shortened"> {
   const left = { ...limits };
-  const all = pairs(before, head);
+  const all = changedFiles(new Map(filesOf(before)), new Map(head.deleted ? [] : filesOf(head)));
+  const index = all.findIndex(({ file }) => file === INDEX);
+  if (index > 0) all.unshift(...all.splice(index, 1));
   const files: FileChange[] = [];
   let isShortened = all.length > limits.files;
-  for (const { path, from, old, now } of all.slice(0, limits.files)) {
+  for (const { file: path, from, before, after: now, change: kind } of all.slice(0, limits.files)) {
+    const old = before ?? commonVersion(head, path);
     const entry = (now ?? old) as FileEntry;
-    const change = !now ? "deleted" : old && !isCopy(path) ? "changed" : "new";
+    const change = kind === "moved" || kind === "added" ? "new" : kind;
     const file: FileChange = { path, change, ...(from && { from }), size: entry.size };
     files.push(file);
     if (from) continue;
@@ -565,43 +606,11 @@ function compareFiles(
   return { files, ...(moreFiles > 0 && { moreFiles }), ...(isShortened && { shortened: true }) };
 }
 
-interface Pair {
-  path: string;
-  from?: string;
-  old?: FileEntry;
-  now?: FileEntry;
-}
-
-const isCopy = (path: string) => isWithin(path, CONFLICTS);
-
-/** Files that differ, the text of the resource first. */
-function pairs(before: Revision | null, head: Revision): Pair[] {
-  const old = new Map(filesOf(before));
-  const now = new Map(head.deleted ? [] : filesOf(head));
-  const gone = new Map(
-    [...old].flatMap(([path, { hash }]) => (now.has(path) || isCopy(path) ? [] : [[hash, path]])),
-  );
-  const found: Pair[] = [];
-  for (const [path, entry] of now) {
-    const was = old.get(path);
-    if (was?.hash === entry.hash) continue;
-    const from = was || isCopy(path) ? undefined : gone.get(entry.hash);
-    if (from) {
-      gone.delete(entry.hash);
-      old.delete(from);
-    }
-    found.push({ path, from, old: was ?? commonVersion(head, path), now: entry });
-  }
-  for (const [path, entry] of old) if (!now.has(path)) found.push({ path, old: entry });
-  const rank = ({ path }: Pair) => (path === INDEX ? "" : path);
-  return found.sort((a, b) => (rank(a) < rank(b) ? -1 : 1));
-}
-
 /** What both versions of a conflict came from. Against it, the copy shows only what the other side wrote. */
 function commonVersion({ conflicts }: Revision, path: string): FileEntry | undefined {
-  if (!isCopy(path)) return undefined;
+  if (!isWithin(path, CONFLICTS)) return undefined;
   const [, name, ...rest] = path.split("/");
-  const copy = conflicts.find(({ id, device }) => `${device}-${id.slice(0, 6)}` === name);
+  const copy = conflicts.find((c) => copyName(c) === name);
   return copy?.base.find((file) => file.path === rest.join("/"));
 }
 
@@ -611,11 +620,9 @@ function readLines(
   entry: FileEntry | undefined,
 ): string[] | NonNullable<FileChange["reason"]> {
   if (!entry) return [];
-  if (entry.size > MAX_TEXT) return "large";
-  const content = store.blobs.read(entry);
-  if (!content) return "missing";
-  if (!isText(content)) return "binary";
-  const lines = content.toString("utf8").split(/\r?\n/);
+  const content = textOf(store.blobs, entry);
+  if ("why" in content) return content.why;
+  const lines = content.text.split(/\r?\n/);
   if (lines.at(-1) === "") lines.pop();
   return lines;
 }

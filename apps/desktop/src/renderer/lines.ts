@@ -1,4 +1,4 @@
-import type { Hunk } from "@sowuu/core/compare";
+import type { Hunk } from "@sowuu/core/lines";
 
 export interface Line {
   text: string;
@@ -25,8 +25,8 @@ export function wholeText(text: string, hunks: Hunk[] = []): Line[] {
   const lines: Line[] = [];
   let at = 0;
   for (const hunk of hunks) {
-    lines.push(...all.slice(at, hunk.newStart - 1).map((line) => ({ text: line })));
-    lines.push(...ofHunk(hunk));
+    for (const text of all.slice(at, hunk.newStart - 1)) lines.push({ text });
+    for (const line of ofHunk(hunk)) lines.push(line);
     at = hunk.newStart - 1 + hunk.newLines;
   }
   for (const line of all.slice(at)) lines.push({ text: line });

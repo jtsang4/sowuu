@@ -6,17 +6,15 @@ import type { ActionResult, ChangesRequest, Resource, ResourceContent, Values } 
 import type { Outcome } from "@sowuu/sdk/script";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
-import { changesSince, type OverviewChanges } from "./changes.ts";
+import { changesSince, compareFile, textOf, type FileDiff, type OverviewChanges } from "./changes.ts";
 import type { DateValue } from "@sowuu/ui/dates";
 import { dateAt, standingOf } from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
 import { NOT_RUNNING, ONLY_MIRRORS, PROBLEMS } from "./messages.ts";
-import { compareFile, LONGEST, textOf } from "./compare.ts";
-import type { FileDiff } from "./compare.ts";
-import { differences } from "./history.ts";
-import type { FileChange, FileVersion, Version } from "./history.ts";
+import { byPath, changedFiles, type ChangedFile } from "./history.ts";
+import type { Changes, FileChange, FileVersion, Version } from "./history.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
 import type { FileEntry, Revision } from "./model.ts";
 import { mergeDocument } from "./merge.ts";
@@ -69,23 +67,8 @@ export interface CoreEvents {
   status: [];
 }
 
-export interface RevisionSummary {
-  id: string;
-  parent: string | null;
-  merged: string | null;
-  time: number;
-  device: string;
-  actor: string | null;
-  deleted: boolean;
-  /** It joins what two devices changed. What each of them did is in the versions before it. */
-  merged: boolean;
-  /** How many files it has. */
-  count: number;
-  /** How many of them are different from the version before, and the first of those. */
-  changed: number;
-  changes: FileChange[];
-  /** What happened to each of them. Null if that differs. */
-  all: FileChange["change"] | null;
+export interface RevisionSummary extends Omit<Version, "seq">, Changes {
+  deviceName: string | null;
   /** All of them, if somebody asked for that. */
   files?: { path: string; size: number }[];
   /** Comes with `files`. False when this device would have to download the content first. */
@@ -814,11 +797,13 @@ export class Core {
 
   /** What is different on this device since an earlier answer or a day. */
   changes(request: ChangesRequest & { overview?: OverviewChanges } = {}) {
+    return changesSince(this.store, request, this.#deviceNames());
+  }
+
+  #deviceNames() {
     const { id, name } = this.store.device;
     const others = this.#others();
-    return changesSince(this.store, request, (device) =>
-      device === id ? name : (others.get(device)?.name ?? null),
-    );
+    return (device: string) => (device === id ? name : (others.get(device)?.name ?? null));
   }
 
   read({ uri, preview }: { uri: string; preview?: boolean }) {
@@ -971,37 +956,39 @@ export class Core {
     return { uri: uriOf(found), file: path.slice(found.length + 1).normalize("NFC") || null };
   }
 
-  /**
-   * The versions of a resource with what each one changed, or of one file in it, newest first. `before` is a
-   * version to go on after. `limit` gives way to `until`, a version that the list must have. `files` adds the
-   * complete list for each version, which takes long if there are many.
-   */
+  /** Newest first, through at least `until`. Only `files` asks for the full list of files in each version. */
   async history({
     uri,
     file,
     limit,
-    before,
     files,
     until,
   }: {
     uri: string;
     file?: string;
     limit?: number;
-    before?: string;
     files?: boolean;
     until?: string;
   }): Promise<RevisionSummary[]> {
     const path = pathOf(uri);
     await this.#lookAtVersions(path);
     const { versions } = this.store;
-    const summary = ({ id, time, device, actor, deleted, merged, count }: Version) => {
-      return { id, time, device, actor, deleted, merged, count };
-    };
+    const nameOf = this.#deviceNames();
+    const summary = ({ id, time, device, actor, deleted, merged, count }: Version) => ({
+      id,
+      time,
+      device,
+      deviceName: nameOf(device),
+      actor,
+      deleted,
+      merged,
+      count,
+    });
     if (file !== undefined) {
       const steps = this.#stepsOf(path, file);
-      const from = before === undefined ? 0 : steps.findIndex((s) => s.id === before) + 1;
-      const most = limit && Math.max(limit, steps.findIndex((s) => s.id === until) + 1 - from);
-      return steps.slice(from, most === undefined ? undefined : from + most).map((step) => ({
+      const most =
+        limit && until ? Math.max(limit, steps.findIndex((s) => s.id === until) + 1) : limit;
+      return steps.slice(0, most).map((step) => ({
         ...summary(step),
         changed: 1,
         changes: [],
@@ -1022,7 +1009,7 @@ export class Core {
       return known;
     };
     const most = limit && until ? Math.max(limit, versions.countSince(path, until)) : limit;
-    return versions.versions(path, { limit: most, before }).map((version) => {
+    return versions.versions(path, most).map((version) => {
       const all = files ? (this.store.revision(version.id)?.files ?? []) : null;
       return {
         ...summary(version),
@@ -1099,7 +1086,7 @@ export class Core {
       /** When it became what it is now, and who did that. */
       changed: steps[0] && {
         time: steps[0].time,
-        device: steps[0].device,
+        device: this.#deviceNames()(steps[0].device),
         actor: steps[0].actor,
       },
     };
@@ -1190,9 +1177,7 @@ export class Core {
     }
     let length = 0;
     let time = 0;
-    const compared = async (
-      changes: (FileChange & { before?: FileEntry; after?: FileEntry })[],
-    ): Promise<FileDiff[]> => {
+    const compared = async (changes: ChangedFile[]): Promise<FileDiff[]> => {
       const files: FileDiff[] = [];
       for (const { before: a, after: b, ...change } of changes) {
         const named: FileDiff = { ...change, sizes: [a?.size ?? null, b?.size ?? null] };
@@ -1202,7 +1187,7 @@ export class Core {
           continue;
         }
         const started = performance.now();
-        const diff = compareFile(blobs, change, a, b, Math.min(left, LONGEST));
+        const diff = compareFile(blobs, change, a, b);
         time += performance.now() - started;
         // A file without text needs some room too.
         const own = (diff.hunks ?? []).flatMap((h) => h.lines).reduce((n, l) => n + l.length, 100);
@@ -1225,17 +1210,10 @@ export class Core {
     }
     const [before, after] = [from, now].map((id) => versions.version(path, id));
     const [old, next] = [filesOf(before!), filesOf(after!)];
-    const [a, b] = [old, next].map((list) => new Map(list.map((f) => [f.path, f])));
     return {
       from: side(before, old.every(isHere)),
       to: side(after, next.every(isHere)),
-      files: await compared(
-        differences(old, next).map((change) => ({
-          ...change,
-          before: a!.get(change.from ?? change.file),
-          after: b!.get(change.file),
-        })),
-      ),
+      files: await compared(changedFiles(byPath(old), byPath(next))),
     };
   }
 

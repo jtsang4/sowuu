@@ -19,7 +19,7 @@ export interface Omission {
 }
 
 /** A cutoff can fall inside a character. Only an incomplete last character may be dropped. */
-function decode(bytes: Buffer, partial: boolean): string | null {
+export function decode(bytes: Buffer, partial: boolean): string | null {
   const bom = bytes.length >= 2 ? bytes.readUInt16BE() : 0;
   const encoding = bom === 0xfeff ? "utf-16be" : bom === 0xfffe ? "utf-16le" : "utf-8";
   try {

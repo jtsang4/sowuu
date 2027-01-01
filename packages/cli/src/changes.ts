@@ -82,12 +82,12 @@ function describeHidden(changes: ResourceChange[], command: (path: string) => st
   return [`Deleted and collected texts omitted. Details for one: ${command(hidden.uri)}`];
 }
 
-const nameOf = ({ actor, device }: ChangeAuthor) =>
-  [actor && `by ${actor}`, `on ${device ?? "another device"}`].filter(Boolean).join(" ");
+export const describeAuthor = ({ actor, device }: ChangeAuthor) =>
+  inLine([actor && `by ${actor}`, `on ${device ?? "another device"}`].filter(Boolean).join(" "));
 
 function describeAuthors({ by, origin }: ResourceChange): string {
   const source = origin && `from ${[origin.extension, origin.source].filter(Boolean).join("/")}`;
-  const text = [source, by.map(nameOf).join(" and ")].filter(Boolean).join(" ");
+  const text = [source, by.map(describeAuthor).join(" and ")].filter(Boolean).join(" ");
   return text && ` ${inLine(text)}`;
 }
 
@@ -103,21 +103,27 @@ const REASONS = {
   large: "too large to compare",
 };
 
+export function fileLabel(path: string, change: string, from?: string): string {
+  const verb = from ? "moved" : change === "new" ? "added" : change;
+  return inLine(`${verb ? verb + " " : ""}${from ? from + " to " : ""}${path}`);
+}
+
 function describeFile(file: FileChange, isOnlyText: boolean): string[] {
   const { path, change, from, size, reason, added = 0, removed = 0, places = [] } = file;
-  const what =
-    (from && `was ${inLine(from)}`) ??
-    (reason && `${change}, ${size} bytes, ${REASONS[reason]}`) ??
-    (added + removed === 0 && change === "changed"
-      ? "only blank lines or the ends of lines"
-      : change);
+  const detail = reason
+    ? `, ${size} bytes, ${REASONS[reason]}`
+    : added + removed === 0 && change === "changed"
+      ? " (only blank lines or the ends of lines)"
+      : "";
   const lines = places.flatMap((place) => [
     ...place.removed.map((line) => `    - ${inLine(line)}`),
     ...place.added.map((line) => `    + ${inLine(line)}`),
   ]);
   const rest = added + removed - lines.length;
   return [
-    ...(isOnlyText && !reason && added + removed > 0 ? [] : [`    ${inLine(path)}  (${what})`]),
+    ...(isOnlyText && !reason && added + removed > 0
+      ? []
+      : [`    ${fileLabel(path, change, from)}${detail}`]),
     ...lines,
     ...(rest > 0 ? [`    … ${plural(rest, "more line")}`] : []),
   ];

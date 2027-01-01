@@ -1,6 +1,6 @@
 import { diffIndices } from "node-diff3";
 import { expect, test } from "vite-plus/test";
-import { differences } from "../src/lines.ts";
+import { differences, hunksOf } from "../src/lines.ts";
 
 /** Random numbers that are the same in each run. */
 function randomFrom(seed: number): (below: number) => number {
@@ -53,4 +53,27 @@ test("a long text with the same lines again and again does not take long", () =>
   expect(all.length).toBeGreaterThan(0);
   expect(between.length).toBeGreaterThan(399);
   expect(applied(headed(old), headed(now)).join("\n") === headed(now).join("\n")).toBe(true);
+});
+
+test("a unified diff keeps line endings and groups nearby edits without repeating context", () => {
+  expect(hunksOf("", "oak")).toEqual([
+    {
+      oldStart: 1,
+      oldLines: 0,
+      newStart: 1,
+      newLines: 1,
+      lines: ["+oak", "\\ No newline at end of file"],
+    },
+  ]);
+  const lines = Array.from({ length: 30 }, (_, i) => i + "\n");
+  const changes = hunksOf(
+    lines.join(""),
+    lines.with(1, "one\n").with(6, "six\n").with(27, "27\r\n").join(""),
+  );
+  expect(changes.map((h) => [h.oldStart, h.newStart, h.oldLines, h.newLines])).toEqual([
+    [1, 1, 10, 10],
+    [25, 25, 6, 6],
+  ]);
+  expect(changes[1]!.lines).toContain("+27\r");
+  expect(changes[0]!.lines.filter((l) => l.startsWith(" "))).toHaveLength(8);
 });

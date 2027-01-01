@@ -27,7 +27,6 @@
 
   const versions = live("history", () => ({ uri, file: only, limit, until }));
   const total = live("countVersions", () => ({ uri, file: only }));
-  const devices = live("devices");
   const list = $derived<Versions>(versions.data ?? []);
   const hasFiles = $derived(
     resource.files.length > 1 || list.some((v) => v.changes.some((c) => c.file !== INDEX)),
@@ -170,10 +169,7 @@
               {#if i === 0}<span class="text-small text-faint">{t("Current")}</span>{/if}
             </span>
             <span class="data block truncate text-muted">
-              {[
-                version.deleted ? t("Deleted") : version.actor,
-                devices.data?.find((d) => d.id === version.device)?.name,
-              ]
+              {[version.deleted ? t("Deleted") : version.actor, version.deviceName]
                 .filter(Boolean)
                 .join(" @ ")}
             </span>
