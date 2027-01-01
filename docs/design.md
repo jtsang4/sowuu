@@ -1007,7 +1007,7 @@ What waits can be of no use before the person looks again. So Sowuu tells them, 
   A computer checks for changes after waking. Offline computers can both show the same notification.
   The clock of the sender decides when to try. A time in the future on another device never postpones the attempt.
 - **One message covers all that is due.** Each one of a day makes the next wait twice as long, beginning with an hour.
-  Against agents that set a short end for everything, this helps little. So the card has **Not for …**, and `sowuu notify off` takes a type or one resource.
+  Against agents that set a short end for everything, this helps little. So the card has **Mute**, and `sowuu notify off` takes a type or one resource.
   The more exact choice counts.
 - **On a computer, only the running app speaks**, and only while somebody uses the computer. The background process does not open the app.
   A click opens one item or the Overview. Only the title shown counts as seen. There are no buttons in the notification, because it can be cut, and nobody agrees to what they
@@ -1023,24 +1023,23 @@ service. It decides when something is said and what, or every extension would re
   or changing it cancels a pending send. A service may already have accepted it. If the sender crashes before
   recording that, or clocks or reports disagree, two messages can arrive.
 - **Quiet hours are set on the receiving device.** For a 07:00 deadline, the first phone message can arrive at 03:10.
-- **A notifier is a kind of source** that brings nothing in, so devices, pause, settings and failures work the same. It has no
-  interval. Nothing that it says can be old.
+- **A notifier is a kind of source.** It uses the same device selection, pause and failure reporting. It sends messages on demand.
 - **Nothing is on before a person has read the first message.** It has an invented example, who else can read it, and a
   number that has to be given back. So they have seen that it arrives, and what it shows. An agent that can read the messages
   itself could give the number too. The number protects from mistakes, not from such an agent.
   The subscription ID depends on the extension, the notifier and all its parameters. A change to the destination
   or to what a message contains needs a new confirmation, even if an older device changes it.
-  A device taken off the list stops sending as soon as it hears of the change. During a pause even the example waits for a new request.
+  A device taken off the list stops sending as soon as it hears of the change. A pause also blocks test messages.
 - **What is not wanted outside never reaches the extension.** By default it gets the title and the end. `shows=all` adds the text, and
   `shows=nothing` takes away the title.
 - **Sent is not read.** No service says whether somebody read it. A message on a phone stays there after the answer. Nobody can answer there,
   because whoever knows the address of a topic could then speak for the person.
 - While all chosen devices sleep, nothing is sent. Choose one that is always on.
 
-The language is that of the app where the person used it last, and it travels with their [time zone](#times-without-a-time-zone).
+The language of the last app in use travels with its [time zone](#times-without-a-time-zone). Before that, the sender uses its own language.
 
-An older Sowuu says nothing, and ignores what the others note. An answer given there ends it all the same. It cannot run an
-extension that has a notifier, and shows that as a problem of the extension.
+An older Sowuu ignores the new entries in device reports. Answers and pauses still sync. A collector that calls
+`ctx.notifier` fails to start there. If the extension is missing, only a device chosen to send reports that problem.
 
 ## 9. Access for agents
 

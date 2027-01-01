@@ -34,7 +34,7 @@ async function service() {
   return { got, state, host: `127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
-function device() {
+function device(language = "en_US.UTF-8") {
   const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-ntfy-"));
   const clock = join(dir, "clock");
   const shim = join(dir, "clock.mjs");
@@ -49,6 +49,7 @@ globalThis.setInterval = (run, time, ...rest) => every(run, time === 60_000 ? 20
   );
   const env = {
     PATH: process.env.PATH,
+    LANG: language,
     SystemRoot: process.env.SystemRoot,
     HOME: dir,
     USERPROFILE: dir,
@@ -71,16 +72,16 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   const { got, state, host } = await service();
   const { root, sowuu, later } = device();
   await sowuu("init", "--root", root, "--name", "shelf");
-  expect(await sowuu("notify")).toContain("Nowhere else");
+  expect(await sowuu("notify")).toContain("Desktop only");
   const params = ["topic=kiln-4f7a91c2", `server=http://${host}`, "shows=all"];
   expect(await sowuu("notify", "add", "ntfy/phone", ...params)).toContain(
-    `${host} can read it, and all that come later.`,
+    `${host} can read your reminders.`,
   );
   expect(got).toEqual([
     {
       topic: "kiln-4f7a91c2",
-      title: "Can the plumber come on Friday?",
-      message: expect.stringContaining(`${host} can read this.\nYour number for Sowuu: `),
+      title: "Sowuu · Test reminder · Can the plumber come on Friday?",
+      message: expect.stringContaining(`${host} can read these reminders.`),
     },
   ]);
   await expect(sowuu("notify", "confirm", "12")).rejects.toThrow("not the number");
@@ -88,7 +89,8 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   expect(await sowuu("notify", "confirm", number)).toMatch(
     /^Phone \(ntfy\) is on: \w+, sent by shelf/,
   );
-  expect(await sowuu("notify")).toContain("topic=kiln-4f7a91c2");
+  expect(await sowuu("notify")).toContain("shows=all");
+  expect(await sowuu("notify")).not.toContain("kiln-4f7a91c2");
 
   // A type of the person's own, without any other extension that would know of messages.
   const extension = join(root, "../repairs");
@@ -119,8 +121,8 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   state.status = 200;
   later(22);
   await soon(() => expect(got).toHaveLength(2));
-  expect(got[1]).toMatchObject({ topic: "kiln-4f7a91c2", title: "窑门关不上了" });
-  expect(got[1]!.message).toMatch(/^Until \d\d:\d\d( tomorrow)?\n门+…$/);
+  expect(got[1]).toMatchObject({ topic: "kiln-4f7a91c2", title: "Sowuu · 窑门关不上了" });
+  expect(got[1]!.message).toMatch(/^Due (today|tomorrow) at \d\d:\d\d\n门+…$/);
   expect(Buffer.byteLength(got[1]!.message)).toBeLessThanOrEqual(4096);
 
   await ask("shelf", "The shelf is loose", "It holds the glazes.");
@@ -129,7 +131,7 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   await new Promise((resolve) => setTimeout(resolve, 1500));
   expect(got).toHaveLength(2);
   await sowuu("notify", "on", "repair/shelf");
-  await soon(() => expect(got[2]?.title).toBe("The shelf is loose"));
+  await soon(() => expect(got[2]?.title).toBe("Sowuu · The shelf is loose"));
 });
 
 test("a confirmation stays on the chosen server, even when it redirects the post", async () => {
@@ -148,4 +150,24 @@ test("a confirmation stays on the chosen server, even when it redirects the post
   await sowuu("pause");
   await expect(add("topic=one", server)).rejects.toThrow(/paused/);
   expect(chosen.got).toEqual([]);
+});
+
+test("the test message and the command explain what is shared in Chinese", async () => {
+  const { host, got } = await service();
+  const { root, sowuu } = device("zh_CN.UTF-8");
+  await sowuu("init", "--root", root, "--name", "desk");
+  expect(await sowuu("notify")).toContain("截止前 4 小时");
+  expect(await sowuu("notify", "add", "--help")).toContain("订阅名称");
+  const output = await sowuu(
+    "notify",
+    "add",
+    "ntfy/phone",
+    "topic=made-up-name",
+    "server=http://" + host,
+    "shows=nothing",
+  );
+  expect(output).toContain("验证码");
+  expect(got[0]?.title).toBe("Sowuu · 测试消息 · 有事项即将截止");
+  expect(got[0]?.message).toContain("今天 18:00 截止");
+  expect(got[0]?.message).not.toMatch(/水管|停水/);
 });

@@ -79,8 +79,8 @@
   title={t("Notifications")}
   hint={
     status.data?.automaticPause
-      ? t("Nobody is notified while automatic runs are paused.")
-      : t("Four hours before something ends that you have not seen on any device.")
+      ? t("Notifications are paused with automatic runs.")
+      : t("Sowuu reminds you 4 hours before a deadline if you haven’t seen the item on any device.")
   }
 >
   <Rows>
@@ -88,16 +88,32 @@
       title={t("On this computer")}
       detail={
         window.sowuu.platform === "darwin"
-          ? t("While the app is running, even if its window is closed")
-          : t("While the app is open")
+          ? t("While you’re using this computer and Sowuu is running, even with the window closed")
+          : t("While you’re using this computer and Sowuu is open")
       }
     />
-    {#each notifications.data?.ways ?? [] as { id, title } (id)}
-      <Row title={t(title)} detail={t("Ten minutes later, if nobody has seen it")} />
+    {#each notifications.data?.ways ?? [] as { id, title, enabled, params, collectors } (id)}
+      {const content = $derived(
+        params.shows === "all"
+          ? t("Title, deadline and text")
+          : params.shows === "nothing"
+            ? t("Deadline only")
+            : t("Title and deadline"),
+      )}
+      <Row
+        title={t(title)}
+        detail={
+          !enabled
+            ? t("Paused")
+            : !collectors.length
+              ? t("No sending device")
+              : content + " · " + t("After 10 minutes if you still haven’t seen it")
+        }
+      />
     {/each}
     {#each notifications.data?.rules ?? [] as { path, on } (path)}
       {const kind = $derived(nameOf(path))}
-      <Row title={on ? t("Also for {kind}", { kind }) : t("Not for {kind}", { kind })}>
+      <Row title={on ? t("Always include {kind}", { kind }) : t("Muted · {kind}", { kind })}>
         <Button disabled={undo.busy} onclick={() => undo.run(path, on)}>{t("Undo")}</Button>
       </Row>
     {/each}

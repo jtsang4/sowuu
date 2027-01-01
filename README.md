@@ -196,19 +196,22 @@ sowuu sub set <id> --on "Home server"       # takes over once it has succeeded t
 
 What an extension lets you set is under **Settings** in its row, or in `sowuu ext set <id>`.
 
-While the app is running, it tells you what ends within four hours and you have not seen on any device. **Not for …** on a
-card or `sowuu notify off todo` stops that for a type.
+While you use a computer with Sowuu running, you get a reminder four hours before a deadline on the Overview,
+unless you’ve seen the item on any device. **Mute** on a card or `sowuu notify off repair` turns off reminders
+for a type. Use `sowuu notify on repair` to turn them back on.
 
-Ten minutes later, it can reach you on your phone. Install [ntfy](https://ntfy.sh), which needs no account, and subscribe to
-a long random topic there. Whoever knows the topic can read the messages, and so can the server:
+If you still haven’t seen the item ten minutes later, Sowuu can send a reminder to your phone. In
+[ntfy](https://ntfy.sh), subscribe with a long, random name. Use the same name after `topic=` below.
+**The server and anyone who knows the name can read your reminders.** To use your own server, add `server=https://…`.
 
 ```sh
-sowuu notify add ntfy/phone topic=<your topic> --on "Home server"   # sends a message with a number
-sowuu notify confirm <number>                                       # from then on
+sowuu notify add ntfy/phone topic=<subscription-name> --on "Home server"
+sowuu notify confirm <code>
 ```
 
-Messages have the title and the end. `shows=all` adds the text, and `shows=nothing` leaves out the title. `server=https://…`
-is for a server of your own.
+Check the test message before entering its code. By default each reminder includes the title and deadline.
+`shows=all` adds the text. `shows=nothing` leaves out the title. Choose a device that stays awake
+and set quiet hours on your phone. A 07:00 deadline can trigger a message at 03:10.
 
 **Pause automatic runs** on the Overview or `sowuu pause` stops automatic runs and notifications. Saving and sync continue.
 `sowuu status` shows which devices have yet to confirm. Use `sowuu resume` to start again.

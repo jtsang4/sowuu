@@ -4,10 +4,10 @@ import { defineCollector } from "@sowuu/sdk";
 const MOST_BYTES = 4000;
 
 /** Cuts between characters. */
-function shortened(text: string): string {
+function shortened(text: string, limit = MOST_BYTES): string {
   const bytes = new TextEncoder().encode(text);
-  if (bytes.length <= MOST_BYTES) return text;
-  const start = new TextDecoder().decode(bytes.subarray(0, MOST_BYTES), { stream: true });
+  if (bytes.length <= limit) return text;
+  const start = new TextDecoder().decode(bytes.subarray(0, limit), { stream: true });
   return `${start}…`;
 }
 
@@ -26,13 +26,7 @@ export default defineCollector((ctx) => {
     id: "phone",
     title: "Phone (ntfy)",
     params: {
-      topic: {
-        type: "string",
-        label: "Topic",
-        description:
-          "The name that you subscribe to in the app. Whoever knows it can read your messages, so choose a long one that nobody can guess.",
-        required: true,
-      },
+      topic: { type: "string", label: "Subscription name", required: true },
       server: { type: "string", label: "Server", default: "https://ntfy.sh" },
     },
     readers: ({ server, topic }) => address(server, topic).host,
@@ -42,7 +36,7 @@ export default defineCollector((ctx) => {
       const response = await fetch(address(server, topic), {
         redirect: "error",
         method: "POST",
-        body: JSON.stringify({ topic, title, message }),
+        body: JSON.stringify({ topic, title: `Sowuu · ${shortened(title, 256)}`, message }),
         signal,
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

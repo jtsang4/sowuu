@@ -18,7 +18,7 @@
         {pause.stopping ? t("Stopping automatic runs…") : t("Automatic runs paused")}
       </h2>
       <p class="mt-1 text-muted">
-        {t("Paused from {device} at {time}. Saving and sync continue, but nobody is notified.", {
+        {t("Paused from {device} at {time}. Notifications stop. Saving and sync continue.", {
           device: pause.device,
           time: fullDate(pause.since),
         })}
@@ -58,7 +58,7 @@
   <Button
     kind="ghost"
     class="float-right -mr-2.5 ml-4 text-small"
-    title={t("Stop automatic sources and processors on all devices. Saving and sync continue.")}
+    title={t("Pause automatic runs and notifications on all devices. Saving and sync continue.")}
     disabled={change.busy}
     onclick={change.run}
   >

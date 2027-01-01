@@ -30,7 +30,7 @@ function showInSystem({ title, text }: Message, on: Handlers): () => void {
   }
   const notification = new Notification({ title, body });
   notification.on("click", () => on.onclick());
-  notification.on("failed", on.onfailure);
+  notification.on("failed", () => on.onfailure());
   notification.show();
   return () => notification.close();
 }

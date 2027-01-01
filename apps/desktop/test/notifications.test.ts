@@ -89,7 +89,7 @@ test.skipIf(process.env.SOWUU_APP)(
     await eventually(async () => expect(await said()).toHaveLength(1));
     const [first] = await said();
     expect(first?.title).toBe("Give the deposit back?");
-    expect(first?.body).toMatch(/^Until \d\d:\d\d( tomorrow)?\nIt is 180 €\.$/);
+    expect(first?.body).toMatch(/^Due (today|tomorrow) at \d\d:\d\d\nIt is 180 €\.$/);
 
     await app.evaluate(() => (globalThis as Global).said[0]!.click());
     await page.getByRole("heading", { name: "Give the deposit back?", level: 1 }).waitFor();
@@ -124,24 +124,24 @@ test.skipIf(process.env.SOWUU_APP)(
     );
     await button(/^Overview/).click();
     await card("Can the plumber come?")
-      .getByText(/^Notified today/)
+      .getByText(/^Desktop reminder today/)
       .waitFor();
-    expect(await card("Which towels?").getByText("Notified").count()).toBe(0);
+    expect(await card("Which towels?").getByText("Desktop reminder").count()).toBe(0);
     await app.evaluate(() => (globalThis as Global).said[1]!.fail("Not allowed"));
     await card("Can the plumber come?")
       .getByText(/Check notification permissions/)
       .waitFor();
 
-    await card("Can the plumber come?").getByRole("button", { name: "Not for Requests" }).click();
-    await page.getByText("No more notifications about Requests").waitFor();
-    expect(await demo.cli("desk", "notify")).toContain("Not for request");
+    await card("Can the plumber come?").getByRole("button", { name: "Mute Requests" }).click();
+    await page.getByText("Notifications muted for Requests").waitFor();
+    expect(await demo.cli("desk", "notify")).toContain("Muted: request");
     await button("Settings").click();
-    await page.getByText("Not for Requests").waitFor();
+    await page.getByText("Muted · Requests").waitFor();
     await demo.cli("desk", "pause");
-    await page.getByText("Nobody is notified while automatic runs are paused.").waitFor();
+    await page.getByText("Notifications are paused with automatic runs.").waitFor();
     await demo.cli("desk", "resume");
     await button("Undo").click();
-    await page.getByText("Not for Requests").waitFor({ state: "detached" });
+    await page.getByText("Muted · Requests").waitFor({ state: "detached" });
   },
 );
 
@@ -163,6 +163,12 @@ test("says on the card what was sent to a phone, and lets people choose who send
   await demo.cli("desk", "notify", "add", "ntfy/phone", ...topic);
   await demo.cli("desk", "notify", "confirm", /\d{4}$/.exec(got[0]!.message)![0]);
   await page.getByText("Phone (ntfy)").waitFor();
+  await page.getByText(/Title and deadline/).waitFor();
+  const { ways } = JSON.parse(await demo.cli("desk", "notify", "--json"));
+  await demo.cli("desk", "sub", "set", ways[0].id, "--pause");
+  await page.getByText("Paused", { exact: true }).waitFor();
+  await demo.cli("desk", "sub", "set", ways[0].id, "--resume");
+  await page.getByText(/Title and deadline/).waitFor();
   await page.getByRole("tab", { name: "Sources" }).click();
   const row = `Phone (ntfy) · guests-51ce80d2 · http://${host}`;
   await page.getByText(row, { exact: true }).waitFor();
@@ -175,7 +181,7 @@ test("says on the card what was sent to a phone, and lets people choose who send
   ask("boiler", "May the boiler be off?", 5);
   await page.getByRole("option", { name: "May the boiler be off?" }).waitFor();
   later(65 + 130);
-  await eventually(() => expect(got[1]?.title).toBe("May the boiler be off?"));
+  await eventually(() => expect(got[1]?.title).toBe("Sowuu · May the boiler be off?"));
   await button(/^Overview/).click();
   await card("May the boiler be off?")
     .getByText(/^Sent to Phone \(ntfy\) today/)

@@ -426,7 +426,7 @@ function describePause(pause: AutomaticPause): string {
   const lines = [
     stopping ? "Stopping automatic runs…" : `Automatic runs paused since ${when} from ${device}.`,
   ];
-  lines.push("Nobody is notified of what ends meanwhile.");
+  lines.push("Notifications are paused too.");
   if (sending) lines.push("Waiting to sync the pause.");
   if (pending.length)
     lines.push(`No confirmation yet from ${pending.join(", ")}. Work may still be running there.`);
@@ -449,7 +449,7 @@ async function pausedNote(client: Client): Promise<string[]> {
 
 program
   .command("pause")
-  .description("Stop automatic sources and processors on all devices. Saving and sync continue")
+  .description("Pause automatic runs and notifications on all devices. Saving and sync continue")
   .action(async () => {
     const starting = !(await isRunning(home));
     if (starting) await startDaemon(home, true);
@@ -474,42 +474,73 @@ program
     }),
   );
 
+const zh = Intl.DateTimeFormat().resolvedOptions().locale.startsWith("zh");
 const notify = program
   .command("notify")
-  .description("Tell the user what ends soon, unless they have seen it")
+  .description(zh ? "查看截止提醒和已关闭的类别" : "Show deadline reminders and muted items")
   .action(
     withClient(async (client) => {
       const { rules, ways } = await client.notifications();
-      const pause = (await client.status()).automaticPause;
-      print({ rules, ways }, () =>
+      const { automaticPause } = await client.status();
+      print({ rules, ways, automaticPause }, () =>
         [
-          ...(pause ? [describePause(pause)] : []),
-          "Four hours before something ends, unless the user has seen it on any device.",
-          "On a computer: while the app is running there and somebody uses it.",
-          ...ways.map(
-            (way) =>
-              `${way.title}  ${way.id}  ${describeValues(way.params)}  ${describePulling(way)}`,
-          ),
+          automaticPause
+            ? zh
+              ? "提醒已暂停。运行 sowuu resume 恢复自动运行和提醒。"
+              : describePause(automaticPause)
+            : zh
+              ? "截止前 4 小时，如果还没在任何设备上看过，Sowuu 会在你使用电脑时提醒你。请保持应用运行。"
+              : "Sowuu reminds you 4 hours before a deadline if you haven’t seen the item on any device. Keep the app running on a computer you’re using.",
+          ...ways.map((way) => {
+            const senders = way.collectors.map((c) => c.name ?? c.id).join(", ");
+            const state = !way.enabled
+              ? zh
+                ? "已暂停"
+                : "paused"
+              : senders || (zh ? "未选择发送设备" : "no sending device");
+            return `${way.extension}/${way.source}  ${way.id}  shows=${way.params.shows}  ${state}`;
+          }),
           ways.length
-            ? `Ten minutes later, if nobody has seen it. Change or remove it with \`${program.name()} sub set\` and \`sub rm\`.`
-            : `Nowhere else. See \`${program.name()} notify add --help\`.`,
-          ...rules.map(({ path, on }) => `${on ? "Also for" : "Not for"} ${path}`),
+            ? zh
+              ? "10 分钟后仍未查看时，由已启用的服务发送。用 sowuu sub set <id> --pause 暂停，或用 sowuu sub rm <id> 移除。"
+              : "After 10 minutes, enabled services take turns if you still haven’t seen it. Use sowuu sub set <id> --pause or sowuu sub rm <id>."
+            : zh
+              ? "仅在电脑上提醒。设置手机提醒请运行 sowuu notify add --help。"
+              : "Desktop only. For phone reminders, see sowuu notify add --help.",
+          ...rules.map(
+            ({ path, on }) =>
+              `${on ? (zh ? "单独开启" : "Included") : zh ? "已关闭" : "Muted"}: ${path}`,
+          ),
         ].join("\n"),
       );
     }),
   );
 notify
   .command("add <notifier> [params...]")
-  .description("Reach the user on their phone too, for example `notify add ntfy/phone topic=…`")
-  .option("--on <device>", "device that sends, by name or ID, or `here`. Repeat it", append)
+  .description(
+    zh ? "向手机等设备发送测试消息" : "Send a test reminder to your phone or another destination",
+  )
+  .option(
+    "--on <device>",
+    zh ? "发送设备名称或 ID。可重复指定" : "sending device name or ID, repeat for a backup",
+    append,
+  )
   .addHelpText(
     "after",
-    `
-For ntfy/phone, the user installs the app ntfy and subscribes to a topic there. Whoever knows the topic can read the
-messages, so it has to be long and random. It can also be on a server of their own: server=https://…
-
-Messages have the title and the end. shows=all adds the text, and shows=nothing leaves out the title.
-It sends one message with a number. Ask the user for it. It proves that they get the messages.`,
+    zh
+      ? `
+在手机上安装 ntfy，用一串随机的长字符作为订阅名称。将同一名称填在 topic= 后面。
+  sowuu notify add ntfy/phone topic=<订阅名称>
+ntfy.sh 和知道订阅名称的人都能看到提醒。自建服务器请加 server=https://…
+默认发送标题和截止时间。shows=all 包含正文，shows=nothing 只发送截止时间。
+收到测试消息后，确认愿意分享这些内容，再运行 sowuu notify confirm <验证码>。`
+      : `
+Install ntfy on your phone. Subscribe with a long random name and use it after topic=.
+  sowuu notify add ntfy/phone topic=<subscription-name>
+The server (ntfy.sh by default) and anyone who knows the name can read your reminders.
+For your own server, add server=https://…
+Messages include titles and deadlines. shows=all adds the text. shows=nothing sends deadlines only.
+Check the test message before sharing anything. To agree, run sowuu notify confirm <code>.`,
   )
   .action(
     withClient(async (client, name: string, params: string[], flags: { on?: string[] }) => {
@@ -522,38 +553,45 @@ It sends one message with a number. Ask the user for it. It proves that they get
       });
       print({ readers }, () =>
         [
-          `A message with a number is on its way. ${readers} can read it, and all that come later.`,
-          `Turn it on with \`${program.name()} notify confirm <number>\`.`,
-          ...(flags.on
-            ? []
-            : [
-                "This device sends. Nothing comes while it sleeps, so choose one that is always on with `--on`.",
-              ]),
-        ].join("\n"),
+          zh
+            ? `已发送测试消息。${readers} 能看到提醒内容。确认开启请运行 sowuu notify confirm <验证码>。`
+            : `Test sent. ${readers} can read your reminders. To turn them on, run sowuu notify confirm <code>.`,
+          !flags.on &&
+            (zh
+              ? "这台设备休眠时无法发送。用 --on 选择一台常开的设备。"
+              : "This device cannot send while asleep. Use --on to choose one that stays awake."),
+        ]
+          .filter(Boolean)
+          .join("\n"),
       );
     }),
   );
 notify
   .command("confirm <number>")
-  .description("Turn on what `notify add` tried, with the number that the user read")
+  .description(
+    zh ? "输入测试消息中的验证码，开启提醒" : "Turn on reminders with the code in the test message",
+  )
   .action(
     withClient(async (client, number: string) => {
       const added = await client.confirmNotifier({ number });
-      print(added, () => `${added.title} is on: ${added.id}, sent by ${describeCollectors(added)}`);
+      print(added, () =>
+        zh
+          ? `提醒已开启，编号 ${added.id}，由 ${describeCollectors(added)} 发送。`
+          : `${added.title} is on: ${added.id}, sent by ${describeCollectors(added)}`,
+      );
     }),
   );
 for (const on of [false, true]) {
+  const label = on ? (zh ? "开启提醒" : "Enable reminders") : zh ? "关闭提醒" : "Mute reminders";
   notify
-    .command(`${on ? "on" : "off"} <what>`)
+    .command(`${on ? "on" : "off"} <type-or-path>`)
     .description(
-      on
-        ? "Notify of this again, or although its type is off"
-        : "Do not notify of a type, such as `todo`, or of one resource",
+      zh ? `${label}，可指定类别或单条内容的路径` : `${label} for a type or a single path`,
     )
     .action(
       withClient(async (client, what: string) => {
         const path = await client.notify({ target: prefixAt(root(), what), on });
-        print({ path, on }, () => `${on ? "Notifications" : "No notifications"} for ${path}`);
+        print({ path, on }, () => `${label} · ${path}`);
       }),
     );
 }

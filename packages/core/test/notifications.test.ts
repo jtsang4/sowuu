@@ -98,7 +98,7 @@ test("the computer says it once, four hours before the end, to somebody who is t
     uris: [kiln],
     revisions: [version(core, kiln)],
     title: "kiln",
-    text: "Until 18:00\nThe door does not close.",
+    text: "Due today at 18:00\nThe door does not close.",
   });
   expect(said(core)).toBe(null);
   const { open } = await core.overview();
@@ -143,7 +143,7 @@ test("one message covers all that is due, and each one of a day makes the next w
   later(MINUTE);
   expect(core.notifyHere({ inUse: true }).show).toMatchObject({
     title: "b",
-    text: "Until 11:00, and 1 more",
+    text: "Due today at 11:00 · 1 more",
   });
   const waits: number[] = [];
   for (let minute = 0; minute < 8 * 60; minute += 10) {
@@ -264,10 +264,8 @@ test("a notifier is on once somebody has read the number in a message that looks
     {
       from: "laptop",
       to: "12",
-      title: "Can the plumber come on Friday?",
-      text: expect.stringMatching(
-        /The operator of 12 can read this\.\nYour number for Sowuu: \d{4}$/,
-      ),
+      title: "Test reminder · Can the plumber come on Friday?",
+      text: expect.stringMatching(/The operator of 12 can read these reminders\..*Sowuu: \d{4}$/),
     },
   ]);
   for (const _ of [1, 2, 3])
@@ -276,9 +274,9 @@ test("a notifier is on once somebody has read the number in a message that looks
   expect(core.listSubscriptions()).toEqual([]);
 
   const all = await add(core, dir, { ...pager, params: { number: "1", shows: "all" } });
-  expect(all.first.text).toMatch(/^Until 18:00\nIt takes two hours/);
+  expect(all.first.text).toMatch(/^Due today at 18:00\nThe water will be off for two hours/);
   const nothing = await add(core, dir, { ...pager, params: { number: "2", shows: "nothing" } });
-  expect(nothing.first.title).toBe("Something waits for you");
+  expect(nothing.first.title).toBe("Test reminder · A deadline is approaching");
   expect(nothing.first.text).not.toMatch(/plumber|two hours/);
   await expect(core.runSubscription({ id: all.id })).rejects.toThrow("nothing to send");
 });
@@ -299,7 +297,9 @@ test("ten minutes after the computer, somebody who has not seen it gets one mess
   await core.tell();
   later(HOUR);
   await core.tell();
-  expect(sent(dir)).toEqual([{ from: "laptop", to: "12", title: "kiln", text: "Until 13:00" }]);
+  expect(sent(dir)).toEqual([
+    { from: "laptop", to: "12", title: "kiln", text: "Due today at 13:00" },
+  ]);
   const { open } = await core.overview();
   expect(open.items[0]?.notified).toMatchObject({ way: "Pager", error: null });
   expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [version(core, kiln)] });
@@ -315,7 +315,9 @@ test("ten minutes after the computer, somebody who has not seen it gets one mess
   await core.resume();
   expect(sent(dir)).toHaveLength(0);
   await core.tell();
-  expect(sent(dir)).toMatchObject([{ title: "drill", text: "Until 12:19\nWith both batteries." }]);
+  expect(sent(dir)).toMatchObject([
+    { title: "drill", text: "Due today at 12:19\nWith both batteries." },
+  ]);
   expect(core.notifyHere({ inUse: false }).waiting).toContain(version(core, drill));
 });
 
@@ -459,7 +461,7 @@ test("twenty at once make one message, even across a restart", async () => {
   expect(sent(dir)).toEqual([]);
   later(MINUTE);
   await core.tell();
-  expect(sent(dir)).toMatchObject([{ text: "Until 07:00, and 19 more" }]);
+  expect(sent(dir)).toMatchObject([{ text: "Due today at 07:00 · 19 more" }]);
   await core.stop();
   const after = await restart(dir);
   later(2 * HOUR);
@@ -523,7 +525,7 @@ test("a removed device with a copy of the subscription does not send", async () 
 
 test("a late click or failure for an earlier version cannot silence a new end", async () => {
   const core = await workshop();
-  const uri = ask(core, "repair/pump", 3);
+  ask(core, "repair/pump", 3);
   later(MINUTE);
   const old = core.notifyHere({ inUse: true }).show!;
   ask(core, "repair/pump", 4);

@@ -147,7 +147,7 @@ $app/MacOS/Sowuu --user-data-dir="$SOWUU_HOME/../app" &
    ```
 
 3. Move the mouse now and then. After one to two minutes, macOS asks whether Sowuu may send notifications. Allow it.
-4. The notification says "Collect the vase", "Until …", and "It is on the left shelf." A click opens it in the app.
+4. The notification says "Collect the vase", "Due …", and "It is on the left shelf." A click opens it in the app.
 5. If nothing comes, the card on the Overview says why. End with `$sowuu daemon stop` and delete the directory.
 
 After a change to the logo, draw the icon files again: `pnpm --filter @sowuu/desktop icons`.

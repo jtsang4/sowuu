@@ -51,9 +51,9 @@ export default {
   Resume: "恢复自动运行",
   "Automatic runs paused": "已暂停自动运行",
   "Stopping automatic runs…": "正在停止自动运行…",
-  "Stop automatic sources and processors on all devices. Saving and sync continue.":
-    "暂停所有设备上的自动采集和处理。保存和同步照常进行。",
-  "Paused from {device} at {time}. Saving and sync continue, but nobody is notified.":
+  "Pause automatic runs and notifications on all devices. Saving and sync continue.":
+    "暂停所有设备上的自动运行和提醒。保存和同步照常进行。",
+  "Paused from {device} at {time}. Notifications stop. Saving and sync continue.":
     "{time} 在 {device} 上暂停。保存和同步照常进行，但不会发出通知。",
   "Waiting to sync the pause.": "暂停指令待同步。",
   "No confirmation yet from {devices}. Work may still be running there.":
@@ -678,29 +678,36 @@ export default {
   Size: "大小",
   "In the background": "后台运行",
   Notifications: "通知",
-  "Nobody is notified while automatic runs are paused.": "自动运行暂停期间不会发出通知。",
-  "Four hours before something ends that you have not seen on any device.":
-    "事情截止前四小时，如果你还没在任何设备上看过，就会通知你。",
+  "Notifications are paused with automatic runs.": "自动运行暂停期间不会发出通知。",
+  "Sowuu reminds you 4 hours before a deadline if you haven’t seen the item on any device.":
+    "截止前 4 小时，如果你在所有设备上都还没看过这条内容，Sowuu 会提醒你。",
   "On this computer": "在这台电脑上",
-  "While the app is running, even if its window is closed": "应用运行时有效，关闭窗口也没关系",
-  "Ten minutes later, if nobody has seen it": "十分钟后还没人看过时",
-  "While the app is open": "应用打开时有效",
-  "Also for {kind}": "{kind}也通知",
-  "Not for {kind}": "{kind}不再通知",
-  "No more notifications about {kind}": "不再就{kind}发出通知",
-  "Notified {time}": "{time} 已通知",
-  "{way} failed {time}: {reason}": "{time} {way}未能发出：{reason}",
-  "Notification on a computer": "电脑通知",
+  "While you’re using this computer and Sowuu is running, even with the window closed":
+    "使用这台电脑且 Sowuu 在运行时提醒，关闭窗口也能收到",
+  "After 10 minutes if you still haven’t seen it": "10 分钟后仍未查看时提醒",
+  "While you’re using this computer and Sowuu is open": "使用这台电脑且 Sowuu 已打开时提醒",
+  "Always include {kind}": "{kind}也通知",
+  "Mute {kind}": "关闭“{kind}”的提醒",
+  "Notifications muted for {kind}": "已关闭“{kind}”的提醒",
+  "Desktop reminder {time}": "{time} 已在电脑上提醒",
+  "{way} · Couldn’t send {time}. {reason}": "{way} · {time} 发送失败。{reason}",
+  "Desktop reminder": "电脑通知",
   "Sent to {way} {time}": "{time} 已发送到{way}",
   "Last message {time}": "{time}发过消息",
   "No message yet": "还没有发过消息",
   "Which devices send it?": "由哪些设备发送？",
   "Choose one that is always on. Nothing is sent while all of them sleep.":
     "请选一台一直开着的设备。所有选中的设备都休眠时，不会发送消息。",
-  "What a message shows": "消息显示什么",
-  title: "标题",
-  all: "全部",
-  nothing: "什么都不显示",
+  "Muted · {kind}": "已关闭提醒 · {kind}",
+  "No sending device": "未选择发送设备",
+  "Deadline only": "仅截止时间",
+  "Title and deadline": "标题和截止时间",
+  "Title, deadline and text": "标题、截止时间和正文",
+  "Notification service": "通知服务",
+  "Check notification permissions on the computer.": "请检查电脑的通知权限。",
+  "The service did not accept the message.": "服务未接收消息。",
+  "The message settings changed. Confirm them again with `sowuu notify add`.":
+    "消息设置已更改。请用 `sowuu notify add` 重新确认。",
   "Start when I log in": "登录电脑时启动",
   "Collects and syncs after a restart, even if this window stays closed":
     "重启电脑后，不打开窗口也会继续采集和同步",

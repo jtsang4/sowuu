@@ -2007,7 +2007,10 @@ export class Core {
 
   /** Of the app that was used last. A device from before an update does not say it. */
   get #language(): string {
-    return this.#zones().ordered.find(({ language }) => language)?.language ?? "en";
+    return (
+      this.#zones().ordered.find(({ language }) => language)?.language ??
+      Intl.DateTimeFormat().resolvedOptions().locale
+    );
   }
 
   /** Somebody uses the app on this device. */

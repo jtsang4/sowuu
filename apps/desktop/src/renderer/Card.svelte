@@ -140,7 +140,7 @@
   const nameOf = kindNames();
   const silence = new Task(async (target: string, name: string) => {
     await call("notify", { target, on: false });
-    toast(t("No more notifications about {kind}", { kind: name }));
+    toast(t("Notifications muted for {kind}", { kind: name }));
   });
   const isSoon = $derived(item.date !== null && item.date.end - Date.now() < 24 * 3_600_000);
 </script>
@@ -281,14 +281,14 @@
     <p class="mt-3 text-small text-muted">
       <span class={[error && "text-warn"]}>
         {error
-          ? t("{way} failed {time}: {reason}", {
-              way: way ? t(way) : t("Notification on a computer"),
+          ? t("{way} · Couldn’t send {time}. {reason}", {
+              way: way ? t(way) : t("Desktop reminder"),
               time: moment(at),
               reason: t(error),
             })
           : way
             ? t("Sent to {way} {time}", { way: t(way), time: moment(at) })
-            : t("Notified {time}", { time: moment(at) })}
+            : t("Desktop reminder {time}", { time: moment(at) })}
       </span>
       {#if !item.notified.off}
         ·
@@ -298,7 +298,7 @@
           disabled={silence.busy}
           onclick={() => silence.run(type.id, kind)}
         >
-          {t("Not for {kind}", { kind })}
+          {t("Mute {kind}", { kind })}
         </button>
       {/if}
     </p>

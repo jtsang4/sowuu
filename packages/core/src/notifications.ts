@@ -40,31 +40,30 @@ export interface Notification {
   text: string;
 }
 
-const wordsFor = (language: string) => (language.startsWith("zh") ? WORDS.zh : WORDS.en);
-const WORDS = {
-  en: {
-    until: (time: string, isToday: boolean) => `Until ${time}${isToday ? "" : " tomorrow"}`,
-    day: (isToday: boolean) => (isToday ? "Until the end of today" : "Until the end of tomorrow"),
-    more: (n: number) => `, and ${n} more`,
-    hidden: "Something waits for you",
-    title: "Can the plumber come on Friday?",
-    text: "It takes two hours, and the water is off meanwhile.",
-    about: "This is an example of how Sowuu tells you what ends soon.",
-    readers: (names: string) => `${names} can read this.`,
-    number: (number: string) => `Your number for Sowuu: ${number}`,
-  },
-  zh: {
-    until: (time: string, isToday: boolean) => `${isToday ? "今天" : "明天"} ${time} 截止`,
-    day: (isToday: boolean) => (isToday ? "今天之内" : "明天之内"),
-    more: (n: number) => `，另有 ${n} 项`,
-    hidden: "有一件事在等你",
-    title: "水管工周五可以来吗？",
-    text: "需要两个小时，期间停水。",
-    about: "这是一个示例：快要截止的事，Sowuu 会这样告诉你。",
-    readers: (names: string) => `${names} 能读到这些内容。`,
-    number: (number: string) => `在 Sowuu 中输入的数字：${number}`,
-  },
-};
+const wordsFor = (language: string) =>
+  language.startsWith("zh")
+    ? {
+        deadline: (today: boolean, clock: string) =>
+          `${today ? "今天" : "明天"}${clock ? " " + clock : ""} 截止`,
+        more: (n: number) => ` · 另有 ${n} 项`,
+        hidden: "有事项即将截止",
+        title: "周五能让水管工上门吗？",
+        text: "维修期间要停水两小时。",
+        test: "测试消息",
+        confirm: (name: string, number: string) =>
+          `${name} 能看到这些内容。确认接收提醒，请在 Sowuu 中输入 ${number}`,
+      }
+    : {
+        deadline: (today: boolean, clock: string) =>
+          `Due ${today ? "today" : "tomorrow"}${clock ? " at " + clock : ""}`,
+        more: (n: number) => ` · ${n} more`,
+        hidden: "A deadline is approaching",
+        title: "Can the plumber come on Friday?",
+        text: "The water will be off for two hours.",
+        test: "Test reminder",
+        confirm: (name: string, number: string) =>
+          `${name} can read these reminders. To turn them on, enter this code in Sowuu: ${number}`,
+      };
 
 /**
  * Decides when a person who does not look at Sowuu is told about something: once, shortly before it is of no use any
@@ -191,27 +190,28 @@ export class Notifications {
     const words = wordsFor(language);
     const day = new Date(first.date.start);
     const today = day.toDateString() === new Date(Date.now()).toDateString();
-    const time = day.toLocaleTimeString("en-GB", { timeStyle: "short" });
-    const until = first.date.hasTime ? words.until(time, today) : words.day(today);
-    const body =
-      shows === "all" &&
-      this.#store
-        .read(first.uri)
-        ?.body.replace(/^\s*# .*\n/, "")
-        .trim();
+    const time = first.date.hasTime ? day.toLocaleTimeString("en-GB", { timeStyle: "short" }) : "";
+    const until = words.deadline(today, time);
+    const body = shows === "all" ? this.#store.read(first.uri)?.body.trim() : "";
+    const text = body
+      ?.replace(/^# (.*?)(?:\n|$)/, (line, heading) => (heading === first.title ? "" : line))
+      .trim();
     const more = items.length > 1 ? words.more(items.length - 1) : "";
     return {
       title: shows === "nothing" ? words.hidden : first.title,
-      text: [until + more, body].filter(Boolean).join("\n"),
+      text: [until + more, text].filter(Boolean).join("\n"),
     };
   }
 
   example(shows: unknown, language: string, readers: string, number: string): Notification {
     const words = wordsFor(language);
-    const about = [words.about, words.readers(readers), words.number(number)].join("\n");
     return {
-      title: shows === "nothing" ? words.hidden : words.title,
-      text: [words.until("18:00", true), shows === "all" && words.text, about]
+      title: words.test + " · " + (shows === "nothing" ? words.hidden : words.title),
+      text: [
+        words.deadline(true, "18:00"),
+        shows === "all" && words.text,
+        words.confirm(readers, number),
+      ]
         .filter(Boolean)
         .join("\n"),
     };
