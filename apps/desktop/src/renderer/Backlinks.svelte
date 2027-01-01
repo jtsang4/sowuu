@@ -13,7 +13,7 @@
     {#each links as link (link.uri)}
       <a
         href={link.uri}
-        class="-mx-2.5 flex h-8 items-center gap-2.5 rounded-lg px-2.5 transition-colors duration-120 hover:bg-hover"
+        class="flex min-h-8 items-center gap-2.5 rounded-lg px-2.5 py-1 transition-colors duration-120 hover:bg-hover"
       >
         <span class="text-muted"><Glyph kind={linkPath(link.uri)?.split("/")[1] ?? ""} /></span>
         <span class="truncate">{link.title}</span>

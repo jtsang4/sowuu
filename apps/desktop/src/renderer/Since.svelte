@@ -132,7 +132,7 @@
         <span class="font-medium">{nameOf(kind)}</span>
         <span class="text-muted">{amounts}</span>
       </h3>
-      <ol class="-mr-3">
+      <ol>
         {#each shown as change (change.uri)}
           {const gist = $derived(gistOf(change, onlyNew))}
           {const isDeleted = $derived(change.change === "deleted")}
@@ -142,7 +142,7 @@
               onclick={() =>
                 isDeleted ? navigation.go({ name: "deleted" }) : navigation.open(change.uri)
               }
-              class="flex h-8 w-full items-center gap-3 rounded-lg pr-3 pl-6.5 text-left transition-colors duration-120 hover:bg-hover"
+              class="flex min-h-8 w-full items-center gap-3 rounded-lg pr-3 pl-6.5 py-1 text-left transition-colors duration-120 hover:bg-hover"
             >
               <span
                 class={[
@@ -182,7 +182,7 @@
     {/each}
     {#if collected.length > 0}
       <h3 class="mt-6 text-small text-faint">{t("Collected automatically")}</h3>
-      <ul class="-mr-3 mt-1">
+      <ul class="mt-1">
         {#each
           collected as { type, origin, actor, titles, ...numbers } (JSON.stringify([
             origin.extension,
@@ -200,7 +200,7 @@
             <button
               type="button"
               onclick={() => browse(`personal/${type}`)}
-              class="flex h-8 w-full items-center gap-2.5 rounded-lg pr-3 text-left transition-colors duration-120 hover:bg-hover"
+              class="flex min-h-8 w-full items-center gap-2.5 rounded-lg pr-3 py-1 text-left transition-colors duration-120 hover:bg-hover"
             >
               <span class="text-muted"><Glyph kind={type} /></span>
               <span class="shrink-0 font-medium">{label}</span>

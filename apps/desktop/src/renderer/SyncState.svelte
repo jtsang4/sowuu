@@ -5,6 +5,7 @@
   import { navigation } from "./navigation.svelte.ts";
   import { syncProblem, translateError } from "./wording.ts";
 
+  const { onnavigate }: { onnavigate?: () => void } = $props();
   const status = live("status");
   const [text, tone] = $derived.by((): [string, string] => {
     if (!status.data) return ["", "bg-faint"];
@@ -29,7 +30,10 @@
 
 <button
   type="button"
-  onclick={() => navigation.go({ name: "settings", section: "sync" })}
+  onclick={() => {
+    navigation.go({ name: "settings", section: "sync" });
+    onnavigate?.();
+  }}
   class="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors duration-120 hover:bg-hover"
 >
   <span class={["size-[7px] shrink-0 rounded-full", tone]}></span>

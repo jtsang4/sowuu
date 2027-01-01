@@ -67,7 +67,9 @@
         <Highlight text={item.snippet} {words} />
       </span>
     {/if}
-    <span class="mt-px flex items-baseline gap-2 text-small text-faint">
+    <span
+      class={["mt-px flex items-baseline gap-2 text-small", selected ? "text-muted" : "text-faint"]}
+    >
       {#if date}
         <span
           class={["data max-w-full shrink-0 truncate", date.isOverdue && "font-medium text-danger"]}

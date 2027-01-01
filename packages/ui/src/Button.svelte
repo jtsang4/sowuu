@@ -27,7 +27,7 @@
   type="button"
   {...rest}
   class={[
-    "no-drag inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-[7px] px-2.5 font-medium whitespace-nowrap transition-[background-color,color,filter,scale] duration-120 enabled:active:scale-[0.98] disabled:opacity-45",
+    "no-drag inline-flex min-h-7 max-w-full shrink-0 items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1 text-center font-medium transition-[background-color,color,filter,scale] duration-120 enabled:active:scale-[0.98] disabled:opacity-45",
     KINDS[kind],
     extra,
   ]}

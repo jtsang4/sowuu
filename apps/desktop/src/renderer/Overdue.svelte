@@ -36,13 +36,13 @@
           ? t("One thing is overdue")
           : t("{n} things are overdue", { n: count(total) })}
     </h2>
-    <ol class="-mr-3 mt-2">
+    <ol class="mt-2">
       {#each shown as { uri, type, title, date } (uri)}
         <li>
           <button
             type="button"
             onclick={() => navigation.open(uri)}
-            class="flex h-8 w-full items-center gap-3 rounded-lg pr-3 pl-1 text-left transition-colors duration-120 hover:bg-hover"
+            class="flex min-h-8 w-full items-center gap-3 rounded-lg pr-3 pl-1 py-1 text-left transition-colors duration-120 hover:bg-hover"
           >
             <span class="text-muted"><Glyph kind={type} /></span>
             <span class="min-w-0 flex-1 truncate">{title}</span>

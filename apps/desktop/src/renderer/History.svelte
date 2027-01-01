@@ -186,8 +186,8 @@
     <span class="truncate font-mono text-small text-muted">{only}</span>
   </p>
 {/if}
-<div class="flex h-[60vh] gap-5">
-  <div class="w-56 shrink-0 overflow-y-auto">
+<div class="flex h-[65vh] flex-col gap-4 sm:flex-row sm:gap-5">
+  <div class="max-h-36 shrink-0 overflow-y-auto sm:max-h-none sm:w-56">
     <ol>
       {#each list.slice(0, shownVersions) as version, i (version.id)}
         {const summary = $derived(summaryOf(version))}
@@ -210,7 +210,11 @@
           >
             <span class="flex justify-between gap-2">
               <span class="tabular-nums">{exactTime(version.time)}</span>
-              {#if i === 0}<span class="text-small text-faint">{t("Current")}</span>{/if}
+              {#if i === 0}
+                <span class={["text-small", i === at ? "text-muted" : "text-faint"]}>
+                  {t("Current")}
+                </span>
+              {/if}
             </span>
             <span class="data block truncate text-muted">
               {[version.deleted ? t("Deleted") : actorName(version.actor), version.deviceName]
@@ -288,8 +292,8 @@
         {/if}
       </div>
     {/if}
-    <div class="mt-3 flex min-h-7 items-center justify-between gap-4">
-      <span class="text-small text-faint">
+    <div class="mt-3 flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <span class="min-w-0 text-small text-faint">
         {#if restore.error ?? takeBack.error}
           <span class="text-danger" role="alert">{restore.error ?? takeBack.error}</span>
         {:else if name === undefined}
@@ -309,7 +313,7 @@
           {/if}
         {/if}
       </span>
-      <span class="flex shrink-0 items-center gap-2">
+      <span class="ml-auto flex flex-wrap items-center justify-end gap-2">
         {#if canTakeBack}
           <Button
             kind="primary"

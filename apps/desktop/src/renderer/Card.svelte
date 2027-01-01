@@ -159,9 +159,9 @@
   class="min-w-0 wrap-anywhere rounded-xl bg-raised px-5 pt-4 pb-4.5 shadow-raised"
   aria-labelledby="{heading}-type {heading}"
 >
-  <div class="flex items-center gap-2 text-small text-muted">
+  <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-small text-muted">
     <Glyph kind={item.type} size={14} />
-    <span id="{heading}-type" class="flex-1">{type ? t(type.title) : ""}</span>
+    <span id="{heading}-type" class="mr-auto">{type ? t(type.title) : ""}</span>
     {#if item.date}<Until date={item.date} />{/if}
   </div>
   <h2

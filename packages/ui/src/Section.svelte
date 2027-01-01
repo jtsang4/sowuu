@@ -12,8 +12,8 @@
 </script>
 
 <section class="mt-11 first:mt-0">
-  <div class="flex items-start justify-between gap-6">
-    <div>
+  <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+    <div class="min-w-0">
       <h2 class="wide text-lead font-semibold">{title}</h2>
       {#if hint}<p class="mt-0.5 max-w-lg text-muted">{hint}</p>{/if}
     </div>

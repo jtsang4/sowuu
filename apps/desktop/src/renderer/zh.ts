@@ -1030,4 +1030,6 @@ export default {
   "Extensions are still starting after {seconds} seconds. Try again shortly.":
     "扩展已启动超过 {seconds} 秒仍未就绪，请稍后再试。",
   "No extension “{name}”": "没有扩展“{name}”",
+  Navigation: "导航",
+  "Close navigation": "关闭导航",
 } satisfies Record<string, string>;

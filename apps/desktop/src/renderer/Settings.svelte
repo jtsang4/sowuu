@@ -12,7 +12,7 @@
 
 <main class="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
   <header class="drag under-scroll sticky top-0 z-2 bg-paper">
-    <div class="mx-auto flex h-13 max-w-[46rem] items-center px-6 @2xl:px-10">
+    <div class="mx-auto flex min-h-13 max-w-[46rem] items-center px-6 py-2 @2xl:px-10">
       <Tabs
         value={section}
         onchange={(id) => navigation.go({ name: "settings", section: id })}

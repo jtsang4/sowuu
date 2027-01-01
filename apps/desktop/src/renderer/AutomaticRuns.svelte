@@ -11,9 +11,12 @@
 </script>
 
 {#if pause}
-  <section class="mb-6 flex items-start gap-3 rounded-lg bg-sunken p-4" aria-live="polite">
+  <section
+    class="mb-6 flex flex-wrap items-start gap-3 rounded-lg bg-sunken p-4"
+    aria-live="polite"
+  >
     <Pause size={16} class="mt-0.5 shrink-0 text-muted" />
-    <div class="min-w-0 flex-1 wrap-anywhere">
+    <div class="min-w-[min(12rem,100%)] flex-1 wrap-anywhere">
       <h2 class="font-semibold">
         {pause.stopping ? t("Stopping automatic runs…") : t("Automatic runs paused")}
       </h2>
