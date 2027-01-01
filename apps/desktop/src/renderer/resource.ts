@@ -1,9 +1,8 @@
 import type { Client } from "@sowuu/core/ipc";
+import { t } from "@sowuu/ui";
 
 /** A resource with everything the core knows about it. */
 export type FullResource = NonNullable<Awaited<ReturnType<Client["read"]>>>;
-
-export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(path);
 
 /** The title stands above the text, so the heading it came from is not shown again. */
 export function textBelowTitle({ title, body }: { title: string; body: string }): string {
@@ -37,3 +36,13 @@ export function checkPictures(report: (state: Pictures) => void) {
     };
   };
 }
+export type Versions = Awaited<ReturnType<Client["history"]>>;
+
+/** What a file is, in a word or two, as far as its name tells. */
+export function kindOfFile(file: string): string {
+  const [, ending] = /[^/.][^/]*\.([^./]{1,12})$/.exec(file) ?? [];
+  return ending ? t("{type} file", { type: ending.toUpperCase() }) : t("File without a known type");
+}
+
+export const INDEX = "index.md";
+export const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);

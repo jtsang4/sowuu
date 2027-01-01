@@ -1,8 +1,8 @@
 <!-- One file in the two versions of a conflict. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { isImage } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
-  import { isImage } from "./resource.ts";
   import SideBySide from "./SideBySide.svelte";
 
   interface Props {

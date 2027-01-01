@@ -102,7 +102,7 @@ Beauty that delays reading is a fault.
 | `Rows`, `Row`           | Settings or things that belong together, inside one frame      |
 | `Problem`               | Why something failed, beside the form it belongs to            |
 | `StatusMark`, `Glyph`   | How far something is, the icon of a kind of content            |
-| `Markdown`              | The text of a resource, as the app shows it                    |
+| `Markdown`              | The text of a resource, as the app shows it, also with links   |
 | `Logo`                  | The mark of Sowuu                                              |
 
 - One primary button for each decision. Destructive actions ask first, or offer to undo.

@@ -1,8 +1,14 @@
 <script lang="ts">
-  import { ago, Markdown } from "@sowuu/ui";
+  import { ago, type FindLink, Markdown } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
 
-  const { uri, revision, file }: { uri: string; revision: string; file: string } = $props();
+  interface Props {
+    uri: string;
+    revision: string;
+    file: string;
+    links: FindLink;
+  }
+  const { uri, revision, file, links }: Props = $props();
   const content = live("readRevision", () => ({ uri, revision, file }));
   const note = $derived.by(() => {
     if (!content.data) return null;
@@ -19,6 +25,6 @@
       {#if note.author}<span class="data text-muted">{note.author}</span>{/if}
       {#if !Number.isNaN(note.time)}{ago(note.time)}{/if}
     </p>
-    <Markdown text={note.body} {uri} />
+    <Markdown text={note.body} {uri} {links} />
   </div>
 {/if}

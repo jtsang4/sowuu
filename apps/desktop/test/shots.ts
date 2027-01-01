@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { writeBees } from "./bees.ts";
 import { Demo } from "./demo.ts";
+import { MILL_URI, writeFolder } from "./folder.ts";
 import { writeMail } from "./mail.ts";
 import { writeSessions } from "./sessions.ts";
 import { writeWeather } from "./weather.ts";
@@ -401,6 +402,45 @@ try {
   await page.getByRole("tab").nth(3).click();
   await page.getByRole("button", { name: zh ? "添加设备" : "Add a device" }).click();
   await shot("13-invite");
+  await page.keyboard.press("Escape");
+
+  // A resource that holds a whole directory, and one of its files.
+  const folder = await writeFolder(demo, "MacBook", zh);
+  const main = page.locator("main:visible");
+  const versions = zh ? "历史版本" : "Versions";
+  const mill = zh ? "溪边的水磨" : "The mill by the brook";
+  const second = page.getByRole("dialog").getByRole("listitem").nth(1).getByRole("button");
+  await sidebar.getByRole("button", { name: zh ? "全部" : "Everything" }).click();
+  await page.getByRole("option", { name: mill }).click();
+  await main.getByRole("heading", { name: mill }).waitFor();
+  await shot("19-folder");
+  await page.getByRole("button", { name: zh ? "更多" : "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: versions }).click();
+  await shot("19-folder-versions");
+  await page.getByRole("dialog").getByRole("button", { name: folder.gate, exact: true }).click();
+  await shot("19-folder-versions-of-one");
+  await page.keyboard.press("Escape");
+  await main.getByRole("link", { name: folder.gateName }).first().click();
+  await main.getByRole("heading", { name: folder.gateName }).waitFor();
+  await main.getByRole("button", { name: versions }).click();
+  await second.click();
+  await shot("20-file-versions");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: zh ? "只恢复这个文件" : "Restore only this file" })
+    .click();
+  await shot("20-file");
+  await main.getByRole("link", { name: zh ? "水轮图" : "drawing of the wheel" }).click();
+  await shot("20-file-image");
+  await main.getByRole("link", { name: mill }).click();
+  await main.getByRole("link", { name: zh ? "木工" : "the carpenter" }).click();
+  await shot("20-file-not-shown");
+  await main.getByRole("link", { name: mill }).click();
+  await main.getByRole("link", { name: zh ? "引水渠" : "race", exact: true }).click();
+  fs.rmSync(join(demo.root("MacBook"), folder.dir, folder.race));
+  await cli("history", MILL_URI);
+  await main.getByRole("button", { name: zh ? "恢复这个文件" : "Bring back this file" }).waitFor();
+  await shot("20-file-deleted");
 } finally {
   await demo.close();
 }

@@ -119,6 +119,10 @@ turns a path into the address, since only it knows the present directory. It tak
   place, and there are no symbolic links.
 - A reference stays when what it refers to is deleted, so that bringing that back restores it. Until
   then the app shows the last title and says that it is deleted.
+- In a resource with several files, the app understands links between them as editors of Markdown folders do: a path from the
+  directory of the text, or else from the top, and `[[name]]` for the nearest file with this name. Nobody has to change a folder
+  for Sowuu. A link without a file says so, and one that several files match shows all of them. They follow from the texts and
+  the list of files, so nothing about them is stored. The index of backlinks has only addresses.
 
 Paths use lowercase letters, digits, and hyphens. File names must work on macOS, Linux, and Windows:
 Unicode NFC, no reserved characters or names, and no two names that differ only by case. A file and a
@@ -176,6 +180,9 @@ restores a version also takes the path of one file: `sowuu history`, `read`, `di
   the device, and is completed when somebody asks for a history: about six seconds for so many revisions once, in small steps, and
   then a fraction of a second. Saving and syncing do not wait for it, and an older Sowuu that adds revisions does no harm.
 - A version that only joins what two devices changed names no files. Each side names its own.
+- In the app, each file has a page with its text, its versions, and a button that brings back only this file. The versions of
+  the resource lead there too, because whoever finds that something was spoilt sees first when, and then which file. What the
+  app cannot show says what it is and where it lies. A file that was deleted or moved still has its page.
 
 **Limit.** A device receives one change for all that happened since the last sync. When a file was moved and edited in between, the other
 devices see one file that is gone and a new one.

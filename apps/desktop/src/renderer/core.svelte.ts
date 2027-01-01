@@ -23,7 +23,10 @@ const CONTENT = new Set<string>([
   "countOf",
   "filters",
   "read",
+  "readFile",
   "history",
+  "countVersions",
+  "compare",
   "deleted",
 ]);
 

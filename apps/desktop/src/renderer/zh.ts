@@ -286,6 +286,50 @@ export default {
   Deleted: "已删除",
   "This version's text is not on this device": "本机没有这个版本的正文",
   "Restore this version": "恢复此版本",
+  "Changed {time}": "{time} 修改",
+  "{file} is back": "已恢复 {file}",
+  "Back to {name}": "返回“{name}”",
+  "Where this file is": "文件所在位置",
+  "Show in folder": "打开所在文件夹",
+  "This file was moved. It is here now:": "这个文件已移动，现在在：",
+  "This file was deleted {time}. Below is what it was before.":
+    "这个文件已删除（{time}）。下面是删除前的内容。",
+  "Bring back this file": "恢复这个文件",
+  "There is no file {file} here": "这里没有文件 {file}",
+  "Its content is not on this device.": "本机没有它的内容。",
+  "Sowuu cannot show this kind of file.": "Sowuu 不能显示这类文件。",
+  "It is too long to show here. Open it with another app, from its folder.":
+    "内容太长，无法在这里显示。请到它所在的文件夹，用其他应用打开。",
+  "Sowuu cannot show this kind of file. Open it with another app, from its folder.":
+    "Sowuu 不能显示这类文件。请到它所在的文件夹，用其他应用打开。",
+  "Find a file by its name": "按名称查找文件",
+  "No file has this name": "没有这个名称的文件",
+  "{file} is as it was at {time}. No other file changed.":
+    "{file} 已恢复到 {time} 的样子，其他文件没有变动。",
+  "{file} is like this already": "{file} 现在就是这样，无需恢复",
+  Added: "新增",
+  "Brought back": "已恢复",
+  "Moved from {file}": "从 {file} 移来",
+  "Moved to {file}": "移到 {file}",
+  "{file} and {n} more": "{file} 和另外 {n} 个",
+  "This is no text, so its changes cannot be shown": "这不是文本，无法显示改动",
+  "This is too much text to compare": "内容太长，无法比较",
+  "All files": "全部文件",
+  "Show older ones": "显示更早的版本",
+  "Versions of this file": "这个文件的历史版本",
+  "Merged from two devices": "合并自两台设备",
+  "This version joins what two devices changed. Their changes are in the versions before it.":
+    "这个版本合并了两台设备的改动，具体改动见前面的版本。",
+  "No file changed in this version": "这个版本没有改动任何文件",
+  "And {n} more files": "另有 {n} 个文件",
+  "Choose a file to see its versions and bring back only this one":
+    "点击文件名，可查看它的历史版本并单独恢复",
+  "Marked lines are new in this version, crossed out ones were removed":
+    "标色的行是这个版本新增的，划掉的行是它删去的",
+  "Restore only this file": "只恢复这个文件",
+  "Restore all {n} files": "恢复全部 {n} 个文件",
+  "{type} file": "{type} 文件",
+  "File without a known type": "未知类型的文件",
   "Show the rest ({n} characters)": "显示其余 {n} 个字符",
 
   // Welcome

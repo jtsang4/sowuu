@@ -19,10 +19,11 @@
   import { draftOf } from "./drafts.ts";
   import { remove } from "./remove.ts";
   import { checkPictures, type Pictures, textBelowTitle } from "./resource.ts";
+  import { linksIn } from "./links.ts";
   import type { FullResource } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
-  const { resource }: { resource: FullResource } = $props();
+  const { resource, hidden = false }: { resource: FullResource; hidden?: boolean } = $props();
   const uri = $derived(resource.uri);
   let editing = $state(untrack(() => draftOf(resource.uri) !== null));
   let history = $state(false);
@@ -80,6 +81,8 @@
   ]);
 
   const text = $derived(textBelowTitle(resource));
+  /** Text that stands alone has nothing that its links could mean. */
+  const links = $derived(resource.files.length > 1 ? linksIn(uri, resource.files) : undefined);
   let heading: HTMLElement;
   $effect(() => {
     // It can be open already when the user comes here from a search.
@@ -88,7 +91,11 @@
   const trail = $derived(uri.slice("sowuu://".length).split("/"));
 </script>
 
-<main class="min-w-0 flex-1 overflow-y-auto" data-shown={extensionUi.ready ? uri : undefined}>
+<main
+  {hidden}
+  class="min-w-0 flex-1 overflow-y-auto"
+  data-shown={extensionUi.ready && !hidden ? uri : undefined}
+>
   <header
     class="drag under-scroll sticky top-0 z-2 flex h-13 items-center justify-end gap-2 bg-paper px-4"
   >
@@ -189,7 +196,7 @@
 </main>
 
 {#snippet plain()}
-  {#if text.trim()}<Markdown {text} {uri} complete={!!type?.overview} />{/if}
+  {#if text.trim()}<Markdown {text} {uri} {links} complete={!!type?.overview} />{/if}
 {/snippet}
 
 {#snippet addNote()}
@@ -223,6 +230,6 @@
 {/if}
 {#if history}
   <Dialog title={t("Versions")} onclose={() => (history = false)} wide>
-    <History {uri} ondone={() => (history = false)} />
+    <History {resource} ondone={() => (history = false)} />
   </Dialog>
 {/if}

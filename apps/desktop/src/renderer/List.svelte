@@ -92,7 +92,7 @@
   /** It shows the focus of the list, if it is in there. */
   const selected = $derived(items?.some((item) => item.uri === view.uri));
 
-  const select = (uri: string | null) => navigation.go({ ...view, uri });
+  const select = (uri: string | null) => navigation.go({ ...view, uri, file: undefined });
   const search = (query: string) => navigation.amend({ ...view, query: query || undefined });
   const order = () => items?.map(({ uri }) => uri) ?? [];
 

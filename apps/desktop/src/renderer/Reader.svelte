@@ -1,14 +1,21 @@
 <script lang="ts">
   import { live } from "./core.svelte.ts";
   import { t } from "@sowuu/ui";
+  import FilePage from "./FilePage.svelte";
   import ResourcePage from "./ResourcePage.svelte";
 
-  const { uri }: { uri: string | null } = $props();
+  const { uri, file }: { uri: string | null; file?: string } = $props();
   const resource = live("read", () => (uri === null ? null : { uri }));
 </script>
 
 {#if resource.data}
-  <ResourcePage resource={resource.data} />
+  <!-- It stays while one of its files is shown, so that the way back leads to the same place in its list. -->
+  <ResourcePage resource={resource.data} hidden={file !== undefined} />
+  {#if file !== undefined}
+    {#key file}
+      <FilePage resource={resource.data} {file} />
+    {/key}
+  {/if}
 {:else}
   <main
     data-shown={resource.data === null ? "" : undefined}

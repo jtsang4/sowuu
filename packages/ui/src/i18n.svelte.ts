@@ -23,6 +23,7 @@ let dictionary = $state.raw<Record<string, string>>(
         "Show the rest ({n} characters)": "显示其余 {n} 个字符",
         Undo: "撤销",
         "just now": "刚刚",
+        "not found": "找不到",
       }
     : {},
 );

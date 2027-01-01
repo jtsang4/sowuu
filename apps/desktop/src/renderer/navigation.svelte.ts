@@ -1,3 +1,6 @@
+import { call } from "./core.svelte.ts";
+import { decoded } from "./links.ts";
+
 export type SettingsSection = "general" | "sources" | "extensions" | "sync" | "device";
 
 /** Values that fields must have. */
@@ -10,6 +13,8 @@ export type View =
       name: "browse";
       prefix: string;
       uri: string | null;
+      /** One file of this resource, or a directory in it. */
+      file?: string;
       /** Only what happened in this period: the first and the last local date, such as `2027-01-31`. */
       from?: string;
       to?: string;
@@ -63,25 +68,42 @@ class Navigation {
 
   /** Back from a resource to the list it is in. */
   close(): void {
-    if (this.view.name === "browse") this.go({ ...this.view, uri: null });
+    if (this.view.name === "browse") this.go({ ...this.view, uri: null, file: undefined });
   }
 
-  /** Shows a resource, in the present list if it belongs there. */
-  open = (uri: string): void => {
-    const path = uri.replace(/^sowuu:\/\//, "").replace(/#.*$/, "");
+  /** Shows a resource or a file in one, in the present list if it belongs there. */
+  open = (address: string): void => {
+    const path = address
+      .replace(/^sowuu:\/\//, "")
+      .replace(/#.*$/, "")
+      .replace(/\/+$/, "");
+    if (path.split("/").length <= 3) return this.#show(path);
     const { view } = this;
-    const target = `sowuu://${path}`;
-    if (view.name === "browse" && (view.prefix === "" || path.startsWith(`${view.prefix}/`))) {
-      this.go({ ...view, uri: target });
-    } else {
-      this.go({ name: "browse", prefix: path.split("/").slice(0, 2).join("/"), uri: target });
-    }
-    this.#arrival = target;
+    void call("locate", { path: decoded(path) })
+      .catch(() => null)
+      .then((found) => {
+        // The user can be elsewhere by now.
+        if (this.view !== view) return;
+        if (found) this.#show(found.uri.slice("sowuu://".length), found.file);
+        else this.#show(path);
+      });
   };
 
+  #show(path: string, name?: string | null): void {
+    const { view } = this;
+    const uri = `sowuu://${path}`;
+    const file = name && name !== "index.md" ? name : undefined;
+    if (view.name === "browse" && (view.prefix === "" || path.startsWith(`${view.prefix}/`))) {
+      this.go({ ...view, uri, file });
+    } else {
+      this.go({ name: "browse", prefix: path.split("/").slice(0, 2).join("/"), uri, file });
+    }
+    this.#arrival = `${uri}/${file ?? ""}`;
+  }
+
   /** Whether the user came here from elsewhere, so that the page takes the focus. Asked once. */
-  arrived(uri: string): boolean {
-    const here = this.#arrival === uri;
+  arrived(uri: string, file = ""): boolean {
+    const here = this.#arrival === `${uri}/${file}`;
     if (here) this.#arrival = null;
     return here;
   }

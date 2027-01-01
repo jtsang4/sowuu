@@ -6,8 +6,8 @@
   import { marked } from "marked";
   import Button from "./Button.svelte";
   import { linkDefinitions } from "./html.ts";
-  import { baseOf } from "./images.ts";
   import { count, t } from "./i18n.svelte.ts";
+  import { type FindLink, lexWithNames } from "./links.ts";
   import Tokens from "./Tokens.svelte";
 
   interface Props {
@@ -16,10 +16,10 @@
     complete?: boolean;
     /** Address of the resource, for its images. */
     uri: string;
-    /** Leaves out its images, for a caller that shows them in another place with `imagesIn`. */
-    onlyText?: boolean;
+    /** Makes links of `[[name]]` and of paths, also those of images. Without it, both are only text. */
+    links?: FindLink;
   }
-  const { text, uri, complete = false, onlyText = false }: Props = $props();
+  const { text, uri, links, complete = false }: Props = $props();
 
   const FIRST = 40_000;
   let all = $state(false);
@@ -30,12 +30,12 @@
   const shown = $derived(
     cut < text.length ? `${text.slice(0, cut)}\n\n${linkDefinitions(text.slice(cut))}` : text,
   );
-  const tokens = $derived(marked.lexer(shown, { gfm: true }));
-  const base = $derived(onlyText ? null : baseOf(uri));
+  const tokens = $derived(links ? lexWithNames(shown) : marked.lexer(shown, { gfm: true }));
+  const base = $derived(uri.replace("sowuu://", "sowuu-file://"));
 </script>
 
 <div class="prose">
-  <Tokens {tokens} {base} />
+  <Tokens {tokens} {base} {links} />
   {#if cut < text.length}
     <Button onclick={() => (all = true)}>
       {t("Show the rest ({n} characters)", { n: count(text.length - cut) })}
