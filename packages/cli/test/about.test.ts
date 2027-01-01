@@ -66,7 +66,7 @@ test("the answer keeps apart who wrote, and no passage can look like a line of S
   const other = {
     ...resource("rail", at(12)),
     snippet: "See it",
-    latest: { file: "a.md", text: "White" },
+    latest: { path: "a.md", text: "White" },
   };
   const text = describeAbout(
     {

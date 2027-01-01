@@ -24,7 +24,7 @@ export interface Naming extends ResourceSummary {
   /** Where it names the thing. Empty if only a field does. */
   snippet: string;
   /** The beginning of its latest file, if that is another one than where it names the thing. */
-  latest?: { file: string; text: string };
+  latest?: { path: string; text: string };
 }
 
 export interface About {
@@ -134,7 +134,10 @@ export function about(
       return {
         ...summary,
         snippet: where ? snippet(where.text, at!) : "",
-        ...(latest && latest.file !== (where?.file ?? INDEX) && { latest }),
+        ...(latest &&
+          latest.file !== (where?.file ?? INDEX) && {
+            latest: { path: latest.file, text: latest.text },
+          }),
       };
     });
   }

@@ -57,7 +57,7 @@ test("a link brings what the user wrote about it, with what does not name it aga
   // Only an agent named it there, so its words are not about it.
   expect(ids(found.others).sort()).toEqual(["agent", "house"]);
   const house = found.others.find(({ title }) => title === "House");
-  expect(house).toMatchObject({ latest: { file: "notes/2026-12-02.md", text: "No, white" } });
+  expect(house).toMatchObject({ latest: { path: "notes/2026-12-02.md", text: "No, white" } });
   expect(house!.snippet).toContain("#top");
   expect(found).toMatchObject({ itself: [], left: null, shortened: 0, othersCount: 2 });
   expect(ids(ask([{ link: LINK }], {}, { limit: 1 }).others)).toHaveLength(1);

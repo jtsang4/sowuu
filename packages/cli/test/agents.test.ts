@@ -82,7 +82,8 @@ test("one command lets the agents know a page, and one takes it back", async () 
     await cli("skills", "todo"),
   ];
   // +177 over 1000: +90 in the agent section (later changes + limits at source) and +87 in context.md.
-  expect(instructions.join("\n").trim().split(/\s+/).length).toBeLessThanOrEqual(1177);
+  // +3: the agent section names a link, which has no character more. Shorter wordings did not lead agents to use it.
+  expect(instructions.join("\n").trim().split(/\s+/).length).toBeLessThanOrEqual(1180);
 
   write(PAGE, `${TEXT}\nShort answers, please.\n`);
   await eventually(() => expect(read(".codex/AGENTS.md")).toContain("Short answers"));

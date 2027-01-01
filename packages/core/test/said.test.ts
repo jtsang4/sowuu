@@ -50,7 +50,7 @@ test("a source says which words are those of the user, and gets that back later"
   await eventually(() => expect(lines().map((line) => JSON.parse(line))).toEqual(said));
   // The words are in the page, so the search finds them there and only once.
   const [found] = core.search({ query: "zebra" });
-  expect(found).toMatchObject({ uri, matches: [{ file: "index.md" }] });
+  expect(found).toMatchObject({ uri, matches: [{ path: "index.md" }] });
   expect(found!.matches).toHaveLength(1);
 
   give({ body: "Shorter", keepsFiles: true });

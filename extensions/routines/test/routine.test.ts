@@ -91,6 +91,7 @@ function example(dailyLimit = 24) {
               signal,
               ...item,
               stored: files.get(uri) ?? null,
+              cleared: false,
             });
             files.set(uri, { uri, ...content } as unknown as Resource);
           }

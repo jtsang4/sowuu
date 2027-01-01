@@ -19,10 +19,8 @@ const line = (n: number, display: string, days = 40, extra: object = {}) => ({
   pastedContents: {},
   timestamp: ago(days),
   project: "/work/shop",
-  ...{
-    sessionId: id(n),
-    ...extra,
-  },
+  sessionId: id(n),
+  ...extra,
 });
 const pasted = (content: object) => ({
   pastedContents: { 1: { id: 1, type: "text", ...content } },

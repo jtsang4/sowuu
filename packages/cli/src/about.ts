@@ -83,7 +83,7 @@ export function describeAbout(found: About, again: string, hasFolder: boolean): 
       others.flatMap((r) => [
         head(r, `  (${day(r.updated)})`),
         ...(r.snippet ? [`    ${oneLine(r.snippet)}`] : []),
-        ...(r.latest ? [`    ${r.latest.file}  ${oneLine(r.latest.text)}`] : []),
+        ...(r.latest ? [`    ${r.latest.path}  ${oneLine(r.latest.text)}`] : []),
       ]),
     ],
   ];
