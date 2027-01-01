@@ -7,7 +7,7 @@
   import type { ViewerProps } from "@sowuu/sdk/ui";
   import { ago, Button, Markdown, t } from "@sowuu/ui";
   import { compare, describePassage } from "./diff.ts";
-  import type { ChangedPassage, PassageDetail } from "./diff.ts";
+  import type { ChangedPassage, PassageDetail, WordToken } from "./diff.ts";
   import { commentsOf, fileOf, settle, timeOf, versionsIn } from "./versions.ts";
   import type { Version } from "./versions.ts";
 
@@ -236,17 +236,7 @@
               </span>
             </p>
           {:else if detail.kind === "sentence"}
-            <p class="sentence-diff">
-              {#each detail.tokens as tok, ti (ti)}
-                {#if tok.op === "del"}
-                  <del class="mark-del">{tok.text}</del>
-                {:else if tok.op === "add"}
-                  <ins class="mark-add">{tok.text}</ins>
-                {:else}
-                  {tok.text}
-                {/if}
-              {/each}
-            </p>
+            {@render sentenceDiff(detail.tokens)}
           {:else if detail.kind === "comment"}
             {const statusWord = $derived(commentStatusLabel(detail.status))}
             <div class="comment-diff">
@@ -259,17 +249,7 @@
                 <blockquote class="comment-quote">{detail.quote}</blockquote>
               {/if}
               {#if detail.tokens}
-                <p class="sentence-diff">
-                  {#each detail.tokens as tok, ti (ti)}
-                    {#if tok.op === "del"}
-                      <del class="mark-del">{tok.text}</del>
-                    {:else if tok.op === "add"}
-                      <ins class="mark-add">{tok.text}</ins>
-                    {:else}
-                      {tok.text}
-                    {/if}
-                  {/each}
-                </p>
+                {@render sentenceDiff(detail.tokens)}
               {:else if detail.body}
                 <p class={["comment-body", detail.op === "removed" && "mark-del"]}>
                   {detail.body}
@@ -296,6 +276,20 @@
       </div>
     {/if}
   </div>
+{/snippet}
+
+{#snippet sentenceDiff(tokens: WordToken[])}
+  <p class="sentence-diff">
+    {#each tokens as tok, ti (ti)}
+      {#if tok.op === "del"}
+        <del class="mark-del">{tok.text}</del>
+      {:else if tok.op === "add"}
+        <ins class="mark-add">{tok.text}</ins>
+      {:else}
+        {tok.text}
+      {/if}
+    {/each}
+  </p>
 {/snippet}
 
 <div class="kept">
@@ -464,17 +458,21 @@
     display: grid;
     gap: 8px;
   }
+  .cell-change,
+  .sentence-diff,
+  .comment-diff {
+    border-radius: 7px;
+    background: var(--sunken);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--ink);
+  }
   .cell-change {
     display: flex;
     align-items: baseline;
     gap: 6px;
     flex-wrap: wrap;
     padding: 8px 10px;
-    border-radius: 7px;
-    background: var(--sunken);
-    font-size: 13px;
-    line-height: 20px;
-    color: var(--ink);
   }
   .cell-label {
     font-weight: 500;
@@ -488,38 +486,29 @@
   }
   .sentence-diff {
     padding: 8px 10px;
-    border-radius: 7px;
-    background: var(--sunken);
-    font-size: 13px;
     line-height: 21px;
-    color: var(--ink);
     overflow-wrap: anywhere;
+  }
+  .mark-del,
+  .mark-add {
+    color: var(--ink);
+    padding: 1px 4px;
+    border-radius: 4px;
   }
   .mark-del {
     text-decoration: line-through;
     text-decoration-color: color-mix(in oklch, var(--danger) 70%, transparent);
     background: color-mix(in oklch, var(--danger) 15%, transparent);
-    color: var(--ink);
-    padding: 1px 4px;
-    border-radius: 4px;
   }
   .mark-add {
     text-decoration: none;
     background: color-mix(in oklch, var(--ok) 18%, transparent);
-    color: var(--ink);
-    padding: 1px 4px;
-    border-radius: 4px;
     font-weight: 500;
   }
   .comment-diff {
     display: grid;
     gap: 6px;
     padding: 9px 11px;
-    border-radius: 7px;
-    background: var(--sunken);
-    font-size: 13px;
-    line-height: 20px;
-    color: var(--ink);
   }
   .comment-head {
     display: flex;
