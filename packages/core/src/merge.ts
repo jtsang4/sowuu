@@ -210,6 +210,30 @@ export function sortFiles(files: FileEntry[]): FileEntry[] {
   return files.sort((x, y) => (x.path < y.path ? -1 : 1));
 }
 
+/** Pair a vanished path with a new one only when the same nonempty content identifies both uniquely.
+ * Callers with a list of changes can omit all paths present in both versions. */
+export function fileMoves(
+  before: readonly FileEntry[],
+  after: readonly FileEntry[],
+): Map<string, string> {
+  const unique = (files: readonly FileEntry[], other: readonly FileEntry[]) => {
+    const present = new Set(other.map((f) => f.path));
+    const paths = new Map<string, string | null>();
+    for (const { path, hash, size } of files) {
+      if (!size || path.toLowerCase() === INDEX || present.has(path)) continue;
+      paths.set(hash, paths.has(hash) ? null : path);
+    }
+    return paths;
+  };
+  const added = unique(after, before);
+  const moves = new Map<string, string>();
+  for (const [hash, from] of unique(before, after)) {
+    const to = added.get(hash);
+    if (from && to) moves.set(from, to);
+  }
+  return moves;
+}
+
 /** Renaming `Docs` to `docs` is a change like any other: the side that did it decides. */
 function commonSpelling(...sides: (readonly FileEntry[])[]): (path: string) => string {
   const [base, ours, theirs] = sides.map((files) => spellingOf(files.map((f) => f.path)));

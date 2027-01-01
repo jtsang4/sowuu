@@ -1,6 +1,54 @@
 import { expect, test } from "vite-plus/test";
 import { parse, update } from "../src/document.ts";
-import { mergeDocument, mergeText } from "../src/merge.ts";
+import { fileMoves, mergeDocument, mergeText } from "../src/merge.ts";
+
+test("a move pairs unique vanished and new files, even when only the changed paths are known", () => {
+  const file = (path: string, hash: string) => ({ path, hash, size: hash.length });
+  const gone = [
+    file("Draft/17 Gate.md", "gate"),
+    file("Mill", "mill"),
+    file("old/index.md", "page"),
+  ];
+  const added = [
+    file("Final/17 Gate.md", "gate"),
+    file("mill", "mill"),
+    file("new/index.md", "page"),
+  ];
+  const stayed = file("copy", "gate");
+  const expected = new Map(gone.map((f, i) => [f.path, added[i]!.path]));
+  expect(fileMoves(gone, added)).toEqual(expected);
+  expect(fileMoves([...gone, stayed], [...added, stayed])).toEqual(expected);
+});
+
+test("a copy, a replacement, empty files and ambiguous pairs do not establish a move", () => {
+  const entries = (files: Record<string, string>) =>
+    Object.entries(files).map(([path, hash]) => ({ path, hash, size: hash.length }));
+  const before = entries({
+    a: "same",
+    b: "same",
+    c: "two",
+    blank: "",
+    "index.md": "home",
+    original: "copy",
+    edited: "old",
+    replace: "taken",
+    gone: "new",
+  });
+  const after = entries({
+    d: "same",
+    e: "two",
+    f: "two",
+    empty: "",
+    page: "home",
+    original: "copy",
+    duplicate: "copy",
+    edited: "changed",
+    elsewhere: "old",
+    replace: "new",
+  });
+  expect(fileMoves(before, after)).toEqual(new Map());
+  expect(fileMoves(after, before)).toEqual(new Map());
+});
 
 const base =
   "---\ntitle: Fix login # keep me\nstatus: open\ntags: [a, b]\n---\none\ntwo\nthree\nfour\n";
