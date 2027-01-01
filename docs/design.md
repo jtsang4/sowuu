@@ -116,7 +116,9 @@ addresses additionally limit each segment to 100 Unicode code points and 255 UTF
 units, and forbid Unicode control characters and text-direction overrides; relative file paths inside a resource fit in
 240 UTF-16 units. Look-alikes keep distinct addresses.
 Rules are checked when content is written, not on download, and unsaved files (including loose files outside resources)
-are reported. Only `README.md`, `AGENTS.md`, and `CLAUDE.md` in the root are left alone; no space may be named `skills`.
+are reported. Only `README.md`, `AGENTS.md`, and `CLAUDE.md` in the root are left alone (Sowuu updates `README.md` on
+upgrade only when it still matches, byte for byte, a version Sowuu wrote itself, tracked by its hash in local state;
+edited, missing, or read-only copies are kept as they are); no space may be named `skills`.
 Hidden files and temporary names (`~`, `.tmp`, `.swp`, `.part`, `.crdownload`) are ignored silently.
 
 Sowuu checks Unicode case-folding against the actual directory at each level. An incoming folder that collides by case

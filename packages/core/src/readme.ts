@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /** Written to the root of the context directory for agents that find it without other guidance. */
 export const README = `# Personal context
 
@@ -21,3 +23,24 @@ between devices. \`sowuu skills context\` shows what is here.
   and say all their devices and agents can read it as plain text. For source keys use \`sowuu ext secret <id> <name>\`.
 - Say what you did not do. When stopping halfway, record progress and open work where the user keeps it.
 `;
+
+/** SHA-256 hashes of every README written by released versions before `readmeHash` was tracked in kv. */
+const RELEASED_README_HASHES = new Set([
+  // v0.1.0–v0.1.3
+  "bebe18c061ee68aa7d8423b396ca562f856c8f9e373ffebead96f63612305c32",
+  // v0.2.0–v0.5.1
+  "31e07ea605e2e8c292f0fc866807f270c97f78c105c972af4379ec7ec85c3b63",
+  // v0.6.0
+  "9a445919f6f40373e165be6c244d907ed0fa106aa1e9eb843bbde76dea9ab727",
+  // v0.6.1–v0.7.0
+  "6773708a251459165fe9dd9f367158fced6ad84ddf9b9d0ea2d40d26eb32999a",
+  // v0.7.1
+  "3afae2329d5bb409401638117ef725cfac58c90749d26641acb61ab78a4338a1",
+  // v0.8.0–v0.9.1
+  "fd0b975572d60a2b2cedb5a01e9a509e8fab60ef155fc85b3422a9026b96c7b7",
+]);
+
+export const hashReadme = (content: string | Uint8Array): string =>
+  createHash("sha256").update(content).digest("hex");
+
+export const isReleasedReadme = (hash: string): boolean => RELEASED_README_HASHES.has(hash);

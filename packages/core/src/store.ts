@@ -71,7 +71,7 @@ import {
   typeOf,
   uriOf,
 } from "./names.ts";
-import { README } from "./readme.ts";
+import { hashReadme, isReleasedReadme, README } from "./readme.ts";
 import { readSaid } from "./said.ts";
 import {
   excerpts,
@@ -272,6 +272,7 @@ type Noticed = "looks" | "scan" | "list" | "sync";
 
 const MARKER = ".sowuu";
 const README_FILE = "README.md";
+const README_HASH = "readmeHash";
 /** Files in the root of the context directory that tell agents about it. They stay on this device. */
 const GUIDES = new Set([README_FILE, "AGENTS.md", "CLAUDE.md"]);
 export const ASIDE = "saved-edits";
@@ -370,6 +371,7 @@ export class Store {
     for (const { hash } of unflushed) this.blobs.get(hash);
     if (unflushed.length > 0) this.#flushContent();
     if (this.db.kv("root") !== this.root) this.#adoptRoot();
+    this.#refreshReadme();
     this.#indexOthers();
     if (!this.db.kv("recordsShown")) this.#recordShown();
     if (!this.db.kv(NOTED)) this.#noteMoves();
@@ -515,8 +517,32 @@ export class Store {
       this.db.setKv("rootId", randomId(20));
       fs.writeFileSync(marker, this.#rootId());
       fs.writeFileSync(join(this.root, README_FILE), README);
+      this.db.setKv(README_HASH, hashReadme(README));
     }
     this.db.setKv("root", this.root);
+  }
+
+  /** Replaces the root guide on upgrade when it still matches a text Sowuu wrote itself. */
+  #refreshReadme(): void {
+    const file = join(this.root, README_FILE);
+    try {
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (!stat?.isFile()) return;
+      const diskHash = hashReadme(fs.readFileSync(file));
+      const currentHash = hashReadme(README);
+      if (diskHash === currentHash) {
+        if (this.db.kv<string>(README_HASH) !== currentHash) {
+          this.db.setKv(README_HASH, currentHash);
+        }
+        return;
+      }
+      const known = this.db.kv<string>(README_HASH);
+      if (diskHash !== known && !isReleasedReadme(diskHash)) return;
+      fs.writeFileSync(file, README);
+      this.db.setKv(README_HASH, currentHash);
+    } catch {
+      // A missing, unreadable, or read-only guide must not stop startup.
+    }
   }
 
   #rootId(): string {
