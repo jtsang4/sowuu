@@ -659,7 +659,7 @@ they reach every device. A person or an agent merges the files and deletes that 
 settles only the files that the device showed. The others stay in the copy, even when another device
 edits the resource meanwhile. The app and `sowuu read` list what is still missing. A device must show
 the whole copy before someone can pick one version in the app or with `sowuu resolve`. Until the
-conflict is settled, `LIST.md` and `sowuu status` mark the resource.
+conflict is settled, `LIST.md`, `sowuu ls` and `sowuu status` mark the resource.
 
 Deleting the whole resource also deletes its conflict copies, including files this device skipped.
 Each device keeps the previous version in its history with the files it had.

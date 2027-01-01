@@ -1764,3 +1764,46 @@ test.skipIf(process.platform === "win32")(
     }
   },
 );
+
+test("ls marks a conflicted resource like LIST.md does", async () => {
+  const device = new Device("ls-conflict");
+  fs.mkdirSync(device.home, { recursive: true });
+  fs.copyFileSync(join(laptop.home, "config.json"), join(device.home, "config.json"));
+  const { spaces: _, ...status } = await laptop.json<ReturnType<Core["status"]>>("status");
+  const list = [
+    {
+      uri: "sowuu://personal/note/kiln",
+      dir: join(laptop.root, "personal/note/kiln"),
+      type: "note",
+      title: "Kiln Schedule",
+      revision: "r1",
+      updated: Date.now(),
+      conflicted: true,
+      meta: {},
+    },
+    {
+      uri: "sowuu://personal/note/clay",
+      dir: join(laptop.root, "personal/note/clay"),
+      type: "note",
+      title: "Wet Clay",
+      revision: "r2",
+      updated: Date.now(),
+      meta: {},
+    },
+  ];
+  const core = {
+    home: device.home,
+    status: () => ({ ...status, spaces: [] }),
+    list: () => list,
+    dates: () => [],
+    outdated: () => ({ sources: [], automaticPause: null }),
+  } as unknown as Core;
+  const ipc = await serve(core, () => {});
+  try {
+    const out = await device.cli("ls", "note");
+    expect(out).toContain("Kiln Schedule  (CONFLICT)");
+    expect(out).toMatch(/Wet Clay$/m);
+  } finally {
+    await new Promise((resolve) => ipc.close(resolve));
+  }
+});

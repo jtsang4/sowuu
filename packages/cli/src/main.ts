@@ -824,6 +824,7 @@ program
             const details = [
               dateText(r.meta, date),
               date && standingOf(r.meta, date).state === "overdue" && "overdue",
+              r.conflicted && "CONFLICT",
               r.gone && GONE,
             ].filter(Boolean);
             return `${shown(r.dir)}  ${r.title}${details.length > 0 ? `  (${details.join(", ")})` : ""}`;
