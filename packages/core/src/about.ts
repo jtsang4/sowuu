@@ -205,12 +205,16 @@ export function byWriter(summary: ResourceSummary, said: Said[]): Wrote[] {
   return [...of(undefined), ...of("unknown")];
 }
 
-/** The place where the user wrote last comes first. */
+/** The place where the user wrote last comes first, and confirmed user words are never evicted by unknown-origin ones. */
 export function fitted(wrote: Wrote[], size: number, words: string[]) {
   const timeOf = ({ at }: Passage, { updated }: Wrote) => (at ? Date.parse(at) : updated);
   const latest = (place: Wrote) => Math.max(...place.passages.map((p) => timeOf(p, place)));
   const sorted = wrote.toSorted((a, b) => latest(b) - latest(a));
-  return fit(sorted, size, timeOf, (text) =>
-    words.every((word) => text.toLowerCase().includes(word.toLowerCase())),
+  return fit(
+    sorted,
+    size,
+    timeOf,
+    (text) => words.every((word) => text.toLowerCase().includes(word.toLowerCase())),
+    { priority: (place) => (place.by ? 0 : 1), placeCost: 80, passageCost: 10 },
   );
 }

@@ -45,3 +45,20 @@ test("what has the word that somebody asked for goes last", () => {
   expect(places[0]!.passages[0]!.text).toBe("never show prices");
   expect(places[0]!.passages.length).toBeGreaterThan(1);
 });
+
+test("higher priority places are kept before lower ones, and per-place overhead bounds hundreds of places", () => {
+  const user = { ...written([1, "Never ship without tests"]), isUser: true };
+  const unknown = Array.from({ length: 10 }, (_, i) => ({
+    ...written([i + 2, "x".repeat(200)]),
+    isUser: false,
+  }));
+  const { places } = fit([user, ...unknown], 800, timeOf, () => true, {
+    priority: (p) => (p.isUser ? 1 : 0),
+  });
+  expect(places.some((p) => p.isUser)).toBe(true);
+
+  const many = Array.from({ length: 300 }, (_, i) => written([1, `see https://x.example/${i}`]));
+  const capped = fit(many, 6000, timeOf, () => true, { placeCost: 80, passageCost: 10 });
+  expect(capped.places.length).toBeLessThan(80);
+  expect(capped.left?.passages).toBe(300 - capped.places.length);
+});

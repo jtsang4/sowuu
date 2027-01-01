@@ -27,6 +27,15 @@ export interface LeftOut {
 const SHORTEST = 160;
 const GAP = " … ";
 
+export interface FitOptions<T> {
+  /** Higher values are kept before lower ones when trimming to `size`. */
+  priority?: (place: T) => number;
+  /** Fixed character overhead counted once per distinct place kept in the answer. */
+  placeCost?: number;
+  /** Fixed character overhead counted per kept passage (such as its timestamp and indent). */
+  passageCost?: number;
+}
+
 /**
  * First, what was written several times in one place comes once. Then long passages lose their middle, the longest first.
  * If that is not enough, the oldest go. `isWanted`: what somebody asked for by a word goes last.
@@ -36,36 +45,45 @@ export function fit<T extends Written>(
   size: number,
   timeOf: (passage: Passage, place: T) => number,
   isWanted: (text: string) => boolean = () => true,
+  { priority = () => 0, placeCost = 0, passageCost = 0 }: FitOptions<T> = {},
 ): { places: T[]; left: LeftOut | null; shortened: number } {
   const once = places.map((place) => ({ ...place, passages: withoutRepeats(place.passages) }));
   const all = once
-    .flatMap((place) =>
-      place.passages.map((passage) => ({
+    .flatMap((place) => {
+      const rank = priority(place);
+      return place.passages.map((passage) => ({
+        place,
         passage,
+        rank,
         time: timeOf(passage, place),
         wanted: isWanted(passage.text),
-      })),
-    )
-    .toSorted((a, b) => Number(b.wanted) - Number(a.wanted) || b.time - a.time);
+      }));
+    })
+    .toSorted((a, b) => b.rank - a.rank || Number(b.wanted) - Number(a.wanted) || b.time - a.time);
+  const overhead =
+    once.filter((p) => p.passages.length > 0).length * placeCost + all.length * passageCost;
   const limit = limitFor(
     all.map(({ passage }) => passage.text.length),
-    size,
+    Math.max(0, size - overhead),
   );
   const kept = new Map<Passage, Passage>();
+  const seenPlaces = new Set<T>();
   let used = 0;
   let shortened = 0;
   let left = null as LeftOut | null;
-  for (const { passage, time } of all) {
+  for (const { place, passage, time } of all) {
     const short = left ? passage : cut(passage, limit);
-    used += short.text.length;
+    const cost = short.text.length + passageCost + (seenPlaces.has(place) ? 0 : placeCost);
     // Whatever is older than the first one that does not fit goes too, so that the rest has no holes.
-    if (left || (used > size && kept.size > 0)) {
+    if (left || (used + cost > size && kept.size > 0)) {
       left = {
         passages: (left?.passages ?? 0) + (passage.times ?? 1),
         latest: Math.max(left?.latest ?? 0, time),
       };
       continue;
     }
+    used += cost;
+    seenPlaces.add(place);
     if (short.missing) shortened++;
     kept.set(passage, short);
   }

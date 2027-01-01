@@ -123,6 +123,27 @@ test("encoded links, non-Latin paths before punctuation, and IDN domains are fou
   expect(ids(ask([{ link: "https://a.example/items/a%2Fb" }]).wrote)).toEqual([]);
 });
 
+test("confirmed user words come before unknown-origin messages, and hundreds of places stay bounded", () => {
+  const { talk, ask } = world();
+  talk("confirmed", 1, [{ text: `Never expose prices ${LINK}`, at: at(1) }]);
+  for (let i = 0; i < 12; i++) {
+    talk(`unknown-${i}`, 2 + i, [
+      { text: `${LINK} ${"a".repeat(200)}`, at: at(2 + i), by: "unknown" },
+    ]);
+  }
+  const small = ask([{ link: LINK }], {}, { size: 1000 });
+  expect(small.wrote.some(({ uri, by }) => uri.endsWith("/confirmed") && !by)).toBe(true);
+  expect(small.left).not.toBeNull();
+
+  const { talk: talkMany, ask: askMany } = world();
+  for (let i = 0; i < 200; i++) {
+    talkMany(`s${i}`, 1, [{ text: LINK, at: new Date(1700000000000 + i * 60_000).toISOString() }]);
+  }
+  const bounded = askMany([{ link: LINK }]);
+  expect(bounded.wrote.length).toBeLessThan(70);
+  expect(bounded.left?.passages).toBe(200 - bounded.wrote.length);
+});
+
 test("a search by words shows what the user wrote where they used all of them", () => {
   const { store, talk } = world();
   talk("theirs", 4, [{ text: "Measure the stairs" }, { text: "Never on Sundays", by: "unknown" }]);
