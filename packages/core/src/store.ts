@@ -3139,6 +3139,7 @@ export class Store {
     // Whoever looks for something deleted knows its title and not its ID.
     const title =
       revision.deleted && row ? row.title : titleOf(doc, path.split("/").at(-1) as string);
+    let dismissed = false;
     this.db.transaction(() => {
       this.db.run(
         `INSERT INTO resources (path, kind, deleted, head, writing, type, title, meta, conflicts, gone, wanted, updated)
@@ -3160,10 +3161,18 @@ export class Store {
         this.#isWanted(row, revision),
         contentTime(doc.meta) ?? revision.time,
       );
+      if (row && row.conflicts > 0 && revision.conflicts.length === 0) {
+        dismissed =
+          this.db.run(
+            "UPDATE notices SET dismissed = 1 WHERE kind = 'kept-both' AND path = ? AND dismissed = 0",
+            path,
+          ) > 0;
+      }
       this.#index(revision, title, doc.body);
       if (row && !row.deleted && revision.deleted) this.#removed++;
       this.#links(path, revision.deleted || revision.kind === "system" ? undefined : doc);
     });
+    if (dismissed) this.events.emit("problems");
     this.#touch(path);
   }
 

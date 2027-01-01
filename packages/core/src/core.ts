@@ -2214,6 +2214,7 @@ export class Core {
   }): void {
     const { uri, conflict, use, actor } = request;
     this.store.resolveConflict(contentPath(uri), conflict, use, actor ?? null);
+    this.events.emit("status");
   }
 
   /** Downloads attachments that this device skipped because of their size. */

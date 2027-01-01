@@ -120,10 +120,30 @@ test("offline edits of the same line keep both versions until someone merges the
       },
     ]);
   }
+  expect(b.store.notices().map((n) => n.kind)).toEqual(["kept-both"]);
   fs.rmSync(join(a.store.dirOf(TODO), "conflicts"), { recursive: true });
   await world.settle();
   expect(fs.existsSync(join(b.store.dirOf(TODO), "conflicts"))).toBe(false);
   expect(b.store.search("devbox")).toEqual([]);
+  expect(b.store.notices()).toEqual([]);
+
+  // Resolving via resolveConflict also dismisses the notice, only once no conflicts remain.
+  const c = await world.add("tablet");
+  await c.cycle();
+  write(a.store, `${TODO}/index.md`, "version a\n");
+  write(b.store, `${TODO}/index.md`, "version b\n");
+  write(c.store, `${TODO}/index.md`, "version c\n");
+  await a.cycle();
+  await b.cycle();
+  await c.cycle();
+  await b.cycle();
+  const copies = b.store.head(TODO)!.conflicts;
+  expect(copies).toHaveLength(2);
+  expect(b.store.notices().some((n) => n.kind === "kept-both")).toBe(true);
+  b.store.resolveConflict(TODO, copies[0]!.id, "current", "cli");
+  expect(b.store.notices().some((n) => n.kind === "kept-both")).toBe(true);
+  b.store.resolveConflict(TODO, copies[1]!.id, "current", "cli");
+  expect(b.store.notices().filter((n) => n.kind === "kept-both")).toEqual([]);
 });
 
 test("offline additions to existing and new pages reach both devices exactly once", async () => {
