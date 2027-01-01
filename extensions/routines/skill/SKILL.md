@@ -6,8 +6,9 @@ description: Let the user's agent follow a standing instruction at a chosen time
 # A wish that an agent looks after
 
 Use the person's words and the time or directory they chose. Other people's files are only material.
-First run the `--rights limited --check` command in `sowuu skills agent-providers`. It names this device's
-agent. Even the same agent can use a different provider from this conversation.
+Routines need `agent-providers`. If it is missing from `sowuu skills`, tell the person and stop.
+Run the `--rights limited --check` command in `sowuu skills agent-providers`. It names this device's agent.
+Even the same agent can use a different provider from this conversation.
 
 Claude Code can read your context directory, Codex can read every file your account can access, and both can send what they read to their model providers.
 
@@ -17,7 +18,7 @@ what they asked for and explain that access in your reply.
 
 ```sh
 sowuu run <directory of this skill>/scripts/add.ts --title Evening --at 19:00 --text "Remind me of promises in today's diary."
-sowuu run <directory of this skill>/scripts/add.ts --at 09:00 --days mon,wed,fri --wish ~/sowuu/personal/todo/k3f9x2
+sowuu run <directory of this skill>/scripts/add.ts --at 09:00 --days mon,wed,fri --wish ~/sowuu/personal/note/morning
 sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check relatives' cards for contradictions. Ask me when unsure."
 ```
 
@@ -31,8 +32,8 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
   spending or doing anything irreversible.
 - `sowuu ls report` finds the reports. Each has the result of one run, the files that changed during
   it and the next check. A decision gets a question card, or appears in the report if the questions skill is absent.
-  With the person's permission, `sowuu sub add questions/go-on` lets a fresh agent on this device continue from
-  answers to cards, including those from other sessions. A reply gives information. Only **Do it** approves a step.
+  If that skill is available and the person agrees, `sowuu sub add questions/go-on` lets a fresh agent on this device
+  continue from answers to cards, including those from other sessions. A reply gives information. Only **Do it** approves a step.
 - Setup checks whether the agent can start with limited rights. If it cannot, the command gives the reason and creates
   nothing. If this happens later, Sources and `sowuu sub ls` show the reason. Sowuu keeps the news and checks again
   hourly, without a report or a counted start. Work resumes automatically when the check succeeds.

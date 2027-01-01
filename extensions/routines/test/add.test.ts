@@ -165,3 +165,9 @@ test("the command, skill and app explain file access before setup", () => {
   expect(zh[source.description!]).toContain(zh[notice]);
   expect(zh[notice]).toMatch(/Claude Code.*上下文目录.*Codex.*所有文件.*模型提供商/);
 });
+
+test("the example uses an ordinary page even when tasks are off", () => {
+  const skill = readFileSync(new URL("../skill/SKILL.md", import.meta.url), "utf8");
+  expect(skill).toContain("--wish ~/sowuu/personal/note/");
+  expect(skill).not.toContain("/todo/");
+});
