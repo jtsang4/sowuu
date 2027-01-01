@@ -519,3 +519,116 @@ test("stale search_w does not return ghost hits when search was rewritten for th
   expect(store.indexing).toBe(true);
   store.close();
 });
+
+test("stale search_w freshness also covers recognised text and pages of a PDF", async () => {
+  // 1. v0.9.1 rewrites `search` for the same revision; stale `search_w` must not ghost-match PDF pages,
+  //    and reopening restores page numbers and recognised marks.
+  const dir1 = tempDir();
+  let store = openStore(dir1);
+  const path = "personal/note/pdf";
+  store.put(path, {
+    "index.md": "# Invoice\n\nmain text\n",
+    "scan.pdf": Buffer.from("%PDF-1.4\n\0"),
+  });
+  const pdfHash = store.head(path)!.files.find((f) => f.path === "scan.pdf")!.hash;
+  store.saveExtracted(pdfHash, ["file-text/reader", "1"], {
+    status: "ok",
+    pages: [
+      { page: 1, method: "text", text: `Cover sheet ${"details ".repeat(24)}` },
+      { page: 2, method: "recognised", text: "Hauptstraße walrus renovate 窑炉发票" },
+    ],
+    truncated: false,
+  });
+  store.reindex(path);
+  expect(store.search("hauptstrasse")).toMatchObject([
+    { matches: [{ path: "scan.pdf", page: 2, method: "recognised" }] },
+  ]);
+  expect(store.search("renovated")).toMatchObject([
+    {
+      similar: true,
+      matches: [{ path: "scan.pdf", page: 2, method: "recognised", similar: true }],
+    },
+  ]);
+  expect(store.search("发票")).toMatchObject([
+    { matches: [{ path: "scan.pdf", page: 2, method: "recognised" }] },
+  ]);
+
+  store.db.run("DELETE FROM search WHERE path = ?", path);
+  store.db.run("INSERT INTO search VALUES (?, 'Invoice', 'main text')", path);
+  for (const query of ["walrus", "hauptstrasse", "renovated", "发票"]) {
+    expect(store.search(query)).toEqual([]);
+    expect(store.countOf({ query })).toBe(0);
+  }
+  expect(store.search("main")).toMatchObject([{ matches: [{ path: "index.md" }] }]);
+  store.close();
+
+  store = openStore(dir1);
+  await eventually(() => expect(store.indexing).toBe(false));
+  expect(store.search("Cover")).toMatchObject([
+    { matches: [{ path: "scan.pdf", page: 1, method: "text" }] },
+  ]);
+  expect(store.search("hauptstrasse")).toMatchObject([
+    { matches: [{ path: "scan.pdf", page: 2, method: "recognised" }] },
+  ]);
+  expect(store.search("renovated")).toMatchObject([
+    {
+      similar: true,
+      matches: [{ path: "scan.pdf", page: 2, method: "recognised", similar: true }],
+    },
+  ]);
+  expect(store.search("发票")).toMatchObject([
+    { matches: [{ path: "scan.pdf", page: 2, method: "recognised" }] },
+  ]);
+  store.close();
+
+  // 2. When a sibling file cannot be read during re-indexing, stale `search_w` neither counts
+  //    that resource's PDF nor crashes search, while healthy PDFs keep their pages and marks.
+  const dir2 = tempDir();
+  store = openStore(dir2);
+  for (const id of ["a", "b"]) {
+    const p = `personal/papers/${id}`;
+    store.put(p, {
+      "index.md": `# Paper ${id}`,
+      "note.txt": `sibling ${id}`,
+      "scan.pdf": Buffer.from(`%PDF-1.4\n${id}\0`),
+    });
+    const hash = store.head(p)!.files.find((f) => f.path === "scan.pdf")!.hash;
+    store.saveExtracted(hash, ["file-text/reader", "1"], {
+      status: "ok",
+      pages: [
+        { page: 1, method: "text", text: `Intro ${id}` },
+        { page: 2, method: "recognised", text: `Hauptstraße rucksack 发票 ${id}` },
+      ],
+      truncated: false,
+    });
+    store.reindex(p);
+  }
+  const { hash: badHash } = store
+    .head("personal/papers/a")!
+    .files.find((f) => f.path === "note.txt")!;
+  const blob = join(store.home, "blobs", badHash.slice(0, 2), badHash);
+  fs.rmSync(blob);
+  fs.mkdirSync(blob);
+  store.db.sql.exec("UPDATE search SET body = ''; DROP TABLE search_files; DELETE FROM unflushed");
+  store.close();
+
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  store = openStore(dir2);
+  await eventually(() => expect(store.countOf({ query: "hauptstrasse" })).toBe(1));
+  expect(store.countOf({ query: "发票" })).toBe(1);
+  expect(store.search("hauptstrasse")).toMatchObject([
+    {
+      uri: "sowuu://personal/papers/b",
+      matches: [{ path: "scan.pdf", page: 2, method: "recognised" }],
+    },
+  ]);
+  expect(store.search("发票")).toMatchObject([
+    {
+      uri: "sowuu://personal/papers/b",
+      matches: [{ path: "scan.pdf", page: 2, method: "recognised" }],
+    },
+  ]);
+  expect(store.indexing).toBe(true);
+  store.close();
+});

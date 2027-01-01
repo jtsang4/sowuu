@@ -603,7 +603,7 @@ export class Store {
            round(s.score) AS score, ${RESOURCE_TIME} AS updated ${sql}
          ORDER BY s.tier, titleRank, score, updated DESC, r.path LIMIT ?
        ) h JOIN resources r ON r.rowid = h.resource JOIN search_content c ON c.id = h.id
-       LEFT JOIN search_files f ON f.path = r.path AND f.head = r.head
+       LEFT JOIN search_files f ON f.path = r.path AND f.head = r.head AND f.size = octet_length(c.c2)
        ORDER BY h.tier, h.titleRank, h.score, h.updated DESC, r.path`,
       foldedTerms.join(" "),
       ...foldedTerms,
@@ -695,7 +695,8 @@ export class Store {
     return (
       this.db.get(
         `SELECT c.c2 AS body, f.parts, f.omitted FROM search_files f
-         JOIN search_content c ON c.c0 = f.path WHERE f.path = ? AND f.head = ?`,
+         JOIN search_content c ON c.c0 = f.path
+         WHERE f.path = ? AND f.head = ? AND f.size = octet_length(c.c2)`,
         path,
         head,
       ) ?? this.#textForSearch(this.revision(head)!)
