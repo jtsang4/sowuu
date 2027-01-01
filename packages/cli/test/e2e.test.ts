@@ -1508,4 +1508,14 @@ test("agents can work by name, and scan names any rejected folder at once", asyn
       "Which roof?",
     ),
   );
+  // A multi-file folder reports top matches, the rest with an exact command, and lists all under `--in <folder>`.
+  const folder = "personal/合唱团/槐荫档案";
+  d.write(`${folder}/index.md`, "# 槐荫档案\n");
+  for (let i = 1; i <= 7; i++) d.write(`${folder}/来电${i}.md`, `歌手 ${i} 还没回。\n`);
+  await d.cli("scan");
+  const capped = await d.cli("search", "没回", "--in", "合唱团");
+  expect(capped).toContain('2 more in this folder. See `sowuu search "没回" --in ');
+  const all = await d.cli("search", "没回", "--in", d.at(folder));
+  expect(all).not.toContain("more in this folder");
+  for (let i = 1; i <= 7; i++) expect(all).toContain(`来电${i}.md`);
 });

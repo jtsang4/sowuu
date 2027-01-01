@@ -71,12 +71,18 @@ export const baseName = (path: string): string => path.slice(path.lastIndexOf("/
 
 /** A click can choose any excerpt. The keyboard opens the first. A conflict belongs beside the current file. */
 export function matchedFile(matches?: FileMatch[], event?: MouseEvent) {
+  if (isMoreMatches(event)) return undefined;
   const at = (event?.target as Element | undefined)?.closest<HTMLElement>("[data-match]")?.dataset
     .match;
   const match = matches?.find((m) => m.path === at) ?? matches?.[0];
   const file = match?.conflict ? match.path.split("/").slice(2).join("/") : match?.path;
   return file === INDEX ? undefined : file;
 }
+
+/** Whether the user clicked the "N more in this folder" cue to see every matching file in the folder. */
+export const isMoreMatches = (event?: MouseEvent) =>
+  (event?.target as Element | undefined)?.closest("[data-more]") !== null &&
+  (event?.target as Element | undefined)?.closest("[data-more]") !== undefined;
 
 export function markdownParts(text: string) {
   const [, head = "", body = text] = /^---\n([\s\S]*?)\n---(?:\n|$)([\s\S]*)$/.exec(text) ?? [];

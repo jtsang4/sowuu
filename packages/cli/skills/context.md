@@ -22,7 +22,7 @@ sowuu status                             # what waits for the user
 ```
 
 - Check `sowuu changes` too. `status` can miss requests in ordinary files.
-- Start with one unusual word. Check `sowuu ls --unsearched` for gaps.
+- Start with distinctive words. Check `sowuu ls --unsearched` for gaps.
 - Before acting or relying on a page, check first whatever limits your action (a ban, a decision, a date) at its source
   and look once for later changes by name, other words or other languages the user uses. Correct only editable private
   notes, for changes verified in their own words at the original source. If accounts differ or someone else claims they

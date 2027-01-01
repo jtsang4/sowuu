@@ -41,7 +41,7 @@
     {:else if view.name === "browse"}
       <List {view} />
       {#key view.uri}
-        <Reader uri={view.uri} file={view.file} />
+        <Reader uri={view.uri} file={view.file} fileQuery={view.fileQuery} />
       {/key}
     {:else if view.name === "deleted"}
       <Deleted />

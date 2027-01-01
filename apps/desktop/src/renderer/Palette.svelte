@@ -13,7 +13,7 @@
   import { detailOf, deviceNames } from "./kinds.svelte.ts";
   import Highlight from "./Highlight.svelte";
   import { addressOf } from "./links.ts";
-  import { matchedFile } from "./resource.ts";
+  import { isMoreMatches, matchedFile } from "./resource.ts";
   import Matches from "./Matches.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import type { View } from "./navigation.svelte.ts";
@@ -61,7 +61,7 @@
       ? { query: words, limit: LIMIT }
       : null,
   );
-  const found = $derived<(Found & { matches?: FileMatch[] })[] | undefined>(
+  const found = $derived<(Found & { matches?: FileMatch[]; moreMatches?: number })[] | undefined>(
     related ?? searched.data,
   );
   /** Whether there can be more than the last row, which then leads to all of them. */
@@ -81,7 +81,10 @@
     close();
     if (all) navigation.go({ name: "browse", prefix: "", uri: null, query: words });
     else if (words)
-      navigation.open(addressOf(resource!.uri, matchedFile(resource!.matches, event) ?? ""));
+      navigation.open(
+        addressOf(resource!.uri, matchedFile(resource!.matches, event) ?? ""),
+        isMoreMatches(event) ? words : undefined,
+      );
     else navigation.go(place!.view);
   }
   function onkeydown(event: KeyboardEvent) {
@@ -156,6 +159,7 @@
   item: {
     title: string;
     matches?: FileMatch[];
+    moreMatches?: number;
     snippet?: string;
     date?: ShownDate | null;
     detail?: string;
@@ -182,7 +186,7 @@
         <Highlight text={item.title} words={i === LIMIT ? "" : words} />
       </span>
       {#if item.matches?.length}
-        <Matches matches={item.matches} {words} compact />
+        <Matches matches={item.matches} more={item.moreMatches} {words} compact />
       {:else if item.snippet || item.source}
         <span class="block truncate text-small text-muted">
           {#if item.source}<span class="mr-1.5 text-faint">{item.source}</span>{/if}<Highlight

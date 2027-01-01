@@ -511,3 +511,82 @@ test("one file that cannot be read does not keep the others out of the search", 
   expect(store.indexing).toBe(true);
   expect(log.mock.calls[0]![0]).toContain("personal/papers/a");
 });
+
+test("a folder returns matching files best first, caps per resource, and lists all inside that folder", async () => {
+  const dir = tempDir();
+  const store = openStore(dir);
+  const folder = "personal/合唱团/槐荫档案";
+  const other = "personal/合唱团/排练记要";
+  const writeAt = (rel: string, text: string, mtimeSec: number) => {
+    const full = join(store.root, rel);
+    fs.mkdirSync(join(full, ".."), { recursive: true });
+    fs.writeFileSync(full, text);
+    fs.utimesSync(full, mtimeSec, mtimeSec);
+  };
+  writeAt(`${folder}/index.md`, "# 槐荫档案\n\n日常零散记录。\n", 1_700_000_000);
+  // 30 noise notes so the folder mirrors a real taken-over directory.
+  for (let i = 0; i < 30; i++) {
+    writeAt(
+      `${folder}/杂记/记事${String(i).padStart(2, "0")}.md`,
+      `普通排练记录 ${i}\n`,
+      1_700_000_000 + i,
+    );
+  }
+  // 7 singers waiting for a reply ("没回"), with distinct timestamps and a long prefix before "没回".
+  const longLead =
+    "昨天排练结束后顺便聊了今年春演想换一个更适合女高音的曲目，还核对了下周四晚上的场地钥匙交接细节，发了微信到现在还";
+  const waiting: [string, string, number][] = [
+    ["a-何雯来电问伴奏带.md", "问伴奏带的事，还没回。", 1_700_001_000],
+    ["b-方姨来电.md", `${longLead}没回，不知道是不是换号了。`, 1_700_002_000],
+    ["c-周叔问谱子.md", "借走的总谱还没回信。", 1_700_003_000],
+    ["d-阿林问排练.md", "周四能不能来，没回消息。", 1_700_004_000],
+    ["e-赵姐问服装.md", "尺码表发过去了还没回。", 1_700_005_000],
+    ["f-钱哥问车费.md", "拼车的事一直没回。", 1_700_006_000],
+    ["g-吴姨问加练.md", "周六加练还没回话。", 1_700_007_000],
+  ];
+  for (const [name, text, time] of waiting) writeAt(`${folder}/${name}`, text, time);
+  // Multi-word query: one file has both "老梁" and "200", two earlier files each have only one.
+  writeAt(`${folder}/01-团费账目备忘.txt`, "第一季度团费每人 200 元。\n", 1_700_008_000);
+  writeAt(`${folder}/02-男高男低名单.md`, "男低声部：老梁、老周。\n", 1_700_008_000);
+  writeAt(`${folder}/zz-老梁问团费.md`, "老梁来电确认今年团费是不是 200 元。\n", 1_700_000_500);
+  // Filename-only match: "孙老师" appears only in the file name, not in the body.
+  writeAt(`${folder}/孙老师来电问总谱.md`, "借走两本总谱，下周四送回。\n", 1_700_008_500);
+  // Another resource in the same collection must not be pushed off the list by the large folder.
+  writeAt(`${other}/index.md`, "# 排练记要\n\n小陈也没回微信。\n", 1_700_009_000);
+  await store.scan();
+
+  // 1. Multi-resource search caps each resource at 5 matching files, newest first, and keeps sibling resources.
+  const across = store.search("没回", { prefix: "合唱团" });
+  expect(across.map((r) => r.title).sort()).toEqual(["排练记要", "槐荫档案"]);
+  const archive = across.find((r) => r.title === "槐荫档案")!;
+  expect(archive.matches.map((m) => m.path)).toEqual([
+    "g-吴姨问加练.md",
+    "f-钱哥问车费.md",
+    "e-赵姐问服装.md",
+    "d-阿林问排练.md",
+    "c-周叔问谱子.md",
+  ]);
+  expect(archive.moreMatches).toBe(2);
+
+  // 2. Searching inside the single folder lists all 7 matching files with no cap, and every excerpt shows the word early.
+  const inside = store.search("没回", { prefix: folder });
+  expect(inside).toHaveLength(1);
+  expect(inside[0]!.matches).toHaveLength(7);
+  expect(inside[0]!.moreMatches).toBeUndefined();
+  const fang = inside[0]!.matches.find((m) => m.path === "b-方姨来电.md")!;
+  expect(fang.snippet).toContain("没回");
+  expect(fang.snippet.indexOf("没回")).toBeLessThanOrEqual(15);
+
+  // 3. Multi-word query ranks the file with ALL words strictly before single-word files, even if older and later alphabetically.
+  const both = store.search("老梁 200", { prefix: "合唱团" });
+  expect(both[0]!.matches[0]!.path).toBe("zz-老梁问团费.md");
+  expect(both[0]!.matches.map((m) => m.path)).toEqual([
+    "zz-老梁问团费.md",
+    "01-团费账目备忘.txt",
+    "02-男高男低名单.md",
+  ]);
+
+  // 4. Searching a word that occurs only in a sub-file's name finds the folder and names that file.
+  const byName = store.search("孙老师", { prefix: "合唱团" });
+  expect(byName[0]!.matches[0]!.path).toBe("孙老师来电问总谱.md");
+});

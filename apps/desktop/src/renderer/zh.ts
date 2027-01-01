@@ -348,8 +348,10 @@ export default {
     "内容太长，无法在这里显示。请到它所在的文件夹，用其他应用打开。",
   "Sowuu cannot show this kind of file. Open it with another app, from its folder.":
     "Sowuu 不能显示这类文件。请到它所在的文件夹，用其他应用打开。",
-  "Find a file by its name": "按名称查找文件",
-  "No file has this name": "没有这个名称的文件",
+  "Search files": "搜索文件",
+  "No matching files": "没有匹配的文件",
+  "1 more in this folder": "这个文件夹里还有 1 个",
+  "{n} more in this folder": "这个文件夹里还有 {n} 个",
   "{file} is as it was at {time}. No other file changed.":
     "{file} 已恢复到 {time} 的样子，其他文件没有变动。",
   "{file} is like this already": "{file} 现在就是这样，无需恢复",

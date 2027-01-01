@@ -1170,13 +1170,19 @@ export class Core {
   /** `wrote`: how many characters of what the user wrote come with what they used all the words in. */
   search({
     limit,
+    fileLimit,
     wrote = 0,
     ...request
-  }: Matching & { query: string; limit?: number; wrote?: number }): (SearchResult & {
+  }: Matching & {
+    query: string;
+    limit?: number;
+    fileLimit?: number;
+    wrote?: number;
+  }): (SearchResult & {
     wrote?: (Wrote & { more?: number })[];
   })[] {
     const { query = "", ...filter } = filterOf(request);
-    const found = this.store.search(query, { limit, ...filter });
+    const found = this.store.search(query, { limit, fileLimit, ...filter });
     return wrote > 0 ? withWrote(this.store, found, query, wrote) : found;
   }
 

@@ -7,6 +7,8 @@ import type { FileEntry } from "./model.ts";
 import { CONFLICTS, fold, INDEX, URI_PREFIX } from "./names.ts";
 
 export const MAX_INDEXED = 1_000_000;
+/** Default cap on matching files returned per resource so one folder does not hide other results. */
+export const MAX_FILE_MATCHES = 5;
 
 /** Offsets in the single string searched by FTS. No file name is part of the text. */
 interface Part {
@@ -163,58 +165,310 @@ export function fieldWith(meta: Values, word: string) {
   }
 }
 
-/** Show each word where it first occurs, without continuing into a neighbouring file. */
-export function excerpts(
-  body: string,
-  parts: string,
-  { title, meta }: { title: string; meta: Values },
-  words: string[],
-) {
-  const matches: FileMatch[] = [];
-  let remaining = words.map((word) => word.toLowerCase());
-  let start = 0;
-  for (const { file, end } of JSON.parse(parts) as Part[]) {
-    const text = body.slice(start, end);
-    start = end + 2;
-    const lower = text.toLowerCase();
+/** Resource title, its path below the space, and the names of its indexed files for full-text search. */
+export function indexedNames(title: string, path: string, partsJson: string): string {
+  const base = title + "\n" + path.slice(path.indexOf("/") + 1);
+  const parts = JSON.parse(partsJson) as Part[];
+  if (parts.length <= 1) return base;
+  const names = [base];
+  let bytes = Buffer.byteLength(base);
+  for (const { file } of parts) {
+    if (file === INDEX || file.startsWith(CONFLICTS + "/")) continue;
+    const add = Buffer.byteLength(file) + 1;
+    if (bytes + add > MAX_INDEXED) break;
+    names.push(file);
+    bytes += add;
+  }
+  return names.join("\n");
+}
+
+export interface ExcerptOptions {
+  /** Maximum number of matching files to return (<= 0 means unlimited). Defaults to MAX_FILE_MATCHES. */
+  limit?: number;
+  /** Returns recency rank (higher is newer) for the given file paths. Called only when several files match. */
+  newer?: (files: readonly string[]) => ReadonlyMap<string, number>;
+}
+
+export interface ExcerptResult {
+  matches: FileMatch[];
+  /** Additional matching files omitted by `limit`. */
+  more: number;
+}
+
+/** Smallest part index whose `end` exceeds `offset`. `parts` is sorted by ascending `end`. */
+function partAt(parts: readonly Part[], offset: number): number {
+  let lo = 0;
+  let hi = parts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (parts[mid]!.end <= offset) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Strips `conflicts/<copy>/` so conflict copies rank and match by the underlying file name. */
+const ownFile = (file: string) =>
+  file.startsWith(CONFLICTS + "/") ? file.split("/").slice(2).join("/") : file;
+
+/** Earliest offset in `lower` where two different query terms appear near each other, or the earliest match. */
+function bestOffset(lower: string, terms: readonly string[]): number {
+  let first = -1;
+  const found: number[][] = [];
+  for (const term of terms) {
     const hits: number[] = [];
-    remaining = remaining.filter((word) => {
-      const at = lower.indexOf(word);
-      if (at >= 0) hits.push(at);
-      return at < 0 && !(file === INDEX && title.toLowerCase().includes(word));
-    });
-    if (hits.length || (file === INDEX && remaining.length < words.length)) {
-      const at = hits.length ? Math.min(...hits) : 0;
-      const conflict = file.startsWith(CONFLICTS + "/");
-      const heading = file === INDEX && /^#{1,3}[ \t]+(.+?)[ \t#]*\r?\n/.exec(text);
-      const skip = heading && heading[1] === title ? heading[0].length : 0;
-      matches.push({
-        path: file,
-        snippet: snippet(text.slice(skip), Math.max(0, at - skip)),
-        ...(conflict && { conflict: true }),
-      });
-      if (!remaining.length) break;
+    for (let pos = 0; hits.length < 6;) {
+      const at = lower.indexOf(term, pos);
+      if (at < 0) break;
+      if (first < 0 || at < first) first = at;
+      hits.push(at);
+      pos = at + term.length;
+    }
+    if (hits.length) found.push(hits);
+  }
+  if (found.length < 2) return first;
+  // Prefer an occurrence where at least two matched terms sit within one excerpt window.
+  let best = -1;
+  for (let i = 0; i < found.length; i++) {
+    for (const a of found[i]!) {
+      for (let j = i + 1; j < found.length; j++) {
+        for (const b of found[j]!) {
+          if (Math.abs(a - b) <= 100) {
+            const start = Math.min(a, b);
+            if (best < 0 || start < best) best = start;
+          }
+        }
+      }
     }
   }
+  return best >= 0 ? best : first;
+}
+
+/**
+ * Finds all matching files in a resource, ranked best-first (all query words, then more of them,
+ * then newer), keeping up to `limit` files and reporting how many more matched.
+ */
+export function excerpts(
+  body: string,
+  partsJson: string,
+  { title, meta }: { title: string; meta: Values },
+  words: string[],
+  options: ExcerptOptions = {},
+): ExcerptResult {
+  const limit = options.limit ?? MAX_FILE_MATCHES;
+  const terms = [...new Set(words.map((word) => word.toLowerCase()).filter(Boolean))];
+  if (terms.length === 0) return { matches: [], more: 0 };
+  const parts = JSON.parse(partsJson) as Part[];
+  if (parts.length === 0) return { matches: [], more: 0 };
+
+  interface Hit {
+    p: number;
+    words: number;
+    occurrences: number;
+    inName: number;
+    lastTerm: number;
+    /** Indices of matched query terms, kept only when there are multiple terms to ensure cross-file coverage. */
+    termIds?: number[];
+  }
+  const found = new Map<number, Hit>();
+  const touch = (p: number, ti: number, inName: boolean): Hit => {
+    let hit = found.get(p);
+    if (!hit) {
+      hit = { p, words: 0, occurrences: 0, inName: 0, lastTerm: -1 };
+      found.set(p, hit);
+    }
+    if (hit.lastTerm !== ti) {
+      hit.words++;
+      hit.lastTerm = ti;
+      if (terms.length > 1) (hit.termIds ??= []).push(ti);
+    }
+    if (inName) hit.inName++;
+    return hit;
+  };
+
+  const lower = body.toLowerCase();
+  const titleLower = title.toLowerCase();
+  const coveredTerms = new Set<number>();
+
+  // Build one joined string of sub-file names so filename matching stays O(hits) even at 100,000 files.
+  const subParts: { p: number; end: number }[] = [];
+  let namesLower = "";
+  if (parts.length > 1) {
+    const chunks: string[] = [];
+    let off = 0;
+    for (let p = 1; p < parts.length; p++) {
+      const name = ownFile(parts[p]!.file).toLowerCase();
+      if (off > 0) off++;
+      chunks.push(name);
+      off += name.length;
+      subParts.push({ p, end: off });
+    }
+    namesLower = chunks.join("\n");
+  }
+
+  for (let ti = 0; ti < terms.length; ti++) {
+    const word = terms[ti]!;
+    // 1. Scan body via indexOf + binary search into `parts`, skipping the `\n\n` boundary between files.
+    let pos = 0;
+    let lastPart = -1;
+    let inThisPart = 0;
+    while (pos < lower.length) {
+      const at = lower.indexOf(word, pos);
+      if (at < 0) break;
+      const p = partAt(parts, at);
+      const partStart = p === 0 ? 0 : parts[p - 1]!.end + 2;
+      const partEnd = parts[p]!.end;
+      if (at < partStart || at + word.length > partEnd) {
+        pos = at + 1;
+        continue;
+      }
+      const hit = touch(p, ti, false);
+      hit.occurrences++;
+      coveredTerms.add(ti);
+      if (p !== lastPart) {
+        lastPart = p;
+        inThisPart = 1;
+      } else {
+        inThisPart++;
+      }
+      // Cap per-word occurrence counting per file and jump straight to the next file.
+      pos = inThisPart >= 8 ? partEnd + 2 : at + word.length;
+    }
+
+    // 2. Resource title counts on index.md.
+    if (titleLower.includes(word)) {
+      touch(0, ti, true);
+      coveredTerms.add(ti);
+    }
+
+    // 3. Sub-file names count on their own file.
+    if (namesLower) {
+      let npos = 0;
+      while (npos < namesLower.length) {
+        const at = namesLower.indexOf(word, npos);
+        if (at < 0) break;
+        let lo = 0;
+        let hi = subParts.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if (subParts[mid]!.end <= at) lo = mid + 1;
+          else hi = mid;
+        }
+        const entry = subParts[lo]!;
+        const nameStart = lo === 0 ? 0 : subParts[lo - 1]!.end + 1;
+        if (at >= nameStart && at + word.length <= entry.end) {
+          touch(entry.p, ti, true);
+          coveredTerms.add(ti);
+          npos = entry.end + 1;
+        } else {
+          npos = at + 1;
+        }
+      }
+    }
+  }
+
+  const hits = [...found.values()];
+  const recency =
+    hits.length > 1 && options.newer
+      ? options.newer(hits.map((h) => ownFile(parts[h.p]!.file)))
+      : undefined;
+
+  const isConflict = (p: number) => parts[p]!.file.startsWith(CONFLICTS + "/");
+  hits.sort((a, b) => {
+    if (b.words !== a.words) return b.words - a.words;
+    const ca = Number(isConflict(a.p));
+    const cb = Number(isConflict(b.p));
+    if (ca !== cb) return ca - cb;
+    if (recency) {
+      const ra = recency.get(ownFile(parts[a.p]!.file)) ?? 0;
+      const rb = recency.get(ownFile(parts[b.p]!.file)) ?? 0;
+      if (rb !== ra) return rb - ra;
+    }
+    if (b.inName !== a.inName) return b.inName - a.inName;
+    if (b.occurrences !== a.occurrences) return b.occurrences - a.occurrences;
+    return a.p - b.p;
+  });
+
+  // When truncating a cross-file multi-word match, make sure each covered word is shown if possible.
+  let chosen = hits;
+  if (limit > 0 && hits.length > limit) {
+    if (terms.length > 1 && hits[0]!.words < coveredTerms.size) {
+      const picked = new Set<number>();
+      const seen = new Set<number>();
+      const ordered: Hit[] = [];
+      for (const h of hits) {
+        if (ordered.length >= limit) break;
+        const missing = coveredTerms.size - seen.size;
+        const slotsLeft = limit - ordered.length;
+        const addsNew = (h.termIds ?? []).some((ti) => !seen.has(ti));
+        if (slotsLeft <= missing && !addsNew) continue;
+        ordered.push(h);
+        picked.add(h.p);
+        for (const ti of h.termIds ?? []) seen.add(ti);
+      }
+      for (const h of hits) {
+        if (ordered.length >= limit) break;
+        if (!picked.has(h.p)) ordered.push(h);
+      }
+      chosen = ordered;
+    } else {
+      chosen = hits.slice(0, limit);
+    }
+  }
+  const more = Math.max(0, hits.length - chosen.length);
+
+  const matches: FileMatch[] = chosen.map((h) => {
+    const part = parts[h.p]!;
+    const partStart = h.p === 0 ? 0 : parts[h.p - 1]!.end + 2;
+    const text = body.slice(partStart, part.end);
+    const conflict = part.file.startsWith(CONFLICTS + "/");
+    const heading = h.p === 0 && /^#{1,3}[ \t]+(.+?)[ \t#]*\r?\n/.exec(text);
+    const skip = heading && heading[1] === title ? heading[0].length : 0;
+    const display = text.slice(skip);
+    const at = bestOffset(display.toLowerCase(), terms);
+    return {
+      path: part.file,
+      snippet: snippet(display, at >= 0 ? at : 0),
+      ...(conflict && { conflict: true }),
+    };
+  });
+
   const pieces: NonNullable<FileMatch["parts"]> = [];
-  for (const word of remaining) {
-    const found = fieldWith(meta, word);
-    if (!found) continue;
-    const text = snippet(found.value, found.at);
-    if (!pieces.some((piece) => piece.field === found.name && piece.text === text))
-      pieces.push({ field: found.name, text });
+  for (let ti = 0; ti < terms.length; ti++) {
+    if (coveredTerms.has(ti)) continue;
+    const foundField = fieldWith(meta, terms[ti]!);
+    if (!foundField) continue;
+    const text = snippet(foundField.value, foundField.at);
+    if (!pieces.some((piece) => piece.field === foundField.name && piece.text === text))
+      pieces.push({ field: foundField.name, text });
   }
   if (pieces.length) {
-    const body = matches[0]?.path === INDEX ? matches.shift()!.snippet : "";
-    if (body) pieces.push({ text: body });
+    const indexAt = matches.findIndex((m) => m.path === INDEX);
+    const indexBody = indexAt >= 0 ? matches.splice(indexAt, 1)[0]!.snippet : "";
+    if (indexBody) pieces.push({ text: indexBody });
     const line = pieces.map(({ field, text }) => (field ? `${field}: ${text}` : text)).join(" · ");
     matches.unshift({ path: INDEX, snippet: line, parts: pieces });
   }
-  return matches;
+  return { matches, more };
 }
 
+/** Approximate display width in narrow columns so CJK excerpts keep the matched word inside narrow views. */
+const charWidth = (code: number) => (code > 0x2e7f ? 2 : 1);
+const LEAD_WIDTH = 18;
+
 export function snippet(body: string, at: number): string {
-  const start = Math.max(0, at - 60);
+  let start = at;
+  let width = 0;
+  while (start > 0 && width < LEAD_WIDTH) {
+    start--;
+    width += charWidth(body.charCodeAt(start));
+  }
+  if (start > 0 && /[A-Za-z0-9]/.test(body[start - 1]!) && /[A-Za-z0-9]/.test(body[start]!)) {
+    let snap = start;
+    while (snap < at && snap - start < 12 && /[A-Za-z0-9]/.test(body[snap]!)) snap++;
+    while (snap < at && body[snap] === " ") snap++;
+    if (snap < at) start = snap;
+  }
   const part = body
     .slice(start, at + 140)
     .replace(/^[ \t]*(#{1,6}|>|[-*+])[ \t]+/gm, "")

@@ -106,9 +106,11 @@ finds nothing names what is similar and does nothing. Where a command takes a ty
   this saving the folder, since a person wants that and not a file.
 - `index.md` has metadata as YAML frontmatter, then Markdown. Address and type follow from the path,
   so they are not repeated in the file, where they could become wrong.
-- A search finds words across files in one resource. It names a file for each match and marks text from
-  a conflict copy as the other version. `original/` holds raw source data, often another copy of the
-  readable text, and stays out of search.
+- A search finds words across files and indexed file names in one resource. It returns matching files best first
+  (all words, then more of them, then newer) up to five per resource, with a count of the rest and the command that
+  lists all of them, and marks text from a conflict copy as the other version. Searching inside one folder lists all
+  matching files there. `original/` holds raw source data, often another copy of the readable text, and stays out of
+  search.
 - Search uses the title and body of Markdown and the text of other files as written, including markup.
   It recognises UTF-8 and UTF-16 attachments with a byte order mark by their contents. In a mail it decodes the
   headers and the parts that are text, and in calendars and contacts it joins wrapped lines. It reads up to 1 MB per
@@ -1169,8 +1171,8 @@ An older Sowuu ignores the new entries in device reports. Answers and pauses sti
   same whatever extensions there are. `sowuu ls --unsearched` lists files that search skips or covers
   only in part, with the reason. A search that finds nothing says how many there are. Both leave out `original/`, the raw
   data of a source, so that one question has one answer, and the list says how many that are. `sowuu read` prints the whole text of a resource and previews up to eight current text attachments.
-  With `--json`, it gives the text and the complete file list, and `search` gives the first `snippet` and the
-  `matches` with their paths and excerpts.
+  With `--json`, it gives the text and the complete file list, and `search` gives the first `snippet`,
+  `matches` with their paths and excerpts, and `moreMatches` when more files in that folder matched.
 - **A search takes what somebody has at hand**: a link, an address, a folder. What belongs to it is what names exactly this, one
   step away and never further, so a page that links to everything leads nowhere. Nothing is guessed from similar words.
   - The answer begins with what the user wrote in these places (`said` of a source), because a ban or a decision often

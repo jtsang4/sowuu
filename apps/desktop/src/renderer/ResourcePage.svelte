@@ -28,7 +28,11 @@
   import { toast } from "./toasts.svelte.ts";
   import WroteAbout from "./WroteAbout.svelte";
 
-  const { resource, file }: { resource: FullResource; file?: string } = $props();
+  const {
+    resource,
+    file,
+    fileQuery,
+  }: { resource: FullResource; file?: string; fileQuery?: string } = $props();
   const hidden = $derived(file !== undefined);
   const uri = $derived(resource.uri);
   $effect(() => looked.watch());
@@ -208,7 +212,7 @@
     {#if incomplete}
       <p class="mt-3 text-warn">{t("Some details couldn’t be shown. Actions are unavailable.")}</p>
     {/if}
-    <Files {resource} addNote={note && addNote} />
+    <Files {resource} query={fileQuery} addNote={note && addNote} />
     {#if about.data}<WroteAbout {...about.data} />{/if}
     <Backlinks links={resource.backlinks.filter((link) => !isShown.has(link.uri))} />
   </article>

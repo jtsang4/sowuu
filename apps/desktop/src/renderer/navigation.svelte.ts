@@ -18,6 +18,8 @@ export type View =
       uri: string | null;
       /** One file of this resource, or a directory in it. */
       file?: string;
+      /** Initial search inside a folder's file list, when opened from "N more in this folder". */
+      fileQuery?: string;
       /** Only what happened in this period: the first and the last local date, such as `2027-01-31`. */
       from?: string;
       to?: string;
@@ -75,30 +77,36 @@ class Navigation {
   }
 
   /** Shows a resource or a file in one, in the present list if it belongs there. */
-  open = (address: string): void => {
+  open = (address: string, fileQuery?: string): void => {
     const isLink = address.startsWith(URI_PREFIX);
     const text = isLink ? address.slice(URI_PREFIX.length).replace(/#.*$/, "") : address;
     const path = (isLink ? decoded(text) : text).replace(/\/+$/, "");
-    if (legacy(path) && path.split("/").length === 3) return this.#show(path);
+    if (legacy(path) && path.split("/").length === 3) return this.#show(path, undefined, fileQuery);
     const { view } = this;
     void call("locate", { path })
       .then((found) => {
         // The user can be elsewhere by now.
         if (this.view !== view) return;
-        if (found) this.#show(pathOf(found.uri), found.file);
+        if (found) this.#show(pathOf(found.uri), found.file, fileQuery);
         else toast(t("This no longer exists"));
       })
       .catch((error: Error) => toast(t(error.message), { kind: "error" }));
   };
 
-  #show(path: string, name?: string | null): void {
+  #show(path: string, name?: string | null, fileQuery?: string): void {
     const { view } = this;
     const uri = uriOf(path);
     const file = name && name !== INDEX ? name : undefined;
     if (view.name === "browse" && (view.prefix === "" || path.startsWith(`${view.prefix}/`))) {
-      this.go({ ...view, uri, file });
+      this.go({ ...view, uri, file, fileQuery });
     } else {
-      this.go({ name: "browse", prefix: path.split("/").slice(0, 2).join("/"), uri, file });
+      this.go({
+        name: "browse",
+        prefix: path.split("/").slice(0, 2).join("/"),
+        uri,
+        file,
+        fileQuery,
+      });
     }
     this.#arrival = `${uri}/${file ?? ""}`;
   }

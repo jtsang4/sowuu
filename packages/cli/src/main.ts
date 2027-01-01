@@ -974,12 +974,24 @@ program
       }
       const limit = Number(flags.limit ?? 20);
       const found = await client.search({ ...filter, limit, wrote: 2000 });
+      const showMore = (dir: string, more: number) => {
+        const command = [
+          "sowuu search",
+          ...words.map(shown),
+          `--in ${shown(dir)}`,
+          ...Object.entries(where ?? {}).map(([field, value]) => `--where "${field}=${value}"`),
+          ...(from ? [`--since ${from}`] : []),
+          ...(to ? [`--until ${to}`] : []),
+        ].join(" ");
+        return `    ${more} more in this folder. See \`${command}\`.`;
+      };
       print(found, () =>
         found
           .map((r) => {
             const lines = r.matches?.map(({ path, snippet, conflict }) =>
               `    ${conflict ? "Other version: " : ""}${path}  ${snippet}`.trimEnd(),
             );
+            const more = !r.wrote && r.moreMatches ? [showMore(r.dir, r.moreMatches)] : [];
             const title =
               r.wrote && repeatsTitle(r.title, r.wrote[0]?.passages[0]?.text)
                 ? r.gone
@@ -988,7 +1000,11 @@ program
                 : titleOf(r);
             return [
               title ? `${shown(r.dir)}  ${title}` : shown(r.dir),
-              ...(r.wrote ? describeWrote(r.wrote) : lines?.length ? lines : [`    ${r.snippet}`]),
+              ...(r.wrote
+                ? describeWrote(r.wrote)
+                : lines?.length
+                  ? [...lines, ...more]
+                  : [`    ${r.snippet}`]),
             ].join("\n");
           })
           .join("\n"),

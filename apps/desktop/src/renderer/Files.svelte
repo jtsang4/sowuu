@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { fold, INDEX, SAID } from "@sowuu/core/names";
+  import { fold, INDEX, pathOf, SAID } from "@sowuu/core/names";
   import type { Snippet } from "svelte";
   import { FileText, Image, Search } from "@lucide/svelte";
   import { Button, count, fileSize, isImage, t } from "@sowuu/ui";
+  import { live } from "./core.svelte.ts";
+  import Highlight from "./Highlight.svelte";
   import { addressOf } from "./links.ts";
   import Note from "./Note.svelte";
   import type { FullResource } from "./resource.ts";
@@ -11,9 +13,18 @@
     resource: FullResource;
     /** Only what is in this directory. */
     dir?: string;
+    /** Initial search words, e.g. when opened from "N more in this folder". */
+    query?: string;
     addNote?: Snippet;
   }
-  const { resource, dir, addNote }: Props = $props();
+  interface FileRow {
+    key: string;
+    path: string;
+    size?: number;
+    snippet?: string;
+    conflict?: boolean;
+  }
+  const { resource, dir, query = "", addNote }: Props = $props();
   const inside = $derived(dir === undefined ? "" : `${dir}/`);
   /** Who wrote which words of the page is for programs. */
   const isForPrograms = (path: string) => resource.kind === "synced" && path === SAID;
@@ -37,17 +48,38 @@
   // Not `resource.uri` itself, because the resource is new after every change.
   const uri = $derived(resource.uri);
   let limit = $derived((void uri, FEW));
-  let wanted = $derived((void uri, ""));
-  /** The shortest name first, because it has the least besides what was typed. */
-  const found = $derived.by(() => {
+  let wanted = $derived((void uri, query));
+  const searchWords = $derived(wanted.trim());
+  const searched = live("search", () =>
+    searchWords ? { query: searchWords, prefix: pathOf(uri), limit: 1, fileLimit: 0 } : null,
+  );
+  /** Content and filename matches from the index, plus filename matches for skipped or binary files. */
+  const found = $derived.by<FileRow[]>(() => {
     const words = fold(wanted).split(/\s+/).filter(Boolean);
-    if (words.length === 0) return others;
-    return others
-      .filter(({ path }) => words.every((word) => fold(path).includes(word)))
+    if (words.length === 0) return others.map((f) => ({ key: f.path, path: f.path, size: f.size }));
+    const sizeByPath = new Map(files.map((f) => [f.path, f.size]));
+    const rows: FileRow[] = [];
+    const seen = new Set<string>();
+    for (const match of searched.data?.[0]?.matches ?? []) {
+      const target = match.conflict ? match.path.split("/").slice(2).join("/") : match.path;
+      if (target === INDEX || !target.startsWith(inside)) continue;
+      rows.push({
+        key: match.path,
+        path: target,
+        size: sizeByPath.get(target),
+        snippet: match.snippet,
+        conflict: match.conflict,
+      });
+      seen.add(target);
+    }
+    const byName = files
+      .filter(({ path }) => !seen.has(path) && words.every((word) => fold(path).includes(word)))
       .sort((a, b) => a.path.length - b.path.length);
+    for (const file of byName) rows.push({ key: file.path, path: file.path, size: file.size });
+    return rows;
   });
-  const shown = $derived(wanted.trim() ? Math.max(limit, FOUND) : limit);
-  const split = (path: string) => {
+  const shown = $derived(searchWords ? Math.max(limit, FOUND) : limit);
+  const split = (path: string): [string, string] => {
     const at = path.lastIndexOf("/") + 1;
     return [path.slice(inside.length, at), path.slice(at)];
   };
@@ -69,52 +101,81 @@
     {@render addNote?.()}
   </section>
 {/if}
-{#if others.length > 0}
+{#if others.length > 0 || searchWords}
   <section class="mt-12">
     <h2 class="mb-1.5 text-small text-faint">
       {t("Files")}{#if others.length > FEW}
         <span class="ml-1.5 tabular-nums">{count(others.length)}</span>
       {/if}
     </h2>
-    {#if others.length > FEW}
+    {#if others.length > FEW || searchWords}
       <label
         class="my-2 flex h-8 items-center gap-2 rounded-lg bg-sunken px-2.5 text-faint transition-shadow duration-120 focus-within:shadow-[inset_0_0_0_1.5px_var(--accent-fill)]"
       >
         <Search size={14} strokeWidth={1.6} class="shrink-0" />
         <input
           bind:value={wanted}
-          placeholder={t("Find a file by its name")}
-          aria-label={t("Find a file by its name")}
+          placeholder={t("Search files")}
+          aria-label={t("Search files")}
           class="w-full bg-transparent text-ink outline-none select-text placeholder:text-faint"
         />
       </label>
     {/if}
-    {#each found.slice(0, shown) as { path, size } (path)}
-      {const [where, name] = $derived(split(path))}
+    {#each found.slice(0, shown) as item (item.key)}
+      {const [where, name] = $derived(split(item.path))}
       <a
-        href={addressOf(resource.uri, path)}
-        title={path}
-        aria-label={path}
-        class="-mx-2.5 flex h-8 w-[calc(100%+20px)] items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors duration-120 hover:bg-hover"
+        href={addressOf(resource.uri, item.path)}
+        title={item.path}
+        aria-label={item.path}
+        class={[
+          "-mx-2.5 flex w-[calc(100%+20px)] gap-2.5 rounded-lg px-2.5 text-left transition-colors duration-120 hover:bg-hover",
+          item.snippet ? "items-start py-1.5" : "h-8 items-center",
+        ]}
       >
-        <span class="text-faint">
-          {#if isImage(path)}
+        <span class={["text-faint", item.snippet && "mt-0.5"]}>
+          {#if isImage(item.path)}
             <Image size={14} strokeWidth={1.6} />
           {:else}
             <FileText size={14} strokeWidth={1.6} />
           {/if}
         </span>
-        <span class="flex min-w-0 flex-1 font-mono text-small">
-          <span class="truncate text-faint">{where}</span><span
-            class="max-w-full shrink-0 truncate"
-          >
-            {name}
+        <span class="min-w-0 flex-1">
+          <span class="flex min-w-0 items-center gap-2">
+            <span class="flex min-w-0 flex-1 font-mono text-small">
+              {#if item.conflict}
+                <span class="mr-1.5 shrink-0 font-sans font-medium text-warn">
+                  {t("Other version")}
+                </span>
+              {/if}
+              {#if searchWords}
+                <span class="truncate text-faint">
+                  <Highlight text={where} words={searchWords} />
+                </span><span class="max-w-full shrink-0 truncate">
+                  <Highlight text={name} words={searchWords} />
+                </span>
+              {:else}
+                <span class="truncate text-faint">{where}</span><span
+                  class="max-w-full shrink-0 truncate"
+                >
+                  {name}
+                </span>
+              {/if}
+            </span>
+            {#if item.size !== undefined}
+              <span class="data shrink-0 text-faint">{fileSize(item.size)}</span>
+            {/if}
           </span>
+          {#if item.snippet}
+            <span class="mt-0.5 block truncate text-small text-muted">
+              <Highlight text={item.snippet} words={searchWords} />
+            </span>
+          {/if}
         </span>
-        <span class="data text-faint">{fileSize(size)}</span>
       </a>
     {:else}
-      <p class="py-3 text-muted">{t("No file has this name")}</p>
+      {#if !searchWords || searched.answered}
+        <p class="py-3 text-muted">{t("No matching files")}</p>
+      {/if}
     {/each}
     {#if found.length > shown}
       <Button kind="ghost" class="-mx-2.5 mt-1" onclick={() => (limit = shown + MORE)}>
