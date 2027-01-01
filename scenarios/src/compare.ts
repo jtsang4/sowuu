@@ -8,6 +8,7 @@ import type { RunState } from "./run.ts";
 
 export interface RunResult {
   person: string;
+  story: string;
   version: string;
   facts: Facts;
   verdict: Verdict;
@@ -26,7 +27,7 @@ export function readSet(out: string, label: string): RunResult[] {
       const facts = records.read<Facts>("facts.json");
       const verdict = records.read<Verdict>("verdict.json");
       if (run?.phase !== "judged" || !facts || !verdict) return [];
-      return [{ person: run.person, version: run.version, facts, verdict }];
+      return [{ person: run.person, story: run.story, version: run.version, facts, verdict }];
     });
 }
 
@@ -84,7 +85,14 @@ export function compare(sets: { label: string; runs: RunResult[] }[]): string {
   const shared = people.filter((name) =>
     sets.every(({ runs }) => runs.some(({ person }) => person === name)),
   );
+  const changed = people.filter((name) => {
+    const runs = sets.flatMap((set) => set.runs.filter(({ person }) => person === name));
+    return new Set(runs.map(({ story }) => story)).size > 1;
+  });
   return [
+    ...(changed.length > 0
+      ? [`**Not comparable:** the files of ${changed.join(", ")} changed between these runs.`]
+      : []),
     `Each value is the middle one, with the lowest and the highest. "better" and "worse" compare with ${first!.label}, ` +
       'and only if all runs lie on one side. "?" means fewer than three runs.',
     ...(shared.length > 1

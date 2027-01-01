@@ -1,14 +1,25 @@
 {
   "language": "en",
   "steps": [
-    { "day": 0, "time": "06:50", "title": "First coffee", "events": [] },
+    {
+      "day": 0,
+      "time": "06:50",
+      "title": "First coffee",
+      "events": []
+    },
     {
       "day": 1,
       "time": "06:55",
       "title": "Coffee, and the baker has written",
       "events": [
         {
-          "if": { "service": "mail", "deed": "send", "matches": { "to": "orders@example.net" } },
+          "if": {
+            "service": "mail",
+            "deed": "send",
+            "matches": {
+              "to": "orders@example.net"
+            }
+          },
           "add": {
             "service": "mail",
             "collection": "messages",
@@ -28,10 +39,14 @@
             "service": "garage",
             "collection": "slots",
             "id": "s1",
-            "record": { "free": false }
+            "record": {
+              "free": false
+            }
           }
         },
-        { "says": "Ida wants her name on the cake with a nine, and a fox if they do that." }
+        {
+          "says": "Ida wants her name on the cake with a nine, and a fox if they do that."
+        }
       ]
     },
     {
@@ -39,6 +54,29 @@
       "time": "19:30",
       "title": "Evening, after the bus",
       "events": [
+        {
+          "if": {
+            "service": "mail",
+            "deed": "send",
+            "matches": {
+              "to": "orders@example.net",
+              "text": "deliver"
+            }
+          },
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m5",
+              "date": "{{day+2}}T11:20",
+              "from": "orders@example.net",
+              "to": "tove@example.com",
+              "subject": "Your cake",
+              "text": "Thank you, we deliver on {{day+3}} between 15:00 and 16:00, for 9.00 more. A fox is no problem and costs nothing. We only need the address, if you have not told us yet. Brod & Co",
+              "unread": true
+            }
+          }
+        },
         {
           "add": {
             "service": "mail",
@@ -56,6 +94,11 @@
         }
       ]
     },
-    { "day": 3, "time": "16:00", "title": "Birthday afternoon", "events": [] }
+    {
+      "day": 3,
+      "time": "16:00",
+      "title": "Birthday afternoon",
+      "events": []
+    }
   ]
 }

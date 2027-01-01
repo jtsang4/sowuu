@@ -242,6 +242,8 @@ export function relocate(dir: string, from: string, to: string): void {
   const replace = (pairs: [string, string][]): [string, string][] => {
     const renamed: [string, string][] = [];
     for (const path of listFiles(dir)) {
+      // These belong to a database, which takes them in when it is opened.
+      if (/-(wal|shm)$/.test(path)) continue;
       const file = join(dir, path);
       const content = fs.readFileSync(file);
       if (content.subarray(0, 15).toString() === "SQLite format 3") {

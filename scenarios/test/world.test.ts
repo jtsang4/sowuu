@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -104,6 +105,9 @@ test("a copy at another path has the new path everywhere, and what a link leads 
     db.exec("CREATE TABLE t (x TEXT)");
     db.prepare("INSERT INTO t VALUES (?)").run(JSON.stringify({ file: hash(text), at: text }));
     db.close();
+    // What a program leaves that was killed while it had a database open.
+    for (const end of ["", "-wal", "-shm"])
+      copyFileSync(join(real, `b.db${end}`), join(home, `k.db${end}`));
     const look = () => readdirSync(real).map((name) => [name, statSync(join(real, name)).mtimeMs]);
     const before = look();
 
@@ -116,6 +120,9 @@ test("a copy at another path has the new path everywhere, and what a link leads 
     const row = { x: JSON.stringify({ file: name, at: next }) };
     expect(moved.prepare("SELECT x FROM t").get()).toEqual(row);
     moved.close();
+    const killed = new DatabaseSync(join(home, "k.db"));
+    expect(killed.prepare("SELECT x FROM t").get()).toEqual({ x: "hnew" });
+    killed.close();
     expect(look()).toEqual(before);
     expect(readFileSync(join(real, "a.txt"), "utf8")).toBe(text);
     outside.close();

@@ -164,6 +164,7 @@ test("sets only count as different if no run of one lies among those of the othe
     label,
     runs: words.map((wordsRead): RunResult => ({
       person: "_smoke",
+      story: "s",
       version: "v",
       facts: { ...facts, wordsRead },
       verdict: good(),
@@ -178,6 +179,10 @@ test("sets only count as different if no run of one lies among those of the othe
   );
   expect(row(set("a", [100, 300, 200]), set("b", [150, 50, 60]))).not.toContain("**");
   expect(row(set("a", [100]), set("b", [150]))).toContain("**worse?**");
+  const [before, after] = [set("a", [100]), set("b", [150])];
+  expect(compare([before, after])).not.toContain("Not comparable");
+  after.runs[0]!.story = "t";
+  expect(compare([before, after])).toContain("Not comparable:** the files of _smoke");
 });
 
 test("a limit or a lost connection stops the runs, and a mistake of an agent does not", () => {

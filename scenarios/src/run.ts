@@ -34,6 +34,8 @@ export interface Config {
 /** What `run.json` knows, so that an interrupted run can go on. */
 export interface RunState {
   person: string;
+  /** Changes with every change to the files of this person. Only runs of the same story can be compared. */
+  story: string;
   label: string;
   version: string;
   worker: string;
@@ -80,6 +82,9 @@ const hashOf = (scenario: Scenario): string => {
   hash.update(JSON.stringify(scenario.services)).update(scenario.story.language);
   return hash.digest("hex").slice(0, 6);
 };
+
+const storyOf = (scenario: Scenario): string =>
+  createHash("sha256").update(JSON.stringify(scenario)).digest("hex").slice(0, 6);
 
 const beginning = new Map<string, Promise<string>>();
 
@@ -171,6 +176,9 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
   if (state && state.version !== version.name) {
     throw new Error(`${records.dir} is from version ${state.version}. Choose another --label`);
   }
+  if (state && state.story !== storyOf(scenario)) {
+    throw new Error(`The files of ${scenario.name} have changed since. Choose another --label`);
+  }
   if (state?.phase === "judged") {
     say(`${name}: done already`);
     return records;
@@ -214,6 +222,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
     const { world, hub, services } = stage;
     const run: RunState = it.state ?? {
       person: scenario.name,
+      story: storyOf(scenario),
       label,
       version: version.name,
       worker: choiceText(worker),
