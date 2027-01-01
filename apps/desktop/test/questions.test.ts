@@ -90,6 +90,33 @@ test("all of a step is on the page, and one click agrees to exactly that", async
   });
 });
 
+test("a question with photos is answered without scrolling, and not if one of them is missing", async () => {
+  const photo = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200"><rect width="1600" height="1200" fill="teal"/></svg>`;
+  const path = await ask({
+    title: "May we lift the lid?",
+    text: "The owner found a chip.\n\n![Keys](keys.svg)\n\n![Plate](plate.svg)",
+    otherwise: "It stays closed.",
+    "step-words": "Lift the lid",
+  });
+  fs.writeFileSync(join(path, "keys.svg"), photo);
+  await demo.cli("laptop", "scan");
+  await sidebar(/^Overview/).click();
+  const lid = card("May we lift the lid?");
+  await lid.getByText("Some details couldn’t be shown. Actions are unavailable.").waitFor();
+  expect(await lid.getByRole("button", { name: "Do it" }).count()).toBe(0);
+
+  fs.writeFileSync(join(path, "plate.svg"), photo);
+  await demo.cli("laptop", "scan");
+  const button = lid.getByRole("button", { name: "Do it" });
+  await button.waitFor();
+  await lid.getByRole("img", { name: "Plate" }).waitFor();
+  const box = (await lid.boundingBox())!;
+  const { y, height } = (await button.boundingBox())!;
+  expect(y + height - box.y).toBeLessThan(560);
+  await button.click();
+  await eventually(async () => expect(await state(path)).toMatchObject({ status: "agreed" }));
+});
+
 test("the card on the Overview agrees to what it shows, and to nothing that changed meanwhile", async () => {
   const draft = { otherwise: "Nothing is sent.", "step-words": "Write to Jo" };
   const first = await ask({

@@ -361,7 +361,7 @@ version has to change with each of the parts.
 
 **Errors.** Throw an `Error` with a message that tells the user what to do. The message appears in
 `sowuu sub ls`, `sowuu status` and the app. Commands that read the content say when it was last up to date. After the second
-failure in a row, it also appears under "Needs attention". Sowuu tries again later and doubles the wait each time, up to
+failure in a row, it also counts among what waits for the user. Sowuu tries again later and doubles the wait each time, up to
 six hours. One item that fails does not stop the others, but it stops the cursor. If an item can
 never be read, return `null` from `fetch`. Sowuu then skips it until its version changes.
 
@@ -690,7 +690,8 @@ the actions that are possible now. One click or one sentence should be enough, s
 - Name actions by their result, such as "Move to Thursday". The first action with a single input of the type `string` or
   `text` becomes a field on the page. Actions with more inputs open a form.
 - Pictures of the resource appear small below the actions, and in full on a click. So say in the text what matters in them.
-  While one is missing or cannot be read, there are no actions.
+  While one is missing or cannot be read, there are no actions. `Markdown` in a viewer shows them small too, where they are in
+  the text.
 - A [viewer](#pages-and-viewers) of the type draws the text there too. The app adds the title and the actions, so a viewer
   repeats neither. What is longer than about twenty lines is cut, and the actions appear only when the person has opened all
   of it. So put everything that an action is about into the text or the viewer, and hide nothing there. If a

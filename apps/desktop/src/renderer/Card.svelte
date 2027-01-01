@@ -173,7 +173,13 @@
       tabindex="-1"
       inert={isCut || (!!viewer && moving)}
       aria-hidden={isCut}
-      class={["mt-1.5 select-text outline-none", isCut ? "cut overflow-hidden" : "overflow-x-auto"]}
+      onerrorcapture={({ target }) => {
+        if (target instanceof HTMLImageElement) broken = item.revision;
+      }}
+      class={[
+        "text mt-1.5 select-text outline-none",
+        isCut ? "cut overflow-hidden" : "overflow-x-auto",
+      ]}
       style:max-height={isCut ? `${TALL}px` : undefined}
     >
       <div bind:clientHeight={height}>
@@ -298,6 +304,10 @@
 <style>
   .cut {
     mask-image: linear-gradient(#000 85%, transparent);
+  }
+  /* Those in the text of a viewer stay where it puts them, and must not push its buttons out of the window either. */
+  .text :global(.prose img) {
+    max-height: 120px;
   }
   .sentence {
     min-height: 28px;
