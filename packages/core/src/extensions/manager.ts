@@ -158,6 +158,8 @@ export class ExtensionManager {
   readonly #settings: Settings<Row>;
   readonly #choices: Choices;
   readonly #entries = new Map<string, Entry>();
+  /** Their processes can already be running before we know what they offer. */
+  readonly #starting = new Set<Extension>();
   /** Those that were replaced or removed while something still ran. */
   readonly #retiring = new Set<Extension>();
   readonly #plans = new Map<
@@ -354,7 +356,7 @@ export class ExtensionManager {
       let offers: Contributions;
       try {
         await trial.compile();
-        offers = await trial.describe();
+        offers = await this.#describe(trial);
       } catch (error) {
         this.#installer.discard(staged.dir);
         throw error;
@@ -481,7 +483,8 @@ export class ExtensionManager {
   }
 
   setZone(name: string): void {
-    for (const { extension } of this.#entries.values()) extension?.setZone(name);
+    for (const extension of this.#all()) extension.setZone(name);
+    for (const extension of this.#starting) extension.setZone(name);
   }
 
   /** Starts all extensions again, for example after something they were told at start changed. */
@@ -627,7 +630,7 @@ export class ExtensionManager {
         // Others were compiled when they were installed. This one changes while its author works on it.
         if (origin === "local") await extension.compile();
         if (offers) extension.contributions = offers;
-        else await extension.describe();
+        else await this.#describe(extension);
       } catch (error) {
         await extension.stop();
         throw error;
@@ -642,6 +645,15 @@ export class ExtensionManager {
 
   get #buildDir(): string {
     return join(this.#options.dir, "build");
+  }
+
+  async #describe(extension: Extension): Promise<Contributions> {
+    this.#starting.add(extension);
+    try {
+      return await extension.describe();
+    } finally {
+      this.#starting.delete(extension);
+    }
   }
 
   #extension(found: ExtensionPackage, dir: string): Extension {

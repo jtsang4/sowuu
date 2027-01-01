@@ -301,8 +301,8 @@ what ends at 18:00 would end eight hours later for it, and with it every "today"
 
 - **The computer on which the person used the app last says where they are.** The name of its zone is in the report of that
   device. All others read and write dates in it: the background process, its extensions and the programs that they start,
-  commands, and scripts. It works by setting `TZ` for these processes, so no extension has to know of it. The name brings
-  summer time with it.
+  commands, and scripts. The name brings summer time with it. The background process updates `TZ` in running extensions.
+  Scripts and programs such as agents inherit it when they start and keep it until they finish.
 - **No clock decides which computer was the last.** Each new zone gets the next number. It is only noted when it differs
   from the one that holds. If two computers take the same number offline, the first name in alphabetical order wins.
   A device uses the latest name it knows, but counts even a name its version of Node.js does not know yet.

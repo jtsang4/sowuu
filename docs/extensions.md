@@ -221,9 +221,10 @@ Some frontmatter fields have a meaning to Sowuu:
   sort by the time of the last change. Write it with its zone. This one field is read only once, when the content is
   saved. All other times are read anew each time.
 - `new Date()` has the time zone where the user is, also on a server that runs on UTC. Use it for "today" and
-  "this week". `toISOString()` gives the date in UTC, which can be another day.
+  "this week". `toISOString()` gives the date in UTC, which can be another day. An extension can change zones
+  while it runs. A formatter or a program it started keeps the zone it had at the start.
 - When a source knows the zone of a time, write it with that: `2027-01-31T18:00+01:00`. Without one, it means 18:00
-  wherever the user is at that moment.
+  wherever the user is at that moment. For example, read a server log in the zone of the log, even if `TZ` is different.
 - `status`, `assignee`, and `project` appear in `LIST.md`, the overview that Sowuu writes for each
   type. The app draws a mark for the statuses `open`, `doing`, `done`, `canceled`, `active`, and
   `archived`.

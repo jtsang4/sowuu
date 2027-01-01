@@ -66,6 +66,23 @@ export default defineTypes((ctx) => {
   });
 });`;
 
+function trips(dir: string, collector?: string) {
+  const extension = join(dir, "trips");
+  fs.mkdirSync(extension);
+  const manifest = {
+    title: "Trips",
+    api: 1,
+    owns: ["trip"],
+    types: "types.ts",
+    collector: collector && "collector.ts",
+  };
+  const about = { name: "trips", version: "1.0.0", type: "module", sowuu: manifest };
+  fs.writeFileSync(join(extension, "package.json"), JSON.stringify(about));
+  fs.writeFileSync(join(extension, "types.ts"), TYPES);
+  if (collector) fs.writeFileSync(join(extension, "collector.ts"), collector);
+  return extension;
+}
+
 test("a server whose own zone has no name can still follow the app", async () => {
   const shelf = world().device("shelf", "UTC0");
   await shelf.sowuu("init", "--root", shelf.root, "--name", "shelf");
@@ -75,6 +92,33 @@ test("a server whose own zone has no name can still follow the app", async () =>
   await shelf.sowuu("scan");
   await shelf.client.here({ zone: "Asia/Kolkata" });
   expect(await shelf.sowuu("ls", "note", "--since", "2027-03-06")).toContain("Call");
+});
+
+test("the zone can change while an extension is starting", async () => {
+  const { dir, device } = world();
+  const shelf = device("shelf", "UTC");
+  await shelf.sowuu("init", "--root", shelf.root, "--name", "shelf");
+  const starting = join(dir, "starting");
+  const extension = trips(
+    dir,
+    `import { defineCollector } from "@sowuu/sdk";
+import { existsSync, writeFileSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
+export default defineCollector(async () => {
+  const file = ${JSON.stringify(starting)};
+  writeFileSync(file, "");
+  while (existsSync(file)) await setTimeout(20);
+});`,
+  );
+  const loading = shelf.sowuu("ext", "add", extension, "--yes");
+  await vi.waitFor(() => expect(fs.existsSync(starting)).toBe(true), 10_000);
+  await shelf.client.here({ zone: "Asia/Shanghai" });
+  fs.unlinkSync(starting);
+  await loading;
+  const { uri } = await shelf.client.act({ target: "trip", action: "create", input: {} });
+  const input = { time: "2027-03-05T17:00" };
+  const result = await shelf.client.act({ target: uri, action: "when", input });
+  expect(result.message).toBe("2027-03-05T09:00:00.000Z");
 });
 
 test("a server on another clock reads and writes dates where the person is", async () => {
@@ -87,13 +131,7 @@ test("a server on another clock reads and writes dates where the person is", asy
   const { invite } = JSON.parse(await laptop.sowuu("--json", "invite")) as { invite: string };
   await shelf.sowuu("join", invite, "--root", shelf.root, "--name", "shelf");
 
-  const extension = join(dir, "trips");
-  fs.mkdirSync(extension);
-  const manifest = { title: "Trips", api: 1, owns: ["trip"], types: "types.ts" };
-  const about = { name: "trips", version: "1.0.0", type: "module", sowuu: manifest };
-  fs.writeFileSync(join(extension, "package.json"), JSON.stringify(about));
-  fs.writeFileSync(join(extension, "types.ts"), TYPES);
-  await shelf.sowuu("ext", "add", extension, "--yes");
+  await shelf.sowuu("ext", "add", trips(dir), "--yes");
   const resource = (path: string, text: string) => {
     fs.mkdirSync(join(shelf.root, path), { recursive: true });
     fs.writeFileSync(join(shelf.root, path, "index.md"), text);
