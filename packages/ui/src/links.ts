@@ -24,6 +24,10 @@ export interface NameLink {
 
 export const isImage = (path: string): boolean => /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(path);
 
+/** A known attachment. Keep the file name out of the URL path so the browser cannot resolve it as a relative URL. */
+export const imageSource = (uri: string, file: string, hash = "") =>
+  `${uri.replace(/^sowuu:/, "sowuu-file:")}?file=${encodeURIComponent(file)}&v=${hash}`;
+
 const withNames = new Marked({
   extensions: [
     {

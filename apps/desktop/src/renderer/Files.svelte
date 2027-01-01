@@ -55,6 +55,7 @@
         {#each notes as { path } (path)}
         <li>
           <Note
+            authored={resource.kind === "authored"}
             uri={resource.uri}
             revision={resource.revision}
             file={path}

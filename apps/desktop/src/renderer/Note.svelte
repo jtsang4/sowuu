@@ -7,8 +7,9 @@
     revision: string;
     file: string;
     links: FindLink;
+    authored: boolean;
   }
-  const { uri, revision, file, links }: Props = $props();
+  const { uri, revision, file, links, authored }: Props = $props();
   const content = live("readRevision", () => ({ uri, revision, file }));
   const note = $derived.by(() => {
     if (!content.data) return null;
@@ -25,6 +26,6 @@
       {#if note.author}<span class="data text-muted">{note.author}</span>{/if}
       {#if !Number.isNaN(note.time)}{ago(note.time)}{/if}
     </p>
-    <Markdown text={note.body} {uri} {links} />
+    <Markdown {authored} text={note.body} {uri} {links} />
   </div>
 {/if}

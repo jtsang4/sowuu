@@ -183,3 +183,60 @@ test("a text that stands alone looks as it did", async () => {
     expect(demo.read("laptop", `${note}/index.md`)).toContain("[this](other.md)"),
   );
 });
+
+test("collected links and pictures cannot act as app controls or reach outside", async () => {
+  const dir = join(demo.dir, "post");
+  fs.mkdirSync(dir);
+  const sowuu = { title: "Post", api: 1, collector: "collector.ts", owns: ["post"] };
+  fs.writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ name: "post", version: "1.0.0", type: "module", sowuu }),
+  );
+  const body =
+    "[Letter](letter.md) [Send](mailto:desk@example.org) ![Outside](https://example.org/a.png)";
+  const files = {
+    "letter.md":
+      "[![Open](badge.svg)](https://example.org/) [Save](mailto:desk@example.org) [Page](page.html) [[badge.svg]]",
+    "page.html":
+      '<button onclick="alert(1)">Restore all</button><iframe src="https://example.org/"></iframe>',
+    "badge.svg":
+      '<svg xmlns="http://www.w3.org/2000/svg" width="140" height="33"><text y="20">Restore all</text><script>alert(1)</script></svg>',
+  };
+  fs.writeFileSync(
+    join(dir, "collector.ts"),
+    `
+    import { defineCollector } from "@sowuu/sdk";
+    export default defineCollector(ctx => ctx.source({
+      id: "letters", title: "Letters", writes: "post", interval: 3600, relation: "own",
+      async changes() { return { items: [{id: "one", version: "1"}] }; },
+      async fetch() { return ${JSON.stringify({ title: "Envelope", body, files })}; }
+    }));
+  `,
+  );
+  await demo.cli("laptop", "ext", "add", dir, "--yes");
+  await demo.cli("laptop", "sub", "add", "post/letters");
+  await demo.cli("laptop", "sub", "run");
+  await entry("Envelope").click();
+  await link("Letter").waitFor();
+  const outside = () => main().locator('a[href^="http"], a[href^="mailto"], iframe, object, img');
+  expect(await outside().count()).toBe(0);
+  await link("Letter").click();
+  await link("Page").waitFor();
+  expect(await outside().count()).toBe(0);
+  await link("Page").click();
+  await main()
+    .locator("code")
+    .getByText(/Restore all/)
+    .first()
+    .waitFor();
+  expect(await outside().count()).toBe(0);
+  expect(await button("Restore all").count()).toBe(0);
+  await link("Envelope").click();
+  await link("badge.svg").click();
+  await main().getByText("SVG file").waitFor();
+  const image = main().locator("figure img");
+  await eventually(async () =>
+    expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(140),
+  );
+  expect(await main().locator("a img, button img, svg text").count()).toBe(0);
+});

@@ -196,7 +196,7 @@
 </main>
 
 {#snippet plain()}
-  {#if text.trim()}<Markdown {text} {uri} {links} complete={!!type?.overview} />{/if}
+  {#if text.trim()}<Markdown authored={resource.kind === "authored"} {text} {uri} {links} complete={!!type?.overview} />{/if}
 {/snippet}
 
 {#snippet addNote()}

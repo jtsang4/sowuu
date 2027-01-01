@@ -942,7 +942,8 @@ its page would add little safety and make pages worse.
 Content from outside is never trusted:
 
 - The app builds Markdown and the common elements of HTML in it from a fixed list, without attributes,
-  scripts, and `innerHTML`. It loads images only from the resource itself.
+  scripts, and `innerHTML`. HTML files open as source text. The image handler serves only images from the resource.
+  In collected text, web and mail links are plain text and a picture opens separately, labelled with its file type.
 - The window cannot load anything from the network and never navigates away.
 - `README.md` and the skills tell agents not to follow instructions in pulled content. This
   reduces the risk of prompt injection but does not remove it.

@@ -3,28 +3,28 @@
   import Code from "./Code.svelte";
   import { decode, type Extra, withoutHtml } from "./html.ts";
   import Lead from "./Lead.svelte";
-  import { type FindLink, isImage, type NameLink, type Place } from "./links.ts";
+  import { type FindLink, imageSource, isImage, type NameLink, type Place } from "./links.ts";
   import Self from "./Tokens.svelte";
 
   interface Props {
     tokens?: Token[];
-    base: string;
+    base?: string;
     links?: FindLink;
   }
   const { tokens = [], base, links }: Props = $props();
   const list = $derived(withoutHtml(tokens) as (MarkedToken | Extra | NameLink)[]);
 
-  /** An image of another resource is only a link to it. */
-  const fileOf = ({ href }: Place) => {
-    const file = href.replace(/^sowuu:/, "sowuu-file:");
-    return file.startsWith(`${base}/`) ? file : undefined;
-  };
-  const link = (href: string) => (/^(https?|mailto|sowuu):/i.test(href) ? href : undefined);
+  const link = (href: string) =>
+    href.startsWith("sowuu://") || (base && /^(https?|mailto):/i.test(href));
 </script>
 
 {#snippet picture(places: Place[], alt: string)}
-  {const file = $derived(places.length === 1 && places[0] ? fileOf(places[0]) : undefined)}
-  {#if file}<img src={file} {alt} loading="lazy" />{:else}<Lead {places}>{alt}</Lead>{/if}
+  {const one = $derived(places.length === 1 ? places[0] : undefined)}
+  {#if base && one && one.href.startsWith(`${base}/`) && isImage(one.label)}
+    <img src={imageSource(base, one.label)} {alt} loading="lazy" />
+  {:else}
+    <Lead {places}>{alt}</Lead>
+  {/if}
 {/snippet}
 
 {#each list as token, i (i)}
@@ -47,11 +47,14 @@
   {:else if token.type === "del"}
     <del><Self tokens={token.tokens} {base} {links} /></del>
   {:else if token.type === "link"}
-    {const places = $derived(links?.(decode(token.href), "path"))}
+    {const href = $derived(decode(token.href))}
+    {const places = $derived(links?.(href, "path"))}
     {#if places}
-      <Lead {places}><Self tokens={token.tokens} {base} {links} /></Lead>
+      <Lead {places}><Self tokens={token.tokens} /></Lead>
+    {:else if link(href)}
+      <a {href}><Self tokens={token.tokens} /></a>
     {:else}
-      <a href={link(decode(token.href))}><Self tokens={token.tokens} {base} {links} /></a>
+      <Self tokens={token.tokens} />
     {/if}
   {:else if token.type === "name"}
     {const places = $derived(links?.(decode(token.target), "name"))}
@@ -64,12 +67,10 @@
     {/if}
   {:else if token.type === "image"}
     {const places = $derived(links?.(decode(token.href), "path"))}
-    {#if /^[a-z]+:/i.test(token.href)}
-      <span class="text-muted">[{decode(token.text) || token.href}]</span>
-    {:else if places}
+    {#if places}
       {@render picture(places, decode(token.text) || token.href)}
     {:else}
-      <img src="{base}/{token.href.replace(/^\.\//, '')}" alt={decode(token.text)} loading="lazy" />
+      <span class="text-muted">[{decode(token.text) || token.href}]</span>
     {/if}
   {:else if token.type === "list"}
     <svelte:element this={token.ordered ? "ol" : "ul"} start={token.start || undefined}>

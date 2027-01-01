@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { dirname, join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { fileNameProblem, isResourcePath, isSystemPath } from "@sowuu/core/names";
 import { readConfig } from "@sowuu/core/config";
 import { call, isForApp } from "@sowuu/core/ipc";
 import { RELEASES } from "@sowuu/core/version";
@@ -259,11 +260,33 @@ if (app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(() => {
     if (shot) app.dock?.hide();
-    protocol.handle(FILES, (request) => {
+    protocol.handle(FILES, async (request) => {
       const { root } = readConfig(home) ?? {};
       const url = new URL(request.url);
-      const path = root && contextPath(join(root, url.host, decodeURIComponent(url.pathname)));
-      return path ? net.fetch(pathToFileURL(path).href) : new Response(null, { status: 404 });
+      const resource = url.host + url.pathname;
+      const file = url.searchParams.get("file");
+      const missing = new Response(null, { status: 404 });
+      if (
+        !root ||
+        !isResourcePath(resource) ||
+        isSystemPath(resource) ||
+        !file ||
+        fileNameProblem(file)
+      )
+        return missing;
+      const dir = contextPath(join(root, resource));
+      const path = dir && pathWithin(dir, join(dir, file));
+      if (!path) return missing;
+      const image = await net.fetch(pathToFileURL(path).href);
+      const type = image.headers.get("content-type");
+      if (!type?.startsWith("image/")) return missing;
+      return new Response(image.body, {
+        headers: {
+          "Content-Type": type,
+          "Content-Security-Policy": "sandbox; default-src 'none'",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
     });
     applyPreferences();
     createWindow();

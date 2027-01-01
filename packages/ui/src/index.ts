@@ -23,5 +23,5 @@ export * from "./from-svelte.svelte.ts";
 export * from "./i18n.svelte.ts";
 export { imagesIn } from "./images.ts";
 export * from "./kinds.ts";
-export { type FindLink, isImage, type Place } from "./links.ts";
+export { type FindLink, imageSource, isImage, type Place } from "./links.ts";
 export * from "./logo.ts";

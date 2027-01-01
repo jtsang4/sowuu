@@ -14,12 +14,14 @@
     text: string;
     /** The caller controls how much to show, for example before offering an action. */
     complete?: boolean;
+    /** The user wrote it. Web links can open and images can appear in the text. */
+    authored?: boolean;
     /** Address of the resource, for its images. */
     uri: string;
     /** Makes links of `[[name]]` and of paths, also those of images. Without it, both are only text. */
     links?: FindLink;
   }
-  const { text, uri, links, complete = false }: Props = $props();
+  const { text, uri, links, authored = false, complete = false }: Props = $props();
 
   const FIRST = 40_000;
   let all = $state(false);
@@ -31,11 +33,10 @@
     cut < text.length ? `${text.slice(0, cut)}\n\n${linkDefinitions(text.slice(cut))}` : text,
   );
   const tokens = $derived(links ? lexWithNames(shown) : marked.lexer(shown, { gfm: true }));
-  const base = $derived(uri.replace("sowuu://", "sowuu-file://"));
 </script>
 
 <div class="prose">
-  <Tokens {tokens} {base} {links} />
+  <Tokens {tokens} base={authored ? uri : undefined} {links} />
   {#if cut < text.length}
     <Button onclick={() => (all = true)}>
       {t("Show the rest ({n} characters)", { n: count(text.length - cut) })}

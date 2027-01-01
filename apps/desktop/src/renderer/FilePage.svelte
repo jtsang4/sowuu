@@ -2,7 +2,7 @@
 <script lang="ts">
   import { ArrowLeft, Ellipsis } from "@lucide/svelte";
   import { ago, Button, Code, count, Dialog, fileSize, IconButton } from "@sowuu/ui";
-  import { isImage, Markdown, Menu, t } from "@sowuu/ui";
+  import { imageSource, isImage, Markdown, Menu, t } from "@sowuu/ui";
   import Conflict from "./Conflict.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import Files from "./Files.svelte";
@@ -161,18 +161,21 @@
       {#if isMissing}
         <p class="text-muted">{t("There is no file {file} here", { file })}</p>
       {:else if shown && "onDisk" in shown && shown.onDisk && isImage(file)}
-        <div class="prose">
-          <!-- With the hash, because the browser keeps what it has loaded from an address. -->
+        <figure class="prose rounded-xl border border-line bg-sunken p-4">
+          <figcaption class="mb-3 text-small text-muted">{kindOfFile(file)}</figcaption>
           <img
-            src="{addressOf(uri.replace('sowuu:', 'sowuu-file:'), file)}?{shown.hash}"
+            class="pointer-events-none"
+            src={imageSource(uri, shown.file, shown.hash)}
             alt={name}
           />
-        </div>
+        </figure>
       {:else if parts}
         {#if parts.head}
           <div class="prose mb-6"><Code text={parts.head} language="yaml" /></div>
         {/if}
-        {#if parts.body.trim()}<Markdown text={parts.body} {uri} {links} />{/if}
+        {#if parts.body.trim()}
+          <Markdown authored={resource.kind === "authored"} text={parts.body} {uri} {links} />
+        {/if}
       {:else if text !== null && cut !== null}
         <div class={["prose", isProse && "whitespace-pre-wrap"]}>
           {#if isProse}{cut}{:else}<Code text={cut} language={name.split(".").at(-1)} />{/if}
