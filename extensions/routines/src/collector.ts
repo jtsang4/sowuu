@@ -11,7 +11,7 @@ import type {
 } from "@sowuu/sdk";
 import { ACCESS, check, contextOf, isChinese, MINUTES, work } from "./agent.ts";
 import { day, isApproved, MINUTE, QUIET, schedule, wordsOf } from "./schedule.ts";
-import { changes, sowuu, subscription } from "./sowuu.ts";
+import { changes, isAuthored, sowuu, subscription } from "./sowuu.ts";
 import { FAILURES, REASONS, say } from "./words.ts";
 
 type Attempt = {
@@ -63,6 +63,7 @@ type Run = {
 const services = {
   check,
   changes,
+  isAuthored,
   subscription,
   work,
   scan: async () => {
@@ -105,7 +106,7 @@ function spent({ count, starts }: State, plan: Plan, deviceLimit: number, id: st
 
 /** Without an exact approval, no word of the wish goes to an agent. */
 function checkWish(wish: Resource | null, params: Values, id: string): asserts wish is Resource {
-  if (!wish || wish.conflicted) throw new Unavailable(REASONS.missing);
+  if (!wish || wish.conflicted || !wordsOf(wish)) throw new Unavailable(REASONS.missing);
   if (!isApproved(wish, params))
     throw new Unavailable(
       typeof params.approved === "string" && params.approved ? REASONS.changed : REASONS.unapproved,
@@ -280,8 +281,18 @@ async function run(job: Run, start: NonNullable<Run["start"]>, notify: () => voi
 export function routine(ctx: Context, use = services): SourceDefinition {
   const watches = new Map<string, { signal: AbortSignal; notify: () => void }>();
   const reports = new Map<string, SourceContent>();
+  const authoredWishes = new Set<string>();
   let running: Run | undefined;
   let device = { day: "", starts: 0 };
+
+  async function requireAuthored(wish: Resource | null, signal: AbortSignal): Promise<Resource> {
+    if (!wish || wish.conflicted || !wordsOf(wish)) throw new Unavailable(REASONS.missing);
+    const key = wish.revision ? `${wish.uri}\0${wish.revision}` : "";
+    if (key && authoredWishes.has(key)) return wish;
+    if (!(await use.isAuthored(wish.uri, signal))) throw new Unavailable(REASONS.collected);
+    if (key) authoredWishes.add(key);
+    return wish;
+  }
 
   return {
     id: "routine",
@@ -412,8 +423,8 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         throw new Unavailable(state.unavailable.message, state.unavailable.hint);
       if (state.error) throw new Unavailable(state.error.message, state.error.hint);
       if (state.retry && waits(state.retry, MINUTE)) return nothing(state);
-      const wish = await ctx.resources.read(uri);
-      if (!wish || wish.conflicted || !isApproved(wish, params))
+      const wish = await requireAuthored(await ctx.resources.read(uri), signal);
+      if (!isApproved(wish, params))
         checkWish(wish, params, (await use.subscription(params, signal)).id);
       if (!watch || running) return nothing(state);
 
@@ -491,8 +502,9 @@ export function routine(ctx: Context, use = services): SourceDefinition {
           const stop = AbortSignal.any([timeout, watch.signal]);
           stop.throwIfAborted();
           const current = await ctx.resources.read(wish.uri);
-          checkWish(current, params, sub.id);
           try {
+            await requireAuthored(current, stop);
+            checkWish(current, params, sub.id);
             const result = await use.work(ctx, current, news, stop);
             stop.throwIfAborted();
             return result;

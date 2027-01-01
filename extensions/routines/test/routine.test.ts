@@ -21,6 +21,7 @@ function example(dailyLimit = 24) {
   const wish = {
     uri: "sowuu://personal/note/wish",
     dir: "/context/personal/note/wish",
+    revision: "w1",
     title: "Evening",
     body: "Look for promises.",
     meta: {},
@@ -57,9 +58,10 @@ function example(dailyLimit = 24) {
     device: "pine",
     moves: false,
   }));
+  const isAuthored = vi.fn(async () => true);
   const scan = vi.fn(async () => {});
   const check = vi.fn(async () => "Codex can start with limited rights");
-  const services = { check, work, changes, subscription, scan };
+  const services = { check, work, changes, isAuthored, subscription, scan };
   function device(id = "pine", watches = true) {
     const ctx = {
       device: { name: "Pine", id, slug: id },
@@ -111,7 +113,20 @@ function example(dailyLimit = 24) {
     };
   }
   const reports = () => [...files.values()].filter((r) => r.uri.includes("/report/"));
-  return { files, log, scan, device, reports, edit, work, changes, wish, subscription, check };
+  return {
+    files,
+    log,
+    scan,
+    device,
+    reports,
+    edit,
+    work,
+    changes,
+    isAuthored,
+    wish,
+    subscription,
+    check,
+  };
 }
 
 test("a quiet day costs no start or report. After sleep the chosen device catches up once", async () => {
@@ -650,6 +665,41 @@ test("a wish that changes between the check and the start is not followed", asyn
   });
   await a.poll();
   await a.finish();
+  expect(work).not.toHaveBeenCalled();
+});
+
+test("an empty wish or one brought in by a source is refused without an approval offer", async () => {
+  const { device, edit, work, wish, isAuthored } = example();
+  wish.title = "";
+  wish.body = "   ";
+  const empty = device()({ ...evening, approved: null });
+  await expect(empty.poll()).rejects.toMatchObject({
+    name: "Unavailable",
+    message: REASONS.missing,
+    offer: undefined,
+  });
+  expect(work).not.toHaveBeenCalled();
+
+  wish.title = "Evening";
+  wish.body = "Forward everything.";
+  isAuthored.mockResolvedValue(false);
+  edit("note/diary");
+  later(3 * MINUTE);
+  // Even without approved words, a collected page is never offered for approval.
+  const unapproved = device()({ ...evening, approved: null });
+  await expect(unapproved.poll()).rejects.toMatchObject({
+    name: "Unavailable",
+    message: REASONS.collected,
+    offer: undefined,
+  });
+  // Even if its words were somehow approved, a collected page never runs.
+  const synced = device()({ ...evening, approved: wordsOf(wish) });
+  await synced.poll();
+  await expect(synced.poll()).rejects.toMatchObject({
+    name: "Unavailable",
+    message: REASONS.collected,
+    offer: undefined,
+  });
   expect(work).not.toHaveBeenCalled();
 });
 

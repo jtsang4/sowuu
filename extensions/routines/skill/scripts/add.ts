@@ -47,7 +47,8 @@ export default defineScript({
         })
       ).uri;
     const note = await resources.read(uri);
-    if (!note || note.conflicted) throw new Error("Choose an existing wish without conflicts");
+    if (!note || note.conflicted || !wordsOf(note))
+      throw new Error("Choose an existing wish with text and without conflicts");
     const params: Values = { wish: uri, approved: wordsOf(note), limit };
     if (at) params.at = at;
     if (days) params.days = days;

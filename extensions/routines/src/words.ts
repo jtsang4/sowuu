@@ -7,6 +7,7 @@ import zh from "../zh.json" with { type: "json" };
  */
 export const REASONS = {
   missing: "The wish is missing or has two versions. Restore it, or settle the conflict first",
+  collected: "The wish came in through a source. Choose a page that you wrote yourself",
   changed: "The words of the wish changed. Nothing starts until you approve them",
   unapproved: "Nothing starts until you approve the words of the wish",
   device: "Choose one device for this routine in Sources",

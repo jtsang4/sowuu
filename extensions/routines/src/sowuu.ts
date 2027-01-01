@@ -69,6 +69,12 @@ export async function subscription(params: Values, signal: AbortSignal) {
   return { id: sub.id, device: sub.leaving[0] ?? sub.devices[0]!, moves: sub.leaving.length > 0 };
 }
 
+/** Whether a resource is the person's own, and not something a source brought in. */
+export async function isAuthored(uri: string, signal?: AbortSignal) {
+  const { kind } = JSON.parse(await sowuu(["--json", "read", uri], signal)) as { kind?: string };
+  return kind === "authored";
+}
+
 type Page = Pick<ResourceChanges, "changes" | "mark" | "since"> & {
   more?: number;
   rest?: { request: ChangesRequest }[];
