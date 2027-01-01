@@ -2,7 +2,13 @@ import { execFile } from "node:child_process";
 import { Unavailable } from "@sowuu/sdk";
 import type { ChangesRequest, Context, ResourceChange, ResourceChanges, Values } from "@sowuu/sdk";
 
-export function sowuu(args: string[], signal?: AbortSignal, input = ""): Promise<string> {
+/** `notice` gets what the command says beside its result, for example about files that it renamed. */
+export function sowuu(
+  args: string[],
+  signal?: AbortSignal,
+  input = "",
+  notice?: (text: string) => void,
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(
       "sowuu",
@@ -10,7 +16,10 @@ export function sowuu(args: string[], signal?: AbortSignal, input = ""): Promise
       { signal, maxBuffer: 8 * 1024 * 1024 },
       (error, out, log) => {
         if (error) reject(new Error(log.trim() || error.message));
-        else resolve(out.trim());
+        else {
+          if (log.trim()) notice?.(log.trim());
+          resolve(out.trim());
+        }
       },
     );
     child.stdin?.on("error", () => {}).end(input);

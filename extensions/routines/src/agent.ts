@@ -35,7 +35,7 @@ const question = {
   ),
 };
 type Question = { [K in keyof typeof question]: K extends "about" | "choices" ? string[] : string };
-type Result = { title: string; report: string; questions: Question[] };
+type Result = { title: string; report: string; questions: Question[]; notice?: string };
 const schema = object({
   title: text("What the person should know, in one sentence. Empty if there is nothing"),
   report: text("Empty if there is nothing that the person should know"),
@@ -68,10 +68,12 @@ export function check(root: string, signal?: AbortSignal) {
 }
 
 export async function agent(root: string, task: string, signal: AbortSignal): Promise<Result> {
+  let notice: string | undefined;
   const output = await sowuu(
     [...limited(root), "--minutes", String(MINUTES), "--schema", JSON.stringify(schema)],
     signal,
     task,
+    (text) => (notice = text),
   );
   const result = JSON.parse(output) as Result;
   if (
@@ -80,7 +82,7 @@ export async function agent(root: string, task: string, signal: AbortSignal): Pr
     !Array.isArray(result.questions)
   )
     throw new Error("The agent did not return a report and questions");
-  return result;
+  return { ...result, notice };
 }
 
 export async function ask(root: string, from: string, q: Question, signal: AbortSignal) {
@@ -181,7 +183,7 @@ export async function work(
     ),
   ].join("\n");
   const result = await services.agent(root, task, signal);
-  const parts = [result.report];
+  const parts = [result.report, result.notice ?? ""];
   let left = 0;
   for (const q of result.questions) {
     signal.throwIfAborted();

@@ -158,6 +158,17 @@ test("always request limited rights and file a step as data from the agent's dir
   }
 });
 
+test("what the program says about files that it set aside reaches the person", async () => {
+  const ctx = { resources: { list: async () => [] } } as unknown as Context;
+  const call = vi.spyOn(cli, "sowuu").mockImplementation(async (_args, _signal, _input, notice) => {
+    notice?.("It renamed note/diary/CLAUDE.md");
+    return JSON.stringify({ title: "", report: "", questions: [] });
+  });
+  const result = await work(ctx, wish, [], signal);
+  call.mockRestore();
+  expect(result).toEqual({ title: "Evening", body: "It renamed note/diary/CLAUDE.md" });
+});
+
 test("a summary can count the only news and its mark can already be at the end", async () => {
   const diary = { uri: "sowuu://personal/note/diary" };
   const letter = { uri: "sowuu://personal/note/letter" };
