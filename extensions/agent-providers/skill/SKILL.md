@@ -29,7 +29,7 @@ sowuu run <directory of this skill>/scripts/run.ts --rights limited --check
 
 It starts no agent and calls no model. It fails with the reason that the run itself would have, and what the user can do:
 no agent, one without limits, an old version, a provider that limited rights cannot use, or no login. With full rights, it
-only looks for the agent. Limits on use and an unreachable provider show only in a run. Use the same `--rights` and
+only looks for the agent. An unsupported model, limits on use, and an unreachable provider show only in a run. Use the same `--rights` and
 `--directory` as for the run, because the answer depends on them.
 
 In a collector, throw that reason as `Unavailable`. Then `sowuu status` and the app show it under what waits for the user, on all

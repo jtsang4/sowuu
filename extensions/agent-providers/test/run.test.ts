@@ -513,7 +513,12 @@ test.skipIf(onWindows)("a check says what a run would, and starts nothing", asyn
   delete process.env.CODEX_API_KEY;
   try {
     for (const agent of ["claude-code", "codex"]) {
-      expect(await run({ check: true }, { agent })).toContain("can start with limited rights");
+      const checked = await run({ check: true }, { agent });
+      expect(checked).toContain("can start with limited rights");
+      expect(checked).toContain("did not check model support");
+      expect(checked).toContain("only a real run");
+      const withModel = await run({ check: true }, { agent, model: "unknown-model" });
+      expect(withModel).toContain('accepts model "unknown-model"');
       for (const [state, reason] of [
         ["older", "Update it"],
         ["nobody", "not logged in"],
@@ -525,6 +530,10 @@ test.skipIf(onWindows)("a check says what a run would, and starts nothing", asyn
         fs.rmSync(join(dir, state));
       }
     }
+    // A model taken from the agent's own settings is named as unchecked too.
+    settings({}, { model: "own-model" });
+    expect(await run({ check: true }, { agent: "codex" })).toContain('accepts model "own-model"');
+    settings({}, {});
     // Codex does not count a key as a login, but works with it.
     process.env.CODEX_API_KEY = "x";
     fs.writeFileSync(join(dir, "nobody"), "");
@@ -533,7 +542,9 @@ test.skipIf(onWindows)("a check says what a run would, and starts nothing", asyn
     if (key === undefined) delete process.env.CODEX_API_KEY;
     else process.env.CODEX_API_KEY = key;
   }
-  expect(await run({ check: true, rights: "full" }, { agent: "pi" })).toContain("full rights");
+  const full = await run({ check: true, rights: "full" }, { agent: "pi" });
+  expect(full).toContain("full rights");
+  expect(full).toContain("did not check login, model support");
 
   // The advice is true for the caller: the device's choice does not change what a caller asks for.
   settings({ apiKeyHelper: "x" }, {});

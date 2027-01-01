@@ -122,7 +122,20 @@ export default defineScript({
       const job = { prompt, model, schema, scratch, limits };
       if (check) {
         if (limited) await agent.check?.(job, ask);
-        console.log(`${agent.title} can start with ${limited ? "limited" : "full"} rights`);
+        const chosenModel =
+          model ??
+          (limits && limits.includes("--model")
+            ? limits[limits.indexOf("--model") + 1]
+            : undefined);
+        const unchecked = chosenModel
+          ? `whether the provider accepts model "${chosenModel}", whether it is reachable, or usage limits`
+          : "model support, whether the provider is reachable, or usage limits";
+        const note = limited
+          ? `This did not check ${unchecked}; only a real run shows that.`
+          : `This only found the program; it did not check login, ${unchecked}; only a real run shows that.`;
+        console.log(
+          `${agent.title} can start with ${limited ? "limited" : "full"} rights. ${note}`,
+        );
         return;
       }
       const ended = await run(program, agent.start(job), { cwd, signal }).finally(() => {
