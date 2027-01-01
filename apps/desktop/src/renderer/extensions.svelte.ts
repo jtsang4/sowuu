@@ -19,6 +19,9 @@ export interface Viewer {
   host: UiHost;
 }
 interface Loaded {
+  id: string;
+  /** Its code has a mistake, so pages and viewers are missing. */
+  failed?: true;
   pages: Page[];
   viewers: Viewer[];
 }
@@ -60,7 +63,7 @@ const hostFor = (id: string): UiHost => ({
 async function load(id: string): Promise<Loaded> {
   const code = await call("extensionUi", { id });
   const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
-  const loaded: Loaded = { pages: [], viewers: [] };
+  const loaded: Loaded = { id, pages: [], viewers: [] };
   try {
     const module = (await import(/* @vite-ignore */ url)) as { default: UiSetup };
     const host = hostFor(id);
@@ -78,10 +81,20 @@ async function load(id: string): Promise<Loaded> {
 /** Pages and viewers of the running extensions, loaded again whenever their code changes. */
 class ExtensionUi {
   #loaded = $state.raw<Loaded[]>([]);
+  /** Those that have pages or viewers. Null until that is known. */
+  #wanted = $state.raw<string[] | null>(null);
   /** Whether the pages and viewers of all extensions are there. */
   ready = $state(false);
   readonly pages = $derived(this.#loaded.flatMap((x) => x.pages));
   readonly viewers = $derived(this.#loaded.flatMap((x) => x.viewers));
+
+  /** Whether all that an extension draws can be drawn. Until then, its content can be incomplete. */
+  stateOf(id: string): "complete" | "loading" | "failed" {
+    if (!this.#wanted) return "loading";
+    if (!this.#wanted.includes(id)) return "complete";
+    const loaded = this.#loaded.find((x) => x.id === id);
+    return !loaded ? "loading" : loaded.failed ? "failed" : "complete";
+  }
 
   follow(): void {
     const extensions = live("listExtensions");
@@ -100,6 +113,7 @@ class ExtensionUi {
     });
     $effect(() => {
       const mine = ++turn;
+      if (extensions.data) this.#wanted = wanted.map(({ id }) => id);
       const keys = wanted.map(({ id, title, build }) => {
         const key = `${id}|${build}`;
         if (!loading.has(key)) {
@@ -111,7 +125,7 @@ class ExtensionUi {
               console.error(error);
               toast(`${t(title)}: ${message}`, { kind: "error" });
             }
-            return { pages: [], viewers: [] };
+            return { id, failed: true, pages: [], viewers: [] };
           });
           loading.set(key, job);
         }

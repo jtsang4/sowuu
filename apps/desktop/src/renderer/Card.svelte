@@ -97,6 +97,11 @@
   let height = $state(0);
   let all = $state(false);
   const isCut = $derived(!all && height > TALL);
+
+  /** A viewer shows more than the text, so without it nobody knows what an action is about. */
+  let isBroken = $state(false);
+  const ui = $derived(type ? extensionUi.stateOf(type.extension) : "loading");
+  const isPartial = $derived(isBroken || ui === "failed");
   const isSoon = $derived(item.until !== null && item.until - Date.now() < 24 * 3_600_000);
 </script>
 
@@ -126,6 +131,7 @@
             mount={viewer.mount}
             props={{ host: viewer.host, resource: item }}
             fallback={plain}
+            onfailure={() => (isBroken = true)}
           />
         {:else}
           {@render plain()}
@@ -136,10 +142,14 @@
   <div class="mt-4 flex flex-wrap items-start gap-2">
     {#if isCut}
       <Button onclick={() => (all = true)}>{t("Show all of it")}</Button>
+    {:else if isPartial}
+      <p class="basis-full text-warn">
+        {t("Something here cannot be shown, so no button is offered.")}
+      </p>
     {:else}
       {#each others.slice(0, FIRST) as [name, action] (name)}
         <Button
-          disabled={act.busy || moving}
+          disabled={act.busy || moving || ui === "loading"}
           title={action.description && t(action.description)}
           onclick={() => choose(name)}
         >
@@ -163,7 +173,7 @@
         <Button type="submit" disabled={act.busy || !sentence.trim()}>{t(action.title)}</Button>
       </form>
     {/if}
-    {#if others.length > FIRST && !isCut}
+    {#if others.length > FIRST && !isCut && !isPartial && ui !== "loading"}
       <Menu
         label={t("More")}
         items={others

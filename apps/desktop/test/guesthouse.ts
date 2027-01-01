@@ -19,7 +19,8 @@ export function writeGuesthouse(dir: string, letters = 0): { source: string; log
         api: 1,
         types: "types.ts",
         collector: "collector.ts",
-        owns: ["request", "guest", "letter"],
+        ui: "ui.ts",
+        owns: ["request", "guest", "letter", "offer"],
         translations: { zh: "zh.json" },
       },
     }),
@@ -47,9 +48,23 @@ export default defineTypes((ctx) => {
       },
     },
   });
+  ctx.type({
+    id: "offer", title: "Offer", plural: "Offers", overview: when, create,
+    actions: { accept: { title: "Accept", when, run: () => ({ set: { stage: "yes" } }) } },
+  });
   ctx.type({ id: "guest", title: "Guest", plural: "Guests", create });
   ctx.type({ id: "letter", title: "Letter", plural: "Letters", create });
 });`,
+    // The price is only in what it draws, not in the text.
+    "ui.ts": `import { defineUi } from "@sowuu/sdk/ui";
+export default defineUi((ctx) => ctx.viewer({
+  type: "offer",
+  mount(target, { resource }) {
+    if (resource.meta.price === undefined) throw new Error("There is no price");
+    target.textContent = resource.body + " Price: " + resource.meta.price;
+    return { destroy() { target.textContent = ""; } };
+  },
+}));`,
     "collector.ts": `import { existsSync } from "node:fs";
 import { defineCollector, Unavailable } from "@sowuu/sdk";
 export default defineCollector((ctx) => ctx.source({
@@ -66,6 +81,9 @@ export default defineCollector((ctx) => ctx.source({
       Requests: "请求",
       Guest: "客人",
       Guests: "客人",
+      Offer: "报价",
+      Offers: "报价",
+      Accept: "接受",
       Letter: "来信",
       Letters: "来信",
       Yes: "可以",

@@ -150,6 +150,41 @@ test("offers an action only beside all that it is about", async () => {
   await headline("Nothing is waiting for you").waitFor();
 });
 
+test("offers no action while a part of it cannot be shown", async () => {
+  const offer = (fields: string) =>
+    demo.write(
+      "desk",
+      "personal/offer/roof/index.md",
+      `---\ntitle: Repair the roof?\n${fields}\n---\nIn May.\n`,
+    );
+  const accept = card("Repair the roof?").getByRole("button", { name: "Accept" });
+  offer("stage: asked\nprice: 900");
+  await card("Repair the roof?").getByText("In May. Price: 900").waitFor();
+  await accept.click({ trial: true });
+
+  // The code that draws the price is not there yet.
+  await pretend(app, "extensionUi", "await new Promise(() => {}); export default () => {};");
+  await page.reload();
+  await card("Repair the roof?").getByText("In May.").waitFor();
+  expect(await accept.isDisabled()).toBe(true);
+  // It does not work.
+  await pretend(app, "extensionUi", "throw new Error('broken');");
+  await page.reload();
+  await card("Repair the roof?").getByText("Something here cannot be shown").waitFor();
+  expect(await accept.count()).toBe(0);
+  await stopPretending(app);
+  // It works, but not for this one.
+  await page.reload();
+  offer("stage: asked\nprice: 950");
+  await card("Repair the roof?").getByText("In May. Price: 950").waitFor();
+  offer("stage: asked");
+  await card("Repair the roof?").getByText("Something here cannot be shown").waitFor();
+  expect(await accept.count()).toBe(0);
+
+  offer("stage: no");
+  await headline("Nothing is waiting for you").waitFor();
+});
+
 test("never applies an answer to what was not on the screen", async () => {
   ask("price", "Order the towels?", "They cost 40 €.", { until: at(1) });
   await card("Order the towels?").getByText("40 €").waitFor();

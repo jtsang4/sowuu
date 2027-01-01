@@ -652,7 +652,8 @@ the actions that are possible now. One click or one sentence should be enough, s
   `text` becomes a field on the page. Actions with more inputs open a form.
 - A [viewer](#pages-and-viewers) of the type draws the text there too. The app adds the title and the actions, so a viewer
   repeats neither. What is longer than about twenty lines is cut, and the actions appear only when the person has opened all
-  of it. So put everything that an action is about into the text or the viewer, and hide nothing there.
+  of it. So put everything that an action is about into the text or the viewer, and hide nothing there. If a
+  viewer fails, the card shows the plain text without the actions.
 - Use it only for what really waits for the person. A list of all open tasks would hide that.
 
 What ends first comes first, as the field `until` says, then the oldest by `date`. After `until`, the app says once that it is too

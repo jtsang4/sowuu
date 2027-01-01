@@ -164,6 +164,8 @@ export default {
   you: "你",
   Open: "打开",
   "It has changed since it was shown. Look at it again.": "显示之后内容有变化，请再看一遍。",
+  "Something here cannot be shown, so no button is offered.":
+    "这里有一部分内容显示不出来，所以没有按钮。",
   "Show all of it": "显示全文",
   "{n} files are not saved": "{n} 个文件没有保存",
   "For example {name}: {text}": "例如 {name}：{text}",
