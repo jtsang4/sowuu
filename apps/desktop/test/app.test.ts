@@ -984,20 +984,20 @@ test("says what is gone at its source, and that content can be old when its sour
   bees.weight("42 kg");
   await sidebar("Hive").click();
   await entry("Meadow hive").click();
-  const choose = async (name: string | RegExp) => {
+  const choose = async (name: string) => {
     await main.getByRole("button", { name: "Change this source" }).click();
     await page.getByRole("menuitem", { name }).click();
   };
   await choose("Check now");
   await main.getByText("42 kg").waitFor();
   const paused = main.getByText(/^From Hive scale · Apiary · The source is paused · Last up to /);
-  await choose(/^Pause this source on /);
+  await choose("Pause this source on all devices");
   await paused.waitFor();
   expect(await main.textContent()).not.toContain("May be old");
   await page.getByText("Nothing new arrives. What it brought in stays.").waitFor();
   await button("Undo").last().click();
   await main.getByText(/Apiary · Checked /).waitFor();
-  await choose(/^Pause this source on /);
+  await choose("Pause this source on all devices");
   await paused.waitFor();
   await main.getByRole("button", { name: "Resume this source" }).click();
   await main.getByText(/Apiary · Checked /).waitFor();

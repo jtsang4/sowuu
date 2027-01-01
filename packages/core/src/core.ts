@@ -137,7 +137,10 @@ export interface ContentSource {
   running: boolean;
   /** Whether this device can check it now. */
   canCheck: boolean;
-  /** Where a pause takes effect. Null if that is not possible from here. */
+  /**
+   * Where a pause takes effect. Only a device that sends no changes keeps it `here`, or can do nothing about
+   * what others collect. It says nothing about how many devices are known, as a later one gets the pause too.
+   */
   reach: "everywhere" | "here" | null;
 }
 
@@ -747,7 +750,6 @@ export class Core {
     const { subscription, collectors = [] } = (possible.length === 1 && possible[0]) || {};
     const here = collectors.find((c) => c.here);
     const { time, device } = this.store.head(path)!;
-    const isOnlyHere = this.#config.receiveOnly || !this.#hasOtherDevices();
     return {
       extension,
       source,
@@ -760,7 +762,7 @@ export class Core {
       collectedBy: this.#others().get(device)?.name ?? null,
       running: Boolean(here && subscription?.state.running),
       canCheck: Boolean(here && subscription?.enabled && !subscription.blocked),
-      reach: !subscription ? null : !isOnlyHere ? "everywhere" : here ? "here" : null,
+      reach: !subscription ? null : !this.#config.receiveOnly ? "everywhere" : here ? "here" : null,
     };
   }
 

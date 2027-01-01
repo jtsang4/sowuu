@@ -390,18 +390,23 @@ test("an item names its source in words, and what can be done about it here", as
   const { id } = await core.subscribe({ ...SCALE, params: { about } });
   await core.runSubscription({ id });
   const healthy = { subscription: id, title: "Scale", stopped: null, canCheck: true };
-  expect(from(core, "a")).toMatchObject({ ...healthy, reach: "here" });
+  expect(from(core, "a")).toMatchObject({ ...healthy, reach: "everywhere" });
   expect(from(core, "a")?.values.toSorted()).toEqual(["Garden plan", "meadow"]);
   expect(from(core, "a")?.checked).toBe(stateOf(core, id).lastSuccess);
   expect(core.sourceOf({ uri: about })).toBeNull();
 
   core.updateSubscription({ id, enabled: false });
-  const paused = { stopped: { kind: "paused" }, canCheck: false, checked: null, reach: "here" };
+  const paused = {
+    stopped: { kind: "paused" },
+    canCheck: false,
+    checked: null,
+    reach: "everywhere",
+  };
   expect(from(core, "a")).toMatchObject(paused);
   core.updateSubscription({ id, enabled: true });
   await core.removeExtension({ id: "mail" });
   const missing = { title: "mail/scale", stopped: { kind: "missing" }, canCheck: false };
-  expect(from(core, "a")).toMatchObject({ ...missing, subscription: id, reach: "here" });
+  expect(from(core, "a")).toMatchObject({ ...missing, subscription: id, reach: "everywhere" });
   await core.unsubscribe({ id });
   const removed = { subscription: null, stopped: { kind: "removed" }, reach: null };
   expect(from(core, "a")).toMatchObject(removed);
@@ -468,6 +473,23 @@ test("a source can be stopped from another device, unless that one sends nothing
   expect(from(server, "a")).toMatchObject({ subscription: id, reach: null });
   laptop.configure({ receiveOnly: true });
   expect(from(laptop, "a")).toMatchObject({ subscription: id, reach: "here" });
+});
+
+test("a pause says that it is for all devices even before this one knows another", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  says(dir, "laptop", { a: "41 kg" });
+  await install(laptop, publish(dir, { collector: COLLECTOR }));
+  const { id } = await laptop.subscribe(SCALE);
+  await laptop.runSubscription({ id });
+  expect(laptop.status().devices).toHaveLength(1);
+  const before = from(laptop, "a")?.reach;
+  laptop.updateSubscription({ id, enabled: false });
+  await connect();
+  await eventually(() => expect(server.listSubscriptions()).toMatchObject([{ enabled: false }]));
+  await met(laptop, server);
+  expect(before).toBe("everywhere");
+  expect(from(laptop, "a")?.reach).toBe(before);
 });
 
 test("a week without the only collector is visible on a receiving device, without an alert", async () => {
