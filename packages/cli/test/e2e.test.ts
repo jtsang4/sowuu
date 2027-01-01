@@ -155,11 +155,20 @@ test("an offline pause survives a crash and names who has yet to stop", async ()
     await startServer();
   }
   await laptop.cli("sync");
+  const { id } = await laptop.json<{ id: string }>("sub", "add", "agent-sessions/codex");
+  expect(await laptop.cli("sub", "ls")).toContain("Automatic runs are paused");
+  await laptop.cli("sub", "rm", id);
   await eventually(async () => {
     expect(await devbox.cli("status")).toContain("from Laptop");
     expect(await laptop.cli("status")).toContain("All known devices have confirmed");
   });
-  expect(await devbox.cli("resume")).toBe("Automatic runs resumed.");
+  server.kill();
+  try {
+    expect(await devbox.cli("resume")).toContain("once this one has synced");
+  } finally {
+    await startServer();
+  }
+  await devbox.cli("sync");
   await eventually(async () => {
     expect(await laptop.json("status")).toMatchObject({ automaticPause: null });
   });

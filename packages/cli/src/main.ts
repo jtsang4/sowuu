@@ -302,10 +302,14 @@ function describePause(pause: AutomaticPause): string {
   return lines.join("\n");
 }
 
-function printPause(automaticPause: AutomaticPause | null): void {
-  print({ automaticPause }, () =>
-    automaticPause ? describePause(automaticPause) : "Automatic runs resumed.",
-  );
+const printPause = (automaticPause: AutomaticPause): void =>
+  print({ automaticPause }, () => describePause(automaticPause));
+
+/** Otherwise somebody waits for what does not come. */
+async function pausedNote(client: Client): Promise<string[]> {
+  if (!(await client.status()).automaticPause) return [];
+  const name = program.name();
+  return [`Automatic runs are paused. Check now with \`${name} sub run\`, or \`${name} resume\`.`];
 }
 
 program
@@ -316,13 +320,24 @@ program
     if (starting) await startDaemon(home, true);
     const client = createClient(home);
     const started = starting && (await client.status()).automaticPause;
-    printPause(started || (await client.pause()));
+    printPause(started || (await client.pause())!);
   });
 
 program
   .command("resume")
   .description("Resume automatic runs on all devices. Individually paused sources stay paused")
-  .action(withClient(async (client) => printPause(await client.resume())));
+  .action(
+    withClient(async (client) => {
+      const automaticPause = await client.resume();
+      if (automaticPause) return printPause(automaticPause);
+      const isSent = (await client.status()).spaces.every(({ state }) => state === "idle");
+      print({ automaticPause }, () =>
+        isSent
+          ? "Automatic runs resumed."
+          : "Automatic runs resumed here. The other devices follow once this one has synced.",
+      );
+    }),
+  );
 
 program
   .command("status")
@@ -1013,8 +1028,11 @@ sub
         interval: flags.every ? Number(flags.every) : undefined,
         devices: flags.on && (await findDevices(client, flags.on)),
       });
+      const note = await pausedNote(client);
       print(created, () =>
-        [`Subscribed: ${created.id}`, `Collected by ${describeCollectors(created)}`].join("\n"),
+        [`Subscribed: ${created.id}`, `Collected by ${describeCollectors(created)}`, ...note].join(
+          "\n",
+        ),
       );
     }),
   );
@@ -1024,11 +1042,13 @@ sub
   .action(
     withClient(async (client) => {
       const list = await client.listSubscriptions();
+      const note = list.length > 0 ? await pausedNote(client) : [];
       print(
         list,
         () =>
-          list
-            .map((s) => {
+          [
+            ...note,
+            ...list.map((s) => {
               const lines = [
                 `${s.id}  ${s.extension}/${s.source}  ${JSON.stringify(s.params)}  ${describePulling(s)}`,
                 ...s.collectors.flatMap(({ name, here, params }) =>
@@ -1043,8 +1063,8 @@ sub
                 ),
               ];
               return lines.join("\n");
-            })
-            .join("\n") || "There is no subscription. See `sowuu sub sources`.",
+            }),
+          ].join("\n") || "There is no subscription. See `sowuu sub sources`.",
       );
     }),
   );
