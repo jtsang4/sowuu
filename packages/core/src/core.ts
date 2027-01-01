@@ -567,7 +567,7 @@ export class Core {
   }
 
   async stop(): Promise<void> {
-    if (this.#telling) this.#tellNow();
+    clearTimeout(this.#telling);
     this.#state = "stopping";
     await this.#pause.settled();
     const watching = this.#watcher.stop();
@@ -581,6 +581,7 @@ export class Core {
     await processing;
     await watching;
     await Promise.all([...this.#spaces.values()].map((runner) => runner.stop()));
+    this.#tellNow();
     this.store.close();
     this.#lock?.close();
   }

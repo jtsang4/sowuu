@@ -164,3 +164,34 @@ test("a reader sees uploads and new content between reports without the keys", a
   expect(await next.client.status()).toMatchObject({ resources: 1, spaces: [{ unsent: 0 }] });
   next.close();
 });
+
+test("a later page of changes still describes what the reader saw before cleanup", async () => {
+  const core = await startCore(tempDir(), "desk");
+  const { store } = core;
+  const pull = (id: number, text: string) =>
+    store.put(
+      `personal/prints/p${id}`,
+      { "index.md": text },
+      { kind: "synced", origin: { extension: "archive", source: "prints" } },
+    );
+  pull(0, "First");
+  const since = core.changes({ since: "now" }).mark;
+  pull(0, "Second");
+  for (let i = 1; i < 205; i++) pull(i, "Next");
+  store.flush();
+  await eventually(() =>
+    expect(store.db.get("SELECT 1 FROM marks WHERE position = ?", store.lastMove())).toBeDefined(),
+  );
+  const reader = await openReader(core.home);
+  const first = await reader.client.changes({ since, prefix: "prints" });
+  reader.close();
+  expect(first.rest).toMatchObject([{ changed: 1 }]);
+  pull(0, "Third");
+  store.db.setKv("compact", true);
+  store.collectGarbage();
+  const next = core.changes({ since: first.mark, prefix: "prints" });
+  expect(next.changes.at(-1)).toMatchObject({
+    uri: "sowuu://personal/prints/p0",
+    change: "changed",
+  });
+});

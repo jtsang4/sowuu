@@ -344,7 +344,7 @@ export class Store {
 
   /** The position of the latest change here. Whoever cannot name one takes the latest that has a name. */
   lastMove(): number {
-    const table = this.db.readOnly ? "marks" : "moves";
+    const table = this.db.readOnly ? "marks WHERE base = 0" : "moves";
     return this.db.get<{ last: number }>(`SELECT ifnull(max(position), 0) AS last FROM ${table}`)!
       .last;
   }
@@ -362,10 +362,9 @@ export class Store {
     return name;
   }
 
-  /** So that an answer from a process that only reads can have a mark, too. */
+  /** A reader cannot record where its answer began. Keep later pages possible from any start. */
   nameMove(): void {
-    const last = this.lastMove();
-    this.historyAt(last, last);
+    this.historyAt(this.lastMove(), 0);
   }
 
   /** From when on it is known when changes arrived, if that was not so up to this position. */
