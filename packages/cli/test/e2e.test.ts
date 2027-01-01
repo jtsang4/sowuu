@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import type { ResourceChanges } from "@sowuu/sdk";
 import type { Core } from "@sowuu/core";
 import { serve } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vite-plus/test";
@@ -115,6 +116,35 @@ test("files written on one device appear on the other, both ways", async () => {
     `referred to by: ${laptop.at("personal/note/reply")}  Reply`,
   );
   expect(await devbox.cli("search", "laptop")).toContain(devbox.at("personal/note/plan"));
+});
+
+test("whoever comes back sees what is different, also what another device did", async () => {
+  laptop.write("personal/note/walk/index.md", "# Walk\n\none\ntwo\nthree\n");
+  await laptop.cli("sync");
+  await devbox.cli("sync");
+  const start = await laptop.json<ResourceChanges>("changes", "--since", "now");
+  expect(start).toMatchObject({ changes: [], collected: [], more: 0 });
+  const { mark } = start;
+  devbox.write("personal/note/walk/index.md", "# Walk\n\none\ntwo and more\nthree\n");
+  await devbox.cli("sync");
+  await laptop.cli("sync");
+  const walk = laptop.at("personal/note/walk");
+  const text = [
+    `${walk}  Walk  (changed on Dev Box)`,
+    "    - two",
+    "    + two and more",
+    expect.stringMatching(/^Next time: sowuu changes --since laptop-\d+-\w{6}$/),
+  ];
+  // A device that has just joined tells the others its name a moment later.
+  await eventually(async () => {
+    expect((await laptop.cli("changes", "--since", mark)).split("\n")).toEqual(text);
+  });
+  // The last line can be run as it is, with the path that it is about.
+  const one = await laptop.cli("changes", walk, "--since", mark);
+  const again = one.split("Next time: sowuu ")[1]!.split(" ");
+  expect(again).toContain(walk);
+  expect(await laptop.cli(...again)).toMatch(/^Nothing is different\.\nNext time: /);
+  await expect(devbox.cli("changes", "--since", mark)).rejects.toThrow('from the device "laptop"');
 });
 
 test("work continues offline, survives a killed process and arrives later", async () => {

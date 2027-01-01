@@ -154,6 +154,35 @@ current version is worth keeping, because the source holds the rest.
 each step in between. It receives only the latest revision of each resource. A new device therefore
 starts without old versions.
 
+### What is different since last time
+
+Whoever comes back to the context, a person, an agent, or a program, asks `sowuu changes` what is different since then. It
+compares two states of the same device, for any kind of content and down to single files and lines.
+
+- **It compares, and does not list events.** A text that an agent saved twenty times is there once, with the
+  difference. What was changed and changed back is only counted.
+- **Each device notes the order in which changes became current there**, in its database (`moves`). Neither the time of a
+  change nor the order on the server could say it: a change from another device can be days old when it arrives, and a
+  device also has changes that it did not send yet.
+- **Whoever asks keeps a mark**, such as `laptop-1857-3fa9c2`, which the last answer gave. Sowuu remembers no readers. The name of
+  the device in it is for people. The last part fits only what this device noted at that position, so a mark from another
+  device, or from before a backup was restored, is refused and not misunderstood. A day works too, for a start.
+- **A mark for a part is not one for the whole.** Who asked about tasks only has heard nothing of the notes, so the mark says
+  what it is about, and a question about more is refused.
+- **Nothing is left out silently.** A long answer ends where it is full, and its mark goes on exactly there, also when
+  something changes in between. Whoever stops after the first part gets the rest the next time. A long text or a long
+  list of files is shortened, and the answer names the command that shows all of it.
+- **Content from sources is counted**, by type and source, because thousands can arrive at once. Below a path, each is
+  listed. Only its present version is kept, so what changed in it cannot always be said, and then the answer says that.
+- **An older Sowuu that opens the same database notes its changes too**, because triggers of the database do it.
+  A database from before gets the order from its history. What arrived from other devices until then has no time of its
+  arrival, and an answer that goes back so far says so.
+- Together with old versions of synced content, a device forgets the order between them, and keeps when the resource was
+  there or deleted. So the answers stay the same, and no mark becomes too old.
+
+**Limit.** For a change from another device, the answer names who made the last version that it sent, and not everybody who worked
+on it there in between. A file from the last seconds is missing until Sowuu has looked at it. It is then in the next answer.
+
 ### Deleting
 
 A deletion is a revision too. For content that a source collects, it also has to say what happens when the
@@ -721,7 +750,8 @@ A simulation runs several devices that edit, delete, resolve conflicts, lose the
 at random. Files become directories, change the case of their names, cannot be read for a while, and
 change while Sowuu writes and right after it. The context directory goes away and comes back. The app
 and agents write at the same time. At the end, all devices must have the same files, and every piece of
-text that was written must still be there: in the resource, in a conflict copy, or in `saved-edits`. In a second
+text that was written must still be there: in the resource, in a conflict copy, or in `saved-edits`.
+Somebody who comes back to a device at any moment must hear of everything that is different, and of nothing else. In a second
 simulation, all devices collect from one service, while people delete, clear, and want things back. Other tests use real processes, a real
 server, and the real app window. The same tests run against the packaged app on each system.
 

@@ -13,6 +13,7 @@ import { refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import type { Outcome } from "@sowuu/sdk/script";
 import { Command } from "commander";
+import { CHANGES_HELP, describeChanges } from "./changes.ts";
 import { runDaemon } from "./daemon.ts";
 import {
   checkAll,
@@ -558,6 +559,27 @@ function reading(r: NonNullable<Awaited<ReturnType<Client["read"]>>>): string[] 
   if (rest.size > 16) lines.push(`Full file list: sowuu read ${dir} --json`);
   return lines;
 }
+
+program
+  .command("changes [path]")
+  .description("Show what is different since the last time: texts, files, and who changed them")
+  .option(
+    "--since <mark or day>",
+    "the mark that the last answer ended with, or a day. Yesterday by default",
+  )
+  .addHelpText("after", CHANGES_HELP)
+  .action(
+    withClient(async (client, path: string | undefined, { since }: { since?: string }) => {
+      const prefix = path && below(path)?.replace(/\/index\.md$/, "");
+      const found = await client.changes({ prefix, since });
+      print(found, () => describeChanges(found, prefix && path, prefix));
+      if (!prefix || found.changes.length + found.same > 0) return;
+      const deleted = await client.deleted({ prefix, limit: 0 });
+      if ((await client.countOf({ prefix })) + deleted.count + deleted.waiting === 0) {
+        console.error(`There is no content at ${path}.`);
+      }
+    }),
+  );
 
 program
   .command("read <path>")

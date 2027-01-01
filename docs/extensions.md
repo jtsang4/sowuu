@@ -760,6 +760,22 @@ has only lowercase letters, digits, and hyphens: `habit-summary/2026-w52`, not `
 `ctx.resources` can read all content, not only your own. `list` takes a type such as `bookmark`, `read`
 takes an address, and `search` takes words. Each result has its address as `uri`, and its directory as `dir`.
 
+`changes` says what is different on this device since you last asked: which resources, which files in them, the lines that
+were added and removed, and who did it. Keep the `mark` of the answer, and pass it as `since` the next time:
+
+```ts
+const { mark } = await ctx.resources.changes({ since: "now" }); // only a mark to begin with
+// Later, with the mark that you kept:
+const { changes, more, mark: next } = await ctx.resources.changes({ since: mark, prefix: "note" });
+```
+
+- It compares two states. A text that was saved twenty times is there once.
+- When `more` is not 0, ask again with the new mark. It goes on exactly there, so nothing is left out.
+- Long texts are shortened, and `shortened` says so. With the address of one resource as `prefix`, you get all of it.
+- Without `prefix`, content from sources is only counted in `collected`, because it can be thousands of resources.
+- A mark counts only on the device that gave it, and only for the same `prefix` or a part of it. `changes` throws an error otherwise. So
+  do not put a mark into a resource that other devices use, or keep one for each `ctx.device.slug`.
+
 ## Let an agent do it
 
 Some work needs a model that reads, compares, and decides. The built-in extension `agent-providers` gives such a task to
@@ -986,15 +1002,15 @@ what does not exist.
 
 `run` gets these:
 
-| Name                     | What it does                                                                                                                     |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `input`                  | The checked options                                                                                                              |
-| `resources`              | `list`, `read`, and `search` as in `ctx.resources`, and `create`, `update`, and `write`, which [change content](#change-content) |
-| `settings`               | [Settings](#settings) of the extension                                                                                           |
-| `secrets`                | [Credentials](#secrets) of the extension on this device                                                                          |
-| `device`                 | This device, with `name` and `slug`                                                                                              |
-| `skillDir`               | Where the skill is. Read files that come with it with `join(skillDir, "assets/report.html")`                                     |
-| `safeId`, `safeFileName` | As in `ctx`                                                                                                                      |
+| Name                     | What it does                                                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `input`                  | The checked options                                                                                                                         |
+| `resources`              | `list`, `read`, `search`, and `changes` as in `ctx.resources`, and `create`, `update`, and `write`, which [change content](#change-content) |
+| `settings`               | [Settings](#settings) of the extension                                                                                                      |
+| `secrets`                | [Credentials](#secrets) of the extension on this device                                                                                     |
+| `device`                 | This device, with `name` and `slug`                                                                                                         |
+| `skillDir`               | Where the skill is. Read files that come with it with `join(skillDir, "assets/report.html")`                                                |
+| `safeId`, `safeFileName` | As in `ctx`                                                                                                                                 |
 
 Everything else is as in any program:
 
