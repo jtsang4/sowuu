@@ -76,10 +76,8 @@ test("the file and the list say what is gone at its source, once, until it is ba
   expect(await line("a")).toContain("gone at its source");
   expect(await line("b")).not.toContain("gone");
   expect(core.search({ query: "Saturday" })).toMatchObject([{ gone: true }]);
-  const { latest } = core.overview();
-  expect(latest.filter((r) => r.gone).map((r) => r.title)).toEqual(
-    expect.arrayContaining(["a", "own"]),
-  );
+  const { changes } = core.changes({ prefix: "mail" });
+  expect(changes.filter((r) => r.gone).map((r) => r.title)).toEqual(["own", "a"]);
   expect(read(core.store, "personal/mail/own/index.md")).toContain("# gone at its source");
   expect(own()?.gone).toBe("at its source");
 

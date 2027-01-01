@@ -123,7 +123,7 @@ test("whoever comes back sees what is different, also what another device did", 
   await laptop.cli("sync");
   await devbox.cli("sync");
   const start = await laptop.json<ResourceChanges>("changes", "--since", "now");
-  expect(start).toMatchObject({ changes: [], collected: [], more: 0 });
+  expect(start).toMatchObject({ changes: [], collected: [], rest: [] });
   const { mark } = start;
   devbox.write("personal/note/walk/index.md", "# Walk\n\none\ntwo and more\nthree\n");
   await devbox.cli("sync");
@@ -145,6 +145,35 @@ test("whoever comes back sees what is different, also what another device did", 
   expect(again).toContain(walk);
   expect(await laptop.cli(...again)).toMatch(/^Nothing is different\.\nNext time: /);
   await expect(devbox.cli("changes", "--since", mark)).rejects.toThrow('from the device "laptop"');
+});
+
+test("what does not fit is named with a command for it right above the next mark", async () => {
+  const device = new Device("kitchen");
+  await device.cli("init", "--root", device.root, "--name", "Kitchen");
+  const { mark } = await device.json<ResourceChanges>("changes", "--since", "now");
+  device.write("personal/recipe/plum/index.md", "# Plum cake\n");
+  for (let n = 0; n < 60; n++) {
+    device.write(`personal/sheet/n${n}/index.md`, `# Sheet ${n}\n\n${"two rooms ".repeat(150)}\n`);
+  }
+  await device.cli("scan");
+  const text = (await device.cli("changes", "--since", mark)).trim().split("\n");
+  expect(text.join("\n")).toContain("Plum cake");
+  const [rest, command, next] = text.slice(-3) as [string, string, string];
+  const left = Number(/^Not shown in \S+sheet"?: (\d+) new$/.exec(rest)![1]);
+  expect(left).toBeGreaterThan(5);
+  expect(next).toMatch(/^Next time: sowuu changes --since /);
+  // Each command can be run as it is, until the last part says so.
+  const sheets = new Set<string>();
+  let part = await device.cli(...command.split("One by one: sowuu ")[1]!.split(" "));
+  for (;;) {
+    for (const [, name] of part.matchAll(/ {2}(Sheet \d+) {2}/g)) sheets.add(name!);
+    const goOn = /^Go on: sowuu (.*)$/m.exec(part)?.[1];
+    expect(part.includes("Next time: ")).toBe(!goOn);
+    if (!goOn) break;
+    part = await device.cli(...goOn.split(" "));
+  }
+  expect(sheets.size).toBe(60);
+  await device.cli("daemon", "stop");
 });
 
 test("the detail command shows new attachments as they were, and the next command works elsewhere", async () => {
@@ -735,6 +764,9 @@ test("reading still works after an update while the previous daemon is running",
     read: () => ({ ...item, files: [], meta: {}, conflicts: [], backlinks: [], body: "Morning" }),
     list: () => [item],
     search: () => [{ ...item, snippet: "Morning" }],
+    overview: () => {
+      throw new Error("Unknown method: overview. Restart Sowuu after an update.");
+    },
     unsearched: () => {
       throw new Error("Unknown method: unsearched. Restart Sowuu after an update.");
     },

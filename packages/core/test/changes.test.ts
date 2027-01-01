@@ -65,7 +65,7 @@ test("twenty changes of a long text are one, with the lines that differ and who 
     { actor: null, device: "laptop" },
   ]);
   expect(store.revision(changes[0]!.before!)).toMatchObject({ path: DIARY, parent: null });
-  expect(rest).toMatchObject({ collected: [], same: 0, more: 0 });
+  expect(rest).toMatchObject({ collected: [], same: 0, rest: [] });
   expect(ask(store, { since: rest.since })).toEqual({ changes, ...rest });
   expect(ask(store, { since: rest.mark })).toMatchObject({ changes: [], mark: rest.mark });
 });
@@ -137,11 +137,11 @@ test("new, deleted, back, taken back, and what came and went", () => {
   store.put("personal/system/thing/a", { "index.md": "x" }, { kind: "system" });
   const found = ask(store, { since });
   expect(brief(found.changes)).toEqual([
-    // Without the title, which is known. Nothing else shows the fields and another heading.
-    ["note/fresh", "new", "index.md new +tags: [a] +hello"],
-    ["note/other", "new", "index.md new +# A heading that says more"],
-    ["note/gone", "deleted"],
     ["note/back", "back", "index.md changed -before +after"],
+    ["note/gone", "deleted"],
+    // Without the title, which is known. Nothing else shows the fields and another heading.
+    ["note/other", "new", "index.md new +# A heading that says more"],
+    ["note/fresh", "new", "index.md new +tags: [a] +hello"],
   ]);
   expect(found.same).toBe(2);
   // Alone, a deleted resource shows what was lost.
@@ -172,24 +172,26 @@ test("content from sources is counted, and listed one by one below a prefix", ()
       changed: 2,
       deleted: 0,
       back: 0,
+      conflicted: 0,
       titles: ["old1", "old0", "n149"],
     },
   ]);
 
   const uris: string[] = [];
   let next = since;
-  for (let more = 1; more > 0;) {
+  for (let goesOn = true; goesOn;) {
     const part = ask(store, { since: next, prefix: "article" });
     uris.push(...part.changes.map(({ uri }) => uri));
-    ({ mark: next, more } = part);
+    next = part.mark;
+    goesOn = part.rest.length > 0;
   }
   expect(uris).toHaveLength(152);
   expect(new Set(uris).size).toBe(152);
   // Somebody else than the source did this.
   store.delete("personal/article/old2", "codex");
   expect(ask(store, { since }).collected).toMatchObject([
-    { new: 150, changed: 2, deleted: 0 },
     { actor: "codex", type: "article", new: 0, changed: 0, deleted: 1 },
+    { new: 150, changed: 2, deleted: 0 },
   ]);
   const one = ask(store, { since, prefix: "personal/article/old0" }).changes[0]!;
   expect(one).toMatchObject({ change: "changed", origin: { source: "feed" } });
@@ -212,52 +214,117 @@ test("all parts of a long answer are about one moment, and the next answer begin
       const words = places.flatMap((p) => [...p.removed, ...p.added]).map((l) => l.split(" ")[0]);
       return [uri.replace(/.*\//, ""), change, ...words].join(" ");
     });
-  let part = ask(store, { since });
-  expect(part.changes.length + part.more).toBe(60);
-  expect(part.more).toBeGreaterThan(20);
+  const prefix = "personal/note";
+  let part = ask(store, { since, prefix });
+  const { changed } = part.rest[0]!;
+  expect(part.changes.length + changed).toBe(60);
+  expect(changed).toBeGreaterThan(20);
+  expect(part.rest).toMatchObject([{ place: prefix, request: { prefix, since: part.mark } }]);
   const said = say(part.changes);
   const start = part.since;
-  // The first part told of n0 and n1, and a later one will tell of n58 and n59.
+  // The first part told of n58 and n59, and a later one will tell of n0 and n1.
   store.restore("personal/note/n0", old.id);
   store.delete("personal/note/n1");
   put(58, "newer");
   store.delete("personal/note/n59");
-  while (part.more > 0) {
-    part = ask(store, { since: part.mark });
+  while (part.rest.length > 0) {
+    part = ask(store, part.rest[0]!.request);
     expect(part.since).toBe(start);
     expect(part.same).toBe(0);
     said.push(...say(part.changes));
   }
-  expect(said).toEqual(Array.from({ length: 60 }, (_, n) => `n${n} changed old new`));
-  const next = ask(store, { since: part.mark });
+  expect(said).toEqual(Array.from({ length: 60 }, (_, n) => `n${59 - n} changed old new`));
+  const next = ask(store, { since: part.mark, prefix });
   expect(say(next.changes)).toEqual([
-    "n0 changed new old",
-    "n1 deleted",
-    "n58 changed new newer",
     "n59 deleted",
+    "n58 changed new newer",
+    "n1 deleted",
+    "n0 changed new old",
   ]);
-  expect(ask(store, { since: next.mark }).changes).toEqual([]);
+  expect(ask(store, { since: next.mark, prefix }).changes).toEqual([]);
+});
+
+test("without a path, one answer shows some of each folder, counts the rest, and ends with all of it", async () => {
+  const { a: laptop, b: desktop } = await twoMachines();
+  const sync = async () => {
+    for (const machine of [laptop, desktop, laptop]) await machine.cycle();
+  };
+  const store = laptop.store;
+  const put = (path: string, text = "text") =>
+    store.put(`personal/${path}`, { "index.md": `${text} ${"x".repeat(1500)}\n` });
+  // Only their directories say what these are.
+  put("recipe/soup/leek");
+  for (let n = 0; n < 5; n++) put(`note/n${n}`);
+  await sync();
+  const since = markOf(store);
+  // What two devices changed differently, and what was deleted, before everything else.
+  desktop.store.put("personal/note/n0", { "index.md": "theirs\n" });
+  put("note/n0", "ours");
+  await sync();
+  store.delete("personal/note/n1");
+  put("recipe/soup/leek", "better");
+  put("recipe/cake/plum");
+  put("task/one");
+  for (let n = 5; n < 105; n++) put(`note/n${n}`);
+
+  const found = ask(store, { since });
+  const places = found.changes.map(({ uri }) => uri.split("/")[3]);
+  expect(places.filter((place) => place === "task")).toHaveLength(1);
+  expect(places.filter((place) => place === "recipe")).toHaveLength(2);
+  const notes = places.length - 3;
+  expect(notes).toBeGreaterThan(3);
+  const times = found.changes.map(({ time }) => time);
+  expect(times).toEqual(times.toSorted((a, b) => b - a));
+  const note = { new: 100 - notes, changed: 1, deleted: 1, back: 0, conflicted: 1 };
+  const request = { prefix: "personal/note", since: found.since };
+  expect(found.rest).toEqual([{ place: "personal/note", ...note, request }]);
+
+  // The mark is behind all of it, and the rest can still be read as it was.
+  expect(ask(store, { since: found.mark })).toMatchObject({ changes: [], rest: [] });
+  put("note/n50", "later");
+  const all: ResourceChange[] = [];
+  for (let next: ChangesRequest | undefined = request; next;) {
+    const part = ask(store, next);
+    all.push(...part.changes);
+    next = part.rest[0]?.request;
+  }
+  expect(all).toHaveLength(102);
+  expect(all.find(({ uri }) => uri.endsWith("/n50"))).toMatchObject({ change: "new" });
+  expect(all.at(-1)).toMatchObject({ uri: "sowuu://personal/note/n0", conflicted: true });
+});
+
+test("what does not fit from several folders below one is counted where all of it lies", () => {
+  const store = openStore(tempDir());
+  const since = markOf(store);
+  for (let n = 0; n < 90; n++) {
+    const path = `personal/recipe/${n % 2 ? "soup" : "cake"}/n${n}`;
+    store.put(path, { "index.md": `${"x".repeat(1500)}\n` });
+  }
+  const { changes, rest } = ask(store, { since });
+  expect(rest).toMatchObject([{ place: "personal/recipe", new: 90 - changes.length }]);
+  expect(ask(store, rest[0]!.request).changes[0]).toMatchObject({ type: "recipe/soup" });
 });
 
 test("a version that a source replaced while somebody read a long answer is still mentioned", () => {
   const store = openStore(tempDir());
   const pull = (n: number, text: string) =>
     store.put(`personal/article/n${n}`, { "index.md": `${text}\n` }, pulled);
-  pull(249, "before");
+  pull(0, "before");
   const since = markOf(store);
   for (let n = 0; n < 250; n++) pull(n, "one");
   const first = ask(store, { since, prefix: "article" });
-  expect(first.more).toBeGreaterThan(0);
-  pull(0, "two");
-  pull(249, "# Later title");
+  const { new: left, changed } = first.rest[0]!;
+  expect(left).toBeGreaterThan(0);
+  pull(249, "two");
+  pull(0, "# Later title");
   store.db.setKv("compact", true);
   store.collectGarbage();
   const second = ask(store, { since: first.mark, prefix: "article" });
-  expect(second.changes).toHaveLength(first.more);
+  expect(second.changes).toHaveLength(left + changed);
   expect(second.changes.at(-1)).toMatchObject({
-    uri: "sowuu://personal/article/n249",
+    uri: "sowuu://personal/article/n0",
     change: "changed",
-    title: "n249",
+    title: "n0",
   });
   expect(second.changes.at(-1)?.shortened).toBeUndefined();
   const next = ask(store, { since: second.mark, prefix: "article" });
@@ -371,13 +438,13 @@ test("after a backup was restored, marks from before it count, and later ones do
   reopen(() => fs.cpSync(home, backup, { recursive: true }));
   for (let n = 0; n < 250; n++) pull(`${n}\n`);
   for (let n = 0; n < 250; n++) put(`lost${n}`);
-  const { mark: part, more } = ask(store, { since: last });
-  expect(more).toBeGreaterThan(0);
+  const { mark: part, rest } = ask(store, { since: last, prefix: "note" });
+  expect(rest).toHaveLength(1);
   const late = markOf(store);
   // To start again is no reason to refuse a mark.
   reopen();
   expect(ask(store, { since: late }).changes).toEqual([]);
-  expect(ask(store, { since: part }).changes).not.toEqual([]);
+  expect(ask(store, { since: part, prefix: "note" }).changes).not.toEqual([]);
 
   reopen(() => {
     for (const path of [home, store.root]) fs.rmSync(path, { recursive: true });
@@ -535,8 +602,8 @@ test("an older store knows from its history what changed, and an older program k
   const store = openStore(dir);
   const found = ask(store, { since: day(-4) });
   expect(brief(found.changes)).toEqual([
-    ["note/a", "changed", "index.md changed -one +two"],
     ["note/b", "changed", "index.md changed -one +late"],
+    ["note/a", "changed", "index.md changed -one +two"],
   ]);
   expect(found.collected).toMatchObject([{ new: 0, changed: 1 }]);
   expect(found.notedFrom).toBeGreaterThan(at(-1));

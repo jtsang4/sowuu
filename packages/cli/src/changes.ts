@@ -1,5 +1,6 @@
 import type {
   ChangeAuthor,
+  ChangeCounts,
   CollectedChanges,
   FileChange,
   ResourceChange,
@@ -9,7 +10,8 @@ import { INDEX } from "@sowuu/core";
 import { shown } from "./places.ts";
 
 export const CHANGES_HELP = `
-Each resource appears once. Follow “Go on” to finish the answer. Save “Next time” for this device and path.
+Each resource appears once, the latest first. What does not fit is counted: “One by one” lists it, and below a path
+“Go on” does. Then save “Next time” for this device and path.
 
   sowuu changes
   sowuu changes note --since 2027-01-31
@@ -21,7 +23,7 @@ const inLine = (text: string) => text.replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
 
 /** The answer for people and agents. They asked about `path`, which is at the address `prefix`. */
 export function describeChanges(found: ResourceChanges, path?: string, prefix?: string): string {
-  const { changes, collected, same, more, mark, since, notedFrom } = found;
+  const { changes, collected, rest, same, mark, since, notedFrom } = found;
   const command = (at: string | undefined, from: string) =>
     `sowuu changes ${at ? `${shown(at)} ` : ""}--since ${from}`;
   const lines = [
@@ -37,9 +39,13 @@ export function describeChanges(found: ResourceChanges, path?: string, prefix?: 
     ...collected.flatMap((group) => describeCollected(group, command(group.type, since))),
     ...(changes.length + collected.length === 0 ? ["Nothing is different."] : []),
     ...(same > 0 ? [`${plural(same, "resource")} changed and ended up the same.`] : []),
-    more > 0
-      ? `${plural(more, "more resource")} changed. Go on: ${command(path, mark)}`
-      : `Next time: ${command(path, mark)}`,
+    ...rest.flatMap(({ place, request, ...counts }) => [
+      `Not shown in ${shown(place)}: ${describeCounts(counts)}`,
+      prefix
+        ? `Go on: ${command(path, request.since)}`
+        : `    One by one: ${command(request.prefix, request.since)}`,
+    ]),
+    ...(prefix && rest.length > 0 ? [] : [`Next time: ${command(path, mark)}`]),
   ];
   return lines.join("\n");
 }
@@ -109,14 +115,22 @@ function describeFile(file: FileChange, isOnlyText: boolean): string[] {
   ];
 }
 
+/** As the lines for single resources say it. */
+const describeCounts = (counts: ChangeCounts) =>
+  [
+    ...(["new", "changed", "deleted", "back"] as const).flatMap((kind) =>
+      counts[kind] > 0 ? [`${counts[kind].toLocaleString("en")} ${kind}`] : [],
+    ),
+    ...(counts.conflicted > 0
+      ? [`CONFLICT in ${counts.conflicted.toLocaleString("en")} of them`]
+      : []),
+  ].join(", ");
+
 function describeCollected(group: CollectedChanges, command: string): string[] {
   const { origin, actor, type, titles } = group;
-  const counts = (["new", "changed", "deleted", "back"] as const).flatMap((kind) =>
-    group[kind] > 0 ? [`${group[kind]} ${kind}`] : [],
-  );
   const source = [origin.extension, origin.source].filter(Boolean).join("/");
   return [
-    `${type} from ${inLine(source)}: ${counts.join(", ")}${actor ? ` by ${inLine(actor)}` : ""}`,
+    `${type} from ${inLine(source)}: ${describeCounts(group)}${actor ? ` by ${inLine(actor)}` : ""}`,
     ...titles.map((title) => `    ${inLine(title)}`),
     `    One by one: ${command}`,
   ];

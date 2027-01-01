@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { dirname } from "node:path/posix";
 import type {
   ChangeAuthor,
+  ChangeCounts,
   ChangeKind,
   ChangesRequest,
   CollectedChanges,
@@ -8,6 +10,7 @@ import type {
   ResourceChange,
   ResourceChanges,
   TextChange,
+  UnlistedChanges,
 } from "@sowuu/sdk";
 import { differences } from "./lines.ts";
 import { isPulled, isText, MAX_TEXT } from "./merge.ts";
@@ -34,8 +37,8 @@ interface Span {
   base: number;
   /** The state after this move is the one that counts as the present. */
   upto: number;
-  /** What last changed until here was in an earlier part of the same answer. */
-  after: number;
+  /** What last changed from here on was in an earlier part of the same answer. */
+  before: number;
 }
 
 /** How much of a text one resource may take. */
@@ -68,7 +71,7 @@ const ENTRY = 120;
 const TITLES = 3;
 
 const MARK =
-  /^(?<slug>[^/]+)-(?<base>\d+)-(?<code>[0-9a-f]{6})(?:\+(?<after>\d+)-(?<upto>\d+))?(?:\/(?<of>.+))?$/;
+  /^(?<slug>[^/]+)-(?<base>\d+)-(?<code>[0-9a-f]{6})(?:\+(?<before>\d+)-(?<upto>\d+))?(?:\/(?<of>.+))?$/;
 /** For whoever only needs a mark to begin with. */
 const NOW = "now";
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -83,76 +86,155 @@ export function changesSince(
   const span = spanOf(store, since, prefix);
   const isAlone = isResourcePath(prefix) && store.row(prefix) !== undefined;
   const limits = isAlone ? ALONE : AMONG_MANY;
-  const rows = store.db.all<Move & Pick<ResourceRow, "type" | "title" | "head">>(
+  const rows = store.db.all<Row>(
     `SELECT m.*, r.type, r.title, r.head
      FROM (SELECT max(position) AS last FROM moves WHERE position > ? AND position <= ? GROUP BY path)
        JOIN moves m ON m.position = last JOIN resources r ON r.path = m.path
-     WHERE last > ? AND r.kind != 'system' ${prefix && `AND ${BELOW}`} ORDER BY last`,
+     WHERE last < ? AND r.kind != 'system' ${prefix && `AND ${BELOW}`} ORDER BY last DESC`,
     span.base,
     span.upto,
-    span.after,
+    span.before,
     ...below(prefix),
   );
-  const changes: ResourceChange[] = [];
-  const collected = new Map<string, CollectedChanges>();
-  let same = 0;
-  let size = 0;
-  let after = span.after;
-  let more = 0;
-  for (const [i, row] of rows.entries()) {
+  const found: Found[] = [];
+  const collected: Found[] = [];
+  const same: number[] = [];
+  for (const row of rows) {
+    const now = store.revision(row.revision);
+    const { change } = compare(store, row, now, span.base);
+    if (!change) same.push(row.position);
+    else {
+      const isConflicted = Boolean(now?.conflicts.length);
+      (now && isPulled(now) && !prefix ? collected : found).push({ row, change, isConflicted });
+    }
+  }
+
+  const describe = ({ row, change }: Found): ResourceChange => {
     const { path, revision, type } = row;
     const now = store.revision(revision);
-    const { change, before } = compare(store, row, now, span.base);
-    if (!change) {
-      same++;
-      after = row.position;
-      continue;
-    }
-    const title = row.head === revision ? row.title : store.titleAt(path, row.position, now);
-    if (now && isPulled(now) && !prefix) count(collected, type, title, now, change);
-    else {
-      if (changes.length > 0 && (changes.length >= MAX_CHANGES || size >= MAX_TEXTS)) {
-        more = rows.length - i;
-        break;
-      }
-      const entry: ResourceChange = {
-        uri: uriOf(path),
-        dir: store.placeOf(path),
-        type,
-        title,
-        revision,
-        ...(now?.conflicts.length && { conflicted: true }),
-        ...(now?.origin?.goneUpstream && { gone: true }),
-        change,
-        time: row.time,
-        by: authorsOf(store, path, span, nameOf),
-        ...(now?.origin && isPulled(now) && { origin: originOf(now) }),
-        ...(before.revision && { before: before.revision.id }),
-        ...(!now || before.isGone
-          ? {}
-          : !isAlone && (change === "deleted" || isPulled(now))
-            ? { shortened: true }
-            : compareFiles(store, before.revision, now, title, limits)),
-      };
-      changes.push(entry);
-      size += ENTRY + sizeOf(entry);
-    }
-    after = row.position;
+    const { before } = compare(store, row, now, span.base);
+    const title = titleOf(store, row, now);
+    return {
+      uri: uriOf(path),
+      dir: store.placeOf(path),
+      type,
+      title,
+      revision,
+      ...(now?.conflicts.length && { conflicted: true }),
+      ...(now?.origin?.goneUpstream && { gone: true }),
+      change,
+      time: row.time,
+      by: authorsOf(store, path, span, nameOf),
+      ...(now?.origin && isPulled(now) && { origin: originOf(now) }),
+      ...(before.revision && { before: before.revision.id }),
+      ...(!now || before.isGone
+        ? {}
+        : !isAlone && (change === "deleted" || isPulled(now))
+          ? { shortened: true }
+          : compareFiles(store, before.revision, now, title, limits)),
+    };
+  };
+  // Below a path, the order has to be that of the positions, because the next part begins at one.
+  const order = prefix ? found : inTurn(found);
+  const listed: { position: number; entry: ResourceChange }[] = [];
+  let size = 0;
+  for (const item of order) {
+    if (listed.length > 0 && (listed.length >= MAX_CHANGES || size >= MAX_TEXTS)) break;
+    const entry = describe(item);
+    listed.push({ position: item.row.position, entry });
+    size += ENTRY + sizeOf(entry);
   }
+  const unlisted = order.slice(listed.length);
   const { base, upto } = span;
+  const start = markAt(store, startOf(base, upto), prefix);
+  const last = listed.at(-1)?.position ?? 0;
+  const goesOn = prefix !== "" && unlisted.length > 0;
+  const mark = markAt(store, goesOn ? { base, upto, before: last } : stateAt(upto), prefix);
   const notedFrom = store.movesNotedFrom(
     base,
     DAY.test(since) ? Date.parse(`${since}T00:00`) : undefined,
   );
   return {
-    changes,
-    collected: [...collected.values()],
-    same,
-    more,
-    since: markAt(store, { base, upto, after: 0 }, prefix),
-    mark: markAt(store, more > 0 ? { base, upto, after } : stateAt(upto), prefix),
+    changes: listed.sort((a, b) => b.position - a.position).map(({ entry }) => entry),
+    collected: collectedOf(store, collected),
+    same: goesOn ? same.filter((position) => position > last).length : same.length,
+    rest: goesOn
+      ? [{ place: prefix, ...countsOf(unlisted), request: { prefix, since: mark } }]
+      : restOf(unlisted, start),
+    since: start,
+    mark,
     ...(notedFrom !== undefined && { notedFrom }),
   };
+}
+
+type Row = Move & Pick<ResourceRow, "type" | "title" | "head">;
+
+/** A resource that is different. Its versions are read again for the few that are described, and not kept for all. */
+interface Found {
+  row: Row;
+  change: ChangeKind;
+  isConflicted: boolean;
+}
+
+const titleOf = (
+  store: Store,
+  { path, position, revision, head, title }: Row,
+  now: Revision | null,
+) => (head === revision ? title : store.titleAt(path, position, now));
+
+/** The first folder of a space, whether or not an extension knows it. */
+const folderOf = ({ row }: Found) => row.path.split("/", 2).join("/");
+
+/** One of each folder after the other, so that thousands of notes do not hide three tasks. */
+function inTurn(found: Found[]): Found[] {
+  return [...Map.groupBy(found, folderOf).values()]
+    .flatMap((group) => group.map((item, turn) => ({ item, turn })))
+    .sort((a, b) => a.turn - b.turn)
+    .map(({ item }) => item);
+}
+
+function countsOf(found: Found[]): ChangeCounts {
+  const counts = { new: 0, changed: 0, deleted: 0, back: 0, conflicted: 0 };
+  for (const { change, isConflicted } of found) {
+    counts[change]++;
+    if (isConflicted) counts.conflicted++;
+  }
+  return counts;
+}
+
+/** The lowest folder that has all of them. */
+function commonOf(folders: string[]): string {
+  const [first = [], ...others] = [...new Set(folders)].map((folder) => folder.split("/"));
+  const differs = first.findIndex((part, i) => others.some((parts) => parts[i] !== part));
+  return (differs < 0 ? first : first.slice(0, differs)).join("/");
+}
+
+const restOf = (found: Found[], since: string): UnlistedChanges[] =>
+  [...Map.groupBy(found, folderOf).values()].map((group) => {
+    const place = commonOf(group.map(({ row }) => dirname(row.path)));
+    return { place, ...countsOf(group), request: { prefix: place, since } };
+  });
+
+/** By source and by who did it, the latest first. */
+function collectedOf(store: Store, found: Found[]): CollectedChanges[] {
+  const groups = new Map<string, { head: Revision; items: Found[] }>();
+  for (const item of found) {
+    const head = store.revision(item.row.revision)!;
+    const key = JSON.stringify([originOf(head), head.actor, item.row.type.split("/")[0]]);
+    const group = groups.get(key);
+    if (group) group.items.push(item);
+    else groups.set(key, { head, items: [item] });
+  }
+  return [...groups.values()].map(({ head, items }) => ({
+    origin: originOf(head),
+    ...(head.actor && { actor: head.actor }),
+    type: commonOf(items.map(({ row }) => row.type)),
+    ...countsOf(items),
+    titles: items
+      .filter(({ change }) => change !== "deleted")
+      .slice(0, TITLES)
+      .map(({ row }) => clip(titleOf(store, row, store.revision(row.revision)), 0, 100)),
+  }));
 }
 
 const below = (prefix: string) => (prefix ? [prefix, prefix, prefix, prefix] : []);
@@ -166,23 +248,25 @@ function yesterday(): string {
   return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
 }
 
+/** All that changed between the two. */
+const startOf = (base: number, upto: number): Span => ({ base, upto, before: upto + 1 });
 /** Nothing came after it yet. */
-const stateAt = (position: number): Span => ({ base: position, upto: position, after: 0 });
+const stateAt = (position: number): Span => startOf(position, position);
 
 /** The name of the device is for people. The code says whether the mark is from here, and from this history. */
 function markAt(store: Store, span: Span, prefix: string): string {
-  const { base, after, upto } = span;
-  const rest = base !== upto ? `+${after}-${upto}` : "";
+  const { base, before, upto } = span;
+  const rest = base !== upto ? `+${before}-${upto}` : "";
   return `${store.device.slug}-${base}-${codeOf(store, span, prefix, true)}${rest}${prefix && `/${prefix}`}`;
 }
 
 /** Two devices can have noted the same, and still differ after it. */
-function codeOf(store: Store, { base, after, upto }: Span, prefix: string, issue: boolean) {
+function codeOf(store: Store, { base, before, upto }: Span, prefix: string, issue: boolean) {
   const name = store.historyAt(upto, issue ? base : undefined);
   return (
     name &&
     createHash("sha256")
-      .update([store.device.id, name, base, after, upto, prefix].join(" "))
+      .update([store.device.id, name, base, before, upto, prefix].join(" "))
       .digest("hex")
       .slice(0, 6)
   );
@@ -192,12 +276,12 @@ function spanOf(store: Store, since: string, prefix: string): Span {
   const last = store.lastMove();
   if (since === NOW) return stateAt(last);
   const mark = MARK.exec(since)?.groups;
-  if (!mark) return { base: beforeDay(store, since), upto: last, after: 0 };
+  if (!mark) return startOf(beforeDay(store, since), last);
   const { slug, code, of } = mark;
   const base = Number(mark.base);
-  const isPart = mark.after !== undefined;
+  const isPart = mark.before !== undefined;
   const span = isPart
-    ? { base, upto: Number(mark.upto), after: Number(mark.after) }
+    ? { base, upto: Number(mark.upto), before: Number(mark.before) }
     : stateAt(base);
   const instead = `Give a day instead, such as ${yesterday()}`;
   if (codeOf(store, span, of ?? "", false) !== code) {
@@ -212,7 +296,7 @@ function spanOf(store: Store, since: string, prefix: string): Span {
       `The mark ${since} only knows what was said about ${of}. Ask for that again, or give a day, such as ${yesterday()}`,
     );
   }
-  return isPart ? span : { ...span, upto: last };
+  return isPart ? span : startOf(base, last);
 }
 
 /** Whether there is something at `prefix` that an answer about `of` did not mention. */
@@ -328,34 +412,6 @@ function authorsOf(
 function originOf({ origin }: Revision): { extension: string; source?: string } {
   const { extension = "", source } = origin ?? {};
   return { extension, ...(source && { source }) };
-}
-
-function count(
-  all: Map<string, CollectedChanges>,
-  type: string,
-  title: string,
-  head: Revision,
-  change: ChangeKind,
-): void {
-  const { actor, deleted } = head;
-  const origin = originOf(head);
-  const key = JSON.stringify([origin, actor, type.split("/")[0]]);
-  const group = all.get(key) ?? {
-    origin,
-    ...(actor && { actor }),
-    type,
-    new: 0,
-    changed: 0,
-    deleted: 0,
-    back: 0,
-    titles: [],
-  };
-  all.set(key, group);
-  group[change]++;
-  const [parts, others] = [group.type.split("/"), type.split("/")];
-  const differs = parts.findIndex((part, i) => part !== others[i]);
-  if (differs >= 0) group.type = parts.slice(0, differs).join("/");
-  if (!deleted) group.titles = [clip(title, 0, 100), ...group.titles].slice(0, TITLES);
 }
 
 const sizeOf = ({ title, files = [] }: ResourceChange) =>

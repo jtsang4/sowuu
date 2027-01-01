@@ -174,10 +174,14 @@ compares two states of the same device, for any kind of content and down to sing
   them apart, Sowuu gives each position a random name the first time it issues a mark there (`marks`). A day works too, for a start.
 - **A mark for a part is not one for the whole.** Who asked about tasks only has heard nothing of the notes, so the mark says
   what it is about, and a question about more is refused.
-- **Nothing is left out silently.** A long answer ends where it is full, and its mark goes on exactly there. All parts
-  are about the moment of the first one, so that no part has to correct an earlier one. What changes in between is in the
-  next answer. Whoever stops after the first part gets the rest the next time. A long text or a long list of files is
-  shortened, and the answer names the command that shows all of it.
+- **One answer covers everything, and a question about a path lists it.** Without a path, the latest changes are shown, one of
+  each folder in turn, so that thousands of notes do not hide three tasks. The folders are those below a space, whether or
+  not an extension knows them. What does not fit is counted there, and the mark comes after all of it. Below a path,
+  the answer comes in parts. Each mark goes on exactly where its part ends, so whoever stops gets the rest the next time.
+- **Nothing is left out silently.** The counts say what was deleted and what has two versions, and stand with the command that
+  lists them right above the next mark. Programs get the same as data (`rest`). All parts are about the moment of the
+  first answer, so that no part has to correct an earlier one. What changes in between is in the next answer. A long text
+  or a long list of files is shortened, and the answer names the command that shows all of it.
 - **Content from sources is counted**, by type and source, because thousands can arrive at once. What a person or an
   agent did to it, such as deleting it, is counted apart. Below a path, each is listed. Only its present version is kept, so
   what changed in it cannot always be said, and then the answer says that.

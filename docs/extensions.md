@@ -808,12 +808,16 @@ were added and removed, and who did it. Keep the `mark` of the answer, and pass 
 ```ts
 const { mark } = await ctx.resources.changes({ since: "now" }); // only a mark to begin with
 // Later, with the mark that you kept:
-const { changes, more, mark: next } = await ctx.resources.changes({ since: mark, prefix: "note" });
+const { changes, rest, mark: next } = await ctx.resources.changes({ since: mark, prefix: "note" });
 ```
 
 - It compares two states. A text that was saved twenty times is there once.
-- When `more` is not 0, ask again with the new mark. It goes on exactly there, so nothing is left out. What changes while
-  you read on is in the next answer after the last part.
+- The latest comes first. What does not fit is counted in `rest`: where it lies, how many are new, changed, deleted or
+  back, and how many of them have two versions. To see it one by one, pass each `request` to `changes`, and do the same
+  with the `rest` of that answer.
+- Without a `prefix`, the new mark is behind all of this, so read `rest` before you use the mark, or count it as seen. With a
+  `prefix`, the mark goes on exactly where the answer ends. What changes while you read on is in the next answer
+  after the last part.
 - For a `shortened` change, ask with the answer's `since` and the resource's address as `prefix`. This compares the
   same versions even if somebody has edited the resource since. New files show their beginning.
 - Without `prefix`, content from sources is only counted in `collected`, because it can be thousands of resources.

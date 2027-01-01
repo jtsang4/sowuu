@@ -120,22 +120,24 @@ export interface ChangesRequest {
  */
 export interface ResourceChanges {
   /**
-   * In the order in which they last changed here. Without a `prefix`, these are the resources that people and agents
-   * write. What sources and processors brought in is then only counted in `collected`, because it can be thousands.
+   * What last changed here comes first. Without a `prefix`, these are the resources that people and agents write. What
+   * sources and processors brought in is then only counted in `collected`, because it can be thousands.
    */
   changes: ResourceChange[];
   /** What sources and processors brought in, if there was no `prefix`. */
   collected: CollectedChanges[];
+  /**
+   * What did not fit in this answer, counted by where it lies. Empty if `changes` has everything. Pass each `request` to
+   * `changes` to see it one by one.
+   */
+  rest: UnlistedChanges[];
   /** How many resources changed meanwhile and are now as they were, or came and went. */
   same: number;
   /**
-   * How many changed resources did not fit in this answer. Ask again with `mark` for them. All parts describe the moment
-   * of the first one, and what changed while you read is in the next answer after the last part.
-   */
-  more: number;
-  /**
-   * Keep it, and pass it as `since` the next time. It goes on exactly where this answer ends, also when there is
-   * more, so nothing is left out.
+   * Keep it, and pass it as `since` the next time. Without a `prefix`, that answer begins after everything that this
+   * one lists or counts, so read `rest` first if you need it. With a `prefix`, it goes on exactly where this answer
+   * ends, also when there is a `rest`. All parts of an answer describe the moment of the first one. What changed while
+   * you read is in the next answer after the last part.
    */
   mark: string;
   /** To read this same answer from the start, pass this as `since`. Add a `prefix` for details. */
@@ -211,17 +213,30 @@ export interface TextChange {
   added: string[];
 }
 
+export interface ChangeCounts {
+  new: number;
+  changed: number;
+  deleted: number;
+  back: number;
+  /** How many of all these have two versions, because two devices changed them differently. */
+  conflicted: number;
+}
+
+/** Changed resources that an answer does not list. */
+export interface UnlistedChanges extends ChangeCounts {
+  /** The folder that has all of them, such as `personal/note`, whether or not an extension knows it. */
+  place: string;
+  /** Lists them one by one, as they were at the moment of this answer. What `changes` has from there can be among them. */
+  request: { prefix: string; since: string };
+}
+
 /** What changed of one type that one source brings in, or the processors of one extension. */
-export interface CollectedChanges {
+export interface CollectedChanges extends ChangeCounts {
   origin: { extension: string; source?: string };
   /** Who did it, for example `desktop` for what a person deleted in the app. Absent if it is not known, or nobody did. */
   actor?: string;
   /** The type, which is also the `prefix` that lists them one by one. */
   type: string;
-  new: number;
-  changed: number;
-  deleted: number;
-  back: number;
   /** Some of the titles, the latest first. */
   titles: string[];
 }

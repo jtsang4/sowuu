@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
+import type { ChangesRequest } from "@sowuu/sdk";
 import { expect, test } from "vite-plus/test";
 import { changesSince } from "../src/changes.ts";
 import { allFiles, isHeld } from "../src/model.ts";
@@ -69,8 +70,8 @@ function visible(store: Store): Record<string, string> {
  * else. Returns a check for that, which reads on as long as there is more.
  */
 function lookAway(machine: Machine): () => void {
-  const ask = (since: string) =>
-    changesSince(machine.store, { since, prefix: "personal" }, (device) => device);
+  const prefix = "personal";
+  const ask = (request: ChangesRequest) => changesSince(machine.store, request, (device) => device);
   const states = () => {
     const rows = machine.store.db.all<{ path: string; head: string }>(
       "SELECT path, head FROM resources WHERE kind != 'system'",
@@ -84,15 +85,15 @@ function lookAway(machine: Machine): () => void {
     );
   };
   const before = states();
-  const { mark: since } = ask("now");
+  const { mark: since } = ask({ since: "now", prefix });
   return () => {
     const told = new Map<string, string>();
-    for (let mark = since, more = 1; more > 0;) {
-      const part = ask(mark);
+    for (let next: ChangesRequest | undefined = { since, prefix }; next;) {
+      const part = ask(next);
       for (const { uri, change, files } of part.changes) {
         told.set(uri.replace("sowuu://", ""), files || change !== "changed" ? change : "unknown");
       }
-      ({ mark, more } = part);
+      next = part.rest[0]?.request;
     }
     for (const [path, { head, files }] of states()) {
       const was = before.get(path);
