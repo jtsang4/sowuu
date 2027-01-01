@@ -10,7 +10,7 @@
   import { untrack } from "svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import { draftOf, keepDraft } from "./drafts.ts";
-  import { extensionUi } from "./extensions.svelte.ts";
+  import { extensionUi, viewerProps } from "./extensions.svelte.ts";
   import { end } from "./moments.ts";
   import Mounted from "./Mounted.svelte";
   import { navigation } from "./navigation.svelte.ts";
@@ -44,7 +44,7 @@
   const FIRST = 3;
 
   /** The action in the dialog, and the version that was there when it opened. */
-  let asking = $state<{ name: string; shown: string } | null>(null);
+  let asking = $state<{ name: string; seen: string } | null>(null);
   const asked = $derived(asking ? type?.actions[asking.name] : undefined);
   const draft = $derived(`${uri}#sentence`);
   const kept = untrack(() => draftOf(draft));
@@ -58,9 +58,9 @@
   }
 
   const act = new Task(
-    async (action: string, shown: string, input?: Values) => {
+    async (action: string, seen: string, input?: Values) => {
       // If another device or an agent was faster, nobody agrees to what they have not seen.
-      const result = await call("act", { target: uri, action, input, actor: "desktop", shown });
+      const result = await call("act", { target: uri, action, input, actor: "desktop", seen });
       asking = null;
       if (result.tentative) toast(t("Offline. Another device may have been first."));
       else if (result.message) toast(t(result.message));
@@ -68,9 +68,9 @@
     { inForm: true },
   );
   const choose = (name: string) => {
-    const shown = item.revision;
-    if (Object.keys(type?.actions[name]?.input ?? {}).length > 0) asking = { name, shown };
-    else void act.run(name, shown);
+    const seen = item.revision;
+    if (Object.keys(type?.actions[name]?.input ?? {}).length > 0) asking = { name, seen };
+    else void act.run(name, seen);
   };
   async function say(event?: SubmitEvent) {
     event?.preventDefault();
@@ -129,7 +129,7 @@
         {#if viewer}
           <Mounted
             mount={viewer.mount}
-            props={{ host: viewer.host, resource: item }}
+            props={viewerProps(viewer, item)}
             fallback={plain}
             onfailure={() => (isBroken = true)}
           />
@@ -197,14 +197,14 @@
 {/snippet}
 
 {#if asked?.input && asking}
-  {const { name, shown } = $derived(asking)}
+  {const { name, seen } = $derived(asking)}
   <Dialog title={t(asked.title)} onclose={() => (asking = null)}>
     <FieldsForm
       fields={asked.input}
       submit={t(asked.title)}
       busy={act.busy}
       error={act.error}
-      onsubmit={(input) => act.run(name, shown, input)}
+      onsubmit={(input) => act.run(name, seen, input)}
     />
   </Dialog>
 {/if}

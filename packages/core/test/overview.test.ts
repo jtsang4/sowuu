@@ -73,8 +73,8 @@ test("an action does not apply to a version that the person has not seen", async
   const shown = (await core.overview()).open.items[0]!.revision;
   put(core, "firing/vase", { stage: "asked" }, "It costs 200 €.");
   const accept = (version?: string) =>
-    core.act({ target, action: "accept", ...(version && { shown: version }) });
-  await expect(accept(shown)).rejects.toThrow("It has changed since it was shown");
+    core.act({ target, action: "accept", ...(version && { seen: version }) });
+  await expect(accept(shown)).rejects.toThrow("The latest version is not what you saw");
   expect(core.read({ uri: target })!.meta.stage).toBe("asked");
   await accept((await core.overview()).open.items[0]!.revision);
   expect(core.read({ uri: target })!.meta.stage).toBe("accepted");

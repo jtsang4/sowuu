@@ -40,7 +40,7 @@ export interface Place {
  */
 export async function perform(
   action: Action & { title?: string },
-  { uri, input, actor, shown }: { uri: string; input: Values; actor: string; shown?: string },
+  { uri, input, actor, seen }: { uri: string; input: Values; actor: string; seen?: string },
   place: Place,
   what = "The action",
 ): Promise<Outcome> {
@@ -48,7 +48,7 @@ export async function perform(
   const valid = validate(action.input ?? {}, input);
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const { resource, isOffline } = await place.latest({ uri, exclusive });
-    refuseUnseen(resource, shown);
+    refuseUnseen(resource, seen);
     refuse(resource, when, title);
     const result = checkResult(await action.run({ resource, input: valid, actor }), what);
     const { revision: base } = resource;
@@ -60,9 +60,9 @@ export async function perform(
   throw new Error("Others keep changing this resource. Try again.");
 }
 
-/** Nobody can agree to what they have not seen. `shown` is the version that was in front of them, if that matters. */
-export function refuseUnseen({ revision }: Resource, shown?: string): void {
-  if (shown !== undefined && shown !== revision) throw new Error(CHANGED);
+/** Nobody can agree to what they have not seen. `seen` is the version that was in front of them, if that matters. */
+export function refuseUnseen({ revision }: Resource, seen?: string): void {
+  if (seen !== undefined && seen !== revision) throw new Error(CHANGED);
 }
 
 /** A field that is not set rules nothing out. */

@@ -70,6 +70,7 @@ export interface WorkerApi {
     resource: Resource;
     input: Values;
     actor: string;
+    seen?: string;
   }): ActionResult;
   process(call: { processor: string; changed: ChangedResource[] }): ProcessorOutput[];
   /** What the extension has done since it started, for `sowuu dev check`. */

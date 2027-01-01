@@ -297,6 +297,11 @@ export interface ActionCall {
   input: Values;
   /** Who asked, for example `claude` or `desktop`. */
   actor: string;
+  /**
+   * The `revision` that was on the screen when somebody clicked. For an action that is only right for exactly what
+   * the person saw, such as their consent, refuse if it is not the one of `resource`. A script has none.
+   */
+  seen?: string;
 }
 
 /** A change of one resource and its rules. A button in the app and a script can share it. */

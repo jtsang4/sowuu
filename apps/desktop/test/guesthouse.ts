@@ -50,7 +50,10 @@ export default defineTypes((ctx) => {
   });
   ctx.type({
     id: "offer", title: "Offer", plural: "Offers", overview: when, create,
-    actions: { accept: { title: "Accept", when, run: () => ({ set: { stage: "yes" } }) } },
+    actions: { accept: { title: "Accept", when, run({ resource, seen }) {
+      if (seen !== resource.revision) throw new Error("No price was shown");
+      return { set: { stage: "yes" } };
+    } } },
   });
   ctx.type({ id: "guest", title: "Guest", plural: "Guests", create });
   ctx.type({ id: "letter", title: "Letter", plural: "Letters", create });
@@ -59,9 +62,15 @@ export default defineTypes((ctx) => {
     "ui.ts": `import { defineUi } from "@sowuu/sdk/ui";
 export default defineUi((ctx) => ctx.viewer({
   type: "offer",
-  mount(target, { resource }) {
+  mount(target, { resource, host }) {
     if (resource.meta.price === undefined) throw new Error("There is no price");
     target.textContent = resource.body + " Price: " + resource.meta.price;
+    if (resource.meta.button) {
+      const button = document.createElement("button");
+      button.textContent = "Book at this price";
+      button.onclick = () => host.act(resource.uri, "accept").catch(e => host.toast(e.message));
+      target.append(button);
+    }
     return { destroy() { target.textContent = ""; } };
   },
 }));`,

@@ -654,6 +654,7 @@ the actions that are possible now. One click or one sentence should be enough, s
   repeats neither. What is longer than about twenty lines is cut, and the actions appear only when the person has opened all
   of it. So put everything that an action is about into the text or the viewer, and hide nothing there. If a
   viewer fails, the card shows the plain text without the actions.
+- The app sends the revision on screen as `seen`, also for a viewer that calls `host.act` on its resource. Sowuu refuses a newer revision before calling the action. A script has no `seen`.
 - Use it only for what really waits for the person. A list of all open tasks would hide that.
 
 What ends first comes first, as the field `until` says, then the oldest by `date`. After `until`, the app says once that it is too

@@ -185,6 +185,75 @@ test("offers no action while a part of it cannot be shown", async () => {
   await headline("Nothing is waiting for you").waitFor();
 });
 
+test("the card, the viewer and the resource page all send the revision they show", async () => {
+  const file = "personal/offer/tiles/index.md";
+  const offer = (price: number) =>
+    demo.write(
+      "desk",
+      file,
+      `---\ntitle: Order tiles?\nstage: asked\nbutton: true\nprice: ${price}\n---\n`,
+    );
+  const book = button("Book at this price");
+  for (const action of ["Accept", "Book at this price"]) {
+    offer(25);
+    await card("Order tiles?").getByRole("button", { name: action }).click();
+    await eventually(() => expect(demo.read("desk", file)).toContain("stage: yes"));
+    await headline("Nothing is waiting for you").waitFor();
+  }
+  offer(30);
+  await button("Order tiles?").click();
+  await headline("Order tiles?").waitFor();
+  await book.waitFor();
+  const old = await page.evaluate(() =>
+    window.sowuu.call("read", { uri: "sowuu://personal/offer/tiles" }),
+  );
+  await pretend(app, "read", old);
+  offer(300);
+  await demo.cli("desk", "scan");
+  await book.click();
+  await page.getByText("The latest version is not what you saw. Check it before trying again.").waitFor();
+  await button("Accept").click();
+  await stopPretending(app);
+  await page.reload();
+  await eventually(() => expect(demo.read("desk", file)).toContain("stage: asked"));
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Overview/ })
+    .click();
+  await button("Order tiles?").click();
+  await page.getByText("Price: 300").waitFor();
+  await button("Accept").click();
+  await eventually(() => expect(demo.read("desk", file)).toContain("stage: yes"));
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Overview/ })
+    .click();
+});
+
+test("a form on the resource page answers the version it opened on", async () => {
+  ask("date", "Move the trip?", "Two guests.");
+  await button("Move the trip?").click();
+  await headline("Move the trip?").waitFor();
+  await button("More").click();
+  await page.getByRole("menuitem", { name: "Another day" }).click();
+  await page.getByRole("dialog").getByLabel("Day").fill("Friday");
+  ask("date", "Move the trip?", "Twenty guests.");
+  await page.getByText("Twenty guests.").waitFor();
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await page
+    .getByRole("dialog")
+    .getByText("The latest version is not what you saw. Check it before trying again.")
+    .waitFor();
+  expect(read("date")).toContain("stage: asked");
+  await page.keyboard.press("Escape");
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Overview/ })
+    .click();
+  ask("date", "Move the trip?", "", { stage: "no" });
+  await headline("Nothing is waiting for you").waitFor();
+});
+
 test("never applies an answer to what was not on the screen", async () => {
   ask("price", "Order the towels?", "They cost 40 €.", { until: at(1) });
   await card("Order the towels?").getByText("40 €").waitFor();
@@ -200,7 +269,7 @@ test("never applies an answer to what was not on the screen", async () => {
   await demo.cli("desk", "scan");
   await card("Order the towels?").getByRole("button", { name: "Yes" }).click();
   const alert = card("Order the towels?").getByRole("alert");
-  await alert.getByText("It has changed since it was shown. Look at it again.").waitFor();
+  await alert.getByText("The latest version is not what you saw. Check it before trying again.").waitFor();
   expect(read("price")).toContain("stage: asked");
   await stopPretending(app);
   await page.reload();

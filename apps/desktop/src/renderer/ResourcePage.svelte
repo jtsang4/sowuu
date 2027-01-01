@@ -8,7 +8,7 @@
   import ContentSource from "./ContentSource.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import Editor from "./Editor.svelte";
-  import { extensionUi } from "./extensions.svelte.ts";
+  import { extensionUi, viewerProps } from "./extensions.svelte.ts";
   import Files from "./Files.svelte";
   import History from "./History.svelte";
   import Mounted from "./Mounted.svelte";
@@ -26,7 +26,7 @@
   const uri = $derived(resource.uri);
   let editing = $state(untrack(() => draftOf(resource.uri) !== null));
   let history = $state(false);
-  let asking = $state<string | null>(null);
+  let asking = $state<{ name: string; seen: string } | null>(null);
 
   const isA = (id: string) => resource.type === id || resource.type.startsWith(`${id}/`);
   const types = live("types");
@@ -36,10 +36,10 @@
   /** A note is added where the notes are, and all else from the header. */
   const actions = $derived(offered.filter(([name]) => name !== "note"));
   const note = $derived(offered.find(([name]) => name === "note")?.[1]);
-  const asked = $derived(asking === null ? undefined : type?.actions[asking]);
+  const asked = $derived(asking === null ? undefined : type?.actions[asking.name]);
 
-  const act = new Task(async (action: string, input?: Values) => {
-    const result = await call("act", { target: uri, action, input, actor: "desktop" });
+  const act = new Task(async (action: string, seen: string, input?: Values) => {
+    const result = await call("act", { target: uri, action, input, actor: "desktop", seen });
     asking = null;
     if (result.tentative) toast(t("Offline. Another device may have been first."));
     else if (result.message) toast(t(result.message));
@@ -56,8 +56,9 @@
     heading.focus();
   }
   const choose = (name: string) => {
-    if (type?.actions[name]?.input) asking = name;
-    else void act.run(name);
+    const seen = resource.revision;
+    if (type?.actions[name]?.input) asking = { name, seen };
+    else void act.run(name, seen);
   };
   const menu = $derived<MenuItem[]>([
     ...actions.slice(2).map(([name, { title }]) => ({ label: t(title), run: () => choose(name) })),
@@ -152,7 +153,7 @@
       {#if editing}
         <Editor {resource} onclose={leaveEditor} />
       {:else if viewer}
-        <Mounted mount={viewer.mount} props={{ host: viewer.host, resource }} fallback={plain} />
+        <Mounted mount={viewer.mount} props={viewerProps(viewer, resource)} fallback={plain} />
       {:else}
         {@render plain()}
       {/if}
@@ -179,18 +180,19 @@
 {/snippet}
 
 {#if asked?.input && asking}
+  {const { name, seen } = $derived(asking)}
   <Dialog title={t(asked.title)} onclose={() => (asking = null)}>
     <FieldsForm
       fields={asked.input}
       initial={
-        asking === "edit"
+        name === "edit"
           ? { ...resource.meta, title: resource.title, description: resource.body.trim() }
           : undefined
       }
       submit={t("Save")}
       busy={act.busy}
       error={act.error}
-      onsubmit={(input) => act.run(asking as string, input)}
+      onsubmit={(input) => act.run(name, seen, input)}
     />
   </Dialog>
 {/if}

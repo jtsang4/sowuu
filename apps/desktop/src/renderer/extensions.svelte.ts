@@ -1,5 +1,6 @@
 import { toast } from "./toasts.svelte.ts";
 import { NOT_RUNNING } from "@sowuu/core/messages";
+import type { Values } from "@sowuu/sdk";
 import type { Mount, PageProps, UiContext, UiHost, UiSetup, ViewerProps } from "@sowuu/sdk/ui";
 import { addTranslations, t } from "@sowuu/ui";
 import { untrack } from "svelte";
@@ -26,15 +27,35 @@ interface Loaded {
   viewers: Viewer[];
 }
 
+/** A viewer acts on the version it was given, even if a newer one has already arrived. */
+export function viewerProps({ host }: Viewer, resource: ViewerProps["resource"]): ViewerProps {
+  return {
+    resource,
+    host: {
+      ...host,
+      act(target, action, input) {
+        const uri = target
+          .replace(/^sowuu:\/\//, "")
+          .split("#")[0]!
+          .replace(/\/+$/, "");
+        const seen = resource.uri === `sowuu://${uri}` ? resource.revision : undefined;
+        return act(target, action, input, seen);
+      },
+    },
+  };
+}
+
+async function act(target: string, action: string, input: Values = {}, seen?: string) {
+  const result = await call("act", { target, action, input, actor: "desktop", seen });
+  return { uri: result.uri, message: result.message ?? undefined };
+}
+
 /** What everything in the window can do with the content. */
 export const content: Omit<UiHost, "settings"> = {
   list: (prefix) => call("list", { prefix, limit: 5000 }),
   read: (uri) => call("read", { uri }),
   readFile: ({ uri, revision }, file) => call("readRevision", { uri, revision, file }),
-  async act(target, action, input = {}) {
-    const result = await call("act", { target, action, input, actor: "desktop" });
-    return { uri: result.uri, message: result.message ?? undefined };
-  },
+  act,
   remove: (uri) => remove(uri),
   open: navigation.open,
   toast: (text, kind) => toast(t(text), { kind }),

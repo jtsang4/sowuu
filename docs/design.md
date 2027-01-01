@@ -779,7 +779,7 @@ sentence has to be able to rely on it.
 - **Nobody agrees to what they have not seen.** Sowuu does not know which action matters, so this holds for all. Content that is
   too long is cut, and then the only button shows the rest. This also holds when it becomes longer while it is open.
   The same while a viewer is not loaded, or fails: the text alone can lack what matters.
-  An answer in words stays possible. An action carries the version that was on the screen (`shown`), and the core
+  An answer in words stays possible. An action on the card, the resource page or in its viewer carries the version on the screen (`seen`). The core
   refuses it when there is a newer one, for an exclusive action also when only the server has it. For a second after something
   on the page moved, its buttons do nothing, so that a double click does not answer the next one too.
 - **What ends first comes first, then the oldest.** The end is the field `until`, like `date` a field with a meaning for all
