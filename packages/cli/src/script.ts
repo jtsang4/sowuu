@@ -12,6 +12,7 @@ import { validate } from "@sowuu/core/extensions/fields";
 import { setting } from "@sowuu/core/extensions/manifest";
 import { perform } from "@sowuu/core/extensions/perform";
 import { describeError } from "@sowuu/core/extensions/protocol";
+import { BACKGROUND } from "@sowuu/core/extensions/process";
 import type { Client } from "@sowuu/core/ipc";
 import { isWithin } from "@sowuu/core/names";
 import { encodeFiles } from "@sowuu/core/wire";
@@ -106,6 +107,21 @@ export async function runScript(
 const kindOf = ({ type, options }: Field) =>
   options ? options.join("|") : type === "resource" ? "path" : type;
 const textOf = (value: Json) => (typeof value === "string" ? value : JSON.stringify(value));
+
+/** Whether an extension started this command, and not the user or an agent that they talk to. */
+export const inBackground = (): boolean => process.env[BACKGROUND] !== undefined;
+
+/** Lets Sowuu know while something runs that nobody watches. */
+export async function announced<T>(client: Client, work: () => Promise<T>): Promise<T> {
+  if (!inBackground()) return work();
+  const { pid } = process;
+  await client.working({ pid, running: true });
+  try {
+    return await work();
+  } finally {
+    await client.working({ pid, running: false });
+  }
+}
 
 /** One line for each option, in columns. */
 function describeOptions(fields: Fields): string[] {

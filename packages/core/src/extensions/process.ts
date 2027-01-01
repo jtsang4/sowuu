@@ -9,6 +9,8 @@ const FILE = fileURLToPath(
   new URL(import.meta.url.endsWith(".ts") ? "./worker.ts" : "./worker.mjs", import.meta.url),
 );
 const TIMEOUT = 5 * 60_000;
+/** Tells a command that an extension started it, so perhaps nobody watches. */
+export const BACKGROUND = "SOWUU_BACKGROUND";
 
 /** Runs the code of one extension, apart from Sowuu so that it cannot take it down. */
 export class ExtensionProcess {
@@ -26,7 +28,7 @@ export class ExtensionProcess {
     this.#child = fork(FILE, automatic ? [automaticFlag(device)] : [], {
       detached: automatic && process.platform !== "win32",
       serialization: "advanced",
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", [BACKGROUND]: "1" },
       execArgv: ["--no-warnings"],
       stdio: ["ignore", "pipe", "pipe", "ipc"],
     });

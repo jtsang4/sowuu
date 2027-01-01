@@ -141,7 +141,8 @@ searched. Pairs from earlier versions of Sowuu stay on the disk, and each resour
 Remarks about synced content belong in a note that refers to it.
 
 System resources are the list of extensions, their settings, the subscriptions with the values of single devices,
-pauses of automatic runs, and the reports of the devices. They sync like other resources but
+pauses of automatic runs, the reports of the devices, and [what agents may know about the user](#what-agents-know-from-the-start).
+They sync like other resources but
 stay out of the context directory. An agent that can edit files must not be able to install code on
 all devices.
 
@@ -741,6 +742,7 @@ Content from outside is never trusted:
 ## 9. Access for agents
 
 - **Files** are the main way. An agent searches, reads, and writes `~/sowuu` with its own tools.
+- **One page about the user**, if they want, is in the instructions of each agent. See [below](#what-agents-know-from-the-start).
 - **The command line** (`sowuu`) finds, reads, and restores any content, with `--json` for programs. Its commands are the
   same whatever extensions there are. `sowuu ls --unsearched` lists files that search skips or covers
   only in part, with the reason. A search that finds nothing says how many there are, without those in
@@ -783,6 +785,48 @@ different on each computer, and no agent could know them without a second kind o
 - **A script changes only content of its extension by its rules.** `create` and `update` refuse any other path, because
   the rules of another extension are not known there. `write` replaces text and fields of the user's own content, such as a note. It
   refuses what belongs to another extension, so that nobody loses a claimed task to a script that does not know what that is.
+
+### What agents know from the start
+
+Files, commands, and skills help an agent that looks. It looks when it sees a reason, and "write Bart a short message" shows none. So
+the user can choose **one page about themselves**, and each of their agents gets it at the start of every session.
+
+- **It is a part of the instruction file that the agent reads anyway**, such as `~/.claude/CLAUDE.md` or
+  `~/.codex/AGENTS.md`. A skill is not enough: Codex leaves the descriptions of skills out of what the model
+  sees, by default since version 0.176, so the installed skill is only a name there. A hook is not enough either: Codex runs
+  one only after the user has trusted it, and again after each change of it.
+- **Any page can be it, with any headings.** Without one, nothing else works less.
+- **Nothing happens without a yes.** It covers the agents on this device, also those that are installed there later. The user
+  can say it for all devices instead. The list of agents shows for every device what is true there, from its report.
+- **Sowuu writes one marked section, and everything around it stays as it is.** Taking it back removes the section, and the file
+  too if Sowuu made it and nothing else is in it. An edit of the section is moved to `saved-edits`. If the file is a link, the
+  link stays, and two agents with the same file share a section.
+- **The section has a few fixed sentences and the page, and nothing else**: no titles and no excerpts of other content,
+  because those can come from outside. Content that a source brought in cannot be the page.
+- **Nothing is cut.** Above 4,000 characters, the section asks the next agent that changes the page to shorten it, and
+  `sowuu status` says so.
+
+**A change of the page counts at once**, or a correction would have to be repeated to the next agent. The app shows what changed, with a way
+back, until the user has seen it. **One kind of change waits until then**: what was made by work that Sowuu itself began while nobody was
+there. That work reads mail and web pages, and one misled line would otherwise hold in every session.
+
+- **Agents get the agreed text, and never the page.** The text is a system resource, so nothing that edits files can change it. Each
+  device writes it into the files of its agents. Claude Code could include the page by its path, but then it would read
+  whatever is there.
+- **The device where a change is made decides.** It agrees at once, unless such work is running there. The others do not guess. So a
+  change waits too when it comes from a Sowuu that is too old to decide, unless it was made in the app.
+- **What waits stays in later changes.** A version is agreed only if the versions that it builds on are. Otherwise the next
+  correction would carry the line along. What the user writes in the app counts, because they have the whole text in front of them.
+- **Sowuu recognizes the work by its command.** The processes of extensions pass on that nobody may be there, and `sowuu run`
+  then says when it begins and ends. If it is killed, its process number tells.
+
+**Limits.** An agent that edits a file directly leaves no name. So while such work runs, a change that the user or an agent in a
+conversation makes in the file waits as well. Sowuu does not recognize an agent that an extension starts without `sowuu run`,
+or that the user starts on a schedule of their own: their changes count at once. An agent with all rights of the user can change the files of
+other agents itself. And while Sowuu does not run, the copies do not follow.
+
+The files of Claude Code and Codex were checked in the requests that they send. Those of Antigravity, Factory Droid, Grok, and Kimi Code are
+where their makers say, or where their programs look. Pi is left out, because nothing confirmed its file.
 
 ## 10. What is not built yet
 

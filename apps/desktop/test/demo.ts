@@ -22,10 +22,16 @@ export class Demo {
   /** Where Claude Code would keep its sessions on this device. */
   sessions = (device: string) => join(this.dir, device, "claude/projects");
 
-  /** Never the real sessions of whoever runs this. */
+  /** Where agents have their own files on this device. */
+  user = (device: string) => join(this.dir, device, "user");
+
+  /** Never the real sessions or agents of whoever runs this. */
   #env(device: string): Record<string, string> {
+    fs.mkdirSync(this.user(device), { recursive: true });
     return {
       ...(process.env as Record<string, string>),
+      HOME: this.user(device),
+      USERPROFILE: this.user(device),
       SOWUU_HOME: this.home(device),
       CLAUDE_CONFIG_DIR: join(this.dir, device, "claude"),
       CODEX_HOME: join(this.dir, device, "codex"),

@@ -71,7 +71,7 @@ export async function startCore(
 ): Promise<Core> {
   const home = join(dir, name);
   createConfig(home, { root: join(dir, `${name}-context`), name: deviceName });
-  const core = new Core(home, options);
+  const core = new Core(home, { userHome: join(dir, `${name}-user`), ...options });
   onTestFinished(async () => {
     if (core.store.db.sql.isOpen) await core.stop();
   });

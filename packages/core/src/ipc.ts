@@ -103,6 +103,13 @@ const METHODS = [
   "types",
   "dates",
   "act",
+  "agents",
+  "previewAgents",
+  "addAgents",
+  "removeAgents",
+  "acceptNote",
+  "undoNote",
+  "working",
 ] as const satisfies readonly (keyof Core)[];
 
 type Method = (typeof METHODS)[number];

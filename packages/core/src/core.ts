@@ -15,6 +15,8 @@ import { readConfig, Secrets, writeConfig } from "./config.ts";
 import { changesSince } from "./changes.ts";
 import { dateAt } from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
+import { AgentNote } from "./agent-note.ts";
+import type { AgentReport, KnownNote, Preview } from "./agent-note.ts";
 import { NOT_RUNNING, ONLY_MIRRORS, PROBLEMS } from "./messages.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
 import type { Revision } from "./model.ts";
@@ -204,7 +206,28 @@ export interface Storage {
   servers: { server: string; usage: { used: number; leaving: number } | null }[];
 }
 
+/** What the agents on one device know about the user. */
+export interface KnowingDevice extends KnownDevice {
+  /** The user agreed to it there. */
+  on: boolean;
+  /**
+   * `older`: its agents have an earlier text, or not what the user decided, until it gets the change.
+   * `unknown`: it has said nothing, for example because its Sowuu is too old.
+   */
+  state: "current" | "older" | "unknown";
+  agents: ({ id: string } & AgentReport)[];
+}
+export interface KnowingAgents {
+  note: KnownNote | null;
+  /** Also on devices that join later. */
+  everywhere: boolean;
+  /** This one first. */
+  devices: KnowingDevice[];
+}
+
 export interface CoreOptions {
+  /** Where agents have their own files. Tests must never use the real one. */
+  userHome?: string;
   /** Where the extensions that come with Sowuu are. */
   builtinDir?: string;
   /** Environment for npm and Git. The desktop app passes that of a login shell. */
@@ -261,6 +284,7 @@ export class Core {
   readonly #skills: SkillFiles;
   readonly #reports: DeviceReports;
   readonly #pause: Pause;
+  readonly #agentNote: AgentNote;
   readonly events = new EventEmitter<CoreEvents>();
   readonly #lock: DatabaseSync;
   readonly #watcher: Watcher;
@@ -319,6 +343,7 @@ export class Core {
       () => this.#report(),
       () => [...this.#spaces.values()].some((runner) => runner.space.sends),
     );
+    this.#agentNote = new AgentNote(this.store, () => this.events.emit("status"), options.userHome);
     this.events.on("status", () => this.#reports.touch());
     this.#watcher = new Watcher(this.store, () => this.#skills.restore());
     this.store.events.on("change", (paths) => {
@@ -332,6 +357,10 @@ export class Core {
       if (paths.some((p) => this.extensions.ownsSetting(p))) void this.extensions.reconcile();
       else if (paths.some((p) => this.subscriptions.ownsSetting(p))) this.subscriptions.reconcile();
       this.processors.kick();
+      if (this.#agentNote.concerns(paths)) {
+        this.#agentNote.look();
+        this.events.emit("status");
+      }
       if (this.#state !== "running") return;
       // A new revision from an absent device can mean it returned between checks.
       const space = this.#spaces.get("personal")?.space;
@@ -368,6 +397,7 @@ export class Core {
     await this.#firstScan;
     if (this.#state !== "starting") return;
     this.#state = "running";
+    this.#agentNote.start();
     for (const runner of this.#spaces.values()) runner.start();
     this.#maintenance = setInterval(() => this.#collect(), 10 * 60_000).unref();
   }
@@ -400,6 +430,7 @@ export class Core {
     const watching = this.#watcher.stop();
     clearInterval(this.#maintenance);
     this.#reports.stop();
+    this.#agentNote.stop();
     await this.subscriptions.stop();
     const processing = this.processors.stop();
     await this.extensions.stop();
@@ -752,6 +783,8 @@ export class Core {
   }) {
     const path = contentPath(uri);
     if (this.store.policy.mirror) throw new Error(ONLY_MIRRORS);
+    const head = this.store.head(path);
+    const addsUnseen = base !== undefined && head?.id !== base && this.#agentNote.isWaiting(path);
     const revision = this.store.put(
       path,
       (head) => {
@@ -779,6 +812,7 @@ export class Core {
       },
       { actor: actor ?? null },
     );
+    if (addsUnseen) this.#agentNote.hold(revision.id);
     return { uri: uriOf(path), dir: this.store.placeOf(path), revision: revision.id };
   }
 
@@ -1228,6 +1262,7 @@ export class Core {
       extensions: {},
       subscriptions: {},
       quiet: {},
+      note: this.#agentNote.report,
     };
     const said = (message: string | null) => (message ? { message } : {});
     for (const { id, error, state } of this.extensions.list()) {
@@ -1376,6 +1411,66 @@ export class Core {
   }
   act(request: Parameters<Actions["act"]>[0]) {
     return this.actions.act(request);
+  }
+
+  // What agents know about the user
+
+  agents(): KnowingAgents {
+    const note = this.#agentNote.describe();
+    const others = this.#others();
+    const devices = this.#devices().map((device): KnowingDevice => {
+      const on = note !== null && this.#agentNote.isOn(device.id);
+      const report = device.here ? this.#agentNote.report : others.get(device.id)?.note;
+      const agents = Object.entries(report?.agents ?? {}).map(([id, agent]) => ({ id, ...agent }));
+      const wanted = on ? this.#agentNote.revision : null;
+      const state = !report ? "unknown" : report.revision === wanted ? "current" : "older";
+      return { ...device, on, state, agents };
+    });
+    return { note, everywhere: this.#agentNote.isEverywhere, devices };
+  }
+  /** See `AgentNote.preview`. */
+  previewAgents({ uri, text }: { uri: string; text?: string }): Preview {
+    this.#lookFor(contentPath(uri));
+    return this.#agentNote.preview(uri, text);
+  }
+  /**
+   * Lets the agents on this device know the user, or those on all devices. Without `uri`, the page stays
+   * the same. `moved` has what a shell says about the places of their files.
+   */
+  addAgents({
+    uri,
+    everywhere = false,
+    moved,
+  }: {
+    uri?: string;
+    everywhere?: boolean;
+    moved?: Record<string, string>;
+  }): void {
+    if (uri) this.#lookFor(contentPath(uri));
+    this.#agentNote.add(uri, everywhere, moved);
+    this.events.emit("status");
+  }
+  removeAgents({ where = "here" }: { where?: "here" | "everywhere" | "elsewhere" } = {}): void {
+    this.#agentNote.remove(where);
+    this.events.emit("status");
+  }
+  /** The user has seen this version of the note. */
+  acceptNote({ revision }: { revision: string }): void {
+    this.#agentNote.accept(revision);
+    this.events.emit("status");
+  }
+  /** Brings back what the user saw last. `revision` is the one that they do not want. */
+  undoNote({ revision, actor }: { revision: string; actor: string }): void {
+    const { uri, text } = this.#agentNote.seen;
+    if (this.store.head(pathOf(uri))?.id !== revision) {
+      throw new Error("The page has changed again. Look at it first");
+    }
+    if (text === null) this.store.delete(pathOf(uri), actor);
+    else this.write({ uri, files: { [INDEX]: text }, base: revision, actor });
+  }
+  /** A command of an extension begins or ends. See `AgentNote.working`. */
+  working({ pid, running }: { pid: number; running: boolean }): void {
+    this.#agentNote.working(pid, running);
   }
 
   // This device

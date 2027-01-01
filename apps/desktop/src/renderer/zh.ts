@@ -394,6 +394,8 @@ export default {
     "扩展提供的内容是只读的，你的修改已移到 saved-edits。",
   "This device only mirrors, so it keeps no changes of its own.":
     "本机只做镜像，不保留自己的修改。",
+  "Somebody changed the copy of the note about you in the file of an agent. The edit was moved to saved-edits.":
+    "有人改了某个 Agent 文件里那份关于你的笔记副本。改动已移到 saved-edits。",
   "This device only mirrors. The edit was moved to saved-edits.":
     "本机只做镜像，你的修改已移到 saved-edits。",
   "A file that is not in the history was in the way. It was moved to saved-edits.":

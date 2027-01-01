@@ -32,7 +32,7 @@ import {
 import type { Trial } from "./dev.ts";
 import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
 import { pathAt, placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "./places.ts";
-import { describeOutcome, drain, readOptions, runScript } from "./script.ts";
+import { announced, describeOutcome, drain, readOptions, runScript } from "./script.ts";
 import { serverCommand } from "./server.ts";
 import { describeSkill, forRoot, readTopics, topicOf } from "./skills.ts";
 import type { Topic } from "./skills.ts";
@@ -870,7 +870,9 @@ Extensions bring scripts to work with their content. \`sowuu skills\` lists the 
   .action(
     withClient(async (client, file: string) => {
       try {
-        const done = await runScript(client, root(), file, ownOptions, actor());
+        const done = await announced(client, () =>
+          runScript(client, root(), file, ownOptions, actor()),
+        );
         if (trial && done) noteScript(trial, pathAt(file));
         if (done?.outcome) {
           await drain();

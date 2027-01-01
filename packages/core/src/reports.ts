@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { noteReportSchema } from "./agent-note.ts";
 import { Settings } from "./settings.ts";
+import { canonical as canonicalJson } from "./document.ts";
 import type { Store } from "./store.ts";
 
 /** Why something that belongs to an extension does not happen on a device. */
@@ -47,6 +49,8 @@ const reportSchema = z.object({
    * them off, or they failed once. Not in `subscriptions`, because older versions ask the user to act on that.
    */
   quiet: z.record(z.string(), troubleSchema).default({}),
+  /** What its agents know about the user. Versions until 0.6.1 do not say it, and do nothing about it. */
+  note: noteReportSchema.optional(),
 });
 export type DeviceReport = z.infer<typeof reportSchema>;
 
@@ -165,7 +169,7 @@ function canonical(report: DeviceReport, withMinor = true): string {
     Object.entries(troubles)
       .map(([id, { kind, message, since }]) => [id, kind, since, withMinor ? message : null])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
-  const { name, slug, platform, version, left } = rest;
+  const { name, slug, platform, version, left, note } = rest;
   return JSON.stringify([
     name,
     slug,
@@ -178,5 +182,6 @@ function canonical(report: DeviceReport, withMinor = true): string {
     list(
       Object.fromEntries(Object.entries(quiet).filter(([, t]) => withMinor || t.kind !== "error")),
     ),
+    canonicalJson(note),
   ]);
 }
