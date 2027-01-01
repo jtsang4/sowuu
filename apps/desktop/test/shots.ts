@@ -390,7 +390,11 @@ try {
   await shot("19-may-be-old");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
   await page.getByRole("tab").nth(1).click();
-  await page.getByText(zh ? "蜂箱秤" : "Hive scale", { exact: true }).scrollIntoViewIfNeeded();
+  // It is also among the sources to add, further down.
+  await page
+    .getByText(zh ? "蜂箱秤" : "Hive scale", { exact: true })
+    .first()
+    .scrollIntoViewIfNeeded();
   await shot("19-failed-once");
   await cli("sub", "run").catch(() => {});
   await shot("19-failed-twice");
