@@ -52,7 +52,7 @@ export default defineCollector((ctx) => {
         root: string;
       };
       const script = `${root}/skills/questions/scripts/go-on.ts`;
-      const env = { SOWUU_ACTOR: "questions" };
+      const env = { SOWUU_ACTOR: "questions", SOWUU_WATCH_ANSWER: "1" };
       await sowuu(["run", script, "--question", dir], { env, signal });
       failures.delete(uri);
     } catch (error) {

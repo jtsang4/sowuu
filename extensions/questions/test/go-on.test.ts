@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vite-plus/test";
 import type { CollectorContext, SourceDefinition } from "@sowuu/sdk";
@@ -98,12 +99,17 @@ test("what does not work is said, and it goes on when the person has changed som
 });
 
 test("while it is paused nothing begins, and what an agent does ends", async () => {
-  agentSays(place, () => new Promise((resolve) => setTimeout(resolve, 60_000)));
+  agentSays(place, () => {
+    require("node:fs").writeFileSync(process.env.QUESTIONS_TEST + "/pid", String(process.pid));
+    return new Promise((resolve) => setTimeout(resolve, 60_000));
+  });
   const path = await askForTime(laptop);
   await answer(laptop, path, "18:00");
   await arrives(laptop, path, "doing");
+  const pid = await eventually(() => Number(readFileSync(join(place.dir, "pid"), "utf8")));
   await laptop.cli("sub", "set", id, "--pause");
   await arrives(laptop, path, "answered");
+  await eventually(() => expect(() => process.kill(pid, 0)).toThrow());
   const other = await askToSend(laptop);
   await agree(laptop, other);
   await new Promise((resolve) => setTimeout(resolve, 6000));

@@ -19,11 +19,15 @@ export default defineScript({
   async run({ input: { question: uri }, resources, device, skillDir }) {
     const call = { resources, device, skillDir };
     const stopped = new AbortController();
-    for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-      process.on(name, () => stopped.abort(new Error("Stopped")));
+    const stop = () => stopped.abort(new Error("Stopped"));
+    for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(name, stop);
+    if (process.env.SOWUU_WATCH_ANSWER === "1") {
+      delete process.env.SOWUU_WATCH_ANSWER;
+      process.stdin.once("end", stop).once("error", stop).resume();
     }
     await tidy(uri, call);
     const question = await resources.read(uri);
+    if (stopped.signal.aborted) return;
     if (question && question.meta.status === "open" && troubleIn(question)) {
       console.log("Only the person can say how it goes on, and the question is open again.");
       return;
