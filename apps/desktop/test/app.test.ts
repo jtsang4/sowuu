@@ -847,6 +847,8 @@ test("an extension and a source are set up in the settings, here and on the othe
   await row("Reports · lima").getByRole("button", { name: "Devices" }).click();
   await dialog.getByRole("checkbox", { name: "Dev Box" }).check();
   await save();
+  // The form asks for the devices that the list names when it opens.
+  await row("Reports · lima").getByText("Dev Box").waitFor();
   await row("Reports · lima").getByRole("button", { name: "Settings" }).click();
   expect(await dialog.getByLabel("Antenna · MacBook").inputValue()).toBe("built-in");
   await dialog.getByLabel("Antenna · Dev Box").fill("/dev/radio");
@@ -1049,11 +1051,8 @@ test("says what is gone at its source, and that content can be old when its sour
   await main.getByText(/Apiary · Checked /).waitFor();
   await choose("Pause this source on all devices");
   await paused.waitFor();
-  await cli("sync");
-  await demo.cli("devbox", "sync");
-  await demo.cli("devbox", "sub", "set", scale, "--every", "7200");
-  await demo.cli("devbox", "sync");
-  await cli("sync");
+  // With one command, because the offer stays only for some seconds.
+  await cli("sub", "set", scale, "--every", "7200");
   await button("Undo").last().click();
   await page.getByText("The source changed. Check its settings before resuming.").waitFor();
   await paused.waitFor();
