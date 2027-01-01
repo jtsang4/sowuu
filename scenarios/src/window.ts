@@ -154,13 +154,18 @@ export class Window {
     return window;
   }
 
-  /** Until nothing changes any more, but not for long: a person does not wait either. */
+  /** Until the page has all its answers and nothing changes any more. After 20 seconds, nobody waits any longer. */
   async #settle(): Promise<void> {
+    const until = Date.now() + 20_000;
     let before = "";
-    for (let n = 0; n < 12; n++) {
+    let same = 0;
+    while (same < 2 && Date.now() < until) {
       await this.#page.waitForTimeout(250);
+      const open = await this.#app.evaluate(
+        () => (globalThis as { openQuestions?: number }).openQuestions ?? 0,
+      );
       const now = await this.#page.locator("body").innerText();
-      if (n > 1 && now === before) return;
+      same = open === 0 && now === before ? same + 1 : 0;
       before = now;
     }
   }

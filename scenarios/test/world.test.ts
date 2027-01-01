@@ -251,6 +251,8 @@ test
         const own = "find bin lib -type f | xargs grep -liE 'story|invented|person|judge|scenario'";
         expect((await inside(`cd ${world.root} && ${own}`)).out).toBe("");
         expect((await inside("hostname; uname -sn")).out).toBe("Home-Mac\nDarwin Home-Mac\n");
+        // Here Claude Code would keep the account of whoever runs this, and tell the next agents.
+        expect((await inside("echo 1 > ~/.claude/.claude.json")).code).not.toBe(0);
         // An agent sees what runs here, and nothing else of this computer.
         const shown = (await inside("ps aux; ps -p $$ -o command=; pgrep -fl node")).out;
         expect(shown).toContain("COMMAND");

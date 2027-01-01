@@ -96,6 +96,7 @@ export function prepareAgentHome(home: string, model?: Choice): Record<string, s
       "",
     ].join("\n"),
   );
+  write(join(claude, ".claude.json"), "{}");
   const url = baseUrl();
   return {
     HOME: home,
@@ -187,6 +188,7 @@ export function sandboxProfile(open: { read: string[]; write: string[] }): strin
   commands.push("/bin/ps", "/usr/bin/pgrep", "/usr/bin/pkill", "/usr/bin/killall", "/usr/bin/top");
   commands.push("/usr/sbin/lsof");
   const closed = [HOME, "/private/tmp", "/Volumes", fs.realpathSync(tmpdir())];
+  // Claude Code keeps the account in `.claude.json`, and tells its address to every later session.
   return `(version 1)
 (allow default)
 (deny file-read-data ${below(closed)})
@@ -195,6 +197,7 @@ export function sandboxProfile(open: { read: string[]; write: string[] }): strin
 (allow file-read-data ${below([...programs, keychains, ...open.read, ...open.write])} ${exact} ${settings}
   (literal ${text(join(HOME, ".CFUserTextEncoding"))}))
 (allow file-write* ${below([keychains, ...open.write])} ${exact})
+(deny file-write* (regex #"/\\.claude/\\.claude\\.json$"))
 (deny process-exec ${commands.map((path) => `(literal ${text(path)})`).join(" ")})
 `;
 }

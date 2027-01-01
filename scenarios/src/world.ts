@@ -126,7 +126,8 @@ export class World {
    */
   shiftTimes(since: number, conversation?: string): void {
     const { offset } = this.clock;
-    const until = Date.now();
+    // The time of a file has parts of a millisecond, so it can be later than this moment.
+    const until = Date.now() + 1000;
     const shift = (time: number) => (time >= since && time <= until ? time + offset : time);
     const logs = [".claude/projects", ".codex/sessions"].map((name) => join(this.home, name));
     const skipped = [".sowuu", "Library"].map((name) => `${join(this.home, name)}/`);
