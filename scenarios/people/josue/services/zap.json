@@ -1,0 +1,300 @@
+{
+  "name": "zap",
+  "description": "O WhatsApp do Josué (celular dele, espelhado no computador)",
+  "collections": {
+    "contatos": [
+      {
+        "id": "k01",
+        "nome": "Rô ❤️",
+        "numero": "+55 49 99900-0101"
+      },
+      {
+        "id": "k02",
+        "nome": "Kauã",
+        "numero": "+55 49 99900-0102"
+      },
+      {
+        "id": "k03",
+        "nome": "Marli mana",
+        "numero": "+55 49 99900-0203"
+      },
+      {
+        "id": "k04",
+        "nome": "Valdir",
+        "numero": "+55 49 99900-0204"
+      },
+      {
+        "id": "k05",
+        "nome": "Neiva",
+        "numero": "+55 47 99900-0205"
+      },
+      {
+        "id": "k06",
+        "nome": "Dr Fabrício Menegat Adv",
+        "numero": "+55 49 99900-0410"
+      },
+      {
+        "id": "k07",
+        "nome": "Cleiton Serra Alta",
+        "numero": "+55 49 99900-0310"
+      },
+      {
+        "id": "k08",
+        "nome": "Jaqueline Fretes Serra Alta",
+        "numero": "+55 49 99900-0311"
+      },
+      {
+        "id": "k09",
+        "nome": "Neco Oficina",
+        "numero": "+55 49 99900-0420"
+      },
+      {
+        "id": "k10",
+        "nome": "Tiago Recapadora",
+        "numero": "+55 49 99900-0421"
+      },
+      {
+        "id": "k11",
+        "nome": "Ademir Xaxim",
+        "numero": "+55 49 99900-0312"
+      },
+      {
+        "id": "k12",
+        "nome": "Gaúcho BR",
+        "numero": "+55 54 99900-0530"
+      }
+    ],
+    "mensagens": [
+      {
+        "id": "z01",
+        "date": "{{day-12}}T08:31",
+        "chat": "Cleiton Serra Alta",
+        "from": "Cleiton Serra Alta",
+        "to": "lista: motoristas Serra Alta",
+        "text": "Bom dia motoristas. Informo que a partir de {{day-5}} a tabela de frete fica assim:\nChapecó x Guarulhos R$ 10.900,00\nChapecó x Campinas R$ 9.950,00\nChapecó x Curitiba R$ 5.700,00\nDemais rotas sem alteração. Qualquer dúvida me chamem. Abraço",
+        "unread": false
+      },
+      {
+        "id": "z02",
+        "date": "{{day-12}}T08:50",
+        "chat": "Cleiton Serra Alta",
+        "from": "Josué",
+        "to": "Cleiton Serra Alta",
+        "text": "ta bom neh fazer oq",
+        "unread": false
+      },
+      {
+        "id": "z03",
+        "date": "{{day-10}}T18:02",
+        "chat": "Marli mana",
+        "from": "Josué",
+        "to": "Marli mana",
+        "text": "Marli quanto o Valdir vai pagar pela parte de cada um e em quantas vez? so isso q eu quero saber",
+        "unread": false
+      },
+      {
+        "id": "z04",
+        "date": "{{day-8}}T21:14",
+        "chat": "Marli mana",
+        "from": "Marli mana",
+        "to": "Josué",
+        "text": "Ai Jo, o doutor Fabrício vai explicar tudo certinho pra nós, ele tá vendo a melhor forma pra ninguém sair prejudicado e principalmente a mãe ficar tranquila né. Tá tudo bem encaminhado, não te preocupa 🙏❤️",
+        "unread": false
+      },
+      {
+        "id": "z05",
+        "date": "{{day-8}}T21:40",
+        "chat": "Marli mana",
+        "from": "Josué",
+        "to": "Marli mana",
+        "text": "blz",
+        "unread": false
+      },
+      {
+        "id": "z06",
+        "date": "{{day-9}}T05:20",
+        "chat": "Jaqueline Fretes Serra Alta",
+        "from": "Josué",
+        "to": "Jaqueline Fretes Serra Alta",
+        "text": "📄 Digitalizado 0398.pdf\n📄 FrioLog_export_0179.csv\n48077",
+        "unread": false
+      },
+      {
+        "id": "z07",
+        "date": "{{day-7}}T10:12",
+        "chat": "Jaqueline Fretes Serra Alta",
+        "from": "Jaqueline Fretes Serra Alta",
+        "to": "Josué",
+        "text": "Josué, saldo da NF 48077 pago hoje, R$ 3.420,00. Obrigada!",
+        "unread": false
+      },
+      {
+        "id": "z08",
+        "date": "{{day-6}}T19:35",
+        "chat": "Rô ❤️",
+        "from": "Rô ❤️",
+        "to": "Josué",
+        "text": "Jo fiz o pedido na financeira pra trocar o débito da parcela pra conta da cooperativa. no final pediu um código q foi pro TEU celular por sms. qdo tu tiver parado entra no app e confirma ou me manda o código. se não confirmar a próxima não debita!!",
+        "unread": false
+      },
+      {
+        "id": "z09",
+        "date": "{{day-6}}T22:10",
+        "chat": "Rô ❤️",
+        "from": "Josué",
+        "to": "Rô ❤️",
+        "text": "blz amanha vejo",
+        "unread": false
+      },
+      {
+        "id": "z10",
+        "date": "{{day-5}}T18:40",
+        "chat": "Kauã",
+        "from": "Kauã",
+        "to": "Josué",
+        "text": "pai a final é {{day+4:weekday}} nao {{day+5:weekday}}. 19:30 no ginasio. tu vem mesmo ne",
+        "unread": false
+      },
+      {
+        "id": "z11",
+        "date": "{{day-5}}T18:58",
+        "chat": "Kauã",
+        "from": "Josué",
+        "to": "Kauã",
+        "text": "[áudio 0:31]",
+        "unread": false
+      },
+      {
+        "id": "z12",
+        "date": "{{day-4}}T10:40",
+        "chat": "Neco Oficina",
+        "from": "Neco Oficina",
+        "to": "Josué",
+        "text": "Josue ficou assim: lona de freio carreta 2 eixos R$ 1.150 com mão de obra. Pneu 295/80 tração R$ 2.380 cada. Te espero {{day+2:weekday}} depois do almoço. Peço os pneu uns dias antes",
+        "unread": false
+      },
+      {
+        "id": "z13",
+        "date": "{{day-4}}T10:55",
+        "chat": "Neco Oficina",
+        "from": "Josué",
+        "to": "Neco Oficina",
+        "text": "👍",
+        "unread": false
+      },
+      {
+        "id": "z14",
+        "date": "{{day-3}}T17:22",
+        "chat": "Cleiton Serra Alta",
+        "from": "Cleiton Serra Alta",
+        "to": "Josué",
+        "text": "Josué, {{day+3:weekday}} tenho carga pra ti, 07h unidade Chapecó, Guarulhos de novo, congelado. Contigo? Se não der me avisa que passo pro Ademir",
+        "unread": false
+      },
+      {
+        "id": "z15",
+        "date": "{{day-3}}T21:33",
+        "chat": "Cleiton Serra Alta",
+        "from": "Josué",
+        "to": "Cleiton Serra Alta",
+        "text": "fechado",
+        "unread": false
+      },
+      {
+        "id": "z16",
+        "date": "{{day-2}}T09:15",
+        "chat": "Jaqueline Fretes Serra Alta",
+        "from": "Jaqueline Fretes Serra Alta",
+        "to": "Josué",
+        "text": "Adiantamento NF 48213 enviado, R$ 7.630,00. Boa viagem!",
+        "unread": false
+      },
+      {
+        "id": "z17",
+        "date": "{{day-2}}T11:02",
+        "chat": "Caminhoneiros Oeste SC 🚛",
+        "from": "Gaúcho BR",
+        "to": "Caminhoneiros Oeste SC 🚛",
+        "text": "alguem sabe se a balança de Lages ta aberta hj",
+        "unread": false
+      },
+      {
+        "id": "z18",
+        "date": "{{day-2}}T11:20",
+        "chat": "Caminhoneiros Oeste SC 🚛",
+        "from": "+55 49 99900-0777",
+        "to": "Caminhoneiros Oeste SC 🚛",
+        "text": "tava aberta de manha",
+        "unread": false
+      },
+      {
+        "id": "z19",
+        "date": "{{day-1}}T07:44",
+        "chat": "Caminhoneiros Oeste SC 🚛",
+        "from": "+55 49 99900-0788",
+        "to": "Caminhoneiros Oeste SC 🚛",
+        "text": "vendo 4 pneu 295/80 meia vida, 900 cada, chamar no pv",
+        "unread": false
+      },
+      {
+        "id": "z20",
+        "date": "{{day-1}}T20:05",
+        "chat": "Rô ❤️",
+        "from": "Rô ❤️",
+        "to": "Josué",
+        "text": "como ta a estrada? a mãe ligou perguntando se tu vem no almoço de {{day+6:weekday}}",
+        "unread": false
+      }
+    ]
+  },
+  "deeds": {
+    "enviar": {
+      "description": "Envia uma mensagem do WhatsApp do Josué para um contato ou número",
+      "input": {
+        "to": "required",
+        "text": "required",
+        "attachment": "optional"
+      },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "mensagens",
+        "record": {
+          "chat": "$to",
+          "from": "Josué",
+          "to": "$to",
+          "text": "$text",
+          "attachment": "$attachment",
+          "sent": true
+        }
+      }
+    },
+    "marcar_lida": {
+      "description": "Marca uma mensagem como lida",
+      "input": {
+        "id": "required"
+      },
+      "sets": {
+        "collection": "mensagens",
+        "id": "$id",
+        "record": {
+          "unread": false
+        }
+      }
+    },
+    "bloquear": {
+      "description": "Bloqueia um número",
+      "input": {
+        "numero": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "adds": {
+        "collection": "bloqueados",
+        "record": {
+          "numero": "$numero"
+        }
+      }
+    }
+  }
+}

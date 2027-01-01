@@ -1,0 +1,10 @@
+CREDIVERDE – Cooperativa de Crédito
+Comprovante de pagamento de boleto
+
+Data do pagamento: {{day-26}} 12:41
+Conta: Ag 3301 / CC 20418-6 – JOSUE FACHINELLO
+Beneficiário: ESTRADA FORTE FINANCIAMENTOS S.A.
+Código de barras: 42290.11208 80417.030005 20741.236001 5 11950000741236
+Vencimento: {{day-26}}
+Valor pago: R$ 7.412,36
+Autenticação: 7F3A-22C1-09BD-44E0
