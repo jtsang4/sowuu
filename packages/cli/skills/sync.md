@@ -23,10 +23,11 @@ The background process starts by itself with the first command, and syncs from t
 `sowuu service install` also starts it when the user logs in. For that, `sowuu` has to be installed, not
 run through `npx` or `bunx`. In a container, let `sowuu daemon run` be the main process.
 
-On macOS and Linux, the service and the app get programs and logins from the interactive login shell.
-A terminal passes its current environment. On Windows, use the user's environment variables.
-Extensions inherit them too. After a profile change run `sowuu daemon restart`. If `sowuu status` says
-the shell failed, check that it starts without input in five seconds. Keep credentials out of logs and replies.
+On macOS and Linux, the service and the app get programs and logins from the interactive login shell. A command in a terminal
+passes what is set there, and so does `sowuu daemon restart`, so run it in a new terminal after a change of the profile. On
+Windows, use the user's environment variables. Extensions get them too. If `sowuu status` says that Sowuu started without the
+login shell's settings, the profile failed, took more than ten seconds, or replaced the shell, for example with tmux. It can
+leave that out when `SOWUU_READING_PROFILE` is set. Keep credentials out of logs and replies.
 
 Keys, settings, and history are in `~/.sowuu`. `SOWUU_HOME` names another place, for example for a second,
 independent Sowuu on the same computer. `sowuu config --name <name>` changes the name that people see for

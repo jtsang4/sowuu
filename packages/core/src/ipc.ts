@@ -130,8 +130,11 @@ export async function serve(
 ): Promise<http.Server> {
   const path = socketPath(core.home);
   let ready = Promise.resolve();
+  let isPreparing = false;
   const server = http.createServer((request, response) => {
-    void ready
+    // The profile would wait for this answer, and this process for the profile.
+    const isInProfile = isPreparing && request.headers[IN_PROFILE] !== undefined;
+    void (isInProfile ? Promise.reject(new Error("Sowuu is still reading this profile")) : ready)
       .then(() => handle(core, request, response, onShutdown))
       .catch((error: unknown) => {
         if (!response.headersSent) response.writeHead(500, { "content-type": "application/json" });
@@ -154,8 +157,10 @@ export async function serve(
   if (process.platform !== "win32") fs.chmodSync(path, 0o600);
   // Accept connections during startup, so another command knows there is already a daemon.
   if (prepare) {
+    isPreparing = true;
     ready = prepare();
     await ready;
+    isPreparing = false;
   }
   return server;
 }
@@ -190,6 +195,9 @@ async function handle(
   response.end(JSON.stringify(result ?? null));
 }
 
+/** Says that the login shell which the background process is waiting for started the command. */
+const IN_PROFILE = "x-sowuu-in-profile";
+
 /** Nobody listens, or the process is just exiting. */
 const GONE = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"]);
 
@@ -207,11 +215,12 @@ export function isForApp(name: string): boolean {
 export function call(home: string, method: string, params?: unknown): Promise<unknown> {
   const path = trustedSocket(home);
   if (!path) return Promise.reject(new NotRunningError());
+  const headers = process.env.SOWUU_READING_PROFILE ? { [IN_PROFILE]: "1" } : {};
   return new Promise((resolve, rejectWith) => {
     const reject = (error: NodeJS.ErrnoException) =>
       rejectWith(GONE.has(error.code ?? "") ? new NotRunningError() : error);
     const request = http.request(
-      { socketPath: path, path: `/${method}`, method: "POST" },
+      { socketPath: path, path: `/${method}`, method: "POST", headers },
       (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));

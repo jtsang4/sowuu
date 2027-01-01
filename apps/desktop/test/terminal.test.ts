@@ -109,7 +109,7 @@ describe.skipIf(process.platform === "win32")("the command in a terminal", () =>
     expect(stdout).toContain("from the app");
   });
 
-  test.for(["zsh", "bash", "fish", "sh"])(
+  test.for(["zsh", "bash", "fish", "sh", "tcsh"])(
     "reads the login profile of %s",
     async (name, { skip }) => {
       const shell = findCommand({ PATH: `${process.env.PATH}:/bin` }, name);
@@ -120,8 +120,10 @@ describe.skipIf(process.platform === "win32")("the command in a terminal", () =>
         bash: ".bash_profile",
         fish: ".config/fish/config.fish",
         sh: ".profile",
+        tcsh: ".tcshrc",
       }[name]!;
-      write(file, name === "fish" ? "set -gx LETTER_LOGIN ready\n" : "export LETTER_LOGIN=ready\n");
+      const set = { fish: "set -gx LETTER_LOGIN ready", tcsh: "setenv LETTER_LOGIN ready" }[name];
+      write(file, `${set ?? "export LETTER_LOGIN=ready"}\n`);
       vi.stubEnv("SHELL", shell);
       vi.stubEnv("HOME", home);
       vi.stubEnv("ZDOTDIR", home);

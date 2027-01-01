@@ -574,19 +574,22 @@ systemd, launchd, or the Windows Task Scheduler. The settings of the app have a 
 With such a service, `sowuu daemon restart` writes it again and restarts through it, so the process
 stays under the system's control and runs the program at its present path.
 
-On macOS and Linux, the service and the app read the user's interactive login shell at each start of the
-background process. Its exports, including `PATH`, take precedence over the inherited values for npm, Git,
-extensions and the programs they start. The service keeps `PATH` and `LANG` from installation as
-fallbacks. Sowuu fills in missing `USER`, `LOGNAME`, `HOME` and `SHELL` from the account. The selected
-Sowuu home and trial mode stay as they were.
-A command in a terminal passes its own environment, including exports for just that command. On Windows
-the Task Scheduler, the app and the terminal pass the user's environment directly.
+On macOS and Linux, the background process reads the user's interactive login shell when it starts, unless a command in a
+terminal started it. From then on it has the exports of that shell, and passes them to npm, Git, extensions and the
+programs they start. So they find the same programs and logins as in a new terminal, and the exchange uses the same
+certificates and proxy. What the profile sets comes before what the service or the container has, but directories that only
+their `PATH` names stay, at the end. The profile cannot change the Sowuu home or the trial mode. Sowuu fills in missing
+`USER`, `LOGNAME`, `HOME` and `SHELL` from the account. The service file keeps `PATH` and `LANG` from the installation.
+A command in a terminal passes its own environment instead, including exports for just that command, and it stays until the
+next start. On Windows the Task Scheduler, the app and the terminal pass the user's environment directly.
 
-Commands that arrive while the shell starts wait for the same process. The shell gets no input.
-If it fails or takes more than five seconds, Sowuu uses the inherited
-environment and says so in `sowuu status` and the app until the next start. Sowuu keeps the answer
-in memory. Shell output and credentials stay out of the service definition, log and device reports.
-Only install extensions you trust with the same access as a program you run in a terminal.
+Commands that arrive while the shell starts wait for the same process. The shell gets no input. If it fails or takes more
+than ten seconds, Sowuu uses the inherited environment and says so in `sowuu status` and the app until the next start. An
+account without a login shell lacks nothing, so there is no message. A profile can use `sowuu` itself: the command fails at
+once there instead of waiting for the profile. `SOWUU_READING_PROFILE` is set then, so that a profile which replaces the
+shell, for example with tmux, can leave that out. Sowuu keeps the answer in memory. Shell output and credentials stay out of
+the service definition, log and device reports. An extension sees all of these variables, as it does with the app or a
+terminal.
 
 `sowuu update` installs the newest version, or the one given, with the package manager that installed
 the running copy: npm, pnpm or bun. A copy from the app, from bunx, npx or `pnpm dlx`, or from a

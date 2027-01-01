@@ -1420,7 +1420,7 @@ receives the content.
 
 `${NPM_TOKEN}` must be set for the background process of Sowuu. On macOS and Linux, the service and
 the app read exports from the interactive login shell. On Windows, set a user environment variable.
-After a change, run `sowuu daemon restart`. Extensions and their programs inherit these variables too.
+After a change, run `sowuu daemon restart` in a new terminal. Extensions and their programs inherit these variables too.
 
 ### In a Git repository
 

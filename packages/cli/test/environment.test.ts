@@ -150,6 +150,45 @@ unix("a terminal keeps the programs and login chosen for that command", async ()
   expect(await check()).toBe("Claude Code can start with limited rights");
 });
 
+unix("a profile may use Sowuu, leave a program running and set PATH anew", async () => {
+  const { dir, env, profile, cli, service } = device();
+  fs.mkdirSync(join(dir, "own"));
+  fs.writeFileSync(
+    join(dir, "own/sowuu"),
+    `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  env.PATH = `${join(dir, "own")}:${env.PATH}`;
+  onTestFinished(() => process.kill(Number(fs.readFileSync(join(dir, "helper"), "utf8"))));
+  profile(`sowuu status > "$HOME/answer" 2>&1
+sleep 60 &
+echo $! > "$HOME/helper"
+${loggedIn.replace("$PATH", "/usr/bin:/bin")}`);
+  const started = Date.now();
+  await service();
+  expect(Date.now() - started).toBeLessThan(9000);
+  expect(fs.readFileSync(join(dir, "answer"), "utf8")).toContain("still reading this profile");
+  expect(await cli("status")).not.toContain("login shell");
+  // Its program is found in the PATH of the profile, and the command in that of the service.
+  const extension = source(dir);
+  const collector = join(extension, "collector.ts");
+  fs.writeFileSync(
+    collector,
+    fs
+      .readFileSync(collector, "utf8")
+      .replace("execFileSync(process.execPath, [", 'execFileSync("sowuu", [')
+      .replace(`${JSON.stringify(CLI)}, `, ""),
+  );
+  expect(await cli("ext", "add", "--yes", extension)).toContain("Installed letters");
+});
+
+unix("an account without a login shell lacks nothing", async () => {
+  const { env, service, cli } = device();
+  env.SHELL = "/usr/sbin/nologin";
+  await service();
+  expect(await cli("status")).not.toContain("login shell");
+});
+
 unix("the exchange with a private server uses the certificates from the profile", async () => {
   const { dir, env, service, profile, cli } = device();
   const [key, cert] = [join(dir, "key.pem"), join(dir, "cert.pem")];
