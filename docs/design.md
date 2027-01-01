@@ -1245,7 +1245,7 @@ An older Sowuu ignores the new entries in device reports. Answers and pauses sti
   account or an address is only counted. The command reads configuration itself, so that no agent has to open it.
 - **The command line** (`sowuu`) finds, reads, and restores any content, with `--json` for programs. Its commands are the
   same whatever extensions there are. `sowuu ls --unsearched` lists files that search skips or covers
-  only in part, with the reason. A search that finds nothing says how many there are. Both leave out `original/`, the raw
+  only in part, with the reason. A search with three results or fewer says how many there are. Both leave out `original/`, the raw
   data of a source, so that one question has one answer, and the list says how many that are. `sowuu read` prints the whole text of a resource and previews up to eight current text attachments.
   With `--json`, it gives the text and the complete file list, and `search` gives the first `snippet`,
   `matches` with their paths and excerpts, and in `moreMatches` how many files more there are.

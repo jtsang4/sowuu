@@ -1558,7 +1558,7 @@ test("connect accepts an existing token beginning with -V and -V still prints th
   }
 });
 
-test("search names the file, and says what it did not search when it finds nothing", async () => {
+test("search names the file, and says what it did not search when it finds few or no hits", async () => {
   const path = "personal/papers/move";
   laptop.write(path + "/index.md", "---\nfirm: Otter & Sons\n---\n# Moving day\n");
   laptop.write(path + "/calls.txt", "Call the movers.");
@@ -1573,15 +1573,19 @@ test("search names the file, and says what it did not search when it finds nothi
   await laptop.cli("scan");
   const search = (...args: string[]) =>
     run(process.execPath, [CLI, "search", ...args], { env: laptop.env });
+  const hint =
+    "1 file was not searched, or only in part, such as lease.pdf. See `sowuu ls --unsearched papers`.";
   const thin = await search("movers", "--in", "papers");
   expect(thin.stdout).toContain("calls.txt  Call the movers.");
-  expect(thin.stderr).toBe("");
+  expect(thin.stderr).toContain(hint);
   expect((await search("otter", "movers")).stdout).toBe(
     `${laptop.at(path)}  Moving day\n    index.md  firm: Otter & Sons\n    calls.txt  Call the movers.\n`,
   );
-  const hint =
-    "1 file was not searched, or only in part, such as lease.pdf. See `sowuu ls --unsearched papers`.";
   expect((await search("deadline", "--in", "papers")).stderr).toContain(hint);
+  for (const n of [1, 2, 3, 4])
+    laptop.write(`personal/papers/extra-${n}/index.md`, `# Extra ${n}\ncommonword`);
+  await laptop.cli("scan");
+  expect((await search("commonword", "--in", "papers")).stderr).not.toContain("--unsearched");
   const json = await search("deadline", "--in", "papers", "--json");
   expect(json.stderr).toContain(hint);
   expect(JSON.parse(json.stdout)).toEqual([]);

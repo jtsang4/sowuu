@@ -915,8 +915,7 @@ program
         });
       if (coverage?.indexing) console.error("Still indexing files. Results may be incomplete.");
       const missed = coverage?.count;
-      // When something was found, this would follow nearly every search, and nobody would read it.
-      if (total > 0 || !missed) return;
+      if (!missed) return;
       const list = [
         "sowuu ls --unsearched",
         ...(filter.prefix ? [shown(filter.prefix)] : []),
