@@ -49,8 +49,11 @@ export function gistOf({ change, files = [] }: ResourceChange): string {
   if (change === "deleted") return t("Deleted");
   for (const { path, places = [] } of files) {
     const isIndex = path === "index.md";
+    let isField = false;
     for (const line of places.flatMap(({ added }) => added)) {
-      const text = isIndex && FIELD.test(line) ? "" : plain(line);
+      // A field can have more of them below it, further to the right.
+      isField = isIndex && (FIELD.test(line) || (isField && /^\s/.test(line)));
+      const text = isField ? "" : plain(line);
       if (text) return text;
     }
     if (!isIndex) return path.split("/").at(-1)!;

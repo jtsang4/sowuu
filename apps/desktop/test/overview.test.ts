@@ -597,7 +597,19 @@ test("says what has happened since they last looked, and how much was collected"
             path: "index.md",
             change: "changed",
             size: 80,
-            places: [{ line: 2, removed: [], added: ["until: 2027-01-31", "Breakfast: no nuts"] }],
+            places: [
+              {
+                line: 2,
+                removed: [],
+                added: [
+                  "until: 2027-01-31",
+                  "asked:",
+                  "  by: helper",
+                  "    - At six",
+                  "Breakfast: no nuts",
+                ],
+              },
+            ],
           },
         ],
       }),
