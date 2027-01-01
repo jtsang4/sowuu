@@ -317,7 +317,7 @@
 {#if subscriptions.data && sources.data && status.data}
   {#if isPaused}
     <AutomaticRuns status={status.data} />
-  {:else if all.length > 0}
+  {:else if status.data.runsByItself}
     <Rows>
       <Row
         title={t("Automatic runs are on")}

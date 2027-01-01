@@ -492,3 +492,22 @@ test("multi-device settings name the target computer, propose the asking device,
     await pair.close();
   }
 });
+
+test("Automatic shows Pause automatic runs whenever reminders can fire, even with no sources", async () => {
+  const solo = new Demo();
+  try {
+    await solo.cli("solo", "init", "--root", solo.root("solo"), "--name", "Solo");
+    solo.write("solo", "personal/note/a/index.md", "# A\n");
+    await solo.cli("solo", "scan");
+    const { page: p } = await solo.open("solo");
+    await p.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+    await p.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
+    expect(await p.getByRole("button", { name: "Pause automatic runs" }).count()).toBe(0);
+    await solo.cli("solo", "auto", "notify", "note", "--for", "urgent notes");
+    await p.getByRole("button", { name: "Pause automatic runs" }).waitFor();
+    await solo.cli("solo", "auto", "notify", "note", "--off");
+    await p.getByRole("button", { name: "Pause automatic runs" }).waitFor({ state: "detached" });
+  } finally {
+    await solo.close();
+  }
+});
