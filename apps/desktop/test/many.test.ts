@@ -41,8 +41,11 @@ const listed = async (...args: string[]) =>
 beforeAll(async () => {
   written = writeSessions(demo.sessions("laptop"), false);
   await demo.cli("laptop", "init", "--root", demo.root("laptop"), "--name", "laptop");
-  await demo.cli("laptop", "sub", "add", "agent-sessions/claude-code");
-  await eventually(async () => expect(await listed("agent-session")).toBe(written));
+  const { id } = JSON.parse(
+    await demo.cli("laptop", "--json", "sub", "add", "agent-sessions/claude-code"),
+  ) as { id: string };
+  await demo.cli("laptop", "sub", "run", id);
+  expect(await listed("agent-session")).toBe(written);
   ({ page } = await demo.open("laptop"));
   page.setDefaultTimeout(process.env.CI ? 45_000 : 6000);
   page.on("pageerror", (error) => errors.push(error.message));
