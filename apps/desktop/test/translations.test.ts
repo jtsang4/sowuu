@@ -185,6 +185,9 @@ test("uses one word per concept across app and built-in extensions", () => {
 test("syncProblem distinguishes server and access errors from unreachable network failures", () => {
   expect(syncProblem({ state: "idle", error: null })).toBeNull();
   expect(syncProblem({ state: "offline", error: "ECONNREFUSED" })).toBeNull();
+  expect(syncProblem({ state: "offline", error: "Could not reach the server" })).toBeNull();
+  expect(syncProblem({ state: "offline", error: "The connection closed unexpectedly" })).toBeNull();
+  expect(syncProblem({ state: "offline", error: "The server did not answer in time" })).toBeNull();
   expect(
     syncProblem({ state: "offline", error: "No server answers at this address: fetch failed" }),
   ).toBeNull();

@@ -2209,3 +2209,43 @@ test("sowuu scan and sync exit non-zero when a file could not be saved", async (
   await d.cli("scan");
   await d.cli("sync");
 });
+
+test("sowuu daemon status reports running state without starting it, and failed init leaves no config", async () => {
+  const d = new Device("daemon-status");
+  onTestFinished(async () => void (await d.cli("daemon", "stop").catch(() => {})));
+  expect(await d.cli("daemon", "status")).toBe("The background process is not running");
+  expect(await d.json<{ running: boolean }>("daemon", "status")).toEqual({ running: false });
+  await d.cli("init", "--root", d.root, "--name", "Status Box");
+  expect(await d.cli("daemon", "status")).toBe("The background process is running");
+  await d.cli("daemon", "stop");
+  expect(await d.cli("daemon", "status")).toBe("The background process is not running");
+
+  const broken = new Device("broken-init");
+  fs.mkdirSync(join(broken.home, "state.db"), { recursive: true });
+  await expect(broken.cli("init", "--root", broken.root, "--name", "Broken")).rejects.toThrow();
+  expect(fs.existsSync(join(broken.home, "config.json"))).toBe(false);
+  expect(fs.existsSync(broken.root)).toBe(false);
+
+  // If the daemon is still starting after the wait, keep config and root and tell the user how to check.
+  const slow = new Device("slow-init");
+  onTestFinished(async () => {
+    await eventually(async () =>
+      expect(await slow.cli("daemon", "status")).toBe("The background process is running"),
+    ).catch(() => {});
+    await slow.cli("daemon", "stop").catch(() => {});
+  });
+  const slowErr = await run(
+    process.execPath,
+    [CLI, "init", "--root", slow.root, "--name", "Slow"],
+    {
+      env: { ...slow.env, SOWUU_START_TIMEOUT: "1" },
+    },
+  ).catch((e: unknown) => e);
+  expect(slowErr).toBeInstanceOf(Error);
+  expect((slowErr as { stderr?: string }).stderr).toMatch(/still starting.*sowuu daemon status/);
+  expect(fs.existsSync(join(slow.home, "config.json"))).toBe(true);
+  expect(fs.existsSync(slow.root)).toBe(true);
+  await eventually(async () =>
+    expect(await slow.cli("daemon", "status")).toBe("The background process is running"),
+  );
+});

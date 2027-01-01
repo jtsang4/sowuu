@@ -12,7 +12,7 @@ const IN_WINDOW: Record<string, string> = {
 
 /** Network errors and transient proxy or rate-limit statuses where the server is temporarily unreachable. */
 const UNREACHABLE =
-  /^(E[A-Z0-9_]+|UND_ERR_[A-Z0-9_]+|fetch failed\b|No server answers at this address\b|The connection went silent$|The operation was aborted\b|This operation was aborted\b)| answered (429|502|503|504)\. Try again shortly, or check the server\.$/;
+  /^(E[A-Z0-9_]+|UND_ERR_[A-Z0-9_]+|fetch failed\b|No server answers at this address\b|Could not reach the server$|The connection closed unexpectedly$|The server did not answer in time$|The connection went silent$|The operation was aborted\b|This operation was aborted\b)| answered (429|502|503|504)\. Try again shortly, or check the server\.$/;
 
 /** Why sync failed when the server answered with an error or refused access, rather than being out of reach. */
 export const syncProblem = ({

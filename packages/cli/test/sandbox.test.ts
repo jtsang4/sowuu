@@ -176,6 +176,7 @@ const TRIED: Record<
   },
   server: { not: "runs until it is stopped, and is for another computer" },
   "daemon run": { asks: [["--home", home]] },
+  "daemon status": { asks: [[]] },
   "daemon start": { asks: [[]] },
   "daemon stop": { asks: [[]] },
   "daemon restart": { asks: [[]] },

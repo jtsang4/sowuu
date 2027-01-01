@@ -1713,3 +1713,14 @@ test("a proxy error page names the server, the status, and what to do instead of
     "https://sync.example answered 503. Try again shortly, or check the server.",
   );
 });
+
+test("network error codes like UND_ERR_SOCKET and ENOSPC become plain messages", async () => {
+  const { describe } = await import("../src/sync/runner.ts");
+  const { PROBLEMS } = await import("../src/messages.ts");
+  const net = (code: string) => Object.assign(new TypeError("fetch failed"), { cause: { code } });
+  expect(describe(net("UND_ERR_SOCKET"))).toBe("The connection closed unexpectedly");
+  expect(describe(net("ECONNREFUSED"))).toBe("Could not reach the server");
+  expect(describe(net("UND_ERR_CONNECT_TIMEOUT"))).toBe("The server did not answer in time");
+  expect(describe(new TypeError("fetch failed"))).toBe("Could not reach the server");
+  expect(describe(Object.assign(new Error("full"), { code: "ENOSPC" }))).toBe(PROBLEMS.full);
+});

@@ -1011,6 +1011,9 @@ export default {
   "{device} hasn’t been seen for {duration}. Nothing new from {names}.":
     "{device} 已有 {duration}未上线。{names} 没有新内容。",
   "{device} out of reach": "{device} 无法联系",
+  "Could not reach the server": "无法连接到服务器",
+  "The connection closed unexpectedly": "连接意外中断",
+  "The server did not answer in time": "服务器未及时响应",
   "The extension “{name}” is still starting after {seconds} seconds. Try again shortly.":
     "扩展“{name}”已启动超过 {seconds} 秒仍未就绪，请稍后再试。",
   "Extensions are still starting after {seconds} seconds. Try again shortly.":

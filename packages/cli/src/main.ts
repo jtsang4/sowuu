@@ -511,6 +511,7 @@ setupOptions(program.command("init").description("Set up this device")).action(
   async (flags: SetupFlags) => {
     await isRunning(home);
     const previous = readConfig(home);
+    const rootExisted = existsSync(resolve(flags.root));
     let config;
     try {
       config = createConfig(home, flags);
@@ -529,7 +530,15 @@ setupOptions(program.command("init").description("Set up this device")).action(
         ].join("\n"),
       );
     }
-    await connect(home);
+    try {
+      await connect(home);
+    } catch (error) {
+      if (!previous && !(error as { stillStarting?: boolean }).stillStarting) {
+        rmSync(join(home, "config.json"), { force: true });
+        if (!rootExisted && !readdirSync(config.root).length) rmdirSync(config.root);
+      }
+      throw error;
+    }
     print(config, () =>
       previous?.device.id === config.device.id
         ? `Already set up. Context directory: ${config.root}`
@@ -2805,6 +2814,10 @@ daemon
     const { runDaemon } = await import("./daemon.ts");
     await runDaemon(dir);
   });
+daemon.command("status").action(async () => {
+  const running = await isRunning(home);
+  print({ running }, () => `The background process is ${running ? "running" : "not running"}`);
+});
 daemon.command("start").action(async () => {
   if (!(await isRunning(home))) await startDaemon(home);
   print({ running: true }, () => "The background process is running");

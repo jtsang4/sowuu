@@ -199,7 +199,16 @@ export class SyncRunner {
 
 export function describe(error: unknown): string {
   if (isDiskFull(error)) return PROBLEMS.full;
-  const { message, cause } = error as Error & { cause?: { code?: string; message?: string } };
-  // Node's fetch hides the useful part, such as ECONNREFUSED, in the cause.
-  return cause?.code ?? (cause?.message ? `${message}: ${cause.message}` : message);
+  const { name, message, cause } = error as Error & { cause?: { code?: string; message?: string } };
+  const code = cause?.code ?? (error as { code?: string }).code;
+  if (/TIMEOUT|ETIMEDOUT/i.test(code ?? "") || name === "TimeoutError" || name === "AbortError")
+    return "The server did not answer in time";
+  if (code === "UND_ERR_SOCKET" || code === "ECONNRESET" || code === "EPIPE")
+    return "The connection closed unexpectedly";
+  if (
+    /^(E(?:CONN|HOST|NET|PIPE|NOTFOUND|AI_)|UND_ERR_)/.test(code ?? "") ||
+    /^fetch failed\b/i.test(cause?.message ?? message)
+  )
+    return /^fetch failed\b/i.test(message) ? "Could not reach the server" : message;
+  return cause?.message ? `${message}: ${cause.message}` : message;
 }

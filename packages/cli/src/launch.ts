@@ -76,11 +76,19 @@ export async function startDaemon(home: string, paused = false): Promise<void> {
   child.once("exit", (code) => (exit = code));
   child.unref();
   fs.closeSync(log);
-  for (let waited = 0; waited < 60_000; waited += 100) {
+  const limit = Number(process.env.SOWUU_START_TIMEOUT) || 60_000;
+  for (let waited = 0; waited < limit; waited += 100) {
     if (await isRunning(home)) return;
     if (exit !== undefined) break;
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, Math.min(100, limit - waited)));
   }
+  if (exit === undefined && child.pid && isAlive(child.pid))
+    throw Object.assign(
+      new Error(
+        `Sowuu is still starting. Check with \`sowuu daemon status\`. See ${logFile(home)}`,
+      ),
+      { stillStarting: true },
+    );
   throw new Error(`Sowuu did not start. See ${logFile(home)}`);
 }
 
