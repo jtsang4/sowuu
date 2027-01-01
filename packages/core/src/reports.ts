@@ -20,6 +20,8 @@ const reportSchema = z.object({
   /** As in `process.platform`. */
   platform: z.string(),
   version: z.string(),
+  /** A version without this flag keeps running its sources during a pause. */
+  canPause: z.boolean().optional(),
   /** It stopped syncing. What only it did is not done until the user chooses another device. */
   left: z.boolean().default(false),
   /** Only what does not work, by ID. */
@@ -117,6 +119,7 @@ function canonical({ extensions, subscriptions, ...rest }: DeviceReport, message
     slug,
     platform,
     version,
+    rest.canPause,
     left,
     list(extensions),
     list(subscriptions),

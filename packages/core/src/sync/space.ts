@@ -5,7 +5,7 @@ import { sha256 } from "../blobs.ts";
 import type { FileEntry, Revision } from "../model.ts";
 import { isPulled } from "../merge.ts";
 import { allFiles, chunksOf, REVISION_FORMAT, revisionSchema } from "../model.ts";
-import { INDEX, isResourcePath } from "../names.ts";
+import { INDEX, isPause, isResourcePath } from "../names.ts";
 import { NOTICES, PROBLEMS } from "../messages.ts";
 import type { Device, ResourceRow, Store } from "../store.ts";
 import { Api, ApiError, SpaceApi } from "./api.ts";
@@ -147,7 +147,7 @@ type Rejected = Record<string, { seq: number; message: string }>;
 /** Keeps one local space and its encrypted copy on a server in step. */
 export class SpaceSync {
   readonly membership: SpaceMembership;
-  /** Off for devices that only receive. Local changes then stay local. */
+  /** Off for devices that only receive. Only pause, resume and confirmations go out then. */
   sends = true;
   readonly #store: Store;
   readonly #api: SpaceApi;
@@ -180,11 +180,9 @@ export class SpaceSync {
     return {
       cursor: this.#position.seq,
       // What the device says about itself is nothing that the user waits for.
-      unsent: this.sends
-        ? this.#store
-            .unsent(this.membership.name)
-            .filter(({ path }) => !path.startsWith(`${this.membership.name}/system/device/`)).length
-        : 0,
+      unsent: this.#outgoing().filter(
+        ({ path }) => !path.startsWith(`${this.membership.name}/system/device/`),
+      ).length,
       rejected: Object.entries(this.#rejected()).map(([resource, r]) => ({
         resource,
         message: r.message,
@@ -196,12 +194,18 @@ export class SpaceSync {
     return this.#api.listen(onChange, signal);
   }
 
+  /** Even a mirror can stop the other devices and confirm that it has stopped. */
+  #outgoing(): ResourceRow[] {
+    const rows = this.#store.unsent(this.membership.name);
+    return this.sends ? rows : rows.filter(({ path }) => isPause(path));
+  }
+
   /** Receives, merges and sends until neither side has anything new. */
   async sync(): Promise<void> {
     await this.#settle();
     for (let round = 0; round < 20; round++) {
       const rejected = await this.#pull();
-      if (!this.sends || (await this.#push(rejected))) return this.#complete();
+      if (await this.#push(rejected)) return this.#complete();
     }
     throw new Error("Other devices keep changing the same content. Trying again later.");
   }
@@ -347,6 +351,7 @@ export class SpaceSync {
     if (lacking.length > 0 && !(await this.#find(commit))) return "replaced";
     this.#rememberUploaded(revision);
     this.#store.integrate(revision);
+    if (isPause(path)) this.#store.flush();
     this.#store.reportSync(path, null);
     return null;
   }
@@ -473,11 +478,15 @@ export class SpaceSync {
         this.#store.reportSync(path, message);
       }
     };
-    const unsent = this.#store.unsent(this.membership.name);
+    const unsent = this.#outgoing();
+    const controls = unsent.filter(({ path }) => isPause(path));
+    await each(controls, send);
+    if (!complete) return false;
+    if (controls.length) await this.devices();
     // A device that still collects would bring back what was cleared with the subscription, so it hears
     // of the subscription first.
     await each(
-      unsent.filter((row) => row.kind === "system"),
+      unsent.filter((row) => row.kind === "system" && !isPause(row.path)),
       send,
     );
     if (!complete) return false;
@@ -582,6 +591,11 @@ export class SpaceSync {
     return this.#devices.get(id);
   }
 
+  /** Includes devices that have never sent a report, such as a mirror. */
+  members(): { id: string; name: string }[] {
+    return this.#store.db.kv<{ id: string; name: string }[]>(`${this.#key}:members`) ?? [];
+  }
+
   async devices() {
     const { keyring, space } = this.membership;
     const devices = [];
@@ -596,6 +610,8 @@ export class SpaceSync {
         // Added by someone without the space key. Its commits will be refused.
       }
     }
+    const members = devices.filter((d) => !d.revoked).map(({ id, name }) => ({ id, name }));
+    if (this.#store.db.sql.isOpen) this.#store.db.setKv(`${this.#key}:members`, members);
     return devices;
   }
 
@@ -603,8 +619,12 @@ export class SpaceSync {
     return this.#api.usage();
   }
 
-  revoke(device: string): Promise<unknown> {
-    return this.#api.revoke(device);
+  async revoke(device: string): Promise<void> {
+    await this.#api.revoke(device);
+    this.#store.db.setKv(
+      `${this.#key}:members`,
+      this.members().filter(({ id }) => id !== device),
+    );
   }
 
   /** Text that lets one more device join within ten minutes. */

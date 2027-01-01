@@ -1,6 +1,7 @@
 import { fork } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { endPrograms, processGroups } from "./programs.ts";
 import { Peer } from "./protocol.ts";
 import type { HostApi, Message, WorkerApi } from "./protocol.ts";
 
@@ -14,10 +15,14 @@ export class ExtensionProcess {
   readonly #child: ChildProcess;
   readonly #peer: Peer;
   readonly #abort = new AbortController();
+  readonly #automatic: boolean;
+  #stopping?: Promise<void>;
   readonly exited: Promise<void>;
 
-  constructor(host: HostApi) {
-    this.#child = fork(FILE, [], {
+  constructor(host: HostApi, automatic = false) {
+    this.#automatic = automatic;
+    this.#child = fork(FILE, automatic ? ["--automatic"] : [], {
+      detached: automatic && process.platform !== "win32",
       serialization: "advanced",
       env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
       execArgv: ["--no-warnings"],
@@ -35,6 +40,9 @@ export class ExtensionProcess {
     this.#child.on("message", (message) => void this.#peer.receive(message as Message));
     this.exited = new Promise((resolve) => {
       const onExit = () => {
+        const { pid } = this.#child;
+        if (automatic && !this.#stopping && pid && process.platform !== "win32")
+          endPrograms(new Set([pid]));
         const reason = new Error("The extension's process stopped");
         this.#abort.abort(reason);
         this.#peer.close(reason);
@@ -56,7 +64,23 @@ export class ExtensionProcess {
     return result as Promise<ReturnType<WorkerApi[M]>>;
   }
 
-  async stop(): Promise<void> {
+  stop(): Promise<void> {
+    return (this.#stopping ??= this.#stop());
+  }
+
+  async #stop(): Promise<void> {
+    const { pid } = this.#child;
+    if (this.#automatic && pid && !this.#abort.signal.aborted) {
+      // Remember helpers before cancellation can leave them without their parent. The schedulers
+      // send their cancellations in this turn. Wait for delivery unless the worker is stuck.
+      const groups = processGroups(pid);
+      await Promise.resolve();
+      await this.call("stopping", null, { timeout: 1000 }).catch(() => {});
+      if (!this.#abort.signal.aborted) {
+        for (const group of processGroups(pid)) groups.add(group);
+      }
+      endPrograms(groups);
+    }
     if (this.#child.connected) this.#child.disconnect();
     const timer = setTimeout(() => this.#child.kill("SIGKILL"), 3000);
     await this.exited;

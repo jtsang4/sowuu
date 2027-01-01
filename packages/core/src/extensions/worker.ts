@@ -13,6 +13,7 @@ import type {
 } from "@sowuu/sdk";
 import { safeFileName, safeId } from "../names.ts";
 import { Peer } from "./protocol.ts";
+import { endPrograms, processGroups } from "./programs.ts";
 import type { Contributions, HostApi, Message, Observed, PartInit, WorkerApi } from "./protocol.ts";
 
 /** Entry point of the process that runs one extension. Each part is loaded when it is needed. */
@@ -80,6 +81,7 @@ const handlers: Handlers = {
   },
   process: ({ processor, changed }, signal) => find(processors, processor).run({ changed, signal }),
   observed: (): Observed => ({ hosts: [...hosts], secrets: [...secrets], actions: [...acted] }),
+  stopping: () => new Promise<void>((resolve) => setImmediate(resolve)),
 };
 
 /** While its author works on it, the log shows where in the source an error came from. */
@@ -99,7 +101,9 @@ function trace(error: unknown): string {
 }
 
 const peer = new Peer(
-  (message) => process.send?.(message),
+  (message) => {
+    if (process.connected) process.send?.(message);
+  },
   async (method, params, signal) => {
     try {
       return await handlers[method as keyof Handlers](params as never, signal);
@@ -190,7 +194,11 @@ function describe(): Contributions {
 }
 
 process.on("message", (message) => void peer.receive(message as Message));
-process.on("disconnect", () => process.exit(0));
+process.on("disconnect", () => {
+  // The daemon can die without asking the extension to stop.
+  if (process.argv.includes("--automatic")) endPrograms(processGroups(process.pid));
+  process.exit(0);
+});
 process.on("unhandledRejection", (error) => {
   void host("log", `Unhandled error: ${error instanceof Error ? error.stack : String(error)}`);
 });

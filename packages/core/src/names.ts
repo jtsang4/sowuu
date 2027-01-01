@@ -53,6 +53,11 @@ export function isSystemPath(path: string): boolean {
   return path.split("/")[1] === "system";
 }
 
+/** Requests to stop automatic work and confirmations from the devices that stopped. */
+export function isPause(path: string): boolean {
+  return path.startsWith("personal/system/pause/") || path.startsWith("personal/system/paused/");
+}
+
 export function typeOf(path: string): string {
   return path.split("/").slice(1, -1).join("/");
 }

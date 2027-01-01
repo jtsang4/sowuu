@@ -381,13 +381,10 @@ export default defineCollector((ctx) => ctx.source({
   });
   const core = await startCore(dir, "laptop");
   await core.installExtension(await core.inspectExtension({ source: join(dir, "ticker") }));
-  const { id } = await core.subscribe({ extension: "ticker", source: "ticks" });
+  await core.subscribe({ extension: "ticker", source: "ticks" });
   const count = () =>
     Number(core.read({ uri: "sowuu://personal/tick/now" })?.body.replace(/^true /, ""));
-  await core.runSubscription({ id });
-  await core.runSubscription({ id });
-  const before = count();
-  await vi.waitFor(() => expect(count()).toBeGreaterThan(before), { timeout: 5000 });
+  await vi.waitFor(() => expect(count()).toBeGreaterThan(1), { timeout: 5000 });
 });
 
 test("a file can be read right after it was written", async () => {

@@ -32,7 +32,7 @@ interface Running {
 }
 
 /**
- * The code of one extension on this device. Its process starts with the first call, loads only the part
+ * The code of one extension on this device. Each process starts with the first call, loads only the part
  * that the call needs, and ends when nobody has called for a while.
  */
 export class Extension {
@@ -49,6 +49,8 @@ export class Extension {
   readonly #bundles = new Map<Part, Promise<string>>();
   #page: Promise<string> | undefined;
   #running: Running | undefined;
+  /** Stopping a source must never interrupt an action in the same extension. */
+  #automatic: Running | undefined;
   #calls = 0;
   #idle: NodeJS.Timeout | undefined;
   #stopped = false;
@@ -106,28 +108,37 @@ export class Extension {
     part: Part,
     method: M,
     params: Parameters<WorkerApi[M]>[0],
-    options: { timeout?: number; signal?: AbortSignal } = {},
+    options: { timeout?: number; signal?: AbortSignal; automatic?: boolean } = {},
   ): Promise<ReturnType<WorkerApi[M]>> {
-    return this.with(part, (process) => process.call(method, params, options));
+    return this.with(part, (process) => process.call(method, params, options), options.automatic);
   }
 
   /**
    * For several calls that belong together. All of them reach the same process, which remembers between
    * them what it found. If it crashes, the rest fails instead of asking a new one that knows nothing.
    */
-  with<T>(part: Part, work: (process: ExtensionProcess) => Promise<T>): Promise<T> {
+  with<T>(
+    part: Part,
+    work: (process: ExtensionProcess) => Promise<T>,
+    automatic = false,
+  ): Promise<T> {
     return this.#use(async (running) => {
       const problem = part === "collector" && platformProblem(this.package);
       if (problem) throw new Unavailable(problem);
       await this.#load(running, part);
       return work(running.process);
-    });
+    }, automatic);
   }
 
   /** What it has done since its process started. */
   async observed(): Promise<Observed> {
-    const nothing = { hosts: [], secrets: [], actions: [] };
-    return (await this.#running?.process.call("observed", null)) ?? nothing;
+    const all = await Promise.all(
+      [this.#running, this.#automatic].flatMap((r) =>
+        r ? [r.process.call("observed", null)] : [],
+      ),
+    );
+    const seen = (key: keyof Observed) => [...new Set(all.flatMap((o) => o[key]))];
+    return { hosts: seen("hosts"), secrets: seen("secrets"), actions: seen("actions") };
   }
 
   /** Compiled once, however often a window asks while the device is busy. */
@@ -176,12 +187,15 @@ export class Extension {
     return (["types", "collector"] as const).filter((part) => this.package.manifest[part]);
   }
 
-  async #use<T>(work: (running: Running) => Promise<T>): Promise<T> {
+  async #use<T>(work: (running: Running) => Promise<T>, automatic = false): Promise<T> {
     if (this.#stopped) throw new Error("The extension was stopped");
     clearTimeout(this.#idle);
     this.#calls++;
     try {
-      return await work((this.#running ??= this.#start()));
+      const running = automatic
+        ? (this.#automatic ??= this.#start(true))
+        : (this.#running ??= this.#start(false));
+      return await work(running);
     } finally {
       const { idle = IDLE } = this.#options;
       if (--this.#calls === 0) {
@@ -191,13 +205,21 @@ export class Extension {
     }
   }
 
-  #start(): Running {
-    const process = new ExtensionProcess(this.host);
+  #start(automatic: boolean): Running {
+    const process = new ExtensionProcess(this.host, automatic);
     const running: Running = { process, loaded: new Map() };
     void process.exited.then(() => {
       if (this.#running === running) this.#running = undefined;
+      if (this.#automatic === running) this.#automatic = undefined;
     });
     return running;
+  }
+
+  async stopAutomatic(): Promise<void> {
+    const running = this.#automatic;
+    this.#automatic = undefined;
+    if (running) this.#ended = Promise.all([this.#ended, running.process.stop()]);
+    await this.#ended;
   }
 
   async #end(): Promise<void> {
@@ -205,7 +227,7 @@ export class Extension {
     const running = this.#running;
     this.#running = undefined;
     if (running) this.#ended = Promise.all([this.#ended, running.process.stop()]);
-    await this.#ended;
+    await this.stopAutomatic();
   }
 
   #load(running: Running, part: Part): Promise<unknown> {
@@ -219,7 +241,8 @@ export class Extension {
       // Whatever was wrong may be gone at the next call, but Node.js loads a file only once.
       loading.catch(() => {
         if (this.#running === running) this.#running = undefined;
-        void process.stop();
+        if (this.#automatic === running) this.#automatic = undefined;
+        this.#ended = Promise.all([this.#ended, process.stop()]);
       });
     }
     return loading;

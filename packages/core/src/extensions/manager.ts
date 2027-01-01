@@ -657,16 +657,22 @@ export class ExtensionManager {
     });
   }
 
+  #all(): Extension[] {
+    return [
+      ...this.#retiring,
+      ...[...this.#entries.values()].flatMap(({ extension }) => extension ?? []),
+    ];
+  }
+
+  async stopAutomatic(): Promise<void> {
+    await Promise.all(this.#all().map((extension) => extension.stopAutomatic()));
+  }
+
   async stop(): Promise<void> {
     this.#stopped = true;
     for (const token of this.#plans.keys()) this.cancel(token);
     await this.#work;
-    await Promise.all(
-      [
-        ...this.#retiring,
-        ...[...this.#entries.values()].flatMap(({ extension }) => extension ?? []),
-      ].map((extension) => extension.stop()),
-    );
+    await Promise.all(this.#all().map((extension) => extension.stop()));
   }
 }
 

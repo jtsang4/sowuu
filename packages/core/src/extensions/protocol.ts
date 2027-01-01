@@ -72,6 +72,8 @@ export interface WorkerApi {
   process(call: { processor: string; changed: ChangedResource[] }): ProcessorOutput[];
   /** What the extension has done since it started, for `sowuu dev check`. */
   observed(call: null): Observed;
+  /** Acknowledges delivery of all preceding cancellations. */
+  stopping(call: null): void;
 }
 
 export interface Observed {

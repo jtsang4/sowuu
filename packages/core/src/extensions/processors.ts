@@ -40,6 +40,7 @@ export class Processors {
   #due = 0;
   #work: Promise<void> | undefined;
   #stopped = false;
+  #automatic = new AbortController();
 
   constructor(store: Store, manager: ExtensionManager) {
     this.#store = store;
@@ -49,13 +50,14 @@ export class Processors {
   /** Runs soon. Changes in quick succession lead to one run. */
   kick(delay = DELAY): void {
     const due = Date.now() + delay;
-    if (this.#stopped || (this.#timer && this.#due <= due)) return;
+    if (this.#stopped || this.#automatic.signal.aborted || (this.#timer && this.#due <= due))
+      return;
     clearTimeout(this.#timer);
     this.#due = due;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       if (this.#work) return this.kick();
-      this.#work = this.#runAll().finally(() => (this.#work = undefined));
+      this.#work = this.#runAll(this.#automatic.signal).finally(() => (this.#work = undefined));
     }, delay).unref();
   }
 
@@ -86,7 +88,7 @@ export class Processors {
       this.#progressOf(extension, id).retryAt = 0;
       this.#store.db.setKv(`${RAN}${extension.id}/${id}`, undefined);
     }
-    this.#work = this.#runAll().finally(() => (this.#work = undefined));
+    this.#work = this.#runAll(undefined, extension).finally(() => (this.#work = undefined));
     await this.#work;
     return new Map(
       processors.flatMap(({ id }) => {
@@ -98,6 +100,17 @@ export class Processors {
 
   get busy(): boolean {
     return this.#work !== undefined;
+  }
+
+  pause(): void {
+    this.#automatic.abort();
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+  }
+
+  resume(): void {
+    this.#automatic = new AbortController();
+    this.kick(0);
   }
 
   async stop(): Promise<void> {
@@ -112,10 +125,11 @@ export class Processors {
     this.#store.db.run("DELETE FROM kv WHERE key LIKE ? || '/%'", RAN + extension);
   }
 
-  async #runAll(): Promise<void> {
-    for (const extension of this.#manager.ready()) {
+  async #runAll(signal: AbortSignal | undefined, requested?: Extension): Promise<void> {
+    for (const extension of requested ? [requested] : this.#manager.ready()) {
       if (!this.#manager.processesHere(extension.id)) continue;
       for (const processor of extension.contributions.processors) {
+        if (this.#stopped || signal?.aborted) return;
         const progress = this.#progressOf(extension, processor.id);
         const key = `${extension.id}/${processor.id}`;
         const wait = progress.retryAt - Date.now();
@@ -125,18 +139,18 @@ export class Processors {
         }
         try {
           const wait = this.#untilNext(key, processor.interval);
-          let hasMore = await this.#runOnce(extension, processor, progress, wait === 0);
-          while (!this.#stopped && hasMore) {
-            hasMore = await this.#runOnce(extension, processor, progress, false);
+          let hasMore = await this.#runOnce(extension, processor, progress, wait === 0, signal);
+          while (!this.#stopped && !signal?.aborted && hasMore) {
+            hasMore = await this.#runOnce(extension, processor, progress, false, signal);
           }
-          if (this.#stopped) return;
+          if (this.#stopped || signal?.aborted) return;
           if (wait === 0) this.#store.db.setKv(RAN + key, Date.now());
           if (processor.interval) this.kick(this.#untilNext(key, processor.interval));
           progress.failures = 0;
           progress.error = null;
           progress.unavailable = false;
         } catch (error) {
-          if (this.#stopped) return;
+          if (this.#stopped || signal?.aborted) return;
           // It was stopped on purpose, and its successor starts with a clean slate.
           if (this.#manager.get(extension.id) !== extension) continue;
           progress.error = (error as Error).message;
@@ -183,6 +197,7 @@ export class Processors {
     { id, watches }: { id: string; watches: readonly string[] },
     progress: Progress,
     isDue: boolean,
+    signal: AbortSignal | undefined,
   ): Promise<boolean> {
     const key = `${extension.id}/${id}`;
     const rows = this.#unseen(key, watches);
@@ -192,12 +207,17 @@ export class Processors {
     const changed = rows.filter((row) => !own(row));
     if (changed.length > 0 || isDue) {
       this.#countRepeats(changed, progress);
-      const answer = await extension.call("collector", "process", {
-        processor: id,
-        changed: changed.map(changedResource),
-      });
+      const answer = await extension.call(
+        "collector",
+        "process",
+        {
+          processor: id,
+          changed: changed.map(changedResource),
+        },
+        { signal, automatic: !!signal },
+      );
       const outputs = checkOutputs(answer);
-      if (this.#stopped) return false;
+      if (this.#stopped || signal?.aborted) return false;
       // It was removed meanwhile, or its successor does the same with other settings.
       if (this.#manager.get(extension.id) !== extension) throw new Error("It was replaced");
       for (const output of outputs) this.#save(extension, output);

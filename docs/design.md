@@ -137,7 +137,8 @@ searched. Pairs from earlier versions of Sowuu stay on the disk, and each resour
 
 Remarks about synced content belong in a note that refers to it.
 
-System resources are the list of extensions, their settings, the subscriptions with the values of single devices, and the reports of the devices. They sync like other resources but
+System resources are the list of extensions, their settings, the subscriptions with the values of single devices,
+pauses of automatic runs, and the reports of the devices. They sync like other resources but
 stay out of the context directory. An agent that can edit files must not be able to install code on
 all devices.
 
@@ -528,7 +529,7 @@ An extension comes from npm, a private registry, Git, or a local directory.
   permissions. A new version must compile and start before it replaces the old one.
 - **What it offers is noted once**, during the installation, and syncs with the list of extensions. The other devices
   then show its sources and actions without running its collector.
-- **Code runs only when something needs it.** The process of an extension starts with the first call, loads only the
+- **Code runs only when something needs it.** Each process of an extension starts with the first call, loads only the
   part that is needed, and ends after a few minutes without a call. After a crash, the next call starts it again.
   All calls of one check go to the same process, because a source remembers what it listed.
 - npm comes with Sowuu and reads the user's `.npmrc`. Git is the one of the system. Existing access to
@@ -536,6 +537,22 @@ An extension comes from npm, a private registry, Git, or a local directory.
   extension, because it could name programs to run or send tokens elsewhere. The app reads the environment of the
   login shell, because a program that starts from an icon does not have variables such as `NPM_TOKEN`.
 - Removing an extension keeps the content that it collected.
+
+### Stopping automatic runs
+
+**Pause all** on the Overview or `sowuu pause` stops sources and processors on this device at once and on the others
+as they sync. Saving, history and sync continue. Actions, scripts and checks the user starts run separately, so they
+can finish and still work during a pause. A trial space has its own pause (`sowuu dev pause`).
+
+- Each pause is a separate system resource. `sowuu resume` removes all the pauses the device knows about. A simultaneous
+  pause elsewhere therefore holds until someone who has seen it resumes. Dates are for display only.
+- Each device cancels the calls and ends the processes for automatic runs, including their child processes, before
+  confirming the requests by ID. Even a mirror exchanges these requests and confirmations. On startup a connected
+  device tries to sync before its first automatic run.
+- An offline device can go on until it hears of the pause. An older Sowuu that does not support it goes on even
+  after syncing. The Overview and `sowuu status` name devices that have yet to confirm and those that need an update.
+- Subscriptions, device choices, cursors and processed revisions stay in place. A missed interval is due once.
+  An interrupted call can run again. A pause cannot undo what a program already did outside Sowuu.
 
 ### Contract
 

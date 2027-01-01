@@ -100,6 +100,7 @@ export class Subscriptions {
   readonly #own: DeviceParams;
   readonly #jobs = new Map<string, Job>();
   readonly #onChange: () => void;
+  #automatic = new AbortController();
 
   constructor(store: Store, manager: ExtensionManager, onChange: () => void) {
     this.#store = store;
@@ -412,7 +413,10 @@ export class Subscriptions {
         `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`${command(`sub rm ${id}`)}\``,
       );
     }
-    await this.#execute(id, job);
+    // A request from the user has its own lifetime, even when a scheduled check is in progress.
+    while (job.run) await job.run.catch(() => {});
+    job.abort.signal.throwIfAborted();
+    await this.#execute(id, job, true);
     return this.#state(id);
   }
 
@@ -456,18 +460,40 @@ export class Subscriptions {
       };
       this.#jobs.set(id, job);
       this.#startOver(id, params);
-      const { lastRun, error } = this.#state(id);
-      const now = Date.now();
-      // Whatever made it start again may have repaired it, or another device waits for it. A last run in
-      // the future means that the clock was wrong then.
-      const due =
-        lastRun && lastRun <= now && !error && !subscription.leaving.length
-          ? lastRun + subscription.interval * 1000 - now
-          : 0;
-      this.#schedule(id, job, found.source.watches ? 0 : Math.max(0, due));
-      if (found.source.watches) this.#watch(id, job, found);
+      if (!this.#automatic.signal.aborted) this.#start(id, job, found);
     }
     this.#onChange();
+  }
+
+  pause(): void {
+    this.#automatic.abort();
+    for (const job of this.#jobs.values()) {
+      clearTimeout(job.timer);
+      job.due = Infinity;
+      job.again = false;
+      job.watching = false;
+    }
+  }
+
+  resume(): void {
+    this.#automatic = new AbortController();
+    for (const [id, job] of this.#jobs) {
+      const found = this.#find(job.subscription);
+      if (found) this.#start(id, job, found);
+    }
+  }
+
+  #start(id: string, job: Job, found: Found): void {
+    const { lastRun, error } = this.#state(id);
+    const now = Date.now();
+    // Whatever made it start again may have repaired it, or another device waits for it. A last run in
+    // the future means that the clock was wrong then.
+    const due =
+      lastRun && lastRun <= now && !error && !job.subscription.leaving.length
+        ? lastRun + job.subscription.interval * 1000 - now
+        : 0;
+    this.#schedule(id, job, found.source.watches ? 0 : Math.max(0, due));
+    if (found.source.watches) this.#watch(id, job, found);
   }
 
   /** With other parameters a source offers something else, so its position means nothing any more. */
@@ -564,7 +590,7 @@ export class Subscriptions {
   }
 
   #schedule(id: string, job: Job, delay: number): void {
-    if (job.abort.signal.aborted) return;
+    if (job.abort.signal.aborted || this.#automatic.signal.aborted) return;
     clearTimeout(job.timer);
     // setTimeout cannot count beyond 24 days.
     const wait = Math.min(delay, 24 * 3600_000);
@@ -581,36 +607,43 @@ export class Subscriptions {
     if (this.#missing(id, found, job.params)) return;
     job.watching = true;
     const params = { source: source.id, params: job.params, token: id };
-    const options = { timeout: Infinity, signal: job.abort.signal };
+    const signal = AbortSignal.any([job.abort.signal, this.#automatic.signal]);
+    const options = { timeout: Infinity, signal, automatic: true };
     extension.call("collector", "watch", params, options).catch((error: Error) => {
+      if (signal.aborted) return;
       job.watching = false;
       // `changes` says the same.
-      if (job.abort.signal.aborted || error instanceof Unavailable) return;
+      if (error instanceof Unavailable) return;
       this.#save(id, { error: `Watching failed: ${error.message}` });
     });
   }
 
-  #execute(id: string, job: Job): Promise<void> {
+  #execute(id: string, job: Job, manual = false): Promise<void> {
     if (job.run) {
       job.again = true;
       return job.run;
     }
+    const signal = manual
+      ? job.abort.signal
+      : AbortSignal.any([job.abort.signal, this.#automatic.signal]);
     const attempt = async () => {
       try {
         do {
           job.again = false;
-          await this.#pull(id, job);
-        } while (job.again && !job.abort.signal.aborted);
+          signal.throwIfAborted();
+          await this.#pull(id, job, signal, manual);
+          signal.throwIfAborted();
+        } while (job.again && !manual);
         job.failures = 0;
         this.#save(id, { lastRun: Date.now(), error: null, unavailable: false, failures: 0 });
         this.#takeOver(id);
         // The process may have ended in between.
         const found = this.#find(job.subscription);
-        if (found?.source.watches && !job.watching && !job.abort.signal.aborted) {
+        if (found?.source.watches && !job.watching && !this.#automatic.signal.aborted) {
           this.#watch(id, job, found);
         }
       } catch (error) {
-        if (job.abort.signal.aborted) throw error;
+        if (signal.aborted) throw error;
         const unavailable = error instanceof Unavailable;
         // It costs little to ask again, and the user may log in at any time.
         job.failures = unavailable ? 0 : job.failures + 1;
@@ -623,6 +656,7 @@ export class Subscriptions {
         throw error;
       } finally {
         job.run = null;
+        if (manual && job.again) this.#schedule(id, job, 0);
         const { interval } = job.subscription;
         const backoff = Math.min(interval * 2 ** job.failures, Math.max(interval, MAX_BACKOFF));
         // What the source noticed during this run comes sooner.
@@ -635,17 +669,26 @@ export class Subscriptions {
     return job.run;
   }
 
-  async #pull(id: string, job: Job): Promise<void> {
+  async #pull(id: string, job: Job, signal: AbortSignal, manual: boolean): Promise<void> {
     const found = this.#find(job.subscription);
     if (!found) throw new Error("The extension is not ready");
     const missing = this.#missing(id, found, job.params);
     if (missing) throw new Unavailable(missing);
-    await found.extension.with("collector", (process) => this.#pullFrom(process, found, id, job));
+    await found.extension.with(
+      "collector",
+      (process) => this.#pullFrom(process, found, id, job, signal),
+      !manual,
+    );
   }
 
-  async #pullFrom(process: ExtensionProcess, found: Found, id: string, job: Job): Promise<void> {
-    const { params, abort } = job;
-    const { signal } = abort;
+  async #pullFrom(
+    process: ExtensionProcess,
+    found: Found,
+    id: string,
+    job: Job,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const { params } = job;
     const { extension, source } = found;
     const call = { source: source.id, params };
     for (;;) {
@@ -677,6 +720,7 @@ export class Subscriptions {
         }
       };
       await Promise.all(Array.from({ length: PARALLEL }, worker));
+      signal.throwIfAborted();
       for (const gone of changes.deleted ?? []) this.#store.markGone(pathFor(gone));
       if (!unavailable) {
         const absorbed = changes.absorbed?.filter(({ into }) => !failed.has(into));

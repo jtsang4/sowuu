@@ -12,6 +12,7 @@ import type { Revision } from "./model.ts";
 import { mergeDocument } from "./merge.ts";
 import {
   INDEX,
+  isPause,
   isResourcePath,
   isSpaceName,
   isSystemPath,
@@ -31,6 +32,7 @@ import type { HostApi, TypeInfo } from "./extensions/protocol.ts";
 import { Subscriptions } from "./extensions/subscriptions.ts";
 import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
 import { DeviceReports } from "./reports.ts";
+import { Pause } from "./pause.ts";
 import type { DeviceReport, Trouble } from "./reports.ts";
 import { copyName, Store } from "./store.ts";
 import type { CollectedItem, DiskPolicy, FieldValue, Filter, Notice } from "./store.ts";
@@ -232,6 +234,7 @@ export class Core {
   readonly processors: Processors;
   readonly #skills: SkillFiles;
   readonly #reports: DeviceReports;
+  readonly #pause: Pause;
   readonly events = new EventEmitter<CoreEvents>();
   readonly #lock: DatabaseSync;
   readonly #watcher: Watcher;
@@ -278,6 +281,9 @@ export class Core {
       first: (path, write, isOffline) => this.#first(path, write, isOffline),
     });
     this.processors = new Processors(this.store, this.extensions);
+    this.#pause = new Pause(this.store, this.subscriptions, this.processors, this.extensions, () =>
+      this.events.emit("status"),
+    );
     this.#reports = new DeviceReports(
       this.store,
       () => this.#report(),
@@ -286,6 +292,11 @@ export class Core {
     this.events.on("status", () => this.#reports.touch());
     this.#watcher = new Watcher(this.store, () => this.#skills.restore());
     this.store.events.on("change", (paths) => {
+      const control = paths.some(isPause);
+      if (control && this.#state !== "stopping") {
+        this.#pause.update(this.#spaces.get("personal")?.status().state === "syncing");
+        this.events.emit("status");
+      }
       this.events.emit("change", paths.map(uriOf));
       this.subscriptions.offerAgain();
       if (paths.some((p) => this.extensions.ownsSetting(p))) void this.extensions.reconcile();
@@ -293,7 +304,8 @@ export class Core {
       this.processors.kick();
       if (this.#state !== "running") return;
       for (const runner of this.#spaces.values()) {
-        if (runner.space.sends && this.store.unsent(runner.space.membership.name).length > 0) {
+        if (control && runner.space.membership.name === "personal") runner.kick(0);
+        else if (runner.space.sends && this.store.unsent(runner.space.membership.name).length > 0) {
           runner.kick();
         }
       }
@@ -305,6 +317,8 @@ export class Core {
       const secret = this.secrets.get(SPACE_SECRET + name) as string;
       this.#connect(membershipSchema.parse(JSON.parse(secret)));
     }
+    if (this.#spaces.has("personal")) this.#pause.waitForSync();
+    else this.#pause.update();
   }
 
   async start(): Promise<void> {
@@ -342,6 +356,7 @@ export class Core {
 
   async stop(): Promise<void> {
     this.#state = "stopping";
+    await this.#pause.settled();
     const watching = this.#watcher.stop();
     clearInterval(this.#maintenance);
     this.#reports.stop();
@@ -414,6 +429,31 @@ export class Core {
 
   // Overview
 
+  #pauseStatus() {
+    return this.#pause.status(this.#others(), this.#spaces.get("personal")?.space.members());
+  }
+
+  async pause() {
+    await this.#pause.pause();
+    return this.#sharePause();
+  }
+
+  async resume() {
+    await this.#pause.resume();
+    return this.#sharePause();
+  }
+
+  /** Send before answering when the server is reachable. Offline, the durable request waits for sync. */
+  async #sharePause() {
+    this.events.emit("status");
+    const runner = this.#spaces.get("personal");
+    if (runner && this.#state === "running") {
+      const limit = new Promise((resolve) => setTimeout(resolve, 1000).unref());
+      await Promise.race([runner.now().catch(() => {}), limit]);
+    }
+    return this.#pauseStatus();
+  }
+
   status() {
     return {
       version: VERSION,
@@ -426,6 +466,7 @@ export class Core {
       needs: this.#needs(),
       resources: this.store.count(),
       paused: this.store.paused() ?? null,
+      automaticPause: this.#pauseStatus(),
       conflicts: this.store.conflicted(),
       problems: this.store.problems(),
       notices: this.store.notices(),
@@ -1062,6 +1103,7 @@ export class Core {
       slug,
       platform: process.platform,
       version: VERSION,
+      canPause: true,
       left: false,
       extensions: {},
       subscriptions: {},
@@ -1211,7 +1253,16 @@ export class Core {
   #connect(membership: SpaceMembership): SyncRunner {
     const space = new SpaceSync(this.store, membership);
     space.sends = !this.#config.receiveOnly;
-    const runner = new SyncRunner(space, () => this.events.emit("status"));
+    const runner = new SyncRunner(space, () => {
+      if (
+        membership.name === "personal" &&
+        this.#state === "running" &&
+        runner.status().state !== "syncing"
+      ) {
+        this.#pause.synced();
+      }
+      this.events.emit("status");
+    });
     this.#spaces.set(membership.name, runner);
     if (this.#state === "running") runner.start();
     return runner;
@@ -1285,6 +1336,7 @@ export class Core {
           };
     return this.#enter(invite.name, async () => {
       const membership = await joinSpace(invite, this.#identity());
+      if (membership.name === "personal") this.#pause.waitForSync();
       const runner = this.#remember(membership);
       await this.#ensureOwnSlug(runner);
       return { space: membership.name, server: membership.server };
@@ -1344,6 +1396,7 @@ export class Core {
     await Promise.race([runner.now().catch(() => {}), limit]);
     await runner.stop();
     this.#spaces.delete(space);
+    if (space === "personal") this.#pause.synced();
     this.secrets.set(SPACE_SECRET + space, null);
     this.store.forgetSyncProblems(space);
     this.#reports.resume();

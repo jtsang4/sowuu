@@ -334,7 +334,9 @@ six hours. One item that fails does not stop the others, but it stops the cursor
 never be read, return `null` from `fetch`. Sowuu then skips it until its version changes.
 
 **Limits.** Each call has five minutes. Sowuu calls `fetch` for up to four items at the same time.
-Pass `signal` to `fetch` and other slow work, so that it stops when the user removes the subscription.
+Pass `signal` to `fetch` and other slow work, so that it stops when the user removes the subscription or pauses
+automatic runs. `sowuu pause` ends the processes of scheduled sources and processors. An interrupted call can run
+again after `sowuu resume`. Actions and manual checks run in a separate process.
 
 `fetch` always follows a `changes` call in the same process. A source can therefore remember what
 `changes` returned, as both examples do. Do not count on more than that. The process starts when something

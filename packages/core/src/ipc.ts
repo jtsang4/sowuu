@@ -37,6 +37,8 @@ function trustedSocket(home: string): string | undefined {
 /** Methods of the core that other processes may call. */
 const METHODS = [
   "status",
+  "pause",
+  "resume",
   "dismissNotice",
   "list",
   "groups",
