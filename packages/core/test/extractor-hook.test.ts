@@ -1,7 +1,9 @@
+import { once } from "node:events";
 import * as fs from "node:fs";
+import * as net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vite-plus/test";
+import { afterEach, expect, onTestFinished, test } from "vite-plus/test";
 import { Extension } from "../src/extensions/extension.ts";
 import { readPackage } from "../src/extensions/manifest.ts";
 import type { HostApi } from "../src/extensions/protocol.ts";
@@ -212,8 +214,56 @@ test("extractor worker blocks network, caps heap memory, recycles after 10 calls
 
   // stopAutomatic() cancels an in-flight extraction cleanly (as sowuu pause does).
   fs.writeFileSync(file, "hang");
-  const inFlight = ext.extract({ extractor: "probe", path: file, name: "x.probe", size: 4 });
+  const inFlight = ext.extract(
+    { extractor: "probe", path: file, name: "x.probe", size: 4 },
+    { inBackground: true },
+  );
   await new Promise((r) => setTimeout(r, 80));
   await ext.stopAutomatic();
   await expect(inFlight).rejects.toThrow();
 });
+
+test.runIf(process.platform === "darwin")(
+  "macOS keeps the worker and its programs from the network, from writing, and from all of the memory",
+  async () => {
+    const server = net.createServer().listen(0, "127.0.0.1");
+    onTestFinished(() => void server.close());
+    await once(server, "listening");
+    const { port } = server.address() as net.AddressInfo;
+    const { ext, dir } = makeExt(`
+      import { execFileSync } from "node:child_process";
+      import { writeFileSync } from "node:fs";
+      import { homedir } from "node:os";
+      import { join } from "node:path";
+      import { defineCollector } from "@sowuu/sdk";
+      const attempt = (work) => { try { work(); return "done"; } catch { return "refused"; } };
+      export default defineCollector((ctx) => {
+        ctx.extractor({
+          id: "probe",
+          title: "Probe",
+          extensions: [".probe"],
+          async extract({ name }) {
+            if (name === "memory") {
+              const all = [];
+              for (let i = 0; i < 60; i++) all.push(Buffer.alloc(50e6, 1));
+              return { status: "empty" };
+            }
+            const target = join(${JSON.stringify(import.meta.dirname)}, "written-by-a-test.txt");
+            const text = [
+              attempt(() => writeFileSync(target, "x")),
+              attempt(() => execFileSync("/usr/bin/touch", [target])),
+              attempt(() => execFileSync("/usr/bin/nc", ["-z", "-w", "1", "127.0.0.1", "${port}"])),
+              attempt(() => writeFileSync(join(process.env.TMPDIR ?? "/tmp", "sowuu-probe-" + process.pid), "x")),
+            ].join(" ");
+            return { status: "ok", pages: [{ page: 1, method: "text", text }] };
+          },
+        });
+      });
+    `);
+    const call = { extractor: "probe", path: join(dir, "x.probe"), size: 1 };
+    // Within another sandbox, as some agents run tests in, there is no second one.
+    const result = await ext.extract({ ...call, name: "rights" });
+    expect(result).toMatchObject({ pages: [{ text: "refused refused refused done" }] });
+    await expect(ext.extract({ ...call, name: "memory" })).rejects.toThrow(/stopped/);
+  },
+);

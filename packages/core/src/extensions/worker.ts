@@ -1,4 +1,5 @@
 import { subscribe } from "node:diagnostics_channel";
+import * as fs from "node:fs";
 import dgram from "node:dgram";
 import dns from "node:dns";
 import net from "node:net";
@@ -9,6 +10,7 @@ import type {
   ChangesRequest,
   CollectorContext,
   CollectorSetup,
+  ExtractionResult,
   ExtractorDefinition,
   NotifierDefinition,
   ProcessorDefinition,
@@ -29,17 +31,19 @@ import type { Contributions, HostApi, Message, Observed, PartInit, WorkerApi } f
 
 if (process.env[NO_NETWORK] === "1") {
   const denied = () => {
-    throw new Error("Network access is disabled in extractor workers");
+    throw new Error("An extractor has no network");
   };
   globalThis.fetch = denied as typeof fetch;
   net.Socket.prototype.connect = denied as never;
   dgram.createSocket = denied as never;
-  dns.lookup = ((...args: unknown[]) => {
-    const cb = args.at(-1);
-    if (typeof cb === "function") cb(new Error("Network access is disabled in extractor workers"));
-    else denied();
-  }) as never;
+  dns.lookup = denied as never;
   dns.promises.lookup = denied as never;
+  try {
+    // When a file needs more memory than there is, Linux ends this process and not one of the user's programs.
+    if (process.platform === "linux") fs.writeFileSync("/proc/self/oom_score_adj", "1000");
+  } catch {
+    // Some containers do not allow it.
+  }
 }
 
 const sources = new Map<string, SourceDefinition>();
@@ -47,6 +51,9 @@ const notifiers = new Map<string, NotifierDefinition>();
 const types = new Map<string, TypeDefinition>();
 const processors = new Map<string, ProcessorDefinition>();
 const extractors = new Map<string, ExtractorDefinition>();
+/** Characters that Sowuu takes from one file. */
+const MAX_TEXT = 500_000;
+const MAX_PAGES = 1000;
 /** Every notifier has it. What it excludes never reaches `send`. */
 const SHOWS: Setting = {
   type: "enum",
@@ -116,8 +123,8 @@ const handlers: Handlers = {
     return result;
   },
   process: ({ processor, changed }, signal) => find(processors, processor).run({ changed, signal }),
-  extract: ({ extractor, path, name, size }, signal) =>
-    find(extractors, extractor).extract({ path, name, size, signal }),
+  extract: async ({ extractor, ...file }, signal) =>
+    shortened(await find(extractors, extractor).extract({ ...file, signal })),
   zone: (name) => void (process.env.TZ = name),
   observed: (): Observed => ({ hosts: [...hosts], secrets: [...secrets], actions: [...acted] }),
   stopping: () => new Promise<void>((resolve) => setImmediate(resolve)),
@@ -210,6 +217,21 @@ async function load({ part, bundle, device }: PartInit): Promise<void> {
     },
   };
   return (module.default as CollectorSetup)(context);
+}
+
+/** In this process, so that a file which unpacks to very much text costs the background process nothing. */
+function shortened(result: ExtractionResult): ExtractionResult {
+  if (result?.status !== "ok" || !Array.isArray(result.pages)) return result;
+  let left = MAX_TEXT;
+  const pages = result.pages.slice(0, MAX_PAGES).flatMap((page) => {
+    const text = page.text.slice(0, left);
+    left -= text.length;
+    return text.trim() ? [{ ...page, text }] : [];
+  });
+  const before = result.pages.reduce((sum, { text }) => sum + text.length, 0);
+  const truncated = result.truncated || before > MAX_TEXT || result.pages.length > MAX_PAGES;
+  if (!pages.length && !truncated) return { status: "empty" };
+  return { status: "ok", pages, ...(truncated && { truncated }) };
 }
 
 function describe(): Contributions {

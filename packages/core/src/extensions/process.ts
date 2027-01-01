@@ -1,6 +1,7 @@
-import { execFileSync, fork, spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { constants, setPriority } from "node:os";
+import { realpathSync } from "node:fs";
+import { constants, setPriority, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { automaticFlag, endPrograms, processGroups } from "./programs.ts";
 import { Peer } from "./protocol.ts";
@@ -10,40 +11,34 @@ const FILE = fileURLToPath(
   new URL(import.meta.url.endsWith(".ts") ? "./worker.ts" : "./worker.mjs", import.meta.url),
 );
 const TIMEOUT = 5 * 60_000;
-const NO_NETWORK_PROFILE = "(version 1)(allow default)(deny network*)";
 /** Tells a command that an extension started it, so perhaps nobody watches. */
 export const BACKGROUND = "SOWUU_BACKGROUND";
-/** Tells a worker to block Node network APIs in-process (paired with OS sandbox on macOS). */
+/** Tells a worker to refuse the network to its own code. */
 export const NO_NETWORK = "SOWUU_NO_NETWORK";
 
-export interface ProcessOptions {
-  /** Caps memory and keeps network access out of the worker (and child processes on macOS). */
-  isolated?: { memoryMB?: number };
-}
+/** For files from strangers, and whether somebody waits for the text. */
+export type Isolation = "background" | "now";
 
-let canSandboxMac: boolean | undefined;
-function useMacSandbox(): boolean {
-  if (process.platform !== "darwin") return false;
-  if (canSandboxMac !== undefined) return canSandboxMac;
-  try {
-    execFileSync("/usr/bin/sandbox-exec", ["-p", NO_NETWORK_PROFILE, "/usr/bin/true"], {
-      stdio: "ignore",
-      timeout: 3000,
-    });
-    canSandboxMac = true;
-  } catch {
-    canSandboxMac = false;
-  }
-  return canSandboxMac;
-}
+/** No network, and nothing written but temporary files, also by programs that the worker starts. */
+const profile = () => `(version 1)(allow default)(deny network*)(deny file-write*)
+(allow file-write* (subpath "/private/var/folders") (subpath ${JSON.stringify(realpathSync(tmpdir()))}) (literal "/dev/null"))`;
+/** The heap of V8 does not count buffers, and a small PDF can unpack to gigabytes of them. */
+const MEMORY = 1500;
 
-function workerEnv(isolated: boolean): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1", [BACKGROUND]: "1" };
-  if (isolated) {
-    env[NO_NETWORK] = "1";
-    for (const k of Object.keys(env)) if (/^(http|https|all)_proxy$/i.test(k)) delete env[k];
-  }
-  return env;
+let shields: string[] | undefined;
+/** Programs of macOS that run another one with limits, as far as they work here. A sandbox allows no second one. */
+function macShields(): string[] {
+  const limited = ["/usr/sbin/taskpolicy", "-m", String(MEMORY)];
+  const works = ([program, ...args]: string[]) => {
+    try {
+      execFileSync(program!, [...args, "/usr/bin/true"], { stdio: "ignore", timeout: 10_000 });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const all = [["/usr/bin/sandbox-exec", "-p", profile(), ...limited], limited];
+  return (shields ??= process.platform === "darwin" ? (all.find(works) ?? []) : []);
 }
 
 /** Runs the code of one extension, apart from Sowuu so that it cannot take it down. */
@@ -55,34 +50,29 @@ export class ExtensionProcess {
   #stopping?: Promise<void>;
   readonly exited: Promise<void>;
 
-  /** With the ID of this device for automatic runs, which can be stopped together with their programs. */
-  constructor(host: HostApi, device?: string, options: ProcessOptions = {}) {
+  /** With the ID of this device for runs that are stopped together with the programs they started. */
+  constructor(host: HostApi, device?: string, isolation?: Isolation) {
     const automatic = device !== undefined;
-    const isolated = options.isolated !== undefined;
     this.#automatic = automatic;
     const args = automatic ? [automaticFlag(device)] : [];
-    const execArgv = [
-      "--no-warnings",
-      ...(isolated ? [`--max-old-space-size=${options.isolated?.memoryMB ?? 256}`] : []),
-    ];
-    const common = {
+    const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1", [BACKGROUND]: "1" };
+    if (isolation) env[NO_NETWORK] = "1";
+    const node = ["--no-warnings", ...(isolation ? ["--max-old-space-size=256"] : []), FILE];
+    const [program, ...before] = [...(isolation ? macShields() : []), process.execPath];
+    // The last of the shields is `taskpolicy`. With `-b` instead, a busy computer would take minutes to start it.
+    if (isolation === "background" && before.length) before.splice(-1, 0, "-c", "utility");
+    this.#child = spawn(program!, [...before, ...node, ...args], {
       detached: automatic && process.platform !== "win32",
-      serialization: "advanced" as const,
-      env: workerEnv(isolated),
-      stdio: ["ignore", "pipe", "pipe", "ipc"] as ["ignore", "pipe", "pipe", "ipc"],
-    };
-    this.#child =
-      isolated && useMacSandbox()
-        ? spawn(
-            "/usr/bin/sandbox-exec",
-            ["-p", NO_NETWORK_PROFILE, process.execPath, ...execArgv, FILE, ...args],
-            common,
-          )
-        : fork(FILE, args, { ...common, execArgv });
-    if (isolated && this.#child.pid) {
+      serialization: "advanced",
+      env,
+      stdio: ["ignore", "pipe", "pipe", "ipc"],
+    });
+    if (isolation === "background" && this.#child.pid) {
       try {
-        setPriority(this.#child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
-      } catch {}
+        setPriority(this.#child.pid, constants.priority.PRIORITY_LOW);
+      } catch {
+        // It has ended already.
+      }
     }
     for (const stream of [this.#child.stdout, this.#child.stderr]) {
       stream?.on("data", (data: Buffer) => host.log(data.toString().trimEnd()));

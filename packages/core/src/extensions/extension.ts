@@ -15,8 +15,15 @@ import { checkSummary } from "../summary.ts";
 
 /** An author sees what their extension has done as long as they try it. */
 const IDLE = process.env.SOWUU_DEV === "1" ? null : 5 * 60_000;
-const EXTRACT_IDLE = 60_000;
-const EXTRACT_RECYCLE = 10;
+/** A parser can leak with every file, and the one after a hostile file gets a fresh process soon. */
+const FILES_PER_PROCESS = 10;
+
+/**
+ * Each has a process of its own. Stopping a source never interrupts an action in the same extension, and
+ * a file that somebody asks for neither waits for the queue nor dies with a broken file in it.
+ */
+type Mode = "asked" | "automatic" | "reading" | "reading-now";
+const STOPPED_BY_PAUSE: readonly Mode[] = ["automatic", "reading"];
 
 export interface ExtensionOptions {
   package: ExtensionPackage;
@@ -35,7 +42,7 @@ interface Running {
   process: ExtensionProcess;
   loaded: Map<Part, Promise<unknown>>;
   calls: number;
-  completed: number;
+  done: number;
   idle?: NodeJS.Timeout;
 }
 
@@ -56,11 +63,7 @@ export class Extension {
   readonly #options: ExtensionOptions;
   readonly #bundles = new Map<Part, Promise<string>>();
   #page: Promise<string> | undefined;
-  #running: Running | undefined;
-  /** Stopping a source must never interrupt an action in the same extension. */
-  #automatic: Running | undefined;
-  /** Runs extractors with capped memory and no network; recycled periodically. */
-  #extractor: Running | undefined;
+  readonly #running = new Map<Mode, Running>();
   #calls = 0;
   #stopped = false;
   /** Until every process that it had is gone. */
@@ -134,27 +137,31 @@ export class Extension {
     return (this.contributions = offered);
   }
 
-  /** Runs one file through an extractor in an isolated, network-free process. */
+  /** Reads one file in a process that has no network, little memory, and ends with its programs when it takes too long. */
   async extract(
     call: { extractor: string; path: string; name: string; size: number },
-    options: { timeout?: number; signal?: AbortSignal } = {},
+    {
+      inBackground = false,
+      ...options
+    }: { inBackground?: boolean; timeout?: number; signal?: AbortSignal } = {},
   ): Promise<ExtractionResult> {
-    const raw = await this.#use(async (running) => {
-      const problem = platformProblem(this.package);
-      if (problem) throw new Unavailable(problem);
-      await this.#load(running, "collector");
-      try {
-        return await running.process.call("extract", call, options);
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          (error.name === "TimeoutError" || error.name === "AbortError")
-        )
-          this.#stop(running);
-        throw error;
-      }
-    }, "extractor");
-    return checkExtraction(raw);
+    const result = await this.#use(
+      async (running) => {
+        // That says nothing about the file.
+        await this.#load(running, "collector").catch((error: unknown) => {
+          throw new Unavailable("The extension did not start", String(error));
+        });
+        try {
+          return await running.process.call("extract", call, options);
+        } catch (error) {
+          // It can be stuck in the file, and then hears nothing.
+          if (["TimeoutError", "AbortError"].includes((error as Error).name)) this.#stop(running);
+          throw error;
+        }
+      },
+      inBackground ? "reading" : "reading-now",
+    );
+    return checkExtraction(result);
   }
 
   call<M extends keyof WorkerApi>(
@@ -182,23 +189,20 @@ export class Extension {
         await this.#load(running, part);
         return work(running.process);
       },
-      automatic ? "automatic" : "normal",
+      automatic ? "automatic" : "asked",
     );
   }
 
   /** A source that watches can keep its process for weeks. Others start with the present zone. */
   setZone(name: string): void {
     // One that ends just now needs it no more.
-    for (const running of [this.#running, this.#automatic, this.#extractor])
-      running?.process.call("zone", name).catch(() => {});
+    for (const { process } of this.#running.values()) process.call("zone", name).catch(() => {});
   }
 
   /** What it has done since its process started. */
   async observed(): Promise<Observed> {
     const all = await Promise.all(
-      [this.#running, this.#automatic, this.#extractor].flatMap((r) =>
-        r ? [r.process.call("observed", null)] : [],
-      ),
+      [...this.#running.values()].map(({ process }) => process.call("observed", null)),
     );
     const seen = (key: keyof Observed) => [...new Set(all.flatMap((o) => o[key]))];
     return { hosts: seen("hosts"), secrets: seen("secrets"), actions: seen("actions") };
@@ -249,39 +253,35 @@ export class Extension {
     return (["types", "collector"] as const).filter((part) => this.package.manifest[part]);
   }
 
-  async #use<T>(
-    work: (running: Running) => Promise<T>,
-    mode: "normal" | "automatic" | "extractor" = "normal",
-  ): Promise<T> {
+  async #use<T>(work: (running: Running) => Promise<T>, mode: Mode = "asked"): Promise<T> {
     if (this.#stopped) throw new Error("The extension was stopped");
-    const running =
-      mode === "extractor"
-        ? (this.#extractor ??= this.#start("extractor"))
-        : mode === "automatic"
-          ? (this.#automatic ??= this.#start("automatic"))
-          : (this.#running ??= this.#start("normal"));
+    const running = this.#running.get(mode) ?? this.#start(mode);
     clearTimeout(running.idle);
     running.calls++;
     this.#calls++;
     try {
       return await work(running);
     } finally {
-      running.completed++;
-      const idle = mode === "extractor" ? EXTRACT_IDLE : (this.#options.idle ?? IDLE);
+      const { idle = IDLE } = this.#options;
+      const isUsed = mode.startsWith("reading") && ++running.done >= FILES_PER_PROCESS;
+      // A source that watches keeps its process, but not the one for actions.
       if (--running.calls === 0) {
-        if (mode === "extractor" && running.completed >= EXTRACT_RECYCLE) this.#stop(running);
+        if (isUsed) this.#stop(running);
         else if (idle !== null) running.idle = setTimeout(() => this.#stop(running), idle).unref();
       }
       if (--this.#calls === 0 && this.#stopped) this.#finished.resolve();
     }
   }
 
-  #start(mode: "normal" | "automatic" | "extractor"): Running {
-    const process =
-      mode === "extractor"
-        ? new ExtensionProcess(this.host, this.device.id, { isolated: { memoryMB: 256 } })
-        : new ExtensionProcess(this.host, mode === "automatic" ? this.device.id : undefined);
-    const running: Running = { process, loaded: new Map(), calls: 0, completed: 0 };
+  #start(mode: Mode): Running {
+    const isolation =
+      mode === "reading" ? "background" : mode === "reading-now" ? "now" : undefined;
+    // A pause also looks for leftovers by this ID, and must not take what somebody waits for.
+    const device = { asked: undefined, automatic: this.device.id, reading: this.device.id };
+    const id = mode === "reading-now" ? `${this.device.id}:now` : device[mode];
+    const process = new ExtensionProcess(this.host, id, isolation);
+    const running: Running = { process, loaded: new Map(), calls: 0, done: 0 };
+    this.#running.set(mode, running);
     void process.exited.then(() => this.#forget(running));
     return running;
   }
@@ -289,9 +289,7 @@ export class Extension {
   /** The next call starts another one. */
   #forget(running: Running): void {
     clearTimeout(running.idle);
-    if (this.#running === running) this.#running = undefined;
-    if (this.#automatic === running) this.#automatic = undefined;
-    if (this.#extractor === running) this.#extractor = undefined;
+    for (const [mode, one] of this.#running) if (one === running) this.#running.delete(mode);
   }
 
   #stop(running: Running): void {
@@ -300,22 +298,24 @@ export class Extension {
   }
 
   async stopAutomatic(): Promise<void> {
-    if (this.#automatic) this.#stop(this.#automatic);
-    if (this.#extractor) this.#stop(this.#extractor);
+    for (const [mode, running] of this.#running)
+      if (STOPPED_BY_PAUSE.includes(mode)) this.#stop(running);
     await this.#ended;
   }
 
   async #end(): Promise<void> {
-    if (this.#running) this.#stop(this.#running);
-    await this.stopAutomatic();
+    for (const running of this.#running.values()) this.#stop(running);
+    await this.#ended;
   }
 
   #load(running: Running, part: Part): Promise<unknown> {
     const { process, loaded } = running;
     let loading = loaded.get(part);
+    // A busy computer hardly gets to what runs in the background.
+    const timeout = running === this.#running.get("reading") ? undefined : 30_000;
     if (!loading) {
       loading = this.#bundle(part).then((bundle) =>
-        process.call("load", { part, bundle, device: this.device }, { timeout: 30_000 }),
+        process.call("load", { part, bundle, device: this.device }, { timeout }),
       );
       loaded.set(part, loading);
       // Whatever was wrong may be gone at the next call, but Node.js loads a file only once.
