@@ -1,6 +1,6 @@
 <!-- Search over everything, from anywhere. Without words it offers places to go. -->
 <script lang="ts">
-  import type { SearchResult } from "@sowuu/core";
+  import type { FileMatch } from "@sowuu/core/search";
   import { Search } from "@lucide/svelte";
   import { dateOfType } from "@sowuu/core/dates";
   import { Glyph, t } from "@sowuu/ui";
@@ -64,7 +64,9 @@
       ? { query: words, limit: LIMIT }
       : null,
   );
-  const found = $derived<(Found & Partial<SearchResult>)[] | undefined>(related ?? searched.data);
+  const found = $derived<(Found & { matches?: FileMatch[]; moreMatches?: number })[] | undefined>(
+    related ?? searched.data,
+  );
   /** Whether there can be more than the last row, which then leads to all of them. */
   const isCut = $derived(words !== "" && !related && found?.length === LIMIT);
   const size = $derived(shown.length + (words ? (found?.length ?? 0) + (isCut ? 1 : 0) : 0));
@@ -137,9 +139,6 @@
     {/each}
     {#if words}
       {#each found ?? [] as item, i (item.uri)}
-        {#if item.similar && !found?.[i - 1]?.similar}
-          <p class="px-2.5 pt-2 pb-1 text-small text-faint">{t("Similar words")}</p>
-        {/if}
         {@render choice(shown.length + i, item.type, {
           ...item,
           date: shownDate(item, dateOfType(dates.data, item.type)),
@@ -163,8 +162,11 @@
 {#snippet choice(
   i: number,
   icon: string,
-  item: Partial<SearchResult> & {
+  item: {
     title: string;
+    matches?: FileMatch[];
+    moreMatches?: number;
+    snippet?: string;
     date?: ShownDate | null;
     detail?: string;
     /** Who wrote the snippet. */
@@ -190,13 +192,7 @@
         <Highlight text={item.title} words={i === LIMIT ? "" : words} />
       </span>
       {#if item.matches?.length}
-        <Matches
-          matches={item.matches}
-          more={item.moreMatches}
-          similar={item.similar}
-          {words}
-          compact
-        />
+        <Matches matches={item.matches} more={item.moreMatches} {words} compact />
       {:else if item.snippet || item.source}
         <span class="block truncate text-small text-muted">
           {#if item.source}<span class="mr-1.5 text-faint">{item.source}</span>{/if}<Highlight

@@ -391,7 +391,7 @@ test("search hits open the matching file, including notes in a large folder", as
     .getByRole("option", { name: /Letters\/offer\.pdf/ })
     .waitFor();
   await box.fill("groves");
-  await dialog().getByText("Similar words", { exact: true }).waitFor();
+  await dialog().getByText("Similar", { exact: true }).first().waitFor();
   await dialog().locator("mark", { hasText: "grove" }).first().waitFor();
   await page.keyboard.press("Escape");
   await dialog().waitFor({ state: "detached" });

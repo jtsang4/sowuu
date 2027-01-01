@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { SearchResult } from "@sowuu/core";
+  import type { FileMatch } from "@sowuu/core/search";
   import type { ResourceSummary } from "@sowuu/sdk";
   import { Glyph, isStatus, StatusMark, t } from "@sowuu/ui";
   import { Check } from "@lucide/svelte";
@@ -8,7 +8,7 @@
   import Matches from "./Matches.svelte";
 
   interface Props {
-    item: ResourceSummary & Partial<SearchResult>;
+    item: ResourceSummary & { matches?: FileMatch[]; moreMatches?: number; snippet?: string };
     date: ShownDate | null;
     /** What tells it apart from others with the same title. */
     detail: string;
@@ -61,7 +61,7 @@
   <span class="min-w-0 flex-1">
     <span class="line-clamp-2">{item.title}</span>
     {#if item.matches?.length && words}
-      <Matches matches={item.matches} more={item.moreMatches} similar={item.similar} {words} />
+      <Matches matches={item.matches} more={item.moreMatches} {words} />
     {:else if item.snippet && words}
       <span class="mt-0.5 line-clamp-2 text-small text-muted">
         <Highlight text={item.snippet} {words} />
