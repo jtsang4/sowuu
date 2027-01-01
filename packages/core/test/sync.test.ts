@@ -1724,3 +1724,71 @@ test("network error codes like UND_ERR_SOCKET and ENOSPC become plain messages",
   expect(describe(new TypeError("fetch failed"))).toBe("Could not reach the server");
   expect(describe(Object.assign(new Error("full"), { code: "ENOSPC" }))).toBe(PROBLEMS.full);
 });
+
+test("GET requests retry once on a reset keep-alive connection, while writes never retry", async () => {
+  const net = await import("node:net");
+  const { PROTOCOL } = await import("@sowuu/server/protocol");
+  const jsonReply = (body: unknown) => {
+    const text = JSON.stringify(body);
+    return (
+      "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\nContent-Length: " +
+      Buffer.byteLength(text) +
+      "\r\n\r\n" +
+      text
+    );
+  };
+  const info = jsonReply({ service: "sowuu", protocol: PROTOCOL, minProtocol: 1 });
+  const spaces = jsonReply({ count: 3 });
+
+  let mode: "ok" | "reset-reused" | "reset-always" = "ok";
+  let posts = 0;
+  let gets = 0;
+  const sockets = new Set<import("node:net").Socket>();
+  const server = net.createServer((sock) => {
+    sockets.add(sock);
+    sock.on("close", () => sockets.delete(sock));
+    sock.on("error", () => {});
+    let seenOnSocket = 0;
+    sock.on("data", (chunk) => {
+      const head = chunk.toString("utf8").split("\r\n", 1)[0] ?? "";
+      const [method = "", path = ""] = head.split(" ");
+      if (method === "POST") posts++;
+      else gets++;
+      seenOnSocket++;
+      if (mode === "reset-always" || (mode === "reset-reused" && seenOnSocket > 1)) {
+        sock.resetAndDestroy();
+        return;
+      }
+      sock.write(path === "/v1" ? info : spaces);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(async () => {
+    for (const sock of sockets) sock.destroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  const { port } = server.address() as import("node:net").AddressInfo;
+  const api = new Api(`http://127.0.0.1:${port}`);
+
+  // Warm a keep-alive connection, then reset reused sockets before replying.
+  await api.check();
+  expect(gets).toBe(1);
+  mode = "reset-reused";
+  api.forgetProtocol();
+  // Both `#check` (GET /v1) and `spaceCount` (GET /v1/spaces) hit a reset pooled socket and recover once.
+  expect(await api.spaceCount("tok")).toBe(3);
+  expect(gets).toBeGreaterThanOrEqual(4);
+
+  // A write (POST) hitting a reset keep-alive socket must fail without repeating.
+  posts = 0;
+  await expect(api.openGrant({ id: "g1", auth: "a1" })).rejects.toThrow();
+  expect(posts).toBe(1);
+
+  // A GET retries at most once when even a fresh connection is reset.
+  mode = "reset-always";
+  gets = 0;
+  api.forgetProtocol();
+  await expect(api.check()).rejects.toThrow("No server answers at this address");
+  expect(gets).toBe(2);
+});

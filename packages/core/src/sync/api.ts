@@ -34,13 +34,24 @@ export class Api {
     this.#fetch = fetcher;
   }
 
+  async #send(url: string, init: RequestInit): Promise<Response> {
+    const method = (init.method ?? "GET").toUpperCase();
+    try {
+      return await this.#fetch(url, init);
+    } catch (error) {
+      // A server can close an idle keep-alive socket right as fetch reuses it; retry safe reads once.
+      if (method !== "GET" || init.signal?.aborted || !isClosedSocket(error)) throw error;
+      return await this.#fetch(url, init);
+    }
+  }
+
   async request(path: string, init: RequestInit & { token?: string } = {}): Promise<Response> {
     await this.check();
     const headers = new Headers(init.headers);
     if (init.token) headers.set("authorization", `Bearer ${init.token}`);
     const signal = init.signal ?? AbortSignal.timeout(120_000);
     try {
-      const response = await this.#fetch(`${this.#server}${path}`, { ...init, headers, signal });
+      const response = await this.#send(`${this.#server}${path}`, { ...init, headers, signal });
       if (response.status >= 500) this.forgetProtocol();
       return response;
     } catch (error) {
@@ -84,7 +95,7 @@ export class Api {
   }
 
   async #check(): Promise<void> {
-    const response = await this.#fetch(`${this.#server}/v1`, {
+    const response = await this.#send(`${this.#server}/v1`, {
       signal: AbortSignal.timeout(120_000),
     }).catch((error: unknown) => {
       throw new Error("No server answers at this address", { cause: error });
@@ -243,6 +254,19 @@ export class SpaceApi {
       if (events.some((e) => /^data: ?\d/m.test(e))) onChange();
     }
   }
+}
+
+const CLOSED_SOCKET = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
+
+/** Whether fetch failed because a kept-alive connection closed before any answer arrived. */
+function isClosedSocket(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === "string" && CLOSED_SOCKET.has(code)) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 async function errorFrom(response: Response, server: string): Promise<ApiError> {
