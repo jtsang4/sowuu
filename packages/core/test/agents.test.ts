@@ -211,6 +211,20 @@ test.skipIf(process.platform === "win32")(
   },
 );
 
+test.skipIf(process.platform === "win32")(
+  "a home behind a link does not make its files links",
+  async () => {
+    const dir = tempDir();
+    fs.mkdirSync(join(dir, "disk"));
+    fs.symlinkSync(join(dir, "disk"), join(dir, "link"));
+    const { core } = await withNote(join(dir, "link"));
+    core.addAgents({ uri: NOTE });
+    const [claude] = core.agents().devices[0]!.agents;
+    expect(claude).toMatchObject({ file: "~/.claude/CLAUDE.md" });
+    expect(claude).not.toHaveProperty("target");
+  },
+);
+
 test("the files are where the shell of the user says, and old places are cleaned up", async () => {
   const dir = tempDir();
   const { core, claude } = await withNote(dir);

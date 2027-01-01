@@ -69,6 +69,8 @@ export class AgentNote {
   readonly #note: Settings<z.infer<typeof noteSchema>>;
   readonly #consent: Settings<z.infer<typeof consentSchema>>;
   readonly #home: string;
+  /** The same without links above it, as the system reports the places of files. */
+  readonly #realHome: string;
   readonly #onChange: () => void;
   report: NoteReport = { revision: null, agents: {} };
   #timer: NodeJS.Timeout | undefined;
@@ -79,6 +81,7 @@ export class AgentNote {
     this.#store = store;
     this.#onChange = onChange;
     this.#home = home;
+    this.#realHome = fs.existsSync(home) ? fs.realpathSync(home) : home;
     this.#note = new Settings(store, "agents", noteSchema);
     this.#consent = new Settings(store, "agents-on", consentSchema);
     this.#path = this.#row?.note;
@@ -404,10 +407,11 @@ export class AgentNote {
 
   #describe({ title, file, real, limit }: AgentFile, end: number | Error): AgentReport {
     const repository = repositoryOf(real);
+    const [place, target] = [this.#short(file), this.#short(real)];
     return {
       title,
-      file: this.#short(file),
-      ...(real !== file ? { target: this.#short(real) } : {}),
+      file: place,
+      ...(target !== place ? { target } : {}),
       ...(repository && { repository: this.#short(repository) }),
       ...(typeof end === "number"
         ? { state: end > limit ? "cut" : "ready" }
@@ -424,9 +428,13 @@ export class AgentNote {
 
   /** As people write it, and as it is right for other users of the same files too. */
   #short(path: string): string {
-    const below = relative(this.#home, path).replaceAll("\\", "/");
-    const isBelow = below !== "" && !below.startsWith("..") && !/^([a-z]:|\/)/i.test(below);
-    return isBelow ? `~/${below}` : path;
+    for (const home of [this.#home, this.#realHome]) {
+      const below = relative(home, path).replaceAll("\\", "/");
+      if (below !== "" && !below.startsWith("..") && !/^([a-z]:|\/)/i.test(below)) {
+        return `~/${below}`;
+      }
+    }
+    return path;
   }
 
   #write(path: string, text: string): string {
