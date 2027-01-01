@@ -706,29 +706,37 @@ export class Store {
     return this.#indexing;
   }
 
-  #unsearched(filter: Omit<Filter, "query">) {
+  #unsearched(filter: Omit<Filter, "query">, actionable = false) {
     const { sql, values } = matching(filter, false, this.#dateFor(filter.prefix ?? ""));
     const from = `FROM search_files f
       JOIN (SELECT r.path, r.head, ${RESOURCE_TIME} AS updated ${sql}) r ON f.path = r.path AND f.head = r.head,
       json_each(f.omitted) j WHERE f.omitted IS NOT NULL`;
-    return { from, values, isOriginal: "json_extract(j.value, '$.reason') = 'original'" };
+    const reason = "json_extract(j.value, '$.reason')";
+    const isOriginal = `${reason} = 'original'`;
+    const isSkipped = actionable
+      ? `${reason} IN ('original','password-protected','unreadable','too-large','timeout','error')`
+      : isOriginal;
+    return { from, values, isOriginal, isSkipped };
   }
 
   /** `original` of them are raw data, which stays out of the search on purpose. */
-  countUnsearched(filter: Omit<Filter, "query">): { count: number; original: number } {
-    const { from, values, isOriginal } = this.#unsearched(filter);
+  countUnsearched(
+    filter: Omit<Filter, "query">,
+    actionable = false,
+  ): { count: number; original: number } {
+    const { from, values, isOriginal, isSkipped } = this.#unsearched(filter, actionable);
     return this.db.get<{ count: number; original: number }>(
-      `SELECT count(*) FILTER (WHERE NOT ${isOriginal}) AS count,
+      `SELECT count(*) FILTER (WHERE NOT ${isSkipped}) AS count,
          count(*) FILTER (WHERE ${isOriginal}) AS original ${from}`,
       ...values,
     )!;
   }
 
   /** Raw source data is only counted. Its text is in the other files, and the list would be very long. */
-  unsearched(filter: Omit<Filter, "query">, limit = -1) {
-    const { from, values, isOriginal } = this.#unsearched(filter);
+  unsearched(filter: Omit<Filter, "query">, limit = -1, actionable = false) {
+    const { from, values, isSkipped } = this.#unsearched(filter, actionable);
     const rows = this.db.all<{ path: string; item: string }>(
-      `SELECT f.path, j.value AS item ${from} AND NOT ${isOriginal}
+      `SELECT f.path, j.value AS item ${from} AND NOT ${isSkipped}
        ORDER BY r.updated DESC, f.path LIMIT ?`,
       ...values,
       limit,

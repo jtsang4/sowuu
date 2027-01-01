@@ -98,10 +98,15 @@ beforeAll(async () => {
     }),
   );
   fs.writeFileSync(join(folder, "policy.pdf"), makePdf("Deductible 500 EUR for water damage"));
+  fs.writeFileSync(join(folder, "broken.pdf"), Buffer.from("%PDF-1.4\nnot a valid pdf\0"));
   fs.writeFileSync(
     join(folder, "scan.jpg"),
     Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(2048)]),
   );
+  const lockedOnly = join(root, "personal/note/broken-only");
+  fs.mkdirSync(lockedOnly, { recursive: true });
+  fs.writeFileSync(join(lockedOnly, "index.md"), "# Broken only\n\nSolar meter reading 812.\n");
+  fs.writeFileSync(join(lockedOnly, "bad.pdf"), Buffer.from("%PDF-1.4\ncorrupt\0"));
   await cli("scan");
 });
 
@@ -145,7 +150,19 @@ test("built-in file-text indexes PDF and DOCX into search and read, and reports 
       const { out } = await cli("ls", "--unsearched");
       expect(out).toContain("scan.jpg");
       expect(out).toContain("cannot be read on this computer");
+      expect(out).toContain("broken.pdf");
+      expect(out).toContain("bad.pdf");
+      expect(out).toContain("broken, or not what its name says");
     },
     { timeout: 10_000, interval: 200 },
   );
+
+  // A broken file alone does not repeat the unsearched hint after every search.
+  const quiet = await cli("search", "Solar", "--in", "personal/note/broken-only");
+  expect(quiet.out).toContain("Solar meter reading");
+  expect(quiet.err).not.toContain("--unsearched");
+
+  // Where a readable/unavailable file exists alongside a broken one, only the actionable file counts.
+  const hint = await cli("search", "renewal", "--in", "personal/note/household");
+  expect(hint.err).toContain("1 file was not searched, or only in part, such as scan.jpg.");
 });

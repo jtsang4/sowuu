@@ -937,7 +937,7 @@ program
       if (total === 0) console.error("Nothing found. For recent edits, run `sowuu scan`.");
       else sayRest(found.length, total);
       const coverage = await client
-        .unsearched({ prefix: filter.prefix, where, from, to, limit: 1 })
+        .unsearched({ prefix: filter.prefix, where, from, to, limit: 1, actionable: true })
         .catch((error: unknown) => {
           if (error instanceof Error && error.message.startsWith("Unknown method: unsearched"))
             return null;

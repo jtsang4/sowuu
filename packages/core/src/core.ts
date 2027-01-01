@@ -1286,13 +1286,17 @@ export class Core {
     return about(this.store, things, filterOf(request), { size, limit });
   }
 
-  unsearched({ limit, ...request }: Omit<Matching, "query"> & { limit?: number }) {
+  unsearched({
+    limit,
+    actionable,
+    ...request
+  }: Omit<Matching, "query"> & { limit?: number; actionable?: boolean }) {
     const filter = filterOf(request);
     return {
       files: this.store
-        .unsearched(filter, limit)
+        .unsearched(filter, limit, actionable)
         .map(({ path, ...item }) => ({ ...item, path, ...this.#whyUnread(path, item.reason) })),
-      ...this.store.countUnsearched(filter),
+      ...this.store.countUnsearched(filter, actionable),
       indexing: this.#known?.indexing ?? this.store.indexing,
       extracting: this.#known ? this.#known.status.extracting : this.extractors.progress,
     };

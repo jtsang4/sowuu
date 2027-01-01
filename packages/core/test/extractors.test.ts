@@ -153,6 +153,8 @@ test("extracts text and OCR pages into search and read, marks provenance, and ru
       ["broken.bin", "unreadable"],
       ["locked.bin", "password-protected"],
     ]);
+    // Locked and broken files stay in `ls --unsearched`, not in the search hint.
+    expect(core.unsearched({ actionable: true })).toMatchObject({ count: 0, files: [] });
   });
 
   // Re-kicking must not retry terminal files or already-extracted files.
@@ -331,6 +333,7 @@ test("a file that ends the process is tried twice, and costs neither its neighbo
     expect(found("okapi")).toEqual([at("other")]);
     const reasons = core.unsearched({}).files.map(({ path, reason }) => `${path} ${reason}`);
     expect(reasons.sort()).toEqual(["a.bin error", "c.bin error"]);
+    expect(core.unsearched({ actionable: true }).count).toBe(0);
     expect(core.extractors.busy).toBe(false);
   });
   // Nothing of them stays outside the store.
@@ -360,6 +363,7 @@ test("on battery documents are read and pictures wait, unless somebody asks for 
   });
   expect(found("egret")).toEqual([]);
   expect(core.unsearched({}).files.map(({ reason }) => reason)).toEqual(["waiting", "waiting"]);
+  expect(core.unsearched({ actionable: true }).count).toBe(2);
   expect(await textOf("trip", "b.pic")).toMatchObject({
     method: "recognised",
     pages: [{ text: "stork" }],
