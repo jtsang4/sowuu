@@ -251,3 +251,15 @@ test("list entries and a long letter reach a script exactly as shown", async () 
   await goOn(laptop, path);
   expect(sent(place)).toEqual([input]);
 });
+test("a step that delegates to an agent cannot be presented as a direct send", async () => {
+  await expect(
+    askToSend(
+      laptop,
+      { task: "Send it", rights: "full" },
+      {
+        "step-script": "agent-providers/scripts/run.ts",
+      },
+    ),
+  ).rejects.toThrow("step-words");
+  expect(asked(place)).toEqual([]);
+});

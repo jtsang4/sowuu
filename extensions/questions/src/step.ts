@@ -15,7 +15,7 @@ import {
 import type { Agreed } from "./changes.ts";
 import { rootOf } from "./places.ts";
 import { Failed, sowuu } from "./program.ts";
-import { checkOptions, isOver, isScript } from "./question.ts";
+import { checkScript, isOver, isScript } from "./question.ts";
 import type { Step, StepByScript } from "./question.ts";
 import { usedBy, versionOf } from "./versions.ts";
 
@@ -121,11 +121,13 @@ async function asNow(step: StepByScript, { resources, skillDir }: Call): Promise
     });
   }
   const { uses: _, ...rest } = step;
-  checkOptions(step.input);
-  const uses = await usedBy(step.input, root, resources).catch(() => {
+  try {
+    checkScript(step.script, step.input);
+    const uses = await usedBy(step.input, root, resources);
+    return { ...rest, version, ...(Object.keys(uses).length > 0 && { uses }) };
+  } catch {
     throw new NotAgreed({ kind: "changed" });
-  });
-  return { ...rest, version, ...(Object.keys(uses).length > 0 && { uses }) };
+  }
 }
 
 const isSame = (a: StepByScript, b: StepByScript) => {

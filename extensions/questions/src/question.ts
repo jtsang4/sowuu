@@ -21,8 +21,14 @@ export interface StepByScript {
 }
 export const isScript = (step: Step): step is StepByScript => "script" in step;
 
-/** As in `sowuu run`. A name such as "to=someone" could override a different option. */
-export function checkOptions(input: Values): void {
+/** A program step must do its own work, without delegating to an agent or approving another step. */
+export function checkScript(script: string, input: Values): void {
+  if (
+    script === "agent-providers/scripts/run.ts" ||
+    /^questions\/scripts\/(agree|take|go-on)\.ts$/.test(script)
+  ) {
+    throw new Error("Use --step-words for an agent, so the person can see who will act");
+  }
   if (!Object.keys(input).every((name) => /^(?!help$|no-)[a-z][\w-]*$/i.test(name))) {
     throw new Error("Invalid script option name");
   }

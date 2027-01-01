@@ -304,8 +304,9 @@ another day, so a question also keeps what that one needs (`next.md`).
   a previous agreement changes that parent. In a conversation, `agree.ts` requires the preview's revision and the person's words.
   Sowuu trusts that agent to show the preview and report consent faithfully. It cannot tell who supplied the words, interpret
   qualifications, or stop an agent with command access from agreeing on its own.
-- **A script runs without a model.** Sowuu checks the compiled code including bundled imports before loading it. The person
-  still trusts the installed script to do what it says. Its account, settings, external programs, files read at run time
+- **Sowuu calls a script directly.** It refuses its own agent runner and scripts that could approve or start another step.
+  It checks the compiled code including bundled imports before loading it and passes the options as JSON.
+  The person still trusts the installed script to do what it says. Its account, settings, external programs, files read at run time
   and behaviour after it starts are outside that check. Words go to an agent with full rights, and the person is told
   that it could deviate.
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
