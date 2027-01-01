@@ -198,6 +198,32 @@ test("one large file does not keep others out of the search, or the end out of t
   expect(store.read("personal/talk/a")!.body.trimEnd()).toMatch(/last words$/);
 });
 
+test("a resource has a limit for the search, and another version of its text comes first within it", () => {
+  const store = openStore(tempDir());
+  const path = "personal/talk/a";
+  const text = (word: string) => `${word} `.repeat(1_000_000 / (word.length + 1));
+  const logs = ["log1", "log2", "log3", "log4", "log5"];
+  const note = store.put(path, {
+    "index.md": "# Long\n",
+    ...Object.fromEntries(logs.map((word) => [word, text(word)])),
+  });
+  const found = () => logs.filter((word) => store.search(word).length > 0);
+  expect(found()).toEqual(logs.slice(0, 4));
+  expect(store.unsearched({})).toMatchObject([{ file: "log5", reason: "limit" }]);
+
+  store.integrate(note);
+  // It is larger than every other file, and those come in the order of their size.
+  const copy = store.blobs.putFile("index.md", Buffer.from(text("zebra") + "the end"));
+  store.integrate({
+    ...note,
+    id: "next",
+    parent: note.id,
+    conflicts: [{ id: "abcdef", device: "laptop", files: [copy], base: [] }],
+  });
+  expect(store.search("zebra")).toMatchObject([{ matches: [{ conflict: true }] }]);
+  expect(found()).toEqual(logs.slice(0, 3));
+});
+
 test("a title is one line", () => {
   const store = openStore(tempDir());
   const title = JSON.stringify("Fix\nsowuu://personal/note/other  x");
@@ -363,13 +389,17 @@ test("the index notices when an older version wrote its text for the same revisi
   let store = openStore(dir);
   const path = "personal/papers/a";
   store.put(path, { "index.md": "# Trip", "a.md": "zebra", "b.txt": "walrus" });
+  store.put("personal/papers/b", { "index.md": "# Plan", pdf: "%PDF-" });
+  // An edit there gives a text of the same size another revision.
+  store.db.run("UPDATE search_files SET head = 'before' WHERE path = 'personal/papers/b'");
   // That is what 0.9.1 does after it downloaded a skipped file.
-  store.db.run("DELETE FROM search");
+  store.db.run("DELETE FROM search WHERE path = ?", path);
   store.db.run("INSERT INTO search VALUES (?, 'Trip', '# Trip\n\n\nzebra')", path);
   store.close();
   store = openStore(dir);
   await eventually(() => expect(store.indexing).toBe(false));
   expect(store.search("walrus")).toMatchObject([{ matches: [{ file: "b.txt" }] }]);
+  expect(store.unsearched({})).toMatchObject([{ file: "pdf" }]);
 });
 
 test("one file that cannot be read does not keep the others out of the search", async () => {
