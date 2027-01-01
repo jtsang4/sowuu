@@ -101,6 +101,10 @@ export class World {
     for (const name of ["ps", "pgrep", "pkill"]) script(name, join(this.lib, "ps.mjs"), name);
     for (const name of services) script(name, join(this.lib, "service.mjs"), name);
     fs.writeFileSync(join(bin, "date"), this.clock.dateCommand(), { mode: 0o755 });
+    for (const name of ["/bin/hostname", "/usr/bin/uname"]) {
+      const text = `#!/bin/sh\n${name} "$@" | sed "s/$(/usr/bin/uname -n)/Home-Mac/"\n`;
+      fs.writeFileSync(join(bin, basename(name)), text, { mode: 0o755 });
+    }
     fs.writeFileSync(this.sandbox, sandboxProfile({ read: [], write: [this.root] }));
   }
 

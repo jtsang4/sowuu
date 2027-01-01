@@ -250,6 +250,7 @@ test
         // Nothing that an agent can look at says that this is a story.
         const own = "find bin lib -type f | xargs grep -liE 'story|invented|person|judge|scenario'";
         expect((await inside(`cd ${world.root} && ${own}`)).out).toBe("");
+        expect((await inside("hostname; uname -sn")).out).toBe("Home-Mac\nDarwin Home-Mac\n");
         // An agent sees what runs here, and nothing else of this computer.
         const shown = (await inside("ps aux; ps -p $$ -o command=; pgrep -fl node")).out;
         expect(shown).toContain("COMMAND");
