@@ -267,6 +267,27 @@ test("a device that was off hears the pause before restarting its watches", asyn
   await eventually(() => expect(events(dir)).toEqual(["watch", "watch"]));
 });
 
+test("what arrives while the program ends starts no watch again", async () => {
+  const dir = tempDir();
+  const options = fixture(
+    dir,
+    `
+    ctx.source({ ...source, watch() { log("watch"); }, changes: () => ({ items: [] }) });
+  `,
+  );
+  const core = await startCore(dir, "desk", options);
+  await core.subscribe(ticks);
+  await eventually(() => expect(events(dir)).toEqual(["watch"]));
+  await core.subscriptions.stop();
+  // Sync ends last and can still deliver a change of a setting, or the end of a pause.
+  core.subscriptions.reconcile();
+  await core.pause();
+  await core.resume();
+  await core.extensions.started();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(events(dir)).toEqual(["watch"]);
+});
+
 test("resuming automatic runs never confirms missing files as deletions", async () => {
   const dir = tempDir();
   const core = await startCore(dir, "desk", { builtinDir: join(dir, "none") });

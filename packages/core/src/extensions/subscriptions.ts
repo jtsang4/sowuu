@@ -101,6 +101,8 @@ export class Subscriptions {
   readonly #jobs = new Map<string, Job>();
   readonly #onChange: () => void;
   #automatic = new AbortController();
+  /** The program ends. Changes still arrive, and what they start would outlive the database. */
+  #ended = false;
 
   constructor(store: Store, manager: ExtensionManager, onChange: () => void) {
     this.#store = store;
@@ -422,6 +424,7 @@ export class Subscriptions {
 
   /** Starts and stops jobs after a change of subscriptions or extensions. */
   reconcile(): void {
+    if (this.#ended) return;
     this.offerAgain();
     const wanted = new Map<
       string,
@@ -549,6 +552,7 @@ export class Subscriptions {
   }
 
   async stop(): Promise<void> {
+    this.#ended = true;
     const running = [...this.#jobs.values()].flatMap((job) => (job.run ? [job.run] : []));
     for (const [id, job] of this.#jobs) this.#stop(id, job);
     await Promise.allSettled(running);
