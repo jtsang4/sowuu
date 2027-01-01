@@ -114,7 +114,8 @@ finds nothing names what is similar and does nothing. Where a command takes a ty
 - Names of files count as much as text, not as a title, and without their ending, or `json` would find every note with
   an export beside it. Names of files without text, such as pictures, count too.
 - `original/` holds raw source data, often another copy of the readable text, and stays out of search.
-- Search uses the title and body of Markdown and the text of other files as written, including markup.
+- Search uses the title and body of Markdown, the readable text of SVG files without markup, and the text of other
+  files as written, including markup.
   It recognises UTF-8 and UTF-16 attachments with a byte order mark by their contents. In a mail it decodes the
   headers and the parts that are text, and in calendars and contacts it joins wrapped lines. It reads up to 1 MB per
   file, with 4 MB besides `index.md` per resource.

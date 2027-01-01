@@ -2796,8 +2796,9 @@ export class Store {
    * Comparing heads and sizes also catches what an older program did since the last run. */
   #indexOthers(after = "", changed = 0, unreadable: readonly string[] = []): void {
     if (!this.db.sql.isOpen) return;
-    // Earlier stores read 007 as 7 and a day without a time as midnight in UTC.
+    // Earlier stores read 007 as 7, a day without a time as midnight in UTC, and kept SVG markup.
     const refresh = !this.db.kv("indexed-fields");
+    const refreshSvg = !this.db.kv("indexed-svg");
     const rows = this.db.all<{
       path: string;
       title: string;
@@ -2810,6 +2811,7 @@ export class Store {
            (f.head IS NOT r.head
              OR (SELECT c1 FROM search_content WHERE c0 = r.path) IS NOT r.title || char(10) || substr(r.path,instr(r.path,'/')+1)
              OR ((f.omitted IS NOT NULL OR json_array_length(f.parts) > 1) AND f.parts ->> '$[0].names' IS NULL)
+             OR (? AND lower(f.parts) LIKE '%.svg"%')
              OR f.size IS NOT (SELECT octet_length(c2) FROM search_content WHERE c0 = r.path)) AS missing,
            CASE WHEN ? THEN EXISTS (SELECT 1 FROM json_tree(r.meta) WHERE type IN ('integer','real')) END AS numbered,
            CASE WHEN ? AND (r.meta ->> '$.date') GLOB '????-??-??' THEN r.meta ->> '$.date' END AS day
@@ -2818,6 +2820,7 @@ export class Store {
          AND (missing OR numbered OR day IS NOT NULL)
          AND r.path NOT IN (SELECT value FROM json_each(?))
        ORDER BY r.path LIMIT 64`,
+      Number(refreshSvg),
       Number(refresh),
       Number(refresh),
       after,
@@ -2826,6 +2829,7 @@ export class Store {
     if (!rows.length) {
       if (unreadable.length) return void setTimeout(() => this.#indexOthers(), 60_000).unref();
       if (refresh) this.db.setKv("indexed-fields", true);
+      if (refreshSvg) this.db.setKv("indexed-svg", true);
       if (this.#indexing) {
         this.#indexing = false;
         this.events.emit("change", []);

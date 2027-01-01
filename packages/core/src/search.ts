@@ -50,6 +50,34 @@ export function decode(bytes: Buffer, partial: boolean): string | null {
 const unfold = (text: string) =>
   /^\s*BEGIN:V(?:CALENDAR|CARD)\b/i.test(text) ? text.replace(/\r?\n[ \t]/g, "") : text;
 
+const XML_ENTITY: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
+/** Readable text of an SVG file, without XML markup, styles, scripts, metadata, or comments. */
+export function svgText(xml: string): string {
+  return xml
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(style|script|metadata)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(
+      /<!\[CDATA\[([\s\S]*?)\]\]>|<[^>]*(?:>|$)/g,
+      (_, cdata: string | undefined) => cdata ?? "\n",
+    )
+    .replace(/&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi, (all, dec, hex, name) => {
+      if (name) return XML_ENTITY[name.toLowerCase()] ?? all;
+      const code = dec ? Number(dec) : parseInt(hex, 16);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+    })
+    .replace(/[ \t]+/g, " ")
+    .replace(/[ \t]*\n[ \t]*/g, "\n")
+    .replace(/\n{2,}/g, "\n")
+    .trim();
+}
+
 export function indexedText(blobs: Blobs, body: string, files: [string, FileEntry][]) {
   const texts = new Map<string, string>();
   const omitted: Omission[] = [];
@@ -86,6 +114,8 @@ export function indexedText(blobs: Blobs, body: string, files: [string, FileEntr
     if (file.endsWith(".md")) {
       const doc = parse(text);
       text = (typeof doc.meta.title === "string" ? doc.meta.title : "") + "\n" + doc.body;
+    } else if (file.toLowerCase().endsWith(".svg")) {
+      text = svgText(text);
     } else {
       const mail = mailText(text);
       if (mail && !mail.isComplete && !partial) omitted.push({ file, reason: "encoded" });
