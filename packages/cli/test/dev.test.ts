@@ -77,6 +77,7 @@ test("a new extension works at once and leaves the user's own context alone", as
   expect(check.out).toContain("The skill fits its scripts");
   expect(check.code).toBe(0);
   expect(check.out).toMatch(/Source star-list\/list works. star-list has 1 resource$/m);
+  expect((await dev(extension, "daemon", "stop")).out).toBe("It was not running");
   expect(fs.existsSync(join(extension, "types.ts"))).toBe(false);
   expect(fs.existsSync(join(extension, "skill/scripts"))).toBe(false);
 
@@ -190,6 +191,7 @@ export default defineCollector((ctx) => {
   expect((await dev(extension, "auto", "pause")).code).toBe(0);
   const paused = await dev(extension, "check");
   expect(paused.code).toBe(2);
+  expect((await dev(extension, "daemon", "stop")).out).toBe("It was not running");
   expect(paused.log).toContain("Automatic runs are paused, so sources and processors will not run");
   expect(paused.out).toContain("It compiles and starts");
   expect(paused.out).toContain("The types are correct");
@@ -279,6 +281,7 @@ export default defineCollector(ctx => {
   edit(index, (text) => text.replace("explode();", 'return { items: [{ id: "a", version: 1 }] };'));
   const wrong = await dev(extension, "check");
   expect(wrong.code).toBe(1);
+  expect((await dev(extension, "daemon", "stop")).out).toBe("It was not running");
   expect(wrong.out).toContain("`items.0.version`: Invalid input: expected string");
   expect(wrong.out).toContain("Type 'number' is not assignable to type 'string'");
 

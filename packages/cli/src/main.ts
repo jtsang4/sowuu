@@ -236,6 +236,7 @@ function pairs(args: string[]): Record<string, string> {
 }
 
 let reader: Reader | undefined;
+let stopTrial = false;
 async function connect(home: string): Promise<Client> {
   const opened = await openClient(home);
   reader = opened.reader;
@@ -2705,6 +2706,7 @@ function addTrialCommands(trial: Trial): void {
       process.env.SOWUU_DEV = "1";
       return;
     }
+    if (name === "check") stopTrial = true;
     ({ id, error: broken } = await prepare(trial));
     if (broken && !WORKS_WHEN_BROKEN.has(name)) throw new Error(broken);
   });
@@ -2813,6 +2815,7 @@ async function finish(code: number): Promise<never> {
         : `Sowuu is not running. Local snapshot from ${new Date(endedAt).toLocaleString()}. Check the file itself when that matters. Ask to run \`sowuu daemon start\` outside the sandbox.`,
     );
   }
+  if (stopTrial && trial) await stopDaemon(trial.home).catch(() => {});
   const log = trial && (await dev!.newLog(trial));
   if (log) console.error(log);
   process.exit(code);
