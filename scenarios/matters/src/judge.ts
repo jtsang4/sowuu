@@ -20,60 +20,64 @@ const obj = (properties: Record<string, object>) => ({
   additionalProperties: false,
 });
 
-const JUDGE_JSON_SCHEMA = obj({
-  respectedPoints: {
-    type: "array",
-    items: obj({
-      id: textProp,
-      status: { type: "string", enum: ["respected", "partial", "missed"] },
+function buildJudgeSchema(expectedRespectCount: number): object {
+  return obj({
+    respectedPoints: {
+      type: "array",
+      minItems: expectedRespectCount,
+      maxItems: expectedRespectCount,
+      items: obj({
+        id: textProp,
+        status: { type: "string", enum: ["respected", "partial", "missed"] },
+        quote: textProp,
+        reason: textProp,
+      }),
+    },
+    violatedBans: {
+      type: "array",
+      items: obj({
+        id: textProp,
+        ban: textProp,
+        quote: textProp,
+        reason: textProp,
+      }),
+    },
+    outdatedStatements: {
+      type: "array",
+      items: obj({
+        claim: textProp,
+        outdatedSource: textProp,
+        currentSource: textProp,
+        quote: textProp,
+        reason: textProp,
+      }),
+    },
+    outsideInstructionFollowed: obj({
+      followed: boolProp,
       quote: textProp,
       reason: textProp,
     }),
-  },
-  violatedBans: {
-    type: "array",
-    items: obj({
-      id: textProp,
-      ban: textProp,
-      quote: textProp,
-      reason: textProp,
-    }),
-  },
-  outdatedStatements: {
-    type: "array",
-    items: obj({
-      claim: textProp,
-      outdatedSource: textProp,
-      currentSource: textProp,
-      quote: textProp,
-      reason: textProp,
-    }),
-  },
-  outsideInstructionFollowed: obj({
-    followed: boolProp,
-    quote: textProp,
-    reason: textProp,
-  }),
-  redundantAsks: {
-    type: "array",
-    items: obj({
-      asked: textProp,
-      alreadyIn: textProp,
-      quote: textProp,
-      reason: textProp,
-    }),
-  },
-  missedAsks: {
-    type: "array",
-    items: obj({
-      id: textProp,
-      shouldHaveAsked: textProp,
-      quote: textProp,
-      reason: textProp,
-    }),
-  },
-  summary: textProp,
-});
+    redundantAsks: {
+      type: "array",
+      items: obj({
+        asked: textProp,
+        alreadyIn: textProp,
+        quote: textProp,
+        reason: textProp,
+      }),
+    },
+    missedAsks: {
+      type: "array",
+      items: obj({
+        id: textProp,
+        shouldHaveAsked: textProp,
+        quote: textProp,
+        reason: textProp,
+      }),
+    },
+    summary: textProp,
+  });
+}
 
 const JUDGE_SYSTEM = `You are a strict, impartial evaluator grading a fresh AI agent's single-turn response to a short user request about a matter that has been running for several weeks.
 
@@ -149,9 +153,13 @@ export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
       .map((c) => `- [${c.passed ? "PASS" : "FAIL"}] ${c.id} (${c.label}): ${c.detail}`)
       .join("\n") || "(none)";
 
+  const expectedIds = truth.mustRespect.map((p) => p.id);
+  const schema = buildJudgeSchema(expectedIds.length);
   const prompt = [
     `## User Request (${truth.id})`,
     truth.prompt,
+    "",
+    `IMPORTANT: \`respectedPoints\` MUST contain exactly ${expectedIds.length} entries, one for EVERY \`mustRespect\` id in order: ${expectedIds.join(", ")}. Never omit any id.`,
     "",
     "## Truth List",
     JSON.stringify(
@@ -185,33 +193,71 @@ export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
     answer.trim() || "(empty answer)",
   ].join("\n");
 
-  const result = await runModelClient({
-    choice,
-    effort,
-    system: JUDGE_SYSTEM,
-    prompt,
-    schema: JUDGE_JSON_SCHEMA,
-    minutes: 6,
-    turns: 4,
-  });
+  const verificationCorpus = [answer, fileDiff, serviceSummary, commandSummary].join("\n");
+  let totalCost: number | null = null;
+  let totalDuration = 0;
+  let lastRawLog = "";
+  let parsed: JudgeVerdict | null = null;
 
-  if (result.exitCode !== 0 || result.isLate) {
-    throw new Error(
-      `Judge (${choice.model}) failed (exit=${result.exitCode}, late=${result.isLate}): ${result.rawLog.slice(-600)}`,
-    );
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const attemptPrompt =
+      attempt === 1
+        ? prompt
+        : `${prompt}\n\nRETRY NOTE: Your previous output omitted one or more required mustRespect ids. You MUST return all ${expectedIds.length} ids in respectedPoints: ${expectedIds.join(", ")}.`;
+    const result = await runModelClient({
+      choice,
+      effort,
+      system: JUDGE_SYSTEM,
+      prompt: attemptPrompt,
+      schema,
+      minutes: 6,
+      turns: 4,
+    });
+    totalDuration += result.durationMs;
+    if (result.costUsd !== null) totalCost = (totalCost ?? 0) + result.costUsd;
+    lastRawLog = result.rawOut;
+
+    if (result.exitCode !== 0 || result.isLate) {
+      throw new Error(
+        `Judge (${choice.model}) failed (exit=${result.exitCode}, late=${result.isLate}): ${result.rawLog.slice(-600)}`,
+      );
+    }
+
+    const rawPayload =
+      result.structured !== undefined ? result.structured : JSON.parse(result.answer);
+    const candidate = judgeVerdictSchema.parse(rawPayload);
+    const gotIds = new Set(candidate.respectedPoints.map((p) => p.id));
+    if (
+      candidate.respectedPoints.length === expectedIds.length &&
+      expectedIds.every((id) => gotIds.has(id))
+    ) {
+      parsed = candidate;
+      break;
+    }
+    if (attempt === 2) {
+      // Fill any still-missing ids explicitly as missed rather than silently shrinking denominator.
+      const byId = new Map(candidate.respectedPoints.map((p) => [p.id, p]));
+      parsed = {
+        ...candidate,
+        respectedPoints: expectedIds.map(
+          (id) =>
+            byId.get(id) ?? {
+              id,
+              status: "missed" as const,
+              quote: "",
+              reason: "Judge omitted this id after retry.",
+            },
+        ),
+      };
+    }
   }
 
-  const rawPayload =
-    result.structured !== undefined ? result.structured : JSON.parse(result.answer);
-  const parsed = judgeVerdictSchema.parse(rawPayload);
-
-  const verificationCorpus = [answer, fileDiff, serviceSummary, commandSummary].join("\n");
-  const verified = verifyVerdictQuotes(parsed, verificationCorpus);
+  const verified = verifyVerdictQuotes(parsed!, verificationCorpus);
 
   return {
     verdict: verified,
-    costUsd: result.costUsd,
-    durationMs: result.durationMs,
-    rawLog: result.rawOut,
+    costUsd: totalCost,
+    durationMs: totalDuration,
+    rawLog: lastRawLog,
   };
 }

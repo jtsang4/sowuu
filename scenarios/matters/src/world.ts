@@ -296,6 +296,9 @@ export class MatterWorld {
     fs.copyFileSync(fs.realpathSync(process.execPath), nodeDst, fs.constants.COPYFILE_FICLONE);
     const python = "/Library/Developer/CommandLineTools/usr/bin/python3";
     if (fs.existsSync(python)) fs.symlinkSync(python, join(this.bin, "python3"));
+    // Real git binary (avoids Apple's /usr/bin/git xcrun shim failing inside sandbox-exec).
+    const cltGit = "/Library/Developer/CommandLineTools/usr/bin/git";
+    if (fs.existsSync(cltGit)) fs.symlinkSync(cltGit, join(this.bin, "git"));
     fs.writeFileSync(join(this.bin, "date"), this.clock.dateCommand(), { mode: 0o755 });
     for (const cmd of ["/bin/hostname", "/usr/bin/uname"]) {
       fs.writeFileSync(

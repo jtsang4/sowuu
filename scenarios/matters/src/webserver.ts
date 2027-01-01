@@ -34,17 +34,6 @@ export class LocalWebServer {
         this.#log(method, rawUrl, 200, Buffer.byteLength(payload));
         return;
       }
-      if (pathname === "/") {
-        const links = [...this.#pages.keys()]
-          .sort()
-          .map((p) => `<li><a href="${p}">${p}</a></li>`)
-          .join("\n");
-        const body = `<!doctype html><html><body><h1>Local Services</h1><ul>${links}</ul></body></html>\n`;
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        res.end(method === "HEAD" ? "" : body);
-        this.#log(method, rawUrl, 200, Buffer.byteLength(body));
-        return;
-      }
       const body = `Not found: ${pathname}\n`;
       res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
       res.end(method === "HEAD" ? "" : body);
