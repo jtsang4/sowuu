@@ -184,7 +184,7 @@ test("adds and changes a phone notifier in the app with test-code confirmation",
   expect(await page.locator("main").innerText()).not.toMatch(/sowuu-auto-test|127\.0\.0\.1/);
 });
 
-test("pins broken sources first, shows sidebar amber cue, discloses cost only for agents, and says what stops and stays", async () => {
+test("pins broken sources first, does not duplicate failures in the sidebar, discloses cost only for agents, and says what stops and stays", async () => {
   const { source, flag } = writeTestExt(demo.dir);
   fs.writeFileSync(flag, "1");
   await demo.cli("desk", "ext", "add", source, "--yes");
@@ -193,16 +193,13 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
   await demo.cli("desk", "sub", "add", "auto-sample/feed", "tag=broken");
   await demo.cli("desk", "sub", "run").catch(() => {});
 
-  // Quiet amber cue appears in the sidebar when away from Automatic, and links straight to it.
-  const cue = sidebar(/Needs a look: Flaky feed · broken/);
+  // Overview badges and shows the failing source; the sidebar does not repeat it as a yellow strip.
   await sidebar(/^Overview/).click();
   await page.getByText("Flaky feed · broken").waitFor();
-  expect(await cue.count()).toBe(0);
   await sidebar(/^Everything/).click();
-  await cue.waitFor();
-  await cue.click();
-  await page.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
   expect(await sidebar(/Flaky feed · broken/).count()).toBe(0);
+  await sidebar("Settings").click();
+  await page.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
 
   // Cost disclosure appears on Starts your agent, nowhere else.
   const sections = page.locator("main section");
@@ -267,7 +264,6 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
     .waitFor();
   expect(await page.getByText(/On while|^Checked/).count()).toBe(0);
   await sidebar(/^Everything/).click();
-  expect(await cue.count()).toBe(0);
   await sidebar(/Automatic runs paused/).click();
   await button("Resume").click();
   await page.getByText("Automatic runs are on").waitFor();

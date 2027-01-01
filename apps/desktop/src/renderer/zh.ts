@@ -464,8 +464,6 @@ export default {
   "Messages come 10 minutes after the reminder on your computer, if you still haven’t seen it, and only between 07:00 and 22:00.":
     "电脑提醒后 10 分钟你还没看，才会发出，而且只在 07:00 到 22:00 之间。",
   "Empty stays as it is": "留空则保持不变",
-  "Needs a look: {name}": "需要看一下：{name}",
-  "{n} sources need a look": "{n} 个来源需要看一下",
   "Extensions on this device": "这台设备上的扩展",
   "Ask your agent": "告诉你的 Agent",
   "Add…": "添加…",

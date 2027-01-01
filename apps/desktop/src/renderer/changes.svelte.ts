@@ -97,7 +97,7 @@ const GREETING =
   /^(?:(?:dear|hi|hey|hello|greetings|good (?:morning|afternoon|evening))\b[^,.:!?\n]{0,60}[,:!]?|(?:你好|您好|嗨|亲爱的|尊敬的|各位)[^,，.。:：!！?？\n]{0,30}[,，:：!！]?)$/i;
 
 /** What is different, in a few words. What was lost is named, so that a small edit doesn't hide it. */
-export function gistOf({ change, files = [] }: ResourceChange): string {
+export function gistOf({ change, files = [] }: ResourceChange, onlyNew = false): string {
   if (change === "deleted") return t("Deleted");
   const lost = change === "changed" ? lostText(files) : null;
   if (lost?.now) return t("{text} (before: {old})", { text: lost.now, old: lost.text });
@@ -117,7 +117,7 @@ export function gistOf({ change, files = [] }: ResourceChange): string {
   // People know a photo or a PDF by its name. A page has words for that.
   const named = files.find(({ path }) => !/\.(?:md|markdown)$/i.test(path));
   if (named) return named.path.split("/").at(-1)!;
-  return change === "new" ? t("New") : change === "back" ? t("Brought back") : "";
+  return change === "new" ? (onlyNew ? "" : t("New")) : change === "back" ? t("Brought back") : "";
 }
 
 /** How much of each kind, such as "2 new, 4 changed". */

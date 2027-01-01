@@ -1118,10 +1118,10 @@ test("shows when and where something was written, in that order, and says what a
     row.replace(/\s+/g, " ").trim(),
   );
   expect(rows).toEqual([
-    expect.stringMatching(/^Dock exit New \d{1,2}:\d\d(?: [AP]M)?$/),
-    expect.stringContaining(`The call New Theatre · ${date(2)}`),
-    expect.stringContaining(`Iron run New Codex · Theatre · ${date(3)}`),
-    expect.stringContaining(`New carpet New Theatre · ${date(4)}`),
+    expect.stringMatching(/^Dock exit \d{1,2}:\d\d(?: [AP]M)?$/),
+    expect.stringContaining(`The call Theatre · ${date(2)}`),
+    expect.stringContaining(`Iron run Codex · Theatre · ${date(3)}`),
+    expect.stringContaining(`New carpet Theatre · ${date(4)}`),
   ]);
   const late = happened.getByText("Some of this was written earlier and has only now arrived.");
   await late.waitFor();
@@ -1697,4 +1697,26 @@ test("skips standalone mail greetings in Overview snippets", async () => {
   await page.reload();
   await page.getByRole("main").getByText("Keys are ready at 10:00.").waitFor();
   expect(await page.getByRole("main").getByText("Dear Tereza,").count()).toBe(0);
+});
+
+test("overdue items shown on Overview are not repeated in Changes, and all-new groups omit redundant New gists", async () => {
+  demo.write(
+    "desk",
+    "personal/chore/old-filter/index.md",
+    "---\ndone: false\nby: 2026-01-01\n---\n# Clean attic filter\n",
+  );
+  demo.write(
+    "desk",
+    "personal/chore/fresh-paint/index.md",
+    "---\ndone: false\n---\n# Paint garden gate\n",
+  );
+  await demo.cli("desk", "scan");
+  await page.reload();
+  const overdue = page.getByRole("region", { name: "Overdue" });
+  await overdue.getByRole("button", { name: /Clean attic filter/ }).waitFor();
+  const changes = page.getByRole("region", { name: "Changes" });
+  await changes.getByRole("button", { name: /Paint garden gate/ }).waitFor();
+  expect(await changes.getByRole("button", { name: /Clean attic filter/ }).count()).toBe(0);
+  const paintRow = await changes.getByRole("button", { name: /Paint garden gate/ }).textContent();
+  expect(paintRow).not.toContain("New");
 });

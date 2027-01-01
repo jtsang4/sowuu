@@ -54,7 +54,14 @@
       const numbers = { new: 0, changed: 0, deleted: 0, back: 0 };
       for (const { change } of listed) numbers[change]++;
       for (const change of KINDS_OF_CHANGE) numbers[change] += unlisted?.[change] ?? 0;
-      return { kind, items: listed, unlisted, amounts: amountsOf(numbers) };
+      return {
+        kind,
+        items: listed,
+        unlisted,
+        amounts: amountsOf(numbers),
+        onlyNew:
+          numbers.new > 0 && numbers.changed === 0 && numbers.deleted === 0 && numbers.back === 0,
+      };
     });
   });
   /** Of a few kinds more fits on one screen. */
@@ -115,7 +122,7 @@
         {t("Some of this was written earlier and has only now arrived.")}
       </p>
     {/if}
-    {#each groups as { kind, items, unlisted, amounts } (kind)}
+    {#each groups as { kind, items, unlisted, amounts, onlyNew } (kind)}
       {const shown = $derived(shownOf(kind, items))}
       {const hidden = $derived(items.length - shown.length + sizeOf(unlisted))}
       <h3 class="mt-4 flex h-7 items-center gap-2.5">
@@ -125,7 +132,7 @@
       </h3>
       <ol class="-mr-3">
         {#each shown as change (change.uri)}
-          {const gist = $derived(gistOf(change))}
+          {const gist = $derived(gistOf(change, onlyNew))}
           {const isDeleted = $derived(change.change === "deleted")}
           <li>
             <button

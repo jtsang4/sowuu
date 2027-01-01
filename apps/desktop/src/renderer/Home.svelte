@@ -65,6 +65,7 @@
     return {
       shown: [
         ...(overview?.open.revisions ?? open.map(({ revision }) => revision)),
+        ...(overview?.overdue.items.slice(0, 4) ?? []).map(({ revision }) => revision),
         ...deadlines.map(({ revision }) => revision),
         ...(status?.conflicts ?? []).map(({ revision }) => revision),
         ...(page?.change ? [page.change.revision] : []),
@@ -269,7 +270,7 @@
           <p class="mt-2 text-lead text-muted">
             {t("Checking for changes on your other devices…")}
           </p>
-        {:else if alone && (alone.lastSync || !syncProblem(alone))}
+        {:else if alone && !syncProblem(alone)}
           <p class="mt-2 text-lead text-warn">
             {alone.lastSync
               ? t("Last synced {time}. Newer changes may be on your other devices.", {

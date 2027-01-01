@@ -1509,14 +1509,41 @@ export class Core {
 
   /** What is different on this device since an earlier answer or a day. */
   changes(request: ChangesRequest & { overview?: OverviewChanges } = {}) {
+    const overview = request.overview
+      ? {
+          ...request.overview,
+          shown: [...request.overview.shown, ...this.#revisionsAwaitingApproval()],
+        }
+      : undefined;
     return changesSince(
       this.store,
-      request,
+      overview ? { ...request, overview } : request,
       this.#deviceNames(),
       (origin) => this.subscriptions.authoredBy(origin),
       request.overview && this.actions.settled(),
       request.overview?.lastVisit ? this.#otherLooked()?.seq : undefined,
     );
+  }
+
+  /** Revisions of resources referenced by a subscription that is currently waiting for approval. */
+  #revisionsAwaitingApproval(): string[] {
+    const revisions: string[] = [];
+    for (const sub of this.listSubscriptions()) {
+      if (!sub.enabled) continue;
+      const hasOffer = sub.collectors.some(
+        ({ leaving, trouble }) =>
+          !leaving && trouble?.offer && Object.keys(trouble.offer).length > 0,
+      );
+      if (!hasOffer) continue;
+      for (const [name, field] of Object.entries(this.subscriptions.fieldsOf(sub))) {
+        if (field.type !== "resource") continue;
+        const value = sub.params[name];
+        if (typeof value !== "string" || !value.startsWith(URI_PREFIX)) continue;
+        const head = this.store.row(pathOf(value))?.head;
+        if (head) revisions.push(head);
+      }
+    }
+    return revisions;
   }
 
   #deviceNames() {

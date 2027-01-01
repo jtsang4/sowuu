@@ -627,3 +627,66 @@ test("what another computer carries on is left once that computer has been away 
   ]);
   expect(later.status().unseen).toEqual([]);
 });
+
+test("a subscription instruction page stays out of Overview changes only while waiting for approval", async () => {
+  const dir = tempDir();
+  const extDir = join(dir, "watcher");
+  files(extDir, {
+    "package.json": {
+      name: "watcher",
+      version: "1.0.0",
+      sowuu: {
+        title: "Watcher",
+        api: 1,
+        collector: "collector.ts",
+        owns: ["watch-out"],
+      },
+    },
+    "collector.ts": `import { defineCollector, Unavailable } from "@sowuu/sdk";
+export default defineCollector((ctx) => ctx.source({
+  id: "watch",
+  title: "Watch",
+  interval: 3600,
+  relation: "own",
+  writes: "watch-out",
+  params: {
+    wish: { type: "resource", required: true },
+    approved: { type: "text", hidden: true },
+  },
+  async changes({ params }) {
+    const doc = await ctx.resources.read(params.wish as string);
+    const words = doc ? doc.body.trim() : "";
+    if (params.approved !== words) {
+      throw new Unavailable("Needs approval", undefined, { approved: words });
+    }
+    return { items: [] };
+  },
+  fetch: async () => null,
+}));`,
+  });
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
+  await install(core, extDir);
+  const start = core.changes({ since: "now" }).mark;
+  const uri = "sowuu://personal/note/rule";
+  core.write({ uri, files: { "index.md": "# Night rule\n\nLock the gate at 22:00.\n" } });
+  const sub = await core.subscribe({
+    extension: "watcher",
+    source: "watch",
+    params: { wish: uri },
+  });
+  await core.runSubscription({ id: sub.id }).catch(() => {});
+
+  // While waiting for approval, Overview changes omit the page, but plain changes still include it.
+  const waiting = core.changes({ since: start, overview: { shown: [], cards: [] } });
+  expect(waiting.changes.map((c) => c.uri)).not.toContain(uri);
+  expect(core.changes({ since: start }).changes.map((c) => c.uri)).toContain(uri);
+
+  // Once approved, the page is no longer hidden from Overview changes (never hidden by author).
+  await core.updateSubscription({
+    id: sub.id,
+    params: { approved: "# Night rule\n\nLock the gate at 22:00." },
+  });
+  await core.runSubscription({ id: sub.id });
+  const approved = core.changes({ since: start, overview: { shown: [], cards: [] } });
+  expect(approved.changes.map((c) => c.uri)).toContain(uri);
+});

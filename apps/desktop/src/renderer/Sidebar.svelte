@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight, Pause, Search, Settings2 } from "@lucide/svelte";
-  import { Button, count, IconButton, Logo, t } from "@sowuu/ui";
+  import { Button, IconButton, Logo, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { extensionUi, isPageUseful } from "./extensions.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
@@ -8,7 +8,6 @@
   import { sidebarGroups } from "./sidebar.ts";
   import SidebarItem from "./SidebarItem.svelte";
   import SyncState from "./SyncState.svelte";
-  import { nameOf as sourceName } from "./troubles.ts";
 
   interface Props {
     /** How much waits for the person, so that they see it from everywhere. */
@@ -34,9 +33,6 @@
     ),
   );
   const total = $derived(top.reduce((n, g) => n + g.count, 0));
-  const broken = $derived(
-    (status.data?.needs ?? []).filter(({ subject }) => subject === "subscription"),
-  );
   const isPaused = $derived(!!status.data?.automaticPause);
   const view = $derived(navigation.view);
   /** A page about content of its extension shows nothing until there is some. */
@@ -131,24 +127,14 @@
     {/if}
   </div>
   {#if
-    (isPaused || broken.length > 0) &&
-    view.name !== "home" &&
-    !(view.name === "settings" && view.section === "automatic")
+    isPaused && view.name !== "home" && !(view.name === "settings" && view.section === "automatic")
   }
     <Button
       kind="ghost"
-      class={["mx-2.5 justify-start text-small", !isPaused && "bg-warn-soft text-warn"]}
+      class="mx-2.5 justify-start text-small"
       onclick={() => navigation.go({ name: "settings", section: "automatic" })}
     >
-      {#if isPaused}
-        <Pause size={14} />{t("Automatic runs paused")}
-      {:else}
-        <span class="min-w-0 truncate">
-          {broken.length === 1
-            ? t("Needs a look: {name}", { name: sourceName(broken[0]!) })
-            : t("{n} sources need a look", { n: count(broken.length) })}
-        </span>
-      {/if}
+      <Pause size={14} />{t("Automatic runs paused")}
     </Button>
   {/if}
   <div class="flex h-13 shrink-0 items-center gap-1 px-2.5">
