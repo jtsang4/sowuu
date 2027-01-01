@@ -56,8 +56,10 @@ export interface AgentFile {
   title: string;
   /** Where the agent looks. */
   file: string;
-  /** Where that leads, if it is a link. */
+  /** The path to write, with links in the directory resolved too. */
   real: string;
+  /** Whether the instruction file itself points elsewhere. */
+  linked: boolean;
   limit: number;
 }
 
@@ -70,13 +72,13 @@ export function findAgents(home: string, moved: NodeJS.ProcessEnv = {}): AgentFi
     let file = all.at(-1)!;
     try {
       file = all.find((path) => fs.lstatSync(path, { throwIfNoEntry: false })) ?? file;
-      const real = fs.existsSync(file)
-        ? fs.realpathSync(file)
-        : join(fs.realpathSync(place), basename(file));
-      return [{ id, title, file, real, limit }];
+      const exists = fs.existsSync(file);
+      const real = exists ? fs.realpathSync(file) : join(fs.realpathSync(place), basename(file));
+      const linked = exists && file !== real && fs.lstatSync(file).isSymbolicLink();
+      return [{ id, title, file, real, linked, limit }];
     } catch {
       // Report this file on its own even when its directory is inaccessible.
-      return [{ id, title, file, real: file, limit }];
+      return [{ id, title, file, real: file, linked: false, limit }];
     }
   });
 }

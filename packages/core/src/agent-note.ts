@@ -405,13 +405,12 @@ export class AgentNote {
     this.report = { revision: text === null ? null : row!.agreed.revision, agents: report };
   }
 
-  #describe({ title, file, real, limit }: AgentFile, end: number | Error): AgentReport {
+  #describe({ title, file, real, linked, limit }: AgentFile, end: number | Error): AgentReport {
     const repository = repositoryOf(real);
-    const [place, target] = [this.#short(file), this.#short(real)];
     return {
       title,
-      file: place,
-      ...(target !== place ? { target } : {}),
+      file: this.#short(file),
+      ...(linked && { target: this.#short(real) }),
       ...(repository && { repository: this.#short(repository) }),
       ...(typeof end === "number"
         ? { state: end > limit ? "cut" : "ready" }

@@ -222,6 +222,15 @@ test.skipIf(process.platform === "win32")(
     const [claude] = core.agents().devices[0]!.agents;
     expect(claude).toMatchObject({ file: "~/.claude/CLAUDE.md" });
     expect(claude).not.toHaveProperty("target");
+
+    // A shell can put an agent next to the home directory, behind the same link.
+    const moved = join(dir, "link", "agent");
+    fs.mkdirSync(moved);
+    core.addAgents({ moved: { CLAUDE_CONFIG_DIR: moved } });
+    await edit(core, TEXT.replace("bees", "goats"));
+    const changed = core.agents().devices[0]!.agents.find((agent) => agent.id === "claude-code");
+    expect(changed?.file).toBe(join(moved, "CLAUDE.md"));
+    expect(changed).not.toHaveProperty("target");
   },
 );
 
