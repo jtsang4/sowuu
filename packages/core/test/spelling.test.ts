@@ -471,3 +471,51 @@ test("search_w backfill survives crash, full disk, concurrent edits, two program
   expect(store.search("Note 002")).toEqual([]);
   store.close();
 });
+
+test("stale search_w does not return ghost hits when search was rewritten for the same revision or a file cannot be read", async () => {
+  // 1. v0.9.1 rewrites `search` for the same revision (e.g. after downloading a skipped file);
+  //    SQLite reuses the rowid, so `w.id = c.id` and `w.head = r.head` both still hold.
+  const dir1 = tempDir();
+  let store = openStore(dir1);
+  const path = "personal/note/a";
+  store.put(path, {
+    "index.md": "# Session\n\nmain text\n",
+    "files/log.txt": "walrus\n",
+  });
+  expect(store.search("walrus")).toMatchObject([{ matches: [{ path: "files/log.txt" }] }]);
+  store.db.run("DELETE FROM search WHERE path = ?", path);
+  store.db.run("INSERT INTO search VALUES (?, 'Session', 'main text')", path);
+  expect(store.search("walrus")).toEqual([]);
+  expect(store.countOf({ query: "walrus" })).toBe(0);
+  store.close();
+
+  store = openStore(dir1);
+  await eventually(() => expect(store.indexing).toBe(false));
+  expect(store.search("walrus")).toMatchObject([{ matches: [{ path: "files/log.txt" }] }]);
+  store.close();
+
+  // 2. When a file cannot be read during re-indexing, stale `search_w` neither counts it nor crashes `search`.
+  const dir2 = tempDir();
+  store = openStore(dir2);
+  for (const id of ["a", "b", "c"])
+    store.put(`personal/papers/${id}`, { "index.md": "# Title", text: `rucksack ${id}` });
+  const { hash } = store.head("personal/papers/a")!.files.find((f) => f.path === "text")!;
+  const blob = join(store.home, "blobs", hash.slice(0, 2), hash);
+  fs.rmSync(blob);
+  fs.mkdirSync(blob);
+  store.db.sql.exec("UPDATE search SET body = ''; DROP TABLE search_files; DELETE FROM unflushed");
+  store.close();
+
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  store = openStore(dir2);
+  await eventually(() => expect(store.countOf({ query: "rucksack" })).toBe(2));
+  expect(
+    store
+      .search("rucksack")
+      .map((r) => pathOf(r.uri))
+      .sort(),
+  ).toEqual(["personal/papers/b", "personal/papers/c"]);
+  expect(store.indexing).toBe(true);
+  store.close();
+});

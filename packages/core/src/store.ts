@@ -3264,11 +3264,14 @@ function withWords(
     return sql;
   };
   const quoted = (term: string) => `"${term.replaceAll('"', '""')}"`;
-  /** After a change by an older Sowuu, the head is another one, and the words from before do not count. */
+  /** An older Sowuu can rewrite `search` for the same revision, or a failed re-index can leave `search_files` missing. */
   const inWords = (columns: string, words: readonly string[], join: " OR " | " ") =>
     and(
       `SELECT w.id AS id FROM search_w JOIN search_w_rows w ON w.id = search_w.rowid
-       JOIN resources r ON r.path = w.path AND r.head = w.head WHERE search_w MATCH ?`,
+       JOIN resources r ON r.path = w.path AND r.head = w.head
+       JOIN search_content c ON c.id = w.id AND c.c0 = w.path
+       JOIN search_files f ON f.path = w.path AND f.head = w.head AND f.size = octet_length(c.c2)
+       WHERE search_w MATCH ? AND c.c1 = r.title || char(10) || substr(r.path, instr(r.path, '/') + 1)`,
       `{${columns}} : (${words.map(quoted).join(join)})`,
     );
   // The index works on three-character pieces, so shorter terms need a plain comparison.
@@ -3321,12 +3324,10 @@ function withWords(
       const forms = (tier === 2 && variants?.get(word)) || [];
       ways.push(inWords("title body fields", [word, ...forms], " OR "));
     } else if (/^\p{L}+(?:[-'’]\p{L}+)+$/u.test(word)) {
-      const text = "SELECT fold_search(c1 || char(10) || c2) FROM search_content WHERE id = w.id";
-      const same = `(instr((${text}), ?) OR in_fields(r.meta, ?))`;
+      const same = "(instr(fold_search(c.c1 || char(10) || c.c2), ?) OR in_fields(r.meta, ?))";
       ways.push(inWords("title body fields", pieces, " ") + and(` AND ${same}`, word, term));
     } else if (word.includes(".") && pieces.length) {
-      const named = "(SELECT has_file(parts, omitted, ?) FROM search_files WHERE path = w.path)";
-      ways.push(inWords("files", pieces, " ") + and(` AND ${named}`, word));
+      ways.push(inWords("files", pieces, " ") + and(" AND has_file(f.parts, f.omitted, ?)", word));
     }
     return ways.length ? `SELECT id FROM (${ways.join(" UNION ")})` : null;
   };
