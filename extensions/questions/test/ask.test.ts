@@ -122,6 +122,21 @@ test("a step is either words or a script that exists, and never half of both", a
   });
   await expect(step({ "step-text": "Hello" })).rejects.toThrow("--step-text needs --step-words");
   await expect(step({ "step-input": { to: "a" } })).rejects.toThrow("needs --step-script");
+  // As the card names it, and with the text a second time, as agents like to do.
+  const again = await laptop.question(
+    await step({
+      "step-script": "questions/scripts/ask.ts",
+      "step-input": { to: "Hello" },
+      "step-text": "Hello",
+    }),
+  );
+  expect(again.meta.asked).toMatchObject({ step: { script: "questions/scripts/ask.ts" } });
+  await expect(
+    step({ "step-script": script, "step-input": { to: "Hello" }, "step-text": "Hi" }),
+  ).rejects.toThrow("the text belongs in --step-input");
+  await expect(step({ "step-script": "../README.md" })).rejects.toThrow(
+    "has to be a script of a skill",
+  );
   await expect(step({ "step-script": "/bin/sh" })).rejects.toThrow("has to be a script of a skill");
   await expect(step({ "step-script": `${script}x` })).rejects.toThrow("There is no script");
   await expect(step({ "step-script": script, "step-input": "[1]" })).rejects.toThrow(

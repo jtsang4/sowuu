@@ -24,7 +24,7 @@ export function foreign(text: string): { what: string; found: string } | null {
   return null;
 }
 
-const LONGEST = { title: 160, choice: 48, otherwise: 240 };
+export const LONGEST = { title: 160, choice: 60, otherwise: 240 };
 
 interface Shown {
   title: string;

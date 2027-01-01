@@ -61,6 +61,12 @@
       }),
     );
   });
+  /** What an agent asked after the answer. It counts more than what the agent says about it. */
+  const next = $derived.by(async () => {
+    if (!resource.files.some(({ path }) => RESULT.test(path))) return [];
+    const all = await host.list("question");
+    return all.filter((question) => question.meta.from === uri);
+  });
   const said = $derived.by(async () => {
     const files = resource.files.map((f) => f.path).filter((f) => ANSWER.test(f) || RESULT.test(f));
     const all = files.map(async (file) => {
@@ -94,7 +100,7 @@
     {#await places then list}
       {#if list.length > 0}
         <p class="about">
-          {t("About")}
+          {t("To look it up:")}
           {#each list as { address, title } (address)}<a href={address}>{title}</a>{/each}
         </p>
       {/if}
@@ -143,6 +149,14 @@
 
     {#await said then list}
       {#if list.length > 0}<Said {list} {uri} />{/if}
+    {/await}
+    {#await next then list}
+      {#if list.length > 0}
+        <p class="about">
+          {t("Asked after that:")}
+          {#each list as question (question.uri)}<a href={question.uri}>{question.title}</a>{/each}
+        </p>
+      {/if}
     {/await}
     {#if progress}<p class="progress">{progress}</p>{/if}
   </div>

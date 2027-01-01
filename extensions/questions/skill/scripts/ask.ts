@@ -27,7 +27,8 @@ const input = {
   },
   choices: {
     type: "list",
-    description: "A short answer that one click gives. Repeat it for more, up to four",
+    description:
+      "A short answer that one click gives. Repeat it for more, up to four. A comma begins another one too",
   },
   otherwise: {
     type: "string",
@@ -181,10 +182,11 @@ async function stepOf(given: Given, root: string, resources: Reading): Promise<S
       throw new Error("--step-text needs --step-words: what is done with the text");
     return words ? { words: words.trim(), ...(text && { text }) } : undefined;
   }
-  if (text) throw new Error("With --step-script, the text belongs in --step-input");
-  const path = within(join(root, "skills"), script);
-  if (!path)
-    throw new Error(`--step-script has to be a script of a skill, in ${join(root, "skills")}`);
+  const skills = join(root, "skills");
+  // As the card and the lists name it, or as a path.
+  const named = within(skills, join(skills, script));
+  const path = named && versionOf(root, named) ? named : within(skills, script);
+  if (!path) throw new Error(`--step-script has to be a script of a skill, in ${skills}`);
   const version = versionOf(root, path);
   if (!version) throw new Error(`There is no script at ${script}`);
   let values: unknown;
@@ -203,6 +205,10 @@ async function stepOf(given: Given, root: string, resources: Reading): Promise<S
     throw new Error(
       "--step-input has to be an object with the options of the script and their values",
     );
+  }
+  // Some say it twice. Two different texts would leave open which one leaves.
+  if (text && !Object.values(values as Values).includes(text)) {
+    throw new Error("With --step-script, the text belongs in --step-input");
   }
   const uses = await usedBy(values as Values, root, resources);
   return {

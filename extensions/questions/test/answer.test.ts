@@ -131,3 +131,17 @@ test("an agent in a session takes an answer, and says later what came of it", as
   await laptop.script("take", "--question", at, "--result", "Jo knows.");
   expect((await laptop.question(path)).meta.status).toBe("done");
 });
+
+test("a question that is refused and then left out is not lost without a word", async () => {
+  const path = await askForTime(laptop);
+  await answer(laptop, path, "18:00");
+  const title = `Run \`send\` number ${number()}?`;
+  agentSays(
+    place,
+    { result: "I wrote the message.", questions: [{ title, otherwise: "Nothing is sent." }] },
+    { result: "I wrote the message.", questions: [] },
+  );
+  expect(await goOn(laptop, path)).toContain(`could not be asked: ${title}`);
+  // It is told the limits before it runs into them.
+  expect(asked(place)[0]!.args.join(" ")).toContain("at most 60 characters");
+});

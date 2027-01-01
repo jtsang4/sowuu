@@ -7,6 +7,7 @@ import { describeQuestion } from "./describe.ts";
 import { rootOf } from "./places.ts";
 import { Failed, sowuu } from "./program.ts";
 import { NEXT } from "./question.ts";
+import { LONGEST } from "./readable.ts";
 import type { StepInWords } from "./question.ts";
 import { note, workId } from "./step.ts";
 import type { Begun, Call } from "./step.ts";
@@ -54,23 +55,29 @@ const object = (properties: Record<string, object>) => ({
 
 /** The names are the options of `ask.ts`. What is not needed is empty. */
 const QUESTION = object({
-  title: text("The question in one sentence, for somebody who has not seen your work"),
+  title: text(
+    `The question in one sentence, for somebody who has not seen your work. At most ${LONGEST.title} characters`,
+  ),
   text: text("What one has to know to answer it"),
   about: texts("Paths of what it is about"),
-  choices: texts("Up to four short answers"),
-  otherwise: text("What happens if nobody answers, in one sentence"),
+  choices: texts(`Up to four answers of at most ${LONGEST.choice} characters each`),
+  otherwise: text(
+    `What happens if nobody answers, in one sentence of at most ${LONGEST.otherwise} characters`,
+  ),
   until: text("When an answer is of no use any more, such as 2027-01-31T18:00, or empty"),
   "step-words": text("What will be done after the person agreed, or empty"),
-  "step-text": text("The exact text that leaves then, or empty"),
+  "step-text": text("Without step-script, the exact text that leaves then, or empty"),
   "step-script": text("Path of the script of a skill that does it, or empty"),
-  "step-input": text("The options of that script as JSON, or empty"),
+  "step-input": text(
+    "All options of that script as JSON, with the exact text that leaves, or empty",
+  ),
   next: text("For the agent after you: what this is part of, what was tried, what remains"),
 });
 type FollowUp = Record<string, string | string[]>;
 
 const RESULT = object({
   result: text(
-    "What you did and what the person has to know now, in one or two sentences in their language. They have not seen your work",
+    "What you did and what the person has to know now, in one or two sentences in their language. They have not seen your work. A program shows your questions beside it, so do not promise any here",
   ),
   questions: { type: "array", items: QUESTION },
 });
@@ -102,8 +109,11 @@ export async function goOn(question: Resource, call: Call, signal: AbortSignal):
         "These of your questions were refused. Correct them, and return only these, with the same result:",
         ...refused.map(({ why, draft }) => `${JSON.stringify(draft)}\nRefused: ${why}`),
       ].join("\n\n");
+      const before = refused;
       ({ questions } = await askAgent<{ questions: FollowUp[] }>(root, { ...job, task: again }));
       refused = await fileAll(questions, taken, root, signal);
+      // Whoever gave up on one has to say so, and some only leave it out.
+      if (questions.length < before.length) refused = before;
     }
     const open = refused.map(
       ({ draft }) => `Still open, and could not be asked: ${draft.title as string}`,
