@@ -11,7 +11,7 @@
     const { paused, conflicts, needs, problems, spaces } = status.data;
     const refused = refusalsByReason(spaces).size;
     const attention = conflicts.length + needs.length + problems.length + refused;
-    if (paused) return [t("Paused"), "bg-danger"];
+    if (paused) return [t("Deletions paused"), "bg-danger"];
     if (attention > 0) return [t("Needs attention: {n}", { n: attention }), "bg-warn"];
     const [space] = spaces;
     if (!space) return [t("Only on this device"), "bg-faint"];

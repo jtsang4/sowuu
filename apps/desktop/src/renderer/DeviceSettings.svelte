@@ -21,8 +21,16 @@
   );
   const MODES = [
     ["full", t("Send and receive"), t("The usual choice")],
-    ["receive", t("Receive only"), t("Changes made here stay here")],
-    ["mirror", t("Mirror"), t("Changes made here are undone and kept aside")],
+    [
+      "receive",
+      t("Receive only"),
+      t("Edits stay here. Only pause, resume and confirmations are sent."),
+    ],
+    [
+      "mirror",
+      t("Mirror"),
+      t("Edits are undone and kept aside. Only pause, resume and confirmations are sent."),
+    ],
   ] as const;
   /** Asked once, because it looks at every file. */
   const storage = call("storage");

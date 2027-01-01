@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ago, count, Glyph, kindColor, longDay, Section, t } from "@sowuu/ui";
   import Attention from "./Attention.svelte";
+  import AutomaticRuns from "./AutomaticRuns.svelte";
   import { live } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
   import Lattice from "./Lattice.svelte";
@@ -41,6 +42,7 @@
   {#if overview.data && status.data && groups.data}
     {const { paused } = $derived(status.data)}
     <div class="mx-auto max-w-[944px] px-6 pb-16 @2xl:px-12">
+      <AutomaticRuns pause={status.data.automaticPause} />
       <header class="enter">
         <h1 class="wide text-[32px]/[38px] font-semibold @2xl:text-display">
           {total === 0 ? t("Nothing here yet") : t("{n} pieces of context", { n: count(total) })}

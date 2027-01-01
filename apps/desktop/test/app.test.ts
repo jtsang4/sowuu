@@ -587,6 +587,25 @@ test("connects to a server, adds a device and settles a conflict", async () => {
   });
 });
 
+test("one click pauses automatic runs and shows when the other device has stopped", async () => {
+  await demo.cli("devbox", "daemon", "stop");
+  await sidebar("Overview").click();
+  await button("Pause all").click();
+  await page.getByText(/Paused from MacBook at/).waitFor();
+  await page.getByText(/No confirmation yet from Dev Box/).waitFor();
+  await demo.cli("devbox", "sync");
+  await page.getByText("All known devices have confirmed.").waitFor();
+  await sidebar("Everything").click();
+  await button("Automatic runs paused").click();
+  await button("Resume").click();
+  await button("Pause all").waitFor();
+  await eventually(async () => {
+    expect(JSON.parse(await demo.cli("devbox", "--json", "status"))).toMatchObject({
+      automaticPause: null,
+    });
+  });
+});
+
 test("an extension and a source are set up in the settings, here and on the other device", async () => {
   const { source } = writeWeather(demo.dir);
   const dialog = page.getByRole("dialog");

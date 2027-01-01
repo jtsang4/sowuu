@@ -398,8 +398,8 @@ Otherwise the action runs again, and can refuse. An exclusive one starts from wh
 which device was first. Without a connection it still works, but the result is marked as tentative. A button in
 the app and a script in a terminal go the same way, so none of them can win against the other by accident.
 
-A device that only receives changes refuses an exclusive action, since nobody else would hear of it. Other changes stay
-there, and the command says so. A mirror keeps no changes of its own, so it refuses all of them.
+A device that only receives changes refuses an exclusive action, since nobody else would hear of it. Other edits to
+content stay there, and the command says so. A mirror keeps no edits of its own, so it refuses all of them.
 
 ### What syncs
 

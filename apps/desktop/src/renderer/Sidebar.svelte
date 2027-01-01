@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { ChevronLeft, ChevronRight, Search, Settings2 } from "@lucide/svelte";
-  import { IconButton, Logo, t } from "@sowuu/ui";
+  import { ChevronLeft, ChevronRight, Pause, Search, Settings2 } from "@lucide/svelte";
+  import { Button, IconButton, Logo, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { extensionUi } from "./extensions.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
@@ -18,6 +18,7 @@
   }
 
   const groups = live("groups");
+  const status = live("status");
   const deleted = live("deleted", () => ({ limit: 1 }));
   const nameOf = kindNames();
   const top = $derived.by(() => {
@@ -125,6 +126,15 @@
       />
     {/if}
   </div>
+  {#if status.data?.automaticPause && view.name !== "home"}
+    <Button
+      kind="ghost"
+      class="mx-2.5 justify-start text-small"
+      onclick={() => navigation.go({ name: "home" })}
+    >
+      <Pause size={14} />{t("Automatic runs paused")}
+    </Button>
+  {/if}
   <div class="flex h-13 shrink-0 items-center gap-1 px-2.5">
     <SyncState />
     <IconButton

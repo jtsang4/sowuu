@@ -45,6 +45,21 @@ export default {
   "just now": "刚刚",
   Undo: "撤销",
   Paused: "已暂停",
+  "Deletions paused": "已暂停删除",
+  "Pause all": "全部暂停",
+  Resume: "恢复自动运行",
+  "Automatic runs paused": "已暂停自动运行",
+  "Stopping automatic runs…": "正在停止自动运行…",
+  "Stop automatic sources and processors on all devices. Saving and sync continue.":
+    "暂停所有设备上的自动采集和处理。保存和同步照常进行。",
+  "Paused from {device} at {time}. Saving and sync continue.":
+    "{time} 在 {device} 上暂停。保存和同步照常进行。",
+  "Waiting to sync the pause.": "暂停指令待同步。",
+  "No confirmation yet from {devices}. Work may still be running there.":
+    "{devices} 尚未确认，可能仍在自动运行。",
+  "Older versions keep running. Update Sowuu on {devices}.":
+    "{devices} 上的旧版本会继续运行，请更新 Sowuu。",
+  "All known devices have confirmed.": "所有已知设备均已确认暂停。",
   Search: "搜索",
   Resources: "资源",
   "Nothing here": "没有内容",
@@ -313,9 +328,11 @@ export default {
   "Send and receive": "发送和接收",
   "The usual choice": "一般选这个",
   "Receive only": "仅接收",
-  "Changes made here stay here": "本机的修改不会发送出去",
+  "Edits stay here. Only pause, resume and confirmations are sent.":
+    "本机的修改不会发送出去。只发送暂停、恢复自动运行的指令和确认。",
   Mirror: "镜像",
-  "Changes made here are undone and kept aside": "本机的修改会被还原，并另存一份",
+  "Edits are undone and kept aside. Only pause, resume and confirmations are sent.":
+    "本机的修改会被还原，并另存一份。只发送暂停、恢复自动运行的指令和确认。",
   "Keep on this device": "保留在本机的内容",
   "What you turn off is removed only from this disk. It stays on your other devices.":
     "关闭后只从本机磁盘移除，其他设备不受影响。",

@@ -1278,7 +1278,10 @@ program
     "--max-file-size <bytes>",
     "list larger attachments without downloading them. 0 removes it",
   )
-  .option("--mode <mode>", "`full`, `receive` (never upload) or `mirror` (also undo local edits)")
+  .option(
+    "--mode <mode>",
+    "`full`, `receive` (send only pause, resume and confirmations) or `mirror` (also undo local edits)",
+  )
   .action(
     withClient(async (client, flags: ConfigFlags) => {
       const { policy } = await client.status();

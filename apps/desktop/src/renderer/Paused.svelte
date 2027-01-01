@@ -15,7 +15,7 @@
 
 <section
   class="rounded-xl bg-warn-soft p-4 shadow-[inset_0_0_0_1px_var(--warn-line)]"
-  aria-label={t("Paused")}
+  aria-label={t("Deletions paused")}
 >
   <h2 class="font-semibold text-warn">
     {missing ? t("The context directory is missing") : t("Many resources disappeared")}
