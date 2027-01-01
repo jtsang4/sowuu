@@ -878,6 +878,38 @@ test("counts what is news to the person, each thing once", async () => {
   await headline("No changes so far").waitFor();
   await page.getByText(/^Last synced .*\. Newer changes may be on your other devices\.$/).waitFor();
 
+  // A row says what the page says, and a name only where people know a thing by it.
+  const file = (path: string, added: string[], removed: string[] = [], rest: object = {}) => ({
+    path,
+    change: removed.length > 0 ? "changed" : "new",
+    size: 9,
+    places: [{ line: 1, removed, added }],
+    ...rest,
+  });
+  const fields = ["---", "asked: 2026-05-01", "options:", "  - id: a", "---"];
+  await show([
+    change("Answered", "codex", { files: [file("index.md", ["stage: yes"], ["stage: asked"])] }),
+    change("Shorter", "codex", { files: [file("index.md", [], ["Bring the ladder."])] }),
+    change("Said", "codex", {
+      files: [
+        file("index.md", fields),
+        file("answers/k3v9.md", [...fields, "Only **after** six."]),
+      ],
+    }),
+    change("Scanned", "codex", {
+      files: [file("index.md", fields), { ...file("files/plan.pdf", []), reason: "binary" }],
+    }),
+  ]);
+  const rows = async () =>
+    (await changes.getByRole("listitem").allTextContents()).map((row) => row.replace(/\s+/g, " "));
+  await headline("4 changes").waitFor();
+  expect(await rows()).toEqual([
+    expect.stringMatching(/^ ?Answered Codex/),
+    expect.stringContaining("Shorter Something was removed"),
+    expect.stringContaining("Said Only after six."),
+    expect.stringContaining("Scanned plan.pdf"),
+  ]);
+
   // While something waits, that is the first line. What is shown there is not among the changes.
   await show([torn, cue], {}, { conflicts: [torn] });
   await headline("One thing is waiting for you").waitFor();

@@ -483,14 +483,16 @@ function compareFiles(
     }
     const isNew = change === "new" && !old;
     const text = is as string[];
-    const places = placesOf(
-      was as string[],
-      isNew && path === INDEX ? withoutTitle(text, title) : text,
-    );
+    const shown = isNew && path === INDEX ? withoutTitle(text, title) : text;
+    const places = placesOf(was as string[], shown);
     file.added = places.reduce((sum, { added }) => sum + added.length, 0);
     file.removed = places.reduce((sum, { removed }) => sum + removed.length, 0);
     const budget = isNew ? Math.min(left.heads, left.head) : left.edits;
-    file.places = shorten(places, budget, limits.width);
+    file.places = shorten(
+      isNew ? textFirst(shown, endOfFields(text), places, budget) : places,
+      budget,
+      limits.width,
+    );
     const lines = file.places.reduce((sum, p) => sum + p.removed.length + p.added.length, 0);
     if (isNew) left.heads -= lines;
     else left.edits -= lines;
@@ -567,15 +569,30 @@ function placesOf(old: string[], now: string[]): TextChange[] {
   });
 }
 
+/** The line that ends the fields of a page, or -1 if it has none. */
+const endOfFields = (lines: string[]): number =>
+  lines[0] === "---" ? lines.indexOf("---", 1) : -1;
+
 /** The title of a new resource is known already. Its other fields and its text are not. */
 function withoutTitle(lines: string[], title: string): string[] {
-  const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
+  const end = endOfFields(lines);
   const heading = lines.findIndex((line, i) => i > end && line.trim() !== "");
   const isKnown = (line: string, i: number) =>
     i <= end
       ? i === 0 || i === end || /^title: *(["']?)(.*)\1 *$/.exec(line)?.[2] === title
       : i === heading && /^# +(.*?) *$/.exec(line)?.[1] === title;
   return lines.map((line, i) => (isKnown(line, i) ? "" : line));
+}
+
+/** Fields alone do not say what a new page is about, so they leave at least half of the lines to its text. */
+function textFirst(text: string[], end: number, places: TextChange[], lines: number): TextChange[] {
+  const [all] = places;
+  if (end < 0 || !all || all.added.length <= lines) return places;
+  const body = placesOf([], text.slice(end + 1)).map((p) => ({ ...p, line: p.line + end + 1 }));
+  const wanted = body.reduce((sum, { added }) => sum + added.length, 0);
+  const fields = all.added.slice(0, all.added.length - wanted);
+  const some = fields.slice(0, Math.max(Math.floor(lines / 2), lines - wanted));
+  return [{ ...all, added: some }, ...body].filter(({ added }) => added.length > 0);
 }
 
 function shorten(places: TextChange[], lines: number, width: number): TextChange[] {

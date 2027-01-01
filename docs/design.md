@@ -953,7 +953,8 @@ Below it is what has happened since the person last looked, in groups by kind, t
 the answer that `sowuu changes` gives, which compares two states, so a page that an agent saved twenty times is one change. The
 number is for somebody who wants to know what is new to them. It leaves out what they did in the window themselves, what an
 extension noted for itself, what sources brought in, and a file that differs only in white space. The list shows the first
-of these too, so that they find their own work again. Every kind has the number of all that is different, and its next look begins after everything that
+of these too, so that they find their own work again. Beside each title are the first words that are new, and the name of a file
+only where people know it by that, such as a photo. Every kind has the number of all that is different, and its next look begins after everything that
 was shown or counted. What sources brought in is only counted, because it can be thousands. The app keeps the time of the last look on this device only: it says what somebody
 saw in this window, and is no content. Only what the person does counts as a look, because a window can be open all night.
 

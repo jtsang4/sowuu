@@ -58,26 +58,33 @@ const plain = (line: string) =>
     .replace(/^[\s#>*+-]+|[*_`]/g, "")
     .trim();
 
+/** The lines that somebody reads, without the fields of a page. */
+function textsOf(path: string, lines: string[]): string[] {
+  let isField = false;
+  return lines.flatMap((line) => {
+    // A field can have more of them below it, further to the right.
+    isField = path.endsWith(".md") && (FIELD.test(line) || (isField && /^\s/.test(line)));
+    return (!isField && plain(line)) || [];
+  });
+}
+
 /** What is different, in a few words. The first words that were added say the most. */
 export function gistOf({ change, files = [] }: ResourceChange): string {
   if (change === "deleted") return t("Deleted");
   for (const { path, places = [] } of files) {
-    const isIndex = path === "index.md";
-    let isField = false;
-    for (const line of places.flatMap(({ added }) => added)) {
-      // A field can have more of them below it, further to the right.
-      isField = isIndex && (FIELD.test(line) || (isField && /^\s/.test(line)));
-      const text = isField ? "" : plain(line);
-      if (text) return text;
-    }
-    if (!isIndex) return path.split("/").at(-1)!;
+    const [text] = textsOf(
+      path,
+      places.flatMap(({ added }) => added),
+    );
+    if (text) return text;
   }
-  // A field that got another value is no text that somebody removed.
-  const isText = (path: string, line: string) => !(path === "index.md" && FIELD.test(line));
   const isLess = files.some(({ path, places = [] }) =>
-    places.some(({ removed }) => removed.some((line) => isText(path, line) && plain(line))),
+    places.some(({ removed }) => textsOf(path, removed).length > 0),
   );
   if (isLess) return t("Something was removed");
+  // People know a photo or a PDF by its name. A page has words for that.
+  const named = files.find(({ path }) => !path.endsWith(".md"));
+  if (named) return named.path.split("/").at(-1)!;
   return change === "new" ? t("New") : change === "back" ? t("Brought back") : "";
 }
 

@@ -389,6 +389,28 @@ test("what is too long is shortened and says so, and is complete for one resourc
   expect(all!.files![40]).toMatchObject({ added: 30, removed: 30 });
 });
 
+test("a new page with many fields still shows its first words, each line once", () => {
+  const store = openStore(tempDir());
+  const mark = markOf(store);
+  const fields = Array.from({ length: 12 }, (_, n) => `field${n}: ${n}`).join("\n");
+  const page = (text: string) => `---\ntitle: Lid\n${fields}\n---\n# Lid\n\n${text}\n`;
+  store.put("personal/note/short", { "index.md": page("May we lift it?") });
+  store.put("personal/note/long", { "index.md": page("One\nTwo\nThree\nFour\nFive\nSix") });
+  const linesOf = (path: string) => {
+    const { changes } = ask(store, { since: mark });
+    const { files } = changes.find(({ uri }) => uri.endsWith(path))!;
+    return files![0]!.places!.map(({ line, added }) => [line, added.length, added.at(-1)]);
+  };
+  expect(linesOf("note/short")).toEqual([
+    [3, 7, "field6: 6"],
+    [18, 1, "May we lift it?"],
+  ]);
+  expect(linesOf("note/long")).toEqual([
+    [3, 4, "field3: 3"],
+    [18, 4, "Four"],
+  ]);
+});
+
 test("a mark is refused where it does not count, and a day is not", () => {
   const dir = tempDir();
   const laptop = openStore(join(dir, "a"), "laptop");
