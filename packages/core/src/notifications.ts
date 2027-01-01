@@ -29,7 +29,7 @@ export type Notified = z.infer<typeof notifiedSchema>;
 /** Something that the person has to see, and after this it is of no use. */
 export interface Ending {
   uri: string;
-  type: string;
+  revision: string;
   title: string;
   /** When somebody wrote the present version. */
   written: number;
@@ -93,7 +93,8 @@ export class Notifications {
   /** What this device tells the others. Until the day is over, it also says how much it was. */
   get own(): Notified {
     const all = this.#store.db.kv<Notified>("notified") ?? {};
-    return Object.fromEntries(Object.entries(all).filter(([, { end }]) => end > midnight()));
+    const today = midnight();
+    return Object.fromEntries(Object.entries(all).filter(([, { end }]) => end > today));
   }
 
   /** What the person decided about types and single resources, the most exact one first. */
@@ -103,8 +104,8 @@ export class Notifications {
       .sort((a, b) => b.path.length - a.path.length || (a.path < b.path ? -1 : 1));
   }
 
-  isOn(path: string): boolean {
-    return this.rules().find((rule) => isWithin(path, rule.path))?.on ?? true;
+  isOn(path: string, rules = this.rules()): boolean {
+    return rules.find((rule) => isWithin(path, rule.path))?.on ?? true;
   }
 
   /** `path` has no space in front, like the ID of a type. */
@@ -113,16 +114,21 @@ export class Notifications {
     if (this.isOn(path) !== on) this.#rules.set(path, { on });
   }
 
-  see(uris: string[]): void {
+  see(revisions: string[]): void {
+    const reports = this.reports();
     const unseen = this.#endings().filter(
-      (item) => uris.includes(item.uri) && !this.about(item).seen,
+      (item) => revisions.includes(item.revision) && !this.about(item, reports).seen,
     );
     if (unseen.length > 0) this.#note(unseen, { seen: true });
   }
 
+  reports() {
+    return [this.own, ...this.#others()];
+  }
+
   /** What all devices know about it. */
-  about({ uri, date }: Pick<Ending, "uri" | "date">) {
-    const known = [this.own, ...this.#others()].flatMap((all) => {
+  about({ uri, date }: Pick<Ending, "uri" | "date">, reports: Notified[]) {
+    const known = reports.flatMap((all) => {
       const entry = all[uri];
       return entry?.end === date.end ? [entry] : [];
     });
@@ -136,31 +142,42 @@ export class Notifications {
     return { seen: known.some(({ seen }) => seen), said };
   }
 
-  /** What the person still does not know. */
-  unseen(): Ending[] {
-    return this.#endings().filter(
-      (item) => !this.about(item).seen && this.isOn(barePath(item.uri)),
-    );
+  /** Read each report and the rules once for the whole batch. */
+  unseen(reports = this.reports()) {
+    const rules = this.rules();
+    return this.#endings().flatMap((item) => {
+      const { seen, said } = this.about(item, reports);
+      return !seen && this.isOn(barePath(item.uri), rules) ? [{ ...item, said }] : [];
+    });
   }
 
-  /**
-   * What there is to say now. The app on a computer comes first. Of all others, each waits for its turn after that,
-   * so that a sleeping device or a broken service only costs time. Whatever failed here waits for a whole round.
-   */
+  /** One ten-minute turn at a time, including when several devices wake up late together. */
   due(way: string, turn?: { place: number; of: number }): Ending[] {
     const now = Date.now();
-    if (this.#isTooSoon(way, now)) return [];
-    return this.unseen().filter((item) => {
-      const { said } = this.about(item);
-      const own = this.own[item.uri];
-      const tried = own?.end === item.date.end ? own.said[way] : undefined;
-      const start = startOf(item);
+    const reports = this.reports();
+    const times = new Set<number>();
+    const today = midnight();
+    for (const report of reports) {
+      for (const { said } of Object.values(report)) {
+        const attempt = said[way];
+        if (attempt && !attempt.error && attempt.at >= today && attempt.at <= now)
+          times.add(attempt.at);
+      }
+    }
+    if (now < Math.max(...times) + HOUR * 2 ** (times.size - 1)) return [];
+    return this.unseen(reports).filter(({ uri, date, written, said }) => {
+      const own = reports[0]![uri];
+      const tried = own?.end === date.end ? own.said[way] : undefined;
+      const start = Math.max(date.end - LEAD, written <= now ? written + MINUTE : 0);
       if (!turn) return now >= start && !tried && !arrived(said);
-      const onComputer = said.get(COMPUTER)?.at ?? 0;
+      const desktop = said.get(COMPUTER);
       said.delete(COMPUTER);
       if (arrived(said)) return false;
-      const next = tried && tried.at + STEP * turn.of;
-      return now >= (next ?? Math.max(start, onComputer) + STEP * (turn.place + 1));
+      if (tried && tried.at <= now && now < tried.at + STEP * turn.of) return false;
+      const after =
+        desktop && !desktop.error && desktop.at <= now ? Math.max(start, desktop.at) : start;
+      const slot = Math.floor((now - after) / STEP) - 1;
+      return slot >= 0 && slot % turn.of === turn.place;
     });
   }
 
@@ -200,13 +217,6 @@ export class Notifications {
     };
   }
 
-  /** Each message of a day makes the next one wait twice as long, or ten agents would ring all day. */
-  #isTooSoon(way: string, now: number): boolean {
-    const said = Object.values(this.own).flatMap((entry) => entry.said[way] ?? []);
-    const times = new Set(said.flatMap(({ at, error }) => (error || at < midnight() ? [] : [at])));
-    return now < Math.max(...times) + HOUR * 2 ** (times.size - 1);
-  }
-
   #note(items: Ending[], news: { seen: true } | { way: string; attempt: Attempt }): void {
     const all = this.own;
     for (const { uri, date } of items) {
@@ -221,9 +231,7 @@ export class Notifications {
   }
 }
 
-/** Whoever is at the Overview sees something new there first. */
-const startOf = ({ date, written }: Ending) => Math.max(date.end - LEAD, written + MINUTE);
-const midnight = () => new Date().setHours(0, 0, 0, 0);
+const midnight = () => new Date(Date.now()).setHours(0, 0, 0, 0);
 const arrived = (said: Map<string, Attempt>) => [...said.values()].some(({ error }) => !error);
 /** As the ID of a type, which says nothing about the space. */
 export const barePath = (uri: string): string => pathOf(uri).split("/").slice(1).join("/");

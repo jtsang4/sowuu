@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
-import type { Core } from "../src/core.ts";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vite-plus/test";
+import { Core } from "../src/core.ts";
 import { format } from "../src/document.ts";
 import { eventually, startCore, tempDir } from "./helpers.ts";
 import { install, met, publish, twoDevices } from "./mail.ts";
@@ -31,7 +31,19 @@ export default defineCollector((ctx) => {
   ctx.notifier({
     id: "pager", title: "Pager", params: { number: { type: "string", required: true } },
     readers: ({ number }) => "The operator of " + number,
-    send({ params, title, text, signal, ...other }) {
+    async send({ params, title, text, signal, ...other }) {
+      if (existsSync(join(DIR, "hold"))) {
+        appendFileSync(join(DIR, "started"), title);
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, 2000);
+          signal.addEventListener("abort", () => {
+            appendFileSync(join(DIR, "cancelled"), title);
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+        signal.throwIfAborted();
+      }
       if (Object.keys(other).length) throw new Error("Unexpected message fields");
       if (existsSync(join(DIR, "leak"))) throw new Error(params.number + " " + text);
       if (existsSync(join(DIR, "refuse"))) throw new Error("HTTP 503");
@@ -57,12 +69,20 @@ async function workshop(dir = tempDir()): Promise<Core> {
   await eventually(() => expect(core.extensions.get("workshop")).toBeDefined());
   return core;
 }
+async function restart(dir: string) {
+  const core = new Core(join(dir, "laptop"), { userHome: join(dir, "laptop-user") });
+  onTestFinished(() => core.stop());
+  await core.start();
+  await core.extensions.started();
+  return core;
+}
 function ask(core: Core, path: string, hours: number | null, text = ""): string {
   const by = hours === null ? "" : `by: ${at(Date.now() + hours * HOUR)}\n`;
   const title = path.split("/").at(-1)!;
   const index = `---\ntitle: ${title}\nstage: asked\n${by}---\n${text}\n`;
   return core.write({ uri: `personal/${path}`, files: { "index.md": index } }).uri;
 }
+const version = (core: Core, uri: string) => core.store.read(uri)!.revision;
 const said = (core: Core) => core.notifyHere({ inUse: true }).show?.title ?? null;
 
 test("the computer says it once, four hours before the end, to somebody who is there", async () => {
@@ -73,9 +93,10 @@ test("the computer says it once, four hours before the end, to somebody who is t
   later(4.9 * HOUR);
   expect(said(core)).toBe(null);
   later(0.2 * HOUR);
-  expect(core.notifyHere({ inUse: false })).toEqual({ show: null, waiting: [kiln] });
+  expect(core.notifyHere({ inUse: false })).toEqual({ show: null, waiting: [version(core, kiln)] });
   expect(core.notifyHere({ inUse: true }).show).toEqual({
     uris: [kiln],
+    revisions: [version(core, kiln)],
     title: "kiln",
     text: "Until 18:00\nThe door does not close.",
   });
@@ -109,7 +130,7 @@ test("nobody hears of what they have seen, or what has ended", async () => {
   ask(core, "repair/shelf", 1);
   // They have it in front of them before they could hear of it.
   expect(said(core)).toBe(null);
-  core.seen({ uris: [kiln] });
+  core.seen({ revisions: [version(core, kiln)] });
   later(HOUR);
   expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [] });
 });
@@ -162,17 +183,18 @@ test("people choose what they do not want to hear of, and the more exact choice 
 test("a pause is silent, and a notification that the system refused is no message", async () => {
   const core = await workshop();
   const kiln = ask(core, "repair/kiln", 3);
+  expect(core.status().runsByItself).toBe(true);
   later(MINUTE);
   await core.pause();
   expect(said(core)).toBe(null);
   await core.resume();
   expect(said(core)).toBe("kiln");
-  core.notifyFailed({ uris: [kiln], error: "Not allowed" });
+  core.notifyFailed({ revisions: [version(core, kiln)] });
   const { open } = await core.overview();
-  expect(open.items[0]?.notified?.error).toBe("Not allowed");
+  expect(open.items[0]?.notified?.error).toMatch(/Check notification permissions/);
   // The system would refuse it again.
   later(HOUR);
-  expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [kiln] });
+  expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [version(core, kiln)] });
 });
 
 test("what was seen or said on one device is not said on another", async () => {
@@ -186,9 +208,11 @@ test("what was seen or said on one device is not said on another", async () => {
   const kiln = ask(first, "repair/kiln", 3);
   const shelf = ask(first, "repair/shelf", 3.5);
   const waiting = (core: Core) => core.notifyHere({ inUse: false }).waiting;
-  await eventually(() => expect(waiting(second)).toEqual([kiln, shelf]));
-  second.seen({ uris: [kiln] });
-  await eventually(() => expect(waiting(first)).toEqual([shelf]));
+  await eventually(() =>
+    expect(waiting(second)).toEqual([version(first, kiln), version(first, shelf)]),
+  );
+  second.seen({ revisions: [version(first, kiln)] });
+  await eventually(() => expect(waiting(first)).toEqual([version(first, shelf)]));
   later(MINUTE);
   await eventually(() => expect(said(first)).toBe("shelf"));
   await eventually(async () =>
@@ -196,11 +220,11 @@ test("what was seen or said on one device is not said on another", async () => {
   );
   expect(said(second)).toBe(null);
   // It stays there until somebody has seen it.
-  expect(waiting(first)).toEqual([shelf]);
+  expect(waiting(first)).toEqual([version(first, shelf)]);
 
   // After its sleep, a device first asks what happened meanwhile.
   const late = ask(first, "repair/late", 9);
-  await eventually(() => expect(waiting(second)).toContain(late));
+  await eventually(() => expect(waiting(second)).toContain(version(first, late)));
   later(6 * HOUR);
   expect(said(second)).toBe(null);
   await eventually(() => expect(said(second)).toBe("late"));
@@ -278,13 +302,13 @@ test("ten minutes after the computer, somebody who has not seen it gets one mess
   expect(sent(dir)).toEqual([{ from: "laptop", to: "12", title: "kiln", text: "Until 13:00" }]);
   const { open } = await core.overview();
   expect(open.items[0]?.notified).toMatchObject({ way: "Pager", error: null });
-  expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [kiln] });
+  expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [version(core, kiln)] });
 
   await core.unsubscribe({ id });
   await add(core, dir, { ...pager, params: { ...pager.params, shows: "all" } });
   const shelf = ask(core, "repair/shelf", 3, "The left one.");
   const drill = ask(core, "loan/drill", 2, "With both batteries.");
-  core.seen({ uris: [shelf] });
+  core.seen({ revisions: [version(core, shelf)] });
   later(11 * MINUTE);
   await core.pause();
   await core.tell();
@@ -292,7 +316,7 @@ test("ten minutes after the computer, somebody who has not seen it gets one mess
   expect(sent(dir)).toHaveLength(0);
   await core.tell();
   expect(sent(dir)).toMatchObject([{ title: "drill", text: "Until 12:19\nWith both batteries." }]);
-  expect(core.notifyHere({ inUse: false }).waiting).toContain(drill);
+  expect(core.notifyHere({ inUse: false }).waiting).toContain(version(core, drill));
 });
 
 test("a service that does not take a message is named, and gets it later", async () => {
@@ -333,7 +357,7 @@ test("of several devices, the next one sends only if the one before did not", as
   const waiting = (core: Core) => core.notifyHere({ inUse: false }).waiting;
   await eventually(() => {
     expect(server.listSubscriptions()).toHaveLength(1);
-    expect(waiting(server)).toEqual([kiln]);
+    expect(waiting(server)).toEqual([version(laptop, kiln)]);
   });
   const tell = async (core: Core) => {
     // The first look after a while only asks the others.
@@ -357,11 +381,14 @@ test("of several devices, the next one sends only if the one before did not", as
   await tell(laptop);
   expect(sent(dir)).toHaveLength(1);
 
-  // The server sleeps.
-  ask(laptop, "repair/shelf", 4);
-  later(HOUR);
-  await tell(laptop);
-  expect(sent(dir)[1]).toMatchObject({ from: "laptop", title: "shelf" });
+  // Both wake up late, during the laptop's turn.
+  const shelf = ask(laptop, "repair/shelf", 4);
+  await eventually(() => expect(server.store.read(shelf)).not.toBeNull());
+  later(65 * MINUTE);
+  await Promise.all([tell(laptop), tell(server)]);
+  expect(sent(dir).slice(1)).toMatchObject([{ from: "laptop", title: "shelf" }]);
+  await server.stop();
+  await laptop.stop();
 });
 
 test("only the settings tried by the person can send, even after an older device edits them", async () => {
@@ -411,4 +438,97 @@ test("a service error cannot put the address or the body into a report", async (
   expect(core.status().needs[0]?.id).toBe(id);
   expect(JSON.stringify(core.status().needs)).not.toMatch(/private-address|Private/);
   expect(JSON.stringify(core.store.db.kv("notified"))).not.toMatch(/private-address|Private/);
+});
+
+test("a fast writer cannot move a notification past its end", async () => {
+  const core = await workshop();
+  later(2 * HOUR);
+  ask(core, "repair/kiln", 1);
+  later(-2 * HOUR);
+  expect(said(core)).toBe("kiln");
+});
+
+test("twenty at once make one message, even across a restart", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir);
+  vi.setSystemTime(new Date(2027, 1, 11, 2));
+  for (let i = 0; i < 20; i++) ask(core, "repair/kiln-" + i, 5);
+  later(69 * MINUTE);
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+  later(MINUTE);
+  await core.tell();
+  expect(sent(dir)).toMatchObject([{ text: "Until 07:00, and 19 more" }]);
+  await core.stop();
+  const after = await restart(dir);
+  later(2 * HOUR);
+  await after.tell();
+  expect(sent(dir)).toHaveLength(1);
+  expect(said(after)).toBe(null);
+});
+
+test("an answer, a new end or a mute cancels a message still on its way", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir);
+  fs.writeFileSync(join(dir, "hold"), "");
+  const hold = async (name: string, change: () => unknown) => {
+    const uri = ask(core, "repair/" + name, 3);
+    later(12 * MINUTE);
+    const sending = core.tell();
+    await eventually(() => expect(fs.readFileSync(join(dir, "started"), "utf8")).toContain(name));
+    await change();
+    await sending;
+    await eventually(() => expect(fs.readFileSync(join(dir, "cancelled"), "utf8")).toContain(name));
+    expect(sent(dir)).toEqual([]);
+    expect(
+      (await core.overview()).open.items.find((i) => i.uri === uri)?.notified ?? null,
+    ).toBeNull();
+  };
+  await hold("shelf", () => core.act({ target: "personal/repair/shelf", action: "done" }));
+  await hold("drill", () => ask(core, "repair/drill", 10));
+  await hold("kiln", () => core.notify({ target: "repair", on: false }));
+  fs.rmSync(join(dir, "hold"));
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+  await core.stop();
+  const after = await restart(dir);
+  await after.tell();
+  expect(sent(dir)).toEqual([]);
+  after.notify({ target: "repair", on: true });
+  await after.tell();
+  expect(titles(dir)).toEqual(["kiln"]);
+});
+
+test("a removed device with a copy of the subscription does not send", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await connect();
+  await met(laptop, server);
+  await install(laptop, publish(dir, shape));
+  await eventually(() => expect(server.extensions.get("workshop")).toBeDefined());
+  await add(laptop, dir, { ...pager, devices: [server.store.device.id] });
+  const uri = ask(laptop, "repair/kiln", 4);
+  await eventually(() => expect(server.store.read(uri)).not.toBeNull());
+  await eventually(() => expect(server.listSubscriptions()[0]?.here).toBe(true));
+  await laptop.revoke({ device: server.store.device.id });
+  await server.sync().catch(() => {});
+  later(30 * MINUTE);
+  await server.tell();
+  expect(sent(dir)).toEqual([]);
+  await server.stop();
+  await laptop.stop();
+});
+
+test("a late click or failure for an earlier version cannot silence a new end", async () => {
+  const core = await workshop();
+  const uri = ask(core, "repair/pump", 3);
+  later(MINUTE);
+  const old = core.notifyHere({ inUse: true }).show!;
+  ask(core, "repair/pump", 4);
+  core.seen(old);
+  core.notifyFailed(old);
+  later(HOUR);
+  expect(said(core)).toBe("pump");
 });

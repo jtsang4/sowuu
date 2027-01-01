@@ -128,7 +128,9 @@ test.skipIf(process.env.SOWUU_APP)(
       .waitFor();
     expect(await card("Which towels?").getByText("Notified").count()).toBe(0);
     await app.evaluate(() => (globalThis as Global).said[1]!.fail("Not allowed"));
-    await card("Can the plumber come?").getByText("Not allowed").waitFor();
+    await card("Can the plumber come?")
+      .getByText(/Check notification permissions/)
+      .waitFor();
 
     await card("Can the plumber come?").getByRole("button", { name: "Not for Requests" }).click();
     await page.getByText("No more notifications about Requests").waitFor();

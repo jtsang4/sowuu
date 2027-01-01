@@ -35,7 +35,7 @@ class Looked {
     (uri: string, revision: string): Attachment =>
     (element) => {
       const observer = new IntersectionObserver(([entry]) => {
-        if (entry?.isIntersecting) this.#visible.set(uri, `${uri} ${revision}`);
+        if (entry?.isIntersecting) this.#visible.set(uri, revision);
         else this.#visible.delete(uri);
       });
       observer.observe(element);
@@ -47,11 +47,12 @@ class Looked {
 
   /** Somebody is there. What is in front of them needs no notification, on any device. */
   see(): void {
-    const fresh = [...this.#visible].filter(([, version]) => !this.#seen.has(version));
+    if (document.hidden || document.querySelector("dialog[open]")) return;
+    const fresh = [...this.#visible.values()].filter((version) => !this.#seen.has(version));
     if (fresh.length === 0) return;
-    for (const [, version] of fresh) this.#seen.add(version);
-    void call("seen", { uris: fresh.map(([uri]) => uri) }).catch(() => {
-      for (const [, version] of fresh) this.#seen.delete(version);
+    for (const version of fresh) this.#seen.add(version);
+    void call("seen", { revisions: fresh }).catch(() => {
+      for (const version of fresh) this.#seen.delete(version);
     });
   }
 

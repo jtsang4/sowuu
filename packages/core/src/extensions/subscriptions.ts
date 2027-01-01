@@ -99,8 +99,6 @@ type Compose = (params: Values) => Notification;
 interface Job {
   key: string;
   notifies: boolean;
-  /** What a notifier has to send. */
-  compose?: Compose;
   subscription: Subscription;
   /** All that apply on this device. */
   params: Values;
@@ -495,18 +493,21 @@ export class Subscriptions {
   }
 
   /** Gives a notifier a message. Returns null if it was sent, or why not, or nothing if it could not try. */
-  async send(id: string, compose: Compose): Promise<string | null | undefined> {
+  async send(
+    id: string,
+    compose: Compose,
+    signal: AbortSignal,
+  ): Promise<string | null | undefined> {
     this.reconcile();
     const job = this.#jobs.get(id);
     if (!job?.notifies || job.run || this.isPaused) return undefined;
     try {
-      job.compose = compose;
-      await this.#execute(id, job);
+      await this.#execute(id, job, false, { compose, signal });
       return null;
     } catch (error) {
-      return this.isPaused || job.abort.signal.aborted ? undefined : (error as Error).message;
-    } finally {
-      job.compose = undefined;
+      return signal.aborted || this.isPaused || job.abort.signal.aborted
+        ? undefined
+        : (error as Error).message;
     }
   }
 
@@ -762,20 +763,29 @@ export class Subscriptions {
     });
   }
 
-  #execute(id: string, job: Job, manual = false): Promise<void> {
+  #execute(
+    id: string,
+    job: Job,
+    manual = false,
+    message?: { compose: Compose; signal: AbortSignal },
+  ): Promise<void> {
     if (job.run) {
       job.again = true;
       return job.run;
     }
     const signal = manual
       ? job.abort.signal
-      : AbortSignal.any([job.abort.signal, this.#automatic.signal]);
+      : AbortSignal.any([
+          job.abort.signal,
+          this.#automatic.signal,
+          ...(message ? [message.signal] : []),
+        ]);
     const attempt = async () => {
       try {
         do {
           job.again = false;
           signal.throwIfAborted();
-          await this.#pull(id, job, signal, manual);
+          await this.#pull(id, job, signal, manual, message?.compose);
           signal.throwIfAborted();
         } while (job.again && !manual);
         job.failures = 0;
@@ -816,13 +826,19 @@ export class Subscriptions {
     return job.run;
   }
 
-  async #pull(id: string, job: Job, signal: AbortSignal, manual: boolean): Promise<void> {
+  async #pull(
+    id: string,
+    job: Job,
+    signal: AbortSignal,
+    manual: boolean,
+    compose?: Compose,
+  ): Promise<void> {
     const found = this.#find(job.subscription);
     if (!found) throw new Error("The extension is not ready");
     const missing = this.#missing(id, found, job.params);
     if (missing) throw new Unavailable(missing);
     if (found.source.notifies) {
-      const { params, compose } = job;
+      const { params } = job;
       if (!compose) return;
       const call = { notifier: found.source.id, params, message: compose(params) };
       try {

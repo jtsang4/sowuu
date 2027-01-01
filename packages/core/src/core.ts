@@ -51,7 +51,7 @@ import type { HostApi, TypeInfo } from "./extensions/protocol.ts";
 import { hasFailed, Subscriptions } from "./extensions/subscriptions.ts";
 import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
 import { barePath, COMPUTER, Notifications } from "./notifications.ts";
-import type { Ending, Notification } from "./notifications.ts";
+import type { Ending } from "./notifications.ts";
 import { DeviceReports } from "./reports.ts";
 import { Pause } from "./pause.ts";
 import type { DeviceReport, Trouble } from "./reports.ts";
@@ -395,6 +395,7 @@ export class Core {
   #config: Config;
   #maintenance: NodeJS.Timeout | undefined;
   #telling: NodeJS.Timeout | undefined;
+  #sending = false;
   /** A notifier whose first message is on its way to the person. */
   #trying?: { request: NewNotifier; number: string; left: number; tried: string };
   #away = new Set<string>();
@@ -455,7 +456,10 @@ export class Core {
       this.store,
       () => this.#endings(),
       () => [...this.#others().values()].flatMap(({ notified }) => (notified ? [notified] : [])),
-      () => this.events.emit("status"),
+      () => {
+        this.#reports.touch(0);
+        this.events.emit("status");
+      },
     );
     this.events.on("status", () => this.#reports.touch());
     this.#watcher = new Watcher(this.store, () => this.#skills.restore());
@@ -640,6 +644,7 @@ export class Core {
   /** Whether a pause would stop anything, on whichever device. */
   #runsByItself(): boolean {
     return (
+      this.actions.types().some((type) => type.overview && type.date) ||
       this.extensions.hasProcessors((device) => this.#present(device)) ||
       this.listSubscriptions().some(
         ({ enabled, extension, collectors }) =>
@@ -773,6 +778,9 @@ export class Core {
       .filter((item) => !missed(item))
       .sort((a, b) => byEnd(a) - byEnd(b) || a.updated - b.updated);
     const ended = found.filter(missed).sort((a, b) => byEnd(b) - byEnd(a));
+    const reports = this.#notifications.reports();
+    const rules = this.#notifications.rules();
+    const names = new Map(this.subscriptions.list().map(({ id, title }) => [id, title]));
     const withText = (items: typeof found) => ({
       count: items.length,
       items: items.slice(0, limit).flatMap(({ uri, date }): OverviewItem[] => {
@@ -781,10 +789,10 @@ export class Core {
         const path = pathOf(uri);
         const skill = this.#skills.for(path);
         const file = skill === undefined ? null : this.store.placeOf(`${SKILLS}/${skill}/SKILL.md`);
-        const said = date ? [...this.#notifications.about({ uri, date }).said] : [];
+        const said = date ? [...this.#notifications.about({ uri, date }, reports).said] : [];
         const [id, last] = said.sort(([, a], [, b]) => b.at - a.at)[0] ?? [];
-        const way = this.subscriptions.list().find((s) => s.id === id)?.title ?? null;
-        const off = !this.#notifications.isOn(barePath(uri));
+        const way = !id || id === COMPUTER ? null : (names.get(id) ?? "Notification service");
+        const off = !this.#notifications.isOn(barePath(uri), rules);
         const notified = last ? { way, at: last.at, error: last.error ?? null, off } : null;
         return [{ ...resource, kind: this.store.row(path)!.kind, date, skill: file, notified }];
       }),
@@ -803,14 +811,16 @@ export class Core {
   }
 
   #onOverview(now: number) {
-    return this.actions.onOverview().filter(({ item }) => !item.conflicted).map(({ item: { uri, title, updated, meta, revision }, type }) => ({
-      uri,
-      revision,
-      title,
-      updated,
-      type: type.id,
-      date: overviewDate(type, meta, now),
-    }));
+    return this.actions
+      .onOverview()
+      .filter(({ item }) => !item.conflicted)
+      .map(({ item: { uri, title, updated, meta, revision }, type }) => ({
+        uri,
+        title,
+        updated,
+        revision,
+        date: overviewDate(type, meta, now),
+      }));
   }
 
   /** What waits for the person and will be of no use later, what ends first. */
@@ -830,7 +840,8 @@ export class Core {
     if (!runner) return true;
     const { state, lastSync } = runner.status();
     if (state === "offline") return true;
-    if (state === "idle" && lastSync && Date.now() - lastSync < 6 * 60_000) return true;
+    if (state === "syncing") return false;
+    if (lastSync && Math.abs(Date.now() - lastSync) < 6 * 60_000) return true;
     runner.kick(0);
     return false;
   }
@@ -839,45 +850,78 @@ export class Core {
     return this.#state === "running" && !this.subscriptions.isPaused && this.#isCurrent();
   }
 
-  /**
-   * For the app on this computer. `show` is what it says now if somebody is there, and it is said with that. Of what it
-   * said before, it takes away what is not in `waiting`.
-   */
-  notifyHere({ inUse }: { inUse: boolean }): {
-    show: (Notification & { uris: string[] }) | null;
-    waiting: string[];
-  } {
+  /** Only the versions that were on screen can be seen, dismissed or refused. */
+  notifyHere({ inUse }: { inUse: boolean }) {
     const due = inUse && this.#mayNotify() ? this.#notifications.due(COMPUTER) : [];
-    const show =
-      due.length > 0
-        ? {
-            ...this.#notifications.compose(due, this.#language, "all"),
-            uris: due.map(({ uri }) => uri),
-          }
-        : null;
+    const show = due.length
+      ? {
+          ...this.#notifications.compose(due, this.#language, "all"),
+          uris: due.map((item) => item.uri),
+          revisions: due.map((item) => item.revision),
+        }
+      : null;
     this.#notifications.said(due, COMPUTER);
-    return { show, waiting: this.#notifications.unseen().map(({ uri }) => uri) };
+    const waiting = this.#notifications.unseen().map(({ revision }) => revision);
+    return { show, waiting };
   }
 
-  /** The system did not show it. */
-  notifyFailed({ uris, error }: { uris: string[]; error: string }): void {
-    const items = this.#endings().filter(({ uri }) => uris.includes(uri));
-    this.#notifications.said(items, COMPUTER, error);
+  notifyFailed({ revisions }: { revisions: string[] }): void {
+    const items = this.#endings().filter((item) => revisions.includes(item.revision));
+    this.#notifications.said(items, COMPUTER, "Check notification permissions on the computer.");
   }
 
-  /** Every minute: gives the notifiers that run here what nobody has seen in time. All devices know the same order. */
-  async tell(): Promise<void> {
+  #nextMessage() {
     const ways = this.listSubscriptions()
       .filter(({ notifies, enabled }) => notifies && enabled)
-      .flatMap(({ id, collectors }) => collectors.map(({ here }) => ({ id, here })));
-    if (!ways.some(({ here }) => here) || !this.#mayNotify()) return;
+      .flatMap(({ id, collectors }) =>
+        collectors.filter((c) => !c.leaving).map(({ here }) => ({ id, here })),
+      );
     for (const [place, { id, here }] of ways.entries()) {
-      const due = here ? this.#notifications.due(id, { place, of: ways.length }) : [];
-      if (due.length === 0) continue;
-      const error = await this.subscriptions.send(id, ({ shows }) =>
-        this.#notifications.compose(due, this.#language, shows),
+      if (!here) continue;
+      const due = this.#notifications.due(id, { place, of: ways.length });
+      if (due.length) return { id, due };
+    }
+  }
+
+  /** Catch up before sending anything outside, even when the last sync was recent. */
+  async tell(): Promise<void> {
+    if (this.#sending || !this.#mayNotify() || !this.#nextMessage()) return;
+    this.#sending = true;
+    try {
+      const runner = this.#spaces.get("personal");
+      if (runner) {
+        await runner.now().catch(() => {});
+        if (runner.status().state !== "idle" || !this.#mayNotify()) return;
+      }
+      const next = this.#nextMessage();
+      if (next) await this.#send(next.id, next.due);
+    } finally {
+      this.#sending = false;
+    }
+  }
+
+  async #send(id: string, due: Ending[]) {
+    const cancel = new AbortController();
+    const check = () => {
+      const current = new Map(
+        this.#notifications.unseen().map((item) => [item.revision, item.date.end]),
+      );
+      if (due.some((item) => current.get(item.revision) !== item.date.end)) cancel.abort();
+    };
+    this.events.on("change", check);
+    this.events.on("status", check);
+    const timer = setTimeout(() => cancel.abort(), due[0]!.date.end - Date.now());
+    try {
+      const error = await this.subscriptions.send(
+        id,
+        ({ shows }) => this.#notifications.compose(due, this.#language, shows),
+        cancel.signal,
       );
       if (error !== undefined) this.#notifications.said(due, id, error ?? undefined);
+    } finally {
+      this.events.off("change", check);
+      this.events.off("status", check);
+      clearTimeout(timer);
     }
   }
 
@@ -908,8 +952,8 @@ export class Core {
   }
 
   /** The person has these in front of them. */
-  seen({ uris }: { uris: string[] }): void {
-    this.#notifications.see(uris);
+  seen({ revisions }: { revisions: string[] }): void {
+    this.#notifications.see(revisions);
   }
 
   notifications() {

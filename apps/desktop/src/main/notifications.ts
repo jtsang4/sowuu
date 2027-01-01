@@ -11,7 +11,7 @@ interface Shown {
 }
 interface Handlers {
   onclick(): void;
-  onfailure(error: string): void;
+  onfailure(): void;
 }
 
 /** Somebody who touched nothing for longer does not see what appears for a moment. */
@@ -30,7 +30,7 @@ function showInSystem({ title, text }: Message, on: Handlers): () => void {
   }
   const notification = new Notification({ title, body });
   notification.on("click", () => on.onclick());
-  notification.on("failed", (_, error) => on.onfailure(error));
+  notification.on("failed", on.onfailure);
   notification.show();
   return () => notification.close();
 }
@@ -55,7 +55,7 @@ export class Notifier {
       const inUse = powerMonitor.getSystemIdleState(IN_USE) === "active";
       const { show, waiting } = (await call(home, "notifyHere", { inUse })) as Answer;
       for (const shown of this.#shown) {
-        if (shown.message.uris.some((uri) => waiting.includes(uri))) continue;
+        if (waiting.includes(shown.message.revisions[0]!)) continue;
         this.#shown.delete(shown);
         shown.close();
       }
@@ -68,17 +68,17 @@ export class Notifier {
   }
 
   #show(message: Message): void {
-    const { uris } = message;
+    const { uris, revisions } = message;
     const shown: Shown = { message, close: () => {} };
     this.#shown.add(shown);
     shown.close = showInSystem(message, {
       onclick: () => {
         this.#open(uris);
-        void call(home, "seen", { uris }).catch(() => {});
+        void call(home, "seen", { revisions: revisions.slice(0, 1) }).catch(() => {});
       },
-      onfailure: (error) => {
+      onfailure: () => {
         this.#shown.delete(shown);
-        void call(home, "notifyFailed", { uris, error }).catch(() => {});
+        void call(home, "notifyFailed", { revisions }).catch(() => {});
       },
     });
   }
