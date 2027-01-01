@@ -26,6 +26,12 @@ import {
   sameFiles,
 } from "./model.ts";
 import {
+  addressKey,
+  addressProblem,
+  appearance,
+  encodePath,
+  legacy,
+  nameProblem,
   CONFLICTS,
   contentNameProblem,
   fileNameProblem,
@@ -643,7 +649,12 @@ export class Store {
   }
 
   dirOf(path: string): string {
-    return join(this.root, ...path.split("/"));
+    if (!this.#spellings.size) return join(this.root, path);
+    const parts = path.split("/");
+    return join(
+      this.root,
+      ...parts.map((name, i) => this.#spellings.get(parts.slice(0, i + 1).join("/")) ?? name),
+    );
   }
 
   /** The same to show or print. On Windows it has `/` too, because some shells there drop each `\`. */
@@ -690,6 +701,7 @@ export class Store {
     content: Files | ((head: Revision | null) => Files),
     options: WriteOptions = {},
   ) {
+    path = path.normalize();
     if (!isResourcePath(path)) throw new Error(`Not a valid resource path: ${path}`);
     const state = this.#absorb(path);
     const files = typeof content === "function" ? content(this.head(path)) : content;
@@ -1036,7 +1048,7 @@ export class Store {
   startOver(name: string, id: string): void {
     this.db.transaction(() => {
       this.db.run(
-        "UPDATE resources SET server = NULL, inflight = NULL WHERE path LIKE ? || '/%'",
+        "UPDATE resources SET server = NULL, inflight = NULL WHERE instr(path, ? || '/') = 1",
         name,
       );
       this.db.run("DELETE FROM uploaded WHERE space = ?", id);
@@ -1065,7 +1077,7 @@ export class Store {
 
   unsent(space: string): ResourceRow[] {
     return this.db.all<ResourceRow>(
-      "SELECT * FROM resources WHERE server IS NOT head AND path LIKE ? || '/%'",
+      "SELECT * FROM resources WHERE server IS NOT head AND instr(path, ? || '/') = 1",
       space,
     );
   }
@@ -1161,7 +1173,13 @@ export class Store {
       read: (entry: FileEntry) => this.blobs.read(entry),
       put: (name: string, content: Buffer) => this.blobs.putFile(name, content),
     };
-    const { snapshot, notes, time } = mergeRevisions(base, ours, theirs, this.device.slug, io);
+    const { snapshot, notes, time } = mergeRevisions(
+      base,
+      ours,
+      theirs,
+      this.device.slug.length <= 64 && legacy(this.device.slug) ? this.device.slug : this.device.id,
+      io,
+    );
     if (sameSnapshot(snapshot, theirs)) this.#setHead(theirs);
     else {
       this.#commit(path, snapshot, { parent: theirs.id, merged: ours.id, actor: null }, time);
@@ -1227,7 +1245,7 @@ export class Store {
   /** Current versions with files that this device wants, but could not write without their content. */
   incomplete(space: string): Revision[] {
     const rows = this.db.all<ResourceRow>(
-      "SELECT * FROM resources WHERE deleted = 0 AND skipped != '[]' AND path LIKE ? || '/%'",
+      "SELECT * FROM resources WHERE deleted = 0 AND skipped != '[]' AND instr(path, ? || '/') = 1",
       space,
     );
     return rows
@@ -1241,11 +1259,38 @@ export class Store {
 
   // Disk
 
+  /** The person named the new folder. A directory still waiting for a first page belongs to them too. */
+  create(prefix: string, name: string, files: Files, actor: string) {
+    const path = `${prefix}/${name}`.normalize();
+    const reason = nameProblem(name.normalize()) ?? addressProblem(path);
+    if (reason) throw new Error(notSaved(reason));
+    if (!isResourcePath(path) || isSystemPath(path)) throw new Error(PROBLEMS.address);
+    if (this.policy.mirror) throw new Error(ONLY_MIRRORS);
+    if (!this.rootIsPresent() || this.paused()) throw new Error(PROBLEMS.unavailableFolder);
+    const problem = this.#whyNotHere(path, undefined, true);
+    if (problem) throw new Error(problem);
+    const issue = this.#diskProblem(path);
+    if (issue) throw new Error(notSaved(issue));
+    if (fs.existsSync(this.dirOf(path)) || this.row(path)?.deleted === 0)
+      throw new Error(PROBLEMS.taken);
+    this.#spell(path, name);
+    return this.put(
+      path,
+      (head) => {
+        if (head && !head.deleted) throw new Error(PROBLEMS.taken);
+        return files;
+      },
+      { actor },
+    );
+  }
+
   /** Add just the first page. A whole-resource write would replace files the scan has yet to save. */
   createIndex(path: string, text: string): void {
+    const reasonHere = addressProblem(path) ?? this.#diskProblem(path);
+    if (reasonHere) throw new Error(notSaved(reasonHere));
     if (!isResourcePath(path)) throw new Error(PROBLEMS.address);
     if (this.policy.mirror) throw new Error(ONLY_MIRRORS);
-    if (!this.rootIsPresent() || this.paused() || this.isLinked(path)) {
+    if (!this.rootIsPresent() || this.paused()) {
       throw new Error(PROBLEMS.unavailableFolder);
     }
     if (this.row(path)?.deleted === 0) throw new Error(PROBLEMS.hasIndex);
@@ -1302,7 +1347,9 @@ export class Store {
     if (!this.rootIsPresent()) return;
     for (const path of new Set([...this.#problems.scan.keys(), ...places.keys()])) {
       const message = places.get(path);
-      if (!found.has(path)) this.#report(path, message ? [{ path, message }] : []);
+      if (message === PROBLEMS.similar && !this.#problems.scan.has(path))
+        this.#report(path, [{ path, message }]);
+      else if (!found.has(path)) this.#report(path, message ? [{ path, message }] : []);
     }
     if (isMany(missing.length, present) && !options.confirmDeletions) {
       const sample = missing.slice(0, 5).map(uriOf);
@@ -1328,7 +1375,7 @@ export class Store {
     const paths = new Set<string>();
     const lists = new Set<string>();
     for (const file of files) {
-      const segments = file.split("/");
+      const segments = file.normalize().split("/");
       if (segments.at(-1) === LIST) lists.add(segments.slice(0, -1).join("/"));
       const above = segments.map((_, i) => segments.slice(0, i + 1).join("/"));
       const path = above.find((p) => this.#isResource(p));
@@ -1428,8 +1475,9 @@ export class Store {
       if (hasIndex && !this.#overlapping(path)) return;
     } else if (hasIndex) places.set(path, PROBLEMS.address);
     const loose: string[] = [];
+    const seen = new Map<string, string>();
     for (const entry of entries) {
-      const child = path ? `${path}/${entry.name}` : entry.name;
+      const child = (path ? `${path}/${entry.name}` : entry.name).normalize();
       if (GUIDES.has(child)) continue;
       if (fold(child) === SKILLS) {
         this.#findStrangers(child, places);
@@ -1438,8 +1486,25 @@ export class Store {
       if (entry.isFile() && entry.name !== LIST && !isResourcePath(path) && !hasIndex) {
         loose.push(child);
       }
-      if (entry.isDirectory()) this.#findResources(child, found, places);
-      else if (entry.isSymbolicLink()) places.set(child, notSaved(REASONS.link));
+      if (entry.isDirectory()) {
+        const looks = appearance(addressKey(entry.name));
+        const other = seen.get(looks);
+        if (other && other !== child) {
+          places.set(other, PROBLEMS.similar);
+          places.set(child, PROBLEMS.similar);
+        }
+        seen.set(looks, child);
+        const reason =
+          addressProblem(child) ??
+          (!isSystemPath(child) && addressKey(child.split("/")[1] ?? "") === "system"
+            ? REASONS.system
+            : null);
+        if (reason) places.set(child, notSaved(reason));
+        else {
+          this.#spell(child, entry.name);
+          this.#findResources(child, found, places);
+        }
+      } else if (entry.isSymbolicLink()) places.set(child, notSaved(REASONS.link));
     }
     if (loose.length) places.set(loose.length === 1 ? loose[0]! : path || ".", PROBLEMS.loose);
   }
@@ -1564,15 +1629,13 @@ export class Store {
         const isIndex = prefix === "" && entry.isFile() && fold(entry.name) === INDEX;
         const name = isIndex ? INDEX : entry.name.normalize("NFC");
         const rel = prefix + name;
-        if (name !== entry.name) {
-          const reason = names.has(name) ? REASONS.twin : renamed(dir, entry.name, name);
-          if (reason) {
-            unusable.set(prefix + entry.name, reason);
-            continue;
-          }
+        if (name !== entry.name && names.has(name)) {
+          unusable.set(prefix + entry.name, REASONS.twin);
+          continue;
         }
+        this.#spell(`${path}/${rel}`, entry.name);
         if (inner.has(rel)) continue;
-        if (entry.isDirectory()) walk(join(dir, name), `${rel}/`);
+        if (entry.isDirectory()) walk(join(dir, entry.name), `${rel}/`);
         else if (entry.isFile()) paths.push(rel);
         else unusable.set(rel, entry.isSymbolicLink() ? REASONS.link : REASONS.unreadable);
       }
@@ -1672,13 +1735,55 @@ export class Store {
     );
   }
 
-  /** The directory of a resource, or one above it, is a link. Nothing is read or written through it. */
+  /** The address uses NFC even on a disk where the two spellings are different paths. */
+  readonly #spellings = new Map<string, string>();
+  #spell(path: string, name: string): void {
+    if (path.endsWith("/" + name) || path === name) this.#spellings.delete(path);
+    else this.#spellings.set(path, name);
+  }
+
+  readonly #directories = new Map<string, { stat: string; names: Map<string, string[]> }>();
+  #siblings(dir: string): Map<string, string[]> {
+    const stat = statKey(dir);
+    const known = this.#directories.get(dir);
+    if (known?.stat === stat) return known.names;
+    const names = new Map<string, string[]>();
+    for (const name of fs.readdirSync(dir)) {
+      const key = addressKey(name);
+      const same = names.get(key);
+      if (same) same.push(name);
+      else names.set(key, [name]);
+    }
+    this.#directories.set(dir, { stat, names });
+    return names;
+  }
+
+  /** A successful lookup can actually be another directory, also under an alias unknown to Unicode. */
+  #diskProblem(path: string): Reason | null {
+    let parent = this.root,
+      prefix = "";
+    if (!fs.existsSync(parent)) return null;
+    for (const part of path.split("/")) {
+      prefix = prefix ? prefix + "/" + part : part;
+      const same = this.#siblings(parent).get(addressKey(part)) ?? [];
+      const exact = same.filter((name) => name.normalize() === part);
+      const spelling = exact[0] ?? this.#spellings.get(prefix) ?? part;
+      this.#spell(prefix, spelling);
+      parent = join(parent, spelling);
+      const stat = fs.lstatSync(parent, { throwIfNoEntry: false });
+      if (stat?.isSymbolicLink()) return REASONS.link;
+      if (exact.length > 1 || (!exact.length && (same.length || stat))) {
+        this.#directories.delete(dirname(parent));
+        return REASONS.twin;
+      }
+      if (!stat) return null;
+      if (!stat.isDirectory()) return REASONS.directory;
+    }
+    return null;
+  }
+
   isLinked(path: string): boolean {
-    const segments = path.split("/");
-    return segments.some((_, i) => {
-      const dir = this.dirOf(segments.slice(0, i + 1).join("/"));
-      return fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
-    });
+    return this.#diskProblem(path) !== null;
   }
 
   /** A resource on this disk whose directory contains the given one, or the other way round. */
@@ -1733,8 +1838,9 @@ export class Store {
     const row = this.row(path);
     if (row?.kind === "system") return "ok";
     this.unfinished.delete(path);
-    if (this.isLinked(path)) {
-      this.#report(path, [{ path, message: notSaved(REASONS.link) }]);
+    const issue = this.#diskProblem(path);
+    if (issue) {
+      this.#report(path, [{ path, message: notSaved(issue) }]);
       return "none";
     }
     const before = row?.disk ? (this.revision(row.disk) as Revision) : null;
@@ -2152,7 +2258,12 @@ export class Store {
       return true;
     }
     // The head stays marked as not written, until the directory is back.
-    if (!this.rootIsPresent() || this.isLinked(path)) return true;
+    if (!this.rootIsPresent()) return true;
+    const issue = this.#diskProblem(path);
+    if (issue) {
+      this.#report(path, [{ path, message: notSaved(issue) }]);
+      return true;
+    }
     const before = row.disk ? (this.revision(row.disk) as Revision) : null;
     const isHere = before !== null && !before.deleted;
     const isAway = this.#isExcluded(path) || (!isHere && !!this.#overlapping(path));
@@ -2244,8 +2355,10 @@ export class Store {
 
   /** Creates the directories above a file, with the case they have in the history. */
   #makeDirOf(path: string, rel: string, shown: Map<string, Shown>): void {
-    const inside = rel.split("/").slice(0, -1);
-    const above = path.split("/");
+    const inside = relative(this.dirOf(path), this.dirOf(`${path}/${rel}`))
+      .split(sep)
+      .slice(0, -1);
+    const above = relative(this.root, this.dirOf(path)).split(sep);
     let dir = this.root;
     for (const [i, name] of [...above, ...inside].entries()) {
       if (i >= above.length && fs.existsSync(dir)) {
@@ -2261,7 +2374,15 @@ export class Store {
         const files = new Map([[at.startsWith("..") ? name : at, dir]]);
         this.#setAside(path, files, "in-the-way", shown);
       }
+      // Re-reading every sibling after each folder we create makes a first sync quadratic.
+      const parent = dirname(dir);
+      const known = this.#directories.get(parent);
+      const current = known && known.stat === statKey(parent);
       fs.mkdirSync(dir);
+      if (known && current) {
+        known.names.set(addressKey(name), [name]);
+        known.stat = statKey(parent);
+      }
     }
   }
 
@@ -2345,6 +2466,7 @@ export class Store {
       ...(rest.deleted && content && { content }),
       id: randomId(20),
       path,
+      ...(!legacy(path) && { minFormat: 2 }),
       ...meta,
       device: this.device.id,
       time,
@@ -2367,6 +2489,7 @@ export class Store {
   }
 
   #insertRevision(revision: Revision): void {
+    if (revision.minFormat === 2) this.db.sql.exec("PRAGMA user_version = 2");
     this.db.run(
       "INSERT OR IGNORE INTO revisions VALUES (?, ?, ?)",
       revision.id,
@@ -2391,6 +2514,7 @@ export class Store {
   #index(revision: Revision, title: string, body?: string): boolean {
     const { path, deleted, kind, id } = revision;
     const text = deleted || kind === "system" ? null : this.#textForSearch(revision, body);
+    const named = title + "\n" + path.slice(path.indexOf("/") + 1);
     if (text) {
       this.db.run(
         "INSERT OR REPLACE INTO search_files VALUES (?, ?, ?, ?, ?)",
@@ -2403,7 +2527,12 @@ export class Store {
       // A session may have megabytes of text and only its file boundaries are new.
       if (
         body === undefined &&
-        this.db.get("SELECT 1 FROM search_content WHERE c0 = ? AND c2 = ?", path, text.body)
+        this.db.get(
+          "SELECT 1 FROM search_content WHERE c0 = ? AND c1 = ? AND c2 = ?",
+          path,
+          named,
+          text.body,
+        )
       )
         return false;
     } else this.db.run("DELETE FROM search_files WHERE path = ?", path);
@@ -2413,7 +2542,10 @@ export class Store {
       "DELETE FROM search WHERE rowid IN (SELECT id FROM search_content WHERE c0 = ?)",
       path,
     );
-    if (text) this.db.run("INSERT INTO search VALUES (?, ?, ?)", path, title, text.body);
+    if (text) {
+      this.db.run("INSERT INTO search VALUES (?, ?, ?)", path, named, text.body);
+      if (body === undefined) this.#links(path, parse(this.#indexText(revision) ?? ""));
+    }
     return true;
   }
 
@@ -2432,8 +2564,9 @@ export class Store {
       day: string | null;
     }>(
       `SELECT r.path, r.title, r.head,
-           (f.head IS NOT r.head OR f.size IS NOT
-             (SELECT octet_length(c2) FROM search_content WHERE c0 = r.path)) AS missing,
+           (f.head IS NOT r.head
+             OR (SELECT c1 FROM search_content WHERE c0 = r.path) IS NOT r.title || char(10) || substr(r.path,instr(r.path,'/')+1)
+             OR f.size IS NOT (SELECT octet_length(c2) FROM search_content WHERE c0 = r.path)) AS missing,
            CASE WHEN ? THEN EXISTS (SELECT 1 FROM json_tree(r.meta) WHERE type IN ('integer','real')) END AS numbered,
            CASE WHEN ? AND (r.meta ->> '$.date') GLOB '????-??-??' THEN r.meta ->> '$.date' END AS day
        FROM resources r LEFT JOIN search_files f ON f.path = r.path
@@ -2540,14 +2673,18 @@ export class Store {
         contentTime(doc.meta) ?? revision.time,
       );
       this.#index(revision, title, doc.body);
-      this.db.run("DELETE FROM links WHERE source = ?", path);
       if (row && !row.deleted && revision.deleted) this.#removed++;
-      if (revision.deleted || revision.kind === "system") return;
-      for (const target of linksIn(`${JSON.stringify(doc.meta)}\n${doc.body}`)) {
-        if (target !== path) this.db.run("INSERT OR IGNORE INTO links VALUES (?, ?)", path, target);
-      }
+      this.#links(path, revision.deleted || revision.kind === "system" ? undefined : doc);
     });
     this.#touch(path);
+  }
+
+  #links(path: string, doc?: ReturnType<typeof parse>) {
+    this.db.run("DELETE FROM links WHERE source = ?", path);
+    if (!doc) return;
+    for (const target of linksIn(`${JSON.stringify(doc.meta)}\n${doc.body}`)) {
+      if (target !== path) this.db.run("INSERT OR IGNORE INTO links VALUES (?, ?)", path, target);
+    }
   }
 
   /**
@@ -2613,7 +2750,7 @@ export class Store {
     for (const dir of dirs) {
       const problems: Problem[] = [];
       try {
-        if (!this.isLinked(dir)) this.#writeList(dir);
+        if (!this.#diskProblem(dir)) this.#writeList(dir);
       } catch {
         problems.push({ path: `${dir}/${LIST}`, message: PROBLEMS.list });
       }
@@ -2624,11 +2761,18 @@ export class Store {
   #writeList(group: string): void {
     const rows = this.db.all<ResourceRow>(
       `SELECT * FROM resources WHERE deleted = 0 AND disk IS NOT NULL AND kind != 'system'
-         AND path LIKE ? || '/%' AND type = ? ORDER BY updated DESC, path`,
+         AND instr(path, ? || '/') = 1 AND type = ? ORDER BY updated DESC, path`,
       group,
       group.split("/").slice(1).join("/"),
     );
     const file = join(this.dirOf(group), LIST);
+    const current = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (
+      current &&
+      (!this.#siblings(dirname(file)).get(addressKey(LIST))?.includes(LIST) ||
+        current.isDirectory())
+    )
+      return;
     if (rows.length === 0) {
       if (fs.existsSync(file) && isGenerated(file)) fs.rmSync(file);
       let dir = this.dirOf(group);
@@ -2646,12 +2790,11 @@ export class Store {
         .map((key) => `${key}: ${meta[key] as string}`);
       if (r.conflicts > 0) status.push("CONFLICT");
       if (r.gone > 0) status.push(GONE);
-      const id = r.path.slice(group.length + 1);
+      const page = relative(dirname(file), this.dirOf(`${r.path}/${INDEX}`)).replaceAll(sep, "/");
       const date = dateText(meta, typeDate) ?? localDay(r.updated);
       const title = r.title.replace(/[[\]\n]/g, " ").slice(0, 160);
-      return `- [${title}](${id}/${INDEX}) ${[date, ...status].join(" · ")}`;
+      return `- [${title}](${encodePath(page)}) ${[date, ...status].join(" · ")}`;
     });
-    const current = fs.lstatSync(file, { throwIfNoEntry: false });
     if (current && !(current.isFile() && isGenerated(file))) {
       this.#setAside(group, new Map([[LIST, file]]), "in-the-way");
     }
@@ -2743,7 +2886,9 @@ export class Store {
   }
 }
 
-const termsOf = (query: string) => [...new Set(query.trim().split(/\s+/).filter(Boolean))];
+const termsOf = (query: string) => [
+  ...new Set(query.normalize().trim().split(/\s+/).filter(Boolean)),
+];
 const jsonPath = (field: string) => `$.${JSON.stringify(field)}`;
 
 const WORDS_PER_QUERY = 50;
@@ -2833,7 +2978,7 @@ function matching(filter: Filter, system = false) {
     conditions.push(condition);
     values.push(...of);
   };
-  if (prefix) and(BELOW, prefix, prefix, prefix, prefix);
+  if (prefix) and(BELOW, ...Array<string>(4).fill(prefix.normalize()));
   if (between) and("r.updated >= ? AND r.updated < ?", ...between);
   for (const [field, value] of Object.entries(where)) {
     if (value === "")
@@ -2862,7 +3007,8 @@ const VALUE = "CASE WHEN j.type IN ('true', 'false') THEN j.type ELSE CAST(j.val
 /** The members of an object are no values of its field. Only they have names. */
 const HAS_VALUE = `j.type NOT IN ('null', 'object', 'array') AND j.value != '' AND typeof(j.key) != 'text'`;
 
-export const BELOW = "(r.path = ? OR r.path LIKE ? || '/%' OR r.type = ? OR r.type LIKE ? || '/%')";
+export const BELOW =
+  "(r.path = ? OR instr(r.path, ? || '/') = 1 OR r.type = ? OR instr(r.type, ? || '/') = 1)";
 
 /** Whether somebody looks for a deleted resource, and where. */
 const WANTED = { no: 0, fromSource: 1, fromHere: 2 } as const;
@@ -2924,6 +3070,7 @@ function reasonFor(error: unknown): Reason {
 }
 
 function failure(error: unknown): string {
+  if (codeOf(error) === "ENAMETOOLONG") return notSaved(REASONS.long);
   if (error instanceof BusyError) return PROBLEMS.busy;
   if (codeOf(error) === "ENOSPC") return PROBLEMS.full;
   return isDenied(error) ? PROBLEMS.denied : (error as Error).message;
@@ -2993,16 +3140,6 @@ function isInUse(dir: string, places: string[]): boolean {
 /** Whether something at `place` hides the file at `rel`. */
 function covers(place: string, rel: string): boolean {
   return isWithin(fold(rel), fold(place));
-}
-
-/** Returns why the entry keeps its old name. */
-function renamed(dir: string, from: string, to: string): Reason | null {
-  try {
-    fs.renameSync(join(dir, from), join(dir, to));
-    return null;
-  } catch (error) {
-    return reasonFor(error);
-  }
 }
 
 export function removeEmptyDirs(dir: string): void {

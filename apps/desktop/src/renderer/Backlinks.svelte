@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { linkPath } from "@sowuu/core/names";
+
   import { Glyph, t } from "@sowuu/ui";
   import type { FullResource } from "./resource.ts";
 
@@ -13,7 +15,7 @@
         href={link.uri}
         class="-mx-2.5 flex h-8 items-center gap-2.5 rounded-lg px-2.5 transition-colors duration-120 hover:bg-hover"
       >
-        <span class="text-muted"><Glyph kind={link.uri.split("/")[3] ?? ""} /></span>
+        <span class="text-muted"><Glyph kind={linkPath(link.uri)?.split("/")[1] ?? ""} /></span>
         <span class="truncate">{link.title}</span>
         {#if link.gone}
           <span class="text-small whitespace-nowrap text-muted">{t("Gone at its source")}</span>

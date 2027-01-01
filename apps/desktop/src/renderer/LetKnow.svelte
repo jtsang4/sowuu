@@ -1,5 +1,7 @@
 <!-- Chooses or writes the page about the user, and shows word for word what agents get. -->
 <script lang="ts">
+  import { linkPath } from "@sowuu/core/names";
+
   import { Button, Dialog, Labeled, Problem, t } from "@sowuu/ui";
   import { call, Task } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
@@ -77,7 +79,9 @@
           {#each groups as [type, list] (type)}
             <optgroup label={nameOf(type)}>
               {#each list as item (item.uri)}
-                <option value={item.uri}>{item.title} · {item.uri.split("/").at(-1)}</option>
+                <option value={item.uri}>
+                  {item.title} · {linkPath(item.uri)?.split("/").at(-1)}
+                </option>
               {/each}
             </optgroup>
           {/each}

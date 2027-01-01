@@ -131,6 +131,24 @@ test.runIf(previous)("both releases sync through either server", { timeout: 120_
       expect(older.files()).toEqual(authored);
       await collect();
       expect(older.files()).toEqual(newer.files());
+      const path = "personal/妈妈/降压药/index.md";
+      newer.write(path, "keep this page\n");
+      newer.write(other, "current writes\n");
+      await newer.cli("sync");
+      await older.cli("sync");
+      expect(older.files()[other]).toBe("current writes\n");
+      if (!older.files()[path]) {
+        expect(await older.cli("status")).toContain("Update Sowuu");
+        older.write(other, "previous replies\n");
+        await older.cli("sync");
+        await newer.cli("sync");
+        expect(newer.files()[other]).toBe("previous replies\n");
+        await older.cli("daemon", "stop");
+        const upgraded = device(dir, "older", current);
+        await upgraded.cli("sync");
+        expect(upgraded.files()[path]).toBe("keep this page\n");
+        await upgraded.cli("daemon", "stop");
+      }
       if (command === current) {
         const info = await fetch(`${url}/v1`);
         expect(await info.json()).toMatchObject({ service: "sowuu", protocol: 1, minProtocol: 1 });

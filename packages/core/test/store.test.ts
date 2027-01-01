@@ -4,7 +4,14 @@ import { join } from "node:path";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { CHUNK } from "../src/blobs.ts";
 import { Db } from "../src/db.ts";
-import { fileNameProblem, isResourcePath, safeFileName, safeId } from "../src/names.ts";
+import {
+  fileNameProblem,
+  isResourcePath,
+  safeFileName,
+  safeId,
+  pathOf,
+  uriOf,
+} from "../src/names.ts";
 import { copyName } from "../src/store.ts";
 import { eventually, openStore, read, savedEdits, tempDir, write } from "./helpers.ts";
 
@@ -227,10 +234,10 @@ test("unusable names are reported instead of failing on another device", async (
   const store = openStore(tempDir());
   write(store, `${NOTE}/index.md`, "# ok\n");
   write(store, `${NOTE}/${"x".repeat(240)}.txt`, "x");
-  write(store, "personal/note/Bad_Name/index.md", "x");
+  write(store, "personal/note/" + "X".repeat(101) + "/index.md", "x");
   await store.scan();
   expect(store.problems().map((p) => p.path)).toEqual([
-    "personal/note/Bad_Name",
+    "personal/note/" + "X".repeat(101),
     `${NOTE}/${"x".repeat(240)}.txt`,
   ]);
   expect(store.read(NOTE)?.files.map((f) => f.path)).toEqual(["index.md"]);
@@ -451,7 +458,9 @@ test("creating an index checks the current folder, including other resources and
     expect(() => store.createIndex(path, "")).toThrow();
   }
   expect(fs.readdirSync(outside)).toEqual([]);
-  expect(read(store, "personal/books/other/index.md")).toBe("mine");
+  expect(fs.readdirSync(store.dirOf("personal/books/other"))).toEqual(["Index.md"]);
+  expect(read(store, "personal/books/other/Index.md")).toBe("mine");
+  expect(read(store, "personal/books/LIST.md")).toContain("(other/Index.md)");
   expect(read(store, `${NOTE}/index.md`)).toBeNull();
 });
 
@@ -664,4 +673,116 @@ test("the first import does not get slower with each resource", async () => {
   // `0:=` looks up one row of the full text table. Without `=`, it reads all of them.
   for (const plan of plans)
     expect(plan).toMatch(/search VIRTUAL TABLE INDEX 0:=[^]*INDEX search_path/);
+});
+
+test("names are literal paths, including in filters, and encoded once in links", async () => {
+  const dir = tempDir();
+  const store = openStore(dir);
+  const path = "personal/妈妈 100%/Roof #2 (a)%23";
+  const uri = "sowuu://personal/%E5%A6%88%E5%A6%88%20100%25/Roof%20%232%20%28a%29%2523";
+  write(store, path + "/index.md", "# Blue");
+  write(store, "personal/妈妈 1000/mum/index.md", "# Other");
+  write(store, NOTE + "/index.md", `---\nref: ${uri}\n---\n[Blue](${uri}#part)`);
+  await store.scan();
+  expect(store.problems()).toEqual([]);
+  expect(uriOf(path)).toBe(uri);
+  expect(pathOf(uri + "#part")).toBe(path);
+  expect(pathOf(path)).toBe(path);
+  expect(store.read(uri)).toMatchObject({ title: "Blue", type: "妈妈 100%", uri });
+  expect(store.backlinks(path).map((r) => r.uri)).toEqual([uriOf(NOTE)]);
+  expect(store.list("personal/妈妈 100%").map((r) => r.uri)).toEqual([uri]);
+  expect(store.addresses({ prefix: "personal/妈妈 100_" })).toEqual([]);
+  expect(store.addresses({ prefix: "personal/妈妈 100%/roof #2 (a)%23" })).toEqual([]);
+  expect(store.search("妈妈 Roof").map((r) => r.uri)).toEqual([uri]);
+  expect(store.search("妈妈 Blue").map((r) => r.uri)).toEqual([uri]);
+  expect(read(store, "personal/妈妈 100%/LIST.md")).toContain(
+    "[Blue](Roof%20%232%20%28a%29%2523/index.md)",
+  );
+  expect(store.head(NOTE)?.minFormat).toBeUndefined();
+  expect(store.head(path)?.minFormat).toBe(2);
+  expect(store.db.get("PRAGMA user_version")).toEqual({ user_version: 2 });
+  for (const bad of ["%2F", "%5c", "%2e%2e", "%zz", "a%00b", "%E2%80%AE"]) {
+    expect(() => pathOf("sowuu://personal/note/" + bad)).toThrow();
+  }
+});
+
+test("a decomposed directory keeps its spelling through edits, updates and restarts", async () => {
+  const dir = tempDir();
+  const raw = "personal/Cafe\u0301/屋 2";
+  const path = raw.normalize();
+  let store = openStore(dir);
+  write(store, raw + "/index.md", "green");
+  const spelling = () => fs.readdirSync(join(store.root, "personal"));
+  const before = spelling();
+  await store.scan();
+  expect(store.read(path)?.body).toBe("green");
+  expect(store.search("Cafe\u0301")[0]?.uri).toBe(uriOf(path));
+  store.close();
+  store = openStore(dir);
+  store.put(path, { "index.md": "red" });
+  await store.scan();
+  expect(store.history(path)).toHaveLength(2);
+  expect(read(store, raw + "/index.md")).toBe("red");
+  expect(spelling()).toEqual(before);
+  expect(store.problems()).toEqual([]);
+});
+
+test("the reason a folder cannot travel is attached to its name", async () => {
+  const store = openStore(tempDir());
+  for (const [name, reason] of [
+    ["aux.txt", "Windows"],
+    ["foo.", "dot"],
+    ["文 ", "space"],
+    ["a\u202eb", "direction"],
+    [".".repeat(2), "relative"],
+    ["界".repeat(86), "long"],
+    ["LIST.md", "LIST"],
+    ["System", "system"],
+  ] as const) {
+    const path = `personal/${name}/item`;
+    expect(isResourcePath(path), name).toBe(false);
+    if (process.platform === "win32" || name === ".." || name.length > 80) continue;
+    write(store, path + "/index.md", "keep");
+    await store.scan();
+    expect(store.problems().find((p) => p.path.includes(name))?.message).toContain(reason);
+    expect(read(store, path + "/index.md")).toBe("keep");
+  }
+});
+
+test("look-alikes remain separate, and a directory called LIST.md is never moved aside", async () => {
+  const store = openStore(tempDir());
+  const names = ["Mai", "M\u0430i"];
+  for (const name of [...names, "LIST.md"]) write(store, "personal/人/" + name + "/index.md", name);
+  await store.scan();
+  expect(
+    store
+      .list("人")
+      .map((r) => r.title)
+      .sort(),
+  ).toEqual(names);
+  for (const name of names)
+    expect(store.problems()).toContainEqual({
+      path: "personal/人/" + name,
+      message: expect.stringContaining("look alike"),
+    });
+  expect(read(store, "personal/人/LIST.md/index.md")).toBe("LIST.md");
+  expect(savedEdits(store)).toEqual({});
+});
+
+test("creating a page preserves the name a person entered and never claims a sibling or a pending tree", async () => {
+  const store = openStore(tempDir());
+  const raw = "Cafe\u0301";
+  const prefix = "personal/家人";
+  const create = (name: string) => store.create(prefix, name, { "index.md": "new" }, "desktop");
+  const first = create(raw);
+  expect(first.path).toBe(prefix + "/Café");
+  expect(fs.readdirSync(store.dirOf(prefix)).map((x) => x.normalize())).toContain(raw.normalize());
+  expect(() => create("Café")).toThrow("already in use");
+  expect(() => create("CAFÉ")).toThrow("only by case");
+  write(store, prefix + "/Box/a.txt", "original");
+  expect(() => create("Box")).toThrow("already in use");
+  expect(read(store, prefix + "/Box/a.txt")).toBe("original");
+  expect(() => create("nested/id")).toThrow("slash");
+  await store.scan();
+  expect(store.history(first.path)).toHaveLength(1);
 });

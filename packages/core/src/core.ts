@@ -28,7 +28,10 @@ import type { FileEntry, Revision } from "./model.ts";
 import { mergeDocument } from "./merge.ts";
 import {
   fold,
+  addressKey,
   INDEX,
+  linkPath,
+  nameProblem,
   isPause,
   isResourcePath,
   isSpaceName,
@@ -220,6 +223,7 @@ export interface Matching {
   where?: Record<string, string>;
 }
 export interface Filters {
+  readOnly?: boolean;
   hasPeriod: boolean;
   fields: { field: string; values: FieldValue[] }[];
   /** What the resources belong to, the latest first. The value is empty for those that belong to nothing. */
@@ -592,7 +596,7 @@ export class Core {
     return this.extensions.ready().some(({ package: { manifest }, contributions }) => {
       const { sources, types } = contributions;
       if (sources.some((s) => !s.notifies && isWithin(bare, s.writes))) return true;
-      const owned = manifest.owns.some((o) => isWithin(bare, o));
+      const owned = manifest.owns.some((o) => isWithin(addressKey(bare), addressKey(o)));
       return owned && !types.some((type) => type.create && isWithin(bare, type.id));
     });
   }
@@ -826,6 +830,7 @@ export class Core {
     };
     const groupBy = types.find((type) => type.groupBy)?.groupBy;
     return {
+      ...(this.#isReserved(prefix || "personal/note") && { readOnly: true }),
       hasPeriod: names.includes(PERIOD),
       fields: names.flatMap((field) => {
         if (field === PERIOD) return [];
@@ -1037,8 +1042,8 @@ export class Core {
 
   /** `target` is a resource, or a type and all below it. Returns what that is. */
   notify({ target, on }: { target: string; on: boolean }): string {
-    const bare = target
-      .replace(URI_PREFIX, "")
+    const bare = (target.startsWith(URI_PREFIX) ? pathOf(target) : target)
+      .normalize()
       .replace(/^personal\//, "")
       .replace(/\/+$/, "");
     const exists =
@@ -1775,10 +1780,16 @@ export class Core {
     this.store.refresh(path);
   }
 
-  async createIndex({ path, text }: { path: string; text: string }): Promise<void> {
+  async createIndex({ path, text, name }: { path: string; text: string; name?: string }) {
+    await this.extensions.started();
+    if (name !== undefined) {
+      const page = this.store.create(path, name, { [INDEX]: text }, "desktop");
+      return { uri: uriOf(page.path) };
+    }
     await this.scan();
     this.store.createIndex(path, text);
     await this.scan();
+    return { uri: uriOf(path) };
   }
 
   async scan({ confirmDeletions }: { confirmDeletions?: boolean } = {}): Promise<void> {
@@ -2008,7 +2019,7 @@ export class Core {
     return Object.values(params).flatMap((value) => {
       if (typeof value !== "string" || value === "") return [];
       if (!value.startsWith(URI_PREFIX)) return [value];
-      return [this.store.row(value.slice(URI_PREFIX.length))?.title || value];
+      return [this.store.row(linkPath(value) ?? "")?.title || value];
     });
   }
 
@@ -2530,8 +2541,9 @@ export class Core {
   async #ensureOwnSlug(runner: SyncRunner): Promise<void> {
     const { device } = this.store;
     const others = (await runner.space.devices()).filter((d) => d.id !== device.id);
-    if (!others.some((d) => d.slug === device.slug)) return;
-    device.slug = `${device.slug}-${device.id.slice(0, 4)}`;
+    if (!others.some((d) => d.slug && addressKey(d.slug) === addressKey(device.slug))) return;
+    const unique = `${device.slug}-${device.id.slice(0, 4)}`;
+    device.slug = nameProblem(unique) ? device.id : unique;
     this.#config = { ...this.#config, device };
     writeConfig(this.home, this.#config);
     await this.extensions.restart();

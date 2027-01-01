@@ -118,9 +118,10 @@ finds nothing names what is similar and does nothing. Where a command takes a ty
   IDs, revisions and cursors stay out. A date matches the full day or a more precise time. Numbers keep their leading
   zeros. Latin words and numbers match from the start of a word, Chinese anywhere. Results with every word in the
   title or text come first.
-- An address contains nothing that can change, such as a title or a project.
-- New resources get a random ID. With numbers, two offline devices would both create task 12.
-- `LIST.md` in each type directory makes the random IDs readable. It contains no summary, so it needs
+- In a writable collection, **+** creates a folder there with the name the person enters. Changing the title
+  later leaves that address alone. Extensions can generate IDs so two offline devices choose different addresses.
+- Search includes collection and folder names even when the heading is different. `LIST.md` links to each
+  first page. Link targets percent-encode each segment once. The list contains no summary, so it needs
   no model. Sowuu writes it again as soon as something else changes it.
 - What no longer exists at its source is marked `gone at its source` in `LIST.md`, the command line and the app.
   A device also shows it as a YAML comment in the local `index.md`. Only the flag `goneUpstream` in the origin syncs.
@@ -134,9 +135,13 @@ finds nothing names what is similar and does nothing. Where a command takes a ty
   for Sowuu. A link without a file says so, and one that several files match shows all of them. They follow from the texts and
   the list of files, so nothing about them is stored. The index of backlinks has only addresses.
 
-Paths use lowercase letters, digits, and hyphens. File names must work on macOS, Linux, and Windows:
-Unicode NFC, no reserved characters or names, and no two names that differ only by case. A file and a
-directory cannot have the same name. The same rules apply to files found on disk, to what an extension
+Below the space, names can use any script, capitals and spaces. Addresses use NFC and preserve case.
+Each part fits in 100 Unicode code points and 255 UTF-8 bytes, the full path in 400 UTF-16 units.
+Names must work on macOS, Linux and Windows. Reserved names, a final dot or space, control characters
+and text direction overrides are reported by `scan`, `status` and the app. Look-alikes keep distinct addresses.
+Sowuu checks case folding and the actual directory at each level. A conflicting incoming folder stays
+readable in the store without replacing the local one. Ambiguous spellings never imply a deletion.
+A file and a directory cannot have the same name. The same rules apply to files found on disk, to what an extension
 writes, and to the result of a merge. Sowuu checks them when content is written, not when another
 device fails to download it. It reports files that it does not save, also those outside of any resource.
 Only `README.md`, `AGENTS.md`, and `CLAUDE.md` in the root of the context directory are left alone.
@@ -507,7 +512,9 @@ and merges any local edits.
 - A file with the same name, hash and extra fields stays the same however it was cut into pieces.
   A scan keeps the pieces it already has. If those are missing, it keeps the ones read from disk.
 - When ignoring a field or carrying it along would be wrong, raise `minFormat` in the sealed revision.
-  Omit it for format 1. A device checks it before it tries to read the rest.
+  Omit it for format 1. A device checks it before it tries to read the rest. Addresses outside the
+  original lowercase ASCII letters, digits and hyphens (starting with a letter or digit) require format 2,
+  including on deletion and restore. The local database requires a compatible reader from its first such revision.
 - Raise the protocol when the exchange with the server changes incompatibly. Keep accepting the old
   protocol while it still works. On connection and reconnection, a device checks the range the server
   announces at `/v1`. Without a common protocol it pauses sync and says which side needs an update.
@@ -837,7 +844,8 @@ should not have to follow the versions of either.
   correct a server without a screen from elsewhere. Each device has a system resource of its own for them, so an older
   Sowuu that rewrites the subscription cannot drop them. They do not make a subscription another one. For data that
   each device has for itself, they belong to the source and not to the entry, because two entries can count as one.
-- **Content that each device has for itself names its device.** Sowuu writes the short name from the address into the
+- **Content that each device has for itself names its device.** A new device keeps its setup name in paths,
+  with a suffix if taken. Existing devices keep their paths after updates and renames. Sowuu writes this name into the
   field `device`, not the ID, because agents read it too. The reports of the devices say which name belongs to it now.
 - **Other parameters are another source.** When the user changes the parameters of a subscription, each device
   that collects forgets its position and starts at once. What was pulled before stays.

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { ResourceChanges } from "@sowuu/sdk";
 import type { Core } from "@sowuu/core";
+import { PROBLEMS } from "@sowuu/core/messages";
 import { serve } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vite-plus/test";
 import { shown } from "../src/places.ts";
@@ -174,7 +175,7 @@ test("whoever comes back sees what is different, also what another device did", 
     `${walk}  Walk  (changed on Dev Box)`,
     "    - two",
     "    + two and more",
-    expect.stringMatching(/^Next time: sowuu changes --since laptop-\d+-\w{6}$/),
+    expect.stringMatching(/^Next time: sowuu changes --since Laptop-\d+-\w{6}$/),
   ];
   // A device that has just joined tells the others its name a moment later.
   await eventually(async () => {
@@ -185,7 +186,7 @@ test("whoever comes back sees what is different, also what another device did", 
   const again = one.split("Next time: sowuu ")[1]!.split(" ");
   expect(again).toContain(walk);
   expect(await laptop.cli(...again)).toMatch(/^Nothing is different\.\nNext time: /);
-  await expect(devbox.cli("changes", "--since", mark)).rejects.toThrow('from the device "laptop"');
+  await expect(devbox.cli("changes", "--since", mark)).rejects.toThrow('from the device "Laptop"');
 });
 
 test("a change says when it was written, if it arrived on another day", () => {
@@ -319,7 +320,7 @@ test("collected content is cleared on all devices, and a deleted item stays away
     fs.mkdirSync(sessions, { recursive: true });
     fs.writeFileSync(join(sessions, `rollout-${id}.jsonl`), text);
     fs.utimesSync(join(sessions, `rollout-${id}.jsonl`), 1_700_000_000, 1_700_000_000);
-    return `sowuu://personal/agent-session/codex/laptop/${id}`;
+    return `sowuu://personal/agent-session/codex/Laptop/${id}`;
   };
   const [first, ...others] = [write(1), write(2), write(3)];
   const add = () => laptop.json<{ id: string }>("sub", "add", "agent-sessions/codex");
@@ -653,7 +654,7 @@ test("a task goes from the list to the end with the commands of its skill", asyn
     await laptop.cli("ls", "todo", "--where", `project=${website.split("/personal/")[1]}`),
   ).toBe(`${task}  Fix the login`);
   expect(await laptop.script("todo/claim", "--task", task.split("/personal/")[1]!)).toBe(
-    `${task}\nClaimed by tester@laptop`,
+    `${task}\nClaimed by tester@Laptop`,
   );
   const id = task.split("/").at(-1)!;
   for (const page of [`todo/${id}`, `personal/todo/${id}/index.md`, task])
@@ -661,7 +662,7 @@ test("a task goes from the list to the end with the commands of its skill", asyn
   await laptop.cli("notify", "on", `todo/${id}`);
   // Another agent of the same kind on the same device has the same name.
   await expect(laptop.script("todo/claim", "--task", task)).rejects.toThrow(
-    "Already claimed by tester@laptop. Unless that was you, choose another task",
+    "Already claimed by tester@Laptop. Unless that was you, choose another task",
   );
   await laptop.script("todo/note", "--task", task, "--text", "It was the clock");
   const about = await laptop.cli("read", task);
@@ -672,7 +673,7 @@ test("a task goes from the list to the end with the commands of its skill", asyn
 
   await laptop.script("todo/edit", "--task", task, "--title", "Fix it", "--clear", "tags,project");
   const edited = await laptop.json<{ meta: object }>("read", task);
-  expect(edited.meta).toEqual({ title: "Fix it", status: "doing", assignee: "tester@laptop" });
+  expect(edited.meta).toEqual({ title: "Fix it", status: "doing", assignee: "tester@Laptop" });
   await expect(laptop.script("todo/edit", "--task", task)).rejects.toThrow("Nothing to change");
   await expect(laptop.script("todo/edit", "--task", task, "--clear", "title")).rejects.toThrow(
     "--clear takes description, project, due, tags, not title",
@@ -690,7 +691,7 @@ test("a task goes from the list to the end with the commands of its skill", asyn
   expect(await laptop.json("run", `"${script}"`, "--task", byHand)).toEqual({
     uri: "sowuu://personal/todo/by-hand",
     dir: byHand,
-    message: "Claimed by tester@laptop",
+    message: "Claimed by tester@Laptop",
     tentative: false,
   });
 
@@ -736,7 +737,7 @@ test("of two devices that claim a task at the same moment, one gets it", async (
       [laptop, devbox].map((device) => device.script("todo/claim", "--task", device.at(path))),
     );
     expect(claims.map((claim) => claim.status).sort()).toEqual(["fulfilled", "rejected"]);
-    const winner = claims[0]!.status === "fulfilled" ? "laptop" : "dev-box";
+    const winner = claims[0]!.status === "fulfilled" ? "Laptop" : "Dev Box";
     const loser = claims.find((claim) => claim.status === "rejected")!;
     expect(String(loser.reason)).toContain(`Already claimed by tester@${winner}`);
     await eventually(() => {
@@ -752,7 +753,7 @@ test("a claim without a connection says that somebody else may have been first",
   server.kill();
   try {
     expect(await laptop.script("todo/claim", "--task", task)).toBe(
-      `${task}\nClaimed by tester@laptop\nOffline: another device may have been first.`,
+      `${task}\nClaimed by tester@Laptop\nOffline: another device may have been first.`,
     );
   } finally {
     await startServer();
@@ -1005,6 +1006,10 @@ test("status counts refused resources by reason and keeps the details in JSON", 
   fs.mkdirSync(device.home, { recursive: true });
   const status = await laptop.json<ReturnType<Core["status"]>>("status");
   const rejected = [
+    ...Array.from({ length: 300 }, (_, i) => ({
+      resource: `opaque-new-${i}`,
+      message: PROBLEMS.newer,
+    })),
     { resource: "opaque-1", message: "Update this device." },
     { resource: "opaque-2", message: "Invalid change." },
     { resource: "opaque-3", message: "Update this device." },
@@ -1018,6 +1023,9 @@ test("status counts refused resources by reason and keeps the details in JSON", 
     expect(await device.json("status")).toMatchObject({ spaces: [{ rejected }] });
     const text = await device.cli("status");
     expect(text).not.toContain("opaque-");
+    expect(text.match(/.*Update Sowuu.*/g)).toEqual([
+      "  Update Sowuu on this device to receive 300 resources.",
+    ]);
     expect(text.match(/.*Update this device./g)).toEqual([
       "  Refused changes to 2 resources: Update this device.",
     ]);
@@ -1224,4 +1232,39 @@ test("read keeps dated notes legible beside many large files and points to the r
   expect(text).toContain("--json");
   expect(text).toContain("full files");
   expect(await laptop.json("read", laptop.at(path))).toMatchObject({ files: { length: 32 } });
+});
+
+test("agents can work by name, and scan names any rejected folder at once", async () => {
+  const d = new Device("garden");
+  onTestFinished(async () => {
+    await d.cli("daemon", "stop");
+  });
+  await d.cli("init", "--root", d.root, "--name", "茶庄柜台电脑");
+  d.write("personal/人/Roof 2019 #2/index.md", "# Copper");
+  const bad = "personal/人/" + "p".repeat(101);
+  d.write(bad + "/index.md", "keep");
+  for (const cmd of ["scan", "status"]) {
+    expect(await d.cli(cmd)).toContain(bad + ": Not saved: the name is too long");
+  }
+  const item = "sowuu://personal/%E4%BA%BA/Roof%202019%20%232";
+  expect(await d.cli("read", item)).toContain("Copper");
+  expect(await d.cli("search", "Roof", "--in", "人")).toContain("Copper");
+  expect(await d.cli("ls", "sowuu://personal/%E4%BA%BA")).toContain("Roof 2019 #2");
+  expect(await d.json("status")).toMatchObject({ device: { slug: "茶庄柜台电脑" } });
+  const id = "00000000-0000-4000-8000-000000000012";
+  const line = {
+    timestamp: "2026-12-01T10:00:00.000Z",
+    type: "response_item",
+    payload: { type: "message", role: "user", content: [{ type: "text", text: "Which roof?" }] },
+  };
+  fs.mkdirSync(d.sessions, { recursive: true });
+  const file = join(d.sessions, `rollout-${id}.jsonl`);
+  fs.writeFileSync(file, JSON.stringify(line));
+  fs.utimesSync(file, 1_700_000_000, 1_700_000_000);
+  await d.cli("sub", "add", "agent-sessions/codex");
+  await eventually(() =>
+    expect(d.read(`personal/agent-session/codex/茶庄柜台电脑/${id}/index.md`)).toContain(
+      "Which roof?",
+    ),
+  );
 });

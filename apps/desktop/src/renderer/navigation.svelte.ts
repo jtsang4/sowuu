@@ -1,4 +1,4 @@
-import { INDEX, URI_PREFIX, uriOf } from "@sowuu/core/names";
+import { INDEX, legacy, pathOf, URI_PREFIX, uriOf } from "@sowuu/core/names";
 import { t } from "@sowuu/ui";
 import { toast } from "./toasts.svelte.ts";
 import { call } from "./core.svelte.ts";
@@ -76,17 +76,16 @@ class Navigation {
 
   /** Shows a resource or a file in one, in the present list if it belongs there. */
   open = (address: string): void => {
-    const path = address
-      .replace(/^sowuu:\/\//, "")
-      .replace(/#.*$/, "")
-      .replace(/\/+$/, "");
-    if (/^[a-z0-9-]+\/[a-z0-9-]+\/[a-z0-9-]+$/.test(path)) return this.#show(path);
+    const isLink = address.startsWith(URI_PREFIX);
+    const text = isLink ? address.slice(URI_PREFIX.length).replace(/#.*$/, "") : address;
+    const path = (isLink ? decoded(text) : text).replace(/\/+$/, "");
+    if (legacy(path) && path.split("/").length === 3) return this.#show(path);
     const { view } = this;
-    void call("locate", { path: decoded(path) })
+    void call("locate", { path })
       .then((found) => {
         // The user can be elsewhere by now.
         if (this.view !== view) return;
-        if (found) this.#show(found.uri.slice(URI_PREFIX.length), found.file);
+        if (found) this.#show(pathOf(found.uri), found.file);
         else toast(t("This no longer exists"));
       })
       .catch((error: Error) => toast(t(error.message), { kind: "error" }));

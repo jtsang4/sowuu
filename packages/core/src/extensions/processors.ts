@@ -121,8 +121,8 @@ export class Processors {
 
   /** The extension starts over when it is installed again. */
   forget(extension: string): void {
-    this.#store.db.run("DELETE FROM processed WHERE processor LIKE ? || '/%'", extension);
-    this.#store.db.run("DELETE FROM kv WHERE key LIKE ? || '/%'", RAN + extension);
+    this.#store.db.run("DELETE FROM processed WHERE instr(processor, ? || '/') = 1", extension);
+    this.#store.db.run("DELETE FROM kv WHERE instr(key, ? || '/') = 1", RAN + extension);
   }
 
   async #runAll(signal: AbortSignal | undefined, requested?: Extension): Promise<void> {
@@ -239,7 +239,7 @@ export class Processors {
        WHERE r.kind != 'system' AND p.revision IS NOT r.head
          AND (r.deleted = 0 OR p.revision IS NOT NULL)
          AND EXISTS (SELECT 1 FROM json_each(?) w
-           WHERE substr(r.path, instr(r.path, '/') + 1) || '/' LIKE w.value || '/%')
+           WHERE instr(substr(r.path, instr(r.path, '/') + 1) || '/', w.value || '/') = 1)
        ORDER BY r.updated LIMIT ?`,
       key,
       JSON.stringify(watches),
@@ -264,8 +264,7 @@ export class Processors {
     const full = `${SPACE}/${output.path}`;
     if (!isResourcePath(full)) {
       throw new Error(
-        `It cannot write "${output.path}". A path has at least two parts, and each has only lowercase ` +
-          "letters, digits, and hyphens",
+        `It cannot write "${output.path}". Give a collection and a portable folder name.`,
       );
     }
     if (!manifest.owns.some((o) => isWithin(output.path, o))) {

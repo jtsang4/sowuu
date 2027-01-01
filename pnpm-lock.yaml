@@ -229,6 +229,12 @@ importers:
       svelte:
         specifier: 5.63.0
         version: 5.63.0
+      unicode-case-folding:
+        specifier: 2.1.0
+        version: 2.1.0
+      unicode-confusables:
+        specifier: 0.1.1
+        version: 0.1.1
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -3281,6 +3287,12 @@ packages:
     resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
     engines: {node: '>=20.18.1'}
 
+  unicode-case-folding@2.1.0:
+    resolution: {integrity: sha512-2eASTy6/kWvKIQbh4QSbfDN7yoT9QhV083XaOg1Yn7jFCX81R1OnuAr13G2nNYC/BOzeIDCfjj0uC39P/R5Sxw==}
+
+  unicode-confusables@0.1.1:
+    resolution: {integrity: sha512-XTPBWmT88BDpXz9NycWk4KxDn+/AJmJYYaYBwuIH9119sopwk2E9GxU9azc+JNbhEsfiPul78DGocEihCp6MFQ==}
+
   universalify@0.1.2:
     resolution: {integrity: sha512-rBJeI5CXAlmy1pV+617WB9J63U6XcazHHF2f2dbJix4XzpUF0RS3Zbj0FGIOCAva5P/d/GBOYaACQ1w+0azUkg==}
     engines: {node: '>= 4.0.0'}
@@ -6185,6 +6197,10 @@ snapshots:
 
   undici@7.30.5:
     optional: true
+
+  unicode-case-folding@2.1.0: {}
+
+  unicode-confusables@0.1.1: {}
 
   universalify@0.1.2: {}
 

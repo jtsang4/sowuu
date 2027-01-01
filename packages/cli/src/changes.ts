@@ -6,7 +6,7 @@ import type {
   ResourceChange,
   ResourceChanges,
 } from "@sowuu/sdk";
-import { INDEX } from "@sowuu/core";
+import { INDEX, uriOf } from "@sowuu/core";
 import { localDay } from "@sowuu/core/dates";
 import { shown } from "./places.ts";
 
@@ -26,7 +26,7 @@ const inLine = (text: string) => text.replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
 export function describeChanges(found: ResourceChanges, path?: string, prefix?: string): string {
   const { changes, collected, rest, same, mark, since, notedFrom } = found;
   const command = (at: string | undefined, from: string) =>
-    `sowuu changes ${at ? `${shown(at)} ` : ""}--since ${from}`;
+    `sowuu changes ${at ? `${shown(at)} ` : ""}--since ${shown(from)}`;
   const lines = [
     ...(notedFrom === undefined
       ? []
@@ -34,7 +34,7 @@ export function describeChanges(found: ResourceChanges, path?: string, prefix?: 
           `Before ${new Date(notedFrom).toLocaleString()} only edit dates are known. Late arrivals may be missing.`,
         ]),
     ...changes.flatMap((change) =>
-      describeChange(change, change.uri === `sowuu://${prefix}`, (at) => command(at, since)),
+      describeChange(change, !!prefix && change.uri === uriOf(prefix), (at) => command(at, since)),
     ),
     ...describeHidden(changes, (at) => command(at, since)),
     ...collected.flatMap((group) => describeCollected(group, command(group.type, since))),

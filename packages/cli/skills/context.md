@@ -114,8 +114,8 @@ Save what will matter in a later session: decisions with their reason, facts tha
 preferences. Leave out what the code or its history already says. Never save passwords, tokens, or keys.
 
 - For content of an extension, such as a task, use the script that its skill names.
-- For anything else, write `personal/note/<id>/index.md` below the directory of the context. Use lowercase
-  letters, digits, and hyphens for the ID. The file starts with a `# Title`. Other files in the same
+- Follow the names already there. A first page can be `personal/家人/妈妈/index.md` or `personal/note/Roof 2019/index.md`.
+  Quote paths with spaces. Start the page with a `# Title`. Other files in the same
   directory are attachments. Keep text files in their own format. Search finds them after a few seconds, or
   at once after `sowuu scan`. Reserve `original/` for raw source data that stays out of search.
 - `2027-01-31T18:00` means 18:00 where the user is, also after a journey. Check `zone` in `sowuu --json status`.
@@ -125,8 +125,8 @@ preferences. Leave out what the code or its history already says. Never save pas
 - For a folder the user wants to keep together, one `index.md` at its top covers all its files and subfolders.
   If missing, `sowuu scan --create-index ~/sowuu/personal/note/archive --text "Read RULES.md first."` creates it without
   replacing an existing page. Use the user's own instruction and path, or leave out `--text` for an empty page.
-- Link to other resources as `[the plan](sowuu://personal/note/plan)`: the path with `sowuu://` in the place of the context
-  directory, which can be somewhere else on another device.
+- Link to other resources with the `uri` from `sowuu ls --json`, as in `[the plan](sowuu://personal/note/Roof%202019)`.
+  Use paths as written on disk in commands. `sowuu scan` reports any names that could not be saved.
 
 Every change is kept as a version, so correcting a file is safe. These commands take the path of a resource, or of one file in
 it. Then they concern only this file, also when it was deleted:

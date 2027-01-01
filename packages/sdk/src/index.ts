@@ -74,8 +74,9 @@ export interface SourceContent extends ResourceContent {
 }
 
 export interface Resource {
-  /** Its address, the same on every device. Text and fields that refer to it contain this. */
+  /** Its address, percent-encoded once per segment. Pass this on in links and fields. */
   uri: string;
+  /** Literal NFC path between the space and ID, as used in a list prefix. */
   type: string;
   title: string;
   revision: string;

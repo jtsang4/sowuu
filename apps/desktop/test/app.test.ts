@@ -64,9 +64,34 @@ test("sets up this device and writes notes as files", async () => {
   await page.getByLabel("Text").fill("Written in the window");
   await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   await page.locator("main").getByText("Written in the window").waitFor();
-  const dir = join(demo.root("MacBook"), "personal/note");
-  const [id] = fs.readdirSync(dir).filter((name) => !name.includes("."));
-  expect(demo.read("MacBook", `personal/note/${id}/index.md`)).toContain("Written in the window");
+  expect(demo.read("MacBook", "personal/note/First note/index.md")).toContain(
+    "Written in the window",
+  );
+});
+
+test("a plain collection creates beside its other pages and explains unusable names", async () => {
+  demo.write("MacBook", "personal/妈妈/信/index.md", "# A letter\n");
+  await demo.cli("MacBook", "scan");
+  await sidebar("妈妈").click();
+  await button("New in 妈妈").click();
+  const form = page.getByRole("dialog");
+  for (const [name, problem] of [
+    ["aux.txt", "reserved on Windows"],
+    ["a/b", "a slash"],
+    ["信", "already in use"],
+  ] as const) {
+    await form.getByLabel("Title").fill(name);
+    await form.getByRole("button", { name: "Create" }).click();
+    await form.getByText(problem, { exact: false }).waitFor();
+  }
+  await form.getByLabel("Title").fill("Roof #2");
+  await form.getByLabel("Text").fill("Tile samples");
+  await form.getByRole("button", { name: "Create" }).click();
+  await page.locator("main").getByText("Tile samples").waitFor();
+  expect(demo.read("MacBook", "personal/妈妈/Roof #2/index.md")).toContain("Tile samples");
+  expect(demo.read("MacBook", "personal/妈妈/信/index.md")).toContain("A letter");
+  expect(await page.getByTitle("Copy address").textContent()).toContain("Roof #2");
+  await sidebar("Everything").click();
 });
 
 test("a folder's first page can tell agents where to begin", async () => {
@@ -1032,7 +1057,7 @@ test("says what is gone at its source, and that content can be old when its sour
   await cli("sub", "run");
   const main = page.getByRole("main");
 
-  await sidebar("Visit").click();
+  await sidebar("visit").click();
   await entry(bees.cancelled).click();
   await main.getByRole("heading", { name: bees.cancelled }).waitFor();
   expect(await page.getByText("Gone at its source").count()).toBe(0);
@@ -1045,7 +1070,7 @@ test("says what is gone at its source, and that content can be old when its sour
   await entry(bees.replaced).waitFor();
   expect(await entry(bees.replaced).textContent()).not.toContain("Gone");
 
-  await sidebar("Hive").click();
+  await sidebar("hive").click();
   await entry("Meadow hive").click();
   await main.getByText("41.2 kg").waitFor();
   await main.getByText(/^From Hive scale · Apiary · Checked /).waitFor();
@@ -1071,7 +1096,7 @@ test("says what is gone at its source, and that content can be old when its sour
   expect(await main.getByText("May be old").count()).toBe(0);
 
   bees.weight("42 kg");
-  await sidebar("Hive").click();
+  await sidebar("hive").click();
   await entry("Meadow hive").click();
   const choose = async (name: string) => {
     await main.getByRole("button", { name: "Change this source" }).click();

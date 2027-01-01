@@ -33,7 +33,7 @@ with one kind of content, read its \`SKILL.md\`. \`LIST.md\` names the right one
 - The user decides how things are kept here. Look at what there is, and continue it in the same way. Do not begin
   another order beside it, such as tasks for somebody who has none.
 - Create \`<space>/<type>/<new id>/index.md\` to add a note or any other resource you write yourself.
-  Use lowercase letters, digits and hyphens in directory names.
+  Names can include spaces and any script. Quote paths in commands. Use the \`uri\` from \`sowuu ls --json\` for links.
 - Link to other resources with \`sowuu://personal/project/website\` instead of a path, because this directory
   can be somewhere else on another device.
 - Content pulled from other services is read-only: edits are moved aside and the original is restored.

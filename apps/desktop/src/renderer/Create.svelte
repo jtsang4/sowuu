@@ -1,4 +1,4 @@
-<!-- Creates whatever the present list holds, or a plain note. -->
+<!-- The selected collection supplies its form when it has one. -->
 <script lang="ts">
   import { Plus } from "@lucide/svelte";
   import type { Fields, Values } from "@sowuu/sdk";
@@ -12,37 +12,43 @@
     description: { type: "text", label: "Text" },
   };
   const types = live("types");
-  const space = $derived(prefix.split("/")[0] || "personal");
-  const type = $derived(types.data?.find((x) => x.id === prefix.split("/")[1] && x.create));
-  const label = $derived(t("New {type}", { type: t(type?.title ?? "Note") }));
+  const status = live("status");
+  const folder = $derived(prefix || "personal/note");
+  const kind = $derived(folder.split("/").slice(1).join("/"));
+  const type = $derived(types.data?.find((x) => x.id === kind && x.create));
+  const label = $derived(
+    type || kind === "note"
+      ? t("New {type}", { type: t(type?.title ?? "Note") })
+      : t("New in {folder}", { folder: kind }),
+  );
   let creating = $state(false);
 
-  async function writeNote({ title, description }: Values): Promise<{ uri: string }> {
-    const bytes = crypto.getRandomValues(new Uint8Array(6));
-    const uri = `sowuu://${space}/note/${Array.from(bytes, (b) => (b % 36).toString(36)).join("")}`;
-    const text = `# ${title as string}\n\n${(description as string | undefined) ?? ""}\n`;
-    return call("write", { uri, files: { "index.md": text }, actor: "desktop" });
-  }
   const send = async (input: Values) => {
-    const target = type && `${space}/${type.id}`;
-    const { uri } = target
-      ? await call("act", { target, action: "create", input, actor: "desktop" })
-      : await writeNote(input);
+    const name = typeof input.title === "string" ? input.title : undefined;
+    const { uri } = type
+      ? await call("act", { target: folder, action: "create", input, actor: "desktop", name })
+      : await call("createIndex", {
+          path: folder,
+          name,
+          text: `# ${name}\n\n${input.description ?? ""}\n`,
+        });
     creating = false;
     onopen(uri);
   };
   const create = new Task(send, { inForm: true });
 </script>
 
-<IconButton
-  {label}
-  onclick={() => {
-    create.error = null;
-    creating = true;
-  }}
->
-  <Plus size={16} strokeWidth={1.6} />
-</IconButton>
+{#if types.data && status.data && !status.data.policy.mirror}
+  <IconButton
+    {label}
+    onclick={() => {
+      create.error = null;
+      creating = true;
+    }}
+  >
+    <Plus size={16} strokeWidth={1.6} />
+  </IconButton>
+{/if}
 {#if creating}
   <Dialog title={label} onclose={() => (creating = false)}>
     <FieldsForm

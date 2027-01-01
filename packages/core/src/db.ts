@@ -150,7 +150,7 @@ export class Db {
       try {
         // All queries for one answer, including the saved state, must see the same commit.
         this.sql.exec("PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; BEGIN");
-        if (this.#checkVersion() !== 1) throw new OutOfReach();
+        if (this.#checkVersion() === 0) throw new OutOfReach();
       } catch (error) {
         this.sql.close();
         throw error;
@@ -174,7 +174,8 @@ export class Db {
 
   #checkVersion(): number {
     const { user_version } = this.get<{ user_version: number }>("PRAGMA user_version")!;
-    if (user_version <= 1) return user_version;
+    // The second has addresses that the first release cannot read.
+    if (user_version <= 2) return user_version;
     throw new Error("This data was created by a newer version of Sowuu. Update Sowuu to open it.");
   }
 

@@ -190,10 +190,12 @@ sowuu://personal/feed/3f2a91c07be4d518
         └ space, always "personal" at present
 ```
 
-- Each part between two slashes has lowercase letters, digits, and hyphens only. It starts with a letter or a digit, and
-  it has at most 100 characters.
-- An address never changes. Do not put a title or a status into it.
-- When an ID from a service has other characters, use a hash of it, as the example does.
+- Use literal NFC names for `type`, `prefix` and IDs. Each part below the space allows any script, capitals and spaces,
+  up to 100 code points and 255 UTF-8 bytes. The full address fits in 400 UTF-16 units before encoding.
+- Keep each ID stable across edits. In links, pass on the returned `uri`. A folder called `Roof #2` is `Roof%20%232`
+  in that URI. Encode each path segment once. A literal percent sign becomes `%25`.
+- Use portable names as for files below. Keep `system` for settings and `index.md` and `LIST.md` for pages and lists.
+  Avoid control and text direction characters and names that differ only by case.
 
 An extension supplies the content as data, and Sowuu writes the files:
 
@@ -381,8 +383,8 @@ again after `sowuu resume`. Actions and manual checks run in a separate process.
 `changes` returned, as both examples do. Do not count on more than that. The process starts when something
 needs it, and ends after some minutes in which nothing did.
 
-**IDs.** `id` becomes a part of the address, so it can contain only lowercase letters, digits, and
-hyphens, and slashes between its parts. `ctx.safeId(text)` makes such an ID from any text, for example from a URL. The same text always
+**IDs.** `id` can have several parts separated by slashes. For arbitrary input such as a URL,
+`ctx.safeId(text)` gives an ID compatible with older devices. The same text always
 gives the same ID. `ctx.safeFileName(name)` does the same for the name of an attachment.
 
 **Relation.** `own` is for the user's own activity. `followed` is for content by other people, and
@@ -822,8 +824,7 @@ export default defineCollector((ctx) => {
 });
 ```
 
-`path` has no space in front. It has at least two parts, and it is inside `owns`. Like every address, it
-has only lowercase letters, digits, and hyphens: `habit-summary/2026-w52`, not `2026-W52`.
+`path` begins inside `owns` and omits the space name. Give at least two parts, such as `habit-summary/Week 52`.
 
 - `run` gets `changed`, up to 200 resources that are new or different since its last success. When a
   result depends on single resources, work through this list. When it depends on all of them, as above,

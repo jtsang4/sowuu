@@ -82,7 +82,7 @@ export interface Revision extends Snapshot {
   time: number;
 }
 
-export const REVISION_FORMAT: number = 1;
+export const REVISION_FORMAT: number = 2;
 
 const HASH = z.string().regex(/^[0-9a-f]{64}$/);
 const fileSchema = z.looseObject({

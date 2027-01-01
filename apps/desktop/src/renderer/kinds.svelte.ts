@@ -2,10 +2,6 @@ import type { ResourceSummary } from "@sowuu/sdk";
 import { t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
 
-/** A readable name for a folder without a type. */
-const humanize = (segment: string) =>
-  t(segment.charAt(0).toUpperCase() + segment.slice(1).replaceAll("-", " "));
-
 /** Names that also appear when the extension is off. */
 const PLAIN: Record<string, string> = { note: "Notes", "agent-session": "Conversations" };
 
@@ -15,8 +11,9 @@ export function kindNames(): (type: string) => string {
   return (type) => {
     const [kind = "", ...rest] = type.split("/");
     const known = types.data?.find((x) => x.id === kind);
-    const name = known?.plural ?? known?.title ?? PLAIN[kind];
-    return [name ? t(name) : humanize(kind), ...rest].join(" / ");
+    const name =
+      known?.plural ?? known?.title ?? (Object.hasOwn(PLAIN, kind) ? PLAIN[kind] : undefined);
+    return [name ? t(name) : kind, ...rest].join(" / ");
   };
 }
 

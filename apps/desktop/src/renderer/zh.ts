@@ -411,8 +411,20 @@ export default {
   "Save this folder…": "保存这个文件夹…",
   "Save this folder": "保存这个文件夹",
   "This folder is not saved yet.": "这个文件夹还没有保存。",
-  "Not saved yet. Files belong in a folder such as personal/note/archive, with only lowercase letters, digits and hyphens in its name.":
-    "还没有保存。请把文件放进 personal/note/archive 这样的文件夹，名称只用小写字母、数字和连字符。",
+  "Put these files in a folder such as personal/Family/Mum, then choose Save this folder.":
+    "请把这些文件放进 personal/家人/妈妈 这样的文件夹，再选择“保存这个文件夹”。",
+  "Put this folder inside a collection, for example personal/Family/Mum.":
+    "请把文件夹放在一个分类下，例如 personal/家人/妈妈。",
+  "New in {folder}": "在「{folder}」中新建",
+  "Two folders here look alike. Check the spelling before choosing one.":
+    "这里有两个名称相似的文件夹，请核对名称再选择。",
+  "This name is already in use. Choose another name.": "这个名称已有人使用，请换一个。",
+  "Not saved: a folder name cannot contain a slash.": "未保存：文件夹名称不能含有斜杠。",
+  "Not saved: the name contains a control or text direction character.":
+    "未保存：名称含有控制字符或文字方向符号。",
+  "Not saved: index.md and LIST.md are reserved for pages and lists.":
+    "未保存：index.md 和 LIST.md 是页面和列表的保留名称。",
+  "Not saved: system is reserved for settings.": "未保存：system 是设置专用的名称。",
   "This folder is already saved, or is part of one that is.":
     "这个文件夹已经保存，或属于另一个已保存的文件夹。",
   "Your answer goes into a new file there, index.md. The other files stay as they are.":
@@ -422,8 +434,6 @@ export default {
     "笔记、扫描件或任何内容都可以，文件保持原样。",
   "Bring in a folder": "放入一个文件夹",
   "Move your folder here:": "把你的文件夹移到这里：",
-  "Give it a name of lowercase letters, digits and hyphens, such as my-archive.":
-    "文件夹名称只用小写字母、数字和连字符，例如 my-archive。",
   "It appears in the overview. Choose “Save this folder…” there.":
     "它会出现在概览中。在那里选择“保存这个文件夹…”。",
   "The names and contents of the files in it stay as they are.": "其中文件的名称和内容都保持原样。",
@@ -626,6 +636,7 @@ export default {
     "找不到内容目录。没有任何内容被当作已删除。",
   "Many resources disappeared at once. Confirm before the deletion is recorded.":
     "一次消失了很多资源。请先确认，再记录为删除。",
+  "Update Sowuu on this device to receive {n} more.": "更新本机的 Sowuu 即可接收另外 {n} 项内容。",
   "Refused changes to 1 resource": "已拒绝对 1 项内容的修改",
   "Refused changes to {n} resources": "已拒绝对 {n} 项内容的修改",
   "Refused a change from the server.": "已拒绝服务器发来的一处修改。",
@@ -662,6 +673,8 @@ export default {
   "Update the Sowuu server to resume syncing": "请更新 Sowuu 服务器以恢复同步",
   "Update Sowuu on this device to resume syncing": "请更新此设备上的 Sowuu 以恢复同步",
   "The server has no intact copy of its content.": "服务器上没有它的完整内容。",
+  "Not saved: the name is too long (up to 100 characters and 255 UTF-8 bytes).":
+    "未保存：名称太长，最多 100 个字符，且不能超过 255 个 UTF-8 字节。",
   "Not saved: the path is too long.": "未保存：路径太长。",
   "Not saved: the name is not in Unicode NFC form.": "未保存：名称不是 Unicode NFC 形式。",
   "Not saved: the path is not relative.": "未保存：路径不是相对路径。",

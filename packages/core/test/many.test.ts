@@ -132,7 +132,9 @@ test("an old index gains files and their names without changing the resource", (
   expect(store.search("zebra")[0]?.snippet).toContain("crossing");
   expect(store.read("personal/talk/a")?.body).not.toContain("zebra");
 
-  store.db.run("UPDATE search SET body = 'main text' WHERE title = 'Session'");
+  store.db.run(
+    "UPDATE search SET body = 'main text', title = 'Session' WHERE path = 'personal/talk/a'",
+  );
   expect(found("zebra")).toEqual([]);
   store.db.sql.exec("DROP TABLE search_files");
   store.close();

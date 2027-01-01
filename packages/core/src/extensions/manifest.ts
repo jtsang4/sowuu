@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionManifest } from "@sowuu/sdk";
 import { z } from "zod";
-import { isAddressPath, slug } from "../names.ts";
+import { addressKey, isAddressPath, slug } from "../names.ts";
 import { check } from "./fields.ts";
 
 const entry = z
@@ -44,7 +44,9 @@ const manifestSchema = z.object({
   types: entry.optional(),
   ui: entry.optional(),
   skill: entry.optional(),
-  owns: z.array(z.string().refine((path) => isAddressPath(path) && !/^system(\/|$)/.test(path))),
+  owns: z.array(
+    z.string().refine((path) => isAddressPath(path) && !/^system(\/|$)/.test(addressKey(path))),
+  ),
   translations: z.record(z.string(), entry).optional(),
   permissions: z
     .object({

@@ -15,6 +15,11 @@ export class OutOfReach extends Error {
 /** Why a file cannot be saved as it is. */
 export const REASONS = {
   long: "the path is too long",
+  segment: "the name is too long (up to 100 characters and 255 UTF-8 bytes)",
+  slash: "a folder name cannot contain a slash",
+  control: "the name contains a control or text direction character",
+  generated: "index.md and LIST.md are reserved for pages and lists",
+  system: "system is reserved for settings",
   form: "the name is not in Unicode NFC form",
   relative: "the path is not relative",
   character: 'the name contains one of < > : " | ? * \\',
@@ -37,11 +42,13 @@ export const PROBLEMS = {
   stale: "The content changed. Check the latest version before restoring.",
   reused: "The name belongs to another file. Read the old version to recover its contents.",
   moved: "This file moved. Restore it at its new path.",
-  address: "Use <space>/<type>/<id> with lowercase letters, digits and hyphens.",
+  address: "Put this folder inside a collection, for example personal/Family/Mum.",
   noIndex:
     "Not saved. Add index.md as the first page for agents to read. Sowuu will save this folder and its subfolders together.",
   loose:
     "Not saved. Put these files in a folder such as personal/note/archive and add index.md there as the first page for agents to read.",
+  similar: "Two folders here look alike. Check the spelling before choosing one.",
+  taken: "This name is already in use. Choose another name.",
   hasIndex: "This folder already has an index.md or belongs to an existing resource.",
   unavailableFolder: "The folder is unavailable. Check its location and try again.",
   indexKept: "index.md is missing. Sowuu keeps its last version.",

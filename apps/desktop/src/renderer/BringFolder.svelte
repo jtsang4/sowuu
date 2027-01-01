@@ -18,9 +18,6 @@
         <span class="data mt-1 block break-all text-muted select-text">{place}</span>
       </li>
       <li>
-        {t("Give it a name of lowercase letters, digits and hyphens, such as my-archive.")}
-      </li>
-      <li>
         {t("It appears in the overview. Choose “Save this folder…” there.")}
       </li>
     </ol>

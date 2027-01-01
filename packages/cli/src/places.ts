@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { INDEX, isResourcePath, uriOf } from "@sowuu/core";
-import { isWithin, pathOf, URI_PREFIX } from "@sowuu/core/names";
+import { isWithin, linkPath, pathOf, URI_PREFIX, visibleName } from "@sowuu/core/names";
 
 /**
  * On the command line, content is named by its directory, as everything else there. Its address is for links
@@ -11,7 +11,10 @@ import { isWithin, pathOf, URI_PREFIX } from "@sowuu/core/names";
  */
 
 /** A program that takes a path from the output passes on the quotes around it, too. */
-const unquoted = (text: string) => text.replace(/^"(.*)"$/, "$1");
+const unquoted = (text: string) =>
+  text.startsWith("'") && text.endsWith("'")
+    ? text.slice(1, -1).replaceAll("'\\''", "'")
+    : text.replace(/^"(.*)"$/, "$1");
 const isPath = (text: string) => isAbsolute(text) || /^(~|\.\.?)([\\/]|$)/.test(text);
 
 /** Where a path leads, also when its end does not exist, as with deleted content. */
@@ -35,19 +38,19 @@ function within(root: string, text: string): string | null {
     const rest = relative(from, to);
     return isAbsolute(rest) || rest.split(sep)[0] === ".." ? null : rest.replaceAll(sep, "/");
   };
-  return below(root, path) ?? below(real(root), real(path));
+  return (below(root, path) ?? below(real(root), real(path)))?.normalize() ?? null;
 }
 
 const SPACE = "personal";
-const withoutIndex = (path: string) => path.replace(new RegExp(`/${INDEX}$`), "");
-/** What an address names, without the place in its text and the slash at its end. */
-const bare = (address: string) => withoutIndex(address.replace(/#.*$/, "").replace(/\/+$/, ""));
+const withoutIndex = (path: string) => path.replace(/\/index\.md$/i, "");
+/** What a link names, without the place in its text and the slash at its end. */
+const bare = (link: string) => withoutIndex(link.replace(/#.*$/, "").replace(/\/+$/, ""));
 /** An address can leave out the space. */
 const inSpace = (path: string) => (isWithin(path, SPACE) ? path : `${SPACE}/${path}`);
 
-/** A short address such as `todo/k3f9x2`, with the space. Null for a path, which begins at the present directory. */
+/** A short address such as `todo/k3f9x2`, with the space. Nothing in it is encoded. Null for a path, which begins at the present directory. */
 function shortAt(root: string, text: string): string | null {
-  const address = text.replaceAll(sep, "/").replace(/\/+$/, "");
+  const address = text.replaceAll(sep, "/").normalize().replace(/\/+$/, "");
   if (isPath(text) || !address.includes("/") || fs.existsSync(text)) return null;
   // In a directory of the context, a path stays relative also when nothing is there. Otherwise `rm note/plan`,
   // given twice, would delete one page and then another.
@@ -61,9 +64,10 @@ function shortAt(root: string, text: string): string | null {
  */
 export function uriAt(root: string, given: string): string | null {
   const text = unquoted(given);
-  const address = text.startsWith(URI_PREFIX) ? text.slice(URI_PREFIX.length) : shortAt(root, text);
-  const path = address === null ? withoutIndex(within(root, text) ?? "") : bare(address);
-  return isResourcePath(path) ? uriOf(path) : null;
+  const path = text.startsWith(URI_PREFIX)
+    ? linkPath(bare(text))
+    : withoutIndex(shortAt(root, text) ?? within(root, text) ?? "");
+  return path && isResourcePath(path) ? uriOf(path) : null;
 }
 
 /** The same for anything in there, also a file of a resource. In a link, its name is encoded. */
@@ -81,10 +85,11 @@ export function pathIn(root: string, given: string): string | null {
 /** The same for a part of the context: a type such as `todo`, a directory, or the beginning of an address. */
 export function prefixAt(root: string, given: string): string {
   const text = unquoted(given);
+  if (text.startsWith(URI_PREFIX)) return pathOf(bare(text));
   if (!isPath(text)) {
     // A type means the same everywhere, also next to a directory with its name.
-    const path = bare(text.replace(URI_PREFIX, "").replaceAll(sep, "/"));
-    return path.includes("/") && !text.startsWith(URI_PREFIX) ? inSpace(path) : path;
+    const path = withoutIndex(text.replaceAll(sep, "/").normalize().replace(/\/+$/, ""));
+    return path.includes("/") ? inSpace(path) : path;
   }
   const path = within(root, text);
   if (path === null) throw new Error(`${text} is not in the context directory, ${root}`);
@@ -94,15 +99,14 @@ export function prefixAt(root: string, given: string): string {
 /** A filter can also contain ordinary text such as a repository name, `acme/shop`. */
 export function valueAt(root: string, text: string): string {
   const uri = uriAt(root, text);
-  return uri && (isPath(unquoted(text)) || fs.existsSync(join(root, pathOf(uri), INDEX)))
-    ? uri
-    : text;
+  const isMeant = isPath(unquoted(text)) || text.startsWith(URI_PREFIX);
+  return uri && (isMeant || fs.existsSync(join(root, pathOf(uri), INDEX))) ? uri : text;
 }
 
 function directories(dir: string): string[] {
   try {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
-    return entries.filter((entry) => entry.isDirectory()).map(({ name }) => name);
+    return entries.filter((entry) => entry.isDirectory()).map(({ name }) => name.normalize());
   } catch {
     return [];
   }
@@ -133,12 +137,13 @@ export function nearby(root: string, address: string): string {
       .map((name) => `${parent}/${name}`),
   ].filter((other) => isResourcePath(other) && fs.existsSync(join(root, other, INDEX)));
   if (found.length > 0) return `Did you mean ${found.slice(0, 3).map(uriOf).join(" or ")}?`;
-  return isWithin(parent, SPACE) ? `See \`sowuu ls ${parent}\`` : "See `sowuu ls`";
+  return isWithin(parent, SPACE) ? `See \`sowuu ls ${shown(parent)}\`` : "See `sowuu ls`";
 }
 
 /** A path as every shell takes it, on Windows too. */
 export function shown(path: string): string {
-  const plain = unquoted(path).replaceAll(sep, "/");
+  const plain = visibleName(unquoted(path)).replaceAll(sep, "/");
+  if (/[$`!]/.test(plain)) return "'" + plain.replaceAll("'", "'\\''") + "'";
   return /^[\w@%+=:,./~-]+$/.test(plain) ? plain : `"${plain}"`;
 }
 
@@ -152,7 +157,7 @@ export const placeOf = (root: string, uri: string): string => shown(join(root, p
 /** The content at the beginning of each line that `ls` or `search` printed. */
 export function urisIn(root: string, output: string): string[] {
   return output.split("\n").flatMap((line) => {
-    const text = unquoted(/^(?:"[^"]+"|\S+)/.exec(line)?.[0] ?? "");
+    const text = unquoted(/^(?:"[^"]+"|'(?:[^']|'\\'')*'|\S+)/.exec(line)?.[0] ?? "");
     return ((isPath(text) || text.startsWith(URI_PREFIX)) && uriAt(root, text)) || [];
   });
 }

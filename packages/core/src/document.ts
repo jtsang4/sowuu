@@ -1,3 +1,4 @@
+import { linkPath } from "./names.ts";
 import type { Json, Values } from "@sowuu/sdk";
 import { Document, isMap, isScalar, Lexer, parseDocument as parseYaml, visit } from "yaml";
 
@@ -109,8 +110,12 @@ export function titleOf(doc: MarkdownDocument, fallback: string): string {
 
 /** Every resource address mentioned in the document, without fragments. */
 export function linksIn(text: string): string[] {
-  const found = text.matchAll(/sowuu:\/\/([a-z0-9][a-z0-9/-]*[a-z0-9])/g);
-  return [...new Set(Array.from(found, (m) => m[1] as string))];
+  const found = new Set<string>();
+  for (const [uri] of text.matchAll(/sowuu:\/\/[^\s<>"'`[\](){}#,;]+/gu)) {
+    const path = linkPath(uri.replace(/[.。！、，]+$/u, ""));
+    if (path) found.add(path);
+  }
+  return [...found];
 }
 
 export function sameJson(a: Json | undefined, b: Json | undefined): boolean {

@@ -38,7 +38,7 @@ export default defineCollector((ctx) => ctx.source({
   id: "starred", title: ${JSON.stringify(zh ? "星标邮件" : "Starred messages")},
   interval: 3600, relation: "own", writes: "mail",
   async changes() {
-    if (ctx.device.slug !== "dev-box" || !existsSync(${JSON.stringify(login)}))
+    if (ctx.device.slug !== "Dev Box" || !existsSync(${JSON.stringify(login)}))
       throw new Unavailable(${JSON.stringify(loggedOut)});
     return { items: [{ id: "one", version: "1" }] };
   },

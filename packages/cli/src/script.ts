@@ -16,7 +16,7 @@ import { perform } from "@sowuu/core/extensions/perform";
 import { describeError } from "@sowuu/core/extensions/protocol";
 import { BACKGROUND } from "@sowuu/core/extensions/process";
 import type { Client } from "@sowuu/core/ipc";
-import { isWithin } from "@sowuu/core/names";
+import { isWithin, pathOf, typeOf } from "@sowuu/core/names";
 import { encodeFiles } from "@sowuu/core/wire";
 import { z } from "zod";
 import { exposeCommand } from "./launch.ts";
@@ -239,7 +239,7 @@ function readInput(fields: Fields, args: string[], root: string): Values {
 /** The address for a field that refers to content, which people name by its path. */
 export function addressFor(name: string, field: Field, path: string, root: string): string {
   const uri = uriAt(root, path);
-  const type = uri?.split("/").slice(3).join("/") ?? "";
+  const type = uri ? typeOf(pathOf(uri)) : "";
   if (!uri || !isWithin(type, field.of ?? "")) throw noContent(name, field, path);
   return uri;
 }

@@ -1,3 +1,4 @@
+import { visibleName } from "@sowuu/core/names";
 import type { Client } from "@sowuu/core/ipc";
 import { inactive, PROBLEMS, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
@@ -80,10 +81,12 @@ export function troublesOf({
     ...[...refusalsByReason(spaces)].map(([message, n]) => ({
       id: message,
       title:
-        n === 1
-          ? t("Refused changes to 1 resource")
-          : t("Refused changes to {n} resources", { n: count(n) }),
-      detail: t(message),
+        message === PROBLEMS.newer
+          ? t("Update Sowuu on this device to receive {n} more.", { n: count(n) })
+          : n === 1
+            ? t("Refused changes to 1 resource")
+            : t("Refused changes to {n} resources", { n: count(n) }),
+      detail: message === PROBLEMS.newer ? "" : t(message),
     })),
     ...folders.map(({ path, message }) => ({
       id: path,
@@ -98,7 +101,7 @@ export function troublesOf({
             id: "problems",
             title: t("{n} files are not saved", { n: count(others.length) }),
             detail: t("For example {name}: {text}", {
-              name: lastPart(first.path),
+              name: visibleName(first.path),
               text: t(inWindow(first.message)),
             }),
             action: show(""),
@@ -106,7 +109,7 @@ export function troublesOf({
         ]
       : others.map(({ path, message }) => ({
           id: path,
-          title: lastPart(path),
+          title: visibleName(path),
           detail: t(inWindow(message)),
           action: show(path),
         }))),

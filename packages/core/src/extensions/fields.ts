@@ -1,5 +1,5 @@
 import type { Field, Fields, Json, Values } from "@sowuu/sdk";
-import { isResourcePath, isWithin, uriOf } from "../names.ts";
+import { isResourcePath, isWithin, linkPath, URI_PREFIX, uriOf } from "../names.ts";
 
 /** Checks input against its description, fills in defaults and rejects unknown names. */
 export function validate(fields: Fields, input: Values): Values {
@@ -81,7 +81,8 @@ export function check(name: string, field: Field, value: Json): Json {
     case "resource": {
       const { of = "" } = field;
       const example = uriOf(`personal/${of || "todo"}/k3f9x2`);
-      const path = typeof value === "string" ? value.trim().replace(/^sowuu:\/\//, "") : "";
+      const raw = typeof value === "string" ? value.trim() : "";
+      const path = raw.startsWith(URI_PREFIX) ? (linkPath(raw) ?? "") : raw.normalize();
       const isRight = isResourcePath(path) && isWithin(path.split("/").slice(1).join("/"), of);
       return isRight ? uriOf(path) : fail(`an address, such as ${example}`);
     }

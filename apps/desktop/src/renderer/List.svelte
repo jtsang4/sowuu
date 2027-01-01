@@ -193,7 +193,7 @@
         <Ellipsis size={16} strokeWidth={1.6} />
       </Menu>
     {/if}
-    <Create prefix={view.prefix} onopen={select} />
+    {#if filters.data && !filters.data.readOnly}<Create prefix={view.prefix} onopen={select} />{/if}
   </header>
   <label
     class="mx-4 mb-2 flex h-8 shrink-0 items-center gap-2 rounded-lg bg-sunken px-2.5 text-faint transition-shadow duration-120 focus-within:shadow-[inset_0_0_0_1.5px_var(--accent-fill)]"

@@ -5,7 +5,7 @@ import { sha256 } from "../blobs.ts";
 import type { FileEntry, Revision } from "../model.ts";
 import { isPulled } from "../merge.ts";
 import { allFiles, chunksOf, REVISION_FORMAT, revisionSchema } from "../model.ts";
-import { INDEX, isPause, isResourcePath } from "../names.ts";
+import { INDEX, isPause, isResourcePath, legacy } from "../names.ts";
 import { NOTICES, PROBLEMS } from "../messages.ts";
 import type { Device, ResourceRow, Store } from "../store.ts";
 import { Api, ApiError, SpaceApi } from "./api.ts";
@@ -217,7 +217,7 @@ export class SpaceSync {
   /** Whether each commit was accepted must be known before anything is merged on top of it. */
   async #settle(): Promise<void> {
     const rows = this.#store.db.all<ResourceRow>(
-      "SELECT * FROM resources WHERE inflight IS NOT NULL AND path LIKE ? || '/%'",
+      "SELECT * FROM resources WHERE inflight IS NOT NULL AND instr(path, ? || '/') = 1",
       this.membership.name,
     );
     await each(rows, async ({ path, inflight }) => {
@@ -392,7 +392,8 @@ export class SpaceSync {
     if (!consistent) throw new Error("Its content does not match its address");
     // Devices may call the same space by different local names.
     const path = `${name}/${data.path.split("/").slice(1).join("/")}`;
-    if (!isResourcePath(path)) throw new Error("Its address is not valid");
+    if (!isResourcePath(path) || (!legacy(path) && minFormat < 2))
+      throw new Error("Its address is not valid");
     return { ...data, path };
   }
 

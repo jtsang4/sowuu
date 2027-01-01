@@ -17,7 +17,8 @@
   const unshown = $derived(conflict.unshown ?? []);
   const devices = live("devices", () => ({}));
   const device = $derived(
-    devices.data?.find(({ slug }) => slug === conflict.device)?.name ?? conflict.device,
+    devices.data?.find(({ slug, id }) => slug === conflict.device || id === conflict.device)
+      ?.name ?? conflict.device,
   );
   const titles = $derived<[string, string]>([
     t("Current version"),

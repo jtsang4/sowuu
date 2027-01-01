@@ -1,9 +1,10 @@
 import * as fs from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import type { ChangesRequest } from "@sowuu/sdk";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { PROBLEMS } from "../src/messages.ts";
 import { changesSince } from "../src/changes.ts";
+import { pathOf } from "../src/names.ts";
 import { allFiles, isHeld } from "../src/model.ts";
 import { copyName, filesOf } from "../src/store.ts";
 import type { FileEntry } from "../src/model.ts";
@@ -79,7 +80,7 @@ function lookAway(machine: Machine): () => void {
     for (let next: ChangesRequest | undefined = { since, prefix }; next;) {
       const part = ask(next);
       for (const { uri, change, files } of part.changes) {
-        told.set(uri.replace("sowuu://", ""), files || change !== "changed" ? change : "unknown");
+        told.set(pathOf(uri), files || change !== "changed" ? change : "unknown");
       }
       next = part.rest[0]?.request;
     }
@@ -107,7 +108,11 @@ async function simulate(seed: number): Promise<void> {
   const { chance, pick } = random(seed);
   const world = new World();
   for (const name of ["laptop", "desktop", "devbox"]) await world.add(name);
-  const paths = ["personal/todo/a", "personal/todo/b", "personal/note/c"];
+  const paths = [
+    "personal/todo/a",
+    "personal/todo/b",
+    seed % 2 ? "personal/妈妈/降压药" : "personal/note/Café 2019 #2",
+  ];
   const source = world.machines[0]!;
   const marked = paths[0]!;
   source.store.put(marked, { "index.md": "one\n\ntwo\n\nthree\n" });
@@ -539,7 +544,74 @@ async function simulate(seed: number): Promise<void> {
       }
     }
   }
+  await differentDisks(world, seed);
   for (const m of world.machines) m.store.close();
+}
+
+// Make a lookup of the other spelling find the resident directory on one disk and miss on another,
+// independent of the system running the simulation. All directory listings and contents are real.
+const lookups = vi.hoisted(() => new Map<string, string>());
+vi.mock("node:fs", async (importOriginal) => {
+  const real = await importOriginal<typeof fs>();
+  return {
+    ...real,
+    lstatSync: (file: fs.PathLike, options: fs.StatSyncOptions) => {
+      const lookup = lookups.get(String(file));
+      return lookup === "" ? undefined : real.lstatSync(lookup ?? file, options);
+    },
+  };
+});
+
+async function differentDisks(world: World, seed: number) {
+  const { pick, chance } = random(seed);
+  const [a, b] = world.machines as [Machine, Machine, ...Machine[]];
+  const [left, right] = pick([
+    ["Mum", "mum"],
+    ["Straße", "STRASSE"],
+  ] as const);
+  const names = [left, right].map((id) => `personal/人物/${id}`);
+  const [first, second] = names as [string, string];
+  const page = (path: string) => path + "/index.md";
+  const raw = "personal/旅行/Cafe\u0301";
+  const invalid = "personal/人物/CON.txt";
+  write(a.store, page(first), "A");
+  write(b.store, page(second), "B");
+  write(a.store, page(raw), "C");
+  if (process.platform !== "win32") write(b.store, page(invalid), "outside");
+  // The receiving disk has a short alias that folding alone cannot predict.
+  const otherName = "personal/人物/SECOND~1";
+  write(a.store, page(otherName), "D");
+  lookups.set(b.store.dirOf(otherName), b.store.dirOf(second));
+  lookups.set(a.store.dirOf(second), "");
+  lookups.set(b.store.dirOf(first), b.store.dirOf(second));
+  try {
+    await a.store.scan();
+    await b.store.scan();
+    if (chance(0.5)) await b.cycle();
+    await a.cycle();
+    if (chance(0.5)) b.restart();
+    await world.settle();
+    for (const m of world.machines) {
+      expect(m.store.read(first)?.body).toBe("A");
+      expect(m.store.read(second)?.body).toBe("B");
+      expect(m.store.read(otherName)?.body).toBe("D");
+      expect(m.store.read(raw.normalize())?.body).toBe("C");
+      expect(m.store.row(invalid)).toBeUndefined();
+      expect(m.sync.status().rejected).toEqual([]);
+    }
+    expect(b.store.problems().some((p) => p.path === otherName)).toBe(true);
+    expect(fs.readdirSync(b.store.dirOf("personal/人物"))).not.toContain("SECOND~1");
+    for (const [m, own, other] of [
+      [a, first, second],
+      [b, second, first],
+    ] as const) {
+      expect(read(m.store, page(own))).toBe(own === first ? "A" : "B");
+      expect(m.store.problems().find((p) => p.path === other)?.message).toContain("only by case");
+    }
+    if (process.platform !== "win32") expect(read(b.store, page(invalid))).toBe("outside");
+  } finally {
+    lookups.clear();
+  }
 }
 
 /**

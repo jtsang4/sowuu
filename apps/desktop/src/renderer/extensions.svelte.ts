@@ -1,3 +1,4 @@
+import { linkPath, uriOf, URI_PREFIX } from "@sowuu/core/names";
 import { toast } from "./toasts.svelte.ts";
 import { NOT_RUNNING } from "@sowuu/core/messages";
 import type { Values } from "@sowuu/sdk";
@@ -39,11 +40,8 @@ export function viewerProps(
     host: {
       ...host,
       act(target, action, input) {
-        const uri = target
-          .replace(/^sowuu:\/\//, "")
-          .split("#")[0]!
-          .replace(/\/+$/, "");
-        const seen = resource.uri === `sowuu://${uri}` ? resource.revision : undefined;
+        const path = target.startsWith(URI_PREFIX) ? linkPath(target) : target;
+        const seen = path && resource.uri === uriOf(path) ? resource.revision : undefined;
         return act(target, action, input, seen);
       },
     },
@@ -66,7 +64,7 @@ export const content: Omit<UiHost, "settings"> = {
   toast: (text, kind) => toast(t(text), { kind }),
   onChange(prefix, callback) {
     const within = (uri: string) => {
-      const path = uri.slice("sowuu://".length);
+      const path = linkPath(uri) ?? "";
       return path.startsWith(`${prefix}/`) || path.includes(`/${prefix}/`);
     };
     return onResourceChange((uris) => uris.some(within) && callback());

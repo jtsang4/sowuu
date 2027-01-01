@@ -18,7 +18,7 @@ import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
 import type { Reader } from "@sowuu/core/reader";
-import { isAddressPath, isWithin, pathOf, URI_PREFIX } from "@sowuu/core/names";
+import { isAddressPath, isWithin, pathOf, URI_PREFIX, visibleName } from "@sowuu/core/names";
 import {
   GONE,
   inactive,
@@ -263,11 +263,16 @@ function content(text: string): string {
   throw new Error(`There can be no content at ${text}. ${hint}`);
 }
 
-/** An address with `#` means one file or one place in it. Whoever gives that does not mean to change all of it. */
-function whole(text: string): string {
-  if (/^"?(sowuu:\/\/)?[a-z0-9-]+(\/[a-z0-9-]+)+#/.test(text))
-    throw new Error(`${text} names a part. Without what follows #, this changes all of it`);
-  return text;
+/**
+ * With `#`, somebody means one file or one place in it, and not to change all of it. In a path, `#` can also be in the
+ * name of a folder such as "Roof #2", but then something is there, or was before it was deleted.
+ */
+async function whole(client: Client, text: string): Promise<string> {
+  if (!text.includes("#")) return content(text);
+  const uri = /^["']?sowuu:/.test(text) ? null : uriAt(root(), text);
+  const found = uri && (await client.locate({ path: pathOf(uri) }));
+  if (found && found.uri === uri) return uri;
+  throw new Error(`${text} names a part. Without what follows #, this changes all of it`);
 }
 
 /** The resource that an argument means, and the file in it, if it names one. */
@@ -301,8 +306,11 @@ const condition = (text: string, others: Record<string, string> = {}) => ({
 });
 
 /** What the arguments mean. `-` stands for the output of another command, such as `sowuu search`. */
-async function eachOf(args: string[], meaning: (text: string) => string): Promise<string[]> {
-  const given = args.filter((arg) => arg !== "-").map(meaning);
+async function eachOf(
+  args: string[],
+  meaning: (text: string) => string | Promise<string>,
+): Promise<string[]> {
+  const given = await Promise.all(args.filter((arg) => arg !== "-").map(meaning));
   if (given.length === args.length) return given;
   let input = "";
   for await (const chunk of process.stdin.setEncoding("utf8")) input += String(chunk);
@@ -664,7 +672,11 @@ program
         }
         const refusals = [...refusalsByReason(s.spaces)];
         for (const [message, n] of refusals) {
-          lines.push(`  Refused changes to ${amount(n)}: ${message}`);
+          lines.push(
+            message === PROBLEMS.newer
+              ? `  Update Sowuu on this device to receive ${amount(n)}.`
+              : `  Refused changes to ${amount(n)}: ${message}`,
+          );
         }
         if (s.spaces.length === 0)
           lines.push(
@@ -721,11 +733,12 @@ program
         for (const r of s.conflicts)
           lines.push(`Waiting: ${shown(r.dir)}  ${r.title}  (two versions)`);
         for (const p of s.problems) {
-          lines.push(`Waiting: ${p.path}: ${p.message}`);
+          lines.push(`Waiting: ${visibleName(p.path)}: ${p.message}`);
           if (p.message === PROBLEMS.noIndex && !s.paused && !s.policy.mirror)
             lines.push(`  sowuu scan --create-index ${shown(join(s.root, p.path))}`);
         }
         for (const n of s.notices.slice(0, 10)) {
+          if (n.kind === "rejected" && refusals.length) continue;
           lines.push(
             `${ago(n.time)}: ${n.path ? `${shown(join(s.root, n.path))}: ` : ""}${n.message}`,
           );
@@ -1194,7 +1207,7 @@ program
       ) => {
         const { uri, file } = await located(client, path);
         if (file === undefined) {
-          whole(path);
+          await whole(client, path);
           return client.restore({ uri, revision, base, actor: actor() });
         }
         const result = await client.restoreFile({ uri, file, revision, base, actor: actor() });
@@ -1253,6 +1266,10 @@ program
         } else {
           if (flags.text !== undefined) throw new Error("--text needs --create-index");
           await client.scan(flags);
+          const { problems } = await client.status();
+          print({ problems }, () =>
+            problems.map((p) => `${visibleName(p.path)}: ${p.message}`).join("\n"),
+          );
         }
       },
     ),
@@ -1270,7 +1287,7 @@ With - instead of a path, it reads the output of other commands:
   )
   .action(
     withClient(async (client, args: string[]) => {
-      const [uri, ...more] = await eachOf(args, (text) => content(whole(text)));
+      const [uri, ...more] = await eachOf(args, (text) => whole(client, text));
       if (!uri) return print({ uris: [] }, () => "Nothing to delete");
       if (more.length > 0) {
         const uris = [...new Set([uri, ...more])];
@@ -2230,7 +2247,9 @@ function addTrialCommands(trial: Trial): void {
       withClient(async (client, given: string, action: string) => {
         const isNew = action === "create";
         const target = isNew ? given : content(given);
-        const path = target.replace(/^sowuu:\/\/[^/]*\//, "");
+        const path = target.startsWith(URI_PREFIX)
+          ? pathOf(target).split("/").slice(1).join("/")
+          : target;
         const [type] = (await client.types({ complete: true }))
           .filter((t) => (isNew ? t.id === path : isWithin(path, t.id)))
           .sort((a, b) => b.id.length - a.id.length);

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { linkPath } from "@sowuu/core/names";
+
   import { ArrowLeft, Copy, Ellipsis, Lock } from "@lucide/svelte";
   import type { Values } from "@sowuu/sdk";
   import { Button, Dialog, FieldsForm, IconButton, Markdown, Menu, t } from "@sowuu/ui";
@@ -88,7 +90,7 @@
     // It can be open already when the user comes here from a search.
     if (navigation.arrived(uri)) heading.focus();
   });
-  const trail = $derived(uri.slice("sowuu://".length).split("/"));
+  const trail = $derived((linkPath(uri) ?? uri).split("/"));
 </script>
 
 <main
@@ -117,7 +119,7 @@
     >
       <span class="truncate">
         {#each trail as segment, i (i)}
-          {#if i > 0}<span class="px-1 opacity-50">/</span>{/if}{segment}
+          {#if i > 0}<span class="px-1 opacity-50">/</span>{/if}<bdi>{segment}</bdi>
         {/each}
       </span>
       <Copy size={11} class="shrink-0 opacity-0 group-hover:opacity-100" />

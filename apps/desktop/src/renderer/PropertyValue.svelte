@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { linkPath } from "@sowuu/core/names";
+
   import type { Json } from "@sowuu/sdk";
   import { fullDate, longDay, parseDate, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
@@ -13,7 +15,7 @@
   const linked = live("read", () => (text.startsWith("sowuu://") ? { uri: text } : null));
   /** What it was called, if somebody deleted it. */
   const deleted = live("deleted", () =>
-    linked.data === null ? { prefix: text.slice("sowuu://".length), limit: 1 } : null,
+    linked.data === null ? { prefix: linkPath(text) ?? text, limit: 1 } : null,
   );
   const gone = $derived(
     linked.data === null ? deleted.data?.items.find(({ uri }) => uri === text) : undefined,

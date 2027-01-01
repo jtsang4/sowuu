@@ -112,8 +112,8 @@ test("devices with the same name stay apart, and a receiving one claims nothing"
   ]);
   await one.connect(await startServer(dir));
   await two.join({ invite: await one.invite() });
-  expect(one.store.device.slug).toBe("macbook");
-  expect(two.store.device.slug).toMatch(/^macbook-[a-z0-9]{4}$/);
+  expect(one.store.device.slug).toBe("MacBook");
+  expect(two.store.device.slug).toMatch(/^MacBook-[a-z0-9]{4}$/);
 
   const input = { title: "Fix login" };
   const { uri } = await one.act({ target: "todo", action: "create", input });
