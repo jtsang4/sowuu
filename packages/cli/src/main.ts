@@ -30,9 +30,17 @@ import {
   takePicture,
 } from "./dev.ts";
 import type { Trial } from "./dev.ts";
+import { describeAgents, describeDevice, movedAgents, NO_PAGE, troublesOf } from "./agents.ts";
 import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
 import { pathAt, placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "./places.ts";
-import { announced, describeOutcome, drain, readOptions, runScript } from "./script.ts";
+import {
+  announced,
+  describeOutcome,
+  drain,
+  inBackground,
+  readOptions,
+  runScript,
+} from "./script.ts";
 import { serverCommand } from "./server.ts";
 import { describeSkill, forRoot, readTopics, topicOf } from "./skills.ts";
 import type { Topic } from "./skills.ts";
@@ -397,6 +405,8 @@ program
   .action(
     withClient(async (client) => {
       const s = await client.status();
+      // After an update, an older process can still be running. The next lines say so.
+      const known = await client.agents().catch(() => null);
       print(s, () => {
         const lines = [`${s.root}  ${s.resources} resources  (${s.device.name}, ${s.version})`];
         if (s.version !== VERSION) lines.push("Updated. Apply it with `sowuu daemon restart`.");
@@ -428,6 +438,7 @@ program
         const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
         for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);
         for (const need of s.unseen ?? []) lines.push(describeSubject(need));
+        if (known) lines.push(...troublesOf(known, place));
         for (const r of s.conflicts) lines.push(`Conflict: ${shown(r.dir)}  ${r.title}`);
         for (const p of s.problems) lines.push(`Problem: ${p.path}: ${p.message}`);
         for (const n of s.notices.slice(0, 10)) {
@@ -1427,6 +1438,61 @@ program
         receiveOnly: status.receiveOnly,
       };
       print(result, () => JSON.stringify(result, null, 2));
+    }),
+  );
+
+// What agents know about the user
+
+const agents = program
+  .command("agents")
+  .description("Show what your agents know about you from their first answer on, on each device")
+  .action(
+    withClient(async (client) => {
+      const known = await client.agents();
+      print(known, () => describeAgents(known, place));
+    }),
+  );
+agents
+  .command("add [page]")
+  .description("Put a page about you into the instructions that each agent reads at its start")
+  .option("--all", "on all your devices, and on those that join later")
+  .action(
+    withClient(async (client, page: string | undefined, { all = false }: { all?: boolean }) => {
+      if (inBackground()) throw new Error("Only the user can agree to this, and nobody is there");
+      if (!page && !(await client.agents()).note) throw new Error(NO_PAGE);
+      await client.addAgents({
+        uri: page && content(page),
+        everywhere: all,
+        moved: movedAgents(),
+      });
+      const known = await client.agents();
+      print(known, () => {
+        const [here, ...others] = known.devices;
+        const names = others.map(({ name, id }) => name ?? id).join(", ");
+        return [
+          ...describeDevice(here!),
+          ...(all && names ? [`Also on ${names}, as soon as they are there`] : []),
+          ...(!all && names
+            ? [`Only on this device. Also on ${names}: sowuu agents add --all`]
+            : []),
+          `Take it back: sowuu agents rm${all ? " --all" : ""}`,
+        ].join("\n");
+      });
+    }),
+  );
+agents
+  .command("rm")
+  .description("Take it out again. The page itself stays")
+  .option("--all", "on all your devices")
+  .action(
+    withClient(async (client, { all = false }: { all?: boolean }) => {
+      await client.removeAgents({ where: all ? "everywhere" : "here" });
+      const known = await client.agents();
+      print(known, () =>
+        all
+          ? "Your agents know nothing about you any more, on other devices as soon as they are there"
+          : "The agents on this device know nothing about you any more",
+      );
     }),
   );
 

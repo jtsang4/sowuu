@@ -100,9 +100,26 @@ them out, replace them, or let your agent make something that follows your own h
 
 ## Use from agents
 
+### Let them know you
+
+Choose one page about you, and each of your agents knows it from its first answer on, without looking for it:
+
+```sh
+sowuu agents add ~/sowuu/personal/note/me   # any page, with any headings
+sowuu agents                                # what your agents know, on each device
+sowuu agents rm                             # takes it back
+```
+
+Sowuu puts the page into the file that the agent reads at the start of each session, such as `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`, as a
+marked part. The rest of the file stays as it is. It works for Claude Code, Codex, Antigravity, Factory Droid, Grok, and
+Kimi Code, also for those that you install later. With `--all`, it is for all your devices.
+
+Correct one of your agents, and the others know it in their next session. The app shows each change of the page, with a way back. What an agent changed in the
+background waits until you have seen it.
+
 ### Skill for agents
 
-A [skill](skills/sowuu/SKILL.md) teaches agents when and how to use Sowuu. Install it for Claude Code, Codex, and
+A [skill](skills/sowuu/SKILL.md) tells agents how to use Sowuu. Install it for Claude Code, Codex, and
 others with one of these:
 
 ```sh
@@ -110,7 +127,10 @@ npx skills add jtsang4/sowuu
 bunx skills add jtsang4/sowuu
 ```
 
-It is short and hardly ever changes. The instructions themselves come from `sowuu skills`, so they always
+Claude Code also learns from it _when_ to use Sowuu. Codex sees only the names of skills, unless you change that in its
+settings. So there, name Sowuu in your question, or let it know you as above.
+
+The skill is short and hardly ever changes. The instructions themselves come from `sowuu skills`, so they always
 fit the installed version, and the agent reads only what it needs at the moment.
 
 ### What agents work with
