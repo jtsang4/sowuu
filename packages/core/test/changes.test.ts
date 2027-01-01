@@ -282,7 +282,7 @@ test("what a source wrote for the person is listed by when it was written, with 
   expect(many.authored!.length + counted.reduce((sum, c) => sum + c.new, 0)).toBe(222);
 });
 
-test("a device without the extension counts as an import what was written for the person", async () => {
+test("what was written for the person counts as an import once the extension is off", async () => {
   const dir = tempDir();
   const { laptop, server, join } = await twoDevices(dir);
   await join();
@@ -312,8 +312,9 @@ test("a device without the extension counts as an import what was written for th
   const head = () => server.store.head("personal/watering/one");
   await eventually(() => expect(head()).toBeTruthy());
   expect(Object.keys(head()!.origin!)).not.toContain("authored");
-  expect(server.changes({ since }).authored).toBeUndefined();
-  expect(server.changes({ since }).collected).toMatchObject([{ type: "watering", new: 1 }]);
+  // The other device installs the extension by itself, sometimes after the content has arrived.
+  await eventually(() => expect(server.listExtensions().map(({ id }) => id)).toContain("garden"));
+  await eventually(() => expect(server.changes({ since }).authored).toHaveLength(1));
   await laptop.enableExtension({ id: "garden", enabled: false });
   expect(laptop.changes().authored).toBeUndefined();
   expect(laptop.changes().collected).toMatchObject([{ type: "watering", new: 1 }]);
