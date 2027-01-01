@@ -18,7 +18,7 @@
         {pause.stopping ? t("Stopping automatic runs…") : t("Automatic runs paused")}
       </h2>
       <p class="mt-1 text-muted">
-        {t("Paused from {device} at {time}. Saving and sync continue.", {
+        {t("Paused from {device} at {time}. Saving and sync continue, but nobody is notified.", {
           device: pause.device,
           time: fullDate(pause.since),
         })}

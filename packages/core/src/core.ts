@@ -49,6 +49,8 @@ import { EACH, ExtensionManager, NOBODY } from "./extensions/manager.ts";
 import type { HostApi, TypeInfo } from "./extensions/protocol.ts";
 import { hasFailed, Subscriptions } from "./extensions/subscriptions.ts";
 import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
+import { barePath, COMPUTER, Notifications } from "./notifications.ts";
+import type { Ending, Notification } from "./notifications.ts";
 import { DeviceReports } from "./reports.ts";
 import { Pause } from "./pause.ts";
 import type { DeviceReport, Trouble } from "./reports.ts";
@@ -192,6 +194,8 @@ export interface OverviewItem extends Resource {
   date: (DateValue & { isOverdue: boolean }) | null;
   /** The instructions for agents that say how to work with it, or null if there are none. */
   skill: string | null;
+  /** The last time that Sowuu told the person about it because it ends soon. */
+  notified: { at: number; error: string | null; off: boolean } | null;
 }
 
 /** What a list or a search looks for. */
@@ -370,6 +374,7 @@ export class Core {
   readonly #reports: DeviceReports;
   readonly #pause: Pause;
   readonly #agentNote: AgentNote;
+  readonly #notifications: Notifications;
   readonly events = new EventEmitter<CoreEvents>();
   readonly #lock: DatabaseSync;
   readonly #watcher: Watcher;
@@ -433,6 +438,12 @@ export class Core {
       () => [...this.#spaces.values()].some((runner) => runner.space.sends),
     );
     this.#agentNote = new AgentNote(this.store, () => this.events.emit("status"), options.userHome);
+    this.#notifications = new Notifications(
+      this.store,
+      () => this.#endings(),
+      () => [...this.#others().values()].flatMap(({ notified }) => (notified ? [notified] : [])),
+      () => this.events.emit("status"),
+    );
     this.events.on("status", () => this.#reports.touch());
     this.#watcher = new Watcher(this.store, () => this.#skills.restore());
     this.store.events.on("change", (paths) => {
@@ -740,16 +751,7 @@ export class Core {
   async overview({ limit = 20, complete = false }: { limit?: number; complete?: boolean } = {}) {
     if (complete) await Promise.all([this.#firstScan, this.extensions.started()]);
     const now = Date.now();
-    // A person needs both versions before answering a request. The conflict already asks them to compare.
-    const found = this.actions
-      .onOverview()
-      .filter(({ item }) => !item.conflicted)
-      .map(({ item, type }) => ({
-        uri: item.uri,
-        revision: item.revision,
-        updated: item.updated,
-        date: overviewDate(type, item.meta, now),
-      }));
+    const found = this.#onOverview(now);
     const byEnd = ({ date }: Pick<OverviewItem, "date">) => date?.end ?? Infinity;
     const missed = (item: (typeof found)[number]) => byEnd(item) <= now && !item.date?.isOverdue;
     const open = found
@@ -764,7 +766,11 @@ export class Core {
         const path = pathOf(uri);
         const skill = this.#skills.for(path);
         const file = skill === undefined ? null : this.store.placeOf(`${SKILLS}/${skill}/SKILL.md`);
-        return [{ ...resource, kind: this.store.row(path)!.kind, date, skill: file }];
+        const said = date ? [...this.#notifications.about({ uri, date }).said.values()] : [];
+        const last = said.sort((a, b) => b.at - a.at)[0];
+        const off = !this.#notifications.isOn(barePath(uri));
+        const notified = last ? { at: last.at, error: last.error ?? null, off } : null;
+        return [{ ...resource, kind: this.store.row(path)!.kind, date, skill: file, notified }];
       }),
     });
     return {
@@ -778,6 +784,89 @@ export class Core {
         this.#state === "starting" ||
         this.extensions.list().some(({ state }) => state === "starting"),
     };
+  }
+
+  #onOverview(now: number) {
+    return this.actions.onOverview().filter(({ item }) => !item.conflicted).map(({ item: { uri, title, updated, meta, revision }, type }) => ({
+      uri,
+      revision,
+      title,
+      updated,
+      type: type.id,
+      date: overviewDate(type, meta, now),
+    }));
+  }
+
+  /** What waits for the person and will be of no use later, what ends first. */
+  #endings(): Ending[] {
+    const now = Date.now();
+    return this.#onOverview(now)
+      .flatMap(({ date, updated, ...item }) => {
+        if (!date || date.end <= now) return [];
+        return [{ ...item, date, written: this.store.head(pathOf(item.uri))?.time ?? updated }];
+      })
+      .sort((a, b) => a.date.end - b.date.end || a.written - b.written);
+  }
+
+  /** Whether this device knows what was seen and said elsewhere. After its sleep, it has to ask first. */
+  #isCurrent(): boolean {
+    const runner = this.#spaces.get("personal");
+    if (!runner) return true;
+    const { state, lastSync } = runner.status();
+    if (state === "offline") return true;
+    if (state === "idle" && lastSync && Date.now() - lastSync < 6 * 60_000) return true;
+    runner.kick(0);
+    return false;
+  }
+
+  #mayNotify(): boolean {
+    return this.#state === "running" && !this.subscriptions.isPaused && this.#isCurrent();
+  }
+
+  /**
+   * For the app on this computer. `show` is what it says now if somebody is there, and it is said with that. Of what it
+   * said before, it takes away what is not in `waiting`.
+   */
+  notifyHere({ inUse }: { inUse: boolean }): { show: Notification | null; waiting: string[] } {
+    const due = inUse && this.#mayNotify() ? this.#notifications.due() : [];
+    const show = due.length > 0 ? this.#compose(due) : null;
+    this.#notifications.said(due, COMPUTER);
+    return { show, waiting: this.#notifications.unseen().map(({ uri }) => uri) };
+  }
+
+  /** The system did not show it. */
+  notifyFailed({ uris, error }: { uris: string[]; error: string }): void {
+    const items = this.#endings().filter(({ uri }) => uris.includes(uri));
+    this.#notifications.said(items, COMPUTER, error);
+  }
+
+  #compose(items: Ending[]): Notification {
+    return this.#notifications.compose(items, this.#language);
+  }
+
+  /** The person has these in front of them. */
+  seen({ uris }: { uris: string[] }): void {
+    this.#notifications.see(uris);
+  }
+
+  notifications() {
+    return { rules: this.#notifications.rules() };
+  }
+
+  /** `target` is a resource, or a type and all below it. Returns what that is. */
+  notify({ target, on }: { target: string; on: boolean }): string {
+    const bare = target
+      .replace(URI_PREFIX, "")
+      .replace(/^personal\//, "")
+      .replace(/\/+$/, "");
+    const exists =
+      this.actions.types().some(({ id }) => isWithin(id, bare) || isWithin(bare, id)) ||
+      this.store.groups().some(({ path }) => isWithin(barePath(path), bare)) ||
+      this.#notifications.rules().some(({ path }) => path === bare);
+    if (!bare || !exists) throw new Error(`There is no type and nothing else at "${target}"`);
+    this.#notifications.decide(bare, on);
+    this.events.emit("status");
+    return bare;
   }
 
   search({ limit, ...request }: Matching & { query: string; limit?: number }) {
@@ -1804,8 +1893,13 @@ export class Core {
     }
   }
 
+  /** Of the app that was used last. A device from before an update does not say it. */
+  get #language(): string {
+    return this.#zones().ordered.find(({ language }) => language)?.language ?? "en";
+  }
+
   /** Somebody uses the app on this device. */
-  here({ zone }: { zone: string }): void {
+  here({ zone, language }: { zone: string; language?: string }): void {
     const name = zoneName(zone);
     if (!name) return;
     // A newer device may know a name that we do not. Our turn still comes after its turn.
@@ -1815,14 +1909,14 @@ export class Core {
       ordered: [latest],
     } = this.#zones();
     const { db } = this.store;
-    if (latest && name === zoneName(latest.name)) {
+    if (latest && name === zoneName(latest.name) && language === latest.language) {
       // Remember a journey locally even when another computer already said it.
       if (latest !== own && (same?.turn !== latest.turn || same.name !== latest.name)) {
         db.setKv("sameZone", latest);
       }
       return;
     }
-    db.setKv("zone", { name, turn: (latest?.turn ?? 0) + 1 } satisfies Zone);
+    db.setKv("zone", { name, turn: (latest?.turn ?? 0) + 1, language } satisfies Zone);
     this.#followZone();
     this.events.emit("status");
   }
@@ -1870,6 +1964,7 @@ export class Core {
       quiet: {},
       note: this.#agentNote.report,
       zone: this.store.db.kv<Zone>("zone"),
+      notified: this.#notifications.own,
     };
     const said = (message: string | null) => (message ? { message } : {});
     for (const { id, error, state } of this.extensions.list()) {

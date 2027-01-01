@@ -704,6 +704,7 @@ whose date has passed is too late: it appears as missed and does not wait any mo
 `date: { field: "due", overdue: { status: ["open"] } }`, it stays as overdue while it is open. With other values no date
 counts, and without `date` nothing ends. Then only `overview` decides whether it waits.
 Include a time zone offset for a moment that must be the same everywhere.
+Four hours before that date, Sowuu also tells a person who has not seen it. So set a date only if the thing is of no use afterwards.
 
 Changing the state of a resource can take it off the Overview. `sowuu status` shows the same to agents,
 and the path of the skill that says how to respond.

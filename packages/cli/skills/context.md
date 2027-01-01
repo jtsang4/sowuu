@@ -91,6 +91,8 @@ by default. Use `sowuu status --limit 50` to see more.
 - `Waiting:` needs the user, also if it is a source that stopped or a resource with two versions. When they ask what there
   is to do, begin with these. Tell them what it says, not its path.
 - `Missed:` came too late. An answer is of no use any more, so mention it, and do not respond for them.
+- Sowuu notifies the user of what ends within four hours, unless they have seen it. When they do not want that for
+  something, run `sowuu notify off <type or path>`, and `on` to undo it. `sowuu notify` shows what they chose.
 - Do not decide for the user. Respond with the script of that skill once they have said what they want.
 - `Nothing known waits for the user` is no proof. Nobody marks a question in a note or a folder of the user's own, so look at
   `sowuu changes` too. It covers only what this device has received. Mention any failed checks or missing devices.

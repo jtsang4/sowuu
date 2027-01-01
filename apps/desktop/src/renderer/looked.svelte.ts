@@ -1,4 +1,6 @@
+import type { Attachment } from "svelte/attachments";
 import type { Since } from "./changes.svelte.ts";
+import { call } from "./core.svelte.ts";
 import { weekAgo } from "./moments.ts";
 
 const KEY = "looked";
@@ -19,10 +21,39 @@ interface Look {
 class Looked {
   #look = $state.raw<Look>(read());
 
+  /** What is on the screen of what waits for them, and what Sowuu knows that they saw. */
+  readonly #visible = new Map<string, string>();
+  readonly #seen = new Set<string>();
+
   /** Null if this is the first time. */
   readonly last = $derived(this.#look.since);
   /** What to compare with. */
   readonly since = $derived<Since>(this.last ?? { mark: null, time: weekAgo() });
+
+  /** Marks the title of something, so that it counts as seen when somebody is there. */
+  title =
+    (uri: string, revision: string): Attachment =>
+    (element) => {
+      const observer = new IntersectionObserver(([entry]) => {
+        if (entry?.isIntersecting) this.#visible.set(uri, `${uri} ${revision}`);
+        else this.#visible.delete(uri);
+      });
+      observer.observe(element);
+      return () => {
+        observer.disconnect();
+        this.#visible.delete(uri);
+      };
+    };
+
+  /** Somebody is there. What is in front of them needs no notification, on any device. */
+  see(): void {
+    const fresh = [...this.#visible].filter(([, version]) => !this.#seen.has(version));
+    if (fresh.length === 0) return;
+    for (const [, version] of fresh) this.#seen.add(version);
+    void call("seen", { uris: fresh.map(([uri]) => uri) }).catch(() => {
+      for (const [, version] of fresh) this.#seen.delete(version);
+    });
+  }
 
   /** They did something while the Overview was there. */
   here(mark: string): void {

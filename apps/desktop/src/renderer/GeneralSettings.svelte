@@ -2,11 +2,16 @@
 <script lang="ts">
   import { Button, Row, Rows, Section, Switch, t, Tabs } from "@sowuu/ui";
   import type { Preferences } from "../bridge.ts";
-  import { app, live, Task } from "./core.svelte.ts";
+  import { app, call, live, Task } from "./core.svelte.ts";
+  import { kindNames } from "./kinds.svelte.ts";
 
   const status = live("status");
   const chosen = $derived(app.preferences);
   const prefer = new Task((change: Partial<Preferences>) => window.sowuu.prefer(change));
+
+  const notifications = live("notifications");
+  const nameOf = kindNames();
+  const undo = new Task((target: string, on: boolean) => call("notify", { target, on: !on }));
 
   /** `undefined` until it is known. */
   let starts = $state<boolean | null | undefined>();
@@ -68,6 +73,31 @@
         ]}
       />
     </Row>
+  </Rows>
+</Section>
+<Section
+  title={t("Notifications")}
+  hint={
+    status.data?.automaticPause
+      ? t("Nobody is notified while automatic runs are paused.")
+      : t("Four hours before something ends that you have not seen on any device.")
+  }
+>
+  <Rows>
+    <Row
+      title={t("On this computer")}
+      detail={
+        window.sowuu.platform === "darwin"
+          ? t("While the app is running, even if its window is closed")
+          : t("While the app is open")
+      }
+    />
+    {#each notifications.data?.rules ?? [] as { path, on } (path)}
+      {const kind = $derived(nameOf(path))}
+      <Row title={on ? t("Also for {kind}", { kind }) : t("Not for {kind}", { kind })}>
+        <Button disabled={undo.busy} onclick={() => undo.run(path, on)}>{t("Undo")}</Button>
+      </Row>
+    {/each}
   </Rows>
 </Section>
 <Section title={t("In the background")}>

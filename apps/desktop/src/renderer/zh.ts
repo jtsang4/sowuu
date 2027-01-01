@@ -53,8 +53,8 @@ export default {
   "Stopping automatic runs…": "正在停止自动运行…",
   "Stop automatic sources and processors on all devices. Saving and sync continue.":
     "暂停所有设备上的自动采集和处理。保存和同步照常进行。",
-  "Paused from {device} at {time}. Saving and sync continue.":
-    "{time} 在 {device} 上暂停。保存和同步照常进行。",
+  "Paused from {device} at {time}. Saving and sync continue, but nobody is notified.":
+    "{time} 在 {device} 上暂停。保存和同步照常进行，但不会发出通知。",
   "Waiting to sync the pause.": "暂停指令待同步。",
   "No confirmation yet from {devices}. Work may still be running there.":
     "{devices} 尚未确认，可能仍在自动运行。",
@@ -677,6 +677,18 @@ export default {
   System: "跟随系统",
   Size: "大小",
   "In the background": "后台运行",
+  Notifications: "通知",
+  "Nobody is notified while automatic runs are paused.": "自动运行暂停期间不会发出通知。",
+  "Four hours before something ends that you have not seen on any device.":
+    "事情截止前四小时，如果你还没在任何设备上看过，就会通知你。",
+  "On this computer": "在这台电脑上",
+  "While the app is running, even if its window is closed": "应用运行时有效，关闭窗口也没关系",
+  "While the app is open": "应用打开时有效",
+  "Also for {kind}": "{kind}也通知",
+  "Not for {kind}": "{kind}不再通知",
+  "No more notifications about {kind}": "不再就{kind}发出通知",
+  "Notified {time}": "{time} 已通知",
+  "The notification failed {time}: {reason}": "{time} 通知未能发出：{reason}",
   "Start when I log in": "登录电脑时启动",
   "Collects and syncs after a restart, even if this window stays closed":
     "重启电脑后，不打开窗口也会继续采集和同步",

@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { noteReportSchema } from "./agent-note.ts";
+import { notifiedSchema } from "./notifications.ts";
+import type { Notified } from "./notifications.ts";
 import { Settings } from "./settings.ts";
 import { canonical as canonicalJson } from "./document.ts";
 import type { Store } from "./store.ts";
@@ -56,6 +58,8 @@ const reportSchema = z.object({
   note: noteReportSchema.optional(),
   /** If somebody used the app there. Versions until 0.9.1 do not say it. */
   zone: zoneSchema.optional().catch(undefined),
+  /** What the person has seen or was told there, so that no other device says it again. */
+  notified: notifiedSchema.optional().catch(undefined),
 });
 export type DeviceReport = z.infer<typeof reportSchema>;
 
@@ -178,7 +182,7 @@ function canonical(report: DeviceReport, withMinor = true): string {
     Object.entries(troubles)
       .map(([id, { kind, message, since }]) => [id, kind, since, withMinor ? message : null])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
-  const { name, slug, platform, version, left, note, zone } = rest;
+  const { name, slug, platform, version, left, note, zone, notified } = rest;
   return JSON.stringify([
     name,
     slug,
@@ -193,5 +197,15 @@ function canonical(report: DeviceReport, withMinor = true): string {
     ),
     canonicalJson(note),
     zone,
+    notified && withoutRepeats(notified),
   ]);
 }
+
+/** When something failed again is no news. */
+const withoutRepeats = (notified: Notified) =>
+  Object.entries(notified).map(([uri, { end, seen, said }]) => [
+    uri,
+    end,
+    seen,
+    Object.entries(said).map(([way, { at, error }]) => [way, error ?? at]),
+  ]);

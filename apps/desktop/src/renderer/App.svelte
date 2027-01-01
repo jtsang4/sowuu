@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Button, Logo, provideContent, t } from "@sowuu/ui";
+  import { Button, locale, Logo, provideContent, t } from "@sowuu/ui";
   import { app, live, onResourceChange } from "./core.svelte.ts";
   import { content } from "./extensions.svelte.ts";
+  import { looked } from "./looked.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
   import Toasts from "./Toasts.svelte";
   import Welcome from "./Welcome.svelte";
@@ -25,7 +26,9 @@
     if (reported === timeZone) return;
     reported = timeZone;
     // A background process from before an update does not know it.
-    window.sowuu.call("here", { zone: timeZone }).catch(() => (reported = undefined));
+    window.sowuu
+      .call("here", { zone: timeZone, language: locale })
+      .catch(() => (reported = undefined));
   }
   $effect(() => {
     reported = undefined;
@@ -45,7 +48,16 @@
   }
 </script>
 
-<svelte:window onfocus={here} onpointerdown={here} onkeydown={here} />
+<svelte:window
+  onfocus={here}
+  onpointerdown={here}
+  onpointermove={() => looked.see()}
+  onkeydown={() => {
+    here();
+    looked.see();
+  }}
+  onwheel={() => looked.see()}
+/>
 <svelte:document onclick={followLink} />
 
 {#if app.state.phase === "ready"}

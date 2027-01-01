@@ -189,6 +189,11 @@ class App {
         this.preferences = event.preferences;
       } else if (event.type === "settings") {
         navigation.go({ name: "settings", section: "general" });
+      } else if (event.type === "open") {
+        // Several are on the Overview, with what ends first at the top.
+        const [only, ...others] = event.uris;
+        if (only && others.length === 0) navigation.open(only);
+        else navigation.go({ name: "home" });
       } else {
         this.state = event.state;
         if (event.state.phase === "ready") refreshWhere(() => true);

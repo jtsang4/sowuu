@@ -21,7 +21,9 @@
   import { call, live, Task } from "./core.svelte.ts";
   import { draftOf, keepDraft } from "./drafts.ts";
   import { extensionUi, viewerProps } from "./extensions.svelte.ts";
-  import { end } from "./moments.ts";
+  import { kindNames } from "./kinds.svelte.ts";
+  import { looked } from "./looked.svelte.ts";
+  import { end, moment } from "./moments.ts";
   import Mounted from "./Mounted.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import { forType, possible } from "./possible.ts";
@@ -135,6 +137,11 @@
   const isLoading = $derived(ui === "loading" || pictureState === "loading");
   const unavailable = $derived(isCut || isPartial || isLoading);
   const inertBody = $derived(isCut || (!!viewer && (moving || unavailable)));
+  const nameOf = kindNames();
+  const silence = new Task(async (target: string, name: string) => {
+    await call("notify", { target, on: false });
+    toast(t("No more notifications about {kind}", { kind: name }));
+  });
   const isSoon = $derived(item.date !== null && item.date.end - Date.now() < 24 * 3_600_000);
 </script>
 
@@ -154,7 +161,11 @@
       </span>
     {/if}
   </div>
-  <h2 id={heading} class="mt-1.5 text-heading font-semibold text-balance">
+  <h2
+    id={heading}
+    class="mt-1.5 text-heading font-semibold text-balance"
+    {@attach looked.title(uri, item.revision)}
+  >
     <button
       type="button"
       class="max-w-full text-left hover:underline"
@@ -263,6 +274,28 @@
   {/if}
   {#if !asked}
     <div class="mt-2 empty:hidden"><Problem text={act.error} /></div>
+  {/if}
+  {#if item.notified && type}
+    {const { at, error } = $derived(item.notified)}
+    {const kind = $derived(nameOf(type.id))}
+    <p class="mt-3 text-small text-muted">
+      <span class={[error && "text-warn"]}>
+        {error
+          ? t("The notification failed {time}: {reason}", { time: moment(at), reason: t(error) })
+          : t("Notified {time}", { time: moment(at) })}
+      </span>
+      {#if !item.notified.off}
+        ·
+        <button
+          type="button"
+          class="text-accent hover:underline"
+          disabled={silence.busy}
+          onclick={() => silence.run(type.id, kind)}
+        >
+          {t("Not for {kind}", { kind })}
+        </button>
+      {/if}
+    </p>
   {/if}
 </article>
 

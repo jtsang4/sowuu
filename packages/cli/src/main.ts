@@ -424,6 +424,7 @@ function describePause(pause: AutomaticPause): string {
   const lines = [
     stopping ? "Stopping automatic runs…" : `Automatic runs paused since ${when} from ${device}.`,
   ];
+  lines.push("Nobody is notified of what ends meanwhile.");
   if (sending) lines.push("Waiting to sync the pause.");
   if (pending.length)
     lines.push(`No confirmation yet from ${pending.join(", ")}. Work may still be running there.`);
@@ -470,6 +471,39 @@ program
       );
     }),
   );
+
+const notify = program
+  .command("notify")
+  .description("Tell the user what ends soon, unless they have seen it")
+  .action(
+    withClient(async (client) => {
+      const { rules } = await client.notifications();
+      const pause = (await client.status()).automaticPause;
+      print({ rules }, () =>
+        [
+          ...(pause ? [describePause(pause)] : []),
+          "Four hours before something ends, unless the user has seen it on any device.",
+          "On a computer: while the app is running there and somebody uses it.",
+          ...rules.map(({ path, on }) => `${on ? "Also for" : "Not for"} ${path}`),
+        ].join("\n"),
+      );
+    }),
+  );
+for (const on of [false, true]) {
+  notify
+    .command(`${on ? "on" : "off"} <what>`)
+    .description(
+      on
+        ? "Notify of this again, or although its type is off"
+        : "Do not notify of a type, such as `todo`, or of one resource",
+    )
+    .action(
+      withClient(async (client, what: string) => {
+        const path = await client.notify({ target: prefixAt(root(), what), on });
+        print({ path, on }, () => `${on ? "Notifications" : "No notifications"} for ${path}`);
+      }),
+    );
+}
 
 program
   .command("status")

@@ -12,6 +12,7 @@
   import FilePage from "./FilePage.svelte";
   import Files from "./Files.svelte";
   import History from "./History.svelte";
+  import { looked } from "./looked.svelte.ts";
   import Mounted from "./Mounted.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import { forType, possible } from "./possible.ts";
@@ -146,6 +147,7 @@
   <article class="enter mx-auto max-w-[46rem] px-6 pt-5 pb-20 @2xl:px-10">
     <h1
       bind:this={heading}
+      {@attach looked.title(uri, resource.revision)}
       tabindex="-1"
       title={resource.title}
       class={[

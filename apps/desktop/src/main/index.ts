@@ -21,6 +21,7 @@ import {
 import type { AppEvent, Preferences, SetUpRequest } from "../bridge.ts";
 import { COMMAND, CoreConnection, home } from "./core.ts";
 import { showMenu } from "./menu.ts";
+import { Notifier } from "./notifications.ts";
 import { locale, nextScale, preferences, setPreferences } from "./preferences.ts";
 
 /** Serves attachments of resources, so that images show without giving the window file access. */
@@ -55,7 +56,26 @@ interface Shot {
 const shot = process.env.SOWUU_SHOT ? (JSON.parse(process.env.SOWUU_SHOT) as Shot) : null;
 let window: BrowserWindow | null = null;
 const send = (event: AppEvent) => window?.webContents.send("event", event);
-const core = new CoreConnection(send, (state) => send({ type: "state", state }));
+let notifier: Notifier | undefined;
+const core = new CoreConnection(
+  (event) => {
+    send(event);
+    void notifier?.look();
+  },
+  (state) => send({ type: "state", state }),
+);
+
+/** Something that a part of the system asks for, also when there is no window. */
+function show(event: AppEvent): void {
+  if (window) {
+    if (window.isMinimized()) window.restore();
+    window.show();
+    send(event);
+  } else {
+    createWindow();
+    window!.webContents.once("did-finish-load", () => send(event));
+  }
+}
 
 /** The middle of the bar at the top, where macOS puts its buttons. */
 const buttonsAt = (scale: number) => ({ x: 16, y: Math.round(26 * scale - 8) });
@@ -65,12 +85,7 @@ function applyPreferences(): void {
   const { appearance, scale } = preferences();
   nativeTheme.themeSource = shot ? (shot.dark ? "dark" : "light") : appearance;
   showMenu({
-    settings: () => {
-      const show = () => send({ type: "settings" });
-      if (window) return show();
-      createWindow();
-      window!.webContents.once("did-finish-load", show);
-    },
+    settings: () => show({ type: "settings" }),
     scale: (step) => prefer({ scale: nextScale(step) }),
   });
   if (!window) return;
@@ -291,6 +306,7 @@ if (app.requestSingleInstanceLock()) {
     applyPreferences();
     createWindow();
     if (shot && window) void takeShot(shot, window);
+    if (!shot) notifier = new Notifier((uris) => show({ type: "open", uris }));
     void core.start();
     // The settings show an error.
     if (!shot) core.inTerminal().catch(() => {});

@@ -196,7 +196,10 @@ sowuu sub set <id> --on "Home server"       # takes over once it has succeeded t
 
 What an extension lets you set is under **Settings** in its row, or in `sowuu ext set <id>`.
 
-**Pause automatic runs** on the Overview or `sowuu pause` stops automatic runs. Saving and sync continue.
+While the app is running, it tells you what ends within four hours and you have not seen on any device. **Not for …** on a
+card or `sowuu notify off todo` stops that for a type.
+
+**Pause automatic runs** on the Overview or `sowuu pause` stops automatic runs and notifications. Saving and sync continue.
 `sowuu status` shows which devices have yet to confirm. Use `sowuu resume` to start again.
 
 An extension runs with all rights of your user. Install only what you trust.

@@ -995,6 +995,26 @@ saw in this window, and is no content. Only interaction with the loaded Overview
 If a restored backup no longer knows the mark, the list starts at the beginning of that day and says that it cannot compare
 with the last visit.
 
+### Reaching somebody who does not look
+
+What waits can be of no use before the person looks again. So Sowuu tells them, as rarely as it can.
+
+- **Only an end is a reason.** Sowuu speaks four hours before the `date` of something that is on the Overview, or a minute
+  after it came if less time is left. Without an end, waiting costs nothing that anybody has named. An agent can give a date, and cannot say
+  that something is urgent.
+- **Nobody is told what they have seen.** A title counts as seen when it was on the screen while somebody moved the mouse or pressed a key, on any device.
+- **It is said once.** Each device notes in its report what was seen and said there, for as long as it matters. Another end is something new.
+  After its sleep, a device first asks the others. Two devices that cannot reach each other can both say it. That is better than silence.
+- **One message covers all that is due.** Each one of a day makes the next wait twice as long, beginning with an hour.
+  Against agents that set a short end for everything, this helps little. So the card has **Not for …**, and `sowuu notify off` takes a type or one resource.
+  The more exact choice counts.
+- **On a computer, only the running app speaks**, and only while somebody uses the computer. The background process does not open the app.
+  A click opens what it was about. There are no buttons in the notification, because it can be cut, and nobody agrees to what they
+  have not seen. It goes away when somebody has seen it or answered anywhere. If the system refuses it, the card says why.
+- **During a pause nobody speaks**, and every place that names the pause says so.
+
+An older Sowuu says nothing, and ignores what the others note. An answer given there ends it all the same.
+
 ## 9. Access for agents
 
 - **Files** are the main way. An agent searches, reads, and writes `~/sowuu` with its own tools.

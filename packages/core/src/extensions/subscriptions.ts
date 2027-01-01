@@ -508,6 +508,11 @@ export class Subscriptions {
     this.#onChange();
   }
 
+  /** Nothing runs by itself now. */
+  get isPaused(): boolean {
+    return this.#automatic.signal.aborted;
+  }
+
   pause(): void {
     this.#automatic.abort();
     for (const [id, job] of this.#jobs) {

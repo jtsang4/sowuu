@@ -50,7 +50,9 @@ export type AppEvent =
   | { type: "state"; state: AppState }
   | { type: "preferences"; preferences: Preferences }
   /** From the menu of the system. */
-  | { type: "settings" };
+  | { type: "settings" }
+  /** From a notification. */
+  | { type: "open"; uris: string[] };
 
 export type AppState =
   | { phase: "new"; defaultRoot: string; defaultName: string }
