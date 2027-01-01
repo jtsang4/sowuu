@@ -109,9 +109,8 @@ import {
 import { describeUpdate, update } from "./update.ts";
 
 const DEV_HELP = `
-In front of any other command, \`dev\` runs it in a space of its own, in which only the extension in
-the present directory is installed. Your real context stays untouched. Changed code is compiled and
-started again by itself, and the log of the extension appears on the standard error output.
+Try the extension in this directory in a separate space without sync. Its code still runs with your rights.
+Commands that load the extension recompile changed code. Extension logs go to standard error.
 
   sowuu dev check                            types, start, sources, and processors
   sowuu dev sub run                          check the sources again
@@ -555,7 +554,7 @@ program
 program
   .command("resume")
   .summary("Start them again")
-  .description("Start them again. A source that was paused alone stays paused")
+  .description("Resume automatic runs. Individually paused sources stay paused")
   .action(
     withClient(async (client) => {
       const automaticPause = await client.resume();
@@ -817,9 +816,9 @@ program
   .description("List the types, or the resources of one: what comes next, or the newest")
   .option("-n, --limit <count>", "", "50")
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
-  .option("--since <date>", "only from this day on, such as 2027-01-31")
-  .option("--until <date>", "only until this day")
-  .option("--unsearched", "files that text search skips or searches only in part")
+  .option("--since <date>", "content dated this day or later, such as 2027-01-31")
+  .option("--until <date>", "content dated this day or earlier")
+  .option("--unsearched", "files skipped or partly searched. original/ is counted separately")
   .option("--deleted", "what was deleted instead, and does not come back by itself")
   .action(
     withClient(async (client, prefix: string | undefined, flags: ListFlags) => {
@@ -900,11 +899,13 @@ program
 program
   .command("search <words...>")
   .summary("Find resources with every word in text or fields")
-  .description("Find resources with every word in their text or fields and show the matches")
+  .description(
+    "Find resources with every word in their text or fields and name the first match for each word",
+  )
   .option("--in <prefix>", "only this type or directory")
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
-  .option("--since <date>", "only from this day on, such as 2027-01-31")
-  .option("--until <date>", "only until this day")
+  .option("--since <date>", "content dated this day or later, such as 2027-01-31")
+  .option("--until <date>", "content dated this day or earlier")
   .option("-n, --limit <count>", "", "20")
   .action(
     withClient(async (client, words: string[], flags: SearchFlags) => {
@@ -997,7 +998,7 @@ program
     "--since <mark or day>",
     "a previous mark, YYYY-MM-DD (default yesterday), or now for a starting mark",
   )
-  .addHelpText("after", CHANGES_HELP)
+  .addHelpText("after", () => atRoot(CHANGES_HELP, readConfig(home)?.root ?? defaultRoot()))
   .action(
     withClient(async (client, path: string | undefined, { since }: { since?: string }) => {
       const prefix = below(path);
@@ -1099,7 +1100,7 @@ program
           ]),
           ...(r.conflicts.length > 0
             ? [
-                "Merge what is there into the files here, then delete that copy. Ask the user where both contradict each other.",
+                "Read the other copy. Ask the user about contradictions before merging. Remove the copy only after merging, then check for remaining conflicts.",
               ]
             : []),
           ...reading(r),
@@ -1335,12 +1336,14 @@ program
 
 program
   .command("rm <path...>")
-  .summary("Delete resources on all devices")
-  .description("Delete resources on all devices. A source does not bring them back")
+  .summary("Delete resources")
+  .description(
+    "Delete resources. A source does not bring them back. Deletions sync when sending is enabled",
+  )
   .addHelpText(
     "after",
     `
-With - instead of a path, it reads the output of other commands:
+Review the list first. With - instead of a path, delete the resources on that list:
 
   sowuu ls recipe --until 2026-12-31 --limit 5000 | sowuu rm -`,
   )
@@ -1372,7 +1375,9 @@ With - instead of a path, it reads the output of other commands:
 program
   .command("clear <prefix>")
   .summary("Delete what sources brought in")
-  .description("Delete what sources brought in of a type or below a directory, on all devices")
+  .description(
+    "Clear collected items of a type or directory. Deletions sync when sending is enabled",
+  )
   .addHelpText(
     "after",
     `
@@ -1455,13 +1460,14 @@ program
   .option("--input-json", "Read script options as a JSON object on standard input")
   .option("--show-version", "Print the version of the compiled script without running it")
   .option("--if-version <version>", "Run only that version of the script")
-  .addHelpText(
-    "after",
-    `
-Extensions bring scripts to work with their content. \`sowuu skills <extension>\` prints the commands.
-\`--help\` behind the file explains the options of one:
+  .addHelpText("after", () =>
+    atRoot(
+      `
+Find the topic with \`sowuu skills\`. Follow its instructions and put --help after a script to see its options:
 
   sowuu run ~/sowuu/skills/<extension>/scripts/<name>.ts --help`,
+      readConfig(home)?.root ?? defaultRoot(),
+    ),
   )
   .action(
     withClient(
@@ -1945,7 +1951,7 @@ sub
 sub
   .command("rm <id>")
   .description("Unsubscribe. What was already pulled stays, unless you clear it")
-  .option("--clear", "delete what it brought in too, on all devices")
+  .option("--clear", "clear its collected items too")
   .option("-y, --yes", "with --clear, do not ask")
   .action(
     withClient(async (client, id: string, { clear, yes }: { clear?: boolean; yes?: boolean }) => {
@@ -2121,7 +2127,7 @@ program
 
 const agents = program
   .command("agents")
-  .description("Show the page that all agents of the user read first")
+  .description("Show the page selected for agents and where they read it")
   .addHelpText("after", AGENTS_HELP)
   .action(
     withClient(async (client) => {
@@ -2132,7 +2138,7 @@ const agents = program
 agents
   .command("add [page]")
   .description("Add a copy of your page to each agent’s instructions")
-  .option("--all", "on all your devices, and on those that join later")
+  .option("--all", "include current and future devices only if the user asked for all devices")
   .action(
     withClient(async (client, page: string | undefined, { all = false }: { all?: boolean }) => {
       if (inBackground()) throw new Error("Only the user can select a page for agents");
@@ -2179,7 +2185,7 @@ agents
 
 program
   .command("skills [topic]")
-  .description("Print instructions for agents. Begin with `sowuu skills context`")
+  .description("List available topics or print one for agents")
   .action(async (topic: string | undefined) => {
     const show = (found: Topic) => {
       const skill = forRoot(found, readConfig(home)?.root);

@@ -661,6 +661,13 @@ test("the instructions have the paths of this device", async () => {
   const about = await laptop.cli("skills", "todo");
   expect(about).toContain(`sowuu run ${laptop.at("skills/todo/scripts/claim.ts")} --task <path>`);
   expect(about).not.toMatch(/~\/sowuu\/|<directory of this skill>/);
+  const changes = await laptop.cli("changes", "--help");
+  expect(changes).toContain(`sowuu changes ${laptop.at("personal/note/diary")}`);
+  expect(changes).toContain("only counted");
+  const runHelp = await laptop.cli("run", "--help");
+  expect(runHelp).toContain(
+    `sowuu run ${laptop.at("skills/<extension>/scripts/<name>.ts")} --help`,
+  );
   const context = await laptop.cli("skills", "context");
   expect(context).toContain(`sowuu read ${laptop.at("personal/recipe/plum-cake")}`);
 });
@@ -669,6 +676,9 @@ test("the list of commands stays short, and the help of each has the details", a
   const list = await laptop.cli("--help");
   expect(list.split(/\s+/).length).toBeLessThanOrEqual(340);
   expect(list).not.toContain("bring them back");
+  expect(await laptop.cli("ls", "--help")).toContain("original/");
+  expect(await laptop.cli("rm", "--help")).toContain("Review the list");
+  expect(await laptop.cli("agents", "add", "--help")).toMatch(/only if the\s+user/);
   expect(await laptop.cli("rm", "--help")).toContain("A source does not bring them back");
 });
 

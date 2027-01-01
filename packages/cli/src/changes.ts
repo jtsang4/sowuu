@@ -11,8 +11,8 @@ import { localDay } from "@sowuu/core/dates";
 import { shown } from "./places.ts";
 
 export const CHANGES_HELP = `
-Each resource appears once, the latest first. What does not fit is counted, with a command that shows more.
-The command behind “Next time” shows what came after this answer, on this device.
+Changes are grouped by resource, latest first. Use “More” for details and items only counted.
+“Next time” starts after everything shown or counted, on this device and path.
 
   sowuu changes
   sowuu changes note --since 2027-01-31
