@@ -1,46 +1,6 @@
+import type { ChangeCounts, ResourceChange, ResourceChanges } from "@sowuu/sdk";
 import { count, t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
-
-/** What is different since an earlier look. The form is that of `ctx.resources.changes`. */
-export interface ResourceChanges {
-  /** What people and agents write, in the order in which it last changed. */
-  changes: ResourceChange[];
-  /** What sources brought in, only counted, because it can be thousands. */
-  collected: CollectedChanges[];
-  same: number;
-  notedFrom?: number;
-  recentOnly?: boolean;
-  /** How many changes did not fit in this answer. */
-  more: number;
-  mark: string;
-  since: string;
-}
-
-export interface ResourceChange {
-  uri: string;
-  type: string;
-  title: string;
-  change: "new" | "changed" | "deleted" | "back";
-  time: number;
-  /** `actor` is null for a file that was edited directly. */
-  by: { actor: string | null; device: string | null }[];
-  files?: {
-    path: string;
-    change: "new" | "changed" | "deleted";
-    places?: { line: number; removed: string[]; added: string[] }[];
-  }[];
-}
-
-export interface CollectedChanges {
-  actor?: string;
-  origin: { extension: string; source?: string };
-  type: string;
-  new: number;
-  changed: number;
-  deleted: number;
-  back: number;
-  titles: string[];
-}
 
 /** What somebody saw last: the mark of that answer, or only the time. */
 export interface Since {
@@ -48,40 +8,20 @@ export interface Since {
   time: number;
 }
 
-/**
- * What has changed since then, as live data.
- *
- * `sowuu changes` is being built beside this. Until the core has it, the answer is made of the latest changes, which are
- * few. After that, `latest` goes away.
- */
+/** What has changed since then, as live data. */
 export function changesSince(input: () => Since): { readonly data: ResourceChanges | undefined } {
-  const method = "changes" as never;
   const ask = (since: () => string | null) =>
-    live<never>(method, () => {
+    live("changes", () => {
       const mark = since();
-      return (mark === null ? null : { since: mark }) as never;
-    }) as { data: ResourceChanges | undefined; failed: boolean };
+      return mark === null ? null : { since: mark };
+    });
   const day = () => new Date(input().time).toLocaleDateString("sv");
   const exact = ask(() => input().mark ?? day());
   // The core can have forgotten a mark, for example after it was set up again. The day is less exact, and still right.
   const byDay = ask(() => (exact.failed ? day() : null));
-  const overview = live("overview");
-  const status = live("status");
-  const latest = $derived.by((): ResourceChanges | undefined => {
-    if (!overview.data || !status.data) return undefined;
-    const names = new Map(status.data.devices.map(({ id, name }) => [id, name]));
-    const changes = overview.data.latest
-      .filter(({ time }) => time >= input().time)
-      .map(({ actor, device, ...change }): ResourceChange => {
-        const by = [{ actor, device: names.get(device) ?? null }];
-        return { ...change, change: "changed", by };
-      });
-    return { changes, collected: [], same: 0, more: 0, mark: "", since: "", recentOnly: true };
-  });
   return {
     get data() {
-      if (!exact.failed) return exact.data;
-      return byDay.failed ? latest : byDay.data;
+      return exact.failed ? byDay.data : exact.data;
     },
   };
 }
@@ -122,7 +62,7 @@ export function gistOf({ change, files = [] }: ResourceChange): string {
 }
 
 /** How much of each kind, such as "2 new, 4 changed". */
-export function amountsOf(numbers: Record<ResourceChange["change"], number>): string {
+export function amountsOf(numbers: Omit<ChangeCounts, "conflicted">): string {
   return [
     numbers.new > 0 && t("{n} new", { n: count(numbers.new) }),
     numbers.changed > 0 && t("{n} changed", { n: count(numbers.changed) }),

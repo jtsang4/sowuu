@@ -6,6 +6,7 @@
   import { kindNames } from "./kinds.svelte.ts";
   import KnownChange from "./KnownChange.svelte";
   import Lattice from "./Lattice.svelte";
+  import MayBeOld from "./MayBeOld.svelte";
   import { looked } from "./looked.svelte.ts";
   import { end, moment, today } from "./moments.ts";
   import { navigation } from "./navigation.svelte.ts";
@@ -75,13 +76,15 @@
     if (n > 1) return t("{n} things are waiting for you", { n: count(n) });
     if (n === 1) return t("One thing is waiting for you");
     if (alone) return t("Nothing waiting on this device");
-    if (unchecked.length) return t("No requests found");
+    if (unchecked.length || status?.unseen.length) return t("No requests found");
     return total === 0 ? t("Nothing here yet") : t("Nothing is waiting for you");
   });
 
+  /** One that only missed its last check alarms nobody, and still is no reason to say that all is checked. */
+  const old = $derived(status ? [...status.unseen, ...status.retrying] : []);
   /** When all that is collected here was looked at, if all of it works. */
   const checked = $derived.by(() => {
-    if (status?.needs.some(({ subject }) => subject === "subscription")) return null;
+    if (old.length || status?.needs.some(({ subject }) => subject === "subscription")) return null;
     const here = (waiting.sources ?? []).filter((s) => s.enabled && s.here && !s.blocked);
     const times = here.map(({ state }) => state.lastRun);
     const isFine = here.every(({ state }) => !state.error);
@@ -117,7 +120,7 @@
         <p class="text-lead text-muted">{today()}</p>
         <h1
           aria-live="polite"
-          class="wide mt-1 text-[32px]/[38px] font-semibold text-balance @2xl:text-display"
+          class="wide clear-right mt-1 text-[32px]/[38px] font-semibold text-balance @2xl:text-display"
         >
           {headline}
         </h1>
@@ -165,6 +168,7 @@
         {:else if checked}
           <p class="mt-2 text-lead text-muted">{checked}</p>
         {/if}
+        <MayBeOld sources={old} class="text-lead" />
       </header>
       {#if status.paused}
         <div class="mt-7"><Paused paused={status.paused} /></div>

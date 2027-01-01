@@ -5,7 +5,7 @@
  */
 import * as fs from "node:fs";
 import { join } from "node:path";
-import type { ResourceChange, ResourceChanges } from "../src/renderer/changes.svelte.ts";
+import type { ResourceChange, ResourceChanges } from "@sowuu/sdk";
 import { Demo } from "./demo.ts";
 import { LETTER, pretend, writeGuesthouse } from "./guesthouse.ts";
 
@@ -16,12 +16,12 @@ const day = (offset: number) => {
   return date.toLocaleDateString("sv");
 };
 
-const MORNINGS = ["nothing", "two", "week", "first", "many", "letter"] as const;
+const MORNINGS = ["nothing", "two", "week", "first", "many", "letter", "paused"] as const;
 type Morning = (typeof MORNINGS)[number];
 /** What the booking mail brought since then. */
-const LETTERS = { nothing: 3, two: 16, week: 41, first: 0, many: 40, letter: 3 };
+const LETTERS = { nothing: 3, two: 16, week: 41, first: 0, many: 40, letter: 3, paused: 3 };
 /** Hours since they looked last. */
-const AGO = { nothing: 10, two: 14, week: 7 * 24 + 11, first: 0, many: 10, letter: 10 };
+const AGO = { nothing: 10, two: 14, week: 7 * 24 + 11, first: 0, many: 10, letter: 10, paused: 10 };
 
 async function main(out: string, language: string, dark: boolean, only: string[]) {
   const zh = language.startsWith("zh");
@@ -105,6 +105,7 @@ async function main(out: string, language: string, dark: boolean, only: string[]
     const dir = join(demo.dir, morning);
     fs.mkdirSync(dir, { recursive: true });
     const cli = (...args: string[]) => demo.cli(morning, ...args);
+    let mark = "macbook-12";
     await cli("init", "--root", demo.root(morning), "--name", "MacBook");
     if (morning !== "first") {
       const { source, logOut } = writeGuesthouse(dir, LETTERS[morning]);
@@ -126,15 +127,23 @@ async function main(out: string, language: string, dark: boolean, only: string[]
         week: ["plumber", "choir"],
         many: [],
         letter: ["reply"],
+        paused: ["plumber"],
       } as const;
       for (const id of asked[morning]) {
         const { title, text, until } = { until: undefined, ...requests[id] };
         put(`request/${id}`, { title, stage: "asked", until }, text);
       }
       for (const [path, title, line] of things) put(path, { title }, line);
-      const more = { nothing: 9, two: 36, week: 130, many: 4950, letter: 9 }[morning];
-      for (let n = 0; n < more; n++) {
-        const date = new Date(Date.now() - (n + 2) * (more > 1000 ? 1 : 5) * HOUR).toISOString();
+      const more = { nothing: 9, two: 36, week: 130, many: 0, letter: 9, paused: 9 }[morning];
+      if (morning === "many") {
+        // The real answer for a folder with thousands of notes that somebody put here, before three other changes.
+        await cli("scan");
+        mark = (JSON.parse(await cli("changes", "--since", "now", "--json")) as ResourceChanges)
+          .mark;
+        for (const [path, title, line] of things.slice(0, 3)) put(path, { title }, `${line}.`);
+      }
+      for (let n = 0; n < (more || 4000); n++) {
+        const date = new Date(Date.now() - (n + 2) * 5 * HOUR).toISOString();
         put(
           `note/n${n}`,
           { title: `${say("Day sheet", "每日记录")} ${n + 1}`, date },
@@ -143,6 +152,7 @@ async function main(out: string, language: string, dark: boolean, only: string[]
       }
       await cli("scan");
       await cli("sub", "run");
+      if (morning === "paused") await cli("pause");
       if (morning === "week") {
         logOut();
         await cli("sub", "run").catch(() => {});
@@ -151,10 +161,10 @@ async function main(out: string, language: string, dark: boolean, only: string[]
     const { app, page } = await demo.open(morning, { language, dark });
     page.on("pageerror", (e) => console.log(`${morning}: ${e.message}`));
     await page.getByRole("navigation").waitFor();
-    await pretend(app, "changes", answerFor(morning));
+    if (morning !== "many") await pretend(app, "changes", answerFor(morning));
     const ago = AGO[morning];
     if (ago > 0) {
-      const seen = { mark: "macbook-12", time: Date.now() - ago * HOUR };
+      const seen = { mark, time: Date.now() - ago * HOUR };
       await page.evaluate(
         (look) => localStorage.setItem("looked", look),
         JSON.stringify({ since: null, seen }),
@@ -167,10 +177,9 @@ async function main(out: string, language: string, dark: boolean, only: string[]
     await page.screenshot({ path: join(out, `${morning}.png`) });
   };
 
-  const answerFor = (morning: Morning): ResourceChanges => {
-    const shown = { nothing: 4, two: 7, week: 7, first: 0, many: 2, letter: 4 }[morning];
-    const some =
-      morning === "many" ? things.slice(-1).concat(things.slice(3, 4)) : things.slice(0, shown);
+  const answerFor = (morning: Exclude<Morning, "many">): ResourceChanges => {
+    const shown = { nothing: 4, two: 7, week: 7, first: 0, letter: 4, paused: 4 }[morning];
+    const some = things.slice(0, shown);
     const change = (
       path: string,
       title: string,
@@ -179,6 +188,8 @@ async function main(out: string, language: string, dark: boolean, only: string[]
       n: number,
     ): ResourceChange => ({
       uri: `sowuu://personal/${path}`,
+      dir: path,
+      revision: "r1",
       type: path.split("/")[0]!,
       title,
       change: n % 5 === 1 ? "new" : n % 9 === 7 ? "deleted" : "changed",
@@ -187,11 +198,16 @@ async function main(out: string, language: string, dark: boolean, only: string[]
         { actor: n % 3 === 1 ? null : n % 4 === 3 ? "desktop" : "claude-code", device: "MacBook" },
       ],
       files: [
-        { path: "index.md", change: "changed", places: [{ line: 4, removed: [], added: [line] }] },
+        {
+          path: "index.md",
+          change: "changed",
+          size: 80,
+          places: [{ line: 4, removed: [], added: [line] }],
+        },
       ],
     });
     const changes = some.map((thing, n) => change(...thing, n));
-    const rest = { nothing: 3, two: 20, week: 130, first: 0, many: 93, letter: 3 }[morning];
+    const rest = { nothing: 3, two: 20, week: 130, first: 0, letter: 3, paused: 3 }[morning];
     for (let n = 0; n < rest; n++) {
       changes.push(
         change(
@@ -205,7 +221,7 @@ async function main(out: string, language: string, dark: boolean, only: string[]
     }
     const origin = { extension: "guesthouse", source: "mail" };
     const count = LETTERS[morning];
-    const none = { changed: 0, deleted: 0, back: 0 };
+    const none = { changed: 0, deleted: 0, back: 0, conflicted: 0 };
     const titles = [
       say("Olsen: may we bring a dog?", "钱女士：可以带狗吗？"),
       say("Booking confirmed, 14 January", "1 月 14 日的订单已确认"),
@@ -215,8 +231,7 @@ async function main(out: string, language: string, dark: boolean, only: string[]
       changes: changes.filter(({ time }) => time > Date.now() - AGO[morning] * HOUR),
       collected: count ? [{ origin, type: "letter", new: count, ...none, titles }] : [],
       same: 0,
-      // Somebody put a folder with thousands of notes here.
-      more: morning === "many" ? 3906 : 0,
+      rest: [],
       mark: "macbook-90",
       since: "macbook-12",
     };

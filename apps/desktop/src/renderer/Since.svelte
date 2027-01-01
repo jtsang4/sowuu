@@ -1,8 +1,8 @@
 <!-- What has happened since the person looked last: what people and agents wrote, and how much the sources brought. -->
 <script lang="ts">
-  import { Button, count, Glyph, shortDate, t } from "@sowuu/ui";
+  import type { ResourceChange, UnlistedChanges } from "@sowuu/sdk";
+  import { count, Glyph, shortDate, t } from "@sowuu/ui";
   import { amountsOf, authorOf, changesSince, gistOf } from "./changes.svelte.ts";
-  import type { ResourceChange } from "./changes.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
   import { looked } from "./looked.svelte.ts";
   import { dayBefore, moment } from "./moments.ts";
@@ -12,6 +12,7 @@
   /** `above`: addresses of what the Overview shows already. */
   const { above }: { above: Set<string> } = $props();
 
+  const KINDS_OF_CHANGE = ["new", "changed", "deleted", "back"] as const;
   const PERIODS = [
     { name: "Today", days: 0 },
     { name: "Past 7 days", days: 7 },
@@ -19,46 +20,45 @@
   ];
   /** Days, or null for the last look. Who was never here sees a week. */
   let days = $state<number | null>(null);
-  /** Where an answer ended that did not have everything. */
-  let next = $state<string | null>(null);
   const isLast = $derived(days === null && looked.last !== null);
   const startOf = (day: string) => new Date(`${day}T00:00`).getTime();
   const since = $derived(
     isLast ? looked.since : { mark: null, time: startOf(dayBefore(days ?? 7)) },
   );
-  const from = $derived(next === null ? since : { ...since, mark: next });
-  const answer = changesSince(() => from);
+  const answer = changesSince(() => since);
   $effect(() => {
     // Another period says nothing about what they saw of the newest.
     if (!answer.data || days !== null) return;
-    // Somebody who brought in thousands of files has looked, even if they did not read on to the last one. The mark would
-    // show them the rest on all of the next days, so the day counts instead.
-    const mark = answer.data.more > 0 ? "" : answer.data.mark;
+    const { mark } = answer.data;
     untrack(() => looked.shows(mark));
   });
 
   const nameOf = kindNames();
   const kindOf = (type: string) => type.split("/")[0] as string;
   const changes = $derived((answer.data?.changes ?? []).filter(({ uri }) => !above.has(uri)));
-  const groups = $derived(
-    [...Map.groupBy(changes, ({ type }) => kindOf(type))]
-      .map(([kind, all]) => {
-        const items = all.toSorted((a, b) => b.time - a.time);
-        const numbers = { new: 0, changed: 0, deleted: 0, back: 0 };
-        for (const { change } of items) numbers[change]++;
-        return { kind, items, amounts: amountsOf(numbers) };
-      })
-      .sort((a, b) => b.items[0]!.time - a.items[0]!.time),
-  );
+  const groups = $derived.by(() => {
+    const items = Map.groupBy(changes, ({ type }) => kindOf(type));
+    const rest = new Map((answer.data?.rest ?? []).map((r) => [r.place.split("/")[1]!, r]));
+    // The latest first. Of a kind without any, the answer was full before its turn.
+    return [...new Set([...items.keys(), ...rest.keys()])].map((kind) => {
+      const listed = items.get(kind) ?? [];
+      const unlisted = rest.get(kind);
+      const numbers = { new: 0, changed: 0, deleted: 0, back: 0 };
+      for (const { change } of listed) numbers[change]++;
+      for (const change of KINDS_OF_CHANGE) numbers[change] += unlisted?.[change] ?? 0;
+      return { kind, items: listed, unlisted, amounts: amountsOf(numbers) };
+    });
+  });
   /** Of a few kinds more fits on one screen. */
   const few = $derived(groups.length > 2 ? 3 : 5);
   let opened = $state<string | null>(null);
   const shownOf = (kind: string, items: ResourceChange[]) =>
     // One more line takes no more space than the words that say so.
     opened === kind || items.length <= few + 1 ? items : items.slice(0, few);
+  const sizeOf = (rest: UnlistedChanges | undefined) =>
+    KINDS_OF_CHANGE.reduce((sum, change) => sum + (rest?.[change] ?? 0), 0);
   const collected = $derived(answer.data?.collected ?? []);
-  const browse = (type: string) =>
-    navigation.go({ name: "browse", prefix: `personal/${type}`, uri: null });
+  const browse = (prefix: string) => navigation.go({ name: "browse", prefix, uri: null });
 </script>
 
 {#if answer.data}
@@ -69,10 +69,7 @@
         class="period field max-w-full"
         aria-label={t("Time")}
         value={isLast ? "" : String(days ?? 7)}
-        onchange={({ currentTarget: { value } }) => {
-          days = value === "" ? null : Number(value);
-          next = null;
-        }}
+        onchange={({ currentTarget: { value } }) => (days = value === "" ? null : Number(value))}
       >
         {#if looked.last}
           <option value="">
@@ -84,22 +81,18 @@
         {/each}
       </select>
     </div>
-    {#if answer.data.recentOnly}
-      <p class="mt-3 text-muted">{t("Only the latest items are available.")}</p>
-    {:else if answer.data.notedFrom !== undefined}
+    {#if answer.data.notedFrom !== undefined}
       <p class="mt-3 text-muted">
         {t("Some changes may be missing before {time}.", { time: moment(answer.data.notedFrom) })}
       </p>
     {/if}
-    {#each groups as { kind, items, amounts } (kind)}
+    {#each groups as { kind, items, unlisted, amounts } (kind)}
       {const shown = $derived(shownOf(kind, items))}
+      {const hidden = $derived(items.length - shown.length + sizeOf(unlisted))}
       <h3 class="mt-4 flex h-7 items-center gap-2.5">
         <span class="text-muted"><Glyph {kind} /></span>
         <span class="font-medium">{nameOf(kind)}</span>
-        <!-- A part says nothing about how many there are. -->
-        {#if !answer.data.recentOnly && answer.data.more === 0 && next === null}
-          <span class="text-muted">{amounts}</span>
-        {/if}
+        <span class="text-muted">{amounts}</span>
       </h3>
       <ol class="-mr-3">
         {#each shown as change (change.uri)}
@@ -120,29 +113,24 @@
           </li>
         {/each}
       </ol>
-      {#if items.length > shown.length}
+      {#if hidden > 0}
         <button
           type="button"
           class="h-8 pl-6.5 text-accent hover:underline"
-          onclick={() => (opened = kind)}
+          onclick={() =>
+            items.length > shown.length || !unlisted ? (opened = kind) : browse(unlisted.place)
+          }
         >
-          {t("{n} more", { n: count(items.length - shown.length) })}
+          {t("{n} more", { n: count(hidden) })}
         </button>
       {/if}
     {:else}
-      {#if !collected.length && !answer.data.more && !answer.data.recentOnly}
+      {#if !collected.length}
         <p class="mt-3 text-muted">
           {answer.data.changes.length ? t("Nothing else has changed.") : t("Nothing has changed.")}
         </p>
       {/if}
     {/each}
-    {#if answer.data.more > 0}
-      {const { mark, more } = $derived(answer.data)}
-      <p class="mt-3 flex items-center gap-3 text-muted">
-        {t("{n} more changes follow.", { n: count(more) })}
-        <Button onclick={() => (next = mark)}>{t("Next changes")}</Button>
-      </p>
-    {/if}
     {#if collected.length > 0}
       <h3 class="mt-6 text-small text-faint">{t("Imported automatically")}</h3>
       <ul class="-mr-3 mt-1">
@@ -157,7 +145,7 @@
           <li>
             <button
               type="button"
-              onclick={() => browse(type)}
+              onclick={() => browse(`personal/${type}`)}
               class="flex h-8 w-full items-center gap-2.5 rounded-lg pr-3 text-left transition-colors duration-120 hover:bg-hover"
             >
               <span class="text-muted"><Glyph kind={type} /></span>

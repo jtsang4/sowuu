@@ -1,6 +1,6 @@
 import type { ElectronApplication, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
-import type { ResourceChange, ResourceChanges } from "../src/renderer/changes.svelte.ts";
+import type { ResourceChange, ResourceChanges } from "@sowuu/sdk";
 import { Demo } from "./demo.ts";
 import { askedFor, LETTER, pretend, stopPretending, writeGuesthouse } from "./guesthouse.ts";
 
@@ -438,6 +438,34 @@ test("does not reuse an all clear when a refresh fails", async () => {
   await headline("Nothing is waiting for you").waitFor();
 });
 
+test("names a source whose content may be old, and does not say that all was checked", async () => {
+  const status = await page.evaluate(() => window.sowuu.call("status"));
+  const since = Date.now() - 50 * HOUR;
+  const about = { subject: "subscription", id: "s1", title: "Booking mail" };
+  try {
+    // Nobody has to do anything about one check that failed. Of a device that is away, nobody knows what it would bring.
+    const retrying = [{ ...about, device: null, kind: "error", message: "No connection", since }];
+    await pretend(app, "status", { ...status, retrying });
+    await page.reload();
+    await headline("Nothing is waiting for you").waitFor();
+    await page
+      .getByText(/^May be old\.\s+Booking mail: No connection · Last up to date: /)
+      .waitFor();
+    expect(await page.getByText("last checked").count()).toBe(0);
+    const unseen = [{ ...about, device: "Attic", kind: "unseen", lastSeen: since }];
+    await pretend(app, "status", { ...status, unseen });
+    await page.reload();
+    await headline("No requests found").waitFor();
+    await page
+      .getByText(/^May be old\.\s+Booking mail on Attic: Last seen by the sync server · /)
+      .waitFor();
+    expect(await page.getByText("last checked").count()).toBe(0);
+  } finally {
+    await stopPretending(app);
+    await page.reload();
+  }
+});
+
 test("counts a source that does not work among what waits", async () => {
   // The failure can arrive before the new times of the sources.
   const previous = await page.evaluate(() => window.sowuu.call("listSubscriptions"));
@@ -463,6 +491,8 @@ test("counts a source that does not work among what waits", async () => {
 test("says what has happened since they last looked, and how much was collected", async () => {
   const change = (n: number, type: string, rest: Partial<ResourceChange>): ResourceChange => ({
     uri: `sowuu://personal/${type}/c${n}`,
+    dir: `/context/personal/${type}/c${n}`,
+    revision: `r${n}`,
     type,
     title: `${type} ${n}`,
     change: "changed",
@@ -473,13 +503,14 @@ test("says what has happened since they last looked, and how much was collected"
   const places = [{ line: 2, removed: [], added: ["stage: open", "- They bring a **dog**"] }];
   const answer: ResourceChanges = {
     changes: [
-      change(1, "guest", { files: [{ path: "index.md", change: "changed", places }] }),
+      change(1, "guest", { files: [{ path: "index.md", change: "changed", size: 80, places }] }),
       change(2, "guest", { change: "deleted" }),
       change(50, "request", {
         files: [
           {
             path: "index.md",
             change: "changed",
+            size: 80,
             places: [{ line: 2, removed: [], added: ["until: 2027-01-31", "Breakfast: no nuts"] }],
           },
         ],
@@ -497,11 +528,12 @@ test("says what has happened since they last looked, and how much was collected"
         changed: 0,
         deleted: 0,
         back: 0,
+        conflicted: 0,
         titles: ["Letter 9"],
       },
     ],
+    rest: [],
     same: 0,
-    more: 0,
     mark: "desk-90",
     since: "desk-12",
   };
@@ -549,17 +581,24 @@ test("says what has happened since they last looked, and how much was collected"
     expect(since).toMatch(/^\d{4}-\d\d-\d\d$/);
   });
 
-  // Of thousands, one answer has only the first. Nobody gets the rest on all of the next days.
-  await pretend(app, "changes", { ...answer, more: 3906 });
+  // Of thousands, the answer lists some and counts the rest. All of it is seen then, and is not new on the next day.
+  const counts = { new: 3900, changed: 0, deleted: 6, back: 0, conflicted: 0 };
+  const place = "personal/note";
+  const request = { prefix: place, since: "desk-12" };
+  await pretend(app, "changes", { ...answer, rest: [{ place, ...counts, request }] });
   await look(30, "desk-12");
   await page.reload();
-  await happened.getByText("3,906 more changes follow").waitFor();
-  expect(await happened.getByText("40 changed").count()).toBe(0);
+  await happened.getByText("3,900 new, 40 changed, 6 deleted").waitFor();
   await headline("One thing is waiting for you").click();
   const seen = await page.evaluate(() => localStorage.getItem("looked"));
-  expect(JSON.parse(seen!)).toMatchObject({ since: { mark: "desk-12" }, seen: { mark: null } });
-  await happened.getByRole("button", { name: "Next changes" }).click();
-  await eventually(async () => expect(await askedFor(app)).toEqual({ since: "desk-90" }));
+  expect(JSON.parse(seen!)).toMatchObject({
+    since: { mark: "desk-12" },
+    seen: { mark: "desk-90" },
+  });
+  await happened.getByText("3,943 more", { exact: true }).click();
+  await happened.getByText("3,906 more", { exact: true }).click();
+  await page.getByLabel(/^Search in/).waitFor();
+  await page.getByRole("button", { name: /^Overview/ }).click();
 
   // The core does not know this mark any more. The day of the last look is still right.
   await pretend(app, "changes", answer, "forgotten-5");
@@ -593,7 +632,7 @@ test("the changes include later rows and separate what came in from what was del
     collected: [batch, { ...batch, actor: "desktop", new: 0, deleted: 2, titles: [] }],
     since: "desk-12",
     mark: "desk-90",
-    more: 0,
+    rest: [],
     same: 0,
     notedFrom: Date.now() - 86400000,
   });
@@ -609,7 +648,7 @@ test("the changes include later rows and separate what came in from what was del
 
 test("does not say that nothing waits while an extension starts", async () => {
   const none = { count: 0, items: [] };
-  const overview = { open: none, ended: none, starting: true, first: null, days: [], latest: [] };
+  const overview = { open: none, ended: none, starting: true, first: null, days: [] };
   await pretend(app, "overview", overview, "complete");
   await page.reload();
   await headline("Checking for requests…").waitFor();

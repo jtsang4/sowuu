@@ -781,7 +781,8 @@ sentence has to be able to rely on it.
   has found so far and says that it is still checking. Offline, it names the last sync because something can wait on
   another device. If no active type describes a folder, the page names it and links to it. Ordinary files and files
   whose extension is missing or off can look alike.
-  A failed check never leaves a previous “nothing” on screen.
+  A failed check never leaves a previous “nothing” on screen. A source whose content may be old is named with the reason
+  and the time until which it is complete, in the words of the resource page.
 - **It is answered there.** The page shows the text and the actions of the type. An action that is refused keeps what was typed.
 - **Nobody agrees to what they have not seen.** Sowuu does not know which action matters, so this holds for all. Content that is
   too long is cut, and then the only button shows the rest. This also holds when it becomes longer while it is open.
@@ -795,8 +796,9 @@ sentence has to be able to rely on it.
   open. The clock of the device decides only how it is shown. Sowuu changes nothing in the resource.
 - **`sowuu status` says the same** to agents and to people without a window.
 
-Below it is what has happened since the person last looked, in groups by kind. What sources brought in is only
-counted, because it can be thousands. The app keeps the time of the last look on this device only: it says what somebody
+Below it is what has happened since the person last looked, in groups by kind, the latest first. It is the answer that
+`sowuu changes` gives: every kind has the number of all that is different, and its next look begins after everything that
+was shown or counted. What sources brought in is only counted, because it can be thousands. The app keeps the time of the last look on this device only: it says what somebody
 saw in this window, and is no content. Only what the person does counts as a look, because a window can be open all night.
 
 ## 9. Access for agents

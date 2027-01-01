@@ -476,27 +476,11 @@ export class Store {
     );
   }
 
-  /** When content came to be, by local day and type, and what changed last. */
-  overview(): {
-    first: number | null;
-    days: { day: string; type: string; count: number }[];
-    latest: {
-      uri: string;
-      title: string;
-      type: string;
-      time: number;
-      actor: string | null;
-      device: string;
-      gone?: boolean;
-    }[];
-  } {
+  /** When content came to be, by local day and type. */
+  overview(): { first: number | null; days: { day: string; type: string; count: number }[] } {
     const live = "deleted = 0 AND kind != 'system'";
     const first = this.db.get<{ first: number | null }>(
       `SELECT min(updated) AS first FROM resources WHERE ${live}`,
-    );
-    const latest = this.db.all<ResourceRow & { data: string }>(
-      `SELECT r.path, r.title, r.type, r.updated, r.gone, v.data FROM resources r JOIN revisions v ON v.id = r.head
-       WHERE ${live} ORDER BY r.updated DESC LIMIT 12`,
     );
     return {
       first: first?.first ?? null,
@@ -506,11 +490,6 @@ export class Store {
          FROM resources WHERE ${live} AND updated > ? GROUP BY 1, 2`,
         Date.now() - 372 * 86_400_000,
       ),
-      latest: latest.map(({ path, title, type, updated, gone, data }) => {
-        const { actor, device } = JSON.parse(data) as Revision;
-        const about = { uri: uriOf(path), title, type, time: updated, actor, device };
-        return { ...about, ...(gone > 0 && { gone: true }) };
-      }),
     };
   }
 
