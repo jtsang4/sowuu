@@ -71,6 +71,7 @@ export interface CoreEvents {
 
 export interface RevisionSummary {
   id: string;
+  parent: string | null;
   time: number;
   device: string;
   actor: string | null;
@@ -915,6 +916,7 @@ export class Core {
   history({ uri }: { uri: string }): RevisionSummary[] {
     return this.store.history(pathOf(uri)).map((r) => ({
       id: r.id,
+      parent: r.parent,
       time: r.time,
       device: r.device,
       actor: r.actor,

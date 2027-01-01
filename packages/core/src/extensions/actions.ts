@@ -126,6 +126,15 @@ export class Actions implements Place {
     const write = () => {
       this.#store.refresh(path);
       if (this.#store.row(path)?.head !== base) return undefined;
+      // A check without a change must not reformat the file and give an edit the caller's name.
+      if (
+        !result.delete &&
+        result.title === undefined &&
+        result.body === undefined &&
+        !Object.keys(result.set ?? {}).length &&
+        !Object.keys(result.files ?? {}).length
+      )
+        return null;
       const head = this.#apply(path, result, actor);
       return head && head.actor === actor && head.id !== base ? head.id : null;
     };

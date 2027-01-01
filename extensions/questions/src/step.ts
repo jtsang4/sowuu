@@ -59,16 +59,24 @@ export async function checkConnection(uri: string, { resources }: Call): Promise
 }
 
 /**
- * Who wrote the newest version. An edit of the file has no name, and a merge with one has none either. So a text
- * that talks an agent into editing files cannot make anything happen.
+ * An edit or a merge has no actor. A restore can have one, but it cannot bring back the original parent.
  */
-async function checkAuthor({ dir, revision }: Resource): Promise<void> {
+async function checkAuthor({ dir, revision, conflicted }: Resource, agreed: Agreed): Promise<void> {
   const [newest] = JSON.parse(await sowuu(["--json", "history", dir])) as {
     id: string;
     actor: string | null;
+    parent: string | null;
   }[];
   if (newest?.id !== revision) throw new Later("It changed a moment ago. Try again");
-  if (newest.actor === null) throw new NotAgreed({ kind: "edited" });
+  if (
+    conflicted ||
+    !newest.actor ||
+    newest.actor !== agreed.by ||
+    !agreed.base ||
+    newest.parent !== agreed.base
+  ) {
+    throw new NotAgreed({ kind: "edited" });
+  }
 }
 
 /** The script, and the content that its values name, as they are now. */
@@ -113,7 +121,7 @@ export async function begin(uri: string, call: Call, waits: boolean): Promise<Be
   const id = workId();
   let changed: Step | undefined;
   try {
-    await checkAuthor(question);
+    await checkAuthor(question, agreed);
     if (isScript(agreed.step)) {
       const now = await asNow(agreed.step, call);
       if (!isSame(now, agreed.step)) {
@@ -130,8 +138,8 @@ export async function begin(uri: string, call: Call, waits: boolean): Promise<Be
     throw error;
   }
   // The connection was lost in between. Nothing has happened yet.
-  await resources.update(uri, release(id));
-  throw new Later("The connection was lost, so it waits");
+  await resources.update(uri, reopen({ kind: "refused" }, { id }));
+  throw new Error("The connection was lost. Nothing was done. Ask for consent again");
 }
 
 /** Every value as one option, as the person saw it. */

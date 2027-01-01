@@ -115,7 +115,8 @@ preferences. Leave out what the code or its history already says. Never save pas
   directory, which can be somewhere else on another device.
 
 Every change is kept as a version, so correcting a file is safe. `sowuu history <path>` and
-`sowuu restore <path> <version>` bring back an earlier one.
+`sowuu restore <path> <version>` bring back an earlier one. `sowuu history <path> --json` gives each revision’s
+`parent`, which can be absent from this device’s history.
 
 ## Hand over
 

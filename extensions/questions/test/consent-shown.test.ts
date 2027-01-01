@@ -127,3 +127,23 @@ test("a step in words goes to an agent with full rights, which gets nothing else
     trouble: { kind: "refused", text: "No program for mail is here." },
   });
 });
+
+test("checking the connection cannot give an edit an author", async () => {
+  const path = await askToSend(laptop);
+  await agree(laptop, path);
+  const file = path + "/index.md";
+  laptop.write(file, laptop.read(file)!.replace("status: agreed", "status:   agreed"));
+  await laptop.cli("scan");
+  await expect(goOn(laptop, path)).rejects.toThrow("edited");
+  expect(sent(place)).toEqual([]);
+});
+
+test("restoring the agreement after sending cannot send again", async () => {
+  const path = await askToSend(laptop);
+  await agree(laptop, path);
+  const { revision } = await laptop.question(path);
+  await goOn(laptop, path);
+  await laptop.cli("restore", laptop.at(path), revision);
+  await expect(goOn(laptop, path)).rejects.toThrow("edited");
+  expect(sent(place)).toHaveLength(1);
+});

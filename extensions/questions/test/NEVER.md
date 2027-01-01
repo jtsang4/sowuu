@@ -10,6 +10,6 @@ the same words in one of the files `consent-*.test.ts`, `answer*.test.ts`, or `r
 | done after "wait"           | Every answer takes the agreement back. An answer that arrives from another device meanwhile does so too                                         |
 | done differently than shown | What was agreed is a copy with a code of everything that was shown. The script and the content that it names must be the same versions          |
 | done after its end          | The moment is checked when somebody agrees, and again right before it begins                                                                    |
-| done by an edit of a file   | The newest version has to come from a button or a script. An edit has no name of who acted                                                      |
+| done by an edit of a file   | The agreement has to be the direct successor of the version shown, with the name of who agreed                                                  |
 | done because of a sentence  | Only "Do it" agrees. A sentence is an answer, whatever it says                                                                                  |
 | an answer is lost           | Each one is a file of its own. One that comes too late is refused aloud, or leads to another look                                               |

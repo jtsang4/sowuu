@@ -6,6 +6,8 @@ import type { Asked, Step } from "./question.ts";
 
 /** What the person agreed to. */
 export interface Agreed {
+  /** The revision the person saw. Restoring an agreement gives it a different parent. */
+  base: string;
   /** A copy, because the question is a file that anybody can edit. */
   step: Step;
   code: string;
@@ -137,6 +139,7 @@ export const agree = {
       throw new Error("It is too late for this. Nothing was done");
     }
     const agreed: Agreed = {
+      base: resource.revision,
       step: step as Step,
       code,
       by: actor,
@@ -280,8 +283,8 @@ export const finish = (id: string, result: string): Action => ({
 export const release = (id: string): Action => ({
   exclusive: true,
   run({ resource: { meta } }) {
-    const { kind } = mine(meta, id);
-    return { set: { status: kind === "step" ? "agreed" : "answered", working: null } };
+    if (mine(meta, id).kind !== "answer") throw new Error("A step cannot be released");
+    return { set: { status: "answered", working: null } };
   },
 });
 

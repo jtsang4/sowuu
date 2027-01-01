@@ -297,8 +297,8 @@ another day, so a question also keeps what that one needs (`next.md`).
   disconnects. Only a local question that has never synced can begin alone. After a crash, nobody knows whether a
   mail has left. So the step is not repeated, and the person decides. The price is a step that sometimes has to be agreed to twice.
 - **A text cannot agree.** An agent that reads a manipulated mail could edit the file of a question. An edit has no actor in the
-  history, and the newest version has to have one. This prevents accidents and simple manipulation. A program with all rights of the
-  user can run `agree.ts` as well.
+  history. The newest version must record the actor who agreed and its parent must be the revision they saw. Restoring
+  a previous agreement changes that parent. A program with the rights of the user can run `agree.ts` as well.
 - **A script is better than words.** A step with the script of a skill runs without a model, so nothing can differ. Words go to an agent
   with full rights, and the person is told that it could deviate.
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
