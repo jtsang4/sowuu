@@ -38,12 +38,10 @@
 
 {#snippet group(some: OverviewItem[])}
   {const at = $derived(openItem ? some.indexOf(openItem) : -1)}
+  {@render lines(at < 0 ? some : some.slice(0, at))}
   {#if at >= 0}
-    {@render lines(some.slice(0, at))}
     <Card item={some[at]!} {moving} />
     {@render lines(some.slice(at + 1))}
-  {:else}
-    {@render lines(some)}
   {/if}
 {/snippet}
 

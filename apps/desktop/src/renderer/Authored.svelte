@@ -12,8 +12,6 @@
   let all = $state(false);
   const shown = $derived(all ? items : items.slice(0, AUTHORED_FIRST));
   const reads: Record<string, Promise<FullResource | null>> = {};
-  const readOf = (uri: string, rev: string) =>
-    (reads[rev] ??= call("read", { uri }).catch(() => null));
   let open = $state.raw<Record<string, boolean>>({});
   const isShort = (text: string) =>
     text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").length <= 420 &&
@@ -28,14 +26,14 @@
         <span class="mt-0.5 text-muted"><Glyph kind={item.type} /></span>
         <div class="min-w-0 flex-1">
           <p class="font-medium break-words" {@attach looked.title(item.revision)}>{item.title}</p>
-          {#await readOf(item.uri, item.revision)}
+          {#await (reads[item.revision] ??= call("read", { uri: item.uri }).catch(() => null))}
             {#if item.begins}<p class="mt-0.5 break-words text-muted">{item.begins}</p>{/if}
           {:then full}
             {const md = $derived(full ? markdownOf(full, true) : null)}
             {const short = $derived(!md?.text.trim() || isShort(md.text.trim()))}
             {const expanded = $derived(Boolean(open[item.uri]))}
             {#if md?.text.trim() && (short || expanded)}
-              <div class="mt-1 select-text"><Markdown {...md} complete /></div>
+              <div class="body mt-1 select-text"><Markdown {...md} complete /></div>
             {:else if item.begins}
               <p class="mt-0.5 break-words text-muted">{item.begins}</p>
             {/if}
@@ -67,3 +65,10 @@
     </button>
   {/if}
 </section>
+
+<style>
+  .body :global(.prose) {
+    font-size: inherit;
+    line-height: inherit;
+  }
+</style>

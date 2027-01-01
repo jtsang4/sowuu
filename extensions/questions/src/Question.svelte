@@ -46,8 +46,10 @@
       onOverview && isOpen && !isMissed && asked?.step && !isChanged && !trouble && knownProgram,
     ),
   );
-  let openedDetails = $state<string | null>(null);
-  const detailsOpen = $derived(openedDetails === uri);
+  const foldOtherwise = $derived(
+    onOverview && isOpen && !isMissed && Boolean(resource.body.trim()),
+  );
+  let detailsOpen = $derived((void uri, false));
 
   const progress = $derived.by(() => {
     if (isMissed) return t("It is too late for an answer. Nothing was done.");
@@ -287,7 +289,7 @@
           {/each}
         </div>
       {/if}
-      {#if !onOverview || !resource.body.trim()}
+      {#if !foldOtherwise || detailsOpen}
         <p class="otherwise">
           {t("Without an answer: {otherwise}", { otherwise: asked.otherwise })}
         </p>
@@ -295,22 +297,16 @@
     {/if}
 
     {#await places then list}
-      {#if (onOverview && compactStep) || list.length > 0}
+      {#if (onOverview && (compactStep || foldOtherwise)) || list.length > 0}
         <p class="about">
           {#if onOverview}
             <button
               type="button"
               class="quiet"
               aria-expanded={detailsOpen}
-              onclick={() => (openedDetails = detailsOpen ? null : uri)}
+              onclick={() => (detailsOpen = !detailsOpen)}
             >
-              {!list.length
-                ? t("Details")
-                : compactStep
-                  ? t("Details · {n}", { n: list.length })
-                  : list.length === 1
-                    ? t("1 source")
-                    : t("{n} sources", { n: list.length })}
+              {list.length > 0 ? t("Details · {n}", { n: list.length }) : t("Details")}
             </button>
           {:else}
             {t("To look it up:")}

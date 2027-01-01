@@ -1,6 +1,5 @@
 <!-- What has happened since the person looked last: what people and agents wrote, and how much the sources brought. -->
 <script lang="ts">
-  import type { OverviewChange } from "@sowuu/core/core";
   import type { UnlistedChanges } from "@sowuu/sdk";
   import { count, Glyph, shortDate, t } from "@sowuu/ui";
   import {
@@ -68,7 +67,7 @@
   /** Of a few kinds more fits on one screen. */
   const few = $derived(groups.length > 2 ? 3 : 5);
   let opened = $state<string | null>(null);
-  const shownOf = (kind: string, items: OverviewChange[]) =>
+  const shownOf = (kind: string, items: News["changes"]) =>
     // One more line takes no more space than the words that say so.
     opened === kind || items.length <= few + 1 ? items : items.slice(0, few);
   const sizeOf = (rest: UnlistedChanges | undefined) =>
@@ -143,21 +142,18 @@
               }
               class="flex h-8 w-full items-center gap-3 rounded-lg pr-3 pl-6.5 text-left transition-colors duration-120 hover:bg-hover"
             >
-              {#if change.settled && !isDeleted && gist && (change.files?.length ?? 0) > 0}
-                <span
-                  class="min-w-0 flex-1 truncate text-muted"
-                  {@attach looked.title(change.revision)}
-                >
-                  {gist}
-                </span>
-              {:else}
-                <span class="max-w-[55%] shrink-0 truncate" {@attach looked.title(change.revision)}>
-                  {change.title}
-                </span>
-                <span class={["min-w-0 flex-1 truncate", isDeleted ? "text-warn" : "text-muted"]}>
-                  {gist}
-                </span>
-              {/if}
+              <span
+                class={[
+                  change.settled && gist ? "max-w-[33%]" : "max-w-[55%]",
+                  "shrink-0 truncate",
+                ]}
+                {@attach looked.title(change.revision)}
+              >
+                {change.title}
+              </span>
+              <span class={["min-w-0 flex-1 truncate", isDeleted ? "text-warn" : "text-muted"]}>
+                {gist}
+              </span>
               <span class="max-w-[40%] shrink-0 truncate text-small text-faint">
                 {[authorOf(change), ...devicesOf(change, device), shortDate(writtenAt(change))]
                   .filter(Boolean)

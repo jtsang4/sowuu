@@ -67,24 +67,12 @@
   const exact = $derived(step && isScript(step) ? undefined : (step ?? yours)?.text);
   const words = $derived((step ?? yours)?.words);
 
-  const EXTRA = /^(reply[-_]?to|.*[-_]id|id|thread|event|payment)$/i;
-  const shownValues = $derived(
-    folded
-      ? values.filter(
-          ({ name, value }) =>
-            !EXTRA.test(name) || /\s/.test(value) || uses.some((uri) => isAt(value, uri)),
-        )
-      : values,
-  );
   const programName = $derived.by(() => {
     if (!script) return means ? t("with {program}", { program: means.name }) : "";
-    const [first, ...rest] = script.script.split("/");
-    if (!rest.length) return t("with {program}", { program: script.script });
-    const skill = first!.replace(
-      /(^|-)([a-z])/g,
-      (_, d: string, c: string) => (d && " ") + c.toUpperCase(),
-    );
-    return t("with {script} of {skill}", { script: rest.at(-1)!, skill });
+    const [skill, ...rest] = script.script.split("/");
+    return rest.length
+      ? t("with {script} of {skill}", { script: rest.at(-1)!, skill: skill! })
+      : t("with {program}", { program: script.script });
   });
 
   let isCopied = $state(false);
@@ -110,9 +98,9 @@
   {#if exact}
     <blockquote>{exact}</blockquote>
   {/if}
-  {#if shownValues.length > 0}
+  {#if values.length > 0}
     <dl>
-      {#each shownValues as { name, value } (name)}
+      {#each values as { name, value } (name)}
         {const used = $derived(uses.find((uri) => isAt(value, uri)))}
         <dt>{name}</dt>
         <dd>
@@ -131,9 +119,6 @@
     </dl>
   {/if}
   {#if programName}<p class="label program-name">{programName}</p>{/if}
-  {#if !folded && (script || means?.path)}
-    <p class="program">{script?.script ?? means?.path}</p>
-  {/if}
   {#if yours?.missing}
     <p class="missing">
       {t(
@@ -157,16 +142,6 @@
         <Button kind={isPrimary ? "primary" : "plain"} disabled={busy || !runs} {onclick}>
           {t("Do it")}
         </Button>
-        {#if !folded}
-          <p class="label">
-            {means
-              ? t(
-                  "Your agent does this once with {program}. It gets full access for it and may make a mistake.",
-                  { program: means.name },
-                )
-              : t("Run this script once with these exact values.")}
-          </p>
-        {/if}
       {/if}
       {#if exact}
         <Button kind="ghost" onclick={() => copy(exact)}>
@@ -174,6 +149,21 @@
         </Button>
       {/if}
     </div>
+  {/if}
+  {#if !folded}
+    {#if onclick && !yours && runs !== false}
+      <p class="label program-name">
+        {means
+          ? t(
+              "Your agent does this once with {program}. It gets full access for it and may make a mistake.",
+              { program: means.name },
+            )
+          : t("Run this script once with these exact values.")}
+      </p>
+    {/if}
+    {#if script || means?.path}
+      <p class="program">{script?.script ?? means?.path}</p>
+    {/if}
   {/if}
 </section>
 
@@ -210,8 +200,11 @@
     padding-left: 12px;
     border-left: 2px solid var(--line-strong);
   }
-  .missing {
+  .missing,
+  .program-name {
     margin-top: 8px;
+  }
+  .missing {
     color: var(--muted);
   }
   .controls {
@@ -220,10 +213,6 @@
     align-items: center;
     gap: 12px;
     margin-top: 12px;
-  }
-  .controls .label {
-    flex: 1 1 180px;
-    min-width: 0;
   }
   .label + .words {
     margin-top: 4px;
@@ -237,11 +226,8 @@
   dt {
     line-height: 19px;
   }
-  .program-name,
   .program {
     margin-top: 8px;
-  }
-  .program {
     color: var(--faint);
     font-family: var(--mono);
     font-size: 11px;

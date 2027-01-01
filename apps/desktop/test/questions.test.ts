@@ -932,7 +932,7 @@ test("card file links open files whose folder and name have other scripts, space
     about: join(demo.root("laptop"), file),
     otherwise: "按旧单子。",
   });
-  const sources = card(title).getByRole("button", { name: "1 source" });
+  const sources = card(title).getByRole("button", { name: "Details · 1" });
   await sources.waitFor();
   expect(await sources.getAttribute("aria-expanded")).toBe("false");
   await sources.click();
@@ -963,9 +963,8 @@ test("after a step finishes, the Overview change line shows the result instead o
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("status: open", "status: done"));
   await demo.cli("laptop", "scan");
   await card(title).waitFor({ state: "hidden" });
-  const row = main().getByRole("button", { name: /I sent the email to Nessa\./ });
-  await row.waitFor();
-  expect(await row.getByText(title).count()).toBe(0);
+  const row = main().getByRole("button", { name: new RegExp(title) });
+  await row.getByText("I sent the email to Nessa.").waitFor();
   expect(await row.getByText(/On 28 December/).count()).toBe(0);
 });
 
@@ -1172,13 +1171,13 @@ test("overview cards omit Without an answer when there is text, and fold familia
   await pretendRunning();
   try {
     const c1 = await opened(page, first);
-    await c1.getByText("with edit.ts of Todo").waitFor();
-    // First-time program: not folded, shows full path, extra field, and rights note; Without an answer omitted.
+    await c1.getByText("with edit.ts of todo").waitFor();
+    // First-time program: not folded, shows full path, all values, and rights note; Without an answer folded behind Details.
     await c1.getByText("todo/scripts/edit.ts").waitFor();
     await c1.getByText("m6").waitFor();
     await c1.getByText("Run this script once with these exact values.").waitFor();
     expect(await c1.getByText(/Without an answer/).count()).toBe(0);
-    // Still shown on the card's own page.
+    // Still shown directly on the card's own page.
     await c1.getByRole("button", { name: first }).click();
     await main().getByText("Without an answer: Dinner is billed at $55.").waitFor();
     await sidebar(/^Overview/).click();
@@ -1194,7 +1193,7 @@ test("overview cards omit Without an answer when there is text, and fold familia
     await demo.cli("laptop", "scan");
     await card(first).waitFor({ state: "hidden" });
 
-    // Second card using the same familiar program IS folded on Overview.
+    // Second card using the same familiar program folds path, rights, Without an answer, and sources behind Details (keeping all values visible).
     const second = "Confirm Sue is on the dinner list?";
     await ask({
       title: second,
@@ -1211,23 +1210,24 @@ test("overview cards omit Without an answer when there is text, and fold familia
       }),
     });
     const c2 = await opened(page, second);
-    await c2.getByText("with edit.ts of Todo").waitFor();
+    await c2.getByText("with edit.ts of todo").waitFor();
     await c2.getByText("sue@example.com").waitFor();
     await c2.getByText("Yes, you and Jim are on the list.").waitFor();
+    await c2.getByText("m9").waitFor();
     const details = c2.getByRole("button", { name: "Details · 1" });
     await details.waitFor();
     expect(await details.getAttribute("aria-expanded")).toBe("false");
     expect(await c2.getByText("todo/scripts/edit.ts").count()).toBe(0);
-    expect(await c2.getByText("m9").count()).toBe(0);
     expect(await c2.getByText("Run this script once with these exact values.").count()).toBe(0);
+    expect(await c2.getByText(/Without an answer/).count()).toBe(0);
     expect(await c2.getByRole("link", { name: "Lynne quote" }).count()).toBe(0);
 
-    // Expanding Details reveals full path, extra value, rights note, and source link in place.
+    // Expanding Details reveals full path, rights note, Without an answer, and source link in place.
     await details.click();
     expect(await details.getAttribute("aria-expanded")).toBe("true");
     await c2.getByText("todo/scripts/edit.ts").waitFor();
-    await c2.getByText("m9").waitFor();
     await c2.getByText("Run this script once with these exact values.").waitFor();
+    await c2.getByText("Without an answer: Sue does not know.").waitFor();
     await c2.getByRole("link", { name: "Lynne quote" }).waitFor();
 
     await c2.getByRole("button", { name: "Dismiss" }).click();
@@ -1252,7 +1252,7 @@ test("overview cards omit Without an answer when there is text, and fold familia
     await demo.cli("laptop", "scan");
     const c3 = await opened(page, third);
     await c3.getByText("todo/scripts/edit.ts").waitFor();
-    await c3.getByText("m10").waitFor();
+    await c3.getByText("Run this script once with these exact values.").waitFor();
     await c3.getByRole("button", { name: "Dismiss" }).click();
     await c3.waitFor({ state: "hidden" });
   } finally {
