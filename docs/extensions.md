@@ -180,8 +180,8 @@ An extension supplies the content as data, and Sowuu writes the files:
 | `body`  | The Markdown text of `index.md`                                        |
 | `files` | Other files, by relative path. The value is a string or a `Uint8Array` |
 
-Put unchanged data from a service in `original/` and attachments in `files/`. Text search and most
-agents read only `index.md`, so put everything worth finding into `body`.
+Put the main text in `body` and attachments in `files/`. Search finds text attachments in their own
+format and names the matching file. Use `original/` for raw source data to keep out of search.
 
 File names must work on every system. A name that contains one of `< > : " | ? * \`, that ends with a
 dot or a space, or that Windows reserves makes the whole resource fail. So do two names that differ
@@ -314,7 +314,7 @@ only what still exists leaves them out with `filter((r) => !r.gone)`. When the u
 come back unless the user wants it back. Your source needs nothing for that.
 
 **Items with several parts.** An item can consist of many files upstream, such as a conversation and the agents that
-worked for it. Make one resource of them, with a Markdown file for each part in `files`. A search finds them too. The
+worked for it. Make one resource of them, with a file for each part in `files`. A search finds their text too. The
 version has to change with each of the parts.
 
 - If the service deletes some parts after a while, return `keepsFiles: true` from `fetch`. Files that you do not

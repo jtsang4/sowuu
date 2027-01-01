@@ -61,6 +61,11 @@ CREATE TABLE IF NOT EXISTS shown (path TEXT NOT NULL, file TEXT NOT NULL, entrie
 DROP TABLE IF EXISTS problems;
 -- FTS5 cannot look up a path. It keeps its rows in this ordinary table, which can have an index.
 CREATE INDEX IF NOT EXISTS search_path ON search_content(c0);
+-- Where each file ends in the indexed text, and what the index could not cover.
+CREATE TABLE IF NOT EXISTS search_files (
+  path TEXT PRIMARY KEY, head TEXT NOT NULL, parts TEXT NOT NULL, omitted TEXT
+) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS search_omitted ON search_files(path) WHERE omitted IS NOT NULL;
 `;
 
 /** `gone`: the item no longer exists at its source. Programs without the column still work with it. */

@@ -94,7 +94,7 @@ test("a period has whole days, and is open where a date is missing", async () =>
     expect(() => core.list({ from })).toThrow("Write a date like");
 });
 
-test("search finds the text of all Markdown files, also of those from before that was possible", () => {
+test("an old index gains files and their names without changing the resource", () => {
   const dir = tempDir();
   let store = openStore(dir);
   const files = {
@@ -106,16 +106,18 @@ test("search finds the text of all Markdown files, also of those from before tha
   const found = (query: string) => store.search(query).map((r) => r.title);
   for (const query of ["zebra", "look at routes", "main zebra"])
     expect(found(query)).toEqual(["Session"]);
-  expect(found("walrus")).toEqual([]);
+  expect(found("walrus")).toEqual(["Session"]);
   expect(store.search("zebra")[0]?.snippet).toContain("crossing");
   expect(store.read("personal/talk/a")?.body).not.toContain("zebra");
 
   store.db.run("UPDATE search SET body = 'main text' WHERE title = 'Session'");
-  store.db.setKv("indexed-files", undefined);
   expect(found("zebra")).toEqual([]);
+  store.db.sql.exec("DROP TABLE search_files");
   store.close();
   store = openStore(dir);
   expect(found("zebra")).toEqual(["Session"]);
+  expect(store.search("walrus")).toMatchObject([{ matches: [{ file: "files/log.txt" }] }]);
+  expect(store.history("personal/talk/a")).toHaveLength(1);
   expect(fs.existsSync(join(store.home, "state.db"))).toBe(true);
 });
 
@@ -183,10 +185,16 @@ test("one large file does not keep others out of the search, or the end out of t
   const store = openStore(tempDir());
   store.put("personal/talk/a", {
     "index.md": `# Long\n\n${"word ".repeat(300_000)}\n\nlast words\n`,
-    "a-large.md": "other ".repeat(900_000),
+    "a-large.log": "other ".repeat(900_000) + "invisible",
     "b.md": "zebra\n",
   });
   expect(store.search("zebra")).toHaveLength(1);
+  expect(store.search("other")).toHaveLength(1);
+  expect(store.search("invisible")).toHaveLength(0);
+  expect(store.unsearched({})).toMatchObject([
+    { file: "index.md", reason: "partial" },
+    { file: "a-large.log", reason: "partial" },
+  ]);
   expect(store.read("personal/talk/a")!.body.trimEnd()).toMatch(/last words$/);
 });
 
@@ -195,4 +203,83 @@ test("a title is one line", () => {
   const title = JSON.stringify("Fix\nsowuu://personal/note/other  x");
   store.put("personal/talk/a", { "index.md": `---\ntitle: ${title}\n---\n` });
   expect(store.list("talk")[0]!.title).toBe("Fix sowuu://personal/note/other x");
+});
+
+test("text is found by its contents, once per resource, with each word in its file", () => {
+  const store = openStore(tempDir());
+  const path = "personal/papers/a";
+  store.put(path, {
+    "index.md": "# Trip\n\nMeet at noon.\n",
+    "files/plan": "Reserve the movers.\n",
+    "files/quote.csv": "航班,票价\nCC418,210\n",
+    "list.ics": "SUMMARY:Order a sandwich",
+    "saved.page": "<html><p>Bring a bicycle</p></html>",
+    "mail.txt":
+      "Content-Transfer-Encoding: quoted-printable\r\n\r\nConfirm=C3=A9 at the cross=\r\nroads",
+    "original/session.jsonl": "unabridged",
+    "original/also.md": "unabridged",
+    "files/report": "%PDF-1.7\ndeadline",
+    "image.md": Buffer.from("binary\u0000secret"),
+    invalid: Buffer.from([0xff, 0, 0xaa]),
+    utf16: Buffer.from("\ufeffbookcase", "utf16le"),
+  });
+  for (const [query, file] of [
+    ["MOVERS", "files/plan"],
+    ["航班 cc418", "files/quote.csv"],
+    ["sandwich", "list.ics"],
+    ["bicycle", "saved.page"],
+    ["confirmé crossroads", "mail.txt"],
+    ["bookcase", "utf16"],
+    ["Trip", "index.md"],
+  ]) {
+    expect(store.search(query!)).toMatchObject([{ matches: [{ file }] }]);
+  }
+  const query = "noon movers CC418";
+  expect(store.search(query)).toMatchObject([
+    {
+      matches: [
+        { file: "index.md", snippet: expect.stringContaining("noon") },
+        { file: "files/plan", snippet: "Reserve the movers." },
+        { file: "files/quote.csv", snippet: expect.stringContaining("CC418") },
+      ],
+    },
+  ]);
+  expect(store.addresses({ query })).toEqual(["sowuu://" + path]);
+  expect(store.countOf({ query })).toBe(1);
+  for (const term of ["secret", "deadline", "unabridged", "invalid"])
+    expect(store.search(term)).toEqual([]);
+  expect(
+    store
+      .unsearched({ prefix: "papers" })
+      .map((f) => f.file)
+      .sort(),
+  ).toEqual(["files/report", "image.md", "invalid", "original/also.md", "original/session.jsonl"]);
+  const previous = store.head(path)!;
+  store.put(path, { "index.md": "# Trip", "files/plan": "No more boxes." });
+  expect(store.search("movers")).toEqual([]);
+  expect(store.unsearched({})).toEqual([]);
+  store.restore(path, previous.id);
+  expect(store.search("movers")).toHaveLength(1);
+  store.delete(path);
+  expect(store.search("movers")).toEqual([]);
+  expect(store.unsearched({})).toEqual([]);
+});
+
+test("updating an old search index yields, survives a restart and follows edits", async () => {
+  const dir = tempDir();
+  let store = openStore(dir);
+  for (let n = 0; n < 150; n++)
+    store.put("personal/papers/a" + n, { "index.md": "# Title", text: "rucksack" });
+  store.db.sql.exec("UPDATE search SET body = ''; DROP TABLE search_files");
+  store.close();
+  store = openStore(dir);
+  expect(store.indexing).toBe(true);
+  expect(store.search("Title")).toHaveLength(20);
+  store.close();
+  store = openStore(dir);
+  store.delete("personal/papers/a99");
+  store.put("personal/papers/a98", { "index.md": "# Title", text: "balloon" });
+  await eventually(() => expect(store.indexing).toBe(false));
+  expect(store.countOf({ query: "rucksack" })).toBe(148);
+  expect(store.search("balloon")).toHaveLength(1);
 });

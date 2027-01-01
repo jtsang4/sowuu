@@ -37,7 +37,8 @@ find out:
   the check, because then every check saves everything again.
 - **How much there is.** Pull a long history in batches with `cursor` and `more`, and respect the
   limits of the service.
-- **Which text is worth finding.** Search and agents read only `index.md`, so it belongs into `body`.
+- **Which text is worth finding.** Put the main text in `body`. Search also finds text attachments in their
+  own format. Keep raw source data in `original/` to leave it out of search.
 - **What the user has to choose.** A value for one subscription is in `params` of the source, with `perDevice` if each
   device needs its own, such as a directory. A value for the whole
   extension is in `settings` of the manifest, with `perDevice` if it is a path or something else of one device.

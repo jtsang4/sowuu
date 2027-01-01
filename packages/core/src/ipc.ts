@@ -42,6 +42,7 @@ const METHODS = [
   "groups",
   "overview",
   "search",
+  "unsearched",
   "read",
   "history",
   "readRevision",

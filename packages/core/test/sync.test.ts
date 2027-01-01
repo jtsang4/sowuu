@@ -110,10 +110,19 @@ test("offline edits of the same line keep both versions until someone merges the
     expect(copy).toMatch(/^devbox-device-/);
     expect(read(m.store, `${TODO}/conflicts/${copy}/index.md`)).toContain("plan from devbox");
     expect(read(m.store, "personal/todo/LIST.md")).toContain("CONFLICT");
+    expect(m.store.search("devbox")).toMatchObject([
+      {
+        conflicted: true,
+        matches: [
+          { file: `conflicts/${copy}/index.md`, conflict: true, snippet: "plan from devbox" },
+        ],
+      },
+    ]);
   }
   fs.rmSync(join(a.store.dirOf(TODO), "conflicts"), { recursive: true });
   await world.settle();
   expect(fs.existsSync(join(b.store.dirOf(TODO), "conflicts"))).toBe(false);
+  expect(b.store.search("devbox")).toEqual([]);
 });
 
 test("a deletion stays deleted, but not over an edit made elsewhere", async () => {
@@ -1105,4 +1114,30 @@ test("a new server's access token cannot be mistaken for an option", () => {
     random.mockRestore();
     syncBuiltinESMExports();
   }
+});
+
+test("only downloaded text is searchable, including after fetching and excluding a type", async () => {
+  const { a, b, world } = await twoMachines("departure", { maxFileSize: 50 });
+  write(a.store, `${NOTE}/when.ics`, "SUMMARY:Sandwich");
+  write(a.store, `${NOTE}/mail`, "Subject: CC418\n" + "a".repeat(100));
+  await world.settle();
+  expect(b.store.search("sandwich")).toMatchObject([{ matches: [{ file: "when.ics" }] }]);
+  expect(b.store.search("CC418")).toEqual([]);
+  expect(b.store.unsearched({})).toMatchObject([{ file: "mail", reason: "missing" }]);
+  b.store.pin(NOTE);
+  await b.sync.fetchContent(b.store.head(NOTE)!);
+  b.store.refresh(NOTE);
+  expect(b.store.unsearched({})).toEqual([]);
+  expect(b.store.search("CC418")).toHaveLength(1);
+  b.store.applyPolicy({ exclude: ["note"] });
+  expect(read(b.store, `${NOTE}/mail`)).toBeNull();
+  expect(b.store.search("CC418")).toHaveLength(1);
+  write(a.store, `${NOTE}/mail`, "Subject: Changed");
+  await world.settle();
+  expect(b.store.search("CC418")).toEqual([]);
+  expect(b.store.search("departure")).toHaveLength(1);
+  expect(b.store.search("Changed")).toEqual([]);
+  b.store.applyPolicy({});
+  await world.settle();
+  expect(b.store.search("Changed")).toHaveLength(1);
 });

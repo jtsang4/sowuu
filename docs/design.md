@@ -95,8 +95,13 @@ turns a path into the address, since only it knows the present directory. It tak
   then be added later without a new address.
 - `index.md` has metadata as YAML frontmatter, then Markdown. Address and type follow from the path,
   so they are not repeated in the file, where they could become wrong.
-- `original/` holds raw data. A search finds the text of `index.md` and of other Markdown files, up to 4 MB for
-  each resource. An item with many parts can so have a file for each of them, and stay one resource.
+- A search finds words across files in one resource. It names a file for each match and marks text from
+  a conflict copy as the other version. `original/` holds raw source data, often another copy of the
+  readable text, and stays out of search.
+- Search uses the title and body of Markdown and the text of other files as written, including markup.
+  It recognises UTF-8 and UTF-16 attachments with a byte order mark by their contents, and decodes simple
+  quoted-printable mail. It reads up to 1 MB per file, with 4 MB besides `index.md` per resource.
+  Within those 4 MB, the `index.md` of each conflict copy comes first, then the smallest files.
 - An address contains nothing that can change, such as a title or a project.
 - New resources get a random ID. With numbers, two offline devices would both create task 12.
 - `LIST.md` in each type directory makes the random IDs readable. It contains no summary, so it needs
@@ -258,6 +263,9 @@ write or upload is not finished.
 | A write was not finished                  | Sowuu stopped in the middle. It completes the write, and keeps edits made since |
 | The whole directory is missing then       | It comes back, with a notice if the user deleted it                             |
 
+- The search index belongs to the device. Each entry records the revision it covers and where each
+  file ends, so a search can show excerpts without opening files. After an update, Sowuu fills gaps in
+  small batches while it answers requests. A restart continues with the revisions still missing.
 - Sowuu waits until a file is quiet before it reads it. File events only say where to look. A full
   scan every five minutes finds what they missed.
 - A new version is marked as not yet written in the same step that makes it current. A crash, a full
@@ -427,10 +435,11 @@ Most differences between devices then need no rules at all:
 
 Each device chooses what it keeps:
 
-- It can exclude types. Their files then leave its disk, but `sowuu search` still finds them. Files that
-  someone puts there anyway stay where they are and are reported, not saved.
+- It can exclude types. Their files then leave the context directory. Search still finds `index.md`
+  and any attachments this device already has for the current revision. Files that someone puts
+  there anyway stay where they are and are reported, not saved.
 - It can skip large attachments, but not `index.md`. They are listed with their size, and `sowuu fetch` downloads them.
-  Sowuu does not create empty placeholder files.
+  Search finds their text once it arrives. Sowuu does not create empty placeholder files.
 - It can send and receive, only receive, or mirror. A mirror also undoes local edits and keeps them
   aside.
 
@@ -623,7 +632,10 @@ Content from outside is never trusted:
 
 - **Files** are the main way. An agent searches, reads, and writes `~/sowuu` with its own tools.
 - **The command line** (`sowuu`) finds, reads, and restores any content, with `--json` for programs. Its commands are the
-  same whatever extensions there are.
+  same whatever extensions there are. `sowuu ls --unsearched` lists files that search skips or covers
+  only in part, with the reason. `sowuu read` previews up to eight current text attachments. With
+  `--json`, it gives the complete body and file list, and `search` gives the first `snippet` and
+  the `matches` with their file names and excerpts.
 - **Skills** tell agents what to do. People install one short skill, which leads to `sowuu skills`. The instructions come
   from there, so they fit the installed version.
 

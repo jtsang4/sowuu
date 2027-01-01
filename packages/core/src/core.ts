@@ -505,7 +505,14 @@ export class Core {
     return this.store.search(query, { limit, ...filter });
   }
 
-  read({ uri }: { uri: string }) {
+  unsearched({ limit, ...request }: Omit<Matching, "query"> & { limit?: number }) {
+    return {
+      files: this.store.unsearched(filterOf(request), limit),
+      indexing: this.store.indexing,
+    };
+  }
+
+  read({ uri, preview }: { uri: string; preview?: boolean }) {
     const path = pathOf(uri);
     this.#lookFor(path);
     const resource = this.store.read(uri);
@@ -515,6 +522,7 @@ export class Core {
     const onDisk = missing.size > 0 && this.store.row(path)?.disk != null;
     return {
       ...resource,
+      ...(preview && { preview: this.store.preview(head) }),
       kind: head.kind,
       origin: head.origin ?? null,
       conflicts: head.conflicts.map((c) => {
