@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vite-plus/test";
@@ -37,9 +37,10 @@ test("a credential goes only to the selected address and cannot reappear in a sa
       }),
       "club",
       secrets,
+      tmpdir(),
     );
   expect(await get("ok")).toBe("hello");
-  await expect(get("away")).rejects.toThrow();
+  await expect(get("away")).rejects.toThrow('needs approval: "/other"');
   await expect(get("echo")).rejects.toThrow(/key/);
   expect(seen).toEqual(["/ok", "/away", "/echo"]);
 });
@@ -47,7 +48,7 @@ test("a credential goes only to the selected address and cannot reappear in a sa
 test("only a bounded file or the direct output of the chosen program is read", async () => {
   const file = join(temporary(), "export.csv");
   writeFileSync(file, "x".repeat(256 * 1024 + 1));
-  await expect(readInput(select({ file }), "tank", secrets)).rejects.toThrow(/256/);
+  await expect(readInput(select({ file }), "tank", secrets, tmpdir())).rejects.toThrow(/256/);
   const arg = "a & echo b";
   const command = JSON.stringify([
     process.execPath,
@@ -55,7 +56,7 @@ test("only a bounded file or the direct output of the chosen program is read", a
     "process.stdout.write(process.argv[1])",
     arg,
   ]);
-  expect(await readInput(select({ command }), "desk", secrets)).toBe(arg);
+  expect(await readInput(select({ command }), "desk", secrets, temporary())).toBe(arg);
 });
 
 test("a concurrent preview cannot overwrite another source's approved input", () => {
@@ -63,6 +64,7 @@ test("a concurrent preview cannot overwrite another source's approved input", ()
   const old = open(dir, "club");
   const source = {
     name: "club",
+    context: "c",
     input: { kind: "file" as const, path: "a" },
     sample: "a",
     empty: false,
@@ -72,3 +74,36 @@ test("a concurrent preview cannot overwrite another source's approved input", ()
   expect(open(dir, "club").source).toEqual(source);
   expect(() => open(dir, "../other")).toThrow();
 });
+
+// Windows needs special rights for links, and its scripts are no programs.
+test.skipIf(process.platform === "win32")(
+  "synced content never decides what runs, and an update of a program does not end the approval",
+  async () => {
+    const dir = temporary();
+    const context = join(dir, "sowuu");
+    mkdirSync(context);
+    const program = (path: string, says: string) => {
+      writeFileSync(path, `#!/bin/sh\necho ${says}\n`);
+      chmodSync(path, 0o755);
+      return path;
+    };
+    const synced = program(join(context, "read.sh"), "synced");
+    const link = join(dir, "calendar");
+    const ask = (...command: string[]) =>
+      readInput(select({ command: JSON.stringify(command) }), "desk", secrets, context);
+    for (const command of [[synced], ["/bin/sh", synced], ["/bin/sh", "-c", `. ${synced}`]])
+      await expect(ask(...command)).rejects.toThrow(/outside the context directory/);
+
+    symlinkSync(program(join(dir, "calendar-1"), "one"), link);
+    const approved = select({ command: JSON.stringify([link]) });
+    const read = () => readInput(approved, "desk", secrets, context);
+    expect(await read()).toBe("one\n");
+    rmSync(join(dir, "calendar-1"));
+    rmSync(link);
+    symlinkSync(program(join(dir, "calendar-2"), "two"), link);
+    expect(await read()).toBe("two\n");
+    rmSync(link);
+    symlinkSync(synced, link);
+    await expect(read()).rejects.toThrow(/outside the context directory/);
+  },
+);

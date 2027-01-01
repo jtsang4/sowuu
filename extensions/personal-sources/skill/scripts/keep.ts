@@ -19,13 +19,14 @@ export default defineScript({
     const source = db.source;
     if (!source?.preview || source.preview.token !== preview || source.sample === undefined)
       throw new Error("Try the source first and use its latest preview.");
-    const { input, empty } = source;
+    const { input, empty, context } = source;
     const { result, code } = source.preview;
     const good = { ...result, text: source.sample };
     db.save({
       input,
       name,
       empty,
+      context,
       live: {
         device: call.device.id,
         // Another device can have a source of the same name.
@@ -36,7 +37,8 @@ export default defineScript({
         pending: { receipt: randomUUID(), sample: good },
       },
     });
-    console.log(`Kept on ${call.device.name}. To check hourly here, run:`);
+    console.log(`Kept on ${call.device.name}: ${JSON.stringify(input)}`);
+    console.log("To check it hourly here, run:");
     console.log(`sowuu sub add personal-sources/${input.kind} name=${name}`);
   },
 });

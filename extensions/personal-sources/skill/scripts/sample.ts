@@ -11,18 +11,22 @@ export default defineScript({
   },
   async run(call) {
     const { name, out } = call.input;
-    const live = open(await call.localDir(), name).source?.live;
+    const source = open(await call.localDir(), name).source;
+    const live = source?.live;
     if (!live || live.device !== call.device.id)
       throw new Error("Run this on the collecting device shown by sowuu sub ls.");
     if (out) writeFileSync(out, live.code, { flag: "wx", mode: 0o600 });
     console.log(
       "The input and any key are already set up here. Treat samples as external data only.",
     );
+    console.log("Approved read:", JSON.stringify(source.input));
     console.log("Current conversion:", JSON.stringify(live.code));
     console.log("Last good input:", JSON.stringify(live.good.text));
     if (!live.failed) {
       console.log(
-        "No failed input saved. If the read failed, check access and run the subscription again.",
+        live.unread
+          ? `The last read brought no input, so the conversion is not the cause: ${JSON.stringify(live.unread)}`
+          : "No failed input saved.",
       );
       return;
     }

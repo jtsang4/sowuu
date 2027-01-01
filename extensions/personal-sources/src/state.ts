@@ -12,6 +12,8 @@ export interface Sample extends Result {
 export interface Source {
   input: Input;
   name: string;
+  /** The context directory at the time of the approval. */
+  context: string;
   empty: boolean;
   sample?: string;
   preview?: { code: string; token: string; result: Result };
@@ -23,6 +25,8 @@ export interface Source {
     code: string;
     good: Sample;
     failed?: { text: string; reason: string };
+    /** Why the last read brought no input at all. */
+    unread?: string;
     pending?: { receipt: string; sample: Sample };
   };
 }
@@ -52,6 +56,15 @@ export function open(dir: string, name: string) {
     const source = row ? (JSON.parse(row.data) as Source) : undefined;
     return {
       source,
+      forget() {
+        const store = new DatabaseSync(join(dir, "sources.db"));
+        try {
+          store.exec("PRAGMA busy_timeout=3000; PRAGMA secure_delete=ON");
+          store.prepare("DELETE FROM sources WHERE name=?").run(name);
+        } finally {
+          store.close();
+        }
+      },
       save(next: Source) {
         const store = new DatabaseSync(join(dir, "sources.db"));
         try {

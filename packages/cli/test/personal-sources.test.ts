@@ -32,7 +32,7 @@ afterAll(async () => {
 test("approval pins the preview and a normal subscription keeps the last good entries", async () => {
   const file = join(dir, "pond.csv");
   const reader = join(dir, "pond.js");
-  const first = "name,cm\nReed,25\nOak,35\n";
+  const first = "name,cm\nReed,25\nOak,35\na-2,5\n";
   const code = `function items() {return csv().map(r=>({id:r.name,title:r.name,body:r.cm+" cm"}))}`;
   fs.writeFileSync(file, first);
   fs.writeFileSync(reader, code);
@@ -58,8 +58,13 @@ test("approval pins the preview and a normal subscription keeps the last good en
       gone?: boolean;
     }[];
   const saved = (await list()).find((r) => r.title === "Reed")!;
+  const { device } = JSON.parse(fs.readFileSync(join(home, "config.json"), "utf8"));
+  expect(saved.uri).toMatch(
+    new RegExp(`/personal-source/pond-${device.id.slice(0, 4)}/reed-[0-9a-f]{10}$`),
+  );
+  expect((await list()).map((r) => r.uri)).toContain(saved.uri.replace(/reed-.*/, "a-2"));
   expect(await run("read", saved.uri)).toContain("25 cm");
-  fs.writeFileSync(file, "name,cm\nReed,26\nPine,20\n");
+  fs.writeFileSync(file, "name,cm\nReed,26\nPine,20\na-2,5\n");
   await run("sub", "run", id);
   const after = await run("read", saved.uri);
   expect(after).toContain("26 cm");
@@ -72,6 +77,8 @@ test("approval pins the preview and a normal subscription keeps the last good en
   expect(await run("status")).toContain(hint);
   const stale = await run("read", saved.uri);
   expect(stale).toContain(hint);
+  expect(stale).toContain('"File · pond" may be old');
+  expect(await run("status")).toContain("File · pond: The file has changed.");
   expect(stale).toContain("last up to date");
   expect(JSON.parse(await run("--json", "status"))).toMatchObject({
     needs: [],
@@ -95,6 +102,7 @@ test("approval pins the preview and a normal subscription keeps the last good en
   expect(samples).toContain("Reed,500");
   expect(samples).not.toContain("Reed,900");
   expect(fs.readFileSync(draft, "utf8")).toBe(code);
+  expect(samples).toContain(JSON.stringify(file));
   fs.unlinkSync(file);
   const fix = (count = "2") => script("repair", "--reader", draft, "--expect", count);
   fs.writeFileSync(draft, code.replace("r.name,title", "r.name+'x',title"));
@@ -110,6 +118,20 @@ test("approval pins the preview and a normal subscription keeps the last good en
   fs.writeFileSync(file, first);
   await run("sub", "run", id);
   expect(await run("read", saved.uri)).toContain("25 cm");
+  fs.unlinkSync(file);
+  await expect(run("sub", "run", id)).rejects.toThrow();
+  expect(await script("sample")).toMatch(/conversion is not the cause: .*no such file/);
+  fs.writeFileSync(file, first);
+  await run("sub", "run", id);
+  expect(await script("sample")).toContain("No failed input saved");
+
   await run("sub", "set", id, "--pause");
   expect(await run("sub", "ls")).toContain("paused");
+  await run("sub", "set", id, "--resume");
+  expect(await script("forget")).toContain("Forgot pond");
+  const kept = fs.readFileSync(join(home, "extension-data/personal-sources/sources.db"), "latin1");
+  expect(kept).not.toContain("Reed");
+  await expect(run("sub", "run", id)).rejects.toThrow();
+  expect(await run("status")).toContain("has not been approved on this device");
+  expect(await run("read", saved.uri)).toContain("25 cm");
 });

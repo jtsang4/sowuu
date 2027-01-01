@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { dirname } from "node:path";
 import { defineScript } from "@sowuu/sdk/script";
 import { trial } from "../../src/convert.ts";
 import { readInput, select } from "../../src/input.ts";
 import { open, reader } from "../../src/state.ts";
+
+const SHOWN = 20;
 
 export default defineScript({
   description: "Preview a read on this device or try a conversion on the saved sample.",
@@ -29,7 +32,7 @@ export default defineScript({
     let source = db.source;
     if (source?.live)
       throw new Error(
-        `${name} is already connected. Use sample.ts --name ${name} on this device. The input is already saved.`,
+        `${name} is already connected. Use sample.ts --name ${name} on this device. The input is already saved. To read something else under this name, run forget.ts --name ${name} first.`,
       );
     if (url || file || command || header) {
       if (!input.samples)
@@ -39,8 +42,9 @@ export default defineScript({
       const selected = select({ url, header, file, command });
       if (source && JSON.stringify(source.input) !== JSON.stringify(selected))
         throw new Error("That name already has a different input. Use another name.");
-      const text = await readInput(selected, name, secrets);
-      source = { input: selected, name, empty: input.empty ?? false, sample: text };
+      const context = dirname(dirname(call.skillDir));
+      const text = await readInput(selected, name, secrets, context);
+      source = { input: selected, name, context, empty: input.empty ?? false, sample: text };
     }
     if (source?.sample === undefined)
       throw new Error(
@@ -60,7 +64,9 @@ export default defineScript({
       `On ${device.name} · ${name} · ${result.rows.length} ${result.rows.length === 1 ? "entry" : "entries"} · local samples up to 256 KiB each`,
     );
     console.log(JSON.stringify(source.input));
-    console.log("External material:", JSON.stringify(result.rows.slice(0, 3)));
+    console.log("External material:");
+    for (const row of result.rows.slice(0, SHOWN)) console.log(JSON.stringify(row));
+    if (result.rows.length > SHOWN) console.log(`and ${result.rows.length - SHOWN} more`);
     console.log("Preview:", token);
   },
 });

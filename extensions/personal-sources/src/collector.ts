@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { defineCollector, SourceError } from "@sowuu/sdk";
 import type { CollectorContext, SourceContent, SourceDefinition } from "@sowuu/sdk";
 import { convert, hash } from "./convert.ts";
-import { readInput } from "./input.ts";
+import { placeOf, readInput } from "./input.ts";
 import type { Input } from "./input.ts";
 import { open } from "./state.ts";
 import type { Sample } from "./state.ts";
 
 const titles = { web: "Web address", file: "File", program: "Program output" };
+const setup =
+  "Your agent connects one. Tell it what to keep up to date, and it shows you some entries first.";
 const changed = {
   web: "The page has changed. Ask one of your agents to repair it.",
   file: "The file has changed. Ask one of your agents to repair it.",
@@ -22,6 +24,7 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
   return {
     id: kind,
     title: titles[kind],
+    description: setup,
     writes: "personal-source",
     relation: "followed",
     interval: 3600,
@@ -31,7 +34,7 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
         type: "string",
         required: true,
         label: "Source name",
-        description: "The name in the preview you approved on this device",
+        description: "The name of what you approved with your agent on this device",
       },
     },
     async changes({ params, cursor, signal }) {
@@ -54,8 +57,14 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
       if (!live.pending) {
         let text: string;
         try {
-          text = await readInput(saved.input, name, ctx.secrets, signal);
-        } catch {
+          text = await readInput(saved.input, name, ctx.secrets, saved.context, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          const { message, cause } = error as Error;
+          const unread = [message, (cause as Error | undefined)?.message]
+            .filter(Boolean)
+            .join(": ");
+          if (unread !== live.unread) db.save({ ...saved, live: { ...live, unread } });
           throw new SourceError(unreachable, hint);
         }
         signal.throwIfAborted();
@@ -64,14 +73,16 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
           const result = await convert(live.code, text, live.good, saved.empty, live.forms);
           sample = { text, ...result };
         } catch (error) {
-          if (!live.failed) {
-            live.failed = { text, reason: (error as Error).message.slice(0, 300) };
+          if (!live.failed || live.unread) {
+            delete live.unread;
+            live.failed ??= { text, reason: (error as Error).message.slice(0, 300) };
             db.save(saved);
           }
           throw new SourceError(changed[kind], hint);
         }
         signal.throwIfAborted();
-        if (text !== live.good.text || live.failed) {
+        if (text !== live.good.text || live.failed || live.unread) {
+          delete live.unread;
           live.pending = { receipt: randomUUID(), sample };
           db.save(saved);
         }
@@ -83,7 +94,12 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
         const id = idOf(row.id);
         const entry = {
           title: row.title,
-          meta: { source: name, reference: row.id, ...(row.date && { date: row.date }) },
+          meta: {
+            source: name,
+            from: placeOf(saved.input),
+            reference: row.id,
+            ...(row.date && { date: row.date }),
+          },
           body: `External material · ${name} · Reference ${row.id}\n\n${row.body}`,
         };
         found.set(id, entry);
