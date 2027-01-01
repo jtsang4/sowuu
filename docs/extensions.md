@@ -236,6 +236,9 @@ Some frontmatter fields have a meaning to Sowuu:
   `archived`.
 - A `sowuu://` address in any field or in the body is a link. The other resource shows it as
   a backlink.
+- `url` is the web address that this content comes from, such as that of a document of which the resource is a copy. Give one
+  address, and only if the resource is that content. Sowuu then takes the two for one thing: a search for the address finds this
+  resource first, and then what names either of them. An address that the content only mentions stays in the text.
 
 ## Sources
 
