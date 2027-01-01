@@ -450,8 +450,9 @@ devices run collectors:
   receive-only device offers pause only for what it collects itself, and the pause syncs if sending is turned on).
   Login-dependent actions run only on the device where they are invoked.
 - **`Unavailable` and device reports.** `Unavailable` signals a missing capability, not an error, and may propose updated
-  parameters approved in the app against the exact shown offer (there is no dedicated CLI approval command so an agent
-  cannot approve its own change before the person reads it). Each device publishes its name, short address name, OS,
+  parameters approved in the app against the exact shown offer, or by an agent in conversation after the person has heard
+  it and agreed (limited background runs cannot approve offers because they have no shell or daemon socket access). Each
+  device publishes its name, short address name, OS,
   version, and problems as a synced system resource (not counted as unsent changes; repeat errors do not churn revisions;
   repeat single failures within 30 minutes debounce; non-actionable items such as first failures or pauses sit in `quiet`
   so Sowuu 0.9.1 does not alarm users).

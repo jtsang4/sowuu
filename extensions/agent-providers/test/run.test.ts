@@ -132,7 +132,7 @@ test.skipIf(onWindows)(
     expect(call!.args).toEqual(
       expect.arrayContaining(["--safe-mode", "--restricted", "--strict-mcp-config"]),
     );
-    expect(call!.args.join(" ")).toContain("--tools Read,Glob,Grep,Edit,Write");
+    expect(after(call!.args, "--tools")).toBe("Read,Glob,Grep,Edit,Write");
     // Nothing is allowed but changes of content.
     expect(call!.args.join(" ")).toContain("--permission-mode dontAsk --permission-prompts none");
     expect(after(call!.args, "--allowedTools")).toBe("Edit(personal/**)");
