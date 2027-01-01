@@ -46,6 +46,17 @@ function put(name: string, code: string): string {
 const fs = require("fs");
 const args = process.argv.slice(2);
 if (args[0] === "features") { console.log(${JSON.stringify(FEATURES)}); process.exit(); }
+const older = ${JSON.stringify(join(dir, "older"))}, nobody = ${JSON.stringify(join(dir, "nobody"))};
+if (args.at(-1) === "--help") {
+  const known = "--restricted --strict-mcp-config --tools --permission-mode --permission-prompts --settings --allowedTools --safe-mode --disallowedTools --disable-slash-commands --mcp-config --model";
+  if (!fs.existsSync(older)) console.log(known);
+  else if (args[1] === "exec") { console.error("error: unexpected argument '--no-subagents' found\\n\\nUsage: codex exec\\n       codex exec <COMMAND>\\n\\nFor more information, try '--help'."); process.exit(2); }
+  process.exit();
+}
+if (args.at(-1) === "status") {
+  if (fs.existsSync(nobody)) console.log(args[0] === "auth" ? '{ "loggedIn": false }' : "Not logged in");
+  process.exit();
+}
 if (args[0] === "app-server") {
   const file = ${JSON.stringify(join(dir, "codex.json"))};
   const config = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
@@ -454,6 +465,48 @@ test.skipIf(onWindows)("limited work is refused if the provider needs more than 
   await expect(run({ task: "x" })).rejects.toThrow("another provider");
   expect(fs.existsSync(join(dir, "calls"))).toBe(false);
   await run({ task: "x", rights: "full" });
+});
+
+test.skipIf(onWindows)("a check says what a run would, and starts nothing", async () => {
+  await expect(run({ check: true })).rejects.toThrow("no agent on this device");
+  put("claude", CLAUDE);
+  put("codex", CODEX);
+  put("pi", "");
+  const key = process.env.CODEX_API_KEY;
+  delete process.env.CODEX_API_KEY;
+  try {
+    for (const agent of ["claude-code", "codex"]) {
+      expect(await run({ check: true }, { agent })).toContain("can start with limited rights");
+      for (const [state, reason] of [
+        ["older", "Update it"],
+        ["nobody", "not logged in"],
+      ] as const) {
+        fs.writeFileSync(join(dir, state), "");
+        const failure = run({ check: true }, { agent });
+        await expect(failure).rejects.toThrow(reason);
+        await expect(failure).rejects.toMatchObject({ name: "Unavailable" });
+        fs.rmSync(join(dir, state));
+      }
+    }
+    // Codex does not count a key as a login, but works with it.
+    process.env.CODEX_API_KEY = "x";
+    fs.writeFileSync(join(dir, "nobody"), "");
+    expect(await run({ check: true }, { agent: "codex" })).toContain("can start");
+  } finally {
+    if (key === undefined) delete process.env.CODEX_API_KEY;
+    else process.env.CODEX_API_KEY = key;
+  }
+  expect(await run({ check: true, rights: "full" }, { agent: "pi" })).toContain("full rights");
+
+  // The advice is true for the caller: the device's choice does not change what a caller asks for.
+  settings({ apiKeyHelper: "x" }, {});
+  for (const agent of ["claude-code", "pi"]) {
+    await expect(run({ check: true }, { agent })).rejects.toThrow("rights=full");
+    const limited = run({ check: true, rights: "limited" }, { agent, rights: "full" });
+    await expect(limited).rejects.toThrow("on this device");
+    await expect(limited).rejects.not.toThrow("rights=full");
+  }
+  expect(fs.existsSync(join(dir, "calls"))).toBe(false);
 });
 
 test.skipIf(onWindows)("files that later agents would obey get another name", async () => {

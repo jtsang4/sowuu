@@ -18,6 +18,20 @@ It prints the answer and nothing else. The task can also come from the standard 
 sowuu run <directory of this skill>/scripts/run.ts --rights limited --minutes 4 < task.txt
 ```
 
+## Find out first whether it can start
+
+Work that starts by itself should not fail each time for a reason that was there from the beginning. Ask when the user
+sets it up, and again before a run that is due:
+
+```sh
+sowuu run <directory of this skill>/scripts/run.ts --rights limited --check
+```
+
+It starts no agent and calls no model. It fails with the reason that the run itself would have, and what the user can do:
+no agent, one without limits, an old version, a provider that limited rights cannot use, or no login. With full rights, it
+only looks for the agent. Limits on use and an unreachable provider show only in a run. Use the same `--rights` and
+`--directory` as for the run, because the answer depends on them.
+
 ## Get an answer that code can read
 
 ```sh

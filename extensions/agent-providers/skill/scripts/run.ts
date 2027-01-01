@@ -43,12 +43,18 @@ export default defineScript({
         "The context directory by default. Limited runs need it, or a directory inside its `personal`",
     },
     minutes: { type: "number", default: 10, description: "Stops the agent after this time" },
+    check: {
+      type: "boolean",
+      description: "Only says whether a run with these options could start. It needs no task",
+    },
   },
-  async run({ input: { task, schema, rights, directory, minutes }, settings, skillDir }) {
+  async run({ input, settings, skillDir }) {
+    const { task, schema, rights, directory, minutes, check } = input;
     if (schema) parse(schema, "--schema is not JSON");
     if (!(minutes > 0)) throw new Error("--minutes has to be more than 0");
-    const wanted = task ?? (process.stdin.isTTY ? "" : await text(process.stdin));
-    if (!wanted.trim()) throw new Error("There is no task. Use --task or the standard input");
+    const wanted = task ?? (check || process.stdin.isTTY ? "" : await text(process.stdin));
+    if (!check && !wanted.trim())
+      throw new Error("There is no task. Use --task or the standard input");
     let cwd = directory ? resolve(directory) : contextOf(skillDir);
 
     const own = (name: string) => settings.get(name) as Promise<string | undefined>;
@@ -58,14 +64,16 @@ export default defineScript({
     let guide = GUIDE;
     let setAside = (): string[] => [];
     const model = await own("model");
+    const ask = (start: Start) => run(program, start, { cwd, signal: AbortSignal.timeout(20_000) });
+    // The choice of this device does not count for a caller that wants limits.
+    const orFull = rights
+      ? ""
+      : ", or let it act as you without asking: `sowuu ext set agent-providers rights=full`";
     if (limited) {
       if (!agent.limited) {
-        const problem = `${agent.title} cannot run with limited rights. Choose Claude Code or Codex on this device`;
         // Whoever used it before there were limits finds out here.
         throw new Unavailable(
-          rights
-            ? problem
-            : `${problem}, or let it act as you without asking: \`sowuu ext set agent-providers rights=full\``,
+          `${agent.title} cannot run with limited rights. Choose Claude Code or Codex on this device${orFull}`,
         );
       }
       if (process.platform === "win32" && /\.(cmd|bat)$/i.test(program)) {
@@ -88,18 +96,16 @@ export default defineScript({
       // A sandbox on Linux cannot create it. It may exist, or the whole context directory may be away.
       if (writable === "personal") await mkdir(join(cwd, writable)).catch(() => {});
       guide += LIMITED + (writable === "personal" ? OWN_WORDS : "");
-      const ask = (start: Start) =>
-        run(program, start, { cwd, signal: AbortSignal.timeout(20_000) });
       try {
         limits = await agent.limited({ settings, writable, cwd, model, ask });
       } catch (error) {
         if (!(error instanceof OtherProvider)) throw error;
         throw new Unavailable(
           `${agent.title} has a provider of its own in its settings (${error.message}), which limited rights leave out. ` +
-            "The content would go to another provider. Choose another agent, or let it act as you without asking: `sowuu ext set agent-providers rights=full`",
+            `The content would go to another provider. Choose another agent on this device${orFull}`,
         );
       }
-      setAside = watchLeftovers(join(cwd, writable));
+      if (!check) setAside = watchLeftovers(join(cwd, writable));
     }
     const scratch = await mkdtemp(join(tmpdir(), "sowuu-agent-"));
     let note = "";
@@ -112,6 +118,11 @@ export default defineScript({
       if (schema) await writeFile(join(scratch, "schema.json"), schema);
       const prompt = guide + "\n\nYour task:\n\n" + wanted;
       const job = { prompt, model, schema, scratch, limits };
+      if (check) {
+        if (limited) await agent.check?.(job, ask);
+        console.log(`${agent.title} can start with ${limited ? "limited" : "full"} rights`);
+        return;
+      }
       const ended = await run(program, agent.start(job), { cwd, signal }).finally(() => {
         const files = setAside();
         if (files.length === 0) return;

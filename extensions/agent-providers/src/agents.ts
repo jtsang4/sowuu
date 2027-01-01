@@ -47,6 +47,8 @@ export interface Agent {
   /** Only agents that can enforce limits may run with them. */
   limited?(bounds: Bounds): Promise<string[]>;
   start(task: Task): Start;
+  /** Fails like a limited run would, without starting one: a version without the options, or no login. */
+  check?(task: Task, ask: Bounds["ask"]): Promise<void>;
   /** The answer, or an error with what the agent says about it. */
   answer(ended: Ended, task: Task): Promise<string>;
   /** Arguments that delete the session of a run, for one that always keeps it. */
@@ -89,6 +91,14 @@ const claude: Agent = {
     if (model) args.push("--model", model);
     if (schema) args.push("--json-schema", schema);
     return { args, input: prompt };
+  },
+  async check({ limits }, ask) {
+    // Before its help, it does not complain about an option that it does not know.
+    const help = await ask({ args: ["--help"], input: "" });
+    const unknown = limits?.find((arg) => /^--[a-z-]+$/.test(arg) && !help.out.includes(arg));
+    if (unknown) throw new Error(`unknown option ${unknown}`);
+    const { out } = await ask({ args: ["auth", "status"], input: "" });
+    if (/"loggedIn":\s*false/.test(out)) throw new Error("Not logged in");
   },
   async answer({ code, out, log }, { schema }) {
     let said: { is_error?: boolean; result?: string; structured_output?: unknown };
@@ -161,11 +171,17 @@ const codex: Agent = {
     if (schema) args.push("--output-schema", join(scratch, "schema.json"));
     return { args: [...args, "-"], input: prompt };
   },
+  async check(task, ask) {
+    const options = codex.start(task).args.slice(0, -1);
+    const { code, log } = await ask({ args: [...options, "--help"], input: "" });
+    if (code !== 0) throw new Error(errorOf(log));
+    // A key for one run works without a login, but does not count as one.
+    if (process.env.CODEX_API_KEY) return;
+    const login = await ask({ args: ["login", "status"], input: "" });
+    if (/^not logged in/im.test(login.out + login.log)) throw new Error("Not logged in");
+  },
   async answer({ code, log }, { scratch }) {
-    if (code !== 0) {
-      const errors = log.split("\n").filter((line) => /^error: /i.test(line));
-      throw new Error(errors.at(-1)?.replace(/^error: /i, "") ?? lastLines(log));
-    }
+    if (code !== 0) throw new Error(errorOf(log));
     return readFile(join(scratch, "answer"), "utf8");
   },
 };
@@ -240,5 +256,11 @@ export const AGENTS = { "claude-code": claude, codex, antigravity, pi } satisfie
   Agent
 >;
 export type AgentId = keyof typeof AGENTS;
+
+/** What Codex says went wrong. Its usage can follow. */
+function errorOf(log: string): string {
+  const errors = log.split("\n").filter((line) => /^error: /i.test(line));
+  return errors.at(-1)?.replace(/^error: /i, "") ?? lastLines(log);
+}
 
 const lastLines = (text: string) => text.trim().split("\n").slice(-3).join("\n");
