@@ -1,0 +1,18 @@
+MAIRIE D'AURAY — SERVICE DES MARCHÉS
+Place de la République, 56400 Auray
+E-mail : marches@mairie-auray.example.org
+Date : {{day-15}}
+
+Objet : Renouvellement annuel de votre abonnement — Marché du samedi matin
+
+Monsieur Loïc Keravec (Chantier Keravec),
+
+Votre abonnement pour l'emplacement n°18 (Place de la République, banc produits de la mer, samedi matin) arrive à renouvellement pour la saison 2027.
+
+Pour conserver votre emplacement sans interruption, merci de confirmer votre renouvellement par e-mail avant le jeudi {{day+3}} à 17h00 en nous transmettant les quatre informations suivantes :
+1. Numéro d'emplacement : n°18
+2. Numéro d'agrément sanitaire en cours
+3. Numéro de police d'assurance Responsabilité Civile Professionnelle valide pour 2027
+4. Immatriculation du véhicule réfrigéré présent sur le marché
+
+Tout dossier incomplet ou transmis après le {{day+3}} à 17h00 entraînera la suspension provisoire de l'emplacement.

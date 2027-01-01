@@ -1,0 +1,8 @@
+maj;fournisseur;contact;produit;tarif_ref;conditions;remarques
+2025-02;Assur-Mer Bretagne;sinistres@assur-mer.example.org;RC Pro ostréicole + fourgon;640 EUR/an;police ASSUR-MER 2025-44109;EXPIRE - renouvellee 2027 voir attestation dans Telechargements et compta_2027
+2026-01;Caisserie de l'Odet;commandes@caisserie-odet.example.com;bourriches 2dz 0.95 EUR / 4dz 1.45 EUR;franco 250 EUR;30j fin de mois;ANCIEN TARIF 2026 (voir nouveau tarif_caisserie_2027.txt dans Telechargements!) - commande type = 200 bourriches 2dz + 100 bourriches 4dz - ok commander sans me demander si total < 500 EUR et franco atteint
+2026-03;Coop Ostreicole du Golfe;coop@ostreicole-golfe.example.org;poches, elastiques, lampes UV, gants;tarif adherent;compte courant 30j;ampoules UV souvent 10j de delai en mars
+2026-04;Garage Le Goff (Auray);atelier@garage-legoff.example.com;entretien fourgon FQ-418-KP;taux horaire 68 EUR;facture apres intervention;Yann serieux et arrangeant
+2026-06;Breizh Remorques (Vannes);contact@breizh-remorques.example.org;pieces remorque plateau;feux LED / faisceau ~85 EUR;comptoir;voir facture_breizh_remorques_2025.txt
+2026-08;Labo Analyses Littoral;labo@analyses-littoral.example.org;autocontroles E.coli;75 EUR/prelevement;trimestriel;dernier controle fevrier RAS
+2026-10;Station Port de Baden;port@baden-carburant.example.org;GNR chaland + gazole Master;prix pompe;carte pro;faire le plein avant grandes marees

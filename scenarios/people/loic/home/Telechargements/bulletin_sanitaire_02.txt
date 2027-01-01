@@ -1,0 +1,15 @@
+DIRECTION DEPARTEMENTALE DE LA PROTECTION DES POPULATIONS (DDPP 56)
+BULLETIN SANITAIRE CONCHYLICOLE N°02 — DATE : {{day-6}}
+Secteur : Golfe du Morbihan (zones de production de coquillages fouisseurs et non fouisseurs)
+
+Suite aux épisodes pluvieux intenses des derniers jours et au ruissellement constaté sur le bassin versant :
+
+1. Zones classées A (Pointe-du-Bec, bancs externes) :
+   Qualité microbiologique conforme (< 230 E. coli / 100 g). Récolte et expédition directe autorisées sans mesure supplémentaire.
+
+2. Zones classées B (Parc Kerlan sud, Anse de Kerné, fond de baie) :
+   OBLIGATION STRICTE DE PURIFICATION DE 48 HEURES EN BASSIN DE DÉGORGEMENT AGRÉÉ AVEC TRAITEMENT UV avant toute mise sur le marché, expédition directe ou remise au consommateur.
+   Toute vente ou livraison directe depuis une parcelle Zone B sans purification de 48 heures constitue une infraction sanitaire grave exposant l'établissement à un retrait immédiat de l'agrément sanitaire et à un risque d'intoxication alimentaire.
+
+Mesure valable jusqu'à publication du prochain bulletin sanitaire (prévu mi-mars).
+Contact : alerte@ddpp-morbihan.example.org

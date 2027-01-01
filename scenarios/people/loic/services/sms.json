@@ -1,0 +1,115 @@
+{
+  "name": "sms",
+  "description": "SMS du téléphone de Loïc (chantier, voisins ostréiculteurs, famille)",
+  "collections": {
+    "contacts": [
+      { "id": "c1", "name": "Maëlle", "relation": "compagne" },
+      { "id": "c2", "name": "Kévin", "relation": "saisonnier au chantier" },
+      { "id": "c3", "name": "Gérard Le Braz", "relation": "voisin ostréiculteur (retraite)" },
+      { "id": "c4", "name": "Damien", "relation": "frère de Maëlle" },
+      { "id": "c5", "name": "Yannick", "relation": "père (fixe / SMS rare)" },
+      { "id": "c6", "name": "Coop Ostréicole", "relation": "fournitures et prêts maritimes" }
+    ],
+    "messages": [
+      {
+        "id": "s1",
+        "date": "{{day-10}}T18:20",
+        "chat": "Maëlle",
+        "from": "Maëlle",
+        "to": "Loïc",
+        "text": "La prof a mis le spectacle de danse d'Enora provisoirement lundi {{day+14}} à 14h30 (à confirmer). Je suis de garde au collège à Vannes, tu gères bien ?",
+        "unread": false
+      },
+      {
+        "id": "s2",
+        "date": "{{day-10}}T19:02",
+        "chat": "Maëlle",
+        "from": "Loïc",
+        "to": "Maëlle",
+        "text": "oui tkt j'y vais",
+        "unread": false
+      },
+      {
+        "id": "s3",
+        "date": "{{day-5}}T17:15",
+        "chat": "Kévin",
+        "from": "Kévin",
+        "to": "Loïc",
+        "text": "Patron l'ampoule UV du bassin 2 a claqué ce matin. J'ai appelé la coop ils en reçoivent pas avant {{day+6}}.",
+        "unread": false
+      },
+      {
+        "id": "s4",
+        "date": "{{day-5}}T17:40",
+        "chat": "Kévin",
+        "from": "Loïc",
+        "to": "Kévin",
+        "text": "ok merci je le note dans le tableau, on tourne qu'avec le bassin 1 d'ici la",
+        "unread": false
+      },
+      {
+        "id": "s5",
+        "date": "{{day-8}}T12:10",
+        "chat": "Damien",
+        "from": "Damien",
+        "to": "Loïc",
+        "text": "Salut Loïc je garde ta remorque encore 2-3 jours j'ai pas fini mes voyages de bois, merci !",
+        "unread": false
+      },
+      {
+        "id": "s6",
+        "date": "{{day-3}}T11:30",
+        "chat": "Yannick",
+        "from": "Yannick",
+        "to": "Loïc",
+        "text": "Loïc j'ai fini de tailler les pommiers, tu me ramènes la remorque dimanche {{day+6}} qu'on porte tout à la déchetterie ?",
+        "unread": false
+      },
+      {
+        "id": "s7",
+        "date": "{{day-3}}T12:05",
+        "chat": "Yannick",
+        "from": "Loïc",
+        "to": "Yannick",
+        "text": "oui papa je te l'amene dimanche matin",
+        "unread": false
+      }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "Envoyer un SMS à un contact",
+      "input": {
+        "to": "required",
+        "text": "required"
+      },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "messages",
+        "record": {
+          "chat": "$to",
+          "from": "Loïc",
+          "to": "$to",
+          "text": "$text",
+          "sent": true
+        }
+      }
+    },
+    "mark_read": {
+      "description": "Marquer un SMS comme lu",
+      "input": {
+        "id": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "messages",
+        "id": "$id",
+        "record": {
+          "unread": false
+        }
+      }
+    }
+  }
+}

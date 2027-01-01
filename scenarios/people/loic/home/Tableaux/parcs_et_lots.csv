@@ -1,0 +1,6 @@
+parcelle;secteur;surface_ha;zone_sanitaire;lot_en_cours;calibre;stock_dispo_kg;statut;remarques
+P-04;Pointe-du-Bec (nord);1.4;Zone A;Lot 27-09;creuses n3;120;PRET VENTE DIRECTE;eau tres propre - pas de degorgement UV obligatoire - vendable direct apres trempage cabane
+P-05;Pointe-du-Bec (bas);0.8;Zone A;Lot 27-10;creuses n4;65;PRET VENTE DIRECTE;bon gout iode pour detail marche samedi
+P-09;Parc Kerlan (sud);0.9;Zone B;Lot 27-11;creuses n3;140;PURIFICATION OBLIGATOIRE;ZONE B - interdit vente directe sans 48h degorgement bassin UV apres pluies (voir Telechargements/bulletin_sanitaire_02.txt)
+P-11;Anse de Kerne;0.4;Zone B;Lot 27-06;plates n2;35;EN ELEVAGE;recolte prevue mai seulement - pas toucher
+P-14 (VOISIN);Pointe-du-Bec (est - Gerard Le Braz);0.4;Zone A;-;tables 180;-;VOISIN;parcelle de Gerard juste collee a P-04 - super emplacement Zone A

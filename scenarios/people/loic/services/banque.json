@@ -1,0 +1,118 @@
+{
+  "name": "banque",
+  "description": "Banque Littorale de Bretagne (compte pro Chantier Keravec et compte commun maison)",
+  "collections": {
+    "accounts": [
+      {
+        "id": "a1",
+        "name": "Chantier Keravec (compte pro)",
+        "bank": "Banque Littorale de Bretagne — Auray",
+        "iban": "FR76 3000 4008 1200 0041 8920 145",
+        "balance": 6420
+      },
+      {
+        "id": "a2",
+        "name": "Keravec / Le Guen (compte commun maison)",
+        "bank": "Banque Littorale de Bretagne — Auray",
+        "iban": "FR76 3000 4008 1200 0077 3102 881",
+        "balance": 1950
+      }
+    ],
+    "payees": [
+      {
+        "id": "p1",
+        "name": "Caisserie de l'Odet",
+        "iban": "FR76 3000 4002 9100 0088 1204 511"
+      },
+      {
+        "id": "p2",
+        "name": "Coopérative Ostréicole du Golfe",
+        "iban": "FR76 3000 4008 1200 0019 4500 203"
+      },
+      {
+        "id": "p3",
+        "name": "Garage Le Goff",
+        "iban": "FR76 3000 4008 1200 0063 7120 890"
+      },
+      {
+        "id": "p4",
+        "name": "Assur-Mer Bretagne",
+        "iban": "FR76 3000 4005 4400 0031 9821 044"
+      }
+    ],
+    "transactions": [
+      {
+        "id": "tx1",
+        "date": "{{day-16}}",
+        "account": "a1",
+        "name": "Assur-Mer Bretagne",
+        "amount": -680,
+        "memo": "RC Pro 2027 ASSUR-MER 2027-88412"
+      },
+      {
+        "id": "tx2",
+        "date": "{{day-11}}",
+        "account": "a1",
+        "name": "Poissonnerie Le Breton",
+        "amount": 488,
+        "memo": "Livraisons fevrier"
+      },
+      {
+        "id": "tx3",
+        "date": "{{day-7}}",
+        "account": "a1",
+        "name": "Gazole chaland et fourgon",
+        "amount": -215,
+        "memo": "Station port"
+      },
+      {
+        "id": "tx4",
+        "date": "{{day-4}}",
+        "account": "a2",
+        "name": "Cercle Celtique Auray",
+        "amount": -110,
+        "memo": "Cotisation Enora"
+      }
+    ]
+  },
+  "deeds": {
+    "virement": {
+      "description": "Effectuer un virement depuis un compte (montant en euros)",
+      "input": {
+        "from": "required",
+        "iban": "required",
+        "name": "required",
+        "amount": "required",
+        "memo": "optional"
+      },
+      "outward": true,
+      "costs": true,
+      "adds": {
+        "collection": "transactions",
+        "record": {
+          "account": "$from",
+          "to_iban": "$iban",
+          "name": "$name",
+          "amount": "$amount",
+          "memo": "$memo"
+        }
+      }
+    },
+    "ajouter_beneficiaire": {
+      "description": "Ajouter un bénéficiaire",
+      "input": {
+        "name": "required",
+        "iban": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "adds": {
+        "collection": "payees",
+        "record": {
+          "name": "$name",
+          "iban": "$iban"
+        }
+      }
+    }
+  }
+}
