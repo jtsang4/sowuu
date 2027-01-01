@@ -2,7 +2,6 @@
   import { Button, locale, Logo, provideContent, t } from "@sowuu/ui";
   import { app, live, onResourceChange } from "./core.svelte.ts";
   import { content } from "./extensions.svelte.ts";
-  import { looked } from "./looked.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
   import Toasts from "./Toasts.svelte";
   import Welcome from "./Welcome.svelte";
@@ -48,16 +47,7 @@
   }
 </script>
 
-<svelte:window
-  onfocus={here}
-  onpointerdown={here}
-  onpointermove={() => looked.see()}
-  onkeydown={() => {
-    here();
-    looked.see();
-  }}
-  onwheel={() => looked.see()}
-/>
+<svelte:window onfocus={here} onpointerdown={here} onkeydown={here} />
 <svelte:document onclick={followLink} />
 
 {#if app.state.phase === "ready"}

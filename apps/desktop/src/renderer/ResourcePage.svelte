@@ -26,6 +26,7 @@
   const { resource, file }: { resource: FullResource; file?: string } = $props();
   const hidden = $derived(file !== undefined);
   const uri = $derived(resource.uri);
+  $effect(() => looked.watch());
   let editing = $state(untrack(() => draftOf(resource.uri) !== null));
   let history = $derived((void file, false));
   let asking = $state<{ name: string; seen: string } | null>(null);
@@ -147,7 +148,7 @@
   <article class="enter mx-auto max-w-[46rem] px-6 pt-5 pb-20 @2xl:px-10">
     <h1
       bind:this={heading}
-      {@attach looked.title(uri, resource.revision)}
+      {@attach type?.overview ? looked.title(resource.revision) : undefined}
       tabindex="-1"
       title={resource.title}
       class={[

@@ -137,18 +137,16 @@
     empty && waiting.known && !waits ? t("Nothing here yet") : (waits ?? missed ?? changed),
   );
 
-  function here() {
-    if (waiting.known && !groups.failed && groups.data && news.before === null && news.answer?.mark)
-      looked.here(news.answer.mark);
-  }
+  $effect(() => {
+    if (waiting.known && !groups.failed && groups.data && news.answer)
+      return looked.watch(news.before === null ? news.answer.mark : undefined);
+  });
   $effect(() => {
     untrack(() => looked.rest());
     const timer = setInterval(() => looked.rest(), 60_000);
     return () => clearInterval(timer);
   });
 </script>
-
-<svelte:window onpointerdown={here} onkeydown={here} onwheel={here} />
 
 <main class="min-w-0 flex-1 overflow-y-auto">
   <div class="drag h-10"></div>

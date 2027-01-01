@@ -107,12 +107,17 @@ test.skipIf(process.env.SOWUU_APP)(
     await button(/^Overview/).click();
     ask("towels", "Which towels?", 3);
     await card("Which towels?").waitFor();
-    await page.mouse.move(300, 300);
-    await page.mouse.move(310, 300);
-    await eventually(async () => {
-      const { overview } = JSON.parse(await demo.cli("desk", "--json", "status"));
-      expect(overview.open.count).toBe(1);
-    });
+    const waiting = () =>
+      page.evaluate(async () => (await window.sowuu.call("notifyHere", { inUse: false })).waiting);
+    const visit = () => page.evaluate(() => localStorage.getItem("looked"));
+    const before = await visit();
+    const headline = page.getByRole("heading", { name: "One thing is waiting for you" });
+    await headline.hover();
+    expect(await visit()).toBe(before);
+    expect(await waiting()).toHaveLength(1);
+    await headline.click();
+    await eventually(async () => expect(await waiting()).toEqual([]));
+    expect(await visit()).not.toBe(before);
     await button(/^Everything/).click();
     ask("plumber", "Can the plumber come?", 3.5);
     await page.getByRole("option", { name: "Can the plumber come?" }).waitFor();

@@ -164,7 +164,7 @@
   <h2
     id={heading}
     class="mt-1.5 text-heading font-semibold text-balance"
-    {@attach looked.title(uri, item.revision)}
+    {@attach looked.title(item.revision)}
   >
     <button
       type="button"

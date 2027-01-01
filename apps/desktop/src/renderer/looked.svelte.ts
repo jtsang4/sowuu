@@ -1,4 +1,5 @@
 import type { Attachment } from "svelte/attachments";
+import { on } from "svelte/events";
 import type { Since } from "./changes.svelte.ts";
 import { call } from "./core.svelte.ts";
 import { weekAgo } from "./moments.ts";
@@ -21,9 +22,8 @@ interface Look {
 class Looked {
   #look = $state.raw<Look>(read());
 
-  /** What is on the screen of what waits for them, and what Sowuu knows that they saw. */
-  readonly #visible = new Map<string, string>();
-  readonly #seen = new Set<string>();
+  /** Titles in view that the core has yet to hear about. */
+  readonly #visible = new Set<string>();
 
   /** Null if this is the first time. */
   readonly last = $derived(this.#look.since);
@@ -32,34 +32,38 @@ class Looked {
 
   /** Marks the title of something, so that it counts as seen when somebody is there. */
   title =
-    (uri: string, revision: string): Attachment =>
+    (revision: string): Attachment =>
     (element) => {
       const observer = new IntersectionObserver(([entry]) => {
-        if (entry?.isIntersecting) this.#visible.set(uri, revision);
-        else this.#visible.delete(uri);
+        if (entry?.isIntersecting) this.#visible.add(revision);
+        else this.#visible.delete(revision);
       });
       observer.observe(element);
       return () => {
         observer.disconnect();
-        this.#visible.delete(uri);
+        this.#visible.delete(revision);
       };
     };
 
-  /** Somebody is there. What is in front of them needs no notification, on any device. */
-  see(): void {
-    if (document.hidden || document.querySelector("dialog[open]")) return;
-    const fresh = [...this.#visible.values()].filter((version) => !this.#seen.has(version));
-    if (fresh.length === 0) return;
-    for (const version of fresh) this.#seen.add(version);
-    void call("seen", { revisions: fresh }).catch(() => {
-      for (const version of fresh) this.#seen.delete(version);
-    });
-  }
-
-  /** They did something while the Overview was there. */
-  here(mark: string): void {
-    this.rest();
-    this.#save({ ...this.#look, seen: { mark, time: Date.now() } });
+  /** One interaction remembers the loaded Overview here and its visible titles on every device. */
+  watch(mark?: string) {
+    const here = () => {
+      if (document.hidden || document.querySelector("dialog[open]")) return;
+      if (mark) {
+        this.rest();
+        this.#save({ ...this.#look, seen: { mark, time: Date.now() } });
+      }
+      const revisions = [...this.#visible];
+      if (revisions.length)
+        void call("seen", { revisions })
+          .then(() => {
+            for (const revision of revisions) this.#visible.delete(revision);
+          })
+          .catch(() => {});
+    };
+    const events = ["pointerdown", "keydown", "wheel"] as const;
+    const off = events.map((event) => on(window, event, here));
+    return () => off.forEach((stop) => stop());
   }
 
   /** Nobody was here for a while, so what they saw then is now what they saw last. */

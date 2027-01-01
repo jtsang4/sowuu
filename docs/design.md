@@ -1002,7 +1002,8 @@ What waits can be of no use before the person looks again. So Sowuu tells them, 
 - **Only an end is a reason.** Sowuu speaks four hours before the `date` of something that is on the Overview, or a minute
   after it came if less time is left. Without an end, waiting costs nothing that anybody has named. An agent can give a date, and cannot say
   that something is urgent.
-- **Nobody is told what they have seen.** A title counts as seen when it was on the screen while somebody moved the mouse or pressed a key, on any device.
+- **Nobody is told what they have seen.** A click, keypress or scroll on the loaded Overview or an open page counts
+  the titles in view as seen on every device. A request with conflicting versions waits for comparison in the app.
 - **It is said once.** Each device notes in its report what was seen and said there, for as long as it matters. Another end is something new.
   When a device is removed, the one removing it keeps the acknowledgements it has received.
   A computer checks for changes after waking. Offline computers can both show the same notification.
