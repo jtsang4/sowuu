@@ -3,6 +3,7 @@ import type { Json } from "@sowuu/sdk";
 import { diff3Merge } from "node-diff3";
 import type { Document } from "yaml";
 import { isSeq } from "yaml";
+import { differences } from "./lines.ts";
 import { canonical, commentsIn, join, sameJson, setField, split } from "./document.ts";
 import type { ConflictCopy, FieldOwner, FileEntry, Revision, Snapshot } from "./model.ts";
 import { digestOf, isHeld, isWanted, matchingFile, sameSnapshot, unknownFields } from "./model.ts";
@@ -381,13 +382,14 @@ function mergeFile(
   const texts = [base, ours, theirs].map((entry) => (entry ? readText(entry, io) : ""));
   const [b, o, t] = texts;
   if (b == null || o == null || t == null) return null;
+  const isMarkdown = MARKDOWN.test(ours.path);
   const merged =
     !base && additions
-      ? (mergeAdditions("", o, t, additions) ?? null)
+      ? mergeAdditions("", o, t, additions, isMarkdown)
       : ours.path === INDEX
         ? mergeDocument(b, o, t, additions)
-        : mergeText(b, o, t, additions);
-  return merged === null ? null : io.put(ours.path, Buffer.from(merged));
+        : mergeText(b, o, t, additions, isMarkdown);
+  return merged == null ? null : io.put(ours.path, Buffer.from(merged));
 }
 
 function readText(entry: FileEntry, io: MergeIo): string | null {
@@ -403,19 +405,16 @@ const isBlank = (line: string) => line.trim() === "";
 const wholeLines = (s: string) => (s ? s.split(/(?<=\n)/) : []);
 /** Of a list or a table, which a blank line would divide. */
 const isRow = (line: string) => /^\s*([-*+]\s|\d+[.)]\s|\|)/.test(line);
-/** A heading, Setext underline, frontmatter delimiter or fence can reinterpret every line below it. */
-const boundary = /^[> \t\uFEFF]*(?:#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|(?:-+|=+)[ \t]*$)/m;
-
 /**
- * Missing lines mean an ordinary edit (undefined). Ambiguous anchors need a decision (null).
- * Blank lines stay in the gap between anchors, so they cannot split an added passage.
+ * Positions of the base lines when there is exactly one way to keep them all in order.
+ * Blank lines stay in the gap between the others, so they cannot split an added passage.
  */
-function anchors(base: string[], lines: string[]): number[] | null | undefined {
+function anchors(base: string[], lines: string[]): number[] | null {
   const positions: number[] = [];
   let at = 0;
   for (const line of base) {
     at = lines.indexOf(line, at);
-    if (at < 0) return undefined;
+    if (at < 0) return null;
     positions.push(at++);
   }
   at = lines.length;
@@ -424,6 +423,107 @@ function anchors(base: string[], lines: string[]): number[] | null | undefined {
     if (positions[i] !== at && !isBlank(base[i]!)) return null;
   }
   return positions;
+}
+
+const MARKDOWN = /\.(md|markdown|mdx)$/i;
+
+/** What a line belongs to: a heading with its level, or a fence or header with level 0. */
+interface Above {
+  level: number;
+  line: string;
+}
+/** A line that could be a heading, a fence, or the end of a header. */
+const isMark = (line: string) => /^[> \t\uFEFF]*(#|`{3}|~{3}|(-+|=+)\s*$)/.test(line);
+
+/** For each line of a Markdown text, the headings above it and the block around it. */
+function placesIn(lines: string[]): Above[][] {
+  const places: Above[][] = [];
+  const isEnd = (line: string) => /^---\s*$/.test(line);
+  let headings: Above[] = [];
+  /** Inside a block, nothing is a heading. */
+  let block: { place: Above[]; end: RegExp } | null = null;
+  const open = (line: string, end: RegExp) => ({ place: [...headings, { level: 0, line }], end });
+  for (const [i, line] of lines.entries()) {
+    const text = line.replace(/^[> \t\uFEFF]*/, "").trimEnd();
+    if (block) {
+      places.push(block.place);
+      if (block.end.test(text)) block = null;
+      continue;
+    }
+    const fence = /^(`{3,})[^`]*$|^(~{3,})/.exec(text);
+    if (fence) {
+      const mark = (fence[1] ?? fence[2])!;
+      block = open(line, new RegExp(`^${mark[0]}{${mark.length},}$`));
+    } else if (i === 0 && isEnd(text) && lines.slice(1).some(isEnd)) block = open(line, /^---$/);
+    if (block) {
+      places.push(block.place);
+      continue;
+    }
+    const before = lines[i - 1] ?? "";
+    const isUnderline = /^(-+|=+)$/.test(text) && !isBlank(before) && !isRow(before);
+    const level = isUnderline
+      ? text.startsWith("=")
+        ? 1
+        : 2
+      : /^#{1,6}(?=\s|$)/.exec(text)?.[0].length;
+    if (level) {
+      headings = headings.filter((heading) => heading.level < level);
+      headings.push({ level, line: isUnderline ? before : line });
+      // It makes a heading of the whole paragraph above it.
+      for (let n = i - 1; isUnderline && n >= 0 && !isBlank(lines[n]!) && !isMark(lines[n]!); n--)
+        places[n] = headings;
+    }
+    places.push(headings);
+  }
+  return places;
+}
+
+/**
+ * Whether what each device added still belongs to what it was written under. A heading or a fence from the other device
+ * could have come in between. That a heading got another name, or is gone, changes nothing for the lines below it.
+ */
+function staysInPlace(base: string, ours: string, theirs: string, merged: string): boolean {
+  const marks = (text: string) => text.split("\n").filter(isMark).join("\n");
+  const inBase = marks(base);
+  const others = [ours, theirs].map((text) => marks(text) !== inBase);
+  if (!others.includes(true)) return true;
+  const b = base.split("\n");
+  const m = merged.split("\n");
+  const inMerged = placesIn(m);
+  const count = (lines: string[], is: (line: string) => boolean) => lines.filter(is).length;
+  /** Numbers of the lines that are new, not only different. */
+  const addedIn = (lines: string[], is: (line: string) => boolean) =>
+    differences(b, lines).flatMap(({ old, now }) => {
+      const isMore = count(lines.slice(...now), is) > count(b.slice(...old), is);
+      return isMore ? lines.slice(...now).flatMap((l, n) => (is(l) ? [now[0] + n] : [])) : [];
+    });
+  const without = (list: Above[], others: Above[]) =>
+    list.filter((a) => !others.some(({ level, line }) => level === a.level && line === a.line));
+
+  const stays = (side: string[], other: string[]) => {
+    const places = placesIn(side);
+    const inOther = placesIn(other);
+    /** Headings and fences that did not only get another name. */
+    const fresh = new Set(addedIn(other, isMark).map((n) => inOther[n]!.at(-1)?.line));
+    const isMoved = (was: Above[], now: Above[]) => {
+      const gone = new Set(without(was, now).map(({ level }) => level));
+      return without(now, was).some(({ level, line }) => fresh.has(line) || !gone.has(level));
+    };
+    /** For each line, where it is in the merged text. */
+    const at = new Map<number, number>();
+    let [i, j] = [0, 0];
+    const end = { old: [side.length, 0], now: [m.length, 0] } as const;
+    for (const { old, now } of [...differences(side, m), end]) {
+      while (i < old[0]) at.set(i++, j++);
+      [i, j] = [old[1], now[1]];
+    }
+    return addedIn(side, (line) => !isBlank(line)).every((n) => {
+      const place = at.get(n);
+      return place === undefined || !isMoved(places[n]!, inMerged[place]!);
+    });
+  };
+  const [o, t] = [ours.split("\n"), theirs.split("\n")];
+  return (!others[1] || stays(o, t)) && (!others[0] || stays(t, o));
 }
 
 /**
@@ -445,7 +545,8 @@ function combineGap(gap: string, a: string, c: string): string | null {
   if (indented.test(a) || indented.test(c)) return null;
   const mine = wholeLines(a);
   const other = wholeLines(c);
-  if ((mine.some(isRow) || other.some(isRow)) && !(isRow(a) && isRow(c))) return null;
+  // A blank line ends a list, so then a paragraph can follow.
+  if (!gap && (mine.some(isRow) || other.some(isRow)) && !(isRow(a) && isRow(c))) return null;
   const taken = new Set(other);
   if (mine.some((line) => !isBlank(line) && taken.has(line))) return null;
   if (!gap) return c + a;
@@ -460,12 +561,16 @@ function combineGap(gap: string, a: string, c: string): string | null {
   return c + (c.endsWith("\n" + gap) || rows ? rest : a);
 }
 
-/** Keep complete additions at each gap, server first. Leave replacements and deletions to diff3. */
+/**
+ * Keep complete additions at each gap, server first. Anything else is an ordinary edit (undefined), and null is a
+ * conflict.
+ */
 function mergeAdditions(
   base: string,
   ours: string,
   theirs: string,
   onBothAdded: () => void,
+  isMarkdown: boolean,
 ): string | null | undefined {
   const [b, o, t] = [wholeLines(base), wholeLines(ours), wholeLines(theirs)];
   if (!base) {
@@ -475,8 +580,7 @@ function mergeAdditions(
   }
   const left = anchors(b, o);
   const right = anchors(b, t);
-  if (left === undefined || right === undefined) return undefined;
-  if (!left || !right) return null;
+  if (!left || !right) return undefined;
   // In a header, the order of lines matters and a field can be there only once. It also has to stay first.
   let header = -1;
   if ([ours, theirs].some((text) => /^\uFEFF?---[ \t]*\r?\n/.test(text))) {
@@ -496,15 +600,9 @@ function mergeAdditions(
       const gap = b.slice(start, k).join("");
       const a = o.slice(i, x).join(""),
         c = t.slice(j, y).join("");
-      // Both sides still contain every remaining base line. Extra lines on the opposite
-      // side from here on could fall under the new heading or inside the new block.
-      if (a !== c) {
-        // Two devices can insert the same field at different places in the header.
-        if (k <= header && left[header] !== header && right[header] !== header) return null;
-        const remaining = b.length - start;
-        if (boundary.test(a) && t.length - j > remaining) return null;
-        if (boundary.test(c) && o.length - i > remaining) return null;
-      }
+      // Two devices can insert the same field at different places in the header.
+      if (a !== c && k <= header && left[header] !== header && right[header] !== header)
+        return null;
       if (a === c || a === gap) result.push(c);
       else if (c === gap) result.push(a);
       else {
@@ -519,8 +617,10 @@ function mergeAdditions(
     i = x + 1;
     j = y + 1;
   }
+  const merged = result.join("");
+  if (isMarkdown && !staysInPlace(base, ours, theirs, merged)) return null;
   if (isCombined) onBothAdded();
-  return result.join("");
+  return merged;
 }
 
 export function mergeText(
@@ -528,25 +628,17 @@ export function mergeText(
   ours: string,
   theirs: string,
   additions: Additions = () => {},
+  isMarkdown = true,
 ): string | null {
   if (ours === theirs || theirs === base) return ours;
   if (ours === base) return theirs;
   // diff3 can match different blank lines on each side and silently repeat a shared addition.
   if (additions && ours.length > base.length && theirs.length > base.length) {
-    const merged = mergeAdditions(base, ours, theirs, additions);
+    const merged = mergeAdditions(base, ours, theirs, additions, isMarkdown);
     if (merged !== undefined) return merged;
   }
   const lines = (text: string) => text.split("\n");
-  const left = lines(ours);
-  const right = lines(theirs);
-  // An ordinary edit can also replace a heading or open a fence above the other edit.
-  if (
-    additions &&
-    left.filter((line) => boundary.test(line)).join("\n") !==
-      right.filter((line) => boundary.test(line)).join("\n")
-  )
-    return null;
-  const regions = diff3Merge(left, lines(base), right, {
+  const regions = diff3Merge(lines(ours), lines(base), lines(theirs), {
     excludeFalseConflicts: true,
   });
   const out: string[] = [];
@@ -555,7 +647,8 @@ export function mergeText(
     // As arguments of one call, the lines of a long file exceed the stack.
     for (const line of region.ok) out.push(line);
   }
-  return out.join("\n");
+  const merged = out.join("\n");
+  return additions && isMarkdown && !staysInPlace(base, ours, theirs, merged) ? null : merged;
 }
 
 /** Frontmatter merges per field and never conflicts; the body merges as text. */

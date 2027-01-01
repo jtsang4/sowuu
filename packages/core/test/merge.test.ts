@@ -133,22 +133,73 @@ test("an old blank line cannot split an added passage or repeat a shared task", 
 
 test("an addition keeps its heading, list parent and side of a fence or header", () => {
   for (const [before, mine, other] of [
-    ["# A\n", "# A\n- apples\n", "# A\n## B\n- berries\n"],
     ["", "# A\n- apples\n", "# A\n~~~js\nopen()\n"],
     ["# A\n- x\n", "# A\n- x\n  - nested\n", "# A\n- x\n- y\n"],
     ["- x\n", "- x\ncontinued\n", "- x\nmore\n- y\n"],
-    ["> - x\n", "> - x\n> - apples\n", "> - x\n> ## B\n> - berries\n"],
-    ["# A\nx\n", "# A\nx\n- apples\n", "# B\nx\n"],
     ["# A\nx\n", "# A\nx\n- apples\n", "```\nx\n"],
     ["# A\nx\ny\n", "# A\nx\n- apples\ny\n", "# A\n~~~\nx\ny\n~~~\n"],
     ["first\nlast\n", "first\n- apples\nlast\n", "Section\n===\nfirst\nlast\n"],
+    ["# A\n", "# A\nx\n", "# A\ny\n---\n"],
+    ["# A\nx\ny\n", "# A\nx\ny\nz\n", "# A\n### B\nx!\ny\n"],
+    // Another name for the first heading does not explain the second one.
+    ["# A\nx\ny\n", "# A\nx\ny\nz\n", "# B\nx\n# C\ny\n"],
+    ["# A\nx\n\ny\n", "# A\nx\nz\ny\n", "# A\n## B\nx\n\ny\n"],
     ["x: 1\ny: 2\n", "x: 1\nitem: apple\ny: 2\n", "---\nx: 1\ny: 2\n---\n"],
   ] as const) {
     expect(mergeText(before, mine, other), other).toBeNull();
     expect(mergeText(before, other, mine), mine).toBeNull();
   }
+  // What is on the server comes first. So only a heading from there can get between.
+  for (const [before, mine, other] of [
+    ["# A\n", "# A\napples\n", "# A\n## B\nberries\n"],
+    ["> - x\n", "> - x\n> - apples\n", "> - x\n> ## B\n> - berries\n"],
+  ] as const) {
+    expect(mergeText(before, mine, other), other).toBeNull();
+    expect(mergeText(before, other, mine), mine).toBe(mine + other.slice(before.length));
+  }
   expect(mergeText("# A\nx\n", "# A\n- apples\nx\n", "# A\nx\n## B\n")).toBe(
     "# A\n- apples\nx\n## B\n",
+  );
+});
+
+test("sections that two devices begin follow each other, and a task can follow a sentence", () => {
+  const day = "# Monday\n\n";
+  const [ran, read] = ["## Morning\n\nRan.\n", "## Evening\n\nRead.\n"];
+  expect(mergeText(day, day + ran, day + read)).toBe(`${day}${read}\n${ran}`);
+  expect(mergeText(day, day + "- call Ada\n", day + "Slept well.\n")).toBe(
+    day + "Slept well.\n\n- call Ada\n",
+  );
+  const woke = day + "Woke.\n";
+  expect(mergeText(woke, `${woke}\n${ran}`, `${woke}\n${read}`)).toBe(`${woke}\n${read}\n${ran}`);
+});
+
+test("edits of different lines merge, also when one of them changes the headings", () => {
+  const plan =
+    "# Plan\n\nRoof 100.\n\n## People\n\nAda calls.\nBo writes.\n\n## Later\n\nNothing.\n";
+  const call = (text: string) => text.replace("Ada calls", "Ada visits");
+  for (const [from, to] of [
+    ["# Plan", "# The plan"],
+    ["## People", "## Who helps"],
+    ["## Later\n\nNothing.\n", ""],
+    ["Nothing.\n", "Paint.\n\n## Risks\n\nRain.\n"],
+    ["## Later", "## Dates\n\nMay.\n\n## Later"],
+    ["Roof 100.", "Roof 150.\n\n```sh\n# no heading\n```"],
+  ] as const) {
+    const mine = plan.replace(from, to);
+    expect(mergeText(plan, mine, call(plan)), to).toBe(call(mine));
+    expect(mergeText(plan, call(plan), mine), to).toBe(call(mine));
+  }
+  // A new line stays under a heading that another device renames.
+  const added = plan.replace("Bo writes.\n", "Bo writes.\nCy cooks.\n");
+  expect(mergeText(plan, added, plan.replace("## People", "## Who helps"))).toBe(
+    added.replace("## People", "## Who helps"),
+  );
+  const code = plan.replace("Roof 100.", "```sh\n# no heading\n```");
+  expect(mergeText(plan, added, code)).toBe(added.replace("Roof 100.", "```sh\n# no heading\n```"));
+  // A line that is there twice does not stand in the way of an edit elsewhere.
+  const twice = "a\n\nb\n\n```\nx\n```\n";
+  expect(mergeText(twice, twice + "\n```\ny\n```\n", "a\nnew\n\nb\n\n```\nx\n```\n")).toBe(
+    "a\nnew\n\nb\n\n```\nx\n```\n\n```\ny\n```\n",
   );
 });
 

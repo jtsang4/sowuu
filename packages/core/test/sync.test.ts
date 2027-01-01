@@ -155,6 +155,19 @@ test("offline additions to existing and new pages reach both devices exactly onc
   }
 });
 
+test("a comment in a script is no heading that an added line would fall under", async () => {
+  const { world, a, b } = await twoMachines();
+  const file = "personal/note/boiler/heat.sh";
+  a.store.put("personal/note/boiler", { "index.md": "# Boiler\n", "heat.sh": "on\nwait\noff\n" });
+  await world.settle();
+  write(a.store, file, "# Twice a day\non\nwait\noff\n");
+  write(b.store, file, "on\nwait\noff\nlog\n");
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, file)).toBe("# Twice a day\non\nwait\noff\nlog\n");
+  }
+});
+
 test("two devices starting the same page after sync keep both complete entries", async () => {
   const { world, a, b } = await twoMachines();
   const page = "personal/note/log";
