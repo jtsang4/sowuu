@@ -133,7 +133,10 @@ test("uses one word for conversations in English and Chinese UI text", () => {
   expect(Object.keys(zh).filter((key) => /\bsessions?\b/i.test(key))).toEqual([]);
   expect(Object.entries(zh).filter(([, value]) => /会话|Agent 对话/.test(value))).toEqual([]);
   const texts = JSON.parse(
-    fs.readFileSync(join(import.meta.dirname, "../../../extensions/agent-sessions/zh.json"), "utf8"),
+    fs.readFileSync(
+      join(import.meta.dirname, "../../../extensions/agent-sessions/zh.json"),
+      "utf8",
+    ),
   ) as Record<string, string>;
   expect(Object.entries(texts).filter(([, value]) => /会话|Agent 对话/.test(value))).toEqual([]);
 });

@@ -18,7 +18,8 @@ export interface Skill {
 
 export { SKILL_FILE };
 
-const CONDITION = /<!-- if:([\w-]+) -->\r?\n*((?:(?!<!-- if:[\w-]+ -->)[\s\S])*?)<!-- endif:\1 -->/g;
+const CONDITION =
+  /<!-- if:([\w-]+) -->\r?\n*((?:(?!<!-- if:[\w-]+ -->)[\s\S])*?)<!-- endif:\1 -->/g;
 
 /** Drops sections that belong to an extension that is turned off on this device. */
 function render(file: string, data: Buffer, enabled: ReadonlySet<string>): Buffer {

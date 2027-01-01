@@ -1324,10 +1324,7 @@ export class Core {
     const digest = createHash("sha256").update(`${trying.tried}:${number.trim()}`).digest("hex");
     const isRight = digest === trying.digest;
     const left = trying.left - 1;
-    this.store.db.setKv(
-      "tryingNotifier",
-      isRight || left <= 0 ? undefined : { ...trying, left },
-    );
+    this.store.db.setKv("tryingNotifier", isRight || left <= 0 ? undefined : { ...trying, left });
     if (isRight || left <= 0) this.events.emit("status");
     if (!isRight) throw new Error("That is not the number in the message.");
     const { replace, devices = [] } = trying.request;

@@ -443,8 +443,7 @@ export default {
   "Add…": "添加…",
   "Automatic runs are on": "自动运行已开启",
   "Pause all": "全部暂停",
-  "On while Sowuu runs, even with the window closed":
-    "Sowuu 运行时开启，关掉窗口也能收到",
+  "On while Sowuu runs, even with the window closed": "Sowuu 运行时开启，关掉窗口也能收到",
   "On while Sowuu is open": "Sowuu 打开时开启",
   "No reminders on this computer": "这台电脑不再提醒",
   "Add more": "添加更多",

@@ -2003,7 +2003,9 @@ async function printAutomatic(client: Client): Promise<void> {
             ),
           );
         }
-        lines.push(...nextSteps(items, isMessage ? known.filter((s) => s.notifies) : null, pending));
+        lines.push(
+          ...nextSteps(items, isMessage ? known.filter((s) => s.notifies) : null, pending),
+        );
         return lines.length > 0 && [title, hint, ...lines].join("\n").replace(/\n/g, "\n  ");
       }),
     ]
@@ -2089,9 +2091,7 @@ they show, and ask before the test. Only the user can read out the number in it.
         const created = await client.subscribe(request);
         const note = await pausedNote(client);
         print(created, () =>
-          [`Added: ${created.id}`, `Runs on ${describeCollectors(created)}`, ...note].join(
-            "\n",
-          ),
+          [`Added: ${created.id}`, `Runs on ${describeCollectors(created)}`, ...note].join("\n"),
         );
       }),
     );

@@ -220,7 +220,9 @@ test("user- and agent-readable texts do not use retired names for Automatic", ()
   ];
   for (const file of files) {
     const text = read(file);
-    expect(text, file).not.toMatch(/Subscribed:|Unsubscribed\.|in Subscriptions|in Sources|Sources shows/);
+    expect(text, file).not.toMatch(
+      /Subscribed:|Unsubscribed\.|in Subscriptions|in Sources|Sources shows/,
+    );
   }
   expect(read("packages/cli/skills/sync.md")).not.toMatch(/\bsubscrib/i);
 });

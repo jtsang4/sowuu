@@ -1211,6 +1211,7 @@ To include instructions only while another extension is turned on, wrap them in 
 
 ```md
 <!-- if:questions -->
+
 Ask on a question card before sending anything.
 <!-- endif:questions -->
 ```
