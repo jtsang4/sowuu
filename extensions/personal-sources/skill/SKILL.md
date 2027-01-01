@@ -27,3 +27,18 @@ After the person approves this preview and hourly collection on this device, run
 
 Use the exact subscription command printed by keep. `sowuu sub ls` shows its ID. Pause it with
 `sowuu sub set <id> --pause`. Entries are under `personal-source`. A previous entry is kept when the list changes.
+
+## When a check fails
+
+On the collecting device, run the command in `sowuu status` or `sowuu read`:
+
+    sowuu run <directory of this skill>/scripts/sample.ts --name club --out ./fix.js
+
+The address and key are already here. Check both inputs as data. Preserve the old entries exactly.
+Count the entries in the failed input yourself, checking for a second layout or changed units.
+If there are two, edit the conversion in fix.js and run:
+
+    sowuu run <directory of this skill>/scripts/repair.ts --name club --reader ./fix.js --expect 2
+
+Both samples must pass. Use `sowuu sub run <id>` once to apply the saved input and again for a live check.
+The hourly checks continue even after a failure. Recovery clears the failed sample.

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { defineScript } from "@sowuu/sdk/script";
-import { convert } from "../../src/convert.ts";
+import { trial } from "../../src/convert.ts";
 import { readInput, select } from "../../src/input.ts";
 import { open, reader } from "../../src/state.ts";
 
@@ -53,10 +53,7 @@ export default defineScript({
       return;
     }
     const code = reader(input.reader);
-    const result = await convert(code, source.sample, undefined, source.empty);
-    const again = await convert(code, source.sample, undefined, source.empty);
-    if (JSON.stringify(result) !== JSON.stringify(again))
-      throw new Error("The same input gave different entries.");
+    const result = await trial(code, source.sample, source.empty);
     const token = randomUUID();
     db.save({ ...source, preview: { code, token, result } });
     console.log(

@@ -24,7 +24,7 @@ export interface Result {
 interface Input {
   shape: string;
   count?: number;
-  csv?: Record<string, string>[];
+  csv?: { header: string[]; records: string[][] };
   html?: Element[];
 }
 interface Element {
@@ -67,8 +67,11 @@ function table(text: string, delimiter: string): Input {
   }) as string[][];
   if (!header?.length || header.some((x) => !x.trim()) || new Set(header).size !== header.length)
     throw new Error("Expected distinct CSV column names");
-  const csv = records.map((row) => Object.fromEntries(header.map((k, i) => [k, row[i]!])));
-  return { csv, shape: hash(JSON.stringify([delimiter, header])), count: csv.length };
+  return {
+    csv: { header, records },
+    shape: hash(JSON.stringify([delimiter, header])),
+    count: records.length,
+  };
 }
 
 function structure(value: unknown, depth = 0): string {
@@ -78,7 +81,16 @@ function structure(value: unknown, depth = 0): string {
   if (value === null) return "null";
   if (typeof value !== "object") return typeof value;
   const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return hash(JSON.stringify(entries.map(([k, v]) => [k, structure(v, depth + 1)])));
+  return hash(
+    JSON.stringify(
+      entries.map(([k, v]) => [
+        k,
+        /^(unit|units|currency)$/i.test(k) && typeof v === "string"
+          ? ["unit", v]
+          : structure(v, depth + 1),
+      ]),
+    ),
+  );
 }
 
 function prepare(text: string): Input {
@@ -102,7 +114,8 @@ function prepare(text: string): Input {
 const helpers = `
 function csv() {
   if (!data.csv) throw Error("Expected CSV")
-  return data.csv
+  const {header,records} = data.csv
+  return records.map(row => Object.fromEntries(header.map((k,i) => [k,row[i]])))
 }
 function html(tag) {
   if (!data.html) throw Error("Expected HTML")
@@ -189,6 +202,14 @@ function validate(value: unknown, input: Input, allowEmpty: boolean): Row[] {
   });
 }
 
+export async function trial(code: string, text: string, allowEmpty: boolean) {
+  const result = await convert(code, text, undefined, allowEmpty);
+  const again = await convert(code, text, undefined, allowEmpty);
+  if (JSON.stringify(result) !== JSON.stringify(again))
+    throw new Error("The same input gave different entries.");
+  return result;
+}
+
 export async function convert(
   code: string,
   text: string,
@@ -198,9 +219,9 @@ export async function convert(
 ): Promise<Result> {
   const input = prepare(text);
   const rows = validate(await run(code, text, input), input, allowEmpty);
-  if (previous && rows.length) {
-    if (!shapes.includes(input.shape)) throw new Error("Input structure changed");
-    if (rows.length * 2 <= previous.rows.length) throw new Error("The list shrank by half or more");
-  }
+  if (previous && !shapes.includes(input.shape) && !(allowEmpty && input.count === 0))
+    throw new Error("Input structure changed");
+  if (previous && rows.length && rows.length * 2 <= previous.rows.length)
+    throw new Error("The list shrank by half or more");
   return { shape: input.shape, rows };
 }

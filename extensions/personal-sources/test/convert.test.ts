@@ -53,6 +53,9 @@ test("holds changes of structure, missing fields, partial results and empty list
   const row = { id: "a", title: "First", body: "One" };
   const two = JSON.stringify([row, { ...row, id: "b" }]);
   const first = await convert(code, two);
+  const priced = (unit: string) => JSON.stringify([{ ...row, unit }]);
+  const euros = await convert(code, priced("EUR"));
+  await expect(convert(code, priced("eurocent"), euros)).rejects.toThrow(/structure/);
   await expect(convert(code, JSON.stringify([{ ...row, price: 1 }]), first)).rejects.toThrow(
     /structure/,
   );

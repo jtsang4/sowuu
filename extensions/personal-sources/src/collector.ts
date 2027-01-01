@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { defineCollector, Unavailable } from "@sowuu/sdk";
+import { defineCollector, SourceError } from "@sowuu/sdk";
 import type { CollectorContext, SourceContent, SourceDefinition } from "@sowuu/sdk";
 import { convert, hash } from "./convert.ts";
 import { readInput } from "./input.ts";
@@ -39,8 +39,9 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
       const db = open(await ctx.localDir(), name);
       const saved = db.source;
       const live = saved?.live;
+      const hint = `sowuu run ~/sowuu/skills/personal-sources/scripts/sample.ts --name ${name}`;
       if (!saved || !live || live.device !== ctx.device.id || saved.input.kind !== kind)
-        throw new Unavailable(missing);
+        throw new SourceError(missing, "sowuu skills personal-sources");
 
       // Sowuu returns the receipt only after storing every entry. A crash replays the same batch.
       if (live.pending && cursor === live.pending.receipt) {
@@ -55,7 +56,7 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
         try {
           text = await readInput(saved.input, name, ctx.secrets, signal);
         } catch {
-          throw new Error(unreachable);
+          throw new SourceError(unreachable, hint);
         }
         signal.throwIfAborted();
         let sample: Sample;
@@ -67,7 +68,7 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
             live.failed = { text, reason: (error as Error).message.slice(0, 300) };
             db.save(saved);
           }
-          throw new Error(changed[kind]);
+          throw new SourceError(changed[kind], hint);
         }
         signal.throwIfAborted();
         if (text !== live.good.text || live.failed) {

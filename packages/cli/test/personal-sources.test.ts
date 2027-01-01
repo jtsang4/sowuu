@@ -68,6 +68,45 @@ test("approval pins the preview and a normal subscription keeps the last good en
   fs.writeFileSync(file, "name,mm\nReed,500\nPine,250\n");
   await expect(run("sub", "run", id)).rejects.toThrow();
   expect(await run("read", saved.uri)).toContain("26 cm");
+  const hint = `sowuu run "${root}/skills/personal-sources/scripts/sample.ts" --name pond`;
+  expect(await run("status")).toContain(hint);
+  const stale = await run("read", saved.uri);
+  expect(stale).toContain(hint);
+  expect(stale).toContain("last up to date");
+  expect(JSON.parse(await run("--json", "status"))).toMatchObject({
+    needs: [],
+    retrying: [{ id }],
+  });
+  fs.writeFileSync(file, first);
+  await run("sub", "run", id);
+  expect(await script("sample")).toContain("No failed input saved");
+  expect(await run("status")).not.toContain(hint);
+  expect(await run("read", saved.uri)).toContain("25 cm");
+  fs.writeFileSync(file, "name,mm\nReed,500\nPine,250\n");
+  await expect(run("sub", "run", id)).rejects.toThrow();
+  fs.writeFileSync(file, "name,mm\nReed,900\nPine,250\n");
+  await expect(run("sub", "run", id)).rejects.toThrow();
+  expect(JSON.parse(await run("--json", "status"))).toMatchObject({
+    needs: [{ id, message: "The file has changed. Ask one of your agents to repair it." }],
+    retrying: [],
+  });
+  const draft = join(dir, "fix.js");
+  const samples = await script("sample", "--out", draft);
+  expect(samples).toContain("Reed,500");
+  expect(samples).not.toContain("Reed,900");
+  expect(fs.readFileSync(draft, "utf8")).toBe(code);
+  fs.unlinkSync(file);
+  const fix = (count = "2") => script("repair", "--reader", draft, "--expect", count);
+  fs.writeFileSync(draft, code.replace("r.name,title", "r.name+'x',title"));
+  await expect(fix()).rejects.toThrow(/exactly/);
+  fs.writeFileSync(draft, code.replace("r.cm+", "(r.cm ?? r.mm/10)+"));
+  await expect(fix("3")).rejects.toThrow(/Expected 3/);
+  expect(await script("sample")).toBe(samples);
+  expect(await fix()).toContain("Both samples passed");
+  await run("sub", "run", id);
+  expect(await run("read", saved.uri)).toContain("50 cm");
+  expect(await script("sample")).toContain("No failed input saved");
+  await expect(fix()).rejects.toThrow(/No failed input/);
   fs.writeFileSync(file, first);
   await run("sub", "run", id);
   expect(await run("read", saved.uri)).toContain("25 cm");
