@@ -67,7 +67,7 @@ sowuu sync                                                # waits until everythi
   `loginctl enable-linger`, so that it runs without a login. It holds the keys, so use only machines that
   the user trusts.
 
-Ask the user before you connect, join, remove a device, or disconnect.
+Connect, join, remove a device, or disconnect only if the user asked for that.
 
 ## Extensions on several devices
 

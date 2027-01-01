@@ -34,7 +34,7 @@ read the file that its first line names.
    - macOS: `/Applications/Sowuu.app/Contents/Resources/bin/sowuu`
    - Windows: `%LOCALAPPDATA%\Programs\@sowuudesktop\resources\bin\sowuu.cmd`
 2. Without the app, it runs from npm with Node.js 24.15 or newer: `npx -y sowuu skills`, or
-   `bunx sowuu skills`. Ask the user before you install it permanently with `npm install -g sowuu`,
-   `pnpm add -g sowuu`, or `bun add -g sowuu`.
+   `bunx sowuu skills`. Unless they asked you to install Sowuu, ask the user before you install it
+   permanently with `npm install -g sowuu`, `pnpm add -g sowuu`, or `bun add -g sowuu`.
 3. If it answers `unknown command 'skills'`, it is older than these instructions. Ask the user to update
    the app or the package.
