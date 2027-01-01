@@ -685,8 +685,11 @@ then offers a list of these, the latest first, beside the list of everything. Th
 "Other". Choose values that are the same on every device.
 
 **Overview.** The first page of the app says whether something waits for the person. `overview` names the resources that do,
-by the values of their fields: `overview: { status: ["open"] }`. A field that is not set is no match, so what somebody wrote by
-hand does not wait by accident. To want those, list `null`: `{ answer: [null] }`. The app shows each with its title, its text, and
+by the values of their fields: `overview: { status: ["open"] }`, or a list of such conditions where any one matches. A field that is not set is no match, so what somebody wrote by
+hand does not wait by accident. To want those, list `null`: `{ answer: [null] }`. If some of those states are already being
+handled in the background, name them in `inProgress` — for example `inProgress: { when: { status: ["doing"] }, until: "workingUntil" }`.
+They stay visible on the Overview without counting as waiting; once the timestamp in `until` passes (or if it is missing), they count as
+waiting again. The app shows each with its title, its text, and
 the actions that are possible now. One click or one sentence should be enough, so:
 
 - Write the text for somebody who knows nothing of the work behind it: what it is about, and what happens without an answer.
@@ -933,12 +936,12 @@ know which one it is. This one looks once a day for what needs a follow-up:
 
 ```ts follow-ups/collector.ts
 import { execFile } from "node:child_process";
-import { defineCollector } from "@sowuu/sdk";
+import { defineCollector, sowuuCommand } from "@sowuu/sdk";
 
 /** What a command prints. If it fails, its message says what the user can do. */
 function sowuu(args: string[], input = ""): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile("sowuu", args, (error, out, log) => {
+    const child = execFile(...sowuuCommand(args), (error, out, log) => {
       if (error) reject(new Error(log.trim() || error.message));
       else resolve(out.trim());
     });
@@ -987,7 +990,10 @@ export default defineCollector((ctx) => {
   for every change.
 - **It may not be there**: no agent is installed or logged in on this device, or the extension is turned off. The error says
   so, and Sowuu shows it with your extension.
-- `spawn(...sowuuCommand(args))` with `sowuuCommand` from `@sowuu/sdk` starts this copy of Sowuu without a shell on every system.
+- **`sowuuCommand(args)`** from `@sowuu/sdk` returns `[command, argv]` for this copy of Sowuu so collectors and scripts
+  can call `spawn(...sowuuCommand(args))` or `execFile(...sowuuCommand(args))` without a shell on macOS, Linux, and
+  Windows — even when only the app is installed and nothing is on `PATH`. Sowuu also puts a matching `sowuu` first in
+  `PATH` for child programs such as agents.
 
 `sowuu skills agent-providers` has all options.
 
@@ -1247,14 +1253,17 @@ Save a page. This prints the path of the new bookmark:
 A page has its own entry in the sidebar. A viewer replaces the plain text of one type of resource.
 The app adds the title, properties, actions, and files. In `ctx.viewer`, name the properties the viewer shows itself
 in `fields` and the actions it offers itself in `actions`, for example `fields: ["price"], actions: ["buy"]`. On the
-Overview and the resource page, the app leaves these to the viewer. Call `host.act` with the resource address to act
-on exactly the version the person saw.
+Overview and the resource page, the app leaves these to the viewer. If the viewer fails or while the person is editing
+the text, the app shows all properties again and hides actions. On the Overview, cards that exceed the height limit or
+have missing pictures still keep buttons inside the viewer inert until everything is shown. Call `host.act` with the
+resource address to act on exactly the version the person saw.
 
 A viewer can offer one of its extension’s sources, for example
 `source: { id: "deliver", when: { status: ["ready"] }, device: "printer" }`. The app shows the state and offers to turn
 it on with its defaults if no input is required. Write the title and description so the person knows what they are
-starting. Only the app takes the click. Omit `when` to offer it always. If the source must run on a particular device,
-`device` names the field with its slug. Other devices show where to turn it on.
+starting. Only the app takes the click. `when` follows the rules of `overview` (an unset field does not match unless
+`null` is listed, and an array matches any clause); omit `when` to offer it always. If the source must run on a
+particular device, `device` names the field with its slug. Other devices show where to turn it on.
 
 ```ts bookmarks/ui.ts
 import { defineUi } from "@sowuu/sdk/ui";

@@ -364,7 +364,8 @@ another day, so a question also keeps what that one needs (`next.md`).
   agent or agrees to something is refused, because nobody would see that.
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
   for an answer, and for what remains after a step. An answer with nothing left to do finishes the question. Otherwise the
-  card stays on the Overview until the work is done or withdrawn. It says where the work waits and why it failed.
+  card stays on the Overview until the work is done or withdrawn; while work is running it stays visible without counting as
+  waiting, and waits again if it fails or stalls. It says where the work waits and why it failed.
   The source is off by default, since each answer can cost a run. The person can turn it on for questions asked
   on this computer from the card or by asking the agent directly in conversation. Files, mail and other collected
   content cannot give that permission. The agent says what will happen after an answer. When it enables the source,
