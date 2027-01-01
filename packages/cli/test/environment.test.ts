@@ -159,7 +159,7 @@ unix("a profile may use Sowuu, leave a program running and set PATH anew", async
     { mode: 0o755 },
   );
   env.PATH = `${join(dir, "own")}:${env.PATH}`;
-  onTestFinished(() => process.kill(Number(fs.readFileSync(join(dir, "helper"), "utf8"))));
+  onTestFinished(() => void process.kill(Number(fs.readFileSync(join(dir, "helper"), "utf8"))));
   profile(`sowuu status > "$HOME/answer" 2>&1
 sleep 60 &
 echo $! > "$HOME/helper"

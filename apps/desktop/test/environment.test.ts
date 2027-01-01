@@ -27,7 +27,8 @@ test.skipIf(process.platform === "win32")(
       timeout: 15_000,
     });
     await page.getByRole("button", { name: /Only on this device/ }).waitFor();
-    expect(await page.getByText(/login shell/).count()).toBe(0);
+    // The window shows the last answer until the new process has given one.
+    await page.getByText(/login shell/).waitFor({ state: "detached" });
   },
 );
 
