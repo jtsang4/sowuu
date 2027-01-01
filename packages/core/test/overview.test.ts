@@ -10,7 +10,7 @@ const TYPES = `
 import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
   ctx.type({
-    id: "firing", title: "Firing", date: { field: "pickup" }, overview: { stage: ["asked", 2], paid: [true] },
+    id: "firing", title: "Firing", date: { field: "pickup" }, overview: { stage: ["asked", 2], paid: [true, null] },
     create: { run: () => ({ title: "Firing", body: "" }) },
     actions: { accept: { title: "Accept", when: { stage: ["asked"] }, run: () => ({ set: { stage: "accepted" } }) } },
   });
@@ -38,6 +38,8 @@ function put(core: Core, path: string, fields: Record<string, string>, text = ""
   const index = `---\n${lines.join("\n")}\n---\n${text}\n`;
   core.write({ uri: `personal/${path}`, files: { "index.md": index } });
 }
+const ask = (core: Core, id: string, fields: Record<string, string> = {}) =>
+  put(core, `firing/${id}`, { stage: "asked", ...fields });
 const ids = ({ items }: { items: { uri: string }[] }) =>
   items.map(({ uri }) => uri.split("/").at(-1));
 
@@ -49,7 +51,7 @@ test("a type says which of its resources belong on the Overview", async () => {
   put(core, "firing/plate", { stage: "accepted" });
   put(core, "firing/cup", { stage: "asked", paid: "false" });
   put(core, "firing/text", { stage: '"2"' });
-  // As in `when` of an action, a field that is not set rules nothing out.
+  // Nobody wrote that this one waits.
   put(core, "firing/byhand", { title: "Tiles", date: "2026-05-03" });
   // These types did not ask for it.
   put(core, "firing/log/may", { stage: "asked" });
@@ -57,15 +59,14 @@ test("a type says which of its resources belong on the Overview", async () => {
   put(core, "note/other", { stage: "asked" });
 
   const { open, ended } = await core.overview();
-  expect(ids(open)).toEqual(["bowl", "vase", "byhand"]);
+  expect(ids(open)).toEqual(["bowl", "vase"]);
   expect(open.items[1]).toMatchObject({ type: "firing", date: null, meta: { stage: "asked" } });
   expect(open.items[1]!.body).toContain("Two vases");
   expect(ended.count).toBe(0);
   const some = await core.overview({ limit: 1 });
-  expect([some.open.count, ids(some.open)]).toEqual([3, ["bowl"]]);
+  expect([some.open.count, ids(some.open)]).toEqual([2, ["bowl"]]);
 
   await core.act({ target: "personal/firing/vase", action: "accept" });
-  core.remove({ uri: "personal/firing/byhand" });
   expect(ids((await core.overview()).open)).toEqual(["bowl"]);
 });
 
@@ -99,14 +100,14 @@ test("what ends first is first, then the oldest, and what has ended is apart", a
   const core = await pottery();
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T12:00") });
   onTestFinished(() => void vi.useRealTimers());
-  put(core, "firing/old", { date: "2026-01-01" });
-  put(core, "firing/new", { date: "2026-02-01" });
-  put(core, "firing/vague", { date: "2026-03-01", pickup: "soon" });
-  put(core, "firing/today", { date: "2027-03-09", pickup: "2027-03-10" });
-  put(core, "firing/evening", { date: "2027-03-09", pickup: "2027-03-10T18:00" });
-  put(core, "firing/week", { date: "2025-01-01", pickup: "2027-03-17" });
-  put(core, "firing/noon", { pickup: "2027-03-10T11:59" });
-  put(core, "firing/yesterday", { pickup: "2027-03-09" });
+  ask(core, "old", { date: "2026-01-01" });
+  ask(core, "new", { date: "2026-02-01" });
+  ask(core, "vague", { date: "2026-03-01", pickup: "soon" });
+  ask(core, "today", { date: "2027-03-09", pickup: "2027-03-10" });
+  ask(core, "evening", { date: "2027-03-09", pickup: "2027-03-10T18:00" });
+  ask(core, "week", { date: "2025-01-01", pickup: "2027-03-17" });
+  ask(core, "noon", { pickup: "2027-03-10T11:59" });
+  ask(core, "yesterday", { pickup: "2027-03-09" });
 
   const { open, ended } = await core.overview();
   expect(ids(open)).toEqual(["evening", "today", "week", "old", "new", "vague"]);
@@ -128,9 +129,9 @@ test("only the date of the type counts, and some dates pass without ending the w
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T16:00:00Z") });
   onTestFinished(() => void vi.useRealTimers());
   put(core, "firing/order/old", { date: "1990-01-01", until: "1991-01-01", pickup: "1992-01-01" });
-  put(core, "firing/wrong", { date: "2026-01-01", pickup: "2027-02-30" });
-  put(core, "firing/soon", { pickup: "2027-03-10T12:01-04:00" });
-  put(core, "firing/missed", { pickup: "2027-03-11T00:00+09:00" });
+  ask(core, "wrong", { date: "2026-01-01", pickup: "2027-02-30" });
+  ask(core, "soon", { pickup: "2027-03-10T12:01-04:00" });
+  ask(core, "missed", { pickup: "2027-03-11T00:00+09:00" });
   put(core, "firing/order/over", { due: "2027-03-11T00:00+09:00", paid: "false" });
   // Its type says that the date of a paid order does not count, and still wants it here.
   put(core, "firing/order/paid", { date: "2026-06-01", due: "2027-03-01", paid: "true" });
@@ -143,7 +144,7 @@ test("only the date of the type counts, and some dates pass without ending the w
 
 test("the same old files are checked when the extension is here and named when it is off", async () => {
   const core = await pottery();
-  put(core, "firing/vase", { date: "1996-05-10" });
+  ask(core, "vase", { date: "1996-05-10" });
   put(core, "delivery/letter", { stage: "asked" });
   expect(await core.overview()).toMatchObject({
     unchecked: ["delivery"],

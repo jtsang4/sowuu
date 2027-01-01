@@ -682,7 +682,8 @@ then offers a list of these, the latest first, beside the list of everything. Th
 "Other". Choose values that are the same on every device.
 
 **Overview.** The first page of the app says whether something waits for the person. `overview` names the resources that do,
-in the same form as `when` of an action: `overview: { status: ["open"] }`. The app shows each with its title, its text, and
+by the values of their fields: `overview: { status: ["open"] }`. A field that is not set is no match, so what somebody wrote by
+hand does not wait by accident. To want those, list `null`: `{ answer: [null] }`. The app shows each with its title, its text, and
 the actions that are possible now. One click or one sentence should be enough, so:
 
 - Write the text for somebody who knows nothing of the work behind it: what it is about, and what happens without an answer.
@@ -1418,6 +1419,7 @@ fails if something is wrong, and warns about what usually shows only later:
 - hosts and secrets that the extension uses but the manifest does not mention
 - scripts that do not compile or do not say what they do, and a `SKILL.md` that mentions files or options that
   do not exist
+- an `overview` with a field that none of the resources has, so that nothing would wait
 - actions without a skill, since agents do not see the buttons of the app
 
 At the end it lists commands for what it could not try: actions and scripts that have not run since the last change of

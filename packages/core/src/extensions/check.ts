@@ -93,6 +93,17 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
     }
   }
 
+  for (const { id: type, overview = {} } of types) {
+    const some = parts.store.list(type);
+    for (const [field, values] of Object.entries(overview)) {
+      if (some.length === 0 || values.includes(null)) continue;
+      if (some.some(({ meta }) => meta[field] !== undefined)) continue;
+      report.warnings.push(
+        `\`overview\` of ${type} asks for \`${field}\`, which none of its resources has, so none of them waits`,
+      );
+    }
+  }
+
   const { permissions = {}, skill } = extension.package.manifest;
   const canChange = types.some((t) => t.create || Object.keys(t.actions).length > 0);
   if (canChange && skill === undefined) {

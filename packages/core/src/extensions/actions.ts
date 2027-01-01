@@ -53,7 +53,7 @@ export class Actions implements Place {
     return types.flatMap((type) =>
       type.overview
         ? this.#store
-            .list(type.id, { when: type.overview })
+            .list(type.id, { among: type.overview })
             .filter((item) => types.find(({ id }) => isWithin(item.type, id)) === type)
             .map((item) => ({ item, type }))
         : [],

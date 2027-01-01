@@ -129,8 +129,8 @@ export interface Filter {
   between?: [from: number, to: number];
   /** Values of fields in the frontmatter. An empty one finds resources without the field. */
   where?: Record<string, string>;
-  /** What `when` of an action means: exactly these values. A field that is not set rules nothing out. */
-  when?: Record<string, readonly Json[]>;
+  /** Each of these fields has exactly one of these values. One that is not set counts as `null`. */
+  among?: Record<string, readonly Json[]>;
 }
 
 export interface FieldValue {
@@ -2663,7 +2663,7 @@ const jsonPath = (field: string) => `$.${JSON.stringify(field)}`;
 
 /** The part of a query after its columns. `s` has the text, if there are words to look for. */
 function matching(filter: Filter, system = false) {
-  const { prefix = "", query = "", between, where = {}, when = {}, authored } = filter;
+  const { prefix = "", query = "", between, where = {}, among = {}, authored } = filter;
   const terms = termsOf(query);
   // The index works on three-character pieces, so shorter terms need a plain comparison.
   const isShort = (term: string) => /^.{1,2}$/u.test(term);
@@ -2702,13 +2702,11 @@ function matching(filter: Filter, system = false) {
         value,
       );
   }
-  for (const [field, allowed] of Object.entries(when)) {
+  for (const [field, allowed] of Object.entries(among)) {
     const places = allowed.map(() => "?").join(", ");
-    const path = jsonPath(field);
     and(
-      `(r.meta -> ? IS NULL OR r.meta -> ? IN (${places}))`,
-      path,
-      path,
+      `ifnull(r.meta -> ?, 'null') IN (${places})`,
+      jsonPath(field),
       ...allowed.map((value) => JSON.stringify(value)),
     );
   }

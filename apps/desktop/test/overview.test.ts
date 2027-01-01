@@ -201,7 +201,7 @@ test("a cut also covers buttons inside a viewer, including for the keyboard", as
   const file = "personal/offer/long/index.md";
   const title = "Order the " + "x".repeat(180) + "?";
   const text = "Details. ".repeat(600);
-  demo.write("desk", file, `---\ntitle: ${title}\nprice: 80\nbutton: true\n---\n${text}`);
+  demo.write("desk", file, `---\ntitle: ${title}\nstage: asked\nprice: 80\nbutton: true\n---\n${text}`);
   const window = await app.browserWindow(page);
   const bounds = await window.evaluate((w) => w.getBounds());
   try {

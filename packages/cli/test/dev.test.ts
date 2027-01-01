@@ -237,6 +237,28 @@ export default defineCollector(ctx => {
   expect((await dev(extension, "check")).out).toContain("mistakes has errors");
 });
 
+test("an overview that no resource can match is reported", async () => {
+  const extension = await create("pianos");
+  dropSkill(extension);
+  edit(join(extension, "package.json"), (text) =>
+    JSON.stringify({
+      ...JSON.parse(text),
+      sowuu: { ...JSON.parse(text).sowuu, types: "types.ts" },
+    }),
+  );
+  const overview = (condition: string) =>
+    fs.writeFileSync(
+      join(extension, "types.ts"),
+      `import { defineTypes } from "@sowuu/sdk";
+export default defineTypes((ctx) => ctx.type({ id: "pianos", title: "Piano", overview: ${condition} }));`,
+    );
+  overview("{ askd: [true] }");
+  expect((await dev(extension, "check")).out).toContain("asks for `askd`, which none");
+  // Here, it is the missing field that makes them wait.
+  overview("{ answer: [null] }");
+  expect((await dev(extension, "check")).out).not.toContain("asks for");
+});
+
 test("instructions that do not fit the scripts are reported", async () => {
   const extension = await create("skilled");
   const file = join(extension, "skill/scripts/recent.ts");

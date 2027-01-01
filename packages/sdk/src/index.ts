@@ -382,14 +382,14 @@ export interface TypeDefinition {
   groupBy?: { field: string; plural: string };
   /**
    * Which of its resources the person has to see, such as a request that waits for an answer: those whose
-   * frontmatter has one of these values, for example `{ status: ["open"] }`. As in `when` of an action, a field
-   * that is not set rules nothing out. They are the first thing on the Overview of the app, with their text
-   * and their actions, and in `sowuu status`.
+   * frontmatter has one of these values, for example `{ status: ["open"] }`. Unlike in `when` of an action, a field
+   * that is not set is no match, unless the list has `null`: `{ answer: [null] }` are those without an answer. They
+   * are the first thing on the Overview of the app, with their text and their actions, and in `sowuu status`.
    *
    * The earliest declared date comes first. Past dates still matching the type's overdue condition
    * stay on the Overview. The rest are shown as missed. Without a declared date there is no end.
    */
-  overview?: NonNullable<Action["when"]>;
+  overview?: Record<string, readonly Json[]>;
   /** Omit when users cannot create this type directly. */
   create?: Creation;
   actions?: Record<string, ActionDefinition>;
