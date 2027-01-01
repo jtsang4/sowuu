@@ -25,10 +25,10 @@
 <section>
   <p class="label">
     {#if isScript(step)}
-      {isOpen ? t("“Do it” does exactly this, once") : t("Exactly this was proposed")}
+      {isOpen ? t("Only “Do it” does this, exactly and once") : t("Exactly this was proposed")}
     {:else}
       {isOpen
-        ? t("“Do it” lets an agent do this, once. It could deviate from it")
+        ? t("Only “Do it” lets an agent do this, once. It could deviate from it")
         : t("This was proposed")}
     {/if}
   </p>

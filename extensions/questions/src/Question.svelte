@@ -204,6 +204,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+    /* The outline of a button is outside of it, and a card cuts off what is outside of this. */
+    padding: 1px;
   }
   .otherwise,
   .progress {
