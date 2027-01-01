@@ -884,11 +884,11 @@ export default defineCollector((ctx) => {
     title: "Pager",
     params: { number: { type: "string", label: "Number", required: true } },
     readers: () => "The operator of the pager",
-    async send({ params, title, until, text, signal }) {
+    async send({ params, title, text, signal }) {
       const response = await fetch("https://pager.example.com/", {
         method: "POST",
         redirect: "error",
-        body: JSON.stringify({ to: params.number, message: [title, until, text].join("\n") }),
+        body: JSON.stringify({ to: params.number, title, text }),
         signal,
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -897,8 +897,8 @@ export default defineCollector((ctx) => {
 });
 ```
 
-- `until` is one line in the language of the person, such as "Until 18:00". `text` is empty unless they want it outside of Sowuu, and
-  can be long. Cut it if the service has a limit.
+- Send `title` and `text` as plain text. The first line of `text` gives the deadline in the person's language.
+  Cut long messages if the service has a limit.
 - `readers` says who can read the messages besides the person, by a name that they know.
 - Throw if the service did not take the message. Sowuu reports HTTP status codes such as `HTTP 503` and keeps other error
   details out of shared reports, since they can include the address. Return only when the service has the message.

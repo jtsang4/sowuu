@@ -31,10 +31,11 @@ export default defineCollector((ctx) => {
   ctx.notifier({
     id: "pager", title: "Pager", params: { number: { type: "string", required: true } },
     readers: ({ number }) => "The operator of " + number,
-    send({ params, title, until, text }) {
+    send({ params, title, text, signal, ...other }) {
+      if (Object.keys(other).length) throw new Error("Unexpected message fields");
       if (existsSync(join(DIR, "leak"))) throw new Error(params.number + " " + text);
       if (existsSync(join(DIR, "refuse"))) throw new Error("HTTP 503");
-      const message = { from: ctx.device.slug, to: params.number, title, until, text };
+      const message = { from: ctx.device.slug, to: params.number, title, text };
       appendFileSync(join(DIR, "sent"), JSON.stringify(message) + "\\n");
     },
   });
@@ -76,8 +77,7 @@ test("the computer says it once, four hours before the end, to somebody who is t
   expect(core.notifyHere({ inUse: true }).show).toEqual({
     uris: [kiln],
     title: "kiln",
-    until: "Until 18:00",
-    text: "The door does not close.",
+    text: "Until 18:00\nThe door does not close.",
   });
   expect(said(core)).toBe(null);
   const { open } = await core.overview();
@@ -100,7 +100,7 @@ test("the computer says it once, four hours before the end, to somebody who is t
     files: { "index.md": "---\ntitle: kiln\nstage: asked\nby: 2027-02-12T01:00\n---\n" },
   });
   later(MINUTE);
-  expect(core.notifyHere({ inUse: true }).show?.until).toBe("明天 01:00 截止");
+  expect(core.notifyHere({ inUse: true }).show?.text).toBe("明天 01:00 截止");
 });
 
 test("nobody hears of what they have seen, or what has ended", async () => {
@@ -122,7 +122,7 @@ test("one message covers all that is due, and each one of a day makes the next w
   later(MINUTE);
   expect(core.notifyHere({ inUse: true }).show).toMatchObject({
     title: "b",
-    until: "Until 11:00, and 1 more",
+    text: "Until 11:00, and 1 more",
   });
   const waits: number[] = [];
   for (let minute = 0; minute < 8 * 60; minute += 10) {
@@ -211,7 +211,6 @@ interface Sent {
   from: string;
   to: string;
   title: string;
-  until: string;
   text: string;
 }
 const sent = (dir: string): Sent[] =>
@@ -242,7 +241,6 @@ test("a notifier is on once somebody has read the number in a message that looks
       from: "laptop",
       to: "12",
       title: "Can the plumber come on Friday?",
-      until: "Until 18:00",
       text: expect.stringMatching(
         /The operator of 12 can read this\.\nYour number for Sowuu: \d{4}$/,
       ),
@@ -254,7 +252,7 @@ test("a notifier is on once somebody has read the number in a message that looks
   expect(core.listSubscriptions()).toEqual([]);
 
   const all = await add(core, dir, { ...pager, params: { number: "1", shows: "all" } });
-  expect(all.first.text).toMatch(/^It takes two hours/);
+  expect(all.first.text).toMatch(/^Until 18:00\nIt takes two hours/);
   const nothing = await add(core, dir, { ...pager, params: { number: "2", shows: "nothing" } });
   expect(nothing.first.title).toBe("Something waits for you");
   expect(nothing.first.text).not.toMatch(/plumber|two hours/);
@@ -277,9 +275,7 @@ test("ten minutes after the computer, somebody who has not seen it gets one mess
   await core.tell();
   later(HOUR);
   await core.tell();
-  expect(sent(dir)).toEqual([
-    { from: "laptop", to: "12", title: "kiln", until: "Until 13:00", text: "" },
-  ]);
+  expect(sent(dir)).toEqual([{ from: "laptop", to: "12", title: "kiln", text: "Until 13:00" }]);
   const { open } = await core.overview();
   expect(open.items[0]?.notified).toMatchObject({ way: "Pager", error: null });
   expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [kiln] });
@@ -295,7 +291,7 @@ test("ten minutes after the computer, somebody who has not seen it gets one mess
   await core.resume();
   expect(sent(dir)).toHaveLength(0);
   await core.tell();
-  expect(sent(dir)).toMatchObject([{ title: "drill", text: "With both batteries." }]);
+  expect(sent(dir)).toMatchObject([{ title: "drill", text: "Until 12:19\nWith both batteries." }]);
   expect(core.notifyHere({ inUse: false }).waiting).toContain(drill);
 });
 

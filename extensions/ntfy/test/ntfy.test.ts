@@ -120,7 +120,7 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   later(22);
   await soon(() => expect(got).toHaveLength(2));
   expect(got[1]).toMatchObject({ topic: "kiln-4f7a91c2", title: "窑门关不上了" });
-  expect(got[1]!.message).toMatch(/^Until \d\d:\d\d( tomorrow)?\n\n门+…$/);
+  expect(got[1]!.message).toMatch(/^Until \d\d:\d\d( tomorrow)?\n门+…$/);
   expect(Buffer.byteLength(got[1]!.message)).toBeLessThanOrEqual(4096);
 
   await ask("shelf", "The shelf is loose", "It holds the glazes.");

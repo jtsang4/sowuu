@@ -843,9 +843,18 @@ export class Core {
    * For the app on this computer. `show` is what it says now if somebody is there, and it is said with that. Of what it
    * said before, it takes away what is not in `waiting`.
    */
-  notifyHere({ inUse }: { inUse: boolean }): { show: Notification | null; waiting: string[] } {
+  notifyHere({ inUse }: { inUse: boolean }): {
+    show: (Notification & { uris: string[] }) | null;
+    waiting: string[];
+  } {
     const due = inUse && this.#mayNotify() ? this.#notifications.due(COMPUTER) : [];
-    const show = due.length > 0 ? this.#notifications.compose(due, this.#language) : null;
+    const show =
+      due.length > 0
+        ? {
+            ...this.#notifications.compose(due, this.#language, "all"),
+            uris: due.map(({ uri }) => uri),
+          }
+        : null;
     this.#notifications.said(due, COMPUTER);
     return { show, waiting: this.#notifications.unseen().map(({ uri }) => uri) };
   }
@@ -865,9 +874,8 @@ export class Core {
     for (const [place, { id, here }] of ways.entries()) {
       const due = here ? this.#notifications.due(id, { place, of: ways.length }) : [];
       if (due.length === 0) continue;
-      const message = this.#notifications.compose(due, this.#language);
       const error = await this.subscriptions.send(id, ({ shows }) =>
-        this.#notifications.within(message, shows, this.#language),
+        this.#notifications.compose(due, this.#language, shows),
       );
       if (error !== undefined) this.#notifications.said(due, id, error ?? undefined);
     }

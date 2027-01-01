@@ -1,4 +1,3 @@
-import type { NotifierMessage } from "@sowuu/sdk";
 import { z } from "zod";
 import { isWithin, pathOf } from "./names.ts";
 import { Settings } from "./settings.ts";
@@ -37,12 +36,7 @@ export interface Ending {
   date: { start: number; end: number; hasTime: boolean };
 }
 export interface Notification {
-  /** All that it is about. The first one is in the title. */
-  uris: string[];
   title: string;
-  /** One line that says how long there is time, and how many more there are. */
-  until: string;
-  /** What the first one says. */
   text: string;
 }
 
@@ -175,39 +169,35 @@ export class Notifications {
     this.#note(items, { way, attempt: { at: Date.now(), ...(error && { error }) } });
   }
 
-  compose(items: Ending[], language: string): Notification {
-    const [first, ...others] = items as [Ending, ...Ending[]];
+  compose(items: Ending[], language: string, shows: unknown): Notification {
+    const first = items[0]!;
     const words = wordsFor(language);
-    const { start, hasTime } = first.date;
-    const day = new Date(start);
-    const isToday = day.toDateString() === new Date().toDateString();
+    const day = new Date(first.date.start);
+    const today = day.toDateString() === new Date(Date.now()).toDateString();
     const time = day.toLocaleTimeString("en-GB", { timeStyle: "short" });
-    const until = hasTime ? words.until(time, isToday) : words.day(isToday);
+    const until = first.date.hasTime ? words.until(time, today) : words.day(today);
+    const body =
+      shows === "all" &&
+      this.#store
+        .read(first.uri)
+        ?.body.replace(/^\s*# .*\n/, "")
+        .trim();
+    const more = items.length > 1 ? words.more(items.length - 1) : "";
     return {
-      uris: items.map(({ uri }) => uri),
-      title: first.title,
-      until: until + (others.length > 0 ? words.more(others.length) : ""),
-      text:
-        this.#store
-          .read(first.uri)
-          ?.body.replace(/^\s*# .*\n/, "")
-          .trim() ?? "",
+      title: shows === "nothing" ? words.hidden : first.title,
+      text: [until + more, body].filter(Boolean).join("\n"),
     };
   }
 
-  /** Leaves out what the person does not want to leave their devices. */
-  within({ title, until, text }: NotifierMessage, shows: unknown, language: string) {
-    if (shows === "all") return { title, until, text };
-    return { title: shows === "nothing" ? wordsFor(language).hidden : title, until, text: "" };
-  }
-
-  /** Looks as a real one will, and says the rest below. */
-  example(shows: unknown, language: string, readers: string, number: string) {
+  example(shows: unknown, language: string, readers: string, number: string): Notification {
     const words = wordsFor(language);
-    const until = words.until("18:00", true);
-    const message = this.within({ title: words.title, until, text: words.text }, shows, language);
     const about = [words.about, words.readers(readers), words.number(number)].join("\n");
-    return { ...message, text: [message.text, about].filter(Boolean).join("\n\n") };
+    return {
+      title: shows === "nothing" ? words.hidden : words.title,
+      text: [words.until("18:00", true), shows === "all" && words.text, about]
+        .filter(Boolean)
+        .join("\n"),
+    };
   }
 
   /** Each message of a day makes the next one wait twice as long, or ten agents would ring all day. */

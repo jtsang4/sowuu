@@ -25,7 +25,6 @@ export default defineCollector((ctx) => {
   ctx.notifier({
     id: "phone",
     title: "Phone (ntfy)",
-    description: "Messages in the app ntfy. It is free and needs no account.",
     params: {
       topic: {
         type: "string",
@@ -37,8 +36,8 @@ export default defineCollector((ctx) => {
       server: { type: "string", label: "Server", default: "https://ntfy.sh" },
     },
     readers: ({ server, topic }) => address(server, topic).host,
-    async send({ params: { topic, server }, title, until, text, signal }) {
-      const message = shortened([until, text].filter(Boolean).join("\n\n"));
+    async send({ params: { topic, server }, title, text, signal }) {
+      const message = shortened(text);
       // As JSON, because a header cannot have a title in every language.
       const response = await fetch(address(server, topic), {
         redirect: "error",

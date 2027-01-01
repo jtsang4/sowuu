@@ -7,7 +7,6 @@ import type {
   ChangesRequest,
   Fields,
   Json,
-  NotifierMessage,
   ProcessorDefinition,
   ProcessorOutput,
   Resource,
@@ -21,6 +20,7 @@ import type {
   Values,
 } from "@sowuu/sdk";
 
+import type { Notification } from "../notifications.ts";
 import type { Part } from "./build.ts";
 
 /** What an extension registered, without its functions. */
@@ -67,7 +67,7 @@ export interface WorkerApi {
   /** Runs until cancelled. */
   watch(call: { source: string; params: Values; token: string }): void;
   readers(call: { notifier: string; params: Values }): string;
-  send(call: { notifier: string; params: Values; message: NotifierMessage }): void;
+  send(call: { notifier: string; params: Values; message: Notification }): void;
   create(call: { type: string; input: Values; actor: string }): ResourceContent;
   act(call: {
     type: string;

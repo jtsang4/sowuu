@@ -457,29 +457,14 @@ export interface TypesContext extends Context {
   type(definition: TypeDefinition): void;
 }
 
-/** What the person reads. Sowuu has left out what they do not want to leave their devices. */
-export interface NotifierMessage {
-  title: string;
-  /** One line in their language that says how long there is time, such as "Until 18:00". */
-  until: string;
-  /** Empty unless the person wants it in their messages. It can be long. */
-  text: string;
-}
-
-/**
- * A way to reach somebody who is not at Sowuu, such as an app on their phone. Sowuu decides when to say something, and
- * what. The person chooses the devices that send, and types back a number from a first message before it is on.
- */
-export interface NotifierDefinition {
-  id: string;
-  title: string;
-  description?: string;
-  /** What the user can choose. The name `shows` is taken by Sowuu. */
-  params?: Record<string, Setting>;
-  /** Who else can read the messages, such as `ntfy.sh`. The first message names them. */
+/** Sowuu chooses the time and the contents. The extension delivers the title and text. */
+export interface NotifierDefinition extends Pick<SourceDefinition, "id" | "title"> {
+  /** The same destination on every device. Sowuu adds `shows`. */
+  params?: Fields;
+  /** Who else can read messages, named in the first one before the person confirms. */
   readers(params: Values): string;
-  /** Throw if the service did not take it. Then Sowuu shows why, and tries again. */
-  send(call: SourceCall & NotifierMessage): void | Promise<void>;
+  /** Throw if the service did not take it. */
+  send(call: SourceCall & { title: string; text: string }): void | Promise<void>;
 }
 
 /**

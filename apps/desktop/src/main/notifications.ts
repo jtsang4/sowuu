@@ -21,8 +21,8 @@ const IN_USE = 5 * 60;
  * Hands it to the system. Everything else is the same in a copy that is not installed, which only says it to whoever
  * tests it: macOS refuses notifications of an app without a signature, and nobody wants them from a test.
  */
-function showInSystem({ title, until, text }: Message, on: Handlers): () => void {
-  const body = text ? `${until}\n${text.slice(0, 300)}` : until;
+function showInSystem({ title, text }: Message, on: Handlers): () => void {
+  const body = text.slice(0, 320);
   if (!app.isPackaged) {
     const closing = new AbortController();
     (app as NodeJS.EventEmitter).emit("sowuu-notification", { title, body }, on, closing.signal);

@@ -1,10 +1,11 @@
 import { SourceError, Unavailable } from "@sowuu/sdk";
-import type { Changes, FileContent, Json, NotifierMessage, Values } from "@sowuu/sdk";
+import type { Changes, FileContent, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
 import { canonical, format, sameJson } from "../document.ts";
 import type { FileEntry } from "../model.ts";
 import { INDEX, isResourcePath, isWithin, NameSet, randomId, safeId } from "../names.ts";
+import type { Notification } from "../notifications.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { checkChanges, checkSourceContent } from "./answers.ts";
@@ -93,7 +94,7 @@ const PARALLEL = 4;
 const MAX_BACKOFF = 6 * 3600;
 
 /** What to send, as the parameters of the notifier want it. */
-export type Compose = (params: Values) => NotifierMessage;
+type Compose = (params: Values) => Notification;
 
 interface Job {
   key: string;
@@ -480,7 +481,7 @@ export class Subscriptions {
   /** Sends a first message, before anything is stored. Returns who can read it. */
   async try(
     { extension: id, source, params = {} }: Parameters<Subscriptions["add"]>[0],
-    compose: (params: Values, readers: string) => NotifierMessage,
+    compose: (params: Values, readers: string) => Notification,
   ) {
     if (this.isPaused) throw new Error("Notifications are paused.");
     const options = { signal: this.#automatic.signal, automatic: true };
