@@ -636,6 +636,8 @@ esac
 );
 
 test("the number falls with each answer, also when nobody goes on by itself", async () => {
+  const [subscription] = await list();
+  if (subscription?.enabled) await demo.cli("laptop", "sub", "set", subscription.id, "--pause");
   const draft = { choices: "Yes,No", otherwise: "Nothing changes.", next: "Write it down." };
   const titles = ["Shall we oil the gate?", "Shall we mow the meadow?", "Shall we paint the shed?"];
   const [gate, meadow, shed] = titles as [string, string, string];
