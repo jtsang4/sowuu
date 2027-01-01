@@ -1,3 +1,4 @@
+import { uriOf } from "@sowuu/core/names";
 import { expect, test } from "vite-plus/test";
 import { changedLines, wholeText } from "../src/renderer/lines.ts";
 import { addressOf, linksIn } from "../src/renderer/links.ts";
@@ -43,16 +44,29 @@ test("a path out of the resource means another one", () => {
     "sowuu://personal/note/trip/day 1.md",
   ]);
   expect(from("index.md", "../boat/index.md#sails")).toEqual(["sowuu://personal/archive/boat"]);
+  // A directory can have such a name. Opening it tells whether there is one.
+  expect(from("index.md", "../README.md")).toEqual(["sowuu://personal/archive/README.md"]);
   for (const nowhere of [
     "../../../../etc/hosts",
-    "../README.md",
-    "../LICENSE.txt",
     "../../x",
     "../conflicts/a.md",
     "../aux/index.md",
   ]) {
     expect(from("index.md", nowhere)).toEqual([]);
   }
+});
+
+test("a path leads out of a folder named in any script, and into another", () => {
+  const mum = uriOf("personal/家人/妈妈 100%");
+  const leads = (target: string, at = "index.md") =>
+    linksIn(mum, [{ path: "吃药/早上 (1).md" }], at)(target, "path");
+  expect(leads("吃药/早上 (1).md")).toEqual([
+    { href: uriOf("personal/家人/妈妈 100%/吃药/早上 (1).md"), label: "吃药/早上 (1).md" },
+  ]);
+  expect(leads("../爸爸/index.md")).toMatchObject([{ href: uriOf("personal/家人/爸爸") }]);
+  expect(leads("../../../House/Roof%20%232/Plan.md", "吃药/早上 (1).md")).toMatchObject([
+    { href: uriOf("personal/House/Roof #2/Plan.md") },
+  ]);
 });
 
 test("a name means the nearest file, and all of them if none is near", () => {

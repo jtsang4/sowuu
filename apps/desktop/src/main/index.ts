@@ -2,7 +2,13 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { dirname, join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { fileNameProblem, isResourcePath, isSystemPath } from "@sowuu/core/names";
+import {
+  fileNameProblem,
+  isResourcePath,
+  isSystemPath,
+  linkPath,
+  URI_PREFIX,
+} from "@sowuu/core/names";
 import { readConfig } from "@sowuu/core/config";
 import { call, isForApp } from "@sowuu/core/ipc";
 import { RELEASES } from "@sowuu/core/version";
@@ -280,11 +286,12 @@ if (app.requestSingleInstanceLock()) {
     protocol.handle(FILES, async (request) => {
       const { root } = readConfig(home) ?? {};
       const url = new URL(request.url);
-      const resource = url.host + url.pathname;
+      const resource = linkPath(URI_PREFIX + url.host + url.pathname);
       const file = url.searchParams.get("file");
       const missing = new Response(null, { status: 404 });
       if (
         !root ||
+        !resource ||
         !isResourcePath(resource) ||
         isSystemPath(resource) ||
         !file ||

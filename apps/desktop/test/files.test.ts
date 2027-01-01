@@ -117,6 +117,39 @@ test("an image that was restored is shown as it is now", async () => {
   await link("17 Gate").click();
 });
 
+test("pages, pictures and versions work in folders with any name", async () => {
+  const mum = "personal/家人/妈妈 #2 100%";
+  const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>';
+  demo.write("laptop", "personal/家人/爸爸/index.md", "# 爸爸\n");
+  demo.write("laptop", "personal/家人/爸爸/Été #1.md", "每天走路。\n");
+  demo.write("laptop", `${mum}/图/花 (1).svg`, picture);
+  demo.write("laptop", `${mum}/吃药/早上 #1.md`, "一片\n\n[父](../../爸爸/Été%20%231.md)\n");
+  const text = "# 妈妈\n\n![花](<图/花 (1).svg>)\n\n[早上的药](吃药/早上%20%231.md)\n";
+  demo.write("laptop", `${mum}/index.md`, text);
+  await demo.cli("laptop", "scan");
+  demo.write("laptop", `${mum}/吃药/早上 #1.md`, "两片\n\n[父](../../爸爸/Été%20%231.md)\n");
+  await demo.cli("laptop", "scan");
+  await entry("妈妈").click();
+  const flower = main().getByAltText("花", { exact: true });
+  await eventually(async () =>
+    expect(await flower.evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBe(40),
+  );
+  await link("早上的药").click();
+  await main().getByText("两片").waitFor();
+  await button("Versions").click();
+  await version(1).click();
+  await dialog().getByRole("button", { name: "Restore only this file" }).click();
+  await dialog().waitFor({ state: "detached" });
+  await main().getByText("一片").waitFor();
+  expect(demo.read("laptop", `${mum}/吃药/早上 #1.md`)).toContain("一片");
+  await link("父").click();
+  await main().getByText("每天走路。").waitFor();
+  await link("爸爸").click();
+  await title("爸爸").waitFor();
+  await entry("The mill by the brook").click();
+  await link("17 Gate").click();
+});
+
 test("a file in conflict shows both versions, and a deleted one comes back", async () => {
   await demo.cli("studio", "daemon", "stop");
   demo.write("laptop", `${folder.dir}/${folder.gate}`, folder.before.replace("142", "143"));

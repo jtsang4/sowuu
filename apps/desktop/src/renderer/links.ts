@@ -1,12 +1,9 @@
-import { fold, INDEX, isResourcePath, URI_PREFIX, uriOf } from "@sowuu/core/names";
+import { encodePath, fold, INDEX, isResourcePath, pathOf, uriOf } from "@sowuu/core/names";
 import type { FindLink, Place } from "@sowuu/ui";
 
 /** The address of a file in a resource. Its name can have any character, so it is encoded. */
 export const addressOf = (uri: string, file: string): string =>
-  file === "" || file === INDEX ? uri : `${uri}/${file.split("/").map(encode).join("/")}`;
-// Parentheses would end a link in Markdown that somebody pastes the address into.
-const encode = (name: string) =>
-  encodeURIComponent(name).replace(/[()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+  file === "" || file === INDEX ? uri : `${uri}/${encodePath(file)}`;
 
 export function decoded(text: string): string {
   try {
@@ -74,7 +71,7 @@ export function linksIn(uri: string, files: Files, at = INDEX): FindLink {
   const byPath = (path: string): Place[] => {
     const { up, to } = follow(path.startsWith("/") ? [] : dir, path);
     if (up > 0) {
-      const around = uri.slice(URI_PREFIX.length).split("/").slice(0, -up);
+      const around = pathOf(uri).split("/").slice(0, -up);
       const other = [...around, ...to.split("/")].filter(Boolean);
       const [resource, file] = [other.slice(0, 3).join("/"), other.slice(3).join("/")];
       // Whether something is there shows when it is opened.
