@@ -732,10 +732,14 @@ export class Subscriptions {
       const worker = async () => {
         for (const item of queue) {
           signal.throwIfAborted();
+          let path: string | undefined;
           try {
-            await this.#storeItem(process, id, job, found, pathFor(item.id), item, signal);
+            path = pathFor(item.id);
+            await this.#storeItem(process, id, job, found, path, item, signal);
           } catch (error) {
             signal.throwIfAborted();
+            // The list says it is back even when the new content could not be fetched.
+            if (path) this.#store.markGone(path, false);
             if (error instanceof Unavailable) unavailable = error;
             failed.add(item.id);
             errors.push(`${item.id}: ${(error as Error).message}`);
@@ -825,7 +829,7 @@ export class Subscriptions {
         },
       );
       this.#save(id, { stored: this.#state(id).stored + 1, lastChange: Date.now() });
-    }
+    } else if (stored?.gone) this.#store.markGone(path, false);
     db.run("INSERT OR REPLACE INTO upstream VALUES (?, ?)", path, item.version);
   }
 }

@@ -131,6 +131,40 @@ test("a receiver shows and clears the mark even when an older collector only cha
   expect(read(store, index)).toBe(files["index.md"]);
 });
 
+test("an omitted item stays put and a listed one is back even when fetching its new text fails", async () => {
+  const dir = tempDir();
+  says(dir, "laptop", { a: "Monday", b: "Tuesday" });
+  const core = await startCore(dir, "laptop");
+  const collector = COLLECTOR.replace(
+    "!ids.includes(id)",
+    "id === 'a' && !ids.includes(id)",
+  ).replace(
+    "return { title: id",
+    "if (version === 'broken') throw new Error('No text'); return { title: id",
+  );
+  await install(core, publish(dir, { collector }));
+  const { id } = await core.subscribe(SCALE);
+  await core.runSubscription({ id });
+  const item = (key: string) => core.read({ uri: `sowuu://personal/mail/${key}` })!;
+  const before = item("b").revision;
+  says(dir, "laptop", {});
+  await core.runSubscription({ id });
+  expect(item("a").gone).toBe(true);
+  expect(item("b").revision).toBe(before);
+  const since = stateOf(core, id).lastSuccess;
+
+  says(dir, "laptop", { a: "broken", b: "Wednesday" });
+  await expect(core.runSubscription({ id })).rejects.toThrow("No text");
+  expect(item("a").gone).toBeUndefined();
+  expect(item("a").body).toBe("Monday\n");
+  expect(item("b").body).toBe("Wednesday\n");
+  expect(old(core, "a", "b")).toMatchObject([{ kind: "error", since }]);
+  says(dir, "laptop", { a: "Thursday" });
+  await core.runSubscription({ id });
+  expect(old(core, "a")).toEqual([]);
+  expect(item("a").body).toBe("Thursday\n");
+});
+
 test("one failure is told to whoever asks, and only the second one needs the user", async () => {
   const dir = tempDir();
   says(dir, "laptop", { a: "41 kg" });

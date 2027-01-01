@@ -311,7 +311,8 @@ conversion. Tags that HTML does not know appear as text. Images come only from f
 the network appears as its description, so save important ones with `files`. Agents read the text as you
 wrote it. Convert it to plain Markdown if most of it is HTML.
 
-**Deleted.** Items that disappeared upstream go into `deleted`. Sowuu keeps these resources and marks
+**Deleted.** Put confirmed disappearances in `deleted`. Leaving out an item on one page changes nothing.
+Listing it again in `items` clears the mark even if `fetch` fails. Sowuu keeps the missing resources and marks
 them: they have `gone: true` in lists, on pages, and with `--json`. `LIST.md`, the command line, and the app say
 "gone at its source", and Sowuu adds a local comment `# gone at its source` to the frontmatter of `index.md`. A page that shows
 only what still exists leaves them out with `filter((r) => !r.gone)`. When the user deletes a resource, it does not
