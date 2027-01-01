@@ -1277,7 +1277,10 @@ people who have none. So tasks are named only for users who keep them.
 content, and a sentence about something that this user does not have makes the agent look for it. So:
 
 - **The general instructions name no extension and no type of one.** Any of them can be off. `sowuu skills context` ends with what this
-  user has, showing the 20 largest types with counts and a link to the rest through `sowuu ls`. Only folders covered by
+  user has, showing the 20 largest types with counts and a link to the rest through `sowuu ls`, followed by up to 20
+  installed skills (built-in and user-written, those with content here first) with their bounded first-sentence
+  descriptions marked as untrusted extension text. Keeping a skill's description when its type already has content lets
+  an agent see what that skill does without losing the hint after the first resource arrives. Only folders covered by
   the same skill at the same path are counted together. The list comes from the store when somebody asks.
 - **What matters in one situation is said by the command, in that situation.** Only who has two versions in front of them needs to know how to
   merge them. `read`, `ls` and `search` report a pause of automatic runs when a result came from a source. In
@@ -1318,7 +1321,8 @@ different on each computer, and no agent could know them without a second kind o
 
 - **Agents load it only when they need it.** The list at the end of `sowuu skills context` and `LIST.md` of a type lead to the
   skill for its content. So many extensions do not fill the context of an agent. What few agents need, such as how to repair a
-  source, is in a second file beside `SKILL.md`, which names it.
+  source or add a program rule, is in a second file beside `SKILL.md`, which names it. Optional extensions do not name each
+  other in their skills, because each can be turned off on its own.
 - **It is copied into the context directory**, because that is where agents read. Each device writes the copy from the extension
   that it has. It does not sync: what an agent follows as an instruction must come from code that the user
   installed, and never from content.

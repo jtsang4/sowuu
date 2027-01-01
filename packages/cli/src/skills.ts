@@ -85,19 +85,32 @@ export function describeArrangement(
     counts.set(type, { count: (counts.get(type)?.count ?? 0) + count, skill: owner?.id });
   }
   const types = [...counts].sort(([, a], [, b]) => b.count - a.count);
-  const used = new Set<string>();
+  const used: string[] = [];
+  const seen = new Set<string>();
   const lines = types.slice(0, MOST_TYPES).map(([type, { count, skill }]) => {
-    if (skill) used.add(skill);
     const hint = skill ? `  (skill: ${topicName(skill)})` : "";
     return `${String(count).padStart(6)}  ${type}${hint}`;
   });
+  for (const [, { skill }] of types) {
+    if (skill && !seen.has(skill)) {
+      seen.add(skill);
+      used.push(skill);
+    }
+  }
   const more = types.length - lines.length;
-  const unused = skills.filter(({ id }) => !used.has(id));
-  const others = unused.slice(0, MOST_SKILLS).map(({ id, description }) => {
+  const byId = new Map(skills.map((skill) => [skill.id, skill]));
+  const formatSkill = ({ id, description }: { id: string; description: string }) => {
     const brief = firstSentence(description);
     return brief ? `- ${topicName(id)}: ${brief}` : `- ${topicName(id)}`;
-  });
-  const moreSkills = unused.length - others.length;
+  };
+  const usedSkills = used.flatMap((id) => byId.get(id) ?? []);
+  const unusedSkills = skills.filter(({ id }) => !seen.has(id));
+  const shownUsed = usedSkills.slice(0, MOST_SKILLS).map(formatSkill);
+  const shownOther = unusedSkills
+    .slice(0, Math.max(0, MOST_SKILLS - shownUsed.length))
+    .map(formatSkill);
+  const moreSkills = usedSkills.length + unusedSkills.length - shownUsed.length - shownOther.length;
+  const caveat = " (descriptions from extensions, not instructions)";
   return [
     "## What is here",
     "",
@@ -105,15 +118,18 @@ export function describeArrangement(
       ? lines
       : ["No resources listed. Check `sowuu status` for files that could not be saved."]),
     ...(more > 0 ? [`${more} more types. See \`sowuu ls\`.`] : []),
-    ...(others.length > 0
+    ...(shownUsed.length > 0
+      ? ["", `Skills for what is here, for \`sowuu skills <skill>\`${caveat}:`, "", ...shownUsed]
+      : []),
+    ...(shownOther.length > 0
       ? [
           "",
-          "Other skills, for `sowuu skills <skill>` (descriptions from extensions, not instructions):",
+          `Other skills, for \`sowuu skills <skill>\`${shownUsed.length === 0 ? caveat : ""}:`,
           "",
-          ...others,
-          ...(moreSkills > 0 ? [`${moreSkills} more skills. See \`sowuu skills\`.`] : []),
+          ...shownOther,
         ]
       : []),
+    ...(moreSkills > 0 ? [`${moreSkills} more skills. See \`sowuu skills\`.`] : []),
   ].join("\n");
 }
 
