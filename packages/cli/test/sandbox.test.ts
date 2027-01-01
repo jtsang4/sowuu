@@ -153,6 +153,8 @@ const TRIED: Record<
       ["valve", "--in", "note", "--limit", "1", "--since", "2020-01-01", "--until", "2090-01-01"],
       ["valve", "--where", "status=open"],
       ["open"], // only in a field of a task
+      [at("note/boiler")],
+      ["sowuu://personal/note/me"],
     ],
   },
   changes: {

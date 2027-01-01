@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
+import { readSaid } from "../src/said.ts";
 import { eventually, startCore, tempDir } from "./helpers.ts";
 import { install, publish } from "./mail.ts";
 
@@ -79,4 +80,37 @@ test("in a page of the user, a file with this name is a file as any other", asyn
   const line = `${JSON.stringify({ text: "giraffe" })}\n`;
   core.store.put("personal/note/a", { "index.md": "# A\n", "said.jsonl": line });
   expect(core.search({ query: "giraffe" })).toHaveLength(1);
+});
+
+test("readSaid ignores unknown future fields and broken lines, and adding said does not reindex unchanged text", async () => {
+  const parsed = readSaid(
+    [
+      JSON.stringify({ text: "Keep this", at: "2026-12-01T10:00:00Z", future: 1 }),
+      JSON.stringify({ text: "Bad writer", by: "bot" }),
+      JSON.stringify({ text: "   " }),
+      "not json",
+      JSON.stringify({ text: "Maybe", by: "unknown" }),
+    ].join("\n"),
+  );
+  expect(parsed).toEqual([
+    { text: "Keep this", at: "2026-12-01T10:00:00Z" },
+    { text: "Maybe", by: "unknown" },
+  ]);
+
+  const core = await startCore(tempDir(), "laptop");
+  const path = "personal/talk/one";
+  const origin = { extension: "talks", source: "talks" };
+  core.store.put(path, { "index.md": "# One\n\nPaint it red\n" }, { kind: "synced", origin });
+  const rowid = () =>
+    core.store.db.get<{ id: number }>("SELECT id FROM search_content WHERE c0 = ?", path)!.id;
+  const before = rowid();
+  core.store.put(
+    path,
+    {
+      "index.md": "# One\n\nPaint it red\n",
+      "said.jsonl": `${JSON.stringify({ text: "Paint it red" })}\n`,
+    },
+    { kind: "synced", origin },
+  );
+  expect(rowid()).toBe(before);
 });

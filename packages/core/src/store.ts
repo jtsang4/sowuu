@@ -694,8 +694,9 @@ export class Store {
 
   /** What the user wrote in it themselves, as far as its source says. Anybody can name a file in their own page so. */
   saidIn(path: string): Said[] {
-    const head = this.head(path);
-    const entry = head?.kind === "synced" && head.files.find((f) => f.path === SAID);
+    const row = this.row(path);
+    if (row?.kind !== "synced") return [];
+    const entry = this.revision(row.head)?.files.find((f) => f.path === SAID);
     return entry ? readSaid(this.blobs.read(entry)?.toString("utf8") ?? "") : [];
   }
 
@@ -2687,9 +2688,8 @@ export class Store {
         text.parts,
         text.omitted,
       );
-      // A session may have megabytes of text and only its file boundaries are new.
+      // A session may have megabytes of text and only its file boundaries or `said.jsonl` are new.
       if (
-        body === undefined &&
         this.db.get(
           "SELECT 1 FROM search_content WHERE c0 = ? AND c1 = ? AND c2 = ?",
           path,

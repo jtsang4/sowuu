@@ -10,7 +10,7 @@ export const saidSchema = z.array(
     by: z.literal("unknown").optional(),
   }),
 );
-const lineSchema = saidSchema.element.strip();
+const ISO_DATETIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
 
 /** One line for each passage. */
 export function writeSaid(said: Said[], body: string): string {
@@ -32,12 +32,21 @@ export function writeSaid(said: Said[], body: string): string {
 
 /** A newer version can have written lines that this one does not know. */
 export function readSaid(file: string): Said[] {
-  return file.split("\n").flatMap((line) => {
+  const out: Said[] = [];
+  for (const line of file.split("\n")) {
+    if (!line) continue;
+    let parsed: unknown;
     try {
-      const { data } = lineSchema.safeParse(JSON.parse(line));
-      return data ? [data as Said] : [];
+      parsed = JSON.parse(line);
     } catch {
-      return [];
+      continue;
     }
-  });
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+    const { text, at, by } = parsed as Record<string, unknown>;
+    if (typeof text !== "string" || text.trim() === "") continue;
+    if (at !== undefined && (typeof at !== "string" || !ISO_DATETIME.test(at))) continue;
+    if (by !== undefined && by !== "unknown") continue;
+    out.push({ text, ...(at !== undefined && { at }), ...(by === "unknown" && { by }) });
+  }
+  return out;
 }

@@ -56,8 +56,10 @@ function sameAs(store: Store, thing: Thing) {
     if (!key) throw new Error(`This is no link into the web: ${thing.link}`);
     keys.add(key);
   }
-  for (const { path, summary } of store.containing(wanted({ keys, addresses, names: [] })))
-    if (keys.has(linkOf(summary.meta) ?? "")) addresses.add(path);
+  if (keys.size > 0) {
+    for (const { path, summary } of store.containing(wanted({ keys, addresses, names: [] })))
+      if (keys.has(linkOf(summary.meta) ?? "")) addresses.add(path);
+  }
   return { keys, addresses, names: [] };
 }
 type Same = ReturnType<typeof sameAs>;
