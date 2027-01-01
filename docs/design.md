@@ -888,7 +888,7 @@ works and is the same.
   Until then ⌘K and the extension's row under **General** open it.
 
 **Pause all** there, **Pause automatic runs** on the Overview, or `sowuu auto pause` stops sources, processors and notifications on this device at once and on
-the others as they sync. The button appears when a type can trigger reminders, a source is active or a processor is on. Saving,
+the others as they sync. The button appears when an open item or rule can trigger reminders, a source is active or a processor is on. Saving,
 history and sync continue. Actions, scripts and checks the user starts run separately, so they can finish and still
 work during a pause, except manual runs of sources that start an agent, which stop on pause and refuse to start while
 paused. A trial space has its own pause (`sowuu dev auto pause`).

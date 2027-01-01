@@ -802,7 +802,9 @@ export class Core {
   /** Whether a pause would stop anything, on whichever device. */
   #runsByItself(): boolean {
     return (
-      ((this.actions.types().some((type) => type.overview && type.date) ||
+      ((this.actions
+        .onOverview()
+        .some(({ item, type }) => Boolean(type.date && item.meta[type.date.field])) ||
         this.#notifications.rules().some(({ on, now }) => on && now)) &&
         (this.#notifyHereOn() || this.#others().size > 0)) ||
       this.extensions.hasProcessors((device) => this.#present(device)) ||

@@ -96,6 +96,9 @@ export const writtenAt = ({ written, time }: ResourceChange): number => written 
 const FIELD = /^(---|[a-z][\w-]*:(\s.*)?|\s*-\s+sowuu:.*)$/;
 /** Only files written as prose for people give a text excerpt; data and code files are named instead. */
 const PROSE = /\.(?:md|markdown|txt)$/i;
+/** A standalone mail or letter greeting line that carries no substance on its own. */
+const GREETING =
+  /^(?:(?:dear|hi|hey|hello|greetings|good (?:morning|afternoon|evening))\b[^,.:!?\n]{0,60}[,:!]?|(?:你好|您好|嗨|亲爱的|尊敬的|各位)[^,，.。:：!！?？\n]{0,30}[,，:：!！]?)$/i;
 
 /** The lines that somebody reads, without the fields of a page. */
 function textsOf(path: string, lines: string[]): string[] {
@@ -113,10 +116,11 @@ function textsOf(path: string, lines: string[]): string[] {
 export function gistOf({ change, files = [] }: ResourceChange): string {
   if (change === "deleted") return t("Deleted");
   for (const { path, places = [] } of files) {
-    const [text] = textsOf(
+    const texts = textsOf(
       path,
       places.flatMap(({ added }) => added),
     );
+    const text = texts.find((line) => !GREETING.test(line)) ?? texts[0];
     if (text) return text;
   }
   const isLess = files.some(({ path, places = [] }) =>

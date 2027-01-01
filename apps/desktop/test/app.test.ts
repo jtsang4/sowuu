@@ -860,9 +860,7 @@ test("says where the person is, so that other devices read times as they do", as
 test("one click pauses automatic runs and shows when the other device has stopped", async () => {
   await sidebar("Overview").click();
   await page.getByRole("heading", { level: 1 }).waitFor();
-  // Even before the first source, the person can pause reminders about questions.
-  await button("Pause automatic runs").waitFor();
-  await demo.cli("MacBook", "ext", "disable", "questions");
+  // Nothing runs by itself yet, even with built-in extensions enabled.
   await button("Pause automatic runs").waitFor({ state: "detached" });
   const added = await demo.cli("devbox", "--json", "sub", "add", "agent-sessions/codex");
   const { id } = JSON.parse(added) as { id: string };
@@ -885,8 +883,6 @@ test("one click pauses automatic runs and shows when the other device has stoppe
   });
   await demo.cli("devbox", "sub", "rm", id);
   await button("Pause automatic runs").waitFor({ state: "detached" });
-  await demo.cli("MacBook", "ext", "enable", "questions");
-  await button("Pause automatic runs").waitFor();
 });
 
 test("an extension and a source are set up in the settings, here and on the other device", async () => {

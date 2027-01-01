@@ -1611,3 +1611,15 @@ test("paused deletions card shows the page title instead of a raw sowuu:// addre
     await page.reload();
   }
 });
+
+test("skips standalone mail greetings in Overview snippets", async () => {
+  demo.write(
+    "desk",
+    "personal/mail/handover/index.md",
+    "# Handover date\n\nDear Tereza,\n\nKeys are ready at 10:00.\n",
+  );
+  await demo.cli("desk", "scan");
+  await page.reload();
+  await page.getByRole("main").getByText("Keys are ready at 10:00.").waitFor();
+  expect(await page.getByRole("main").getByText("Dear Tereza,").count()).toBe(0);
+});

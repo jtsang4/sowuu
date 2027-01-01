@@ -5,7 +5,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import { events, fixture, ticks } from "./clock.ts";
-import { eventually, startCore, startServer, tempDir } from "./helpers.ts";
+import { eventually, files, startCore, startServer, tempDir } from "./helpers.ts";
 import { met } from "./mail.ts";
 
 const none = (dir: string) => ({ builtinDir: join(dir, "none") });
@@ -199,5 +199,30 @@ test("a processor that is on counts as something that runs by itself", async () 
   const core = await startCore(dir, "desk", options);
   expect(core.status().runsByItself).toBe(true);
   await core.extensions.setEnabled("clock", false);
+  expect(core.status().runsByItself).toBe(false);
+});
+
+test("a dated overview type counts as running by itself only when an open dated item exists", async () => {
+  const dir = tempDir();
+  const builtinDir = join(dir, "builtin");
+  files(join(builtinDir, "alerts"), {
+    "package.json": {
+      name: "alerts",
+      version: "1.0.0",
+      sowuu: { title: "Alerts", api: 1, types: "types.ts", owns: ["alert"] },
+    },
+    "types.ts": `export default (ctx) => ctx.type({ id: "alert", title: "Alert", overview: { stage: ["open"] }, date: { field: "until" }, actions: {} });`,
+  });
+  const core = await startCore(dir, "desk", { builtinDir });
+  expect(core.status().runsByItself).toBe(false);
+  core.write({
+    uri: "personal/alert/a1",
+    files: { "index.md": "---\nstage: open\nuntil: 2027-02-01T10:00\n---\n# Check roof\n" },
+  });
+  expect(core.status().runsByItself).toBe(true);
+  core.write({
+    uri: "personal/alert/a1",
+    files: { "index.md": "---\nstage: done\nuntil: 2027-02-01T10:00\n---\n# Check roof\n" },
+  });
   expect(core.status().runsByItself).toBe(false);
 });
