@@ -33,6 +33,8 @@
   "Device": "设备",
   "It is too late for an answer. Nothing was done.": "已经来不及回答了。什么也没有做。",
   "Answered.": "已回答。",
+  "Your answer stays here. An agent sees it the next time it works.": "回答会先留在这里，Agent 下次工作时会看到。",
+  "Answered. An agent sees it the next time it works.": "已回答。Agent 下次工作时会看到。",
   "It is being done now.": "正在执行。",
   "An agent goes on from here now.": "Agent 正在接着做。",
   "Nobody has to answer this any more.": "这个问题不需要再回答。",

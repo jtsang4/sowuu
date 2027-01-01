@@ -776,11 +776,13 @@ test("older-device answers without follow-up work do not stick on the Overview o
   await card(title).waitFor({ state: "hidden" });
   expect(await demo.cli("laptop", "status")).not.toContain(title);
 
-  // Opening its page shows "Answered.", not pending work or a source offer.
+  // Opening its page shows the answered line, not pending work or a source offer.
   await sidebar(/^Questions/).click();
   await open(title);
   await main().getByRole("heading", { level: 1, name: title }).waitFor();
-  await main().getByText("Answered.", { exact: true }).waitFor();
+  await main()
+    .getByText("Answered. An agent sees it the next time it works.", { exact: true })
+    .waitFor();
   expect(await main().getByText("Work is still pending.").count()).toBe(0);
   expect(await main().getByRole("button", { name: enable }).count()).toBe(0);
 
@@ -1258,4 +1260,122 @@ test("overview cards omit Without an answer when there is text, and fold familia
   } finally {
     await stopPretending(app);
   }
+});
+
+test("cards say when nobody goes on automatically, only where true, before and after answering", async () => {
+  const stays = "Your answer stays here. An agent sees it the next time it works.";
+  const answered = "Answered. An agent sees it the next time it works.";
+  const [subscription] = await list();
+  if (subscription?.enabled) await demo.cli("laptop", "sub", "set", subscription.id, "--pause");
+
+  // 1. Open with next and go-on off: shows quiet line below reply, no offer before answer; after answer stays open with line + offer.
+  const withNext = "Send the revised quote to Lin?";
+  await ask({
+    title: withNext,
+    choices: "Send it,Wait until Monday",
+    otherwise: "Lin waits.",
+    next: "Follow up based on the answer.",
+  });
+  await sidebar(/^Overview/).click();
+  const cNext = await opened(page, withNext);
+  await cNext.getByText(stays, { exact: true }).waitFor();
+  expect(await cNext.getByRole("button", { name: enable }).count()).toBe(0);
+  // Placed below the reply form so answer buttons do not shift.
+  const replyBox = await cNext.locator("form.reply").boundingBox();
+  const noteBox = await cNext.getByText(stays, { exact: true }).boundingBox();
+  expect(noteBox!.y).toBeGreaterThanOrEqual(replyBox!.y + replyBox!.height - 1);
+
+  await cNext.getByRole("button", { name: "Wait until Monday" }).click();
+  await cNext.getByText(answered, { exact: true }).waitFor();
+  await cNext.getByRole("button", { name: enable }).waitFor();
+  expect(await cNext.getByText(stays).count()).toBe(0);
+  await cNext.getByRole("button", { name: "Dismiss" }).click();
+  await cNext.waitFor({ state: "hidden" });
+
+  // 2. Open with next and go-on on: says nothing new.
+  const withNextOn = "Book the rehearsal hall for Thursday?";
+  await ask({
+    title: withNextOn,
+    choices: "Yes,Skip this week",
+    otherwise: "No hall booked.",
+    next: "Reserve the hall.",
+  });
+  await pretendRunning();
+  try {
+    const cOn = await opened(page, withNextOn);
+    await cOn.getByRole("button", { name: "Yes" }).waitFor();
+    expect(await cOn.getByText(stays).count()).toBe(0);
+    await cOn.getByRole("button", { name: "Dismiss" }).click();
+    await cOn.waitFor({ state: "hidden" });
+
+    // 3. Open without next or step, even while go-on is on: still shows the line before and after answering.
+    const noNext = "Keep the green cover or the blue one?";
+    await ask({
+      title: noNext,
+      choices: "Green,Blue",
+      otherwise: "Stays green.",
+    });
+    const cNoNext = await opened(page, noNext);
+    await cNoNext.getByText(stays, { exact: true }).waitFor();
+    await cNoNext.getByRole("button", { name: "Blue", exact: true }).click();
+    // Without follow-up work, answering removes the card from Overview immediately.
+    await cNoNext.waitFor({ state: "hidden" });
+    await sidebar(/^Questions/).click();
+    await open(noNext);
+    await main().getByText(answered, { exact: true }).waitFor();
+    expect(await main().getByRole("button", { name: enable }).count()).toBe(0);
+    await sidebar(/^Overview/).click();
+  } finally {
+    await stopPretending(app);
+  }
+
+  // 4. "Yours" without next: neither open nor answered shows the agent-sees-it sentence.
+  const yoursOnly = "Call Mr. Zhou about the beam drawings?";
+  await ask({
+    title: yoursOnly,
+    otherwise: "Drawings stay late.",
+    "step-words": "Call Mr. Zhou",
+    "step-text": "Hi Mr. Zhou, please send the stamped beam drawings today.",
+  });
+  const cYours = await opened(page, yoursOnly);
+  await cYours.getByRole("button", { name: "Copy" }).waitFor();
+  expect(await cYours.getByText(stays).count()).toBe(0);
+  await cYours.getByRole("button", { name: "Done" }).click();
+  await cYours.waitFor({ state: "hidden" });
+  await sidebar(/^Questions/).click();
+  await open(yoursOnly);
+  await main().getByText("Answered.", { exact: true }).waitFor();
+  expect(await main().getByText(answered).count()).toBe(0);
+  await sidebar(/^Overview/).click();
+
+  // 5. "Yours" WITH next and go-on off: shows the line.
+  const yoursWithNext = "Text Mr. Zhou about the lighting add-on?";
+  await ask({
+    title: yoursWithNext,
+    otherwise: "Lighting add-on waits.",
+    "step-words": "Message Mr. Zhou",
+    "step-text": "Please confirm the 32 spotlights add-on.",
+    next: "Update the budget once sent.",
+  });
+  const cYoursNext = await opened(page, yoursWithNext);
+  await cYoursNext.getByText(stays, { exact: true }).waitFor();
+  await cYoursNext.getByRole("button", { name: "Dismiss" }).click();
+  await cYoursNext.waitFor({ state: "hidden" });
+
+  // 6. Approved step with go-on off: Step.svelte already has its line, so no duplicate line below reply.
+  const stepOff = "Mail the final floor plan to Lin?";
+  await ask({
+    title: stepOff,
+    otherwise: "Lin waits.",
+    "step-words": "Mail floor plan",
+    "step-with": post,
+    "step-text": "Attached is the final floor plan.",
+  });
+  const cStep = await opened(page, stepOff);
+  await cStep
+    .getByText("“Do it” appears here once your agent may go on from answers. See below.")
+    .waitFor();
+  expect(await cStep.getByText(stays).count()).toBe(0);
+  await cStep.getByRole("button", { name: "Dismiss" }).click();
+  await cStep.waitFor({ state: "hidden" });
 });

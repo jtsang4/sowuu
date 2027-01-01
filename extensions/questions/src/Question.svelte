@@ -56,6 +56,9 @@
   const foldOtherwise = $derived(
     onOverview && isOpen && !isMissed && Boolean(resource.body.trim()),
   );
+  const waitsOpen = $derived(
+    isOpen && !isMissed && !asked?.step && (isLeft ? sourceRuns === false : !asked?.yours),
+  );
   let detailsOpen = $derived((void uri, false));
 
   const progress = $derived.by(() => {
@@ -63,8 +66,15 @@
     switch (meta.status) {
       case "answered":
         // The app says above this whether somebody goes on with what is left.
-        if (!isLeft) return t("Answered.");
-        return meta.consent === "given" ? t("The step is done.") : undefined;
+        if (!isLeft) {
+          return asked?.yours
+            ? t("Answered.")
+            : t("Answered. An agent sees it the next time it works.");
+        }
+        if (meta.consent === "given") return t("The step is done.");
+        return sourceRuns === false
+          ? t("Answered. An agent sees it the next time it works.")
+          : undefined;
       case "agreed":
         return isOver(meta)
           ? t("Your approval expired before the step began.")
@@ -76,7 +86,10 @@
           "A follow-up question could not be saved. Reply to continue, or choose “Dismiss”.",
         );
       case "done":
-        return resource.files.some(({ path }) => RESULT.test(path)) ? t("Done") : t("Answered.");
+        if (resource.files.some(({ path }) => RESULT.test(path))) return t("Done");
+        return asked?.yours
+          ? t("Answered.")
+          : t("Answered. An agent sees it the next time it works.");
       case "doing": {
         const working = workingIn(resource);
         if (working && now() - Date.parse(working.time) > LONGEST) {
@@ -357,6 +370,10 @@
         </div>
       </form>
     {/if}
+
+    {#if waitsOpen}
+      <p class="note">{t("Your answer stays here. An agent sees it the next time it works.")}</p>
+    {/if}
   </div>
 {:else if resource.body.trim()}
   <!-- Somebody wrote the file by hand. -->
@@ -424,6 +441,11 @@
   .otherwise,
   .progress {
     color: var(--muted);
+  }
+  .note {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 17px;
   }
   .reply {
     display: flex;
