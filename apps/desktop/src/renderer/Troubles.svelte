@@ -15,7 +15,7 @@
         {#if type}<Glyph kind={type} />{:else}<span class="dot"></span>{/if}
       {/snippet}
       {#if folder}
-        <Button onclick={() => (saving = folder)}>{t("Add index.md…")}</Button>
+        <Button onclick={() => (saving = folder)}>{t("Save this folder…")}</Button>
       {/if}
       {#if action}<Button onclick={action.run}>{action.label}</Button>{/if}
     </Row>

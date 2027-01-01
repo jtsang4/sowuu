@@ -350,9 +350,26 @@ export default {
     "一台设备移动了它，另一台删除了它。已保留移动后的内容。",
   "Another file is in the way of this move. Check both versions.":
     "移动的目标位置已有其他文件。请检查两个版本。",
-  "Add index.md…": "添加 index.md…",
-  "Add index.md": "添加 index.md",
-  "Create index.md": "创建 index.md",
+  "Save this folder…": "保存这个文件夹…",
+  "Save this folder": "保存这个文件夹",
+  "This folder is not saved yet.": "这个文件夹还没有保存。",
+  "Not saved yet. Files belong in a folder such as personal/note/archive, with only lowercase letters, digits and hyphens in its name.":
+    "还没有保存。请把文件放进 personal/note/archive 这样的文件夹，名称只用小写字母、数字和连字符。",
+  "This folder is already saved, or is part of one that is.":
+    "这个文件夹已经保存，或属于另一个已保存的文件夹。",
+  "Your answer goes into a new file there, index.md. The other files stay as they are.":
+    "你的回答会写进其中新建的 index.md，其他文件保持原样。",
+  "Bring in a folder that you already keep": "把已有的文件夹放进来",
+  "Notes, scans or anything else. Its files stay as they are.":
+    "笔记、扫描件或任何内容都可以，文件保持原样。",
+  "Bring in a folder": "放入一个文件夹",
+  "Move your folder here:": "把你的文件夹移到这里：",
+  "Give it a name of lowercase letters, digits and hyphens, such as my-archive.":
+    "文件夹名称只用小写字母、数字和连字符，例如 my-archive。",
+  "It appears in the overview. Choose “Save this folder…” there.":
+    "它会出现在概览中。在那里选择“保存这个文件夹…”。",
+  "The names and contents of the files in it stay as they are.": "其中文件的名称和内容都保持原样。",
+  "Open this place": "打开这个位置",
   "Sowuu will save the files in {folder} and its subfolders together.":
     "Sowuu 会把 {folder} 和子文件夹中的文件一起保存。",
   "The files will sync to your other devices.": "这些文件会同步到你的其他设备。",
@@ -553,16 +570,8 @@ export default {
   "Refused changes to 1 resource": "已拒绝对 1 项内容的修改",
   "Refused changes to {n} resources": "已拒绝对 {n} 项内容的修改",
   "Refused a change from the server.": "已拒绝服务器发来的一处修改。",
-  "Use <space>/<type>/<id> with lowercase letters, digits and hyphens.":
-    "请使用 <空间>/<类型>/<标识>，只含小写字母、数字和连字符。",
-  "This directory is not empty. Choose a new or empty context directory, then put your folder under personal/note/ with an index.md inside it.":
-    "这个目录不为空。请新建或选择空的上下文目录，把你的文件夹放进其中的 personal/note/，再在文件夹里放一份 index.md。",
-  "Not saved. Add index.md as the first page for agents to read. Sowuu will save this folder and its subfolders together.":
-    "尚未保存。请添加 index.md，供 Agent 首先阅读。Sowuu 会把这个文件夹和子文件夹一起保存。",
-  "Not saved. Put these files in a folder such as personal/note/archive and add index.md there as the first page for agents to read.":
-    "尚未保存。请把文件放进 personal/note/archive 这样的文件夹，添加 index.md，供 Agent 首先阅读。",
-  "This folder already has an index.md or belongs to an existing resource.":
-    "文件夹中已有 index.md，或它已属于一个资源。",
+  "This folder already has files in it. Choose a new one here. You can bring this folder in afterwards.":
+    "这个文件夹里已经有文件。请在这里选一个新的，之后可以再把这个文件夹放进来。",
   "The folder is unavailable. Check its location and try again.":
     "文件夹不可用。请检查它的位置后再试。",
   "index.md is missing. Sowuu keeps its last version.":

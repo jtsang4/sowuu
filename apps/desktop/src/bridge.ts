@@ -39,6 +39,8 @@ export interface Bridge {
   setUp(request: SetUpRequest): Promise<void>;
   chooseDirectory(): Promise<string | null>;
   openPath(path: string): Promise<void>;
+  /** Opens a directory for the user to put something in, and makes it if it is not there yet. */
+  openPlace(path: string): Promise<void>;
   openLink(url: string): Promise<void>;
   copy(text: string): Promise<void>;
 }

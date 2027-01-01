@@ -3,8 +3,11 @@
   import { ChevronRight } from "@lucide/svelte";
   import { Glyph, Row, Rows, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
+  import { chosen } from "./chosen.svelte.ts";
+  import BringFolder from "./BringFolder.svelte";
   import { navigation } from "./navigation.svelte.ts";
 
+  const { empty }: { empty: boolean } = $props();
   const subscriptions = live("listSubscriptions");
   const status = live("status");
 
@@ -30,26 +33,51 @@
         ] as const)
       : [],
   );
-  const open = $derived(steps.filter((step) => !step.done));
+  const open = $derived(empty ? steps.filter((step) => !step.done) : []);
+  const hasFolder = $derived(
+    (empty || chosen.folder) && status.data && !status.data.paused && !status.data.policy.mirror,
+  );
+  let bringing = $state(false);
 </script>
 
-{#if open.length > 0}
+{#snippet step(
+  { icon: kind, title, detail }: { icon: string; title: string; detail: string },
+  onclick: () => void,
+)}
+  <button
+    type="button"
+    {onclick}
+    class="flex w-full items-center text-left transition-colors duration-120 hover:bg-hover"
+  >
+    <span class="min-w-0 flex-1">
+      <Row {title} {detail}>
+        {#snippet icon()}<Glyph {kind} size={18} />{/snippet}
+      </Row>
+    </span>
+    <ChevronRight size={15} class="mr-4 text-faint" />
+  </button>
+{/snippet}
+
+{#if open.length > 0 || hasFolder}
   <div class="enter mt-8">
     <Rows>
-      {#each open as step (step.section)}
-        <button
-          type="button"
-          onclick={() => navigation.go({ name: "settings", section: step.section })}
-          class="flex w-full items-center text-left transition-colors duration-120 hover:bg-hover"
-        >
-          <span class="min-w-0 flex-1">
-            <Row title={step.title} detail={step.detail}>
-              {#snippet icon()}<Glyph kind={step.icon} size={18} />{/snippet}
-            </Row>
-          </span>
-          <ChevronRight size={15} class="mr-4 text-faint" />
-        </button>
+      {#each open as item (item.section)}
+        {@render step(item, () => navigation.go({ name: "settings", section: item.section }))}
       {/each}
+      {#if hasFolder}
+        {@render step(
+          {
+            icon: "note",
+            title: t("Bring in a folder that you already keep"),
+            detail: t("Notes, scans or anything else. Its files stay as they are."),
+          },
+          () => (bringing = true),
+        )}
+      {/if}
     </Rows>
   </div>
+{/if}
+
+{#if bringing}
+  <BringFolder onclose={() => (bringing = false)} />
 {/if}

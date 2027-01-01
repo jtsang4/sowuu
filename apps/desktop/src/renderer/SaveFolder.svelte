@@ -20,7 +20,7 @@
   );
 </script>
 
-<Dialog title={t("Add index.md")} {onclose}>
+<Dialog title={t("Save this folder")} {onclose}>
   <form
     class="space-y-4"
     onsubmit={(event) => {
@@ -35,9 +35,12 @@
     <Labeled label={t("What should agents read first? (optional)")}>
       <input class="field" placeholder={t("Read RULES.md first.")} bind:value={text} />
     </Labeled>
+    <p class="text-small text-muted">
+      {t("Your answer goes into a new file there, index.md. The other files stay as they are.")}
+    </p>
     <Problem text={create.error} />
     <div class="flex justify-end">
-      <Button kind="primary" type="submit" disabled={create.busy}>{t("Create index.md")}</Button>
+      <Button kind="primary" type="submit" disabled={create.busy}>{t("Save")}</Button>
     </div>
   </form>
 </Dialog>

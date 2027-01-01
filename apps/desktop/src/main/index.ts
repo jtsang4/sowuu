@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -240,6 +240,14 @@ handle("openPath", (path: string) => {
   while (!existsSync(path) && dirname(path) !== path) path = dirname(path);
   const allowed = contextPath(path) ?? pathWithin(join(home, "saved-edits"), path);
   if (allowed) shell.showItemInFolder(allowed);
+});
+handle("openPlace", async (path: string) => {
+  let above = path;
+  while (!existsSync(above) && dirname(above) !== above) above = dirname(above);
+  if (!contextPath(above)) return;
+  mkdirSync(path, { recursive: true });
+  const problem = await shell.openPath(path);
+  if (problem) throw new Error(problem);
 });
 handle("openLink", openLink);
 handle("copy", (text: string) => clipboard.writeText(text));

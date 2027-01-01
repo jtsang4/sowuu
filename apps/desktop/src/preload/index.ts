@@ -35,6 +35,7 @@ const bridge: Bridge = {
   setUp: (request) => invoke("setUp", request),
   chooseDirectory: () => invoke("chooseDirectory"),
   openPath: (path) => invoke("openPath", path),
+  openPlace: (path) => invoke("openPlace", path),
   openLink: (url) => invoke("openLink", url),
   copy: (text) => invoke("copy", text),
 };

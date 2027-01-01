@@ -3,6 +3,7 @@ import { inactive, PROBLEMS, refusalsByReason, TROUBLES } from "@sowuu/core/mess
 import type { Trouble } from "@sowuu/core/reports";
 import { count, fullDate, t } from "@sowuu/ui";
 import { navigation } from "./navigation.svelte.ts";
+import { inWindow } from "./wording.ts";
 
 /** How people name a source. */
 export const nameOf = ({ title, values = [] }: { title: string; values?: string[] }): string =>
@@ -87,7 +88,7 @@ export function troublesOf({
     ...folders.map(({ path, message }) => ({
       id: path,
       title: lastPart(path),
-      detail: t(message),
+      detail: t(inWindow(message)),
       folder: path,
       action: show(path),
     })),
@@ -98,7 +99,7 @@ export function troublesOf({
             title: t("{n} files are not saved", { n: count(others.length) }),
             detail: t("For example {name}: {text}", {
               name: lastPart(first.path),
-              text: t(first.message),
+              text: t(inWindow(first.message)),
             }),
             action: show(""),
           },
@@ -106,7 +107,7 @@ export function troublesOf({
       : others.map(({ path, message }) => ({
           id: path,
           title: lastPart(path),
-          detail: t(message),
+          detail: t(inWindow(message)),
           action: show(path),
         }))),
   ];

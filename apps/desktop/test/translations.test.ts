@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { NOTICES, notSaved, PROBLEMS, REASONS, TROUBLES } from "@sowuu/core/messages";
 import { KNOWN } from "../../../extensions/agent-sessions/src/known.ts";
+import { inWindow } from "../src/renderer/wording.ts";
 import zh from "../src/renderer/zh.ts";
 
 const DIR = join(import.meta.dirname, "../src");
@@ -22,7 +23,7 @@ test("every text in the window has a Chinese translation", () => {
 
 test("every problem and notice of the core has a Chinese translation", () => {
   const texts = [
-    ...Object.values(PROBLEMS),
+    ...Object.values(PROBLEMS).map(inWindow),
     ...Object.values(NOTICES),
     ...Object.values(TROUBLES),
     ...Object.values(REASONS).map(notSaved),

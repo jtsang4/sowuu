@@ -4,6 +4,7 @@ import { t } from "@sowuu/ui";
 import type { AppEvent, AppState, Preferences } from "../bridge.ts";
 import { navigation } from "./navigation.svelte.ts";
 import { toast } from "./toasts.svelte.ts";
+import { inWindow } from "./wording.ts";
 
 type Result<M extends keyof Client> = Awaited<ReturnType<Client[M]>>;
 type Input<M extends keyof Client> = Parameters<Client[M]>[0];
@@ -104,7 +105,7 @@ export function live<M extends keyof Client>(
 
 /** What the extension says comes after a beginning that is always the same. */
 function sayError(message: string): string {
-  if (!message.startsWith(CANNOT_ACT)) return t(message);
+  if (!message.startsWith(CANNOT_ACT)) return t(inWindow(message));
   const reason = t(message.slice(CANNOT_ACT.length));
   return t("This device cannot do it: {reason}", { reason });
 }

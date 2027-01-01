@@ -2,6 +2,8 @@
   import { Button, Labeled, locale, Logo, Problem, t, Tabs } from "@sowuu/ui";
   import { untrack } from "svelte";
   import type { AppState } from "../bridge.ts";
+  import { PROBLEMS } from "@sowuu/core/messages";
+  import { chosen } from "./chosen.svelte.ts";
   import { Task } from "./core.svelte.ts";
 
   const { defaults }: { defaults: AppState & { phase: "new" } } = $props();
@@ -10,7 +12,14 @@
   let name = $state(untrack(() => defaults.defaultName));
   let invite = $state("");
   const setUp = new Task(
-    () => window.sowuu.setUp({ root, name, ...(mode === "join" && { invite: invite.trim() }) }),
+    async () => {
+      try {
+        await window.sowuu.setUp({ root, name, ...(mode === "join" && { invite: invite.trim() }) });
+      } catch (error) {
+        chosen.folder ||= (error as Error).message === PROBLEMS.nonempty;
+        throw error;
+      }
+    },
     { inForm: true },
   );
   const other = locale.startsWith("zh")

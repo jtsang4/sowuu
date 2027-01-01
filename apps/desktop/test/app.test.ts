@@ -48,9 +48,15 @@ test("sets up this device and writes notes as files", async () => {
   await page.getByRole("alert").getByText("There is a file").waitFor();
   await page.getByLabel("Context directory").fill(demo.dir);
   await button("Create").click();
-  await page.getByRole("alert").getByText("This directory is not empty").waitFor();
+  await page.getByRole("alert").getByText("You can bring this folder in afterwards").waitFor();
   await page.getByLabel("Context directory").fill(demo.root("MacBook"));
   await button("Create").click();
+  await button(/^Bring in a folder/).click();
+  await page
+    .getByRole("dialog")
+    .getByText(`${demo.root("MacBook")}/personal/note`)
+    .waitFor();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
 
   await sidebar("Everything").click();
   await button("New Note").click();
@@ -67,10 +73,10 @@ test("a folder's first page can tell agents where to begin", async () => {
   await sidebar("Overview").click();
   demo.write("MacBook", "personal/book/mill/RULES.md", "Keep original names.");
   await demo.cli("MacBook", "scan");
-  await button("Add index.md…").click();
+  await button("Save this folder…").click();
   await page.getByRole("dialog").getByRole("textbox").fill("Read RULES.md first.");
-  await button("Create index.md").click();
-  await button("Add index.md…").waitFor({ state: "hidden" });
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await button("Save this folder…").waitFor({ state: "hidden" });
   expect(demo.read("MacBook", "personal/book/mill/index.md")).toBe("Read RULES.md first.\n");
   await sidebar("Everything").click();
 });

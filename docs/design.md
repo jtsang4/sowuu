@@ -96,7 +96,8 @@ turns a path into the address, since only it knows the present directory. It tak
 - Setup checks for a new or empty context directory before saving it. An existing folder can go inside
   at a free path such as `personal/note/archive`. Sowuu reports loose files together by directory.
   One `index.md` introduces the entire folder to agents. The app and `sowuu scan --create-index <directory>`
-  offer to add this first page, optionally with a sentence pointing to the owner's instructions.
+  offer to add this first page, optionally with a sentence pointing to the owner's instructions. The app calls
+  this saving the folder, since a person wants that and not a file.
 - `index.md` has metadata as YAML frontmatter, then Markdown. Address and type follow from the path,
   so they are not repeated in the file, where they could become wrong.
 - A search finds words across files in one resource. It names a file for each match and marks text from
@@ -468,10 +469,10 @@ If the other device added a new file under the old directory, it stays there wit
 Sowuu combines additions to authored text when every original line, including its ending, has exactly one
 place in order on both sides. At each gap it keeps identical additions once. Partial overlaps, ambiguous
 repetitions and unfinished lines in competing additions keep both versions. Metadata still follows its field rules.
-
 In the header of any other file, different additions at one place keep both versions, since a field can be there only once.
 Two complete additions can still contradict each other, such as two phone numbers under one heading, or break the order of
 a numbered list. Sowuu cannot know this. The device that combines them names the file in a notice.
+
 When a file was absent in the shared version, two first writes can start with the same complete lines.
 Sowuu keeps that opening once and combines the remaining additions unless either version matches a vanished file. It also keeps both versions when a shared
 file is gone from both sides: both may have moved and edited it, and a line that one of them replaced would return.
@@ -480,11 +481,11 @@ Each device must have completed a sync before creating its first revision. Only 
 include later edits, carries its own ID as the optional sealed `firstWrite` field. An older device can carry it along safely because a different ID,
 a reset of sync or an unknown origin leaves the two versions separate.
 
-When both versions are kept, the version from the server stays in place, and the other one appears in
 The device where a file was deleted gets a notice when another device brings it back in a merge. It looks for the
 deletion in its last 20 versions of the resource. More than three files with the same notice count as one event, named
 by the directory they share.
 
+When both versions are kept, the version from the server stays in place, and the other one appears in
 `conflicts/<device>-<revision>/` inside the resource. The copies are part of the revision, so
 they reach every device. A person or an agent merges the files and deletes that directory. This
 settles only the files that the device showed. The others stay in the copy, even when another device

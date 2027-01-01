@@ -2,6 +2,7 @@
   import { Button, count, Glyph, kindColor, Row, Rows, Section, t } from "@sowuu/ui";
   import AutomaticRuns from "./AutomaticRuns.svelte";
   import Card from "./Card.svelte";
+  import { chosen } from "./chosen.svelte.ts";
   import { live } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
   import KnownChange from "./KnownChange.svelte";
@@ -257,8 +258,9 @@
         <KnownChange known={waiting.agents} {moving} />
       {/if}
       {#if total === 0}
-        <Setup />
+        <Setup empty />
       {:else}
+        {#if chosen.folder}<Setup empty={false} />{/if}
         <Since {above} />
         <section class="mt-12">
           <h2 class="wide text-lead font-semibold">{t("The past year")}</h2>
