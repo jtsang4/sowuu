@@ -899,9 +899,9 @@ test("sessions of two devices, each from its own directory, say which device the
   await dialog.getByLabel("Also delete what it brought in").waitFor();
   await dialog.getByRole("button", { name: "Remove", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await entry("Asked on the laptop").waitFor();
-  await button("Actions for Agent sessions").click();
+  await button("Actions for Conversations").click();
   await page.getByRole("menuitem", { name: "Delete collected content" }).click();
   await dialog.getByText(/^\s*2 resources, /).waitFor();
   expect(await dialog.textContent()).not.toContain("still collected");

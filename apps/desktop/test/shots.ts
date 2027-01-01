@@ -315,7 +315,7 @@ try {
   await page.getByRole("checkbox").first().check();
   await shot("18-deleted");
   await sidebar
-    .getByRole("button", { name: zh ? /对话/ : /Agent sessions/ })
+    .getByRole("button", { name: zh ? /对话/ : /Conversations/ })
     .first()
     .click();
   await page.getByRole("tab", { name: zh ? "项目" : "Projects", exact: true }).click();

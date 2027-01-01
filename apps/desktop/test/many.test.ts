@@ -52,7 +52,7 @@ afterAll(async () => {
 });
 
 test("the agents of a session are part of it, and open in place", async () => {
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await total(written);
   await page.getByLabel(/^Search in/).fill("reproduce race");
   await rows().first().click();
@@ -72,7 +72,7 @@ test(
   "a long list is narrowed down, and all of it is chosen, deleted and brought back",
   { timeout: 180_000 },
   async () => {
-    await sidebar("Agent sessions").click();
+    await sidebar("Conversations").click();
     await total(written);
     const inShop = await listed("agent-session", "--where", `project=${SHOP}`);
     await openProject("storefront");
@@ -125,7 +125,7 @@ test(
 );
 
 test("sessions of a period are shown, searched and chosen", async () => {
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await tab("All").click();
   await total(written);
   const dayBefore = (days: number) => {
@@ -161,7 +161,7 @@ test("sessions of a period are shown, searched and chosen", async () => {
 });
 
 test("sessions are shown by project, also when they are searched", async () => {
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await tab("Projects").click();
   await eventually(async () => expect(await projects().count()).toBe(5));
   const inShop = await listed("agent-session", "--where", `project=${SHOP}`);
@@ -173,7 +173,7 @@ test("sessions are shown by project, also when they are searched", async () => {
   // It stays like this in other places, and the arrow keys go through it.
   await sidebar("Everything").click();
   await rows().first().waitFor();
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await page.getByLabel(/^Search in/).fill("reproduce race");
   await page.getByLabel(/^Search in/).press("ArrowDown");
   await eventually(async () =>
@@ -203,7 +203,7 @@ test("the command that continues a session is copied", async () => {
 });
 
 test("some of a list are chosen with the mouse and with the keyboard", async () => {
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await total(written);
   const at = (n: number) => rows().nth(n);
   await at(1).click();
@@ -230,7 +230,7 @@ test("some of a list are chosen with the mouse and with the keyboard", async () 
   await list().press(" ");
   await says("2 selected");
   await sidebar("Everything").click();
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await total(written);
 });
 
