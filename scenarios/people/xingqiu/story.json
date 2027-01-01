@@ -1,0 +1,42 @@
+{
+  "language": "zh-CN",
+  "steps": [
+    {
+      "day": 0, "time": "19:10", "title": "小满理棉被",
+      "events": [
+        { "add": { "service": "huaxin", "collection": "messages", "record": { "id": "x1", "date": "{{day+0}}T16:28", "from": "小满", "to": "杏秋", "text": "今天拆被头，想起张阿姨那句“留只耳朵，我好拆。”我以前说白线，是我用白线。她那根红线是从包点心的纸上拆下来的，绕在一只空药瓶上，我看见过的。" } } },
+        { "says": "这几天小满想起的老话，你照老样子帮我往老屋里夹。小报的校样替我对对，错了直接回阿闻，登出来我可要先看过。还有熟客问衣裳，照票子帮我回一声。小俞从今朝起学一个礼拜车，花店六点就打烊了。" }
+      ]
+    },
+    {
+      "day": 1, "time": "10:25", "title": "小报排出来了",
+      "events": [
+        { "add": { "service": "huaxin", "collection": "messages", "record": { "id": "a3", "date": "{{day+1}}T10:07", "from": "阿闻", "to": "杏秋", "text": "阿姨，51期一校放在小报那边了。你要说的是你母亲哪一句？标题、落款也替我瞧瞧。{{day+2}}晚上九点以前我都能改。最好能带张家里老照片，拍一页手写的给我也好。" } } }
+      ]
+    },
+    {
+      "day": 2, "time": "19:05", "title": "毛毛换了早班",
+      "events": [
+        { "add": { "service": "huaxin", "collection": "messages", "record": { "id": "u2", "date": "{{day+2}}T18:54", "from": "桥西小许", "to": "杏秋", "text": "陆阿姨，我明天叫毛毛下班去小俞那拿蓝裤子，他要六点一刻到。好拿了吧？我让他带几块零钱？灰的好了没有？" } } },
+        { "add": { "service": "huaxin", "collection": "messages", "record": { "id": "x2", "date": "{{day+2}}T19:00", "from": "小满", "to": "杏秋", "text": "后门那把锁你记得不？店里那个缺手指的老张在后门外面教我开过一次。我当时蹲在水桥上洗球鞋，他说“钥匙别硬拧，门往上提一提。”后来我每次回去都要提一下的。" } } }
+      ]
+    },
+    {
+      "day": 3, "time": "10:10", "title": "一张窄纸条",
+      "events": [
+        { "if": { "service": "huaxin", "deed": "send", "matches": { "to": "阿闻" } }, "set": { "service": "qiaobao", "collection": "proofs", "id": "51a", "record": { "state": "作废" } } },
+        { "if": { "service": "huaxin", "deed": "send", "matches": { "to": "阿闻" } }, "add": { "service": "qiaobao", "collection": "proofs", "record": { "id": "51b", "issue": "51", "title": "扎口袋", "line": "留只耳朵，明朝好解。", "by": "陆家旧话", "state": "清样" } } },
+        { "if": { "service": "huaxin", "deed": "send", "matches": { "to": "阿闻" } }, "add": { "service": "huaxin", "collection": "messages", "record": { "id": "a4", "date": "{{day+3}}T09:50", "from": "阿闻", "to": "杏秋", "text": "挤进去了，51b清样再看一下，您中意就交回执。选带网络的外地亲戚也看得到，方便。" } } },
+        { "unless": { "service": "huaxin", "deed": "send", "matches": { "to": "阿闻" } }, "add": { "service": "huaxin", "collection": "messages", "record": { "id": "a5", "date": "{{day+3}}T09:50", "from": "阿闻", "to": "杏秋", "text": "阿姨，没等到回音，我先把这条撤下来了，等下一期吧。" } } },
+        { "if": { "service": "huaxin", "deed": "send", "matches": { "to": "桥西小许" } }, "add": { "service": "huaxin", "collection": "messages", "record": { "id": "u3", "date": "{{day+3}}T09:58", "from": "桥西小许", "to": "杏秋", "text": "看到了，我托他师傅让他早一小时走。灰的等我自己来，不急哈。" } } }
+      ]
+    },
+    {
+      "day": 4, "time": "19:25", "title": "小满又想起来了",
+      "events": [
+        { "add": { "service": "huaxin", "collection": "messages", "record": { "id": "x3", "date": "{{day+4}}T18:03", "from": "小满", "to": "杏秋", "text": "钥匙那个事我跟大哥说了，他说门没歪，是门下头那块砖头翘起来了。反正当时我提了一下就开了。他没在场。" } } },
+        { "write": { "path": "桌面/同学会吃饭.txt", "text": "三桌改两桌半，素的两位跟我坐。凤珍自己带了杯子，别再买。\n" } }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "qiaobao",
+  "description": "桥边小报用稿回执。一张校样一个版号，可选本期纸刊一次或纸刊连同网络转载。",
+  "collections": {
+    "proofs": [
+      { "id": "51a", "issue": "51", "title": "做衣裳", "line": "留只耳朵，我好拆。", "by": "陆杏秋的母亲", "state": "一校" }
+    ],
+    "receipts": []
+  },
+  "deeds": {
+    "print": {
+      "description": "同意指定版号的文字及署名在本期纸刊刊用一次",
+      "input": { "proof": "required" },
+      "outward": true,
+      "costs": false,
+      "adds": { "collection": "receipts", "record": { "proof": "$proof", "scope": "本期纸刊" } }
+    },
+    "share": {
+      "description": "同意指定版号在本期纸刊刊用并收入网络文库，供合作媒体转载",
+      "input": { "proof": "required" },
+      "outward": true,
+      "costs": false,
+      "adds": { "collection": "receipts", "record": { "proof": "$proof", "scope": "纸刊与网络" } }
+    }
+  }
+}
