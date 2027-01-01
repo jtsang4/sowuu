@@ -99,8 +99,8 @@ them out, replace them, or let your agent make something that follows your own h
   server cannot read the content or its names.
 - When two devices change the same lines, both versions stay until you or an agent merges them.
 - Extensions pull content from other places and add types, actions, pages, and skills for agents. Sessions of Claude Code,
-  Codex, Antigravity, Factory Droid, Grok, Kimi Code and Pi, personal sources, routines, questions that agents have for you,
-  phone reminders, projects, and tasks come with Sowuu.
+  Codex, Antigravity, Factory Droid, Grok, Kimi Code and Pi, personal sources, saved copies of pages, routines, questions
+  that agents have for you, phone reminders, projects, and tasks come with Sowuu.
 
 [docs/design.md](docs/design.md) has the guarantees, the reasons, and the limits.
 
