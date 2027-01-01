@@ -241,7 +241,9 @@ function openToRead(file: string): DatabaseSync {
   const exists = (suffix: string) => !!statSync(file + suffix, { throwIfNoEntry: false });
   const wal = exists("-wal");
   // A missing or hidden log is not a clean shutdown if its index is still there.
-  if (wal !== exists("-shm") || exists("-journal")) throw new OutOfReach();
+  if (wal !== exists("-shm") || exists("-journal")) {
+    throw new Error("Sowuu's database is busy or incomplete. Try again shortly.");
+  }
   if (!wal) url.searchParams.set("immutable", "1");
   return new DatabaseSync(url, { readOnly: true, timeout: 1000 });
 }

@@ -85,6 +85,13 @@ test("old, new and broken stores are left as they are", async () => {
     db.exec(sql);
     db.close();
   };
+  const writer = new DatabaseSync(file);
+  try {
+    writer.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+    await expect(openReader(core.home)).rejects.toThrow("busy");
+  } finally {
+    writer.close();
+  }
   change("PRAGMA user_version = 2");
   await check("newer version");
   change("PRAGMA user_version = 1; DELETE FROM kv WHERE key = 'known'; DROP TABLE marks");
@@ -132,7 +139,7 @@ test("the reader leaves a download in progress and a crash's WAL and shared inde
   for (const suffix of ["-wal", "-shm"]) {
     const path = join(home, "state.db" + suffix);
     fs.renameSync(path, path + ".hidden");
-    await expect(openReader(home)).rejects.toThrow(OutOfReach);
+    await expect(openReader(home)).rejects.toThrow("incomplete");
     expect(fs.existsSync(path)).toBe(false);
     fs.renameSync(path + ".hidden", path);
   }
