@@ -741,7 +741,8 @@ runs with the user’s rights. A conversion runs in a fresh JavaScript interpret
 text and inert data only. Neither a file edit nor a synced parameter can supply a program or address, so a
 program and its files must be outside the context directory. What is at an approved path can still be replaced there,
 as with an update. The regular subscription controls stop it. A rejected response leaves the last good entries in
-place. A script deletes the approval and the samples.
+place. The approval and the samples stay on this device, also after the subscription was removed, until the script
+`forget.ts` deletes them.
 
 ### Development
 

@@ -44,7 +44,8 @@ Use the command printed by keep. For a different interval add e.g. `--every 1800
 `sowuu sub set <id> --pause`. Entries are under `personal-source`. A previous entry is kept when the list changes.
 
 If the person says no, or wants the source or its samples gone, or the address changed, run this. The entries stay.
-For a source that was running, `sowuu sub rm <id>` ends the checks. A new read needs approval like the first one.
+For a source that was running, `sowuu sub rm <id>` ends the checks. Without forget.ts the samples stay on this device,
+also when the person removed the source in the app. A new read needs approval like the first one.
 
     sowuu run <directory of this skill>/scripts/forget.ts --name club
 
