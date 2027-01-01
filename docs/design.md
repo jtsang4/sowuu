@@ -259,7 +259,8 @@ Sources bring in thousands of resources, so search, listing, and bulk actions fo
 Floating timestamps (`2027-01-31T18:00`) mean local time where the user is, not UTC on a headless server.
 
 - The device where the user last used the app writes its IANA time zone (and language) in its device report. All other
-  devices apply it via `TZ` to the background process, running extensions, commands, and scripts.
+  devices apply it via `TZ` to the background process, running extensions, commands, and scripts. The report also says
+  which zone is active there (`clockZone`), so that another device can name it beside a time.
 - **No clocks decide.** Each zone change increments a monotonic sequence number (written only when the zone or language
   changes; each device remembers local usage when offline). Offline ties break alphabetically by zone name. Unknown zone
   names on an older Node.js still advance the sequence while falling back to the latest known name.
@@ -484,7 +485,8 @@ Google Drive (matched by common folder names, so custom paths can go unnoticed).
 **Server.** The sync server (`sowuu server`) is optional, stores sealed data on local disk or S3-compatible storage, and
 never acts on content (always-on collectors run on a trusted headless device instead). A server access token guards space
 creation (new tokens never start with `-` so CLI parsers cannot mistake them for flags; existing tokens keep working),
-and each joined device gets its own token. See [server.md](server.md) for deployment, `/health`, backups, and S3.
+and each joined device gets its own token. Whoever has the access token can also ask how many spaces there are, so that a
+second one is not created by mistake. See [server.md](server.md) for deployment, `/health`, backups, and S3.
 
 ## 7. Extensions
 
