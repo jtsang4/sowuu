@@ -127,7 +127,13 @@ finds nothing names what is similar and does nothing. Where a command takes a ty
 - Search uses the title and body of Markdown, the readable text of SVG files without markup, and the text of other
   files as written, including markup.
   It recognises UTF-8 and UTF-16 attachments with a byte order mark by their contents. In a mail it decodes the
-  headers and the parts that are text, and in calendars and contacts it joins wrapped lines. It reads up to 1 MB per
+  headers and the parts that are text, and in calendars and contacts it joins wrapped lines. For binary files such as
+  PDFs, office documents, or pictures, an extension can register an extractor (`ctx.extractor`) that turns one file into
+  pages of text marked as read directly (`text`) or recognised from a picture (`ocr`). Results stay in the local database
+  of this device and feed the same `search_files` text and page offsets; originals never change, and broken or encrypted
+  files are recorded once instead of retried in a loop. Search marks recognised hits with `(p. N, OCR)` and `sowuu read <file>`
+  warns to verify amounts, dates, dosages, and codes in the original. When a device cannot read a file, `ls --unsearched`
+  and `read` say so and name another device whose report shows that it can. It reads up to 1 MB per
   file, with 4 MB besides `index.md` per resource.
   Within those 4 MB, the `index.md` of each conflict copy comes first, then the smallest files.
 - Search also finds text and numbers in the fields of `index.md`, including lists. It shows the matching value with
@@ -940,6 +946,10 @@ should not have to follow the versions of either.
 - **Processors** write resources from other resources. Sowuu stores which revision each one has seen,
   so a processor catches up after an error, a restart, or its installation. It does not react to its
   own output. When extensions trigger each other in a circle, Sowuu pauses them.
+- **Extractors** turn binary files into pages of text in an isolated worker process (256 MB V8 heap cap, network denied,
+  recycled every ten calls). They run at low priority after normal indexing, stop with `sowuu pause`, continue after a
+  restart, and refresh automatically when an extension updates. The built-in extension `file-text` reads `.docx`, `.odt`,
+  `.xlsx`, PDFs (`unpdf` with `eval` off), and pictures via macOS Vision or Linux `tesseract` when installed.
 - **Pages and viewers** fill an element of the window (`Mount`). The contract knows no
   framework. The app and `@sowuu/ui` use Svelte 5, and Sowuu compiles Svelte for extensions with its
   own copy, so that they do not depend on a matching version.

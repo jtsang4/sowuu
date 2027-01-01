@@ -3,6 +3,8 @@ import * as fs from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type {
+  ExtractedPage,
+  ExtractionResult,
   FileContent,
   Json,
   Resource,
@@ -80,7 +82,7 @@ import {
   withCjkBigrams,
   wordFormRange,
 } from "./search.ts";
-import type { FileMatch, Omission } from "./search.ts";
+import type { CachedExtraction, FileMatch, Omission } from "./search.ts";
 
 export interface Device {
   id: string;
@@ -113,6 +115,8 @@ export interface StoreOptions {
   skillFor?: (path: string) => string | undefined;
   /** The date that matters for the resources below a prefix, if their type names one. */
   dateFor?: (prefix: string) => TypeDate | undefined;
+  /** Whether an extension was turned off on this device, so its cached text is ignored. */
+  isExtractorDisabled?: (extensionId: string) => boolean;
 }
 
 /** What Sowuu has put into the directory of one skill. */
@@ -289,6 +293,7 @@ export class Store {
   readonly #isReserved: (path: string) => boolean;
   readonly #skillFor: (path: string) => string | undefined;
   readonly #dateFor: (prefix: string) => TypeDate | undefined;
+  readonly #isExtractorDisabled: (extensionId: string) => boolean;
   readonly #problems: Record<Noticed, Map<string, Problem[]>> = {
     looks: new Map(),
     scan: new Map(),
@@ -311,6 +316,7 @@ export class Store {
     this.#isReserved = options.isReserved ?? (() => false);
     this.#skillFor = options.skillFor ?? (() => undefined);
     this.#dateFor = options.dateFor ?? (() => undefined);
+    this.#isExtractorDisabled = options.isExtractorDisabled ?? (() => false);
     if (!options.reader) fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
     this.db = options.reader ?? new Db(join(this.home, "state.db"));
     this.versions = new History(this.db);
@@ -2774,12 +2780,61 @@ export class Store {
     return content?.subarray(0, MAX_INDEXED).toString("utf8") ?? null;
   }
 
+  extractedOf(hash: string): CachedExtraction | null {
+    const r = this.db.get<{
+      extractor: string;
+      status: string;
+      reason: string | null;
+      pages: string | null;
+      truncated: number;
+    }>("SELECT extractor, status, reason, pages, truncated FROM extracted WHERE hash = ?", hash);
+    if (!r || this.#isExtractorDisabled(r.extractor.split("/")[0]!)) return null;
+    return {
+      status: r.status,
+      ...(r.reason !== null && { reason: r.reason }),
+      ...(r.pages !== null && { pages: JSON.parse(r.pages) as ExtractedPage[] }),
+      ...(r.truncated ? { truncated: true } : {}),
+    };
+  }
+
+  saveExtracted(
+    hash: string,
+    extractor: string,
+    version: string,
+    res: ExtractionResult | { status: "timeout" | "error"; reason?: string },
+  ): void {
+    this.db.run(
+      "INSERT OR REPLACE INTO extracted VALUES (?, ?, ?, ?, ?, ?, ?)",
+      hash,
+      extractor,
+      version,
+      res.status,
+      "reason" in res ? (res.reason ?? null) : null,
+      res.status === "ok" ? JSON.stringify(res.pages) : null,
+      res.status === "ok" && res.truncated ? 1 : 0,
+    );
+  }
+
+  reindex(path: string): void {
+    const row = this.row(path);
+    const head = row && this.revision(row.head);
+    if (row && !row.deleted && row.kind !== "system" && head)
+      this.db.transaction(() => this.#index(head, row.title));
+  }
+
+  reindexExtracted(): void {
+    const rows = this.db.all<{ path: string }>(
+      `SELECT path FROM search_files WHERE parts LIKE '%"pages"%' OR omitted IS NOT NULL`,
+    );
+    if (rows.length) this.db.transaction(() => rows.forEach(({ path }) => this.reindex(path)));
+  }
+
   #textForSearch(revision: Revision, body = parse(this.#indexText(revision) ?? "").body) {
     // The words in there are in the page already.
     const files = filesOf(revision).filter(
       ([, entry]) => revision.kind !== "synced" || entry.path !== SAID,
     );
-    return indexedText(this.blobs, body, files);
+    return indexedText(this.blobs, body, files, (entry) => this.extractedOf(entry.hash));
   }
 
   /** Other forms of the words of a query that occur somewhere. */

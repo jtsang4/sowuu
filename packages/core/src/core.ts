@@ -3,11 +3,13 @@ import type { About, Thing, Wrote } from "./about.ts";
 import { randomInt } from "node:crypto";
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type {
   ActionResult,
   ChangesRequest,
+  ExtractedPage,
+  ExtractionMethod,
   Resource,
   ResourceContent,
   SourceOfWork,
@@ -60,6 +62,7 @@ import { Actions } from "./extensions/actions.ts";
 import { filesOfSkill, pathBelow, SkillFiles } from "./extensions/skills.ts";
 import type { Skill } from "./extensions/skills.ts";
 import { Processors } from "./extensions/processors.ts";
+import { Extractors } from "./extensions/extractors.ts";
 import { checkExtension } from "./extensions/check.ts";
 import type { ChangeRequest, Place } from "./extensions/perform.ts";
 import { EACH, ExtensionManager, NOBODY } from "./extensions/manager.ts";
@@ -451,6 +454,7 @@ export class Core {
   readonly subscriptions: Subscriptions;
   readonly actions: Actions;
   readonly processors: Processors;
+  readonly extractors: Extractors;
   loginShellFailed = false;
   readonly #skills: SkillFiles;
   readonly #reports: DeviceReports;
@@ -500,6 +504,7 @@ export class Core {
       isReserved: (path) => this.#isReserved(path),
       skillFor: (path) => this.#skills.for(path),
       dateFor: (prefix) => dateAt(this.dates(), prefix),
+      isExtractorDisabled: (id) => this.extensions?.whyNot(id) === "off",
     });
     this.#skills = new SkillFiles(this.store);
     this.extensions = new ExtensionManager({
@@ -513,6 +518,8 @@ export class Core {
         this.#rememberDates();
         this.subscriptions.reconcile();
         this.processors.kick();
+        this.store.reindexExtracted();
+        this.extractors.kick();
         this.events.emit("status");
       },
       ...options,
@@ -526,8 +533,14 @@ export class Core {
       first: (path, write, isOffline) => this.#first(path, write, isOffline),
     });
     this.processors = new Processors(this.store, this.extensions);
-    this.#pause = new Pause(this.store, this.subscriptions, this.processors, this.extensions, () =>
-      this.events.emit("status"),
+    this.extractors = new Extractors(this.store, this.extensions);
+    this.#pause = new Pause(
+      this.store,
+      this.subscriptions,
+      this.processors,
+      this.extractors,
+      this.extensions,
+      () => this.events.emit("status"),
     );
     this.#reports = new DeviceReports(
       this.store,
@@ -562,6 +575,7 @@ export class Core {
       if (paths.some((p) => this.extensions.ownsSetting(p))) void this.extensions.reconcile();
       else if (paths.some((p) => this.subscriptions.ownsSetting(p))) this.subscriptions.reconcile();
       this.processors.kick();
+      this.extractors.kick();
       if (paths.some((p) => this.#reports.owns(p))) this.#followZone();
       if (this.#agentNote.concerns(paths)) {
         this.#agentNote.look();
@@ -606,6 +620,7 @@ export class Core {
     if (this.#state !== "starting") return;
     this.#state = "running";
     this.#agentNote.start();
+    this.extractors.kick();
     this.events.emit("status");
     for (const runner of this.#spaces.values()) runner.start();
     this.#maintenance = setInterval(() => this.#collect(), 10 * 60_000).unref();
@@ -617,6 +632,7 @@ export class Core {
       this.store.scanning ||
       this.subscriptions.busy ||
       this.processors.busy ||
+      this.extractors.busy ||
       [...this.#spaces.values()].some((r) => r.busy)
     )
       return;
@@ -644,8 +660,9 @@ export class Core {
     this.#reports.stop();
     await this.subscriptions.stop();
     const processing = this.processors.stop();
+    const extracting = this.extractors.stop();
     await this.extensions.stop();
-    await processing;
+    await Promise.all([processing, extracting]);
     await watching;
     this.#agentNote.look();
     this.#agentNote.stop();
@@ -778,6 +795,7 @@ export class Core {
     return (
       this.actions.types().some((type) => type.overview && type.date) ||
       this.extensions.hasProcessors((device) => this.#present(device)) ||
+      this.extractors.busy ||
       this.listSubscriptions().some(
         ({ enabled, extension, collectors }) =>
           enabled && collectors.length > 0 && this.extensions.whyNot(extension) !== "off",
@@ -843,6 +861,7 @@ export class Core {
       paused: this.store.paused() ?? null,
       automaticPause: this.#pauseStatus(),
       runsByItself: this.#runsByItself(),
+      extracting: this.extractors.progress(),
       problems: this.store.problems(),
     };
   }
@@ -1273,10 +1292,23 @@ export class Core {
   unsearched({ limit, ...request }: Omit<Matching, "query"> & { limit?: number }) {
     const filter = filterOf(request);
     return {
-      files: this.store.unsearched(filter, limit),
+      files: this.store.unsearched(filter, limit).map((item) => {
+        const elsewhere = this.#peerFor(item.path, item.reason);
+        return { ...item, ...(elsewhere && { elsewhere }) };
+      }),
       ...this.store.countUnsearched(filter),
       indexing: this.#known?.indexing ?? this.store.indexing,
+      extracting: this.#known?.status.extracting ?? this.extractors.progress(),
     };
+  }
+
+  #peerFor(file: string, reason: string): string | undefined {
+    if (reason !== "binary" && reason !== "unavailable") return undefined;
+    const ext = extname(file).toLowerCase();
+    for (const report of this.#others().values()) {
+      if (!report.left && report.extract?.[ext]?.length) return report.name;
+    }
+    return undefined;
   }
 
   /** What is different on this device since an earlier answer or a day. */
@@ -1592,12 +1624,40 @@ export class Core {
       }
       ({ file: name, entry } = at);
     }
+    const content = textOf(this.store.blobs, entry);
+    let method: ExtractionMethod | undefined;
+    let extracted:
+      | { method: ExtractionMethod; pages: ExtractedPage[]; truncated?: boolean }
+      | undefined;
+    let extraction: { status: string; reason?: string; elsewhere?: string } | undefined;
+    if (!("text" in content) && content.why === "binary") {
+      const got =
+        !this.#known && !this.store.blobs.missing(entry).length
+          ? await this.extractors.extractNow(path, entry)
+          : this.store.extractedOf(entry.hash);
+      if (got?.status === "ok" && got.pages?.length) {
+        method = got.pages.some((p) => p.method === "ocr") ? "ocr" : "text";
+        extracted = { method, pages: got.pages, ...(got.truncated && { truncated: true }) };
+      } else {
+        const status = got ? got.status : "unavailable";
+        const elsewhere = this.#peerFor(name, got?.status ?? "binary");
+        if (got || elsewhere)
+          extraction = {
+            status,
+            ...(got?.reason && { reason: got.reason }),
+            ...(elsewhere && { elsewhere }),
+          };
+      }
+    }
     return {
       ...base,
       file: name,
       size: entry.size,
       hash: entry.hash,
-      ...textOf(this.store.blobs, entry),
+      ...content,
+      ...(method && { method }),
+      ...(extracted && { extracted }),
+      ...(extraction && { extraction }),
       /** Whether exactly this is on the disk, under this name. */
       onDisk:
         row.disk === head.id &&
@@ -2434,6 +2494,9 @@ export class Core {
       note: this.#agentNote.report,
       zone: this.store.db.kv<Zone>("zone"),
       notified: this.#notifications.own,
+      ...(Object.keys(this.extractors.capabilities()).length > 0 && {
+        extract: this.extractors.capabilities(),
+      }),
     };
     const said = (message: string | null) => (message ? { message } : {});
     for (const { id, error, state } of this.extensions.list()) {

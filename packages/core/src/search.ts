@@ -1,4 +1,4 @@
-import type { Values } from "@sowuu/sdk";
+import type { ExtractedPage, ExtractionMethod, Values } from "@sowuu/sdk";
 import type { Blobs } from "./blobs.ts";
 import { parse } from "./document.ts";
 import { mailText } from "./mail.ts";
@@ -162,17 +162,48 @@ export function splitMatches(text: string, words: string): { text: string; found
   return parts;
 }
 
+interface PageSpan {
+  page: number;
+  end: number;
+  method: ExtractionMethod;
+  label?: string;
+}
+
 /** Offsets in the single string searched by FTS. The names of the files follow after the last of them. */
 interface Part {
   file: string;
   end: number;
   /** Only in the first: an older Sowuu indexed the text without the names. */
   names?: true;
+  pages?: PageSpan[];
 }
+
+const TERMINAL = /^(?:password-protected|unreadable|too-large|unavailable|timeout|error)$/;
+
+export type OmissionReason =
+  | "original"
+  | "missing"
+  | "binary"
+  | "encoded"
+  | "partial"
+  | "limit"
+  | "password-protected"
+  | "unreadable"
+  | "too-large"
+  | "unavailable"
+  | "timeout"
+  | "error";
 
 export interface Omission {
   file: string;
-  reason: "original" | "missing" | "binary" | "encoded" | "partial" | "limit";
+  reason: OmissionReason;
+}
+
+export interface CachedExtraction {
+  status: string;
+  reason?: string | null;
+  pages?: ExtractedPage[];
+  truncated?: boolean;
 }
 
 /**
@@ -225,10 +256,40 @@ export function svgText(xml: string): string {
     .trim();
 }
 
-export function indexedText(blobs: Blobs, body: string, files: [string, FileEntry][]) {
+function joinExtracted(got: CachedExtraction, limit: number) {
+  let text = "";
+  const spans: PageSpan[] = [];
+  let cut = Boolean(got.truncated);
+  for (const p of got.pages ?? []) {
+    const piece = (text ? "\n\n" : "") + p.text.normalize();
+    const room = limit - Buffer.byteLength(text);
+    if (room <= 0) {
+      cut = true;
+      break;
+    }
+    const add = Buffer.byteLength(piece) > room ? piece.slice(0, room) : piece;
+    cut ||= add.length < piece.length;
+    text += add;
+    spans.push({
+      page: p.page,
+      end: text.length,
+      method: p.method,
+      ...(p.label && { label: p.label }),
+    });
+  }
+  return { text, spans, cut };
+}
+
+export function indexedText(
+  blobs: Blobs,
+  body: string,
+  files: [string, FileEntry][],
+  extracted?: (entry: FileEntry) => CachedExtraction | null,
+) {
   // A Mac can write an accent or a Korean syllable in pieces. A query always has it in one.
   body = body.normalize();
   const texts = new Map<string, string>();
+  const pageMaps = new Map<string, PageSpan[]>();
   const omitted: Omission[] = [];
   let left = 4 * MAX_INDEXED;
   // Give small files a chance even beside several long ones. Each version's index comes first.
@@ -255,7 +316,23 @@ export function indexedText(blobs: Blobs, body: string, files: [string, FileEntr
     const partial = bytes.length < entry.size;
     let text = decode(bytes, partial);
     if (text === null) {
-      omitted.push({ file, reason: "binary" });
+      const got = extracted?.(entry);
+      if (got?.status === "ok" && got.pages?.length) {
+        const { text: joined, spans, cut } = joinExtracted(got, Math.min(left, MAX_INDEXED));
+        if (joined) {
+          texts.set(file, joined);
+          pageMaps.set(file, spans);
+          left = Math.max(0, left - Buffer.byteLength(joined));
+        }
+        if (cut) omitted.push({ file, reason: "partial" });
+        continue;
+      }
+      if (got?.status !== "empty") {
+        omitted.push({
+          file,
+          reason: got && TERMINAL.test(got.status) ? (got.status as OmissionReason) : "binary",
+        });
+      }
       continue;
     }
     if (partial) omitted.push({ file, reason: "partial" });
@@ -278,7 +355,8 @@ export function indexedText(blobs: Blobs, body: string, files: [string, FileEntr
     const text = texts.get(file);
     if (text === undefined) continue;
     body += "\n\n" + text;
-    parts.push({ file, end: body.length });
+    const pages = pageMaps.get(file);
+    parts.push({ file, end: body.length, ...(pages && { pages }) });
   }
   let room = MAX_INDEXED;
   for (const [file] of files) {
@@ -299,15 +377,16 @@ export function indexedText(blobs: Blobs, body: string, files: [string, FileEntr
 /** Show the last names first so that recent dated notes fit even in a long series. */
 export function previews(indexed: { body: string; parts: string; omitted: string | null }) {
   const omitted = JSON.parse(indexed.omitted ?? "[]") as Omission[];
-  const files = textsOf(indexed).flatMap(({ file, text }) =>
-    file !== INDEX && text.trim() ? [{ file, text: text.trim() }] : [],
+  const files = textsOf(indexed).flatMap(({ file, text, method }) =>
+    file !== INDEX && text.trim() ? [{ file, text: text.trim(), ...(method && { method }) }] : [],
   );
   files.sort((a, b) => (a.file < b.file ? 1 : -1));
   return {
     omitted,
-    files: files.slice(0, 8).map(({ file, text }) => ({
+    files: files.slice(0, 8).map(({ file, text, method }) => ({
       file,
       text: text.length > 600 ? text.slice(0, 400) + "\n…\n" + text.slice(-200) : text,
+      ...(method && { method }),
     })),
   };
 }
@@ -316,9 +395,12 @@ export function previews(indexed: { body: string; parts: string; omitted: string
 export const textsOf = (indexed: { body: string; parts: string }) => {
   const parts = JSON.parse(indexed.parts) as Part[];
   return parts
-    .map(({ file, end }, i) => ({
+    .map(({ file, end, pages }, i) => ({
       file,
       text: indexed.body.slice(i === 0 ? 0 : parts[i - 1]!.end + 2, end),
+      ...(pages?.length && {
+        method: (pages.some((p) => p.method === "ocr") ? "ocr" : "text") as ExtractionMethod,
+      }),
     }))
     .filter(({ file }) => !file.startsWith(CONFLICTS + "/"));
 };
@@ -331,6 +413,9 @@ export interface FileMatch {
   conflict?: boolean;
   /** True when this file matched only through a similar word form rather than the exact words. */
   similar?: boolean;
+  page?: number;
+  label?: string;
+  method?: ExtractionMethod;
 }
 
 /** IDs, revisions and cursors are also often qualified, as in messageId or next_cursor. */
@@ -429,6 +514,7 @@ interface Hit {
   end: number;
   /** Per-term match strength: 0 = absent, 1 = similar word form, 2 = exact (folded). */
   kinds: number[];
+  pages?: PageSpan[];
 }
 
 /**
@@ -466,12 +552,12 @@ export function excerpts(
 
   const hits: Hit[] = [];
   let start = pageStart;
-  for (const { file, end } of texts) {
+  for (const { file, end, pages } of texts) {
     const text = foldSearch(body.slice(start, end));
     const kinds = terms.map((t) => Math.max(matchKind(text, t, similar(t)), nameMatch(file, t)));
     if (file === INDEX && (kinds.some(Boolean) || (titleKinds.every(Boolean) && text.trim())))
       titleKinds.forEach((k, i) => (kinds[i] = Math.max(kinds[i]!, k)));
-    if (kinds.some(Boolean)) hits.push({ file, start, end, kinds });
+    if (kinds.some(Boolean)) hits.push({ file, start, end, kinds, pages });
     start = end + 2;
   }
   const withText = new Set(texts.map(({ file }) => file));
@@ -502,13 +588,16 @@ export function excerpts(
     let others = limit - needed.size;
     shown = hits.filter((hit) => needed.has(hit) || others-- > 0).slice(0, limit);
   }
-  const matches = shown.map(({ file, start, end, kinds }): FileMatch => {
+  const matches = shown.map(({ file, start, end, kinds, pages }): FileMatch => {
     const display = body.slice(start, end);
+    const at = bestPlace(display, terms, similar);
+    const pg = pages?.find((p) => at < p.end) ?? pages?.at(-1);
     return {
       path: file,
-      snippet: snippet(display, bestPlace(display, terms, similar)),
+      snippet: snippet(display, at),
       ...(isCopy(file) && { conflict: true }),
       ...(kinds.includes(1) && { similar: true }),
+      ...(pg && { page: pg.page, method: pg.method, ...(pg.label && { label: pg.label }) }),
     };
   });
 

@@ -128,6 +128,10 @@ WHEN NEW.kind != 'system' AND NEW.head IS NOT OLD.head BEGIN
 END;
 ${historyTables("main")}
 CREATE TABLE IF NOT EXISTS bases (id TEXT PRIMARY KEY, base TEXT NOT NULL) STRICT, WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS extracted (
+  hash TEXT PRIMARY KEY, extractor TEXT NOT NULL, version TEXT NOT NULL,
+  status TEXT NOT NULL, reason TEXT, pages TEXT, truncated INTEGER NOT NULL DEFAULT 0
+) STRICT, WITHOUT ROWID;
 `;
 
 /** `gone`: the item no longer exists at its source. Programs without the column still work with it. */

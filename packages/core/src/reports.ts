@@ -64,6 +64,11 @@ const reportSchema = z.object({
   zone: zoneSchema.optional().catch(undefined),
   /** What the person has seen or was told there, so that no other device says it again. */
   notified: notifiedSchema.optional().catch(undefined),
+  /** File extensions this device's extractors can read, by reading method. */
+  extract: z
+    .record(z.string(), z.array(z.enum(["text", "ocr"])))
+    .optional()
+    .catch(undefined),
 });
 export type DeviceReport = z.infer<typeof reportSchema>;
 
@@ -193,7 +198,7 @@ function canonical(report: DeviceReport, withMinor = true): string {
         canonicalJson(t.offer),
       ])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
-  const { name, slug, platform, version, left, note, zone, notified } = rest;
+  const { name, slug, platform, version, left, note, zone, notified, extract } = rest;
   return JSON.stringify([
     name,
     slug,
@@ -209,6 +214,7 @@ function canonical(report: DeviceReport, withMinor = true): string {
     canonicalJson(note),
     zone,
     notified && withoutRepeats(notified),
+    canonicalJson(extract),
   ]);
 }
 

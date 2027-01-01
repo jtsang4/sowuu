@@ -1,5 +1,6 @@
 import { execFileSync, fork, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { constants, setPriority } from "node:os";
 import { fileURLToPath } from "node:url";
 import { automaticFlag, endPrograms, processGroups } from "./programs.ts";
 import { Peer } from "./protocol.ts";
@@ -40,15 +41,7 @@ function workerEnv(isolated: boolean): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1", [BACKGROUND]: "1" };
   if (isolated) {
     env[NO_NETWORK] = "1";
-    for (const key of [
-      "http_proxy",
-      "https_proxy",
-      "all_proxy",
-      "HTTP_PROXY",
-      "HTTPS_PROXY",
-      "ALL_PROXY",
-    ])
-      delete env[key];
+    for (const k of Object.keys(env)) if (/^(http|https|all)_proxy$/i.test(k)) delete env[k];
   }
   return env;
 }
@@ -86,6 +79,11 @@ export class ExtensionProcess {
             common,
           )
         : fork(FILE, args, { ...common, execArgv });
+    if (isolated && this.#child.pid) {
+      try {
+        setPriority(this.#child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
+      } catch {}
+    }
     for (const stream of [this.#child.stdout, this.#child.stderr]) {
       stream?.on("data", (data: Buffer) => host.log(data.toString().trimEnd()));
     }

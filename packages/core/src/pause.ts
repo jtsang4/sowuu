@@ -28,6 +28,7 @@ export class Pause {
   readonly #store: Store;
   readonly #subscriptions: Subscriptions;
   readonly #processors: Processors;
+  readonly #extractors: { pause(): void; resume(): void };
   readonly #extensions: ExtensionManager;
   readonly #onChange: () => void;
   #held = false;
@@ -38,6 +39,7 @@ export class Pause {
     store: Store,
     subscriptions: Subscriptions,
     processors: Processors,
+    extractors: { pause(): void; resume(): void },
     extensions: ExtensionManager,
     onChange: () => void,
   ) {
@@ -46,6 +48,7 @@ export class Pause {
     this.#store = store;
     this.#subscriptions = subscriptions;
     this.#processors = processors;
+    this.#extractors = extractors;
     this.#extensions = extensions;
     this.#onChange = onChange;
   }
@@ -94,6 +97,7 @@ export class Pause {
         const stopped = this.#extensions.stopAutomatic();
         this.#subscriptions.pause();
         this.#processors.pause();
+        this.#extractors.pause();
         this.#stopping = stopped.then(() => {
           this.#stopping = undefined;
           this.update();
@@ -109,6 +113,7 @@ export class Pause {
       this.#held = false;
       this.#subscriptions.resume();
       this.#processors.resume();
+      this.#extractors.resume();
     }
   }
 
