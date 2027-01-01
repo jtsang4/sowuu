@@ -49,10 +49,11 @@ sowuu read ~/sowuu/personal/todo/k3f9x2
 - Search for single, unusual words first. Words can occur in different files of the same resource. Each excerpt
   names its file. Check both versions when a match comes from a conflict copy.
 - `sowuu ls --unsearched [type]` lists files skipped or searched only in part, with the reason. Check there
-  for information that might be in a PDF, a picture or a long file. A search mentions them only when it finds nothing. `sowuu fetch <path>` downloads skipped attachments.
-- `read` shortens a long text when there are other files, previews text attachments and shows what refers to the resource. Open the files in its directory for
-  the rest. `sowuu read <path> --json` gives the full body and file list. A link such as `sowuu://personal/note/plan`
-  is another resource. `sowuu read` takes it as it is.
+  for information that might be in a PDF, a picture or a long file. A search mentions them only
+  when it finds nothing. `sowuu fetch <path>` downloads skipped attachments.
+- `read` prints the whole text of a resource, previews text attachments, and shows what refers to it. Open the
+  files in its directory for the rest. `sowuu read <path> --json` gives the full file list. A link such as
+  `sowuu://personal/note/plan` is another resource. `sowuu read` takes it as it is.
 - `ls` and `search` say when they show only a part. `--limit` shows more.
 - Say which resource you rely on, with its path. If nothing is found, say so, and do not guess.
 

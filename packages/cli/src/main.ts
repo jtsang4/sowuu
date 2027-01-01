@@ -525,11 +525,12 @@ program
     }),
   );
 
-/** Keep the full file list in JSON. In a terminal, lead with the text the reader can use. */
+/** The text of the resource is what somebody asked for, so it is whole. Attachments are only previewed. */
 function reading(r: NonNullable<Awaited<ReturnType<Client["read"]>>>): string[] {
   const { preview } = r;
   const files = r.files.filter((f) => f.path !== "index.md");
-  if (!files.length) return ["", r.body];
+  const lines = ["", r.body];
+  if (!files.length) return lines;
   const dir = shown(r.dir);
   const sizes = new Map(files.map((f) => [f.path, f.size]));
   const omitted = new Map(preview?.omitted.map(({ file, reason }) => [file, reason]));
@@ -537,15 +538,6 @@ function reading(r: NonNullable<Awaited<ReturnType<Client["read"]>>>): string[] 
     const reason = omitted.get(file);
     return `file: ${file} (${sizes.get(file)} bytes${reason ? ", " + reasonForOmission[reason] : ""})`;
   };
-  const lines: string[] = [];
-  const body = r.body
-    .replace(/^# ([^\n]+)\r?\n?/, (heading, title: string) =>
-      title.trim() === r.title ? "" : heading,
-    )
-    .trim();
-  const long = body.length > 8000;
-  const cut = `\n\n[… ${body.length - 8000} characters of index.md left out …]\n\n`;
-  if (body) lines.push("", long ? body.slice(0, 6000) + cut + body.slice(-2000) : body);
   const rest = new Set(sizes.keys());
   for (const { file, text } of preview?.files ?? []) {
     lines.push("", show(file), text);
@@ -563,7 +555,7 @@ function reading(r: NonNullable<Awaited<ReturnType<Client["read"]>>>): string[] 
       lines.push(`Download missing files with sowuu fetch ${dir}`);
     lines.push("", `Open the full files in ${dir}`);
   }
-  if (rest.size > 16 || long) lines.push(`Full body and file list: sowuu read ${dir} --json`);
+  if (rest.size > 16) lines.push(`Full file list: sowuu read ${dir} --json`);
   return lines;
 }
 

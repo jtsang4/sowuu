@@ -586,7 +586,7 @@ test("search names the file, and says what it did not search when it finds nothi
 
 test("read keeps dated notes legible beside many large files and points to the rest", async () => {
   const path = "personal/archive/record";
-  laptop.write(path + "/index.md", "# Record\n\n" + "y".repeat(9000));
+  laptop.write(path + "/index.md", "# Record\n\n" + "y".repeat(20_000) + "\n");
   for (let i = 1; i <= 31; i++)
     laptop.write(
       path + "/notes/2026-12-" + String(i).padStart(2, "0") + ".md",
@@ -594,8 +594,8 @@ test("read keeps dated notes legible beside many large files and points to the r
     );
   await laptop.cli("scan");
   const text = await laptop.cli("read", laptop.at(path));
-  expect(text.length).toBeLessThan(16_000);
-  expect(text).toContain("[… 1000 characters of index.md left out …]");
+  expect(text).toContain("# Record\n\n" + "y".repeat(20_000) + "\n");
+  expect(text.length).toBeLessThan(28_000);
   expect(text).toContain("Waiting for approval 31");
   expect(text).toContain("notes/2026-12-31.md");
   expect(text).toContain("--json");
