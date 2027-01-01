@@ -523,8 +523,8 @@ write or upload is not finished.
 - When the user puts back the files of a missing directory, the new one gets another ID. If the old
   disk returns, Sowuu pauses instead of taking its old files for edits. Then only text that is in no
   version counts, as the other side of a conflict.
-- When more than ten resources and more than a fifth of all resources disappear at once, or when the
-  whole directory is missing, Sowuu records no deletions. It asks the user first.
+- When more than ten resources and more than a fifth of all resources disappear or are emptied to zero bytes at once, or when the
+  whole directory is missing, Sowuu records no deletions or emptyings. It asks the user first.
 - Only one process works on the files. The app and the command line talk to it, and it keeps
   running when the app closes.
 - The app contains the command line program with its dependencies and runs it in place of Node.js. So

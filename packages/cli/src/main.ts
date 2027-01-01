@@ -624,9 +624,18 @@ program
         if (s.paused?.reason === "root-missing")
           lines.push(`DELETIONS PAUSED: ${s.root} is not available.`);
         if (s.paused?.reason === "many-deletions") {
+          const allEmptied = s.paused.emptied === s.paused.count;
+          const verb = allEmptied
+            ? "became empty"
+            : s.paused.emptied
+              ? "disappeared or became empty"
+              : "disappeared";
+          const confirm = allEmptied
+            ? "keep them empty with `sowuu scan --confirm-deletions`"
+            : "record the deletion with `sowuu scan --confirm-deletions`";
           lines.push(
-            `DELETIONS PAUSED: ${amount(s.paused.count)} disappeared, for example ${s.paused.sample.slice(0, 1).map(place).join("")}.`,
-            "  Undo with `sowuu undelete`, or record the deletion with `sowuu scan --confirm-deletions`.",
+            `DELETIONS PAUSED: ${amount(s.paused.count)} ${verb}, for example ${s.paused.sample.slice(0, 1).map(place).join("")}.`,
+            `  Undo with \`sowuu undelete\`, or ${confirm}.`,
           );
         }
         const waiting = open ? (open.waiting ?? open.count) : undefined;

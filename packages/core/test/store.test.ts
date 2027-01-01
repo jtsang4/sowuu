@@ -197,6 +197,56 @@ test("one missing directory is a deletion, a mass disappearance is not", async (
   expect(store.paused()).toBeUndefined();
 });
 
+test("emptying one page works, emptying many pauses and can be restored or confirmed", async () => {
+  const store = openStore(tempDir());
+  for (let i = 0; i < 30; i++) {
+    write(store, `personal/note/n${i}/index.md`, `# Note ${i}\n\nBody ${i}\n`);
+  }
+  write(store, "personal/note/n5/photo.bin", "PNGDATA");
+  await store.scan();
+  const revBefore = store.head("personal/note/n5")!.id;
+
+  // Emptying a single page on purpose is allowed and does not pause.
+  write(store, "personal/note/n0/index.md", "");
+  expect(store.scanFiles(["personal/note/n0/index.md"])).toBe(false);
+  await store.scan();
+  expect(store.paused()).toBeUndefined();
+  expect(read(store, "personal/note/n0/index.md")).toBe("");
+  expect(store.history("personal/note/n0")).toHaveLength(2);
+
+  // Emptying half of all pages pauses without committing the 0-byte writes.
+  for (let i = 1; i <= 15; i++) write(store, `personal/note/n${i}/index.md`, "");
+  expect(store.scanFiles(["personal/note/n1/index.md"])).toBe(false);
+  await store.scan();
+  expect(store.paused()).toMatchObject({ reason: "many-deletions", count: 15, emptied: 15 });
+  expect(store.head("personal/note/n5")!.id).toBe(revBefore);
+
+  // An edit made to one page while paused is preserved when restoring the rest.
+  write(store, "personal/note/n6/index.md", "# Note 6\n\nNew text\n");
+  store.restoreMissing();
+  expect(store.paused()).toBeUndefined();
+  expect(read(store, "personal/note/n5/index.md")).toBe("# Note 5\n\nBody 5\n");
+  expect(read(store, "personal/note/n5/photo.bin")).toBe("PNGDATA");
+  expect(read(store, "personal/note/n6/index.md")).toBe("# Note 6\n\nNew text\n");
+
+  // Two-step write: files truncated and then refilled clear the pause on the next scan.
+  for (let i = 1; i <= 15; i++) write(store, `personal/note/n${i}/index.md`, "");
+  await store.scan();
+  expect(store.paused()).toMatchObject({ count: 15, emptied: 15 });
+  for (let i = 1; i <= 15; i++) write(store, `personal/note/n${i}/index.md`, `# Rewritten ${i}\n`);
+  await store.scan();
+  expect(store.paused()).toBeUndefined();
+  expect(read(store, "personal/note/n5/index.md")).toBe("# Rewritten 5\n");
+
+  // Confirming keeps them empty.
+  for (let i = 1; i <= 15; i++) write(store, `personal/note/n${i}/index.md`, "");
+  await store.scan();
+  expect(store.paused()).toMatchObject({ count: 15, emptied: 15 });
+  await store.scan({ confirmDeletions: true });
+  expect(store.paused()).toBeUndefined();
+  expect(read(store, "personal/note/n5/index.md")).toBe("");
+});
+
 test("a crash while replacing files does not look like an edit", async () => {
   const dir = tempDir();
   let store = openStore(dir);

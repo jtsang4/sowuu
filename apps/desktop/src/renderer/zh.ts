@@ -579,15 +579,21 @@ export default {
   "Sowuu's background process is not responding.": "Sowuu 的后台进程没有响应。",
   "The context directory is missing": "找不到上下文目录",
   "Many resources disappeared": "大量内容消失",
+  "Many pages became empty": "大量页面被清空",
+  "Many resources disappeared or became empty": "大量内容消失或被清空",
   "Nothing is treated as deleted. Reconnect the disk, or restore the files here.":
     "没有内容被当作已删除。请重新连接磁盘，或在此恢复文件。",
   "{n} at once, for example {sample}. Was that on purpose?":
-    "一次消失了 {n} 项，例如 {sample}。这是你有意删除的吗？",
+    "一次有 {n} 项，例如 {sample}。这是你有意这么做的吗？",
   "Put them back": "恢复文件",
   "Delete them everywhere": "在所有设备上删除",
+  "Keep them empty": "保持为空",
   "Delete {n} resources on all devices?": "在所有设备上删除 {n} 项内容？",
+  "Keep {n} pages empty on all devices?": "在所有设备上保留这 {n} 项为空？",
   "Each device keeps its earlier versions, but the files disappear.":
     "各设备仍保留历史版本，但文件会消失。",
+  "Each device keeps its earlier versions, but the files become empty.":
+    "各设备仍保留历史版本，但文件内容会变为空。",
   "It and its automatic runs are removed on all your devices. What it brought in stays.":
     "它和它的自动运行会从你的所有设备上移除，已导入的内容仍会保留。",
   "Its automatic runs are removed. What it brought in stays. Its directory is not touched.":

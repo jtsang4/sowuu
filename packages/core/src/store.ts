@@ -13,7 +13,7 @@ import type {
   TypeDate,
   Values,
 } from "@sowuu/sdk";
-import { Blobs } from "./blobs.ts";
+import { Blobs, sha256 } from "./blobs.ts";
 import { parseDate } from "@sowuu/ui/dates";
 import confusables from "unicode-confusables/data/confusables.json" with { type: "json" };
 import { dateText, inOrder, localDate, localDay } from "./dates.ts";
@@ -222,6 +222,8 @@ export interface Paused {
   reason: "root-missing" | "many-deletions";
   count: number;
   sample: string[];
+  /** How many of `count` had their main page emptied to 0 bytes rather than removed. */
+  emptied?: number;
 }
 
 type Files = Record<string, FileContent | FileEntry>;
@@ -270,6 +272,7 @@ const isGenerated = (file: string) => fs.readFileSync(file, "utf8").startsWith(G
 const NOTED = "movesNoted";
 /** Fewer disappearances than this are ordinary deletions. */
 const MASS_DELETE_MIN = 10;
+const EMPTY_HASH = sha256(Buffer.alloc(0));
 /** How many versions to look back for a file that was deleted here. */
 const RETURNS = 20;
 /** More files than this with the same notice are one event, named by their directory. */
@@ -1619,10 +1622,13 @@ export class Store {
     );
     const present = live.filter((r) => r.disk).length;
     const missing: string[] = [];
+    const emptied: string[] = [];
     let pauseAt = Date.now() + 15;
     for (const { path } of live) found.add(path);
     for (const path of found) {
-      if (this.#attempt(path, () => this.#absorb(path)) === "missing") missing.push(path);
+      const state = this.#attempt(path, () => this.#absorb(path, true));
+      if (state === "missing") missing.push(path);
+      else if (state === "emptied") emptied.push(path);
       if (Date.now() > pauseAt) {
         await new Promise((resolve) => setImmediate(resolve));
         if (options.signal?.aborted) return;
@@ -1636,9 +1642,15 @@ export class Store {
     }
     for (const path of new Set([...this.#problems.looks.keys(), ...alike]))
       this.#report(path, alike.has(path) ? [{ path, message: PROBLEMS.similar }] : [], "looks");
-    if (isMany(missing.length, present) && !options.confirmDeletions) {
-      const sample = missing.slice(0, 5).map(uriOf);
-      this.#pause({ reason: "many-deletions", count: missing.length, sample });
+    const goneCount = missing.length + emptied.length;
+    if (isMany(goneCount, present) && !options.confirmDeletions) {
+      const sample = [...missing, ...emptied].slice(0, 5).map(uriOf);
+      this.#pause({
+        reason: "many-deletions",
+        count: goneCount,
+        sample,
+        ...(emptied.length > 0 && { emptied: emptied.length }),
+      });
       return;
     }
     for (const path of missing) {
@@ -1650,6 +1662,7 @@ export class Store {
         this.db.run("UPDATE resources SET disk = ?, writing = NULL WHERE path = ?", id, path);
       });
     }
+    for (const path of emptied) this.#attempt(path, () => this.#absorb(path));
     this.db.setKv("paused", undefined);
     this.#retryBlocked();
     this.#writeLists(new Set([...this.#problems.list.keys(), ...this.#groups()]));
@@ -1671,7 +1684,8 @@ export class Store {
       if (segments.length > 1) return false;
     }
     for (const path of paths) {
-      if (this.#attempt(path, () => this.#absorb(path)) === "missing") return false;
+      const state = this.#attempt(path, () => this.#absorb(path, true));
+      if (state === "missing" || state === "emptied") return false;
     }
     if (lists.size > 0) this.#writeLists([...this.#groups()].filter((group) => lists.has(group)));
     return true;
@@ -1710,13 +1724,22 @@ export class Store {
       this.db.setKv("paused", undefined);
       return;
     }
-    const missing = rows.filter(
-      ({ path }) =>
-        !fs.existsSync(this.dirOf(path)) ||
-        this.#attempt(path, () => this.#absorb(path)) === "missing",
-    );
-    this.db.transaction(() => missing.forEach(({ path }) => this.#expectNothing(path)));
-    for (const { path } of missing) this.#settle(path);
+    const missing: string[] = [];
+    const emptied: string[] = [];
+    for (const { path } of rows) {
+      if (!fs.existsSync(this.dirOf(path))) {
+        missing.push(path);
+        continue;
+      }
+      const state = this.#attempt(path, () => this.#absorb(path, true));
+      if (state === "missing") missing.push(path);
+      else if (state === "emptied") emptied.push(path);
+    }
+    this.db.transaction(() => {
+      for (const path of missing) this.#expectNothing(path);
+      for (const path of emptied) this.#expectEmptied(path);
+    });
+    for (const path of [...missing, ...emptied]) this.#settle(path);
     this.db.setKv("paused", undefined);
   }
 
@@ -2170,15 +2193,15 @@ export class Store {
   }
 
   /** Takes in what is on disk for one resource, and finishes writing it where that was interrupted. */
-  #absorb(path: string): "ok" | "missing" | "none" {
-    const state = this.#takeIn(path);
+  #absorb(path: string, deferEmpty = false): "ok" | "missing" | "emptied" | "none" {
+    const state = this.#takeIn(path, deferEmpty);
     if (state !== "behind") return state;
     this.#settle(path);
     return "ok";
   }
 
   /** The same after a change that the user did not make here. What they deleted returns with a notice. */
-  #show(path: string, state: "ok" | "missing" | "none" | undefined): void {
+  #show(path: string, state: "ok" | "missing" | "emptied" | "none" | undefined): void {
     if (state !== "missing") this.#settle(path);
     else if (this.row(path)?.writing) this.#attempt(path, () => this.#absorb(path));
   }
@@ -2196,7 +2219,7 @@ export class Store {
    * Records edits of the files as a new revision. Something that is there but cannot be used counts
    * as unchanged. Returns `behind` when the disk does not show the head yet.
    */
-  #takeIn(path: string): "ok" | "missing" | "none" | "behind" {
+  #takeIn(path: string, deferEmpty = false): "ok" | "missing" | "emptied" | "none" | "behind" {
     const row = this.row(path);
     if (row?.kind === "system") return "ok";
     this.unfinished.delete(path);
@@ -2318,6 +2341,11 @@ export class Store {
       return isExcluded || !isComplete || (lacksIndex && !isEditable) ? "behind" : "ok";
     }
     if (!isEditable) return "behind";
+    const beforeIndex = before?.files.find((f) => f.path === INDEX);
+    const nowIndex = files.get(INDEX);
+    if (deferEmpty && !isExcluded && beforeIndex && beforeIndex.size > 0 && nowIndex?.size === 0) {
+      return "emptied";
+    }
     const stillSkipped = [...skipped].filter(isCopy);
     for (const { entry, isSkipped } of kept) {
       if (isSkipped || isForeign(entry.path)) stillSkipped.push(entry.path);
@@ -2508,6 +2536,17 @@ export class Store {
     const row = this.row(path) as ResourceRow;
     const before = row.disk ? this.revision(row.disk) : null;
     for (const file of this.#shown(row, before).keys()) this.#setShown(path, file, [null]);
+    this.db.run("UPDATE resources SET writing = head WHERE path = ?", path);
+  }
+
+  /** `index.md` on disk is known to be 0 bytes and will be written back from `head`. */
+  #expectEmptied(path: string): void {
+    const row = this.row(path) as ResourceRow;
+    const before = row.disk ? this.revision(row.disk) : null;
+    const shown = this.#shown(row, before);
+    const key = fold(INDEX);
+    const emptyIndex: FileEntry = { path: INDEX, hash: EMPTY_HASH, size: 0 };
+    this.#setShown(path, key, [...(shown.get(key) ?? [null]), emptyIndex]);
     this.db.run("UPDATE resources SET writing = head WHERE path = ?", path);
   }
 
