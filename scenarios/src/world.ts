@@ -66,6 +66,7 @@ export class World {
     this.env = {
       HOME: this.home,
       CLAUDE_CONFIG_DIR: join(this.home, ".claude"),
+      ...(options.worker.kind === "claude" && { CLAUDECODE: "1" }),
       CODEX_HOME: join(this.home, ".codex"),
       ...this.clock.env(),
       SOWUU_HOME: join(this.home, ".sowuu"),

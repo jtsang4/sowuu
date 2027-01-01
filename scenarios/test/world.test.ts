@@ -200,6 +200,9 @@ test
       } finally {
         await window.close();
       }
+      const uri = "sowuu://personal/note/where";
+      await run(second, "rm", uri);
+      expect(await run(second, "--json", "history", uri)).toContain("claude-code");
     },
   );
 
