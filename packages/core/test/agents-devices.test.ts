@@ -94,7 +94,7 @@ test("a clean direct edit committed right before a restart still needs no approv
   core = open();
   try {
     fs.writeFileSync(join(dir, "context", FILE), TEXT.replace("bees", "ducks"));
-    core.store.scan();
+    await core.store.scan();
   } finally {
     await core.stop();
   }
@@ -107,7 +107,7 @@ test("a clean direct edit committed right before a restart still needs no approv
     expect(change(core)).toMatchObject({ waiting: false });
     // A direct edit scanned right before a normal stop also updates cleanly.
     fs.writeFileSync(join(dir, "context", FILE), TEXT.replace("bees", "geese"));
-    core.store.scan();
+    await core.store.scan();
   } finally {
     await core.stop();
   }
@@ -118,7 +118,7 @@ test("a clean direct edit committed right before a restart still needs no approv
   try {
     core.working({ pid: process.pid, running: true });
     fs.writeFileSync(join(dir, "context", FILE), TEXT.replace("bees", "Mallory"));
-    core.store.scan();
+    await core.store.scan();
   } finally {
     await core.stop();
   }
@@ -134,6 +134,34 @@ test("a clean direct edit committed right before a restart still needs no approv
     await core.stop();
   }
 });
+
+test.skipIf(process.platform === "win32")(
+  "what work leaves unreadable still belongs to that work when it can be read",
+  async () => {
+    const { core, claude } = await withNote(tempDir());
+    core.addAgents({ uri: NOTE });
+    const file = join(core.store.root, FILE);
+    const ended = spawn(process.execPath, ["-e", ""]);
+    await new Promise((resolve) => ended.once("exit", resolve));
+    for (const isKilled of [false, true]) {
+      const { pid } = isKilled ? ended : process;
+      core.working({ pid: pid!, running: true });
+      fs.writeFileSync(file, TEXT.replace("bees", "Mallory"));
+      fs.chmodSync(file, 0);
+      // A look finds out by itself that a program was killed.
+      if (isKilled) await edit(core, TEXT).catch(() => core.scan());
+      else core.working({ pid: pid!, running: false });
+      fs.chmodSync(file, 0o644);
+      await core.scan();
+      expect(claude.read()).not.toContain("Mallory");
+      expect(change(core)).toMatchObject({ waiting: true });
+      core.undoNote({ revision: change(core)!.revision, actor: "desktop" });
+    }
+    // And then the person's own words count at once again.
+    await edit(core, TEXT.replace("bees", "ducks"));
+    expect(claude.read()).toContain("ducks");
+  },
+);
 
 test("a yes is for one device, or for all of them, and every device shows what is true there", async () => {
   const { laptop, devbox } = await twoDevices();

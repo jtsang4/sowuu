@@ -33,20 +33,15 @@
   const groups = $derived.by(() => {
     const items = Map.groupBy(changes, ({ type }) => kindOf(type));
     const rest = new Map((answer?.rest ?? []).map((r) => [r.place.split("/")[1]!, r]));
-    // Of a kind without any, the answer was full before its turn. Settled items stay below active ones.
-    return [...new Set([...items.keys(), ...rest.keys()])]
-      .map((kind) => {
-        const listed = (items.get(kind) ?? []).toSorted(
-          (a, b) => Number(Boolean(a.settled)) - Number(Boolean(b.settled)),
-        );
-        const unlisted = rest.get(kind);
-        const numbers = { new: 0, changed: 0, deleted: 0, back: 0 };
-        for (const { change } of listed) numbers[change]++;
-        for (const change of KINDS_OF_CHANGE) numbers[change] += unlisted?.[change] ?? 0;
-        const allSettled = listed.length > 0 && !unlisted && listed.every((c) => c.settled);
-        return { kind, items: listed, unlisted, amounts: amountsOf(numbers), allSettled };
-      })
-      .sort((a, b) => Number(a.allSettled) - Number(b.allSettled));
+    // Of a kind without any, the answer was full before its turn.
+    return [...new Set([...items.keys(), ...rest.keys()])].map((kind) => {
+      const listed = items.get(kind) ?? [];
+      const unlisted = rest.get(kind);
+      const numbers = { new: 0, changed: 0, deleted: 0, back: 0 };
+      for (const { change } of listed) numbers[change]++;
+      for (const change of KINDS_OF_CHANGE) numbers[change] += unlisted?.[change] ?? 0;
+      return { kind, items: listed, unlisted, amounts: amountsOf(numbers) };
+    });
   });
   /** Of a few kinds more fits on one screen. */
   const few = $derived(groups.length > 2 ? 3 : 5);

@@ -60,6 +60,8 @@ const MOVED = "agents.moved";
 const CHANGED = "The page has changed again. Look at it first";
 const WORKING = "agents.working";
 const LOCAL = "agents.local";
+/** Stands for work that left something nobody could take in yet. No process has this number, so each look tries again. */
+const LEFTOVER = 2 ** 31 - 1;
 
 /**
  * The one page about the user that each of their agents gets at the start of every session, as a part of its
@@ -266,8 +268,20 @@ export class AgentNote {
       this.look();
     }
     const others = this.#working().filter((other) => other !== pid);
-    const all = isRunning ? [...others, pid] : others;
-    this.#store.db.setKv(WORKING, all);
+    if (isRunning) others.push(pid);
+    else if (note && !this.#isTakenIn(note)) others.push(LEFTOVER);
+    this.#store.db.setKv(WORKING, others);
+  }
+
+  /** Whether the history has what is on the disk. It lacks a page that is gone or unreadable until a later scan. */
+  #isTakenIn(note: string): boolean {
+    const head = this.#store.head(note);
+    const file = join(this.#store.dirOf(note), INDEX);
+    try {
+      return head !== null && fs.readFileSync(file, "utf8") === this.#textOf(head);
+    } catch (error) {
+      return head?.deleted === true && (error as NodeJS.ErrnoException).code === "ENOENT";
+    }
   }
 
   #working(): number[] {
@@ -285,8 +299,11 @@ export class AgentNote {
     this.#path = note;
     try {
       // What it left belongs to it, even if nobody has looked at the file since.
-      if (note && alive.length < work.length) this.#store.refresh(note);
-      if (alive.length < work.length) this.#store.db.setKv(WORKING, alive);
+      if (alive.length < work.length) {
+        if (note) this.#store.refresh(note);
+        if (note && !this.#isTakenIn(note)) alive.push(LEFTOVER);
+        this.#store.db.setKv(WORKING, alive);
+      }
       this.#judge();
       this.#renew();
     } catch (error) {
