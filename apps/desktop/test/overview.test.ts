@@ -678,11 +678,17 @@ test("says what has happened since they last looked, and how much was collected"
   await happened.getByText("4,300 new").waitFor();
   await eventually(async () => expect(await askedFor(app)).toEqual({ since: "desk-90" }));
 
-  await period.selectOption({ label: "Past 30 days" });
-  await eventually(async () => {
-    const { since } = (await askedFor(app)) as { since: string };
-    expect(since).toMatch(/^\d{4}-\d\d-\d\d$/);
-  });
+  // Today is one of the seven, as in the library.
+  for (const [label, before] of [
+    ["Past 30 days", 29],
+    ["Past 7 days", 6],
+  ] as const) {
+    await period.selectOption({ label });
+    const first = new Date();
+    first.setDate(first.getDate() - before);
+    const since = first.toLocaleDateString("sv");
+    await eventually(async () => expect(await askedFor(app)).toEqual({ since }));
+  }
 
   // Of thousands, the answer lists some and counts the rest. All of it is seen then, and is not new on the next day.
   const counts = { new: 3900, changed: 0, deleted: 6, back: 0, conflicted: 0 };

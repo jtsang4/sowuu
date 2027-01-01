@@ -9,7 +9,7 @@
   import Lattice from "./Lattice.svelte";
   import MayBeOld from "./MayBeOld.svelte";
   import { looked } from "./looked.svelte.ts";
-  import { end, moment, today } from "./moments.ts";
+  import { end, moment, today, weekAgo } from "./moments.ts";
   import { navigation } from "./navigation.svelte.ts";
   import Paused from "./Paused.svelte";
   import Setup from "./Setup.svelte";
@@ -46,10 +46,9 @@
   const rest = $derived(open.slice(FIRST));
 
   /** It is no use to hear of it for ever. */
-  const WEEK = 7 * 24 * 3_600_000;
   const ended = $derived(
     (overview?.ended.items ?? []).filter(
-      ({ date }) => (date?.end ?? 0) > Math.min(looked.since.time, Date.now() - WEEK),
+      ({ date }) => (date?.end ?? 0) > Math.min(looked.since.time, weekAgo()),
     ),
   );
   const moreEnded = $derived(

@@ -5,7 +5,7 @@
   import { amountsOf, authorOf, changesSince, gistOf } from "./changes.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
   import { looked } from "./looked.svelte.ts";
-  import { dayBefore, moment } from "./moments.ts";
+  import { dayBefore, moment, PERIODS } from "./moments.ts";
   import { navigation } from "./navigation.svelte.ts";
   import { untrack } from "svelte";
 
@@ -13,17 +13,12 @@
   const { above }: { above: Set<string> } = $props();
 
   const KINDS_OF_CHANGE = ["new", "changed", "deleted", "back"] as const;
-  const PERIODS = [
-    { name: "Today", days: 0 },
-    { name: "Past 7 days", days: 7 },
-    { name: "Past 30 days", days: 30 },
-  ];
   /** Days, or null for the last look. Who was never here sees a week. */
   let days = $state<number | null>(null);
   const isLast = $derived(days === null && looked.last !== null);
   const startOf = (day: string) => new Date(`${day}T00:00`).getTime();
   const since = $derived(
-    isLast ? looked.since : { mark: null, time: startOf(dayBefore(days ?? 7)) },
+    isLast ? looked.since : { mark: null, time: startOf(dayBefore(days ?? 6)) },
   );
   const answer = changesSince(() => since);
   $effect(() => {
@@ -68,7 +63,7 @@
       <select
         class="period field max-w-full"
         aria-label={t("Time")}
-        value={isLast ? "" : String(days ?? 7)}
+        value={isLast ? "" : String(days ?? 6)}
         onchange={({ currentTarget: { value } }) => (days = value === "" ? null : Number(value))}
       >
         {#if looked.last}
@@ -76,8 +71,8 @@
             {t("Since your last visit · {time}", { time: moment(looked.last.time) })}
           </option>
         {/if}
-        {#each PERIODS as { name, days: n } (n)}
-          <option value={String(n)}>{t(name)}</option>
+        {#each PERIODS.slice(0, 3) as { name, before } (before)}
+          <option value={String(before)}>{t(name)}</option>
         {/each}
       </select>
     </div>

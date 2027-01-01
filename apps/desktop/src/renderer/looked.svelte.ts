@@ -1,9 +1,9 @@
 import type { Since } from "./changes.svelte.ts";
+import { weekAgo } from "./moments.ts";
 
 const KEY = "looked";
 /** Whoever comes back after this long looks anew. Until then, they still see what was new before. */
 const AWAY = 3_600_000;
-const WEEK = 7 * 24 * 3_600_000;
 
 interface Look {
   /** What the person saw when they looked before this time. Null if they never did. */
@@ -24,7 +24,7 @@ class Looked {
   /** Null if this is the first time. */
   readonly last = $derived(this.#look.since);
   /** What to compare with. */
-  readonly since = $derived<Since>(this.last ?? { mark: null, time: Date.now() - WEEK });
+  readonly since = $derived<Since>(this.last ?? { mark: null, time: weekAgo() });
 
   /** They did something while the Overview was there. */
   here(): void {

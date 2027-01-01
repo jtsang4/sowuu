@@ -31,6 +31,17 @@ export const moment = (time: number): string =>
 export const end = ({ start, hasTime }: NonNullable<OverviewItem["date"]>): string =>
   hasTime ? moment(start) : dayOf(start);
 
+/** The periods that lists and the Overview offer. Today is one of the days, so seven of them began six days ago. */
+export const PERIODS = [
+  { name: "Today", before: 0 },
+  { name: "Past 7 days", before: 6 },
+  { name: "Past 30 days", before: 29 },
+  { name: "Past 90 days", before: 89 },
+  { name: "Past year", before: 364 },
+];
+/** When the past seven days began. */
+export const weekAgo = (): number => new Date(`${dayBefore(6)}T00:00`).getTime();
+
 /** The local date some days ago, as `2027-01-31`. */
 export function dayBefore(days: number): string {
   const day = new Date();

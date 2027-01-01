@@ -4,6 +4,7 @@
   import type { Client } from "@sowuu/core/ipc";
   import { count, t } from "@sowuu/ui";
   import { deviceNames } from "./kinds.svelte.ts";
+  import { dayBefore, PERIODS } from "./moments.ts";
   import type { Conditions } from "./navigation.svelte.ts";
 
   interface Period {
@@ -35,33 +36,21 @@
   }
 
   const hasPeriod = $derived(Boolean(filter.from ?? filter.to));
-  /** The local date some days ago. */
-  function dateBefore(days: number): string {
-    const now = new Date();
-    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
-    const two = (n: number) => String(n).padStart(2, "0");
-    return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
-  }
-  const PRESETS = [
-    { name: "Today", days: 0 },
-    { name: "Past 7 days", days: 6 },
-    { name: "Past 30 days", days: 29 },
-    { name: "Past 90 days", days: 89 },
-    { name: "Past year", days: 364 },
-  ];
   const CUSTOM = "custom";
   /** Whether the user wants to enter dates, before there are any. In another list this starts again. */
   let isEntering = $derived((void filter.prefix, false));
   const preset = $derived(
-    filter.from && !filter.to ? PRESETS.find((p) => dateBefore(p.days) === filter.from) : undefined,
+    filter.from && !filter.to
+      ? PERIODS.find((p) => dayBefore(p.before) === filter.from)
+      : undefined,
   );
   const time = $derived(
-    isEntering || (hasPeriod && !preset) ? CUSTOM : preset ? String(preset.days) : "",
+    isEntering || (hasPeriod && !preset) ? CUSTOM : preset ? String(preset.before) : "",
   );
   function chooseTime(value: string) {
     isEntering = value === CUSTOM;
     if (!isEntering)
-      onchange({ from: value ? dateBefore(Number(value)) : undefined, to: undefined });
+      onchange({ from: value ? dayBefore(Number(value)) : undefined, to: undefined });
   }
 </script>
 
@@ -79,8 +68,8 @@
         onchange={(event) => chooseTime(event.currentTarget.value)}
       >
         <option value="">{t("Any time")}</option>
-        {#each PRESETS as { name, days } (days)}
-          <option value={String(days)}>{t(name)}</option>
+        {#each PERIODS as { name, before } (before)}
+          <option value={String(before)}>{t(name)}</option>
         {/each}
         <option value={CUSTOM}>{t("From … to …")}</option>
       </select>
