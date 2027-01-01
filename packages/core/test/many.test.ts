@@ -94,6 +94,28 @@ test("a period has whole days, and is open where a date is missing", async () =>
     expect(() => core.list({ from })).toThrow("Write a date like");
 });
 
+test("a date without a time belongs to that local day for matches and omitted files", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
+  const zone = process.env.TZ;
+  onTestFinished(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  core.here({ zone: "America/Los_Angeles" });
+  const files = {
+    "index.md": "---\ndate: 2026-04-03\nfrom: Otter\n---\n# Visit",
+    "map.pdf": "%PDF-map",
+  };
+  core.store.put("personal/talk/a", files);
+  core.store.put("personal/other/a", files);
+  const filter = { prefix: "talk", from: "2026-04-03", to: "2026-04-03" };
+  expect(core.search({ ...filter, query: "otter" })).toHaveLength(1);
+  expect(core.countOf({ ...filter, query: "otter" })).toBe(1);
+  expect(core.unsearched(filter)).toMatchObject({ count: 1, files: [{ file: "map.pdf" }] });
+  expect(core.unsearched({ ...filter, from: "2026-04-04" }).count).toBe(0);
+});
+
 test("an old index gains files and their names without changing the resource", () => {
   const dir = tempDir();
   let store = openStore(dir);

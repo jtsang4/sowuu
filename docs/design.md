@@ -110,8 +110,9 @@ turns a path into the address, since only it knows the present directory. It tak
   Within those 4 MB, the `index.md` of each conflict copy comes first, then the smallest files.
 - Search also finds text and numbers in the fields of `index.md`, including lists. It shows the matching value with
   its field, such as the sender of a mail. Field names, nested records, Sowuu addresses and technical fields such as
-  IDs, revisions and cursors stay out. A date matches from the full day on. Latin words and numbers match from the
-  start of a word, Chinese anywhere. Results with every word in the title or text come first.
+  IDs, revisions and cursors stay out. A date matches the full day or a more precise time. Numbers keep their leading
+  zeros. Latin words and numbers match from the start of a word, Chinese anywhere. Results with every word in the
+  title or text come first.
 - An address contains nothing that can change, such as a title or a project.
 - New resources get a random ID. With numbers, two offline devices would both create task 12.
 - `LIST.md` in each type directory makes the random IDs readable. It contains no summary, so it needs
@@ -355,7 +356,7 @@ Sources bring in thousands of resources, so nothing may assume that somebody goe
 - Lists and searches take the same conditions: a type or path, words, a period, and values of fields. Whatever can be
   listed can also be counted, and selected as a whole, including what is not on the screen yet.
 - A period consists of whole days [where the person is](#times-without-a-time-zone). It looks at the same time that lists show and sort by, so
-  a conversation belongs to the day on which it began.
+  a conversation belongs to the day on which it began. A day without a time begins at local midnight.
 - A type names what it can be narrowed down by (`filters`). Sowuu offers only values that occur.
 - A type can also name what its resources belong to (`groupBy`), such as a project. That is one more condition, so
   everything that works for a list also works inside a group: words, a period, selecting and deleting.

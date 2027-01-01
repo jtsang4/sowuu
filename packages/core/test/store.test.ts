@@ -63,6 +63,33 @@ test("search finds the sender of a mail and what an entry cancels, and shows the
   expect(found("pot ".repeat(2000))).toEqual([["Key", "It is under the pot."]]);
 });
 
+test("a number written with leading zeros keeps them, also in an existing collection", async () => {
+  const dir = tempDir();
+  let store = openStore(dir);
+  const text = "---\ndate: 2026-04-03\nphone: 00123\norders: [0042, 42]\n---\n# Mill\n";
+  store.put(NOTE, { "index.md": text });
+  const check = () => {
+    expect(store.search("00123 0042")).toMatchObject([
+      { snippet: "phone: 00123 · orders: 0042", meta: { phone: "00123", orders: ["0042", 42] } },
+    ]);
+    expect(store.search("123")).toEqual([]);
+    expect(store.search("42")).toMatchObject([{ snippet: "orders: 42" }]);
+  };
+  check();
+  store.db.run(
+    "UPDATE resources SET meta = ?, updated = 0",
+    JSON.stringify({ date: "2026-04-03", phone: 123, orders: [42, 42] }),
+  );
+  store.db.setKv("indexed-fields", undefined);
+  store.close();
+  store = openStore(dir);
+  await eventually(() => expect(store.indexing).toBe(false));
+  check();
+  expect(store.history(NOTE)).toHaveLength(1);
+  expect(store.row(NOTE)?.updated).toBe(Date.parse("2026-04-03T00:00"));
+  expect(read(store, NOTE + "/index.md")).toBe(text);
+});
+
 test("field search leaves out bookkeeping, links, keys and parts of dates", () => {
   const store = openStore(tempDir());
   const fields = `---

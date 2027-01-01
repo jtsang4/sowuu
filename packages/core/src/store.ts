@@ -125,7 +125,7 @@ export interface Filter {
   authored?: boolean;
   /** A type, or an address and all below it. */
   prefix?: string;
-  /** Every word has to be in the title or the text. */
+  /** Every word has to be in the title, text or fields. */
   query?: string;
   between?: [from: number, to: number];
   /** Values of fields in the frontmatter. An empty one finds resources without the field. */
@@ -2406,19 +2406,34 @@ export class Store {
    * Comparing heads and sizes also catches what an older program did since the last run. */
   #indexOthers(after = "", changed = 0, unreadable: readonly string[] = []): void {
     if (!this.db.sql.isOpen) return;
-    const rows = this.db.all<{ path: string; title: string; head: string }>(
-      `SELECT r.path, r.title, r.head FROM resources r LEFT JOIN search_files f ON f.path = r.path
+    // Earlier stores read 007 as 7 and a day without a time as midnight in UTC.
+    const refresh = !this.db.kv("indexed-fields");
+    const rows = this.db.all<{
+      path: string;
+      title: string;
+      head: string;
+      missing: number;
+      numbered: number | null;
+      day: string | null;
+    }>(
+      `SELECT r.path, r.title, r.head,
+           (f.head IS NOT r.head OR f.size IS NOT
+             (SELECT octet_length(c2) FROM search_content WHERE c0 = r.path)) AS missing,
+           CASE WHEN ? THEN EXISTS (SELECT 1 FROM json_tree(r.meta) WHERE type IN ('integer','real')) END AS numbered,
+           CASE WHEN ? AND (r.meta ->> '$.date') GLOB '????-??-??' THEN r.meta ->> '$.date' END AS day
+       FROM resources r LEFT JOIN search_files f ON f.path = r.path
        WHERE r.path > ? AND r.deleted = 0 AND r.kind != 'system'
-         AND (f.head IS NOT r.head
-           OR f.size IS NOT (SELECT octet_length(c2) FROM search_content WHERE c0 = r.path))
+         AND (missing OR numbered OR day IS NOT NULL)
          AND r.path NOT IN (SELECT value FROM json_each(?))
        ORDER BY r.path LIMIT 64`,
+      Number(refresh),
+      Number(refresh),
       after,
       JSON.stringify(unreadable),
     );
     if (!rows.length) {
       if (unreadable.length) return void setTimeout(() => this.#indexOthers(), 60_000).unref();
-      if (!this.db.kv("indexed-files")) this.db.setKv("indexed-files", true);
+      if (refresh) this.db.setKv("indexed-fields", true);
       if (this.#indexing) {
         this.#indexing = false;
         this.events.emit("change", []);
@@ -2434,7 +2449,21 @@ export class Store {
       this.db.transaction(() => {
         for (const row of rows) {
           current = row.path;
-          if (this.#index(this.revision(row.head)!, row.title)) changed++;
+          if (row.numbered) {
+            const text = this.#indexText(this.revision(row.head)!);
+            if (text !== null)
+              this.db.run(
+                "UPDATE resources SET meta = ? WHERE path = ?",
+                JSON.stringify(parse(text).meta),
+                row.path,
+              );
+          }
+          if (row.day && DAY.test(row.day)) {
+            const time = contentTime({ date: row.day });
+            if (time !== null)
+              this.db.run("UPDATE resources SET updated = ? WHERE path = ?", time, row.path);
+          }
+          if (row.missing && this.#index(this.revision(row.head)!, row.title)) changed++;
           after = row.path;
           if (Date.now() >= until) break;
         }
@@ -2993,8 +3022,11 @@ function contentKey(file: string): string {
   return `${s.size}:${s.mtimeNs}:${s.ino}`;
 }
 
+const DAY = /^\d{4}-\d\d-\d\d$/;
+
 /** Sources record when their content happened, which orders lists better than when it was pulled. */
 function contentTime(meta: Values): number | null {
-  const time = typeof meta.date === "string" ? Date.parse(meta.date) : Number.NaN;
+  if (typeof meta.date !== "string") return null;
+  const time = Date.parse(DAY.test(meta.date) ? meta.date + "T00:00" : meta.date);
   return Number.isNaN(time) ? null : time;
 }
