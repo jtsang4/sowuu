@@ -1,4 +1,4 @@
-/** Takes pictures of every screen: `node test/shots.ts <directory> [language] [dark]` */
+/** Takes pictures of every screen: `node apps/desktop/test/shots.ts <directory> [language] [dark]` */
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { writeBees } from "./bees.ts";

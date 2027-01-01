@@ -1,5 +1,5 @@
 /**
- * Takes pictures of the Overview on several mornings: `node test/mornings.ts <directory> [language] [dark|light] [morning…]`
+ * Takes pictures of the Overview on several mornings: `node apps/desktop/test/mornings.ts <directory> [language] [dark|light] [morning…]`
  *
  * Everything in it is invented: a guesthouse, its extension, and what the agents of its owner did there.
  */
