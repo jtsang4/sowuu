@@ -11,7 +11,7 @@
   "This source has not been approved on this device. Ask an agent to set it up here.": "这台设备还没有获得读取此来源的许可。请让 Agent 在这里设置。",
   "The source could not be read. Check that it is still available on this device.": "读取失败。请检查这台设备是否还能访问此来源。",
   "The name of what you approved with your agent on this device": "你和 Agent 在这台设备上确认过的来源的名称",
-  "Your agent connects one. Tell it what to keep up to date, and it shows you some entries first.": "由你的 Agent 来连接。告诉它要持续更新什么，它会先给你看几条内容。",
+  "Your agent connects one. Tell it what to keep up to date, and it says what came in.": "由你的 Agent 来连接。告诉它要持续更新什么，它会告诉你收进来了什么。",
   "Entry": "条目",
   "Source": "来源",
   "From": "来自",

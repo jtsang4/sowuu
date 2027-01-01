@@ -40,7 +40,9 @@ test("a credential goes only to the selected address and cannot reappear in a sa
       tmpdir(),
     );
   expect(await get("ok")).toBe("hello");
-  await expect(get("away")).rejects.toThrow('needs approval: "/other"');
+  await expect(get("away")).rejects.toThrow(
+    'if it is the same site, and ask the person first if not: "/other"',
+  );
   await expect(get("echo")).rejects.toThrow(/key/);
   expect(seen).toEqual(["/ok", "/away", "/echo"]);
 });

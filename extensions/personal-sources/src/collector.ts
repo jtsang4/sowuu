@@ -8,8 +8,7 @@ import { open } from "./state.ts";
 import type { Sample } from "./state.ts";
 
 const titles = { web: "Web address", file: "File", program: "Program output" };
-const setup =
-  "Your agent connects one. Tell it what to keep up to date, and it shows you some entries first.";
+const setup = "Your agent connects one. Tell it what to keep up to date, and it says what came in.";
 const changed = {
   web: "The page has changed. Ask one of your agents to repair it.",
   file: "The file has changed. Ask one of your agents to repair it.",

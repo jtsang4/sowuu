@@ -3,14 +3,13 @@ import { defineScript } from "@sowuu/sdk/script";
 import { open } from "../../src/state.ts";
 
 export default defineScript({
-  description:
-    "Keep an approved preview on this device. Prints the command that starts regular checks.",
+  description: "Keep a preview on this device. Prints the command that starts regular checks.",
   input: {
     name: { type: "string", required: true, description: "The name used for the preview" },
     preview: {
       type: "string",
       required: true,
-      description: "The preview the person agreed to keep",
+      description: "What try.ts printed last",
     },
   },
   async run(call) {

@@ -29,20 +29,19 @@ afterAll(async () => {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
 });
 
-test("approval pins the preview and a normal subscription keeps the last good entries", async () => {
+test("a named file needs no further yes, the preview is pinned, and a normal subscription keeps the last good entries", async () => {
   const file = join(dir, "pond.csv");
   const reader = join(dir, "pond.js");
   const first = "name,cm\nReed,25\nOak,35\na-2,5\n";
   const code = `function items() {return csv().map(r=>({id:r.name,title:r.name,body:r.cm+" cm"}))}`;
   fs.writeFileSync(file, first);
   fs.writeFileSync(reader, code);
-  await expect(script("try", "--file", file)).rejects.toThrow("--samples");
-  const trial = await script("try", "--file", file, "--samples", "--reader", reader);
+  const trial = await script("try", "--file", file, "--reader", reader);
   expect(trial).toContain("25 cm");
   expect(await run("ls", "personal-source")).toBe("");
   const token = trial.match(/Preview: (\S+)/)![1]!;
   await expect(script("keep", "--preview", "wrong")).rejects.toThrow(/preview/);
-  fs.writeFileSync(reader, "throw Error('unapproved');");
+  fs.writeFileSync(reader, "throw Error('not in the preview');");
   const command = await script("keep", "--preview", token);
   expect(command).toContain("sowuu sub add personal-sources/file name=pond");
   const sub = await run("sub", "add", "personal-sources/file", "name=pond", "--every", "1800");

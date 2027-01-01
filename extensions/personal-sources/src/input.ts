@@ -139,7 +139,7 @@ async function web(
     const target = response.headers.get("location");
     if (target)
       throw new Error(
-        `The address leads to another one, which needs approval: ${JSON.stringify(target.slice(0, 200))}`,
+        `The address leads to another one. Use that if it is the same site, and ask the person first if not: ${JSON.stringify(target.slice(0, 200))}`,
       );
     throw new Error(`HTTP ${response.status}`);
   }
