@@ -1028,6 +1028,13 @@ export class Store {
       WHERE r.path = ? AND r.deleted = 0 AND r.kind = 'synced'`;
     return paths.flatMap((path) => {
       const row = this.db.get<{ origin: string | null; device: string | null }>(sql, path);
+  /** Whether something here came in through this subscription, on whichever device. */
+  hasContentOf(subscription: string): boolean {
+    const sql = `SELECT 1 FROM resources r JOIN revisions v ON v.id = r.head
+      WHERE r.deleted = 0 AND json_extract(v.data, '$.origin.subscription') = ? LIMIT 1`;
+    return this.db.get(sql, subscription) !== undefined;
+  }
+
       return row?.origin
         ? [{ path, origin: JSON.parse(row.origin) as Origin, device: row.device }]
         : [];

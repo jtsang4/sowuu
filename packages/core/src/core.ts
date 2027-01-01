@@ -2506,21 +2506,17 @@ export class Core {
   /** Why this device brings in nothing new from a source that it should collect. */
   #stoppedHere({ enabled, here, blocked, notifies, state }: SubscriptionInfo): Trouble | null {
     if (!here) return null;
-    const since = state.lastSuccess === null ? {} : { since: state.lastSuccess };
+    const since = state.lastSuccess ? { since: state.lastSuccess } : {};
     if (!enabled) return { kind: "paused", ...since };
     if (blocked) return { kind: blocked, ...since };
     if (state.error === null || !hasFailed(state)) return null;
     const kind = state.unavailable ? "unavailable" : "error";
     const { error, hint, offer } = state;
-    const never =
-      !notifies && state.lastSuccess === null && !state.lastSuccessUnknown
-        ? { neverSucceeded: true }
-        : {};
     return {
       kind,
       ...(error && { message: error }),
       ...since,
-      ...never,
+      ...(!notifies && state.lastSuccess === null && { neverSucceeded: true }),
       ...(hint && { hint }),
       ...(offer && { offer }),
     };

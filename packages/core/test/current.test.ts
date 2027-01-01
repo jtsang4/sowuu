@@ -480,6 +480,47 @@ test("the result of a check survives a stopped clock and a failure just to watch
   expect(core.status().retrying).toMatchObject([{ id, neverSucceeded: true }]);
 });
 
+test("never up to date is said only of a source that nobody ever brought up to date", async () => {
+  const dir = tempDir();
+  says(dir, "laptop", { a: "41 kg" });
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await install(laptop, publish(dir, { collector: COLLECTOR }));
+  await connect();
+  await met(laptop, server);
+  await eventually(() => expect(extension(server)?.state).toBe("ready"));
+  const { id } = await laptop.subscribe(SCALE);
+  await laptop.runSubscription({ id });
+  await eventually(() => expect(server.read({ uri: "sowuu://personal/mail/a" })).not.toBeNull());
+  const trouble = (core: Core) =>
+    [...core.status().retrying, ...core.status().needs].find((need) => need.id === id);
+
+  // The person lets another computer collect it. It fails there, and still worked until today.
+  await laptop.updateSubscription({ id, devices: [idOf(server)] });
+  await eventually(() => expect(trouble(server)).toBeDefined());
+  expect(trouble(server)).not.toHaveProperty("neverSucceeded");
+
+  // Nobody has seen anything of this one.
+  const other = await server.subscribe({ ...SCALE, params: { place: "attic" } });
+  await fails(server, other.id);
+  const never = [...server.status().retrying, ...server.status().needs];
+  expect(never.find((need) => need.id === other.id)).toMatchObject({ neverSucceeded: true });
+});
+
+test("a source that had failed before the update is not called one that never worked", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: COLLECTOR }));
+  const { id } = await core.subscribe(SCALE);
+  await eventually(() => expect(stateOf(core, id).failures).toBeGreaterThan(0));
+  // Versions until 0.9.1 did not note when it worked.
+  const { lastSuccess: _, running: __, ...before } = stateOf(core, id);
+  core.store.db.setKv(`subscription:${id}`, before);
+  for (let n = 0; n < 2; n++) {
+    await fails(core, id);
+    expect(core.status().needs[0]).not.toHaveProperty("neverSucceeded");
+  }
+});
+
 test("a failed source keeps its last success time, says when it never worked, and remembers failures across restart", async () => {
   const dir = tempDir();
   says(dir, "laptop", { a: "41 kg" });

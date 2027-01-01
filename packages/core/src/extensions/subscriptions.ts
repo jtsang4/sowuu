@@ -54,10 +54,8 @@ export interface SubscriptionState {
   running: boolean;
   /** When it was tried the last time, also if that failed. */
   lastRun: number | null;
-  /** When everything that the source had was here. Null also if only an older version knew it. */
-  lastSuccess: number | null;
-  /** True only for a failed state written before `lastSuccess` existed, where it cannot be told apart from never. */
-  lastSuccessUnknown?: boolean;
+  /** When everything that the source had was here, or null for never. Absent if it was, and this device does not know when. */
+  lastSuccess?: number | null;
   lastChange: number | null;
   /** Resources stored since this device first ran it. */
   stored: number;
@@ -675,7 +673,7 @@ export class Subscriptions {
       db.setKv(`subscription:${id}`, {
         ...this.#state(id),
         lastRun: null,
-        lastSuccess: null,
+        lastSuccess: this.#state(id).lastSuccess === null ? null : undefined,
         error: null,
         hint: undefined,
         offer: undefined,
@@ -759,23 +757,19 @@ export class Subscriptions {
     const failed = stored !== undefined && (stored.error !== null || hasFailed(stored));
     // Versions until 0.9.1 updated only lastRun, even if another version had set lastSuccess.
     const lastSuccess =
-      stored && !failed && stored.lastRun !== null ? stored.lastRun : (stored?.lastSuccess ?? null);
-    const lastSuccessUnknown =
-      stored !== undefined && !("lastSuccess" in stored) && failed && lastSuccess === null;
+      stored && !failed ? (stored.lastRun ?? stored.lastSuccess ?? null) : stored?.lastSuccess;
     return {
       ...never,
       unavailable: false,
       failures: 0,
       ...stored,
-      lastSuccess,
-      ...(lastSuccessUnknown && { lastSuccessUnknown: true }),
+      lastSuccess: stored ? lastSuccess : null,
       running,
     };
   }
 
   #save(id: string, change: Partial<SubscriptionState>): void {
-    const { lastSuccessUnknown: _, ...current } = this.#state(id);
-    this.#store.db.setKv(`subscription:${id}`, { ...current, ...change });
+    this.#store.db.setKv(`subscription:${id}`, { ...this.#state(id), ...change });
     this.#onChange();
   }
 
@@ -851,8 +845,12 @@ export class Subscriptions {
         // It costs little to ask again, and the user may log in at any time.
         job.failures = unavailable ? 0 : job.failures + 1;
         const fields = this.fieldsOf(job.subscription);
+        const { lastSuccess, stored } = this.#state(id);
+        // Another device collected it before.
+        const workedElsewhere = lastSuccess === null && !stored && this.#store.hasContentOf(id);
         this.#save(id, {
           lastRun: Date.now(),
+          ...(workedElsewhere && { lastSuccess: undefined }),
           error: (error as Error).message,
           hint: unavailable || error instanceof SourceError ? error.hint : undefined,
           offer: unavailable ? validOffer(fields, error.offer) : undefined,
