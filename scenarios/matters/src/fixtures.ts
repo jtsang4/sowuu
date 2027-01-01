@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { personTruthSchema } from "./types.ts";
 import type { PersonFixture, PersonTruth } from "./types.ts";
@@ -116,8 +117,15 @@ export function validateLoadedPerson(loaded: LoadedPerson): string[] {
     }
   }
 
-  // Check for host leaks
-  const forbiddenHostPatterns = [/\/Users\//, /jtsang/i, /james-mac/i, /sowuu-autopilot/];
+  // Check for host leaks dynamically using the current machine's username and hostname
+  const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const shortHost = hostname().split(".")[0] ?? "";
+  const user = userInfo().username;
+  const forbiddenHostPatterns: RegExp[] = [
+    /\/Users\//,
+    ...(user.length >= 3 ? [new RegExp(`\\b${escapeRegExp(user)}\\b`, "i")] : []),
+    ...(shortHost.length >= 4 ? [new RegExp(`\\b${escapeRegExp(shortHost)}\\b`, "i")] : []),
+  ];
   const serialized = JSON.stringify({ truth, fixture });
   for (const re of forbiddenHostPatterns) {
     if (re.test(serialized)) {
