@@ -1282,7 +1282,7 @@ test("properties hide agent-only relation and make web addresses clickable witho
     await entry("Recovery guide").click();
     const main = page.getByRole("main");
     await main.getByText("Rest well.").waitFor();
-    expect(await main.locator("dl dt").allTextContents()).toEqual(["Url"]);
+    expect(await main.locator("dl dt").allTextContents()).toEqual(["Address"]);
     expect(await main.locator(`a[href="${url}"]`).count()).toBe(1);
     const body = (await main.textContent()) ?? "";
     expect(body).not.toContain("followed");

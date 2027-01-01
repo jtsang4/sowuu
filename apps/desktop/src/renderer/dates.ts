@@ -15,7 +15,7 @@ import {
 
 /** What the type of a resource calls a field, as in its translations. */
 export const fieldName = (field: string): string =>
-  t(field.charAt(0).toUpperCase() + field.slice(1));
+  field.toLowerCase() === "url" ? t("Address") : t(field.charAt(0).toUpperCase() + field.slice(1));
 
 /** The start of a day, counted from today. */
 const midnight = (days = 0) => new Date(now()).setHours(24 * days, 0, 0, 0);

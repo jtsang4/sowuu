@@ -251,6 +251,7 @@ export default {
   No: "否",
   Partial: "不完整",
   "This no longer exists": "内容已不存在",
+  Address: "地址",
   "Copy address": "复制地址",
   "Address copied": "已复制地址",
   More: "更多",
