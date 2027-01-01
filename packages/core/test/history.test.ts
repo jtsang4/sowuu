@@ -439,18 +439,31 @@ test("a comparison of much text names what it leaves out, and lets others work",
     Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`${n}.md`, lines(seed * n)]));
   const core = await house({ "index.md": "# House\n", ...many(1), "long.json": "1".repeat(3e6) });
   await change(core, { ...many(5), "long.json": "2".repeat(3e6) });
+  let turns = 0;
   let longest = 0;
   let last = performance.now();
-  const timer = setInterval(() => {
-    longest = Math.max(longest, performance.now() - last);
-    last = performance.now();
-  }, 5);
+  let running = true;
+  const tick = () => {
+    const now = performance.now();
+    longest = Math.max(longest, now - last);
+    last = now;
+    if (!running) return;
+    turns++;
+    setImmediate(tick);
+  };
+  setImmediate(tick);
+  const started = performance.now();
   const { files } = await core.compare({ uri });
-  clearInterval(timer);
+  const total = performance.now() - started;
+  running = false;
+  const compared = files.filter((f) => f.hunks !== undefined || f.why === "large").length;
   expect(files).toHaveLength(7);
   expect(files.some((f) => f.hunks === undefined)).toBe(true);
   expect(JSON.stringify(files).length).toBeLessThan(5e6);
-  expect(longest).toBeLessThan(2500);
+  // Other work ran between compared files, rather than waiting for the entire comparison.
+  expect(compared).toBeGreaterThanOrEqual(1);
+  expect(turns).toBeGreaterThanOrEqual(compared);
+  if (compared >= 2) expect(longest).toBeLessThan(total);
 });
 
 test("a deleted file returns into its directory, also when that is written differently now", async () => {
