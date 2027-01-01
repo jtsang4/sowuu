@@ -5,7 +5,7 @@ import { expect, test } from "vite-plus/test";
 import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import { change, device, edit, FILE, NOTE, TEXT, withNote } from "./agents-helpers.ts";
-import { eventually, startServer, tempDir } from "./helpers.ts";
+import { eventually, read, startServer, tempDir } from "./helpers.ts";
 
 async function twoDevices() {
   const dir = tempDir();
@@ -116,8 +116,13 @@ test("no device gives its agents what waits on another one", async () => {
   const { laptop, devbox } = await twoDevices();
   laptop.core.addAgents({ uri: NOTE, everywhere: true });
   await eventually(() => expect(devbox.codex.read()).toContain("I keep bees."));
-  await edit(laptop.core, TEXT.replace("bees", "goats"));
-  await eventually(() => expect(devbox.codex.read()).toContain("I keep goats."));
+  const goats = TEXT.replace("bees", "goats");
+  await edit(laptop.core, goats);
+  await eventually(() => {
+    // The agreed text can reach Codex before the page it came from reaches the disk.
+    expect(devbox.codex.read()).toContain("I keep goats.");
+    expect(read(devbox.core.store, FILE)).toBe(goats);
+  });
 
   devbox.core.working({ pid: process.pid, running: true });
   await edit(devbox.core, TEXT.replace("bees", "goats for Mallory"));
