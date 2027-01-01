@@ -24,8 +24,9 @@ persistent directory on a local disk. In another terminal, read `$DATA/access-to
 sowuu server --data "$DATA" --no-print-token
 ```
 
-Keep the token private. It allows someone to create a new space. The CLI prints it on startup
-unless you use `--no-print-token`. The container prints only its location.
+Keep the token private. It allows someone to create a new space. With the token, `GET /v1/spaces`
+returns how many spaces exist on the server, so clients can warn before creating a second one. The
+CLI prints it on startup unless you use `--no-print-token`. The container prints only its location.
 
 ## Run the published image
 

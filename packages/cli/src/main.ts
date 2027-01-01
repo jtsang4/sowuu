@@ -2432,16 +2432,24 @@ program
   .action(
     withClient(async (client, server: string, { token }: { token: string }) => {
       const normalized = server.trim().replace(/\/+$/, "");
+      const { count: existing } = await client.serverSpaces({ server: normalized, token });
       const result = await client.connect({ server: normalized, token });
-      print({ ...result, server: normalized }, () =>
-        [
-          "Connected.",
-          `Server: ${normalized}`,
-          `Recovery code: ${result.recoveryCode}`,
-          "Keep both somewhere safe. The code is not shown again, and if you lose all your devices",
-          "you need both to recover your context (`sowuu join --server <url> --recovery <code>`).",
-          "Add another device: run `sowuu invite` here and `sowuu join` there.",
-        ].join("\n"),
+      print(
+        { ...result, server: normalized, ...(existing > 0 && { existingSpaces: existing }) },
+        () =>
+          [
+            "Connected.",
+            ...(existing > 0
+              ? [
+                  "Note: this server already had a space, so this created a separate one; to join the other instead, run `sowuu disconnect` and then `sowuu join`.",
+                ]
+              : []),
+            `Server: ${normalized}`,
+            `Recovery code: ${result.recoveryCode}`,
+            "Keep both somewhere safe. The code is not shown again, and if you lose all your devices",
+            "you need both to recover your context (`sowuu join --server <url> --recovery <code>`).",
+            "Add another device: run `sowuu invite` here and `sowuu join` there.",
+          ].join("\n"),
       );
     }),
   );

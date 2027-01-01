@@ -376,7 +376,7 @@ test("turning off extensions one by one and all together leaves no unavailable o
   }
 });
 
-test("multi-device settings name the target computer, propose the asking device, note idle devices, and warn before moving local files", async () => {
+test("multi-device settings name the target computer, propose the asking device, and note idle devices", async () => {
   const pair = new Demo();
   try {
     const { url, token } = await pair.startServer();
@@ -399,7 +399,6 @@ test("multi-device settings name the target computer, propose the asking device,
       "wish=sowuu://personal/note/wish",
       "at=08:00",
     );
-    await pair.cli("remote", "auto", "add", "personal-sources/file", "name=bureau-inbox");
     const mailer = join(pair.dir, "remote/bin/bureau-mailer");
     fs.mkdirSync(join(pair.dir, "remote/bin"), { recursive: true });
     fs.writeFileSync(mailer, "#!/bin/sh\necho ok\n", { mode: 0o755 });
@@ -421,6 +420,21 @@ test("multi-device settings name the target computer, propose the asking device,
       "--next",
       "Update job note.",
     );
+    await pair.cli(
+      "remote",
+      "run",
+      askScript,
+      "--title",
+      "Log follow-up task?",
+      "--step-words",
+      "Add task",
+      "--step-script",
+      "todo/scripts/add.ts",
+      "--step-input",
+      JSON.stringify({ title: "Follow up with Karin" }),
+      "--otherwise",
+      "No task is added.",
+    );
     await pair.cli("remote", "sync");
     if (prevTz === undefined) delete process.env.TZ;
     else process.env.TZ = prevTz;
@@ -430,10 +444,15 @@ test("multi-device settings name the target computer, propose the asking device,
 
     const { page: p } = await pair.open("laptop");
     p.setDefaultTimeout(process.env.CI ? 20_000 : 10_000);
-    // Remote card names remote-box on the program path and offers to turn on go-on for remote-box directly.
+    // Remote cards name remote-box in the visible program line and before the path, and offer to turn on go-on for remote-box directly.
     const qCard = p.getByRole("article", { name: "Send quote to Karin?" });
-    await qCard.getByText(`remote-box · ${mailer}`).waitFor();
+    await qCard.getByText("with bureau-mailer on remote-box", { exact: true }).waitFor();
+    await qCard.getByText(`remote-box · ${mailer}`, { exact: true }).waitFor();
     await qCard.getByRole("button", { name: "Turn on for remote-box" }).waitFor();
+    await p.getByRole("button", { name: /Log follow-up task\?/ }).click();
+    const sCard = p.getByRole("article", { name: "Log follow-up task?" });
+    await sCard.getByText("with add.ts of todo on remote-box", { exact: true }).waitFor();
+    await sCard.getByText("remote-box · todo/scripts/add.ts", { exact: true }).waitFor();
 
     // Settings -> Automatic -> Add go-on proposes remote-box (the asking device), not Laptop.
     await p.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
@@ -453,7 +472,7 @@ test("multi-device settings name the target computer, propose the asking device,
     await dlg.getByRole("checkbox", { name: /Laptop/ }).check();
     await dlg.getByRole("button", { name: "Add", exact: true }).click();
     await dlg.waitFor({ state: "detached" });
-    await p.getByText(/Goes on with nothing — waiting items are from remote-box/).waitFor();
+    await p.getByText(/Nothing to go on with here\. What waits comes from remote-box\./).waitFor();
 
     // Routine settings name remote-box (and its timezone if different from here).
     await p
@@ -469,28 +488,6 @@ test("multi-device settings name the target computer, propose the asking device,
       .waitFor();
     await p.keyboard.press("Escape");
     await p.getByRole("dialog").waitFor({ state: "detached" });
-
-    // Local file source names remote-box and warns before adding Laptop.
-    await p
-      .locator("div.flex.items-center")
-      .filter({ hasText: /bureau-inbox/ })
-      .getByRole("button", { name: "More actions" })
-      .last()
-      .click();
-    await p.locator("[popover]:popover-open").getByRole("menuitem", { name: "Settings…" }).click();
-    await p
-      .getByRole("dialog")
-      .getByText("On remote-box. Only that computer has this file.")
-      .waitFor();
-    await p
-      .getByRole("dialog")
-      .getByRole("checkbox", { name: /Laptop/ })
-      .check();
-    await p
-      .getByRole("dialog")
-      .getByText("The file has to be on Laptop too, or collection will fail there.")
-      .waitFor();
-    await p.keyboard.press("Escape");
   } finally {
     await pair.close();
   }

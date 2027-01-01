@@ -32,16 +32,6 @@
   /** Without those that this device does not know yet, because nobody could see or change them. */
   const known = $derived(chosen.filter((id) => devices.some((d) => d.id === id)));
   const asksWhere = $derived(devices.length > 1 || before.length === 0);
-  const thing = $derived(
-    item.extension === "personal-sources" && (item.source === "file" || item.source === "program")
-      ? item.source === "file"
-        ? t("file")
-        : t("program")
-      : "",
-  );
-  const namesOf = (ids: string[]) =>
-    ids.map((id) => devices.find((d) => d.id === id)?.name ?? t("another device")).join(t(", "));
-  const added = $derived(known.filter((id) => !before.includes(id)));
   const fields = $derived.by(() => {
     const runner =
       devices.length > 1 && form.fields.at ? devices.find((d) => known.includes(d.id)) : null;
@@ -97,30 +87,17 @@
         hint={
           item.notifies
             ? t("Choose one that is always on. Nothing is sent while all of them sleep.")
-            : thing && before.length > 0
-              ? t("On {devices}. Only that computer has this {thing}.", {
-                  devices: namesOf(before),
-                  thing,
-                })
-              : item.devices === "all"
-                ? t(
-                    "Each device has its own. Devices that join later collect theirs too, until you leave them out here.",
-                  )
-                : t(
-                    "Usually one, where you are logged in. The present one goes on until the new one has succeeded.",
-                  )
+            : item.devices === "all"
+              ? t(
+                  "Each device has its own. Devices that join later collect theirs too, until you leave them out here.",
+                )
+              : t(
+                  "Usually one, where you are logged in. The present one goes on until the new one has succeeded.",
+                )
         }
         {devices}
         bind:chosen
       />
-      {#if thing && added.length > 0}
-        <p class="text-small text-warn">
-          {t("The {thing} has to be on {devices} too, or collection will fail there.", {
-            thing,
-            devices: namesOf(added),
-          })}
-        </p>
-      {/if}
     {/if}
   </FieldsForm>
 </Dialog>

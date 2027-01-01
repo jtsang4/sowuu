@@ -157,7 +157,7 @@
       const label = c.name ?? t("another device");
       const idle =
         asking?.devices.length && (!dev?.slug || !asking.slugs.has(dev.slug))
-          ? t("Goes on with nothing — waiting items are from {devices}", {
+          ? t("Nothing to go on with here. What waits comes from {devices}.", {
               devices: asking.devices.map((d) => d.name ?? d.slug ?? "").join(t(", ")),
             })
           : "";

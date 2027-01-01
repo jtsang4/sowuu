@@ -2105,6 +2105,14 @@ test("sowuu connect and sowuu recovery-code print server address and recovery co
   const connected = await d.cli("connect", serverUrl, "--token", token);
   expect(connected).toContain(`Server: ${serverUrl}`);
   expect(connected).toMatch(/Recovery code: [A-Z0-9-]{39}/);
+  // Connecting a second device to a server that already has a space still works, and warns how to leave & join instead.
+  const second = new Device("second-space");
+  onTestFinished(async () => void (await second.cli("daemon", "stop").catch(() => {})));
+  await second.cli("init", "--root", second.root, "--name", "Second");
+  const warned = await second.cli("connect", serverUrl, "--token", token);
+  expect(warned).toContain("Connected.");
+  expect(warned).toContain("sowuu disconnect");
+  expect(warned).toContain("sowuu join");
   const rotated = await d.cli("recovery-code");
   expect(rotated).toContain(`Server: ${serverUrl}`);
   expect(rotated).toMatch(/Recovery code: [A-Z0-9-]{39}/);

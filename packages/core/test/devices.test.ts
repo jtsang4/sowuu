@@ -7,6 +7,7 @@ import { createConfig, readConfig, writeConfig } from "../src/config.ts";
 import { Db } from "../src/db.ts";
 import { format } from "../src/document.ts";
 import { call, serve, socketPath, subscribe } from "../src/ipc.ts";
+import { Api } from "../src/sync/api.ts";
 import { eventually, files, openStore, startCore, startServer, tempDir } from "./helpers.ts";
 
 const NOTE = "sowuu://personal/note/one";
@@ -429,4 +430,25 @@ test("serverSpaces counts existing spaces with token auth and KnownDevice report
     expect(peer?.name).toBe("Remote");
     expect(peer?.zone).toBeTruthy();
   });
+});
+
+test("spaceCount treats 404 and 405 from older servers as 0 and surfaces 401", async () => {
+  const mk = (status: number, body: unknown) =>
+    new Api("http://old.example", async (url) => {
+      if (url.endsWith("/v1")) {
+        return new Response(JSON.stringify({ service: "sowuu", protocol: 1, minProtocol: 1 }), {
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(typeof body === "string" ? body : JSON.stringify(body), {
+        status,
+        headers: typeof body === "string" ? {} : { "content-type": "application/json" },
+      });
+    });
+
+  expect(await mk(404, "404 Not Found").spaceCount("tok")).toBe(0);
+  expect(await mk(405, "Method Not Allowed").spaceCount("tok")).toBe(0);
+  await expect(mk(401, { error: "Wrong access token" }).spaceCount("tok")).rejects.toThrow(
+    "Wrong access token",
+  );
 });

@@ -4,14 +4,8 @@ export default {
   "Which devices collect it?": "由哪台设备收集？",
   "Time on {device}": "{device} 上的时间",
   "Time on {device} ({zone})": "{device} 上的时间（{zone}）",
-  file: "文件",
-  program: "程序",
-  "On {devices}. Only that computer has this {thing}.":
-    "位于 {devices}。只有那台电脑上有这个{thing}。",
-  "The {thing} has to be on {devices} too, or collection will fail there.":
-    "{devices} 上也必须有这个{thing}，否则在那里会收集失败。",
-  "Goes on with nothing — waiting items are from {devices}":
-    "此处无事可继续——等待处理的项目来自 {devices}",
+  "Nothing to go on with here. What waits comes from {devices}.":
+    "这里没有要接着做的，等着的都来自 {devices}。",
   "Usually one, where you are logged in. All your devices see the content.":
     "通常选一台已登录的设备就够了。收集到的内容在所有设备上都能看到。",
   "Usually one, where you are logged in. The present one goes on until the new one has succeeded.":
