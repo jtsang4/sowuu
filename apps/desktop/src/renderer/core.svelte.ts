@@ -1,5 +1,5 @@
 import type { Client } from "@sowuu/core/ipc";
-import { CANNOT_ACT } from "@sowuu/core/messages";
+import { CANNOT_ACT, NOT_RUNNING } from "@sowuu/core/messages";
 import { t } from "@sowuu/ui";
 import type { AppEvent, AppState, Preferences } from "../bridge.ts";
 import { navigation } from "./navigation.svelte.ts";
@@ -137,6 +137,14 @@ export function onResourceChange(listener: Listener): () => void {
   return () => void listeners.delete(listener);
 }
 
+/** The app starts the background process again, and then the window loads everything anew. */
+function forgive(event: PromiseRejectionEvent): void {
+  const { message } = (event.reason ?? {}) as Partial<Error>;
+  if (message !== NOT_RUNNING) return;
+  event.preventDefault();
+  console.warn(message);
+}
+
 const refreshWhere = (test: (method: string) => boolean) => {
   for (const { method, refresh } of watchers) if (test(method)) refresh();
 };
@@ -148,7 +156,8 @@ class App {
   /** Starts to listen. Returns a function that stops it. */
   follow(): () => void {
     void window.sowuu.state().then((state) => (this.state = state));
-    return window.sowuu.onEvent((event: AppEvent) => {
+    addEventListener("unhandledrejection", forgive);
+    const stop = window.sowuu.onEvent((event: AppEvent) => {
       if (event.type === "change") {
         for (const listener of listeners) listener(event.uris);
         refreshWhere((method) => CONTENT.has(method));
@@ -163,6 +172,10 @@ class App {
         if (event.state.phase === "ready") refreshWhere(() => true);
       }
     });
+    return () => {
+      removeEventListener("unhandledrejection", forgive);
+      stop();
+    };
   }
 }
 

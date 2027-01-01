@@ -29,7 +29,7 @@ const sidebar = (name: string) =>
 beforeAll(async () => {
   ({ app, page } = await demo.open("MacBook"));
   page.setDefaultTimeout(process.env.CI ? 20_000 : 6000);
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) => errors.push(`${error.message}\n${error.stack}`));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
@@ -598,7 +598,7 @@ test("pages that load while the background process stops come back without an er
     };
     const original = handlers.get("call") as Handler;
     handlers.set("call", async (event, method, params) => {
-      if (method !== "extensionUi") return original(event, method, params);
+      if (method !== "extensionUi" && method !== "storage") return original(event, method, params);
       Object.assign(globalThis, { refused: true });
       return { error: "Sowuu is not running" };
     });
@@ -610,9 +610,14 @@ test("pages that load while the background process stops come back without an er
   await sidebar("Everything").waitFor();
   expect(await page.getByText("Sowuu is not running").count()).toBe(0);
   expect(await sidebar("Board").count()).toBe(0);
+  // Nobody waits for this answer. The page is loaded anew as soon as the process is back.
+  await sidebar("Settings").click();
+  await page.getByRole("tab", { name: "This device" }).click();
+  await page.getByText("Context directory").waitFor();
   await app.evaluate(() => (globalThis as unknown as { answerAgain(): void }).answerAgain());
   await demo.cli("MacBook", "daemon", "stop");
   await sidebar("Board").waitFor();
+  expect(errors).toEqual([]);
 });
 
 test("shows where a file is that had to be moved aside", async () => {
@@ -638,7 +643,7 @@ test("lets the agents here know a page, and shows what changes in it until it wa
   await page.getByRole("tab", { name: "This device" }).click();
   await button("Choose a page…").click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByText(/claude\/CLAUDE.md/).waitFor();
+  await dialog.getByText(/claude[\\/]CLAUDE.md/).waitFor();
   await dialog.getByLabel("Text").fill("# About me\n\nI keep bees.\n");
   await dialog.getByText("Preview the instructions").click();
   await dialog.locator("pre").getByText("I keep bees.").waitFor();
