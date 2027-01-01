@@ -46,6 +46,7 @@ export class SyncRunner {
   async stop(): Promise<void> {
     this.#abort.abort();
     clearTimeout(this.#timer);
+    this.#listenNow();
     await this.#running?.catch(() => {});
   }
 
@@ -134,7 +135,7 @@ export class SyncRunner {
         this.#again = false;
         await this.space.sync();
       } while (this.#again && !this.#abort.signal.aborted);
-      if (this.#failures > 0) this.#listenNow();
+      this.#listenNow();
       this.#failures = 0;
       this.#lastSync = Date.now();
       this.#set("idle", null);
@@ -157,17 +158,33 @@ export class SyncRunner {
     const { signal } = this.#abort;
     for (let wait = 1000; !signal.aborted;) {
       const began = performance.now();
+      let failed = false;
       try {
         await this.space.listen(() => this.kick(50), signal);
       } catch {
         // `now` reports the reason. Here it only matters that events may have been missed.
+        failed = true;
       }
       if (signal.aborted) return;
       // A connection that lasted longer than the wait for it was a good one, which only broke.
       wait = performance.now() - began > wait ? 2000 : Math.min(MAX_WAIT, 2 * wait);
       await new Promise<void>((resolve) => {
-        this.#listenNow = resolve;
-        setTimeout(resolve, wait * (0.5 + Math.random() / 2)).unref();
+        const timer = setTimeout(
+          () => {
+            this.#listenNow = () => {};
+            resolve();
+          },
+          wait * (0.5 + Math.random() / 2),
+        );
+        timer.unref();
+        this.#listenNow = () => {
+          // A 200 stream that closes at once kicks a sync via onChange; keep backing off unless listening failed.
+          if (!signal.aborted && !failed) return;
+          clearTimeout(timer);
+          this.#listenNow = () => {};
+          wait = 1000;
+          resolve();
+        };
       });
     }
   }

@@ -1452,8 +1452,46 @@ test("a device hears of news again soon after interruptions, however many there 
   await runner.now();
   await vi.advanceTimersByTimeAsync(0);
   expect(isListening).toBe(true);
+  // Even when no sync failed during a brief outage, a later successful sync wakes a backed-off listener.
+  isOnline = false;
+  drop();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(isListening).toBe(false);
+  isOnline = true;
+  await runner.now();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(isListening).toBe(true);
   drop();
   void runner.stop();
+});
+
+test("a server that closes /events at once does not trigger a tight loop", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  let events = 0;
+  const api = new SpaceApi(
+    new Api("https://sync.example", async (url) => {
+      if (url.endsWith("/v1"))
+        return Response.json({ service: "sowuu", protocol: 2, minProtocol: 1 });
+      if (url.includes("/events")) {
+        events++;
+        return new Response(new ReadableStream({ start: (c) => c.close() }), { status: 200 });
+      }
+      return Response.json({ changes: [], seq: 0 });
+    }),
+    { space: "s", token: "t" },
+  );
+  const space = {
+    membership: { name: "personal", server: "https://sync.example" },
+    status: () => ({}),
+    sync: async () => {},
+    listen: (onChange: () => void, signal: AbortSignal) => api.listen(onChange, signal),
+  } as unknown as SpaceSync;
+  const runner = new SyncRunner(space, () => {});
+  onTestFinished(() => runner.stop());
+  runner.start();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(events).toBeLessThanOrEqual(6);
 });
 
 test("of two pulls of the same content the newer one stays, whichever device connects last", async () => {
