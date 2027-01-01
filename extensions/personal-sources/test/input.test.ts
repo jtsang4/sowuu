@@ -267,3 +267,38 @@ test.skipIf(process.platform === "win32")(
     expect(readFileSync(join(dir, "log"), "utf8")).toBe("m1\n");
   },
 );
+
+test.skipIf(process.platform === "win32")(
+  "whole texts have a limit together, and entries with them may not move to other ids",
+  async () => {
+    const dir = temporary();
+    const context = join(dir, "files");
+    mkdirSync(context);
+    const program = join(dir, "mail");
+    writeFileSync(program, `#!/bin/sh\necho "$2"\nhead -c "$3" /dev/zero | tr "\\0" x\n`);
+    chmodSync(program, 0o755);
+    const code = `function items(text) { return JSON.parse(text).map((id, i) =>
+      ({ id: "row " + i, title: id, body: "cut", detail: id })) }
+    function detail(text) { return { body: text.split("\\n")[0] } }`;
+    const source = (length: number) => ({
+      context,
+      empty: false,
+      input: select({
+        command: JSON.stringify([program, "list"]),
+        detail: JSON.stringify([program, "show", "{id}", String(length)]),
+      }),
+    });
+    const good = await entriesOf(source(1), code, '["a","b","c"]', {});
+    expect(good.rows.map((row) => row.body)).toEqual(["a", "b", "c"]);
+    const live = { good, forms: good.forms };
+    await expect(entriesOf(source(1), code, '["new","a","b"]', {}, live)).rejects.toThrow(/moved/);
+
+    const ids = JSON.stringify(Array.from({ length: 36 }, (_, i) => `m${i}`));
+    const { rows } = await entriesOf(source(250_000), code, ids, {});
+    expect(rows.filter((row) => row.unread)).toHaveLength(4);
+    expect(rows.at(-1)).toMatchObject({
+      body: "cut",
+      unread: expect.stringMatching(/too long together/),
+    });
+  },
+);
