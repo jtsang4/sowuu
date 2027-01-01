@@ -13,19 +13,35 @@
   const { label, items, children }: { label: string; items: MenuItem[]; children: Snippet } =
     $props();
   const id = $props.id();
+  let trigger = $state<HTMLElement>();
 
   /** Arrow keys move the focus, as in the menus of the system. */
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+    const buttons = [...event.currentTarget.querySelectorAll("button")];
+    if (buttons.length === 0) return;
+    if (event.key === "Home") {
+      event.preventDefault();
+      buttons[0]?.focus();
+      return;
+    }
+    if (event.key === "End") {
+      event.preventDefault();
+      buttons.at(-1)?.focus();
+      return;
+    }
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (step === 0) return;
     event.preventDefault();
-    const buttons = [...event.currentTarget.querySelectorAll("button")];
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
     buttons.at((at + step + buttons.length) % buttons.length)?.focus();
   }
 </script>
 
-<IconButton {label} popovertarget={id} style="anchor-name: --{id}">{@render children()}</IconButton>
+<span bind:this={trigger} class="contents">
+  <IconButton {label} popovertarget={id} style="anchor-name: --{id}">
+    {@render children()}
+  </IconButton>
+</span>
 <div
   {id}
   popover
@@ -43,9 +59,12 @@
       role="menuitem"
       popovertarget={id}
       popovertargetaction="hide"
-      onclick={item.run}
+      onclick={() => {
+        trigger?.querySelector<HTMLElement>("button")?.focus();
+        item.run();
+      }}
       class={[
-        "flex h-7 w-full items-center rounded-md px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover",
+        "flex h-7 w-full items-center rounded-md px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:-outline-offset-2",
         item.danger && "text-danger",
       ]}
     >

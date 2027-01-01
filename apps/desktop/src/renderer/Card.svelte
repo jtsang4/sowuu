@@ -145,9 +145,15 @@
   const isLoading = $derived(ui === "loading" || pictureState === "loading");
   const unavailable = $derived(isCut || isPartial || isLoading);
   const inertBody = $derived(isCut || (!!viewer && unavailable));
-  /** A key clicks too. Not inert, because a screen reader begins to read what was just opened. */
+  /** A key clicks or submits too. Not inert, because a screen reader begins to read what was just opened. */
   const refuse = (event: Event) => {
     if (!viewer || !moving) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const refuseKey = (event: KeyboardEvent) => {
+    if (!viewer || !moving) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     event.stopPropagation();
   };
@@ -188,6 +194,8 @@
       inert={inertBody}
       aria-hidden={inertBody}
       onclickcapture={refuse}
+      onsubmitcapture={refuse}
+      onkeydowncapture={refuseKey}
       class={[
         "text mt-1.5 select-text outline-none",
         isCut ? "cut overflow-hidden" : "overflow-x-auto",

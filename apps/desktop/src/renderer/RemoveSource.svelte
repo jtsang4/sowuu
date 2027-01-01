@@ -39,7 +39,7 @@
   {/await}
   <Problem text={remove.error} />
   <div class="mt-5 flex justify-end gap-2">
-    <Button onclick={onclose}>{t("Cancel")}</Button>
+    <Button autofocus onclick={onclose}>{t("Cancel")}</Button>
     <Button kind="danger" disabled={remove.busy} onclick={remove.run}>
       {clear ? t("Remove and delete") : t("Remove")}
     </Button>

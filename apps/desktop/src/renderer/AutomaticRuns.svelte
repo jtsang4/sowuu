@@ -2,17 +2,35 @@
   import { Pause, Play } from "@lucide/svelte";
   import type { Client } from "@sowuu/core/ipc";
   import { Button, fullDate, t } from "@sowuu/ui";
+  import { tick } from "svelte";
   import { call, Task } from "./core.svelte.ts";
 
   type Status = Awaited<ReturnType<Client["status"]>>;
   const { status }: { status: Status } = $props();
   const pause = $derived(status.automaticPause);
-  const change = new Task(() => call(pause ? "resume" : "pause"));
+  let banner = $state<HTMLElement>();
+  let pauseButton = $state<HTMLElement>();
+  let focusTarget = $state<"banner" | "pause" | null>(null);
+  const change = new Task(async () => {
+    focusTarget = pause ? "pause" : "banner";
+    await call(pause ? "resume" : "pause");
+  });
+  $effect(() => {
+    if (focusTarget === "banner" && pause) {
+      focusTarget = null;
+      void tick().then(() => banner?.focus());
+    } else if (focusTarget === "pause" && !pause) {
+      focusTarget = null;
+      void tick().then(() => pauseButton?.querySelector<HTMLElement>("button")?.focus());
+    }
+  });
 </script>
 
 {#if pause}
   <section
-    class="mb-6 flex flex-wrap items-start gap-3 rounded-lg bg-sunken p-4"
+    bind:this={banner}
+    tabindex="-1"
+    class="mb-6 flex flex-wrap items-start gap-3 rounded-lg bg-sunken p-4 outline-none focus-visible:outline-2 focus-visible:outline-accent-fill"
     aria-live="polite"
   >
     <Pause size={16} class="mt-0.5 shrink-0 text-muted" />
@@ -58,13 +76,15 @@
     </Button>
   </section>
 {:else if status.runsByItself}
-  <Button
-    kind="ghost"
-    class="float-right -mr-2.5 ml-4 text-small"
-    title={t("Pause automatic runs and notifications on all devices. Saving and sync continue.")}
-    disabled={change.busy}
-    onclick={change.run}
-  >
-    <Pause size={14} />{t("Pause automatic runs")}
-  </Button>
+  <span bind:this={pauseButton} class="contents">
+    <Button
+      kind="ghost"
+      class="float-right -mr-2.5 ml-4 text-small"
+      title={t("Pause automatic runs and notifications on all devices. Saving and sync continue.")}
+      disabled={change.busy}
+      onclick={change.run}
+    >
+      <Pause size={14} />{t("Pause automatic runs")}
+    </Button>
+  </span>
 {/if}

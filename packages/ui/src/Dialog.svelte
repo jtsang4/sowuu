@@ -19,7 +19,20 @@
 
 <dialog
   aria-label={title}
-  {@attach (node) => node.showModal()}
+  {@attach (node) => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    node.showModal();
+    return () => {
+      if (
+        opener?.isConnected &&
+        (!document.activeElement ||
+          document.activeElement === document.body ||
+          node.contains(document.activeElement))
+      ) {
+        opener.focus();
+      }
+    };
+  }}
   {onclose}
   oninput={() => (typed = true)}
   closedby={required ? "none" : typed ? "closerequest" : "any"}
@@ -36,7 +49,13 @@
         class="-mr-2"
         onclick={(event) => event.currentTarget.closest("dialog")?.close()}
       >
-        <svg viewBox="0 0 16 16" width="16" stroke="currentColor" stroke-width="1.5">
+        <svg
+          viewBox="0 0 16 16"
+          width="16"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
           <path d="m4 4 8 8m0-8-8 8" />
         </svg>
       </IconButton>

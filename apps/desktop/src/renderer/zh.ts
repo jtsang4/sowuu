@@ -1032,4 +1032,6 @@ export default {
   "No extension “{name}”": "没有扩展“{name}”",
   Navigation: "导航",
   "Close navigation": "关闭导航",
+  "Undo: {what}": "撤销：{what}",
+  "Copy address {address}": "复制地址 {address}",
 } satisfies Record<string, string>;

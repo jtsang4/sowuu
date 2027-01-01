@@ -126,6 +126,7 @@
     <button
       type="button"
       title={t("Copy address")}
+      aria-label={t("Copy address {address}", { address: trail.join("/") })}
       onclick={() => {
         void window.sowuu.copy(uri);
         toast(t("Address copied"));
@@ -137,18 +138,25 @@
           {#if i > 0}<span class="px-1 opacity-50">/</span>{/if}<bdi>{segment}</bdi>
         {/each}
       </span>
-      <Copy size={11} class="shrink-0 opacity-0 group-hover:opacity-100" />
+      <Copy
+        size={11}
+        aria-hidden="true"
+        class="shrink-0 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+      />
     </button>
     {#if resource.origin?.source}
+      {const readOnlyNote = $derived(
+        resource.origin.goneUpstream
+          ? t("Read-only. It is gone at its source.")
+          : t("Read-only. It is updated from its source."),
+      )}
       <span
+        role="img"
+        aria-label={readOnlyNote}
         class="no-drag shrink-0 px-1 text-faint"
-        title={
-          resource.origin.goneUpstream
-            ? t("Read-only. It is gone at its source.")
-            : t("Read-only. It is updated from its source.")
-        }
+        title={readOnlyNote}
       >
-        <Lock size={13} strokeWidth={1.6} />
+        <Lock size={13} strokeWidth={1.6} aria-hidden="true" />
       </span>
     {/if}
     {#each actions.slice(0, 2) as [name, { title, description }] (name)}

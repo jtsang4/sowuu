@@ -26,6 +26,7 @@
   /** The chosen row. Typing starts again at the first. */
   let at = $derived((void words, 0));
   let dialog: HTMLDialogElement;
+  let navigated = false;
 
   const extensions = live("listExtensions");
   const groups = live("groups");
@@ -86,6 +87,7 @@
     const resource = found?.[index - shown.length];
     const all = isCut && index === shown.length + LIMIT;
     if (!place && !resource && !all) return;
+    navigated = true;
     close();
     if (place) navigation.go(place.view);
     else if (all) navigation.go({ name: "browse", prefix: "", uri: null, query: words });
@@ -110,7 +112,21 @@
 
 <dialog
   bind:this={dialog}
-  {@attach (node) => node.showModal()}
+  {@attach (node) => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    node.showModal();
+    return () => {
+      if (
+        !navigated &&
+        opener?.isConnected &&
+        (!document.activeElement ||
+          document.activeElement === document.body ||
+          node.contains(document.activeElement))
+      ) {
+        opener.focus();
+      }
+    };
+  }}
   onclose={(event) => {
     // By now, another one can be open.
     if (event.currentTarget.isConnected) onclose();
@@ -193,7 +209,7 @@
     onclick={(event) => choose(i, event)}
     class={[
       "flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left",
-      i === at && "bg-select",
+      i === at && "bg-select shadow-[inset_0_0_0_1.5px_var(--accent-fill)]",
     ]}
   >
     <span class="mt-[1.5px] text-muted"><Glyph kind={icon} /></span>

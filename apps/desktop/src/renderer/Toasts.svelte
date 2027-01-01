@@ -1,12 +1,59 @@
 <script lang="ts">
   import { t } from "@sowuu/ui";
-  import { dismiss, toasts } from "./toasts.svelte.ts";
+  import { dismiss, holdToasts, toasts } from "./toasts.svelte.ts";
+
+  function onkeydown(event: KeyboardEvent) {
+    if (
+      !(event.metaKey || event.ctrlKey) ||
+      event.shiftKey ||
+      event.altKey ||
+      event.key.toLowerCase() !== "z"
+    )
+      return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target?.isContentEditable ||
+      target?.tagName === "INPUT" ||
+      target?.tagName === "TEXTAREA" ||
+      target?.tagName === "SELECT"
+    ) {
+      return;
+    }
+    const last = toasts.list.findLast((item) => item.undo);
+    if (!last?.undo) return;
+    event.preventDefault();
+    last.undo();
+    dismiss(last.id);
+  }
 </script>
+
+<svelte:window {onkeydown} />
+
+<!-- Permanently mounted live region so screen readers always announce new status messages. -->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only">
+  {#each toasts.list as { id, text } (id)}
+    <span>{text}</span>
+  {/each}
+</div>
 
 <!-- A popover, so that messages also show above an open dialog. -->
 <div
-  role="status"
   popover="manual"
+  {@attach (node) => {
+    const enter = () => holdToasts(true);
+    const leave = () => holdToasts(false);
+    node.addEventListener("focusin", enter);
+    node.addEventListener("focusout", leave);
+    node.addEventListener("pointerenter", enter);
+    node.addEventListener("pointerleave", leave);
+    return () => {
+      node.removeEventListener("focusin", enter);
+      node.removeEventListener("focusout", leave);
+      node.removeEventListener("pointerenter", enter);
+      node.removeEventListener("pointerleave", leave);
+      holdToasts(false);
+    };
+  }}
   {@attach (node) => {
     if (toasts.list.length === 0) return;
     node.showPopover();
@@ -25,6 +72,7 @@
       {#if undo}
         <button
           type="button"
+          aria-label={t("Undo: {what}", { what: text })}
           class="ml-3 font-medium text-accent hover:underline"
           onclick={() => {
             undo();

@@ -47,7 +47,7 @@
   {/each}
   <Problem text={approve.error} />
   <div class="mt-5 flex justify-end gap-2">
-    <Button onclick={onclose}>{t("Cancel")}</Button>
+    <Button autofocus onclick={onclose}>{t("Cancel")}</Button>
     <Button kind="primary" disabled={approve.busy} onclick={() => approve.run()}>
       {t("Approve")}
     </Button>

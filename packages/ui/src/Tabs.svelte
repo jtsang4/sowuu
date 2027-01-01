@@ -12,12 +12,16 @@
   } = $props();
 
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    const next = items[items.findIndex(([id]) => id === value) + step];
-    if (step === 0 || !next) return;
+    let target: number | null = null;
+    if (event.key === "ArrowRight") target = items.findIndex(([id]) => id === value) + 1;
+    else if (event.key === "ArrowLeft") target = items.findIndex(([id]) => id === value) - 1;
+    else if (event.key === "Home") target = 0;
+    else if (event.key === "End") target = items.length - 1;
+    const next = target === null ? undefined : items[target];
+    if (!next) return;
     event.preventDefault();
     onchange(next[0]);
-    event.currentTarget.querySelectorAll("button")[items.indexOf(next)]?.focus();
+    event.currentTarget.querySelectorAll("button")[target!]?.focus();
   }
 </script>
 
