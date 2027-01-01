@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { createServer } from "node:http";
+import type { ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -22,6 +23,7 @@ import {
   stampOf,
   versionsIn,
 } from "../src/versions.ts";
+import { putProgram } from "./place.ts";
 
 const PLACE = "https://hospital.example/guide/";
 const html = (body: string) => `<!doctype html><title>Guide | Hospital</title><body>${body}</body>`;
@@ -40,6 +42,19 @@ describe("addresses", () => {
     expect(linkKey(clean("https://a.example/#/one"))).not.toBe(
       linkKey(clean("https://a.example/#/two")),
     );
+  });
+
+  test("with a secret or a login, or of Google Workspace, are refused", () => {
+    for (const [address, why] of [
+      ["https://files.example/plan?token=S3CRET", "`token`"],
+      ["https://files.example/plan?X-Amz-Signature=S3CRET&a=1", "`X-Amz-Signature`"],
+      ["https://files.example/plan#/a?access_token=S3CRET", "`access_token`"],
+      ["https://mara:S3CRET@files.example/plan", "a login"],
+      ["https://docs.google.com/document/d/1", "Google Workspace"],
+    ] as const) {
+      expect(() => clean(address)).toThrow(why);
+      expect(() => clean(address)).not.toThrow("S3CRET");
+    }
   });
 
   test("with words that only sound like a secret are fine", () => {
@@ -182,31 +197,111 @@ describe("a web page", () => {
   });
 
   test("gets 30 seconds, and so does a program", async () => {
-    const server = createServer(() => {});
-    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     const dir = rules();
+    const pid = join(dir, "pid");
+    const numberOf = () =>
+      vi.waitFor(
+        () => {
+          const found = Number(fs.readFileSync(pid, "utf8"));
+          if (!found) throw new Error("It is not there yet");
+          return found;
+        },
+        { timeout: 30_000 },
+      );
+    const code = `require("fs").writeFileSync(${JSON.stringify(pid)}, String(process.pid)); setTimeout(() => {}, 60_000);`;
+    const slow = putProgram(dir, "gh", code);
+    let asked = () => {};
+    const isAsked = new Promise<void>((done) => (asked = done));
+    const server = createServer(() => asked());
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     onTestFinished(() => {
       vi.restoreAllMocks();
       server.close();
       server.closeAllConnections();
     });
-    const slow = join(dir, "gh");
-    fs.writeFileSync(slow, "#!/usr/bin/env node\nsetTimeout(() => {}, 60_000);\n", { mode: 0o755 });
-    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(300));
+    // The time is over when somebody waits for an answer.
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const overAfter = (waiting: Promise<unknown>) => {
+      const limit = new AbortController();
+      void waiting.then(() => limit.abort(new DOMException("Time is over", "TimeoutError")));
+      timeout.mockReturnValueOnce(limit.signal);
+    };
     const late = { trouble: { kind: "failed", text: "There was no answer within 30 seconds." } };
     const { port } = server.address() as AddressInfo;
+    overAfter(isAsked);
     expect(await readNow(`http://127.0.0.1:${port}/`)).toEqual(late);
     const issue = "https://github.com/acme/shop/issues/7";
     const { signal } = new AbortController();
+    overAfter(numberOf());
     expect(await read(issue, matchRule(issue, dir), slow, {}, signal)).toEqual(late);
     expect(timeout.mock.calls).toEqual([[30_000], [30_000]]);
+    // On Windows, the program can have a shell around it, and ends with it all the same.
+    const program = await numberOf();
+    await vi.waitFor(() => expect(() => process.kill(program, 0)).toThrow("ESRCH"), 10_000);
     // A pause is no trouble of the page.
+    timeout.mockRestore();
     const stop = new AbortController();
     setTimeout(() => stop.abort(), 50);
     await expect(
       read(`http://127.0.0.1:${port}/`, null, undefined, {}, stop.signal),
     ).rejects.toThrow("aborted");
+  });
+
+  test("that is not the page is never taken for it, and says why", async () => {
+    const page = (title: string, text: string) =>
+      `<!doctype html><title>${title}</title><main><h1>${title}</h1><p>${text}</p></main>`;
+    const redirect = (location: string) => (r: ServerResponse) =>
+      void r.writeHead(302, { location }).end();
+    const status = (code: number, body?: string) => (r: ServerResponse) =>
+      void r.writeHead(code).end(body);
+    const answers: Record<string, [kind: string, string | ((r: ServerResponse) => void)]> = {
+      "/cut": [
+        "failed",
+        (r) => {
+          r.writeHead(200, { "content-type": "text/html" }).write("<!doctype html><main>half");
+          setTimeout(() => r.destroy(), 30);
+        },
+      ],
+      "/reset": ["failed", (r) => void r.destroy()],
+      "/large": ["failed", `<!doctype html><main>${"x".repeat(9 * 1024 * 1024)}</main>`],
+      "/deep": ["failed", `<!doctype html><main>${"<div>".repeat(60_000)}x`],
+      "/empty": ["failed", "<!doctype html><main></main>"],
+      "/login": [
+        "login",
+        '<!-- cms --><html><title>Portal</title><form><input type="password"></form>',
+      ],
+      "/chinese": [
+        "login",
+        "<!doctype html><title>登录 - 医院</title><main>请使用手机号登录后查看</main>",
+      ],
+      "/error": ["doubt", page("Oops", "Something went wrong. Try again later.")],
+      "/401": ["login", status(401)],
+      "/403": ["refused", status(403)],
+      "/404": ["gone", status(404)],
+      "/500": ["failed", status(500, page("Error", "down"))],
+      "/moved": ["moved", redirect("https://cdn.example/x?token=S3CRET")],
+      "/walled": ["login", redirect("/login?next=sso")],
+      "/nowhere": ["failed", redirect("http://[")],
+    };
+    const server = createServer((request, response) => {
+      const [, answer] = answers[request.url!]!;
+      if (typeof answer === "function") answer(response);
+      else response.writeHead(200, { "content-type": "text/html" }).end(answer);
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    onTestFinished(() => {
+      server.close();
+      server.closeAllConnections();
+    });
+    const { port } = server.address() as AddressInfo;
+    const known = { text: "# Page\n\nThe text from before." };
+    const { signal } = new AbortController();
+    for (const [path, [kind]] of Object.entries(answers)) {
+      const answer = await read(`http://127.0.0.1:${port}${path}`, null, undefined, known, signal);
+      expect(answer, path).toMatchObject({ trouble: { kind } });
+      expect(JSON.stringify(answer)).not.toContain("S3CRET");
+      if (path === "/large") expect(JSON.stringify(answer)).toContain("larger than 8 MB");
+    }
   });
 
   test("whose program is gone keeps its text and says so", async () => {
@@ -419,26 +514,18 @@ describe("the answers of programs", () => {
 
   test("recognise a missing login printed to stdout as well as stderr", async () => {
     const dir = rules();
-    const bin = join(dir, "lark-cli");
     const auth = JSON.stringify({
       ok: false,
       error: { type: "authentication", message: "expired" },
     });
-    fs.writeFileSync(
-      bin,
-      `#!/usr/bin/env node\nconsole.log(${JSON.stringify(auth)});process.exit(1);\n`,
-      {
-        mode: 0o755,
-      },
-    );
+    const say = `console.log(${JSON.stringify(auth)});`;
+    const bin = putProgram(dir, "lark-cli", `${say}process.exitCode = 1;`);
     const url = "https://acme.feishu.cn/docx/doxcnA1";
     const match = matchRule(url, dir)!;
     const ans = await read(url, match, bin, {}, new AbortController().signal);
     expect(ans).toMatchObject({ trouble: { kind: "login", login: "lark-cli auth login" } });
     // Also when the program exits 0 with an authentication error payload.
-    fs.writeFileSync(bin, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(auth)});\n`, {
-      mode: 0o755,
-    });
+    putProgram(dir, "lark-cli", say);
     const ans0 = await read(url, match, bin, {}, new AbortController().signal);
     expect(ans0).toMatchObject({ trouble: { kind: "login", login: "lark-cli auth login" } });
     expect(removeRule(join(dir, "missing"), "none")).toBe(false);
