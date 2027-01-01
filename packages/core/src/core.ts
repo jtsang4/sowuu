@@ -813,29 +813,21 @@ export class Core {
   #onOverview(now: number) {
     return this.actions
       .onOverview()
+      // The conflict already asks the person to compare both versions.
       .filter(({ item }) => !item.conflicted)
-      .map(({ item: { uri, title, updated, meta, revision }, type }) => ({
-        uri,
-        title,
-        updated,
-        revision,
-        date: overviewDate(type, meta, now),
-      }));
+      .map(({ item, type }) => ({ ...item, date: overviewDate(type, item.meta, now) }));
   }
 
-  /** What waits for the person and will be of no use later, what ends first. */
   #endings(): Ending[] {
     const now = Date.now();
     return this.#onOverview(now)
-      .flatMap(({ date, updated, ...item }) => {
-        if (!date || date.end <= now) return [];
-        return [{ ...item, date, written: this.store.head(pathOf(item.uri))?.time ?? updated }];
-      })
-      .sort((a, b) => a.date.end - b.date.end || a.written - b.written);
+      .flatMap(({ date, ...item }) => (date && date.end > now ? [{ ...item, date }] : []))
+      .sort((a, b) => a.date.end - b.date.end || a.updated - b.updated);
   }
 
   /** Whether this device knows what was seen and said elsewhere. After its sleep, it has to ask first. */
-  #isCurrent(): boolean {
+  #mayNotify(): boolean {
+    if (this.#state !== "running" || this.subscriptions.isPaused) return false;
     const runner = this.#spaces.get("personal");
     if (!runner) return true;
     const { state, lastSync } = runner.status();
@@ -846,13 +838,10 @@ export class Core {
     return false;
   }
 
-  #mayNotify(): boolean {
-    return this.#state === "running" && !this.subscriptions.isPaused && this.#isCurrent();
-  }
-
   /** Only the versions that were on screen can be seen, dismissed or refused. */
   notifyHere({ inUse }: { inUse: boolean }) {
-    const due = inUse && this.#mayNotify() ? this.#notifications.due(COMPUTER) : [];
+    const pending = this.#notifications.pending();
+    const due = inUse && this.#mayNotify() ? this.#notifications.due(COMPUTER, pending) : [];
     const show = due.length
       ? {
           ...this.#notifications.compose(due, this.#language, "all"),
@@ -861,7 +850,7 @@ export class Core {
         }
       : null;
     this.#notifications.said(due, COMPUTER);
-    const waiting = this.#notifications.unseen().map(({ revision }) => revision);
+    const waiting = pending.waiting.map(({ revision }) => revision);
     return { show, waiting };
   }
 
@@ -876,24 +865,33 @@ export class Core {
       .flatMap(({ id, collectors }) =>
         collectors.filter((c) => !c.leaving).map(({ here }) => ({ id, here })),
       );
+    if (!ways.some((way) => way.here)) return;
+    const pending = this.#notifications.pending();
     for (const [place, { id, here }] of ways.entries()) {
       if (!here) continue;
-      const due = this.#notifications.due(id, { place, of: ways.length });
+      const due = this.#notifications.due(id, pending, { place, of: ways.length });
       if (due.length) return { id, due };
     }
   }
 
   /** Catch up before sending anything outside, even when the last sync was recent. */
   async tell(): Promise<void> {
-    if (this.#sending || !this.#mayNotify() || !this.#nextMessage()) return;
+    if (this.#sending || !this.#mayNotify()) return;
+    let next = this.#nextMessage();
+    if (!next) return;
     this.#sending = true;
     try {
       const runner = this.#spaces.get("personal");
       if (runner) {
         await runner.now().catch(() => {});
-        if (runner.status().state !== "idle" || !this.#mayNotify()) return;
+        if (
+          this.#state !== "running" ||
+          runner.status().state !== "idle" ||
+          this.subscriptions.isPaused
+        )
+          return;
+        next = this.#nextMessage();
       }
-      const next = this.#nextMessage();
       if (next) await this.#send(next.id, next.due);
     } finally {
       this.#sending = false;
@@ -903,10 +901,15 @@ export class Core {
   async #send(id: string, due: Ending[]) {
     const cancel = new AbortController();
     const check = () => {
-      const current = new Map(
-        this.#notifications.unseen().map((item) => [item.revision, item.date.end]),
-      );
-      if (due.some((item) => current.get(item.revision) !== item.date.end)) cancel.abort();
+      const current = this.#nextMessage();
+      if (
+        current?.id !== id ||
+        due.some(
+          (item) =>
+            !current.due.some((c) => c.revision === item.revision && c.date.end === item.date.end),
+        )
+      )
+        cancel.abort();
     };
     this.events.on("change", check);
     this.events.on("status", check);

@@ -21,7 +21,7 @@ import {
 import type { AppEvent, Preferences, SetUpRequest } from "../bridge.ts";
 import { COMMAND, CoreConnection, home } from "./core.ts";
 import { showMenu } from "./menu.ts";
-import { Notifier } from "./notifications.ts";
+import { watchNotifications } from "./notifications.ts";
 import { locale, nextScale, preferences, setPreferences } from "./preferences.ts";
 
 /** Serves attachments of resources, so that images show without giving the window file access. */
@@ -56,11 +56,11 @@ interface Shot {
 const shot = process.env.SOWUU_SHOT ? (JSON.parse(process.env.SOWUU_SHOT) as Shot) : null;
 let window: BrowserWindow | null = null;
 const send = (event: AppEvent) => window?.webContents.send("event", event);
-let notifier: Notifier | undefined;
+let notify: ReturnType<typeof watchNotifications> | undefined;
 const core = new CoreConnection(
   (event) => {
     send(event);
-    void notifier?.look();
+    void notify?.();
   },
   (state) => send({ type: "state", state }),
 );
@@ -308,7 +308,7 @@ if (app.requestSingleInstanceLock()) {
     applyPreferences();
     createWindow();
     if (shot && window) void takeShot(shot, window);
-    if (!shot) notifier = new Notifier((uris) => show({ type: "open", uris }));
+    if (!shot) notify = watchNotifications((uris) => show({ type: "open", uris }));
     void core.start();
     // The settings show an error.
     if (!shot) core.inTerminal().catch(() => {});

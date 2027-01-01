@@ -1,3 +1,5 @@
+import type { ResourceSummary } from "@sowuu/sdk";
+import type { DateValue } from "@sowuu/ui/dates";
 import { z } from "zod";
 import { isWithin, pathOf } from "./names.ts";
 import { Settings } from "./settings.ts";
@@ -27,14 +29,7 @@ export const notifiedSchema = z.record(
 export type Notified = z.infer<typeof notifiedSchema>;
 
 /** Something that the person has to see, and after this it is of no use. */
-export interface Ending {
-  uri: string;
-  revision: string;
-  title: string;
-  /** When somebody wrote the present version. */
-  written: number;
-  date: { start: number; end: number; hasTime: boolean };
-}
+export type Ending = Pick<ResourceSummary, "uri" | "revision" | "title"> & { date: DateValue };
 export interface Notification {
   title: string;
   text: string;
@@ -142,18 +137,23 @@ export class Notifications {
   }
 
   /** Read each report and the rules once for the whole batch. */
-  unseen(reports = this.reports()) {
+  pending() {
+    const reports = this.reports();
     const rules = this.rules();
-    return this.#endings().flatMap((item) => {
+    const waiting = this.#endings().flatMap((item) => {
       const { seen, said } = this.about(item, reports);
       return !seen && this.isOn(barePath(item.uri), rules) ? [{ ...item, said }] : [];
     });
+    return { waiting, reports };
   }
 
   /** One ten-minute turn at a time, including when several devices wake up late together. */
-  due(way: string, turn?: { place: number; of: number }): Ending[] {
+  due(
+    way: string,
+    { waiting, reports } = this.pending(),
+    turn?: { place: number; of: number },
+  ): Ending[] {
     const now = Date.now();
-    const reports = this.reports();
     const times = new Set<number>();
     const today = midnight();
     for (const report of reports) {
@@ -164,14 +164,16 @@ export class Notifications {
       }
     }
     if (now < Math.max(...times) + HOUR * 2 ** (times.size - 1)) return [];
-    return this.unseen(reports).filter(({ uri, date, written, said }) => {
+    return waiting.filter(({ uri, date, said }) => {
+      if (date.end - LEAD > now) return false;
+      const written = this.#store.head(pathOf(uri))?.time ?? 0;
       const own = reports[0]![uri];
       const tried = own?.end === date.end ? own.said[way] : undefined;
       const start = Math.max(date.end - LEAD, written <= now ? written + MINUTE : 0);
-      if (!turn) return now >= start && !tried && !arrived(said);
+      for (const [id, attempt] of said)
+        if (!attempt.error && (!turn || id !== COMPUTER)) return false;
+      if (!turn) return now >= start && !tried;
       const desktop = said.get(COMPUTER);
-      said.delete(COMPUTER);
-      if (arrived(said)) return false;
       if (tried && tried.at <= now && now < tried.at + STEP * turn.of) return false;
       const after =
         desktop && !desktop.error && desktop.at <= now ? Math.max(start, desktop.at) : start;
@@ -232,6 +234,5 @@ export class Notifications {
 }
 
 const midnight = () => new Date(Date.now()).setHours(0, 0, 0, 0);
-const arrived = (said: Map<string, Attempt>) => [...said.values()].some(({ error }) => !error);
 /** As the ID of a type, which says nothing about the space. */
 export const barePath = (uri: string): string => pathOf(uri).split("/").slice(1).join("/");

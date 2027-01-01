@@ -4,24 +4,12 @@ import { app, Notification, powerMonitor } from "electron";
 import { home } from "./core.ts";
 
 type Answer = Awaited<ReturnType<Client["notifyHere"]>>;
-type Message = NonNullable<Answer["show"]>;
-interface Shown {
-  message: Message;
-  close(): void;
-}
-interface Handlers {
-  onclick(): void;
-  onfailure(): void;
-}
 
-/** Somebody who touched nothing for longer does not see what appears for a moment. */
-const IN_USE = 5 * 60;
-
-/**
- * Hands it to the system. Everything else is the same in a copy that is not installed, which only says it to whoever
- * tests it: macOS refuses notifications of an app without a signature, and nobody wants them from a test.
- */
-function showInSystem({ title, text }: Message, on: Handlers): () => void {
+/** An unpackaged app delivers to its test only. */
+function showInSystem(
+  { title, text }: NonNullable<Answer["show"]>,
+  on: { onclick: () => void; onfailure: () => void },
+): () => void {
   const body = text.slice(0, 320);
   if (!app.isPackaged) {
     const closing = new AbortController();
@@ -29,57 +17,48 @@ function showInSystem({ title, text }: Message, on: Handlers): () => void {
     return () => closing.abort();
   }
   const notification = new Notification({ title, body });
-  notification.on("click", () => on.onclick());
-  notification.on("failed", () => on.onfailure());
+  notification.on("click", on.onclick);
+  notification.on("failed", on.onfailure);
   notification.show();
   return () => notification.close();
 }
 
-/** Says on this computer what Sowuu wants to say, while the app runs and somebody is there. */
-export class Notifier {
-  readonly #open: (uris: string[]) => void;
-  /** Without these, a click would reach nobody. */
-  readonly #shown = new Set<Shown>();
-  #looking = false;
-
-  /** `open` shows the person what it was about. */
-  constructor(open: (uris: string[]) => void) {
-    this.#open = open;
-    setInterval(() => void this.look(), 30_000);
-  }
-
-  async look(): Promise<void> {
-    if (this.#looking) return;
-    this.#looking = true;
+export function watchNotifications(open: (uris: string[]) => void) {
+  const shown = new Map<string, () => void>();
+  let looking = false;
+  async function look() {
+    if (looking) return;
+    looking = true;
     try {
-      const inUse = powerMonitor.getSystemIdleState(IN_USE) === "active";
+      const inUse = powerMonitor.getSystemIdleState(5 * 60) === "active";
       const { show, waiting } = (await call(home, "notifyHere", { inUse })) as Answer;
-      for (const shown of this.#shown) {
-        if (waiting.includes(shown.message.revisions[0]!)) continue;
-        this.#shown.delete(shown);
-        shown.close();
+      for (const [revision, close] of shown) {
+        if (waiting.includes(revision)) continue;
+        shown.delete(revision);
+        close();
       }
-      if (show) this.#show(show);
+      if (!show) return;
+      const { uris, revisions } = show;
+      const first = revisions[0]!;
+      const onclick = () => {
+        open(uris);
+        void call(home, "seen", { revisions: [first] }).catch(() => {});
+      };
+      const onfailure = () => {
+        shown.delete(first);
+        void call(home, "notifyFailed", { revisions }).catch(() => {});
+      };
+      try {
+        shown.set(first, showInSystem(show, { onclick, onfailure }));
+      } catch {
+        onfailure();
+      }
     } catch {
-      // The background process is starting, or from before an update. The next look finds it.
+      // The background process may still be starting.
     } finally {
-      this.#looking = false;
+      looking = false;
     }
   }
-
-  #show(message: Message): void {
-    const { uris, revisions } = message;
-    const shown: Shown = { message, close: () => {} };
-    this.#shown.add(shown);
-    shown.close = showInSystem(message, {
-      onclick: () => {
-        this.#open(uris);
-        void call(home, "seen", { revisions: revisions.slice(0, 1) }).catch(() => {});
-      },
-      onfailure: () => {
-        this.#shown.delete(shown);
-        void call(home, "notifyFailed", { revisions }).catch(() => {});
-      },
-    });
-  }
+  setInterval(() => void look(), 30_000);
+  return look;
 }

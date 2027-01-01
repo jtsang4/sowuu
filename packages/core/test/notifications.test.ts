@@ -534,3 +534,57 @@ test("a late click or failure for an earlier version cannot silence a new end", 
   later(HOUR);
   expect(said(core)).toBe("pump");
 });
+
+test("a paused send stops and can finish once after a restart", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir);
+  fs.writeFileSync(join(dir, "hold"), "");
+  ask(core, "repair/shelf", 4);
+  later(12 * MINUTE);
+  const sending = core.tell();
+  await eventually(() => expect(fs.existsSync(join(dir, "started"))).toBe(true));
+  await core.pause();
+  await sending;
+  await core.stop();
+  fs.rmSync(join(dir, "hold"));
+  const after = await restart(dir);
+  await after.tell();
+  expect(sent(dir)).toEqual([]);
+  await after.resume();
+  await Promise.all([after.tell(), after.tell()]);
+  expect(titles(dir)).toEqual(["shelf"]);
+});
+
+test("after days asleep a sender skips expired items and sends only the confirmed fields", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir, { ...pager, params: { number: "12", shows: "nothing" } });
+  ask(core, "repair/expired", 2);
+  ask(core, "repair/private", 75, "Private text");
+  ask(core, "loan/muted", 75);
+  core.notify({ target: "loan", on: false });
+  later(72 * HOUR);
+  await core.tell();
+  expect(sent(dir)).toEqual([
+    { from: "laptop", to: "12", title: "A deadline is approaching", text: "Due today at 12:00" },
+  ]);
+});
+
+test("a desktop reminder during a pending send gives the person ten minutes to look", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir);
+  ask(core, "repair/door", 4);
+  later(12 * MINUTE);
+  fs.writeFileSync(join(dir, "hold"), "");
+  const sending = core.tell();
+  await eventually(() => expect(fs.existsSync(join(dir, "started"))).toBe(true));
+  expect(said(core)).toBe("door");
+  await sending;
+  expect(sent(dir)).toEqual([]);
+  fs.rmSync(join(dir, "hold"));
+  later(10 * MINUTE);
+  await core.tell();
+  expect(titles(dir)).toEqual(["door"]);
+});
