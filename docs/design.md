@@ -823,8 +823,9 @@ an instruction in every session.
 - **The device that made an edit decides.** It records local edits before changes are grouped together. Only edits of
   authored pages count, and both sides of a merge must be agreed. A name such as `desktop` proves nothing about a
   change. If the device runs an older Sowuu or the history cannot confirm a restored version, the change waits.
-- **Source checks, processors and commands they start** can write files directly. Sowuu checks the page when work
-  begins and ends. It tracks background `sowuu run` commands by process number, also across a restart.
+- **Source checks, processors and background scripts** can write files directly. Sowuu checks the page when work
+  begins and ends. It tracks background `sowuu run` commands by process number across restarts. These include
+  commands started by extensions and scripts marked `background`, such as an agent run started by hand.
 
 **Limits.** A direct file edit does not identify its author. While such work runs, a simultaneous edit by the user
 can wait too. Programs outside these runs, including an independently scheduled agent, can make changes that count

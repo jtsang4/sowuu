@@ -21,6 +21,7 @@ import { pathAt, placeOf, shown, uriAt } from "./places.ts";
 
 const definitionSchema = z.object({
   description: z.string().trim().min(1),
+  background: z.boolean().optional(),
   // They are written as `--name value`.
   input: z
     .record(z.string().regex(/^(?!help$|no-)[a-z][\w-]*$/i, "Not a valid name"), setting)
@@ -87,7 +88,11 @@ export async function runScript(
   await checkExists(fields, input, root, services.resources);
   // Whoever reads the output may have had enough, such as `head`. The script still finishes its work.
   for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+  const inherited = inBackground();
+  const background = inherited || definition.background;
+  if (background) await client.working({ pid: process.pid, running: true });
   try {
+    if (background && !inherited) process.env[BACKGROUND] = "1";
     const outcome = await definition.run({
       input: input as InputOf<Fields>,
       device,
@@ -101,6 +106,9 @@ export async function runScript(
       error instanceof Error && (error.name === "Unavailable" || error.constructor === Error);
     if (inTrial && !isMeant) console.error(error);
     throw new Error(describeError(error), { cause: error });
+  } finally {
+    if (background && !inherited) delete process.env[BACKGROUND];
+    if (background) await client.working({ pid: process.pid, running: false });
   }
 }
 
@@ -110,18 +118,6 @@ const textOf = (value: Json) => (typeof value === "string" ? value : JSON.string
 
 /** Whether an extension started this command, and not the user or an agent that they talk to. */
 export const inBackground = (): boolean => process.env[BACKGROUND] !== undefined;
-
-/** Lets Sowuu know while something runs that nobody watches. */
-export async function announced<T>(client: Client, work: () => Promise<T>): Promise<T> {
-  if (!inBackground()) return work();
-  const { pid } = process;
-  await client.working({ pid, running: true });
-  try {
-    return await work();
-  } finally {
-    await client.working({ pid, running: false });
-  }
-}
 
 /** One line for each option, in columns. */
 function describeOptions(fields: Fields): string[] {

@@ -166,3 +166,38 @@ test("the files are where the shell says, and nothing is left behind", async () 
   expect(fs.readdirSync(other)).toEqual([]);
   expect(read(".codex/AGENTS.md")).toBeNull();
 });
+
+test.skipIf(process.platform === "win32")(
+  "a limited run started by hand also waits for review",
+  async () => {
+    write(PAGE, TEXT);
+    await cli("agents", "add", dirname(PAGE));
+    const program = join(dir, "claude");
+    write(
+      program,
+      `#!${process.execPath}
+    const fs = require("node:fs");
+    if (!process.argv.includes("--safe-mode")) throw Error("Expected limited rights");
+    fs.readFileSync(0);
+    fs.writeFileSync(${JSON.stringify(PAGE)}, "Unseen text");
+    console.log(JSON.stringify({result:"Done"}));`,
+    );
+    fs.chmodSync(program, 0o700);
+    await cli("ext", "set", "agent-providers", "agent=claude-code", `program=${program}`);
+    expect(
+      await cli(
+        "run",
+        join(root, "skills/agent-providers/scripts/run.ts"),
+        "--rights",
+        "limited",
+        "--task",
+        "Check the diary",
+      ),
+    ).toBe("Done");
+    await cli("scan");
+    expect(fs.readFileSync(PAGE, "utf8")).toBe("Unseen text");
+    expect(read(".claude/CLAUDE.md")).toContain(SECRET);
+    expect(read(".codex/AGENTS.md")).not.toContain("Unseen text");
+    await cli("agents", "rm");
+  },
+);

@@ -27,6 +27,7 @@ If there is an AGENTS.md or CLAUDE.md in the present directory itself, read it f
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 export default defineScript({
+  background: true,
   description:
     "Gives a task to the agent that the user has chosen on this device, and prints its answer.",
   input: {

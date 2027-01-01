@@ -58,6 +58,8 @@ export interface ScriptCall<F extends Fields = Fields> extends Omit<Context, "lo
 export interface ScriptDefinition<F extends Fields = Fields> {
   /** One sentence that says what it does. It is shown with `--help`. */
   description: string;
+  /** Runs unattended even when started by hand. Changes to the page for agents wait for review. */
+  background?: boolean;
   /** Options. `limit: { type: "number" }` is written as `--limit 20`. */
   input?: F;
   /**

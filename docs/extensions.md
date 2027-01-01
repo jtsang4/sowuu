@@ -977,6 +977,10 @@ topic `sync-extension` in `sowuu skills`.
 
 ### Scripts
 
+For a script that starts unattended work, set `background: true` in `defineScript`. Even when the user starts
+the script by hand, edits to the page for their agents then wait for review. This is independent of the
+permissions of the program that the script runs.
+
 A script is a command of your extension for agents, and for people in a terminal. It can do everything that an ordinary
 program in TypeScript can, plus what `@sowuu/sdk/script` gives it. This one asks a service:
 
