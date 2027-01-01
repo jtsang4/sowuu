@@ -107,8 +107,14 @@ test("a folder's first page can tell agents where to begin", async () => {
 test("shows what an agent writes, with images, and can take back a deletion", async () => {
   const image = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>';
   demo.write("MacBook", `${NOTE}/files/flow.svg`, image);
-  demo.write("MacBook", `${NOTE}/index.md`, "# Design\n\nOne line\n\n![Flow](files/flow.svg)\n");
+  demo.write(
+    "MacBook",
+    `${NOTE}/index.md`,
+    `---\nplace: Hall\nrun:\n  steps: [a1, b2]\n---\n\n# Design\n\nOne line\n\n![Flow](files/flow.svg)\n`,
+  );
   await entry("Design").click();
+  // A field inside a field is for programs.
+  expect(await page.getByRole("main").locator("dl").innerText()).toMatch(/^Place\s+Hall$/);
   await eventually(async () => {
     const width = await page
       .getByAltText("Flow")

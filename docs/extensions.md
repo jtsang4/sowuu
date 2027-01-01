@@ -202,9 +202,12 @@ An extension supplies the content as data, and Sowuu writes the files:
 | Field   | Result                                                                 |
 | ------- | ---------------------------------------------------------------------- |
 | `title` | The field `title` in the frontmatter of `index.md`                     |
-| `meta`  | More frontmatter fields. A field with the value `null` is left out     |
+| `meta`  | More frontmatter fields. A field with the value `null` is left out.    |
 | `body`  | The Markdown text of `index.md`                                        |
 | `files` | Other files, by relative path. The value is a string or a `Uint8Array` |
+
+The app shows these fields to people. A field that has fields itself is for programs, and the app leaves it out, for
+example `run: { revisions: [...] }`.
 
 Put the main text in `body` and attachments in `files/`. Search finds text attachments in their own
 format and names the matching file.
