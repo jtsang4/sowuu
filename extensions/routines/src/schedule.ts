@@ -15,15 +15,23 @@ export function schedule({ at, days, when, limit = 6 }: Values) {
   if (on.some((d) => !DAYS.includes(d))) throw new Error("Use days such as mon,wed,fri");
   if (when) {
     if (on.length) throw new Error("--days goes with --at");
-    const path = (when as string)
-      .replace(/^sowuu:\/\//, "")
-      .replace(/^personal\//, "")
-      .replace(/\/+$/, "");
+    const raw = when as string;
+    const parts = raw.startsWith("sowuu://")
+      ? raw
+          .slice("sowuu://".length)
+          .split("#")[0]!
+          .split("/")
+          .map((s) => decodeURIComponent(s))
+      : raw.split("/");
+    if (parts[0] === "personal") parts.shift();
+    if (parts.at(-1) === "") parts.pop();
     if (
-      !/^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)*$/.test(path) ||
-      path.split("/")[0] === "system"
+      !parts.length ||
+      parts[0] === "system" ||
+      parts.some((s) => !s || s === "." || s === ".." || /[\\/]/.test(s))
     )
       throw new Error("Give a type or a directory in your personal context for --when");
+    const path = parts.join("/").normalize();
     const whenChanged = `personal/${path}`;
     return {
       limit,

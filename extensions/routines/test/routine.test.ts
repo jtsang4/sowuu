@@ -734,3 +734,17 @@ test("changes waiting at the limit can run at midnight if already quiet", async 
   await a.finish();
   expect(work).toHaveBeenCalledTimes(2);
 });
+
+test("a watch compares names with the encoded addresses of changes", async () => {
+  const { device, edit, work } = example();
+  const a = device()({ when: "妈妈/Roof #2" });
+  await a.poll();
+  edit("%E5%A6%88%E5%A6%88/Roof%20%232");
+  edit("%E5%A6%88%E5%A6%88/Roof%20%2320");
+  later(QUIET);
+  await a.poll();
+  await a.finish();
+  expect(work.mock.calls[0]![2].map((c) => c.uri)).toEqual([
+    "sowuu://personal/%E5%A6%88%E5%A6%88/Roof%20%232",
+  ]);
+});

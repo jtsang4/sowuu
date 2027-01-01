@@ -94,7 +94,7 @@ function checkWish(wish: Resource | null, params: Values, id: string): asserts w
 
 function material(change: ResourceChange, when?: string) {
   if (change.origin?.extension === "routines") return false;
-  const path = change.uri.slice("sowuu://".length);
+  const path = decodeURIComponent(change.uri.slice("sowuu://".length));
   if (when) return path === when || path.startsWith(when + "/");
   return !/^personal\/(question|report)\//.test(path);
 }
@@ -103,7 +103,10 @@ function during(changed: ResourceChange[]) {
   return changed
     .filter((c) => material(c))
     .map((c) => {
-      const path = c.uri.slice("sowuu://personal/".length);
+      const path = decodeURIComponent(c.uri.slice("sowuu://personal/".length)).replaceAll(
+        /[[\]]/g,
+        " ",
+      );
       const files = (c.files ?? []).map((f) => f.path).join(", ");
       return `- [${path}](${c.uri})${files ? " · " + files : ""}`;
     });

@@ -32,3 +32,10 @@ test("a directory means the same thing on another device", () => {
     expect(() => schedule(input)).toThrow();
   }
 });
+
+test("a link and a folder give the same watch", () => {
+  expect(schedule({ when: "sowuu://personal/%E4%BA%BA/Caf%C3%A9%20%231" }).when).toBe(
+    schedule({ when: "人/Cafe\u0301 #1" }).when,
+  );
+  expect(() => schedule({ when: "sowuu://personal/a%2fb" })).toThrow();
+});
