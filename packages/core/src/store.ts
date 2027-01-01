@@ -195,6 +195,8 @@ export interface FieldValue {
   count: number;
   /** The time of the latest resource with this value. */
   latest: number;
+  /** Frontmatter `date` of that latest resource, preserving month or year precision. */
+  latestDate?: string;
 }
 
 /** What a source brought in and is still there. */
@@ -812,24 +814,35 @@ export class Store {
   /** The values of a field, the most frequent first. */
   valuesOf(field: string, filter: Filter, limit = 500): FieldValue[] {
     const { sql, values } = this.#matching(filter);
-    return this.db.all(
-      `SELECT ${VALUE} AS value, count(DISTINCT r.path) AS count, max(r.updated) AS latest
-       FROM (SELECT r.path, r.meta, ${RESOURCE_TIME} AS updated ${sql}) r, json_each(r.meta, ?) j
-       WHERE ${HAS_VALUE} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ?`,
-      ...values,
-      jsonPath(field),
-      limit,
-    );
+    return this.db
+      .all<{ value: string; count: number; latest: number; latestDate: string | null }>(
+        `SELECT ${VALUE} AS value, count(DISTINCT r.path) AS count, max(r.updated) AS latest,
+           CASE WHEN date_ms(r.meta ->> '$.date') IS NOT NULL THEN r.meta ->> '$.date' END AS latestDate
+         FROM (SELECT r.path, r.meta, ${RESOURCE_TIME} AS updated ${sql}) r, json_each(r.meta, ?) j
+         WHERE ${HAS_VALUE} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ?`,
+        ...values,
+        jsonPath(field),
+        limit,
+      )
+      .map(({ latestDate, ...rest }) => ({ ...rest, ...(latestDate && { latestDate }) }));
   }
 
   /** How many there are, and the time of the latest. Null if there is none. */
-  latestOf(filter: Filter): { count: number; latest: number } | null {
+  latestOf(filter: Filter): { count: number; latest: number; latestDate?: string } | null {
     const { sql, values } = this.#matching(filter);
-    const found = this.db.get<{ count: number; latest: number }>(
-      `SELECT count(*) AS count, max(${RESOURCE_TIME}) AS latest ${sql}`,
+    const found = this.db.get<{ count: number; latest: number; latestDate: string | null }>(
+      `SELECT count(*) AS count, max(${RESOURCE_TIME}) AS latest,
+         CASE WHEN date_ms(r.meta ->> '$.date') IS NOT NULL THEN r.meta ->> '$.date' END AS latestDate
+       ${sql}`,
       ...values,
     )!;
-    return found.count > 0 ? found : null;
+    return found.count > 0
+      ? {
+          count: found.count,
+          latest: found.latest,
+          ...(found.latestDate && { latestDate: found.latestDate }),
+        }
+      : null;
   }
 
   /** Only content, as in lists. What Sowuu keeps for itself has methods of its own. */

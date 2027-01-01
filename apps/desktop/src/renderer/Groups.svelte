@@ -6,7 +6,7 @@
     /** What the groups are, such as `project`. */
     field: string;
     label: string;
-    values: { value: string; count: number; latest: number }[];
+    values: { value: string; count: number; latest: number; latestDate?: string }[];
     onchoose: (value: string) => void;
   }
   const { field, label, values, onchoose }: Props = $props();
@@ -25,7 +25,7 @@
 </script>
 
 <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-3" id="groups" role="group" aria-label={label}>
-  {#each values as { value, count: n, latest } (value)}
+  {#each values as { value, count: n, latest, latestDate } (value)}
     {const [start, end] = $derived(split(value))}
     <button
       type="button"
@@ -40,7 +40,9 @@
           {#if start}<span class="truncate text-faint">{start}</span>{/if}
           <span class="max-w-full shrink-0 truncate">{end}</span>
         </span>
-        <span class="data mt-px block text-small text-faint">{shortDate(latest)}</span>
+        <span class="data mt-px block text-small text-faint">
+          {shortDate(latestDate ?? latest)}
+        </span>
       </span>
       <span class="data mt-px text-small text-faint">{count(n)}</span>
     </button>

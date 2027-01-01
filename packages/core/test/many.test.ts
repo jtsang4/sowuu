@@ -315,6 +315,14 @@ test("a list is shown by what its resources belong to", async () => {
     "sowuu://personal/talk/d",
     "sowuu://personal/talk/e",
   ]);
+  // Month-only and year-only dates keep their precision so group rows do not invent a day.
+  write("f", "2026-05", "team: green\nplace: y");
+  write("g", '"2027"', "place: y");
+  const byTeam = Object.fromEntries(
+    core.filters({ prefix: "talk" }).groups!.values.map((g) => [g.value, g]),
+  );
+  expect(byTeam.green?.latestDate).toBe("2026-05");
+  expect(byTeam[""]?.latestDate).toBe("2027");
 });
 
 test("one large file does not keep others out of the search, or the end out of the text", () => {
