@@ -1,0 +1,224 @@
+import * as fs from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import type { Page } from "playwright";
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vite-plus/test";
+import { Demo } from "./demo.ts";
+
+const demo = new Demo();
+const errors: string[] = [];
+let page: Page;
+
+const eventually = <T>(check: () => T | Promise<T>) =>
+  vi.waitFor(check, { timeout: process.env.CI ? 20_000 : 8000, interval: 100 });
+const sidebar = (name: string | RegExp) =>
+  page.getByRole("navigation").getByRole("button", { name });
+const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
+const row = (name: string) =>
+  page.locator("div.min-h-14").filter({
+    has: page.getByText(new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`)),
+  });
+
+function writeTestExt(dir: string) {
+  const source = join(dir, "ext-auto");
+  const flag = join(dir, "fail-auto");
+  fs.mkdirSync(join(source, "src"), { recursive: true });
+  fs.writeFileSync(
+    join(source, "package.json"),
+    JSON.stringify({
+      name: "auto-sample",
+      version: "1.0.0",
+      sowuu: {
+        title: "Auto sample",
+        description: "Test sources for Automatic",
+        api: 1,
+        collector: "./src/index.ts",
+        owns: ["sample"],
+        settings: {
+          note: { type: "string", label: "Sample note" },
+        },
+      },
+    }),
+  );
+  fs.writeFileSync(
+    join(source, "src/index.ts"),
+    `import { existsSync } from "node:fs";
+import { defineCollector, Unavailable } from "@sowuu/sdk";
+export default defineCollector((ctx) => {
+  ctx.source({
+    id: "worker", title: "Background helper", interval: 3600, relation: "own", writes: "sample",
+    startsAgent: true,
+    params: {
+      secretToken: { type: "string", hidden: true, label: "Hidden token" },
+      topic: { type: "string", label: "Topic", default: "notes" },
+    },
+    changes: async () => ({ items: [] }),
+    fetch: async () => null,
+  });
+  ctx.source({
+    id: "feed", title: "Flaky feed", interval: 3600, relation: "followed", writes: "sample",
+    params: { tag: { type: "string", label: "Tag", default: "a" } },
+    async changes({ params }) {
+      if (params.tag === "broken" && existsSync(${JSON.stringify(flag)})) {
+        throw new Unavailable("The feed layout changed.", "repair-feed broken");
+      }
+      return { items: [] };
+    },
+    fetch: async () => null,
+  });
+});`,
+  );
+  return { source, flag };
+}
+
+beforeAll(async () => {
+  await demo.cli("desk", "init", "--root", demo.root("desk"), "--name", "Desk");
+  ({ page } = await demo.open("desk"));
+  page.setDefaultTimeout(process.env.CI ? 20_000 : 8000);
+  page.on("pageerror", (error) => errors.push(error.message));
+}, 60_000);
+
+afterAll(async () => {
+  await demo.close();
+  expect(errors).toEqual([]);
+});
+
+test("empty Automatic page is at most 60 words and leads with day-one actions", async () => {
+  await sidebar("Settings").click();
+  await page.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
+  await page.getByRole("heading", { name: "Nothing runs yet" }).waitFor();
+
+  const text = (await page.locator("main > div").innerText()).trim();
+  const words = text.split(/\s+/).filter(Boolean);
+  expect(
+    words.length,
+    `Empty Automatic page has ${words.length} words:\n${text}`,
+  ).toBeLessThanOrEqual(60);
+
+  // Collapsed multi-source extension + direct notifier entry + agent-setup Copy rows (no dead-end Add form).
+  await row("Conversations").getByRole("button", { name: "Choose…" }).waitFor();
+  await row("Messages to you").getByRole("button", { name: "Add…" }).waitFor();
+  await row("Routine").getByRole("button", { name: "Copy" }).waitFor();
+  await row("Personal sources").getByRole("button", { name: "Copy" }).waitFor();
+  await row("Saved copies").getByRole("button", { name: "Copy" }).waitFor();
+  expect(await row("Routine").getByRole("button", { name: "Add" }).count()).toBe(0);
+  expect(await row("Saved copies").getByRole("button", { name: "Add" }).count()).toBe(0);
+});
+
+test("adds and changes a phone notifier in the app with test-code confirmation", async () => {
+  const got: { title: string; message: string }[] = [];
+  const ntfy = createServer((request, response) => {
+    let body = "";
+    request.on("data", (part) => (body += part));
+    request.on("end", () => {
+      got.push(JSON.parse(body) as (typeof got)[number]);
+      response.end("{}");
+    });
+  });
+  await new Promise<void>((resolve) => ntfy.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void ntfy.close());
+  const host = `127.0.0.1:${(ntfy.address() as AddressInfo).port}`;
+
+  const dialog = page.getByRole("dialog");
+  await row("Messages to you").getByRole("button", { name: "Add…" }).click();
+  await dialog.getByLabel("Subscription name").fill("sowuu-auto-test-9182");
+  await dialog.getByLabel("Server").fill(`http://${host}`);
+  await dialog.getByRole("button", { name: "Send test message" }).click();
+  await eventually(() => expect(got).toHaveLength(1));
+  const code = /\d{4}$/.exec(got[0]!.message)![0];
+  await dialog.getByLabel("Confirmation code").fill(code);
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await dialog.waitFor({ state: "detached" });
+
+  await row("Phone (ntfy)").getByText("Title and deadline").waitFor();
+
+  // Change what a message shows in the app without leaving Automatic.
+  await row("Phone (ntfy)").getByRole("button", { name: "Change…" }).click();
+  await dialog.getByLabel("What a message shows").selectOption("all");
+  await dialog.getByRole("button", { name: "Send test message" }).click();
+  await eventually(() => expect(got).toHaveLength(2));
+  const secondCode = /\d{4}$/.exec(got[1]!.message)![0];
+  await dialog.getByLabel("Confirmation code").fill(secondCode);
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await row("Phone (ntfy)").getByText("Title, deadline and text").waitFor();
+});
+
+test("pins broken sources first, shows sidebar amber cue, discloses cost only for agents, and says what stops and stays", async () => {
+  const { source, flag } = writeTestExt(demo.dir);
+  fs.writeFileSync(flag, "1");
+  await demo.cli("desk", "ext", "add", source, "--yes");
+  await demo.cli("desk", "sub", "add", "auto-sample/worker", "topic=daily");
+  await demo.cli("desk", "sub", "add", "auto-sample/feed", "tag=alpha");
+  await demo.cli("desk", "sub", "add", "auto-sample/feed", "tag=broken");
+  await demo.cli("desk", "sub", "run").catch(() => {});
+
+  // Quiet amber cue appears in the sidebar when away from Automatic, and links straight to it.
+  await sidebar(/^Overview/).click();
+  const cue = sidebar(/Flaky feed · broken/);
+  await cue.waitFor();
+  await cue.click();
+  await page.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
+  expect(await sidebar(/Flaky feed · broken/).count()).toBe(0);
+
+  // Cost disclosure appears on Starts your agent, nowhere else.
+  const sections = page.locator("main section");
+  const agentSection = sections.filter({
+    has: page.getByRole("heading", { name: "Starts your agent" }),
+  });
+  const contentSection = sections.filter({
+    has: page.getByRole("heading", { name: "Brings content in" }),
+  });
+  const messageSection = sections.filter({
+    has: page.getByRole("heading", { name: "Messages to you" }),
+  });
+  await agentSection.getByText(/model runs/).waitFor();
+  expect(await contentSection.getByText(/model runs/i).count()).toBe(0);
+  expect(await messageSection.getByText(/model runs/i).count()).toBe(0);
+
+  // Broken feed is pinned BEFORE the healthy alphabetically earlier "alpha" feed, with Copy for agent.
+  const contentTitles = await contentSection
+    .locator("div.min-h-14 div.font-medium")
+    .allTextContents();
+  expect(contentTitles.map((t) => t.trim())).toEqual(["Flaky feed · broken", "Flaky feed · alpha"]);
+  await row("Flaky feed · broken").getByRole("button", { name: "Copy for agent" }).waitFor();
+
+  // Hidden field is omitted from Settings… form, and extension settings are reachable from the row's … menu.
+  const dialog = page.getByRole("dialog");
+  await row("Background helper · daily").getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+  await dialog.getByLabel("Topic").waitFor();
+  expect(await dialog.getByLabel("Hidden token").count()).toBe(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await dialog.waitFor({ state: "detached" });
+
+  await row("Background helper · daily").getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Auto sample settings…", exact: true }).click();
+  await dialog.getByLabel("Sample note").waitFor();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await dialog.waitFor({ state: "detached" });
+
+  // Every switched-off row states what stops and what stays.
+  await row("Background helper · daily").getByRole("switch").click();
+  await row("Background helper · daily")
+    .getByText("Paused · Won’t start your agent. What it wrote stays.")
+    .waitFor();
+  await row("Flaky feed · alpha").getByRole("switch").click();
+  await row("Flaky feed · alpha")
+    .getByText("Paused · Stops checking for updates. What arrived stays.")
+    .waitFor();
+  await row("Phone (ntfy)").getByRole("switch").click();
+  await row("Phone (ntfy)")
+    .getByText("Paused · Stops messages here. Computer reminders stay on.")
+    .waitFor();
+
+  // Master Pause all stops automatic runs and shows Resume; sidebar hides broken cue while paused.
+  await button("Pause all").click();
+  await page.getByText("Automatic runs paused").waitFor();
+  await sidebar(/^Overview/).click();
+  expect(await sidebar(/Flaky feed · broken/).count()).toBe(0);
+  await sidebar("Settings").click();
+  await button("Resume").click();
+  await page.getByText("Automatic runs are on").waitFor();
+});

@@ -25,7 +25,7 @@
     if (event.key === "[") navigation.move(-1);
     if (event.key === "]") navigation.move(1);
     if (event.key === "k") searching = !searching;
-    if (event.key === ",") navigation.go({ name: "settings", section: "general" });
+    if (event.key === ",") navigation.go({ name: "settings", section: "automatic" });
   }
 </script>
 

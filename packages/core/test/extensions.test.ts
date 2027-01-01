@@ -704,3 +704,59 @@ test("what somebody writes as a title is accepted, and older devices can read a 
   expect(core.store.read(uri)?.title).toBe("Roof: 24/7?");
   await expect(core.createIndex(note)).rejects.toThrow("already in use");
 });
+
+test("startsAgent, setup, and hidden flow from SDK declarations, and invalid setup is rejected", async () => {
+  const dir = tempDir();
+  const good = join(dir, "good");
+  files(good, {
+    "package.json": feed("@me/good", "1.0.0"),
+    "src/index.ts": `
+      import { defineCollector } from "@sowuu/sdk";
+      export default defineCollector((ctx) => {
+        ctx.source({
+          id: "watch", title: "Watch", interval: 3600, relation: "own", writes: "feed",
+          startsAgent: true,
+          setup: "Check my notes at 19:00.",
+          params: {
+            token: { type: "string", hidden: true },
+            label: { type: "string" },
+          },
+          changes: async () => ({ items: [] }),
+          fetch: async () => null,
+        });
+      });`,
+  });
+  const bad = join(dir, "bad");
+  files(bad, {
+    "package.json": feed("@me/bad", "1.0.0", { owns: ["bad"] }),
+    "src/index.ts": `
+      import { defineCollector } from "@sowuu/sdk";
+      export default defineCollector((ctx) => {
+        ctx.source({
+          id: "broken", title: "Broken", interval: 3600, relation: "own", writes: "bad",
+          setup: "Line one\\nLine two",
+          changes: async () => ({ items: [] }),
+          fetch: async () => null,
+        });
+      });`,
+  });
+
+  const core = await startCore(dir, "laptop");
+  await core.installExtension(await core.inspectExtension({ source: good }));
+  const source = (await core.sources()).find((s) => s.extension === "me-good" && s.id === "watch");
+  expect(source).toMatchObject({
+    startsAgent: true,
+    setup: "Check my notes at 19:00.",
+    params: {
+      token: { hidden: true },
+      label: { type: "string" },
+    },
+  });
+  const sub = await core.subscribe({ extension: "me-good", source: "watch" });
+  expect(sub.startsAgent).toBe(true);
+  expect(core.listSubscriptions().find((s) => s.id === sub.id)?.startsAgent).toBe(true);
+
+  const failed = await core.installExtension(await core.inspectExtension({ source: bad }));
+  expect(failed.state).toBe("failed");
+  expect(failed.error).toMatch(/setup sentence.*one short line/);
+});

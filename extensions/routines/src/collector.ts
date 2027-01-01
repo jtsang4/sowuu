@@ -344,6 +344,8 @@ export function routine(ctx: Context, use = services): SourceDefinition {
     title: "Routine",
     description: `Your agent looks after something you asked for, at a chosen time or after changes. ${ACCESS}`,
     summary: SUMMARY,
+    startsAgent: true,
+    setup: "Check my notes at 19:00.",
     interval: 30,
     relation: "own",
     writes: "report",
@@ -354,6 +356,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         type: "text",
         label: "Approved words",
         keepsCursor: true,
+        hidden: true,
         description:
           "Your agent follows exactly these words. If you leave this empty or change the wish, Sowuu shows you its words to approve.",
       },

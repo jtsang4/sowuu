@@ -84,6 +84,8 @@ export interface SubscriptionInfo extends Subscription {
   here: boolean;
   /** It sends messages to the person and collects nothing. */
   notifies: boolean;
+  /** Starts the person's agent and can cost model runs. */
+  startsAgent: boolean;
   /** Why this device does not collect it although it should. */
   blocked: Exclude<NotReady, "starting"> | "no-source" | null;
   state: SubscriptionState;
@@ -165,6 +167,7 @@ export class Subscriptions {
       title: this.titleOf(s),
       here: this.#isHere(s),
       notifies: id.startsWith("notify-") || !!this.#find(s)?.source.notifies,
+      startsAgent: !!this.#find(s)?.source.startsAgent,
       blocked: this.#blocked(s),
       state: this.#state(id),
     }));
@@ -259,6 +262,12 @@ export class Subscriptions {
   /** The sentences that say what it does, if its extension is ready. */
   sentencesOf(subscription: Pick<Subscription, "extension" | "source">) {
     return this.#find(subscription)?.source.summary;
+  }
+
+  /** Stored parameters and devices of an existing subscription, for re-confirming a changed notifier. */
+  storedOf(id: string): Pick<Subscription, "extension" | "source" | "params" | "devices"> {
+    const { extension, source, params, devices } = this.#row(id);
+    return { extension, source, params, devices };
   }
 
   /** What is known of its parameters, which is nothing while the extension is not ready. */

@@ -2,17 +2,11 @@
 <script lang="ts">
   import { Button, Row, Rows, Section, Switch, t, Tabs } from "@sowuu/ui";
   import type { Preferences } from "../bridge.ts";
-  import { app, call, live, Task } from "./core.svelte.ts";
-  import { kindNames } from "./kinds.svelte.ts";
-  import { textOf } from "./troubles.ts";
+  import { app, live, Task } from "./core.svelte.ts";
 
   const status = live("status");
   const chosen = $derived(app.preferences);
   const prefer = new Task((change: Partial<Preferences>) => window.sowuu.prefer(change));
-
-  const notifications = live("notifications");
-  const nameOf = kindNames();
-  const undo = new Task((target: string, on: boolean) => call("notify", { target, on: !on }));
 
   /** `undefined` until it is known. */
   let starts = $state<boolean | null | undefined>();
@@ -74,54 +68,6 @@
         ]}
       />
     </Row>
-  </Rows>
-</Section>
-<Section
-  title={t("Notifications")}
-  hint={
-    status.data?.automaticPause
-      ? t("Notifications are paused with automatic runs.")
-      : t("Sowuu reminds you about unseen items 4 hours ahead, or at 20:00 to avoid waking you.")
-  }
->
-  <Rows>
-    <Row
-      title={t("On this computer")}
-      detail={
-        window.sowuu.platform === "darwin"
-          ? t("While you’re using this computer and Sowuu is running, even with the window closed")
-          : t("While you’re using this computer and Sowuu is open")
-      }
-    />
-    {#each notifications.data?.ways ?? [] as { id, title, enabled, params, collectors } (id)}
-      {const content = $derived(
-        params.shows === "all"
-          ? t("Title, deadline and text")
-          : params.shows === "nothing"
-            ? t("Deadline only")
-            : t("Title and deadline"),
-      )}
-      {const active = $derived(collectors.some((c) => !c.stopped))}
-      {const stopped = $derived(collectors.find((c) => c.stopped)?.stopped)}
-      <Row
-        title={t(title)}
-        detail={
-          !enabled
-            ? t("Paused")
-            : !collectors.length
-              ? t("No sending device")
-              : !active && stopped
-                ? textOf(stopped)
-                : content + " · " + t("Usually 10 minutes later, between 07:00 and 22:00")
-        }
-      />
-    {/each}
-    {#each notifications.data?.rules ?? [] as { path, on } (path)}
-      {const kind = $derived(nameOf(path))}
-      <Row title={on ? t("Always include {kind}", { kind }) : t("Muted · {kind}", { kind })}>
-        <Button disabled={undo.busy} onclick={() => undo.run(path, on)}>{t("Undo")}</Button>
-      </Row>
-    {/each}
   </Rows>
 </Section>
 <Section title={t("In the background")}>

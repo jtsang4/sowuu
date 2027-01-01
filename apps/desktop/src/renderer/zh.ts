@@ -393,10 +393,64 @@ export default {
     "其他设备上的内容会同步到这里，两边的修改相互同步。",
 
   // Settings
+  Automatic: "自动运行",
   Sources: "来源",
   Extensions: "扩展",
   Sync: "同步",
   "This device": "本机",
+  "Nothing runs yet": "还没有自动运行的内容",
+  "Ask your agent": "告诉你的 Agent",
+  "Messages to you": "发给你的消息",
+  "Add…": "添加…",
+  "Automatic runs are on": "自动运行已开启",
+  "Stops automatic runs and messages on all devices. Saving and sync continue.":
+    "暂停所有设备上的自动运行和提醒。保存和同步照常进行。",
+  "Pause all": "全部暂停",
+  "Starts your agent": "启动你的 Agent",
+  "Starts your agent and can use model runs. Pausing keeps what it wrote.":
+    "会启动你的 Agent，可能消耗模型额度。暂停后，它写下的内容仍会保留。",
+  "Brings content in": "自动带入内容",
+  "Content arrives by itself. Pausing keeps what arrived.":
+    "内容会自动同步进来。暂停后，已经收到的内容仍会保留。",
+  "4 hours before unseen deadlines, or at 20:00 overnight.":
+    "未看过的截止事项提前 4 小时提醒，夜间提前到 20:00。",
+  "Always on while Sowuu runs, even with the window closed":
+    "Sowuu 运行时始终开启，关掉窗口也能收到",
+  "Always on while Sowuu is open": "Sowuu 打开时始终开启",
+  "Add more": "添加更多",
+  "Paste copied sentences into your agent.": "把复制的句子粘贴给你的 Agent。",
+  "Paused · Stops messages here. Computer reminders stay on.":
+    "已暂停 · 停止发到这里。电脑提醒保持开启。",
+  "Paused · Won’t start your agent. What it wrote stays.":
+    "已暂停 · 不再启动你的 Agent。它写下的内容会保留。",
+  "Paused · Stops checking for updates. What arrived stays.":
+    "已暂停 · 不再检查更新。已经收到的内容会保留。",
+  "Paused {name}. Computer reminders stay on.": "已暂停“{name}”。电脑提醒保持开启。",
+  "Paused {name}. What it wrote stays.": "已暂停“{name}”。它写下的内容会保留。",
+  "Paused {name}. What arrived stays.": "已暂停“{name}”。已经收到的内容会保留。",
+  "Sent from {devices}": "由 {devices} 发送",
+  "Copied. Paste into your agent.": "已复制，请粘贴给你的 Agent。",
+  "Repair my Sowuu source {name}: {hint}": "请帮我修复 Sowuu 来源“{name}”：{hint}",
+  "Devices…": "设备…",
+  "{name} settings…": "{name}设置…",
+  "Add message destination": "添加消息接收方式",
+  "Copy for agent": "复制给 Agent",
+  "More actions": "更多操作",
+  "{n} sources need attention": "{n} 个来源需要处理",
+  "Stops messages here. Computer reminders stay on.": "停止发到这里。电脑提醒保持开启。",
+  "Won’t start your agent again. What it wrote stays.": "不再启动你的 Agent。它写下的内容会保留。",
+  "Stops checking for updates. What arrived stays.": "不再检查更新。已经收到的内容会保留。",
+  "What a message shows": "消息显示什么",
+  "Send from": "发送设备",
+  "Choose a computer that stays awake. Nothing sends while all chosen computers sleep.":
+    "选一台保持开机的电脑。所有选中的电脑都休眠时，不会发送消息。",
+  "Changing what is sent asks for a new confirmation code.": "修改发送内容需要重新输入验证码确认。",
+  "Change destination address…": "修改接收地址…",
+  "Send test message": "发送测试消息",
+  "Test message sent. {readers} can read your reminders. Enter the code from that message.":
+    "已发送测试消息。{readers} 可以看到你的提醒。请输入消息里的验证码。",
+  "Confirmation code": "验证码",
+  Confirm: "确认",
   Storage: "存储空间",
   "Search index and records": "搜索索引和记录",
   "Content arrives by itself and stays on this device. Extensions add more sources.":

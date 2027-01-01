@@ -534,6 +534,7 @@ test("what is due is clear at a glance, in lists, on the board, and on the page 
 
 test("speaks another language everywhere at once, and stays where the user is", async () => {
   await button("Settings").click();
+  await page.getByRole("tab", { name: "General", exact: true }).click();
   await page.getByRole("tab", { name: "简体中文" }).click();
   await page.getByRole("tab", { name: "通用", selected: true }).waitFor();
   expect(await page.evaluate(() => document.documentElement.lang)).toBe("zh-CN");
@@ -560,6 +561,7 @@ test("speaks another language everywhere at once, and stays where the user is", 
   await dialog.getByRole("option", { name: match }).waitFor();
   await page.keyboard.press("Escape");
   await page.keyboard.press("ControlOrMeta+,");
+  await page.getByRole("tab", { name: "通用", exact: true }).click();
   await page.getByRole("tab", { name: "English" }).click();
   await page.getByRole("tab", { name: "General", selected: true }).waitFor();
 });
@@ -898,20 +900,25 @@ test("an extension and a source are set up in the settings, here and on the othe
   await sidebar("Forecast").click();
   await page.getByText("Roof in celsius").waitFor();
 
+  const more = async (target: ReturnType<typeof row>, label: string) => {
+    await target.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: label, exact: true }).click();
+  };
+
   // Parameters are asked for although none is required, and can be changed later.
   await sidebar("Settings").click();
-  await tab("Sources");
+  await tab("Automatic");
   await row("Reports").getByRole("button", { name: "Add" }).click();
   expect(await dialog.getByLabel("City").inputValue()).toBe("oslo");
   await dialog.getByRole("button", { name: "Add" }).click();
   await dialog.waitFor({ state: "detached" });
   await report("devbox", "oslo", "Roof celsius s3cret short=false");
-  await row("Reports · oslo").getByRole("button", { name: "Remove" }).click();
+  await more(row("Reports · oslo"), "Remove");
   await dialog.getByLabel("Also delete what it brought in").check();
   await dialog.getByText(/^\s*1 resource, /).waitFor();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await dialog.waitFor({ state: "detached" });
-  await row("Reports · oslo").getByRole("button", { name: "Settings" }).click();
+  await more(row("Reports · oslo"), "Settings…");
   await dialog.getByLabel("City").fill("lima");
   await dialog.getByRole("switch", { name: "Short reports" }).click();
   await save();
@@ -919,12 +926,12 @@ test("an extension and a source are set up in the settings, here and on the othe
   await report("devbox", "lima", "Roof celsius s3cret short=true built-in");
 
   // What is right on one device only is asked for each of them by its name, and shown with it.
-  await row("Reports · lima").getByRole("button", { name: "Devices" }).click();
+  await more(row("Reports · lima"), "Devices…");
   await dialog.getByRole("checkbox", { name: "Dev Box" }).check();
   await save();
   // The form asks for the devices that the list names when it opens.
   await row("Reports · lima").getByText("Dev Box").waitFor();
-  await row("Reports · lima").getByRole("button", { name: "Settings" }).click();
+  await more(row("Reports · lima"), "Settings…");
   expect(await dialog.getByLabel("Antenna · MacBook").inputValue()).toBe("built-in");
   await dialog.getByLabel("Antenna · Dev Box").fill("/dev/radio");
   await save();
@@ -979,11 +986,24 @@ test("sessions of two devices, each from its own directory, say which device the
     .filter({ has: page.getByText(/^\s*Claude Code\s*$/) });
   const openSources = async () => {
     await sidebar("Settings").click();
-    await page.getByRole("tab", { name: "Sources", exact: true }).click();
+    await page.getByRole("tab", { name: "Automatic", exact: true }).click();
+  };
+  const removeSource = async () => {
+    await source.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
   };
   const add = async (second: string) => {
     await openSources();
-    await source.getByRole("button", { name: "Add" }).click();
+    await page
+      .locator("div.min-h-14")
+      .filter({ has: page.getByText(/^\s*Conversations\s*$/) })
+      .getByRole("button", { name: "Choose…" })
+      .click();
+    await dialog
+      .locator("div.min-h-14")
+      .filter({ has: page.getByText(/^\s*Claude Code\s*$/) })
+      .getByRole("button", { name: "Add" })
+      .click();
     await dialog.getByLabel("Directory · MacBook").fill(here);
     await dialog.getByLabel(`Directory · ${second}`).fill(there);
     await dialog.getByRole("button", { name: "Add" }).click();
@@ -1014,7 +1034,7 @@ test("sessions of two devices, each from its own directory, say which device the
 
   // What the source brought in stays without it, and can be deleted later.
   await openSources();
-  await source.getByRole("button", { name: "Remove" }).click();
+  await removeSource();
   await dialog.getByLabel("Also delete what it brought in").waitFor();
   await dialog.getByRole("button", { name: "Remove", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
@@ -1043,7 +1063,7 @@ test("sessions of two devices, each from its own directory, say which device the
   await entry("Asked on the laptop").waitFor();
   await entry("Asked on the server").waitFor();
   await openSources();
-  await source.getByRole("button", { name: "Remove" }).click();
+  await removeSource();
   await dialog.getByLabel("Also delete what it brought in").check();
   await dialog.getByRole("button", { name: "Remove and delete" }).click();
   await dialog.waitFor({ state: "detached" });
@@ -1092,8 +1112,8 @@ test("a source waits for changed words, which are approved where they are shown"
   // One sentence of a paragraph, without what is far from it.
   await cli("sub", "run").catch(() => {});
   await sidebar("Settings").click();
-  await page.getByRole("tab", { name: "Sources", exact: true }).click();
-  await main.getByText(/Does every hour what the sign says: Feed the hens\./).waitFor();
+  await page.getByRole("tab", { name: "Automatic", exact: true }).click();
+  await main.getByText(/The sign says something else/).waitFor();
   await button("Approve…").click();
   await eventually(async () => expect(await marked()).toEqual(["Then rest.", "Sell the hens."]));
   expect(await dialog.textContent()).not.toContain("Feed the hens.");
@@ -1107,6 +1127,7 @@ test("a source waits for changed words, which are approved where they are shown"
   await dialog.waitFor({ state: "detached" });
   await eventually(async () => expect(await approved()).toMatch(/Sell the hens\.$/));
   await button("Approve…").waitFor({ state: "detached" });
+  await main.getByText(/Does every hour what the sign says: Feed the hens\./).waitFor();
 });
 
 test("a page shows what the person wrote about it, and a link finds their words", async () => {
@@ -1258,7 +1279,7 @@ test("says what is gone at its source, and that content can be old when its sour
   await button("Undo").last().click();
   await main.getByText(/Orchard · Checked /).waitFor();
   await cli("config", "--mode", "full");
-  await choose("All sources");
+  await choose("Automatic");
   await page.getByText("Hive scale · Orchard", { exact: true }).waitFor();
   await cli("ext", "rm", "bees");
   for (const id of [calendar, scale]) await cli("sub", "rm", id, "--clear", "--yes");

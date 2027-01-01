@@ -708,7 +708,7 @@ test("counts a source that does not work among what waits", async () => {
   await headline("One thing is waiting for you").waitFor();
   await page.getByText(/^Nobody is logged in.* · Last up to date: .+$/).waitFor();
   await button("Show").first().click();
-  await page.getByRole("tab", { name: "Sources", selected: true }).waitFor();
+  await page.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
   await page
     .getByRole("navigation")
     .getByRole("button", { name: /^Overview/ })

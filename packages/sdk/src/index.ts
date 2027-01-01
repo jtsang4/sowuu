@@ -39,6 +39,8 @@ export interface Setting extends Field {
    * check. After a change, the source goes on from its `cursor`. Otherwise it starts without one.
    */
   keepsCursor?: boolean;
+  /** Omit from forms in the app. Changed through `Unavailable.offer`, scripts, or the command line. */
+  hidden?: boolean;
 }
 
 /** Reads the extension's own settings. */
@@ -322,6 +324,10 @@ export interface SourceDefinition {
    * starts by itself.
    */
   summary?: readonly string[];
+  /** Starts the person's agent and can cost model runs. */
+  startsAgent?: boolean;
+  /** When an agent sets this up instead of a form: a sentence the user can copy to their agent. */
+  setup?: string;
   /** Seconds between checks. */
   interval: number;
   /** `own`: the user's own activity. `followed`: other people's content the user follows. */

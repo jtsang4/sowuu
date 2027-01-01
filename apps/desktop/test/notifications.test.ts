@@ -145,9 +145,9 @@ test.skipIf(process.env.SOWUU_APP)(
     expect(await demo.cli("desk", "notify")).toContain("Muted: request");
     await button("Settings").click();
     await page.getByText("Muted · Requests").waitFor();
-    await page.getByText(/at 20:00 to avoid waking you/).waitFor();
+    await page.getByText(/at 20:00 overnight/).waitFor();
     await demo.cli("desk", "pause");
-    await page.getByText("Notifications are paused with automatic runs.").waitFor();
+    await page.getByRole("heading", { name: "Automatic runs paused" }).waitFor();
     await demo.cli("desk", "resume");
     await button("Undo").click();
     await page.getByText("Muted · Requests").waitFor({ state: "detached" });
@@ -172,11 +172,11 @@ test("an unseen question reaches the phone once, then the person answers on its 
   const topic = ["topic=guests-51ce80d2", `server=http://${host}`];
   await demo.cli("desk", "notify", "add", "ntfy/phone", ...topic);
   await demo.cli("desk", "notify", "confirm", /\d{4}$/.exec(got[0]!.message)![0]);
-  await page.getByText("Phone (ntfy)").waitFor();
+  await page.getByText("Phone (ntfy)", { exact: true }).waitFor();
   await page.getByText(/Title and deadline/).waitFor();
   const { ways } = JSON.parse(await demo.cli("desk", "notify", "--json"));
   await demo.cli("desk", "sub", "set", ways[0].id, "--pause");
-  await page.getByText("Paused", { exact: true }).waitFor();
+  await page.getByText(/Paused · Stops messages here\. Computer reminders stay on\./).waitFor();
   await demo.cli("desk", "sub", "set", ways[0].id, "--resume");
   await page.getByText(/Title and deadline/).waitFor();
   await demo.cli("desk", "ext", "disable", "ntfy");
@@ -189,11 +189,8 @@ test("an unseen question reaches the phone once, then the person answers on its 
     await demo.cli("desk", "ext", "enable", "ntfy");
   }
   await page.getByText(/Title and deadline/).waitFor();
-  await page.getByRole("tab", { name: "Sources" }).click();
-  await page.getByText("Phone (ntfy)", { exact: true }).waitFor();
-  expect(await page.getByText(ways[0].id.slice(-6)).count()).toBe(0);
-  await page.getByText(/No message yet/).waitFor();
-  // It brings nothing in, and the command asks for the number.
+  // A single notifier needs no hex suffix, brings nothing in, and appears once on Automatic.
+  expect(await page.getByText(`Phone (ntfy) · ${ways[0].id.slice(-6)}`).count()).toBe(0);
   expect(await button("Check now").count()).toBe(0);
   expect(await page.getByText("Messages in the app ntfy").count()).toBe(0);
 

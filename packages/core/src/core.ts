@@ -246,11 +246,11 @@ export interface OverdueItem extends Pick<Resource, "uri" | "dir" | "type" | "ti
   place: string;
 }
 
-/** What `tryNotifier` takes, as for a source. */
+/** What `tryNotifier` takes, as for a source. `replace` updates an existing notifier once confirmed. */
 type NewNotifier = Pick<
   Parameters<Subscriptions["add"]>[0],
   "extension" | "source" | "params" | "devices"
->;
+> & { replace?: string };
 
 /** What a list or a search looks for. */
 export interface Matching {
@@ -1163,13 +1163,24 @@ export class Core {
    * shows there. So nothing is on before they have given the number to `confirmNotifier`.
    */
   async tryNotifier(request: NewNotifier): Promise<{ readers: string }> {
-    this.#assertKnown(request.devices ?? []);
-    if (!this.extensions.get(request.extension)) await this.extensions.started();
+    let resolved = request;
+    if (request.replace) {
+      const prior = this.subscriptions.storedOf(request.replace);
+      resolved = {
+        extension: prior.extension,
+        source: prior.source,
+        params: { ...prior.params, ...request.params },
+        devices: request.devices ?? (Array.isArray(prior.devices) ? prior.devices : undefined),
+        replace: request.replace,
+      };
+    }
+    this.#assertKnown(resolved.devices ?? []);
+    if (!this.extensions.get(resolved.extension)) await this.extensions.started();
     const number = String(randomInt(1000, 10_000));
-    const { readers, tried } = await this.subscriptions.try(request, ({ shows }, readers) =>
+    const { readers, tried } = await this.subscriptions.try(resolved, ({ shows }, readers) =>
       this.#notifications.example(shows, this.#language, readers, number),
     );
-    this.#trying = { request, tried, number, left: 3 };
+    this.#trying = { request: resolved, tried, number, left: 3 };
     return { readers };
   }
 
@@ -1180,7 +1191,11 @@ export class Core {
     if (isRight || --trying.left === 0) this.#trying = undefined;
     if (!isRight) throw new Error("That is not the number in the message.");
     this.#assertKnown(trying.request.devices ?? []);
-    return this.#listed(this.subscriptions.add(trying.request, trying.tried));
+    const added = this.subscriptions.add(trying.request, trying.tried);
+    if (trying.request.replace && trying.request.replace !== added.id)
+      this.subscriptions.remove(trying.request.replace);
+    const all = this.subscriptions.list();
+    return this.#listed(added, this.#isDuplicateNotifier(added, all));
   }
 
   /** The person has these in front of them. */
@@ -2200,10 +2215,19 @@ export class Core {
   }
   listSubscriptions(): ListedSubscription[] {
     if (this.#known) return this.#known.subscriptions;
-    return this.subscriptions.list().map((s) => this.#listed(s));
+    const all = this.subscriptions.list();
+    return all.map((s) => this.#listed(s, this.#isDuplicateNotifier(s, all)));
   }
 
-  #listed(s: SubscriptionInfo): ListedSubscription {
+  #isDuplicateNotifier(s: SubscriptionInfo, all: SubscriptionInfo[]): boolean {
+    return (
+      s.notifies &&
+      all.filter((x) => x.notifies && x.extension === s.extension && x.source === s.source).length >
+        1
+    );
+  }
+
+  #listed(s: SubscriptionInfo, duplicate = false): ListedSubscription {
     // A destination can itself grant access to the messages.
     const params = s.notifies ? { shows: s.params.shows ?? "title" } : s.params;
     return {
@@ -2215,7 +2239,7 @@ export class Core {
         (v) => this.#titleFor(v),
         this.subscriptions.fieldsOf(s),
       ),
-      values: s.notifies ? [] : this.#inWords(s, s.params),
+      values: s.notifies ? (duplicate ? [s.id.slice(-6)] : []) : this.#inWords(s, s.params),
       collectors: this.#collectors(s),
     };
   }

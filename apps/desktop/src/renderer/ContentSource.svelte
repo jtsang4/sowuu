@@ -57,7 +57,7 @@
   });
   const items = $derived<MenuItem[]>([
     ...(source?.canCheck ? [{ label: t("Check now"), run: () => void check.run() }] : []),
-    ...(source?.reach && Object.keys(params).length > 0
+    ...(source?.reach && Object.values(params).some((f) => !f.hidden)
       ? [{ label: t("Change what it collects…"), run: () => void edit.run() }]
       : []),
     ...(source?.reach && !isPaused
@@ -71,7 +71,7 @@
           },
         ]
       : []),
-    { label: t("All sources"), run: () => navigation.go({ name: "settings", section: "sources" }) },
+    { label: t("Automatic"), run: () => navigation.go({ name: "settings", section: "automatic" }) },
   ]);
 </script>
 

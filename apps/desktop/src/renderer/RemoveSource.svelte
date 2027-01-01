@@ -6,10 +6,24 @@
   import { deletedCount } from "./remove.ts";
   import { toast } from "./toasts.svelte.ts";
 
-  const { id, name, onclose }: { id: string; name: string; onclose: () => void } = $props();
+  const {
+    id,
+    name,
+    kind = "content",
+    onclose,
+  }: {
+    id: string;
+    name: string;
+    kind?: "content" | "agent" | "message";
+    onclose: () => void;
+  } = $props();
   let clear = $state(false);
   /** Fails when another subscription has the same source, because nobody knows what came from which. */
-  const looking = $derived(call("collected", { subscription: id }).catch(() => null));
+  const looking = $derived(
+    kind === "message"
+      ? Promise.resolve(null)
+      : call("collected", { subscription: id }).catch(() => null),
+  );
   const remove = new Task(
     async () => {
       const { cleared } = await call("unsubscribe", { id, clear, actor: "desktop" });
@@ -18,12 +32,19 @@
     },
     { inForm: true },
   );
+  const consequence = $derived(
+    kind === "message"
+      ? t("Stops messages here. Computer reminders stay on.")
+      : clear
+        ? t("Nothing new arrives.")
+        : kind === "agent"
+          ? t("Won’t start your agent again. What it wrote stays.")
+          : t("Stops checking for updates. What arrived stays."),
+  );
 </script>
 
 <Dialog title={t("Remove {device}?", { device: name })} {onclose}>
-  <p class="text-muted">
-    {clear ? t("Nothing new arrives.") : t("Nothing new arrives. What it brought in stays.")}
-  </p>
+  <p class="text-muted">{consequence}</p>
   {#await looking then found}
     {#if found && found.count > 0}
       <label class="mt-4 flex items-start gap-3">

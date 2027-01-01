@@ -116,6 +116,7 @@ export default defineCollector((ctx) => {
     title: "Let my agent go on from answers on this computer",
     description:
       "For questions asked here, your agent can update your files after any answer and carry out each approved step once, including sending messages.",
+    startsAgent: true,
     interval: 300,
     relation: "own",
     writes: "question",

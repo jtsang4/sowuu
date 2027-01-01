@@ -84,6 +84,7 @@ export default defineCollector((ctx) => {
     id: "pages",
     title: "Saved copies",
     description: "Checks the pages that you keep while they are in use",
+    setup: "Keep a copy of this page…",
     writes: "kept",
     relation: "followed",
     selective: true,
@@ -91,6 +92,7 @@ export default defineCollector((ctx) => {
     params: {
       program: {
         type: "string",
+        hidden: true,
         label: "Program",
         description: "The program that reads the pages. Empty for public pages",
       },

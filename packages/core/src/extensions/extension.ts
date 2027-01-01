@@ -112,8 +112,14 @@ export class Extension {
         `Source "${followed.id}" cannot set "authored" when "relation" is "followed"`,
       );
     }
-    for (const { id, summary, params, notifies } of offered.sources) {
+    for (const { id, summary, setup, params, notifies } of offered.sources) {
       checkSummary(id, summary, params, notifies);
+      if (
+        setup !== undefined &&
+        (typeof setup !== "string" || !setup.trim() || /[\r\n]/.test(setup) || setup.length > 200)
+      ) {
+        throw new Error(`The setup sentence of source "${id}" must be one short line`);
+      }
     }
     return (this.contributions = offered);
   }

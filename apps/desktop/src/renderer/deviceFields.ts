@@ -24,6 +24,7 @@ export class DeviceFields {
     );
     this.isMixed = all.length > 1 && isOwn;
     for (const [name, field] of Object.entries(params)) {
+      if (field.hidden) continue;
       if (!field.perDevice) {
         this.#add(name, field, { name, device: null });
         continue;

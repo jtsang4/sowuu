@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight, Pause, Search, Settings2 } from "@lucide/svelte";
-  import { Button, IconButton, Logo, t } from "@sowuu/ui";
+  import { Button, count, IconButton, Logo, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { extensionUi } from "./extensions.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
@@ -8,6 +8,7 @@
   import { sidebarGroups } from "./sidebar.ts";
   import SidebarItem from "./SidebarItem.svelte";
   import SyncState from "./SyncState.svelte";
+  import { nameOf as subscriptionName } from "./troubles.ts";
 
   interface Props {
     /** How much waits for the person, so that they see it from everywhere. */
@@ -32,6 +33,9 @@
     ),
   );
   const total = $derived(top.reduce((n, g) => n + g.count, 0));
+  const broken = $derived(
+    (status.data?.needs ?? []).filter(({ subject }) => subject === "subscription"),
+  );
   const view = $derived(navigation.view);
   const selected = $derived(view.name === "browse" ? view.prefix : null);
   const browse = (prefix: string) => navigation.go({ name: "browse", prefix, uri: null });
@@ -119,7 +123,11 @@
       />
     {/if}
   </div>
-  {#if status.data?.automaticPause && view.name !== "home"}
+  {#if
+    status.data?.automaticPause &&
+    view.name !== "home" &&
+    !(view.name === "settings" && view.section === "automatic")
+  }
     <Button
       kind="ghost"
       class="mx-2.5 justify-start text-small"
@@ -127,13 +135,30 @@
     >
       <Pause size={14} />{t("Automatic runs paused")}
     </Button>
+  {:else if
+    !status.data?.automaticPause &&
+    broken.length > 0 &&
+    !(view.name === "settings" && view.section === "automatic")
+  }
+    <button
+      type="button"
+      onclick={() => navigation.go({ name: "settings", section: "automatic" })}
+      class="mx-2.5 mb-1 flex h-8 items-center gap-2 rounded-lg bg-warn-soft px-2.5 text-left text-small text-warn shadow-[inset_0_0_0_1px_var(--warn-line)] transition-colors duration-120 hover:brightness-95"
+    >
+      <span class="h-2 w-2 shrink-0 rounded-full bg-warn"></span>
+      <span class="min-w-0 flex-1 truncate">
+        {broken.length === 1
+          ? subscriptionName(broken[0]!)
+          : t("{n} sources need attention", { n: count(broken.length) })}
+      </span>
+    </button>
   {/if}
   <div class="flex h-13 shrink-0 items-center gap-1 px-2.5">
     <SyncState />
     <IconButton
       label={t("Settings")}
       class={view.name === "settings" ? "bg-select text-ink" : undefined}
-      onclick={() => navigation.go({ name: "settings", section: "general" })}
+      onclick={() => navigation.go({ name: "settings", section: "automatic" })}
     >
       <Settings2 size={15} strokeWidth={1.6} />
     </IconButton>

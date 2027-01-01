@@ -68,7 +68,7 @@ test("the extensions that come with Sowuu bring their own", () => {
       const source = fs.readFileSync(join(dir, "src", file), "utf8");
       const said = source.matchAll(/\bt\(\s*["']((?:[^"'\\]|\\.)*)["']/g);
       for (const [, text] of said) own.add(text!);
-      const described = /\b(?:title|plural|label|description|message): "((?:[^"\\]|\\.)*)"/g;
+      const described = /\b(?:title|plural|label|description|message|setup): "((?:[^"\\]|\\.)*)"/g;
       for (const [, text] of source.matchAll(described)) used.add(text!);
     }
     const names: string[] = Object.values(KNOWN).map(({ title }) => title);

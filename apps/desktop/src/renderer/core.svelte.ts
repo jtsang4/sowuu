@@ -196,7 +196,7 @@ class App {
       } else if (event.type === "preferences") {
         this.preferences = event.preferences;
       } else if (event.type === "settings") {
-        navigation.go({ name: "settings", section: "general" });
+        navigation.go({ name: "settings", section: "automatic" });
       } else if (event.type === "open") {
         // Several are on the Overview, with what ends first at the top.
         const [only, ...others] = event.uris;

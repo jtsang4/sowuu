@@ -20,7 +20,7 @@
             detail: t(
               "Claude Code, Codex and others, from this device. They stay readable after the agent deletes them.",
             ),
-            section: "sources",
+            section: "automatic",
           },
           {
             done: status.data.spaces.length > 0,

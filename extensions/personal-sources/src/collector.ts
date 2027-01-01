@@ -24,6 +24,7 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
     id: kind,
     title: titles[kind],
     description: setup,
+    setup: "Track this page, file, or program…",
     writes: "personal-source",
     relation: "followed",
     interval: 3600,
@@ -31,6 +32,7 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
       name: {
         type: "string",
         required: true,
+        hidden: true,
         label: "Source name",
         description: "The name of what you approved with your agent on this device",
       },
