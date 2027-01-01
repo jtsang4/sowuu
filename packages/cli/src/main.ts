@@ -1581,9 +1581,13 @@ const describeValue = (value: Json | undefined): string =>
         ? place(value)
         : value
       : (JSON.stringify(value) ?? "");
+/** On one line, also a text that has several. `--json` has it as it is. */
 const describeValues = (values: Record<string, Json>) =>
   Object.entries(values)
-    .map(([name, value]) => `${name}=${describeValue(value)}`)
+    .map(([name, value]) => [name, describeValue(value)] as const)
+    .map(([name, text]) =>
+      text.includes("\n") ? `${name}=“${text.replaceAll(/\s*\n\s*/g, " ")}”` : `${name}=${text}`,
+    )
     .join(" ");
 
 /** `name=value` for these fields. Content is named by its path, and has to exist. */

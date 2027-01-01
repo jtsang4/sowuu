@@ -157,7 +157,7 @@ export class Subscriptions {
       ...s,
       id,
       twins,
-      params: split(this.#fieldsOf(s), s.params).shared,
+      params: split(this.fieldsOf(s), s.params).shared,
       title: this.titleOf(s),
       here: this.#isHere(s),
       notifies: id.startsWith("notify-") || !!this.#find(s)?.source.notifies,
@@ -207,7 +207,7 @@ export class Subscriptions {
   /** The `perDevice` parameters that apply on a device. */
   ownParams(id: string, device: string): Values {
     const row = this.#row(id);
-    return ownValues(this.#fieldsOf(row), this.#own.get(ownerOf(id, row), device), row.params);
+    return ownValues(this.fieldsOf(row), this.#own.get(ownerOf(id, row), device), row.params);
   }
 
   #isSame(a: Subscription, b: Subscription): boolean {
@@ -217,7 +217,7 @@ export class Subscriptions {
   /** Versions until 0.6.0 stored the default of a parameter that is `perDevice` now, and others do not. */
   #isSameSource(a: Subscription, b: Subscription): boolean {
     if (a.extension !== b.extension || a.source !== b.source) return false;
-    const fields = this.#fieldsOf(a);
+    const fields = this.fieldsOf(a);
     const comparable = ({ params }: Subscription) => ({
       ...split(fields, params).shared,
       ...ownValues(fields, {}, params),
@@ -229,7 +229,8 @@ export class Subscriptions {
     return [...this.#settings.all()].some(([id, row]) => ownerOf(id, row) === owner);
   }
 
-  #fieldsOf(subscription: Subscription): SourceFields {
+  /** What is known of its parameters, which is nothing while the extension is not ready. */
+  fieldsOf(subscription: Pick<Subscription, "extension" | "source">): SourceFields {
     return this.#find(subscription)?.source.params ?? {};
   }
 

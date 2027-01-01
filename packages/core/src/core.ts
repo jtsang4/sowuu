@@ -2062,15 +2062,16 @@ export class Core {
     return {
       ...s,
       params: s.notifies ? { shows: s.params.shows ?? "title" } : s.params,
-      values: s.notifies ? [s.id.slice(-6)] : this.#inWords(s.params),
+      values: s.notifies ? [s.id.slice(-6)] : this.#inWords(s, s.params),
       collectors: this.#collectors(s),
     };
   }
 
-  /** The texts among the values of parameters, with titles instead of addresses. */
-  #inWords(params: Values): string[] {
-    return Object.values(params).flatMap((value) => {
-      if (typeof value !== "string" || value === "") return [];
+  /** What tells one subscription from another: the short texts among its parameters, with titles instead of addresses. */
+  #inWords(subscription: SubscriptionInfo, params: Values): string[] {
+    const fields = this.subscriptions.fieldsOf(subscription);
+    return Object.entries(params).flatMap(([name, value]) => {
+      if (typeof value !== "string" || value === "" || fields[name]?.type === "text") return [];
       if (!value.startsWith(URI_PREFIX)) return [value];
       return [this.store.row(linkPath(value) ?? "")?.title || value];
     });
@@ -2102,7 +2103,7 @@ export class Core {
           slug: here ? this.store.device.slug : (report?.slug ?? null),
           here,
           params,
-          values: this.#inWords(params),
+          values: this.#inWords(subscription, params),
           leaving: devices !== "all" && !devices.includes(device),
           trouble: here ? this.#troubleOf(subscription) : (report?.subscriptions[id] ?? null),
           stopped: here

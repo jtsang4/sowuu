@@ -376,7 +376,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
     `import { readFileSync } from "node:fs";
     import { defineCollector } from "@sowuu/sdk";
     export default defineCollector((ctx) => {
-      const common = { interval: 3600, relation: "own", params: { about: { type: "resource", of: "note" } } };
+      const common = { interval: 3600, relation: "own", params: { about: { type: "resource", of: "note" }, words: { type: "text" } } };
       ctx.source({ ...common, id: "calendar", title: "Calendar", writes: "visit",
         async changes({ cursor }) {
           const ids = JSON.parse(readFileSync(${JSON.stringify(visits)}, "utf8"));
@@ -416,6 +416,12 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   expect(await laptop.cli("sub", "ls")).toMatch(/bees\/scale {2}by Laptop/);
   await laptop.cli("sub", "set", scale, `about=${note}`);
   expect(await laptop.cli("sub", "ls")).toContain(`bees/scale  about=${note}  by Laptop`);
+  // A long text is on one line of the list, and no part of the name.
+  await laptop.cli("sub", "set", scale, "words=Weigh it.\n\nThen write it down.");
+  expect(await laptop.cli("sub", "ls")).toContain("words=“Weigh it. Then write it down.”  by");
+  const list = await laptop.json<{ id: string; values: string[] }[]>("sub", "ls");
+  expect(list.find(({ id }) => id === scale)?.values).toEqual(["Apiary"]);
+  await laptop.cli("sub", "set", scale, "words=");
   await laptop.cli("sub", "run");
   const healthy = await laptop.cli("read", "sowuu://personal/hive/meadow");
   expect(healthy.match(/Scale/g)).toHaveLength(1);
