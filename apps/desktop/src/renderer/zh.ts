@@ -335,70 +335,65 @@ export default {
   "Context directory": "上下文目录",
   Show: "打开",
   "Your agents": "你的 Agent",
-  "Choose one page about you, and each of your agents knows it from its first answer on. Correct one of them, and the others know it too.":
-    "选一篇关于你的笔记，每个 Agent 从第一句回答起就了解你。纠正其中一个，其他的也会知道。",
-  "For the details, such as the rules for tasks, also run this once in a terminal:":
-    "想让它们掌握细节，比如处理任务的规则，再在终端运行一次：",
-  "Your agents do not know you yet": "你的 Agent 还不了解你",
-  "Each one starts from nothing, and hears the same corrections again":
-    "每个都从零开始，同样的话你得再说一遍",
-  "Let them know you…": "让它们了解你…",
-  "Let them know you": "让它们了解你",
-  "Let your agents know you": "让你的 Agent 了解你",
+  "Choose one page about you. Your agents read it at the start of each session.":
+    "选一页介绍自己。每次会话开始时，Agent 都会读到这一页。",
+  "To give agents the Sowuu skill, run this once in a terminal.":
+    "要让 Agent 使用 Sowuu 技能，在终端运行一次这个命令。",
+  "No page selected": "尚未选择页面",
+  "Use a page you wrote or start a new one": "选择你写的页面，或新建一页",
+  "Choose a page…": "选择页面…",
+  "Use this page": "使用这一页",
+  "Choose a page for your agents": "为 Agent 选择页面",
   "{n} characters, in every session": "{n} 个字，每次会话都会读",
   "That is a lot for every question. Shorten it, or ask an agent to do it":
     "每次提问都读这么多，太长了。请精简一下，或者让 Agent 来做",
-  "This page is deleted": "这篇笔记已删除",
+  "This page is deleted": "此页已删除",
   "Change…": "更换…",
   "On this device": "在本机",
   "Also agents that you install later": "以后安装的 Agent 也包括在内",
   "On all my devices": "在我的所有设备上",
   "Also devices that you add later": "以后添加的设备也包括在内",
   "On all my devices, also those that I add later": "在我的所有设备上，包括以后添加的",
-  "knows you": "了解你",
+  "Ready for the next session": "下次会话生效",
   "{file}, a link to {target}": "{file}，链接到 {target}",
   "The file cannot be written": "文件无法写入",
   "The file is so long that the agent stops reading before the end": "文件太长，Agent 读不到结尾",
-  "It is in the Git repository {repository}. Do not publish it with the page":
-    "它在 Git 仓库 {repository} 里，别把这篇笔记一起发布出去",
+  "This file is in {repository}. A Git commit could include your page.":
+    "此文件在 Git 仓库 {repository} 里，提交时可能会包含这一页。",
   ", ": "、",
-  "Agreed. It has not answered yet, or its Sowuu is too old":
-    "已同意。它还没有回应，或者上面的 Sowuu 版本太旧",
-  "Agreed. It gets the page when it is connected again": "已同意。等它重新连上就会收到",
-  "{agents} know you": "{agents} 了解你",
-  "{agents} know you until it is connected again": "{agents} 仍然了解你，等它重新连上才会撤回",
-  "There is no agent that Sowuu knows": "没有 Sowuu 认识的 Agent",
-  "Its agents do not know you": "上面的 Agent 不了解你",
+  "Waiting for this device to sync or update Sowuu": "等待这台设备同步或更新 Sowuu",
+  "Waiting for this device to sync": "等待这台设备同步",
+  "{agents} · Page added": "{agents} · 已添加页面",
+  "{agents} · Removal pending sync": "{agents} · 同步后移除页面",
+  "No supported agents found": "没有找到支持的 Agent",
+  "Page off on this device": "这台设备未启用此页",
   "About me": "关于我",
   "Who I am": "我是谁",
   "How I want things": "我希望怎么做事",
   "How I keep my things": "我的东西怎么放",
-  "Page about you": "关于你的笔记",
-  "Write a new one": "写一篇新的",
-  "It becomes a part of these files. The rest of them stays as it is.":
-    "它会成为这些文件的一部分，文件里的其他内容保持不变。",
-  "There is no agent on this device yet. The ones that you install later get it.":
-    "这台设备上还没有 Agent。以后安装的会自动了解你。",
-  "What they get, word for word": "它们会读到的全文",
-  "Not yet known to your agents": "你的 Agent 还不知道",
-  "Your agents know something new": "你的 Agent 有了新的了解",
-  "“{title}” changed while nobody was there. Your agents get this only if you want it.":
-    "“{title}”在没人的时候被改了。你同意后，Agent 才会读到。",
-  "“{title}” changed, and it counts from their next session on.":
-    "“{title}”有改动，从下一次会话起生效。",
-  "Let them know": "告诉它们",
+  "Page about you": "介绍你的页面",
+  "Write a new page": "新建一页",
+  "Sowuu adds a copy to these files and keeps it up to date.":
+    "Sowuu 会把这一页复制到以下文件里，并随页面更新。",
+  "Supported agents you install later will also get this page.":
+    "以后安装的受支持 Agent 也会读到这一页。",
+  "Preview the instructions": "预览指令全文",
+  "Review changes to your page": "请确认页面改动",
+  "Your page changed": "页面有改动",
+  "Your agents will use the changes to “{title}” only after you approve them.":
+    "你确认后，Agent 才会使用“{title}”的改动。",
+  "Your agents will read the updated “{title}” in their next session.":
+    "下次会话开始时，Agent 会读到更新后的“{title}”。",
+  "Approve changes": "确认改动",
   Seen: "知道了",
   New: "新",
   Before: "原来",
-  "{n} more lines": "还有 {n} 行",
-  "Show the page": "打开笔记",
-  "There is no such page": "没有这篇笔记",
-  "Choose a page that you write yourself, and not one that a source brought in":
-    "请选你自己写的笔记，不要选来源采集的内容",
-  "The text of this page is not on this device": "这篇笔记的正文不在本机",
-  "This page is too long for every session": "这篇笔记太长，不适合每次会话都读",
-  "The page has changed again. Look at it first": "笔记又有了新改动，请先看一看",
-  "This version of the note is not on this device": "这个版本不在本机",
+  "Show the page": "打开页面",
+  "There is no such page": "找不到这一页",
+  "Choose a page you write yourself": "请选择你自己写的页面",
+  "The text of this page is not on this device": "这一页的正文不在本机",
+  "This page is too long for every session": "这一页太长，不适合每次会话都读",
+  "The page has changed again. Look at it first": "页面又有了改动，请先查看",
   "The marks in this file are damaged or duplicated. Check the file before trying again":
     "文件里的标记已损坏或重复。请检查文件后重试",
   "This file is read-only, linked more than once or not a regular file":
@@ -461,8 +456,8 @@ export default {
     "扩展提供的内容是只读的，你的修改已移到 saved-edits。",
   "This device only mirrors, so it keeps no changes of its own.":
     "本机只做镜像，不保留自己的修改。",
-  "Somebody changed the copy of the note about you in the file of an agent. The edit was moved to saved-edits.":
-    "有人改了某个 Agent 文件里那份关于你的笔记副本。改动已移到 saved-edits。",
+  "An agent instruction file changed. Sowuu kept the edit in saved-edits.":
+    "Agent 指令文件有改动，Sowuu 已将改动保存在 saved-edits。",
   "This device only mirrors. The edit was moved to saved-edits.":
     "本机只做镜像，你的修改已移到 saved-edits。",
   "A file that is not in the history was in the way. It was moved to saved-edits.":

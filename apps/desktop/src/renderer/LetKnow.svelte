@@ -62,7 +62,7 @@
   );
 </script>
 
-<Dialog title={t("Let your agents know you")} wide {onclose}>
+<Dialog title={t("Choose a page for your agents")} wide {onclose}>
   <form
     class="grid gap-4"
     onsubmit={(event) => {
@@ -73,7 +73,7 @@
     <Labeled label={t("Page about you")}>
       {#await pages then groups}
         <select class="field" bind:value={page}>
-          <option value={NEW}>{t("Write a new one")}</option>
+          <option value={NEW}>{t("Write a new page")}</option>
           {#each groups as [type, list] (type)}
             <optgroup label={nameOf(type)}>
               {#each list as item (item.uri)}
@@ -94,8 +94,8 @@
         <div>
           <p>
             {agents.length > 0
-              ? t("It becomes a part of these files. The rest of them stays as it is.")
-              : t("There is no agent on this device yet. The ones that you install later get it.")}
+              ? t("Sowuu adds a copy to these files and keeps it up to date.")
+              : t("Supported agents you install later will also get this page.")}
           </p>
           <ul class="mt-1.5">
             {#each agents as { title, file, target, repository } (title)}
@@ -103,12 +103,9 @@
                 {title} <span class="font-mono text-small select-text">{target ?? file}</span>
                 {#if repository}
                   <span class="block text-small text-warn">
-                    {t(
-                      "It is in the Git repository {repository}. Do not publish it with the page",
-                      {
-                        repository,
-                      },
-                    )}
+                    {t("This file is in {repository}. A Git commit could include your page.", {
+                      repository,
+                    })}
                   </span>
                 {/if}
               </li>
@@ -116,7 +113,7 @@
           </ul>
         </div>
         <details>
-          <summary class="cursor-default text-accent">{t("What they get, word for word")}</summary>
+          <summary class="cursor-default text-accent">{t("Preview the instructions")}</summary>
           <pre
             class="mt-2 max-h-72 overflow-y-auto wrap-anywhere rounded-[9px] bg-sunken p-3 font-mono text-small whitespace-pre-wrap select-text"
             >{given}</pre>
@@ -134,7 +131,7 @@
             type="submit"
             disabled={agree.busy || (page === NEW && !text.trim())}
           >
-            {t("Let them know you")}
+            {t("Use this page")}
           </Button>
         </div>
       {:catch error}

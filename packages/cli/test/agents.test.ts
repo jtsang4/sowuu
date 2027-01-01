@@ -52,15 +52,15 @@ afterAll(async () => {
 });
 
 test("one command lets the agents know a page, and one takes it back", async () => {
-  expect(await cli("agents")).toContain("know nothing about you. Say which page");
-  await expect(cli("agents", "add")).rejects.toThrow("sowuu agents add <path>");
+  expect(await cli("agents")).toContain("No page selected");
+  await expect(cli("agents", "add")).rejects.toThrow("sowuu agents add <page>");
   write(PAGE, TEXT);
   write(join(home, ".claude/CLAUDE.md"), "Use tabs.\n");
   expect(await cli("agents", "add", dirname(PAGE))).toBe(
     [
       "Laptop (this device)",
-      "  Claude Code  ~/.claude/CLAUDE.md  knows it from its next session on",
-      "  Codex        ~/.codex/AGENTS.md   knows it from its next session on",
+      "  Claude Code  ~/.claude/CLAUDE.md  ready for the next session",
+      "  Codex        ~/.codex/AGENTS.md   ready for the next session",
       "Take it back: sowuu agents rm",
     ].join("\n"),
   );
@@ -73,7 +73,7 @@ test("one command lets the agents know a page, and one takes it back", async () 
   write(PAGE, `${TEXT}\nShort answers, please.\n`);
   await eventually(() => expect(read(".codex/AGENTS.md")).toContain("Short answers"));
   expect(await cli("agents")).toMatch(
-    /^\S+personal\/note\/me {2}About me {2}\(\d+ characters\)[^]*Agents have it already:\n {2}\+ Short answers, please\.\n/,
+    /^\S+personal\/note\/me {2}About me {2}\(\d+ characters\)[^]*Changes for the next session:\n {2}\+ Short answers, please\.\n/,
   );
   expect(await cli("status")).not.toContain("page about you");
   write(PAGE, `${TEXT}\n${"I like the sea. ".repeat(300)}\n`);
@@ -138,9 +138,9 @@ test("an agent that an extension started changes nothing for the others", async 
   for (const file of [".claude/CLAUDE.md", ".codex/AGENTS.md"]) {
     expect(read(file)).not.toContain("Mallory");
   }
-  expect(await cli("status")).toContain("changed while nobody was there");
+  expect(await cli("status")).toContain("waiting for approval");
   await expect(run(["agents", "add", dirname(PAGE)], { SOWUU_BACKGROUND: "1" })).rejects.toThrow(
-    "Only the user can agree",
+    "Only the user can select",
   );
   await expect(run(["agents", "rm"], { SOWUU_BACKGROUND: "1" })).rejects.toThrow("Only the user");
   await cli("agents", "add", dirname(PAGE));

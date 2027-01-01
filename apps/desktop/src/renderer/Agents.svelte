@@ -24,7 +24,7 @@
     if (state === "cut")
       return t("The file is so long that the agent stops reading before the end");
     return repository
-      ? t("It is in the Git repository {repository}. Do not publish it with the page", {
+      ? t("This file is in {repository}. A Git commit could include your page.", {
           repository,
         })
       : null;
@@ -32,15 +32,15 @@
   const sayOf = ({ on, state, agents }: Device) => {
     const names = agents.map(({ title }) => title).join(t(", "));
     if (on && state === "unknown") {
-      return t("Agreed. It has not answered yet, or its Sowuu is too old");
+      return t("Waiting for this device to sync or update Sowuu");
     }
-    if (on && state === "older") return t("Agreed. It gets the page when it is connected again");
+    if (on && state === "older") return t("Waiting for this device to sync");
     if (agents.length > 0) {
       return on
-        ? t("{agents} know you", { agents: names })
-        : t("{agents} know you until it is connected again", { agents: names });
+        ? t("{agents} · Page added", { agents: names })
+        : t("{agents} · Removal pending sync", { agents: names });
     }
-    return on ? t("There is no agent that Sowuu knows") : t("Its agents do not know you");
+    return on ? t("No supported agents found") : t("Page off on this device");
   };
 </script>
 
@@ -48,9 +48,7 @@
   {const { note, everywhere } = $derived(known.data)}
   <Section
     title={t("Your agents")}
-    hint={t(
-      "Choose one page about you, and each of your agents knows it from its first answer on. Correct one of them, and the others know it too.",
-    )}
+    hint={t("Choose one page about you. Your agents read it at the start of each session.")}
   >
     <Rows>
       {#if note}
@@ -89,12 +87,9 @@
           </Row>
         {/if}
       {:else}
-        <Row
-          title={t("Your agents do not know you yet")}
-          detail={t("Each one starts from nothing, and hears the same corrections again")}
-        >
+        <Row title={t("No page selected")} detail={t("Use a page you wrote or start a new one")}>
           <Button kind="primary" onclick={() => (choosing = true)}>
-            {t("Let them know you…")}
+            {t("Choose a page…")}
           </Button>
         </Row>
       {/if}
@@ -108,10 +103,12 @@
                 {#snippet detail()}
                   <span class="font-mono select-text">{placeOf(agent)}</span>
                 {/snippet}
-                {#if agent.state === "ready"}<span class="text-muted">{t("knows you")}</span>{/if}
+                {#if agent.state === "ready"}
+                  <span class="text-muted">{t("Ready for the next session")}</span>
+                {/if}
               </Row>
             {:else}
-              <Row title={t("There is no agent that Sowuu knows")} />
+              <Row title={t("No supported agents found")} />
             {/each}
           {/if}
           {#each others as device (device.id)}
@@ -121,7 +118,7 @@
       </div>
     {/if}
     <p class="mt-5 mb-2 max-w-lg text-muted">
-      {t("For the details, such as the rules for tasks, also run this once in a terminal:")}
+      {t("To give agents the Sowuu skill, run this once in a terminal.")}
     </p>
     <CopyBox text="npx skills add jtsang4/sowuu" />
   </Section>

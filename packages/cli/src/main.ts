@@ -1436,7 +1436,7 @@ program
 
 const agents = program
   .command("agents")
-  .description("Show what your agents know about you from their first answer on, on each device")
+  .description("Show the page and agent instruction files on each device")
   .action(
     withClient(async (client) => {
       const known = await client.agents();
@@ -1445,11 +1445,11 @@ const agents = program
   );
 agents
   .command("add [page]")
-  .description("Put a page about you into the instructions that each agent reads at its start")
+  .description("Add a copy of your page to each agent’s instructions")
   .option("--all", "on all your devices, and on those that join later")
   .action(
     withClient(async (client, page: string | undefined, { all = false }: { all?: boolean }) => {
-      if (inBackground()) throw new Error("Only the user can agree to this, and nobody is there");
+      if (inBackground()) throw new Error("Only the user can select a page for agents");
       if (!page && !(await client.agents()).note) throw new Error(NO_PAGE);
       await client.addAgents({
         uri: page && content(page),
@@ -1458,14 +1458,8 @@ agents
       });
       const known = await client.agents();
       print(known, () => {
-        const [here, ...others] = known.devices;
-        const names = others.map(({ name, id }) => name ?? id).join(", ");
         return [
-          ...describeDevice(here!),
-          ...(all && names ? [`Also on ${names}, as soon as they are there`] : []),
-          ...(!all && names
-            ? [`Only on this device. Also on ${names}: sowuu agents add --all`]
-            : []),
+          ...known.devices.flatMap(describeDevice),
           `Take it back: sowuu agents rm${all ? " --all" : ""}`,
         ].join("\n");
       });
@@ -1473,7 +1467,7 @@ agents
   );
 agents
   .command("rm")
-  .description("Take it out again. The page itself stays")
+  .description("Remove the copy from agent instructions. Keep the page")
   .option("--all", "on all your devices")
   .action(
     withClient(async (client, { all = false }: { all?: boolean }) => {

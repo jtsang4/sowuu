@@ -100,13 +100,13 @@ them out, replace them, or let your agent make something that follows your own h
 
 ## Use from agents
 
-### Let them know you
+### Choose a page for your agents
 
-Choose one page about you, and each of your agents knows it from its first answer on, without looking for it:
+Choose one page you wrote about yourself. Your agents read it at the start of every session.
 
 ```sh
 sowuu agents add ~/sowuu/personal/note/me   # any page, with any headings
-sowuu agents                                # what your agents know, on each device
+sowuu agents                                # show the page and files on each device
 sowuu agents rm                             # takes it back
 ```
 
@@ -116,8 +116,8 @@ Kimi Code, including those you install later. With `--all`, it is for all your d
 the page can go into a commit. Before uninstalling Sowuu, run `sowuu agents rm` (or `sowuu agents rm --all` for all
 devices). Removing the program alone leaves the last copy in each file.
 
-Correct one of your agents, and the others know it in their next session. The app shows each change of the page, with a way back. What an agent changed in the
-background waits until you have seen it.
+Ordinary edits apply from the next session. The Overview shows what changed and offers Undo. Edits from background work
+wait for you to approve them.
 
 ### Skill for agents
 
@@ -130,7 +130,7 @@ bunx skills add jtsang4/sowuu
 ```
 
 Claude Code also learns from it _when_ to use Sowuu. Codex sees only the names of skills, unless you change that in its
-settings. So there, name Sowuu in your question, or let it know you as above.
+settings. So there, name Sowuu in your question, or choose a page as above.
 
 The skill is short and hardly ever changes. The instructions themselves come from `sowuu skills`, so they always
 fit the installed version, and the agent reads only what it needs at the moment.

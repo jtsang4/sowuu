@@ -57,8 +57,7 @@ export const NOTICES = {
   "delete-undone": "Deleted here but changed on another device. The changed version was kept.",
   "edit-restored": "Deleted on another device but changed here. The changed version was kept.",
   "read-only": "Content from an extension is read-only. The edit was moved to saved-edits.",
-  "agent-section":
-    "Somebody changed the copy of the note about you in the file of an agent. The edit was moved to saved-edits.",
+  "agent-section": "An agent instruction file changed. Sowuu kept the edit in saved-edits.",
   mirror: "This device only mirrors. The edit was moved to saved-edits.",
   "in-the-way": "A file that is not in the history was in the way. It was moved to saved-edits.",
   "root-missing": "The context directory is not available. Nothing is treated as deleted.",

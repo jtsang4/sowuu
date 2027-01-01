@@ -22,23 +22,22 @@
   {const { revision, waiting, deleted, time } = $derived(change)}
   <div class="mt-9 min-w-0">
     <Section
-      title={waiting ? t("Not yet known to your agents") : t("Your agents know something new")}
+      title={waiting ? t("Review changes to your page") : t("Your page changed")}
       hint={
         waiting
-          ? t(
-              "“{title}” changed while nobody was there. Your agents get this only if you want it.",
-              {
-                title: note.title,
-              },
-            )
-          : t("“{title}” changed, and it counts from their next session on.", { title: note.title })
+          ? t("Your agents will use the changes to “{title}” only after you approve them.", {
+              title: note.title,
+            })
+          : t("Your agents will read the updated “{title}” in their next session.", {
+              title: note.title,
+            })
       }
     >
       {#snippet action()}
         <div class="flex gap-2">
           <Button kind="ghost" onclick={() => void undo.run(revision)}>{t("Undo")}</Button>
           <Button onclick={() => void accept.run(revision)}>
-            {waiting ? t("Let them know") : t("Seen")}
+            {waiting ? t("Approve changes") : t("Seen")}
           </Button>
         </div>
       {/snippet}

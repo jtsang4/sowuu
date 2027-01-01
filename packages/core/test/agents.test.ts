@@ -21,7 +21,7 @@ test("nothing is written without a yes, and taking it back leaves no trace", asy
   expect(fs.readFileSync(claude.path).subarray(0, mine.length)).toEqual(mine);
   for (const file of [claude, codex]) {
     expect(file.read()?.replaceAll("\r\n", "\n")).toContain(
-      "\n## Me\n\nI keep bees.\n\n### How I want things\n",
+      "\n# Me\n\nI keep bees.\n\n## How I want things\n",
     );
   }
   expect(core.agents()).toMatchObject({

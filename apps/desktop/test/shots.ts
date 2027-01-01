@@ -198,11 +198,11 @@ try {
     await shot(`12-${name}`);
   }
   fs.mkdirSync(join(demo.dir, "MacBook", "codex"), { recursive: true });
-  await page.getByRole("button", { name: zh ? "让它们了解你…" : "Let them know you…" }).click();
+  await page.getByRole("button", { name: zh ? "选择页面…" : "Choose a page…" }).click();
   await shot("12-let-know");
   await page.getByRole("dialog").locator("button[type=submit]").click();
   await page
-    .getByText(zh ? "了解你" : "knows you", { exact: true })
+    .getByText(zh ? "下次会话生效" : "Ready for the next session", { exact: true })
     .first()
     .waitFor();
   await shot("12-known");

@@ -8,16 +8,16 @@ export const movedAgents = (env = process.env): Record<string, string> =>
     AGENT_VARIABLES.flatMap((name) => (env[name] ? [[name, resolve(env[name])]] : [])),
   );
 
-export const NO_PAGE = `Say which page is about you: sowuu agents add <path>
-Any page will do. Without one, write it first, such as personal/note/me/index.md in the context directory. It is a good
-start to say who you are, how you want things, and how you keep your things.`;
+export const NO_PAGE = `No page selected. Run sowuu agents add <page> with the path of a page you wrote.
+To start one, write personal/note/me/index.md in your context directory. You might include who you are,
+how you like to work and where you keep things.`;
 
 /** `place` prints the directory of an address, and `here` is this device. */
 export function describeAgents(
   { note, everywhere, devices }: KnowingAgents,
   place: (uri: string) => string,
 ): string {
-  if (!note) return `Your agents know nothing about you. ${NO_PAGE}`;
+  if (!note) return NO_PAGE;
   const { uri, title, characters, deleted, change } = note;
   const lines = [
     `${place(uri)}  ${title}  ${deleted ? "(deleted)" : `(${characters} characters)`}`,
@@ -29,40 +29,37 @@ export function describeAgents(
   if (change) {
     lines.push(
       "",
-      change.waiting
-        ? "Changed while nobody was there, so agents do not have this yet:"
-        : "Changed since you last looked. Agents have it already:",
+      change.waiting ? "Waiting for your approval:" : "Changes for the next session:",
       ...change.removed.map((line) => `  - ${line}`),
       ...change.added.map((line) => `  + ${line}`),
     );
-    const yes = change.waiting ? "Let them have it" : "Do not show it again";
-    lines.push(`${yes}: sowuu agents add ${place(uri)}`);
-    lines.push(`Undo it: sowuu history ${place(uri)}`);
+    if (change.waiting && devices[0]?.on)
+      lines.push(`Approve the current page: sowuu agents add ${place(uri)}`);
+    lines.push("Review or undo these changes in Overview.");
   }
   return lines.join("\n");
 }
-const ALL = "On all of them, and on those that join later: sowuu agents add --all";
+const ALL = "Include all devices, including future ones: sowuu agents add --all";
 
 export function describeDevice({ name, id, here, on, state, agents }: KnowingDevice): string[] {
   const title = `${name ?? id}${here ? " (this device)" : ""}`;
-  if (state === "unknown" && on)
-    return [`${title}: agreed, but its Sowuu is too old or was not there yet`];
-  if (!on && agents.length === 0) return [`${title}: its agents know nothing`];
-  if (agents.length === 0) return [`${title}: there is no agent that Sowuu knows`];
+  if (state === "unknown" && on) return [`${title}: waiting for sync or a Sowuu update`];
+  if (!on && agents.length === 0) return [`${title}: page off`];
+  if (agents.length === 0) return [`${title}: no supported agents found`];
   const width = (key: "title" | "file") => Math.max(...agents.map((agent) => agent[key].length));
   const [first, second] = [width("title"), width("file")];
-  const old = on ? "has an earlier version" : "has it until this device is there again";
+  const old = on ? "waiting for sync" : "removal pending sync";
   return [
     title,
     ...agents.flatMap((agent) => {
       const says = {
-        ready: state === "older" ? old : "knows it from its next session on",
-        cut: "stops reading before the end, because the file is too long",
+        ready: state === "older" ? old : "ready for the next session",
+        cut: "file too long to read in full",
         failed: `FAILED: ${agent.message ?? "the file cannot be written"}`,
       }[agent.state];
       const more = [
         agent.target && `is a link to ${agent.target}`,
-        agent.repository && `is in the Git repository ${agent.repository}, so do not publish it`,
+        agent.repository && `a Git commit in ${agent.repository} could include your page`,
       ].filter(Boolean);
       return [
         `  ${agent.title.padEnd(first)}  ${agent.file.padEnd(second)}  ${says}`,
@@ -77,12 +74,12 @@ export function troublesOf({ note, devices }: KnowingAgents, place: (uri: string
   const [here] = devices;
   if (!note) return [];
   return [
-    note.change?.waiting && "The page about you changed while nobody was there. See `sowuu agents`",
+    note.change?.waiting && "Changes to your page are waiting for approval. See `sowuu agents`",
     devices.some(({ on }) => on) &&
       note.long &&
       `The page about you has ${note.characters} characters, and every session reads it. Shorten it: ${place(note.uri)}`,
     ...(here?.agents ?? [])
       .filter(({ state }) => state !== "ready")
-      .map(({ title }) => `${title} does not know all about you. See \`sowuu agents\``),
+      .map(({ title }) => `${title}: check the instruction file. See \`sowuu agents\``),
   ].filter((line) => typeof line === "string");
 }

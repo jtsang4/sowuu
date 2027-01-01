@@ -123,8 +123,9 @@ is, and for which agents on which device. If they have one:
 
 If they have none and repeat themselves, offer it once. Draft the page from what you know and what is in the context, show it, and
 change it until they agree. Any headings will do. Who they are, how they want things, and how they keep their things are a good
-start. Only after their yes, run `sowuu agents add <path>`. It covers the agents on this device, and with `--all` those on all devices.
-`sowuu agents rm` takes it back.
+start. Only after their yes, run `sowuu agents add <page>`. Use the path of the page. This adds it to the agents on this
+device. Ask separately before including all devices with `--all`. `sowuu agents rm` removes the copy on this device.
+Leave changes waiting for approval for the user to review in Overview.
 
 ## Rules
 
