@@ -1105,8 +1105,8 @@ content, and a sentence about something that this user does not have makes the a
   user has, showing the 20 largest types with counts and a link to the rest through `sowuu ls`. Only folders covered by
   the same skill at the same path are counted together. The list comes from the store when somebody asks.
 - **What matters in one situation is said by the command, in that situation.** Only who has two versions in front of them needs to know how to
-  merge them. `read`, `ls` and `search` say that everything is paused when they show what a source brought in, and `status` names the
-  skill with which to answer. The instructions do not repeat it.
+  merge them. `read`, `ls` and `search` report a pause of automatic runs when a result came from a source. In
+  `read --json`, `source.automaticPause` is separate from what stopped that source. `status` names the skill with which to answer.
 - **A sentence stays if runs are worse without it, or if it protects something that would be lost**, such as a password that
   must not be saved. A test limits the length of the general instructions, and fails when they name an extension.
 

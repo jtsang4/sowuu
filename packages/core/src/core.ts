@@ -60,6 +60,7 @@ import { barePath, COMPUTER, Notifications } from "./notifications.ts";
 import type { Ending } from "./notifications.ts";
 import { DeviceReports } from "./reports.ts";
 import { Pause } from "./pause.ts";
+import type { PauseStatus } from "./pause.ts";
 import type { DeviceReport, Trouble } from "./reports.ts";
 import { copyName, filesOf, Store } from "./store.ts";
 import type { CollectedItem, DiskPolicy, FieldValue, Filter, Notice } from "./store.ts";
@@ -156,6 +157,8 @@ export interface ContentSource {
   subscription: string | null;
   /** What stopped collection, including a pause that applies only here. */
   stopped: Outdated | null;
+  /** Separate from a pause of this particular source. */
+  automaticPause: PauseStatus | null;
   /** When this device saw last that it is current. Null if only another device can tell. */
   checked: number | null;
   /** When this version was stored. */
@@ -1116,7 +1119,12 @@ export class Core {
    * The sources of these resources from which nothing new arrives at present. One that still works on any
    * device is not among them.
    */
-  outdated({ uris }: { uris: string[] }): Outdated[] {
+  outdated(request: { uris: string[] }): Outdated[];
+  outdated(request: { uris: string[]; complete: true }): {
+    sources: Outdated[];
+    automaticPause: PauseStatus | null;
+  };
+  outdated({ uris, complete }: { uris: string[]; complete?: boolean }) {
     const all = this.listSubscriptions();
     const found = new Map<string, Outdated | null>();
     for (const item of this.store.origins(uris.map(pathOf))) {
@@ -1130,7 +1138,10 @@ export class Core {
       const key = JSON.stringify([extension, source, parts]);
       if (!found.has(key)) found.set(key, this.#outdated({ extension, source }, possible));
     }
-    return [...found.values()].filter((item) => item !== null);
+    const sources = [...found.values()].filter((item) => item !== null);
+    return complete
+      ? { sources, automaticPause: found.size ? this.#pauseStatus() : null }
+      : sources;
   }
 
   sourceOf({ uri }: { uri: string }): ContentSource | null {
@@ -1149,6 +1160,7 @@ export class Core {
       values: subscription?.values ?? [],
       subscription: subscription?.id ?? null,
       stopped: this.#outdated({ extension, source }, possible),
+      automaticPause: this.#pauseStatus(),
       checked: here && !here.stopped ? (subscription?.state.lastSuccess ?? null) : null,
       collected: time,
       collectedBy: this.#others().get(device)?.name ?? null,

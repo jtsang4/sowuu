@@ -390,6 +390,8 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   );
   fs.writeFileSync(visits, '["nine"]');
   fs.writeFileSync(weight, "41 kg");
+  laptop.write("personal/hive/diary/index.md", "# Handwritten\n");
+  await laptop.cli("scan");
   await laptop.cli("ext", "add", source, "--yes");
   const { id: calendar } = await laptop.json<{ id: string }>("sub", "add", "bees/calendar");
   laptop.write("personal/note/apiary/index.md", "# Apiary\n");
@@ -499,7 +501,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
         text: "41 kg",
         source: { subscription: scale, stopped: { kind: "error" } },
       });
-      expect(await device.json("ls", "hive")).toHaveLength(1);
+      expect(await device.json("ls", "hive")).toHaveLength(2);
       const status = await device.cli("status");
       expect(status).toMatch(new RegExp(`^Failed once, Sowuu tries again: .*${why}$`, "m"));
       expect(status).not.toMatch(/^Waiting: Scale/m);
@@ -519,10 +521,16 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   expect(pausedRead).not.toContain("--pause");
   const listing = async (...args: string[]) =>
     (await run(process.execPath, [CLI, ...args], { env: laptop.env })).stderr;
+  expect(await listing("read", `${item}/last.txt`)).toContain("Automatic runs are paused");
   expect(await listing("ls", "hive")).toContain("Automatic runs are paused");
   expect(await listing("search", "meadow", "--in", "hive")).toContain("Automatic runs are paused");
-  // What the user wrote does not get old by it.
+  // A person's own file can be beside one from a source.
   expect(await listing("ls", "note")).not.toContain("paused");
+  expect(await laptop.cli("search", "Handwritten", "--in", "hive")).toContain("Handwritten");
+  expect(await listing("search", "Handwritten", "--in", "hive")).not.toContain("paused");
+  expect(await laptop.json("read", item)).toMatchObject({
+    source: { automaticPause: { device: "Laptop" } },
+  });
   await expect(laptop.cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
   expect(await laptop.cli("status")).toMatch(new RegExp(`^Waiting: Scale · Apiary: ${why}$`, "m"));
   await laptop.cli("sub", "set", scale, "--pause");
@@ -902,6 +910,7 @@ test("reading still works after an update while the previous daemon is running",
     title: "Valley",
     kind: "synced",
   };
+  let knowsSources = false;
   const core = {
     home: device.home,
     status: () => ({ ...status, version: "0.9.1" }),
@@ -918,6 +927,7 @@ test("reading still works after an update while the previous daemon is running",
       throw new Error("Unknown method: locate. Restart Sowuu after an update.");
     },
     outdated: () => {
+      if (knowsSources) return [{ title: "Visits", device: null, kind: "paused" }];
       throw new Error("Unknown method: outdated. Restart Sowuu after an update.");
     },
     dates: () => {
@@ -940,6 +950,9 @@ test("reading still works after an update while the previous daemon is running",
       expect(stdout).toContain("Valley");
       expect(stderr).toContain("sowuu daemon restart");
     }
+    knowsSources = true;
+    const { stderr } = await run(process.execPath, [CLI, "search", "Morning"], { env: device.env });
+    expect(stderr).toContain("The source is paused");
   } finally {
     await new Promise((resolve) => ipc.close(resolve));
   }

@@ -378,7 +378,8 @@ const describeOutdated = (source: Outdated) => {
 };
 
 /** Where content comes from, whether it is current, and how to change that. */
-function describeSource(source: ContentSource, isAllPaused: boolean): string {
+function describeSource(source: ContentSource): string {
+  const isAllPaused = source.automaticPause != null;
   const { subscription: id, stopped, checked, collected, collectedBy } = source;
   const name = sourceName(source);
   const last = checked
@@ -418,19 +419,18 @@ async function ifKnown<T>(answer: Promise<T>): Promise<T | undefined> {
 
 /** A pause of everything is no fault of a source, and stops all of them. */
 const ALL_PAUSED = `Automatic runs are paused, so collected content may be old. The user can start them again: \`${program.name()} resume\`.`;
-const isAllPaused = async (client: Client) => (await client.status()).automaticPause != null;
 
 /** Says once for each source that what it brought in may be old. */
 async function sayOutdated(client: Client, list: { uri: string }[]): Promise<void> {
   if (list.length === 0) return;
-  if (await isAllPaused(client)) {
-    const places = (await client.groups()).filter(({ collected }) => collected > 0);
-    const isCollected = ({ uri }: { uri: string }) =>
-      places.some(({ path }) => isWithin(pathOf(uri), path));
-    if (list.some(isCollected)) console.error(ALL_PAUSED);
-  }
-  const outdated = await ifKnown(client.outdated({ uris: list.map(({ uri }) => uri) }));
-  for (const source of outdated ?? []) console.error(describeOutdated(source) + hintLine(source));
+  const outdated = await ifKnown(
+    client.outdated({ uris: list.map(({ uri }) => uri), complete: true }),
+  );
+  if (!outdated) return;
+  // A running daemon may still send just the list of sources.
+  const sources: Outdated[] = Array.isArray(outdated) ? outdated : outdated.sources;
+  if (outdated.automaticPause) console.error(ALL_PAUSED);
+  for (const source of sources) console.error(describeOutdated(source) + hintLine(source));
 }
 
 const amount = (n: number) => plural(n, "resource");
@@ -1041,7 +1041,7 @@ async function readFile(client: Client, uri: string, file: string, revision?: st
   const source = found.kind === "synced" ? await ifKnown(client.sourceOf({ uri })) : null;
   if (program.opts<{ json?: boolean }>().json) return print({ ...found, source }, () => "");
   if (found.goneUpstream) console.error(GONE);
-  if (source) console.error(describeSource(source, await isAllPaused(client)));
+  if (source) console.error(describeSource(source));
   for (const c of found.conflicts) {
     console.error(`CONFLICT with ${c.device}. The other version: ${fileAt(uri, c.file)}`);
   }
@@ -1081,7 +1081,6 @@ program
       if (!r) throw new Error(`There is no content at ${path}. ${nearby(root(), uri)}`);
       if (file && r.files.length > 1) return readFile(client, uri, file);
       const source = r.kind === "synced" ? await ifKnown(client.sourceOf({ uri })) : null;
-      const areAllPaused = source ? await isAllPaused(client) : false;
       print({ ...r, source }, () => {
         const meta = Object.entries(r.meta).map(
           ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`,
@@ -1090,7 +1089,7 @@ program
           `# ${r.title}`,
           shown(r.dir),
           ...(r.gone ? [`(${GONE})`] : []),
-          ...(source ? [describeSource(source, areAllPaused)] : []),
+          ...(source ? [describeSource(source)] : []),
           ...meta,
           ...r.backlinks.map((b) => `referred to by: ${shown(b.dir)}  ${titleOf(b)}`),
           ...r.conflicts.flatMap((c) => [
