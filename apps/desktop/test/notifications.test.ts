@@ -284,7 +284,7 @@ test.skipIf(process.env.SOWUU_APP)(
     // Plain folder opted in via CLI shows under Messages to you, alerts, and turns off on its page.
     fs.mkdirSync(join(demo.root("desk"), "personal/kiln-alerts"), { recursive: true });
     await demo.cli("desk", "auto", "notify", "kiln-alerts", "--for", "kiln overheated");
-    await page.getByText("Tell me right away · kiln-alerts").waitFor();
+    await page.getByText("Tell me right away · Kiln alerts").waitFor();
     await page.getByText("kiln overheated").waitFor();
     later(t0 + 5);
     demo.write("desk", "personal/kiln-alerts/overheat/index.md", "# Kiln overheated\nSensor 2.\n");

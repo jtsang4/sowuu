@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { sidebarGroups } from "../src/renderer/sidebar.ts";
+import { humanizeKind } from "../src/renderer/wording.ts";
 
 test("sidebar replaces program IDs with existing titles and drops unnamed ones", () => {
   const devices = [
@@ -108,4 +109,17 @@ test("sidebar disambiguates duplicate source names across devices with device na
     "Oona Laptop",
     "Shop Bench",
   ]);
+});
+
+test("humanizeKind formats lowercase slug types and leaves capitals and other scripts untouched", () => {
+  expect(humanizeKind("site-visit")).toBe("Site visit");
+  expect(humanizeKind("bike")).toBe("Bike");
+  expect(humanizeKind("parts-order")).toBe("Parts order");
+  expect(humanizeKind("Site-Visit")).toBe("Site-Visit");
+  expect(humanizeKind("PDF")).toBe("PDF");
+  expect(humanizeKind("Q1-Budget")).toBe("Q1-Budget");
+  expect(humanizeKind("My Notes")).toBe("My Notes");
+  expect(humanizeKind("日记")).toBe("日记");
+  expect(humanizeKind("заметки-1")).toBe("заметки-1");
+  expect(humanizeKind("2026-notes")).toBe("2026-notes");
 });

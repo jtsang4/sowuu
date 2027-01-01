@@ -71,3 +71,11 @@ export function translateError(message: string, t: Translate): string {
   }
   return t(inWindow(message));
 }
+
+const SLUG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+/** Readable name for a lowercase slug type such as `site-visit`. Capitals and other scripts stay as written. */
+export const humanizeKind = (segment: string): string =>
+  SLUG.test(segment)
+    ? segment.charAt(0).toUpperCase() + segment.slice(1).replaceAll("-", " ")
+    : segment;

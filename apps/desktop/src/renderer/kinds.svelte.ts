@@ -2,6 +2,7 @@ import { splitMatches } from "@sowuu/core/search";
 import type { ResourceSummary } from "@sowuu/sdk";
 import { t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
+import { humanizeKind } from "./wording.ts";
 
 /** Names that also appear when the extension is off. */
 const PLAIN: Record<string, string> = { note: "Notes", "agent-session": "Conversations" };
@@ -14,7 +15,7 @@ export function kindNames(): (type: string) => string {
     const known = types.data?.find((x) => x.id === kind);
     const name =
       known?.plural ?? known?.title ?? (Object.hasOwn(PLAIN, kind) ? PLAIN[kind] : undefined);
-    return [name ? t(name) : kind, ...rest].join(" / ");
+    return [name ? t(name) : humanizeKind(kind), ...rest].join(" / ");
   };
 }
 
