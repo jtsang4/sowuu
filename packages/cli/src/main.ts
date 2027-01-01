@@ -1586,7 +1586,7 @@ const describeValues = (values: Record<string, Json>) =>
   Object.entries(values)
     .map(([name, value]) => [name, describeValue(value)] as const)
     .map(([name, text]) =>
-      text.includes("\n") ? `${name}=“${text.replaceAll(/\s*\n\s*/g, " ")}”` : `${name}=${text}`,
+      text.includes("\n") ? `${name}=“${text.replaceAll(/\s*\n\s*/g, " / ")}”` : `${name}=${text}`,
     )
     .join(" ");
 

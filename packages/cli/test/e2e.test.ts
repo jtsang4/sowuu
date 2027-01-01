@@ -418,7 +418,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   expect(await laptop.cli("sub", "ls")).toContain(`bees/scale  about=${note}  by Laptop`);
   // A long text is on one line of the list, and no part of the name.
   await laptop.cli("sub", "set", scale, "words=Weigh it.\n\nThen write it down.");
-  expect(await laptop.cli("sub", "ls")).toContain("words=“Weigh it. Then write it down.”  by");
+  expect(await laptop.cli("sub", "ls")).toContain("words=“Weigh it. / Then write it down.”  by");
   const list = await laptop.json<{ id: string; values: string[] }[]>("sub", "ls");
   expect(list.find(({ id }) => id === scale)?.values).toEqual(["Apiary"]);
   await laptop.cli("sub", "set", scale, "words=");
