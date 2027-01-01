@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
+import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
@@ -33,15 +34,17 @@ interface Result {
   out: string;
   err: string;
 }
+const placeFor = (args: string[]) => (args.includes("init") ? dir : work);
 const start = (command: string, args: string[], more: NodeJS.ProcessEnv = {}) =>
   new Promise<Result>((done) => {
-    const options = { cwd: args.includes("init") ? dir : work, env: { ...env, ...more } };
+    const options = { cwd: placeFor(args), env: { ...env, ...more } };
     const child = execFile(command, args, options, (error, out, err) =>
       done({ code: error ? Number(error.code) : 0, out, err }),
     );
     child.stdin?.end("{}");
   });
-const outside = (...args: string[]) => start(process.execPath, [CLI, ...args]);
+type Way = (...args: string[]) => Promise<Result>;
+const outside: Way = (...args) => start(process.execPath, [CLI, ...args]);
 const elsewhere = (...args: string[]) =>
   start(process.execPath, [CLI, ...args], { SOWUU_HOME: join(dir, "home-2") });
 
@@ -74,19 +77,69 @@ const PROFILE = `(version 1)(allow default)(deny network*)(deny file-write*)
 (allow file-write* (subpath "${work}") (literal "/dev/null"))
 (deny file-read* (literal "${join(home, "secrets.json")}"))`;
 
-const ways: Record<string, (...args: string[]) => Promise<Result>> = {
-  "a process that is refused everything": (...args) =>
-    start(process.execPath, [
-      "--import",
-      pathToFileURL(join(dir, "blocked.mjs")).href,
-      CLI,
-      ...args,
-    ]),
+const ways: Record<string, string[]> = {
+  "a process that is refused everything": [
+    process.execPath,
+    "--import",
+    pathToFileURL(join(dir, "blocked.mjs")).href,
+  ],
   ...(process.platform === "darwin" && {
-    "the sandbox of macOS": (...args) =>
-      start("/usr/bin/sandbox-exec", ["-p", PROFILE, process.execPath, CLI, ...args]),
+    "the sandbox of macOS": ["/usr/bin/sandbox-exec", "-p", PROFILE, process.execPath],
   }),
 };
+/** A process for one command, as people and agents start it. */
+const alone =
+  ([command, ...before]: string[]): Way =>
+  (...args) =>
+    start(command!, [...before, CLI, ...args]);
+
+/** So many commands for one process, because each leaves a copy of the program in memory: about 8 MB. */
+const MOST = 20;
+const hosts = new Set<ChildProcess>();
+/**
+ * Many commands in a few processes, each of which is in the sandbox as a whole. Every command of `sowuu` is alone at
+ * least once, and what it does with other arguments needs no process of its own. See `commands.mjs`.
+ */
+function together([command, ...before]: string[]): Way {
+  const wasAlone = new Set<string>();
+  const first = alone([command!, ...before]);
+  const free: ((request: string) => Promise<Result>)[] = [];
+  const open = () => {
+    const host = spawn(command!, [...before, join(import.meta.dirname, "commands.mjs"), CLI], {
+      cwd: work,
+      env,
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    hosts.add(host);
+    const ended = new Promise<never>((_, reject) => {
+      host.once("close", (code) => {
+        hosts.delete(host);
+        reject(new Error(`The process of the commands ended with ${code}`));
+      });
+    });
+    ended.catch(() => {});
+    const answers = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
+    let left = MOST;
+    const ask = async (request: string): Promise<Result> => {
+      host.stdin.write(`${request}\n`);
+      const { value, done } = await Promise.race([answers.next(), ended]);
+      if (done) return ended;
+      if (--left) free.push(ask);
+      else host.stdin.end();
+      return JSON.parse(value) as Result;
+    };
+    return ask;
+  };
+  return async (...args) => {
+    const words = args.filter((arg) => arg !== "--json");
+    const name = [words.slice(0, 2).join(" "), words[0]!].find((n) => n in TRIED);
+    if (name && !wasAlone.has(name)) {
+      wasAlone.add(name);
+      return first(...args);
+    }
+    return (free.pop() ?? open())(JSON.stringify({ cwd: placeFor(args), args, input: "{}" }));
+  };
+}
 
 const at = (path: string) => join(root, "personal", path);
 const script = (path: string) => join(root, "skills", path);
@@ -316,7 +369,7 @@ const TRIED: Record<
 
 /** From the help of the program itself. */
 async function commandsOf(...path: string[]): Promise<{ name: string; options: string[] }[]> {
-  const { out, code } = await outside(...path, "--help");
+  const { out, code } = await plain(...path, "--help");
   expect(code, path.join(" ")).toBe(0);
   const part = (title: string) => out.split(`\n${title}:\n`)[1]?.split("\n\n")[0] ?? "";
   const names = [...part("Commands").matchAll(/^ {2}([a-z][\w-]*)/gm)]
@@ -328,7 +381,7 @@ async function commandsOf(...path: string[]): Promise<{ name: string; options: s
   if (!path.length) expect(options).toEqual(["--json"]);
   const below = await Promise.all(names.map((name) => commandsOf(...path, name)));
   // A group explains itself on the standard error output, unless it does something, too.
-  const isGroup = names.length > 0 && (await outside(...path)).err.startsWith("Usage:");
+  const isGroup = names.length > 0 && (await plain(...path)).err.startsWith("Usage:");
   return [...(isGroup ? [] : [{ name: path.join(" "), options }]), ...below.flat()];
 }
 
@@ -449,6 +502,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+  for (const host of hosts) host.kill();
   await Promise.all([
     outside("daemon", "stop"),
     elsewhere("daemon", "stop"),
@@ -458,26 +512,40 @@ afterAll(async () => {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 });
 
-/** Not all at once, because each one is a process of its own. */
-async function each<T>(items: T[], work: (item: T) => Promise<void>): Promise<void> {
+/** Not all at once, because each one needs processes. */
+async function each<T>(
+  items: T[],
+  atOnce: number,
+  work: (item: T) => Promise<void>,
+): Promise<void> {
   const left = items.values();
   const worker = async () => {
     for (const item of left) await work(item);
   };
-  await Promise.all([worker(), worker(), worker(), worker()]);
+  await Promise.all(Array.from({ length: atOnce }, worker));
 }
 
 /** Compared again if something happened in between, such as the end of a minute. */
 const SNAPSHOT =
   "Local snapshot. Recent changes may be missing. Check the file itself when that matters.\n";
-const expectSame = (way: (...args: string[]) => Promise<Result>, args: string[], code = 0) =>
+const plain = together([process.execPath]);
+const limited = Object.entries(ways).map(([name, how]) => [name, together(how)] as const);
+/** In each sandbox as outside at the same moment. */
+const expectSame = (args: string[], code = 0) =>
   vi.waitFor(
     async () => {
-      const [there, here] = await Promise.all([way(...args), outside(...args)]);
+      const [here, ...there] = await Promise.all([
+        plain(...args),
+        ...limited.map(([, way]) => way(...args)),
+      ]);
       const command = args.filter((arg) => arg !== "--json");
       const local = command[0] === "daemon" || command[0] === "service";
       expect(here.code, args.join(" ") + " " + here.err).toBe(code);
-      expect(there, args.join(" ")).toEqual({ ...here, err: here.err + (local ? "" : SNAPSHOT) });
+      for (const [i, answer] of there.entries())
+        expect(answer, `${args.join(" ")} in ${limited[i]![0]}`).toEqual({
+          ...here,
+          err: here.err + (local ? "" : SNAPSHOT),
+        });
     },
     { timeout: 20_000, interval: 200 },
   );
@@ -502,16 +570,18 @@ test("every command is accounted for and every option that uses the client is tr
   expect(missing).toEqual([]);
 });
 
-describe.each(Object.keys(ways))("in %s", (name) => {
-  const way = ways[name]!;
+test("whatever only reads gives the same answer in a sandbox as outside", async () => {
+  for (const kind of ["reads", "errors"] as const) {
+    await each(
+      tries(kind).flatMap((args) => [args, ["--json", ...args]]),
+      2,
+      (args) => expectSame(args, kind === "reads" ? 0 : 1),
+    );
+  }
+}, 120_000);
 
-  test("whatever only reads gives the same answer as outside", { timeout: 120_000 }, async () => {
-    for (const kind of ["reads", "errors"] as const) {
-      await each(
-        tries(kind).flatMap((args) => [args, ["--json", ...args]]),
-        (args) => expectSame(way, args, kind === "reads" ? 0 : 1),
-      );
-    }
+describe.each(limited)("in %s", (name, way) => {
+  test("files that are not here, and what waits for the person, are named", async () => {
     expect((await way("read", at("note/plan"))).out).toContain("(2000 bytes, not downloaded)");
     const status = await way("status");
     expect(status.out).toContain("Waiting: ");
@@ -525,6 +595,7 @@ describe.each(Object.keys(ways))("in %s", (name) => {
   test("everything else names the command to ask for", { timeout: 120_000 }, async () => {
     await each(
       tries("asks").flatMap((args) => [args, ["--json", ...args]]),
+      4,
       async (args) => {
         const { code, out, err } = await way(...args);
         const command = args.join(" ");
@@ -559,7 +630,7 @@ describe.each(Object.keys(ways))("in %s", (name) => {
       },
       { timeout: 20_000 },
     );
-    await expectSame(way, ["changes", "--since", "2020-01-01"]);
+    await expectSame(["changes", "--since", "2020-01-01"]);
   });
 });
 
@@ -585,7 +656,7 @@ test("a limited agent can run a reading script but cannot start another agent", 
 test("without the background process, the last state is there and says so", async () => {
   await outside("daemon", "stop");
   write("note/late", "# Late\n\nquokka\n");
-  for (const way of Object.values(ways)) {
+  for (const way of Object.values(ways).map(alone)) {
     const { code, out, err } = await way("search", "valve");
     expect(code).toBe(0);
     // The results have slashes on every system.
