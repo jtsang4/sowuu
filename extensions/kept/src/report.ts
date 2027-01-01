@@ -18,15 +18,16 @@ export const timeInWords = (at: string): string =>
     ? `${dayInWords(at)}, ${new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
     : dayInWords(at);
 
-export const seenInWords = ({ how, at }: Sighting): string => `${how} ${timeInWords(at)}`;
+export const seenInWords = ({ how, at }: Sighting): string =>
+  `${how} ${how === "handed in for" ? dayInWords(at) : timeInWords(at)}`;
 
 /** How a text came to Sowuu. */
 export const originInWords = (version: Version): string => {
   const at = timeOf(version);
   if (!version.handed) return `first seen on ${timeInWords(at)}`;
-  return at.includes("T")
-    ? `handed in by the person on ${timeInWords(at)}, without saying from which day it is`
-    : `handed in by the person as the text of ${dayInWords(at)}`;
+  return version.isDated
+    ? `handed in by the person as the text of ${dayInWords(at)}`
+    : `handed in by the person on ${timeInWords(at)}, without saying from which day it is`;
 };
 
 /** The state of a copy: how old it is and why it is not newer. */

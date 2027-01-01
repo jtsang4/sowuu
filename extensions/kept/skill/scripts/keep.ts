@@ -74,11 +74,10 @@ export default defineScript({
         throw new Error("Give the day like 2027-01-04.");
       if (date && date > today()) throw new Error(`${date} is in the future.`);
       const content = await handedIn(from, title, url, accept);
-      const [path] = Object.entries(
-        handedFile(now, content, date === today() ? undefined : date),
-      )[0]!;
+      const file = handedFile(now, content, date);
+      const [path] = Object.keys(file);
       state.add(id, url, now);
-      state.remember(id, { [path]: content });
+      state.remember(id, file);
       const hasIt = async () =>
         (await call.resources.read(uri))?.files.some((f) => f.path === path) ?? false;
       let isStored = false;

@@ -1,8 +1,9 @@
 /**
  * The history of a copy. It is only what the files say, so it stays right when two devices add to it:
  *
- * - `original/v/20270103T090000Z-1a2b3c4d.md` is a text and when it was first seen, in UTC. What people
- *   handed in ends with `.handed`, and has only a day if they said from which day it is.
+ * - `original/v/20270103T090000123Z-1a2b3c4d.md` is a text and when it was first seen, in UTC. What people
+ *   handed in ends with `.handed`, or with `.handed-for` if they said from which day it is. An earlier day
+ *   has no time.
  * - `original/checks.txt` has a line for each check that counts: its time and the text it found.
  */
 export const CHECKS = "original/checks.txt";
@@ -16,6 +17,8 @@ export interface Version {
   name: string;
   hash: string;
   handed: boolean;
+  /** The person said from which day it is. */
+  isDated: boolean;
 }
 
 export interface Sighting {
@@ -25,20 +28,19 @@ export interface Sighting {
   how: "checked" | "handed in on" | "handed in for";
 }
 
-const NAME = /^(\d{8})(T\d{6}Z)?-([0-9a-f]{8})(\.handed)?$/;
+const NAME = /^(\d{8})(T\d{9}Z)?-([0-9a-f]{8})(\.handed(?:-for)?)?$/;
 
 export const fileOf = (name: string): string => `${FOLDER}${name}.md`;
 export const commentsOf = (name: string): string => `${FOLDER}${name}.comments.md`;
 
-export const stampOf = (ms: number): string =>
-  `${new Date(ms).toISOString().slice(0, 19).replace(/[-:]/g, "")}Z`;
+export const stampOf = (ms: number): string => new Date(ms).toISOString().replace(/[-:.]/g, "");
 
 const isoOf = (day: string, time = ""): string =>
-  day.replace(/(....)(..)(..)/, "$1-$2-$3") + time.replace(/T(..)(..)(..)Z/, "T$1:$2:$3Z");
+  day.replace(/(....)(..)(..)/, "$1-$2-$3") + time.replace(/T(..)(..)(..)/, "T$1:$2:$3.");
 
 function parse(name: string): Version | null {
   const [, , , hash, handed] = NAME.exec(name) ?? [];
-  return hash ? { name, hash, handed: Boolean(handed) } : null;
+  return hash ? { name, hash, handed: Boolean(handed), isDated: handed === ".handed-for" } : null;
 }
 
 /** When a text was first seen, as an ISO time or only a day. */
@@ -57,7 +59,9 @@ export function versionsIn(paths: Iterable<string>): Version[] {
 
 /** Which texts stay. All devices come to the same result, in whatever order they add theirs. */
 export function settle(all: Version[]): Version[] {
-  const kept = all.filter((v, i) => v.hash !== all[i - 1]?.hash || v.handed !== all[i - 1]?.handed);
+  const isNews = (v: Version, last: Version | undefined) =>
+    v.isDated || v.hash !== last?.hash || v.handed !== last.handed;
+  const kept = all.filter((v, i) => isNews(v, all[i - 1]));
   while (kept.length > MOST) {
     const span = (i: number) => momentOf(kept[i + 1]!) - momentOf(kept[i - 1]!);
     let least = 0;
@@ -82,15 +86,16 @@ export const mergeChecks = (...texts: string[]): string =>
 /** Everything that is known about when the page said what, the oldest first. */
 export function sightings(checks: string, versions: Version[]): Sighting[] {
   const checked = checks.split("\n").flatMap((line): Sighting[] => {
-    const [, day = "", time, hash] = /^(\d{8})(T\d{6}Z) ([0-9a-f]{8})$/.exec(line) ?? [];
+    const [, day = "", time, hash] = /^(\d{8})(T\d{9}Z) ([0-9a-f]{8})$/.exec(line) ?? [];
     return hash ? [{ at: isoOf(day, time), hash, how: "checked" }] : [];
   });
   const handed = versions
     .filter((v) => v.handed)
-    .map((v): Sighting => {
-      const at = timeOf(v);
-      return { at, hash: v.hash, how: at.includes("T") ? "handed in on" : "handed in for" };
-    });
+    .map((v): Sighting => ({
+      at: timeOf(v),
+      hash: v.hash,
+      how: v.isDated ? "handed in for" : "handed in on",
+    }));
   return [...checked, ...handed].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 

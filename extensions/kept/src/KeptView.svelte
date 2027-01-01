@@ -40,10 +40,10 @@
   });
 
   function handedLabel(version: Version): string {
-    const at = timeOf(version);
-    return at.includes("T")
-      ? t("Handed in on {date}", { date: formatDay(at) })
-      : t("Handed in as the text of {date}", { date: formatDay(at) });
+    const date = formatDay(timeOf(version));
+    return version.isDated
+      ? t("Handed in as the text of {date}", { date })
+      : t("Handed in on {date}", { date });
   }
 
   // Seen happens by looking: a change stays for this visit and is not shown at the next one.

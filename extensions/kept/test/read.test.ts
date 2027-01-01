@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, onTestFinished, test } from "vite-plus/test";
 import { addressesIn, clean, keyOf } from "../src/address.ts";
-import { checkedFiles, Copy, hashOf } from "../src/copy.ts";
+import { checkedFiles, Copy, handedFile, hashOf } from "../src/copy.ts";
 import { compare, describePassage, diffWords, inWords } from "../src/diff.ts";
 import { doubt } from "../src/fetch.ts";
 import { isHtml, readPage } from "../src/html.ts";
 import { addRule, BUILT_IN, matchRule } from "../src/rules.ts";
 import type { Resource } from "@sowuu/sdk";
-import { around, mergeChecks, settle, sightings, versionsIn } from "../src/versions.ts";
+import { around, dayOf, mergeChecks, settle, sightings, versionsIn } from "../src/versions.ts";
 
 const PLACE = "https://hospital.example/guide/";
 const html = (body: string) => `<!doctype html><title>Guide | Hospital</title><body>${body}</body>`;
@@ -237,7 +237,7 @@ describe("the answers of programs", () => {
 
 describe("the history", () => {
   const version = (day: string, hash: string, end = "") =>
-    `original/v/${day}T090000Z-${hash.repeat(8)}${end}.md`;
+    `original/v/${day}T090000000Z-${hash.repeat(8)}${end}.md`;
   const names = (paths: string[]) => settle(versionsIn(paths)).map((v) => v.name);
 
   test("is the same on all devices, in whatever order they add to it", () => {
@@ -253,18 +253,27 @@ describe("the history", () => {
     expect(names(all.toReversed())).toEqual(once);
     expect(names(once.map((n) => `original/v/${n}.md`))).toEqual(once);
     // The same text at the same time on two devices is one version. Comments and other files are none.
-    const twice = [version("20270101", "a"), "original/v/20270101T090500Z-aaaaaaaa.md"];
+    const twice = [version("20270101", "a"), "original/v/20270101T090500000Z-aaaaaaaa.md"];
     expect(
-      names([...twice, "original/v/20270101T090000Z-aaaaaaaa.comments.md", "a.md"]),
+      names([...twice, "original/v/20270101T090000000Z-aaaaaaaa.comments.md", "a.md"]),
     ).toHaveLength(1);
+  });
+
+  test("has each day that a text was given for", () => {
+    const given = ["20261101", "20261105"].map((d) => `original/v/${d}-aaaaaaaa.handed-for.md`);
+    const again = [version("20270101", "b", ".handed"), version("20270102", "b", ".handed")];
+    expect(names([...given, ...again])).toHaveLength(3);
+    const [today] = Object.keys(handedFile(Date.now(), "x", dayOf(new Date().toISOString())));
+    expect(versionsIn([today!])[0]).toMatchObject({ isDated: true });
+    expect(today).toMatch(/T\d{9}Z-/);
   });
 
   test("says what was checked and what was given", () => {
     const checks = mergeChecks(
-      "20270106T120000Z bbbbbbbb\n",
-      "20270103T120000Z aaaaaaaa\n20270106T120000Z bbbbbbbb\n",
+      "20270106T120000000Z bbbbbbbb\n",
+      "20270103T120000000Z aaaaaaaa\n20270106T120000000Z bbbbbbbb\n",
     );
-    const all = sightings(checks, versionsIn(["original/v/20270104-cccccccc.handed.md"]));
+    const all = sightings(checks, versionsIn(["original/v/20270104-cccccccc.handed-for.md"]));
     expect(all.map((s) => s.how)).toEqual(["checked", "handed in for", "checked"]);
     expect(around(all, "2027-01-04").on[0]!.hash).toBe("cccccccc");
     const between = around(all, "2027-01-05");

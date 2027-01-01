@@ -154,11 +154,14 @@ describe.concurrent("an answer that is not the page", () => {
     async ({ place, web }) => {
       let text = "one";
       let isDown = false;
+      let unchanged = 0;
       web.pages["/a"] = (request, response) => {
         if (isDown) return void response.writeHead(503).end();
         const headers = { etag: `"${text}"`, "content-type": "text/html" };
-        if (request.headers["if-none-match"] === headers.etag) response.writeHead(304).end();
-        else response.writeHead(200, headers).end(page("A", text));
+        if (request.headers["if-none-match"] === headers.etag) {
+          unchanged++;
+          response.writeHead(304).end();
+        } else response.writeHead(200, headers).end(page("A", text));
       };
       const url = `${web.url}/a`;
       const device = await place.device("mac");
@@ -185,6 +188,7 @@ describe.concurrent("an answer that is not the page", () => {
       expect(await device.at(url, day(29 / 24))).toMatch(/it said this \(checked/);
       expect(await device.versions("/a")).toHaveLength(2);
       expect(troubleOf(await device.copy("/a"))).toBeUndefined();
+      expect(unchanged).toBe(1);
     },
   );
 });
@@ -256,6 +260,27 @@ describe.concurrent("programs", () => {
   );
 });
 
+test("comments that are missing once make no new version", async ({ place }) => {
+  const lark = place.program("lark-cli");
+  const answer = (comments: object) => ({
+    ok: true,
+    data: { document: { content: "# Spec\n\nRetries: 3.", reference_map: { comments } } },
+  });
+  const all = { c1: { data: "<comment><quote>3</quote><msg>Keep it.</msg></comment>" } };
+  lark.answer(answer(all));
+  const url = "https://acme.feishu.cn/docx/abc";
+  const device = await place.device("mac");
+  await device.keep(url, "--approved");
+  lark.answer(answer({ tips: { data: "too many" } }));
+  place.clock(24);
+  expect(await device.keep(url)).toContain("did not return everything");
+  expect(await device.at(url, day(1))).toContain("Keep it.");
+  lark.answer(answer(all));
+  place.clock(48);
+  expect(await device.keep(url)).not.toContain("did not return everything");
+  expect(await device.versions("/abc")).toHaveLength(1);
+});
+
 describe.concurrent("a text that the person hands in", () => {
   test("keeps its day and never counts as fetched", { timeout: 90_000 }, async ({ place, web }) => {
     Object.assign(web.pages, { "/a": page("Fees", "The fee is 100.") });
@@ -277,8 +302,17 @@ describe.concurrent("a text that the person hands in", () => {
     const copy = await device.copy("/a");
     expect(copy.text).toContain("The fee is 200.");
     expect(copy.meta.details).toMatchObject({ origin: "handed in" });
+    expect(await device.at(url, day(0))).toContain(
+      "without saying from which day it is:\n\n# Fees",
+    );
+
+    // Given for today, it is newer than the check of this morning and older than the next one.
+    const dated = place.file("today.md", "# Fees\n\nThe fee is 250.\n");
+    expect(await device.keep(url, "--from", dated, "--date", day(0))).toContain(
+      "Text: handed in by the person as the text of",
+    );
+    expect((await device.copy("/a")).text).toContain("The fee is 250.");
     web.pages["/a"] = page("Fees", "The fee is 300.");
-    place.clock(1);
     await device.keep(url);
     expect((await device.copy("/a")).text).toContain("The fee is 300.");
   });
@@ -305,6 +339,31 @@ describe.concurrent("a text that the person hands in", () => {
     expect((await device.versions("/a")).join()).toMatch(
       /one[\s\S]*two[\s\S]*from paper|one[\s\S]*from paper[\s\S]*two/,
     );
+  });
+
+  test("does not take the place of a check that somebody asked for meanwhile", async ({
+    place,
+    web,
+  }) => {
+    web.pages["/a"] = page("Care", "one");
+    const url = `${web.url}/a`;
+    const device = await place.device("mac");
+    await device.keep(url);
+    let release = () => {};
+    const isAsked = new Promise<void>((asked) => {
+      web.pages["/a"] = (_, response) => {
+        release = () => response.end(page("Care", "one"));
+        asked();
+      };
+    });
+    place.clock(5);
+    const background = device.check();
+    await isAsked;
+    web.pages["/a"] = page("Care", "two");
+    const keeping = device.keep(url);
+    setTimeout(() => release(), 1500);
+    expect(await keeping).toContain("+ two");
+    await background;
   });
 
   test("can be all there is, and then nothing is checked until the person wants it", async ({
@@ -376,6 +435,11 @@ describe.concurrent("checks", () => {
     expect(await device.keep(url)).toMatch(
       /FAILED[\s\S]*The person deleted this copy[\s\S]*undelete/,
     );
+    let asked = 0;
+    web.pages["/a"] = (_, response) => void (asked++, response.end(page("A", "text")));
+    place.clock(5);
+    await device.check();
+    expect(asked).toBe(0);
     const text = place.file("x.md", "# A\n\npaper");
     expect(await device.keep(url, "--from", text)).toMatch(/FAILED[\s\S]*nothing was saved/);
     await device.cli("undelete", dir);
@@ -421,6 +485,8 @@ describe("two devices", () => {
       web.pages["/a"] = page("Fees", "fee 3");
       await air.keep(url);
       place.disconnect(false);
+      await eventually(async () => expect((await mac.copy("/a")).text).toContain("fee 3"));
+      expect(await mac.at(url, day(1))).toMatch(/it said this[\s\S]*fee 2/);
       await eventually(async () => {
         await mac.check();
         await air.check();

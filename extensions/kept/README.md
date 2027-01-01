@@ -11,10 +11,10 @@ personal/kept/<id>/
   original/
     checks.txt                               # a line for each check that counts: its time and the text it found
     v/
-      20270101T090000Z-a1b2c3d4.md           # a text, named by when it was first seen (UTC) and its hash
-      20270101T090000Z-a1b2c3d4.comments.md
-      20270103T081500Z-0b1c2d3e.handed.md    # handed in at that time
-      20261204-5e6f7a8b.handed.md            # handed in as the text of that day
+      20270101T090000123Z-a1b2c3d4.md          # a text, named by when it was first seen (UTC) and its hash
+      20270101T090000123Z-a1b2c3d4.comments.md
+      20270103T081500456Z-0b1c2d3e.handed.md   # handed in at that time, nobody said from which day it is
+      20261204-5e6f7a8b.handed-for.md          # handed in as the text of that day
 ```
 
 There is no list of versions besides the files. `src/versions.ts` reads them, in the app too. In the frontmatter, `url` is

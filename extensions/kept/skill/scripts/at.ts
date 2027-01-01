@@ -10,6 +10,7 @@ import {
   timeInWords,
   warning,
 } from "../../src/report.ts";
+import { State } from "../../src/state.ts";
 import { around, fileOf, sightings, timeOf } from "../../src/versions.ts";
 import type { Sighting } from "../../src/versions.ts";
 
@@ -28,10 +29,12 @@ export default defineScript({
     if (!/^\d{4}-\d\d-\d\d$/.test(day) || Number.isNaN(Date.parse(day)))
       throw new Error("Give the day like 2027-01-04.");
     if (day > new Date().toLocaleDateString("sv")) throw new Error(`${day} is in the future.`);
-    const resource = await call.resources.read(`sowuu://personal/kept/${call.safeId(keyOf(url))}`);
+    const id = call.safeId(keyOf(url));
+    const resource = await call.resources.read(`sowuu://personal/kept/${id}`);
     if (!resource) throw new Error("There is no copy of this page. Save one with keep.ts.");
 
-    const copy = new Copy(resource);
+    // What this device found can be missing in the copy until the next check.
+    const copy = new Copy(resource, new State(await call.localDir()).found(id));
     const all = sightings(copy.checks, copy.versions);
     const { on, before, after } = around(all, day);
     const asked = dayInWords(day);
@@ -57,7 +60,11 @@ export default defineScript({
     const different = on.filter((s, i) => on.findIndex((o) => o.hash === s.hash) === i);
     if (different.length > 0) {
       for (const s of different) {
-        console.log(`On ${asked} it said this (${seenInWords(s)}):`);
+        console.log(
+          s.how === "handed in on"
+            ? `On ${asked} the person handed in this text, without saying from which day it is:`
+            : `On ${asked} it said this (${seenInWords(s)}):`,
+        );
         show(s);
       }
       then = on.at(-1)!;

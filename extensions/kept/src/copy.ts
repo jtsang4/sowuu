@@ -8,6 +8,7 @@ import type { Trouble } from "./fetch.ts";
 import {
   CHECKS,
   commentsOf,
+  dayOf,
   fileOf,
   mergeChecks,
   settle,
@@ -46,10 +47,11 @@ export function checkedFiles(now: number, text: string, comments = ""): Record<s
   };
 }
 
-/** The file of a text that somebody handed in, with the day it is from if they said so. */
+/** The file of a text that somebody handed in, with the day it is from if they said so. Today has a time. */
 export function handedFile(now: number, text: string, day?: string): Record<string, string> {
-  const when = day ? day.replaceAll("-", "") : stampOf(now);
-  return { [fileOf(`${when}-${hashOf(text)}.handed`)]: text };
+  const when =
+    day && day !== dayOf(new Date(now).toISOString()) ? day.replaceAll("-", "") : stampOf(now);
+  return { [fileOf(`${when}-${hashOf(text)}.handed${day ? "-for" : ""}`)]: text };
 }
 
 /** Everything that belongs to a copy, as text by its path. */
