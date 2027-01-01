@@ -33,7 +33,10 @@
   });
   const total = $derived(kinds.reduce((sum, [, n]) => sum + n, 0));
 
-  const unchecked = $derived(overview?.unchecked ?? []);
+  /** Folders where nothing says which files are requests, the largest first. */
+  const unchecked = $derived(
+    kinds.map(([kind]) => kind).filter((kind) => overview?.unchecked.includes(kind)),
+  );
   const open = $derived(overview?.open.items ?? []);
   /** So many with everything that they say. The others have a line, until it is their turn. */
   const FIRST = 3;
@@ -91,11 +94,33 @@
     if (times.length === 0 || !isFine || times.includes(null)) return null;
     const time = moment(Math.min(...times.map(Number)));
     return here.length === 1
-      ? t("{name} last checked {time}.", { name: t(here[0]!.title), time })
-      : t("All {n} sources checked since {time}.", { n: here.length, time });
+      ? t("{name} was last checked {time}.", { name: t(here[0]!.title), time })
+      : t("All {n} sources have been checked since {time}.", { n: here.length, time });
   });
   /** Something that another device has can be missing here. */
   const alone = $derived(status?.spaces.find((space) => space.state !== "idle" || !space.lastSync));
+
+  /** One line says how fresh all of this is. A part with a `prefix` is a link. */
+  const freshness = $derived.by((): { text: string; prefix?: string }[] => {
+    const parts = checked && !alone ? [{ text: checked }] : [];
+    // While something waits, it is of no use to the person. However many folders there are, two links are enough.
+    const [first, second, ...others] = waiting.known && waiting.count === 0 ? unchecked : [];
+    if (!first) return parts;
+    const link = (kind: string) => ({ text: nameOf(kind), prefix: `personal/${kind}` });
+    const last = others.length
+      ? { text: t("{n} other folders", { n: others.length + 1 }), prefix: "" }
+      : second && link(second);
+    const [before = "", after = ""] = t("Sowuu does not look for requests in {folders}.", {
+      folders: "\n",
+    }).split("\n");
+    return [
+      ...parts,
+      { text: (parts.length ? t(" ") : "") + before },
+      link(first),
+      ...(last ? [{ text: t(" or ") }, last] : []),
+      { text: after },
+    ];
+  });
 
   const here = () => looked.here();
   $effect(() => {
@@ -138,21 +163,6 @@
                 : t("{n} deadlines were missed.", { n: count(ended.length) })}
           </p>
         {/if}
-        {#if unchecked.length && waiting.known}
-          <p class="mt-2 flex flex-wrap items-baseline gap-x-2 text-lead text-muted">
-            {t("Not checked for requests")}
-            {#each unchecked as kind (kind)}
-              <button
-                class="text-accent hover:underline"
-                onclick={() =>
-                  navigation.go({ name: "browse", prefix: `personal/${kind}`, uri: null })
-                }
-              >
-                {nameOf(kind)}
-              </button>
-            {/each}
-          </p>
-        {/if}
         {#if alone?.state === "syncing"}
           <p class="mt-2 text-lead text-muted">
             {t("Checking for changes on your other devices…")}
@@ -165,8 +175,23 @@
                 })
               : t("Other devices are out of reach. Requests may be missing.")}
           </p>
-        {:else if checked}
-          <p class="mt-2 text-lead text-muted">{checked}</p>
+        {/if}
+        {#if freshness.length > 0}
+          <p class="mt-2 text-muted">
+            {#each freshness as { text, prefix }, i (i)}
+              {#if prefix === undefined}
+                {text}
+              {:else}
+                <button
+                  type="button"
+                  class="text-accent hover:underline"
+                  onclick={() => navigation.go({ name: "browse", prefix, uri: null })}
+                >
+                  {text}
+                </button>
+              {/if}
+            {/each}
+          </p>
         {/if}
         <MayBeOld sources={old} class="text-lead" />
       </header>

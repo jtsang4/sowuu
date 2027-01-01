@@ -143,7 +143,11 @@ export default {
   ", ": "，",
   "Nothing is waiting for you": "目前没有需要你处理的事",
   "No requests found": "暂时没发现需要你处理的事",
-  "Not checked for requests": "以下内容未自动检查",
+  "Sowuu does not look for requests in {folders}.":
+    "Sowuu 不会检查{folders}里有没有需要你处理的事。",
+  "{n} other folders": "另外 {n} 个文件夹",
+  " or ": "和",
+  " ": "",
   "Could not check what’s waiting": "暂时无法查看哪些事需要你处理",
   "Nothing waiting on this device": "这台设备上没有需要你处理的事",
   "Checking for changes on your other devices…": "正在查看其他设备上的变化…",
@@ -155,8 +159,8 @@ export default {
     "上次同步是在{time}。其他设备上可能还有事需要你处理。",
   "Other devices are out of reach. Requests may be missing.":
     "无法连接其他设备，可能有些事还没同步过来。",
-  "{name} last checked {time}.": "上次检查“{name}”的时间是{time}。",
-  "All {n} sources checked since {time}.": "从{time}起，已检查全部 {n} 个来源。",
+  "{name} was last checked {time}.": "“{name}”上次检查是{time}。",
+  "All {n} sources have been checked since {time}.": "自{time}以来，全部 {n} 个来源都检查过。",
   "{n} more are waiting": "还有 {n} 件在等你",
   "At least {n} deadlines have passed.": "至少有 {n} 件事已过截止时间。",
   "Missed deadlines": "错过截止时间的事",

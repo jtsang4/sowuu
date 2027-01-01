@@ -46,7 +46,7 @@ afterAll(async () => {
 
 test("says that nothing waits, and on what that is based", async () => {
   await headline("Nothing is waiting for you").waitFor();
-  await page.getByText(/^Booking mail last checked today, \d\d:\d\d\.$/).waitFor();
+  await page.getByText(/^Booking mail was last checked today, \d\d:\d\d\.$/).waitFor();
   await page
     .getByRole("region", { name: "What has happened" })
     .getByText("Family Brandt")
@@ -59,6 +59,7 @@ test("shows what an extension asks the person, what ends first at the top, and t
   ask("deposit", "Give the deposit back?", "It is 180 €.", { until: at(5) });
   ask("settled", "Settled before", "Nobody has to do anything.", { stage: "yes" });
   await headline("3 things are waiting for you").waitFor();
+  expect(await page.getByText("does not look for requests").count()).toBe(0);
   const titles = page.getByRole("article").getByRole("heading");
   expect((await titles.allTextContents()).map((title) => title.trim())).toEqual([
     "Give the deposit back?",
@@ -415,8 +416,12 @@ test("the page names what it cannot check when an extension is off", async () =>
   await demo.cli("desk", "ext", "disable", "guesthouse");
   try {
     await headline("No requests found").waitFor();
-    await page.getByText("Not checked for requests").waitFor();
-    await page.locator("main header").getByRole("button", { name: "Request", exact: true }).click();
+    const header = page.locator("main header");
+    // One line, also with more folders than fit into it.
+    await header
+      .getByText(/Sowuu does not look for requests in Request or \d other folders\.$/)
+      .waitFor();
+    await header.getByRole("button", { name: "Request", exact: true }).click();
     await page.getByRole("option", { name: /Keep the booking/ }).waitFor();
     await page
       .getByRole("navigation")

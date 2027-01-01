@@ -779,7 +779,8 @@ sentence has to be able to rely on it.
   message that matters.
 - **"Nothing" is said only when it is known.** During the first scan and while extensions start, the page shows what it
   has found so far and says that it is still checking. Offline, it names the last sync because something can wait on
-  another device. If no active type describes a folder, the page names it and links to it. Ordinary files and files
+  another device. If no active type describes a folder, nothing says which of its files are requests. When
+  nothing was found, the page says so in the line about the last check and links to the folder. Ordinary files and files
   whose extension is missing or off can look alike.
   A failed check never leaves a previous “nothing” on screen. A source whose content may be old is named with the reason
   and the time until which it is complete, in the words of the resource page.
