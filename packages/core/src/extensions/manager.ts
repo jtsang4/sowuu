@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionManifest, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
-import { TROUBLES } from "../messages.ts";
-import { isWithin, randomId } from "../names.ts";
+import { BUILT_IN, TROUBLES } from "../messages.ts";
+import { isWithin, randomId, slug } from "../names.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { Choices } from "./choices.ts";
@@ -135,6 +135,13 @@ export const NOBODY = "nobody";
 
 /** The first start after an installation is slow, because the system checks every new program. */
 const LONGEST_START = 30_000;
+/** People write a built-in name with other separators, or in the singular. */
+const spelling = (id: string) =>
+  id
+    .replace(/^sowuu-/, "")
+    .replaceAll("-", "")
+    .replace(/s$/, "");
+
 /** Whoever comes first keeps a place that two extensions claim, the same one on every device. */
 const RANK = ["builtin", "local", "installed"];
 
@@ -320,7 +327,20 @@ export class ExtensionManager {
 
   async inspect(source: string): Promise<InstallPlan> {
     const spec = parseSpec(source);
-    if (spec.type === "builtin") throw new Error("Built-in extensions are already installed");
+    if (spec.type === "builtin") throw new Error(BUILT_IN + spec.name);
+    if (spec.type === "npm") {
+      const name = slug(spec.name);
+      const builtin = this.#builtins().find(
+        ({ id }) =>
+          id === name || (!source.trim().startsWith("npm:") && spelling(id) === spelling(name)),
+      );
+      if (builtin) {
+        const { id } = builtin;
+        const enable =
+          this.#settings.get(id)?.enabled === false ? `\n  sowuu ext enable ${id}` : "";
+        throw new Error(BUILT_IN + id + enable);
+      }
+    }
     const staged = spec.type === "file" ? null : await this.#installer.stage(spec);
     const found = staged?.package ?? readPackage((spec as Spec & { type: "file" }).path);
     const token = randomId(12);
@@ -533,19 +553,29 @@ export class ExtensionManager {
 
   // Loading
 
+  #builtins() {
+    const root = this.#options.builtinDir ?? BUILTIN_DIR;
+    if (!fs.existsSync(root)) return [];
+    return fs
+      .readdirSync(root)
+      .sort()
+      .flatMap((name) => {
+        const dir = join(root, name);
+        if (!fs.existsSync(join(dir, "package.json"))) return [];
+        const { id, version } = readPackage(dir);
+        return [{ name, dir, id, version }];
+      });
+  }
+
   #wanted(): Map<string, Wanted> {
     const wanted = new Map<string, Wanted>();
-    const builtinDir = this.#options.builtinDir ?? BUILTIN_DIR;
     const rows = this.#settings.all();
     const add = (w: Wanted) => {
       // It may have read its settings long ago, for example to watch something.
       const choices = JSON.stringify(this.#choices.stored(w.id));
       wanted.set(w.id, { ...w, key: `${w.key}|${w.enabled}|${choices}` });
     };
-    for (const name of fs.existsSync(builtinDir) ? fs.readdirSync(builtinDir).sort() : []) {
-      const dir = join(builtinDir, name);
-      if (!fs.existsSync(join(dir, "package.json"))) continue;
-      const { id, version } = readPackage(dir);
+    for (const { name, dir, id, version } of this.#builtins()) {
       add({
         id,
         origin: "builtin",

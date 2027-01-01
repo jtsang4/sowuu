@@ -370,6 +370,7 @@ export default {
   "Downloading…": "正在下载…",
   Continue: "继续",
   Installed: "已安装",
+  "This extension is built in: ": "这是内置扩展：",
   "Already up to date": "已是最新版本",
   Update: "更新",
   Reload: "重新加载",

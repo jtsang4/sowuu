@@ -759,7 +759,8 @@ and starts again as it ran before, through the service or as a process. Sowuu ne
 
 ### Installation
 
-An extension comes from npm, a private registry, Git, or a local directory.
+An extension comes with Sowuu or from npm, a private registry, Git, or a local directory. Sowuu checks the
+name against its built-in extensions before asking npm, even for extensions that are turned off.
 
 - **Same code everywhere.** The version is locked by an integrity hash or a commit. For npm, the
   lockfile of all dependencies syncs too. A device that cannot reach the source still receives the

@@ -1,5 +1,5 @@
 import type { Client } from "@sowuu/core/ipc";
-import { CANNOT_ACT, NOT_RUNNING } from "@sowuu/core/messages";
+import { BUILT_IN, CANNOT_ACT, NOT_RUNNING } from "@sowuu/core/messages";
 import { t } from "@sowuu/ui";
 import type { AppEvent, AppState, Preferences } from "../bridge.ts";
 import { navigation } from "./navigation.svelte.ts";
@@ -116,6 +116,7 @@ export function live<M extends keyof Client>(
 
 /** What the extension says comes after a beginning that is always the same. */
 function sayError(message: string): string {
+  if (message.startsWith(BUILT_IN)) return t(BUILT_IN) + message.slice(BUILT_IN.length);
   if (!message.startsWith(CANNOT_ACT)) return t(inWindow(message));
   const reason = t(message.slice(CANNOT_ACT.length));
   return t("This device cannot do it: {reason}", { reason });

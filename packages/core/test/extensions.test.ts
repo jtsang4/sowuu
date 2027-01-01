@@ -10,6 +10,7 @@ import { z } from "zod";
 import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import type { CoreOptions } from "../src/core.ts";
+import { Installer } from "../src/extensions/installer.ts";
 import { Settings } from "../src/settings.ts";
 import {
   commitAll,
@@ -398,6 +399,35 @@ test("a file can be read right after it was written", async () => {
   files(core.store.root, { "personal/note/fresh/index.md": "# Fresh\n" });
   expect(core.read({ uri: "sowuu://personal/note/fresh" })?.title).toBe("Fresh");
   expect(core.read({ uri: "sowuu://personal/note/none" })).toBeNull();
+});
+
+test("asking for a built-in extension never contacts npm, even when it is off", async () => {
+  const core = await startCore(tempDir(), "laptop");
+  const download = vi.spyOn(Installer.prototype, "stage").mockRejectedValue(new Error("Download"));
+  onTestFinished(() => {
+    download.mockRestore();
+  });
+  await core.enableExtension({ id: "agent-sessions", enabled: false });
+  for (const source of [
+    "todo",
+    "To-Do",
+    "@sowuu/todo",
+    "sowuu-todo",
+    "todos",
+    "npm:todo@latest",
+    "agent.sessions@^1",
+    "agent_sessions",
+    "AgentSessions",
+    "personal-source",
+  ]) {
+    await expect(core.inspectExtension({ source })).rejects.toThrow("built in");
+  }
+  await expect(core.inspectExtension({ source: "agent-sessions" })).rejects.toThrow(
+    "sowuu ext enable agent-sessions",
+  );
+  expect(download).not.toHaveBeenCalled();
+  await expect(core.inspectExtension({ source: "@me/todo" })).rejects.toThrow("Download");
+  await expect(core.inspectExtension({ source: "npm:todos" })).rejects.toThrow("Download");
 });
 
 test("an extension cannot pass for another one or take what belongs to it", async () => {

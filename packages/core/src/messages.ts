@@ -118,6 +118,7 @@ export const ONLY_MIRRORS = "This device only mirrors, so it keeps no changes of
 
 export const CHANGED = "The latest version is not what you saw. Check it before trying again.";
 
+export const BUILT_IN = "This extension is built in: ";
 /** In front of the reason. */
 export const CANNOT_ACT = "This device cannot do it: ";
 
