@@ -443,7 +443,8 @@ program
           const unsent = space.unsent > 0 ? `, ${space.unsent} waiting to upload` : "";
           lines.push(`${space.name}: ${space.state}, ${detail}${unsent}  ${space.server}`);
         }
-        for (const [message, n] of refusalsByReason(s.spaces)) {
+        const refusals = [...refusalsByReason(s.spaces)];
+        for (const [message, n] of refusals) {
           lines.push(`  Refused changes to ${n} ${n === 1 ? "resource" : "resources"}: ${message}`);
         }
         if (s.spaces.length === 0)
@@ -461,7 +462,8 @@ program
           );
         }
         const isQuiet =
-          open.count + s.needs.length + s.conflicts.length + s.problems.length === 0 && !s.paused;
+          [open.items, s.needs, s.conflicts, s.problems, refusals].every((x) => x.length === 0) &&
+          !s.paused;
         if (starting)
           lines.push("Extensions are still starting, so something can be missing here.");
         else if (isQuiet) {

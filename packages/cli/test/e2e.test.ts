@@ -787,6 +787,7 @@ test("status counts refused resources by reason and keeps the details in JSON", 
       "  Refused changes to 2 resources: Update this device.",
     ]);
     expect(text).toContain("Refused changes to 1 resource: Invalid change.");
+    expect(text).not.toContain("Nothing waits");
   } finally {
     await new Promise((resolve) => ipc.close(resolve));
   }
@@ -802,7 +803,8 @@ test("status begins with what waits for the user, for agents and for people with
     const files = {
       "package.json": JSON.stringify({ name: "kiln", version: "1.0.0", sowuu: manifest }),
       "types.ts": `import { defineTypes } from "@sowuu/sdk";
-export default defineTypes((ctx) => ctx.type({ id: "firing", title: "Firing", overview: { stage: ["asked"] } }));`,
+export default defineTypes((ctx) => ctx.type({ id: "firing", title: "Firing", overview: { stage: ["asked"] },
+  create: { run: () => ({ title: "New", body: "" }) } }));`,
       "skill/SKILL.md": "---\nname: kiln\ndescription: Firing for others\n---\n\nAsk first.\n",
     };
     for (const [name, text] of Object.entries(files)) {
