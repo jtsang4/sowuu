@@ -11,8 +11,8 @@ is checked, and that they can tell you to stop it.
 
 Ask first only in these cases, once and for everything together: what is read, how often, and on this device.
 
-- They did not name the address, file or program. One that you found was not named by them, also if it stands in a mail
-  or in the page itself.
+- They did not name this exact address or file. This includes links in mail, pages and redirects, even on the
+  same site. Only a redirect that adds a trailing slash without a key needs no question.
 - It is a program. Each check runs it with their full rights. Do not run it before they agree.
 - It costs money or needs a key.
 

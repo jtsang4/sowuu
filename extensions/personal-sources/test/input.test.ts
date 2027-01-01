@@ -40,11 +40,25 @@ test("a credential goes only to the selected address and cannot reappear in a sa
       tmpdir(),
     );
   expect(await get("ok")).toBe("hello");
-  await expect(get("away")).rejects.toThrow(
-    'if it is the same site, and ask the person first if not: "/other"',
-  );
+  await expect(get("away")).rejects.toThrow(/Ask.*\/other/);
   await expect(get("echo")).rejects.toThrow(/key/);
   expect(seen).toEqual(["/ok", "/away", "/echo"]);
+});
+
+test("only adding a trailing slash to a public address needs no new decision", async () => {
+  let location = "/oar/";
+  const server = createServer((_, res) => res.writeHead(301, { Location: location }).end());
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  onTestFinished(() => {
+    server.close();
+  });
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/oar`;
+  const get = (header?: string) => readInput(select({ url, header }), "club", secrets, tmpdir());
+  await expect(get()).rejects.toThrow(`Try ${url}/`);
+  await expect(get("X-Key")).rejects.toThrow(/Ask/);
+  for (location of ["/0ar", "/oar/?all", "https://club.example/oar/"]) {
+    await expect(get()).rejects.toThrow(/Ask/);
+  }
 });
 
 test("only a bounded file or the direct output of the chosen program is read", async () => {

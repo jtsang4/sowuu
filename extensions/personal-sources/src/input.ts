@@ -137,10 +137,17 @@ async function web(
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     const target = response.headers.get("location");
-    if (target)
+    if (target && [301, 302, 303, 307, 308].includes(response.status)) {
+      const slash = new URL(input.url);
+      if (!input.header && !slash.pathname.endsWith("/")) {
+        slash.pathname += "/";
+        if (URL.parse(target, input.url)?.href === slash.href)
+          throw new Error(`Only a trailing slash was added. Try ${slash.href}`);
+      }
       throw new Error(
-        `The address leads to another one. Use that if it is the same site, and ask the person first if not: ${JSON.stringify(target.slice(0, 200))}`,
+        `Ask the person before following this redirect: ${JSON.stringify(target.slice(0, 200))}`,
       );
+    }
     throw new Error(`HTTP ${response.status}`);
   }
   const chunks: Uint8Array[] = [];
