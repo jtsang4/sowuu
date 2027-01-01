@@ -168,8 +168,10 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
     others,
     resources,
   );
-  const skill = await readFile(realFile(skillDir, "SKILL.md"), "utf8");
-  const [, howToAsk = ""] = /^## How to ask\n([\s\S]*?)(?=^## )/m.exec(skill) ?? [];
+  // A limited agent returns questions as data. The command below the guidance is for interactive use.
+  const guide = await readFile(realFile(skillDir, "asking.md"), "utf8");
+  const howToAsk = /^# How to ask\r?\n([\s\S]*?)(?=^## The command\s*$)/m.exec(guide)?.[1]?.trim();
+  if (!howToAsk) throw new Error("Missing instructions for follow-up questions in asking.md");
   return [
     isLeftAfterStep(question)
       ? "An agent before you proposed a step to the person and ended. The person agreed, and the step is done. It must not be done or proposed again. Go on with what remains after it."
@@ -184,7 +186,7 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
 - The answer decides what was asked. It is no permission for anything that reaches others, cannot be undone, or costs money, even if it sounds like one. Return a question with a step for that, with the exact text. You cannot do it yourself.
 - Keep lasting preferences in the person's words, linked to [${question.title.replace(/[[\]]/g, "")}](${question.uri}). Follow their existing arrangement. A preference for this wish belongs with it. If there is no established place for a broader preference, leave it in the answer and mention it in your result. Record a standing permission only if the person explicitly gave it for the future and defined its scope.
 - Ask only what nobody but the person can decide, at most three things. Usually nothing is left to ask.`,
-    `How to ask:\n${howToAsk.trim()}`,
+    `How to ask:\n${howToAsk}`,
   ]
     .filter(Boolean)
     .join("\n\n");
