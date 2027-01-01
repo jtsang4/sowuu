@@ -301,7 +301,9 @@ another day, so a question also keeps what that one needs (`next.md`).
 - **A script is better than words.** A step with the script of a skill runs without a model, so nothing can differ. Words go to an agent
   with full rights, and the person is told that it could deviate.
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
-  for an answer. It is off until the person turns it on, since each answer then costs a run.
+  for an answer, and for what remains after a step. It is off until the person turns it on, since each answer then costs a run.
+  The page of a question links what was asked after it. What an agent says about its own questions is not relied on: in trials
+  it promised some that it had not asked.
 
 `extensions/questions/test/NEVER.md` lists what must never happen, with what prevents it. Each line has a test.
 
