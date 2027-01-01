@@ -320,7 +320,7 @@ test.skipIf(process.env.SOWUU_APP)(
     const urgent = await opened(page, "Spare key locked inside");
     await urgent.getByText(/^Desktop reminder (today|tomorrow)/).waitFor();
     await urgent.getByRole("button", { name: "Stop telling me right away", exact: true }).click();
-    await page.getByText("Turned off “Tell me right away”").waitFor();
+    await page.getByText("Turned off “Tell me right away”").last().waitFor();
     expect(await demo.cli("desk", "auto")).not.toContain("Tell me right away: request");
   },
 );
