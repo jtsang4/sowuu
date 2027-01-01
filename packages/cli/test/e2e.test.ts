@@ -676,6 +676,7 @@ test("the list of commands stays short, and the help of each has the details", a
   const list = await laptop.cli("--help");
   expect(list.split(/\s+/).length).toBeLessThanOrEqual(340);
   expect(list).not.toContain("bring them back");
+  expect(await laptop.cli("ext", "set", "--help")).toContain("name=value");
   expect(await laptop.cli("ls", "--help")).toContain("original/");
   expect(await laptop.cli("rm", "--help")).toContain("Review the list");
   expect(await laptop.cli("agents", "add", "--help")).toMatch(/only if the\s+user/);

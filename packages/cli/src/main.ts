@@ -1701,7 +1701,7 @@ for (const [name, enabled] of [
 }
 ext
   .command("process-on <id> <device>")
-  .description("Choose the device that does the extension's background work")
+  .description("Choose the device that runs a synced extension's processors")
   .action(
     withClient(async (client, id: string, name: string) => {
       const [device] = await findDevices(client, [name]);
@@ -1720,7 +1720,7 @@ ext
   );
 ext
   .command("set <id> [values...]")
-  .description("Change settings, for example `ext set chat language=en`. Without values, show them")
+  .description("Show settings or change them with name=value")
   .action(
     withClient(async (client, id: string, args: string[]) => {
       const present = (await client.listExtensions()).find((e) => e.id === id);
