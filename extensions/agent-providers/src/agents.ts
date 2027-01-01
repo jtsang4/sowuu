@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Unavailable } from "@sowuu/sdk";
 import type { SettingsReader } from "@sowuu/sdk";
 import type { Ended, Start } from "./program.ts";
 
@@ -14,6 +15,36 @@ export interface Task {
   limits: string[] | null;
 }
 
+export interface Bounds {
+  settings: SettingsReader;
+  /** Where it may change files: the content in the context directory, or all of a directory inside that. */
+  writable: "personal" | ".";
+  /** Runs the agent's own program, for what differs between its versions. */
+  ask(args: string[]): Promise<Ended>;
+}
+
+/**
+ * Hidden files and these hold settings and instructions for agents. Whoever works there next follows them, perhaps
+ * with full rights. An agent protects its own at most, and not those of another.
+ */
+const INSTRUCTIONS = [
+  "CLAUDE.md",
+  "CLAUDE.local.md",
+  "AGENTS.md",
+  "AGENTS.override.md",
+  "GEMINI.md",
+];
+
+/** What Codex needs for limited work, and to reach its model. Everything else is off, also what a later version adds. */
+const CODEX_FEATURES = new Set([
+  "shell_tool",
+  "unified_exec",
+  "code_mode_host",
+  "view_image",
+  "respect_system_proxy",
+  "system_proxy_fallback",
+]);
+
 /** How an agent works without anybody at the screen or a session to collect later. */
 export interface Agent {
   title: string;
@@ -21,7 +52,7 @@ export interface Agent {
   /** What the user does when it is not logged in. */
   login: string;
   /** Only agents that can enforce limits may run with them. */
-  limited?(settings: SettingsReader): Promise<string[]>;
+  limited?(bounds: Bounds): Promise<string[]>;
   start(task: Task): Start;
   /** The answer, or an error with what the agent says about it. */
   answer(ended: Ended, task: Task): Promise<string>;
@@ -33,17 +64,13 @@ const claude: Agent = {
   title: "Claude Code",
   command: "claude",
   login: "Run `claude` and enter `/login`",
-  async limited(settings) {
-    const args = [
-      "--restricted",
-      "--strict-mcp-config",
-      "--tools",
-      "Read,Glob,Grep,Edit,Write",
-      "--permission-mode",
-      "acceptEdits",
-      "--permission-prompts",
-      "none",
-    ];
+  async limited({ settings, writable }) {
+    const deny = [".*", ...INSTRUCTIONS].map((name) => `Edit(${name})`);
+    const args = ["--restricted", "--strict-mcp-config", "--tools", "Read,Glob,Grep,Edit,Write"];
+    // Whatever is not allowed here is refused.
+    args.push("--permission-mode", "dontAsk", "--permission-prompts", "none");
+    args.push("--settings", JSON.stringify({ disableAllHooks: true, permissions: { deny } }));
+    args.push("--allowedTools", writable === "." ? "Edit(**)" : `Edit(${writable}/**)`);
     const servers = (await settings.get("claudeMcp")) as string | undefined;
     const tools = (await settings.get("claudeAllow")) as string[] | undefined;
     if (!servers && !tools?.length) return [...args, "--safe-mode", "--disallowedTools", "mcp__*"];
@@ -58,16 +85,7 @@ const claude: Agent = {
       throw new Error("Name the tools to allow in claudeAllow, for example mcp__inbox__lookup");
     }
     // Safe mode would also turn off the servers named on the command line.
-    return [
-      ...args,
-      "--disable-slash-commands",
-      "--settings",
-      '{"disableAllHooks":true}',
-      "--mcp-config",
-      JSON.stringify(config),
-      "--allowedTools",
-      ...tools,
-    ];
+    return [...args, ...tools, "--disable-slash-commands", "--mcp-config", JSON.stringify(config)];
   },
   start({ prompt, model, schema, limits }) {
     const args = ["-p", "--output-format", "json", "--no-session-persistence"];
@@ -93,33 +111,42 @@ const codex: Agent = {
   title: "Codex",
   command: "codex",
   login: "Run `codex login`",
-  async limited(settings) {
-    // The sandbox applies to commands. Servers, plugins, hooks and shell snapshots run outside it.
-    const args = ["--sandbox", "workspace-write", "-c", 'approval_policy="never"'];
-    args.push("--ignore-user-config", "--ignore-rules", "--no-subagents", "--web-search", "cached");
-    for (const feature of [
-      "apps",
-      "plugins",
-      "hooks",
-      "shell_snapshot",
-      "browser_use",
-      "browser_use_external",
-      "computer_use",
-      "image_generation",
-    ]) {
-      args.push("--disable", feature);
-    }
-    args.push("-c", "allow_login_shell=false");
-    args.push("-c", "sandbox_workspace_write.network_access=false");
-    args.push("-c", "sandbox_workspace_write.writable_roots=[]");
-    args.push("-c", "sandbox_workspace_write.exclude_slash_tmp=true");
-    args.push("-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true");
+  async limited({ settings, writable, ask }) {
+    const at = writable === "." ? "" : `${writable}/`;
+    const hidden = ["**/.*", "**/.*/**", ...INSTRUCTIONS.map((name) => `**/${name}`)];
+    const places = [
+      ...(at ? ['"."="read"'] : []),
+      `"${writable}"="write"`,
+      ...hidden.map((glob) => `"${at}${glob}"="none"`),
+    ];
+    const args = ["--ignore-user-config", "--ignore-rules", "--no-subagents"];
+    args.push("--web-search", "cached", "-c", 'approval_policy="never"');
+    args.push("-c", "allow_login_shell=false", "-c", 'default_permissions="sowuu"');
+    const files = `{":root"="read",":project_roots"={${places.join(",")}}}`;
+    args.push("-c", `permissions.sowuu.filesystem=${files}`);
+    args.push("-c", "permissions.sowuu.network.enabled=false");
     if (process.platform === "win32") args.push("-c", 'windows.sandbox="mxc"');
+    // These limits are for commands. Apps, browsers, plugins and hooks are features, which work outside of them.
+    const { out } = await ask(["features", "list"]);
+    const features = out.split("\n").flatMap((line) => /^([a-z]\S*)\s{2,}\S/.exec(line)?.[1] ?? []);
+    if (!features.includes("shell_tool")) {
+      throw new Unavailable(
+        "Codex does not say what it can do, so it cannot be limited. Update it",
+      );
+    }
+    // Also those that are off here: the user may have turned them off in the settings that this run ignores.
+    for (const name of features) if (!CODEX_FEATURES.has(name)) args.push("--disable", name);
     const servers = (await settings.get("codexMcp")) as string | undefined;
     for (const line of servers?.split("\n") ?? []) {
       if (!line.trim()) continue;
       if (!/^mcp_servers\.[\w-]+\s*=\s*\{.*\}$/.test(line.trim())) {
         throw new Error("codexMcp needs one mcp_servers.name = { ... } per line");
+      }
+      // Without the list, the agent gets every tool of the server.
+      if (!/[{,]\s*enabled_tools\s*=\s*\[\s*["']/.test(line)) {
+        throw new Error(
+          'Name the tools to allow in codexMcp, for example enabled_tools=["lookup"]',
+        );
       }
       args.push("-c", line.trim());
     }

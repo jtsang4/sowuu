@@ -35,7 +35,7 @@
       "rights": {
         "type": "enum",
         "label": "Default rights",
-        "description": "Limited lets the agent edit context files. Codex can also read other files and run commands without network access. Full lets the agent send messages and spend money without asking.",
+        "description": "Limited: the agent can change only your content in Sowuu, and asks in its answer before anything else, such as sending a message. Full: it can do all that you can, without asking. Codex can read all your files in both cases.",
         "options": [
           "limited",
           "full"
@@ -70,7 +70,7 @@
       "codexMcp": {
         "type": "text",
         "label": "MCP servers for limited Codex runs",
-        "description": "One mcp_servers.name = { ... } per line for -c. Set enabled_tools. Servers run outside the sandbox. Leave out secrets.",
+        "description": "One mcp_servers.name = { ... } per line for -c, with enabled_tools. Only trusted servers. They run with your rights. Leave out secrets.",
         "perDevice": true
       }
     }

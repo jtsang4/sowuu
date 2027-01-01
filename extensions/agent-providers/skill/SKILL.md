@@ -29,18 +29,23 @@ refuses other schemas. Check the values before you use them, as with everything 
 
 ## What the agent can do
 
-The default is **limited**. The agent can find and change files in the context directory. Say what it may change.
-It is asked to leave a question in its answer before sending anything, spending money or doing something irreversible.
-Show that question to the user. With `--schema`, leave room for it in the answer.
+The default is **limited**: the agent can change only the user's content in the context directory, and asks in its answer
+before anything else, such as sending a message. Show that question to the user. With `--schema`, leave room for it in
+the answer. Say in the task what it may change.
 
-- **Claude Code** has file tools in the working directory, without a shell or web access.
-- **Codex** can also read other local files, search the web cache and run programs. Its sandbox denies commands
-  network access and writes outside the working directory, including to temporary directories.
-- **Antigravity and Pi** refuse limited runs. On Windows, limited runs need the agent's executable, and Codex needs MXC.
-- `--directory` can narrow the working directory to a subdirectory. Use files directly, including `LIST.md`.
-  On macOS the Codex sandbox blocks even `sowuu search` and `sowuu read`. Pass missing material in the task.
-- The agent's usual hooks, plugins and MCP servers are left out. Device exceptions below and administrator settings
-  can still run code outside these limits. Only authored content has a full history. Other programs can act on file changes.
+- **It can change** files in `personal` of the context directory, or in the `--directory` inside it. What it changes there
+  reaches the user's other devices. It cannot change hidden files, `skills`, `AGENTS.md`, `CLAUDE.md` and the like, because
+  whoever works there next would follow them. Only on Linux, Codex can still create such files inside `personal`.
+- **Claude Code can read** only the working directory. It has no shell and no web access.
+- **Codex can read all files of the user**, also outside of Sowuu, such as keys. It can run programs, without network
+  access, and search the web. What it reads goes to its model provider, and it could write it into a note.
+- **Neither can use `sowuu`**, also not `sowuu search`. They search the files themselves. Pass what they would not find.
+- **Antigravity and Pi** refuse limited runs, and so do old versions of Claude Code and Codex. On Windows, limited runs
+  need the agent's executable, and nobody has tried Codex there.
+- **The agent's own settings do not count**: no hooks, plugins, skills and MCP servers, and also **no provider, proxy or
+  model that the user has set there**. The run then uses the default provider of the agent with the login of this device.
+  If the user's content must not go there, do not use limited runs. Name the model with `model` below.
+- Settings of an administrator still apply, and can allow more.
 
 `--rights limited` requests these limits even on a device set to full. **`--rights full` lets the agent act as the user**
 in any directory, with its usual tools and settings, without asking. Use it only with the user's consent.
@@ -71,8 +76,8 @@ sowuu ext set agent-providers 'codexMcp=mcp_servers.inbox={command="mailbox",ena
 ```
 
 Claude Code takes `--mcp-config` JSON and comma-separated names for `--allowedTools`. Codex takes one `-c` server
-definition per line. `enabled_tools` selects the tools and `approve` lets them run without a prompt. Omitting the
-selection can expose every tool. Trust the server itself, since it runs outside the limits even at startup. Keep
+definition per line. `enabled_tools` selects the tools and is required, and `approve` lets them run without a prompt.
+Allow a tool that only reads: whatever it can send, it sends without a question. Trust the server itself, since it runs outside the limits even at startup. Keep
 secrets out of these settings, which appear in process arguments. Clear them with `claudeMcp= claudeAllow=` or `codexMcp=`.
 
 Antigravity is only started as its own program. Its login must not be used anywhere else, and one account is for one person:

@@ -842,9 +842,9 @@ export default defineCollector((ctx) => {
 - **Say what the result should be, not how to get there.** The agent works in the context directory, finds the content by
   itself, and reads the skills there. If you know already what it has to read, put that into the task.
 - **Ask for `--rights limited` for unattended work.** This is the default unless the user chose `rights=full` on this device.
-  Claude Code can search and edit files here. Codex can also read outside, search the web cache and run commands in a
-  sandbox without network access. Use the files directly or pass the results of `ctx.resources.search` and `read` in the task.
-  The agent may have no shell or no access to the Sowuu process. Antigravity and Pi refuse limited work.
+  The agent can change the user's content, which reaches their other devices, and cannot send anything. Codex can read all files of the
+  user and search the web. Neither can use `sowuu`, so pass the results of `ctx.resources.search` and `read` in the task
+  if the files are not enough. Antigravity and Pi refuse limited work.
 - **Leave the decision to the user.** The agent is asked to return a question about anything it cannot do or that needs
   consent. Make room for it in the answer and show it to the user. If you only need an answer, ask it to change
   nothing and write the result yourself within `owns`. Limited runs can still change files, and the user can allow

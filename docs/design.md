@@ -668,15 +668,21 @@ should not have to follow the versions of either.
   a script of its skill, the same for agents and for code, and not a part of the contract. It keeps no session, or
   `agent-sessions` would collect it as content, and an extension that works on sessions would start itself again and again. Antigravity always keeps
   one. It is deleted, and `agent-sessions` leaves out what begins with `[sowuu:background]`.
-- **Background work has limited rights by default.** Claude Code gets file tools in the working directory. Codex can
-  also read other local files, search the web cache and run commands. Its sandbox limits writes to the working
-  directory and denies commands network access. On macOS this also blocks the socket of Sowuu, so the agent
-  searches the files directly. Antigravity and Pi refuse limited work. The agent is asked to say what it could not
-  do and to ask in its answer before contacting others, spending money or doing anything irreversible.
-- **The agent enforces the limits.** Its usual permissions, hooks, plugins and MCP servers could let it send something
-  even from a sandbox, so they are left out. The user can allow individual MCP tools per device. The servers themselves,
-  administrator policies and the agent's own connection to its provider remain trusted. A file edit can trigger other
-  programs, and only authored content has a full history. A prompt alone cannot protect against instructions in content.
+- **Background work has limited rights by default.** The agent can change the user's content, and nothing else. It is asked
+  to say what it could not do, and to ask in its answer before contacting others, spending money or doing anything
+  irreversible. Claude Code gets file tools for the working directory. Codex can also read all files of the user, search the
+  web and run commands without network access. The sandbox also blocks the socket of Sowuu, so the agent searches the
+  files directly. Antigravity and Pi offer no such limits, so they refuse limited work.
+- **A limited agent leaves nothing behind that acts with more rights.** A hook in `.claude`, an MCP server in `.mcp.json`, or
+  a line in `AGENTS.md` would work for whoever starts an agent there next, and each agent protects only its own files.
+  So only content is writable: no hidden files, no instructions for agents, nothing in the root or in `skills`. The sandbox of
+  Codex on Linux cannot keep it from creating such files inside `personal`. They only count for an agent that works in that place.
+- **The limits are lists of what is allowed**, so that a new version cannot widen them: the tools of Claude Code, the features of
+  Codex, and the places to write. Every other feature that Codex names is turned off. A version that does not know one of the
+  options does not start. The agent enforces the limits, and a prompt alone could not.
+- **Exceptions are the user's own.** The usual permissions, hooks, plugins and MCP servers could send something even from a
+  sandbox, so they are left out, and with them a provider that the user set there. The user can allow single MCP tools on a device.
+  The servers themselves, settings of an administrator and the agent's connection to its provider remain trusted.
 - **Full rights are a choice**, for one run or as the default on a device. The agent then works with its usual settings
   and tools and can act as the user without asking. A caller can request either mode, so installing an extension
   still means trusting its author.

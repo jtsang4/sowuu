@@ -27,12 +27,20 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+/** What Codex says about itself. The last one is unknown to us, as after an update. */
+const FEATURES = `apps                 stable             true
+shell_tool           stable             true
+unified_exec         stable             true
+web_search_request   deprecated         false
+tool_of_tomorrow     under development  true`;
+
 /** `code` sees `args` and `input`. */
 function put(name: string, code: string): string {
   const file = join(dir, "bin", name);
   const program = `#!${process.execPath}
 const fs = require("fs");
 const args = process.argv.slice(2);
+if (args[0] === "features") { console.log(${JSON.stringify(FEATURES)}); process.exit(); }
 const input = fs.readFileSync(0, "utf8");
 const after = (name) => args[args.indexOf(name) + 1];
 fs.appendFileSync(${JSON.stringify(join(dir, "calls"))}, JSON.stringify({ name: ${JSON.stringify(name)}, args, input, cwd: process.cwd() }) + "\\n");
@@ -40,6 +48,7 @@ ${code}`;
   fs.writeFileSync(file, program, { mode: 0o755 });
   return file;
 }
+const after = (args: string[], name: string) => args[args.indexOf(name) + 1]!;
 const calls = () =>
   fs
     .readFileSync(join(dir, "calls"), "utf8")
@@ -99,10 +108,16 @@ test.skipIf(onWindows)(
       expect.arrayContaining(["--safe-mode", "--restricted", "--strict-mcp-config"]),
     );
     expect(call!.args.join(" ")).toContain("--tools Read,Glob,Grep,Edit,Write");
-    expect(call!.args.join(" ")).toContain(
-      "--permission-mode acceptEdits --permission-prompts none",
+    // Nothing is allowed but changes of content.
+    expect(call!.args.join(" ")).toContain("--permission-mode dontAsk --permission-prompts none");
+    expect(after(call!.args, "--allowedTools")).toBe("Edit(personal/**)");
+    const { permissions } = JSON.parse(after(call!.args, "--settings"));
+    expect(permissions.deny).toEqual(
+      expect.arrayContaining(["Edit(.*)", "Edit(CLAUDE.md)", "Edit(AGENTS.md)"]),
     );
     expect(call!.args).toContain("--no-session-persistence");
+    // The sandbox of an agent may not be able to create the only place where it can write.
+    expect(fs.existsSync(join(dir, "context/personal"))).toBe(true);
     // Others on the computer can see the arguments.
     expect(call!.args.join(" ")).not.toContain("Find it");
   },
@@ -127,30 +142,23 @@ test.skipIf(onWindows)(
     expect(limited.args).toContain("--no-subagents");
     expect(limited.args).toContain("--ignore-user-config");
     expect(limited.args).toContain("--ignore-rules");
-    expect(limited.args.join(" ")).toContain("--sandbox workspace-write");
     expect(limited.args.join(" ")).toContain("--web-search cached");
-    for (const feature of [
-      "apps",
-      "plugins",
-      "hooks",
-      "shell_snapshot",
-      "browser_use",
-      "browser_use_external",
-      "computer_use",
-      "image_generation",
-    ]) {
-      expect(limited.args.join(" ")).toContain(`--disable ${feature}`);
-    }
+    // All is off but what is known to stay inside the limits.
+    const disabled = limited.args.filter((_, i) => limited.args[i - 1] === "--disable");
+    expect(disabled).toEqual(["apps", "web_search_request", "tool_of_tomorrow"]);
     expect(limited.args).toEqual(
       expect.arrayContaining([
         'approval_policy="never"',
         "allow_login_shell=false",
-        "sandbox_workspace_write.exclude_slash_tmp=true",
-        "sandbox_workspace_write.exclude_tmpdir_env_var=true",
-        "sandbox_workspace_write.network_access=false",
-        "sandbox_workspace_write.writable_roots=[]",
+        'default_permissions="sowuu"',
+        "permissions.sowuu.network.enabled=false",
       ]),
     );
+    const files = limited.args.find((arg) => arg.startsWith("permissions.sowuu.filesystem="))!;
+    expect(files).toContain('{":root"="read",":project_roots"={"."="read","personal"="write",');
+    for (const name of [".*", ".*/**", "CLAUDE.md", "AGENTS.md"]) {
+      expect(files).toContain(`"personal/**/${name}"="none"`);
+    }
   },
 );
 
@@ -168,9 +176,9 @@ test.skipIf(onWindows)(
     expect(claude).toContain("--restricted");
     expect(claude).toContain("--strict-mcp-config");
     expect(claude).not.toContain("--safe-mode");
-    expect(claude).toContain('{"disableAllHooks":true}');
+    expect(JSON.parse(after(claude, "--settings"))).toMatchObject({ disableAllHooks: true });
     expect(claude.join(" ")).toContain("--mcp-config " + claudeMcp);
-    expect(claude.join(" ")).toContain("--allowedTools mcp__inbox__lookup");
+    expect(claude.join(" ")).toContain("--allowedTools Edit(personal/**) mcp__inbox__lookup --");
     expect(claude).not.toContain(codexMcp);
     await run({ task: "x" }, { ...settings, agent: "codex" });
     expect(calls()[1]!.args.join(" ")).toContain("-c " + codexMcp);
@@ -184,26 +192,50 @@ test.skipIf(onWindows)(
     await expect(
       run({ task: "x" }, { agent: "codex", codexMcp: "sandbox_mode=disable" }),
     ).rejects.toThrow("codexMcp");
+    const everyTool = 'mcp_servers.inbox={command="mailbox"}';
+    await expect(run({ task: "x" }, { agent: "codex", codexMcp: everyTool })).rejects.toThrow(
+      "enabled_tools",
+    );
     expect(calls()).toHaveLength(2);
   },
 );
 
-test.skipIf(onWindows)(
-  "limited runs refuse an outside directory, even through a link",
-  async () => {
-    put("claude", CLAUDE);
-    const inside = join(dir, "context", "personal");
-    fs.mkdirSync(inside);
-    const link = join(inside, "outside");
-    fs.symlinkSync(dir, link);
-    for (const directory of [link, dir]) {
-      await expect(run({ task: "x", directory })).rejects.toThrow("context directory");
-    }
-    await run({ task: "x", directory: inside });
-    await run({ task: "x", directory: dir, rights: "full" });
-    expect(calls().map(({ cwd }) => cwd)).toEqual([inside, dir]);
-  },
-);
+test.skipIf(onWindows)("limited runs refuse a directory that is not content", async () => {
+  put("claude", CLAUDE);
+  put("codex", CODEX);
+  const inside = join(dir, "context/personal/note");
+  const hidden = join(inside, ".claude");
+  fs.mkdirSync(hidden, { recursive: true });
+  const link = join(inside, "outside");
+  fs.symlinkSync(dir, link);
+  // What is in `skills` tells later agents what to do.
+  for (const directory of [link, dir, hidden, join(dir, "context/skills/agent-providers")]) {
+    await expect(run({ task: "x", directory })).rejects.toThrow("--directory must be");
+  }
+  await run({ task: "x", directory: inside });
+  await run({ task: "x", directory: inside }, { agent: "codex" });
+  await run({ task: "x", directory: join(dir, "context") });
+  await run({ task: "x", directory: dir, rights: "full" });
+  const [claude, codex, root, full] = calls();
+  expect(calls().map(({ cwd }) => cwd)).toEqual([inside, inside, join(dir, "context"), dir]);
+  expect(after(claude!.args, "--allowedTools")).toBe("Edit(**)");
+  expect(codex!.args.join(" ")).toContain('":project_roots"={"."="write","**/.*"="none"');
+  // The user's own words are only in the root. Further down, such a file is content.
+  const words = "The user wrote it for you";
+  expect([claude, root, full].map((call) => call!.input.includes(words))).toEqual([
+    false,
+    true,
+    false,
+  ]);
+});
+
+test.skipIf(onWindows)("Codex does not start if it does not say what it can do", async () => {
+  const program = put("codex", CODEX);
+  fs.writeFileSync(program, fs.readFileSync(program, "utf8").replaceAll("shell_tool", "other"));
+  const started = run({ task: "x" }, { agent: "codex" });
+  await expect(started).rejects.toMatchObject({ name: "Unavailable" });
+  expect(fs.existsSync(join(dir, "calls"))).toBe(false);
+});
 
 test.skipIf(onWindows)("agents without a boundary never start with limited rights", async () => {
   put("pi", 'console.log("Started")');
