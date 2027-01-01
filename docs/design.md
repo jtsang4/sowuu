@@ -1126,11 +1126,15 @@ without a type, waits too, and no program can tell.
   a type that does not, it is shown as missed, never as done, and does not count. What the type calls closed has no date
   that matters, and then only `overview` decides. This also changes while the page is
   open. The clock of the device decides only how it is shown. Sowuu changes nothing in the resource.
-- **What goes on by itself does not wait, but only while it can.** A type names what is being done and which source takes the next
-  step (`inProgress`). Sowuu checks that this source is on, not paused, not failing, and that its device had contact in the last 15
-  minutes. A running device has it every five. A shorter limit would call devices away that are not. A longer one would hide
-  for longer that nobody goes on. Without such a source, the person is the only one who can go on, so it counts, in the
-  title, at the sidebar, in reminders and in `sowuu status`.
+- **The number is what needs the person**, in the title, at the sidebar and in `sowuu status`. An answer lowers it, or answering
+  would seem to be for nothing. So what the person has decided stands below, as in progress or as waiting for an agent, or for the
+  extension if no agent knows how to go on.
+- **Nobody forgets what was decided.** One day after the answer, or at the end if that is earlier, it is in the number again and
+  above, and in the reminders, if nobody went on. This needs no list of reasons, so it also holds for those that nobody thought of.
+  The line says since when, and what would help.
+- **What goes on by itself is in progress, but only while it can.** A type names what is being done and which source takes the next
+  step (`inProgress`). Sowuu checks that this source is on, not paused, has not failed twice, and that its device had contact in
+  the last 15 minutes. A running device has it every five. A shorter limit would call devices away that are not.
 - **Only what is set can wait.** `overview` of a type names values, and a field that is missing has none. Otherwise everything that
   somebody wrote by hand in such a folder would ask for an answer.
 - **Turning an extension off hides no question without a word.** One line says how many of its resources would wait if it

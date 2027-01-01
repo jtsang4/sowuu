@@ -769,10 +769,10 @@ test("something in progress does not remind until it stalls or waits again", asy
   expect(said(core)).toBe("boiler");
 });
 
-test("what a source takes up by itself does not remind, unless that source is off", async () => {
+test("what a source takes up by itself does not remind, unless nobody did for a day", async () => {
   const core = await workshop();
   const { id } = await core.subscribe({ extension: "workshop", source: "plumber" });
-  const by = at(Date.now() + 2 * HOUR);
+  const by = at(Date.now() + 26 * HOUR);
   core.write({
     uri: "personal/repair/boiler",
     files: { "index.md": `---\ntitle: boiler\nstage: agreed\nby: ${by}\n---\n` },
@@ -780,6 +780,9 @@ test("what a source takes up by itself does not remind, unless that source is of
   later(30 * MINUTE);
   expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [] });
   core.updateSubscription({ id, enabled: false });
+  later(23 * HOUR);
+  expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [] });
+  later(HOUR);
   expect(said(core)).toBe("boiler");
 });
 

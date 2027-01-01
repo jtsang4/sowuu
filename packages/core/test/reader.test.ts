@@ -348,9 +348,10 @@ export default defineCollector((ctx) => ctx.source({
     const { client, close } = await openReader(core.home);
     const { open } = await client.overview();
     close();
-    return [open.count, open.waiting];
+    return [open.count, open.waiting, open.items[0]?.left?.why];
   };
-  await eventually(async () => expect(await waiting()).toEqual([1, 0]));
+  await eventually(async () => expect(await waiting()).toEqual([1, 0, undefined]));
   await core.stop();
-  expect(await waiting()).toEqual([1, 1]);
+  // It is quiet for a day, as after any answer.
+  expect(await waiting()).toEqual([1, 0, "away"]);
 });

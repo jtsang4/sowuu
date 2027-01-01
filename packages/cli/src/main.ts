@@ -15,7 +15,14 @@ import type {
   OverviewItem,
   RevisionSummary,
 } from "@sowuu/core/core";
-import { dateOfType, dateText, localDate, standingOf } from "@sowuu/core/dates";
+import {
+  dateOfType,
+  dateText,
+  localDate,
+  localDay,
+  needsPerson,
+  standingOf,
+} from "@sowuu/core/dates";
 import type { TypeDates } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
@@ -652,11 +659,12 @@ program
               : describeWaiting(item, dates),
           );
         }
-        const shownWaiting = (open?.items ?? []).filter((item) => !item.inProgress).length;
-        if (open && waiting !== undefined && waiting > shownWaiting) {
-          lines.push(
-            `Waiting: ${waiting - shownWaiting} more. See \`sowuu status --limit ${open.count}\`.`,
-          );
+        if (open && waiting !== undefined) {
+          const more = waiting - open.items.filter(needsPerson).length;
+          const others = open.count - open.items.length - more;
+          const all = `See \`sowuu status --limit ${open.count}\`.`;
+          if (more > 0) lines.push(`Waiting: ${more} more. ${all}`);
+          if (others > 0) lines.push(`In progress or waiting for others: ${others} more. ${all}`);
         }
         for (const item of ended?.items ?? []) {
           lines.push(`Missed: ${shown(item.dir)}  ${item.title}${describeDate(item, dates)}`);
@@ -1597,8 +1605,15 @@ const describeDate = (
 
 /** Enough to decide whether to look at it, or even to answer. */
 const LONGEST_TEXT = 400;
+const WHY_LEFT = {
+  off: "it is not turned on",
+  paused: "it is paused",
+  away: "Sowuu is not running or cannot be reached",
+  failed: "it failed",
+};
 function describeWaiting(item: OverviewItem, dates: TypeDates): string {
-  const { dir, title, body, skill } = item;
+  const { dir, title, body, skill, left } = item;
+  const why = left?.why ? ` (${left.device ? `${left.device}: ` : ""}${WHY_LEFT[left.why]})` : "";
   const text = body
     .replace(/^\s*#[ \t]+(.+?)[ \t#]*(?:\r?\n|$)/, (line, heading) =>
       heading === title ? "" : line,
@@ -1606,12 +1621,14 @@ function describeWaiting(item: OverviewItem, dates: TypeDates): string {
     .trim();
   const isLong = text.length > LONGEST_TEXT;
   const part = isLong ? `${text.slice(0, LONGEST_TEXT).trimEnd()} … (see \`sowuu read\`)` : text;
+  const topic = skill && topicName(basename(dirname(skill)));
   return [
-    `Waiting: ${shown(dir)}  ${title}${describeDate(item, dates)}`,
+    `Waiting${left && !left.isLate ? ` for ${left.by ?? "an agent"}` : ""}: ${shown(dir)}  ${title}${describeDate(item, dates)}`,
     ...part.split("\n").filter((line) => line.trim()),
-    ...(skill
-      ? [`When the user has decided: sowuu skills ${topicName(basename(dirname(skill)))}`]
+    ...(left
+      ? [`The user has decided, and nobody has gone on since ${localDay(left.since)}${why}.`]
       : []),
+    ...(topic ? [`${left ? "To go on" : "When the user has decided"}: sowuu skills ${topic}`] : []),
   ].join("\n    ");
 }
 

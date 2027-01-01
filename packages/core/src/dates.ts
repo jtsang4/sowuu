@@ -1,6 +1,7 @@
 import type { Json, OverviewCondition, TypeDate, TypeDefinition, Values } from "@sowuu/sdk";
 import { parseDate } from "@sowuu/ui/dates";
 import type { DateValue } from "@sowuu/ui/dates";
+import type { OverviewItem } from "./core.ts";
 import { isWithin } from "./names.ts";
 
 /** Where a resource stands by the date that its type names. */
@@ -56,6 +57,10 @@ export function inProgressUntil(
   const date = parseDate(meta[inProgress.until]);
   return date && date.end > now ? date.end : null;
 }
+
+/** Whether something on the Overview is the person's turn. An answer that nobody went on from is, after a while. */
+export const needsPerson = ({ inProgress, left }: Pick<OverviewItem, "inProgress" | "left">) =>
+  !inProgress && (!left || left.isLate);
 
 export function standingOf(
   meta: Values,

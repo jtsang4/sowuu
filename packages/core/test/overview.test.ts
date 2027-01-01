@@ -440,9 +440,11 @@ import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
   ctx.type({
     id: "firing", title: "Firing",
-    overview: { stage: ["asked", "agreed"] },
+    overview: { stage: ["asked", "agreed", "firing"] },
+    date: { field: "pickup" },
     inProgress: {
       when: { stage: ["firing"] },
+      until: "firingUntil",
       source: { id: "courier", when: { stage: ["agreed"] }, device: "place" },
     },
   });
@@ -465,53 +467,109 @@ export default defineCollector((ctx) => ctx.source({
 const COURIER = { extension: "kiln", source: "courier" };
 const waitingIn = async (core: Core) => {
   const { open } = await core.overview();
-  return { waiting: open.waiting, order: ids(open) };
+  const left = open.items.filter(({ left }) => left);
+  return { waiting: open.waiting, left: ids({ items: left }), order: ids(open) };
 };
 
-test("what a source here carries on does not wait, and waits again when that source does not run", async () => {
+test("what the person agreed to needs them no more, and stands last only while a source here carries it on", async () => {
   const dir = tempDir();
   const core = await startCore(dir, "laptop");
   await install(core, publish(dir, DELIVERY));
   await eventually(() => expect(core.extensions.get("kiln")).toBeDefined());
-  put(core, "firing/vase", { stage: "agreed", place: "laptop", date: "2026-05-01" });
+  put(core, "firing/vase", { stage: "asked", place: "laptop", date: "2026-05-01" });
   put(core, "firing/bowl", { stage: "asked", date: "2026-05-02" });
-  const everything = { waiting: 2, order: ["vase", "bowl"] };
-  const carriedOn = { waiting: 1, order: ["bowl", "vase"] };
-  expect(await waitingIn(core)).toEqual(everything);
+  put(core, "firing/plate", {
+    stage: "firing",
+    firingUntil: "2999-05-01T12:00:00Z",
+    date: "2026-04-30",
+  });
+  expect(await waitingIn(core)).toEqual({
+    waiting: 2,
+    left: [],
+    order: ["vase", "bowl", "plate"],
+  });
+  put(core, "firing/vase", { stage: "agreed", place: "laptop", date: "2026-05-01" });
+  const left = { waiting: 1, left: ["vase"], order: ["bowl", "vase", "plate"] };
+  const carriedOn = { waiting: 1, left: [], order: ["bowl", "plate", "vase"] };
+  expect(await waitingIn(core)).toEqual(left);
 
   // With other values it does something else than what the card offers.
   const other = await core.subscribe({ ...COURIER, params: { round: "weekly" } });
-  expect(await waitingIn(core)).toEqual(everything);
+  expect(await waitingIn(core)).toEqual(left);
   await core.unsubscribe({ id: other.id });
 
   const { id } = await core.subscribe(COURIER);
   await core.runSubscription({ id });
   expect(await waitingIn(core)).toEqual(carriedOn);
   put(core, "firing/vase", { stage: "agreed", place: "studio", date: "2026-05-01" });
-  expect(await waitingIn(core)).toEqual(everything);
+  expect(await waitingIn(core)).toEqual(left);
   put(core, "firing/vase", { stage: "agreed", place: "laptop", date: "2026-05-01" });
   expect(await waitingIn(core)).toEqual(carriedOn);
 
   core.updateSubscription({ id, enabled: false });
-  expect(await waitingIn(core)).toEqual(everything);
+  expect(await waitingIn(core)).toEqual(left);
   core.updateSubscription({ id, enabled: true });
   expect(await waitingIn(core)).toEqual(carriedOn);
 
   await core.pause();
-  expect(await waitingIn(core)).toEqual(everything);
+  expect(await waitingIn(core)).toEqual(left);
   await core.resume();
   expect(await waitingIn(core)).toEqual(carriedOn);
 
   const tyre = join(dir, "flat tyre");
   writeFileSync(tyre, "");
+  // It tries again after one failure, and nobody has to hear of it.
   await expect(core.runSubscription({ id })).rejects.toThrow("flat tyre");
-  expect(await waitingIn(core)).toEqual(everything);
+  expect(await waitingIn(core)).toEqual(carriedOn);
+  await expect(core.runSubscription({ id })).rejects.toThrow("flat tyre");
+  expect(await waitingIn(core)).toEqual(left);
   rmSync(tyre);
   await core.runSubscription({ id });
   expect(await waitingIn(core)).toEqual(carriedOn);
 });
 
-test("what another computer carries on waits once that computer has been away for a while", async () => {
+test("what nobody goes on from counts again after a day, or at its end", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, DELIVERY));
+  await eventually(() => expect(core.extensions.get("kiln")).toBeDefined());
+  const answered = Date.parse("2027-03-10T12:00:00Z");
+  vi.useFakeTimers({ toFake: ["Date"], now: answered });
+  onTestFinished(() => void vi.useRealTimers());
+  put(core, "firing/vase", { stage: "agreed", place: "laptop" });
+  put(core, "firing/bowl", { stage: "agreed", place: "studio", pickup: "2027-03-10T18:00:00Z" });
+  const look = async (time: string) => {
+    vi.setSystemTime(new Date(time));
+    const { open, ended, next } = await core.overview();
+    expect(ended.count).toBe(0);
+    return { waiting: open.waiting, order: ids(open), next: next && new Date(next).toISOString() };
+  };
+  expect(await look("2027-03-10T17:59:59Z")).toEqual({
+    waiting: 0,
+    order: ["bowl", "vase"],
+    next: "2027-03-10T18:00:00.000Z",
+  });
+  expect(await look("2027-03-10T18:00:00Z")).toMatchObject({ waiting: 1, order: ["bowl", "vase"] });
+  expect(await look("2027-03-11T11:59:59Z")).toMatchObject({
+    waiting: 1,
+    next: "2027-03-11T12:00:00.000Z",
+  });
+  expect(await look("2027-03-11T12:00:00Z")).toMatchObject({ waiting: 2, next: null });
+  // No agent knows how to go on here, so only the extension can.
+  const { open } = await core.overview();
+  const left = { since: answered, isLate: true, by: "kiln", why: "off" };
+  expect(open.items.map((item) => item.left)).toEqual([
+    { ...left, device: "studio" },
+    { ...left, device: null },
+  ]);
+  // Also if the source could, and did not.
+  const { id } = await core.subscribe(COURIER);
+  await core.runSubscription({ id });
+  const vase = (await core.overview()).open.items[1];
+  expect(vase?.left).toMatchObject({ isLate: true, why: null });
+});
+
+test("what another computer carries on is left once that computer has been away for a while", async () => {
   const dir = tempDir();
   const { laptop, server, join: connect } = await twoDevices(dir);
   await install(laptop, publish(dir, DELIVERY));
@@ -520,7 +578,7 @@ test("what another computer carries on waits once that computer has been away fo
   await laptop.subscribe(COURIER);
   put(laptop, "firing/vase", { stage: "agreed", place: "laptop" });
   await eventually(async () =>
-    expect(await waitingIn(server)).toEqual({ waiting: 0, order: ["vase"] }),
+    expect(await waitingIn(server)).toEqual({ waiting: 0, left: [], order: ["vase"] }),
   );
 
   const { id } = laptop.store.device;
@@ -540,13 +598,13 @@ test("what another computer carries on waits once that computer has been away fo
   await server.stop();
   const { again: soon } = await reconnect(6);
   await soon.devices();
-  expect(await waitingIn(soon)).toEqual({ waiting: 0, order: ["vase"] });
+  expect(await waitingIn(soon)).toEqual({ waiting: 0, left: [], order: ["vase"] });
   await soon.stop();
 
   const { again: later, lastSeen } = await reconnect(20);
   onTestFinished(() => later.stop());
   await eventually(async () =>
-    expect(await waitingIn(later)).toEqual({ waiting: 1, order: ["vase"] }),
+    expect(await waitingIn(later)).toEqual({ waiting: 0, left: ["vase"], order: ["vase"] }),
   );
   // Nothing that it brought in is old because of so short an absence.
   expect(later.listSubscriptions()).toMatchObject([

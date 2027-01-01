@@ -483,7 +483,8 @@ export interface TypeDefinition {
    *
    * `source` is for what one of this extension's sources takes up by itself, such as an answer. That
    * counts as in progress only while this source, with its defaults, is able to run on the device
-   * concerned. If it is off, paused, failing, or its device is away, the resource waits for the person.
+   * concerned. If it is off, paused, failing, or its device is away, the resource waits for an
+   * agent or the extension. It counts as waiting for the person again after a day, or at its date.
    */
   inProgress?: {
     when: OverviewCondition;

@@ -752,7 +752,8 @@ They stay visible on the Overview without counting as waiting; once the timestam
 waiting again. What a source of the extension takes up by itself, such as an answer, belongs in `source` there, in the same form as
 for a [viewer](#pages-and-viewers): `source: { id: "deliver", when: { status: ["ready"] }, device: "printer" }`. That counts as in
 progress only while this source can run on that device. If it is off, paused or failing, or the device has been away for
-15 minutes, the resource waits for the person. The app shows each with its title, its text, and
+15 minutes, the resource waits for an agent, or for the extension if it has no skill. It stands below what needs the person and is
+not in the number. If it has not changed for a day, or at its date if that is earlier, it counts again. The app shows each with its title, its text, and
 the actions that are possible now. One click or one sentence should be enough, so:
 
 - Write the text for somebody who knows nothing of the work behind it: what it is about, and what happens without an answer.
@@ -776,7 +777,8 @@ Include a time zone offset for a moment that must be the same everywhere.
 Sowuu reminds the person about unseen items, usually four hours before that date or earlier to avoid the night. So set a date only if the thing is of no use afterwards.
 
 Changing the state of a resource can take it off the Overview. `sowuu status` shows the same to agents,
-and the path of the skill that says how to respond.
+and the path of the skill that says how to respond. What matches `inProgress.source.when` while the source cannot run
+stands there as waiting for an agent or the extension, because the person has done their part.
 
 **Input.** A field has one of the types `string`, `text`, `number`, `boolean`, `enum`, `list`, and `resource`. A `list`
 holds texts. A `resource` is other content, and `of` names its type: `{ type: "resource", of: "project" }`. Its value is

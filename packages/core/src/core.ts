@@ -25,7 +25,7 @@ import {
   type OverviewChanges,
 } from "./changes.ts";
 import type { DateValue } from "@sowuu/ui/dates";
-import { dateAt, inProgressUntil, matchesAmong, standingOf } from "./dates.ts";
+import { dateAt, inProgressUntil, matchesAmong, needsPerson, standingOf } from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
@@ -235,8 +235,23 @@ export interface OverviewItem extends Resource {
    * a computer. `off`: they do not want to hear of it any more.
    */
   notified: { way: string | null; at: number; error: string | null; off: boolean } | null;
-  /** Work is already running, so it stays visible without counting as waiting. */
+  /** Somebody is at it or will be by itself, so it stays visible without counting as waiting. */
   inProgress?: boolean;
+  left?: Left | null;
+}
+
+/** The person has done their part, and nobody has gone on from there. */
+export interface Left {
+  /** When it changed last. */
+  since: number;
+  /** Nobody did for a day, or until its end. Only then it counts as waiting again. */
+  isLate: boolean;
+  /** Title of the extension that has to go on, or null if any agent can, with the skill. */
+  by: string | null;
+  /** Why it does not go on by itself. Null if it could. */
+  why: "off" | "paused" | "away" | "failed" | null;
+  /** Name of the device where it has to go on, or null for this one. */
+  device: string | null;
 }
 
 /** Something that is open after its date, and not on the Overview as a card. */
@@ -390,6 +405,8 @@ const SIGNING_SECRET = "signing";
 const LONGEST_GOODBYE = 5000;
 /** A device that runs asks the server every five minutes, so three of its visits are missing. */
 const AWAY = 15 * 60_000;
+/** What the person has answered is quiet for so long. Then somebody has to hear that nobody went on. */
+const FRESH = 24 * 3600_000;
 
 export class NotSetUpError extends Error {
   constructor() {
@@ -895,6 +912,7 @@ export class Core {
 
   /**
    * What the person has to see: the resources that belong here as their types say, what ends first, then the oldest.
+   * What others have to go on with comes after what needs the person, and does not count as `waiting` for a day.
    * What has ended is apart, the latest first. During the first scan or while an extension starts,
    * things can still be missing. With `complete`, wait for both.
    */
@@ -904,22 +922,19 @@ export class Core {
     const found = this.#onOverview(now);
     const byEnd = ({ date }: Pick<OverviewItem, "date">) => date?.end ?? Infinity;
     const missed = (item: (typeof found)[number]) =>
-      !item.inProgress && byEnd(item) <= now && !item.date?.isOverdue;
+      !item.inProgress && !item.left && byEnd(item) <= now && !item.date?.isOverdue;
+    /** What needs the person, then what nobody goes on with by itself, then what is being done. */
+    const turn = (item: (typeof found)[number]) => (needsPerson(item) ? 0 : item.left ? 1 : 2);
     const open = found
       .filter((item) => !missed(item))
-      .sort(
-        (a, b) =>
-          Number(a.inProgress) - Number(b.inProgress) ||
-          byEnd(a) - byEnd(b) ||
-          a.updated - b.updated,
-      );
+      .sort((a, b) => turn(a) - turn(b) || byEnd(a) - byEnd(b) || a.updated - b.updated);
     const ended = found.filter(missed).sort((a, b) => byEnd(b) - byEnd(a));
     const reports = this.#notifications.reports();
     const rules = this.#notifications.rules();
     const names = new Map(this.subscriptions.list().map(({ id, title }) => [id, title]));
     const withText = (items: typeof found) => ({
       count: items.length,
-      items: items.slice(0, limit).flatMap(({ uri, date, inProgress }): OverviewItem[] => {
+      items: items.slice(0, limit).flatMap(({ uri, date, inProgress, left }): OverviewItem[] => {
         const resource = this.store.read(uri);
         if (!resource) return [];
         const path = pathOf(uri);
@@ -938,6 +953,7 @@ export class Core {
             skill: file,
             notified,
             ...(inProgress && { inProgress: true }),
+            ...(left && { left: { ...left, by: file ? null : left.by } }),
           },
         ];
       }),
@@ -951,16 +967,15 @@ export class Core {
         return { uri, dir, type, title, revision, date, place };
       });
     const soonest = Math.min(
-      ...open.flatMap(({ date, busyUntil, inProgress }) => [
-        ...(!inProgress && date && !date.isOverdue ? [date.end] : []),
-        ...(busyUntil !== null && Number.isFinite(busyUntil) ? [busyUntil] : []),
-      ]),
+      ...(open.flatMap(({ date, until, inProgress }) =>
+        [inProgress ? null : date?.end, until].filter((time) => !!time && time > now),
+      ) as number[]),
       next,
     );
     return {
       open: {
         ...withText(open),
-        waiting: open.filter((item) => !item.inProgress).length,
+        waiting: open.filter(needsPerson).length,
         revisions: open.map(({ revision }) => revision),
       },
       ended: {
@@ -1002,60 +1017,61 @@ export class Core {
       .onOverview()
       .filter(({ item }) => !item.conflicted)
       .map(({ item, type }) => {
+        const { meta } = item;
+        const date = overviewDate(type, meta, now);
         const source = type.inProgress?.source;
-        const isCarriedOn =
-          source !== undefined &&
-          matchesAmong(item.meta, source.when) &&
-          this.#isCarriedOn(
-            item.meta,
-            type.extension,
-            source,
-            (subscriptions ??= this.listSubscriptions()),
-          );
-        const busyUntil = isCarriedOn ? Infinity : inProgressUntil(item.meta, type.inProgress, now);
-        return {
-          ...item,
-          date: overviewDate(type, item.meta, now),
-          busyUntil,
-          inProgress: busyUntil !== null,
-        };
+        if (!source || !matchesAmong(meta, source.when)) {
+          const until = inProgressUntil(meta, type.inProgress, now);
+          return { ...item, date, until, inProgress: until !== null, left: null };
+        }
+        subscriptions ??= this.listSubscriptions();
+        const why = this.#whyLeft(meta, type.extension, source, subscriptions);
+        const since = this.store.revision(item.revision)!.time;
+        const until = Math.min(since + FRESH, date?.end ?? Infinity);
+        const isLate = until <= now;
+        if (!why && !isLate) return { ...item, date, until, inProgress: true, left: null };
+        const { title } = this.extensions.list().find(({ id }) => id === type.extension)!;
+        const slug = source.device && meta[source.device];
+        const device = this.#devices().find((d) => (source.device ? d.slug === slug : d.here));
+        const name = device?.here ? null : (device?.name ?? String(slug));
+        const left: Left = { since, isLate, by: title, why, device: name };
+        return { ...item, date, until, inProgress: false, left };
       });
   }
 
-  /** Whether a source of this extension is able to run by itself on the device where the resource needs it. */
-  #isCarriedOn(
+  /** Why a source of this extension does not run by itself where the resource needs it, or null if it does. */
+  #whyLeft(
     meta: Values,
     extension: string,
     { id, device }: SourceOfWork,
     subscriptions: ListedSubscription[],
-  ): boolean {
-    if (this.#pauseStatus()) return false;
+  ): Left["why"] {
     const fields = this.subscriptions.fieldsOf({ extension, source: id });
-    return subscriptions.some(
-      ({ enabled, params, collectors, ...subscription }) =>
-        enabled &&
-        subscription.extension === extension &&
-        subscription.source === id &&
+    const subscription = subscriptions.find(
+      ({ params, ...s }) =>
+        s.extension === extension &&
+        s.source === id &&
         // The app offers the source with its defaults. With other values, it can be for something else.
         Object.entries(fields).every(
           ([name, field]) => field.perDevice || sameJson(params[name], field.default),
-        ) &&
-        collectors.some(
-          ({ slug, here, leaving, stopped, away }) =>
-            (device ? slug === meta[device] : here) &&
-            !leaving &&
-            !stopped &&
-            !away &&
-            !(here && this.#isEnded),
         ),
     );
+    const collector = subscription?.collectors.find(({ slug, here }) =>
+      device ? slug === meta[device] : here,
+    );
+    if (!collector || collector.leaving) return "off";
+    if (!subscription?.enabled || this.#pauseStatus()) return "paused";
+    const { stopped, trouble, away, here } = collector;
+    if (away || stopped?.kind === "unseen" || (here && this.#isEnded)) return "away";
+    // One failure often passes by itself, and it is tried again.
+    return trouble || (stopped && stopped.kind !== "error") ? "failed" : null;
   }
 
   #endings(): Ending[] {
     const now = Date.now();
     return this.#onOverview(now)
-      .flatMap(({ date, inProgress, ...item }) =>
-        !inProgress && date && date.end > now ? [{ ...item, date }] : [],
+      .flatMap(({ date, ...item }) =>
+        needsPerson(item) && date && date.end > now ? [{ ...item, date }] : [],
       )
       .sort((a, b) => a.date.end - b.date.end || a.updated - b.updated);
   }
