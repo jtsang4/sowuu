@@ -99,7 +99,8 @@ them out, replace them, or let your agent make something that follows your own h
   server cannot read the content or its names.
 - When two devices change the same lines, both versions stay until you or an agent merges them.
 - Extensions pull content from other places and add types, actions, pages, and skills for agents. Sessions of Claude Code,
-  Codex, Antigravity, Factory Droid, Grok, Kimi Code and Pi, projects, and tasks come with Sowuu.
+  Codex, Antigravity, Factory Droid, Grok, Kimi Code and Pi, questions that agents have for you, projects, and tasks come
+  with Sowuu.
 
 [docs/design.md](docs/design.md) has the guarantees, the reasons, and the limits.
 
@@ -164,6 +165,13 @@ sowuu run ~/sowuu/skills/todo/scripts/claim.ts --task ~/sowuu/personal/todo/k3f9
 ```
 
 When devices are connected, only one agent can claim a task.
+
+**Questions for you.** An agent that works without you asks what only you can decide. You answer on any device, with one click
+or one sentence, and agree there to what may be sent, paid, or deleted. With this, an agent goes on from your answer by itself:
+
+```sh
+sowuu sub add questions/go-on
+```
 
 ## Extensions
 

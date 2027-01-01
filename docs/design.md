@@ -280,6 +280,31 @@ files belong together (`extensions/agent-sessions/src/adapter.ts`), and everythi
 what it stored before, but cannot get back what was shortened before it saw it. The format of the command line program of Grok
 comes from its documentation, and agents that worked there are conversations of their own.
 
+### Questions and consent
+
+An agent that works alone meets decisions that only the person can take. `questions` keeps them as resources of their own, so
+they reach every device, and the answer outlives the session in which they were asked. Whoever goes on is another agent, often on
+another day, so a question also keeps what that one needs (`next.md`).
+
+- **The person knows nothing of the work.** `ask.ts` refuses paths, addresses, and code in what is read at a glance, a question
+  without what happens if nobody answers, and one that is open already. It tells the asker what was answered about the same before.
+- **An answer is not consent.** An answer decides what was asked, stays true, and can be given in any words. Consent is for one
+  step that reaches others, costs money, or cannot be undone. It holds once, for exactly what was shown, and no later than
+  `until`. Only the button "Do it" and `agree.ts` give it, and no sentence does, because whether "yes, but …" agrees would be a guess.
+- **The step is fixed before the person sees it.** What they agree to is copied with a code of everything that was shown. The
+  click brings the version that was on the screen. A script runs only in the version, and with the content, that the step names.
+- **Each step happens at most once.** The server decides who begins, and nothing begins without it. After a crash, nobody knows whether a
+  mail has left. So the step is not repeated, and the person decides. The price is a step that sometimes has to be agreed to twice.
+- **A text cannot agree.** An agent that reads a manipulated mail could edit the file of a question. An edit has no actor in the
+  history, and the newest version has to have one. This prevents accidents and simple manipulation. A program with all rights of the
+  user can run `agree.ts` as well.
+- **A script is better than words.** A step with the script of a skill runs without a model, so nothing can differ. Words go to an agent
+  with full rights, and the person is told that it could deviate.
+- **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
+  for an answer. It is off until the person turns it on, since each answer then costs a run.
+
+`extensions/questions/test/NEVER.md` lists what must never happen, with what prevents it. Each line has a test.
+
 ### Many at once
 
 Sources bring in thousands of resources, so nothing may assume that somebody goes through them one by one.
@@ -1021,7 +1046,7 @@ where their makers say, or where their programs look. Pi is left out, because no
 - **Access over the network**, for agents that do not run on one of the user's devices.
 - **Stale marks for derived content.** Sowuu does not record which revisions a result came from.
 - **Sources for services** such as chat and meetings. The extensions that come with Sowuu cover agent
-  sessions, projects, and tasks.
+  sessions, questions, projects, and tasks.
 
 ## 11. How the guarantees are tested
 

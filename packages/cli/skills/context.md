@@ -22,6 +22,7 @@ Extensions decide what there is, and each can bring a skill that says how to wor
 ```sh
 sowuu skills todo                     # tasks and projects: claim one, note progress, finish it
 sowuu skills agent-sessions           # what was done and decided in earlier sessions
+sowuu skills questions                # ask the user what only they can decide, when they are not here or it can wait
 ```
 
 Read the one that fits before you go on, and only that one. `LIST.md` in the directory of a type names it too.
