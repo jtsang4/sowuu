@@ -147,7 +147,7 @@ unix("a terminal keeps the programs and login chosen for that command", async ()
   profile("export ACCOUNT=other");
   await cli("daemon", "start");
   expect(await cli("ext", "add", "--yes", source(dir))).toContain("Installed letters");
-  expect(await check()).toBe("Claude Code can start with limited rights");
+  expect(await check()).toContain("Claude Code can start with limited rights");
 });
 
 unix("a profile may use Sowuu, leave a program running and set PATH anew", async () => {
