@@ -1921,7 +1921,8 @@ export class Store {
     const issue = this.#placeProblem(path);
     if (issue && issue !== MOVED) {
       this.#report(path, [{ path, message: blocked(issue) }]);
-      return "none";
+      // A crash can come between a deletion and the note that nothing of it is here.
+      return row?.deleted && row.writing ? "behind" : "none";
     }
     const before = row?.disk ? (this.revision(row.disk) as Revision) : null;
     const recorded = [...(before?.files ?? [])];

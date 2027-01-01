@@ -1564,7 +1564,15 @@ test.each([
   if (way === "rename mine") fs.renameSync(at(mine), at("personal/Family/Mother"));
   if (way === "rename mine to theirs") fs.renameSync(at(mine), at(theirs));
   if (way === "delete mine") fs.rmSync(at(mine), { recursive: true });
-  if (way === "delete theirs") b.store.delete(theirs);
+  if (way === "delete theirs") {
+    // The program stops when the deletion is stored, and before it looked at the disk.
+    const { db } = b.store;
+    const run = db.run.bind(db);
+    db.run = (sql, ...params) =>
+      /SET disk = .*writing = NULL/.test(sql) ? b.kill() : run(sql, ...params);
+    b.store.delete(theirs);
+    expect(db.sql.isOpen).toBe(false);
+  }
   if (way === "delete mine in the app") b.store.delete(mine);
   b.restart();
   await world.settle();
