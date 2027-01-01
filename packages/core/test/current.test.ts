@@ -42,7 +42,7 @@ const says = (dir: string, device: string, items: object | null, place = "meadow
   else fs.rmSync(file);
 };
 const old = (core: Core, ...ids: string[]) =>
-  core.outdated({ uris: ids.map((id) => `sowuu://personal/mail/${id}`) });
+  core.outdated({ uris: ids.map((id) => `sowuu://personal/mail/${id}`) }).sources;
 const stateOf = (core: Core, id: string) =>
   core.listSubscriptions().find((s) => s.id === id)!.state;
 const fails = (core: Core, id: string) =>
@@ -187,7 +187,7 @@ test("one failure is told to whoever asks, and only the second one needs the use
   expect(core.status()).toMatchObject({ needs: [], retrying: [{ id, ...about }] });
   // Once, however many there are, and not for what nobody collected.
   const uris = ["mail/a", "mail/a", "note/mine"].map((path) => `sowuu://personal/${path}`);
-  expect(core.outdated({ uris })).toEqual([{ subscription: id, ...about }]);
+  expect(core.outdated({ uris }).sources).toEqual([{ subscription: id, ...about }]);
 
   await fails(core, id);
   expect(core.status()).toMatchObject({ needs: [{ id, ...about }], retrying: [] });

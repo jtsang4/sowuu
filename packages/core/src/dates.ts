@@ -110,13 +110,12 @@ export function localTime(time: number): string {
 }
 
 /** The local date at its own precision: `2027`, `2027-03`, `2027-03-05`, or `2027-03-05 14:00`. */
-export function localDate({ start, hasTime, precision }: DateValue): string {
+export function localDate({ start, precision }: DateValue): string {
   const d = new Date(start);
   const year = String(d.getFullYear()).padStart(4, "0");
   if (precision === "year") return year;
   if (precision === "month") return `${year}-${two(d.getMonth() + 1)}`;
-  // A background process from before an update says only whether there is a time.
-  return hasTime ? localTime(start) : localDay(start);
+  return precision === "time" ? localTime(start) : localDay(start);
 }
 
 /** The last moment that belongs to a date. What is due in March is due on the 31st. */

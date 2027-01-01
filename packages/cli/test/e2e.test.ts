@@ -1265,16 +1265,13 @@ test("reading still works after an update while the previous daemon is running",
     title: "Valley",
     kind: "synced",
   };
-  let knowsSources = false;
   const core = {
     home: device.home,
     status: () => ({ ...status, version: "0.9.1" }),
     read: () => ({ ...item, files: [], meta: {}, conflicts: [], backlinks: [], body: "Morning" }),
     list: () => [item],
     search: () => [{ ...item, snippet: "Morning" }],
-    overview: () => {
-      throw new Error("Unknown method: overview. Restart Sowuu after an update.");
-    },
+    overview: () => ({ days: [], latest: [] }),
     unsearched: () => {
       throw new Error("Unknown method: unsearched. Restart Sowuu after an update.");
     },
@@ -1282,7 +1279,6 @@ test("reading still works after an update while the previous daemon is running",
       throw new Error("Unknown method: locate. Restart Sowuu after an update.");
     },
     outdated: () => {
-      if (knowsSources) return [{ title: "Visits", device: null, kind: "paused" }];
       throw new Error("Unknown method: outdated. Restart Sowuu after an update.");
     },
     dates: () => {
@@ -1305,9 +1301,6 @@ test("reading still works after an update while the previous daemon is running",
       expect(stdout).toContain("Valley");
       expect(stderr).toContain("sowuu daemon restart");
     }
-    knowsSources = true;
-    const { stderr } = await run(process.execPath, [CLI, "search", "Morning"], { env: device.env });
-    expect(stderr).toContain("The source is paused");
   } finally {
     await new Promise((resolve) => ipc.close(resolve));
   }

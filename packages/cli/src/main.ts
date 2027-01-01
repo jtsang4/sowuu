@@ -452,14 +452,10 @@ const ALL_PAUSED = `Automatic runs are paused, so collected content may be old. 
 /** Says once for each source that what it brought in may be old. */
 async function sayOutdated(client: Client, list: { uri: string }[]): Promise<void> {
   if (list.length === 0) return;
-  const outdated = await ifKnown(
-    client.outdated({ uris: list.map(({ uri }) => uri), complete: true }),
-  );
+  const outdated = await ifKnown(client.outdated({ uris: list.map(({ uri }) => uri) }));
   if (!outdated) return;
-  // A running daemon may still send just the list of sources.
-  const sources: Outdated[] = Array.isArray(outdated) ? outdated : outdated.sources;
   if (outdated.automaticPause) console.error(ALL_PAUSED);
-  for (const source of sources) console.error(describeOutdated(source) + hintLine(source));
+  for (const source of outdated.sources) console.error(describeOutdated(source) + hintLine(source));
 }
 
 const amount = (n: number) => plural(n, "resource");
@@ -591,13 +587,10 @@ program
       const limit = Number(flags.limit ?? 10);
       if (!Number.isSafeInteger(limit) || limit <= 0)
         throw new Error("Use a positive whole number for --limit.");
-      const found = await client.overview({ complete: true, limit }).catch((error: unknown) => {
-        // The background process is from before an update.
-        if (error instanceof Error && error.message.startsWith("Unknown method: overview."))
-          return null;
-        throw error;
+      const { open, ended, overdue, off, starting } = await client.overview({
+        complete: true,
+        limit,
       });
-      const { open, ended, overdue, off, starting } = found ?? {};
       const urgentRevs =
         !inBackground() && open ? urgentWaiting(open.items).map((i) => i.revision) : [];
       if (urgentRevs.length) isNewUrgent(home, urgentRevs);
@@ -3029,7 +3022,7 @@ async function finish(code: number): Promise<never> {
     connectedClient
   ) {
     const found = await connectedClient.overview({ limit: 10 }).catch(() => null);
-    const items = found ? urgentWaiting(found.open.items) : [];
+    const items = found?.open ? urgentWaiting(found.open.items) : [];
     if (
       items.length &&
       isNewUrgent(

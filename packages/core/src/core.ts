@@ -1634,12 +1634,10 @@ export class Core {
    * The sources of these resources from which nothing new arrives at present. One that still works on any
    * device is not among them.
    */
-  outdated(request: { uris: string[] }): Outdated[];
-  outdated(request: { uris: string[]; complete: true }): {
+  outdated({ uris }: { uris: string[] }): {
     sources: Outdated[];
     automaticPause: PauseStatus | null;
-  };
-  outdated({ uris, complete }: { uris: string[]; complete?: boolean }) {
+  } {
     const all = this.listSubscriptions();
     const found = new Map<string, Outdated | null>();
     for (const item of this.store.origins(uris.map(pathOf))) {
@@ -1654,9 +1652,7 @@ export class Core {
       if (!found.has(key)) found.set(key, this.#outdated({ extension, source }, possible));
     }
     const sources = [...found.values()].filter((item) => item !== null);
-    return complete
-      ? { sources, automaticPause: found.size ? this.#pauseStatus() : null }
-      : sources;
+    return { sources, automaticPause: found.size ? this.#pauseStatus() : null };
   }
 
   sourceOf({ uri }: { uri: string }): ContentSource | null {
