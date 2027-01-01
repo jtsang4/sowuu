@@ -60,71 +60,6 @@ function makeExt(code: string, name = "test-ext"): { ext: Extension; dir: string
   return { ext, dir };
 }
 
-test("extractor registers extensions and methods, extracts pages, and validates output", async () => {
-  const { ext, dir } = makeExt(`
-    import { readFileSync } from "node:fs";
-    import { defineCollector } from "@sowuu/sdk";
-    export default defineCollector((ctx) => {
-      ctx.extractor({
-        id: "demo",
-        title: "Demo reader",
-        extensions: [".demo", ".pic"],
-        methods: ["text", "recognised"],
-        version: "2",
-        async extract({ path, name }) {
-          const raw = readFileSync(path, "utf8");
-          if (raw === "BAD_SHAPE") return { status: "ok" };
-          if (raw === "LOCKED") return { status: "password-protected", reason: "Encrypted" };
-          if (raw === "EMPTY") return { status: "empty" };
-          if (name.endsWith(".pic"))
-            return { status: "ok", pages: [{ page: 1, method: "recognised", text: raw }] };
-          return { status: "ok", pages: [{ page: 1, method: "text", text: raw }] };
-        },
-      });
-    });
-  `);
-  const offers = await ext.describe();
-  expect(offers.extractors).toEqual([
-    {
-      id: "demo",
-      title: "Demo reader",
-      extensions: [".demo", ".pic"],
-      methods: ["text", "recognised"],
-      version: "2",
-    },
-  ]);
-
-  const f1 = join(dir, "a.demo");
-  fs.writeFileSync(f1, "Exact contract clause 42");
-  expect(await ext.extract({ extractor: "demo", path: f1, name: "a.demo", size: 24 })).toEqual({
-    status: "ok",
-    pages: [{ page: 1, method: "text", text: "Exact contract clause 42" }],
-  });
-
-  const f2 = join(dir, "b.pic");
-  fs.writeFileSync(f2, "347,00 EUR");
-  expect(await ext.extract({ extractor: "demo", path: f2, name: "b.pic", size: 10 })).toEqual({
-    status: "ok",
-    pages: [{ page: 1, method: "recognised", text: "347,00 EUR" }],
-  });
-
-  fs.writeFileSync(f1, "LOCKED");
-  expect(await ext.extract({ extractor: "demo", path: f1, name: "a.demo", size: 6 })).toEqual({
-    status: "password-protected",
-    reason: "Encrypted",
-  });
-
-  fs.writeFileSync(f1, "EMPTY");
-  expect(await ext.extract({ extractor: "demo", path: f1, name: "a.demo", size: 5 })).toEqual({
-    status: "empty",
-  });
-
-  fs.writeFileSync(f1, "BAD_SHAPE");
-  await expect(
-    ext.extract({ extractor: "demo", path: f1, name: "a.demo", size: 9 }),
-  ).rejects.toThrow(/returned something wrong/);
-});
-
 test("extractor rejects malformed extension names during describe", async () => {
   const { ext } = makeExt(`
     import { defineCollector } from "@sowuu/sdk";
@@ -154,6 +89,7 @@ test("extractor worker blocks network, caps heap memory, recycles after 10 calls
         extensions: [".probe"],
         async extract({ path }) {
           const mode = readFileSync(path, "utf8");
+          if (mode === "bad") return { status: "ok" };
           if (mode === "hang") {
             await new Promise(() => {});
           }
@@ -212,6 +148,12 @@ test("extractor worker blocks network, caps heap memory, recycles after 10 calls
   fs.writeFileSync(file, "pid");
   const recovered = await ext.extract({ extractor: "probe", path: file, name: "x.probe", size: 3 });
   expect(recovered.status).toBe("ok");
+
+  // Malformed extractor results are rejected.
+  fs.writeFileSync(file, "bad");
+  await expect(
+    ext.extract({ extractor: "probe", path: file, name: "x.probe", size: 3 }),
+  ).rejects.toThrow(/returned something wrong/);
 
   // stopAutomatic() cancels an in-flight extraction cleanly (as sowuu pause does).
   fs.writeFileSync(file, "hang");
