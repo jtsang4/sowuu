@@ -119,7 +119,6 @@ export function writeSection(file: string, text: string | null, id: string, save
     fs.unlinkSync(temp);
   }
   const interrupted = read(backup);
-  const markId = digest(id);
   if (interrupted) {
     if (!fs.lstatSync(file, { throwIfNoEntry: false })) fs.linkSync(backup, file);
     else save(Buffer.from(interrupted.bytes, "latin1"));
@@ -129,12 +128,13 @@ export function writeSection(file: string, text: string | null, id: string, save
     const before = read(file);
     const old = before?.bytes ?? "";
     const match = SECTION.exec(old);
+    const kind = match?.[2] ?? (!before ? "new" : old ? "append" : "empty");
+    const markId = digest(id + kind);
     if (
       old.includes("<!-- sowuu:") &&
       (match?.[1] !== markId || old.split("<!-- sowuu:").length !== 3)
     )
       throw new Error(DAMAGED);
-    const kind = match?.[2] ?? (!before ? "new" : old ? "append" : "empty");
     const eol = match?.[4] ?? (old.includes("\r\n") ? "\r\n" : "\n");
     const start = match?.index ?? old.length;
     const prefix = old.slice(0, start);
@@ -142,8 +142,9 @@ export function writeSection(file: string, text: string | null, id: string, save
     const body = Buffer.from(text?.trim() ?? "")
       .toString("latin1")
       .replace(/\r?\n/g, eol);
-    const mark = `<!-- sowuu:begin ${markId} ${kind} ${digest(body)} Edit the page in Sowuu. Remove with sowuu agents rm -->`;
-    const section = [mark, body, `<!-- sowuu:end ${markId} -->`, ""].join(eol);
+    const mark = (value: string) =>
+      `<!-- sowuu:begin ${markId} ${kind} ${digest(value)} Edit the page in Sowuu. Remove with sowuu agents rm -->`;
+    const section = [mark(body), body, `<!-- sowuu:end ${markId} -->`, ""].join(eol);
     const end =
       text === null
         ? match && kind === "append" && prefix.endsWith(eol)
@@ -152,7 +153,7 @@ export function writeSection(file: string, text: string | null, id: string, save
         : prefix + (!match && prefix ? eol : "") + section;
     const next = end + suffix;
     if (next === old) return end.length;
-    if (match && digest(match[5]!) !== match[3]) save(Buffer.from(match[0], "latin1"));
+    if (match && !match[0].startsWith(mark(match[5]!) + eol)) save(Buffer.from(match[0], "latin1"));
     if (replace(file, backup, before, kind === "new" && !next ? null : next, save))
       return end.length;
   }

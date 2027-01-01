@@ -280,6 +280,7 @@ test("a stray, doubled or damaged mark never claims the user's text, even on rem
   const section = codex.read()!;
   for (const damaged of [
     section + "Mine\n" + section,
+    section.replace(" new ", " empty "),
     section.replace("sowuu:begin", "damaged"),
     section.replace("sowuu:end", "damaged") + "Mine\n<!-- sowuu:end -->\n",
   ]) {
@@ -486,4 +487,18 @@ test("the length warning counts a character once across scripts and accents", as
   core.addAgents({ uri: NOTE });
   expect(core.agents().page).toMatchObject({ characters: 3000, long: false });
   expect(claude.read()).not.toContain("has grown");
+});
+
+test("an edit inside the opening mark is also kept", () => {
+  const file = join(tempDir(), "CLAUDE.md");
+  const edits: Buffer[] = [];
+  const write = (text: string | null) =>
+    writeSection(file, text, "demo", (bytes) => edits.push(bytes));
+  write("page");
+  fs.writeFileSync(
+    file,
+    fs.readFileSync(file, "utf8").replace("Edit the page", "My addition. Edit the page"),
+  );
+  write(null);
+  expect(edits[0]?.toString()).toContain("My addition.");
 });
