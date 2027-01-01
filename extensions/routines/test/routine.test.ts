@@ -1437,6 +1437,34 @@ test("taking over on the same day or taking back a routine with a stale cursor d
   expect(work).toHaveBeenCalledTimes(2);
 });
 
+test("a device that takes over after a failed run still looks that day", async () => {
+  const { device, work, subscription } = example();
+  const a = device("pine")(evening);
+  await a.poll();
+  vi.setSystemTime(new Date(2027, 0, 1, 19, 0));
+  await a.poll();
+  await a.finish();
+  work.mockRejectedValueOnce(new Error("Offline")).mockRejectedValueOnce(new Error("Offline"));
+  vi.setSystemTime(new Date(2027, 0, 2, 19, 0));
+  await a.poll();
+  await a.finish();
+  later(MINUTE);
+  await a.poll();
+  await expect(a.finish()).rejects.toThrow(REASONS.failedUntilTime);
+  expect(work).toHaveBeenCalledTimes(3);
+
+  subscription.mockResolvedValue({ id: "daily", device: "birch", moves: false });
+  const b = device("birch")(evening);
+  vi.setSystemTime(new Date(2027, 0, 2, 19, 30));
+  await b.poll();
+  await b.poll();
+  await b.finish();
+  expect(work).toHaveBeenCalledTimes(4);
+  later(10 * MINUTE);
+  await b.poll();
+  expect(work).toHaveBeenCalledTimes(4);
+});
+
 test("a spring-forward across midnight in Nuuk runs once for each day", async () => {
   const zone = process.env.TZ;
   try {
