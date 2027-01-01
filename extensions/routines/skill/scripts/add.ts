@@ -9,14 +9,21 @@ import { find, goesOn, LIST, sowuu } from "../../src/sowuu.ts";
 import { REASONS } from "../../src/words.ts";
 
 export default defineScript({
-  description: `Let an agent look after a wish on this device when there is news. ${ACCESS}`,
+  description: `Let an agent look after a wish on this device. ${ACCESS}`,
   input: {
     title: { type: "string", description: "Name for a new note" },
     text: { type: "text", description: "The person's words, saved in a new note" },
     wish: { type: "resource", description: "An existing note, card or other text instead" },
-    at: { type: "string", description: "Local time, for example 19:00" },
+    at: {
+      type: "string",
+      description: "Local time, for example 19:00. An agent starts then, with or without changes",
+    },
     days: { type: "list", description: "Days for --at, for example mon,wed,fri" },
-    when: { type: "string", description: "Instead of a time, watch a directory such as card" },
+    when: {
+      type: "string",
+      description:
+        "Start after changes in a directory such as card. With --at, look then, and start only after changes",
+    },
     limit: { type: "number", default: 6, description: "Most starts in a day, including retries" },
   },
   async run({ input, device, resources, skillDir, settings }) {
@@ -72,8 +79,12 @@ export default defineScript({
     const zh = isChinese(note);
     const print = (english: string, chinese: string) => console.log(zh ? chinese : english);
     print(
-      `Runs on ${device.name} ${plan.text}, starting with new changes only.`,
-      `已在“${device.name}”开始，只看从现在起的新变化。${plan.chinese}`,
+      plan.when
+        ? `Runs on ${device.name} ${plan.text}, starting with new changes only.`
+        : `Starts an agent on ${device.name} ${plan.text}, with or without changes.`,
+      plan.when
+        ? `已在“${device.name}”开始，只看从现在起的新变化。${plan.chinese}`
+        : `${plan.chinese}到点就在“${device.name}”上启动一次 Agent，没有新变化也会。`,
     );
     if (plan.when && !(await resources.list(plan.when)).length)
       print(
@@ -94,7 +105,7 @@ export default defineScript({
       "Your agent can edit your context and use any extra tools you allowed. It asks before sending, spending or doing anything irreversible.",
     );
     console.error(
-      `Up to ${limit} starts a day, ${daily} across all routines on this device. It runs while awake and catches up once after sleep.`,
+      `${plan.next ? "One start at each chosen time, and one more after a failure" : `Up to ${limit} starts a day`}, ${daily} a day across all routines on this device. It runs while awake and catches up once after sleep.`,
     );
     if (existsSync(resolve(root, "skills/questions")) && !goesOn(await sowuu(LIST)))
       console.error(

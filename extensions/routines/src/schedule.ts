@@ -7,38 +7,41 @@ export const MINUTE = 60_000;
 export const QUIET = 5 * MINUTE;
 export const DAY = 24 * 60 * MINUTE;
 
+/** The directory to watch, in one form for all the ways to name it. */
+function pathOf(raw: string): string {
+  const parts = raw.startsWith("sowuu://")
+    ? raw
+        .slice("sowuu://".length)
+        .split("#")[0]!
+        .split("/")
+        .map((s) => decodeURIComponent(s))
+    : raw.split("/");
+  if (parts[0] === "personal") parts.shift();
+  if (parts.at(-1) === "") parts.pop();
+  if (
+    !parts.length ||
+    parts[0] === "system" ||
+    parts.some((s) => !s || s === "." || s === ".." || /[\\/]/.test(s))
+  )
+    throw new Error("Give a type or a directory in your personal context for --when");
+  return `personal/${parts.join("/").normalize()}`;
+}
+
 export function schedule({ at, days, when, limit = 6 }: Values) {
   if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error("The daily limit must be a positive whole number");
-  if (!!at === !!when) throw new Error("Choose either --at 19:00 or --when <path>");
+  if (!at && !when) throw new Error("Choose --at 19:00, --when <path> or both");
   const on = Array.isArray(days) ? days.map((d) => (d as string).toLowerCase()) : [];
   if (on.some((d) => !DAYS.includes(d))) throw new Error("Use days such as mon,wed,fri");
-  if (when) {
-    if (on.length) throw new Error("--days goes with --at");
-    const raw = when as string;
-    const parts = raw.startsWith("sowuu://")
-      ? raw
-          .slice("sowuu://".length)
-          .split("#")[0]!
-          .split("/")
-          .map((s) => decodeURIComponent(s))
-      : raw.split("/");
-    if (parts[0] === "personal") parts.shift();
-    if (parts.at(-1) === "") parts.pop();
-    if (
-      !parts.length ||
-      parts[0] === "system" ||
-      parts.some((s) => !s || s === "." || s === ".." || /[\\/]/.test(s))
-    )
-      throw new Error("Give a type or a directory in your personal context for --when");
-    const path = parts.join("/").normalize();
-    const whenChanged = `personal/${path}`;
+  if (on.length && !at) throw new Error("--days goes with --at");
+  const watched = when ? pathOf(when as string) : undefined;
+  if (!at) {
     return {
       limit,
-      when: whenChanged,
+      when: watched,
       previous: (before: number) => before - DAY,
-      chinese: `下次会在 ${whenChanged} 有变化且连续五分钟未再改动时检查。`,
-      text: `after five minutes without further changes under ${whenChanged}`,
+      chinese: `下次会在 ${watched} 有变化且连续五分钟未再改动时检查。`,
+      text: `after five minutes without further changes under ${watched}`,
     };
   }
   if (typeof at !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(at))
@@ -58,16 +61,21 @@ export function schedule({ at, days, when, limit = 6 }: Values) {
     if (!Number.isFinite(before)) throw new Error("Invalid time");
     let time = before - DAY;
     while (next(time) > before) time -= DAY;
-    return next(time);
+    let last = next(time);
+    // A day with a change of the clock is shorter, so there can be two within its 24 hours.
+    while (next(last) <= before) last = next(last);
+    return last;
   };
   const weekdays = on.map((d) => "日一二三四五六"[DAYS.indexOf(d)]).join("、");
-  const chinese = `检查时间为${weekdays ? "每周" + weekdays : "每天"} ${at}。`;
+  const chinese = `检查时间为${weekdays ? "每周" + weekdays : "每天"} ${at}${watched ? `，${watched} 有变化才启动 Agent` : ""}。`;
+  const condition = watched ? `, if something has changed under ${watched}` : "";
   return {
     limit,
+    when: watched,
     next,
     previous,
     chinese,
-    text: `at ${at} ${on.length ? "on " + on.join(", ") : "every day"}`,
+    text: `at ${at} ${on.length ? "on " + on.join(", ") : "every day"}${condition}`,
   };
 }
 

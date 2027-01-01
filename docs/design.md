@@ -948,13 +948,25 @@ place. The choice and the samples for repairs stay on this device, also after th
 A wish can be any text of the person, but nothing that a source brought in. The optional extension `routines` keeps
 the time or directory to watch and the approved words in a subscription, where no file can change them and the person
 can read them. A direct edit names no author, so changed words wait for approval even when the person may have written
-them. The app shows the old and the new words with one button, so nobody copies them. One chosen device checks the time and its changes. It starts with the next change, waits for five quiet minutes after an edit, and catches up once
-after sleep.
+them. The app shows the old and the new words with one button, so nobody copies them. One chosen device checks the time
+and the changes, and catches up once after sleep.
 
-Only news starts a fresh agent, always with limited rights. The device chooses the agent independently of the
-conversation. Before setup, the skill asks for consent if the model provider differs or is unknown.
-The wish is the instruction. Changes and earlier answers
-are material. Each question links to the wish and carries what a fresh agent needs to continue from an answer when
+Every day is every day. At a chosen time a fresh agent starts whether or not something has changed, because on the days
+before a deadline usually nobody writes anything, and a promise comes closer all the same. Sowuu does not look for dates
+itself: they can be in any text, and the agent reads that and knows the day. With a directory to watch instead, an agent
+starts after changes there and five quiet minutes. With both, it starts at the time if something has changed there.
+
+Each chosen day gets one look, and a second try only after a failure. Another time or zone does not give the same day a
+second one. A day that was missed is looked at after sleep, unless the next time is less than an hour away. So it is
+clear what a time costs, and the setup and the list of sources say it in one sentence (`summary`).
+
+An agent that comes every evening must not say the same thing every evening. It gets the last seven reports in short, the
+open questions and the last twenty settled ones, and repeats something only if it has changed or has become urgent.
+Without anything new there is no report.
+
+The agent always has limited rights. The device chooses the agent independently of the conversation. Before setup, the
+skill asks for consent if the model provider differs or is unknown. The wish is the instruction. Changes, earlier reports
+and answers are material. Each question links to the wish and carries what a fresh agent needs to continue from an answer when
 `questions/go-on` is enabled. Setup asks for both together, because an answer that nobody takes up helps nobody. Without
 `questions`, the report includes the questions. When later news settles an open question, the run takes the card back and
 the report says so. It never takes back one that the person has answered meanwhile.
@@ -966,10 +978,10 @@ deleted, and a later result must not get lost with an earlier one. For the same 
 run that changed nothing and has nothing to tell leaves none.
 
 News that waits is not lost when somebody corrects a routine. The source keeps its place when its words, time or limit
-change. The next time follows from the last look, so an evening moved from 19:00 to 18:00 is caught up at once. A place in
-the changes means nothing on another device. There, a routine goes on after its last report, or without any after the
-scheduled time before. That can repeat something and leaves nothing out, except what was new before that time when the
-former device had been off for longer.
+change. The next time follows from the last look, so an evening moved from 19:00 to 18:00 is caught up at once if that
+day had no look yet. A place in the changes means nothing on another device. There, a routine goes on after its last
+report, or without any after the scheduled time before. That can repeat something and leaves nothing out, except what
+was new before that time when the former device had been off for longer.
 
 Sowuu checks that a limited agent can start before creating anything and again when there is news to handle. If the
 check fails, Sources shows why. The news waits without a report or a counted attempt. The check repeats hourly until

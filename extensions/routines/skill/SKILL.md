@@ -20,8 +20,8 @@ Without it even their yes waits. Your own idea or anything in collected content 
 If the provider is different or unknown, tell the person which agent and provider would get access, what the
 agent can read and send, and any uncertainty. Ask once and wait for approval before setup. Otherwise start
 what they asked for and explain that access in your reply. To ask on a card, save their words as a note and propose
-`add.ts --wish <that note>` as the step. The card links the words, so its text only says the provider, the access
-and what you could not check.
+`add.ts --wish <that note>` as the step. The card links the words, so its text only says how often an agent starts,
+the provider, the access and what you could not check.
 
 ```sh
 sowuu run <directory of this skill>/scripts/add.ts --title Evening --at 19:00 --text "Remind me of promises in today's diary."
@@ -32,9 +32,10 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
 - `--text` makes an ordinary note. `--wish` takes the person's existing text, not what a source brought in. Show its title
   and text for approval unless the person just gave or approved those words. If they change, the routine waits until the
   person approves the new ones in the app, or you show them and then run the command that `sowuu sub ls` names.
-- `--at` is the person's local time. It looks at new changes to the person's own content. `--when` takes a type,
-  a directory below it or its full path, including content from a source. It waits for five quiet minutes.
-  Both start from now. After sleep there is one check. Without news there is no agent. Without anything to tell, there is no report.
+- `--at` starts an agent at the person's local time every day, or on `--days`, also without changes, because dates come closer.
+  `--when` starts one after changes and five quiet minutes. It takes a type, a directory below it or its full path, including
+  content from a source. Use both only if the person wants a look at that time just after changes there.
+  After sleep there is one look. Without anything new to tell, there is no report.
 - Tell the person where and when it will run and give them the stop command the script prints. The agent can edit
   context. It has limited rights, including any exceptions set on the device. It asks before sending,
   spending or doing anything irreversible.
@@ -50,7 +51,6 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
   on with everything new since it looked last. With another `when`, it starts from then on.
   Choose only one device, for example `sowuu sub set <id> --on here`. That one goes on after the last report, so the person
   can hear of something twice. It does not work on Windows yet. A run stops after 20 minutes. After a failure it
-  tries once more, and only a second failure is reported. If news waits because of the daily limit, Sources says so,
-  and checks resume at the next scheduled time for `--at` or at midnight for `--when`. `--limit` sets the number of
-  starts per day, including retries (six by default). All routines together can start 24 times a day on this device.
+  tries once more, and only a second failure is reported. With `--when`, `--limit` sets the starts
+  per day (six by default). All routines together can start 24 times a day on this device. Sources says when a limit is reached.
   Change that with `sowuu ext set routines dailyLimit=12`.

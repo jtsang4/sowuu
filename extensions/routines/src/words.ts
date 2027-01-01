@@ -25,6 +25,15 @@ export const REASONS = {
   failedUntilMidnight: "It failed, and the last report says why. What is new waits until midnight",
 } as const;
 
+/** What it does, for the list of sources. Each start can cost something, so it says when there is one. */
+export const SUMMARY = [
+  "Starts an agent at {at} on {days}, if something has changed under {when}",
+  "Starts an agent every day at {at}, if something has changed under {when}",
+  "Starts an agent at {at} on {days}",
+  "Starts an agent every day at {at}",
+  "Starts an agent after changes under {when}",
+] as const;
+
 /** Why a run has no result. */
 export const FAILURES = {
   interrupted: "The agent was interrupted",

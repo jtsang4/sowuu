@@ -2,7 +2,7 @@ import { test as anywhere, afterEach, beforeEach, expect, vi } from "vite-plus/t
 import type { Context, Json, Resource, ResourceChange, Values } from "@sowuu/sdk";
 import { routine } from "../src/collector.ts";
 import { DAY, MINUTE, QUIET, wordsOf } from "../src/schedule.ts";
-import { FAILURES, REASONS } from "../src/words.ts";
+import { FAILURES, REASONS, SUMMARY } from "../src/words.ts";
 import zh from "../zh.json" with { type: "json" };
 
 /** Routines do not run on Windows yet, and say so. There is nothing else to test there. */
@@ -133,34 +133,146 @@ function example(dailyLimit = 24) {
   };
 }
 
-test("a quiet day costs no start or report. After sleep the chosen device catches up once", async () => {
-  const { device, edit, reports, work, subscription, check } = example();
+test("every day is every day, also without a change, and once after sleep", async () => {
+  const { device, edit, reports, work, subscription } = example();
   const a = device()(evening);
   const b = device("birch")(evening);
   edit("note/old");
   await Promise.all([a.poll(), b.poll()]);
-  later(today);
-  await a.poll();
-  expect(work).not.toHaveBeenCalled();
-  // Once on each device, to know whether another one did it before.
-  expect(subscription).toHaveBeenCalledTimes(2);
-  expect(check).not.toHaveBeenCalled();
+  // Nothing to tell on a quiet day, and no report.
+  work.mockResolvedValueOnce({ title: "", body: "" });
+  later(3 * MINUTE);
+  await Promise.all([a.poll(), b.poll()]);
+  await a.finish();
+  await b.poll();
+  expect(work).toHaveBeenCalledTimes(1);
+  expect(work.mock.calls[0]![2]).toEqual([]);
   expect(reports()).toEqual([]);
+  later(5 * MINUTE);
+  await a.poll();
+  expect(work).toHaveBeenCalledTimes(1);
+
   edit("note/diary");
   edit("report/other");
   edit("question/other");
   later(4 * today);
   await Promise.all([a.poll(), b.poll()]);
-  await a.poll();
   await a.finish();
   await b.poll();
   await a.poll();
-  expect(work).toHaveBeenCalledTimes(1);
-  expect(check).toHaveBeenCalledOnce();
-  expect(work.mock.calls[0]![2].map((n) => n.uri)).toEqual(["sowuu://personal/note/diary"]);
+  expect(work).toHaveBeenCalledTimes(2);
+  expect(work.mock.calls[1]![2].map((n) => n.uri)).toEqual(["sowuu://personal/note/diary"]);
   expect(reports()).toHaveLength(1);
   expect(reports()[0]?.body).toContain("19:00");
   expect(reports()[0]?.body).toContain("Rosa expects it");
+  expect(subscription).toHaveBeenCalled();
+});
+
+test("with a time and a directory, only a change there starts an agent, and only at that time", async () => {
+  const { device, edit, work, check } = example();
+  const a = device()({ ...evening, ...cards });
+  await a.poll();
+  later(3 * MINUTE);
+  edit("note/elsewhere");
+  await a.poll();
+  expect(check).not.toHaveBeenCalled();
+  edit("card/wang");
+  later(30 * MINUTE);
+  await a.poll();
+  expect(work).not.toHaveBeenCalled();
+  vi.setSystemTime(new Date(2027, 0, 2, 18, 59));
+  edit("card/li");
+  later(MINUTE);
+  await a.poll();
+  await a.finish();
+  expect(work).toHaveBeenCalledOnce();
+  expect(work.mock.calls[0]![2].map((c) => c.uri)).toEqual([
+    "sowuu://personal/card/wang",
+    "sowuu://personal/card/li",
+  ]);
+});
+
+test("a day gets one look, also if the person moves the time or travels", async () => {
+  const zone = process.env.TZ;
+  try {
+    process.env.TZ = "Asia/Shanghai";
+    vi.setSystemTime(new Date(2027, 0, 1, 18, 58));
+    const { device, work } = example();
+    const here = device();
+    const a = here(evening);
+    await a.poll();
+    later(3 * MINUTE);
+    await a.poll();
+    await a.finish();
+    const moved = here({ at: "20:00" }, a.cursor());
+    later(today / 24);
+    await moved.poll();
+    expect(work).toHaveBeenCalledTimes(1);
+    // The same evening comes again in the west.
+    process.env.TZ = "Europe/Lisbon";
+    vi.setSystemTime(new Date(2027, 0, 1, 20, 1));
+    await moved.poll();
+    expect(work).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(new Date(2027, 0, 2, 20, 1));
+    await moved.poll();
+    await moved.finish();
+    expect(work).toHaveBeenCalledTimes(2);
+    // An earlier time that has passed is still due on a day without a look.
+    const earlier = here({ at: "08:00" }, moved.cursor());
+    vi.setSystemTime(new Date(2027, 0, 3, 9, 0));
+    await earlier.poll();
+    await earlier.finish();
+    expect(work).toHaveBeenCalledTimes(3);
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test("shortly before the time, a day that was missed needs no look of its own", async () => {
+  const { device, work } = example();
+  const a = device()(evening);
+  await a.poll();
+  vi.setSystemTime(new Date(2027, 0, 3, 18, 30));
+  await a.poll();
+  expect(work).not.toHaveBeenCalled();
+  vi.setSystemTime(new Date(2027, 0, 3, 19, 0));
+  await a.poll();
+  await a.finish();
+  vi.setSystemTime(new Date(2027, 0, 5, 8, 0));
+  await a.poll();
+  await a.finish();
+  expect(work).toHaveBeenCalledTimes(2);
+  vi.setSystemTime(new Date(2027, 0, 5, 19, 0));
+  await a.poll();
+  await a.finish();
+  expect(work).toHaveBeenCalledTimes(3);
+});
+
+test("a change of the clock neither doubles nor drops a day", async () => {
+  const zone = process.env.TZ;
+  try {
+    process.env.TZ = "Europe/Berlin";
+    // 28 March has no 02:30, and 31 October has two of them.
+    for (const [month, date] of [
+      [2, 26],
+      [9, 29],
+    ] as const) {
+      vi.setSystemTime(new Date(2027, month, date, 12));
+      const { device, work } = example();
+      const a = device()({ at: "02:30" });
+      await a.poll();
+      for (let half = 1; half <= 2 * 24 * 4; half++) {
+        later(30 * MINUTE);
+        await a.poll();
+        if ((a.cursor() as Values).attempt) await a.finish();
+      }
+      expect(work).toHaveBeenCalledTimes(4);
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 });
 
 test("only the changed cards after five quiet minutes, with files listed by the program", async () => {
@@ -280,31 +392,30 @@ test("another time, limit or text leaves what is new, and the next time follows 
   await a.poll();
   vi.setSystemTime(new Date(2027, 0, 1, 19, 0));
   await a.poll();
+  await a.finish();
   edit("note/diary");
   vi.setSystemTime(new Date(2027, 0, 2, 18, 30));
   await a.poll();
-  expect(work).not.toHaveBeenCalled();
+  expect(work).toHaveBeenCalledTimes(1);
   // The source keeps its place, and 18:00 has passed since the last look.
   const earlier = here({ at: "18:00", limit: 1 }, a.cursor());
+  work.mockRejectedValueOnce(new Error("Provider offline"));
   await earlier.poll();
-  await earlier.finish();
-  expect(work.mock.calls[0]![2].map((c) => c.uri)).toEqual(["sowuu://personal/note/diary"]);
+  await expect(earlier.finish()).rejects.toThrow(REASONS.failedUntilTime);
+  // What was started today still counts.
+  const later = here({ at: "18:45", limit: 1 }, earlier.cursor());
+  vi.setSystemTime(new Date(2027, 0, 2, 18, 50));
+  await later.poll();
+  expect(work).toHaveBeenCalledTimes(2);
 
-  edit("note/later");
-  const twice = here({ at: "18:45", limit: 1 }, earlier.cursor());
-  await twice.poll();
-  later(20 * MINUTE);
-  await expect(twice.poll()).rejects.toThrow(REASONS.spentUntilTime);
-  // What was started today still counts, and a higher limit ends the wait.
-  const more = here({ at: "18:55", limit: 2 }, twice.cursor());
   wish.body = "Look for birthdays.";
-  await expect(more.poll()).rejects.toThrow(REASONS.changed);
-  const approved = here({ at: "18:55", limit: 2, approved: wordsOf(wish) }, more.cursor());
-  later(5 * MINUTE);
+  await expect(later.poll()).rejects.toThrow(REASONS.changed);
+  const approved = here({ at: "18:55", approved: wordsOf(wish) }, later.cursor());
+  vi.setSystemTime(new Date(2027, 0, 3, 18, 55));
   await approved.poll();
   await approved.finish();
-  expect(work.mock.calls[1]![2].map((c) => c.uri)).toEqual(["sowuu://personal/note/later"]);
-  expect(work).toHaveBeenCalledTimes(2);
+  expect(work.mock.calls[2]![2].map((c) => c.uri)).toEqual(["sowuu://personal/note/diary"]);
+  expect(work).toHaveBeenCalledTimes(3);
 });
 
 test("another device goes on after the last report, without what only arrived there later", async () => {
@@ -362,6 +473,8 @@ test("without a report, another device goes on after the time before", async () 
 test("all that the program says to the person is in the language of the wish", async () => {
   for (const text of [...Object.values(REASONS), ...Object.values(FAILURES)])
     expect(zh).toHaveProperty([text], expect.stringMatching(/\p{Script=Han}/u));
+  const names = (text: string) => text.match(/\{\w+\}/g)!.sort();
+  for (const text of SUMMARY) expect(names(zh[text])).toEqual(names(text));
   const { device, edit, work, wish, reports } = example();
   wish.title = "晚间";
   wish.body = "看看今天答应了谁什么事。";
@@ -542,7 +655,7 @@ test("without approved words it shows them at once, and starts nothing", async (
   const waits = { message: REASONS.unapproved, offer: { approved: wordsOf(wish) } };
   await expect(added.poll()).rejects.toMatchObject(waits);
   edit("note/diary");
-  later(today);
+  later(today + 3 * MINUTE);
   await expect(added.poll()).rejects.toMatchObject(waits);
   expect(work).not.toHaveBeenCalled();
   // What came meanwhile is still new.
@@ -573,7 +686,7 @@ test("old cursors, old reports and old fingerprint approvals still work", async 
     own: [],
     error: "Old failure text",
   };
-  const resumed = device()(evening, oldCursor);
+  const resumed = device()({ ...evening, when: "note" }, oldCursor);
   files.set("sowuu://personal/report/daily/2027-01-01-old", {
     uri: "sowuu://personal/report/daily/2027-01-01-old",
     title: "Old",
@@ -770,14 +883,14 @@ test("a clock that was years ahead does not silence a routine for years", async 
   expect(work).toHaveBeenCalledTimes(2);
   vi.setSystemTime(new Date(2031, 0, 1, 20, 0));
   await timed.poll();
+  await timed.finish();
   vi.setSystemTime(start + 2 * today);
-  edit("note/diary");
   await timed.poll();
-  expect(work).toHaveBeenCalledTimes(2);
+  expect(work).toHaveBeenCalledTimes(3);
   later(3 * MINUTE);
   await timed.poll();
   await timed.finish();
-  expect(work).toHaveBeenCalledTimes(3);
+  expect(work).toHaveBeenCalledTimes(4);
 });
 
 test("pausing aborts active work and releases the device for another routine", async () => {
@@ -867,7 +980,7 @@ test("a restart after the report was filed does not repeat a successful run", as
   const delivered = reports()[0];
   const b = device()(evening, beforeSavingCursor);
   await b.poll();
-  later(today);
+  later(60 * MINUTE);
   await b.poll();
   expect(reports()).toEqual([delivered]);
   expect(work).toHaveBeenCalledOnce();

@@ -86,20 +86,21 @@ test("a card shows only what the person needs to know of the setup, in the langu
   const { run, note, result } = example();
   await run({ wish: note.uri, at: "19:00" });
   expect(result()).toBe(
-    "Runs on Pine at 19:00 every day, starting with new changes only.\nTo stop it, run sowuu sub set t1 --pause",
+    "Starts an agent on Pine at 19:00 every day, with or without changes.\nTo stop it, run sowuu sub set t1 --pause",
   );
   vi.restoreAllMocks();
   const chinese = example();
   Object.assign(chinese.note, { title: "本子", body: "每天看一眼本子。" });
   await chinese.run({ wish: note.uri, at: "19:00" });
   expect(chinese.result()).toBe(
-    "已在“Pine”开始，只看从现在起的新变化。检查时间为每天 19:00。\n要停下来，运行 sowuu sub set t1 --pause",
+    "检查时间为每天 19:00。到点就在“Pine”上启动一次 Agent，没有新变化也会。\n要停下来，运行 sowuu sub set t1 --pause",
   );
 });
 
 test("bad input leaves no note, and an existing wish is never rewritten", async () => {
   const { run, write, sowuu, note, said } = example();
   await expect(run({ wish: note.uri, text: "two", at: "19:00" })).rejects.toThrow("--wish");
+  await expect(run({ text: "one" })).rejects.toThrow("--at 19:00, --when <path> or both");
   await expect(run({ text: "one", at: "19:70" })).rejects.toThrow("time");
   expect(sowuu).not.toHaveBeenCalled();
   await run({ wish: note.uri, when: "/context/personal/card" });

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { defineCollector, Unavailable } from "@sowuu/sdk";
 import type {
   Context,
-  Json,
   Resource,
   ResourceChange,
   SourceContent,
@@ -12,7 +11,7 @@ import type {
 import { ACCESS, check, contextOf, isChinese, MINUTES, work } from "./agent.ts";
 import { day, isApproved, MINUTE, QUIET, schedule, wordsOf } from "./schedule.ts";
 import { changes, isAuthored, sowuu, subscription } from "./sowuu.ts";
-import { FAILURES, REASONS, say } from "./words.ts";
+import { FAILURES, REASONS, say, SUMMARY } from "./words.ts";
 
 type Attempt = {
   id: string;
@@ -32,6 +31,8 @@ type State = {
   from?: number;
   /** When it looked last. The next time follows from this, also after somebody chose another one. */
   checked: number;
+  /** The day for which it looked last at a chosen time. Another time or zone does not give that day a second look. */
+  looked?: string;
   /** What the person had chosen then. A limit or a failure of the past says nothing about other choices. */
   chosen: string;
   unavailable?: Stop & { checkAt: number };
@@ -144,11 +145,12 @@ function after(
   written: string[],
   error?: string,
 ) {
-  const { day, chosen, count, starts } = state;
+  const { day, looked, chosen, count, starts } = state;
   const next: State = {
     mark: error ? state.mark : attempt.mark,
     ...(error && state.from && { from: state.from }),
     checked: now,
+    ...(looked && { looked }),
     chosen,
     day,
     count,
@@ -298,6 +300,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
     id: "routine",
     title: "Routine",
     description: `Your agent looks after something you asked for, at a chosen time or after changes. ${ACCESS}`,
+    summary: SUMMARY,
     interval: 30,
     relation: "own",
     writes: "report",
@@ -315,7 +318,8 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         type: "string",
         label: "Local time",
         keepsCursor: true,
-        description: "For example, 19:00",
+        description:
+          "For example, 19:00. Your agent starts at this time, also when nothing has changed, because dates come closer.",
       },
       days: {
         type: "list",
@@ -326,7 +330,8 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       when: {
         type: "string",
         label: "After changes under",
-        description: "Instead of a time, wait for five quiet minutes",
+        description:
+          "With a time, your agent starts only if something has changed here. Without one, it starts after five quiet minutes.",
       },
       limit: {
         type: "number",
@@ -418,7 +423,10 @@ export function routine(ctx: Context, use = services): SourceDefinition {
             ? oldNext - 1
             : now;
       state.checked = Math.min(checked, now);
-      const next = plan.next?.(state.checked) ?? 0;
+      let next = plan.next?.(state.checked) ?? 0;
+      if (plan.next && day(next) === state.looked) next = plan.next(next);
+      /** The day whose time has come, also when that was before a long sleep. */
+      const due = plan.next && day(plan.previous(now + 1));
       if (state.unavailable && (waits(state.unavailable.checkAt, HOUR) || running))
         throw new Unavailable(state.unavailable.message, state.unavailable.hint);
       if (state.error) throw new Unavailable(state.error.message, state.error.hint);
@@ -429,6 +437,10 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       if (!watch || running) return nothing(state);
 
       if (!state.retry && now < next) return nothing(state);
+      // Whoever opens the computer shortly before the time needs no look for a day that was missed as well.
+      const coming = plan.next?.(now) ?? Infinity;
+      if (!state.retry && !state.unavailable && day(coming) !== due && coming - now < HOUR)
+        return nothing(state);
       const batch = await use.changes(ctx, state.mark, plan.when);
       const news = batch.changes.filter(
         (c) =>
@@ -440,7 +452,8 @@ export function routine(ctx: Context, use = services): SourceDefinition {
           for (const revision of ofRun(meta).revisions ?? []) outputs.add(revision);
       }
       const fresh = news.filter((c) => !outputs.has(version(c)));
-      if (!fresh.length && !(state.pending && news.length)) {
+      // At a chosen time without a directory, the day itself is news.
+      if (plan.when && !fresh.length && !(state.pending && news.length)) {
         delete state.retry;
         delete state.pending;
         state.failures = 0;
@@ -451,9 +464,10 @@ export function routine(ctx: Context, use = services): SourceDefinition {
           delete state.from;
         }
         state.checked = now;
+        if (due) state.looked = due;
         return nothing(state);
       }
-      if (plan.when && !state.retry && fresh.some((c) => c.time > now - QUIET && c.time <= now))
+      if (!plan.next && !state.retry && fresh.some((c) => c.time > now - QUIET && c.time <= now))
         return nothing(state);
 
       const sub = await use.subscription(params, signal);
@@ -515,7 +529,8 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         },
       };
       const starts = ++device.starts;
-      return nothing({ ...state, count: state.count + 1, starts, attempt: begun }, true);
+      const counted = { count: state.count + 1, starts, ...(due && { looked: due }) };
+      return nothing({ ...state, ...counted, attempt: begun }, true);
     },
     async fetch({ params }) {
       return reports.get(keyOf(params)) ?? null;

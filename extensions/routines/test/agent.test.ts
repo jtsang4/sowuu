@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context, Resource, ResourceChange } from "@sowuu/sdk";
-import { expect, test, vi } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { work, agent as start, ask as fileQuestion, withdraw } from "../src/agent.ts";
 import * as cli from "../src/sowuu.ts";
 import { changes } from "../src/sowuu.ts";
@@ -80,6 +80,60 @@ test("a fresh agent sees new material and earlier answers only for this wish", a
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("it knows the day, and in short what the person was told before", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 8, 19, 3) });
+  onTestFinished(() => void vi.useRealTimers());
+  const report = (n: number, from = wish.uri) => ({
+    uri: `sowuu://personal/report/daily/${n}`,
+    title: `Report ${n}`,
+    meta: { wish: from, date: new Date(2026, 11, n, 19).toISOString() },
+    body: `Rosa waits for the bowl ${n}. ${"More. ".repeat(200)}`,
+    files: [],
+  });
+  const question = (n: number, status: string) => ({
+    uri: `sowuu://personal/question/${n}`,
+    title: `Question ${n}?`,
+    meta: { from: wish.uri, status },
+    updated: n,
+    body: "",
+    files: [],
+  });
+  // An open one goes along however old it is.
+  const questions = [
+    question(1, "open"),
+    ...Array.from({ length: 30 }, (_, i) => question(i + 2, "done")),
+  ];
+  const reports = [
+    ...Array.from({ length: 12 }, (_, i) => report(i + 1)),
+    report(31, "sowuu://personal/note/other"),
+  ];
+  const all = [...questions, ...reports];
+  const ctx = {
+    resources: {
+      list: async (prefix: string) => all.filter(({ uri }) => uri.startsWith(`sowuu://${prefix}/`)),
+      read: async (uri: string) => all.find((r) => r.uri === uri),
+    },
+  } as unknown as Context;
+  const agent = vi.fn(async (_root: string, _task: string) => ({
+    title: "",
+    report: "",
+    questions: [],
+    settled: [],
+  }));
+  expect(await work(ctx, wish, [], signal, { agent, ask: fileQuestion, withdraw })).toEqual({
+    title: "",
+    body: "",
+  });
+  const task = agent.mock.calls[0]![1];
+  expect(task).toContain("It is Friday, 2027-01-08 19:03");
+  const told = [...task.matchAll(/"title":"(Report \d+)"/g)].map(([, title]) => title);
+  expect(told).toEqual([12, 11, 10, 9, 8, 7, 6].map((n) => `Report ${n}`));
+  expect(task).toContain("Rosa waits for the bowl 12.");
+  const asked = [...task.matchAll(/"title":"Question (\d+)\?"/g)].map(([, n]) => Number(n));
+  expect(asked).toEqual([1, ...Array.from({ length: 20 }, (_, i) => 31 - i)]);
+  expect(task.length).toBeLessThan(12_000);
 });
 
 test("only three questions can be open for the wish, including earlier ones", async () => {
