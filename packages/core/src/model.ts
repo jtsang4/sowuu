@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Json } from "@sowuu/sdk";
 import { z } from "zod";
-import { fileNameProblem, isResourcePath } from "./names.ts";
+import { fileNameProblem, isResourcePath, SAID } from "./names.ts";
 
 /** Data shapes shared by the store, the merge rules and the sync protocol. */
 
@@ -205,6 +205,22 @@ export const deletionOf = (head: Snapshot, mayReturn: boolean): Snapshot => ({
   files: [],
   conflicts: [],
 });
+
+/**
+ * Whether `after` is an automatic synced update that kept title, metadata, text, and every other file
+ * unchanged and only added, renewed, or removed Sowuu's own `said.jsonl`.
+ */
+export function isSaidOnly(before: Revision, after: Revision): boolean {
+  if (before.deleted || after.deleted) return false;
+  if (before.kind !== "synced" || after.kind !== "synced") return false;
+  if (Boolean(before.origin?.goneUpstream) !== Boolean(after.origin?.goneUpstream)) return false;
+  if (before.conflicts.length > 0 || after.conflicts.length > 0) return false;
+  const a = before.files.filter((f) => f.path !== SAID);
+  const b = after.files.filter((f) => f.path !== SAID);
+  if (a.length !== b.length) return false;
+  const byPath = new Map(a.map((f) => [f.path, f.hash]));
+  return b.every((f) => byPath.get(f.path) === f.hash);
+}
 
 export function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
   return (

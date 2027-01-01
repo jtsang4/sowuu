@@ -1109,3 +1109,38 @@ test("a pending notifier confirmation survives a restart, hides the code in the 
   expect(after.notifications().pending).toBeNull();
   expect(() => after.confirmNotifier({ number: second })).toThrow("No message waits");
 });
+
+test("immediate reminders ignore said.jsonl-only updates on synced content and ring on real edits", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  const path = "personal/agent-session/claude/laptop/s1";
+  const index = "---\ntitle: Old session\n---\n\n### User\n\nEarlier question.\n";
+  const origin = { extension: "agent-sessions", source: "claude", relation: "own" as const };
+  core.store.put(path, { "index.md": index }, { kind: "synced", origin });
+  later(HOUR);
+  core.notify({ target: "agent-session", on: true, now: true, why: "watch folder" });
+  core.notify({ target: `sowuu://${path}`, on: true, now: true, why: "watch session" });
+  later(HOUR);
+
+  // Adding said.jsonl (and dropping old revisions via GC) must not ring either rule.
+  core.store.put(
+    path,
+    { "index.md": index, "said.jsonl": `${JSON.stringify({ text: "Earlier question." })}\n` },
+    { kind: "synced", origin },
+  );
+  core.store.collectGarbage();
+  later(MINUTE);
+  expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [] });
+
+  // Continuing the session with new text rings the single-resource rule as before.
+  core.store.put(
+    path,
+    {
+      "index.md": `${index}\n### Assistant\n\nFollow-up.\n`,
+      "said.jsonl": `${JSON.stringify({ text: "Earlier question." })}\n`,
+    },
+    { kind: "synced", origin },
+  );
+  later(MINUTE);
+  expect(core.notifyHere({ inUse: true }).show?.title).toBe("Old session");
+});

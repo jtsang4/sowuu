@@ -1393,3 +1393,95 @@ test("overview omits items the person settled themselves, and keeps agent-settle
     ["question/agent", true],
   ]);
 });
+
+test("automatic synced updates that only add or renew said.jsonl are not news, stay in history, and continuing is news", async () => {
+  const dir = tempDir();
+  const { laptop, server, join } = await twoDevices(dir);
+  await join();
+  const path = "personal/agent-session/claude/desk/old-1";
+  const index =
+    "---\ntitle: Booth height check\nagent: claude\n---\n\n### User\n\nCheck booth height.\n";
+  const origin = { extension: "agent-sessions", source: "claude", relation: "own" as const };
+  laptop.store.put(
+    path,
+    { "index.md": index, "original/log.jsonl": "{}\n" },
+    { kind: "synced", origin },
+  );
+  await laptop.sync();
+  await server.sync();
+  expect(server.store.head(path)).not.toBeNull();
+
+  // Pretend a processor already saw the initial revision on laptop.
+  const firstRev = laptop.store.head(path)!.id;
+  laptop.store.db.run("INSERT INTO processed VALUES (?, ?, ?)", "ext/proc", path, firstRev);
+
+  const markA = markOf(laptop.store);
+  const markB = markOf(server.store);
+
+  // Add said.jsonl without changing index.md or original/.
+  const said1 = `${JSON.stringify({ text: "Check booth height." })}\n`;
+  const rev2 = laptop.store.put(
+    path,
+    { "index.md": index, "original/log.jsonl": "{}\n", "said.jsonl": said1 },
+    { kind: "synced", origin },
+  );
+  // Renew said.jsonl again.
+  const said2 = `${JSON.stringify({ text: "Check booth height.", confirmed: true })}\n`;
+  const rev3 = laptop.store.put(
+    path,
+    { "index.md": index, "original/log.jsonl": "{}\n", "said.jsonl": said2 },
+    { kind: "synced", origin },
+  );
+
+  // Neither normal changes nor overview sees news, locally or after sync, even after GC drops older revisions.
+  await laptop.sync();
+  await server.sync();
+  expect(server.store.head(path)?.id).toBe(rev3.id);
+  laptop.store.collectGarbage();
+  server.store.collectGarbage();
+
+  for (const [store, mark] of [
+    [laptop.store, markA],
+    [server.store, markB],
+  ] as const) {
+    const plain = ask(store, { since: mark });
+    expect(plain.changes).toEqual([]);
+    expect(plain.collected).toEqual([]);
+    const below = ask(store, { since: mark, prefix: "personal/agent-session" });
+    expect(below.changes).toEqual([]);
+    const ov = changesSince(store, { since: mark, overview: { shown: [], cards: [] } }, (id) => id);
+    expect(ov.changes).toEqual([]);
+    expect(ov.collected).toEqual([]);
+  }
+
+  // Processors already saw the content, so their watermark followed the quiet head.
+  expect(
+    laptop.store.db.get<{ revision: string }>("SELECT revision FROM processed WHERE path = ?", path)
+      ?.revision,
+  ).toBe(rev3.id);
+
+  // History still shows the revision on the device that recorded it.
+  await laptop.store.versions.complete(path);
+  const ids = laptop.store.versions.versions(path, 10).map((v) => v.id);
+  expect(ids).toContain(rev3.id);
+  expect(rev2.id).not.toBe(firstRev);
+
+  // Continuing the session (new text in index.md) is news as before.
+  laptop.store.put(
+    path,
+    {
+      "index.md": `${index}\n### Assistant\n\nIt is 3.2m.\n`,
+      "original/log.jsonl": "{}\n",
+      "said.jsonl": said2,
+    },
+    { kind: "synced", origin },
+  );
+  await laptop.sync();
+  await server.sync();
+  expect(
+    ask(laptop.store, { since: markA, prefix: "personal/agent-session" }).changes,
+  ).toMatchObject([{ uri: `sowuu://${path}`, change: "changed" }]);
+  expect(
+    ask(server.store, { since: markB, prefix: "personal/agent-session" }).changes,
+  ).toMatchObject([{ uri: `sowuu://${path}`, change: "changed" }]);
+});

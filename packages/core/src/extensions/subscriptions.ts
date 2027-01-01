@@ -3,7 +3,7 @@ import type { Changes, FileContent, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
 import { canonical, format, sameJson } from "../document.ts";
-import { isWanted } from "../model.ts";
+import { isSaidOnly, isWanted } from "../model.ts";
 import type { FileEntry } from "../model.ts";
 import { INDEX, isResourcePath, isWithin, NameSet, randomId, SAID, safeId } from "../names.ts";
 import type { Notification } from "../notifications.ts";
@@ -1077,7 +1077,8 @@ export class Subscriptions {
         ...(content.said?.length && { [SAID]: writeSaid(content.said, content.body) }),
         [INDEX]: format(meta, content.body),
       };
-      this.#store.put(
+      const before = this.#store.head(path);
+      const after = this.#store.put(
         path,
         (head) =>
           content.keepsFiles && head && !head.deleted ? withKept(files, head.files) : files,
@@ -1086,7 +1087,9 @@ export class Subscriptions {
           origin: { extension: extension.id, source: source.id, relation, subscription: id },
         },
       );
-      this.#save(id, { stored: this.#state(id).stored + 1, lastChange: Date.now() });
+      if (!before || (after.id !== before.id && !isSaidOnly(before, after))) {
+        this.#save(id, { stored: this.#state(id).stored + 1, lastChange: Date.now() });
+      }
     } else if (stored?.gone) this.#store.markGone(path, false);
     db.run("INSERT OR REPLACE INTO upstream VALUES (?, ?)", path, item.version);
   }

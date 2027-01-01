@@ -1175,8 +1175,10 @@ export class Core {
       const path = pathOf(uri);
       const head = rule && this.store.head(path);
       if (!head || head.deleted || head.actor === "desktop") return null;
-      const at = (rule.path === barePath(uri) ? head : (this.store.history(path).at(-1) ?? head))
-        .time;
+      const single = rule.path === barePath(uri);
+      const rev = (single ? head : (this.store.history(path).at(-1) ?? head)).time;
+      const moved = this.store.movedAt(path, single);
+      const at = moved === null ? rev : Math.min(rev, moved);
       return at > (rule.since ?? 0) && now - at < FRESH_ALERT ? at : null;
     };
     for (const { date, ...item } of overview) {

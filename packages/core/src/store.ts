@@ -37,6 +37,7 @@ import {
   chunksOf,
   deletionOf,
   isHeld,
+  isSaidOnly,
   isWanted,
   matchingFile,
   originSchema,
@@ -449,6 +450,16 @@ export class Store {
   /** A reader cannot record where its answer began. Keep later pages possible from any start. */
   nameMove(): void {
     this.historyAt(this.lastMove(), 0);
+  }
+
+  /** When a resource arrived (first) or last really changed (latest) on this device, from `moves`. */
+  movedAt(path: string, latest: boolean): number | null {
+    return (
+      this.db.get<{ time: number }>(
+        `SELECT time FROM moves WHERE path = ? ORDER BY position ${latest ? "DESC" : "ASC"} LIMIT 1`,
+        path,
+      )?.time ?? null
+    );
   }
 
   /** From when on it is known when changes arrived, if that was not so up to this position. */
@@ -3241,6 +3252,8 @@ export class Store {
     const { path } = revision;
     const doc = parse(this.#indexText(revision) ?? "");
     const row = this.row(path);
+    const prev = row ? this.revision(row.head) : null;
+    const quiet = prev !== null && isSaidOnly(prev, revision);
     // Whoever looks for something deleted knows its title and not its ID.
     const title =
       revision.deleted && row ? row.title : titleOf(doc, path.split("/").at(-1) as string);
@@ -3264,8 +3277,45 @@ export class Store {
         revision.conflicts.length,
         Number(revision.origin?.goneUpstream ?? false),
         this.#isWanted(row, revision),
-        contentTime(doc.meta) ?? revision.time,
+        quiet ? row!.updated : (contentTime(doc.meta) ?? revision.time),
       );
+      if (quiet) {
+        const last = this.db.get<{ position: number }>(
+          "SELECT max(position) AS position FROM moves WHERE path = ? AND revision = ?",
+          path,
+          revision.id,
+        );
+        const before =
+          last &&
+          this.db.get<{ position: number }>(
+            "SELECT max(position) AS position FROM moves WHERE path = ? AND revision = ? AND position < ?",
+            path,
+            prev.id,
+            last.position,
+          );
+        if (last && before) {
+          this.db.run("DELETE FROM moves WHERE position = ?", last.position);
+          this.db.run(
+            "UPDATE moves SET revision = ? WHERE position = ?",
+            revision.id,
+            before.position,
+          );
+        }
+        this.db.run(
+          "UPDATE processed SET revision = ? WHERE path = ? AND revision = ?",
+          revision.id,
+          path,
+          prev.id,
+        );
+      } else if (revision.kind !== "system" && row?.head !== revision.id) {
+        this.db.run(
+          `UPDATE moves SET time = ?
+           WHERE position = (SELECT max(position) FROM moves WHERE path = ? AND revision = ?)`,
+          Date.now(),
+          path,
+          revision.id,
+        );
+      }
       if (row && row.conflicts > 0 && revision.conflicts.length === 0) {
         dismissed =
           this.db.run(

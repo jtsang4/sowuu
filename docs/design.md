@@ -178,7 +178,10 @@ synced and derived resources keep only the current version because their source 
   it paginates from one fixed snapshot with each mark ending exactly where its page ends so the next call gets the rest.
   Nothing is dropped silently (`rest` and counts name deletions, conflicts, and continuation commands). Collected content
   is counted by type and source (with user edits and deletions counted apart); below a path, each item is listed, noting
-  when only its current version is kept. Cleanup preserves appearance, deletion, and active-mark positions and flags any
+  when only its current version is kept. Automatic synced updates that leave title, metadata, text, and every other file
+  unchanged and only add or renew Sowuu's own `said.jsonl` replace the previous revision in `moves` and `processed`
+  without creating a new move, so Overview, `changes`, reminders, processors, and routines stay quiet while history
+  still records the revision. Cleanup preserves appearance, deletion, and active-mark positions and flags any
   gap honestly. Line-diff work is bounded so heavily rewritten long texts fall back to a block replacement.
 
 **Limits.** History belongs to each device: sync sends one coalesced change on top of the server revision, so new devices

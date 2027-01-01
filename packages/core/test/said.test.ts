@@ -114,3 +114,17 @@ test("readSaid ignores unknown future fields and broken lines, and adding said d
   );
   expect(rowid()).toBe(before);
 });
+
+test("re-collecting a synced item only to add said.jsonl does not count as stored news", async () => {
+  const { core, give, run } = await collected({ body: "Check booth height." });
+  const before = core.listSubscriptions()[0]!.state.stored;
+  give({ body: "Check booth height.", said: [{ text: "Check booth height." }] });
+  const quiet = await run();
+  expect(quiet.stored).toBe(before);
+  give({
+    body: "Check booth height.\n\nIt is 3.2m.",
+    said: [{ text: "Check booth height." }],
+  });
+  const loud = await run();
+  expect(loud.stored).toBe(before + 1);
+});
