@@ -159,13 +159,15 @@ test("a journey moves a local deadline but keeps a fixed appointment at its inst
   /** Another window can cover this one during the tests. */
   const focus = (has: boolean) =>
     page.evaluate((value) => void (document.hasFocus = () => value), has);
+  /** At UTC like the machines of the CI, but with a name of its own, as only a change of zone is reported. */
+  const abidjan = "Africa/Abidjan";
   const until = (title: string) =>
     card(title)
       .getByText(/^Until /)
       .innerText();
   try {
     // A slow earlier zone report must not overtake a later one on a busy machine.
-    await app.evaluate(({ ipcMain }) => {
+    await app.evaluate(({ ipcMain }, slow) => {
       type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
       const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })
         ._invokeHandlers;
@@ -177,17 +179,17 @@ test("a journey moves a local deadline but keeps a fixed appointment at its inst
         if (name === "here") {
           const { zone } = rest[0] as { zone?: string };
           zones.push(zone);
-          if (zone === "UTC") await new Promise((resolve) => setTimeout(resolve, 250));
+          if (zone === slow) await new Promise((resolve) => setTimeout(resolve, 250));
         }
         return call(event, name, ...rest);
       });
-    });
+    }, abidjan);
     // A program can press keys in a window that the person does not use. That is no journey.
     await focus(false);
     await travel("Pacific/Auckland");
     await page.keyboard.press("Tab");
     await focus(true);
-    await travel("UTC");
+    await travel(abidjan);
     await page.keyboard.press("Tab");
     await eventually(async () => expect(await until("Meet the train?")).toMatch(/17:00$/));
     await travel("Asia/Kolkata");
@@ -199,7 +201,7 @@ test("a journey moves a local deadline but keeps a fixed appointment at its inst
       expect(next).toBe(Date.parse(`${day}T11:30Z`));
     });
     const zones = await app.evaluate(() => (globalThis as { zones?: string[] }).zones);
-    expect(zones).toContain("UTC");
+    expect(zones).toContain(abidjan);
     expect(zones).not.toContain("Pacific/Auckland");
   } finally {
     await stopPretending(app);

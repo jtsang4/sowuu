@@ -5,7 +5,7 @@ import { expect, test } from "vite-plus/test";
 import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import { change, device, edit, FILE, NOTE, TEXT, withNote } from "./agents-helpers.ts";
-import { eventually, read, startServer, tempDir } from "./helpers.ts";
+import { eventually, read, startServer, tempDir, write } from "./helpers.ts";
 
 async function twoDevices() {
   const dir = tempDir();
@@ -28,10 +28,12 @@ test("work that was killed does not hold back what comes later", async () => {
   const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
   core.working({ pid: child.pid!, running: true });
   const exited = new Promise((resolve) => child.once("exit", resolve));
+  const unclear = TEXT.replace("bees", "goats");
   child.kill("SIGKILL");
+  // Written before anyone can notice the end, so nobody knows whether the process wrote it.
+  write(core.store, FILE, unclear);
   await exited;
-  // Nobody knows whether it wrote this.
-  await edit(core, TEXT.replace("bees", "goats"));
+  await edit(core, unclear);
   expect(change(core)).toMatchObject({ waiting: true });
   core.acceptNote(change(core)!);
   await edit(core, TEXT.replace("bees", "sheep"));
