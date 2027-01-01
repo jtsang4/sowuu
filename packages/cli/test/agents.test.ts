@@ -9,7 +9,7 @@ import { AGENT_VARIABLES } from "@sowuu/core/agent-files";
 // Real processes with a home directory of their own. The one of whoever runs the tests stays as it is.
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
 const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-agents-"));
-const home = join(dir, "user");
+const home = join(dir, "test user");
 const root = join(home, "sowuu");
 /** It is in no other file of this computer. */
 const SECRET = `I keep ${Math.random().toString(36).slice(2)} bees.`;
@@ -66,6 +66,10 @@ test("one command lets the agents know a page, and one takes it back", async () 
     ].join("\n"),
   );
   expect(read(".claude/CLAUDE.md")).toMatch(/^Use tabs\.\n/);
+  const { dir: page } = JSON.parse(await cli("--json", "read", dirname(PAGE)));
+  for (const command of ["agents", "status"]) {
+    expect(JSON.parse(await cli("--json", command)).page.dir).toBe(page);
+  }
   for (const file of [".claude/CLAUDE.md", ".codex/AGENTS.md"]) {
     expect(read(file)).toContain(SECRET);
     expect(read(file)).toContain("`~/sowuu/personal/note/me/index.md`");
@@ -74,7 +78,7 @@ test("one command lets the agents know a page, and one takes it back", async () 
   write(PAGE, `${TEXT}\nShort answers, please.\n`);
   await eventually(() => expect(read(".codex/AGENTS.md")).toContain("Short answers"));
   expect(await cli("agents")).toMatch(
-    /^\S+personal\/note\/me {2}About me {2}\(\d+ characters\)[^]*Changes for the next session:\n {2}\+ Short answers, please\.\n/,
+    /^".+personal\/note\/me" {2}About me {2}\(\d+ characters\)[^]*Changes for the next session:\n {2}\+ Short answers, please\.\n/,
   );
   expect(await cli("status")).not.toContain("page about you");
   write(PAGE, `${TEXT}\n${"I like the sea. ".repeat(300)}\n`);

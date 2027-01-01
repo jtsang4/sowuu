@@ -1,5 +1,5 @@
 import { existsSync, writeSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { styleText } from "node:util";
@@ -272,7 +272,10 @@ const place = (uri: string) => placeOf(root(), uri);
 /** As every other answer names a resource. */
 const withPlace = (known: KnowingAgents, directory = root()) => ({
   ...known,
-  page: known.page && { ...known.page, dir: placeOf(directory, known.page.uri) },
+  page: known.page && {
+    ...known.page,
+    dir: join(directory, pathOf(known.page.uri)).replaceAll(sep, "/"),
+  },
 });
 
 /** The address of the content that an argument means. */
