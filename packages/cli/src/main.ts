@@ -377,13 +377,8 @@ program
       }
       const filter = { prefix: below(prefix), where, from, to };
       if (unsearched) {
-        const n = Number(limit);
-        const { files, indexing } = await client.unsearched({
-          ...filter,
-          limit: n < 0 ? -1 : n + 1,
-        });
-        const more = n >= 0 && files.length > n;
-        if (more) files.pop();
+        const found = await client.unsearched({ ...filter, limit: Number(limit) });
+        const { files, count, indexing } = found;
         print(files, () =>
           files
             .map(
@@ -391,7 +386,7 @@ program
             )
             .join("\n"),
         );
-        if (more) console.error("Show more with --limit.");
+        sayRest(files.length, count);
         if (indexing) console.error("Still indexing files. This list is incomplete.");
         return;
       }
@@ -443,22 +438,29 @@ program
       const total = found.length === limit ? await client.countOf(filter) : found.length;
       if (total === 0) console.error("Nothing found. For recent edits, run `sowuu scan`.");
       else sayRest(found.length, total);
-      if (total <= 3) {
-        const coverage = await client
-          .unsearched({ prefix: filter.prefix, where, from, to, limit: 1 })
-          .catch((error: unknown) => {
-            if (error instanceof Error && error.message.startsWith("Unknown method: unsearched"))
-              return null;
-            throw error;
-          });
-        if (!coverage) return;
-        const { files, indexing } = coverage;
-        if (indexing) console.error("Still indexing files. Results may be incomplete.");
-        if (files.length) {
-          const list = `sowuu ls --unsearched${filter.prefix ? " " + shown(filter.prefix) : ""}`;
-          console.error(`Some files could not be searched in full. List them with \`${list}\`.`);
-        }
-      }
+      if (total > 3) return;
+      const coverage = await client
+        .unsearched({ prefix: filter.prefix, where, from, to, limit: 1 })
+        .catch((error: unknown) => {
+          if (error instanceof Error && error.message.startsWith("Unknown method: unsearched"))
+            return null;
+          throw error;
+        });
+      if (coverage?.indexing) console.error("Still indexing files. Results may be incomplete.");
+      const missed = coverage && coverage.count - coverage.original;
+      // When something was found, this would follow nearly every search, and nobody would read it.
+      if (total > 0 || !missed) return;
+      const list = [
+        "sowuu ls --unsearched",
+        ...(filter.prefix ? [shown(filter.prefix)] : []),
+        ...Object.entries(where ?? {}).map(([field, value]) => `--where "${field}=${value}"`),
+        ...(from ? [`--since ${from}`] : []),
+        ...(to ? [`--until ${to}`] : []),
+      ].join(" ");
+      const files = missed === 1 ? "1 file was" : `${missed} files were`;
+      console.error(
+        `${files} not searched, or only in part, such as ${coverage.files[0]!.file}. See \`${list}\`.`,
+      );
     }),
   );
 

@@ -490,7 +490,7 @@ test("connect accepts an existing token beginning with -V and -V still prints th
   }
 });
 
-test("search names the file and says when the same selection has files it could not search", async () => {
+test("search names the file, and says what it did not search when it finds nothing", async () => {
   const path = "personal/papers/move";
   laptop.write(path + "/index.md", "# Moving day\n");
   laptop.write(path + "/calls.txt", "Call the movers.");
@@ -507,10 +507,21 @@ test("search names the file and says when the same selection has files it could 
     run(process.execPath, [CLI, "search", ...args], { env: laptop.env });
   const thin = await search("movers", "--in", "papers");
   expect(thin.stdout).toContain("calls.txt  Call the movers.");
-  expect(thin.stderr).toContain("sowuu ls --unsearched papers");
-  expect((await search("deadline", "--in", "papers")).stderr).toContain("sowuu ls --unsearched");
+  expect(thin.stderr).toBe("");
+  const hint =
+    "1 file was not searched, or only in part, such as lease.pdf. See `sowuu ls --unsearched papers`.";
+  expect((await search("deadline", "--in", "papers")).stderr).toContain(hint);
+  const json = await search("deadline", "--in", "papers", "--json");
+  expect(json.stderr).toContain(hint);
+  expect(JSON.parse(json.stdout)).toEqual([]);
+  const narrowed = await search("deadline", "--in", "papers", "--since", "2020-01-01");
+  expect(narrowed.stderr).toContain("sowuu ls --unsearched papers --since 2020-01-01`");
   expect((await search("deadline", "--in", "nonexistent")).stderr).not.toContain("--unsearched");
-  expect(await laptop.cli("ls", "--unsearched", "papers", "--limit", "1")).toContain("lease.pdf");
+  const first = await run(process.execPath, [CLI, "ls", "--unsearched", "papers", "--limit", "1"], {
+    env: laptop.env,
+  });
+  expect(first.stdout).toContain("lease.pdf");
+  expect(first.stderr).toContain("1 of 2. Show more with --limit.");
   expect(await laptop.json("ls", "--unsearched", "papers")).toMatchObject([
     { file: "lease.pdf", reason: "binary" },
     { file: "original/log", reason: "original" },
@@ -529,14 +540,14 @@ test("search names the file and says when the same selection has files it could 
   for (const text of ["movers", "East,380", "CC418", "sandwich", "spare keys", "Lee must agree."])
     expect(read).toContain(text);
   expect(read).not.toContain("deadline");
-  const json = await laptop.json("read", laptop.at(path));
-  expect(json).toMatchObject({ body: "# Moving day\n", files: { length: 8 } });
-  expect(json).not.toHaveProperty("preview");
+  const whole = await laptop.json("read", laptop.at(path));
+  expect(whole).toMatchObject({ body: "# Moving day\n", files: { length: 8 } });
+  expect(whole).not.toHaveProperty("preview");
 });
 
 test("read keeps dated notes legible beside many large files and points to the rest", async () => {
   const path = "personal/archive/record";
-  laptop.write(path + "/index.md", "# Record\n");
+  laptop.write(path + "/index.md", "# Record\n\n" + "y".repeat(9000));
   for (let i = 1; i <= 31; i++)
     laptop.write(
       path + "/notes/2026-12-" + String(i).padStart(2, "0") + ".md",
@@ -544,7 +555,8 @@ test("read keeps dated notes legible beside many large files and points to the r
     );
   await laptop.cli("scan");
   const text = await laptop.cli("read", laptop.at(path));
-  expect(text.length).toBeLessThan(8000);
+  expect(text.length).toBeLessThan(16_000);
+  expect(text).toContain("[… 1000 characters of index.md left out …]");
   expect(text).toContain("Waiting for approval 31");
   expect(text).toContain("notes/2026-12-31.md");
   expect(text).toContain("--json");

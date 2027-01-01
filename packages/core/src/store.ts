@@ -454,18 +454,28 @@ export class Store {
     return this.#indexing;
   }
 
-  unsearched(filter: Omit<Filter, "query">, limit = -1) {
+  #unsearched(filter: Omit<Filter, "query">) {
     const { sql, values } = matching(filter);
-    // A list of raw transcripts can be very long. Show the other files first.
-    // For a hint after a search, finding any one of them is enough.
-    const order =
-      limit === 1
-        ? ""
-        : "ORDER BY json_extract(j.value, '$.reason') = 'original', r.updated DESC, f.path";
+    const from = `FROM search_files f
+      JOIN (SELECT r.path, r.head, r.updated ${sql}) r ON f.path = r.path AND f.head = r.head,
+      json_each(f.omitted) j WHERE f.omitted IS NOT NULL`;
+    return { from, values, isOriginal: "json_extract(j.value, '$.reason') = 'original'" };
+  }
+
+  /** `original` of them are raw data, which stays out of the search on purpose. */
+  countUnsearched(filter: Omit<Filter, "query">): { count: number; original: number } {
+    const { from, values, isOriginal } = this.#unsearched(filter);
+    return this.db.get<{ count: number; original: number }>(
+      `SELECT count(*) AS count, count(*) FILTER (WHERE ${isOriginal}) AS original ${from}`,
+      ...values,
+    )!;
+  }
+
+  /** A list of raw transcripts can be very long, so the other files come first. */
+  unsearched(filter: Omit<Filter, "query">, limit = -1) {
+    const { from, values, isOriginal } = this.#unsearched(filter);
     const rows = this.db.all<{ path: string; item: string }>(
-      `SELECT f.path, j.value AS item FROM search_files f
-       JOIN (SELECT r.path, r.head, r.updated ${sql}) r ON f.path = r.path AND f.head = r.head,
-       json_each(f.omitted) j WHERE f.omitted IS NOT NULL ${order} LIMIT ?`,
+      `SELECT f.path, j.value AS item ${from} ORDER BY ${isOriginal}, r.updated DESC, f.path LIMIT ?`,
       ...values,
       limit,
     );

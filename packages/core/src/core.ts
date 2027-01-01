@@ -506,8 +506,10 @@ export class Core {
   }
 
   unsearched({ limit, ...request }: Omit<Matching, "query"> & { limit?: number }) {
+    const filter = filterOf(request);
     return {
-      files: this.store.unsearched(filterOf(request), limit),
+      files: this.store.unsearched(filter, limit),
+      ...this.store.countUnsearched(filter),
       indexing: this.store.indexing,
     };
   }
