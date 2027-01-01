@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { hostname, tmpdir, userInfo } from "node:os";
 import { delimiter, join, resolve } from "node:path";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { listPeople, loadPerson, validateLoadedPerson } from "../src/fixtures.ts";
 import { LocalWebServer } from "../src/webserver.ts";
 import { inspectSowuuCheckout, installSowuuCli, MatterWorld, scrubComputer } from "../src/world.ts";
@@ -76,6 +76,26 @@ describe("matters people fixtures", () => {
     expect(
       validateLoadedPerson(withMeNote({ sowuuBody: `${meNote.sowuuBody}\nKept in \`~/sowuu\`.` })),
     ).toEqual([]);
+  });
+
+  it("rejects a name of this computer, but not of one that GitHub lends to everybody", async () => {
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const loaded = await loadPerson("devon");
+    const { meNote } = loaded.fixture;
+    const problemsWith = (name: string) => {
+      const [plainBody, sowuuBody] = [meNote.plainBody, meNote.sowuuBody].map(
+        (body) => `${body}\nSaved by ${name}.`,
+      ) as [string, string];
+      const fixture = { ...loaded.fixture, meNote: { ...meNote, plainBody, sowuuBody } };
+      return validateLoadedPerson({ ...loaded, fixture });
+    };
+    const names = [userInfo().username, hostname().split(".")[0]!].filter((n) => n.length >= 4);
+    vi.stubEnv("RUNNER_ENVIRONMENT", undefined);
+    for (const name of names) {
+      expect(problemsWith(name).join("; ")).toContain("forbidden host-specific text");
+    }
+    vi.stubEnv("RUNNER_ENVIRONMENT", "github-hosted");
+    for (const name of names) expect(problemsWith(name)).toEqual([]);
   });
 
   it("serves local web pages only on 127.0.0.1 and logs requests", async () => {

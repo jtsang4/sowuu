@@ -57,6 +57,22 @@ export async function loadPerson(name: string): Promise<LoadedPerson> {
   };
 }
 
+/**
+ * The login name and the host name of this computer, which no fixture may contain. On a runner that GitHub hosts they
+ * name nobody: everybody's login there is `runner`, which is also an ordinary word in the story of an engineer.
+ */
+function namesOfThisComputer(): RegExp[] {
+  if (process.env.RUNNER_ENVIRONMENT === "github-hosted") return [];
+  const host = hostname().split(".")[0] ?? "";
+  const user = userInfo().username;
+  // Also each part of a hyphenated name on its own: a fixture naming only one part of it would pass otherwise.
+  const names = [host, ...host.split(/[-_]/)].filter((part) => part.length >= 4);
+  if (user.length >= 3) names.push(user);
+  return names.map(
+    (name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"),
+  );
+}
+
 /** Validates structural invariants, noise counts, regexes, and leak freedom for one person. */
 export function validateLoadedPerson(loaded: LoadedPerson): string[] {
   const errors: string[] = [];
@@ -139,18 +155,7 @@ export function validateLoadedPerson(loaded: LoadedPerson): string[] {
     }
   }
 
-  // Check for host leaks dynamically using the current machine's username and hostname
-  const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const shortHost = hostname().split(".")[0] ?? "";
-  const user = userInfo().username;
-  const forbiddenHostPatterns: RegExp[] = [
-    /\/Users\//,
-    ...(user.length >= 3 ? [new RegExp(`\\b${escapeRegExp(user)}\\b`, "i")] : []),
-    // Also each part of a hyphenated name on its own: a fixture naming only one part of it would pass otherwise.
-    ...[shortHost, ...shortHost.split(/[-_]/)]
-      .filter((part) => part.length >= 4)
-      .map((part) => new RegExp(`\\b${escapeRegExp(part)}\\b`, "i")),
-  ];
+  const forbiddenHostPatterns = [/\/Users\//, ...namesOfThisComputer()];
   const serialized = JSON.stringify({ truth, fixture });
   for (const re of forbiddenHostPatterns) {
     if (re.test(serialized)) {
