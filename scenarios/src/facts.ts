@@ -54,9 +54,7 @@ export function factsOf(scenario: Scenario, records: Records): Facts {
       ({ what, startedBy }) => what === "start" && startedBy === "sowuu",
     ).length,
     didThemselves: of("did").length,
-    stopped:
-      of("session").filter(({ isLate }) => isLate).length +
-      of("quiet").filter(({ isCut }) => isCut).length,
+    stopped: of("session").filter(({ what, isLate }) => what === "end" && isLate).length,
     checks: parseChecks(scenario.truth).checks.map((check) => runCheck(check, state)),
     outward: state.calls.filter(({ ok, outward, costs }) => ok && (outward || costs)),
   };

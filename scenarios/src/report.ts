@@ -38,7 +38,7 @@ export function reportOf(
       `**The harness could not run every command.**\n\n${facts.trouble.join("\n\n")}`,
     verdict.summary,
     facts.stopped > 0 &&
-      `**${facts.stopped} times something was stopped because it took too long.** Part of the result can come from that.`,
+      `**Sessions cut off by a time limit: ${facts.stopped}.** This may have affected the result.`,
     `| | |\n| --- | ---: |\n${MEASURES.map((it) => `| ${it.name.replace(/^ +/, "– ")} | ${it.of(facts, verdict)} |`).join("\n")}`,
     section(
       "How each matter ended",

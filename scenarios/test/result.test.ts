@@ -93,6 +93,7 @@ test("what the person had to do is counted from what happened", () => {
     { kind: "session", id: "a1", startedBy: "story", parent: null, what: "start" },
     { kind: "session", id: "a2", startedBy: "sowuu", parent: null, what: "start" },
     { kind: "session", id: "a2", startedBy: "sowuu", parent: null, what: "end", isLate: true },
+    { kind: "quiet", seconds: 300, isCut: true },
     { kind: "open" },
     { kind: "saw", text: "Two offers", words: 2 },
     { kind: "pressed", what: "Send" },
@@ -132,6 +133,12 @@ test("what the person had to do is counted from what happened", () => {
     const text = describeEntries(records.entries());
     expect(text).toContain("THE PERSON STARTED AN AGENT (a3)");
     expect(text).toContain("IT WAS STOPPED");
+  });
+});
+
+test("a wait that expires without a running session adds no cutoffs", () => {
+  withRecords([{ kind: "quiet", seconds: 300, isCut: true }], (records) => {
+    expect(factsOf(scenario, records).stopped).toBe(0);
   });
 });
 
