@@ -480,6 +480,19 @@ test("the result of a check survives a stopped clock and a failure just to watch
   expect(core.status().retrying).toMatchObject([{ id, neverSucceeded: true }]);
 });
 
+test("a folder is called after a subscription only if that one filled it", () => {
+  const store = openStore(tempDir());
+  const origin = { extension: "mail", source: "scale", subscription: "a1b2c3d4" };
+  for (const folder of ["a1b2c3d4", "opencode"])
+    store.put(`personal/mail/${folder}/x`, { "index.md": "x" }, { kind: "synced", origin });
+  store.put("personal/note/projects/x", { "index.md": "x" });
+  expect(store.groups().map(({ subscription }) => subscription)).toEqual([
+    "a1b2c3d4",
+    undefined,
+    undefined,
+  ]);
+});
+
 test("never up to date is said only of a source that nobody ever brought up to date", async () => {
   const dir = tempDir();
   says(dir, "laptop", { a: "41 kg" });
@@ -570,10 +583,12 @@ test("a failed source keeps its last success time, says when it never worked, an
   await fails(core, id);
   await fails(core, id);
   expect(core.status().needs).toMatchObject([{ id, kind: "error", since: workedAt }]);
+  const { failures } = stateOf(core, id);
   await core.stop();
   core = await startCore(dir, "laptop");
   await eventually(() => expect(extension(core)?.state).toBe("ready"));
   await fails(core, id);
+  expect(stateOf(core, id).failures).toBeGreaterThan(failures);
   expect(core.status().needs).toMatchObject([{ id, kind: "error", since: workedAt }]);
   expect(core.status().retrying).toEqual([]);
 });
