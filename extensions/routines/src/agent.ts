@@ -37,8 +37,8 @@ const question = {
 type Question = { [K in keyof typeof question]: K extends "about" | "choices" ? string[] : string };
 type Result = { title: string; report: string; questions: Question[] };
 const schema = object({
-  title: string,
-  report: string,
+  title: text("What the person should know, in one sentence. Empty if there is nothing"),
+  report: text("Empty if there is nothing that the person should know"),
   questions: { type: "array", items: object(question) },
 });
 
@@ -76,7 +76,6 @@ export async function agent(root: string, task: string, signal: AbortSignal): Pr
   const result = JSON.parse(output) as Result;
   if (
     typeof result.title !== "string" ||
-    !result.title.trim() ||
     typeof result.report !== "string" ||
     !Array.isArray(result.questions)
   )
@@ -117,6 +116,7 @@ For each relevant commitment, include any change of plans that leaves someone ex
 When the person needs to contact someone, look up the details and offer a complete draft for approval.
 Make only reversible edits to the person's own content within this context. Leave the wish, reports and questions to Sowuu.
 Return a short report with a one-sentence title and the most important questions first. Sowuu lists changed files.
+If the changes have nothing to do with the wish, or nothing that the person should know came of it, leave title and report empty. Nobody is told then.
 Ask only what the person has to decide. Give enough context for someone new, quote the relevant words and list their sowuu:// addresses in about (append #file when useful).
 Keep title, choices and otherwise free of paths, code and addresses. Include up to four short choices,
 what happens otherwise, and in next what a fresh agent needs to continue.
@@ -205,5 +205,6 @@ export async function work(
     }
   }
   if (left) parts.push(`Three questions are open. ${left} more in this run.`);
-  return { title: result.title, body: parts.join("\n\n") };
+  const body = parts.filter((part) => part.trim()).join("\n\n");
+  return { title: result.title.trim() || (body && wish.title), body };
 }

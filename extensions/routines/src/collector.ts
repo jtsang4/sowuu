@@ -20,16 +20,23 @@ type Attempt = {
   start: number;
   subscription: string;
   deviceLimit: number;
-  deviceCount: number;
   chinese: boolean;
 };
 type State = {
+  /** What changed after this is news. */
   mark: string;
   next: number;
   unavailable?: { reason: string; checkAt: number };
   day: string;
   count: number;
+  /** Starts of all routines on this device that day. Reports cannot tell, because the person may delete them. */
+  starts: number;
   failures: number;
+  /** A run with the news since `mark` failed, so it is still to be done. */
+  pending?: boolean;
+  /** Revisions since `mark` that an agent may have written. They start nothing. */
+  own: string[];
+  /** Why nothing more happens that day. */
   error?: string;
   retry?: number;
   attempt?: Attempt;
@@ -61,10 +68,18 @@ const keyOf = (params: Values) =>
       .map((name) => [name, params[name]]),
   );
 const version = (c: ResourceChange) => c.revision;
+const listOf = (value: Json | undefined) => (Array.isArray(value) ? (value as string[]) : []);
 
 const nothing = (cursor: State, more = false) => ({ items: [], cursor, more });
 const resumes = (next: number) =>
   next ? `Next check on ${local(next)}.` : "Checks resume at midnight.";
+
+/** Says which limit was reached, if one was. */
+function spent({ count, starts }: State, limit: number, deviceLimit: number, next: number) {
+  if (count < limit && starts < deviceLimit) return undefined;
+  const which = count >= limit ? `${limit}` : `${deviceLimit} across all routines on this device`;
+  return `Daily limit of ${which} reached. ${resumes(next)}`;
+}
 
 function checkWish(wish: Resource | null, params: Values, id: string): asserts wish is Resource {
   if (!wish || wish.conflicted)
@@ -94,23 +109,29 @@ function during(changed: ResourceChange[]) {
 }
 
 /** Keep the mark from just before the agent began, so edits made meanwhile are available next time. */
-function after(state: State, attempt: Attempt, plan: Plan, now: number, error?: string) {
+function after(
+  state: State,
+  attempt: Attempt,
+  plan: Plan,
+  now: number,
+  written: string[],
+  error?: string,
+) {
+  const { day, count, starts } = state;
   const next: State = {
     mark: error ? state.mark : attempt.mark,
     next: plan.next?.(now) ?? 0,
-    day: state.day,
-    count: state.count,
+    day,
+    count,
+    starts,
     failures: error ? state.failures + 1 : 0,
+    own: error ? [...state.own, ...written] : written,
   };
-  const own = state.count >= plan.limit;
-  if (own || attempt.deviceCount >= attempt.deviceLimit) {
-    const where = own ? "" : " across all routines on this device";
-    const limit = own ? plan.limit : attempt.deviceLimit;
-    next.error = `${error ? error + ". " : ""}Daily limit of ${limit}${where} reached. ${resumes(next.next)}`;
-  } else if (error) {
-    next.retry = now + MINUTE;
-    next.error = `${error}. ${next.failures >= 2 ? "Stopped until tomorrow." : "Will try once more in a minute."}`;
-  }
+  if (!error) return next;
+  next.pending = true;
+  const limit = spent(state, plan.limit, attempt.deviceLimit, next.next);
+  if (!limit && next.failures < 2) next.retry = now + MINUTE;
+  else next.error = `${error}. ${limit ?? resumes(next.next)}`;
   return next;
 }
 
@@ -122,15 +143,17 @@ async function record(
   plan: Plan,
   uri: string,
   job: Run | undefined,
-) {
+): Promise<{ id: string; content?: SourceContent; next: State }> {
   const result = job?.result ?? { error: "The agent was interrupted" };
-  const id = `${attempt.subscription}/${day(attempt.start)}`;
-  const previous = await ctx.resources.read(`sowuu://personal/report/${id}`);
+  // Each run has its own report. Nothing that is filed later comes back to one that the person deleted.
+  const id = `${attempt.subscription}/${day(attempt.start)}-${attempt.id.slice(0, 8)}`;
+  const filed = await ctx.resources.read(`sowuu://personal/report/${id}`);
   const now = Date.now();
   // The host can stop between saving the report and advancing the cursor.
-  if (previous?.meta.attempt === attempt.id) {
-    const error = previous.meta.failure as string | undefined;
-    return { id, content: previous, next: after(state, attempt, plan, now, error) };
+  if (filed) {
+    const { revisions, failure } = filed.meta;
+    const next = after(state, attempt, plan, now, listOf(revisions), failure as string | undefined);
+    return { id, content: { title: filed.title, body: filed.body, meta: filed.meta }, next };
   }
   // A direct edit may still be waiting for the file watcher.
   await use.scan();
@@ -143,32 +166,37 @@ async function record(
   }
 
   const failure = "error" in result ? result.error : undefined;
-  const next = after(state, attempt, plan, now, failure);
+  const revisions = changed.map(version);
+  const next = after(state, attempt, plan, now, revisions, failure);
   const files = during(changed);
-  const earlier = previous?.meta.revisions;
-  const revisions = [...(Array.isArray(earlier) ? earlier : []), ...changed.map(version)];
+  // The person has nothing to read or do after a run without a result, or before the second try.
+  if (!files.length && ("body" in result ? !result.body : next.retry)) return { id, next };
+
   const zh = attempt.chinese;
   const title =
-    "title" in result
-      ? result.title
-      : `${zh ? "本次运行中断" : "Routine interrupted"} · ${local(now)}`;
+    "body" in result
+      ? result.title || (zh ? "已修改你的内容" : "Your content was edited")
+      : zh
+        ? "运行失败"
+        : "The run failed";
+  const again = zh
+    ? `${failure}。一分钟后重试一次。`
+    : `${failure}. Will try once more in a minute.`;
+  const limit = plan.next ? undefined : spent(state, plan.limit, attempt.deviceLimit, next.next);
   const body = [
     `${local(attempt.start)} · ${ctx.device.name} · [${zh ? "原文" : "Wish"}](${uri})`,
     "body" in result && result.body,
     files.length &&
       `${zh ? "运行期间修改的文件" : "Changed during this run"}\n\n${files.join("\n")}`,
-    next.error ?? (zh ? plan.chinese : `Next check ${plan.text}.`),
-    previous && `---\n\n## ${previous.title}\n\n${previous.body}`,
+    next.retry ? again : (next.error ?? limit ?? (zh ? plan.chinese : `Next check ${plan.text}.`)),
   ]
     .filter(Boolean)
     .join("\n\n");
   const meta: Values = {
-    date: day(attempt.start),
+    date: new Date(attempt.start).toISOString(),
     device: ctx.device.slug,
-    starts: state.count,
     from: uri,
     revisions,
-    attempt: attempt.id,
   };
   if (failure) meta.failure = failure;
   return { id, content: { title, body, meta }, next };
@@ -188,6 +216,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
   const watches = new Map<string, { signal: AbortSignal; notify: () => void }>();
   const reports = new Map<string, SourceContent>();
   let running: Run | undefined;
+  let device = { day: "", starts: 0 };
 
   return {
     id: "routine",
@@ -244,8 +273,12 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       const state = cursor as State | undefined;
       if (!state) {
         const { mark } = await use.changes(ctx, undefined, plan.when);
-        return nothing({ mark, next: plan.next?.(now) ?? 0, day: today, count: 0, failures: 0 });
+        const next = plan.next?.(now) ?? 0;
+        return nothing({ mark, next, day: today, count: 0, starts: 0, failures: 0, own: [] });
       }
+      // Each routine keeps the number in its cursor, and the highest is right after a restart.
+      if (device.day !== today) device = { day: today, starts: 0 };
+      if (state.day === today) device.starts = Math.max(device.starts, state.starts);
 
       const attempt = state.attempt;
       if (attempt) {
@@ -261,8 +294,9 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         if (job && !job.result) return nothing(state);
 
         const { id, content, next } = await record(ctx, use, state, attempt, plan, uri, job);
-        reports.set(key, { title: content.title, body: content.body, meta: content.meta });
         if (job && running === job) running = undefined;
+        if (!content) return nothing(next, !!next.error);
+        reports.set(key, { title: content.title, body: content.body, meta: content.meta });
         return { items: [{ id, version: attempt.id }], cursor: next, more: !!next.error };
       }
 
@@ -272,16 +306,11 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         delete state.error;
         delete state.retry;
       }
+      state.starts = device.starts;
       if (state.unavailable && (now < state.unavailable.checkAt || running))
         throw new Unavailable(state.unavailable.reason);
-      if (
-        state.error &&
-        (state.count >= plan.limit ||
-          state.failures >= 2 ||
-          state.retry === undefined ||
-          now < state.retry)
-      )
-        throw new Unavailable(state.error);
+      if (state.error) throw new Unavailable(state.error);
+      if (state.retry && now < state.retry) return nothing(state);
       if (!watch || running) return nothing(state);
 
       const wish = await ctx.resources.read(uri);
@@ -291,26 +320,21 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       if (!state.retry && now < state.next) return nothing(state);
       const batch = await use.changes(ctx, state.mark, plan.when);
       const news = batch.changes.filter((c) => material(c, plan.when) && c.uri !== wish.uri);
-      const outputs = new Set<Json>();
-      let deviceCount = 0;
+      const outputs = new Set(state.own);
       if (news.length) {
-        for (const { meta } of await ctx.resources.list("personal/report")) {
-          if (
-            meta.date === today &&
-            meta.device === ctx.device.slug &&
-            typeof meta.starts === "number"
-          )
-            deviceCount += meta.starts;
-          if (Array.isArray(meta.revisions)) for (const r of meta.revisions) outputs.add(r);
-        }
+        for (const { meta } of await ctx.resources.list("personal/report"))
+          for (const revision of listOf(meta.revisions)) outputs.add(revision);
       }
       const fresh = news.filter((c) => !outputs.has(version(c)));
-      if (!fresh.length && !(state.retry && news.length)) {
+      if (!fresh.length && !(state.pending && news.length)) {
         delete state.retry;
-        delete state.error;
+        delete state.pending;
         state.failures = 0;
         delete state.unavailable;
-        if (!news.length) state.mark = batch.mark;
+        if (!news.length) {
+          state.mark = batch.mark;
+          state.own = [];
+        }
         state.next = plan.next?.(now) ?? 0;
         return nothing(state);
       }
@@ -323,9 +347,11 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       const deviceLimit = await ctx.settings.get("dailyLimit");
       if (typeof deviceLimit !== "number" || !Number.isSafeInteger(deviceLimit) || deviceLimit < 1)
         throw new Unavailable("Set the daily limit for all routines to a positive whole number");
-      if (deviceCount >= deviceLimit) {
-        state.next = plan.next?.(now) ?? 0;
-        state.error = `This device reached its daily limit of ${deviceLimit} starts across all routines. ${resumes(state.next)}`;
+      const next = plan.next?.(now) ?? 0;
+      const limit = spent(state, plan.limit, deviceLimit, next);
+      if (limit) {
+        state.next = next;
+        state.error = limit;
         delete state.retry;
         delete state.unavailable;
         return nothing(state, true);
@@ -345,7 +371,6 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       const before = (await use.changes(ctx)).mark;
       if (running || signal.aborted || watch.signal.aborted) return nothing(state);
       const begun = {
-        deviceCount: deviceCount + 1,
         chinese: /\p{Script=Han}/u.test(wish.body || wish.title),
         deviceLimit,
         id: randomUUID(),
@@ -374,7 +399,8 @@ export function routine(ctx: Context, use = services): SourceDefinition {
           }
         },
       };
-      return nothing({ ...state, count: state.count + 1, attempt: begun }, true);
+      const starts = ++device.starts;
+      return nothing({ ...state, count: state.count + 1, starts, attempt: begun }, true);
     },
     async fetch({ params }) {
       return reports.get(keyOf(params)) ?? null;

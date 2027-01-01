@@ -108,7 +108,7 @@ function example(dailyLimit = 24) {
     };
   }
   const reports = () => [...files.values()].filter((r) => r.uri.includes("/report/"));
-  return { device, reports, edit, work, changes, wish, subscription, check };
+  return { files, device, reports, edit, work, changes, wish, subscription, check };
 }
 
 test("a quiet day costs no start or report. After sleep the chosen device catches up once", async () => {
@@ -198,7 +198,7 @@ test("edits made during one routine cannot start a second, even after a restart"
   expect(work).toHaveBeenCalledTimes(1);
 });
 
-test("a failure retains the input, retries once and stops until tomorrow", async () => {
+test("a failure is tried once more in silence. The second one says why and when it goes on", async () => {
   const { device, edit, reports, work } = example();
   work
     .mockRejectedValueOnce(new Error("Provider offline"))
@@ -208,20 +208,109 @@ test("a failure retains the input, retries once and stops until tomorrow", async
   edit("note/diary");
   later(3 * MINUTE);
   await a.poll();
-  await expect(a.finish()).rejects.toThrow("Provider offline");
+  await a.finish();
+  expect(reports()).toEqual([]);
   later(MINUTE);
   await a.poll();
-  await expect(a.finish()).rejects.toThrow("until tomorrow");
+  await expect(a.finish()).rejects.toThrow("Still offline. Next check on 2027-01-02 19:00.");
   later(MINUTE);
-  await expect(a.poll()).rejects.toThrow("until tomorrow");
+  await expect(a.poll()).rejects.toThrow("Still offline");
   expect(work).toHaveBeenCalledTimes(2);
-  expect(reports()[0]?.body).toContain("Provider offline");
+  expect(reports()).toHaveLength(1);
   expect(reports()[0]?.body).toContain("Still offline");
   later(today);
   await a.poll();
   await a.finish();
   expect(work).toHaveBeenCalledTimes(3);
   expect(work.mock.calls[2]![2]).toEqual(work.mock.calls[0]![2]);
+});
+
+test("nobody hears of a failure when the second try works", async () => {
+  const { device, edit, reports, work } = example();
+  work.mockRejectedValueOnce(new Error("Provider offline"));
+  const a = device()(evening);
+  await a.poll();
+  edit("note/diary");
+  later(3 * MINUTE);
+  await a.poll();
+  await a.finish();
+  later(MINUTE);
+  await a.poll();
+  await a.finish();
+  expect(reports().map((r) => r.title)).toEqual(["Bring a ladder"]);
+});
+
+test("a run with nothing to say leaves no report, unless it changed something", async () => {
+  const { device, edit, reports, work } = example();
+  work.mockResolvedValueOnce({ title: "", body: "" }).mockImplementationOnce(async () => {
+    edit("card/wang");
+    return { title: "", body: "" };
+  });
+  const a = device()(cards);
+  await a.poll();
+  edit("card/li");
+  later(QUIET);
+  await a.poll();
+  await a.finish();
+  expect(reports()).toEqual([]);
+  edit("card/li");
+  later(QUIET);
+  await a.poll();
+  await a.finish();
+  expect(reports()).toHaveLength(1);
+  expect(reports()[0]?.body).toContain("card/wang");
+  later(QUIET);
+  await a.poll();
+  expect(work).toHaveBeenCalledTimes(2);
+});
+
+test("an agent that changed the news itself and then failed still gets it the next day", async () => {
+  const { device, edit, work } = example();
+  const breaks = async () => {
+    edit("note/diary");
+    throw new Error("Provider offline");
+  };
+  work.mockImplementationOnce(breaks).mockImplementationOnce(breaks);
+  const a = device()(evening);
+  await a.poll();
+  edit("note/diary");
+  later(3 * MINUTE);
+  await a.poll();
+  await a.finish();
+  later(MINUTE);
+  await a.poll();
+  await expect(a.finish()).rejects.toThrow("Provider offline");
+  later(today);
+  await a.poll();
+  await a.finish();
+  expect(work).toHaveBeenCalledTimes(3);
+});
+
+test("a report that the person deletes takes nothing with it", async () => {
+  const { device, edit, reports, work, files } = example();
+  work.mockImplementationOnce(async () => {
+    edit("card/wang");
+    return { title: "First", body: "One." };
+  });
+  const a = device()(cards);
+  await a.poll();
+  edit("card/li");
+  later(QUIET);
+  await a.poll();
+  await a.finish();
+  const [first] = reports();
+  files.delete(first!.uri);
+  // What the agent wrote is still no news.
+  later(QUIET);
+  await a.poll();
+  expect(work).toHaveBeenCalledTimes(1);
+  edit("card/li");
+  later(QUIET);
+  await a.poll();
+  await a.finish();
+  // Sowuu never writes to the address of something that was deleted.
+  expect(reports()).toHaveLength(1);
+  expect(reports()[0]!.uri).not.toBe(first!.uri);
 });
 
 test("a crash in mid-run costs an attempt. A second crash does not cause a third start", async () => {
@@ -234,14 +323,15 @@ test("a crash in mid-run costs an attempt. A second crash does not cause a third
   await a.poll();
   edit("note/me");
   const b = device()(evening, a.cursor());
-  await expect(b.poll()).rejects.toThrow("interrupted");
+  await b.poll();
+  expect(reports()[0]?.body).toContain("interrupted. Will try once more");
   expect(reports()[0]?.body).toContain("note/me");
   later(MINUTE);
   await b.poll();
   const c = device()(evening, b.cursor());
-  await expect(c.poll()).rejects.toThrow("until tomorrow");
+  await expect(c.poll()).rejects.toThrow("interrupted. Next check");
   later(3 * MINUTE);
-  await expect(c.poll()).rejects.toThrow("until tomorrow");
+  await expect(c.poll()).rejects.toThrow("interrupted. Next check");
   expect(work).toHaveBeenCalledTimes(2);
 });
 
@@ -291,7 +381,7 @@ test("a changed wish needs fresh approval, also on the first check after losing 
   expect(work).toHaveBeenCalledOnce();
 });
 
-test("the daily limit is visible, survives a restart and leaves news for tomorrow", async () => {
+test("the daily limit is said when news has to wait, survives a restart and ends at midnight", async () => {
   const { device, edit, work, reports } = example();
   const plan = { ...cards, limit: 1 };
   const a = device()(plan);
@@ -300,18 +390,33 @@ test("the daily limit is visible, survives a restart and leaves news for tomorro
   await a.poll();
   later(QUIET);
   await a.poll();
-  await expect(a.finish()).rejects.toThrow("Daily limit");
-  expect(reports()[0]?.body).toContain("Daily limit");
+  await a.finish();
+  expect(reports()[0]?.body).toContain("Daily limit of 1 reached");
+  await a.poll();
   const b = device()(plan, a.cursor());
   edit("card/b");
   later(QUIET);
   await expect(b.poll()).rejects.toThrow("Daily limit");
+  const c = device()(plan, b.cursor());
+  await expect(c.poll()).rejects.toThrow("Daily limit");
   later(today);
-  await b.poll();
-  later(QUIET);
-  await b.poll();
-  await expect(b.finish()).rejects.toThrow("Daily limit");
+  await c.poll();
+  await c.finish();
   expect(work).toHaveBeenCalledTimes(2);
+});
+
+test("a single start each evening is no alarm after it went well", async () => {
+  const { device, edit, reports } = example();
+  const a = device()({ ...evening, limit: 1 });
+  await a.poll();
+  edit("note/diary");
+  later(3 * MINUTE);
+  await a.poll();
+  await a.finish();
+  edit("note/diary");
+  later(MINUTE);
+  await a.poll();
+  expect(reports()[0]?.body).not.toContain("limit");
 });
 
 test("pausing aborts active work and releases the device for another routine", async () => {
@@ -359,12 +464,17 @@ test("a timeout stops the running agent and is reported as a failure", async () 
   await a.poll();
   expect(timeout).toHaveBeenCalledWith(20 * MINUTE);
   timed.abort();
+  await a.finish();
+  timeout.mockRestore();
+  work.mockRejectedValueOnce(new Error("Stopped after 20 minutes"));
+  later(MINUTE);
+  await a.poll();
   await expect(a.finish()).rejects.toThrow("after 20 minutes");
-  expect(reports()[0]?.body).toContain("try once more");
+  expect(reports()[0]?.body).toContain("after 20 minutes");
 });
 
-test("two routines on the same device share the daily budget", async () => {
-  const { device, edit, work } = example(1);
+test("two routines on the same device share the daily budget, whatever became of the reports", async () => {
+  const { device, edit, work, files, reports } = example(1);
   const here = device();
   const first = here(cards);
   const second = here(evening);
@@ -374,8 +484,11 @@ test("two routines on the same device share the daily budget", async () => {
   await first.poll();
   later(QUIET);
   await first.poll();
-  await expect(first.finish()).rejects.toThrow("across all routines");
-  await expect(second.poll()).rejects.toThrow("across all routines");
+  await first.finish();
+  for (const { uri } of reports()) files.delete(uri);
+  const restarted = device();
+  await restarted(cards, first.cursor()).poll();
+  await expect(restarted(evening, second.cursor()).poll()).rejects.toThrow("across all routines");
   expect(work).toHaveBeenCalledTimes(1);
 });
 
@@ -464,12 +577,12 @@ test.each([1, 6])(
       const due = start + 2 * MINUTE + d * today;
       vi.setSystemTime(due);
       await a.poll();
-      await expect(a.finish()).rejects.toThrow("Provider offline");
       if (limit > 1) {
+        await a.finish();
         later(MINUTE);
         await a.poll();
-        await expect(a.finish()).rejects.toThrow("until tomorrow");
       }
+      await expect(a.finish()).rejects.toThrow("Provider offline");
       vi.setSystemTime(due + 5 * 60 * MINUTE);
       await a.poll();
       expect(a.cursor()).not.toHaveProperty("retry");
@@ -491,14 +604,14 @@ test("the device limit leaves a timed run for its chosen time tomorrow", async (
   await first.poll();
   later(QUIET);
   await first.poll();
-  await expect(first.finish()).rejects.toThrow("across all routines");
+  await first.finish();
   await expect(timed.poll()).rejects.toThrow("across all routines");
   vi.setSystemTime(new Date(2027, 0, 2));
   await timed.poll();
   expect(work).toHaveBeenCalledOnce();
   later(19 * 60 * MINUTE);
   await timed.poll();
-  await expect(timed.finish()).rejects.toThrow("across all routines");
+  await timed.finish();
   expect(work).toHaveBeenCalledTimes(2);
 });
 
@@ -511,12 +624,12 @@ test("changes waiting at the limit can run at midnight if already quiet", async 
   expect(check).not.toHaveBeenCalled();
   later(QUIET);
   await a.poll();
-  await expect(a.finish()).rejects.toThrow("Daily limit");
+  await a.finish();
   edit("card/b");
   vi.setSystemTime(new Date(2027, 0, 1, 23, 59));
   await expect(a.poll()).rejects.toThrow("Daily limit");
   later(MINUTE);
   await a.poll();
-  await expect(a.finish()).rejects.toThrow("Daily limit");
+  await a.finish();
   expect(work).toHaveBeenCalledTimes(2);
 });
