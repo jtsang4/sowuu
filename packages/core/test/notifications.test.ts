@@ -690,8 +690,9 @@ test("overnight, only an active computer speaks before 07:00 and the phone skips
   later(3 * HOUR);
   await core.tell();
   expect(sent(dir)).toEqual([]);
-  later(3 * HOUR - MINUTE);
-  ask(core, "repair/last", 6 / 60);
+  later(3 * HOUR - 15 * MINUTE);
+  ask(core, "repair/last", 20 / 60);
+  later(14 * MINUTE);
   await core.tell();
   expect(sent(dir)).toEqual([]);
   later(MINUTE);
@@ -701,6 +702,23 @@ test("overnight, only an active computer speaks before 07:00 and the phone skips
   expect(said(core)).toBeNull();
   later(HOUR);
   expect(said(core)).toBe("later");
+});
+
+test("between 07:00 and 08:00, the phone still gives the computer its ten-minute head start", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir);
+  vi.setSystemTime(new Date(2027, 1, 11, 7, 30));
+  ask(core, "repair/morning", 1);
+  expect(core.notifyHere({ inUse: true }).show?.title).toBe("morning");
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+  later(9 * MINUTE);
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+  later(MINUTE);
+  await core.tell();
+  expect(sent(dir)).toMatchObject([{ title: "morning" }]);
 });
 
 test("a question at 21:55 can still reach the phone before the night", async () => {

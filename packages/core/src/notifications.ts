@@ -301,7 +301,8 @@ function reminderAt(
     const seven = morning.setHours(7, 0, 0, 0);
     if (written < morning.setHours(22 - 24, 0, 0, 0)) return Infinity;
     const ready = isImmediate ? written + MINUTE : written;
-    return desktop === undefined ? ready : Math.max(ready, seven);
+    if (desktop === undefined) return ready;
+    return Math.max(seven, Math.max(ready, desktop) + STEP);
   }
 
   const due = new Date(end - LEAD);
