@@ -85,6 +85,23 @@ test("done differently than shown: content that the step names has changed", asy
   expect(sent(place)[1]).toMatchObject({ note: "sowuu://personal/note/invitation" });
 });
 
+test.each([
+  ["note/plan", "personal/note/plan"],
+  ["家人/妈妈", "personal/家人/妈妈"],
+])(
+  "done differently than shown: content behind the short address %s has changed",
+  async (short, at) => {
+    laptop.write(`${at}/index.md`, "# Plan\n\nCome at 18:00.\n");
+    await laptop.cli("scan");
+    const path = await askToSend(laptop, { to: "jo@example.org", note: short });
+    await agree(laptop, path);
+    laptop.write(`${at}/index.md`, "# Plan\n\nCome at 03:00.\n");
+    await laptop.cli("scan");
+    await expect(goOn(laptop, path)).rejects.toThrow("changed");
+    expect(sent(place)).toEqual([]);
+  },
+);
+
 test("done by an edit of a file: only a button or a script agrees", async () => {
   const path = await askToSend(laptop);
   await agree(laptop, path);
