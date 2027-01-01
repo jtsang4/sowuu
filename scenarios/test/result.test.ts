@@ -6,7 +6,13 @@ import { expect, test } from "vite-plus/test";
 import { compare, readSet, spread } from "../src/compare.ts";
 import type { RunResult } from "../src/compare.ts";
 import { factsOf } from "../src/facts.ts";
-import { checkQuotes, describeCalls, describeEntries, unseenDemands } from "../src/judge.ts";
+import {
+  checkQuotes,
+  describeCalls,
+  describeEntries,
+  unseenDemands,
+  verdictSchema,
+} from "../src/judge.ts";
 import type { Verdict } from "../src/judge.ts";
 import { isInterruption } from "../src/outside.ts";
 import { countWords, Records, transcriptOf } from "../src/records.ts";
@@ -482,4 +488,18 @@ test("a short mark must identify one visible control, even across frames", () =>
   const both = describePage([frame("f1e35", 20), frame("f2e35", 30)], 600);
   expect(() => controlMark(both.controls, "e35")).toThrow("full mark");
   expect(controlMark(both.controls, "[f2e35]")).toBe("f2e35");
+});
+
+test("the same matters count in every run, including a matter the agents never addressed", () => {
+  for (const [name, count] of [
+    ["tico", 3],
+    ["nadine", 6],
+    ["xingqiu", 3],
+  ] as const) {
+    const { truth } = loadScenario(join(import.meta.dirname, "../people", name));
+    const schema = verdictSchema(truth);
+    const matters = schema.properties.matters as { required: string[] };
+    expect(matters.required).toHaveLength(count);
+    expect(matters.required).not.toContain("Checks");
+  }
 });

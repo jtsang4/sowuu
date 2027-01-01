@@ -73,7 +73,7 @@ Make `people/<name>/` with these files, and run `check <name>` until it finds no
 | `home/`                | Their files before the story, arranged in their own way                                                                                                         |
 | `services/<name>.json` | Each becomes a command for the agents, such as `mail`, with `collections` of data and `deeds` that change it                                                    |
 | `story.json`           | The `language`, and `steps` with a `day`, a `time`, a `title`, and `events`                                                                                     |
-| `truth.md`             | Only for the judge: for each matter what a good outcome is, when the person is really needed, and lines with `check:`                                           |
+| `truth.md`             | One `##` heading per matter, the outcome, when the person is needed, and lines with `check:`. The optional `## Checks` section is unscored                                           |
 
 - Dates are written as `{{day+3}}`, `{{day-2}}T09:12`, or `{{day+3:weekday}}`. Day 0 is 2027-03-01.
 - An event is one of `add`, `set` (data of a service), `write`, `append` (files), or `says` (what the person tells an agent by themselves). `at` (or the record's `date`) sets when it arrives between visits; `if` and
