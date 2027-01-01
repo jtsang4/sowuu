@@ -12,6 +12,10 @@ Even the same agent can use a different provider from this conversation.
 
 Claude Code can read your context directory, Codex can read every file your account can access, and both can send what they read to their model providers.
 
+A routine that may ask needs somebody who goes on after the answer. Say both in one sentence, for example "Each
+evening I look for promises in your diary, ask you on a card when you have to decide, and go on from your answer on this
+computer." If they agree, also run `sowuu sub add questions/go-on`. One approval is enough for both.
+
 If the provider is different or unknown, tell the person which agent and provider would get access, what the
 agent can read and send, and any uncertainty. Ask once and wait for approval before setup. Otherwise start
 what they asked for and explain that access in your reply.
@@ -35,8 +39,9 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
   spending or doing anything irreversible.
 - `sowuu ls report` finds the reports. Each has the result of one run, the files that changed during
   it and the next check. A decision gets a question card, or appears in the report if the questions skill is absent.
-  If that skill is available and the person agrees, `sowuu sub add questions/go-on` lets a fresh agent on this device
-  continue from answers to cards, including those from other sessions. A reply gives information. Only **Do it** approves a step.
+  `questions/go-on` lets a fresh agent on this device continue from answers to all cards asked here, including those from
+  other sessions. A reply gives information. Only **Do it** approves a step. If news settles a question, the routine
+  takes the card back and says so in its report.
 - Setup checks whether the agent can start with limited rights. If it cannot, the command gives the reason and creates
   nothing. If this happens later, Sources and `sowuu sub ls` show the reason. Sowuu keeps the news and checks again
   hourly, without a report or a counted start. Work resumes automatically when the check succeeds.

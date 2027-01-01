@@ -33,7 +33,7 @@ type Subscription = {
   id: string;
   devices: string[];
   leaving: string[];
-  collectors: { name: string }[];
+  collectors: { name: string; here?: boolean; leaving?: boolean }[];
   enabled: boolean;
 };
 
@@ -51,6 +51,16 @@ export function find(list: string, params: Values) {
       ),
   );
 }
+
+/** Whether an agent on this device goes on from the answers to its questions. */
+export const goesOn = (list: string) =>
+  (JSON.parse(list) as Subscription[]).some(
+    (s) =>
+      s.extension === "questions" &&
+      s.source === "go-on" &&
+      s.enabled &&
+      s.collectors.some(({ here, leaving }) => here && !leaving),
+  );
 
 /** During a move the former device goes on until the new one has asked once. Only one may act. */
 export async function subscription(params: Values, signal: AbortSignal) {

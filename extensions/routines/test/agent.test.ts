@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context, Resource, ResourceChange } from "@sowuu/sdk";
 import { expect, test, vi } from "vite-plus/test";
-import { work, agent as start, ask as fileQuestion } from "../src/agent.ts";
+import { work, agent as start, ask as fileQuestion, withdraw } from "../src/agent.ts";
 import * as cli from "../src/sowuu.ts";
 import { changes } from "../src/sowuu.ts";
 
@@ -56,9 +56,10 @@ test("a fresh agent sees new material and earlier answers only for this wish", a
       title: "Letter",
       report: "Draft ready.",
       questions: [q],
+      settled: [],
     }));
     const ask = vi.fn(async () => null);
-    const result = await work(ctx, wish, news, signal, { agent, ask });
+    const result = await work(ctx, wish, news, signal, { agent, ask, withdraw });
     const task = agent.mock.calls[0]![1];
     expect(task).toContain(wish.body);
     expect(task).toContain("Ask about the week after.");
@@ -94,12 +95,62 @@ test("only three questions can be open for the wish, including earlier ones", as
   const ctx = {
     resources: { list: async () => [open, followUp, missed], read: async () => null },
   } as unknown as Context;
-  const agent = async () => ({ title: "One", report: "One report.", questions: [q, q, q] });
+  const agent = async () => ({
+    title: "One",
+    report: "One report.",
+    questions: [q, q, q],
+    settled: [],
+  });
   const ask = vi.fn(async () => "sowuu://personal/question/new");
-  const result = await work(ctx, wish, [], signal, { agent, ask });
+  const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
   expect(ask).toHaveBeenCalledOnce();
   expect(result.body).toContain("sowuu://personal/question/new");
   expect(result.body).toContain("2 more");
+});
+
+test("news takes back a question that nobody has to answer any more, and never one with an answer", async () => {
+  const question = (name: string, from = wish.uri) => ({
+    title: `Question ${name}`,
+    uri: `sowuu://personal/question/${name}`,
+    dir: `/context/personal/question/${name}`,
+    meta: { from, status: "open" },
+    files: [],
+  });
+  const all = ["moot", "stuck", "answered", "kept"].map((name) => question(name));
+  const foreign = question("foreign", "sowuu://personal/note/other");
+  let isOver = false;
+  const ctx = {
+    resources: {
+      list: async () => [...all, foreign],
+      // The person answers one of them while the agent works.
+      read: async (uri: string) => {
+        const found = all.find((q) => q.uri === uri)!;
+        return isOver && uri.endsWith("/answered")
+          ? { ...found, meta: { ...found.meta, status: "answered" } }
+          : found;
+      },
+    },
+  } as unknown as Context;
+  const agent = vi.fn(async (_root: string, task: string) => {
+    for (const { uri } of all) expect(task).toContain(uri);
+    isOver = true;
+    return {
+      title: "",
+      report: "",
+      questions: [],
+      settled: [foreign, all[0]!, all[1]!, all[2]!].map(({ uri }) => uri),
+    };
+  });
+  const takeBack = vi.fn(async (_root: string, { uri }: { uri: string }) => {
+    if (uri.endsWith("/stuck")) throw new Error("No");
+  });
+  const { body } = await work(ctx, wish, [], signal, {
+    agent,
+    ask: fileQuestion,
+    withdraw: takeBack,
+  });
+  expect(takeBack.mock.calls.map(([, { uri }]) => uri)).toEqual([all[0]!.uri, all[1]!.uri]);
+  expect(body).toBe(`No longer asked: [Question moot](${all[0]!.uri})`);
 });
 
 test("follow every page without sending the initial collection", async () => {
@@ -122,7 +173,7 @@ test("always request limited rights and file a step as data from the agent's dir
   const call = vi.spyOn(cli, "sowuu");
   try {
     call.mockResolvedValueOnce(
-      JSON.stringify({ title: "Diary", report: "One promise", questions: [] }),
+      JSON.stringify({ title: "Diary", report: "One promise", questions: [], settled: [] }),
     );
     await start(root, "An invented wish", signal);
     const [args, stop, task] = call.mock.calls[0]!;
@@ -162,7 +213,7 @@ test("what the program says about files that it set aside reaches the person", a
   const ctx = { resources: { list: async () => [] } } as unknown as Context;
   const call = vi.spyOn(cli, "sowuu").mockImplementation(async (_args, _signal, _input, notice) => {
     notice?.("It renamed note/diary/CLAUDE.md");
-    return JSON.stringify({ title: "", report: "", questions: [] });
+    return JSON.stringify({ title: "", report: "", questions: [], settled: [] });
   });
   const result = await work(ctx, wish, [], signal);
   call.mockRestore();
@@ -203,9 +254,14 @@ test("without cards, a question is in the report in the language of the wish", a
   const ctx = { resources: { list: async () => [] } } as unknown as Context;
   const mum = "sowuu://personal/%E5%AE%B6%E4%BA%BA/%E5%A6%88%E5%A6%88";
   const about = [...q.about, mum];
-  const agent = async () => ({ title: "牙医", report: "", questions: [{ ...q, about }] });
+  const agent = async () => ({
+    title: "牙医",
+    report: "",
+    questions: [{ ...q, about }],
+    settled: [],
+  });
   const chinese = { ...wish, body: "提醒我答应过的事。" };
-  const result = await work(ctx, chinese, [], signal, { agent, ask: async () => null });
+  const result = await work(ctx, chinese, [], signal, { agent, ask: async () => null, withdraw });
   expect(result.body).toContain("如果不回答：");
   expect(result.body).not.toContain("Without an answer");
   expect(result.body).toContain("[note/diary](sowuu://personal/note/diary)");
@@ -268,9 +324,14 @@ test("re-reading a folder includes each item only once and keeps collected mater
 test("a decision leaves a card with enough for a fresh agent, even if the draft omitted next", async () => {
   const ctx = { resources: { list: async () => [] } } as unknown as Context;
   const draft = { ...q, next: " " };
-  const agent = async () => ({ title: "Draft ready", report: "Nothing sent.", questions: [draft] });
+  const agent = async () => ({
+    title: "Draft ready",
+    report: "Nothing sent.",
+    questions: [draft],
+    settled: [],
+  });
   const ask = vi.fn(async () => "sowuu://personal/question/one");
-  const report = await work(ctx, wish, [], signal, { agent, ask });
+  const report = await work(ctx, wish, [], signal, { agent, ask, withdraw });
   expect(ask).toHaveBeenCalledWith(
     expect.any(String),
     wish.uri,

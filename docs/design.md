@@ -931,7 +931,9 @@ Only news starts a fresh agent, always with limited rights. The device chooses t
 conversation. Before setup, the skill asks for consent if the model provider differs or is unknown.
 The wish is the instruction. Changes and earlier answers
 are material. Each question links to the wish and carries what a fresh agent needs to continue from an answer when
-`questions/go-on` is enabled. Without `questions`, the report includes the questions.
+`questions/go-on` is enabled. Setup asks for both together, because an answer that nobody takes up helps nobody. Without
+`questions`, the report includes the questions. When later news settles an open question, the run takes the card back and
+the report says so. It never takes back one that the person has answered meanwhile.
 
 A report lists the files that changed during the run. A direct edit by the person at the same time can also be among
 them, but not what came from another device or through a command. The listed revisions can inform the next run but

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { Context, Resource, ResourceChange, Values } from "@sowuu/sdk";
+import type { Context, Resource, ResourceChange, ResourceSummary, Values } from "@sowuu/sdk";
 import { sowuu } from "./sowuu.ts";
 import { FAILURES } from "./words.ts";
 
@@ -36,11 +36,18 @@ const question = {
   ),
 };
 type Question = { [K in keyof typeof question]: K extends "about" | "choices" ? string[] : string };
-type Result = { title: string; report: string; questions: Question[]; notice?: string };
+type Result = {
+  title: string;
+  report: string;
+  questions: Question[];
+  settled: string[];
+  notice?: string;
+};
 const schema = object({
   title: text("What the person should know, in one sentence. Empty if there is nothing"),
   report: text("Empty if there is nothing that the person should know"),
   questions: { type: "array", items: object(question) },
+  settled: texts("Addresses of earlier open questions that nobody has to answer any more"),
 });
 
 export const MINUTES = 20;
@@ -80,7 +87,8 @@ export async function agent(root: string, task: string, signal: AbortSignal): Pr
   if (
     typeof result.title !== "string" ||
     typeof result.report !== "string" ||
-    !Array.isArray(result.questions)
+    !Array.isArray(result.questions) ||
+    !Array.isArray(result.settled)
   )
     throw new Error(FAILURES.form);
   return { ...result, notice };
@@ -93,6 +101,12 @@ export async function ask(root: string, from: string, q: Question, signal: Abort
   const draft = JSON.stringify({ ...q, from, "step-script": step && resolve(root, step) });
   const { uri } = JSON.parse(await sowuu(["--json", "run", script, "--stdin"], signal, draft));
   return uri as string;
+}
+
+/** The card leaves the Overview, and its text and history stay. */
+export async function withdraw(root: string, { dir }: ResourceSummary, signal: AbortSignal) {
+  const script = join(root, "skills/questions/scripts/withdraw.ts");
+  await sowuu(["run", script, "--question", dir], signal);
 }
 
 /** The report is in the language of the wish, also where no agent wrote it. */
@@ -134,9 +148,10 @@ Make only reversible edits to the person's own content within this context. Leav
 Return a short report with a one-sentence title and the most important questions first. Sowuu lists changed files.
 If the changes have nothing to do with the wish, or nothing that the person should know came of it, leave title and report empty. Nobody is told then.
 Ask only what the person has to decide. Give enough context for someone new, quote the relevant words and list their sowuu:// addresses in about (append #file when useful).
-Keep title, choices and otherwise free of paths, code and addresses. Include up to four short choices,
+Put into settled each earlier open question that the news, the person or your new question has made needless, so that they do not answer in vain.
+Keep title, choices and otherwise free of paths, code and addresses. If a yes also gives something up, such as an earlier appointment, the title says so. Include up to four short choices,
 what happens otherwise, and in next what a fresh agent needs to continue.
-For anything external, irreversible or with a cost, propose a step and wait. Use step-words with the exact step-text, or step-script with step-input as JSON text. Leave unused fields empty.`;
+For anything external, irreversible or with a cost, propose a step and wait. If the skill of an extension here has a script for it, use step-script with step-input as JSON text. Otherwise use step-words with the exact step-text. Leave unused fields empty.`;
 
 function statusOf({ status, until }: Values) {
   if (status !== "open" || typeof until !== "string") return status;
@@ -149,7 +164,7 @@ export async function work(
   wish: Resource,
   news: ResourceChange[],
   signal: AbortSignal,
-  services = { agent, ask },
+  services = { agent, ask, withdraw },
 ) {
   const root = contextOf(wish);
   const zh = isChinese(wish);
@@ -166,7 +181,7 @@ export async function work(
     }
     return false;
   });
-  let open = related.filter((q) => statusOf(q.meta) === "open").length;
+  const waiting = related.filter((q) => statusOf(q.meta) === "open");
   const earlier = [];
   for (const q of related) {
     const item = await ctx.resources.read(q.uri);
@@ -176,7 +191,13 @@ export async function work(
       if (/^answers\/[^/]+\.md$/.test(path))
         answers.push(await readFile(join(item.dir, path), "utf8"));
     }
-    earlier.push({ title: q.title, body: item.body, status: statusOf(q.meta), answers });
+    earlier.push({
+      uri: q.uri,
+      title: q.title,
+      body: item.body,
+      status: statusOf(q.meta),
+      answers,
+    });
   }
   const task = [
     instructions,
@@ -199,6 +220,21 @@ export async function work(
   ].join("\n");
   const result = await services.agent(root, task, signal);
   const parts = [result.report, result.notice ?? ""];
+  let open = waiting.length;
+  for (const q of waiting.filter(({ uri }) => result.settled.includes(uri))) {
+    signal.throwIfAborted();
+    // An answer that came during the run counts, and somebody goes on from it.
+    if ((await ctx.resources.read(q.uri))?.meta.status !== "open") continue;
+    try {
+      await services.withdraw(root, q, signal);
+    } catch {
+      signal.throwIfAborted();
+      // The card is still there, so the person can close it.
+      continue;
+    }
+    parts.push(`${zh ? "不用再回答：" : "No longer asked: "}[${q.title}](${q.uri})`);
+    open--;
+  }
   let left = 0;
   for (const q of result.questions) {
     signal.throwIfAborted();

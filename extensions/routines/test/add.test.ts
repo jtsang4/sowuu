@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import type { Context, Resource } from "@sowuu/sdk";
 import add from "../skill/scripts/add.ts";
@@ -11,7 +13,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function example() {
+function example(skillDir = "/context/skills/routines") {
   const output = vi.spyOn(console, "log").mockImplementation(() => {});
   const sowuu = vi.spyOn(cli, "sowuu").mockImplementation(async (args) => {
     if (args.includes("--check")) return "Codex can start with limited rights";
@@ -33,7 +35,7 @@ function example() {
   const run = (input: Partial<Call["input"]>) =>
     add.run({
       input: { limit: 6, ...input },
-      skillDir: "/context/skills/routines",
+      skillDir,
       settings: { get: async () => 24 },
       device: { name: "Pine" },
       resources: {
@@ -128,6 +130,32 @@ test("say when a routine would wait without a reason that anybody sees", async (
   await run({ text: "Check the cards", when: "crad" });
   expect(said()).toContain("nothing under personal/crad yet");
   expect(said()).toContain("sowuu resume");
+});
+
+test("a routine that may ask says when nobody would go on from the answer", async () => {
+  const context = mkdtempSync(join(tmpdir(), "goes-on-"));
+  mkdirSync(join(context, "skills/questions"), { recursive: true });
+  const skillDir = join(context, "skills/routines");
+  const list = (collectors: object[]) =>
+    JSON.stringify([
+      { extension: "questions", source: "go-on", params: {}, enabled: true, collectors },
+    ]);
+  try {
+    for (const [on, hint] of [
+      ["[]", true],
+      [list([{ name: "Birch", here: false }]), true],
+      [list([{ name: "Pine", here: true }]), false],
+    ] as const) {
+      const { run, sowuu, said } = example(skillDir);
+      const usual = sowuu.getMockImplementation()!;
+      sowuu.mockImplementation(async (args) => (args.includes("ls") ? on : usual(args)));
+      await run({ text: "Check the cards", at: "19:00" });
+      expect(said().includes("sowuu sub add questions/go-on")).toBe(hint);
+      vi.restoreAllMocks();
+    }
+  } finally {
+    rmSync(context, { recursive: true });
+  }
 });
 
 test("on Windows, setup says so before it creates anything", async () => {

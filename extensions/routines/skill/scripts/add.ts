@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Values } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
 import { ACCESS, check } from "../../src/agent.ts";
 import { directory, schedule, wordsOf } from "../../src/schedule.ts";
-import { find, LIST, sowuu } from "../../src/sowuu.ts";
+import { find, goesOn, LIST, sowuu } from "../../src/sowuu.ts";
 import { REASONS } from "../../src/words.ts";
 
 export default defineScript({
@@ -78,6 +79,10 @@ export default defineScript({
     console.log(
       `Up to ${limit} starts a day, ${daily} across all routines on this device. It runs while awake and catches up once after sleep.`,
     );
+    if (existsSync(resolve(root, "skills/questions")) && !goesOn(await sowuu(LIST)))
+      console.log(
+        "It can ask, but nobody here goes on after an answer yet. If the person agreed to that too, run sowuu sub add questions/go-on",
+      );
     if (!installed) console.log("For automatic startup at login, use sowuu service install.");
     console.log(`To stop it, run sowuu sub set ${id} --pause`);
     // The first check saves the starting point before the person makes another edit.
