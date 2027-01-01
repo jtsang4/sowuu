@@ -50,7 +50,10 @@ export function troublesOf({
         id: `${subject} ${id} ${device}`,
         title: t(title),
         detail: device === null ? text : t("On {device}: {text}", { device, text }),
-        action: { label: t("Show"), run: () => navigation.go({ name: "settings", section }) },
+        // What is wrong with the process itself is repaired in a terminal. The text has the command.
+        ...(subject !== "device" && {
+          action: { label: t("Show"), run: () => navigation.go({ name: "settings", section }) },
+        }),
       };
     }),
     ...conflicts.map(({ uri, type, title }) => ({

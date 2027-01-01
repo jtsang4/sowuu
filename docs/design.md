@@ -774,7 +774,7 @@ Content from outside is never trusted:
 The Overview of the app begins with one sentence: how many things wait, or that nothing does. Somebody who reads only this
 sentence has to be able to rely on it.
 
-- **All of it is in one place:** resources that their type puts there, conflicts, sources and extensions that do not work, refused
+- **All of it is in one place:** resources that their type puts there, conflicts, sources, extensions and a background process that do not work, refused
   changes, files that are not saved, a paused directory, and a change to [the page about them](#what-agents-know-from-the-start)
   that waits for approval. All count, because a source that fails can hide the one
   message that matters.

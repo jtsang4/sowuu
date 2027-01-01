@@ -20,6 +20,9 @@ test.skipIf(process.platform === "win32")(
     fs.writeFileSync(shell, "#!/bin/sh\necho private-diagnostic >&2\nexit 1\n", { mode: 0o755 });
     const { page } = await demo.open("Desk");
     await page.getByText(/login shell.*sowuu daemon restart/).waitFor();
+    await page.getByRole("heading", { name: "One thing is waiting for you" }).waitFor();
+    // No page of the settings can repair it.
+    expect(await page.getByRole("button", { name: "Show", exact: true }).count()).toBe(0);
     expect(await demo.cli("Desk", "status")).not.toContain("private-diagnostic");
     fs.writeFileSync(shell, '#!/bin/sh\ntouch "$SOWUU_HOME/read-profile"\neval "$2"\n');
     await demo.cli("Desk", "daemon", "stop");
