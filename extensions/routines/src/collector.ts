@@ -288,6 +288,14 @@ export function routine(ctx: Context, use = services): SourceDefinition {
     writes: "report",
     params: {
       wish: { type: "resource", label: "Wish", required: true, description: ACCESS },
+      approved: {
+        type: "text",
+        label: "Approved words",
+        required: true,
+        keepsCursor: true,
+        description:
+          "Your agent follows exactly these words. After you change the wish, it waits until they are the same here.",
+      },
       at: {
         type: "string",
         label: "Local time",
@@ -312,14 +320,6 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         default: 6,
         description:
           "If the agent cannot start, Sources shows why and checks again in an hour. This does not count as a start.",
-      },
-      approved: {
-        type: "text",
-        label: "Approved words",
-        required: true,
-        keepsCursor: true,
-        description:
-          "Your agent follows exactly these words. After you change the wish, it waits until they are the same here.",
       },
     },
     watch({ params, signal, notify }) {
