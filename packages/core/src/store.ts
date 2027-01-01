@@ -593,7 +593,9 @@ export class Store {
     const { limit, fileLimit, ...rest } = options;
     const terms = termsOf(query);
     if (terms.length === 0) return [];
-    const { sql, values } = this.#matching({ query, ...rest });
+    const within = this.#inResource(rest.prefix);
+    const filter = within ? { ...rest, prefix: within.path } : rest;
+    const { sql, values } = this.#matching({ query, ...filter });
     const foldedTerms = [...new Set(terms.map(foldSearch).filter(Boolean))];
     const titleRank = `CASE WHEN fold_search(r.title) = ? THEN 0
       WHEN ${foldedTerms.map(() => "instr(fold_search(r.title), ?) > 0").join(" AND ")} THEN 1
@@ -620,9 +622,9 @@ export class Store {
       ...values,
       limit ?? 20,
     );
-    const only = rest.prefix?.normalize();
+    const only = filter.prefix?.normalize();
     const share = sharedLimit(rows.filter(({ hasFiles }) => hasFiles).length);
-    return rows.map((r) => {
+    return rows.flatMap((r) => {
       const indexed = r.parts
         ? { body: r.body, parts: r.parts, omitted: r.omitted }
         : this.#textForSearch(this.revision(r.head)!);
@@ -630,15 +632,39 @@ export class Store {
       const { matches, more } = excerpts(indexed, summary, terms, {
         limit: fileLimit ?? (r.path === only ? (limit ?? MAX_FILES_OF_ONE) : share),
         newer: (files) => this.#fileTimes(r.path, files),
+        folder: within?.subfolder,
       });
-      return {
-        ...summary,
-        snippet: matches[0]?.snippet ?? "",
-        matches,
-        ...(more > 0 && { moreMatches: more }),
-        ...(r.tier >= 2 && { similar: true }),
-      };
+      if (within && matches.length === 0) return [];
+      return [
+        {
+          ...summary,
+          snippet: matches[0]?.snippet ?? "",
+          matches,
+          ...(more > 0 && { moreMatches: more }),
+          ...(r.tier >= 2 && { similar: true }),
+        },
+      ];
     });
+  }
+
+  /** If `prefix` names a folder or file inside a resource, returns that resource and the subpath. */
+  #inResource(prefix?: string): { path: string; subfolder: string } | null {
+    const asked = prefix?.normalize().replace(/\/+$/, "");
+    if (!asked) return null;
+    const isLive = (path: string) => {
+      const row = this.row(path);
+      return row !== undefined && !row.deleted && row.kind !== "system";
+    };
+    const candidates = asked.startsWith("personal/") ? [asked] : [asked, `personal/${asked}`];
+    for (const full of candidates) {
+      if (isLive(full)) return null;
+      const segments = full.split("/");
+      for (let i = segments.length - 1; i >= 3; i--) {
+        const base = segments.slice(0, i).join("/");
+        if (isLive(base)) return { path: base, subfolder: segments.slice(i).join("/") };
+      }
+    }
+    return null;
   }
 
   /**
@@ -718,16 +744,26 @@ export class Store {
   }
 
   #unsearched(filter: Omit<Filter, "query">, actionable = false) {
-    const { sql, values } = matching(filter, false, this.#dateFor(filter.prefix ?? ""));
+    const within = this.#inResource(filter.prefix);
+    const scoped = within ? { ...filter, prefix: within.path } : filter;
+    const { sql, values } = this.#matching(scoped);
+    const under = within
+      ? " AND (json_extract(j.value, '$.file') = ? OR instr(json_extract(j.value, '$.file'), ? || '/') = 1)"
+      : "";
     const from = `FROM search_files f
       JOIN (SELECT r.path, r.head, ${RESOURCE_TIME} AS updated ${sql}) r ON f.path = r.path AND f.head = r.head,
-      json_each(f.omitted) j WHERE f.omitted IS NOT NULL`;
+      json_each(f.omitted) j WHERE f.omitted IS NOT NULL${under}`;
     const reason = "json_extract(j.value, '$.reason')";
     const isOriginal = `${reason} = 'original'`;
     const isSkipped = actionable
       ? `${reason} IN ('original','password-protected','unreadable','too-large','timeout','error')`
       : isOriginal;
-    return { from, values, isOriginal, isSkipped };
+    return {
+      from,
+      values: within ? [...values, within.subfolder, within.subfolder] : values,
+      isOriginal,
+      isSkipped,
+    };
   }
 
   /** `original` of them are raw data, which stays out of the search on purpose. */
@@ -766,7 +802,10 @@ export class Store {
   }
 
   countOf(filter: Filter): number {
-    const { sql, values } = this.#matching(filter);
+    const within = this.#inResource(filter.prefix);
+    if (within && filter.query) return this.search(filter.query, { ...filter, limit: 1 }).length;
+    const scoped = within ? { ...filter, prefix: within.path } : filter;
+    const { sql, values } = this.#matching(scoped);
     return this.db.get<{ n: number }>(`SELECT count(*) AS n ${sql}`, ...values)!.n;
   }
 

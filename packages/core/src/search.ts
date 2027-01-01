@@ -509,9 +509,11 @@ export function excerpts(
   {
     limit = MAX_FILE_MATCHES,
     newer,
+    folder,
   }: {
     limit?: number;
     newer?: (files: string[]) => ReadonlyMap<string, number>;
+    folder?: string;
   } = {},
 ): { matches: FileMatch[]; more: number } {
   const terms = [...new Set(words.map(foldSearch).filter(Boolean))];
@@ -520,11 +522,18 @@ export function excerpts(
   const similar = (term: string) => withForms.has(term);
   const texts = JSON.parse(parts) as Part[];
   const [index] = texts as [Part, ...Part[]];
+  const inFolder = (file: string) => {
+    if (!folder) return true;
+    const own = ownFile(file);
+    return own === folder || own.startsWith(`${folder}/`);
+  };
   // The title is shown above the files, so the page itself begins after it.
   const heading = /^#{1,3}[ \t]+(.+?)[ \t#]*(?:\r?\n|$)/.exec(body.slice(0, index.end));
   const pageStart = heading?.[1] === title.normalize() ? heading[0].length : 0;
   const titled = foldSearch(title);
-  const titleKinds = terms.map((t) => matchKind(titled, t, similar(t)));
+  const titleKinds = folder
+    ? terms.map(() => 0)
+    : terms.map((t) => matchKind(titled, t, similar(t)));
   const nameMatch = (file: string, t: string) => {
     const target = foldSearch(t.includes(".") ? ownFile(file) : nameOf(file));
     return target ? matchKind(target, t, similar(t)) : 0;
@@ -534,21 +543,25 @@ export function excerpts(
   const hits: Hit[] = [];
   let start = pageStart;
   for (const { file, end, pages } of texts) {
-    const text = foldSearch(body.slice(start, end));
-    const kinds = terms.map((t) => Math.max(matchKind(text, t, similar(t)), nameMatch(file, t)));
-    if (file === INDEX && (kinds.some(Boolean) || (titleKinds.every(Boolean) && text.trim())))
-      titleKinds.forEach((k, i) => (kinds[i] = Math.max(kinds[i]!, k)));
-    if (kinds.some(Boolean)) hits.push({ file, start, end, kinds, pages });
+    if (inFolder(file)) {
+      const text = foldSearch(body.slice(start, end));
+      const kinds = terms.map((t) => Math.max(matchKind(text, t, similar(t)), nameMatch(file, t)));
+      if (file === INDEX && (kinds.some(Boolean) || (titleKinds.every(Boolean) && text.trim())))
+        titleKinds.forEach((k, i) => (kinds[i] = Math.max(kinds[i]!, k)));
+      if (kinds.some(Boolean)) hits.push({ file, start, end, kinds, pages });
+    }
     start = end + 2;
   }
   const withText = new Set(texts.map(({ file }) => file));
   for (const { file, reason } of JSON.parse(omitted ?? "[]") as Omission[]) {
-    if (reason === "original" || withText.has(file)) continue;
+    if (reason === "original" || withText.has(file) || !inFolder(file)) continue;
     const kinds = terms.map((t) => nameMatch(file, t));
     if (kinds.some(Boolean)) hits.push({ file, start: 0, end: 0, kinds });
   }
   if (!hits.length && titleKinds.some(Boolean))
     hits.push({ file: INDEX, start: pageStart, end: index.end, kinds: titleKinds });
+  if (folder && !terms.every((_, i) => hits.some((h) => h.kinds[i]! > 0)))
+    return { matches: [], more: 0 };
 
   const times = hits.length > 1 ? newer?.(hits.map(({ file }) => ownFile(file))) : undefined;
   const timeOf = ({ file }: Hit) => times?.get(ownFile(file)) ?? 0;

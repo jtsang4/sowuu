@@ -633,6 +633,19 @@ test("a folder returns matching files best first, caps per resource, and lists a
   // 4. Searching a word that occurs only in a sub-file's name finds the folder and names that file.
   const byName = store.search("孙老师", { prefix: "合唱团" });
   expect(byName[0]!.matches[0]!.path).toBe("孙老师来电问总谱.md");
+
+  // 5. Searching with --in set to a subfolder inside a resource finds only matches under that subfolder.
+  const inSub = store.search("普通排练记录", { prefix: `${folder}/杂记` });
+  expect(inSub).toHaveLength(1);
+  expect(inSub[0]!.matches).toHaveLength(30);
+  expect(inSub[0]!.matches.every((m) => m.path.startsWith("杂记/"))).toBe(true);
+  // Short prefix without leading `personal/` also resolves to the subfolder.
+  expect(store.search("普通排练记录", { prefix: "合唱团/槐荫档案/杂记" })).toHaveLength(1);
+  // Words that appear only outside that subfolder are not reported when narrowed to it.
+  expect(store.search("没回", { prefix: `${folder}/杂记` })).toEqual([]);
+  expect(store.search("零散 普通排练记录", { prefix: `${folder}/杂记` })).toEqual([]);
+  expect(store.countOf({ query: "没回", prefix: `${folder}/杂记` })).toBe(0);
+  expect(store.countOf({ query: "普通排练记录", prefix: `${folder}/杂记` })).toBe(1);
 });
 
 /** A folder with these files and the texts in them, each newer than the one before. */
@@ -777,4 +790,49 @@ test("names of files are indexed again after an older Sowuu wrote to the store",
   db.close();
   const again = openStore(dir);
   await eventually(() => expect(again.search("poster")).toHaveLength(1));
+});
+
+test("searching a subfolder inside a resource finds extracted PDF text with its page", () => {
+  const store = openStore(tempDir());
+  const path = "personal/papers/move";
+  store.put(path, {
+    "index.md": "# Moving day\n\nCall the movers.\n",
+    "contracts/lease.pdf": Buffer.from("%PDF-1.4\nlease\0"),
+    "receipts/van.pdf": Buffer.from("%PDF-1.4\nvan\0"),
+  });
+  const hashOf = (file: string) => store.head(path)!.files.find((f) => f.path === file)!.hash;
+  store.saveExtracted(hashOf("contracts/lease.pdf"), ["file-text/reader", "1"], {
+    status: "ok",
+    pages: [
+      { page: 1, method: "text", text: "Cover sheet" },
+      { page: 2, label: "ii", method: "recognised", text: "Notice period is sixty days" },
+    ],
+    truncated: false,
+  });
+  store.saveExtracted(hashOf("receipts/van.pdf"), ["file-text/reader", "1"], {
+    status: "ok",
+    pages: [{ page: 1, method: "text", text: "Deposit paid to Otter & Sons" }],
+    truncated: false,
+  });
+  store.reindex(path);
+
+  for (const prefix of [`${path}/contracts`, "papers/move/contracts"]) {
+    expect(store.search("sixty", { prefix })).toMatchObject([
+      {
+        matches: [
+          {
+            path: "contracts/lease.pdf",
+            page: 2,
+            label: "ii",
+            method: "recognised",
+            snippet: expect.stringContaining("sixty days"),
+          },
+        ],
+      },
+    ]);
+  }
+  expect(store.search("Otter", { prefix: `${path}/contracts` })).toEqual([]);
+  expect(store.search("movers", { prefix: `${path}/contracts` })).toEqual([]);
+  expect(store.countOf({ query: "sixty", prefix: `${path}/contracts` })).toBe(1);
+  expect(store.countOf({ query: "Otter", prefix: `${path}/contracts` })).toBe(0);
 });

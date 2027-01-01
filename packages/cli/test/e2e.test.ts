@@ -1579,6 +1579,9 @@ test("search names the file, and says what it did not search when it finds few o
   const thin = await search("movers", "--in", "papers");
   expect(thin.stdout).toContain("calls.txt  Call the movers.");
   expect(thin.stderr).toContain(hint);
+  const sub = await search("Lee", "--in", join(laptop.root, path, "notes"));
+  expect(sub.stdout).toContain("notes/2026-12-30.md  Recommend East. Lee must agree.");
+  expect((await search("movers", "--in", join(laptop.root, path, "notes"))).stdout).toBe("");
   expect((await search("otter", "movers")).stdout).toBe(
     `${laptop.at(path)}  Moving day\n    index.md  firm: Otter & Sons\n    calls.txt  Call the movers.\n`,
   );
