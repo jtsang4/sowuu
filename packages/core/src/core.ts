@@ -473,6 +473,7 @@ export class Core {
     if (this.#state !== "starting") return;
     this.#state = "running";
     this.#agentNote.start();
+    this.events.emit("status");
     for (const runner of this.#spaces.values()) runner.start();
     this.#maintenance = setInterval(() => this.#collect(), 10 * 60_000).unref();
   }
@@ -698,11 +699,11 @@ export class Core {
 
   /**
    * What the person has to see: the resources that belong here as their types say, what ends first, then the oldest.
-   * What has ended is apart, the latest first. While an extension is `starting`, others can be missing. With
-   * `complete`, the answer waits for that.
+   * What has ended is apart, the latest first. During the first scan or while an extension starts,
+   * things can still be missing. With `complete`, wait for both.
    */
   async overview({ limit = 20, complete = false }: { limit?: number; complete?: boolean } = {}) {
-    if (complete) await this.extensions.started();
+    if (complete) await Promise.all([this.#firstScan, this.extensions.started()]);
     const now = Date.now();
     // Plain files and content from a missing extension can look exactly alike.
     const types = this.actions.types();
@@ -736,7 +737,9 @@ export class Core {
       open: withText(open),
       ended: withText(ended),
       next: open.find(({ date }) => date && !date.overdue)?.date?.time ?? null,
-      starting: this.extensions.list().some(({ state }) => state === "starting"),
+      starting:
+        this.#state === "starting" ||
+        this.extensions.list().some(({ state }) => state === "starting"),
       ...this.store.overview(),
     };
   }

@@ -427,7 +427,7 @@ test("the page names what it cannot check when an extension is off", async () =>
 
 test("does not reuse an all clear when a refresh fails", async () => {
   await headline("Nothing is waiting for you").waitFor();
-  await pretend(app, "overview", null, "complete");
+  await pretend(app, "overview", null, "limit");
   try {
     ask("failure", "Check the price?", "The price changed.");
     await headline("Could not check what’s waiting").waitFor();
@@ -603,7 +603,7 @@ test("the changes include later rows and separate what came in from what was del
 test("does not say that nothing waits while an extension starts", async () => {
   const none = { count: 0, items: [] };
   const overview = { open: none, ended: none, starting: true, first: null, days: [], latest: [] };
-  await pretend(app, "overview", overview);
+  await pretend(app, "overview", overview, "complete");
   await page.reload();
   await headline("Checking for requests…").waitFor();
 });

@@ -5,7 +5,7 @@ import { troublesOf } from "./troubles.ts";
 export class Waiting {
   limit = $state(20);
   // It changes with the time too, when something ends.
-  readonly #overview = live("overview", () => ({ complete: true, limit: this.limit }), 60_000);
+  readonly #overview = live("overview", () => ({ limit: this.limit }), 60_000);
   readonly #status = live("status");
 
   constructor() {

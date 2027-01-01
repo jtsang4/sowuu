@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
-import type { Core } from "../src/core.ts";
+import { createConfig } from "../src/config.ts";
+import { Core } from "../src/core.ts";
 import { eventually, files, startCore, tempDir } from "./helpers.ts";
 import { install, publish } from "./mail.ts";
 
@@ -10,6 +11,7 @@ import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
   ctx.type({
     id: "firing", title: "Firing", date: { field: "pickup", overdue: { keep: [true] } }, overview: { stage: ["asked", 2], paid: [true] },
+    create: { run: () => ({ title: "Firing", body: "" }) },
     actions: { accept: { title: "Accept", when: { stage: ["asked"] }, run: () => ({ set: { stage: "accepted" } }) } },
   });
   ctx.type({ id: "firing/order", title: "Order", overview: {} });
@@ -152,6 +154,42 @@ test("the same old files are checked when the extension is here and named when i
   });
   await core.extensions.setEnabled("kiln", true);
   expect((await core.overview()).open.count).toBe(1);
+});
+
+test("the first scan cannot report an all clear before it reaches the last folder", async () => {
+  const dir = tempDir();
+  const root = join(dir, "context");
+  createConfig(dir, { root, name: "laptop" });
+  files(join(dir, "builtin/kiln"), {
+    "package.json": {
+      name: "kiln",
+      version: "1.0.0",
+      sowuu: { title: "Kiln", api: 1, types: "types.ts", owns: shape.owns },
+    },
+    "types.ts": TYPES,
+  });
+  const core = new Core(dir, { builtinDir: join(dir, "builtin") });
+  files(root, { "personal/firing/vase/index.md": "---\nstage: asked\n---\nFire the vase?" });
+  const gate = Promise.withResolvers<void>();
+  const scan = core.store.scan.bind(core.store);
+  vi.spyOn(core.store, "scan").mockImplementationOnce(async (options) => {
+    await gate.promise;
+    await scan(options);
+  });
+  const starting = core.start();
+  onTestFinished(async () => {
+    gate.resolve();
+    await starting;
+    await core.stop();
+  });
+  await core.extensions.started();
+  expect(await core.overview()).toMatchObject({ starting: true, open: { count: 0 } });
+  const changed = vi.fn();
+  core.events.on("status", changed);
+  gate.resolve();
+  await starting;
+  expect(changed).toHaveBeenCalled();
+  expect(await core.overview()).toMatchObject({ starting: false, open: { count: 1 } });
 });
 
 test("an extension that does not start is named, because what it would show is missing", async () => {
