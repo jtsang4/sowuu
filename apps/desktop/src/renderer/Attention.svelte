@@ -32,16 +32,18 @@
               : t("On {device}: {text}", { device, text: textOf(trouble) })
           }
         >
-          <Button
-            onclick={() =>
-              navigation.go({
-                name: "settings",
-                section: subject === "extension" ? "extensions" : "sources",
-              })
-            }
-          >
-            {t("Show")}
-          </Button>
+          {#if subject !== "device"}
+            <Button
+              onclick={() =>
+                navigation.go({
+                  name: "settings",
+                  section: subject === "extension" ? "extensions" : "sources",
+                })
+              }
+            >
+              {t("Show")}
+            </Button>
+          {/if}
         </Row>
       {/each}
       {#each rejected as [message, n] (message)}

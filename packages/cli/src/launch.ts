@@ -47,7 +47,12 @@ export async function startDaemon(home: string, paused = false): Promise<void> {
   const child = spawn(command, args, {
     detached: true,
     stdio: ["ignore", log, log],
-    env: { ...process.env, SOWUU_HOME: home, ...(paused && { SOWUU_START_PAUSED: "1" }) },
+    env: {
+      ...process.env,
+      SOWUU_HOME: home,
+      ...(paused && { SOWUU_START_PAUSED: "1" }),
+      ...(process.env.TERM && { SOWUU_FROM_TERMINAL: "1" }),
+    },
     windowsHide: true,
   });
   let exit: number | null | undefined;

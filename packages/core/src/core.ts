@@ -114,9 +114,9 @@ export interface Outdated extends Trouble {
   device: string | null;
 }
 
-/** Something of an extension that does not work and that only the user can repair. */
+/** Something that does not work and that only the user can repair. */
 export interface Need extends Trouble {
-  subject: "extension" | "subscription";
+  subject: "device" | "extension" | "subscription";
   id: string;
   title: string;
   /** Name of the device where it does not work, or null for this one. */
@@ -230,7 +230,8 @@ export interface CoreOptions {
   userHome?: string;
   /** Where the extensions that come with Sowuu are. */
   builtinDir?: string;
-  /** Environment for npm and Git. The desktop app passes that of a login shell. */
+  loginShellFailed?: boolean;
+  /** Environment for npm, Git and the programs of extensions. */
   env?: () => NodeJS.ProcessEnv;
 }
 
@@ -281,6 +282,7 @@ export class Core {
   readonly subscriptions: Subscriptions;
   readonly actions: Actions;
   readonly processors: Processors;
+  readonly #loginShellFailed: boolean;
   readonly #skills: SkillFiles;
   readonly #reports: DeviceReports;
   readonly #pause: Pause;
@@ -301,6 +303,7 @@ export class Core {
     const config = readConfig(home);
     if (!config) throw new NotSetUpError();
     this.home = home;
+    this.#loginShellFailed = Boolean(options.loginShellFailed);
     this.#config = config;
     this.#lock = lockHome(home);
     this.secrets = new Secrets(home);
@@ -1308,6 +1311,17 @@ export class Core {
     const needs: Need[] = [];
     const retrying: Need[] = [];
     const unseen: Need[] = [];
+    if (this.#loginShellFailed) {
+      needs.push({
+        subject: "device",
+        id: "shell",
+        title: "Background process",
+        device: null,
+        kind: "unavailable",
+        message:
+          "Sowuu started without the login shell’s settings. Check the shell and run `sowuu daemon restart`.",
+      });
+    }
     const processing = this.processors.troubles();
     for (const { id, title, processorsOn } of this.extensions.list()) {
       if (!processorsOn) continue;

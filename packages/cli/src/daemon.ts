@@ -2,10 +2,21 @@ import { existsSync } from "node:fs";
 import type { Server } from "node:http";
 import { Core, defaultHome } from "@sowuu/core";
 import { serve } from "@sowuu/core/ipc";
+import { loginShellEnv } from "@sowuu/core/shell";
 
 /** The long-running process: the only one that touches the store. */
 export async function runDaemon(home = defaultHome()): Promise<void> {
-  const core = new Core(home);
+  // A terminal may have chosen a different account for just this command. A service can
+  // have TERM too, so only the command that started us can tell us to use its environment.
+  const terminal = process.env.SOWUU_FROM_TERMINAL === "1";
+  delete process.env.SOWUU_FROM_TERMINAL;
+  const login = terminal ? process.env : await loginShellEnv();
+  const env: NodeJS.ProcessEnv = { ...(login ?? process.env), SOWUU_HOME: home };
+  delete env.SOWUU_START_PAUSED;
+  delete env.SOWUU_FROM_TERMINAL;
+  if (process.env.SOWUU_DEV) env.SOWUU_DEV = process.env.SOWUU_DEV;
+  else delete env.SOWUU_DEV;
+  const core = new Core(home, { env: () => env, loginShellFailed: !login });
   // A pause that starts the daemon must reach it before the first scheduled check.
   if (process.env.SOWUU_START_PAUSED === "1") {
     delete process.env.SOWUU_START_PAUSED;

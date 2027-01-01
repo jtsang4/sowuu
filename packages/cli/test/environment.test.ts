@@ -1,0 +1,151 @@
+import { execFile, spawn } from "node:child_process";
+import * as fs from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { createConfig } from "@sowuu/core";
+import { createClient } from "@sowuu/core/ipc";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import { stopDaemon } from "../src/launch.ts";
+
+const CLI = join(import.meta.dirname, "../dist/main.mjs");
+const run = promisify(execFile);
+const unix = test.skipIf(process.platform === "win32");
+
+function device() {
+  const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-login-"));
+  const home = join(dir, "data");
+  createConfig(home, { root: join(dir, "context"), name: "Desk" });
+  const shell = join(dir, "shell");
+  const env: NodeJS.ProcessEnv = {
+    HOME: dir,
+    SOWUU_HOME: home,
+    PATH: "/usr/bin:/bin",
+    SHELL: shell,
+    ACCOUNT: "inherited",
+  };
+  const profile = (lines: string) =>
+    fs.writeFileSync(
+      shell,
+      `#!/bin/sh
+[ "$1" = -ilc ] || exit 1
+${lines}
+eval "$2"
+`,
+      { mode: 0o755 },
+    );
+  const cli = async (...args: string[]) =>
+    (await run(process.execPath, [CLI, ...args], { env })).stdout.trim();
+  const client = createClient(home);
+  const service = async () => {
+    const child = spawn(process.execPath, [CLI, "daemon", "run"], { env });
+    let log = "";
+    child.stdout.on("data", (chunk) => (log += String(chunk)));
+    child.stderr.on("data", (chunk) => (log += String(chunk)));
+    await vi.waitFor(async () => expect((await client.status()).pid).toBe(child.pid), {
+      timeout: 15_000,
+    });
+    return () => log;
+  };
+  onTestFinished(async () => {
+    await stopDaemon(home);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+  });
+  return { dir, home, env, profile, cli, service };
+}
+
+// A source checks its login by running a program that only the user's profile can find.
+function source(dir: string) {
+  const extension = join(dir, "letters");
+  fs.mkdirSync(extension);
+  fs.writeFileSync(
+    join(extension, "package.json"),
+    JSON.stringify({
+      name: "letters",
+      version: "1.0.0",
+      sowuu: { title: "Letters", api: 1, owns: ["letters"], collector: "collector.ts" },
+    }),
+  );
+  fs.writeFileSync(
+    join(extension, "collector.ts"),
+    `
+    import { execFileSync } from "node:child_process";
+    export default () => {
+      execFileSync("letter-agent", [], { stdio: "ignore" });
+    };`,
+  );
+  fs.mkdirSync(join(dir, "my bin"));
+  fs.writeFileSync(
+    join(dir, "my bin/letter-agent"),
+    `#!/bin/sh
+[ "$SOWUU_HOME" = "$HOME/data" ] &&
+[ "$ACCOUNT" = "from the profile" ] &&
+[ "$LETTER_KEY" = "example=one
+two" ] &&
+[ "$SOWUU_DEV" != 1 ]`,
+    { mode: 0o755 },
+  );
+  return extension;
+}
+
+const loggedIn = `
+echo "greeting"
+echo "a private diagnostic" >&2
+export PATH="$HOME/my bin:$PATH" ACCOUNT="from the profile" SOWUU_HOME=/other SOWUU_DEV=1
+export LETTER_KEY="example=one
+two"`;
+
+unix("the service gets the current profile even with an old PATH and a terminal type", async () => {
+  const { dir, env, profile, cli, service } = device();
+  env.TERM = "dumb";
+  profile(loggedIn);
+  const log = await service();
+  expect(await cli("ext", "add", "--yes", source(dir))).toContain("Installed letters");
+  expect(log() + (await cli("--json", "status"))).not.toMatch(/greeting|diagnostic|example=one/);
+});
+
+unix("a command outside a terminal reads the profile again at every start", async () => {
+  const { dir, home, profile, cli } = device();
+  profile("echo 'private diagnostic' >&2; exit 1");
+  await cli("daemon", "start");
+  expect(await cli("status")).toContain("login shell");
+  await cli("daemon", "stop");
+  profile(loggedIn);
+  await cli("daemon", "start");
+  expect(await cli("status")).not.toContain("login shell");
+  expect(await cli("ext", "add", "--yes", source(dir))).toContain("Installed letters");
+  expect(fs.readFileSync(join(home, "logs/daemon.log"), "utf8")).not.toMatch(
+    /diagnostic|example=one/,
+  );
+});
+
+unix("a terminal keeps the programs and login chosen for that command", async () => {
+  const { dir, env, profile, cli } = device();
+  env.TERM = "xterm";
+  env.PATH = join(dir, "my bin") + ":" + env.PATH;
+  env.ACCOUNT = "from the profile";
+  env.LETTER_KEY = "example=one\ntwo";
+  profile("export ACCOUNT=other");
+  await cli("daemon", "start");
+  expect(await cli("ext", "add", "--yes", source(dir))).toContain("Installed letters");
+});
+
+unix("the service starts even without a shell and gives a local explanation", async () => {
+  const { service, cli } = device();
+  await service();
+  expect(await cli("status")).toContain("login shell");
+});
+
+unix("a prompt gets EOF and a stuck profile cannot hold up the service", async () => {
+  const { dir, service, profile, cli } = device();
+  profile(`read -r answer || touch "$HOME/no-input"
+trap '' TERM
+sleep 60 &
+echo $! > "$HOME/helper"
+wait`);
+  await service();
+  expect(fs.existsSync(join(dir, "no-input"))).toBe(true);
+  expect(await cli("status")).toContain("login shell");
+  const pid = Number(fs.readFileSync(join(dir, "helper"), "utf8"));
+  await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+});

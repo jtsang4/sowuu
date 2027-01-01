@@ -4,6 +4,7 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, onTestFinished, test, vi } from "vite-plus/test";
+import { loginShellEnv } from "@sowuu/core/shell";
 import { findCommand, link, offerCommand } from "../src/main/terminal.ts";
 
 const run = promisify(execFile);
@@ -107,6 +108,31 @@ describe.skipIf(process.platform === "win32")("the command in a terminal", () =>
     const { stdout } = await run(shell, [isLogin ? "-ilc" : "-ic", "sowuu"], { env });
     expect(stdout).toContain("from the app");
   });
+
+  test.for(["zsh", "bash", "fish", "sh"])(
+    "reads the login profile of %s",
+    async (name, { skip }) => {
+      const shell = findCommand({ PATH: `${process.env.PATH}:/bin` }, name);
+      if (!shell) return skip();
+      const { home, write } = user(shell);
+      const file = {
+        zsh: ".zshrc",
+        bash: ".bash_profile",
+        fish: ".config/fish/config.fish",
+        sh: ".profile",
+      }[name]!;
+      write(file, name === "fish" ? "set -gx LETTER_LOGIN ready\n" : "export LETTER_LOGIN=ready\n");
+      vi.stubEnv("SHELL", shell);
+      vi.stubEnv("HOME", home);
+      vi.stubEnv("ZDOTDIR", home);
+      vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
+      vi.stubEnv("SOWUU_HOME", join(home, "data"));
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      expect((await loginShellEnv())?.LETTER_LOGIN).toBe("ready");
+    },
+  );
 
   test.runIf(mac)("does not hide the profile that Bash reads", () => {
     const { write, offer, files, read } = user("/bin/bash");

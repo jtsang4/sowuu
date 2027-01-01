@@ -1416,9 +1416,9 @@ with it, `sowuu ext add` works too. An `.npmrc` inside an extension has no effec
 Each device needs access to use the extension. One without it shows the extension as failed, but still
 receives the content.
 
-`${NPM_TOKEN}` must be set for the background process of Sowuu. The app reads it from the login shell
-when it starts that process. A system service sees only what the service manager sets, so write the
-token itself into `.npmrc` there.
+`${NPM_TOKEN}` must be set for the background process of Sowuu. On macOS and Linux, the service and
+the app read exports from the interactive login shell. On Windows, set a user environment variable.
+After a change, run `sowuu daemon restart`. Extensions and their programs inherit these variables too.
 
 ### In a Git repository
 

@@ -14,6 +14,7 @@ import type { Contributions, HostApi, Observed, PartInit, WorkerApi } from "./pr
 const IDLE = process.env.SOWUU_DEV === "1" ? null : 5 * 60_000;
 
 export interface ExtensionOptions {
+  env?: NodeJS.ProcessEnv;
   package: ExtensionPackage;
   /** Where the package is. */
   dir: string;
@@ -208,7 +209,11 @@ export class Extension {
   }
 
   #start(automatic: boolean): Running {
-    const process = new ExtensionProcess(this.host, automatic ? this.device.id : undefined);
+    const process = new ExtensionProcess(
+      this.host,
+      automatic ? this.device.id : undefined,
+      this.#options.env,
+    );
     const running: Running = { process, loaded: new Map(), calls: 0 };
     void process.exited.then(() => this.#forget(running));
     return running;

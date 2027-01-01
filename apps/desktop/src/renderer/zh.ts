@@ -272,6 +272,9 @@ export default {
   files: "文件",
   Copy: "复制",
   Copied: "已复制",
+  "Background process": "后台进程",
+  "Sowuu started without the login shell’s settings. Check the shell and run `sowuu daemon restart`.":
+    "Sowuu 已启动，但未能读取登录 shell 的环境变量。请检查 shell，然后运行 `sowuu daemon restart`。",
   "Needs attention": "需要处理",
   "Other version": "另一版本",
   "Two versions": "有两个版本",

@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { appImage, defaultHome, defaultRoot, readConfig } from "@sowuu/core/config";
 import { call, NotRunningError, subscribe } from "@sowuu/core/ipc";
 import type { CoreEvent } from "@sowuu/core/ipc";
+import { loginShellEnv } from "@sowuu/core/shell";
 import { app } from "electron";
 import type { AppState, SetUpRequest } from "../bridge.ts";
 import { findCommand, link, offerCommand } from "./terminal.ts";
@@ -57,7 +57,6 @@ export class CoreConnection {
   state: AppState = { phase: "starting" };
   readonly #onEvent: (event: CoreEvent) => void;
   readonly #onState: (state: AppState) => void;
-  #shell: Promise<NodeJS.ProcessEnv | null> | undefined;
   #terminal: Promise<boolean | null> | undefined;
   /** The system starts or stops the background process meanwhile, so the app must not do it too. */
   #handover: Promise<unknown> | null = null;
@@ -149,8 +148,7 @@ export class CoreConnection {
         Boolean(findCommand(process.env, "sowuu.cmd")) || (await isInUserPath(dirname(PROGRAM)))
       );
     }
-    this.#shell ??= loginShellEnv();
-    const env = await this.#shell;
+    const env = process.env.TERM ? process.env : await loginShellEnv();
     // Without an answer from the shell, nobody knows what it needs.
     if (!env) return false;
     // The other packages for Linux install the command themselves.
@@ -167,9 +165,8 @@ export class CoreConnection {
   }
 
   async #cli(args: string[], input = ""): Promise<string> {
-    this.#shell ??= loginShellEnv();
     const env = {
-      ...((await this.#shell) ?? process.env),
+      ...process.env,
       SOWUU_HOME: home,
       ELECTRON_RUN_AS_NODE: "1",
     };
@@ -183,29 +180,6 @@ export class CoreConnection {
       child.stdin?.on("error", () => {}).end(input);
     });
   }
-}
-
-/**
- * An app opened from the Dock does not see what the user's shell sets, such as the token that
- * `.npmrc` refers to or the path to Git. This asks the shell once. `null`: it did not answer.
- */
-function loginShellEnv(): Promise<NodeJS.ProcessEnv | null> {
-  if (process.platform === "win32" || process.env.TERM) return Promise.resolve(process.env);
-  const shell = process.env.SHELL ?? userInfo().shell ?? "/bin/sh";
-  const mark = randomUUID();
-  const command = `printf '%s' ${mark}; /usr/bin/env -0; printf '%s' ${mark}`;
-  return new Promise((resolve) => {
-    const options = { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 };
-    execFile(shell, ["-ilc", command], options, (_, stdout) => {
-      const text = stdout.split(mark)[1];
-      if (!text) return resolve(null);
-      const pairs = text.split("\0").filter(Boolean);
-      const env = Object.fromEntries(
-        pairs.map((pair) => [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)]),
-      );
-      resolve({ ...process.env, ...env });
-    });
-  });
 }
 
 /** The installer adds it. An app that was open before does not have it in its own `PATH`. */

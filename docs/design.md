@@ -574,6 +574,17 @@ systemd, launchd, or the Windows Task Scheduler. The settings of the app have a 
 With such a service, `sowuu daemon restart` writes it again and restarts through it, so the process
 stays under the system's control and runs the program at its present path.
 
+On macOS and Linux, the service and the app read the user's interactive login shell at each start of the
+background process. Its exports, including `PATH`, take precedence over the inherited values for npm, Git,
+extensions and the programs they start. The selected Sowuu home and trial mode stay as they were.
+A command in a terminal passes its own environment, including exports for just that command. On Windows
+the Task Scheduler, the app and the terminal pass the user's environment directly.
+
+The shell gets no input. If it fails or takes more than five seconds, Sowuu uses the inherited
+environment and says so in `sowuu status` and the app until the next start. Sowuu keeps the answer
+in memory. Shell output and credentials stay out of the service definition, log and device reports.
+Only install extensions you trust with the same access as a program you run in a terminal.
+
 `sowuu update` installs the newest version, or the one given, with the package manager that installed
 the running copy: npm, pnpm or bun. A copy from the app, from bunx, npx or `pnpm dlx`, or from a
 project is not changed, and the command says how to update it instead. A version that needs a newer
@@ -603,8 +614,7 @@ An extension comes from npm, a private registry, Git, or a local directory.
   All calls of one check go to the same process, because a source remembers what it listed.
 - npm comes with Sowuu and reads the user's `.npmrc`. Git is the one of the system. Existing access to
   private registries and repositories works without new settings. Sowuu ignores an `.npmrc` inside an
-  extension, because it could name programs to run or send tokens elsewhere. The app reads the environment of the
-  login shell, because a program that starts from an icon does not have variables such as `NPM_TOKEN`.
+  extension, because it could name programs to run or send tokens elsewhere.
 - Removing an extension keeps the content that it collected.
 
 ### Stopping automatic runs

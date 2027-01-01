@@ -124,9 +124,10 @@ other users of that computer can see it in the list of processes. Run `sowuu syn
 
 For a headless client, run `sowuu service install` after joining. This starts the daemon now and at
 login. On Linux, run `loginctl enable-linger` if you want it to keep running after logout and start
-at boot. Reinstall the service if Node or the CLI moves. `sowuu service uninstall` stops the service
-and leaves your data in place. `sowuu update` installs a new version and restarts the service. A
-`sowuu server` that you started yourself keeps the old version until you restart it.
+at boot. Run `sowuu daemon restart` if Node or the CLI moves or the login profile changes.
+`sowuu service uninstall` stops the service and leaves your data in place. `sowuu update` installs a new
+version and restarts the service. A `sowuu server` that you started yourself keeps the old version
+until you restart it.
 
 ## Use S3 for file chunks
 
