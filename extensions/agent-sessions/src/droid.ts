@@ -14,12 +14,14 @@ const OF_AGENT = /^([\w-]+): (.+)$/s;
 export function parseDroid(records: Iterable<unknown>): Session & { isNamed: boolean } {
   const transcript = new Transcript();
   const seen = new Set<unknown>();
+  let isSubagent = false;
   for (const record of records) {
     if (!isObject(record)) continue;
     if (record.type === "session_start") {
       transcript.directory = textOf(record.cwd);
       const title = textOf(record.title);
       if (title !== "New Session") transcript.title = title;
+      if (textOf(record.callingSessionId)) isSubagent = true;
     }
     if (record.type !== "message" || !isObject(record.message)) continue;
     const { role, content, visibility } = record.message;
@@ -29,7 +31,7 @@ export function parseDroid(records: Iterable<unknown>): Session & { isNamed: boo
     transcript.at(record.timestamp);
     if (visibility === "llm_only") continue;
     const isTyped = ["cli_tui", "desktop"].includes(String(record.message.userMessageSource));
-    transcript.writer = isTyped ? "user" : "unknown";
+    transcript.writer = isSubagent ? "program" : isTyped ? "user" : "unknown";
     if (role === "user") transcript.pieces("User", content, readable);
     if (role === "assistant") transcript.pieces("Assistant", content);
   }

@@ -6,7 +6,7 @@ import { parseDroid } from "../src/droid.ts";
 import { parseGrok } from "../src/grok.ts";
 import { parseKimi } from "../src/kimi.ts";
 import { parsePi } from "../src/pi.ts";
-import { resume, Transcript } from "../src/session.ts";
+import { resume, saidIn, Transcript } from "../src/session.ts";
 import type { Session } from "../src/session.ts";
 
 test("Codex: keeps the conversation and leaves out injected context and tool output", () => {
@@ -140,10 +140,34 @@ test("Claude Code: who wrote in the name of the user", () => {
     user("From an older version"),
     user("A task is done", "task-notification", "system"),
     user("<command-name>/compact</command-name>", "human", "typed"),
+    user(
+      "<command-name>/model</command-name>\n<command-args>opus</command-args>",
+      "human",
+      "typed",
+    ),
     user("<command-name>/plan</command-name> <command-args>the trip</command-args>"),
+    user("<code>a</code> should be <code>b</code>", "human", "typed"),
     user("[Request interrupted by user for tool use]"),
     user("<chat-selection>Alps</chat-selection>", undefined, "sdk"),
     user('Report this\n\n<some-message kind="agent" id="1"/>'),
+    user('Scheduled\n\n<my-app-message kind="schedule" id="2"/>'),
+    user("This session is being continued from a previous conversation. Summary here."),
+    {
+      type: "user",
+      timestamp: "2026-12-01T10:00:00Z",
+      rowSource: "harness",
+      message: { role: "user", content: "Harness injected" },
+    },
+    {
+      type: "attachment",
+      timestamp: "2026-12-01T10:01:00Z",
+      attachment: {
+        type: "queued_command",
+        commandMode: "prompt",
+        origin: { kind: "human" },
+        prompt: "Also pack boots",
+      },
+    },
   ];
   const session = parseClaude(records);
   expect(writers(session)).toEqual({
@@ -151,11 +175,17 @@ test("Claude Code: who wrote in the name of the user", () => {
     "From a program": "unknown",
     "From an older version": "unknown",
     "/plan the trip": "unknown",
+    "<code>a</code> should be <code>b</code>": "user",
+    "Also pack boots": "unknown",
   });
+  expect(session.text).not.toContain("Summary here");
   expect(session.said[0]).toEqual({ text: "By train", at: "2026-12-01T09:00:00.000Z" });
   for (const { text } of session.said) expect(session.text).toContain(text);
   // What an agent is asked to do is what another one wrote.
   expect(parseClaude(records, true).said).toEqual([]);
+  expect(saidIn("## User\n\n/model opus\n\n## Assistant\n\nOk\n\n## User\n\nBy train")).toEqual([
+    { text: "By train", by: "unknown" },
+  ]);
 });
 
 test("Codex: only the program in the terminal says that somebody typed", () => {
@@ -173,6 +203,37 @@ test("Codex: only the program in the terminal says that somebody typed", () => {
   expect(session("codex_exec", "exec")).toEqual({ "By train": "unknown" });
   expect(session("codex-tui", "vscode")).toEqual({ "By train": "unknown" });
   expect(session("codex-tui", { subagent: "review" })).toEqual({});
+
+  // Hooks and skills injected into a user turn are not words of the user.
+  const injected = parseCodex([
+    { type: "session_meta", payload: { originator: "codex-tui", source: "cli" } },
+    {
+      type: "response_item",
+      payload: {
+        type: "message",
+        role: "user",
+        content: [
+          { type: "input_text", text: "Check lint before finishing." },
+          { type: "input_text", text: "<skill>Long skill body</skill>" },
+          { type: "input_text", text: "Keep it simple" },
+        ],
+        internal_chat_message_metadata_passthrough: {
+          content_item_kinds: [
+            "hooks.user_prompt_submit",
+            "skills.selected_skill_instructions",
+            "user.text",
+          ],
+          content_item_metadata: [
+            { provenance: { type: "harness", hook: true } },
+            { provenance: { type: "skills" } },
+            { provenance: { type: "user" } },
+          ],
+        },
+      },
+    },
+  ]);
+  expect(writers(injected)).toEqual({ "Keep it simple": "user" });
+  expect(injected.text).not.toContain("Long skill body");
 });
 
 test("other agents: unknown, except where they note it", () => {
@@ -195,6 +256,14 @@ test("other agents: unknown, except where they note it", () => {
     "By train": "user",
     "By bus": "unknown",
   });
+  expect(
+    writers(
+      parseDroid([
+        { type: "session_start", cwd: "/w", title: "worker: check", callingSessionId: "parent" },
+        droid("Inspect routes"),
+      ]),
+    ),
+  ).toEqual({});
   const message = { role: "user", content: "By train" };
   const unknown = { "By train": "unknown" };
   expect(writers(parseKimi([{ type: "context.append_message", message }]))).toEqual(unknown);

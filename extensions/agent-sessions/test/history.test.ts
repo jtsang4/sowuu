@@ -59,9 +59,15 @@ test("Claude Code: of a conversation that is gone, the words of the user stay, a
   fs.mkdirSync(join(dir, "projects"));
   const lines = [
     line(1, "/clear"),
+    line(1, "/model opus"),
+    line(1, "/effort high"),
+    line(1, "/resume abc-123"),
+    line(1, "/plugin install demo"),
     line(1, "Paint it red, as in [Pasted text #1 +2 lines]", 40, pasted({ content: "Red\nwine" })),
+    line(1, "/plan the colour scheme", 39.5),
     line(1, "Never on Sundays", 39),
     line(2, "/clear"),
+    line(2, "/model sonnet"),
     // Its transcript can still come.
     line(3, "Just now", 0.1),
     line(4, "No conversation", 40, { sessionId: undefined }),
@@ -74,11 +80,17 @@ test("Claude Code: of a conversation that is gone, the words of the user stay, a
   expect(left).toMatchObject({
     title: "Paint it red, as in Red wine",
     meta: { agent: "claude-code", directory: "/work/shop", partial: true },
-    said: [{ text: "Paint it red, as in Red\nwine" }, { text: "Never on Sundays" }],
+    said: [
+      { text: "Paint it red, as in Red\nwine" },
+      { text: "/plan the colour scheme" },
+      { text: "Never on Sundays" },
+    ],
   });
   expect(left.said!.every((passage) => !passage.by && passage.at)).toBe(true);
   expect(left.body).toMatch(/^> Only what the user typed is left of this conversation/);
-  expect(left.body).toMatch(/\n\n## User\n\nPaint it red, as in Red\nwine\n\nNever on Sundays$/);
+  expect(left.body).toMatch(
+    /\n\n## User\n\nPaint it red, as in Red\nwine\n\n\/plan the colour scheme\n\nNever on Sundays$/,
+  );
   // Nothing new, nothing to do.
   expect((await list(cursor)).items).toEqual(items);
 

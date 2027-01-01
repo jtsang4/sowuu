@@ -43,19 +43,28 @@ const MAX_TOOL_INPUT = 300;
  */
 export type Writer = "user" | "unknown" | "program";
 
-/** What agents add as a message of its own: one element, a part of one, or that the user stopped them. */
-const ADDED =
-  /^(?:<([a-z][\w-]*)(?:\s[^>]*)?>[\s\S]*<\/\1>|<\/?[a-z][\w-]*(?:\s[^>]*)?>|\[Request interrupted by user[^\]]*\])$/;
+/** What agents add as a message of its own: one element, a tag alone, or that the user stopped them. */
+function isAdded(text: string): boolean {
+  if (/^(?:<\/?[a-z][\w-]*(?:\s[^>]*)?>|\[Request interrupted by user[^\]]*\])$/.test(text))
+    return true;
+  const match = /^<([a-z][\w-]*)(?:\s[^>]*)?>([\s\S]*)<\/\1>$/.exec(text);
+  // `<code>a</code> should be <code>b</code>` has the user's words between two tags.
+  return match !== null && !match[2]!.includes(`</${match[1]!}>`);
+}
 /**
  * The extension `agent-providers` begins its tasks with this. The other agents keep no session of them, and
  * Antigravity keeps the transcript even when the session is deleted.
  */
 export const BACKGROUND = "[sowuu:background]";
-/** The name of a command alone, such as `/compact`. */
-export const COMMAND = /^\/[\w:.-]+$/;
+/** Built-in commands that only operate the agent's own program, also with options such as `/model opus`. */
+const PROGRAM_COMMAND =
+  /^\/(?:add-dir|agents|approvals|branch|bug|clear|color|config|context|copy|cost|desktop|diff|doctor|effort|exit|export|fast|feedback|fork|help|hooks|ide|init|insights|keybindings|login|logout|mcp|memory|model|new|output-style|permissions|plugins?|quit|record|reload-plugins|remote-control|rename|resume|rewind|sandbox|settings|skills|stats|status|statusline|theme|title|update|upgrade|usage|version|vim|voice)(?:\s|$)/i;
+/** A command without text of the user, or one that only operates the agent's own program. */
+export const isCommand = (text: string): boolean =>
+  /^\/[\w:.-]+$/.test(text) || PROGRAM_COMMAND.test(text);
 
 /** A line that a tool which runs agents adds below what was said: `<some-message id="…"/>`. */
-const ENVELOPE = /<[a-z]+-message(?:\s+[\w-]+="[^"]*")+\s*\/>$/;
+const ENVELOPE = /<[a-z][\w-]*-message(?:\s+[\w-]+="[^"]*")+\s*\/>$/;
 
 /** What a prompt looks like without the marks of Markdown. */
 const plain = (text: string) =>
@@ -117,7 +126,7 @@ export class Transcript {
     const clean = speaker === "User" ? words.replace(ENVELOPE, "").trimEnd() : words;
     if (!clean) return;
     const isUser = speaker === "User" && this.writer !== "program" && clean === words;
-    if (isUser && !ADDED.test(clean) && !COMMAND.test(clean)) {
+    if (isUser && !isAdded(clean) && !isCommand(clean)) {
       this.#said.push({
         text: clean.toWellFormed(),
         ...(this.#now && { at: this.#now }),
@@ -197,7 +206,7 @@ export const saidIn = (text: string): Said[] =>
   `\n\n${text}`.split(/\n\n(?=## (?:User|Assistant)(?:\n|$))/).flatMap((part): Said[] => {
     if (!part.startsWith("## User\n\n")) return [];
     const words = part.slice("## User\n\n".length).replace(SUMMARY, "").trim();
-    return words ? [{ text: words, by: "unknown" }] : [];
+    return words && !isAdded(words) && !isCommand(words) ? [{ text: words, by: "unknown" }] : [];
   });
 
 const isSpeaker = (line: string) => line === "## User" || line === "## Assistant";

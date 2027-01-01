@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { Said } from "@sowuu/sdk";
 import { pieceOf, recordsOf } from "./files.ts";
-import { BACKGROUND, COMMAND, isObject, textOf, Transcript } from "./session.ts";
+import { BACKGROUND, isCommand, isObject, textOf, Transcript } from "./session.ts";
 import type { Json, Session } from "./session.ts";
 
 /**
@@ -31,7 +31,7 @@ function line(conversation: unknown, text: unknown, time: unknown, directory: un
   const id = textOf(conversation);
   const words = textOf(text);
   const at = dateOf(time);
-  if (!id || !words || !at || COMMAND.test(words) || words.startsWith(BACKGROUND)) return null;
+  if (!id || !words || !at || isCommand(words) || words.startsWith(BACKGROUND)) return null;
   return { conversation: id, text: words, at, directory: textOf(directory) };
 }
 
