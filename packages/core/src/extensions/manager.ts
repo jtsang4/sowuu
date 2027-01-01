@@ -645,7 +645,6 @@ export class ExtensionManager {
     return new Extension({
       package: found,
       dir,
-      env: this.#options.env?.(),
       skill: readSkill(found.id, dir, found.manifest),
       buildDir: this.#buildDir,
       device: store.device,

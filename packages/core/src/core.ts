@@ -230,7 +230,7 @@ export interface CoreOptions {
   userHome?: string;
   /** Where the extensions that come with Sowuu are. */
   builtinDir?: string;
-  /** Environment for npm, Git and the programs of extensions. */
+  /** Environment for npm and Git, if not that of this process. */
   env?: () => NodeJS.ProcessEnv;
 }
 

@@ -1,5 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import * as fs from "node:fs";
+import { createServer } from "node:https";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -146,6 +148,44 @@ unix("a terminal keeps the programs and login chosen for that command", async ()
   await cli("daemon", "start");
   expect(await cli("ext", "add", "--yes", source(dir))).toContain("Installed letters");
   expect(await check()).toBe("Claude Code can start with limited rights");
+});
+
+unix("the exchange with a private server uses the certificates from the profile", async () => {
+  const { dir, env, service, profile, cli } = device();
+  const [key, cert] = [join(dir, "key.pem"), join(dir, "cert.pem")];
+  const subject = ["-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"];
+  await run("openssl", [
+    "req",
+    "-x509",
+    "-newkey",
+    "rsa:2048",
+    "-nodes",
+    "-days",
+    "2",
+    "-keyout",
+    key,
+    "-out",
+    cert,
+    ...subject,
+  ]);
+  let requests = 0;
+  const server = createServer(
+    { key: fs.readFileSync(key), cert: fs.readFileSync(cert) },
+    (_, response) => {
+      requests++;
+      response.writeHead(404).end();
+    },
+  );
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void server.close());
+  profile(`export NODE_EXTRA_CA_CERTS="${cert}"`);
+  await service();
+  env.TERM = "xterm";
+  const { port } = server.address() as AddressInfo;
+  await expect(
+    cli("connect", `https://localhost:${port}`, "--token", "invented"),
+  ).rejects.toThrow();
+  expect(requests).toBeGreaterThan(0);
 });
 
 unix("the service starts even without a shell and gives a local explanation", async () => {

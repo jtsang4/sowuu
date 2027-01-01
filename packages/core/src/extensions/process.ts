@@ -22,13 +22,13 @@ export class ExtensionProcess {
   readonly exited: Promise<void>;
 
   /** With the ID of this device for automatic runs, which can be stopped together with their programs. */
-  constructor(host: HostApi, device?: string, env = process.env) {
+  constructor(host: HostApi, device?: string) {
     const automatic = device !== undefined;
     this.#automatic = automatic;
     this.#child = fork(FILE, automatic ? [automaticFlag(device)] : [], {
       detached: automatic && process.platform !== "win32",
       serialization: "advanced",
-      env: { ...env, ELECTRON_RUN_AS_NODE: "1", [BACKGROUND]: "1" },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", [BACKGROUND]: "1" },
       execArgv: ["--no-warnings"],
       stdio: ["ignore", "pipe", "pipe", "ipc"],
     });

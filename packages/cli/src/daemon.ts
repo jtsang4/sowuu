@@ -1,5 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { setGlobalProxyFromEnv } from "node:http";
 import type { Server } from "node:http";
+import { delimiter } from "node:path";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { Core, defaultHome } from "@sowuu/core";
 import { serve } from "@sowuu/core/ipc";
 import { loginShellEnv, userEnvironment } from "@sowuu/core/shell";
@@ -10,10 +13,8 @@ export async function runDaemon(home = defaultHome()): Promise<void> {
   // have TERM too, so only the command that started us can tell us to use its environment.
   const terminal = process.env.SOWUU_FROM_TERMINAL === "1";
   delete process.env.SOWUU_FROM_TERMINAL;
-  const env = userEnvironment();
-  env.SOWUU_HOME = home;
-  delete env.SOWUU_START_PAUSED;
-  const core = new Core(home, { env: () => env });
+  Object.assign(process.env, userEnvironment(), { SOWUU_HOME: home });
+  const core = new Core(home);
   // A pause that starts the daemon must reach it before the first scheduled check.
   if (process.env.SOWUU_START_PAUSED === "1") {
     delete process.env.SOWUU_START_PAUSED;
@@ -28,21 +29,35 @@ export async function runDaemon(home = defaultHome()): Promise<void> {
   };
   process.on("SIGINT", stop).on("SIGTERM", stop);
   const server = await serve(core, stop, async () => {
-    if (terminal) return;
-    const login = await loginShellEnv(env);
-    if (!login) {
-      core.loginShellFailed = true;
-      return;
-    }
-    // A profile cannot move a running daemon into a different home or a trial space.
-    for (const key of ["SOWUU_HOME", "SOWUU_DEV", "SOWUU_START_PAUSED", "SOWUU_FROM_TERMINAL"]) {
-      delete login[key];
-    }
-    Object.assign(env, login);
+    // On Windows, everything gets the user's variables from the system.
+    if (terminal || process.platform === "win32") return;
+    const login = await loginShellEnv();
+    if (login) adopt(login);
+    else core.loginShellFailed = true;
   });
   if (process.env.SOWUU_DEV === "1") stopWhenIdle(server, home, stop);
   await core.start();
   if (!stopping) console.log(`${new Date().toISOString()} Sowuu is running for ${core.store.root}`);
+}
+
+/** From here on, this process and all that it starts have the variables of a new terminal. */
+function adopt(login: NodeJS.ProcessEnv): void {
+  // A profile cannot move a running daemon into a different home or a trial space.
+  for (const key of ["SOWUU_HOME", "SOWUU_DEV", "SOWUU_START_PAUSED", "SOWUU_FROM_TERMINAL"]) {
+    delete login[key];
+  }
+  // The profile of Debian sets PATH anew, without what the service or the container added to it.
+  const dirs = [login.PATH, process.env.PATH].flatMap((path) => path?.split(delimiter) ?? []);
+  Object.assign(process.env, login, { PATH: [...new Set(dirs)].filter(Boolean).join(delimiter) });
+  // Node.js reads these only when it starts. Without them, a private server may be out of reach.
+  if (process.env.NODE_USE_ENV_PROXY === "1") setGlobalProxyFromEnv();
+  const file = process.env.NODE_EXTRA_CA_CERTS;
+  if (!file) return;
+  try {
+    setDefaultCACertificates([...getCACertificates(), readFileSync(file, "utf8")]);
+  } catch (error) {
+    console.error("Could not use NODE_EXTRA_CA_CERTS:", (error as Error).message);
+  }
 }
 
 const IDLE = 30 * 60_000;
