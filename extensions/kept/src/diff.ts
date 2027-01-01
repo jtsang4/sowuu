@@ -105,16 +105,20 @@ function compareFile(file: string, before: string, after: string): ChangedPassag
     const removed = oldLines.slice(a, b);
     const added = newLines.slice(x, y);
     if ([...removed, ...added].every((line) => !line.trim())) return [];
-    const anchor = Math.min(x, Math.max(0, newLines.length - 1));
-    const tableHeader = tableHeaderAt(newLines, anchor) ?? tableHeaderAt(oldLines, a);
-    const section = headingAt(newLines, anchor) || headingAt(oldLines, a);
+    // What only went away is no longer in the new text. The line that is now there can belong to the next section.
+    const isGone = x === y;
+    const header = isGone ? tableHeaderAt(oldLines, a) : tableHeaderAt(newLines, x);
+    // With other columns, a cell of the old table has no place in the new one.
+    const isInside = [...removed, ...added].every((line) => line.trim() !== header?.[0]);
+    const tableHeader = isInside ? header : undefined;
+    const section = isGone ? headingAt(oldLines, a) : headingAt(newLines, x);
     return [{ file, section, line: x + 1, ...(tableHeader && { tableHeader }), removed, added }];
   });
 }
 
 function splitTableRow(line: string): string[] {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
-  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.trim());
+  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll("\\|", "|"));
 }
 
 function isTableSeparator(line: string): boolean {
@@ -139,16 +143,18 @@ function describeTableChange(
   const pairs: [string[], string[]][] = [];
 
   for (let i = 0; i < oldRows.length; i++) {
-    const key = oldRows[i]![0] ?? "";
-    if (!key) continue;
-    const j = newRows.findIndex((r, idx) => !matchedNew.has(idx) && r[0] === key);
-    if (j >= 0) {
+    const key = oldRows[i]![0];
+    const isOne = [oldRows, newRows].every((rows) => rows.filter((r) => r[0] === key).length === 1);
+    if (key && isOne) {
+      const j = newRows.findIndex((r) => r[0] === key);
       matchedOld.add(i);
       matchedNew.add(j);
       pairs.push([oldRows[i]!, newRows[j]!]);
     }
   }
-  if (pairs.length === 0 && oldRows.length === 1 && newRows.length === 1) {
+  // Another name for the same row, and not another row in its place.
+  const isRenamed = oldRows[0]?.some((cell, i) => cell && cell === newRows[0]?.[i]);
+  if (pairs.length === 0 && oldRows.length === 1 && newRows.length === 1 && isRenamed) {
     matchedOld.add(0);
     matchedNew.add(0);
     pairs.push([oldRows[0]!, newRows[0]!]);

@@ -173,6 +173,8 @@ async function runProgram(
     child.child.stdin?.end();
     answer = (await child).stdout.replace(/\r\n/g, "\n");
   } catch (error) {
+    // The time was over, which is no fault of the program.
+    signal.throwIfAborted();
     const {
       code,
       stdout = "",
@@ -236,30 +238,22 @@ export async function read(
 
 /** The program as a full path, found as a terminal would find it. */
 export function findProgram(name: string): string | null {
+  const isWindows = process.platform === "win32";
+  // Beside `gh.cmd`, npm puts a `gh` that only a Unix shell can run.
+  const names =
+    isWindows && !/\.(?:exe|cmd)$/i.test(name) ? [`${name}.exe`, `${name}.cmd`] : [name];
   const dirs = /[\\/]/.test(name)
     ? [""]
     : (process.env.PATH ?? "").split(delimiter).filter(Boolean);
-  const exts =
-    process.platform === "win32"
-      ? ["", ...(process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean)]
-      : [""];
-  const places = dirs.flatMap((dir) => {
-    const base = dir ? join(dir, name) : resolve(name);
-    return exts.map((ext) =>
-      ext && !base.toLowerCase().endsWith(ext.toLowerCase()) ? base + ext : base,
-    );
-  });
-  return (
-    places.find((place) => {
-      try {
-        if (!statSync(place).isFile()) return false;
-        if (process.platform !== "win32") accessSync(place, constants.X_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    }) ?? null
-  );
+  for (const place of dirs.flatMap((dir) => names.map((n) => resolve(dir, n)))) {
+    try {
+      accessSync(place, constants.X_OK);
+      if (statSync(place).isFile()) return place;
+    } catch {
+      // Not here.
+    }
+  }
+  return null;
 }
 
 /** Resolves symlinks along the longest existing ancestor, even when the target does not exist yet. */

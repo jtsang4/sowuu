@@ -24,7 +24,7 @@
   const versions = $derived(settle(versionsIn(resource.files.map((f) => f.path))));
   const latest = $derived(versions.at(-1));
   const isChecking = $derived(meta.checking !== "Off" && details.quiet !== true);
-  // A missing program login is already reported by the subscription in the page header.
+  // While it is checked, the line above names the missing login of a program.
   const hasHeaderLogin = $derived(isChecking && Boolean(trouble?.login));
   const pageTrouble = $derived(hasHeaderLogin ? undefined : trouble);
 
@@ -191,6 +191,9 @@
 {#snippet renderPassage(passage: ChangedPassage)}
   {const details = $derived(describePassage(passage))}
   {const place = $derived(passagePlace(passage, details))}
+  {const hidden = $derived(
+    Math.max(0, passage.removed.length - 6) + Math.max(0, passage.added.length - 6),
+  )}
   <div class="passage">
     {#if place}<p class="place">{place}</p>{/if}
     {#if details.length > 0}
@@ -272,6 +275,7 @@
         {#each passage.added.slice(0, 6) as line, ai (ai)}
           <div class="line add">+ {line}</div>
         {/each}
+        {#if hidden > 0}<div class="line ctx">{t("{n} more lines", { n: hidden })}</div>{/if}
       </div>
     {/if}
   </div>

@@ -98,11 +98,11 @@ export default defineCollector((ctx) => {
 
     async changes({ cursor, params }) {
       const state = await open();
-      const pages = state.pages(typeof params.program === "string" ? params.program : "");
+      const program = typeof params.program === "string" ? params.program : "";
       const now = Date.now();
       // Everything was tried a moment ago. Now it is time to say who has to log in.
       if (typeof cursor === "string" && reporting.delete(cursor)) {
-        for (const row of pages) {
+        for (const row of state.pages(program)) {
           const login = troubleOf(row)?.login;
           if (!login || isQuiet(row, now)) continue;
           if (checkingOf(await ctx.resources.read(uriOf(row.id))) !== "") continue;
@@ -111,10 +111,9 @@ export default defineCollector((ctx) => {
         return { items: [] };
       }
       await noteUses(state, ctx);
-      const freshPages = state.pages(typeof params.program === "string" ? params.program : "");
       const asked: string[] = [];
       const others: string[] = [];
-      for (const row of freshPages) {
+      for (const row of state.pages(program)) {
         const stored = await ctx.resources.read(uriOf(row.id));
         if (stored) state.markStored(row.id);
         else if (row.stored) {

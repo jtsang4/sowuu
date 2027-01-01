@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { linkKey } from "@sowuu/sdk";
 import type { Resource } from "@sowuu/sdk";
-import { describe, expect, onTestFinished, test } from "vite-plus/test";
+import { describe, expect, onTestFinished, test, vi } from "vite-plus/test";
 import { addressesIn, clean, withoutQuery } from "../src/address.ts";
 import { checkedFiles, Copy, handedFile, hashOf } from "../src/copy.ts";
 import { compare, describePassage, diffWords, inWords } from "../src/diff.ts";
@@ -142,6 +142,83 @@ describe("a web page", () => {
     expect(() => checkOutside(symCtx, [join(symCtx, "future-script.sh")])).toThrow("outside");
   });
 
+  const answering = async (type: string, body: Uint8Array): Promise<string> => {
+    const server = createServer((_, res) => res.writeHead(200, { "content-type": type }).end(body));
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    onTestFinished(() => void server.close());
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}/plan`;
+  };
+  const readNow = (url: string) => read(url, null, undefined, {}, new AbortController().signal);
+
+  test("in another encoding has its own letters, or is refused", async () => {
+    const page = (meta: string, text: Buffer) =>
+      Buffer.concat([
+        Buffer.from(`<!doctype html><html><head>${meta}</head><body><main><p>`),
+        text,
+        Buffer.from("</p></main></body></html>"),
+      ]);
+    const chinese = Buffer.from([0xc3, 0xbf, 0xcc, 0xec, 0xd2, 0xbb, 0xc6, 0xac]);
+    const japanese = Buffer.from([0x96, 0x88, 0x93, 0xfa]);
+    const latin = Buffer.from("F\u00fcnf St\u00fcck", "latin1");
+    for (const [type, body, text] of [
+      ["text/html; charset=gb2312", page("", chinese), "每天一片"],
+      ["text/html", page('<meta charset="gbk">', chinese), "每天一片"],
+      [
+        "text/html",
+        page('<meta http-equiv="Content-Type" content="text/html; charset=Shift_JIS">', japanese),
+        "毎日",
+      ],
+      ['text/plain; charset="ISO-8859-1"', latin, "Fünf Stück"],
+      ["text/plain", Buffer.from("\ufeffFünf Stück"), "Fünf Stück"],
+    ] as const) {
+      const answer = await readNow(await answering(type, body));
+      expect("text" in answer && answer.text.split("\n").at(-1)).toBe(text);
+    }
+    // Nobody said which encoding it is, so a guess could show other letters or numbers.
+    for (const type of ["text/html", "text/html; charset=unheard-of"])
+      expect(await readNow(await answering(type, page("", chinese)))).toMatchObject({
+        trouble: { kind: "failed", text: expect.stringContaining("not text that can be read") },
+      });
+  });
+
+  test("gets 30 seconds, and so does a program", async () => {
+    const server = createServer(() => {});
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const dir = rules();
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+      server.close();
+      server.closeAllConnections();
+    });
+    const slow = join(dir, "gh");
+    fs.writeFileSync(slow, "#!/usr/bin/env node\nsetTimeout(() => {}, 60_000);\n", { mode: 0o755 });
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(300));
+    const late = { trouble: { kind: "failed", text: "There was no answer within 30 seconds." } };
+    const { port } = server.address() as AddressInfo;
+    expect(await readNow(`http://127.0.0.1:${port}/`)).toEqual(late);
+    const issue = "https://github.com/acme/shop/issues/7";
+    const { signal } = new AbortController();
+    expect(await read(issue, matchRule(issue, dir), slow, {}, signal)).toEqual(late);
+    expect(timeout.mock.calls).toEqual([[30_000], [30_000]]);
+    // A pause is no trouble of the page.
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 50);
+    await expect(
+      read(`http://127.0.0.1:${port}/`, null, undefined, {}, stop.signal),
+    ).rejects.toThrow("aborted");
+  });
+
+  test("whose program is gone keeps its text and says so", async () => {
+    const dir = rules();
+    const url = "https://github.com/acme/shop/issues/7";
+    const gone = join(dir, "gh");
+    const known = { text: "Three times." };
+    expect(await read(url, matchRule(url, dir), gone, known, new AbortController().signal)).toEqual(
+      { trouble: { kind: "failed", text: `\`gh\` is no longer at ${gone}.` } },
+    );
+  });
+
   test("is told from Markdown", () => {
     expect(isHtml("<!-- saved -->\n<HTML><body>x")).toBe(true);
     expect(isHtml("# Title\n\n<html> is a tag")).toBe(false);
@@ -247,14 +324,25 @@ describe("the answers of programs", () => {
     };
     const pull = answerOf("https://github.com/acme/shop/pull/8", { ...issue, reviews: [review] });
     expect(pull.comments).toMatch(/^### jo · 2027-01-01 08:00 · approved\n\nApproved\n\n### lin/);
+    // A review that is not sent yet: SubmittedAt is a pointer in api/queries_pr_review.go.
+    const draft = { ...review, body: "Not yet", state: "PENDING", submittedAt: null };
+    expect(
+      answerOf("https://github.com/acme/shop/pull/8", { ...issue, reviews: [review, draft] })
+        .comments,
+    ).toBe(pull.comments);
     const file = answerOf("https://github.com/acme/shop/blob/main/docs/a%20b.md", "# Guide\n");
     expect(file.args[1]).toBe("repos/acme/shop/contents/docs/a%20b.md?ref=main");
     expect(() => answerOf(url, { ...issue, createdAt: undefined })).toThrow("createdAt");
     expect(() => answerOf(url, { ...issue, comments: [{ text: "wrong" }] })).toThrow("body");
     expect(() => answerOf(url, { ...issue, comments: ["wrong"] })).toThrow("comments");
     expect(() =>
-      answerOf("https://github.com/acme/shop/blob/main/docs", '[{"name":"a.md","type":"file"}]'),
+      answerOf(
+        "https://github.com/acme/shop/blob/main/docs",
+        '[{"name":"a.md","path":"docs/a.md","sha":"abc","type":"file"}]',
+      ),
     ).toThrow("directory");
+    const list = '[{"name":"dose","type":"number"}]';
+    expect(answerOf("https://github.com/acme/shop/blob/main/fields", list).text).toContain(list);
     expect(() =>
       answerOf(
         "https://github.com/acme/shop/blob/main/a.md",
@@ -530,8 +618,79 @@ describe("changed passages", () => {
     const esc = (v: string) => `| Item | Note |\n| --- | --- |\n| A\\|B | ${v} |`;
     const [escPassage] = compare(of(esc("old")), of(esc("new")));
     expect(describePassage(escPassage!)).toEqual([
-      { kind: "cell", row: "A\\|B", column: "Note", before: "old", after: "new" },
+      { kind: "cell", row: "A|B", column: "Note", before: "old", after: "new" },
     ]);
+  });
+
+  const doses = (...rows: string[]) =>
+    [
+      "# Plan",
+      "## Medicines",
+      "| Medicine | Dose |\n| --- | --- |\n" + rows.join("\n"),
+      "## Visits",
+    ].join("\n\n");
+  const change = (before: string, after: string) => {
+    const passages = compare(of(before), of(after));
+    expect(passages).toHaveLength(1);
+    return { ...passages[0]!, details: describePassage(passages[0]!), words: inWords(passages) };
+  };
+  const row = (op: "added" | "removed", medicine: string, dose: string) => ({
+    kind: "row",
+    op,
+    cells: [
+      { column: "Medicine", value: medicine },
+      { column: "Dose", value: dose },
+    ],
+  });
+
+  test("name the rows that a table got or lost", () => {
+    const [iron, zinc] = ["| Iron | 5 mg |", "| Zinc | 10 mg |"];
+    for (const [before, after, op, name, dose] of [
+      [doses(iron), doses(iron, zinc), "added", "Zinc", "10 mg"],
+      [doses(iron, zinc), doses(iron), "removed", "Zinc", "10 mg"],
+      [doses(iron, zinc), doses(zinc), "removed", "Iron", "5 mg"],
+    ] as const) {
+      const { section, details, words } = change(before, after);
+      expect(section).toBe("Medicines");
+      expect(details).toEqual([row(op, name, dose)]);
+      expect(words).toContain(`${op === "added" ? "+" : "-"} Medicine: ${name} · Dose: ${dose}`);
+    }
+  });
+
+  test("never say that one row became another", () => {
+    const [iron, zinc] = ["| Iron | 5 mg |", "| Zinc | 10 mg |"];
+    expect(change(doses(iron), doses(zinc)).details).toEqual([
+      row("removed", "Iron", "5 mg"),
+      row("added", "Zinc", "10 mg"),
+    ]);
+    // Two rows with one name: nobody knows which of them is the changed one.
+    const twice = change(doses(iron, "| Iron | 7 mg |"), doses("| Iron | 9 mg |")).details;
+    expect(twice).toEqual([
+      row("removed", "Iron", "5 mg"),
+      row("removed", "Iron", "7 mg"),
+      row("added", "Iron", "9 mg"),
+    ]);
+    // The same row with another name.
+    expect(change(doses(iron), doses("| Iron drops | 5 mg |")).details).toEqual([
+      { kind: "cell", row: "", column: "Medicine", before: "Iron", after: "Iron drops" },
+    ]);
+  });
+
+  test("show the lines when a table got other columns", () => {
+    const wide =
+      "# Plan\n\n## Medicines\n\n| Medicine | When | Dose |\n| --- | --- | --- |\n| Iron | Evening | 5 mg |\n\n## Visits";
+    const { details, words } = change(doses("| Iron | 5 mg |"), wide);
+    expect(details).toEqual([]);
+    expect(words).toContain("- | Iron | 5 mg |");
+    expect(words).toContain("+ | Iron | Evening | 5 mg |");
+  });
+
+  test("that went away are named below their own heading", () => {
+    const { section } = change(
+      "## A\n\nOne\n\nTwo\n\n## B\n\nThree",
+      "## A\n\nOne\n\n## B\n\nThree",
+    );
+    expect(section).toBe("A");
   });
 
   test("show each word that differs, also a single letter", () => {

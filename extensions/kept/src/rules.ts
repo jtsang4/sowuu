@@ -83,7 +83,8 @@ const file = (path: string, answer: string): Reading => {
         Array.isArray(parsed) &&
         parsed.length > 0 &&
         parsed.every(
-          (item) => isData(item) && typeof item.name === "string" && typeof item.type === "string",
+          (item) =>
+            isData(item) && ["name", "path", "sha", "type"].every((name) => str(item[name])),
         )
       ) {
         throw new Error("The address leads to a directory, not a file.");
@@ -218,10 +219,14 @@ export const BUILT_IN: readonly Rule[] = [
       }));
       if (kind === "pull") {
         all.push(
-          ...listAt(data, "reviews").map((r) => {
+          // A review that the person has not sent yet has no time.
+          ...listAt(data, "reviews").flatMap((r) => {
+            if (r.submittedAt === null) return [];
             if (r.body !== undefined && r.body !== null && typeof r.body !== "string")
               throw new Error("The answer has an unexpected review `body`.");
-            return { ...r, body: str(r.body), state: need(r, "state"), at: need(r, "submittedAt") };
+            return [
+              { ...r, body: str(r.body), state: need(r, "state"), at: need(r, "submittedAt") },
+            ];
           }),
         );
       }

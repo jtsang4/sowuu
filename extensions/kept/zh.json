@@ -30,6 +30,7 @@
   "Dismissed": "已忽略",
   "Added row": "新增行",
   "Removed row": "删除行",
+  "{n} more lines": "还有 {n} 行",
   "line {n}": "第 {n} 行",
   "The page is larger than 8 MB.": "页面超过 8 MB。",
   "Keeps readable copies of pages that you name, also what they said earlier, and checks them while they are in use": "为你提到过的页面保存可读副本，保留以前的内容，并在使用期间自动检查更新",
