@@ -87,7 +87,7 @@ export default {
   "What you wrote yourself stays.": "你自己写的内容不受影响。",
   "When the source is collected again, it brings back what it still has. What was deleted there in the meantime is lost, such as old conversations an agent deleted.":
     "以后重新采集时，来源里还有的内容会再次导入。来源自己已经删掉的则找不回来，例如 Agent 自动清理的旧对话。",
-  "1 resource no longer exists at its source and cannot be brought back.":
+  "1 resource no longer exists at its source, so nothing brings it back.":
     "其中 1 项在来源里已经没有了，删除后无法再导入。",
   "{n} of them no longer exist at their source, so nothing brings them back.":
     "其中 {n} 项在来源里已经没有了，删除后无法再导入。",

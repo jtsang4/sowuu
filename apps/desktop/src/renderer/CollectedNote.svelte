@@ -24,7 +24,7 @@
 {#if found.gone > 0}
   <p class="mt-3 text-warn">
     {found.gone === 1
-      ? t("1 resource no longer exists at its source and cannot be brought back.")
+      ? t("1 resource no longer exists at its source, so nothing brings it back.")
       : t("{n} of them no longer exist at their source, so nothing brings them back.", {
           n: count(found.gone),
         })}
