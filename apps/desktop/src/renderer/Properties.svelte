@@ -36,6 +36,7 @@
             isOverdue && key === typeDate?.field && "font-medium text-danger",
           ]}
         >
+          {#if isOverdue && key === typeDate?.field}{t("Overdue")} ·{/if}
           {#if key === "status" && isStatus(value)}<StatusMark status={value} size={14} />{/if}
           {#if key === "device" && typeof value === "string"}
             {devices.nameOf(value)}
@@ -44,7 +45,6 @@
               value={key === "status" && isStatus(value) ? (STATUS_NAME[value] ?? value) : value}
             />
           {/if}
-          {#if isOverdue && key === typeDate?.field}· {t("Overdue")}{/if}
         </dd>
       </div>
     {/each}

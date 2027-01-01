@@ -48,7 +48,7 @@
         {#if assignee}<span class="data">{assignee}</span>{/if}
         {#if due}
           <time datetime={due} class={{ late }}>
-            {t("Due")} {shortDate(due)}{late ? ` · ${t("Overdue")}` : ""}
+            {late ? `${t("Overdue")} · ` : ""}{t("Due")} {shortDate(due)}
           </time>
         {/if}
       </span>

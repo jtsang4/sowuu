@@ -137,6 +137,11 @@ test("the palette and the list name the file containing a match", async () => {
   const search = page.getByLabel(/^Search in/);
   await search.fill("CC418");
   await entry("files/booking.eml").waitFor();
+  // The page itself needs no name of a file.
+  await search.fill("line");
+  const hit = entry("Design");
+  await hit.getByText("One line").waitFor();
+  expect(await hit.textContent()).not.toContain("index.md");
   await search.fill("");
 });
 
@@ -436,7 +441,7 @@ test("what is due is clear at a glance, in lists, on the board, and on the page 
   expect(await finished.locator("time").count()).toBe(0);
   const due = await cards.locator("time").allTextContents();
   expect(due.slice(0, 3).map((text) => text.trim())).toEqual([
-    "Due yesterday · Overdue",
+    "Overdue · Due yesterday",
     "Due today",
     expect.stringMatching(/^Due \w{3} \d+, \d{4}$/),
   ]);
@@ -466,7 +471,7 @@ test("what is due is clear at a glance, in lists, on the board, and on the page 
   await palette.waitFor({ state: "detached" });
 
   await list.getByRole("option", { name: "Answer dentist" }).click();
-  expect(await property("Due")).toContain("Overdue");
+  expect(await property("Due")).toMatch(/Overdue · .*\d{4}/);
   // Beside the notes is the one place to add another.
   const add = page.getByRole("button", { name: "Add note", exact: true });
   expect(await add.count()).toBe(1);
@@ -504,7 +509,7 @@ test("speaks another language everywhere at once, and stays where the user is", 
   await page.getByRole("region", { name: "已完成" }).getByText("Ship it").waitFor();
   const due = page.getByRole("region", { name: "待办" }).locator("time");
   expect((await due.allTextContents()).slice(0, 2).map((text) => text.trim())).toEqual([
-    "截止 昨天 · 已逾期",
+    "已逾期 · 截止 昨天",
     "截止 今天",
   ]);
   await sidebar("全部").click();
