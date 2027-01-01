@@ -498,7 +498,7 @@ const notify = program
                 ? "已暂停"
                 : "paused"
               : senders || (zh ? "未选择发送设备" : "no sending device");
-            return `${way.extension}/${way.source}  ${way.id}  shows=${way.params.shows}  ${state}`;
+            return `${way.extension}/${way.source}  ${way.id}  ${describeValues(way.params)}  ${state}`;
           }),
           ways.length
             ? zh
@@ -544,13 +544,7 @@ Check the test message before sharing anything. To agree, run sowuu notify confi
   )
   .action(
     withClient(async (client, name: string, params: string[], flags: { on?: string[] }) => {
-      const [extension = "", source = ""] = name.split("/");
-      const { readers } = await client.tryNotifier({
-        extension,
-        source,
-        params: await valuesFor(client, params, await paramsOf(client, extension, source)),
-        devices: flags.on && (await findDevices(client, flags.on)),
-      });
+      const { readers } = await client.tryNotifier(await subscription(client, name, params, flags));
       print({ readers }, () =>
         [
           zh
@@ -1631,10 +1625,21 @@ async function findDevices(client: Client, names: string[]): Promise<string[]> {
   });
 }
 
-const sub = program.command("sub").description("Manage what is pulled from other services");
+async function subscription(client: Client, name: string, params: string[], flags: SubscribeFlags) {
+  const [extension = "", source = ""] = name.split("/");
+  return {
+    extension,
+    source,
+    params: await valuesFor(client, params, await paramsOf(client, extension, source)),
+    devices: flags.on && (await findDevices(client, flags.on)),
+    ...(flags.every && { interval: Number(flags.every) }),
+  };
+}
+
+const sub = program.command("sub").description("Manage sources and notification services");
 sub
   .command("sources")
-  .description("List what extensions can pull")
+  .description("List sources and notification services")
   .action(
     withClient(async (client) => {
       const sources = await client.sources({ complete: true });
@@ -1644,7 +1649,7 @@ sub
             const names = Object.entries(s.params ?? {}).map(
               ([n, f]) => `${n}${f.required ? "*" : ""}${f.perDevice ? " (per device)" : ""}`,
             );
-            return `${s.extension}/${s.id}  ${names.join(", ")}\n    ${s.description ?? s.title}`;
+            return `${s.notifies ? "notify add " : ""}${s.extension}/${s.id}  ${names.join(", ")}\n    ${s.description ?? s.title}`;
           })
           .join("\n"),
       );
@@ -1657,14 +1662,7 @@ sub
   .option("--on <device>", `${ON}. This one unless said otherwise`, append)
   .action(
     withClient(async (client, name: string, params: string[], flags: SubscribeFlags) => {
-      const [extension = "", source = ""] = name.split("/");
-      const created = await client.subscribe({
-        extension,
-        source,
-        params: await valuesFor(client, params, await paramsOf(client, extension, source)),
-        interval: flags.every ? Number(flags.every) : undefined,
-        devices: flags.on && (await findDevices(client, flags.on)),
-      });
+      const created = await client.subscribe(await subscription(client, name, params, flags));
       const note = await pausedNote(client);
       print(created, () =>
         [`Subscribed: ${created.id}`, `Collected by ${describeCollectors(created)}`, ...note].join(

@@ -73,6 +73,7 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   const { root, sowuu, later } = device();
   await sowuu("init", "--root", root, "--name", "shelf");
   expect(await sowuu("notify")).toContain("Desktop only");
+  expect(await sowuu("sub", "sources")).toContain("notify add ntfy/phone");
   const params = ["topic=kiln-4f7a91c2", `server=http://${host}`, "shows=all"];
   expect(await sowuu("notify", "add", "ntfy/phone", ...params)).toContain(
     `${host} can read your reminders.`,
