@@ -83,14 +83,17 @@ test("done by an edit of a file: only a button or a script agrees", async () => 
   const second = await askToSend(laptop);
   await agree(laptop, second);
   const copy = laptop.read(`${second}/index.md`)!;
+  const { base } = (await laptop.question(second)).meta.agreed as { base: string };
   await laptop.cli(
     "restore",
     laptop.at(second),
     (await laptop.json<{ id: string }[]>("history", laptop.at(second)))[1]!.id,
   );
-  expect((await laptop.question(second)).meta.status).toBe("open");
-  // Exactly what an agreement looks like, written by hand.
-  laptop.write(`${second}/index.md`, copy);
+  const { meta, revision } = await laptop.question(second);
+  expect(meta.status).toBe("open");
+  // Exactly what an agreement looks like, written by hand, with the version that is the newest now.
+  expect(copy).toContain(base);
+  laptop.write(`${second}/index.md`, copy.replace(base, revision));
   await laptop.cli("scan");
   expect((await laptop.question(second)).meta.status).toBe("agreed");
   await expect(goOn(laptop, second)).rejects.toThrow("edited");

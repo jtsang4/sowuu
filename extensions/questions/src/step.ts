@@ -80,13 +80,7 @@ async function checkAuthor(
       throw new Error("The question was edited. Answer it again");
     return;
   }
-  if (
-    conflicted ||
-    !newest.actor ||
-    newest.actor !== agreed.by ||
-    !agreed.base ||
-    newest.parent !== agreed.base
-  ) {
+  if (conflicted || !newest.actor || !agreed.base || newest.parent !== agreed.base) {
     throw new NotAgreed({ kind: "edited" });
   }
 }

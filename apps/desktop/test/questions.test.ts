@@ -86,7 +86,6 @@ test("all of a step is on the page, and one click agrees to exactly that", async
   await eventually(async () => {
     expect(await state(letter)).toMatchObject({
       status: "agreed",
-      agreed: { by: "desktop" },
     });
   });
 });

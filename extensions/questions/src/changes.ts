@@ -8,7 +8,6 @@ import type { Step } from "./question.ts";
 export interface Agreed {
   /** The revision the person saw. Restoring an agreement gives it a different parent. */
   base: string;
-  by: string;
   time: string;
   /** Their words, when an agent passes them on. */
   said?: string;
@@ -108,7 +107,7 @@ export const agree = {
     said: { type: "text" },
   },
   exclusive: true,
-  run({ resource, input: { shown, said }, actor, seen }) {
+  run({ resource, input: { shown, said }, seen }) {
     if (!askedIn(resource)?.step) {
       throw new Error("There is nothing to agree to. Answer in words");
     }
@@ -123,7 +122,6 @@ export const agree = {
     }
     const agreed: Agreed = {
       base: resource.revision,
-      by: actor,
       time: new Date().toISOString(),
       ...(typeof said === "string" && { said }),
     };

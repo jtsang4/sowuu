@@ -10,6 +10,6 @@ the same words in one of the files `consent-*.test.ts`, `answer*.test.ts`, or `r
 | done after "wait"           | An answer received before work begins takes consent back. An unsynced answer cannot stop another device                                         |
 | done differently than shown | Consent names the version that was shown, and only its direct successor counts. The script and its content must be the same versions            |
 | done after its end          | The moment is checked when somebody agrees, and again right before it begins                                                                    |
-| done by an edit of a file   | The agreement has to be the direct successor of the version shown, with the name of who agreed                                                  |
+| done by an edit of a file   | The agreement has to be the direct successor of the version shown, and not an edit                                                              |
 | done because of a sentence  | “Do it” or a trusted agent reporting explicit consent with agree.ts. A sentence through answer.ts never agrees                                  |
 | an answer is lost           | Each one is a file of its own. One that comes too late is refused aloud, or leads to another look                                               |

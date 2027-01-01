@@ -292,8 +292,8 @@ another day, so a question also keeps what that one needs (`next.md`).
   step that reaches others, costs money, or cannot be undone. It holds once, for exactly what was shown, and the step has to
   begin before `until`. Only the button "Do it" and `agree.ts` give it, and no sentence does, because whether "yes, but …" agrees
   would be a guess. A later answer takes it back, if it arrives before the step begins.
-- **One thing proves consent: the newest version is the direct successor of the one that was shown**, and it was made by
-  whoever agreed. An edit of the file has no such author, a merge has two parents, and restoring an old agreement has another
+- **One thing proves consent: the newest version is the direct successor of the one that was shown**, and it was not made
+  by editing the file. An edit has no author, a merge has two parents, and restoring an old agreement has another
   parent. So a text that talks an agent into editing files makes nothing happen. An agent that can use every command could still
   run `agree.ts`. Sowuu trusts it to show the step and to pass on the person's words.
 - **Each step happens at most once.** The server decides who begins, also after a device has left the space. Only a question

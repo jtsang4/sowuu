@@ -47,7 +47,7 @@ test("what was agreed to on another device is done exactly as shown, by no model
   expect(asked(place)).toEqual([]);
   await arrives(phone, path, "done");
   const { meta, files, dir } = await phone.question(path);
-  expect(meta.agreed).toMatchObject({ by: "tester", said: "ja, schick es ab" });
+  expect(meta.agreed).toMatchObject({ said: "ja, schick es ab" });
   const result = files.find((f) => f.path.startsWith("results/"))!;
   await eventually(() =>
     expect(fs.readFileSync(join(dir, result.path), "utf8")).toContain("Sent to jo"),
