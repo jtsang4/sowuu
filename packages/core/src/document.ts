@@ -108,12 +108,20 @@ export function titleOf(doc: MarkdownDocument, fallback: string): string {
   return heading?.[1] ?? fallback;
 }
 
+/** What `uriOf` writes, and letters of any script that somebody wrote without encoding them. */
+const LINK =
+  /sowuu:\/\/((?:[\w%/.~-]|[^\x00-\x7f\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}、。，．；：？！…—])+)/gu;
+
 /** Every resource address mentioned in the document, without fragments. */
 export function linksIn(text: string): string[] {
   const found = new Set<string>();
-  for (const [uri] of text.matchAll(/sowuu:\/\/[^\s<>"'`[\](){}#,;]+/gu)) {
-    const path = linkPath(uri.replace(/[.。！、，]+$/u, ""));
+  for (const [uri, rest = ""] of text.matchAll(LINK)) {
+    const path = linkPath(uri.replace(/\.+$/, ""));
     if (path) found.add(path);
+    // In "see sowuu://personal/note/plan的内容" or "_sowuu://personal/note/plan_" the address can end earlier.
+    const [, plain] =
+      /^([a-z0-9][a-z0-9/-]*[a-z0-9])(?:[^\x00-\x7f].*|[-_~.]+)$/su.exec(rest) ?? [];
+    if (plain) found.add(plain);
   }
   return [...found];
 }

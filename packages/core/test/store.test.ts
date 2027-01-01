@@ -12,6 +12,7 @@ import {
   pathOf,
   uriOf,
 } from "../src/names.ts";
+import { linksIn } from "../src/document.ts";
 import { copyName } from "../src/store.ts";
 import { eventually, openStore, read, savedEdits, tempDir, write } from "./helpers.ts";
 
@@ -785,4 +786,26 @@ test("creating a page preserves the name a person entered and never claims a sib
   expect(() => create("nested/id")).toThrow("slash");
   await store.scan();
   expect(store.history(first.path)).toHaveLength(1);
+});
+
+test("a link counts wherever a sentence goes on after it", () => {
+  const plan = "sowuu://personal/note/plan";
+  for (const text of [
+    `见 ${plan}，然后`,
+    `${plan}: yes`,
+    `Is it ${plan}?`,
+    `**${plan}**`,
+    `_${plan}_`,
+    `| ${plan}|`,
+    `（${plan}）`,
+    `${plan}的内容`,
+    `${plan}.`,
+    `<${plan}#part>`,
+  ]) {
+    expect(linksIn(text), text).toContain("personal/note/plan");
+  }
+  expect(linksIn("问 sowuu://personal/家人/妈妈，明天")).toEqual(["personal/家人/妈妈"]);
+  expect(linksIn(`[x](${uriOf("personal/note/plan 2 (b)")})`)).toEqual([
+    "personal/note/plan 2 (b)",
+  ]);
 });
