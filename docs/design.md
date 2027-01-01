@@ -167,7 +167,7 @@ compares two states of the same device, for any kind of content and down to sing
 - **Whoever asks keeps a mark**, such as `laptop-1857-3fa9c2`, which the last answer gave. Sowuu remembers no readers. The name of
   the device in it is for people. The last part belongs to what this device noted until that position. So a mark from
   another device, or one that is younger than a backup that was restored, is refused and not misunderstood. To tell
-  them apart, each start of Sowuu gives a random name to what it notes from then on (`histories`). A day works too, for a start.
+  them apart, Sowuu gives each position a random name the first time it issues a mark there (`histories`). A day works too, for a start.
 - **A mark for a part is not one for the whole.** Who asked about tasks only has heard nothing of the notes, so the mark says
   what it is about, and a question about more is refused.
 - **Nothing is left out silently.** A long answer ends where it is full, and its mark goes on exactly there. All parts

@@ -162,15 +162,20 @@ const stateAt = (position: number): Span => ({ base: position, upto: position, a
 function markAt(store: Store, span: Span, prefix: string): string {
   const { base, after, upto } = span;
   const rest = after ? `+${after}-${upto}` : "";
-  return `${store.device.slug}-${base}-${codeOf(store, span)}${rest}${prefix && `/${prefix}`}`;
+  return `${store.device.slug}-${base}-${codeOf(store, span, prefix, true)}${rest}${prefix && `/${prefix}`}`;
 }
 
 /** Two devices can have noted the same, and still differ after it. */
-const codeOf = (store: Store, { base, after, upto }: Span) =>
-  createHash("sha256")
-    .update([store.device.id, store.historyAt(upto), base, after, upto].join(" "))
-    .digest("hex")
-    .slice(0, 6);
+function codeOf(store: Store, { base, after, upto }: Span, prefix: string, issue: boolean) {
+  const name = store.historyAt(upto, issue);
+  return (
+    name &&
+    createHash("sha256")
+      .update([store.device.id, name, base, after, upto, prefix].join(" "))
+      .digest("hex")
+      .slice(0, 6)
+  );
+}
 
 function spanOf(store: Store, since: string, prefix: string): Span {
   const last = store.lastMove();
@@ -184,14 +189,14 @@ function spanOf(store: Store, since: string, prefix: string): Span {
     ? { base, upto: Number(mark.upto), after: Number(mark.after) }
     : stateAt(base);
   const instead = `Give a day instead, such as ${yesterday()}`;
-  if (codeOf(store, span) !== code) {
+  if (codeOf(store, span, of ?? "", false) !== code) {
     throw new Error(
       slug === store.device.slug
         ? `The mark ${since} does not fit what this device has noted, as after a backup was restored. ${instead}`
         : `The mark ${since} is from the device "${slug}". It counts only there, because each device receives changes in an order of its own. ${instead}`,
     );
   }
-  if (of && isMore(store, prefix, of)) {
+  if (of && of !== prefix && isMore(store, prefix, of)) {
     throw new Error(
       `The mark ${since} only knows what was said about ${of}. Ask for that again, or give a day, such as ${yesterday()}`,
     );

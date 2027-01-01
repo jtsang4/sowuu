@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { ChangesRequest, ResourceChange } from "@sowuu/sdk";
 import { expect, test } from "vite-plus/test";
 import { changesSince } from "../src/changes.ts";
@@ -304,6 +305,7 @@ test("a mark is refused where it does not count, and a day is not", () => {
   const tasks = ask(laptop, { prefix: "todo" }).mark;
   expect(() => ask(laptop, { since: tasks })).toThrow("only knows what was said about todo");
   expect(ask(laptop, { since: tasks, prefix: "personal/todo/a" }).changes).toEqual([]);
+  expect(() => ask(laptop, { since: tasks.split("/")[0] })).toThrow("does not fit");
   // The type `note/diary` has the same name as the end of an address.
   const type = ask(laptop, { prefix: "note/diary" }).mark;
   expect(() => ask(laptop, { since: type, prefix: DIARY })).toThrow("only knows what was said");
@@ -352,6 +354,41 @@ test("after a backup was restored, marks from before it count, and later ones do
     expect(ask(store, { since }).collected).toMatchObject([{ type: "article", new: 1 }]);
   }
 });
+
+test.each(["before", "after"])(
+  "a restored backup edited by an older program %s upgrade",
+  (when) => {
+    const dir = tempDir();
+    const home = join(dir, "home");
+    const backup = tempDir();
+    const store = openStore(dir);
+    store.put(DIARY, { "index.md": "first" });
+    if (when === "before") {
+      store.db.sql.exec("DROP TRIGGER moves_first; DROP TRIGGER moves_next; DROP TABLE moves");
+      store.db.setKv("movesNoted", undefined);
+    }
+    store.close();
+    fs.cpSync(home, backup, { recursive: true });
+
+    // The older program changes the head without doing anything else about moves.
+    const edit = (id: string) => {
+      const db = new DatabaseSync(join(home, "state.db"));
+      db.prepare(
+        "INSERT INTO revisions SELECT ?, path, json_set(data, '$.id', ?) FROM revisions",
+      ).run(id, id);
+      db.prepare("UPDATE resources SET head = ?").run(id);
+      db.close();
+      return openStore(dir);
+    };
+    const first = edit("one");
+    const since = markOf(first);
+    first.close();
+    fs.rmSync(home, { recursive: true });
+    fs.cpSync(backup, home, { recursive: true });
+    const second = edit("two");
+    expect(() => ask(second, { since })).toThrow("does not fit");
+  },
+);
 
 test("a change from another device counts when it arrives, however old it is", async () => {
   const { a, b } = await twoMachines();

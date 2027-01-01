@@ -263,7 +263,6 @@ export class Store {
     this.#indexOthers();
     if (!this.db.kv("recordsShown")) this.#recordShown();
     if (!this.db.kv(NOTED)) this.#noteMoves();
-    this.db.run("INSERT OR REPLACE INTO histories VALUES (?, ?)", this.lastMove(), randomId(12));
   }
 
   /**
@@ -320,10 +319,14 @@ export class Store {
       .last;
   }
 
-  /** The name of the history that led to this position. The same position of another history has another name. */
-  historyAt(position: number): string | undefined {
-    const sql = "SELECT name FROM histories WHERE position < ? ORDER BY position DESC LIMIT 1";
-    return this.db.get<{ name: string }>(sql, position)?.name;
+  /** Even a position reached by an older program gets its own name when somebody first asks for a mark. */
+  historyAt(position: number, issue: boolean): string | undefined {
+    const sql = "SELECT name FROM histories WHERE position = ?";
+    const known = this.db.get<{ name: string }>(sql, position);
+    if (known || !issue) return known?.name;
+    const name = randomId(12);
+    this.db.run("INSERT INTO histories (position, name) VALUES (?, ?)", position, name);
+    return name;
   }
 
   /** From when on it is known when changes arrived, if that was not so up to this position. */

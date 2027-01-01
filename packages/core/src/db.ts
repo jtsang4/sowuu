@@ -74,8 +74,7 @@ CREATE TABLE IF NOT EXISTS moves (
   deleted INTEGER NOT NULL, time INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS moves_path ON moves(path, position);
--- After which move a program opened the store, with a random name for what it noted from then on. When an older copy of
--- the store takes its place, the same positions get other names.
+-- One random name per position used in a mark. A restored backup can reach that position by a different history.
 CREATE TABLE IF NOT EXISTS histories (position INTEGER PRIMARY KEY, name TEXT NOT NULL) STRICT;
 -- Triggers, so that an older Sowuu that opens this store notes its changes too.
 CREATE TRIGGER IF NOT EXISTS moves_first AFTER INSERT ON resources WHEN NEW.kind != 'system' BEGIN
