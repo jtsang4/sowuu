@@ -408,3 +408,26 @@ test("text from a file is marked where something is related, and never taken for
   expect(named("scans")).toMatchObject({ method: "recognised" });
   expect(named("papers")?.latest).toMatchObject({ path: "notes/2026-12-01.md" });
 });
+
+test("text from a file uses folding, word forms, and Chinese pairs like notes, keeping its mark", async () => {
+  const { core, write } = await startWithReader();
+  write("folded", {
+    // NFD accent, German ß, an English word form, and two Chinese characters inside a recognised picture.
+    "letter.pic": binary("Cafe\u0301 an der Hauptstraße — renovate roof — 预约复诊日期"),
+  });
+  await eventually(() => {
+    expect(core.search({ query: "hauptstrasse" })).toMatchObject([
+      { matches: [{ path: "letter.pic", method: "recognised" }] },
+    ]);
+  });
+  expect(core.search({ query: "cafe" })).toMatchObject([
+    { matches: [{ path: "letter.pic", method: "recognised" }] },
+  ]);
+  const sim = core.search({ query: "renovated" });
+  expect(sim).toMatchObject([
+    { similar: true, matches: [{ path: "letter.pic", similar: true, method: "recognised" }] },
+  ]);
+  expect(core.search({ query: "复诊" })).toMatchObject([
+    { matches: [{ path: "letter.pic", method: "recognised" }] },
+  ]);
+});
