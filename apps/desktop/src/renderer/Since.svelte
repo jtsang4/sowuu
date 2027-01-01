@@ -126,17 +126,21 @@
       <ol class="-mr-3">
         {#each shown as change (change.uri)}
           {const gist = $derived(gistOf(change))}
+          {const isDeleted = $derived(change.change === "deleted")}
           <li>
             <button
               type="button"
-              disabled={change.change === "deleted"}
-              onclick={() => navigation.open(change.uri)}
-              class="flex h-8 w-full items-center gap-3 rounded-lg pr-3 pl-6.5 text-left transition-colors duration-120 enabled:hover:bg-hover"
+              onclick={() =>
+                isDeleted ? navigation.go({ name: "deleted" }) : navigation.open(change.uri)
+              }
+              class="flex h-8 w-full items-center gap-3 rounded-lg pr-3 pl-6.5 text-left transition-colors duration-120 hover:bg-hover"
             >
               <span class="max-w-[55%] shrink-0 truncate" {@attach looked.title(change.revision)}>
                 {change.title}
               </span>
-              <span class="min-w-0 flex-1 truncate text-muted">{gist}</span>
+              <span class={["min-w-0 flex-1 truncate", isDeleted ? "text-warn" : "text-muted"]}>
+                {gist}
+              </span>
               <span class="max-w-[40%] shrink-0 truncate text-small text-faint">
                 {[authorOf(change), ...devicesOf(change, device), shortDate(writtenAt(change))]
                   .filter(Boolean)
@@ -150,9 +154,15 @@
         <button
           type="button"
           class="h-8 pl-6.5 text-accent hover:underline"
-          onclick={() =>
-            items.length > shown.length || !unlisted ? (opened = kind) : browse(unlisted.place)
-          }
+          onclick={() => {
+            if (items.length > shown.length || !unlisted) opened = kind;
+            else if (
+              unlisted.deleted > 0 &&
+              unlisted.new + unlisted.changed + unlisted.back === 0
+            )
+              navigation.go({ name: "deleted" });
+            else browse(unlisted.place);
+          }}
         >
           {t("{n} more", { n: count(hidden) })}
         </button>

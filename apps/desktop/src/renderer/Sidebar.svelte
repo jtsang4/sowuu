@@ -132,6 +132,7 @@
       <SidebarItem
         icon="deleted"
         label={t("Deleted")}
+        total={deleted.data?.count || undefined}
         active={view.name === "deleted"}
         onclick={() => navigation.go({ name: "deleted" })}
       />

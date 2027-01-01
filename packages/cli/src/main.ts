@@ -939,8 +939,29 @@ program
       );
       await sayOutdated(client, found);
       const total = found.length === (limit ?? 20) ? await client.countOf(filter) : found.length;
-      if (total === 0) console.error("Nothing found. For recent edits, run `sowuu scan`.");
-      else sayRest(found.length, total);
+      if (total === 0) {
+        console.error("Nothing found. For recent edits, run `sowuu scan`.");
+        const inDeleted = await client
+          .deleted({ prefix: filter.prefix, query: filter.query, limit: 1 })
+          .catch(() => null);
+        const listDeleted = filter.prefix
+          ? `sowuu ls --deleted ${shown(filter.prefix)}`
+          : "sowuu ls --deleted";
+        if (inDeleted && inDeleted.count > 0) {
+          console.error(
+            `${amount(inDeleted.count)} matching in Deleted, such as "${inDeleted.items[0]!.title}". See \`${listDeleted}\`.`,
+          );
+        } else {
+          const anyDeleted = await client
+            .deleted({ prefix: filter.prefix, limit: 0 })
+            .catch(() => null);
+          if (anyDeleted && anyDeleted.count > 0) {
+            console.error(
+              `${amount(anyDeleted.count)} in Deleted (not searched by body). See \`${listDeleted}\`.`,
+            );
+          }
+        }
+      } else sayRest(found.length, total);
       const coverage = await client
         .unsearched({ prefix: filter.prefix, where, from, to, limit: 1, actionable: true })
         .catch((error: unknown) => {

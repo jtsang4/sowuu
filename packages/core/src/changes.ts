@@ -163,7 +163,7 @@ export function changesSince(
       continue;
     }
     const now = store.revision(row.revision);
-    const { change, before } = compare(store, row, now, span.base, lastGap, seenSeq);
+    const { change, before } = compare(store, row, now, span.base, lastGap, seenSeq, Boolean(overview));
     if (!change) {
       same.push(row.position);
       continue;
@@ -207,7 +207,15 @@ export function changesSince(
   const describe = ({ row, change, settled }: Found): OverviewChange => {
     const { path, revision, type } = row;
     const now = store.revision(revision);
-    const { before, beforePos } = compare(store, row, now, span.base, lastGap, seenSeq);
+    const { before, beforePos } = compare(
+      store,
+      row,
+      now,
+      span.base,
+      lastGap,
+      seenSeq,
+      Boolean(overview),
+    );
     const title = titleOf(store, row, now);
     return {
       uri: uriOf(path),
@@ -499,6 +507,7 @@ function compare(
   base: number,
   lastGap: () => number,
   seenSeq?: number,
+  showNewDeleted = false,
 ): { change?: ChangeKind; before: Before; beforePos: number } {
   const seen = seenSeq !== undefined && isWithin(path, "personal") ? seenSeq : -1;
   const find = (condition: string) =>
@@ -531,7 +540,10 @@ function compare(
   }
   const before = { revision, isGone: live !== undefined && !revision };
   const wasHere = was !== undefined && !was.deleted;
-  if (deleted) return wasHere ? { change: "deleted", before, beforePos } : { before, beforePos };
+  if (deleted) {
+    const showDeleted = wasHere || (showNewDeleted && !was && now !== null && !now.mayReturn);
+    return showDeleted ? { change: "deleted", before, beforePos } : { before, beforePos };
+  }
   if (!was) return { change: "new", before, beforePos };
   if (!wasHere) return { change: "back", before, beforePos };
   const isSame = was.revision === head || (revision && now && isAlike(revision, now));

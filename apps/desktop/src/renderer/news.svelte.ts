@@ -40,4 +40,10 @@ export class News {
       this.changes.length,
     ),
   );
+  readonly deleted = $derived(
+    (this.answer?.rest ?? []).reduce(
+      (sum, r) => sum + r.deleted,
+      this.changes.filter(({ change }) => change === "deleted").length,
+    ),
+  );
 }

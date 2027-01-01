@@ -1575,3 +1575,18 @@ test("surfaces server disk full and lost access in the sidebar and on Overview",
     await page.reload();
   }
 });
+
+test("shows deleted counts on Overview and sidebar, and opens Deleted from a deleted row", async () => {
+  demo.write("desk", "personal/notice/water-system/n1/index.md", "# Water shutoff\n\nFriday.\n");
+  demo.write("desk", "personal/notice/water-system/n2/index.md", "# Pipe repair\n\nSaturday.\n");
+  await demo.cli("desk", "scan");
+  fs.rmSync(join(demo.root("desk"), "personal/notice/water-system"), { recursive: true });
+  await demo.cli("desk", "scan");
+
+  await page.reload();
+  await page.getByRole("heading", { level: 1, name: /2 deleted|2 pages deleted/ }).waitFor();
+  await page.getByRole("navigation").getByRole("button", { name: /^Deleted\s*2$/ }).waitFor();
+  await page.getByRole("main").getByRole("button", { name: /Water shutoff/ }).click();
+  await page.getByRole("heading", { name: "Deleted" }).waitFor();
+  await page.getByRole("navigation").getByRole("button", { name: /^Overview/ }).click();
+});

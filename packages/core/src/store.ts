@@ -1104,11 +1104,14 @@ export class Store {
     const terms = termsOf(query);
     const sql = `FROM resources r JOIN revisions v ON v.id = r.head
        WHERE r.deleted = 1 AND r.kind NOT IN ('system', 'derived') ${prefix && `AND ${BELOW}`}
-         ${terms.map(() => "AND instr(fold_search(r.title), ?)").join(" ")}
+         ${terms.map(() => "AND (instr(fold_search(r.title), ?) OR instr(fold_search(r.path), ?))").join(" ")}
          AND json_extract(v.data, '$.mayReturn') IS`;
     return {
       sql,
-      values: [...(prefix ? [prefix, prefix, prefix, prefix] : []), ...terms.map(foldSearch)],
+      values: [
+        ...(prefix ? [prefix, prefix, prefix, prefix] : []),
+        ...terms.flatMap((term) => [foldSearch(term), foldSearch(term)]),
+      ],
     };
   }
 

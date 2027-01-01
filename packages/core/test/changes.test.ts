@@ -1298,3 +1298,29 @@ test("deleted on the other device after an edit here, and brought back, still na
     },
   ]);
 });
+
+test("overview reports pages created and deleted in the same window, but skips cleared imports", () => {
+  const store = openStore(tempDir());
+  const since = markOf(store);
+  store.put("personal/notice/water-system/n1", { "index.md": "# Water shutoff\n\nFriday.\n" });
+  store.delete("personal/notice/water-system/n1");
+  store.put(
+    "personal/article/a1",
+    { "index.md": "# Pulled\n" },
+    { kind: "synced", origin: { extension: "rss", source: "feed" } },
+  );
+  store.delete("personal/article/a1", null, { mayReturn: true });
+
+  // Regular state comparison still counts came-and-went as unchanged.
+  expect(ask(store, { since }).changes).toEqual([]);
+  // Overview surfaces held deletions so deleted folders do not vanish silently.
+  const overview = changesSince(
+    store,
+    { since, overview: { shown: [], cards: [] } },
+    (id) => id,
+  );
+  expect(overview.changes).toMatchObject([
+    { uri: "sowuu://personal/notice/water-system/n1", title: "Water shutoff", change: "deleted" },
+  ]);
+  expect(store.deleted({ query: "water system" }).count).toBe(1);
+});

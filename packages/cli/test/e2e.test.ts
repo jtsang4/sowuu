@@ -1947,3 +1947,23 @@ test("ls, search, read, and empty changes warn on stderr when a shared space is 
     await new Promise((resolve) => ipc.close(resolve));
   }
 });
+
+test("sowuu search hints at Deleted when nothing live matches", async () => {
+  const d = new Device("deleted-hint");
+  onTestFinished(async () => void (await d.cli("daemon", "stop")));
+  await d.cli("init", "--root", d.root, "--name", "Finder");
+  d.write("personal/notice/water-system/n1/index.md", "# Valve check\n\nClose pipe 4.\n");
+  await d.cli("scan");
+  fs.rmSync(join(d.root, "personal/notice/water-system"), { recursive: true });
+  await d.cli("scan");
+
+  const { stderr: byFolder } = await run(process.execPath, [CLI, "search", "water system"], {
+    env: d.env,
+  });
+  expect(byFolder).toContain('1 resource matching in Deleted, such as "Valve check"');
+  expect(byFolder).toContain("sowuu ls --deleted");
+
+  const { stderr: byBody } = await run(process.execPath, [CLI, "search", "pipe"], { env: d.env });
+  expect(byBody).toContain("1 resource in Deleted (not searched by body)");
+  expect(byBody).toContain("sowuu ls --deleted");
+});

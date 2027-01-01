@@ -155,6 +155,20 @@
     // The page that the agents read is shown among the changes, until the person has seen it.
     const isPageNews = page?.change && !page.change.waiting;
     const n = news.count + (isPageNews ? 1 : 0);
+    const removed = news.deleted;
+    if (removed > 0 && removed === n) {
+      if (removed === 1) return isSoFar ? t("One page deleted so far") : t("One page deleted");
+      return isSoFar
+        ? t("{n} pages deleted so far", { n: count(removed) })
+        : t("{n} pages deleted", { n: count(removed) });
+    }
+    if (removed > 0 && n > removed) {
+      const other = n - removed;
+      const changes = other === 1 ? t("1 change") : t("{n} changes", { n: count(other) });
+      return isSoFar
+        ? t("{changes}, {deleted} deleted so far", { changes, deleted: count(removed) })
+        : t("{changes}, {deleted} deleted", { changes, deleted: count(removed) });
+    }
     if (n > 1)
       return isSoFar ? t("{n} changes so far", { n: count(n) }) : t("{n} changes", { n: count(n) });
     if (n === 1) return isSoFar ? t("One change so far") : t("One change");
