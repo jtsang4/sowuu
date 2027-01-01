@@ -243,13 +243,13 @@ export interface OverviewItem extends Resource {
   left?: Left | null;
 }
 
-export type NotifiedInfo = {
+export interface NotifiedInfo {
   way: string | null;
   at: number;
   error: string | null;
   off: boolean;
   now?: string;
-};
+}
 
 /** The person has done their part, and nobody has gone on from there. */
 export interface Left {

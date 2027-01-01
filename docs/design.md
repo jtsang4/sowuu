@@ -1226,7 +1226,7 @@ What waits can be of no use before the person looks again. So Sowuu tells them, 
   A computer checks for changes after waking. Offline computers can both show the same notification.
   The clock of the sender decides when to try. A time in the future on another device never postpones the attempt.
 - **One message covers all that is due.** Each one of a day makes the next wait twice as long, beginning with an hour.
-  Against agents that set a short end for everything, this helps little. So the card and resource page have **Mute** or **Turn off**,
+  Against agents that set a short end for everything, this helps little. So the card and resource page have **Mute** or **Stop telling me right away**,
   and `sowuu auto mute` / `sowuu auto notify --off` takes a type or one resource.
   The more exact choice counts.
 - **On a computer, only the running app speaks**, and only while somebody uses the computer. The background process does not open the app.

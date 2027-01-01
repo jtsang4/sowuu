@@ -32,6 +32,9 @@
   const here = $derived(devices.find((d) => d.here)?.id ?? "");
   const all = $derived(subscriptions.data ?? []);
   const rules = $derived(notifications.data?.rules ?? []);
+  const listedRules = $derived(
+    rules.filter((r) => !(r.now && all.some((x) => !brokenAt(x) && notifyPath(x) === r.path))),
+  );
   const isPaused = $derived(!!status.data?.automaticPause);
 
   /** The extension whose settings are open, also because this device lacks something before it can collect. */
@@ -162,6 +165,7 @@
   {const source = $derived(sourceOf(item))}
   {const hint = $derived(broken?.trouble.hint)}
   {const target = $derived(notifyPath(item, source))}
+  {const rule = $derived(target ? rules.find((r) => r.path === target && r.on && r.now) : null)}
   {#snippet rowDetail()}
     <div>{detailOf(item)}</div>
     <label
@@ -171,12 +175,15 @@
       ]}
     >
       <Switch
-        checked={rules.some((r) => r.path === target && r.on && r.now)}
+        checked={!!rule}
         label={t("Tell me right away")}
-        onchange={(now) => target && notify.run({ target, on: true, now, why: nameOf(item) })}
+        onchange={(now) => target && notify.run({ target, on: true, now })}
       />
       <span>{t("Tell me right away")}</span>
     </label>
+    {#if rule?.why}
+      <div class="mt-0.5 text-small text-muted">{rule.why}</div>
+    {/if}
   {/snippet}
   <Row
     title={nameOf(item)}
@@ -298,17 +305,20 @@
           {/if}
           {#each items as item (item.id)}{@render row(item)}{/each}
           {#if isMessages}
-            {#each rules as { path, on, now, why } (path)}
+            {#each listedRules as { path, on, now, why } (path)}
               {const sub = $derived(all.find((x) => notifyPath(x) === path))}
               {const kind = $derived(sub ? nameOf(sub) : kindName(path))}
-              {const label = $derived(
-                now
-                  ? "Tell me right away · {kind}"
-                  : on
-                    ? "Always include {kind}"
-                    : "Muted · {kind}",
-              )}
-              <Row title={t(label, { kind })} detail={now && why !== kind ? why : undefined}>
+              <Row
+                title={t(
+                  now
+                    ? "Tell me right away · {kind}"
+                    : on
+                      ? "Always include {kind}"
+                      : "Muted · {kind}",
+                  { kind },
+                )}
+                detail={now ? why : undefined}
+              >
                 <Button
                   disabled={notify.busy}
                   onclick={() =>

@@ -270,12 +270,16 @@ test.skipIf(process.env.SOWUU_APP)(
     const toggle = page.getByRole("switch", { name: "Tell me right away" });
     await toggle.waitFor();
     await toggle.click();
-    await page.getByText("Tell me right away · Routine · School closure").waitFor();
+    await eventually(async () => expect(await toggle.getAttribute("aria-checked")).toBe("true"));
     expect(await demo.cli("desk", "auto")).toContain(`Tell me right away: report/${sub.id}`);
+    // One thing, one control: the routine is not duplicated under Messages to you.
+    expect(await page.getByText(/Tell me right away · Routine/).count()).toBe(0);
+    await demo.cli("desk", "auto", "notify", `report/${sub.id}`, "--for", "when school closes");
+    await page.getByText("when school closes").waitFor();
+    expect(await page.getByText(/Tell me right away · Routine/).count()).toBe(0);
     await toggle.click();
-    await page
-      .getByText("Tell me right away · Routine · School closure")
-      .waitFor({ state: "detached" });
+    await eventually(async () => expect(await toggle.getAttribute("aria-checked")).toBe("false"));
+    await page.getByText("when school closes").waitFor({ state: "detached" });
 
     // Plain folder opted in via CLI shows under Messages to you, alerts, and turns off on its page.
     fs.mkdirSync(join(demo.root("desk"), "personal/kiln-alerts"), { recursive: true });
@@ -294,11 +298,11 @@ test.skipIf(process.env.SOWUU_APP)(
     await app.evaluate((_, i) => (globalThis as Global).said[i]!.click(), hit);
     await page.getByRole("heading", { name: "Kiln overheated", level: 1 }).waitFor();
     await page.getByText(/^Desktop reminder (today|tomorrow)/).waitFor();
-    await page.getByRole("button", { name: "Turn off", exact: true }).click();
+    await page.getByRole("button", { name: "Stop telling me right away", exact: true }).click();
     await page.getByText("Turned off “Tell me right away”").waitFor();
     expect(await demo.cli("desk", "auto")).not.toContain("Tell me right away: kiln-alerts");
 
-    // Undated Overview card with Tell me right away also shows Turn off right on the card.
+    // Undated Overview card with Tell me right away also stops right on the card.
     await demo.cli("desk", "auto", "notify", "request", "--for", "urgent guest request");
     later(t0 + 250);
     demo.write(
@@ -315,7 +319,7 @@ test.skipIf(process.env.SOWUU_APP)(
     await button(/^Overview/).click();
     const urgent = await opened(page, "Spare key locked inside");
     await urgent.getByText(/^Desktop reminder (today|tomorrow)/).waitFor();
-    await urgent.getByRole("button", { name: "Turn off", exact: true }).click();
+    await urgent.getByRole("button", { name: "Stop telling me right away", exact: true }).click();
     await page.getByText("Turned off “Tell me right away”").waitFor();
     expect(await demo.cli("desk", "auto")).not.toContain("Tell me right away: request");
   },

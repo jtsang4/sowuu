@@ -837,6 +837,7 @@ export default {
   "Muted · {kind}": "已关闭提醒 · {kind}",
   "Tell me right away": "有新内容马上告诉我",
   "Tell me right away · {kind}": "有新内容马上告诉我 · {kind}",
+  "Stop telling me right away": "不用再马上告诉我",
   "Turn off": "关闭",
   "Turned off “Tell me right away”": "已关闭“有新内容马上告诉我”",
   "Deadline only": "仅截止时间",

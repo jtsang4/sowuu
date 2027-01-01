@@ -46,7 +46,7 @@
       disabled={stop.busy}
       onclick={stop.run}
     >
-      {notified.now ? t("Turn off") : t("Mute {kind}", { kind: nameOf(typeId!) })}
+      {notified.now ? t("Stop telling me right away") : t("Mute {kind}", { kind: nameOf(typeId!) })}
     </button>
   {/if}
 </p>
