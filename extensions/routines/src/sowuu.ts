@@ -54,11 +54,12 @@ export type Change = {
   origin?: { extension: string };
   moreFiles?: number;
 };
-export type Batch = { changes: Change[]; mark: string };
+type Batch = { changes: Change[]; mark: string };
+type Page = Batch & { more: number };
 
 export async function changes(ctx: Context, since?: string, prefix?: string): Promise<Batch> {
   const resources = ctx.resources as Context["resources"] & {
-    changes?(options: { since?: string; prefix?: string }): Promise<Batch & { more: number }>;
+    changes?(options: { since?: string; prefix?: string }): Promise<Page>;
   };
   if (!resources.changes)
     throw new Unavailable("Update Sowuu to see what changed since the last run");
@@ -68,7 +69,7 @@ export async function changes(ctx: Context, since?: string, prefix?: string): Pr
     return { changes, mark };
   }
   for (;;) {
-    const page = await resources.changes({ since, prefix });
+    const page: Page = await resources.changes({ since, prefix });
     changes.push(...page.changes);
     if (!page.more) return { changes, mark: page.mark };
     since = page.mark;
