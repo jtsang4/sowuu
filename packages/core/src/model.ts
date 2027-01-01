@@ -69,6 +69,8 @@ export interface Snapshot {
 
 export interface Revision extends Snapshot {
   id: string;
+  /** Equals id on a first upload created after this device saw the address vacant. */
+  firstWrite?: string;
   /** `<space>/<type…>/<id>` */
   path: string;
   parent: string | null;
@@ -107,6 +109,7 @@ const conflictSchema = z.looseObject({
 export const revisionSchema = z.looseObject({
   minFormat: z.int().positive().optional(),
   id: z.string(),
+  firstWrite: z.string().optional(),
   path: z.string().refine((path) => isResourcePath(path), "Unsafe resource path"),
   parent: z.string().nullable(),
   merged: z.string().nullable(),

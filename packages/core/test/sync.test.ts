@@ -125,6 +125,95 @@ test("offline edits of the same line keep both versions until someone merges the
   expect(b.store.search("devbox")).toEqual([]);
 });
 
+test("offline additions to existing and new pages reach both devices exactly once", async () => {
+  const { world, a, b } = await twoMachines("# Contents\n");
+  for (const [m, line] of [
+    [a, "Elm"],
+    [b, "Ash"],
+  ] as const) {
+    write(m.store, `${NOTE}/index.md`, `# Contents\n${line}\n`);
+    write(m.store, `${NOTE}/new.md`, `# Mill\n\n${line}\n`);
+    write(m.store, `${NOTE}/partial`, line);
+    write(m.store, `${NOTE}/image`, `\0${line}\n`);
+    write(m.store, `${NOTE}/header.md`, `---\ntitle: ${line}\n---\n${line}\n`);
+  }
+  await a.cycle();
+  await world.settle();
+  b.restart();
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/index.md`)).toBe("# Contents\nElm\nAsh\n");
+    expect(read(store, `${NOTE}/new.md`)).toBe("# Mill\n\nElm\nAsh\n");
+    expect(store.head(NOTE)?.conflicts.flatMap((c) => c.files.map((f) => f.path))).toEqual([
+      "header.md",
+      "image",
+      "partial",
+    ]);
+  }
+});
+
+test("two devices starting the same page after sync keep both complete entries", async () => {
+  const { world, a, b } = await twoMachines();
+  const page = "personal/note/log";
+  const opening = "---\ntitle: Log\n---\n# Field work\n";
+  write(a.store, `${page}/index.md`, opening + "Elm\n");
+  write(b.store, `${page}/index.md`, opening + "Ash\n");
+  await b.store.scan();
+  b.restart();
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${page}/index.md`)).toBe(opening + "Elm\nAsh\n");
+    expect(store.head(page)?.conflicts).toEqual([]);
+    expect(store.head(page)?.minFormat).toBeUndefined();
+  }
+});
+
+test("a missing base alone cannot establish two first writes", async () => {
+  const world = new World();
+  const a = await world.add("oak");
+  const b = await world.add("pine");
+  for (const m of [a, b]) write(m.store, `${NOTE}/index.md`, m.name + "\n");
+  await world.settle();
+  expect(b.store.head(NOTE)?.conflicts).toHaveLength(1);
+  for (const name of ["reset", "headers", "extra", "later"]) {
+    const path = `personal/note/${name}`;
+    for (const m of [a, b]) {
+      const header = name === "headers" ? `---\ntitle: ${m.name}\n---\n` : "";
+      write(m.store, `${path}/index.md`, header + m.name + "\n");
+      if (name === "extra") write(m.store, `${path}/appendix`, m.name);
+    }
+    await b.store.scan();
+    if (name === "reset") b.store.startOver("personal", b.membership.space);
+    if (name === "later") {
+      await a.cycle();
+      write(a.store, `${path}/index.md`, "another version\n");
+    }
+    await world.settle();
+    expect(b.store.head(path)?.conflicts, name).toHaveLength(1);
+  }
+});
+
+test("the notice of an undone deletion names the file whichever edit arrived first", async () => {
+  const { world, a, b } = await twoMachines();
+  for (const path of ["a.md", "b.md"]) write(a.store, `${NOTE}/${path}`, "old\n");
+  await world.settle();
+  fs.unlinkSync(a.store.dirOf(`${NOTE}/a.md`));
+  write(b.store, `${NOTE}/a.md`, "new a\n");
+  fs.unlinkSync(b.store.dirOf(`${NOTE}/b.md`));
+  write(a.store, `${NOTE}/b.md`, "new b\n");
+  await world.settle();
+  expect(b.store.notices()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: "edit-restored", path: `${NOTE}/a.md` }),
+      expect.objectContaining({ kind: "delete-undone", path: `${NOTE}/b.md` }),
+    ]),
+  );
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/a.md`)).toBe("new a\n");
+    expect(read(store, `${NOTE}/b.md`)).toBe("new b\n");
+  }
+});
+
 test("a deletion stays deleted, but not over an edit made elsewhere", async () => {
   const world = new World();
   const [a, b] = [await world.add("laptop"), await world.add("devbox")];

@@ -187,6 +187,15 @@ async function simulate(seed: number): Promise<void> {
     }
     tokens.get(path)!.push(token);
   };
+  const append = (m: Machine) => {
+    const path = pick(paths);
+    const page = `${path}/index.md`;
+    const file =
+      read(m.store, page) === null || chance(0.5) ? page : spelled(m, `${path}/notes/n.md`);
+    const token = `<t${++count}>`;
+    write(m.store, file, (read(m.store, file) ?? "") + token + "\n");
+    tokens.get(path)!.push(token);
+  };
   const remove = (m: Machine) => {
     const path = pick(paths);
     if (!fs.existsSync(m.store.dirOf(path))) return;
@@ -358,6 +367,7 @@ async function simulate(seed: number): Promise<void> {
       "edit",
       "edit",
       "edit",
+      "append",
       "scan",
       "sync",
       "sync",
@@ -381,6 +391,7 @@ async function simulate(seed: number): Promise<void> {
     else if (action === "policy") changePolicy(m);
     else if (isAway(m) && !["scan", "sync", "restart"].includes(action)) continue;
     else if (action === "edit") ifPossible(() => edit(m));
+    else if (action === "append") ifPossible(() => append(m));
     else if (action === "reshape") ifPossible(() => reshape(m));
     else if (action === "case") ifPossible(() => changeCase(m));
     else if (action === "lock") lock(m);

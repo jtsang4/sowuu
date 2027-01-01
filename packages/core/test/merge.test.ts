@@ -72,6 +72,38 @@ test("separate body changes merge and overlapping ones do not", () => {
   expect(mergeText("one\ntwo\n", "ONE\ntwo\n", "Uno\ntwo\n")).toBeNull();
 });
 
+test("both additions fit at one gap, in server order, without changing other lines", () => {
+  expect(mergeText("one\n", "one\nsecond\n", "one\nfirst\n")).toBe("one\nfirst\nsecond\n");
+  expect(mergeText("one\r\nend", "one\r\nx\r\nx\r\nend", "one\r\ny\r\nend")).toBe(
+    "one\r\ny\r\nx\r\nx\r\nend",
+  );
+  expect(mergeText("one\ntwo\n", "a\none\nx\ntwo\n", "b\none\nx\ntwo\nc\n")).toBe(
+    "b\na\none\nx\ntwo\nc\n",
+  );
+  expect(mergeDocument(base, base + "second\n", base.replace("open", "done") + "first\n")).toBe(
+    base.replace("open", "done") + "first\nsecond\n",
+  );
+});
+
+test("a shared empty page can have a common opening and two new blocks", () => {
+  expect(mergeText("", "# Log\n\nB\n", "# Log\n\nA\n")).toBe("# Log\n\nA\nB\n");
+  expect(mergeText("", "A\n", "B\n")).toBe("B\nA\n");
+});
+
+test("an overlapping edit is not proof of two complete additions", () => {
+  for (const [before, mine, other] of [
+    ["12", "123\n", "124\n"],
+    ["x\n", "x\nleft", "x\nright"],
+    ["x\n", "x\nx\n", "x\ny\n"],
+    ["x\n", "x\ny\nz\n", "x\nz\n"],
+    ["x\n", "X\nnew\n", "Y\nnew\n"],
+    ["x\ny\n", "x\na\n", "x\nb\n"],
+  ] as const) {
+    expect(mergeText(before, mine, other)).toBeNull();
+    expect(mergeText(before, other, mine)).toBeNull();
+  }
+});
+
 test("updating fields keeps the rest of the file", () => {
   // The code of an extension can leave a field undefined, and does not mean to remove it.
   const absent = { title: undefined } as object;

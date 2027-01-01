@@ -9,12 +9,18 @@ import { digestOf, isHeld, isWanted, matchingFile, sameSnapshot, unknownFields }
 import { INDEX, isPause, isSystemPath, NameSet, spell, spellingOf, typeOf } from "./names.ts";
 
 export interface MergeIo {
+  /** A common server revision, two first writes, or neither (including interrupted disk writes). */
+  from?: "shared" | "empty";
   /** Returns null when the content is no longer available. */
   read(entry: FileEntry): Buffer | null;
   put(path: string, content: Buffer): FileEntry;
 }
 
-export type MergeNote = "kept-both" | "delete-undone" | "edit-restored";
+export type MergeNote =
+  | "kept-both"
+  | "delete-undone"
+  | "edit-restored"
+  | { kind: "delete-undone" | "edit-restored"; file: string };
 
 export interface MergeResult {
   snapshot: Snapshot;
@@ -156,6 +162,18 @@ function mergeContent(
   const b = byPath(base?.files ?? [], lostBase);
   const o = byPath(ours.files, lost);
   const t = byPath(theirs.files, lost);
+  const notes: MergeNote[] = [];
+  const authored = ours.kind === "authored" && theirs.kind === "authored";
+  // A missing old path could mean a move onto the new one.
+  const singlePage = (r: Revision) =>
+    r.files.length === 1 && r.files[0]?.path === INDEX && !r.conflicts.length && !r.origin;
+  const canAdd =
+    authored &&
+    (io.from === "shared"
+      ? base?.kind === "authored" &&
+        !base.deleted &&
+        [...b.keys()].every((path) => o.has(path) && t.has(path))
+      : io.from === "empty" && singlePage(ours) && singlePage(theirs));
   for (const path of new Set([...t.keys(), ...o.keys()])) {
     const [inBase, inOurs, inTheirs] = [b.get(path), o.get(path), t.get(path)];
     if (inOurs?.hash === inTheirs?.hash || inOurs?.hash === inBase?.hash) {
@@ -165,14 +183,15 @@ function mergeContent(
     } else if (!inOurs || !inTheirs) {
       // One side deleted the file, the other changed it: keep the change.
       files.push((inOurs ?? inTheirs) as FileEntry);
+      if (authored) notes.push({ kind: inOurs ? "edit-restored" : "delete-undone", file: path });
     } else {
-      const merged = inBase
-        ? mergeFile(inBase, inOurs, inTheirs, io)
-        : // Two devices made the same settings before they knew each other. Nobody can settle a conflict
-          // there, so each side adds what the other lacks, and what the server has already wins.
-          isSystemPath(ours.path) && path === INDEX
-          ? mergeFile(null, inTheirs, inOurs, io)
-          : null;
+      let merged = null;
+      if (inBase || canAdd) {
+        merged = mergeFile(inBase ?? null, inOurs, inTheirs, io, authored);
+      } else if (isSystemPath(ours.path) && path === INDEX) {
+        // Nobody can settle a conflict in settings. The side already on the server wins ties.
+        merged = mergeFile(null, inTheirs, inOurs, io, false);
+      }
       files.push(merged ?? inTheirs);
       if (!merged) {
         lost.push(inOurs);
@@ -190,9 +209,10 @@ function mergeContent(
   const conflicts = mergeConflictSets(base?.conflicts ?? [], ours.conflicts, theirs.conflicts);
   if (lost.length > 0) {
     conflicts.push({ id: ours.id, device: oursDevice, files: lost, base: lostBase });
+    notes.push("kept-both");
   }
   const snapshot: Snapshot = { ...theirs, files: sortFiles(possible), conflicts };
-  return { snapshot, notes: lost.length > 0 ? ["kept-both"] : [] };
+  return { snapshot, notes };
 }
 
 /** Written by an extension and not by a person or an agent. */
@@ -277,11 +297,17 @@ function mergeFile(
   ours: FileEntry,
   theirs: FileEntry,
   io: MergeIo,
+  authored: boolean,
 ): FileEntry | null {
   const texts = [base, ours, theirs].map((entry) => (entry ? readText(entry, io) : ""));
   const [b, o, t] = texts;
   if (b == null || o == null || t == null) return null;
-  const merged = ours.path === INDEX ? mergeDocument(b, o, t) : mergeText(b, o, t);
+  const merged =
+    !base && authored
+      ? mergeAdditions("", o, t)
+      : ours.path === INDEX
+        ? mergeDocument(b, o, t, authored)
+        : mergeText(b, o, t, authored);
   return merged === null ? null : io.put(ours.path, Buffer.from(merged));
 }
 
@@ -293,8 +319,71 @@ function readText(entry: FileEntry, io: MergeIo): string | null {
 
 export const isText = (content: Buffer): boolean => !content.includes(0) && isUtf8(content);
 
-/** Returns null when both sides changed the same or touching lines. */
-export function mergeText(base: string, ours: string, theirs: string): string | null {
+/** Positions of the base lines when there is exactly one way to keep them all in order. */
+function anchors(base: string[], lines: string[]): number[] | null {
+  const positions: number[] = [];
+  let at = 0;
+  for (const line of base) {
+    at = lines.indexOf(line, at);
+    if (at < 0) return null;
+    positions.push(at++);
+  }
+  at = lines.length;
+  for (let i = base.length - 1; i >= 0; i--) {
+    at = lines.lastIndexOf(base[i]!, at - 1);
+    if (positions[i] !== at) return null;
+  }
+  return positions;
+}
+
+/** When diff3 cannot separate the edits, keep complete additions at each gap, server first. */
+function mergeAdditions(base: string, ours: string, theirs: string): string | null {
+  // Keep line endings with their lines. Extending the last word is an edit, not an insertion.
+  const lines = (s: string) => (s ? s.split(/(?<=\n)/) : []);
+  const [b, o, t] = [lines(base), lines(ours), lines(theirs)];
+  if (!base) {
+    if (!ours.endsWith("\n") || !theirs.endsWith("\n")) return null;
+    // Two first pages can start with the same heading. A different header needs a decision.
+    while (b.length < o.length && o[b.length] === t[b.length]) b.push(o[b.length]!);
+    if (/^\uFEFF?---[ \t]*\r?\n/.test(ours) || /^\uFEFF?---[ \t]*\r?\n/.test(theirs)) {
+      if (!b.slice(1).some((line) => /^---[ \t]*\r?\n$/.test(line))) return null;
+    }
+  }
+  const left = anchors(b, o);
+  const right = anchors(b, t);
+  if (!left || !right) return null;
+  const result: string[] = [];
+  let i = 0,
+    j = 0;
+  for (let k = 0; k <= b.length; k++) {
+    const x = left[k] ?? o.length,
+      y = right[k] ?? t.length;
+    if (i !== x || j !== y) {
+      const mine = o.slice(i, x),
+        other = t.slice(j, y);
+      const a = mine.join(""),
+        c = other.join("");
+      if ((a && !a.endsWith("\n")) || (c && !c.endsWith("\n"))) return null;
+      result.push(c);
+      if (a !== c) {
+        const taken = new Set(other);
+        if (mine.some((line) => taken.has(line))) return null;
+        result.push(a);
+      }
+    }
+    if (k < b.length) result.push(b[k]!);
+    i = x + 1;
+    j = y + 1;
+  }
+  return result.join("");
+}
+
+export function mergeText(
+  base: string,
+  ours: string,
+  theirs: string,
+  additions = true,
+): string | null {
   if (ours === theirs || theirs === base) return ours;
   if (ours === base) return theirs;
   const lines = (text: string) => text.split("\n");
@@ -303,26 +392,36 @@ export function mergeText(base: string, ours: string, theirs: string): string | 
   });
   const out: string[] = [];
   for (const region of regions) {
-    if (!region.ok) return null;
+    if (!region.ok) return additions ? mergeAdditions(base, ours, theirs) : null;
     out.push(...region.ok);
   }
   return out.join("\n");
 }
 
 /** Frontmatter merges per field and never conflicts; the body merges as text. */
-export function mergeDocument(base: string, ours: string, theirs: string): string | null {
+export function mergeDocument(
+  base: string,
+  ours: string,
+  theirs: string,
+  additions = true,
+): string | null {
   try {
-    return mergeFields(base, ours, theirs);
+    return mergeFields(base, ours, theirs, additions);
   } catch {
     // Valid YAML can still refer to parts that only one side has.
-    return mergeText(base, ours, theirs);
+    return mergeText(base, ours, theirs, false);
   }
 }
 
-function mergeFields(base: string, ours: string, theirs: string): string | null {
+function mergeFields(
+  base: string,
+  ours: string,
+  theirs: string,
+  additions: boolean,
+): string | null {
   const [b, o, t] = [split(base), split(ours), split(theirs)];
-  if (!b || !o || !t) return mergeText(base, ours, theirs);
-  const body = mergeText(b.body, o.body, t.body);
+  if (!b || !o || !t) return mergeText(base, ours, theirs, false);
+  const body = mergeText(b.body, o.body, t.body, additions);
   if (body === null) return null;
   const head = (text: string, part: { body: string }) =>
     text.slice(0, -part.body.length || undefined);

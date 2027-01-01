@@ -982,8 +982,20 @@ export class Store {
         name,
       );
       this.db.run("DELETE FROM uploaded WHERE space = ?", id);
+      this.db.setKv(`observed:${name}`, undefined);
+      this.db.run("DELETE FROM kv WHERE key LIKE ? || '/%'", `new:${name}`);
       for (const key of ["position", "rejected"]) this.db.setKv(`sync:${id}:${key}`, undefined);
     });
+  }
+
+  /** Only a complete exchange can tell us that an address has never been used. */
+  observed(space: string, complete: boolean): void {
+    const key = `observed:${space}`;
+    if (!!this.db.kv(key) !== complete) this.db.setKv(key, complete || undefined);
+  }
+
+  isFirstWrite(revision: Revision): boolean {
+    return revision.parent === null && this.db.kv(`new:${revision.path}`) === revision.id;
   }
 
   unsent(space: string): ResourceRow[] {
@@ -1007,8 +1019,15 @@ export class Store {
         this.#setHead(theirs);
       } else {
         const base = row.server ? this.revision(row.server) : null;
-        this.#merge(base, this.revision(row.head) as Revision, theirs);
+        const ours = this.revision(row.head) as Revision;
+        const bothNew =
+          !row.server &&
+          theirs.parent === null &&
+          theirs.firstWrite === theirs.id &&
+          this.isFirstWrite(ours);
+        this.#merge(base, ours, theirs, base ? "shared" : bothNew ? "empty" : undefined);
       }
+      if (row && !row.server) this.db.setKv(`new:${path}`, undefined);
       this.db.run(
         "UPDATE resources SET server = ?, inflight = NULL WHERE path = ?",
         theirs.id,
@@ -1029,9 +1048,10 @@ export class Store {
   }
 
   /** Makes the combination of both the head, on top of `theirs`. */
-  #merge(base: Snapshot | null, ours: Revision, theirs: Revision): void {
+  #merge(base: Snapshot | null, ours: Revision, theirs: Revision, from?: "shared" | "empty"): void {
     const { path } = theirs;
     const io = {
+      from,
       read: (entry: FileEntry) => this.blobs.read(entry),
       put: (name: string, content: Buffer) => this.blobs.putFile(name, content),
     };
@@ -1040,7 +1060,10 @@ export class Store {
     else {
       this.#commit(path, snapshot, { parent: theirs.id, merged: ours.id, actor: null }, time);
     }
-    for (const note of notes) this.notice(note, path, NOTICES[note]);
+    for (const note of notes) {
+      if (typeof note === "string") this.notice(note, path, NOTICES[note]);
+      else this.notice(note.kind, `${path}/${note.file}`, NOTICES[note.kind]);
+    }
   }
 
   /** Whether the unsent local revisions already contain the given one. */
@@ -1058,6 +1081,7 @@ export class Store {
   }
 
   markAccepted(path: string, revisionId: string): void {
+    this.db.setKv(`new:${path}`, undefined);
     this.db.run(
       "UPDATE resources SET server = ?, inflight = NULL WHERE path = ?",
       revisionId,
@@ -2218,7 +2242,17 @@ export class Store {
       device: this.device.id,
       time,
     };
+    delete revision.firstWrite;
     this.db.transaction(() => {
+      if (
+        !meta.parent &&
+        !meta.merged &&
+        revision.kind === "authored" &&
+        !revision.deleted &&
+        this.db.kv(`observed:${path.split("/")[0]}`)
+      ) {
+        this.db.setKv(`new:${path}`, revision.id);
+      }
       this.#insertRevision(revision);
       this.#setHead(revision);
     });

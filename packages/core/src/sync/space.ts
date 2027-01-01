@@ -205,6 +205,7 @@ export class SpaceSync {
     await this.#settle();
     for (let round = 0; round < 20; round++) {
       const rejected = await this.#pull();
+      this.#store.observed(this.membership.name, Object.keys(rejected).length === 0);
       if (await this.#push(rejected)) return this.#complete();
     }
     throw new Error("Other devices keep changing the same content. Trying again later.");
@@ -507,6 +508,9 @@ export class SpaceSync {
     const { keyring, space, signing, device } = this.membership;
     // Intermediate local revisions stay local. The server gets one change on top of what it has.
     const revision: Revision = { ...head, path: canonicalPath(path), parent: row.server, device };
+    // A reset or a change of space also sends with a null parent. Neither proves a first write.
+    delete revision.firstWrite;
+    if (!row.server && this.#store.isFirstWrite(head)) revision.firstWrite = head.id;
     const ids = {
       resource: this.#resourceId(path),
       revision: revision.id,

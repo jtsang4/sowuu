@@ -441,6 +441,7 @@ and merges any local edits.
 | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Changed different files                                    | Both changes                                                           |
 | Changed different lines of a text                          | Merged                                                                 |
+| Inserted distinct complete lines at the same place         | Both additions, first the one already on the server                    |
 | Changed the same or neighbouring lines, or a binary file   | Both versions are kept                                                 |
 | Changed the same file, and the common version is not known | Both versions are kept                                                 |
 | Changed different metadata fields                          | Both changes                                                           |
@@ -449,13 +450,24 @@ and merges any local edits.
 | Added comments to the metadata                             | All comments. One can move to the end of the metadata                  |
 | Made a file and a directory with the same name             | Both versions are kept                                                 |
 | Changed the case of a name                                 | The new name                                                           |
-| Deleted and changed the same file or resource              | The change. For a resource, the user gets a notice                     |
+| Deleted and changed the same file or resource              | The change, with a notice naming the file or resource                  |
 | Pulled or computed the same synced or derived resource     | The one that was pulled or computed last, whichever arrives first      |
 | Have different reports of the same device                  | The one that the device wrote last                                     |
 | Deleted a synced resource, and pulled a newer version      | It stays deleted                                                       |
 | Deleted a synced resource, and cleared all of its source   | It stays deleted, and does not return                                  |
 | Wanted a deleted resource back, on both                    | It is back if one of them still had it. Otherwise its source brings it |
 | Ran the same exclusive action, such as claiming a task     | The first one. The other device runs the action again and can refuse   |
+
+Sowuu combines additions to authored text when every original line, including its ending, has exactly one
+place in order on both sides. At each gap it keeps identical additions once. Partial overlaps, ambiguous
+repetitions and unfinished lines in competing additions keep both versions. Metadata still follows its field rules.
+
+When a file was absent in the shared version, two first writes can start with the same complete lines.
+Sowuu keeps that opening once and combines the remaining additions if no old file disappeared in either version.
+Two new resources at the same address can do this only for a single `index.md` with matching frontmatter.
+Each device must have completed a sync before creating its first revision. Only that upload carries its own ID
+as the optional sealed `firstWrite` field. An older device can carry it along safely because a different ID,
+a reset of sync or an unknown origin leaves the two versions separate.
 
 When both versions are kept, the version from the server stays in place, and the other one appears in
 `conflicts/<device>-<revision>/` inside the resource. The copies are part of the revision, so
