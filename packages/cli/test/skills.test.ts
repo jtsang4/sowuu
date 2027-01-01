@@ -46,8 +46,8 @@ test("the general instructions name no extension and none of its types", () => {
 test("what every request has to read stays short", () => {
   expect(words(read(SKILL))).toBeLessThanOrEqual(270);
   // +47 over 400 (from 360 to 447): field search (+4), later changes (+52), limits at source (+18), names/uri (+6), notify (+7).
-  // +15: a search for a link, a path or a folder. Agents that do not see it search for words, and miss bans that do not name the matter.
-  expect(words(read(CONTEXT))).toBeLessThanOrEqual(462);
+  // A search for a link, a path or a folder took 15 more, and shorter sentences elsewhere made room for them.
+  expect(words(read(CONTEXT))).toBeLessThanOrEqual(447);
   expect(words(README)).toBeLessThanOrEqual(330);
 });
 
