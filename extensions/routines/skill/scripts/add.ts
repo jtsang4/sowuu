@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { defineScript } from "@sowuu/sdk/script";
-import { check } from "../../src/agent.ts";
+import { ACCESS, check } from "../../src/agent.ts";
 import { approval, directory, schedule } from "../../src/schedule.ts";
 import { sowuu } from "../../src/sowuu.ts";
 
 export default defineScript({
-  description: "Let a limited agent look after a wish on this device when there is news.",
+  description: `Let an agent look after a wish on this device when there is news. ${ACCESS}`,
   input: {
     title: { type: "string", description: "Name for a new note" },
     text: { type: "text", description: "The person's words, saved in a new note" },
@@ -22,7 +22,8 @@ export default defineScript({
     const root = resolve(skillDir, "../..");
     const when = input.when && directory(root, input.when);
     const plan = schedule({ at: at ?? null, days: days ?? [], when: when ?? null, limit });
-    await check(root);
+    console.log(ACCESS);
+    console.log(await check(root));
     const daily = (await settings.get("dailyLimit")) as number;
     const { installed } = JSON.parse(await sowuu(["--json", "service", "status"]));
     const uri =
@@ -44,7 +45,7 @@ export default defineScript({
     console.log(`“${note.body.trim() || note.title}”`);
     console.log(`Runs on ${device.name} ${plan.text}, starting with new changes only.`);
     console.log(
-      `Your agent can edit your context. It runs with limited rights plus any tools you allowed on this device. It asks before sending, spending or doing anything irreversible.`,
+      `Your agent can edit your context and use any extra tools you allowed. It asks before sending, spending or doing anything irreversible.`,
     );
     console.log(
       `Up to ${limit} starts a day, ${daily} across all routines on this device. It runs while awake and catches up once after sleep.`,

@@ -55,7 +55,7 @@ function example(dailyLimit = 24) {
     device: "pine",
   }));
   const scan = vi.fn(async () => {});
-  const check = vi.fn(async () => {});
+  const check = vi.fn(async () => "Codex can start with limited rights");
   const services = { check, work, changes, subscription, scan };
   function device(id = "pine") {
     const ctx = {

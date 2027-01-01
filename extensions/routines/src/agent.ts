@@ -43,6 +43,8 @@ const schema = object({
 });
 
 export const MINUTES = 20;
+export const ACCESS =
+  "Claude Code can read your context directory, Codex can read every file your account can access, and both can send what they read to their model providers.";
 
 export function contextOf(wish: Resource) {
   return resolve(
@@ -61,8 +63,8 @@ const limited = (root: string) => [
   "limited",
 ];
 
-export async function check(root: string, signal?: AbortSignal) {
-  await sowuu([...limited(root), "--check"], signal);
+export function check(root: string, signal?: AbortSignal) {
+  return sowuu([...limited(root), "--check"], signal);
 }
 
 export async function agent(root: string, task: string, signal: AbortSignal): Promise<Result> {

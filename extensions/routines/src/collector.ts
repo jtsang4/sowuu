@@ -9,7 +9,7 @@ import type {
   SourceDefinition,
   Values,
 } from "@sowuu/sdk";
-import { check, contextOf, MINUTES, work } from "./agent.ts";
+import { ACCESS, check, contextOf, MINUTES, work } from "./agent.ts";
 import { approval, day, local, MINUTE, QUIET, schedule } from "./schedule.ts";
 import { changes, sowuu, subscription } from "./sowuu.ts";
 
@@ -192,13 +192,12 @@ export function routine(ctx: Context, use = services): SourceDefinition {
   return {
     id: "routine",
     title: "Routine",
-    description:
-      "Look after a wish when there is news. Use the routines skill to approve the words and choose one device.",
+    description: ACCESS,
     interval: 30,
     relation: "own",
     writes: "report",
     params: {
-      wish: { type: "resource", label: "Wish", required: true },
+      wish: { type: "resource", label: "Wish", required: true, description: ACCESS },
       at: { type: "string", label: "Local time", description: "For example, 19:00" },
       days: { type: "list", label: "Days of the week", description: "For example, mon,wed,fri" },
       when: {
@@ -213,7 +212,12 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         description:
           "If the agent cannot start, Sources shows why and checks again in an hour. This does not count as a start.",
       },
-      approved: { type: "string", label: "Approved text", required: true },
+      approved: {
+        type: "string",
+        label: "Approved text",
+        required: true,
+        description: "Use the routines skill to approve the words and choose one device.",
+      },
     },
     watch({ params, signal, notify }) {
       const key = keyOf(params);
