@@ -1,0 +1,13 @@
+MAITE - comercial de Ebro (Distribuciones Cosmetica Ebro). maite@ebro-cosmetica.example.com
+web de pedidos con mi usuario (la clave la sabe Vane tb)
+pedidos hasta el JUEVES 14h -> llega el martes. si no, a la semana siguiente
+PAGO: recibo domiciliado a 30 dias
+
+FIJO CADA MES (lo mio): 6 oxidante crema 20 vol 1L, 2 decolorante polvo 500g, 2 cajas guantes nitrilo M
++ los tintes q falten (apuntados en las fichas)
+
+precios: tinte Aurea 6,20 / oxidante 1L 4,10 / decolorante 18,50 / guantes 5,20
+
+{{day-300}} me regala un secador x llegar a 3000 en el año. majisima
+{{day-60}} tarifas nuevas, sube el color. bueno, q le vamos a hacer
+{{day-30}} muestras del matizador nuevo, probar con Vane

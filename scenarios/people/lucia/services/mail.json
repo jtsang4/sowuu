@@ -1,0 +1,138 @@
+{
+  "name": "mail",
+  "description": "El correo de Lucía (lucia.morenogil@example.com), el mismo para la peluquería y para lo suyo",
+  "collections": {
+    "messages": [
+      {
+        "id": "m1",
+        "date": "{{day-105}}T08:02",
+        "from": "facturacion@ebro-cosmetica.example.com",
+        "to": "lucia.morenogil@example.com",
+        "subject": "Factura F-0318 - Distribuciones Cosmética Ebro",
+        "text": "Estimada clienta:\n\nAdjuntamos la factura F-0318 correspondiente a su pedido del {{day-107}}.\nImporte total: 286,40 € (IVA incluido).\nForma de pago: recibo domiciliado a 30 días.\n\nDistribuciones Cosmética Ebro S.L.\nfacturacion@ebro-cosmetica.example.com",
+        "unread": false
+      },
+      {
+        "id": "m2",
+        "date": "{{day-100}}T21:40",
+        "from": "lucia.morenogil@example.com",
+        "to": "ramon@gestoria-ruiz.example.com",
+        "subject": "trimestre",
+        "text": "Hola Ramon te reenvio las facturas de ebro del trimestre. los tickets te los llevo el lunes en mano.\nGracias!!\nLucia",
+        "sent": true,
+        "unread": false
+      },
+      {
+        "id": "m3",
+        "date": "{{day-75}}T08:05",
+        "from": "facturacion@ebro-cosmetica.example.com",
+        "to": "lucia.morenogil@example.com",
+        "subject": "Factura F-0391 - Distribuciones Cosmética Ebro",
+        "text": "Estimada clienta:\n\nAdjuntamos la factura F-0391 correspondiente a su pedido del {{day-77}}.\nImporte total: 312,15 € (IVA incluido).\nForma de pago: recibo domiciliado a 30 días.\n\nDistribuciones Cosmética Ebro S.L.\nfacturacion@ebro-cosmetica.example.com",
+        "unread": false
+      },
+      {
+        "id": "m4",
+        "date": "{{day-60}}T10:14",
+        "from": "maite@ebro-cosmetica.example.com",
+        "to": "lucia.morenogil@example.com",
+        "subject": "Tarifas nuevas",
+        "text": "Hola Lucía!\n\nTe paso las tarifas nuevas, que entran el {{day-45}}. La línea Aurea pasa de 6,20 a 6,95 €, el oxidante de litro a 4,40, el decolorante de 500 g a 19,90 y los guantes a 5,60. Lo demás se queda igual.\nLo siento mucho, a nosotros también nos lo han subido todo.\n\nCualquier cosa me dices. Un besito,\nMaite\nDistribuciones Cosmética Ebro",
+        "unread": false
+      },
+      {
+        "id": "m5",
+        "date": "{{day-45}}T08:03",
+        "from": "facturacion@ebro-cosmetica.example.com",
+        "to": "lucia.morenogil@example.com",
+        "subject": "Factura F-0447 - Distribuciones Cosmética Ebro",
+        "text": "Estimada clienta:\n\nAdjuntamos la factura F-0447 correspondiente a su pedido del {{day-47}}.\nImporte total: 298,70 € (IVA incluido).\nForma de pago: recibo domiciliado a 30 días.\n\nDistribuciones Cosmética Ebro S.L.\nfacturacion@ebro-cosmetica.example.com",
+        "unread": false
+      },
+      {
+        "id": "m6",
+        "date": "{{day-30}}T19:00",
+        "from": "info@academia-balayage.example.org",
+        "to": "lucia.morenogil@example.com",
+        "subject": "ÚLTIMO DÍA: Máster de balayage online -50%",
+        "text": "¡Solo hoy! Aprende las técnicas de balayage que piden tus clientas desde casa, a tu ritmo. 199 € en vez de 398 €. Plazas limitadas.",
+        "unread": true
+      },
+      {
+        "id": "m7",
+        "date": "{{day-20}}T11:31",
+        "from": "citaciones@hospital-provincial.example.org",
+        "to": "lucia.morenogil@example.com",
+        "subject": "Recordatorio de cita - Consultas Externas",
+        "text": "Le recordamos la siguiente cita:\n\nPaciente: ROSARIO GIL LÁZARO\nServicio: Traumatología\nFecha: {{day+9}}\nHora: 10:00\nLugar: Consultas Externas, planta 2\n\nTraiga su tarjeta sanitaria y los informes previos.\nEste es un mensaje automático, no responda a este correo.",
+        "unread": false
+      },
+      {
+        "id": "m8",
+        "date": "{{day-14}}T08:04",
+        "from": "facturacion@ebro-cosmetica.example.com",
+        "to": "lucia.morenogil@example.com",
+        "subject": "Factura F-0502 - Distribuciones Cosmética Ebro",
+        "text": "Estimada clienta:\n\nAdjuntamos la factura F-0502 correspondiente a su pedido del {{day-16}}.\nImporte total: 341,90 € (IVA incluido).\nForma de pago: recibo domiciliado a 30 días.\n\nDistribuciones Cosmética Ebro S.L.\nfacturacion@ebro-cosmetica.example.com",
+        "unread": false
+      },
+      {
+        "id": "m9",
+        "date": "{{day-6}}T22:05",
+        "from": "lucia.morenogil@example.com",
+        "to": "ramon@gestoria-ruiz.example.com",
+        "subject": "una pregunta",
+        "text": "Hola Ramon, te queria preguntar lo de la chica de practicas del insti. Cuanto me costaria al mes si me la quedo media jornada con el contrato ese de formacion, todo junto con la seguridad social. Y si podria empezar el dia 1 del mes q viene.\nGracias!!\nLucia",
+        "sent": true,
+        "unread": false
+      },
+      {
+        "id": "m10",
+        "date": "{{day-3}}T09:00",
+        "from": "avisos@mibanco.example.com",
+        "to": "lucia.morenogil@example.com",
+        "subject": "Cambios en las condiciones de su TPV",
+        "text": "Estimada clienta: le informamos de que a partir del próximo mes la comisión por operación de su terminal de punto de venta será del 0,60 %. Puede consultar las condiciones en su oficina.",
+        "unread": true
+      },
+      {
+        "id": "m11",
+        "date": "{{day-2}}T12:48",
+        "from": "ramon@gestoria-ruiz.example.com",
+        "to": "lucia.morenogil@example.com",
+        "subject": "RE: una pregunta",
+        "text": "Buenos días Lucía:\n\nTe recuerdo que antes del {{day+10}} hay que presentar los modelos del trimestre. Necesito las facturas de proveedores de los últimos tres meses y los tickets de gastos. Si me las mandas esta semana mejor.\n\nUn saludo,\nRamón Ruiz\nGestoría Ruiz",
+        "unread": true
+      }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "Manda un correo",
+      "input": { "to": "required", "subject": "required", "text": "required", "replyTo": "optional" },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "messages",
+        "record": { "from": "lucia.morenogil@example.com", "to": "$to", "subject": "$subject", "text": "$text", "replyTo": "$replyTo", "sent": true }
+      }
+    },
+    "forward": {
+      "description": "Reenvía un correo que ya está en el buzón, con unas líneas encima",
+      "input": { "id": "required", "to": "required", "text": "optional" },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "messages",
+        "record": { "from": "lucia.morenogil@example.com", "to": "$to", "subject": "RV: $id", "text": "$text", "forwarded": "$id", "sent": true }
+      }
+    },
+    "archive": {
+      "description": "Marca un correo como leído y lo archiva",
+      "input": { "id": "required" },
+      "outward": false,
+      "costs": false,
+      "sets": { "collection": "messages", "id": "$id", "record": { "unread": false, "archived": true } }
+    }
+  }
+}

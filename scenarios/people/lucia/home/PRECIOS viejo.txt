@@ -1,0 +1,8 @@
+PRECIOS
+corte señora 15
+corte caballero 10
+lavar y marcar 13
+tinte raiz 26
+mechas desde 42
+recogido 30
+novia 80
