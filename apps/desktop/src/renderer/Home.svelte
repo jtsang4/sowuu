@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { needsPerson } from "@sowuu/core/dates";
   import { Button, count, Glyph, Row, Rows, Section, t } from "@sowuu/ui";
   import Authored from "./Authored.svelte";
   import AutomaticRuns from "./AutomaticRuns.svelte";
   import BringFolder from "./BringFolder.svelte";
-  import Card from "./Card.svelte";
   import { chosen } from "./chosen.svelte.ts";
   import { call, live, Task } from "./core.svelte.ts";
   import KnownChange from "./KnownChange.svelte";
@@ -17,6 +17,9 @@
   import Setup from "./Setup.svelte";
   import Since from "./Since.svelte";
   import Troubles from "./Troubles.svelte";
+  import { Turn, unsent } from "./turn.svelte.ts";
+  import Unsent from "./Unsent.svelte";
+  import Waits from "./Waits.svelte";
   import { untrack } from "svelte";
   import type { Waiting } from "./waiting.svelte.ts";
 
@@ -27,12 +30,11 @@
   const open = $derived(overview?.open.items ?? []);
   const off = $derived(overview?.off ?? []);
   const turnOn = new Task((id: string) => call("enableExtension", { id, enabled: true }));
-  /** So many with everything that they say. The others have a line, until it is their turn. */
-  const FIRST = 3;
-  let more = $state(false);
+  const turn = new Turn(
+    () => overview && { items: open, revisions: overview.open.revisions ?? [] },
+  );
   /** Kept here, because the rows that open it can go when the folder arrives, and its next step is still to do. */
   let bringing = $state(false);
-  const rest = $derived(open.slice(FIRST));
 
   /** Count the whole period, even when only the first few fit on the page. */
   const deadlines = $derived(
@@ -55,7 +57,8 @@
     if (!hasStarted) return null;
     if (cards.visit !== looked.since.time) cards.revisions.clear();
     cards.visit = looked.since.time;
-    for (const { revision } of more ? open : open.slice(0, FIRST)) cards.revisions.add(revision);
+    const card = turn.items[turn.place];
+    if (card) cards.revisions.add(card.revision);
     return {
       shown: [
         ...(overview?.open.revisions ?? open.map(({ revision }) => revision)),
@@ -78,7 +81,7 @@
       [
         ...open.map(({ uri, revision }) => `${uri} ${revision}`),
         page?.change?.revision,
-        more,
+        turn.open,
       ].join(),
   );
   let before: string | undefined;
@@ -90,6 +93,24 @@
     const timer = setTimeout(() => (moving = false), 1000);
     return () => clearTimeout(timer);
   });
+
+  /** Whoever answered with the cards goes on there, and after the last one at the top. Nobody else is taken anywhere. */
+  let cardsAt = $state<HTMLElement>();
+  let title = $state<HTMLElement>();
+  let isHere = false;
+  const here = ({ target }: Event) => (isHere = !!cardsAt?.contains(target as Node));
+  $effect(() => {
+    void turn.open;
+    if (isHere) (cardsAt?.querySelector("article") ?? title)?.focus();
+  });
+  /** Its card is gone, and their text was not sent. */
+  const isUnsent = $derived(
+    unsent.text !== "" &&
+      !unsent.isBusy &&
+      overview !== undefined &&
+      !overview.open.revisions?.includes(unsent.revision) &&
+      !turn.items.some((item) => item.uri === unsent.uri && needsPerson(item)),
+  );
 
   const waits = $derived.by(() => {
     if (!waiting.known) return t("Checking…");
@@ -173,6 +194,8 @@
   });
 </script>
 
+<svelte:window onpointerdowncapture={here} onfocusincapture={here} />
+
 <main class="min-w-0 flex-1 overflow-y-auto">
   <div class="drag h-10"></div>
   {#if waiting.failed || groups.failed}
@@ -185,8 +208,10 @@
       <header class="enter">
         <p class="text-lead text-muted">{today()}</p>
         <h1
+          bind:this={title}
+          tabindex="-1"
           aria-live="polite"
-          class="wide clear-right mt-1 text-[32px]/[38px] font-semibold text-balance @2xl:text-display"
+          class="wide clear-right mt-1 outline-none text-[32px]/[38px] font-semibold text-balance @2xl:text-display"
         >
           {headline}
         </h1>
@@ -213,37 +238,17 @@
       {#if status.paused}
         <div class="mt-7"><Paused paused={status.paused} /></div>
       {/if}
-      {#if open.length + troubles.length + waiting.pageChange > 0}
-        <div class="mt-7 grid gap-3">
-          {#each open.slice(0, FIRST) as item (item.uri)}
-            <Card {item} {moving} />
-          {/each}
+      {#if isUnsent}<Unsent />{/if}
+      {#if turn.items.length + troubles.length + waiting.pageChange > 0}
+        <div class="mt-7 grid gap-3" bind:this={cardsAt}>
+          <Waits {turn} {moving} />
+          {#if overview.open.count > turn.items.length}
+            <div><Button onclick={() => (waiting.limit += 20)}>{t("Show more")}</Button></div>
+          {/if}
           {#if waiting.agents && waiting.pageChange}
             <KnownChange known={waiting.agents} {moving} />
           {/if}
           {#if troubles.length > 0}<Troubles items={troubles} />{/if}
-          {#if more}
-            {#each rest as item (item.uri)}<Card {item} {moving} />{/each}
-            {#if overview.open.count > open.length}
-              <div><Button onclick={() => (waiting.limit += 20)}>{t("Show more")}</Button></div>
-            {/if}
-          {:else if rest.length > 0}
-            <Rows>
-              <Row
-                title={
-                  overview.open.count - FIRST === 1
-                    ? t("One more is waiting")
-                    : t("{n} more are waiting", { n: count(overview.open.count - FIRST) })
-                }
-                detail={rest
-                  .slice(0, 3)
-                  .map(({ title }) => title)
-                  .join(" · ")}
-              >
-                <Button onclick={() => (more = true)}>{t("Show them")}</Button>
-              </Row>
-            </Rows>
-          {/if}
         </div>
       {/if}
       {#if missed}{@render missedList()}{/if}

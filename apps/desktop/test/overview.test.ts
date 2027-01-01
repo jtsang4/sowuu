@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ElectronApplication, Locator, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import type { ResourceChange, ResourceChanges } from "@sowuu/sdk";
-import { Demo } from "./demo.ts";
+import { Demo, lineOf, opened } from "./demo.ts";
 import { askedFor, LETTER, pretend, stopPretending, writeGuesthouse } from "./guesthouse.ts";
 
 // Somebody who opens the app for five minutes, and an extension that Sowuu has never heard of.
@@ -99,16 +99,20 @@ test("shows what an extension asks the person, what ends first at the top, and t
   ask("deposit", "Give the deposit back?", "It is 180 €.", { until: at(5) });
   ask("settled", "Settled before", "Nobody has to do anything.", { stage: "yes" });
   await headline("3 things are waiting for you").waitFor();
-  const titles = page.getByRole("article").getByRole("heading");
-  expect((await titles.allTextContents()).map((title) => title.trim())).toEqual([
-    "Give the deposit back?",
-    "Which towels?",
-    "Can the plumber come?",
-  ]);
+  // What ends first is open, and the others have a line each.
+  await card("Give the deposit back?").waitFor();
+  expect(await page.getByRole("article").count()).toBe(1);
+  const lines = page.getByRole("main").getByRole("button", { expanded: false });
+  expect(await lines.count()).toBe(2);
+  await lines.nth(0).getByText("Which towels?").waitFor();
+  await lines
+    .nth(0)
+    .getByText(/^Until /)
+    .waitFor();
+  await lines.nth(1).getByText("Can the plumber come?").waitFor();
   await card("Give the deposit back?")
     .getByText(/^Until /)
     .waitFor();
-  await card("Can the plumber come?").getByText("two hours").waitFor();
   await page
     .getByRole("navigation")
     .getByRole("button", { name: /^Overview\s*3$/ })
@@ -141,6 +145,7 @@ test("shows what an extension asks the person, what ends first at the top, and t
   expect(read("towels")).toMatch(/stage: answered[\s\S]*The blue ones/);
 
   // More than a sentence.
+  await card("Can the plumber come?").getByText("two hours").waitFor();
   await card("Can the plumber come?").getByRole("button", { name: "Another day" }).click();
   await page.getByRole("dialog").getByLabel("Day").fill("Thursday");
   await page.getByRole("dialog").getByRole("button", { name: "Another day" }).click();
@@ -163,6 +168,7 @@ test("a journey moves a local deadline but keeps a fixed appointment at its inst
   const abidjan = "Africa/Abidjan";
   const until = (title: string) =>
     card(title)
+      .or(lineOf(page, title))
       .getByText(/^Until /)
       .innerText();
   try {
@@ -521,10 +527,10 @@ test("the end arrives in the open window, even when nobody writes anything", asy
     .getByText(/^Overdue/)
     .waitFor();
   ask("tonight", "Reserve the table?", "", { until: new Date(Date.now() + 3000).toISOString() });
-  await card("Reserve the table?").waitFor();
+  await lineOf(page, "Reserve the table?").waitFor();
   await headline("2 things are waiting for you").waitFor();
   await headline("One thing is waiting for you").waitFor();
-  expect(await card("Reserve the table?").count()).toBe(0);
+  expect(await lineOf(page, "Reserve the table?").count()).toBe(0);
   await page.getByText("Ended ").waitFor();
   offer("no");
   ask("tonight", "Reserve the table?", "", { stage: "no" });
@@ -558,18 +564,131 @@ test("says what is too late, and does not ask for it any more", async () => {
     .click();
 });
 
-test("shows a few of many, and the others when asked", async () => {
+test("the keyboard opens a line, answers, and goes on with the next one", async () => {
+  const many = ["First", "Second", "Third", "Fourth"];
+  for (const [n, title] of many.entries())
+    ask(`key${n}`, `${title}?`, "Yes or no?", { until: at(n + 1) });
+  await headline("4 things are waiting for you").waitFor();
+  const focused = () =>
+    page.evaluate(() => {
+      const { activeElement: element } = document;
+      return [element?.tagName, element?.querySelector("h2")?.textContent?.trim()];
+    });
+  await lineOf(page, "Second?").focus();
+  await page.keyboard.press("Enter");
+  await eventually(async () => expect(await focused()).toEqual(["ARTICLE", "Second?"]));
+  // The more urgent one is a line now, and still says when it ends.
+  await lineOf(page, "First?")
+    .getByText(/^Until /)
+    .waitFor();
+  const yes = card("Second?").getByRole("button", { name: "Yes" });
+  await eventually(async () => expect(await yes.isEnabled()).toBe(true));
+  await yes.focus();
+  await page.keyboard.press("Enter");
+  await eventually(async () => expect(await focused()).toEqual(["ARTICLE", "Third?"]));
+
+  // Something more urgent arrives. It does not take the place of what the person is reading.
+  ask("key9", "Now?", "Yes or no?", { until: at(0.5) });
+  await lineOf(page, "Now?").waitFor();
+  await card("Third?").waitFor();
+  // The open one stays while they look at another page, and the next visit begins with what ends first.
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Everything/ })
+    .click();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Overview/ })
+    .click();
+  await card("Third?").waitFor();
+  await page.reload();
+  await card("Now?").waitFor();
+  for (const n of [0, 2, 3, 9]) ask(`key${n}`, "Settled", "", { stage: "no" });
+  await nothingWaits();
+});
+
+test("shows all of many, one of them open", async () => {
   const numbers = Array.from({ length: 21 }, (_, i) => i + 1);
   for (const n of numbers) ask(`many${n}`, `Question ${n}`, "Yes or no?", { until: at(n) });
   await headline("21 things are waiting for you").waitFor();
-  expect(await page.getByRole("article").count()).toBe(3);
-  await page.getByText("18 more are waiting").waitFor();
-  await button("Show them").click();
-  await card("Question 5").waitFor();
+  expect(await page.getByRole("article").count()).toBe(1);
+  await lineOf(page, "Question 20").waitFor();
   await button("Show more").click();
-  await card("Question 21").getByRole("button", { name: "Yes" }).click();
+  await (await opened(page, "Question 21")).getByRole("button", { name: "Yes" }).click();
   await headline("20 things are waiting for you").waitFor();
   for (const n of numbers) ask(`many${n}`, `Question ${n}`, "Yes or no?", { stage: "no" });
+  await nothingWaits();
+});
+
+const settle = async (...ids: string[]) => {
+  for (const id of ids) ask(id, "Settled", "", { stage: "no" });
+  await nothingWaits();
+};
+
+test("the open one of many stays open and listed while more urgent ones arrive", async () => {
+  const ids = Array.from({ length: 25 }, (_, i) => `p${i + 1}`);
+  for (const [i, id] of ids.entries()) ask(id, `Card ${i + 1}?`, "Body.", { until: at(i + 2) });
+  await headline("25 things are waiting for you").waitFor();
+  const shown = await opened(page, "Card 20?");
+  const field = shown.locator("textarea");
+  await eventually(async () => expect(await field.getAttribute("readonly")).toBeNull());
+  await field.fill("Half written");
+  for (const n of [1, 2]) ask(`now${n}`, `Urgent ${n}?`, "Body.", { until: at(0.5) });
+  await headline("27 things are waiting for you").waitFor();
+  await lineOf(page, "Urgent 2?").waitFor();
+  expect(await field.inputValue()).toBe("Half written");
+  // Somebody else settles it. What the person wrote is still there.
+  ask("p20", "Card 20?", "", { stage: "no" });
+  await shown.waitFor({ state: "hidden" });
+  const unsent = page.getByRole("status").filter({ hasText: "waits for no answer any more" });
+  await unsent.getByText("Half written", { exact: true }).waitFor();
+  await unsent.getByRole("button", { name: "Discard" }).click();
+  await unsent.waitFor({ state: "hidden" });
+  await settle(...ids, "now1", "now2");
+});
+
+test("one that ended and got more time does not claim that the person had answered it", async () => {
+  ask("more1", "Extend me?", "Body.", { until: new Date(Date.now() + 2500).toISOString() });
+  ask("more2", "Stay open?", "Body.", { until: at(4) });
+  await card("Extend me?").waitFor();
+  await card("Stay open?").waitFor({ timeout: 10_000 });
+  ask("more1", "Extend me?", "Extended.", { until: at(2) });
+  await lineOf(page, "Extend me?").waitFor();
+  expect(await lineOf(page, "Extend me?").textContent()).not.toContain("Needs you again");
+  await settle("more1", "more2");
+});
+
+test("after everything is answered, what arrives later begins with the most urgent", async () => {
+  for (const n of [1, 2, 3]) ask(`old${n}`, `Old ${n}?`, "Body.", { until: at(n) });
+  await opened(page, "Old 3?");
+  await settle("old1", "old2", "old3");
+  for (const n of [1, 2, 3]) ask(`new${n}`, `New ${n}?`, "Body.", { until: at(n) });
+  await headline("3 things are waiting for you").waitFor();
+  expect(await card("New 1?").count()).toBe(1);
+  await settle("new1", "new2", "new3");
+});
+
+test("the focus follows an answer, ends at the headline, and is taken from nowhere else", async () => {
+  for (const n of [1, 2, 3]) ask(`focus${n}`, `Focus ${n}?`, "Body.", { until: at(n) });
+  const focused = () =>
+    page.evaluate(
+      () => document.activeElement?.tagName + " " + document.activeElement?.textContent,
+    );
+  await card("Focus 1?").getByRole("button", { name: "Focus 1?" }).focus();
+  await headline("3 things are waiting for you").click({ position: { x: 5, y: 5 } });
+  ask("focus1", "Focus 1?", "", { stage: "no" });
+  await card("Focus 2?").waitFor();
+  expect(await focused()).not.toMatch(/^ARTICLE/);
+  for (const [n, next] of [
+    [2, /^ARTICLE.*Focus 3\?/],
+    [3, /^H1 /],
+  ] as const) {
+    const yes = card(`Focus ${n}?`).getByRole("button", { name: "Yes" });
+    await eventually(async () => expect(await yes.isEnabled()).toBe(true));
+    await yes.focus();
+    await page.keyboard.press("Enter");
+    await eventually(async () => expect((await focused()).replace(/\s+/g, " ")).toMatch(next));
+  }
   await nothingWaits();
 });
 

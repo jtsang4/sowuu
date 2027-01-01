@@ -112,7 +112,7 @@ Beauty that delays reading is a fault.
 - A message says what happened and what the user can do. No praise and no exclamation marks.
 - The overview begins with what the person can do, and ends with what has changed. Its first sentence is true by itself.
 - What is needed for an answer comes before its buttons, and pictures after them, small (`onlyText` of `Markdown` leaves them out).
-- A button says what it does: "Show" goes to another page, "Show them" unfolds here.
+- A button says what it does: "Show" goes to another page. A line that opens here says so with `aria-expanded`.
 - A row has one visible action besides its switch. The others are in its `Menu`.
 - `StatusMark` shows progress by shape: dashed, half, full.
 

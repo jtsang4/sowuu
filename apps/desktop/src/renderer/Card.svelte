@@ -22,12 +22,15 @@
   import { draftOf, keepDraft } from "./drafts.ts";
   import { extensionUi } from "./extensions.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
+  import Left from "./Left.svelte";
   import { looked } from "./looked.svelte.ts";
-  import { end, moment } from "./moments.ts";
+  import { moment } from "./moments.ts";
   import { navigation } from "./navigation.svelte.ts";
   import { forType, possible } from "./possible.ts";
   import { checkPictures, type Pictures, markdownOf } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
+  import { unsent } from "./turn.svelte.ts";
+  import Until from "./Until.svelte";
   import Viewer from "./Viewer.svelte";
 
   interface Props {
@@ -67,7 +70,11 @@
     sentence = typed;
     answered = item.revision;
     keepDraft(draft, typed ? { base: item.revision, text: typed } : null);
+    Object.assign(unsent, { text: typed, uri, title, revision: item.revision });
   }
+  untrack(() => {
+    if (kept) Object.assign(unsent, { text: kept.text, uri, title, revision: item.revision });
+  });
 
   const act = new Task(
     async (action: string, seen: string, input?: Values) => {
@@ -88,7 +95,9 @@
     event?.preventDefault();
     const field = sentenceOf(spoken?.[1].input);
     if (!spoken || !field || !sentence.trim() || act.busy || moving || unavailable) return;
+    unsent.isBusy = true;
     await act.run(spoken[0], answered, { [field]: sentence.trim() });
+    unsent.isBusy = false;
     // After a refusal they look at it again, and the same words can still be right.
     if (act.error) answered = item.revision;
     else keep("");
@@ -136,30 +145,30 @@
   );
   const isLoading = $derived(ui === "loading" || pictureState === "loading");
   const unavailable = $derived(isCut || isPartial || isLoading);
-  const inertBody = $derived(isCut || (!!viewer && (moving || unavailable)));
+  const inertBody = $derived(isCut || (!!viewer && unavailable));
+  /** A key clicks too. Not inert, because a screen reader begins to read what was just opened. */
+  const refuse = (event: Event) => {
+    if (!viewer || !moving) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   const nameOf = kindNames();
   const silence = new Task(async (target: string, name: string) => {
     await call("notify", { target, on: false });
     toast(t("Notifications muted for {kind}", { kind: name }));
   });
-  const isSoon = $derived(item.date !== null && item.date.end - Date.now() < 24 * 3_600_000);
 </script>
 
 <article
   {@attach watch}
+  tabindex="-1"
   class="min-w-0 wrap-anywhere rounded-xl bg-raised px-5 pt-4 pb-4.5 shadow-raised"
-  aria-labelledby={heading}
+  aria-labelledby="{heading}-type {heading}"
 >
   <div class="flex items-center gap-2 text-small text-muted">
     <Glyph kind={item.type} size={14} />
-    <span class="flex-1">{type ? t(type.title) : ""}</span>
-    {#if item.date}
-      <span class={isSoon ? "font-medium text-warn" : undefined}>
-        {item.date.isOverdue
-          ? t("Overdue since {time}", { time: end(item.date) })
-          : t("Until {time}", { time: end(item.date) })}
-      </span>
-    {/if}
+    <span id="{heading}-type" class="flex-1">{type ? t(type.title) : ""}</span>
+    {#if item.date}<Until date={item.date} />{/if}
   </div>
   <h2
     id={heading}
@@ -168,21 +177,27 @@
   >
     <button
       type="button"
+      aria-expanded="true"
       class="max-w-full text-left hover:underline"
       onclick={() => navigation.open(uri)}
     >
       {title}
     </button>
   </h2>
+  {#if item.left?.isLate}
+    <p class="mt-1.5"><Left left={item.left} /></p>
+  {/if}
   {#if viewer || content.text.trim()}
     <div
       bind:this={body}
       tabindex="-1"
       inert={inertBody}
       aria-hidden={inertBody}
+      onclickcapture={refuse}
       class={[
         "text mt-1.5 select-text outline-none",
         isCut ? "cut overflow-hidden" : "overflow-x-auto",
+        viewer && moving && "pointer-events-none",
       ]}
       style:max-height={isCut ? `${limit}px` : undefined}
     >

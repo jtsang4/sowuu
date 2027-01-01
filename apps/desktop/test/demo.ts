@@ -6,11 +6,23 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { AGENT_VARIABLES } from "@sowuu/core/agent-files";
 import { _electron } from "playwright";
-import type { ElectronApplication, Page } from "playwright";
+import type { ElectronApplication, Locator, Page } from "playwright";
 
 const APP = join(import.meta.dirname, "..");
 const CLI = join(APP, "../../packages/cli/dist/main.mjs");
 const run = promisify(execFile);
+
+/** The line of something that waits on the Overview while another card is open. */
+export const lineOf = (page: Page, title: string): Locator =>
+  page.getByRole("main").getByRole("button", { name: title, expanded: false });
+/** Its card, opened from its line if it is not the open one. */
+export async function opened(page: Page, title: string): Promise<Locator> {
+  const card = page.getByRole("article", { name: title });
+  await card.or(lineOf(page, title)).waitFor();
+  if (await lineOf(page, title).count()) await lineOf(page, title).click();
+  await card.waitFor();
+  return card;
+}
 
 /** Two devices of one person and their server, all in one temporary directory. */
 export class Demo {

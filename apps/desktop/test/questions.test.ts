@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
-import type { ElectronApplication, Page } from "playwright";
+import type { ElectronApplication, Locator, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
-import { Demo } from "./demo.ts";
+import { Demo, lineOf, opened } from "./demo.ts";
 import { pretend, stopPretending } from "./guesthouse.ts";
 
 // What agents ask, answered in the real window.
@@ -29,10 +29,34 @@ const main = () => page.getByRole("main");
 const sidebar = (name: RegExp) => page.getByRole("navigation").getByRole("button", { name });
 const card = (title: string) => page.getByRole("article").filter({ hasText: title });
 
+const enable = "Let my agent go on from answers on this computer";
+const list = () => page.evaluate(() => window.sowuu.call("listSubscriptions"));
+/** Lets the window believe that somebody goes on from answers, so that what a click leaves behind stays to be seen. */
+async function pretendRunning(): Promise<void> {
+  const { devices } = await page.evaluate(() => window.sowuu.call("status"));
+  const here = devices.find((device) => device.here)!;
+  await pretend(app, "listSubscriptions", [
+    {
+      id: "sub-go-on",
+      extension: "questions",
+      source: "go-on",
+      params: {},
+      enabled: true,
+      collectors: [{ id: here.id, name: here.name, here: true, stopped: null, away: null }],
+    },
+  ]);
+  await page.reload();
+}
+
 const LINES = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the letter.`);
+let post: string;
 let time: string;
 let letter: string;
 beforeAll(async () => {
+  post = join(demo.dir, process.platform === "win32" ? "post.cmd" : "post");
+  fs.writeFileSync(post, process.platform === "win32" ? "@echo ok\r\n" : "#!/bin/sh\necho ok\n", {
+    mode: 0o755,
+  });
   await demo.cli("laptop", "init", "--root", demo.root("laptop"), "--name", "laptop");
   demo.write("laptop", "personal/note/post/index.md", "# Friday post\n");
   await demo.cli("laptop", "scan");
@@ -46,6 +70,7 @@ beforeAll(async () => {
     about: join(demo.root("laptop"), "personal/note/post"),
     otherwise: "Nothing is sent.",
     "step-words": "Send a letter to Jo",
+    "step-with": post,
     "step-text": LINES.join("\n"),
   });
   ({ app, page } = await demo.open("laptop"));
@@ -127,13 +152,24 @@ test("all of a step is on the page, and one click agrees to exactly that", async
     return around;
   });
   expect(hidden).toEqual([]);
-  await main()
-    .getByText(/full access/)
-    .waitFor();
   expect(await main().getByRole("link", { name: "Friday post" }).count()).toBe(1);
   expect(await main().getByText("About", { exact: true }).count()).toBe(0);
+  // Nobody would do it yet, so the page offers to change that first.
+  await main()
+    .getByText("“Do it” appears here once your agent may go on from answers. See below.")
+    .waitFor();
+  await main().getByRole("button", { name: enable }).waitFor();
+  expect(await main().getByRole("button", { name: "Do it" }).count()).toBe(0);
+  await pretendRunning();
+  await main()
+    .getByText(/once with post(?:\.cmd)?\. It gets full access/)
+    .waitFor();
+  expect(await main().getByRole("button", { name: enable }).count()).toBe(0);
   await main().getByRole("button", { name: "Do it" }).click();
   await main().getByText("You agreed to this").waitFor();
+  await main().getByText("This computer will pick this up automatically.").waitFor();
+  await stopPretending(app);
+  await page.reload();
   await main()
     .getByRole("button", { name: "Let my agent go on from answers on this computer" })
     .waitFor();
@@ -157,8 +193,9 @@ test("a ten-line draft and its only approval button fit together before other an
     title,
     otherwise: "Jo might arrive too early.",
     text: "The group moved the meeting to six. Jo still has the first invitation. The last time we met, Jo asked for a reminder before leaving home. I suggest sending a note today so there is time to change the train ticket.",
-    choices: "I’ll tell Jo myself,Write a shorter note",
+    instead: "I’ll tell Jo myself,Write a shorter note",
     about: join(demo.root("laptop"), "personal/note/post"),
+    "step-with": post,
     "step-words":
       "Send Jo a mail about the new time with the subject “Change of plans for Saturday”. Use post with the exact message below. Leave the tickets as they are and let me handle any reply.",
     "step-text": LINES.slice(0, 10)
@@ -171,6 +208,7 @@ test("a ten-line draft and its only approval button fit together before other an
       .join("\n"),
   });
   await sidebar(/^Overview/).click();
+  await pretendRunning();
   const shown = card(title);
   const button = shown.getByRole("button", { name: "Do it", exact: true });
   await button.waitFor();
@@ -191,6 +229,7 @@ test("a ten-line draft and its only approval button fit together before other an
   ).toBe(1);
   await shown.getByRole("button", { name: "No longer needed" }).click();
   await shown.waitFor({ state: "hidden" });
+  await stopPretending(app);
 });
 
 test("a question with photos is answered without scrolling, and not if one of them is missing", async () => {
@@ -200,12 +239,14 @@ test("a question with photos is answered without scrolling, and not if one of th
     title,
     text: "The owner found a chip.\n\n![Keys](keys.svg)\n\n[![Plate](plate.svg)](plate.svg)",
     otherwise: "It stays closed.",
-    choices: "Leave it closed,Ask the owner",
+    instead: "Leave it closed,Ask the owner",
     "step-words": "Lift the lid",
+    "step-with": post,
   });
   fs.writeFileSync(join(path, "keys.svg"), photo);
   await demo.cli("laptop", "scan");
   await sidebar(/^Overview/).click();
+  await pretendRunning();
   const lid = card(title);
   const openPage = async () => {
     await lid.getByRole("button", { name: title }).click();
@@ -268,6 +309,8 @@ test("a question with photos is answered without scrolling, and not if one of th
   await button.click();
   await eventually(async () => expect(await state(path)).toMatchObject({ status: "agreed" }));
 
+  await stopPretending(app);
+  await page.reload();
   await lid.getByRole("button", { name: enable }).waitFor();
   fs.unlinkSync(join(path, "plate.svg"));
   await demo.cli("laptop", "scan");
@@ -290,7 +333,7 @@ test("a question with photos is answered without scrolling, and not if one of th
 });
 
 test("the card on the Overview agrees to what it shows, and to nothing that changed meanwhile", async () => {
-  const draft = { otherwise: "Nothing is sent.", "step-words": "Write to Jo" };
+  const draft = { otherwise: "Nothing is sent.", "step-words": "Write to Jo", "step-with": post };
   const first = await ask({
     ...draft,
     title: "May Jo come at six?",
@@ -302,6 +345,7 @@ test("the card on the Overview agrees to what it shows, and to nothing that chan
     "step-text": "Bring 2 chairs.",
   });
   await sidebar(/^Overview/).click();
+  await pretendRunning();
   await card("May Jo come at six?").getByText("Come at 18:00.").waitFor();
   await card("May Jo come at six?").getByRole("button", { name: "Do it" }).click();
   await eventually(async () => expect(await state(first)).toMatchObject({ status: "agreed" }));
@@ -323,16 +367,14 @@ test("the card on the Overview agrees to what it shows, and to nothing that chan
   await stopPretending(app);
   await page.reload();
   expect(await state(second)).toMatchObject({ status: "open", consent: "asked" });
-  await card("May Jo come at six?").getByRole("button", { name: "No longer needed" }).click();
-  await card("May Jo come at six?").waitFor({ state: "hidden" });
+  const settled = await opened(page, "May Jo come at six?");
+  await settled.getByRole("button", { name: "No longer needed" }).click();
+  await settled.waitFor({ state: "hidden" });
   await shown.getByRole("button", { name: "No longer needed" }).click();
   await shown.waitFor({ state: "hidden" });
 });
 
-const enable = "Let my agent go on from answers on this computer";
-const list = () => page.evaluate(() => window.sowuu.call("listSubscriptions"));
-
-test("work stays on the card until the person lets it run here, once", async () => {
+test("a step is offered only once the person lets somebody do it, and is then done once", async () => {
   const title = "Add a reminder for the keys?";
   const path = await ask({
     title,
@@ -341,23 +383,144 @@ test("work stays on the card until the person lets it run here, once", async () 
     "step-input": JSON.stringify({ title: "Take the keys" }),
   });
   const shown = card(title);
-  await shown.getByRole("button", { name: "Do it" }).click();
+  const agree = shown.getByRole("button", { name: "Do it" });
   await shown.getByText("Nobody will pick this up automatically.").waitFor();
-  // Nobody goes on, so it still needs the person.
+  expect(await agree.count()).toBe(0);
   await main().getByRole("heading", { level: 1, name: "One thing is waiting for you" }).waitFor();
   await sidebar(/^Overview\s*1$/).waitFor();
   const start = shown.getByRole("button", { name: enable });
   await start.evaluate((button) => (button as HTMLButtonElement).click());
   expect(await list()).toHaveLength(0);
-  expect(await state(path)).toMatchObject({ status: "agreed" });
-  expect(await demo.cli("laptop", "status")).toContain(title);
   await start.click();
+  // Turning it on agrees to nothing.
+  await agree.waitFor();
+  await start.waitFor({ state: "hidden" });
+  expect(await state(path)).toMatchObject({ status: "open", consent: "asked" });
+  expect(await demo.cli("laptop", "status")).toContain(title);
+  await agree.click();
   await shown.waitFor({ state: "hidden", timeout: 30_000 });
-  expect(await state(path)).toMatchObject({ status: "done" });
+  await eventually(async () => expect(await state(path)).toMatchObject({ status: "done" }));
   expect(await demo.cli("laptop", "status")).not.toContain(title);
   expect((await demo.cli("laptop", "ls", "todo")).match(/Take the keys/g)).toHaveLength(1);
   const [subscription] = await list();
   expect(subscription?.devices).toEqual([subscription?.collectors[0]?.id]);
+});
+
+test("what only the person can do has the text to copy and “Done”, and nothing that an agent would do", async () => {
+  const title = "何雯在等你的回复，要现在发微信给她吗？";
+  const text = "何雯，伴奏带周四带给你。";
+  const path = await ask({
+    title,
+    otherwise: "她周四会白跑一趟。",
+    instead: "周四当面说",
+    "step-words": "微信回复何雯",
+    "step-text": text,
+  });
+  const shown = card(title);
+  await shown.getByText("For you to do").waitFor();
+  expect(await shown.getByRole("button", { name: "Do it" }).count()).toBe(0);
+  await shown.getByRole("button", { name: "Copy" }).click();
+  await shown.getByRole("button", { name: "Copied" }).waitFor();
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(text);
+  expect(await state(path)).toMatchObject({ status: "open", consent: "" });
+  await shown.getByRole("button", { name: "周四当面说" }).waitFor();
+  await shown.getByRole("button", { name: "Done", exact: true }).click();
+  await shown.waitFor({ state: "hidden" });
+  expect(await state(path)).toMatchObject({ status: "done", consent: "" });
+});
+
+test("while its program is gone, a card is for the person, and then offers the step again", async () => {
+  const title = "Shall Mara hear of the parcel?";
+  const program = join(demo.dir, process.platform === "win32" ? "pigeon.exe" : "pigeon");
+  const install = () => fs.writeFileSync(program, "", { mode: 0o755 });
+  install();
+  const path = await ask({
+    title,
+    otherwise: "Mara waits for it.",
+    "step-words": "Message to Mara",
+    "step-text": "Your parcel is here.",
+    "step-with": program,
+  });
+  // The source does the same a little later.
+  const look = () =>
+    demo.cli(
+      "laptop",
+      "run",
+      join(demo.root("laptop"), "skills/questions/scripts/go-on.ts"),
+      `--question=${path}`,
+    );
+  const shown = card(title);
+  await shown.getByRole("button", { name: "Do it" }).waitFor();
+  // Whatever it is called, the person sees what would run.
+  await shown.getByText(program, { exact: true }).waitFor();
+  fs.unlinkSync(program);
+  await look();
+  await shown.getByText(/^Your agent can’t do this now: pigeon/).waitFor();
+  expect(await shown.getByRole("button", { name: "Do it" }).count()).toBe(0);
+  await shown.getByRole("button", { name: "Done", exact: true }).waitFor();
+  install();
+  await look();
+  await shown.getByRole("button", { name: "Do it" }).waitFor();
+  const dismiss = shown.getByRole("button", { name: "No longer needed" });
+  await eventually(async () => expect(await dismiss.isEnabled()).toBe(true));
+  await dismiss.click();
+  await shown.waitFor({ state: "hidden" });
+});
+
+test("what could not be done says on its line that it needs the person again", async () => {
+  const missing = `program=${join(demo.dir, "missing-agent")}`;
+  await demo.cli("laptop", "ext", "set", "agent-providers", "agent=codex", missing);
+  const title = "Shall Ben hear of the keys?";
+  const other = "Who waters the plants?";
+  await ask({
+    title,
+    otherwise: "Nothing is sent.",
+    "step-words": "Message to Ben",
+    "step-with": post,
+  });
+  await ask({ title: other, choices: "Ben,Mara", otherwise: "Nobody does." });
+  await lineOf(page, other).waitFor();
+  await card(title).getByRole("button", { name: "Do it" }).click();
+  await card(other).waitFor();
+  await lineOf(page, title).getByText("Needs you again").waitFor({ timeout: 30_000 });
+  await card(other).getByRole("button", { name: "Mara" }).click();
+  await card(title)
+    .getByText(/^This was begun, and nobody knows/)
+    .waitFor();
+  await card(title).getByRole("button", { name: "No longer needed" }).click();
+  await card(title).waitFor({ state: "hidden" });
+});
+
+test("what nobody went on from says on its line since when, and what would help", async () => {
+  const since = Date.now() - 3 * 86_400_000;
+  const draft = { choices: "Yes,No", otherwise: "Nothing changes.", next: "Write it down." };
+  for (const title of ["Shall we wax the floor?", "Shall we air the cellar?"])
+    await ask({ ...draft, title });
+  await lineOf(page, "Shall we air the cellar?").waitFor();
+  const overview = await page.evaluate(() => window.sowuu.call("overview"));
+  const left = { since, isLate: true, by: null, why: "away", device: "Studio" } as const;
+  overview.open.items.at(-1)!.left = left;
+  await pretend(app, "overview", overview);
+  await page.reload();
+  const line = lineOf(page, "Shall we air the cellar?");
+  const words = async (of: Locator) => (await of.textContent())!.replace(/\s+/g, " ");
+  await eventually(async () =>
+    expect(await words(line)).toMatch(
+      /Nobody has gone on since .+ Studio can’t be reached\. You can also ask an agent to go on/,
+    ),
+  );
+  await line.click();
+  await card("Shall we air the cellar?").getByText("Nobody has gone on since").waitFor();
+  Object.assign(overview.open.items.at(-1)!, { left: { ...left, by: "Kiln", isLate: false } });
+  await pretend(app, "overview", overview);
+  await page.reload();
+  await line.getByText("Waiting for Kiln").waitFor();
+  await stopPretending(app);
+  await page.reload();
+  for (const title of ["Shall we wax the floor?", "Shall we air the cellar?"]) {
+    await (await opened(page, title)).getByRole("button", { name: "No longer needed" }).click();
+    await card(title).waitFor({ state: "hidden" });
+  }
 });
 
 test("an answer with work left can resume its source, show a failure and be withdrawn", async () => {
@@ -386,10 +549,14 @@ test("an answer with work left can resume its source, show a failure and be with
   expect((await state(path)).status).toBe("answered");
   await shown.getByRole("button", { name: enable }).click();
   await shown.getByText("Automatic work failed on laptop.").waitFor({ timeout: 30_000 });
-  const reason = main().getByText(/missing-agent|Codex:/);
+  // The change of an earlier card says the same on its line.
+  const reason = main()
+    .getByText(/missing-agent|Codex:/)
+    .and(page.locator(":not(button *)"));
   await reason.waitFor();
   expect(await reason.count()).toBe(1);
   await shown.getByRole("button", { name: title }).click();
+  await shown.waitFor({ state: "hidden" });
   await reason.waitFor();
   await sidebar(/^Overview/).click();
   expect(await list()).toHaveLength(1);
@@ -428,12 +595,22 @@ esac
     const [gate, meadow, shed] = titles as [string, string, string];
     for (const title of titles) await ask({ ...draft, title });
     await card(gate).getByRole("button", { name: "Yes" }).click();
-    await card(gate).getByText("An agent goes on from here now.").waitFor({ timeout: 30_000 });
+    await lineOf(page, gate).getByText("In progress").waitFor({ timeout: 30_000 });
+    // The next one is open by now.
     await card(meadow).getByRole("button", { name: "Yes" }).click();
-    await card(meadow).getByText("This computer will pick this up automatically.").waitFor();
+    await lineOf(page, meadow).getByText("In progress").waitFor();
+    await card(shed).waitFor();
+    await (await opened(page, gate)).getByText("An agent goes on from here now.").waitFor();
+    await (
+      await opened(page, meadow)
+    )
+      .getByText("This computer will pick this up automatically.")
+      .waitFor();
     await main().getByRole("heading", { level: 1, name: "One thing is waiting for you" }).waitFor();
     await sidebar(/^Overview\s*1$/).waitFor();
-    expect(await main().getByRole("article").first().textContent()).toContain(shed);
+    expect(await main().locator("article, [aria-expanded=false]").first().textContent()).toContain(
+      shed,
+    );
     expect(
       await card(meadow)
         .getByText(/saved|pending|waiting/)
@@ -445,16 +622,60 @@ esac
     const [subscription] = await list();
     await demo.cli("laptop", "sub", "set", subscription!.id, "--pause");
     await card(meadow).getByText("The source is paused").waitFor();
-    await card(gate).getByRole("button", { name: "No longer needed" }).click();
-    await main().getByRole("heading", { level: 1, name: "2 things are waiting for you" }).waitFor();
-    await sidebar(/^Overview\s*2$/).waitFor();
+    await (await opened(page, gate)).getByRole("button", { name: "No longer needed" }).click();
+    await lineOf(page, meadow).getByText("Waiting for an agent").waitFor();
+    await main().getByRole("heading", { level: 1, name: "One thing is waiting for you" }).waitFor();
+    await sidebar(/^Overview\s*1$/).waitFor();
     for (const title of [meadow, shed]) {
-      await card(title).getByRole("button", { name: "No longer needed" }).click();
+      await (await opened(page, title)).getByRole("button", { name: "No longer needed" }).click();
       await card(title).waitFor({ state: "hidden" });
     }
     await use(join(demo.dir, "missing-agent"));
   },
 );
+
+test("the number falls with each answer, also when nobody goes on by itself", async () => {
+  const draft = { choices: "Yes,No", otherwise: "Nothing changes.", next: "Write it down." };
+  const titles = ["Shall we oil the gate?", "Shall we mow the meadow?", "Shall we paint the shed?"];
+  const [gate, meadow, shed] = titles as [string, string, string];
+  for (const title of titles) await ask({ ...draft, title });
+  const expectWaiting = async (headline: string, n: number) => {
+    await main().getByRole("heading", { level: 1, name: headline }).waitFor();
+    await sidebar(new RegExp(`^Overview\\s*${n}$`)).waitFor();
+    const said = (await demo.cli("laptop", "status")).split("\n");
+    expect(said.filter((line) => line.startsWith("Waiting: "))).toHaveLength(n);
+    expect(said.filter((line) => line.startsWith("Waiting for an agent: "))).toHaveLength(3 - n);
+  };
+  const order = async () => {
+    const all = await main().locator("article, [aria-expanded=false]").allTextContents();
+    return all.map((text) => titles.find((title) => text.includes(title)));
+  };
+  await expectWaiting("3 things are waiting for you", 3);
+  expect(await order()).toEqual([gate, meadow, shed]);
+
+  await (await opened(page, gate)).getByRole("button", { name: "Yes" }).click();
+  await lineOf(page, gate).getByText("Waiting for an agent").waitFor();
+  await expectWaiting("2 things are waiting for you", 2);
+  expect(await order()).toEqual([meadow, shed, gate]);
+  expect(await demo.cli("laptop", "status", "--limit", "1")).toMatch(
+    /^Waiting: 1 more\. .+\nIn progress or waiting for others: 1 more\. /m,
+  );
+
+  await (await opened(page, meadow)).getByRole("button", { name: "Yes" }).click();
+  await expectWaiting("One thing is waiting for you", 1);
+  await card(shed).getByRole("button", { name: "Yes" }).click();
+  // Nothing needs the person, and nothing is hidden: the first one is open and says what would help.
+  await main()
+    .getByRole("heading", { level: 1, name: /waiting for you/ })
+    .waitFor({ state: "hidden" });
+  await sidebar(/^Overview$/).waitFor();
+  await card(gate).getByRole("button", { name: enable }).waitFor();
+  expect(await demo.cli("laptop", "status")).toContain("Nothing known waits for the user");
+  for (const title of titles) {
+    await (await opened(page, title)).getByRole("button", { name: "No longer needed" }).click();
+    await card(title).waitFor({ state: "hidden" });
+  }
+});
 
 test("only the device that can do the work offers to turn it on", async () => {
   const title = "Which room should I reserve?";
@@ -485,6 +706,7 @@ test("a step being carried out stays visible without counting as waiting until i
     title,
     otherwise: "Mara waits for the slip.",
     "step-words": "Send Mara the parcel slip.",
+    "step-with": post,
     "step-text": "Hi Mara, your parcel is on its way.",
   });
   const file = join(path, "index.md");
@@ -500,7 +722,7 @@ test("a step being carried out stays visible without counting as waiting until i
       ),
   );
   await demo.cli("laptop", "scan");
-  const shown = card(title);
+  const shown = await opened(page, title);
   await shown.getByText("It is being done now.").waitFor();
   await eventually(async () => {
     const heading = (await main().getByRole("heading", { level: 1 }).textContent())!.trim();
@@ -636,7 +858,6 @@ test("the card explains offline and older-version remote devices in plain senten
     await card(title)
       .getByText(/^Studio was last seen .+\. It will pick this up when it is back online\.$/)
       .waitFor();
-    await main().getByRole("heading", { level: 1, name: "One thing is waiting for you" }).waitFor();
 
     // Remote computer has been offline for over a day.
     await pretend(app, "listSubscriptions", [
@@ -712,6 +933,7 @@ test("after a step finishes, the Overview change line shows the result instead o
     text: "On 28 December Nessa asked to check before broadcast.",
     otherwise: "No email goes out.",
     "step-words": "Email nessa@ferry.example.",
+    "step-with": post,
     "step-text": "Hi Nessa, may we air your story?",
   });
   const file = join(path, "index.md");
@@ -726,4 +948,98 @@ test("after a step finishes, the Overview change line shows the result instead o
   const row = main().getByRole("button", { name: new RegExp(title) });
   await row.getByText("I sent the email to Nessa.").waitFor();
   expect(await row.getByText(/On 28 December/).count()).toBe(0);
+});
+
+test("long program names wrap cleanly, expired cards hide the source offer, and keyboard controls work", async () => {
+  const longName = "nordic-wheelhouse-automatic-order-submission-program-without-spaces-2027";
+  const longProgram = join(demo.dir, process.platform === "win32" ? `${longName}.cmd` : longName);
+  fs.writeFileSync(
+    longProgram,
+    process.platform === "win32" ? "@echo ok\r\n" : "#!/bin/sh\necho ok\n",
+    {
+      mode: 0o755,
+    },
+  );
+  const longChoice = "Tell Pekka we will pick up the crates ourselves on Friday";
+  const title = "Place the long-named order for Mikko’s hub?";
+  const path = await ask({
+    title,
+    otherwise: "Mikko waits.",
+    instead: longChoice,
+    "step-words": "Order pawl springs",
+    "step-text": "nw-pawl-3s x1",
+    "step-with": longProgram,
+  });
+  const [subscription] = await list();
+  if (subscription?.enabled) await demo.cli("laptop", "sub", "set", subscription.id, "--pause");
+  await sidebar(/^Overview/).click();
+  const shown = card(title);
+  // Keyboard Enter activates the source offer (trusted event).
+  const resume = shown.getByRole("button", { name: enable });
+  await resume.waitFor();
+  // Right after a card has opened, a key does nothing.
+  await eventually(async () => {
+    await resume.press("Enter", { timeout: 500 });
+    await shown.getByRole("button", { name: "Do it", exact: true }).waitFor({ timeout: 1000 });
+  });
+
+  // Long program names and long choices stay inside the card without horizontal overflow.
+  const overflow = await shown.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  expect(await shown.getByRole("button", { name: "Copy" }).isVisible()).toBe(true);
+
+  // Keyboard Enter on "No longer needed" works after the brief cooldown.
+  const dismiss = shown.getByRole("button", { name: "No longer needed" });
+  await eventually(async () => expect(await dismiss.isEnabled()).toBe(true));
+  await dismiss.focus();
+  await page.keyboard.press("Enter");
+  await shown.waitFor({ state: "hidden" });
+  expect(await state(path)).toMatchObject({ status: "withdrawn" });
+
+  // An expired open card does not offer to turn on go-on on its resource page.
+  const [subNow] = await list();
+  if (subNow?.enabled) await demo.cli("laptop", "sub", "set", subNow.id, "--pause");
+  const expiredTitle = "Send the expired notice to Jo?";
+  const expiredPath = await ask({
+    title: expiredTitle,
+    otherwise: "Jo missed it.",
+    "step-words": "Send notice",
+    "step-with": post,
+  });
+  const expiredFile = join(expiredPath, "index.md");
+  fs.writeFileSync(
+    expiredFile,
+    fs.readFileSync(expiredFile, "utf8").replace("status: open", "status: open\nuntil: 2020-01-01"),
+  );
+  await demo.cli("laptop", "scan");
+  await sidebar(/^Questions/).click();
+  await open(expiredTitle);
+  await main().getByText("It is too late for an answer. Nothing was done.").waitFor();
+  expect(await main().getByRole("button", { name: enable }).count()).toBe(0);
+  await main().getByRole("button", { name: "No longer needed" }).click();
+  await main().getByText("Nobody has to answer this any more.").waitFor();
+});
+
+test("the text of a card that was just opened is there for a screen reader, and a fast second click does nothing", async () => {
+  const titles = ["Shall we learn the first song?", "Shall we learn the second song?"];
+  for (const title of titles) await ask({ title, choices: "Yes,No", otherwise: "Nothing." });
+  await sidebar(/^Overview/).click();
+  await lineOf(page, "Question Shall we learn the second song?").focus();
+  await page.keyboard.press("Enter");
+  const second = page.getByRole("article", { name: "Question Shall we learn the second song?" });
+  await second.getByRole("button", { expanded: true }).waitFor();
+  await second.getByText("Without an answer: Nothing.").waitFor();
+  const choice = second.getByRole("button", { name: "Yes" });
+  // That is a second long.
+  await vi.waitFor(
+    async () =>
+      expect(await second.locator("[inert], [aria-hidden=true]:not(svg)").count()).toBe(0),
+    { timeout: 700, interval: 50 },
+  );
+  await choice.evaluate((button: HTMLElement) => button.click());
+  expect(await second.count()).toBe(1);
+  for (const title of titles) {
+    await (await opened(page, title)).getByRole("button", { name: "No longer needed" }).click();
+    await card(title).waitFor({ state: "hidden" });
+  }
 });

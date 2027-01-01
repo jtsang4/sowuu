@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ElectronApplication, Page } from "playwright";
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vite-plus/test";
-import { Demo } from "./demo.ts";
+import { Demo, opened } from "./demo.ts";
 import { writeGuesthouse } from "./guesthouse.ts";
 
 // Everything up to the system, which never shows anything here.
@@ -131,10 +131,13 @@ test.skipIf(process.env.SOWUU_APP)(
       ]),
     );
     await button(/^Overview/).click();
-    await card("Can the plumber come?")
+    const towels = await opened(page, "Which towels?");
+    expect(await towels.getByText("Desktop reminder").count()).toBe(0);
+    await (
+      await opened(page, "Can the plumber come?")
+    )
       .getByText(/^Desktop reminder (today|tomorrow)/)
       .waitFor();
-    expect(await card("Which towels?").getByText("Desktop reminder").count()).toBe(0);
     await app.evaluate(() => (globalThis as Global).said[1]!.fail("Not allowed"));
     await card("Can the plumber come?")
       .getByText(/Check notification permissions/)
@@ -217,7 +220,7 @@ test("an unseen question reaches the phone once, then the person answers on its 
     expect(got[1]).toMatchObject({ title: `Sowuu · ${title}`, message: "Due today at 16:00" }),
   );
   await button(/^Overview/).click();
-  const question = card(title);
+  const question = await opened(page, title);
   await question.getByText(/^Sent to Phone \(ntfy\) (today|tomorrow)/).waitFor();
   expect(await page.getByText(/sources have been checked|was last checked/).count()).toBe(0);
   await question.getByRole("button", { name: "Friday" }).click();
