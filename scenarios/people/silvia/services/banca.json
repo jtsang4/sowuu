@@ -12,24 +12,24 @@
       {
         "id": "a2",
         "nome": "Bruna Marangon / Silvia Marangon (cointestato)",
-        "iban": "IT41X0542811101000000654321",
+        "iban": "IT07X0542811101000000654321",
         "saldo": 11290.00,
         "nota": "Pensione zia Bruna — usare solo per spese della zia"
       }
     ],
     "beneficiari": [
-      { "id": "b1", "nome": "Rag. Marco Stabile Studio Contabile", "iban": "IT12X0542811101000000221100" },
-      { "id": "b2", "nome": "Condominio Via Stock 14 (Amm. Ferluga)", "iban": "IT77X0542811101000000334455" },
-      { "id": "b3", "nome": "Fabio Degrassi - Whisper TS", "iban": "IT29X0542811101000000445566" },
-      { "id": "b4", "nome": "Bepi Furlan Idraulica", "iban": "IT51X0542811101000000556677" },
-      { "id": "b5", "nome": "Coro San Giusto APS", "iban": "IT93X0542811101000000778899" }
+      { "id": "b1", "nome": "Rag. Marco Stabile Studio Contabile", "iban": "IT35X0542811101000000221100" },
+      { "id": "b2", "nome": "Condominio Via Stock 14 (Amm. Ferluga)", "iban": "IT91X0542811101000000334455" },
+      { "id": "b3", "nome": "Fabio Degrassi - Whisper TS", "iban": "IT13X0542811101000000445566" },
+      { "id": "b4", "nome": "Bepi Furlan Idraulica", "iban": "IT32X0542811101000000556677" },
+      { "id": "b5", "nome": "Coro San Giusto APS", "iban": "IT70X0542811101000000778899" }
     ],
     "domiciliazioni": [
       {
         "id": "d1",
         "conto": "a2",
         "nome": "AcegasApsAmga (luce e gas Via Stock 14)",
-        "iban": "IT05X0542811101000000880011",
+        "iban": "IT14X0542811101000000880011",
         "importo": 118.40,
         "frequenza": "bimestrale",
         "stato": "attiva"
@@ -38,7 +38,7 @@
         "id": "d2",
         "conto": "a1",
         "nome": "Condominio Via Coroneo 27",
-        "iban": "IT19X0542811101000000990022",
+        "iban": "IT51X0542811101000000990022",
         "importo": 145.00,
         "frequenza": "mensile",
         "stato": "attiva"

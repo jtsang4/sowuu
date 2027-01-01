@@ -1,6 +1,6 @@
 Luka Kolar - Fisioterapista della zia Bruna
 cell: +39 340 555 0344
-IBAN per bonifici fine mese (da conto a2): IT33X0542811101000000661122
+IBAN per bonifici fine mese (da conto a2): IT98X0542811101000000661122
 
 Viene a casa della zia in Via Stock 14 ogni {{day+1:weekday}} alle 10:00 (un'ora, 50 euro a seduta, si salda a fine mese dal conto cointestato a2).
 Con lui la zia cammina molto più sicura e gli vuole un gran bene perché le racconta del suo orto a Opicina.

@@ -2,7 +2,7 @@ Fabio Degrassi - Radio Whisper Trieste (noleggio auricolari guide)
 email: fabio@whisper-ts.example.com
 cell: +39 347 555 0214
 Banco ritiro: Via dell'Orologio 4 (due passi da Piazza Unità), aperto dalle 08:30.
-IBAN: IT29X0542811101000000445566
+IBAN: IT13X0542811101000000445566
 
 Tariffe 2026-2027:
 - 2,00 euro a persona (ricevitore + auricolare monouso; il microfono guida è gratuito per noi guide)

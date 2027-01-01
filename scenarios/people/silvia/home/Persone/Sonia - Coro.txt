@@ -1,7 +1,7 @@
 Sonia Battistutta - Segretaria Coro San Giusto APS
 cell: +39 349 555 0722
 email: coro.sangiusto@example.org
-IBAN coro: IT93X0542811101000000778899
+IBAN coro: IT70X0542811101000000778899
 
 Siamo in tre nel comitato organizzativo per il concerto benefico di primavera del {{day+19}} (io, Sonia e Piero dei bassi).
 Situazione cassa del coro aggiornata a metà febbraio (me l'ha detta Sonia alle prove):
