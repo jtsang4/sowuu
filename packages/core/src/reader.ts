@@ -49,6 +49,7 @@ export interface Reader {
   client: Client;
   /** When the background process changed something last, if it does not run any more. */
   endedAt: number | null;
+  zone: string | null;
   close(): void;
 }
 
@@ -63,12 +64,16 @@ export async function openReader(home: string): Promise<Reader> {
   try {
     db = new Db(file, true);
     const known = db.kv<Known>(KNOWN);
-    if (!known || known.version !== VERSION) {
+    if (known?.status?.version !== VERSION) {
       throw new Error(
         "Use the same version of Sowuu and run `sowuu daemon restart` outside the sandbox.",
       );
     }
-    if (!known.extensions || !known.answers?.status || !Array.isArray(known.subscriptions)) {
+    if (
+      !known.extensions ||
+      !Array.isArray(known.connections) ||
+      !Array.isArray(known.subscriptions)
+    ) {
       throw new Error(
         "Sowuu's saved state is incomplete. Run `sowuu daemon restart` outside the sandbox.",
       );
@@ -76,7 +81,12 @@ export async function openReader(home: string): Promise<Reader> {
     const core = new Core(home, { reader: { db, known } });
     await core.extensions.started();
     const endedAt = isLocked(home) ? null : lastWrite(home);
-    return { client: clientFor(core, known, endedAt), endedAt, close: () => core.store.close() };
+    return {
+      client: clientFor(core, known, endedAt),
+      endedAt,
+      zone: known.status.zone,
+      close: () => core.store.close(),
+    };
   } catch (error) {
     db?.close();
     const code = (error as { errcode?: number }).errcode;
@@ -95,7 +105,7 @@ function clientFor(core: Core, known: Known, endedAt: number | null): Client {
       READING.methods.includes(name) &&
       (name !== "answerScript" || READING.script.includes(method!));
     if (!isAllowed) throw refusal();
-    if (Object.hasOwn(known.answers, name)) return known.answers[name as keyof Known["answers"]];
+    if (name === "listExtensions" || name === "agents") return known[name];
     return (core[name] as (params: unknown) => unknown).call(core, params);
   };
   return new Proxy({} as Client, {

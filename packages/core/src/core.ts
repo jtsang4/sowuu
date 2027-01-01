@@ -62,7 +62,7 @@ import { createSigningKeys, parseInvite, recoverySecret } from "./sync/crypto.ts
 import type { SigningKeys } from "./sync/crypto.ts";
 import { SyncRunner } from "./sync/runner.ts";
 import type { SpaceStatus } from "./sync/runner.ts";
-import { createSpace, joinSpace, membershipSchema, SpaceSync } from "./sync/space.ts";
+import { createSpace, joinSpace, membershipSchema, SpaceSync, syncStatus } from "./sync/space.ts";
 import type { ConnectOptions, SpaceMembership } from "./sync/space.ts";
 import { VERSION } from "./version.ts";
 import { Watcher } from "./watcher.ts";
@@ -330,16 +330,7 @@ export interface CoreOptions {
 }
 
 /** What only the background process knows. It stores this for a process that cannot ask it. */
-export interface Known {
-  /** Whole answers of methods. */
-  answers: { [M in "status" | "listExtensions" | "agents"]: unknown };
-  version: string;
-  isShared: boolean;
-  starting: boolean;
-  indexing: boolean;
-  subscriptions: ListedSubscription[];
-  extensions: ReturnType<ExtensionManager["known"]>;
-}
+export type Known = ReturnType<Core["known"]>;
 export const KNOWN = "known";
 
 const READ_ONLY = "This content comes from an extension and is read-only. Write a note instead.";
@@ -405,6 +396,7 @@ export class Core {
   readonly #lock: DatabaseSync | undefined;
   readonly #known: Known | undefined;
   #telling: NodeJS.Timeout | undefined;
+  #lastKnown?: string;
   readonly #watcher: Watcher;
   readonly #spaces = new Map<string, SyncRunner>();
   readonly #connecting = new Set<string>();
@@ -678,20 +670,29 @@ export class Core {
   #tellNow(): void {
     clearTimeout(this.#telling);
     this.#telling = undefined;
-    this.store.nameMove();
-    this.store.db.setKv(KNOWN, {
-      answers: {
-        status: this.status(),
-        listExtensions: this.listExtensions(),
-        agents: this.agents(),
-      },
-      version: VERSION,
-      isShared: this.#spaces.size > 0,
+    try {
+      this.store.nameMove();
+      const known = this.known();
+      const text = JSON.stringify(known);
+      if (this.#lastKnown === text) return;
+      this.store.db.setKv(KNOWN, known);
+      this.#lastKnown = text;
+    } catch (error) {
+      console.error("Could not save Sowuu's status", error);
+    }
+  }
+
+  known() {
+    return {
+      status: this.#deviceStatus(),
+      connections: [...this.#spaces.values()].map((runner) => runner.connection()),
+      listExtensions: this.listExtensions(),
+      agents: this.agents(),
       subscriptions: this.listSubscriptions(),
       starting: this.#isStarting(),
       indexing: this.store.indexing,
       extensions: this.extensions.known(),
-    } satisfies Known);
+    };
   }
 
   #isStarting(): boolean {
@@ -740,6 +741,25 @@ export class Core {
   }
 
   status() {
+    const status = this.#known?.status ?? this.#deviceStatus();
+    const spaces: SpaceStatus[] = this.#known
+      ? this.#known.connections.map((connection) => {
+          const { name } = connection;
+          const space = this.store.db.kv<string>(`space:${name}`)!;
+          return { ...connection, ...syncStatus(this.store, name, space, !status.receiveOnly) };
+        })
+      : [...this.#spaces.values()].map((runner) => runner.status());
+    return {
+      ...status,
+      resources: this.store.count(),
+      conflicts: this.store.conflicted(),
+      notices: this.store.notices(),
+      savedEdits: this.store.savedEdits(),
+      spaces,
+    };
+  }
+
+  #deviceStatus() {
     return {
       version: VERSION,
       pid: process.pid,
@@ -750,15 +770,10 @@ export class Core {
       receiveOnly: this.#config.receiveOnly,
       devices: this.#devices(),
       ...this.#needs(),
-      resources: this.store.count(),
       paused: this.store.paused() ?? null,
       automaticPause: this.#pauseStatus(),
       runsByItself: this.#runsByItself(),
-      conflicts: this.store.conflicted(),
       problems: this.store.problems(),
-      notices: this.store.notices(),
-      savedEdits: this.store.savedEdits(),
-      spaces: [...this.#spaces.values()].map((runner): SpaceStatus => runner.status()),
     };
   }
 
@@ -2053,7 +2068,9 @@ export class Core {
 
   /** What the other devices said last. Without a connection it would only get older. */
   #others(): Map<string, DeviceReport> {
-    return (this.#known?.isShared ?? this.#spaces.size > 0) ? this.#reports.others() : new Map();
+    return (this.#known?.connections.length ?? this.#spaces.size) > 0
+      ? this.#reports.others()
+      : new Map();
   }
 
   #zones() {

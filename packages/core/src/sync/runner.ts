@@ -54,6 +54,11 @@ export class SyncRunner {
   }
 
   status(): SpaceStatus {
+    return { ...this.connection(), ...this.space.status() };
+  }
+
+  /** The part that cannot be read from the store. */
+  connection() {
     const { name, server } = this.space.membership;
     return {
       name,
@@ -61,7 +66,6 @@ export class SyncRunner {
       state: this.#state,
       error: this.#error,
       lastSync: this.#lastSync,
-      ...this.space.status(),
     };
   }
 

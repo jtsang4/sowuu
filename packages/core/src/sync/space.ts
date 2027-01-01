@@ -144,6 +144,25 @@ interface Position {
 
 type Rejected = Record<string, { seq: number; message: string }>;
 
+/** How far a sync has got, also between two reports of a long exchange. */
+export function syncStatus(store: Store, name: string, space: string, sends: boolean): SyncStatus {
+  const rejected = store.db.kv<Rejected>(`sync:${space}:rejected`) ?? {};
+  return {
+    cursor: store.db.kv<Position>(`sync:${space}:position`)?.seq ?? 0,
+    // What the device says about itself is nothing that the user waits for.
+    unsent: outgoing(store, name, sends).filter(
+      ({ path }) => !path.startsWith(`${name}/system/device/`),
+    ).length,
+    rejected: Object.entries(rejected).map(([resource, r]) => ({ resource, message: r.message })),
+  };
+}
+
+/** Even a mirror can stop the other devices and confirm that it has stopped. */
+function outgoing(store: Store, name: string, sends: boolean): ResourceRow[] {
+  const rows = store.unsent(name);
+  return sends ? rows : rows.filter(({ path }) => isPause(path));
+}
+
 /** Keeps one local space and its encrypted copy on a server in step. */
 export class SpaceSync {
   readonly membership: SpaceMembership;
@@ -177,27 +196,11 @@ export class SpaceSync {
   }
 
   status(): SyncStatus {
-    return {
-      cursor: this.#position.seq,
-      // What the device says about itself is nothing that the user waits for.
-      unsent: this.#outgoing().filter(
-        ({ path }) => !path.startsWith(`${this.membership.name}/system/device/`),
-      ).length,
-      rejected: Object.entries(this.#rejected()).map(([resource, r]) => ({
-        resource,
-        message: r.message,
-      })),
-    };
+    return syncStatus(this.#store, this.membership.name, this.membership.space, this.sends);
   }
 
   listen(onChange: () => void, signal: AbortSignal): Promise<void> {
     return this.#api.listen(onChange, signal);
-  }
-
-  /** Even a mirror can stop the other devices and confirm that it has stopped. */
-  #outgoing(): ResourceRow[] {
-    const rows = this.#store.unsent(this.membership.name);
-    return this.sends ? rows : rows.filter(({ path }) => isPause(path));
   }
 
   /** Receives, merges and sends until neither side has anything new. */
@@ -479,7 +482,7 @@ export class SpaceSync {
         this.#store.reportSync(path, message);
       }
     };
-    const unsent = this.#outgoing();
+    const unsent = outgoing(this.#store, this.membership.name, this.sends);
     const controls = unsent.filter(({ path }) => isPause(path));
     await each(controls, send);
     if (!complete) return false;

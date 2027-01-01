@@ -2828,7 +2828,7 @@ function matching(filter: Filter, system = false) {
     from = `(${hits.sql}) s JOIN resources r ON r.path = s.path`;
     values.push(...hits.values);
   }
-  const conditions = ["r.deleted = 0", `(r.kind = 'system') = ${Number(system)}`];
+  const conditions = ["r.deleted = 0", system ? "r.kind = 'system'" : "r.kind != 'system'"];
   if (authored) conditions.push("r.kind = 'authored'");
   const and = (condition: string, ...of: (string | number)[]) => {
     conditions.push(condition);

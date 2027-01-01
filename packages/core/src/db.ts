@@ -54,6 +54,8 @@ PRAGMA user_version = 1;
 
 /** Added since, for stores that exist already. */
 const ADDITIONS = `
+-- Reading settings on every status change should cost the same with thousands of notes.
+CREATE INDEX IF NOT EXISTS resources_system ON resources(path) WHERE kind = 'system' AND deleted = 0;
 -- Revisions whose content is gone, so that a server cannot offer them as new.
 CREATE TABLE IF NOT EXISTS superseded (id TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
 -- Pieces of content that a power failure could still damage.

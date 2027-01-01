@@ -10,7 +10,7 @@ import { createClient } from "../src/ipc.ts";
 import type { Client } from "../src/ipc.ts";
 import { OutOfReach } from "../src/messages.ts";
 import { openReader, READING } from "../src/reader.ts";
-import { eventually, startCore, tempDir } from "./helpers.ts";
+import { eventually, startCore, startServer, tempDir } from "./helpers.ts";
 
 test("a process that only reads refuses all that is not on its list", async () => {
   const core = await startCore(tempDir(), "laptop");
@@ -46,7 +46,8 @@ test("the store of another version is not read before its background process has
   expect(await client.status()).toMatchObject({ device: { name: "laptop" } });
   close();
   const db = new Db(join(core.home, "state.db"));
-  db.setKv(KNOWN, { ...db.kv<Known>(KNOWN), version: "0.0.1" });
+  const known = db.kv<Known>(KNOWN)!;
+  db.setKv(KNOWN, { ...known, status: { ...known.status, version: "99.0.0" } });
   db.close();
   await expect(openReader(core.home)).rejects.toThrow("sowuu daemon restart");
 });
@@ -128,4 +129,38 @@ test("the reader leaves a download in progress and a crash's WAL and shared inde
   await wait(50);
   expect(fs.existsSync(download)).toBe(true);
   for (const [i, data] of state().entries()) expect(data.equals(before[i]!)).toBe(true);
+});
+
+test("repeated reports with nothing new write nothing", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "desk", { builtinDir: join(dir, "none") });
+  const { db } = core.store;
+  await eventually(() => expect(db.kv(KNOWN)).toBeDefined());
+  const changes = () => db.get("SELECT total_changes() AS n");
+  const before = changes();
+  for (let i = 0; i < 5; i++) core.events.emit("status");
+  await wait(300);
+  expect(changes()).toEqual(before);
+});
+
+test("a reader sees uploads and new content between reports without the keys", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "desk");
+  const server = await startServer(dir);
+  const { recoveryCode } = await core.connect(server);
+  await core.sync();
+  const { db } = core.store;
+  await eventually(() => expect(db.kv<Known>(KNOWN)?.connections[0]?.state).toBe("idle"));
+  const saved = JSON.stringify(db.kv(KNOWN));
+  expect(saved).not.toContain(server.token);
+  expect(saved).not.toContain(recoveryCode);
+  expect(saved).not.toMatch(/"token"\s*:|"keyring"\s*:|"privateKey"\s*:/);
+  core.write({ uri: "personal/note/ink", files: { "index.md": "# Indigo\n" } });
+  const reader = await openReader(core.home);
+  expect(await reader.client.status()).toMatchObject({ resources: 1, spaces: [{ unsent: 1 }] });
+  reader.close();
+  await core.sync();
+  const next = await openReader(core.home);
+  expect(await next.client.status()).toMatchObject({ resources: 1, spaces: [{ unsent: 0 }] });
+  next.close();
 });

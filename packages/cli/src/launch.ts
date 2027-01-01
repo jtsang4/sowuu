@@ -131,7 +131,7 @@ export async function connect(home: string): Promise<Client> {
     }
   } catch (error) {
     if (!isDenied(error)) throw error;
-    const { client, endedAt } = await openReader(home);
+    const { client, endedAt, zone } = await openReader(home);
     if (endedAt !== null) {
       const time = new Date(endedAt).toLocaleString();
       console.error(
@@ -139,7 +139,6 @@ export async function connect(home: string): Promise<Client> {
           "To start it, ask to run `sowuu daemon start` outside the sandbox.",
       );
     }
-    const { zone } = await client.status();
     if (zone) setZone(zone);
     return client;
   }
