@@ -11,6 +11,42 @@ import type { WatchPhase } from "./state.ts";
 import { contentHash, makeVersionId, MAX_VERSIONS, thinVersions } from "./versions.ts";
 import type { SnapshotOrigin, VersionEntry, VersionManifest } from "./versions.ts";
 
+export interface KeptDetails {
+  origin: SnapshotOrigin;
+  fetched: string;
+  checked: string;
+  changed: string;
+  versions: number;
+  smallEdits: number;
+  note?: string;
+  error?: string;
+  loginCommand?: string;
+  movedTo?: string;
+}
+
+export function readDetails(meta: Values | undefined): Partial<KeptDetails> {
+  if (!meta) return {};
+  const nested =
+    meta.details && typeof meta.details === "object" && !Array.isArray(meta.details)
+      ? (meta.details as Record<string, unknown>)
+      : meta;
+  const str = (k: string) => (typeof nested[k] === "string" ? nested[k] : undefined);
+  const num = (k: string) => (typeof nested[k] === "number" ? nested[k] : undefined);
+  const origin = str("origin");
+  return {
+    ...(origin === "fetched" || origin === "handed-in" ? { origin } : {}),
+    fetched: str("fetched"),
+    checked: str("checked"),
+    changed: str("changed"),
+    versions: num("versions"),
+    smallEdits: num("smallEdits"),
+    note: str("note"),
+    error: str("error"),
+    loginCommand: str("loginCommand"),
+    movedTo: str("movedTo"),
+  };
+}
+
 export interface ExistingResource {
   dir?: string;
   title: string;
@@ -35,7 +71,15 @@ export interface WatchMeta {
   watching: WatchPhase;
   pinned: boolean;
   checkedAt: string;
-  status: "ok" | "login-expired" | "no-access" | "gone" | "moved" | "unavailable" | "error";
+  status:
+    | "ok"
+    | "changed"
+    | "login-expired"
+    | "no-access"
+    | "gone"
+    | "moved"
+    | "unavailable"
+    | "error";
   error?: string;
   loginCommand?: string;
   movedTo?: string;
@@ -93,8 +137,9 @@ export function composeSnapshot(
 
   const hash = contentHash(incoming.body, incoming.comments);
   const prevMeta = existing?.meta ?? {};
-  const wasUnseen = prevMeta.unseen === true;
-  const prevSmallCount = typeof prevMeta.smallEdits === "number" ? prevMeta.smallEdits : 0;
+  const prevDetails = readDetails(prevMeta);
+  const wasUnseen = prevMeta.status === "changed";
+  const prevSmallCount = prevDetails.smallEdits ?? 0;
 
   // Identical content: refresh status/checked metadata without adding a duplicate version.
   if (prevLatest && prevLatest.hash === hash && existing) {
@@ -103,21 +148,21 @@ export function composeSnapshot(
       url: watch.url,
       versions: prevVersions,
     };
-    const meta: Values = {
-      url: watch.url,
-      service: watch.service,
+    const details: Values = {
       origin: prevLatest.origin,
       fetched: prevLatest.at,
       checked: watch.checkedAt,
-      changed: typeof prevMeta.changed === "string" ? prevMeta.changed : prevLatest.at,
-      watching: watch.watching,
-      pinned: watch.pinned,
-      status: watch.status,
+      changed: prevDetails.changed ?? prevLatest.at,
       versions: prevVersions.length,
       smallEdits: prevSmallCount,
-      unseen: wasUnseen,
-      external: true,
       ...(incoming.notes?.length && { note: incoming.notes.join(" ") }),
+    };
+    const meta: Values = {
+      url: watch.url,
+      service: watch.service,
+      watching: watch.watching,
+      status: watch.status === "ok" && wasUnseen ? "changed" : watch.status,
+      details,
     };
     return {
       content: {
@@ -162,7 +207,7 @@ export function composeSnapshot(
       // Never erase an earlier unread notable change just because a small typo was fixed later.
       unseen = wasUnseen;
       smallEdits = prevSmallCount + Math.max(1, diff.smallEdits.length);
-      changedAt = typeof prevMeta.changed === "string" ? prevMeta.changed : prevLatest.at;
+      changedAt = prevDetails.changed ?? prevLatest.at;
       nextDiff =
         wasUnseen && prevDiff
           ? {
@@ -245,21 +290,22 @@ export function composeSnapshot(
     }
   }
 
-  const meta: Values = {
-    url: watch.url,
-    service: watch.service,
+  const details: Values = {
     origin: incoming.origin,
     fetched: incoming.at,
     checked: watch.checkedAt,
     changed: changedAt,
-    watching: watch.watching,
-    pinned: watch.pinned,
-    status: watch.status,
     versions: kept.length,
     smallEdits,
-    unseen,
-    external: true,
     ...(incoming.notes?.length && { note: incoming.notes.join(" ") }),
+  };
+
+  const meta: Values = {
+    url: watch.url,
+    service: watch.service,
+    watching: watch.watching,
+    status: watch.status === "ok" && unseen ? "changed" : watch.status,
+    details,
   };
 
   return {
@@ -286,17 +332,41 @@ export function composeStatusOnly(
   patch: Partial<WatchMeta>,
 ): SourceContent {
   const prev = existing.meta;
+  const prevDetails = readDetails(prev);
+  const nextDetails: Values = {
+    ...(prevDetails.origin && { origin: prevDetails.origin }),
+    ...(prevDetails.fetched && { fetched: prevDetails.fetched }),
+    ...(patch.checkedAt !== undefined
+      ? { checked: patch.checkedAt }
+      : prevDetails.checked
+        ? { checked: prevDetails.checked }
+        : {}),
+    ...(prevDetails.changed && { changed: prevDetails.changed }),
+    ...(prevDetails.versions !== undefined && { versions: prevDetails.versions }),
+    ...(prevDetails.smallEdits !== undefined && { smallEdits: prevDetails.smallEdits }),
+    ...(prevDetails.note && { note: prevDetails.note }),
+    ...(patch.error !== undefined && { error: patch.error }),
+    ...(patch.loginCommand !== undefined && { loginCommand: patch.loginCommand }),
+    ...(patch.movedTo !== undefined && { movedTo: patch.movedTo }),
+  };
+  const nextStatus =
+    patch.status !== undefined
+      ? patch.status === "ok" && prev.status === "changed"
+        ? "changed"
+        : patch.status
+      : typeof prev.status === "string"
+        ? prev.status
+        : undefined;
   const meta: Values = {
-    ...prev,
-    ...(patch.checkedAt !== undefined && { checked: patch.checkedAt }),
-    ...(patch.watching !== undefined && { watching: patch.watching }),
-    ...(patch.pinned !== undefined && { pinned: patch.pinned }),
-    ...(patch.status !== undefined && { status: patch.status }),
-    ...(patch.error !== undefined ? { error: patch.error } : { error: null }),
-    ...(patch.loginCommand !== undefined
-      ? { loginCommand: patch.loginCommand }
-      : { loginCommand: null }),
-    ...(patch.movedTo !== undefined ? { movedTo: patch.movedTo } : { movedTo: null }),
+    ...(typeof prev.url === "string" && { url: prev.url }),
+    ...(typeof prev.service === "string" && { service: prev.service }),
+    ...(patch.watching !== undefined
+      ? { watching: patch.watching }
+      : typeof prev.watching === "string"
+        ? { watching: prev.watching }
+        : {}),
+    ...(nextStatus !== undefined && { status: nextStatus }),
+    details: nextDetails,
   };
   return {
     title: existing.title,

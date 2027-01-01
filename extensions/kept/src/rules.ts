@@ -243,16 +243,29 @@ function authorOf(entry: Record<string, unknown>): string {
   return "Unknown";
 }
 
+function formatStamp(iso: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso);
+  return m ? `${m[1]} ${m[2]}` : iso;
+}
+
 function timeOf(entry: Record<string, unknown>): string {
   for (const k of ["createdAt", "submittedAt", "created_at", "create_time", "time", "updated_at"]) {
     const v = entry[k];
-    if (typeof v === "string" && v.trim()) return v.trim();
+    if (typeof v === "string" && v.trim()) return formatStamp(v.trim());
     if (typeof v === "number" && Number.isFinite(v)) {
       const ms = v < 1e12 ? v * 1000 : v;
-      return new Date(ms).toISOString();
+      return formatStamp(new Date(ms).toISOString());
     }
   }
   return "";
+}
+
+function repliesOf(entry: Record<string, unknown>): Record<string, unknown>[] {
+  const replyList = entry.reply_list as { replies?: unknown[] } | undefined;
+  if (!Array.isArray(replyList?.replies)) return [];
+  return replyList.replies.filter((r): r is Record<string, unknown> =>
+    Boolean(r && typeof r === "object"),
+  );
 }
 
 function textOf(entry: Record<string, unknown>): string {
@@ -269,10 +282,12 @@ function textOf(entry: Record<string, unknown>): string {
     }
   }
   // Feishu drive comments nest reply_list.replies[].content.elements[].text_run.content
-  const replyList = entry.reply_list as { replies?: unknown[] } | undefined;
-  if (Array.isArray(replyList?.replies)) {
-    const parts = replyList.replies
-      .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === "object"))
+  const replies = repliesOf(entry);
+  if (replies.length === 1) {
+    return extractElementsText(replies[0]!.content) || textOf(replies[0]!);
+  }
+  if (replies.length > 1) {
+    const parts = replies
       .map((r) => {
         const who = authorOf(r);
         const when = timeOf(r);
@@ -326,8 +341,11 @@ export function formatCommentsList(raw: unknown, paths: readonly string[]): stri
     if (entry.system === true) continue;
     const body = textOf(entry);
     if (!body) continue;
-    const author = authorOf(entry);
-    const when = timeOf(entry);
+    const replies = repliesOf(entry);
+    const rawAuthor = authorOf(entry);
+    const author =
+      rawAuthor !== "Unknown" ? rawAuthor : replies[0] ? authorOf(replies[0]) : "Unknown";
+    const when = timeOf(entry) || (replies[0] ? timeOf(replies[0]) : "");
     const status =
       entry.is_solved === true || entry.solved === true || entry.resolved === true
         ? "resolved"

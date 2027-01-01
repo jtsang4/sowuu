@@ -66,7 +66,7 @@ Built-in rules cover Feishu/Lark (docs, wiki, minutes, threads), GitHub (issues,
 ```
 
 - `format` is `"markdown"`, `"json"`, or `"text"`.
-- For `"json"`, `titlePath`, `bodyPath`, `messagesPath`, and `commentsPath` accept dot-separated field paths (or lists of fallback paths).
+- For `"json"`, `titlePath`, `bodyPath`, `messagesPath`, and `commentsPath` accept dot-separated field paths (or lists of fallback paths). Comment and message items read common field names (`author`/`user`/`sender`, `body`/`text`/`content`, `createdAt`/`created_at`/`time`). `loginCommand`, `authError`, `forbiddenError`, and `notFoundError` are optional.
 - Slots in `args` use `{url}` or named capture groups from `match` (`{token}`, `{owner}`, `{path:uri}` for URL-encoding). Every non-`url` capture group must begin with `[A-Za-z0-9]` so captured text cannot start with `-`.
 - Optional `commentsArgs` runs a second command of the same program to fetch comments as JSON (parsed via `commentsPath`).
 - Rules stay on this device and never sync as executable commands.

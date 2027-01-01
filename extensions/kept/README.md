@@ -4,7 +4,7 @@ Keeps named external links in Sowuu as searchable Markdown with synced version s
 
 ## On-disk file layout of a saved copy
 
-Each saved copy is an ordinary Sowuu resource directory under `personal/kept/<service>/<id>/`:
+Each saved copy is an ordinary Sowuu resource directory under `personal/kept/<service>/<id>/`. Frontmatter `url` holds the full, openable web address of the source (per `docs/extensions.md`).
 
 ```text
 personal/kept/<service>/<id>/

@@ -311,11 +311,12 @@ if (cmd === "docs +fetch") {
     expect(updatedA).toContain("Max retries: 5.");
 
     await eventually(async () => {
-      const list = await home.json<{ uri: string; title: string; meta: { versions?: number } }[]>(
-        "ls",
-        "kept",
+      const list = await home.json<
+        { uri: string; title: string; meta: { details?: { versions?: number } } }[]
+      >("ls", "kept");
+      expect(list.some((r) => r.title === "Retry Spec" && r.meta.details?.versions === 2)).toBe(
+        true,
       );
-      expect(list.some((r) => r.title === "Retry Spec" && r.meta.versions === 2)).toBe(true);
     });
 
     // home-laptop can inspect diff and versions offline without lark-cli
@@ -343,11 +344,17 @@ if (cmd === "docs +fetch") {
       expect(list.some((r) => r.meta.url === docC)).toBe(true);
     });
 
-    // 5. Expired login keeps last good text intact on work-mac
+    // 5. Expired login keeps last good text intact on work-mac and marks status login-expired
     fs.writeFileSync(modeFile, "expired");
-    await work.cli("sub", "run", feishuSub.id).catch(() => {});
     const afterExpire = await work.script("keep", "--url", docA, "--force");
     expect(afterExpire).toContain("last saved copy is still here");
+    const expiredItem = (
+      await work.json<
+        { title: string; meta: { status?: string; details?: { loginCommand?: string } } }[]
+      >("ls", "kept")
+    ).find((r) => r.title === "Retry Spec");
+    expect(expiredItem?.meta.status).toBe("login-expired");
+    expect(expiredItem?.meta.details?.loginCommand).toBe("lark-cli auth login");
     const stillThere = await work.cli("search", "Max retries");
     expect(stillThere).toContain("Retry Spec");
 

@@ -31,6 +31,15 @@ export interface StagedSnapshot {
   extraFiles?: Record<string, string>;
 }
 
+export interface StagedStatus {
+  receipt: string;
+  at: string;
+  status: WatchedItem["lastStatus"];
+  error?: string;
+  loginCommand?: string;
+  movedTo?: string;
+}
+
 export interface WatchedItem {
   id: string;
   url: string;
@@ -49,6 +58,7 @@ export interface WatchedItem {
   loginCommand?: string;
   movedTo?: string;
   staged?: StagedSnapshot;
+  stagedStatus?: StagedStatus;
   /** Cached latest diff & versions written on last commit for quick script output. */
   lastDiff?: DiffReport;
   lastVersion?: VersionEntry;
@@ -69,7 +79,7 @@ export function watchPhaseOf(
 }
 
 export function isDueForBackgroundCheck(item: WatchedItem, now: number): boolean {
-  if (item.staged) return true;
+  if (item.staged || item.stagedStatus) return true;
   const phase = watchPhaseOf(item, now);
   if (phase === "manual" || phase === "stopped") return false;
   const interval = phase === "cooling" ? COOLING_INTERVAL_MS : ACTIVE_INTERVAL_MS;

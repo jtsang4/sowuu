@@ -18,7 +18,6 @@ import type {
   Resource,
   SourceContent,
   UpstreamItem,
-  Values,
 } from "@sowuu/sdk";
 import { composeSnapshot, composeStatusOnly } from "./compose.ts";
 import { fetchMatched, resolveProgram } from "./fetch.ts";
@@ -89,7 +88,7 @@ export default defineCollector((ctx: CollectorContext) => {
     },
 
     async changes({ params, cursor, signal }) {
-      const service = String(params.service ?? "").trim();
+      const service = typeof params.service === "string" ? params.service.trim() : "";
       const localDir = await ctx.localDir();
       const local = new LocalStore(localDir);
       const rules = allRules(localDir);
@@ -109,10 +108,16 @@ export default defineCollector((ctx: CollectorContext) => {
       if (typeof cursor === "string" && cursor.startsWith("committed:")) {
         const committed = new Set(cursor.slice("committed:".length).split(",").filter(Boolean));
         for (const item of local.listByService(service)) {
+          let dirty = false;
           if (item.staged && committed.has(item.staged.receipt)) {
             delete item.staged;
-            local.saveItem(item);
+            dirty = true;
           }
+          if (item.stagedStatus && committed.has(item.stagedStatus.receipt)) {
+            delete item.stagedStatus;
+            dirty = true;
+          }
+          if (dirty) local.saveItem(item);
         }
       }
 
@@ -124,8 +129,9 @@ export default defineCollector((ctx: CollectorContext) => {
         const item = local.getById(id);
         if (item) {
           let dirty = false;
-          if (typeof summary.meta.pinned === "boolean" && summary.meta.pinned !== item.pinned) {
-            item.pinned = summary.meta.pinned;
+          const isPinned = summary.meta.watching === "pinned";
+          if (isPinned !== item.pinned) {
+            item.pinned = isPinned;
             dirty = true;
           }
           if (
@@ -135,7 +141,10 @@ export default defineCollector((ctx: CollectorContext) => {
           ) {
             item.watch = false;
             dirty = true;
-          } else if (summary.meta.watching === "active" && !item.watch) {
+          } else if (
+            (summary.meta.watching === "active" || summary.meta.watching === "pinned") &&
+            !item.watch
+          ) {
             item.watch = true;
             item.lastUsed = now;
             dirty = true;
@@ -152,7 +161,7 @@ export default defineCollector((ctx: CollectorContext) => {
           try {
             const matched = matchRule(rawUrl, rules);
             if (matched.rule.service !== service) continue;
-            const id = itemIdFor(service, matched.url, ctx.safeId);
+            const id = itemIdFor(service, matched.url, (text) => ctx.safeId(text));
             if (!local.getById(id)) {
               local.saveItem({
                 id,
@@ -216,6 +225,7 @@ export default defineCollector((ctx: CollectorContext) => {
           delete item.lastError;
           delete item.loginCommand;
           delete item.movedTo;
+          delete item.stagedStatus;
           item.lastDiff = composed.diff ?? undefined;
           item.lastVersion = composed.version;
           local.saveItem(item);
@@ -227,6 +237,39 @@ export default defineCollector((ctx: CollectorContext) => {
             stagedReceipt: item.staged.receipt,
           });
           upstream.push({ id: item.id, version: `staged:${item.staged.receipt}` });
+          continue;
+        }
+
+        // 1b. Apply any staged status update (e.g. expired login or no-access detected by keep.ts).
+        if (item.stagedStatus) {
+          receipts.push(item.stagedStatus.receipt);
+          if (item.stagedStatus.status === "login-expired" && item.stagedStatus.error) {
+            loginFailure ??= {
+              message: item.stagedStatus.error,
+              hint: item.stagedStatus.loginCommand,
+            };
+          }
+          if (existing) {
+            const content = composeStatusOnly(existing, {
+              checkedAt: item.stagedStatus.at,
+              watching: watchPhaseOf(item, now),
+              pinned: item.pinned,
+              status: item.stagedStatus.status,
+              error: item.stagedStatus.error,
+              loginCommand: item.stagedStatus.loginCommand,
+              movedTo: item.stagedStatus.movedTo,
+            });
+            prepared.set(item.id, {
+              kind: "status",
+              item,
+              content,
+              stagedReceipt: item.stagedStatus.receipt,
+            });
+            upstream.push({ id: item.id, version: `status:${item.stagedStatus.receipt}` });
+          } else {
+            delete item.stagedStatus;
+            local.saveItem(item);
+          }
           continue;
         }
 
@@ -279,7 +322,9 @@ export default defineCollector((ctx: CollectorContext) => {
           local.saveItem(item);
           if (
             existing &&
-            (hadError || existing.meta.status !== "ok" || existing.meta.watching !== phase)
+            (hadError ||
+              (existing.meta.status !== "ok" && existing.meta.status !== "changed") ||
+              existing.meta.watching !== phase)
           ) {
             const content = composeStatusOnly(existing, {
               checkedAt: nowIso,
@@ -399,7 +444,7 @@ export default defineCollector((ctx: CollectorContext) => {
     },
 
     async fetch({ params, id }) {
-      const service = String(params.service ?? "").trim();
+      const service = typeof params.service === "string" ? params.service.trim() : "";
       const action = pendingByService.get(service)?.get(id);
       if (!action) return null;
       return action.content;
@@ -417,6 +462,7 @@ export default defineCollector((ctx: CollectorContext) => {
       const local = new LocalStore(localDir);
       const rules = allRules(localDir);
       let sawLocalSession = false;
+      let preferChinese = false;
 
       for (const entry of changed) {
         signal.throwIfAborted();
@@ -447,6 +493,7 @@ export default defineCollector((ctx: CollectorContext) => {
           // while every device still indexes mentions so cross-device repeats are caught.
           if (!full.meta.device || full.meta.device === ctx.device.slug) {
             sawLocalSession = true;
+            if (/[\p{Script=Han}]/u.test(full.body)) preferChinese = true;
           }
           local.removeSessionMentions(full.uri);
           for (const url of urlsInUserMessages(full.body)) {
@@ -500,8 +547,11 @@ export default defineCollector((ctx: CollectorContext) => {
         const rule = rules.find((r) => r.service === service);
         const program = rule && rule.kind === "command" ? rule.program : null;
         const name = serviceTitle(service, localDir);
-        const title =
-          service === "web"
+        const title = preferChinese
+          ? service === "web"
+            ? "留存你反复提到的网页？"
+            : `留存你反复提到的 ${name} 链接？`
+          : service === "web"
             ? "Keep web pages you named again?"
             : `Keep ${name} links you named again?`;
 
@@ -530,7 +580,7 @@ export default defineCollector((ctx: CollectorContext) => {
     description: "Save readable copies and check them while they are in use",
     when: { status: ["open"] },
     async run({ resource }): Promise<ActionResult> {
-      const service = String(resource.meta.service ?? "");
+      const service = typeof resource.meta.service === "string" ? resource.meta.service : "";
       if (!service) throw new Error("This offer has no service name.");
       const localDir = await ctx.localDir();
       const local = new LocalStore(localDir);
@@ -551,7 +601,7 @@ export default defineCollector((ctx: CollectorContext) => {
       const now = Date.now();
       for (const rawUrl of urls) {
         const matched = matchRule(rawUrl, rules);
-        const id = itemIdFor(service, matched.url, ctx.safeId);
+        const id = itemIdFor(service, matched.url, (text) => ctx.safeId(text));
         if (!local.getById(id)) {
           local.saveItem({
             id,
@@ -584,7 +634,7 @@ export default defineCollector((ctx: CollectorContext) => {
     title: "Check now",
     description: "Fetch the latest version now on this device",
     when: {
-      status: ["ok", "login-expired", "no-access", "moved", "error", "unavailable", "waiting"],
+      status: ["ok", "changed", "login-expired", "no-access", "moved", "error", "unavailable"],
     },
     async run({ resource }): Promise<ActionResult> {
       const url = typeof resource.meta.url === "string" ? resource.meta.url : "";
@@ -601,7 +651,7 @@ export default defineCollector((ctx: CollectorContext) => {
       }
 
       const contextDir = dirname(dirname(dirname(dirname(resource.dir))));
-      const id = itemIdFor(service, matched.url, ctx.safeId);
+      const id = itemIdFor(service, matched.url, (text) => ctx.safeId(text));
       const existing = local.getById(id);
       const now = Date.now();
       const nowIso = new Date(now).toISOString();
@@ -618,17 +668,23 @@ export default defineCollector((ctx: CollectorContext) => {
           existing.lastUsed = now;
           existing.lastStatus = "ok";
           delete existing.lastError;
+          delete existing.loginCommand;
+          delete existing.movedTo;
           local.saveItem(existing);
         }
+        const okContent = composeStatusOnly(resource, {
+          checkedAt: nowIso,
+          status: "ok",
+        });
         return {
-          set: { checked: nowIso, status: "ok", error: null, loginCommand: null, movedTo: null },
+          set: okContent.meta,
           message: "No changes since the last check.",
         };
       }
 
       if (outcome.status === "ok") {
         const watch = existing?.watch ?? true;
-        const pinned = existing?.pinned ?? resource.meta.pinned === true;
+        const pinned = existing?.pinned ?? resource.meta.watching === "pinned";
         const phase = watchPhaseOf({ watch, pinned, lastUsed: now }, now);
         const composed = composeSnapshot(
           resource,
@@ -671,15 +727,9 @@ export default defineCollector((ctx: CollectorContext) => {
             : composed.changed === "small"
               ? "Updated with small edits only."
               : "No changes since the last check.";
-        const set: Values = {
-          ...composed.content.meta,
-          error: null,
-          loginCommand: null,
-          movedTo: null,
-        };
         return {
           title: composed.content.title,
-          set,
+          set: composed.content.meta,
           body: composed.content.body,
           files: composed.content.files,
           message: msg,
@@ -699,14 +749,15 @@ export default defineCollector((ctx: CollectorContext) => {
         existing.movedTo = outcome.status === "moved" ? outcome.movedTo : undefined;
         local.saveItem(existing);
       }
+      const errContent = composeStatusOnly(resource, {
+        checkedAt: nowIso,
+        status: outcome.status,
+        error: outcome.message,
+        loginCommand: outcome.status === "login-expired" ? outcome.loginCommand : undefined,
+        movedTo: outcome.status === "moved" ? outcome.movedTo : undefined,
+      });
       return {
-        set: {
-          checked: nowIso,
-          status: outcome.status,
-          error: outcome.message,
-          loginCommand: outcome.status === "login-expired" ? (outcome.loginCommand ?? null) : null,
-          movedTo: outcome.status === "moved" ? outcome.movedTo : null,
-        },
+        set: errContent.meta,
         message: outcome.message,
       };
     },

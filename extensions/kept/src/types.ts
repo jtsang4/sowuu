@@ -15,10 +15,10 @@ export default defineTypes((ctx) => {
       markSeen: {
         title: "Mark seen",
         description: "Clear the change notice on this page",
-        when: { unseen: [true] },
+        when: { status: ["changed"] },
         run() {
           return {
-            set: { unseen: false, smallEdits: 0 },
+            set: { status: "ok" },
             message: "Marked as seen.",
           };
         },
@@ -26,10 +26,10 @@ export default defineTypes((ctx) => {
       pin: {
         title: "Keep watching",
         description: "Keep checking this page even if you do not mention it for a month",
-        when: { pinned: [false] },
+        when: { watching: ["active", "cooling"] },
         run() {
           return {
-            set: { pinned: true, watching: "pinned" },
+            set: { watching: "pinned" },
             message: "Will keep watching this page.",
           };
         },
@@ -40,7 +40,7 @@ export default defineTypes((ctx) => {
         when: { watching: ["active", "cooling", "pinned"] },
         run() {
           return {
-            set: { pinned: false, watching: "stopped" },
+            set: { watching: "stopped" },
             message: "Stopped automatic checks. Saved versions stay.",
           };
         },

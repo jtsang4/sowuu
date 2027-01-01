@@ -31,7 +31,7 @@ export default defineScript({
     }
     const resource = await call.resources.read(input.offer);
     if (!resource) throw new Error("Offer not found.");
-    const service = String(resource.meta.service ?? "");
+    const service = typeof resource.meta.service === "string" ? resource.meta.service : "";
     if (!service) throw new Error("This offer has no service name.");
 
     const localDir = await call.localDir();
@@ -66,7 +66,7 @@ export default defineScript({
     const now = Date.now();
     for (const rawUrl of urls) {
       const matched = matchRule(rawUrl, rules);
-      const id = itemIdFor(service, matched.url, call.safeId);
+      const id = itemIdFor(service, matched.url, (text) => call.safeId(text));
       if (!local.getById(id)) {
         local.saveItem({
           id,

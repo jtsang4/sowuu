@@ -1,6 +1,14 @@
 /** URL normalization, Google Workspace exclusion, and safe user-message URL extraction. */
 
-const TRACKING_PARAM = /^(?:utm_[a-z0-9_]+|spm|fbclid|gclid|mc_cid|mc_eid|from_source)$/i;
+const TRACKING_PARAM = /^(?:utm_\w+|fbclid|gclid|msclkid|mc_[ce]id|igshid|spm|from_source)$/i;
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text).normalize();
+  } catch {
+    return text;
+  }
+}
 
 /**
  * Google's Workspace AI Tools Addendum forbids retaining copies or derived indexes after
@@ -48,7 +56,7 @@ export function canonicalUrl(raw: string): string {
   if (target.username || target.password) {
     throw new Error("Remove credentials from the web address before keeping it.");
   }
-  target.hash = "";
+  if (!/^#!?\//.test(target.hash)) target.hash = "";
   target.hostname = target.hostname.toLowerCase();
   if (
     (target.protocol === "https:" && target.port === "443") ||
@@ -56,8 +64,10 @@ export function canonicalUrl(raw: string): string {
   ) {
     target.port = "";
   }
-  for (const key of Array.from(target.searchParams.keys())) {
-    if (TRACKING_PARAM.test(key)) target.searchParams.delete(key);
+  for (const [key, value] of Array.from(target.searchParams.entries())) {
+    if (TRACKING_PARAM.test(key) || (key === "from" && value.startsWith("from_"))) {
+      target.searchParams.delete(key);
+    }
   }
   target.searchParams.sort();
   if (target.pathname.length > 1 && target.pathname.endsWith("/")) {
@@ -67,16 +77,18 @@ export function canonicalUrl(raw: string): string {
 }
 
 /**
- * Comparison key matching Sowuu's shared URL equivalence: ignores scheme, leading `www.`,
- * tracking parameters, trailing slash, and fragment.
+ * Comparison key matching Sowuu's shared URL equivalence (`explore/related`): ignores scheme,
+ * leading `www.`, tracking parameters, trailing slash, and non-route fragments.
  */
 export function urlKey(raw: string): string {
   const full = canonicalUrl(raw);
   const target = new URL(full);
   const host = target.hostname.replace(/^www\./, "");
   const port = target.port ? `:${target.port}` : "";
-  const path = target.pathname === "/" ? "" : target.pathname.replace(/\/+$/, "");
-  return `${host}${port}${path}${target.search}`;
+  const path = decoded(target.pathname).replace(/\/+$/, "");
+  const query = target.search ? decoded(target.search) : "";
+  const page = /^#!?\//.test(target.hash) ? decoded(target.hash) : "";
+  return `${host}${port}${path}${query}${page}`;
 }
 
 const URL_MATCH = /https?:\/\/[^\s<>()[\]"`'，。；：！？、）］》」』]+/g;

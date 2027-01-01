@@ -11,20 +11,50 @@
 
   const { host, resource, markdown }: ViewerProps = $props();
   const meta = $derived(resource.meta);
-  const url = $derived(typeof meta.url === "string" ? meta.url : "");
+  const details = $derived(
+    meta.details && typeof meta.details === "object" && !Array.isArray(meta.details)
+      ? (meta.details as Record<string, unknown>)
+      : meta,
+  );
   const status = $derived(typeof meta.status === "string" ? meta.status : "ok");
-  const errorText = $derived(typeof meta.error === "string" ? meta.error : "");
-  const loginCommand = $derived(typeof meta.loginCommand === "string" ? meta.loginCommand : "");
-  const movedTo = $derived(typeof meta.movedTo === "string" ? meta.movedTo : "");
-  const note = $derived(typeof meta.note === "string" ? meta.note : "");
+  const errorText = $derived(typeof details.error === "string" ? details.error : "");
+  const loginCommand = $derived(
+    typeof details.loginCommand === "string" ? details.loginCommand : "",
+  );
+  const movedTo = $derived(typeof details.movedTo === "string" ? details.movedTo : "");
+  const note = $derived(typeof details.note === "string" ? details.note : "");
   const watching = $derived(typeof meta.watching === "string" ? meta.watching : "active");
-  const origin = $derived(typeof meta.origin === "string" ? meta.origin : "fetched");
-  const fetchedAt = $derived(typeof meta.fetched === "string" ? meta.fetched : "");
-  const unseen = $derived(meta.unseen === true);
-  const smallCount = $derived(typeof meta.smallEdits === "number" ? meta.smallEdits : 0);
+  const origin = $derived(typeof details.origin === "string" ? details.origin : "fetched");
+  const fetchedAt = $derived(typeof details.fetched === "string" ? details.fetched : "");
+  const unseen = $derived(status === "changed");
+  const smallCount = $derived(typeof details.smallEdits === "number" ? details.smallEdits : 0);
 
-  let showSmall = $state(false);
-  let selectedId = $state("current");
+  let smallExpandedFor = $state("");
+  let versionChoice = $state<{ uri: string; id: string }>({ uri: "", id: "current" });
+  const showSmall = $derived(smallExpandedFor === resource.uri);
+  const selectedId = $derived(versionChoice.uri === resource.uri ? versionChoice.id : "current");
+
+  function toggleSmall() {
+    smallExpandedFor = showSmall ? "" : resource.uri;
+  }
+
+  function selectVersion(id: string) {
+    versionChoice = { uri: resource.uri, id };
+  }
+
+  function smallCountLabel(n: number): string {
+    return n === 1 ? t("1 small edit") : t("{n} small edits", { n });
+  }
+
+  function smallOnlyLabel(n: number): string {
+    return n === 1
+      ? t("1 small edit since the last notable change")
+      : t("{n} small edits since the last notable change", { n });
+  }
+
+  function morePassagesLabel(n: number): string {
+    return n === 1 ? t("1 more changed passage") : t("{n} more changed passages", { n });
+  }
 
   function isChinese(): boolean {
     return typeof document !== "undefined" && document.documentElement.lang.startsWith("zh");
@@ -129,7 +159,6 @@
 
 <div class="kept">
   <div class="bar">
-    {#if url}<span class="url">{url}</span>{/if}
     <span class="meta">
       {t("External material, data only")}
       {#if watchLabel}· {watchLabel}{/if}
@@ -142,7 +171,13 @@
   {#if troubleHeading}
     <section class="trouble" aria-label={t("Problem checking this link")}>
       <p class="trouble-title">{troubleHeading}</p>
-      {#if errorText}<p class="trouble-detail">{t(errorText)}</p>{/if}
+      {#if
+        errorText &&
+        !(status === "login-expired" && loginCommand) &&
+        !(status === "moved" && movedTo)
+      }
+        <p class="trouble-detail">{t(errorText)}</p>
+      {/if}
       {#if loginCommand}
         <p class="trouble-hint">
           {t("Sign in again with:")}
@@ -176,10 +211,10 @@
               {t("Changed on {date}", { date: formatDay(diff.at) })}
             </span>
             {#if smallCount > 0 || diff.smallEdits.length > 0}
-              <Button kind="ghost" onclick={() => (showSmall = !showSmall)}>
+              <Button kind="ghost" onclick={toggleSmall}>
                 {showSmall
                   ? t("Hide small edits")
-                  : t("{n} small edits", { n: Math.max(smallCount, diff.smallEdits.length) })}
+                  : smallCountLabel(Math.max(smallCount, diff.smallEdits.length))}
               </Button>
             {/if}
           </div>
@@ -210,7 +245,7 @@
             {/each}
             {#if diff.passages.length > 8}
               <p class="more">
-                {t("{n} more changed passages", { n: diff.passages.length - 8 })}
+                {morePassagesLabel(diff.passages.length - 8)}
               </p>
             {/if}
           </div>
@@ -238,12 +273,10 @@
       {:else if smallCount > 0 || diff.smallEdits.length > 0}
         <div class="small-only">
           <span>
-            {t("{n} small edits since the last notable change", {
-              n: Math.max(smallCount, diff.smallEdits.length),
-            })}
+            {smallOnlyLabel(Math.max(smallCount, diff.smallEdits.length))}
           </span>
           {#if diff.smallEdits.length > 0}
-            <Button kind="ghost" onclick={() => (showSmall = !showSmall)}>
+            <Button kind="ghost" onclick={toggleSmall}>
               {showSmall ? t("Hide small edits") : t("Show small edits")}
             </Button>
           {/if}
@@ -279,7 +312,7 @@
           <select
             class="versions-select"
             value={selectedId}
-            onchange={(e) => (selectedId = e.currentTarget.value)}
+            onchange={(e) => selectVersion(e.currentTarget.value)}
           >
             <option value="current">
               {t("Current ({n} saved)", { n: manifest.versions.length })}
@@ -294,7 +327,7 @@
           </select>
         </label>
         {#if selectedId !== "current"}
-          <Button kind="ghost" onclick={() => (selectedId = "current")}>
+          <Button kind="ghost" onclick={() => selectVersion("current")}>
             {t("Back to current")}
           </Button>
         {/if}
@@ -321,18 +354,10 @@
     gap: 16px;
   }
   .bar {
-    display: grid;
-    gap: 4px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--line);
-  }
-  .url {
-    font-family: var(--mono);
-    font-size: 12px;
-    line-height: 17px;
-    color: var(--muted);
-    overflow-wrap: anywhere;
-    user-select: text;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
   .meta {
     font-size: 12px;
