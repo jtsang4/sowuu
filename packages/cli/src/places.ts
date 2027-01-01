@@ -1,8 +1,16 @@
 import * as fs from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { INDEX, isResourcePath, uriOf } from "@sowuu/core";
-import { isWithin, linkPath, pathOf, URI_PREFIX, visibleName } from "@sowuu/core/names";
+import {
+  INDEX,
+  isResourcePath,
+  isWithin,
+  linkPath,
+  pathOf,
+  URI_PREFIX,
+  uriOf,
+  visibleName,
+} from "@sowuu/core/names";
 
 /**
  * On the command line, content is named by its directory, as everything else there. Its address is for links

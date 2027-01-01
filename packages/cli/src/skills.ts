@@ -1,10 +1,9 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
-import { SKILL_FILE } from "@sowuu/core/extensions/skills";
 import type { Client } from "@sowuu/core/ipc";
-import { isWithin } from "@sowuu/core/names";
+import { isWithin, SKILL_FILE } from "@sowuu/core/names";
+import { VERSION } from "@sowuu/core/version";
 import { shown } from "./places.ts";
 
 const DIRECTORY = join(
@@ -45,7 +44,7 @@ const MOST_SKILLS = 20;
 const MOST_BRIEF = 140;
 // eslint-disable-next-line no-control-regex
 const UNSAFE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+let graphemes: Intl.Segmenter | undefined;
 
 /** Enough to see whether a skill fits, on one bounded line in any language. */
 function firstSentence(text: string): string {
@@ -57,7 +56,8 @@ function firstSentence(text: string): string {
     .replace(/[ \t]+/g, " ")
     .trim();
   const sentence = /^.*?(?:[。！？।॥؟۔։።]|[.!?](?=\s|$))/.exec(firstLine)?.[0] ?? firstLine;
-  const units = Array.from(GRAPHEMES.segment(sentence), ({ segment }) => segment);
+  graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const units = Array.from(graphemes.segment(sentence), ({ segment }) => segment);
   if (units.length <= MOST_BRIEF) return sentence;
   const cut = units.slice(0, MOST_BRIEF - 1).join("");
   const space = cut.lastIndexOf(" ");

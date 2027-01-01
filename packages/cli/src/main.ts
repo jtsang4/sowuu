@@ -1,11 +1,8 @@
 import { existsSync, readdirSync, rmdirSync, rmSync, statSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { createInterface } from "node:readline/promises";
-import { Writable } from "node:stream";
 import { styleText } from "node:util";
-import { createConfig, defaultHome, NotSetUpError, readConfig, VERSION } from "@sowuu/core";
-import { defaultRoot } from "@sowuu/core/config";
+import { createConfig, defaultHome, defaultRoot, readConfig } from "@sowuu/core/config";
 import type {
   Collected,
   ContentSource,
@@ -28,11 +25,21 @@ import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
 import type { Reader } from "@sowuu/core/reader";
-import { INDEX, isAddressPath, isWithin, pathOf, URI_PREFIX, visibleName } from "@sowuu/core/names";
+import {
+  BACKGROUND,
+  INDEX,
+  isAddressPath,
+  isWithin,
+  pathOf,
+  URI_PREFIX,
+  visibleName,
+} from "@sowuu/core/names";
 import {
   byRole,
   GONE,
   inactive,
+  MAX_FILES_OF_ONE,
+  NotSetUpError,
   OutOfReach,
   PROBLEMS,
   refusalsByReason,
@@ -41,27 +48,12 @@ import {
   TROUBLES,
 } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
-import { MAX_FILES_OF_ONE } from "@sowuu/core/search";
 import { inEnglish, sentenceOf } from "@sowuu/core/summary";
-import { parseInvite, recoverySecret } from "@sowuu/core/sync/crypto";
+import { VERSION } from "@sowuu/core/version";
 import type { Fields, Json } from "@sowuu/sdk";
 import { Command } from "commander";
 import { asked, describeAbout, describeWrote, repeatsTitle } from "./about.ts";
 import { CHANGES_HELP, describeAuthor, describeChanges, fileLabel, plural } from "./changes.ts";
-import { runDaemon } from "./daemon.ts";
-import {
-  checkAll,
-  createExtension,
-  describeReport,
-  findTrial,
-  newLog,
-  openApp,
-  OUTSIDE,
-  prepare,
-  noteScript,
-  reset,
-  takePicture,
-} from "./dev.ts";
 import type { Trial } from "./dev.ts";
 import { AGENTS_HELP, describeAgents, describeDevice, movedAgents, troublesOf } from "./agents.ts";
 import { describeTools, findTools } from "./tools.ts";
@@ -87,16 +79,6 @@ import {
   urisIn,
   valueAt,
 } from "./places.ts";
-import {
-  addressFor,
-  describeOutcome,
-  drain,
-  inBackground,
-  noContent,
-  readOptions,
-  runScript,
-  scriptVersion,
-} from "./script.ts";
 import { serverCommand } from "./server.ts";
 import {
   atRoot,
@@ -116,7 +98,6 @@ import {
   restartDaemon,
   uninstallService,
 } from "./service.ts";
-import { describeUpdate, update } from "./update.ts";
 
 const DEV_HELP = `
 Try the extension in this directory in a separate space without sync. Its code still runs with your rights:
@@ -149,7 +130,8 @@ if (args[devAt] === "connect") {
   const token = args[at + 1];
   if (at >= 0 && token?.startsWith("-")) args.splice(at, 2, `--token=${token}`);
 }
-const trial = isDev ? findTrial(process.cwd()) : null;
+const dev = isDev ? await import("./dev.ts") : null;
+const trial = dev?.findTrial(process.cwd()) ?? null;
 if (isDev && (!trial || args.length === 0)) {
   const wantsHelp = args.every((arg) => arg.startsWith("-"));
   console.error(
@@ -177,6 +159,7 @@ if (trial) program.addHelpText("after", DEV_HELP);
  * the standard input.
  */
 async function askForInvitation(): Promise<string> {
+  const { createInterface } = await import("node:readline/promises");
   const input = createInterface({ input: process.stdin });
   if (process.stdin.isTTY) process.stderr.write("Invitation: ");
   try {
@@ -199,10 +182,16 @@ function actor(): string {
     : "cli";
 }
 
+const inBackground = (): boolean => process.env[BACKGROUND] !== undefined;
+
 /** A terminal does not show what is typed or pasted. */
 async function askForSecret(name: string): Promise<string> {
   let value = "";
   if (process.stdin.isTTY) {
+    const [{ createInterface }, { Writable }] = await Promise.all([
+      import("node:readline/promises"),
+      import("node:stream"),
+    ]);
     const output = new Writable({ write: (_, _encoding, done) => done() });
     const input = createInterface({ input: process.stdin, output, terminal: true });
     process.stderr.write(`Value of "${name}" (it stays hidden): `);
@@ -336,7 +325,10 @@ function part(text: string): string {
 
 /** What an action or a script did. */
 async function printOutcome(client: Client, outcome: unknown): Promise<void> {
-  const { receiveOnly } = await client.status();
+  const [{ receiveOnly }, { describeOutcome }] = await Promise.all([
+    client.status(),
+    import("./script.ts"),
+  ]);
   print(outcome, () => describeOutcome(outcome, receiveOnly));
 }
 
@@ -461,6 +453,7 @@ const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 
 
 /** Whether the user agrees. The text before the question is on the standard error output, like it. */
 async function confirm(question: string): Promise<boolean> {
+  const { createInterface } = await import("node:readline/promises");
   const readline = createInterface({ input: process.stdin, output: process.stderr });
   const answer = await readline.question(`${question} [y/N] `);
   readline.close();
@@ -1537,6 +1530,7 @@ Find the topic with \`sowuu skills\`. Follow its instructions and put --help aft
         file: string,
         flags: { showVersion?: boolean; ifVersion?: string; inputJson?: boolean },
       ) => {
+        const { drain, runScript, scriptVersion } = await import("./script.ts");
         if (flags.showVersion) {
           const version = await scriptVersion(client, file);
           print(version, () => version);
@@ -1547,7 +1541,7 @@ Find the topic with \`sowuu skills\`. Follow its instructions and put --help aft
             ...flags,
             readOnly: !!reader,
           });
-          if (trial && done) noteScript(trial, pathAt(file));
+          if (trial && done) dev!.noteScript(trial, pathAt(file));
           if (done?.outcome) {
             await drain();
             await printOutcome(client, done.outcome);
@@ -1565,7 +1559,8 @@ ext
   .command("new <directory>")
   .description("Write a new extension, with a guide for people and agents in AGENTS.md")
   .option("--title <title>", "name that people see")
-  .action((directory: string, { title }: { title?: string }) => {
+  .action(async (directory: string, { title }: { title?: string }) => {
+    const { createExtension } = await import("./dev.ts");
     const dir = createExtension(directory, title);
     print({ dir }, () =>
       [
@@ -1628,6 +1623,7 @@ async function valuesFor(
   for (const [name, value] of Object.entries(values)) {
     const field = fields[name];
     if (field?.type !== "resource" || value === "") continue;
+    const { addressFor, noContent } = await import("./script.ts");
     const uri = addressFor(name, field, value, root());
     if (!(await client.read({ uri }))) throw noContent(name, field, value, nearby(root(), uri));
     values[name] = uri;
@@ -2052,18 +2048,19 @@ for (const auto of [program.command("auto"), program.command("sub", { hidden: tr
     .option("--on <device>", `${ON}. Defaults to here for shared sources`, append)
     .addHelpText(
       "after",
-      `\nA source with data of each device starts on all of them, even with --on. See ${sources}.\n${say(
-        `
+      () =>
+        `\nA source with data of each device starts on all of them, even with --on. See ${sources}.\n${say(
+          `
 One that sends messages first sends a test. Whoever runs its server, and everyone who knows its address or
 name, can read your reminders, so choose a long random name and keep it to yourself. Reminders show title and
 deadline. shows=all adds the text, and shows=nothing leaves only the deadline.
 For agents: use only the service and address that the user chose. Say who can read the messages and what
 they show, and ask before the test. Only the user can read out the number in it.`,
-        `
+          `
 用来发消息的来源会先发一条测试消息。服务器的运营者，以及知道地址或名称的人，都能看到你的提醒，所以请用一串随机的长名称，并且不要告诉别人。
 提醒默认显示标题和截止时间。shows=all 加上正文，shows=nothing 只留截止时间。
 给 Agent：只使用用户选定的服务和地址。先说明谁能看到消息、消息里有什么，征得同意后再发测试消息。其中的数字只能由用户告诉你。`,
-      )}`,
+        )}`,
     )
     .action(
       withClient(async (client, name: string, params: string[], flags: SubscribeFlags) => {
@@ -2331,6 +2328,7 @@ setupOptions(
     const request: Parameters<Client["join"]>[0] = flags.recovery
       ? { server: flags.server!, recoveryCode: flags.recovery }
       : { invite: argument ?? (await askForInvitation()) };
+    const { parseInvite, recoverySecret } = await import("@sowuu/core/sync/crypto");
     if ("invite" in request) parseInvite(request.invite);
     else recoverySecret(request.recoveryCode);
     const undo = readConfig(home) ? null : setupUndo(resolve(flags.root));
@@ -2585,6 +2583,7 @@ daemon
   .action(async (flags: { home: string }) => {
     const dir = resolve(flags.home);
     await isRunning(dir);
+    const { runDaemon } = await import("./daemon.ts");
     await runDaemon(dir);
   });
 daemon.command("start").action(async () => {
@@ -2633,6 +2632,7 @@ program
   .alias("upgrade")
   .description("Install the newest version of Sowuu, or the one given, and restart it")
   .action(async (version: string | undefined) => {
+    const { describeUpdate, update } = await import("./update.ts");
     const result = await update(home, version);
     print(result, () => describeUpdate(result));
   });
@@ -2646,6 +2646,7 @@ else {
 }
 
 function addTrialCommands(trial: Trial): void {
+  const { checkAll, describeReport, openApp, OUTSIDE, prepare, reset, takePicture } = dev!;
   let id = "";
   let broken: string | null = null;
   // The other commands are of no use while the extension does not run.
@@ -2716,6 +2717,7 @@ function addTrialCommands(trial: Trial): void {
           const known = [...(type?.create ? ["create"] : []), ...Object.keys(type?.actions ?? {})];
           throw new Error(`No action "${action}" for ${given}. There are: ${known.join(", ")}`);
         }
+        const { readOptions } = await import("./script.ts");
         const input = readOptions(
           {
             command: `sowuu dev press ${given} ${action}`,
@@ -2773,7 +2775,7 @@ async function finish(code: number): Promise<never> {
         : `Sowuu is not running. Local snapshot from ${new Date(endedAt).toLocaleString()}. Check the file itself when that matters. Ask to run \`sowuu daemon start\` outside the sandbox.`,
     );
   }
-  const log = trial && (await newLog(trial));
+  const log = trial && (await dev!.newLog(trial));
   if (log) console.error(log);
   process.exit(code);
 }

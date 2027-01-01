@@ -7,7 +7,7 @@ import type {
   ResourceChange,
   ResourceChanges,
 } from "@sowuu/sdk";
-import { INDEX, uriOf } from "@sowuu/core";
+import { INDEX, uriOf } from "@sowuu/core/names";
 import { localDay } from "@sowuu/core/dates";
 import { AUTHORED_FIRST } from "@sowuu/core/messages";
 import { shown } from "./places.ts";

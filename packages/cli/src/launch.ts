@@ -3,10 +3,9 @@ import * as fs from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { call, createClient, DENIED, NotRunningError } from "@sowuu/core/ipc";
 import type { Client } from "@sowuu/core/ipc";
-import { OutOfReach } from "@sowuu/core/messages";
+import { NotSetUpError, OutOfReach } from "@sowuu/core/messages";
 import type { Reader } from "@sowuu/core/reader";
-import { openReader } from "@sowuu/core/reader";
-import { appImage, NotSetUpError, readConfig } from "@sowuu/core";
+import { appImage, readConfig } from "@sowuu/core/config";
 import { setZone } from "@sowuu/core/zone";
 
 /**
@@ -136,6 +135,7 @@ export async function connect(home: string): Promise<{ client: Client; reader?: 
     }
   } catch (error) {
     if (!isDenied(error)) throw error;
+    const { openReader } = await import("@sowuu/core/reader");
     const reader = await openReader(home);
     if (reader.zone) setZone(reader.zone);
     return { client: reader.client, reader };
