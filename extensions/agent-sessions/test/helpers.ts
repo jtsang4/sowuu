@@ -59,10 +59,14 @@ export async function open(
   const { signal } = new AbortController();
   const params = { directory, keepOriginal };
   const list = (cursor?: Json) => definition.changes({ params, signal, cursor });
-  const read = async (n: number | string, before?: SourceContent) => {
+  const read = async (n: number | string, before?: SourceContent, cleared = false) => {
     const stored = before && { ...before, files: names(before.files).map((path) => ({ path })) };
     const call = { params, signal, id: `laptop/${typeof n === "string" ? n : id(n)}`, version: "" };
-    return (await definition.fetch({ ...call, stored: (stored as StoredContent) ?? null }))!;
+    return (await definition.fetch({
+      ...call,
+      cleared,
+      stored: (stored as StoredContent) ?? null,
+    }))!;
   };
   return { list, read };
 }

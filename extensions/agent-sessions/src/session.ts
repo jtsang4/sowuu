@@ -46,8 +46,13 @@ export type Writer = "user" | "unknown" | "program";
 /** What agents add as a message of its own: one element, a part of one, or that the user stopped them. */
 const ADDED =
   /^(?:<([a-z][\w-]*)(?:\s[^>]*)?>[\s\S]*<\/\1>|<\/?[a-z][\w-]*(?:\s[^>]*)?>|\[Request interrupted by user[^\]]*\])$/;
+/**
+ * The extension `agent-providers` begins its tasks with this. The other agents keep no session of them, and
+ * Antigravity keeps the transcript even when the session is deleted.
+ */
+export const BACKGROUND = "[sowuu:background]";
 /** The name of a command alone, such as `/compact`. */
-const COMMAND = /^\/[\w:.-]+$/;
+export const COMMAND = /^\/[\w:.-]+$/;
 
 /** A line that a tool which runs agents adds below what was said: `<some-message id="…"/>`. */
 const ENVELOPE = /<[a-z]+-message(?:\s+[\w-]+="[^"]*")+\s*\/>$/;

@@ -337,7 +337,13 @@ export interface SourceDefinition {
   changes(call: SourceCall & { cursor: Json | undefined }): Promise<Changes>;
   /** Called only when the stored version differs. Return `null` to skip the item. */
   fetch(
-    call: SourceCall & { id: string; version: string; stored: StoredContent | null },
+    call: SourceCall & {
+      id: string;
+      version: string;
+      stored: StoredContent | null;
+      /** The user deleted it, for example with `sowuu clear`, and has not asked for it back. The source still offers it. */
+      cleared: boolean;
+    },
   ): Promise<SourceContent | null>;
   /** Optional wake-up signal. It carries no data, so a missed event costs only latency. */
   watch?(call: SourceCall & { notify: () => void }): void | Promise<void>;

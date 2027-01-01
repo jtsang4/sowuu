@@ -3,6 +3,7 @@ import type { Changes, FileContent, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
 import { canonical, format, sameJson } from "../document.ts";
+import { isWanted } from "../model.ts";
 import type { FileEntry } from "../model.ts";
 import { INDEX, isResourcePath, isWithin, NameSet, randomId, SAID, safeId } from "../names.ts";
 import type { Notification } from "../notifications.ts";
@@ -992,11 +993,12 @@ export class Subscriptions {
     // Somebody has written something of their own there.
     const row = this.#store.row(path);
     if (row && !row.deleted && row.kind !== "synced") return;
+    const cleared = row?.deleted === 1 && !isWanted(this.#store.head(path)!);
     const resource = this.#store.read(path);
     const stored = resource && { ...resource, said: this.#store.saidIn(path) };
     const content = await process.call(
       "fetch",
-      { source: source.id, params, id: item.id, version: item.version, stored },
+      { source: source.id, params, id: item.id, version: item.version, stored, cleared },
       { signal },
     );
     signal.throwIfAborted();

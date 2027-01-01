@@ -1,4 +1,5 @@
 import type { Piece } from "./files.ts";
+import type { Typed } from "./history.ts";
 import type { Session, Whole } from "./session.ts";
 
 /** How to read what one agent keeps on this device. */
@@ -13,6 +14,8 @@ export interface Adapter {
   read(id: string, pieces: Piece[]): Promise<Whole>;
   /** Where the original of a file goes, below `original/`. */
   name(piece: Piece, id: string): string;
+  /** What somebody typed in the terminal, by the ID of the conversation. It can be there longer than the conversation. */
+  typed?(directories: string[]): Promise<Map<string, Typed[]>>;
   /** Reads `original/session.jsonl` alone. For an agent that deletes its transcripts while Sowuu still has them. */
   parse?(records: Iterable<unknown>): Session;
 }

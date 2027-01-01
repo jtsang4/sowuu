@@ -63,6 +63,7 @@ export interface WorkerApi {
     id: string;
     version: string;
     stored: StoredContent | null;
+    cleared: boolean;
   }): SourceContent | null;
   /** Runs until cancelled. */
   watch(call: { source: string; params: Values; token: string }): void;

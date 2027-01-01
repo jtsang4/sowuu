@@ -380,6 +380,8 @@ version has to change with each of the parts.
   return then stay as they were stored.
 - `fetch` receives in `stored` what Sowuu has of the item, or `null`. Use it to keep in `body` what the service has
   deleted since.
+- `cleared` says that the user deleted the item, for example with `sowuu clear`, and has not asked for it back. Usually it can
+  return then, because the source still has it. If you can offer only a remainder of it, return `null`.
 - If parts were items of their own before, return them in `absorbed` from `changes`, as `{ id, into }`. `into` is the ID
   of the item that contains them now, and its `version` has to change with that. Sowuu deletes the resources of the parts
   as soon as it has that item.
@@ -1658,7 +1660,7 @@ means to start again when the cursor has an old form.
 - Sowuu 0.6.1 and earlier ignore `overview`. There, what waits is only in the list of its type.
 - Sowuu 0.6.1 and earlier ignore `absorbed`, `filters` and `groupBy`, refuse content with `keepsFiles`, and call `fetch` without `stored`. `host.readFile` does not
   exist there.
-- Sowuu 0.9.1 and earlier refuse content with `said`, and have no `ctx.folderName`.
+- Sowuu 0.9.1 and earlier refuse content with `said`, call `fetch` without `cleared`, and have no `ctx.folderName`.
 - `ctx.notifier` does not exist in Sowuu 0.9.1 and earlier. A collector that calls it does not start there.
 - Sowuu is in early development. Until its first release, version 1 can still change.
 - Collectors and types run on Node.js 24 or newer. Pages run in the Chromium of the app.

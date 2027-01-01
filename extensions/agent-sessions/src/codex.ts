@@ -4,6 +4,7 @@ import { families, laterPart } from "./adapter.ts";
 import type { Adapter } from "./adapter.ts";
 import { firstRecord, oldestFirst, piecesIn, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
+import { beside, History, READERS } from "./history.ts";
 import { isObject, textOf, Transcript } from "./session.ts";
 import type { AgentRun, Json, Session, Whole, Writer } from "./session.ts";
 
@@ -79,6 +80,8 @@ class Codex implements Adapter {
   #absorbed: { id: string; into: string }[] = [];
   absorbed = () => this.#absorbed;
   name = nameOf;
+  readonly #history = new History(READERS.codex);
+  typed = (directories: string[]) => this.#history.in(beside(directories));
 
   /** The files of each conversation: its own, the newest first, and then those of its agents. */
   async find(directories: string[]): Promise<Map<string, Piece[]>> {

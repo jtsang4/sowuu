@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import type { Adapter } from "./adapter.ts";
 import { firstRecord, piecesIn, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
+import { beside, History, READERS } from "./history.ts";
 import { isObject, Transcript, without } from "./session.ts";
 import type { AgentRun, Json, Session, Whole, Writer } from "./session.ts";
 
@@ -118,10 +119,13 @@ async function read([main, ...beside]: Piece[]): Promise<Whole> {
   return { session, agents };
 }
 
+const history = new History(READERS.claude);
+
 export const claude: Adapter = {
   directories: [join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "projects")],
   find: async (directories) => group(await piecesIn(directories)),
   read: (_, pieces) => read(pieces),
   name: nameOf,
+  typed: (directories) => history.in(beside(directories)),
   parse: parseClaude,
 };

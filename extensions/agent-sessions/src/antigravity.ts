@@ -5,7 +5,8 @@ import { families, laterPart } from "./adapter.ts";
 import type { Adapter } from "./adapter.ts";
 import { firstRecord, namesIn, pieceOf, piecesIn, query, readJson, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
-import { isObject, textOf, Transcript } from "./session.ts";
+import { History, READERS } from "./history.ts";
+import { BACKGROUND, isObject, textOf, Transcript } from "./session.ts";
 import type { Session, Whole } from "./session.ts";
 
 /** The words of the user. Beside them, there is what Antigravity adds. */
@@ -62,12 +63,6 @@ const GENERATED = /^(?!logs$|steps$)/;
 /** Shorter outputs are in the transcript. */
 const LONG = 4000;
 const SETTLED = 24 * 3_600_000;
-/**
- * The extension `agent-providers` begins its tasks with this. The other agents keep no session of them, and
- * Antigravity keeps the transcript even when the session is deleted.
- */
-const BACKGROUND = "[sowuu:background]";
-
 interface About {
   title: string | null;
   directory: string | null;
@@ -85,6 +80,9 @@ class Antigravity implements Adapter {
   readonly #background = new Set<string>();
   #about = { version: "", all: new Map<string, About>() };
   absorbed = () => this.#absorbed;
+  readonly #history = new History(READERS.antigravity);
+  typed = (directories: string[]) =>
+    this.#history.in(directories.map((home) => join(home, "history.jsonl")));
 
   async find(directories: string[]): Promise<Map<string, Piece[]>> {
     const files = new Map<string, Piece[]>();

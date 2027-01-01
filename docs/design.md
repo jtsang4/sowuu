@@ -341,6 +341,14 @@ files belong together (`extensions/agent-sessions/src/adapter.ts`), and everythi
 - Most of what stands in the name of the user was written by programs: one agent starts another, or a routine begins. What a
   program surely wrote is not counted as words of the user. What the user surely typed is, where the agent notes it: Claude Code since the
   end of 2026, Codex in the terminal, Droid. All other messages are unknown, and every answer says so.
+- Claude Code, Codex, Antigravity, and Grok keep what somebody typed in the terminal, for the arrow keys. A message that is
+  there was typed by a person. Each line proves only one message, because a program can send the same words again. An
+  app that runs an agent leaves nothing there, so a message that is missing proves nothing.
+- This input history outlives the conversations. Of one that is gone at its source, and that Sowuu never had, it gives the
+  words of the user. They become a conversation that says in its first line that nothing else is left (`complete: false`). What Sowuu
+  has whole stays as it is. What the user deleted in Sowuu, also with `sowuu clear`, does not return this way
+  (`cleared`). Lines without the ID of a conversation are left out. So are commands such as `/compact`. Kimi Code notes neither
+  a time nor a conversation, and Droid and Pi have no such history.
 
 **Limits.** Antigravity and the command line program of Grok shorten a transcript when it gets too long. The extension keeps
 what it stored before, but cannot get back what was shortened before it saw it. The format of the command line program of Grok

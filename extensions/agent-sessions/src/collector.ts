@@ -13,6 +13,8 @@ import { original, placesFor, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
 import { grok } from "./grok.ts";
 import { kimi } from "./kimi.ts";
+import { confirmed, onlyTyped } from "./history.ts";
+import type { Typed } from "./history.ts";
 import { KNOWN } from "./known.ts";
 import type { AgentId } from "./known.ts";
 import { pi } from "./pi.ts";
@@ -67,12 +69,17 @@ function versionOf(pieces: Piece[], parts: string[] = []): string {
   return `${FORM}-${hashOf(lines)}`;
 }
 
+/** The transcript of a new conversation can appear some time after its first message. */
+const SETTLED = 24 * 3_600_000;
+
 const pick = ({ title, meta, body }: StoredContent) => ({ title, meta, body });
 
 function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
   const { title } = KNOWN[agent];
   const adapter = ADAPTERS[agent];
   let found = new Map<string, { id: string; pieces: Piece[] }>();
+  /** What the user typed in each conversation, also in those that the agent has deleted. */
+  let typed = new Map<string, Typed[]>();
   /** By directory. Many conversations have the same one, and a look at some places on the disk is slow. */
   const places = new Map<string | null, { isThere: boolean; project: string | null }>();
   function projectIn({ directory, repository }: Session, stored: StoredContent | null) {
@@ -98,6 +105,10 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
     const all = await ctx.resources.list(`${prefix}/${ctx.device.slug}`);
     const ids = all.map(({ uri }) => uri.slice(uri.lastIndexOf("/") + 1));
     return ids.filter((id) => !found.has(id));
+  }
+  /** Whether it is there from the time when this device had another name. */
+  async function isElsewhere(id: string): Promise<boolean> {
+    return (await ctx.resources.list(prefix)).some(({ uri }) => uri.endsWith(`/${id}`));
   }
   /** Reads the transcript that Sowuu kept, if it alone is enough. Its agents stay as they were stored. */
   async function fromStored(item: string): Promise<Whole | null> {
@@ -128,7 +139,19 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
       const parts = Map.groupBy(absorbed, ({ into }) => into);
       const isNewForm = !isObject(cursor) || cursor.form !== FORM;
       const isPart = new Set(absorbed.map(({ id }) => ctx.safeId(id)));
-      const stored = isNewForm ? (await onlyStored()).filter((item) => !isPart.has(item)) : [];
+      const history = (await adapter.typed?.(directories)) ?? new Map<string, Typed[]>();
+      typed = new Map([...history].map(([id, lines]) => [ctx.safeId(id), lines]));
+      const gone = new Map(
+        [...typed].filter(
+          ([item, lines]) =>
+            !found.has(item) &&
+            !isPart.has(item) &&
+            Date.now() - Date.parse(lines.at(-1)!.at) > SETTLED,
+        ),
+      );
+      const stored = isNewForm
+        ? (await onlyStored()).filter((item) => !isPart.has(item) && !gone.has(item))
+        : [];
       // Agents delete old transcripts by themselves. Keeping them is the point, so that is not reported.
       return {
         items: [
@@ -138,6 +161,10 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
               pieces,
               parts.get(id)?.map((part) => part.id),
             ),
+          })),
+          ...[...gone].map(([item, lines]) => ({
+            id: own + item,
+            version: `${FORM}-typed-${hashOf(lines.map(({ at, text }) => `${at} ${text}`))}`,
           })),
           ...stored.map((item) => ({ id: own + item, version: `${FORM}-stored` })),
         ],
@@ -149,14 +176,28 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
       };
     },
 
-    async fetch({ id: item, params: { keepOriginal }, stored }) {
-      const conversation = found.get(item.slice(own.length));
+    async fetch({ id: item, params: { keepOriginal }, stored, cleared }) {
+      const name = item.slice(own.length);
+      const conversation = found.get(name);
+      const lines = typed.get(name) ?? [];
       const { id, pieces } = conversation ?? { id: "", pieces: [] };
       const before = withAgents.read(stored?.body ?? "");
       const marked = stored?.said?.length ? stored.said : null;
-      const whole = conversation ? await adapter.read(id, pieces) : await fromStored(item);
-      if (!whole)
-        return stored && { ...pick(stored), said: marked ?? saidIn(before.text), keepsFiles: true };
+      const wasWhole = stored !== null && stored.meta.complete !== false;
+      let whole = conversation
+        ? await adapter.read(id, pieces)
+        : wasWhole
+          ? await fromStored(item)
+          : null;
+      if (!whole && stored && (wasWhole || lines.length === 0)) {
+        const said = confirmed(marked ?? saidIn(before.text), lines);
+        return { ...pick(stored), said, keepsFiles: true };
+      }
+      // The user wants nothing back that they deleted. From the history alone, it would return as something new.
+      const isLost =
+        lines.length > 0 && !cleared && !(stored === null && (await isElsewhere(name)));
+      whole ??= isLost ? { session: onlyTyped(lines, title), agents: [] } : null;
+      if (!whole) return null;
       const { session, agents: all } = whole;
       const agents = all.filter((run) => run.session.text);
       if (session.turns === 0 && agents.length === 0) return null;
@@ -172,7 +213,7 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
       // What agents have cleaned up by now stays as it was stored.
       const isStored = new Set(stored?.files.map(({ path }) => path));
       const earlier = before.agents.filter(({ file }) => !(file in files) && isStored.has(file));
-      const isResumed = session.isCut === true && before.text !== "";
+      const isResumed = session.isCut === true && wasWhole && before.text !== "";
       const { text, said } = isResumed
         ? resumed({ text: before.text, said: marked }, session)
         : session;
@@ -187,8 +228,9 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
           project: projectIn(session, stored),
           model: session.model,
           ...(count > 0 && { agents: count }),
+          ...(!conversation && !wasWhole && { complete: false }),
         },
-        said,
+        said: confirmed(said, lines),
         body: withAgents.body(text, agents, earlier),
         files,
         // Claude Code deletes large outputs after some weeks, also of a session that goes on.

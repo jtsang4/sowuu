@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Adapter } from "./adapter.ts";
 import { namesIn, pieceOf, piecesIn, query, readJson, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
+import { History, READERS } from "./history.ts";
 import { isObject, textOf, Transcript } from "./session.ts";
 import type { Json, Session, Whole } from "./session.ts";
 
@@ -178,6 +179,17 @@ async function read([first, ...others]: Piece[]): Promise<Whole> {
   };
 }
 
+const history = new History(READERS.grok);
+
+/** One for each work directory. */
+async function histories(homes: string[]): Promise<string[]> {
+  const files = homes.map(async (home) => {
+    const root = join(home, "sessions");
+    return (await namesIn(root)).map((name) => join(root, name, "prompt_history.jsonl"));
+  });
+  return (await Promise.all(files)).flat();
+}
+
 export const grok: Adapter = {
   directories: [process.env.GROK_HOME ?? join(homedir(), ".grok")],
   async find(directories) {
@@ -189,5 +201,6 @@ export const grok: Adapter = {
     return found;
   },
   read: (_, pieces) => read(pieces),
+  typed: async (directories) => history.in(await histories(directories)),
   name: ({ name }) => (name === HISTORY || name === DATABASE ? "session.jsonl" : name),
 };

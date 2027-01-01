@@ -28,6 +28,11 @@
     </Button>
   </div>
 {/if}
+{#if resource.meta.complete === false}
+  <p class="lost">
+    {t("Only what you typed is left of this conversation. What the agent said and did is gone.")}
+  </p>
+{/if}
 {#if conversation.agents.length > 0}
   <Agents agents={conversation.agents} {resource} {host} />
 {/if}
