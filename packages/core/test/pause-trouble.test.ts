@@ -72,3 +72,30 @@ test.skipIf(process.platform === "win32")(
     await eventually(() => expect(pids.map(isAlive)).toEqual([false, false]));
   },
 );
+
+test("what the user wants back during a pause comes right after it", async () => {
+  const dir = tempDir();
+  const core = await startCore(
+    dir,
+    "desk",
+    fixture(
+      dir,
+      `ctx.source({ ...source, changes({ cursor }) {
+        log("cursor " + cursor);
+        return { items: cursor ? [] : [{ id: "one", version: "1" }], cursor: 1 };
+      } });`,
+    ),
+  );
+  await core.subscribe(ticks);
+  await eventually(() => expect(core.listSubscriptions()[0]?.state.lastRun).toBeTruthy());
+  await core.pause();
+  const uri = "sowuu://personal/tick/one";
+  core.remove({ uri });
+  // As `undelete` does when the content is not on this device any more.
+  core.store.letReturn("personal/tick/one", null);
+  const { id } = core.listSubscriptions()[0]!;
+  await eventually(() => expect(core.store.db.kv(`cursor:${id}`)).toBeUndefined());
+  expect(events(dir)).toEqual(["cursor undefined"]);
+  await core.resume();
+  await eventually(() => expect(events(dir)).toEqual(["cursor undefined", "cursor undefined"]));
+});

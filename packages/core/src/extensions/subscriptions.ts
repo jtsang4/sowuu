@@ -467,7 +467,10 @@ export class Subscriptions {
 
   pause(): void {
     this.#automatic.abort();
-    for (const job of this.#jobs.values()) {
+    for (const [id, job] of this.#jobs) {
+      // It was about to list everything again, which cannot wait for the next interval afterwards.
+      const isNew = this.#store.db.kv(`cursor:${id}`) === undefined;
+      if (job.startsOver || (job.run && isNew)) this.#save(id, { lastRun: null });
       clearTimeout(job.timer);
       job.due = Infinity;
       job.again = false;
@@ -529,7 +532,7 @@ export class Subscriptions {
     });
     for (const id of again) {
       const job = this.#jobs.get(id);
-      if (!job) {
+      if (!job || this.#automatic.signal.aborted) {
         // Then it begins at once when it goes on.
         if (db.kv(`subscription:${id}`)) this.#save(id, { lastRun: null });
         continue;
