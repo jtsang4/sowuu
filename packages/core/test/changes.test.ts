@@ -523,6 +523,46 @@ test("a change from another device counts when it arrives, however old it is", a
   expect(ask(b.store, { since: day(0), prefix: DIARY }).changes).toHaveLength(1);
 });
 
+test("says when something was written, and not only when it arrived", async () => {
+  const { a, b } = await twoMachines();
+  const since = markOf(b.store);
+  const backdate = (store: Store, path: string, time: number) =>
+    store.db.run(
+      "UPDATE revisions SET data = json_set(data, '$.time', ?) WHERE id = ?",
+      time,
+      store.head(path)!.id,
+    );
+  const [monday, future] = [Date.parse("2026-12-28T10:00"), Date.now() + 9_000_000];
+  a.store.put("personal/note/late", { "index.md": "a week offline\n" });
+  backdate(a.store, "personal/note/late", monday);
+  // The clock of that device is wrong.
+  a.store.put("personal/note/early", { "index.md": "from tomorrow\n" });
+  backdate(a.store, "personal/note/early", future);
+  await a.sync.sync();
+  await b.cycle();
+  const found = ask(b.store, { since }).changes;
+  const of = (id: string) => found.find(({ uri }) => uri.endsWith(id))!;
+  expect(of("late").written).toBe(monday);
+  expect(of("late").time).toBeGreaterThan(monday + 1000);
+  expect(of("early").written).toBe(of("early").time);
+
+  // A merge is no new text, so it is as old as the newer of its two sides.
+  const text = (first: string, last: string) => `${first}\ntwo\nthree\nfour\n${last}\n`;
+  write(a.store, `${DIARY}/index.md`, text("one", "five"));
+  await a.cycle();
+  await b.cycle();
+  const mark = markOf(b.store);
+  a.store.put(DIARY, { "index.md": text("one!", "five") });
+  backdate(a.store, DIARY, monday);
+  await a.sync.sync();
+  b.store.put(DIARY, { "index.md": text("one", "five!") });
+  backdate(b.store, DIARY, monday + 60_000);
+  await b.cycle();
+  const [merged] = ask(b.store, { since: mark }).changes;
+  expect(merged!.by).toHaveLength(2);
+  expect(merged!.written).toBe(monday + 60_000);
+});
+
 test("of a conflict, one sees what the other side wrote", async () => {
   const { a, b } = await twoMachines();
   write(a.store, `${DIARY}/index.md`, "same\nold\n");

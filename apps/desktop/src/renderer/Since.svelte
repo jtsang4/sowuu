@@ -2,15 +2,27 @@
 <script lang="ts">
   import type { ResourceChange, UnlistedChanges } from "@sowuu/sdk";
   import { count, Glyph, shortDate, t } from "@sowuu/ui";
-  import { amountsOf, authorOf, changesSince, gistOf } from "./changes.svelte.ts";
+  import {
+    amountsOf,
+    authorOf,
+    changesSince,
+    devicesOf,
+    gistOf,
+    writtenAt,
+  } from "./changes.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
   import { looked } from "./looked.svelte.ts";
   import { dayBefore, moment, PERIODS } from "./moments.ts";
   import { navigation } from "./navigation.svelte.ts";
   import { untrack } from "svelte";
 
-  /** `above`: addresses of what the Overview shows already. */
-  const { above }: { above: Set<string> } = $props();
+  interface Props {
+    /** Addresses of what the Overview shows already. */
+    above: Set<string>;
+    /** The name of this device. */
+    device: string;
+  }
+  const { above, device }: Props = $props();
 
   const KINDS_OF_CHANGE = ["new", "changed", "deleted", "back"] as const;
   /** Days, or null for the last look. Who was never here sees a week. */
@@ -30,11 +42,17 @@
 
   const nameOf = kindNames();
   const kindOf = (type: string) => type.split("/")[0] as string;
-  const changes = $derived((answer.data?.changes ?? []).filter(({ uri }) => !above.has(uri)));
+  /** In the order in which they were written, because that is the time beside them. */
+  const changes = $derived(
+    (answer.data?.changes ?? [])
+      .filter(({ uri }) => !above.has(uri))
+      .sort((a, b) => writtenAt(b) - writtenAt(a)),
+  );
+  const isLate = $derived(changes.some((change) => writtenAt(change) < since.time));
   const groups = $derived.by(() => {
     const items = Map.groupBy(changes, ({ type }) => kindOf(type));
     const rest = new Map((answer.data?.rest ?? []).map((r) => [r.place.split("/")[1]!, r]));
-    // The latest first. Of a kind without any, the answer was full before its turn.
+    // Of a kind without any, the answer was full before its turn.
     return [...new Set([...items.keys(), ...rest.keys()])].map((kind) => {
       const listed = items.get(kind) ?? [];
       const unlisted = rest.get(kind);
@@ -81,6 +99,11 @@
         {t("Some changes may be missing before {time}.", { time: moment(answer.data.notedFrom) })}
       </p>
     {/if}
+    {#if isLate}
+      <p class="mt-3 text-muted">
+        {t("Some of this was written earlier and has only now arrived.")}
+      </p>
+    {/if}
     {#each groups as { kind, items, unlisted, amounts } (kind)}
       {const shown = $derived(shownOf(kind, items))}
       {const hidden = $derived(items.length - shown.length + sizeOf(unlisted))}
@@ -102,7 +125,9 @@
               <span class="max-w-[55%] shrink-0 truncate">{change.title}</span>
               <span class="min-w-0 flex-1 truncate text-muted">{gist}</span>
               <span class="max-w-[40%] shrink-0 truncate text-small text-faint">
-                {[authorOf(change), shortDate(change.time)].filter(Boolean).join(" · ")}
+                {[authorOf(change), ...devicesOf(change, device), shortDate(writtenAt(change))]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             </button>
           </li>

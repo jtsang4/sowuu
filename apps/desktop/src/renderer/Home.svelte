@@ -260,7 +260,7 @@
         <Setup empty />
       {:else}
         {#if chosen.folder}<Setup empty={false} />{/if}
-        <Since {above} />
+        <Since {above} device={status.device.name} />
         <section class="mt-12">
           <h2 class="wide text-lead font-semibold">{t("The past year")}</h2>
           <p class="mt-0.5 mb-4 text-muted">

@@ -7,6 +7,7 @@ import type {
   ResourceChanges,
 } from "@sowuu/sdk";
 import { INDEX } from "@sowuu/core";
+import { localDay } from "@sowuu/core/dates";
 import { shown } from "./places.ts";
 
 export const CHANGES_HELP = `
@@ -58,6 +59,7 @@ function describeChange(
   const { dir, title, files = [], moreFiles = 0, shortened } = change;
   const notes = [
     `${change.change}${describeAuthors(change)}`,
+    describeDelay(change),
     change.conflicted && "CONFLICT",
     change.gone && "gone at its source",
   ];
@@ -87,6 +89,12 @@ function describeAuthors({ by, origin }: ResourceChange): string {
   const source = origin && `from ${[origin.extension, origin.source].filter(Boolean).join("/")}`;
   const text = [source, by.map(nameOf).join(" and ")].filter(Boolean).join(" ");
   return text && ` ${inLine(text)}`;
+}
+
+/** Who reads "since yesterday" takes everything for new, also what a device wrote a week ago without a connection. */
+function describeDelay({ time, written }: ResourceChange): string | false {
+  if (written === undefined || localDay(written) === localDay(time)) return false;
+  return `written ${localDay(written)}, arrived ${localDay(time)}`;
 }
 
 const REASONS = {

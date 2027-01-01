@@ -9,6 +9,7 @@ import type { Core } from "@sowuu/core";
 import { serve } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vite-plus/test";
 import { shown } from "../src/places.ts";
+import { describeChanges } from "../src/changes.ts";
 
 // Real processes, real sockets, real files: what a user has after installing the package.
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
@@ -169,6 +170,18 @@ test("whoever comes back sees what is different, also what another device did", 
   expect(again).toContain(walk);
   expect(await laptop.cli(...again)).toMatch(/^Nothing is different\.\nNext time: /);
   await expect(devbox.cli("changes", "--since", mark)).rejects.toThrow('from the device "laptop"');
+});
+
+test("a change says when it was written, if it arrived on another day", () => {
+  const [time, written] = [Date.parse("2027-01-02T08:00"), Date.parse("2026-12-27T21:00")];
+  const by = [{ actor: null, device: "Theatre" }];
+  const about = { uri: "sowuu://personal/note/cue", dir: "/c/cue", type: "note", revision: "r1" };
+  const change = { ...about, title: "Cue", change: "new" as const, time, by };
+  const found = { collected: [], rest: [], same: 0, mark: "home-2", since: "home-1" };
+  const say = (written: number) =>
+    describeChanges({ ...found, changes: [{ ...change, written }] }).split("\n")[0];
+  expect(say(written)).toMatch(/\(new on Theatre, written 2026-12-27, arrived 2027-01-02\)$/);
+  expect(say(time - 60_000)).toMatch(/\(new on Theatre\)$/);
 });
 
 test("what does not fit is named with a command for it right above the next mark", async () => {

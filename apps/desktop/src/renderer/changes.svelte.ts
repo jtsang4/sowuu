@@ -36,6 +36,14 @@ export function authorOf({ by }: Pick<ResourceChange, "by">): string {
   return [...new Set(actors.map((a) => (a === "desktop" ? t("you") : humanize(a))))].join(t(", "));
 }
 
+/** The other devices that it came from. */
+export const devicesOf = ({ by }: Pick<ResourceChange, "by">, here: string): string[] => [
+  ...new Set(by.flatMap(({ device }) => (device && device !== here ? [device] : []))),
+];
+
+/** When somebody wrote it, as far as that is known. */
+export const writtenAt = ({ written, time }: ResourceChange): number => written ?? time;
+
 /** A field of the frontmatter, or the lines around it. A text says "Breakfast: for two" with a capital. */
 const FIELD = /^(---|[a-z][\w-]*:(\s.*)?|\s*-\s+sowuu:.*)$/;
 const plain = (line: string) =>

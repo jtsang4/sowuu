@@ -135,6 +135,7 @@ export function changesSince(
       ...(now?.origin?.goneUpstream && { gone: true }),
       change,
       time: row.time,
+      ...(now && { written: Math.min(writtenAt(store, now), row.time) }),
       by: authorsOf(store, path, span, nameOf),
       ...(now?.origin && isPulled(now) && { origin: originOf(now) }),
       ...(before.revision && { before: before.revision.id }),
@@ -387,6 +388,13 @@ function compare(
   if (!wasHere) return { change: "back", before };
   const isSame = was.revision === head || (revision && now && isAlike(revision, now));
   return isSame ? { before } : { change: "changed", before };
+}
+
+/** Nobody wrote anything when a device merged two versions. */
+function writtenAt(store: Store, { time, parent, merged }: Revision): number {
+  if (!merged) return time;
+  const sides = [parent, merged].flatMap((id) => (id && store.revision(id)) || []);
+  return sides.length === 2 ? Math.max(...sides.map((side) => writtenAt(store, side))) : time;
 }
 
 /** Whether a reader would find the same. Files can be cut into other pieces, for example. */

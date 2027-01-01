@@ -173,6 +173,10 @@ compares two states of the same device, for any kind of content and down to sing
 - **Each device notes the order in which changes became current there**, in its database (`moves`). Neither the time of a
   change nor the order on the server could say it: a change from another device can be days old when it arrives, and a
   device also has changes that it did not send yet.
+- **It says both when something arrived and when it was written** (`time`, `written`). "Since yesterday" has to include what a
+  device wrote a week ago without a connection, and whoever reads it has to know that it is a week old. The second comes from the
+  clock of the device that wrote it, so it is only shown, and never later than the arrival. A merge is as old as the
+  newer of its two sides, because nobody wrote anything new.
 - **Whoever asks keeps a mark**, such as `laptop-1857-3fa9c2`, which the last answer gave. Sowuu remembers no readers. The name of
   the device in it is for people. The last part belongs to what this device noted until that position. So a mark from
   another device, or one that is younger than a backup that was restored, is refused and not misunderstood. To tell

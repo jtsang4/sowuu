@@ -160,6 +160,8 @@ export default {
     "无法连接其他设备，可能有些事还没同步过来。",
   "{name} was last checked {time}.": "“{name}”上次检查是{time}。",
   "All {n} sources have been checked since {time}.": "自{time}以来，全部 {n} 个来源都检查过。",
+  "Some of this was written earlier and has only now arrived.":
+    "有些内容早就写好了，现在才同步到这里。",
   "{n} more are waiting": "还有 {n} 件在等你",
   "At least {n} deadlines have passed.": "至少有 {n} 件事已过截止时间。",
   "Missed deadlines": "错过截止时间的事",

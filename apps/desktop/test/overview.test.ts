@@ -718,6 +718,55 @@ test("says what has happened since they last looked, and how much was collected"
   expect(await askedFor(app)).toEqual({ since: day });
 });
 
+test("shows when and where something was written, in that order, and says what arrived late", async () => {
+  const day = (ago: number) => Date.now() - ago * 24 * HOUR;
+  const change = (title: string, written: number | undefined, device: string, actor?: string) => ({
+    uri: `sowuu://personal/rehearsal/${title}`,
+    type: "rehearsal",
+    title,
+    change: "new",
+    time: Date.now(),
+    written,
+    by: [{ actor: actor ?? null, device }],
+  });
+  // They arrived in this order.
+  const changes = [
+    change("Iron run", day(3), "Theatre", "codex"),
+    change("New carpet", day(4), "Theatre"),
+    change("Dock exit", undefined, "Desk"),
+    change("The call", day(2), "Theatre"),
+  ];
+  const answer = { changes, collected: [], rest: [], same: 0, since: "desk-1", mark: "desk-2" };
+  await pretend(app, "changes", answer);
+  const look = (time: number) =>
+    page.evaluate(
+      (value) => localStorage.setItem("looked", value),
+      JSON.stringify({ since: null, seen: { mark: "desk-1", time } }),
+    );
+  await look(day(2.5));
+  await page.reload();
+  const happened = page.getByRole("region", { name: "What has happened" });
+  await happened.getByText("The call").waitFor();
+  const date = (ago: number) =>
+    new Date(day(ago)).toLocaleDateString("en", { month: "short", day: "numeric" });
+  const rows = (await happened.getByRole("listitem").allTextContents()).map((row) =>
+    row.replace(/\s+/g, " ").trim(),
+  );
+  expect(rows).toEqual([
+    expect.stringMatching(/^Dock exit New \d\d:\d\d$/),
+    expect.stringContaining(`The call New Theatre · ${date(2)}`),
+    expect.stringContaining(`Iron run New Codex · Theatre · ${date(3)}`),
+    expect.stringContaining(`New carpet New Theatre · ${date(4)}`),
+  ]);
+  const late = happened.getByText("Some of this was written earlier and has only now arrived.");
+  await late.waitFor();
+  await look(day(5));
+  await page.reload();
+  await happened.getByText("The call").waitFor();
+  expect(await late.count()).toBe(0);
+  await stopPretending(app);
+});
+
 test("the changes include later rows and separate what came in from what was deleted", async () => {
   const batch = {
     type: "letter",

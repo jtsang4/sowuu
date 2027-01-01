@@ -156,6 +156,11 @@ export interface ResourceChange extends Omit<ResourceSummary, "meta" | "updated"
   change: ChangeKind;
   /** Milliseconds. When it last changed on this device, which can be later than when somebody wrote it. */
   time: number;
+  /**
+   * Milliseconds. When the newest version was written, on the clock of the device that wrote it. After that device was
+   * offline, this is long before `time`. Never later than `time`, and absent if the version is not here any more.
+   */
+  written?: number;
   /** Who changed it since then, as far as this device knows. */
   by: ChangeAuthor[];
   /** For content that an extension brought in: the extension, and its source if it has one. */
