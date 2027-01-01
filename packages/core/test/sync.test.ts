@@ -321,6 +321,23 @@ test("uploading and starting over in an older program ends a first write", async
   expect(b.store.head(path)?.conflicts).toHaveLength(1);
 });
 
+test("a page begun after a reset in an older program needs a fresh observation", async () => {
+  const { world, a, b } = await twoMachines();
+  const path = "personal/note/monday";
+  a.store.put(path, { "index.md": "# Monday\nPhone: 2\n" });
+  await a.cycle();
+  // The old client reset its cursor and stopped before it could receive the space again.
+  b.store.db.run(
+    "UPDATE resources SET server = NULL, inflight = NULL WHERE path LIKE 'personal/%'",
+  );
+  b.store.db.setKv(`sync:${b.membership.space}:position`, undefined);
+  b.restart();
+  b.store.put(path, { "index.md": "# Monday\nPhone: 1\n" });
+  await world.settle();
+  expect(read(b.store, `${path}/index.md`)).toBe("# Monday\nPhone: 2\n");
+  expect(b.store.head(path)?.conflicts).toHaveLength(1);
+});
+
 test("a missing base alone cannot establish two first writes", async () => {
   const world = new World();
   const a = await world.add("oak");

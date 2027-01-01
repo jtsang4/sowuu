@@ -82,6 +82,10 @@ CREATE TABLE IF NOT EXISTS marks (position INTEGER PRIMARY KEY, name TEXT NOT NU
 CREATE TRIGGER IF NOT EXISTS end_first_write AFTER UPDATE OF server ON resources BEGIN
   DELETE FROM kv WHERE key = 'new:' || NEW.path;
 END;
+-- Until the next complete sync, even a page created after the reset has no known starting point.
+CREATE TRIGGER IF NOT EXISTS forget_observation AFTER UPDATE OF server ON resources WHEN NEW.server IS NULL BEGIN
+  DELETE FROM kv WHERE key = 'observed:' || substr(NEW.path, 1, instr(NEW.path, '/') - 1);
+END;
 CREATE TRIGGER IF NOT EXISTS moves_first AFTER INSERT ON resources WHEN NEW.kind != 'system' BEGIN
   INSERT INTO moves (path, revision, deleted, time)
   VALUES (NEW.path, NEW.head, NEW.deleted, CAST(unixepoch('subsec') * 1000 AS INTEGER));
