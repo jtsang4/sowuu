@@ -105,7 +105,8 @@ What still differs from a real computer:
   For Claude Code print calls, `--tools` selects tools, including an empty set. Permission rules can limit edits to a directory
   or shell commands to a program and a literal argument prefix. Compound shell commands require unrestricted shell access.
   The client checks see the supported flags and a signed-in account without any identifying details.
-  Custom MCP servers, hooks and restricted Codex calls are unavailable.
+  Codex `exec` uses file tools for read-only, workspace-write and the agent-providers filesystem profile, and a shell for full access.
+  Custom MCP servers and hooks are unavailable.
 - Node.js, Python, `date`, and the files that agents write have the time of the story, and agents are told the date. Other programs see the real one.
 - A session that takes longer than five minutes is stopped. The setup gets thirty.
 - The player reads the window as text with the order and the words of the real one. It does not see colours or pictures.

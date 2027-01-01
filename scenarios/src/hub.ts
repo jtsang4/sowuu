@@ -349,9 +349,20 @@ function probe(kind: AgentKind, args: string[]) {
   if (args.length === 1 && ["--version", claude ? "-v" : "-V"].includes(args[0]!))
     return { out: claude ? "2.1.358 (Claude Code)\n" : "codex-cli 0.180.0\n" };
   if (args.includes("--help") || args.includes("-h"))
-    return { out: claude ? CLAUDE_HELP : "Usage: codex exec [OPTIONS] [PROMPT]\n" };
+    return { out: claude ? CLAUDE_HELP : CODEX_HELP };
+  if (!claude) {
+    if (args.join(" ") === "login status") return { log: "Logged in using ChatGPT\n" };
+    if (args.join(" ") === "features list")
+      return { out: "shell_tool  stable  true\nunified_exec  stable  true\n" };
+    // agent-providers asks config/read with id 2 before choosing a sandbox.
+    if (args.join(" ") === "app-server")
+      return { out: '{"id":2,"result":{"config":{"model_provider":"openai"}}}\n' };
+  }
   if (claude && args[0] === "auth" && args[1] === "status") return { out: '{"loggedIn":true}\n' };
 }
+
+const CODEX_HELP =
+  "Usage: codex exec [OPTIONS] [PROMPT]\n       codex exec [OPTIONS] <COMMAND> [ARGS]\n";
 
 const CLAUDE_HELP =
   "claude -p --print --version --model --output-format --json-schema --no-session-persistence --dangerously-skip-permissions " +
@@ -372,12 +383,14 @@ const files = ["Read", "Glob", "Grep", "Edit", "Write"];
 export function planOf(kind: AgentKind, args: string[], input: string, turns: number): Plan {
   const claude = kind === "claude";
   const rest = [...args];
+  if (!claude && rest[0] === "--no-daemon") rest.shift();
   if (!claude && rest.shift() !== "exec") throw new UsageError("Error: stdin is not a terminal");
   const plan: Plan = { prompt: "", format: "text", more: "", turns };
   const prompts: string[] = [],
     allow: string[] = [],
     deny: string[] = [];
   let tools: string[] | undefined;
+  let sandbox = "read-only";
   let restricted = false,
     limited = false,
     bypass = false,
@@ -412,15 +425,45 @@ export function planOf(kind: AgentKind, args: string[], input: string, turns: nu
         [
           "--ephemeral",
           "--skip-git-repo-check",
-          "--dangerously-bypass-approvals-and-sandbox",
+          "--ignore-user-config",
+          "--ignore-rules",
+          "--no-subagents",
           "-",
         ].includes(arg)
       )
         continue;
-      if (name === "--color") take("color");
+      if (arg === "--dangerously-bypass-approvals-and-sandbox") sandbox = "danger-full-access";
+      else if (name === "--sandbox" || name === "-s") {
+        sandbox = take("SANDBOX_MODE");
+        if (!["read-only", "workspace-write", "danger-full-access"].includes(sandbox))
+          throw new UsageError(
+            `error: invalid value '${sandbox}' for '--sandbox <SANDBOX_MODE>'\n  [possible values: read-only, workspace-write, danger-full-access]\n\nFor more information, try '--help'.`,
+            2,
+          );
+      } else if (name === "-c" || name === "--config") {
+        const value = take("key=value");
+        if (!value.includes("="))
+          throw new UsageError(
+            `Error parsing -c overrides: Invalid override (missing '='): ${value}`,
+          );
+        if (
+          [
+            'approval_policy="never"',
+            "allow_login_shell=false",
+            'default_permissions="sowuu"',
+            "permissions.sowuu.network.enabled=false",
+          ].includes(value)
+        )
+          continue;
+        plan.access = codexAccess(value);
+      } else if (name === "--color" || name === "--web-search" || name === "--effort")
+        take("value");
       else if (arg === "--json") plan.format = "stream-json";
       else if (arg.startsWith("-"))
-        throw new UsageError(`error: unexpected argument '${name}' found`);
+        throw new UsageError(
+          `error: unexpected argument '${name}' found\n\n  tip: to pass '${name}' as a value, use '-- ${name}'\n\n${CODEX_HELP}\nFor more information, try '--help'.`,
+          2,
+        );
       else prompts.push(arg);
     } else if (arg === "-p" || arg === "--print") print = true;
     else if (arg === "--no-session-persistence" || arg === "-") continue;
@@ -462,7 +505,16 @@ export function planOf(kind: AgentKind, args: string[], input: string, turns: nu
   if (!Number.isInteger(plan.turns) || plan.turns < 1)
     throw new UsageError("error: invalid --max-turns");
   plan.prompt = [...prompts, input].filter(Boolean).join("\n");
-  if (!claude) return plan;
+  if (!claude) {
+    if (sandbox !== "danger-full-access")
+      plan.access ??= {
+        names: files,
+        writable: sandbox === "workspace-write" ? "." : undefined,
+        readDeny: [],
+        editDeny: [],
+      };
+    return plan;
+  }
   if (!print) throw new UsageError("Error: stdin is not a terminal");
   bypass ||= mode === "bypassPermissions";
   if (restricted && bypass)
@@ -537,6 +589,26 @@ function accessOf(
       allow: bypass || allow.includes("Bash") ? [] : commands,
       deny: rules(deny, "Bash"),
     };
+  }
+  return access;
+}
+
+/** The project roots and exclusions of an agent-providers permission profile. */
+function codexAccess(value: string): Access {
+  const entries =
+    /^permissions\.sowuu\.filesystem=\{":root"="read",":project_roots"=\{(.+)\}\}$/.exec(
+      value,
+    )?.[1];
+  const invalid = new UsageError("Error parsing -c overrides: invalid permissions profile");
+  if (!entries) throw invalid;
+  const access: Access = { names: files, readDeny: [], editDeny: [] };
+  for (const entry of entries.split(",")) {
+    if (entry === '"."="read"') continue;
+    const [, path, right] = /^"([^"]+)"="(write|none)"$/.exec(entry) ?? [];
+    if (!path) throw invalid;
+    if (right === "none") access.readDeny.push(path);
+    else if (path === "." || path === "personal") access.writable = path;
+    else throw invalid;
   }
   return access;
 }

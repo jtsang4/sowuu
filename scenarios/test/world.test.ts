@@ -42,11 +42,11 @@ const scenario = loadScenario(join(import.meta.dirname, "../people/_smoke"));
 // The runner's deadline includes Electron startup and shutdown as well as the visit.
 const desktopTest = { timeout: 120_000 };
 const worlds: World[] = [];
-const makeWorld = (sowuu: string) => {
+const makeWorld = (sowuu: string, kind: "claude" | "codex" = "claude") => {
   const world = new World({
     person: scenario.name,
     services: ["mail", "garage"],
-    worker: { kind: "claude", model: "none" },
+    worker: { kind, model: "none" },
     sowuu,
     base: realpathSync(tmpdir()),
   });
@@ -79,13 +79,22 @@ test("the login client receives only the prompt, schema and bounded turn count",
     turns: 80,
   });
   expect(planOf("codex", ["exec", "-"], "hello", 80).prompt).toBe("hello");
+  const read = planOf("codex", ["exec", "--sandbox=read-only", "--json", "-"], "hello", 80);
+  expect(read.format).toBe("stream-json");
+  expect(read.access).toBeDefined();
+  expect(read.access?.shell).toBeUndefined();
+  expect(read.access?.writable).toBeUndefined();
+  expect(planOf("codex", ["exec", "-s", "workspace-write"], "go", 80).access?.writable).toBe(".");
+  expect(
+    planOf("codex", ["exec", "--dangerously-bypass-approvals-and-sandbox"], "go", 80).access,
+  ).toBeUndefined();
   expect(() => planOf("claude", ["-p", "--settings", "file"], "", 80)).toThrow(
     "Settings file not found",
   );
   expect(() => planOf("claude", ["-p", "--restricted", "--mcp-config", "{}"], "", 80)).toThrow(
     "error: unknown option '--mcp-config'",
   );
-  expect(() => planOf("codex", ["exec", "-c", "alt"], "", 80)).toThrow("unexpected argument");
+  expect(() => planOf("codex", ["exec", "-c", "alt"], "", 80)).toThrow("Invalid override");
 });
 
 test("a copy at another path has the new path everywhere, and what a link leads to stays as it is", () => {
@@ -455,26 +464,76 @@ test.skipIf(!canRun)(
   },
 );
 
+function hubFor(w: World, errors: string[], step = () => 1) {
+  return new Hub({
+    socket: w.socket,
+    worker: w.options.worker,
+    sessions: w.sessions,
+    sandbox: w.sandbox,
+    clock: w.clock,
+    services: new Services([]),
+    env: w.env,
+    processes: () => [],
+    milliseconds: () => 20000,
+    turns: 20,
+    step,
+    onRefused: (message) => errors.push(message),
+    onSession: () => {},
+  });
+}
+
+test.skipIf(!canRun)(
+  "agent-providers can check and run Codex with its filesystem policy",
+  async () => {
+    const w = makeWorld(sowuu, "codex");
+    const errors: string[] = [];
+    const hub = hubFor(w, errors);
+    const answer = '{"done":true}';
+    const client = vi
+      .spyOn(outside, "askClient")
+      .mockResolvedValue({ answer, text: answer, code: 0, log: "", isLate: false, out: "" });
+    try {
+      await hub.start();
+      const run = async (...args: string[]) => {
+        const { code, out, log } = await w.run("sowuu", args);
+        expect(code, log + out).toBe(0);
+        return out;
+      };
+      await run("init");
+      await run("ext", "set", "agent-providers", "agent=codex");
+      const task = [
+        "run",
+        join(w.home, "sowuu/skills/agent-providers/scripts/run.ts"),
+        "--rights",
+        "limited",
+      ];
+      await run(...task, "--check");
+      expect(client).not.toHaveBeenCalled();
+      const out = await run(...task, "--task", "Check", "--schema", '{"type":"object"}');
+      expect(JSON.parse(out)).toEqual({ done: true });
+      expect(client).toHaveBeenCalledTimes(1);
+      expect(client.mock.calls[0]![0]).toMatchObject({ limited: true, schema: { type: "object" } });
+      const { args, input } = hub.sessions[0]!;
+      expect(planOf("codex", args, input, 20).access?.writable).toBe("personal");
+      expect(errors).toEqual([]);
+      const unknown = await w.run("codex", ["exec", "--no-such-option"]);
+      expect(unknown.code).toBe(2);
+      expect(unknown.log).toContain("error: unexpected argument '--no-such-option' found");
+      expect(errors).toHaveLength(1);
+    } finally {
+      client.mockRestore();
+      await hub.stop();
+      await version.stop(w);
+    }
+  },
+);
+
 test.skipIf(!canRun)(
   "a script in the temporary directory gets just the result of a file-only call",
   async () => {
     const w = makeWorld(sowuu);
     const errors: string[] = [];
-    const hub = new Hub({
-      socket: w.socket,
-      worker: w.options.worker,
-      sessions: w.sessions,
-      sandbox: w.sandbox,
-      clock: w.clock,
-      services: new Services([]),
-      env: w.env,
-      processes: () => [],
-      milliseconds: () => 20000,
-      turns: 20,
-      step: () => 1,
-      onRefused: (message) => errors.push(message),
-      onSession: () => {},
-    });
+    const hub = hubFor(w, errors);
     const answer = "Writing is not permitted.";
     const result = {
       type: "result",

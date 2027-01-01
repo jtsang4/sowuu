@@ -16,12 +16,16 @@ if (kind === "claude") {
     }
   }
 }
-if (kind === "codex") {
+if (kind === "codex" && !args.includes("--help") && !args.includes("-h")) {
   const take = (flag) => {
-    const at = args.indexOf(flag);
-    if (at >= 0 && args[at + 1]) return args.splice(at, 2)[1];
+    const at = args.findIndex((arg) => arg === flag || arg.startsWith(flag + "="));
+    if (at < 0) return;
+    if (args[at] !== flag) return args.splice(at, 1)[0].slice(flag.length + 1);
+    if (args[at + 1]) return args.splice(at, 2)[1];
   };
-  output = take("--output-last-message");
+  const dir = take("--cd") ?? take("-C");
+  if (dir) process.chdir(dir);
+  output = take("--output-last-message") ?? take("-o");
   const schema = take("--output-schema");
   if (schema) args.push("--json-schema", readFileSync(schema, "utf8"));
 }
