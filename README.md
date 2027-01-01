@@ -66,6 +66,8 @@ Set up a device in the app, or with `sowuu init`, which creates `~/sowuu`. For a
 To keep an existing folder together, put it at a free path such as `~/sowuu/personal/note/archive`.
 Keep your `index.md`, or add one with `sowuu scan --create-index ~/sowuu/personal/note/archive`.
 This first page can be as short as “Read RULES.md first.”
+On macOS or Linux, after moving the folder, keep its old path working for editors and scripts with
+`ln -s ~/sowuu/personal/note/archive "$HOME/Field Books"`. The link stays outside the context directory and points to the files inside it.
 
 Sync between devices:
 

@@ -22,6 +22,8 @@ sowuu sub add agent-sessions/claude-code
 
 To bring in an existing folder, put it at a free path such as `personal/note/archive` inside the context directory.
 Keep its `index.md` if it has one. Otherwise see `sowuu skills context` for how to create the first page.
+On macOS or Linux, editors and scripts can keep using the old path after the move.
+Create the link outside the context directory, pointing inwards, for example `ln -s ~/sowuu/personal/note/archive "$HOME/Field Books"`.
 
 The background process starts by itself with the first command, and syncs from then on.
 `sowuu service install` also starts it when the user logs in. For that, `sowuu` has to be installed, not
