@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { homedir, hostname, userInfo } from "node:os";
+import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { appImage, defaultHome, defaultRoot, readConfig } from "@sowuu/core/config";
 import { call, NotRunningError, subscribe } from "@sowuu/core/ipc";
 import type { CoreEvent } from "@sowuu/core/ipc";
-import { loginShellEnv } from "@sowuu/core/shell";
+import { loginShellEnv, userEnvironment } from "@sowuu/core/shell";
 import { app } from "electron";
 import type { AppState, SetUpRequest } from "../bridge.ts";
 import { findCommand, link, offerCommand } from "./terminal.ts";
@@ -148,13 +148,13 @@ export class CoreConnection {
         Boolean(findCommand(process.env, "sowuu.cmd")) || (await isInUserPath(dirname(PROGRAM)))
       );
     }
-    const env = process.env.TERM ? process.env : await loginShellEnv();
+    const env = process.env.TERM ? userEnvironment() : await loginShellEnv();
     // Without an answer from the shell, nobody knows what it needs.
     if (!env) return false;
     // The other packages for Linux install the command themselves.
     if (process.platform === "linux" && !image) return Boolean(findCommand(env));
     linkCommand();
-    return offerCommand(LINK, homedir(), { SHELL: userInfo().shell ?? undefined, ...env });
+    return offerCommand(LINK, homedir(), env);
   }
 
   async setUp({ root, name, invite }: SetUpRequest): Promise<void> {

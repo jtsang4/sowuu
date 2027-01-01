@@ -576,7 +576,8 @@ stays under the system's control and runs the program at its present path.
 
 On macOS and Linux, the service and the app read the user's interactive login shell at each start of the
 background process. Its exports, including `PATH`, take precedence over the inherited values for npm, Git,
-extensions and the programs they start. The selected Sowuu home and trial mode stay as they were.
+extensions and the programs they start. Sowuu keeps the locale and fills in missing `USER`, `LOGNAME`,
+`HOME` and `SHELL` from the account. The selected Sowuu home and trial mode stay as they were.
 A command in a terminal passes its own environment, including exports for just that command. On Windows
 the Task Scheduler, the app and the terminal pass the user's environment directly.
 

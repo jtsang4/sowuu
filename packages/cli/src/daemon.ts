@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { Server } from "node:http";
 import { Core, defaultHome } from "@sowuu/core";
 import { serve } from "@sowuu/core/ipc";
-import { loginShellEnv } from "@sowuu/core/shell";
+import { loginShellEnv, userEnvironment } from "@sowuu/core/shell";
 
 /** The long-running process: the only one that touches the store. */
 export async function runDaemon(home = defaultHome()): Promise<void> {
@@ -10,8 +10,10 @@ export async function runDaemon(home = defaultHome()): Promise<void> {
   // have TERM too, so only the command that started us can tell us to use its environment.
   const terminal = process.env.SOWUU_FROM_TERMINAL === "1";
   delete process.env.SOWUU_FROM_TERMINAL;
-  const login = terminal ? process.env : await loginShellEnv();
-  const env: NodeJS.ProcessEnv = { ...(login ?? process.env), SOWUU_HOME: home };
+  const inherited = userEnvironment();
+  const login = terminal ? inherited : await loginShellEnv(inherited);
+  const env = login ?? inherited;
+  env.SOWUU_HOME = home;
   delete env.SOWUU_START_PAUSED;
   delete env.SOWUU_FROM_TERMINAL;
   if (process.env.SOWUU_DEV) env.SOWUU_DEV = process.env.SOWUU_DEV;

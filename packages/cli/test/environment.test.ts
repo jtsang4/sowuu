@@ -20,6 +20,10 @@ function device() {
   const env: NodeJS.ProcessEnv = {
     HOME: dir,
     SOWUU_HOME: home,
+    CLAUDE_CONFIG_DIR: join(dir, "claude"),
+    CODEX_HOME: join(dir, "codex"),
+    LOGNAME: "reader",
+    LANG: "C",
     PATH: "/usr/bin:/bin",
     SHELL: shell,
     ACCOUNT: "inherited",
@@ -51,7 +55,9 @@ eval "$2"
     await stopDaemon(home);
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
   });
-  return { dir, home, env, profile, cli, service };
+  const check = () =>
+    cli("run", join(dir, "context/skills/agent-providers/scripts/run.ts"), "--check");
+  return { dir, home, env, profile, cli, service, check };
 }
 
 // A source checks its login by running a program that only the user's profile can find.
@@ -71,18 +77,28 @@ function source(dir: string) {
     `
     import { execFileSync } from "node:child_process";
     export default () => {
-      execFileSync("letter-agent", [], { stdio: "ignore" });
+      const result = execFileSync(process.execPath, [
+        ${JSON.stringify(CLI)}, "run", ${JSON.stringify(join(dir, "context/skills/agent-providers/scripts/run.ts"))}, "--check"
+      ], { encoding: "utf8" });
+      if (!result.includes("Claude Code can start with limited rights")) throw new Error("Cannot start");
     };`,
   );
   fs.mkdirSync(join(dir, "my bin"));
   fs.writeFileSync(
-    join(dir, "my bin/letter-agent"),
+    join(dir, "my bin/claude"),
     `#!/bin/sh
-[ "$SOWUU_HOME" = "$HOME/data" ] &&
-[ "$ACCOUNT" = "from the profile" ] &&
-[ "$LETTER_KEY" = "example=one
-two" ] &&
-[ "$SOWUU_DEV" != 1 ]`,
+if [ "$1" = --help ]; then
+  echo "--restricted --strict-mcp-config --tools --permission-mode --permission-prompts --settings --allowedTools --safe-mode --disallowedTools"
+elif [ "$1 $2" = "auth status" ] &&
+  [ "$SOWUU_HOME" = "$HOME/data" ] && [ "$SOWUU_DEV" != 1 ] &&
+  [ "$USER" = reader ] && [ "$LOGNAME" = reader ] && [ "$LANG" = C ] &&
+  [ "$ACCOUNT" = "from the profile" ] && [ "$LETTER_KEY" = "example=one
+two" ]; then
+  echo '{"loggedIn": true}'
+else
+  echo '{"loggedIn": false}'
+  exit 1
+fi`,
     { mode: 0o755 },
   );
   return extension;
@@ -120,7 +136,8 @@ unix("a command outside a terminal reads the profile again at every start", asyn
 });
 
 unix("a terminal keeps the programs and login chosen for that command", async () => {
-  const { dir, env, profile, cli } = device();
+  const { dir, env, profile, cli, check } = device();
+  env.USER = "reader";
   env.TERM = "xterm";
   env.PATH = join(dir, "my bin") + ":" + env.PATH;
   env.ACCOUNT = "from the profile";
@@ -128,6 +145,7 @@ unix("a terminal keeps the programs and login chosen for that command", async ()
   profile("export ACCOUNT=other");
   await cli("daemon", "start");
   expect(await cli("ext", "add", "--yes", source(dir))).toContain("Installed letters");
+  expect(await check()).toBe("Claude Code can start with limited rights");
 });
 
 unix("the service starts even without a shell and gives a local explanation", async () => {
