@@ -213,36 +213,61 @@ test("the files are where the shell says, and nothing is left behind", async () 
 });
 
 test.skipIf(process.platform === "win32")(
-  "a limited run started by hand also waits for review",
+  "a limited run receives only the approved page, not unapproved edits or a withdrawn page",
   async () => {
     write(PAGE, TEXT);
     await cli("agents", "add", dirname(PAGE));
+    const prompts = join(dir, "limited-prompts.jsonl");
     const program = join(dir, "claude");
     write(
       program,
       `#!${process.execPath}
     const fs = require("node:fs");
     if (!process.argv.includes("--safe-mode")) throw Error("Expected limited rights");
-    fs.readFileSync(0);
-    fs.writeFileSync(${JSON.stringify(PAGE)}, "Unseen text");
+    const input = fs.readFileSync(0, "utf8");
+    fs.appendFileSync(${JSON.stringify(prompts)}, JSON.stringify(input) + "\\n");
+    if (!fs.readFileSync(${JSON.stringify(PAGE)}, "utf8").includes("Unseen text")) {
+      fs.writeFileSync(${JSON.stringify(PAGE)}, "Unseen text");
+    }
     console.log(JSON.stringify({result:"Done"}));`,
     );
     fs.chmodSync(program, 0o700);
     await cli("ext", "set", "agent-providers", "agent=claude-code", `program=${program}`);
-    expect(
-      await cli(
+    const runLimited = () =>
+      cli(
         "run",
         join(root, "skills/agent-providers/scripts/run.ts"),
         "--rights",
         "limited",
         "--task",
         "Check the diary",
-      ),
-    ).toBe("Done");
+      );
+    // 1. First limited run receives the approved page marked as the user's own words, and edits the file on disk.
+    expect(await runLimited()).toBe("Done");
     await cli("scan");
     expect(fs.readFileSync(PAGE, "utf8")).toBe("Unseen text");
     expect(read(".claude/CLAUDE.md")).toContain(SECRET);
     expect(read(".codex/AGENTS.md")).not.toContain("Unseen text");
+
+    // 2. Second limited run STILL receives only the approved version, NEVER the unapproved edit.
+    expect(await runLimited()).toBe("Done");
+
+    // 3. After withdrawing the page, a limited run receives nothing from it.
     await cli("agents", "rm");
+    expect(await runLimited()).toBe("Done");
+
+    const seen = fs
+      .readFileSync(prompts, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string);
+    expect(seen).toHaveLength(3);
+    expect(seen[0]).toContain("The user's own words for their agents");
+    expect(seen[0]).toContain(SECRET);
+    expect(seen[1]).toContain(SECRET);
+    expect(seen[1]).not.toContain("Unseen text");
+    expect(seen[2]).not.toContain("The user's own words for their agents");
+    expect(seen[2]).not.toContain(SECRET);
+    expect(seen[2]).not.toContain("Unseen text");
   },
 );

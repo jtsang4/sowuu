@@ -134,6 +134,14 @@ export class AgentNote {
     return agreed && agreed.text !== null ? agreed.revision : null;
   }
 
+  /** The approved body of the user's page while active on this device, or null. */
+  agreed(): string | null {
+    const row = this.#row;
+    if (!row || !this.isOn(this.#store.device.id) || row.agreed.text === null) return null;
+    const body = bodyOf(row.agreed.text);
+    return body || null;
+  }
+
   describe() {
     const row = this.#row;
     if (!row) return null;

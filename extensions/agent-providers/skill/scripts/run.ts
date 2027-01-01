@@ -1,8 +1,10 @@
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { text } from "node:stream/consumers";
-import { Unavailable } from "@sowuu/sdk";
+import { promisify } from "node:util";
+import { sowuuCommand, Unavailable } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
 import { AGENTS } from "../../src/agents.ts";
 import type { Agent, AgentId } from "../../src/agents.ts";
@@ -25,7 +27,28 @@ contacting anyone, spending money or doing anything irreversible, stop and ask f
 what remains undone, with the details or draft the person needs to decide. Do the same if a tool or permission is missing.`;
 const OWN_WORDS = `
 If there is an AGENTS.md or CLAUDE.md in the present directory itself, read it first. The user wrote it for you.`;
+const AGREED_PAGE = (page: string) => `
+
+The user's own words for their agents (approved by them; read-only here, because edits from a
+background run wait for their approval and do not take effect on their own):
+
+${page}`;
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
+async function agreedPage(signal: AbortSignal): Promise<string | null> {
+  try {
+    const [program, args] = sowuuCommand(["--json", "agents"]);
+    const { stdout } = await promisify(execFile)(program, args, {
+      signal: AbortSignal.any([AbortSignal.timeout(10_000), signal]),
+      windowsHide: true,
+      maxBuffer: 1024 * 1024,
+    });
+    const { agreed } = JSON.parse(stdout) as { agreed?: unknown };
+    return typeof agreed === "string" && agreed.trim() ? agreed.trim() : null;
+  } catch {
+    return null;
+  }
+}
 
 export default defineScript({
   background: true,
@@ -118,7 +141,9 @@ export default defineScript({
     for (const name of SIGNALS) process.once(name, stop);
     try {
       if (schema) await writeFile(join(scratch, "schema.json"), schema);
-      const prompt = guide + "\n\nYour task:\n\n" + wanted;
+      const approved = limited && !check ? await agreedPage(signal) : null;
+      const prompt =
+        guide + (approved ? AGREED_PAGE(approved) : "") + "\n\nYour task:\n\n" + wanted;
       const job = { prompt, model, schema, scratch, limits };
       if (check) {
         if (limited) await agent.check?.(job, ask);

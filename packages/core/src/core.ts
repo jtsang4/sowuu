@@ -356,6 +356,8 @@ export interface KnowingDevice extends KnownDevice {
 }
 export interface KnowingAgents {
   page: ReturnType<AgentNote["describe"]>;
+  /** The approved body of the page when active on this device, or null. */
+  agreed: string | null;
   /** Also on devices that join later. */
   everywhere: boolean;
   /** This one first. */
@@ -2615,7 +2617,12 @@ export class Core {
       const state = !report ? "unknown" : report.revision === wanted ? "current" : "older";
       return { ...device, on, state, agents };
     });
-    return { page, everywhere: this.#agentNote.isEverywhere, devices };
+    return {
+      page,
+      agreed: this.#agentNote.agreed(),
+      everywhere: this.#agentNote.isEverywhere,
+      devices,
+    };
   }
   /** See `AgentNote.preview`. */
   previewAgents({ uri, text }: { uri: string; text?: string }) {
