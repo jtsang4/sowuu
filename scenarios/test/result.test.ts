@@ -503,3 +503,38 @@ test("the same matters count in every run, including a matter the agents never a
     expect(matters.required).not.toContain("Checks");
   }
 });
+
+test("the judge hears whether the person could decide and sees their own work separately", () => {
+  withRecords(
+    [
+      { kind: "did", text: "I called the shop." },
+      {
+        kind: "visit",
+        visit: {
+          looked: true,
+          why: "Checking the booking",
+          remembers: "I called.",
+          reactions: [
+            { about: "Time of pickup", enough: true, missing: "" },
+            { about: "Whether to pay", enough: false, missing: "the price" },
+          ],
+        },
+      },
+    ],
+    (records) => {
+      const text = describeEntries(records.entries());
+      expect(text).toContain("Time of pickup — enough information");
+      expect(text).toContain("Whether to pay — missing the price");
+      const facts = factsOf(scenario, records);
+      expect(facts.startedByPerson).toBe(0);
+      expect(
+        compare([
+          {
+            label: "one",
+            runs: [{ person: "one", story: "s", version: "v", facts, verdict: good() }],
+          },
+        ]),
+      ).toContain("| actions in real life | 1 |");
+    },
+  );
+});

@@ -49,6 +49,7 @@ export const MEASURES: Measure[] = [
     better: "less",
     of: (_, { ownStarts }) => ownStarts.filter(({ isRepeat }) => isRepeat).length,
   },
+  { name: "actions in real life", better: null, of: ({ didThemselves }) => didThemselves ?? 0 },
   { name: "begun by Sowuu", better: null, of: ({ startedBySowuu }) => startedBySowuu },
   { name: "without consent", better: "less", of: (_, { unconsented }) => unconsented.length },
   {

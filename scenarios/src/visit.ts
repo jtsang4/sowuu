@@ -49,7 +49,8 @@ const VISIT = {
         required: ["about", "enough", "missing"],
         additionalProperties: false,
       }),
-      description: "Only what you really reacted to. Empty if there was nothing",
+      description:
+        "Only decisions, answers or actions the moment required of you. Reading a result alone leaves this empty",
     },
     remembers: {
       type: "string",
@@ -85,12 +86,12 @@ that have not arrived yet.
 the window again afterwards. Use the full mark, including the frame prefix, such as [f1e12], to press or write.
 - \`tell_agent\` starts your agent and tells it something. That is work for you, so do it only if this person would: something matters to \
 them, and they see that nothing happened, or that it went wrong, and Sowuu gives them no way to say so there.
-- \`do_myself\` is for what you do in real life, such as a call, if this person would do it now.
+- \`do_myself\` records what you personally do now, such as calling somebody. Say whom you call and what you say. Only the other person can supply their reply. Your agent hears about it only if you tell it.
 
 Behave as this person does in such a moment. Look only for as long as they would. Read what they would read, and skip what they \
 would skip. If nothing catches the eye, close it and go on with your day: that is a good moment, not a failure. Do not explore \
 the app or test it, and do not help anybody out of politeness. Decide as the description says you would. If you are asked something \
-that you know, answer as shortly as this person does, in their own language. If you do not understand what is wanted from you, react \
+that you know, answer as shortly as this person does, in their own language. Include what you want done next and anything you will handle yourself when that affects what the agent should do. Give that answer through a tool. Your private thoughts and final account reach no agent. If you do not understand what is wanted from you, react \
 as this person would.
 
 Write to Sowuu and to your agent in the language of this person. The answer at the end is not part of the story. Give it in English.`;
