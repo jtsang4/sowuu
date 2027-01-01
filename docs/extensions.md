@@ -240,7 +240,8 @@ that changes with the content: a time of change, an ETag, or a hash.
 
 The user subscribes to a source with `sowuu sub add <extension>/<source>`, or in the settings of the
 app. Each subscription has its own parameters and its own cursor. The app asks for the parameters when the
-user adds the source, and shows them later under **Settings** in the row of the subscription. On the command line,
+user adds the source, and shows them later under **Settings** in the row of the subscription. Texts among them follow the title wherever Sowuu names
+the source, as in `Mail · Receipts`. On the command line,
 `sowuu sub set <id> name=value` changes them. A parameter of the type `resource` takes a path
 there, and the app shows its title. The source then starts without a cursor, on every device that collects. Items whose version
 is already stored from this source are not fetched again.

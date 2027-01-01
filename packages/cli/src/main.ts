@@ -252,13 +252,20 @@ function sayRest(shown: number, all: number): void {
 const titleOf = (r: { title: string; gone?: boolean }) =>
   `${r.title}${r.gone ? `  (${GONE})` : ""}`;
 
+/** As the app names it. */
+const sourceName = ({ title, values = [] }: Pick<Need, "title" | "values">) =>
+  [title, ...values].join(" · ");
+
+/** A command to copy, so nothing else is on its line. */
+const hintLine = ({ hint }: Pick<Trouble, "hint">) => (hint ? `\n  ${atRoot(hint, root())}` : "");
+
 const describeTrouble = ({ kind, message, since, lastSeen, hint }: Trouble) =>
-  `${message ?? TROUBLES[kind]}${lastSeen ? ` ${dateAndTime(lastSeen)}` : ""}${since ? ` (last up to date ${dateAndTime(since)})` : ""}${hint ? "\n  " + atRoot(hint, root()) : ""}`;
+  `${message ?? TROUBLES[kind]}${lastSeen ? ` ${dateAndTime(lastSeen)}` : ""}${since ? ` (last up to date ${dateAndTime(since)})` : ""}${hintLine({ hint })}`;
 
 const describeOutdated = (source: Outdated) => {
-  const { title, device, kind, since } = source;
-  const name = `"${title}"${device === null ? "" : ` on ${device}`}`;
-  if (source.hint) return `${name} may be old: ${describeTrouble(source)}`;
+  const { device, kind, since } = source;
+  const name = `"${sourceName(source)}"${device === null ? "" : ` on ${device}`}`;
+  if (source.hint) return `${name} may be old: ${describeTrouble({ ...source, hint: undefined })}`;
   if (inactive(kind)) return `${name}: ${describeTrouble(source)}`;
   // A source can return a long error. The full message belongs in status and sub ls.
   const why =
@@ -270,10 +277,6 @@ const describeOutdated = (source: Outdated) => {
   return `${name} may be old (${why})`;
 };
 
-/** As the app names it. */
-const sourceName = ({ title, values = [] }: Pick<Need, "title" | "values">) =>
-  [title, ...values].join(" · ");
-
 /** Where content comes from, whether it is current, and how to change that. */
 function describeSource(source: ContentSource): string {
   const { subscription: id, stopped, checked, collected, collectedBy } = source;
@@ -281,10 +284,7 @@ function describeSource(source: ContentSource): string {
   const last = checked
     ? `checked ${ago(checked)}`
     : `collected ${ago(collected)}${collectedBy === null ? "" : ` on ${collectedBy}`}`;
-  const state = [
-    stopped ? describeOutdated({ ...stopped, title: name }) : `"${name}"`,
-    !stopped?.since && last,
-  ];
+  const state = [stopped ? describeOutdated(stopped) : `"${name}"`, !stopped?.since && last];
   const isPaused = stopped?.kind === "paused";
   const sub = `${program.name()} sub`;
   const where = trial
@@ -298,7 +298,10 @@ function describeSource(source: ContentSource): string {
       `${isPaused ? "Resume" : "Pause"} it ${where}: \`${sub} set ${id} ${isPaused ? "--resume" : "--pause"}\``,
     !id && stopped?.kind !== "removed" && `Several can have brought it in: \`${sub} ls\``,
   ];
-  return [`source: ${state.filter(Boolean).join(", ")}`, ...commands.filter(Boolean)].join(". ");
+  const text = [`source: ${state.filter(Boolean).join(", ")}`, ...commands.filter(Boolean)].join(
+    ". ",
+  );
+  return text + hintLine(stopped ?? {});
 }
 
 /** A CLI update can precede the next start of the background process. */
@@ -316,7 +319,7 @@ async function ifKnown<T>(answer: Promise<T>): Promise<T | undefined> {
 async function sayOutdated(client: Client, list: { uri: string }[]): Promise<void> {
   if (list.length === 0) return;
   const outdated = await ifKnown(client.outdated({ uris: list.map(({ uri }) => uri) }));
-  for (const source of outdated ?? []) console.error(describeOutdated(source));
+  for (const source of outdated ?? []) console.error(describeOutdated(source) + hintLine(source));
 }
 
 const amount = (n: number) => `${n} ${n === 1 ? "resource" : "resources"}`;
@@ -346,8 +349,8 @@ function describeCollected({ count, bytes, gone, collectedBy, onlyHere }: Collec
     "A source that is collected again brings back what it still has. What was deleted there is lost.",
     ...(gone > 0 ? [`${gone} of them no longer exist at their source.`] : []),
     ...collectedBy.map(
-      ({ title, devices }) =>
-        `${title} is still collected by ${devices.join(", ")}, so it returns at once. To avoid that, pause or remove it first.`,
+      ({ devices, ...source }) =>
+        `${sourceName(source)} is still collected by ${devices.join(", ")}, so it returns at once. To avoid that, pause or remove it first.`,
     ),
   ].join("\n");
 }

@@ -421,7 +421,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
       // The title is that of the extension, which only the laptop has.
       const title = device === laptop ? "Scale" : "bees/scale";
       const old = new RegExp(
-        String.raw`^"${title}"${where} may be old \(last up to date ${date}\)$`,
+        String.raw`^"${title} · Apiary"${where} may be old \(last up to date ${date}\)$`,
         "m",
       );
       const line = new RegExp(

@@ -2,6 +2,7 @@
 <script lang="ts">
   import type { Collected } from "@sowuu/core/core";
   import { count, fileSize, t } from "@sowuu/ui";
+  import { nameOf } from "./troubles.ts";
 
   const { found }: { found: Collected } = $props();
 </script>
@@ -25,12 +26,12 @@
     })}
   </p>
 {/if}
-{#each found.collectedBy as { title, devices } (title)}
+{#each found.collectedBy as { devices, ...source } (nameOf(source))}
   <p class="mt-3 text-warn">
     {t(
       "{title} is still collected by {devices}, so it returns at once. Pause or remove it first.",
       {
-        title: t(title),
+        title: nameOf(source),
         devices: devices.join(", "),
       },
     )}

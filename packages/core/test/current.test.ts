@@ -182,7 +182,7 @@ test("one failure is told to whoever asks, and only the second one needs the use
   says(dir, "laptop", null);
   await fails(core, id);
   expect(stateOf(core, id)).toMatchObject({ lastSuccess: since, failures: 1 });
-  const about = { title: "Scale", device: null, since, ...FAILED };
+  const about = { title: "Scale", values: ["meadow"], device: null, since, ...FAILED };
   expect(core.status()).toMatchObject({ needs: [], retrying: [{ id, ...about }] });
   // Once, however many there are, and not for what nobody collected.
   const uris = ["mail/a", "mail/a", "note/mine"].map((path) => `sowuu://personal/${path}`);
@@ -241,7 +241,7 @@ test("content of a source that is paused or removed can be old, until it is coll
   const { lastSuccess: since } = await core.runSubscription({ id });
   core.updateSubscription({ id, enabled: false });
   expect(old(core, "a")).toEqual([
-    { subscription: id, title: "Scale", device: null, kind: "paused", since },
+    { subscription: id, title: "Scale", values: ["meadow"], device: null, kind: "paused", since },
   ]);
   expect(core.status()).toMatchObject({ needs: [], retrying: [] });
   await core.unsubscribe({ id });
@@ -329,7 +329,14 @@ test("a state from an older version does not say when it succeeded if it failed 
   expect(old(core, "a")).toEqual([]);
   core.store.db.setKv(`subscription:${id}`, { ...before, error: "No answer", failures: 1 });
   expect(old(core, "a")).toEqual([
-    { subscription: id, title: "Scale", device: null, kind: "error", message: "No answer" },
+    {
+      subscription: id,
+      title: "Scale",
+      values: ["meadow"],
+      device: null,
+      kind: "error",
+      message: "No answer",
+    },
   ]);
 });
 
@@ -375,7 +382,13 @@ test("every device knows when none that collects succeeds, and one that does is 
   const first = stateOf(server, id).lastSuccess;
   says(dir, "server", null);
   await fails(server, id);
-  const theirs = { subscription: id, title: "Scale", device: "server", ...FAILED };
+  const theirs = {
+    subscription: id,
+    title: "Scale",
+    values: ["meadow"],
+    device: "server",
+    ...FAILED,
+  };
   await eventually(() => expect(old(laptop, "a")).toEqual([{ ...theirs, since: first }]));
   expect(laptop.status()).toMatchObject({ needs: [], retrying: [{ id, device: "server" }] });
   says(dir, "server", { a: "41 kg" });
@@ -398,7 +411,7 @@ test("every device knows when none that collects succeeds, and one that does is 
   const last = stateOf(laptop, id).lastSuccess;
   says(dir, "laptop", null);
   await fails(laptop, id);
-  const all = { subscription: id, title: "Scale", since: last, ...FAILED };
+  const all = { subscription: id, title: "Scale", values: ["meadow"], since: last, ...FAILED };
   expect(old(laptop, "a")).toEqual([{ ...all, device: null }]);
   await eventually(() => expect(old(server, "a")).toEqual([{ ...all, device: "laptop" }]));
 

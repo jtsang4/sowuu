@@ -115,6 +115,8 @@ export interface Outdated extends Trouble {
   /** Null when there is none any more. */
   subscription: string | null;
   title: string;
+  /** What tells it apart from others with the same title. */
+  values?: string[];
   /** Name of the device that says so, or null for this one and for what is the same on all. */
   device: string | null;
 }
@@ -238,8 +240,8 @@ export interface Collected {
   bytes: number;
   /** How many of them no longer exist at their source, as far as it says so. Nothing brings them back. */
   gone: number;
-  /** Who still collects it, so that it would return at once. The title of each source, and names of devices. */
-  collectedBy: { title: string; devices: string[] }[];
+  /** Who still collects it, so that it would return at once: each source, and the names of devices. */
+  collectedBy: { title: string; values: string[]; devices: string[] }[];
   /** This device sends no changes, so the others keep it. */
   onlyHere: boolean;
 }
@@ -867,8 +869,9 @@ export class Core {
     of: Pick<ContentSource, "extension" | "source">,
     possible: PossibleSource[],
   ): Outdated | null {
-    const stops = possible.flatMap(({ subscription: { id, title, enabled }, collectors }) => {
-      const about = { subscription: id, title };
+    const stops = possible.flatMap(({ subscription, collectors }) => {
+      const { id, title, values, enabled } = subscription;
+      const about = { subscription: id, title, values };
       if (!enabled && this.#config.receiveOnly && collectors.some((c) => c.here)) {
         // Other devices can still send newer content than the last successful check here.
         const message = "Paused on this device";
@@ -1046,23 +1049,24 @@ export class Core {
     const { items, removed } = this.#collectedItems(request);
     const has = ({ extension, source }: SubscriptionInfo) =>
       items.filter((i) => i.extension === extension && i.source === source);
-    const byTitle = new Map<string, Set<string>>();
+    const byName = new Map<string, Collected["collectedBy"][number]>();
     for (const subscription of this.listSubscriptions()) {
-      const { id, title, enabled, blocked, collectors } = subscription;
+      const { id, title, values, enabled, blocked, collectors } = subscription;
       const theirs = has(subscription);
       if (id === removed || !enabled || blocked === "off" || theirs.length === 0) continue;
       const isTheirs = (collector: Collector) =>
         theirs.some(({ path }) => collectsAt(subscription, collector, path));
       const names = collectors.filter(isTheirs).map((c) => c.name ?? c.id);
       if (names.length === 0) continue;
-      const known = byTitle.get(title) ?? [];
-      byTitle.set(title, new Set([...known, ...names]));
+      const name = JSON.stringify([title, values]);
+      const known = byName.get(name)?.devices ?? [];
+      byName.set(name, { title, values, devices: [...new Set([...known, ...names])] });
     }
     return {
       count: items.length,
       bytes: items.reduce((sum, { bytes }) => sum + bytes, 0),
       gone: items.filter(({ gone }) => gone).length,
-      collectedBy: [...byTitle].map(([title, names]) => ({ title, devices: [...names] })),
+      collectedBy: [...byName.values()],
       onlyHere: this.#config.receiveOnly,
     };
   }
