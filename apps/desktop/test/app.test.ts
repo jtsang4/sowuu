@@ -735,8 +735,18 @@ test("lets the agents here know a page, and shows what changes in it until it wa
   const known = () => fs.readFileSync(claude, "utf8");
   fs.mkdirSync(join(claude, ".."), { recursive: true });
   fs.writeFileSync(claude, "Use tabs.\n");
+  await demo.cli("MacBook", "agents", "add");
   await sidebar("Settings").click();
   await page.getByRole("tab", { name: "This device" }).click();
+  await page.getByText(/Sowuu instructions only/).waitFor();
+  const hereSwitch = page.getByRole("switch", { name: "On this device" });
+  await hereSwitch.click();
+  await eventually(() => expect(known()).toBe("Use tabs.\n"));
+  // Switching off without a page keeps the switch visible so it can be undone immediately.
+  await hereSwitch.click();
+  await eventually(() => expect(known()).toContain("# Sowuu context"));
+  await hereSwitch.click();
+  await eventually(() => expect(known()).toBe("Use tabs.\n"));
   await button("Choose a page…").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByText(/claude[\\/]CLAUDE.md/).waitFor();
@@ -806,6 +816,16 @@ test("connects to a server, adds a device and settles a conflict", async () => {
       expect(fs.existsSync(join(demo.root(device), NOTE, "conflicts"))).toBe(false);
     }
   });
+
+  // Point 8: without a page, another device that is on stays visible together with both switches.
+  fs.mkdirSync(join(demo.dir, "devbox", "codex"), { recursive: true });
+  await demo.cli("devbox", "agents", "add", "--no-page");
+  await sidebar("Settings").click();
+  await page.getByRole("tab", { name: "This device" }).click();
+  await page.getByText(/Codex · Instructions added/).waitFor();
+  await page.getByRole("switch", { name: "On this device" }).waitFor();
+  await page.getByRole("switch", { name: "On all my devices" }).waitFor();
+  await demo.cli("devbox", "agents", "rm", "--all");
 });
 
 test("says where the person is, so that other devices read times as they do", async () => {

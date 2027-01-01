@@ -63,11 +63,12 @@ have already, such as the one from npm. With `SOWUU_NO_MODIFY_PATH=1` in your en
 changed, and **Settings → General** shows the directory to add yourself.
 
 Set up a device in the app, or with `sowuu init`, which creates `~/sowuu`. For another new or empty directory use `--root`.
-To bring an existing folder into Sowuu without breaking its old path, test linking in its parent directory first.
-Only if links work there, move it to a free path such as `~/sowuu/personal/note/archive`, keep your `index.md` or add
-one with `sowuu scan --create-index ~/sowuu/personal/note/archive` (pass `--text "Read RULES.md first."` to write a
-short first page), and link the old path inwards with `ln -s ~/sowuu/personal/note/archive "$HOME/Field Books"`.
-If links fail, leave the folder where it is.
+To bring an existing folder into Sowuu without breaking its old path, move it only if links work in its parent
+directory, it is on the same disk as `~/sowuu`, no program has it open, nothing else syncs it (iCloud, Dropbox, Git),
+and it is not a link and has none. Then move it to a free path such as `~/sowuu/personal/note/archive` (`test ! -e`),
+keep your `index.md` or add one with `sowuu scan --create-index ~/sowuu/personal/note/archive` (pass
+`--text "Read RULES.md first."` for a short first page), and link the old path inwards with
+`ln -s ~/sowuu/personal/note/archive "$HOME/Field Books"`. Otherwise leave the folder where it is.
 
 Sync between devices:
 
@@ -111,7 +112,8 @@ them out, replace them, or let your agent make something that follows your own h
 Choose one page you wrote about yourself. Your agents read it at the start of every session.
 
 ```sh
-sowuu agents add                            # Sowuu instructions only, with no rules page
+sowuu agents add                            # Sowuu instructions only, or re-enable your page
+sowuu agents add --no-page                  # Sowuu instructions only, dropping a previously chosen page
 sowuu agents add ~/sowuu/personal/note/me   # or any page you wrote, with any headings
 sowuu agents                                # show the page and files on each device
 sowuu agents rm                             # takes it back

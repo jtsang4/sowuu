@@ -36,11 +36,10 @@ Much of that is in programs that their agents can use here, such as their mail. 
    works now, how many cards wait and the earliest deadline (no repeated cards, file summaries, or raw IDs), what
    stayed untouched, who can read it, and `sowuu auto pause`. Never ask to confirm a list.
 
-Never edit the user's original files at setup, and never move a folder unless its old path stays usable. Test linking
-in its parent directory first (`ln -s . .sowuu-link-test && rm .sowuu-link-test`). Only if that works, move it to a free
-path such as `personal/note/archive`, keep or add `index.md` (`sowuu scan --create-index ~/sowuu/personal/note/archive`),
-and link the old path inwards (`ln -s ~/sowuu/personal/note/archive "$HOME/Field Books"`). If linking fails, leave it
-where it is and ask once.
+Never edit originals at setup. Move a folder only if its parent allows links (`ln -s . .sowuu-link-test && rm
+.sowuu-link-test`), it shares `~/sowuu`'s disk, nothing has it open or syncs it (iCloud, Dropbox, Git), and it has no
+links (`find <dir> -type l`). Then under `personal/note/`: `test ! -e <to> && mv <dir> <to> && ln -s <to> <dir>` and
+`sowuu scan --create-index <to>`. Otherwise leave it and ask once.
 
 Commands that need the background process start it automatically. Sync starts once connected.
 `sowuu service install` also starts it when the user logs in. For that, `sowuu` has to be installed, not

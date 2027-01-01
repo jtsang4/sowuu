@@ -1356,10 +1356,11 @@ the user can choose **one page about themselves**, and each of their agents gets
   one only after the user has trusted it, and again after each change of it.
 - **Any page can be it, with any headings, or none at all.** `sowuu agents add` without a page writes only the short Sowuu
   instructions, with no agent-written rules, which is the default at setup. Without a page, nothing else works less.
-- **Origin stays visible.** When an agent selects or edits the page, Sowuu heads the copy with "Written down by agents. Only
-  what is quoted is the user's own words; what the user says now and their own files go first." An unknown disk write never
-  turns an agent's draft into the person's own page; only an edit in the app (`desktop`) or from a person's shell (`cli`), or
-  approving it in the app, does. `sowuu read` also names the agent that wrote the latest version of an authored resource.
+- **Origin stays visible.** When an agent selects a new or changed page, or edits the page, Sowuu heads the copy with
+  "Written down by agents. Only what is quoted is the user's own words; what the user says now and their own files go
+  first." An unknown disk write or "Seen" never turns an agent's draft into the person's own page; only editing it in
+  the app (`desktop`), approving a waiting change in the app, or choosing it from a person's terminal does. `sowuu read`
+  also names the agent that wrote the latest version of an authored resource.
 - **Nothing happens without a yes.** It covers the agents on this device, also those that are installed there later. The user
   can say it for all devices instead. The list of agents shows for every device what is true there, from its report.
 - **Sowuu writes one marked section, and everything around it stays as it is.** Taking it back removes the section, and the file
@@ -1394,10 +1395,12 @@ an instruction in every session.
   begins and ends. It tracks background `sowuu run` commands by process number across restarts. These include
   commands started by extensions and scripts marked `background`, such as an agent run started by hand.
 
-**Limits.** A direct file edit does not identify its author. While such work runs, a simultaneous edit by the user
-can wait too. Programs outside these runs, including an independently scheduled agent, can make changes that count
-at once. An agent with the user's full rights can also edit the instructions itself. While Sowuu is stopped the
-copies stay as they were.
+**Limits.** A direct file edit does not identify its author, so an agent editing the user's own page with its file tool
+does not mark the page as agent-written (the Overview shows the change with Undo, and an agent's page stays marked
+across unknown edits). Only the app is certain; a CLI command in a pseudo-terminal can still look like a person's shell.
+While such work runs, a simultaneous edit by the user can wait too. Programs outside these runs, including an
+independently scheduled agent, can make changes that count at once. An agent with the user's full rights can also edit
+the instructions itself. While Sowuu is stopped the copies stay as they were.
 
 The files of Claude Code and Codex were checked in the requests that they send. Those of Antigravity, Factory Droid, Grok, and Kimi Code are
 where their makers say, or where their programs look. Pi is left out, because nothing confirmed its file.

@@ -286,7 +286,7 @@ const TRIED: Record<
   "auto unmute": { asks: [["note"]] },
   skills: { errors: [["unknown-topic"]], reads: [[], ["context"], ["todo"]] },
   agents: { reads: [[]] },
-  "agents add": { asks: [[at("note/boiler"), "--all"]] },
+  "agents add": { asks: [[at("note/boiler"), "--all"], ["--no-page"]] },
   "agents rm": { asks: [["--all"]] },
   "agents tools": { not: "reads only PATH and local agent directories without opening Sowuu" },
   run: {

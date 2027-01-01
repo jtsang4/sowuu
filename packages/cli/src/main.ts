@@ -191,9 +191,12 @@ async function askForInvitation(): Promise<string> {
 function actor(): string {
   const { env } = process;
   // Only a write in the window tells the Overview that the person has seen it.
-  if (env.SOWUU_ACTOR && env.SOWUU_ACTOR !== "desktop") return env.SOWUU_ACTOR;
+  if (env.SOWUU_ACTOR && env.SOWUU_ACTOR !== "desktop" && env.SOWUU_ACTOR !== "cli")
+    return env.SOWUU_ACTOR;
   if (env.CLAUDECODE) return "claude-code";
-  return Object.keys(env).some((key) => key.startsWith("CODEX_")) ? "codex" : "cli";
+  return Object.keys(env).some((key) => key.startsWith("CODEX_") && key !== "CODEX_HOME")
+    ? "codex"
+    : "cli";
 }
 
 /** A terminal does not show what is typed or pasted. */
@@ -2405,26 +2408,44 @@ agents
   .command("add [page]")
   .description("Add Sowuu instructions, or a copy of your page, to each agent’s instructions")
   .option("--all", "include current and future devices only if the user asked for all devices")
+  .option("--no-page", "use Sowuu instructions only, with no page")
   .action(
-    withClient(async (client, page: string | undefined, { all = false }: { all?: boolean }) => {
-      if (inBackground()) throw new Error("Only the user can select a page for agents");
-      const uri = page && content(page);
-      if (uri && !(await client.read({ uri })))
-        throw new Error(`There is no content at ${page}. ${nearby(root(), uri)}`);
-      await client.addAgents({
-        uri,
-        everywhere: all,
-        moved: movedAgents(),
-        actor: actor(),
-      });
-      const known = await client.agents();
-      print(withPlace(known), () => {
-        return [
-          ...known.devices.flatMap(describeDevice),
-          `Take it back: sowuu agents rm${all ? " --all" : ""}`,
-        ].join("\n");
-      });
-    }),
+    withClient(
+      async (
+        client,
+        page: string | undefined,
+        { all = false, page: keepPage = true }: { all?: boolean; page?: boolean },
+      ) => {
+        if (inBackground()) throw new Error("Only the user can select a page for agents");
+        const noPage = !keepPage;
+        if (noPage && page) throw new Error("Pass either a page or --no-page, not both");
+        const uri = page && content(page);
+        if (uri && !(await client.read({ uri })))
+          throw new Error(`There is no content at ${page}. ${nearby(root(), uri)}`);
+        const who = actor();
+        await client.addAgents({
+          uri,
+          noPage,
+          everywhere: all,
+          moved: movedAgents(),
+          actor: who === "cli" && !(process.stdin.isTTY && process.stdout.isTTY) ? "agent" : who,
+        });
+        const known = await client.agents();
+        print(withPlace(known), () => {
+          const header =
+            !page && !noPage && known.page
+              ? [
+                  `Using ${place(known.page.uri)} (${known.page.title}${known.page.byAgent ? ", written down by agents" : ""}). For Sowuu instructions only: sowuu agents add --no-page`,
+                ]
+              : [];
+          return [
+            ...header,
+            ...known.devices.flatMap(describeDevice),
+            `Take it back: sowuu agents rm${all ? " --all" : ""}`,
+          ].join("\n");
+        });
+      },
+    ),
   );
 agents
   .command("rm")

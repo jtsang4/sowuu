@@ -13,9 +13,9 @@ export const NO_PAGE = `No page selected. Run sowuu agents add for Sowuu instruc
 
 /** For agents. Whoever gets the page reads the rest of it there. */
 export const AGENTS_HELP = `
-For agents: at setup, run \`sowuu agents add\` with no page so agents know Sowuu with no agent-written rules.
-Add a page only when the user asks to tell all agents, or states a lasting preference: write down a rule only when
-they stated it, with their words in quotes and the day, replacing what it contradicts.
+For agents: at setup, run \`sowuu agents add\` (or \`--no-page\` to drop an old page) for Sowuu instructions with no
+agent-written rules. Add a page only when the user asks to tell all agents, or states a lasting preference: write down
+a rule only when they stated it, with their words in quotes and the day, replacing what it contradicts.
 It is for the agents on this device. Use \`add --all\` only if the user named their other devices too.`;
 
 /** `place` prints the directory of an address, and `here` is this device. */
@@ -53,8 +53,6 @@ export function describeAgents(
       ...change.added.map((line) => `  + ${line}`),
     );
     lines.push("Review or undo these changes in Overview.");
-    if (change.waiting && devices[0]?.on)
-      lines.push(`Once the user has approved them: sowuu agents add ${place(uri)}`);
   }
   return lines.join("\n");
 }

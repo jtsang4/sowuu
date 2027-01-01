@@ -253,3 +253,36 @@ test("changes on two devices at the same time both reach all agents", async () =
     }
   });
 });
+
+test("merging an offline agent edit with a later offline person edit preserves the agent label on both devices", async () => {
+  const { laptop, devbox } = await twoDevices();
+  laptop.core.addAgents({ uri: NOTE, everywhere: true });
+  await eventually(() => expect(devbox.codex.read()).toContain("# What my agents know about me"));
+
+  laptop.core.configure({ receiveOnly: true });
+  devbox.core.configure({ receiveOnly: true });
+  laptop.core.write({
+    uri: NOTE,
+    files: { "index.md": TEXT.replace("bees", "goats") },
+    actor: "claude-code",
+  });
+  laptop.core.store.flush();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  devbox.core.write({
+    uri: NOTE,
+    files: { "index.md": TEXT.replace("Short", "Kind") },
+    actor: "desktop",
+  });
+  devbox.core.store.flush();
+
+  laptop.core.configure({ receiveOnly: false });
+  devbox.core.configure({ receiveOnly: false });
+  await eventually(() => {
+    for (const file of [laptop.claude, devbox.codex]) {
+      expect(file.read()).toMatch(/goats[^]*Kind answers/);
+      expect(file.read()).toContain("# Written down by agents");
+    }
+    expect(laptop.core.agents().page).toMatchObject({ byAgent: true });
+    expect(devbox.core.agents().page).toMatchObject({ byAgent: true });
+  });
+});

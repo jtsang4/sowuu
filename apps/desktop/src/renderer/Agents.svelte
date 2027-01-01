@@ -8,8 +8,13 @@
 
   const known = live("agents");
   let choosing = $state(false);
+  let touched = $state(false);
   const here = $derived(known.data?.devices.find((device) => device.here));
   const others = $derived(known.data?.devices.filter((device) => !device.here) ?? []);
+  const anyOn = $derived(
+    Boolean(here?.on || others.some((device) => device.on) || known.data?.everywhere),
+  );
+  const showSwitches = $derived(Boolean(known.data?.page || anyOn || touched));
 
   type Device = NonNullable<typeof here>;
   type Agent = Device["agents"][number];
@@ -29,7 +34,7 @@
         })
       : null;
   };
-  const sayOf = ({ on, state, agents }: Device) => {
+  const sayOf = ({ on, state, agents }: Device, hasPage: boolean) => {
     const names = agents.map(({ title }) => title).join(t(", "));
     if (on && state === "unknown") {
       return t("Waiting for this device to sync or update Sowuu");
@@ -39,10 +44,16 @@
     if (trouble) return trouble;
     if (agents.length > 0) {
       return on
-        ? t("{agents} · Page added", { agents: names })
+        ? hasPage
+          ? t("{agents} · Page added", { agents: names })
+          : t("{agents} · Instructions added", { agents: names })
         : t("{agents} · Removal pending sync", { agents: names });
     }
-    return on ? t("No supported agents found") : t("Page off on this device");
+    return on
+      ? t("No supported agents found")
+      : hasPage
+        ? t("Page off on this device")
+        : t("Off on this device");
   };
 </script>
 
@@ -78,27 +89,11 @@
             <Button onclick={() => navigation.open(page.uri)}>{t("Show")}</Button>
           {/if}
         </Row>
-        <Row title={t("On this device")} detail={t("Also agents that you install later")}>
-          <Switch
-            label={t("On this device")}
-            checked={here.on}
-            onchange={(on) => void (on ? add.run(false) : remove.run("here"))}
-          />
-        </Row>
-        {#if others.length > 0 || everywhere}
-          <Row title={t("On all my devices")} detail={t("Also devices that you add later")}>
-            <Switch
-              label={t("On all my devices")}
-              checked={everywhere}
-              onchange={(on) => void (on ? add.run(true) : remove.run("elsewhere"))}
-            />
-          </Row>
-        {/if}
       {:else}
         <Row
           title={t("No page selected")}
           detail={
-            here.on
+            anyOn
               ? t("Sowuu instructions only; choose a page you wrote or start a new one")
               : t("Use a page you wrote or start a new one")
           }
@@ -107,18 +102,33 @@
             {t("Choose a page…")}
           </Button>
         </Row>
-        {#if here.on}
-          <Row title={t("On this device")} detail={t("Also agents that you install later")}>
+      {/if}
+      {#if showSwitches}
+        <Row title={t("On this device")} detail={t("Also agents that you install later")}>
+          <Switch
+            label={t("On this device")}
+            checked={here.on}
+            onchange={(on) => {
+              touched = true;
+              void (on ? add.run(false) : remove.run("here"));
+            }}
+          />
+        </Row>
+        {#if others.length > 0 || everywhere}
+          <Row title={t("On all my devices")} detail={t("Also devices that you add later")}>
             <Switch
-              label={t("On this device")}
-              checked={here.on}
-              onchange={(on) => void (on ? add.run(false) : remove.run("here"))}
+              label={t("On all my devices")}
+              checked={everywhere}
+              onchange={(on) => {
+                touched = true;
+                void (on ? add.run(true) : remove.run("elsewhere"));
+              }}
             />
           </Row>
         {/if}
       {/if}
     </Rows>
-    {#if (page || here.on) && (here.on || here.agents.length > 0 || others.length > 0)}
+    {#if showSwitches && (here.on || here.agents.length > 0 || others.length > 0)}
       <div class="mt-3">
         <Rows>
           {#if here.on || here.agents.length > 0}
@@ -136,7 +146,7 @@
             {/each}
           {/if}
           {#each others as device (device.id)}
-            <Row title={device.name ?? device.id} detail={sayOf(device)} />
+            <Row title={device.name ?? device.id} detail={sayOf(device, Boolean(page))} />
           {/each}
         </Rows>
       </div>

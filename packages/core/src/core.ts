@@ -1308,7 +1308,9 @@ export class Core {
       ...resource,
       ...(preview && { preview: this.store.preview(head) }),
       kind: head.kind,
-      actor: head.actor ?? (this.#agentNote.isByAgent(path) ? "agents" : null),
+      actor:
+        (head.actor && head.actor !== "cli" ? head.actor : null) ??
+        (this.#agentNote.isByAgent(path) ? "agents" : head.actor),
       origin: head.origin ?? null,
       conflicts: head.conflicts.map((c) => {
         const unshown = missing.get(c.id) ?? [];

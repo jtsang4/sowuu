@@ -13,13 +13,13 @@ import { Settings } from "./settings.ts";
 import { ASIDE } from "./store.ts";
 import type { Store } from "./store.ts";
 
-const version = z.object({
+const versionSchema = z.object({
   revision: z.string(),
   text: z.string().nullable(),
   byAgent: z.boolean().optional(),
 });
 // A settings merge must keep the path together with the text the user chose for it.
-const page = z.object({ note: z.string(), agreed: version, seen: version });
+const page = z.object({ note: z.string(), agreed: versionSchema, seen: versionSchema });
 const noteSchema = z.object({ page, before: z.array(z.string()) });
 type NoteRow = z.infer<typeof page> & { before: string[] };
 
@@ -143,9 +143,16 @@ export class AgentNote {
     return row.agreed.text !== null ? row.agreed.revision : null;
   }
 
+  /** Whether this version was written down by agents, falling back to its revision author when absent. */
+  #byAgent(version: z.infer<typeof versionSchema>): boolean {
+    if (version.byAgent !== undefined) return version.byAgent;
+    const author = this.#store.revision(version.revision)?.actor;
+    return Boolean(author && author !== PERSON && author !== "cli");
+  }
+
   /** Whether this path is the agent page and was written down by agents rather than the person. */
   isByAgent(path: string): boolean {
-    return this.#row?.note === path && Boolean(this.#row.agreed.byAgent);
+    return this.#row?.note === path && this.#byAgent(this.#row.agreed);
   }
 
   /** The text that the user approved, for agents that do not read the file, or null if this device has none. */
@@ -175,7 +182,7 @@ export class AgentNote {
       characters,
       long: characters > LONG,
       deleted: !head || head.deleted,
-      byAgent: Boolean(row.agreed.byAgent),
+      byAgent: this.#byAgent(row.agreed),
       change: isNew
         ? {
             revision: head.id,
@@ -209,12 +216,14 @@ export class AgentNote {
   /** `moved`: where the shell of the user says that agents have their files. */
   add({
     uri,
+    noPage,
     revision,
     everywhere,
     moved,
     actor,
   }: {
     uri?: string;
+    noPage?: boolean;
     revision?: string;
     everywhere?: boolean;
     moved?: Record<string, string>;
@@ -226,9 +235,19 @@ export class AgentNote {
       this.#store.refresh(path);
       const now = this.#current(path);
       if (revision && revision !== now.revision) throw new Error(CHANGED);
-      const before = row?.note === path ? row.before : [];
-      const chosen = { ...now, byAgent: !isPerson(actor) };
-      this.#save({ note: path, agreed: chosen, seen: chosen, before });
+      const same = row?.note === path;
+      const before = same ? row.before : [];
+      const byAgent = isPerson(actor)
+        ? false
+        : same && row.agreed.text === now.text
+          ? this.#byAgent(row.agreed)
+          : true;
+      const chosen = { ...now, byAgent };
+      const seen = same && row.agreed.text === now.text && !isPerson(actor) ? row.seen : chosen;
+      this.#save({ note: path, agreed: chosen, seen, before });
+    } else if (row && (noPage || row.agreed.text === null)) {
+      this.#note.delete("note");
+      this.#path = undefined;
     }
     if (moved) this.#store.db.setKv(MOVED, moved);
     if (everywhere) {
@@ -263,7 +282,10 @@ export class AgentNote {
     if (undoBy === undefined) {
       approved = head.deleted
         ? { revision, text: null, byAgent: false }
-        : { ...this.#current(note), byAgent: false };
+        : {
+            ...this.#current(note),
+            byAgent: this.#textOf(head) === row.agreed.text && this.#byAgent(row.agreed),
+          };
     } else {
       const prior = this.#textOf(head) === row.seen.text ? row.agreed : row.seen;
       const { text, revision: previous } = prior;
@@ -279,7 +301,7 @@ export class AgentNote {
           },
           { actor: undoBy },
         );
-      approved = { revision: restored?.id ?? revision, text, byAgent: Boolean(prior.byAgent) };
+      approved = { revision: restored?.id ?? revision, text, byAgent: this.#byAgent(prior) };
     }
     this.#save({ ...row, agreed: approved, seen: approved });
     this.#renew();
@@ -346,10 +368,45 @@ export class AgentNote {
     const text = this.#textOf(head);
     if (text === undefined || text === row.agreed.text) return;
     if ((text?.length ?? 0) > LONGEST || !this.#isAgreed(head, row)) return;
-    // An unknown write (actor === null) never turns an agent's draft into the person's own page.
-    const byAgent = head.actor === null ? Boolean(row.agreed.byAgent) : !isPerson(head.actor);
+    // Only an app edit clears byAgent; unknown writes after deletion or merges from an agent branch stay marked.
+    const byAgent =
+      head.actor === PERSON
+        ? false
+        : head.actor && head.actor !== "cli"
+          ? true
+          : row.agreed.text === null ||
+            this.#byAgent(row.agreed) ||
+            this.#agentOnBranch(head, row.agreed.revision);
     const chosen = { revision: head.id, text, byAgent };
     this.#save({ ...row, agreed: chosen, seen: head.actor === PERSON ? chosen : row.seen });
+  }
+
+  /** Whether any branch since the agreed revision has an agent as its nearest named author. */
+  #agentOnBranch(revision: Revision, agreed: string): boolean {
+    const known = new Set<string>();
+    for (const stack = [agreed]; stack.length > 0;) {
+      const id = stack.pop()!;
+      if (known.has(id)) continue;
+      known.add(id);
+      const rev = this.#store.revision(id);
+      if (rev?.parent) stack.push(rev.parent);
+      if (rev?.merged) stack.push(rev.merged);
+    }
+    const seen = new Set<string>();
+    for (const stack = [revision]; stack.length > 0;) {
+      const rev = stack.pop()!;
+      if (seen.has(rev.id) || known.has(rev.id)) continue;
+      seen.add(rev.id);
+      if (rev.actor && rev.actor !== "cli") {
+        if (rev.actor !== PERSON) return true;
+        continue;
+      }
+      for (const p of [rev.parent, rev.merged]) {
+        const earlier = p ? this.#store.revision(p) : null;
+        if (earlier) stack.push(earlier);
+      }
+    }
+    return false;
   }
 
   /** Every branch must lead back to an agreed version through edits witnessed here. */
@@ -406,7 +463,7 @@ export class AgentNote {
       ? null
       : row
         ? row.agreed.text !== null
-          ? this.#write(row.note, row.agreed.text, Boolean(row.agreed.byAgent))
+          ? this.#write(row.note, row.agreed.text, this.#byAgent(row.agreed))
           : null
         : this.#writeBase();
     const { db } = this.#store;
