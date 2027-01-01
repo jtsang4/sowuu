@@ -605,6 +605,12 @@ esac
     expect(await working.getAttribute("aria-expanded")).toBe("true");
     await lineOf(page, gate).getByText("In progress").waitFor();
     await lineOf(page, meadow).getByText("In progress").waitFor();
+    // They stay in view while something else arrives and goes.
+    const path = "Shall we weed the path?";
+    await ask({ ...draft, title: path });
+    await (await opened(page, path)).getByRole("button", { name: "Dismiss" }).click();
+    await card(path).waitFor({ state: "hidden" });
+    expect(await working.getAttribute("aria-expanded")).toBe("true");
     await card(shed).waitFor();
     await (await opened(page, gate)).getByText("An agent goes on from here now.").waitFor();
     await (
