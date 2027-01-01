@@ -3,10 +3,11 @@ import * as fs from "node:fs";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import { text } from "node:stream/consumers";
+import { isDeepStrictEqual } from "node:util";
 import type { Clock } from "./clock.ts";
 import { randomUUID } from "node:crypto";
 import { join, resolve, sep } from "node:path";
-import { askClient, terminal } from "./outside.ts";
+import { askClient, terminal, fileTools } from "./outside.ts";
 import { withTools } from "./tools.ts";
 import type { AgentKind, Choice } from "./login.ts";
 import type { Services } from "./services.ts";
@@ -56,6 +57,7 @@ export interface HubOptions {
   /** How often its model may be asked. */
   turns: number;
   step: () => number;
+  onRefused?: (reason: string) => void;
   onSession: (session: Session, what: "start" | "end") => void;
   /** Already given numbers, in a run that goes on. */
   first?: number;
@@ -111,7 +113,19 @@ export class Hub {
   }
 
   #answer(path: string, body: unknown): unknown {
-    if (path === "/agent") return this.#begin(body as Begin, false);
+    if (path === "/agent") {
+      const { kind, args } = body as Begin;
+      if (kind === "claude") {
+        if (isDeepStrictEqual(args, ["--help"])) return { code: 0, out: CLAUDE_HELP };
+        if (isDeepStrictEqual(args, ["auth", "status"]))
+          return { code: 0, out: '{"loggedIn":true}\n' };
+      }
+      return this.#begin(body as Begin, false).catch((error: Error) => {
+        const message = `Agent call failed: ${error.message}`;
+        this.#options.onRefused?.(message);
+        return { error: message };
+      });
+    }
     if (path === "/service") {
       const { service, args, ppid } = body as { service: string; args: string[]; ppid: number };
       const { clock, services, step } = this.#options;
@@ -147,7 +161,7 @@ export class Hub {
     if (cwd !== env.HOME && !cwd.startsWith(env.HOME + sep))
       throw new Error("Outside the home directory");
     const plan = person
-      ? { prompt: input, format: "text", turns, schema: undefined, more: "" }
+      ? { prompt: input, format: "text", turns, schema: undefined, more: "", writable: undefined }
       : planOf(kind, args, input, turns);
     const parent = this.#sessionOf(ppid);
     const session: Session = {
@@ -174,7 +188,8 @@ export class Hub {
     const conversation = resume ?? randomUUID();
     const history = this.#history.get(conversation) ?? "";
     const system = [
-      `Use the shell to work on the user's computer, whose home directory is ${env.HOME}.`,
+      !plan.writable &&
+        `Use the shell to work on the user's computer, whose home directory is ${env.HOME}.`,
       clock.told(),
       plan.more,
       history,
@@ -183,10 +198,12 @@ export class Hub {
       .join("\n\n");
     try {
       const shell = terminal(cwd, env, sandbox, (pid) => this.#pids.set(pid, session));
-      const result = await withTools({ shell }, (tools) =>
+      const offered = plan.writable ? fileTools(cwd, env.HOME!, plan.writable) : { shell };
+      const result = await withTools(offered, (tools) =>
         askClient({
           choice: worker,
-          workerHome: env.HOME,
+          workerHome: plan.writable ? undefined : env.HOME,
+          limited: !!plan.writable,
           system,
           prompt: plan.prompt,
           schema: plan.schema,
@@ -308,9 +325,12 @@ export function planOf(kind: AgentKind, args: string[], input: string, turns: nu
     more = "",
     schema: object | undefined;
   const rest = [...args];
-  if (kind === "codex" && rest.shift() !== "exec") throw new Error("Use codex exec");
+  const writable =
+    kind === "claude" && rest.includes("--restricted") ? restricted(rest) : undefined;
+  if (kind === "codex" && rest.shift() !== "exec")
+    throw new Error(`Unsupported codex command: ${args[0] ?? "(none)"}`);
   if (kind === "claude" && !rest.includes("-p") && !rest.includes("--print"))
-    throw new Error("Use claude -p");
+    throw new Error(`Unsupported Claude command: ${args[0] ?? "(none)"}`);
   const prompts = [];
   while (rest.length) {
     const arg = rest.shift()!;
@@ -330,7 +350,9 @@ export function planOf(kind: AgentKind, args: string[], input: string, turns: nu
       ].includes(arg)
     )
       continue;
-    if (name === "--output-format") format = take();
+    if (kind === "codex" && name === "--color" && take() === "never") continue;
+    if (kind === "codex" && name === "--json") format = "stream-json";
+    else if (name === "--output-format") format = take();
     else if (name === "--json-schema") schema = JSON.parse(take()) as object;
     else if (name === "--append-system-prompt") more = take();
     else if (name === "--max-turns") turns = Math.min(turns, Number(take()));
@@ -338,6 +360,57 @@ export function planOf(kind: AgentKind, args: string[], input: string, turns: nu
     else if (name.startsWith("-")) throw new Error(`Unknown option: ${name}`);
     else prompts.push(arg);
   }
+  if (!["text", "json", "stream-json"].includes(format))
+    throw new Error("Unsupported output format");
   if (!Number.isInteger(turns) || turns < 1) throw new Error("Invalid turn count");
-  return { format, more, schema, turns, prompt: [...prompts, input].filter(Boolean).join("\n") };
+  return {
+    format,
+    more,
+    schema,
+    turns,
+    writable,
+    prompt: [...prompts, input].filter(Boolean).join("\n"),
+  };
+}
+
+const CLAUDE_HELP =
+  "claude -p --model --output-format --json-schema --no-session-persistence --dangerously-skip-permissions " +
+  "--restricted --strict-mcp-config --tools --permission-mode --permission-prompts --settings --allowedTools --safe-mode --disallowedTools\n";
+
+/** Accept only the file-only policy that agent-providers declares. */
+function restricted(args: string[]): "personal" | "." {
+  const at = args.indexOf("--restricted");
+  const json = args[at + 9] ?? "";
+  const personal = args[at + 11] === "Edit(personal/**)";
+  const policy = [
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Read,Glob,Grep,Edit,Write",
+    "--permission-mode",
+    "dontAsk",
+    "--permission-prompts",
+    "none",
+    "--settings",
+    json,
+    "--allowedTools",
+    personal ? "Edit(personal/**)" : "Edit(**)",
+    "--safe-mode",
+    "--disallowedTools",
+    "mcp__*",
+  ];
+  const deny = [
+    ".*",
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "GEMINI.md",
+  ].map((name) => `Edit(${name})`);
+  if (
+    !isDeepStrictEqual(args.splice(at, policy.length), policy) ||
+    !isDeepStrictEqual(JSON.parse(json), { disableAllHooks: true, permissions: { deny }, env: {} })
+  )
+    throw new Error("Unsupported --restricted options");
+  return personal ? "personal" : ".";
 }

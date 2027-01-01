@@ -34,6 +34,8 @@ export function reportOf(
   return `${[
     `# ${name}, Sowuu ${run.version}`,
     `Agents ${run.worker}, person ${run.player}, judge ${run.judge}. Effort ${run.effort}. ${run.steps} steps in ${Math.round(run.seconds / 60)} minutes. Begun from \`${run.beginning.split("/").at(-1)}\`.`,
+    facts.trouble?.length &&
+      `**The harness could not run every command.**\n\n${facts.trouble.join("\n\n")}`,
     verdict.summary,
     facts.stopped > 0 &&
       `**${facts.stopped} times something was stopped because it took too long.** Part of the result can come from that.`,

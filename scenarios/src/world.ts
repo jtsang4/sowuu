@@ -91,7 +91,8 @@ export class World {
   #writeCommands(): void {
     const { services, worker, sowuu } = this.options;
     const bin = join(this.root, "bin");
-    for (const name of ["agent", "hub", "service", "launchctl", "ps"]) copyInside(name, this.lib);
+    for (const name of ["agent", "hub", "service", "launchctl", "ps", "files"])
+      copyInside(name, this.lib);
     const node = join(bin, "node");
     const installedNode = fs.realpathSync(process.execPath);
     fs.copyFileSync(installedNode, node, fs.constants.COPYFILE_FICLONE);

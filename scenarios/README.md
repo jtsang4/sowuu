@@ -51,6 +51,7 @@ runs/<label>/<person>-<n>/
   The player gets the time, their own account of earlier moments and direct exchanges. Step titles and hidden events stay with the judge.
 - The table counts words shown, once per distinct line in each visit, plus replies. It lists the setup reply separately.
   These numbers describe how much there was to read. They can't tell how much the person read.
+- If the harness refuses a command, the report names it and the comparison omits the better and worse labels.
 - The judge can be wrong. Before you change Sowuu because of a number, read the events behind it.
 - Two runs of the same version differ a lot. `compare` shows the middle value with the lowest and highest, and says "better" or "worse" only if no run of one
   set lies among those of the other. With less than three runs of each, it adds a question mark.
@@ -95,6 +96,9 @@ What still differs from a real computer:
 
 - Workers use their own system prompt. At each start, the client loads a fresh copy of the home instruction file and skill descriptions.
   For reading, searching, editing and running programs, every version has the same shell tool in place of the clients' built-in tools.
+  With the standard Claude Code `--restricted` options from agent-providers, the worker gets just read, search and edit tools
+  in the declared directory. The client checks see the supported flags and a signed-in account without any identifying details.
+  Custom MCP servers, hooks and restricted Codex calls are unavailable.
 - Node.js, Python, `date`, and the files that agents write have the time of the story, and agents are told the date. Other programs see the real one.
 - A session that takes longer than five minutes is stopped. The setup gets twenty.
 - The player reads the window as text with the order and the words of the real one. It does not see colours or pictures.

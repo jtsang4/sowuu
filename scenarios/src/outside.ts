@@ -80,11 +80,13 @@ export async function askClient({
   turns,
   signal,
   workerHome,
+  limited,
 }: Omit<Task, "schema"> & {
   schema?: object;
   turns?: number;
   signal?: AbortSignal;
   workerHome?: string;
+  limited?: boolean;
 }) {
   const root = fs.mkdtempSync("/private/tmp/o-");
   try {
@@ -98,9 +100,10 @@ export async function askClient({
           "-p",
           "--model",
           choice.model,
-          ...(workerHome
+          ...(workerHome || limited
             ? ["--append-system-prompt", system]
             : ["--system-prompt", system, "--disable-slash-commands"]),
+          ...(limited ? ["--disable-slash-commands"] : []),
           "--effort",
           EFFORT,
           "--settings",
@@ -262,4 +265,35 @@ export function copyInstructions(home: string, root: string, claude: boolean) {
   for (const entry of fs.readdirSync(skills, { withFileTypes: true })) {
     if (entry.isDirectory()) copy(join("skills", entry.name, "SKILL.md"));
   }
+}
+
+/** A restricted caller chooses the working directory and the part of it that may change. */
+export function fileTools(
+  cwd: string,
+  home: string,
+  writable: "personal" | ".",
+): Record<string, Tool> {
+  const bin = join(home, "../bin"),
+    program = join(home, "../lib/files.mjs");
+  const profile =
+    sandboxProfile({ read: [cwd, join(bin, "node"), program], write: [join(cwd, writable)] }) +
+    "\n(deny network*)";
+  const shell = terminal(cwd, { PATH: bin, HOME: cwd }, profile);
+  const tool = (name: string, description: string, input: Tool["input"]): Tool => ({
+    description: `${description} in ${cwd}. Only ${join(cwd, writable)} permits edits.`,
+    input,
+    run: (args) =>
+      shell.run({
+        command: `node '${program}' ${name} ${writable} ${Buffer.from(JSON.stringify(args)).toString("base64")}`,
+      }),
+  });
+  const path = "File path",
+    text = "New text";
+  return {
+    read: tool("read", "Read a file", { path }),
+    glob: tool("glob", "List matching files", { pattern: "Relative glob pattern" }),
+    grep: tool("grep", "Search files", { pattern: "Regular expression" }),
+    write: tool("write", "Write an entire file", { path, text }),
+    edit: tool("edit", "Replace one exact match", { path, before: "Old text", text }),
+  };
 }

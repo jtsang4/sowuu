@@ -267,6 +267,10 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
       if (fs.existsSync(records.path("events.jsonl"))) {
         fs.truncateSync(records.path("events.jsonl"), run.events);
       }
+      if (run.next === 0) {
+        for (const entry of new Records(it.from).entries())
+          if (entry.kind === "trouble") records.add(entry);
+      }
       await hub.start();
       for (const [index, step] of scenario.story.steps.entries()) {
         if (index < run.next) continue;

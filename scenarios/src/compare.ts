@@ -75,13 +75,14 @@ export function compare(sets: { label: string; runs: RunResult[] }[]): string {
   const table = (title: string, of: (run: RunResult) => boolean) => {
     const chosen = sets.map(({ label, runs }) => ({ label, runs: runs.filter(of) }));
     const head = chosen.map(({ label, runs }) => `${label} (${runs.length})`);
+    const refused = chosen.some(({ runs }) => runs.some(({ facts }) => facts.trouble?.length));
     const rows = MEASURES.map((measure) => {
       const values = chosen.map(({ runs }) =>
         runs.map(({ facts, verdict }) => measure.of(facts, verdict)),
       );
       const cells = values.map((list, n) => {
         const mark =
-          n === 0 || differentModels || changed.length > 0
+          n === 0 || refused || differentModels || changed.length > 0
             ? ""
             : difference(values[0]!, list, measure.better);
         return `${spread(list)}${mark && ` **${mark}**`}`;
@@ -90,6 +91,7 @@ export function compare(sets: { label: string; runs: RunResult[] }[]): string {
     });
     return [
       `## ${title}`,
+      ...(refused ? ["**Not comparable:** the harness refused an agent call. See report.md."] : []),
       "",
       `| | ${head.join(" | ")} |`,
       `| --- |${" ---: |".repeat(head.length)}`,

@@ -22,7 +22,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { sandboxProfile } from "../src/login.ts";
-import { copyInstructions, terminal } from "../src/outside.ts";
+import { copyInstructions, fileTools, terminal } from "../src/outside.ts";
 import { timeOf } from "../src/dates.ts";
 import { Hub, planOf } from "../src/hub.ts";
 import type { Session } from "../src/hub.ts";
@@ -76,6 +76,9 @@ test("the login client receives only the prompt, schema and bounded turn count",
   });
   expect(planOf("codex", ["exec", "-"], "hello", 80).prompt).toBe("hello");
   expect(() => planOf("claude", ["-p", "--settings", "file"], "", 80)).toThrow("Unknown option");
+  expect(() => planOf("claude", ["-p", "--restricted", "--mcp-config", "{}"], "", 80)).toThrow(
+    "Unsupported",
+  );
   expect(() => planOf("codex", ["exec", "-c", "alt"], "", 80)).toThrow("Unknown option");
 });
 
@@ -212,6 +215,7 @@ test
       const world = makeWorld(small);
       const services = new Services(scenario.services);
       const ended: Session[] = [];
+      const errors: string[] = [];
       const hub = new Hub({
         socket: world.socket,
         worker: world.options.worker,
@@ -224,6 +228,7 @@ test
         milliseconds: () => 20_000,
         turns: 20,
         step: () => 2,
+        onRefused: (reason) => errors.push(reason),
         onSession: (session, what) => what === "end" && ended.push(session),
       });
       const began = Date.now();
@@ -243,6 +248,7 @@ test
           "no-such-option",
         );
         expect(ended).toHaveLength(0);
+        expect(errors).toEqual(["Agent call failed: Unknown option: --no-such-option"]);
 
         const inside = (command: string) => world.run("/bin/sh", ["-c", command]);
         expect((await inside(`cat ${import.meta.filename}`)).log).toContain("not permitted");
@@ -425,5 +431,37 @@ test.skipIf(!canRun)(
     await run("sub", "run");
     await version.stop(world);
     expect(() => world.save(saved)).toThrow("not started in this story");
+  },
+);
+
+test.skipIf(!canRun)(
+  "restricted calls can search their directory and edit only the declared content",
+  async () => {
+    const w = makeWorld(sowuu);
+    const cwd = join(w.home, "notes");
+    mkdirSync(join(cwd, "personal"), { recursive: true });
+    writeFileSync(join(cwd, "README.md"), "violet");
+    writeFileSync(join(w.home, "sibling"), "outside");
+    const files = fileTools(cwd, w.home, "personal");
+    expect(Object.keys(files)).toEqual(["read", "glob", "grep", "write", "edit"]);
+    expect(await files.read!.run({ path: "README.md" })).toBe("violet");
+    expect(await files.grep!.run({ pattern: "violet" })).toContain("README.md");
+    expect(await files.glob!.run({ pattern: "*.md" })).toContain("README.md");
+    const path = "personal/note/dye/index.md";
+    await files.write!.run({ path, text: "violet" });
+    await files.edit!.run({ path, before: "violet", text: "amber" });
+    expect(readFileSync(join(cwd, path), "utf8")).toBe("amber");
+    expect(await files.read!.run({ path: "../sibling" })).toContain(
+      "Outside the working directory",
+    );
+    for (const file of ["README.md", "personal/.config", "personal/note/AGENTS.md", "../sibling"]) {
+      await files.write!.run({ path: file, text: "bad" });
+      expect(existsSync(join(cwd, file)) && readFileSync(join(cwd, file), "utf8")).not.toBe("bad");
+    }
+    const sub = fileTools(join(cwd, "personal/note"), w.home, ".");
+    expect(await sub.read!.run({ path: "dye/index.md" })).toBe("amber");
+    expect(await sub.read!.run({ path: "../../README.md" })).toContain(
+      "Outside the working directory",
+    );
   },
 );
