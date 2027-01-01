@@ -1807,3 +1807,51 @@ test("ls marks a conflicted resource like LIST.md does", async () => {
     await new Promise((resolve) => ipc.close(resolve));
   }
 });
+
+test("status never says synced beside waiting to upload", async () => {
+  const device = new Device("status-unsent");
+  fs.mkdirSync(device.home, { recursive: true });
+  const { spaces: _, ...status } = await laptop.json<ReturnType<Core["status"]>>("status");
+  const none = { count: 0, items: [] };
+  const now = Date.now();
+  let space = {
+    name: "personal",
+    server: "http://127.0.0.1:7411",
+    state: "idle" as "idle" | "offline",
+    error: null as string | null,
+    lastSync: now,
+    cursor: 5,
+    unsent: 2,
+    rejected: [],
+  };
+  const core = {
+    home: device.home,
+    status: () => ({
+      ...status,
+      spaces: [space],
+      needs: [],
+      conflicts: [],
+      problems: [],
+      paused: null,
+    }),
+    overview: () => ({ open: none, ended: none, starting: false }),
+    agents: () => ({ page: null, agreed: null, everywhere: false, devices: [] }),
+  } as unknown as Core;
+  const ipc = await serve(core, () => {});
+  try {
+    const waiting = await device.cli("status");
+    expect(waiting).toContain("personal: idle, last synced just now, 2 waiting to upload");
+    expect(waiting).not.toContain(", synced just now");
+
+    space = { ...space, state: "offline", error: "No server answers at this address" };
+    const offline = await device.cli("status");
+    expect(offline).toContain(
+      "personal: offline, No server answers at this address, last synced just now, 2 waiting to upload",
+    );
+
+    space = { ...space, state: "idle", error: null, unsent: 0 };
+    expect(await device.cli("status")).toContain("personal: idle, synced just now  http://");
+  } finally {
+    await new Promise((resolve) => ipc.close(resolve));
+  }
+});

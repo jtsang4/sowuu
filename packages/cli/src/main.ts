@@ -595,8 +595,10 @@ program
         if (s.automaticPause) lines.push(describePause(s.automaticPause));
         if (s.extracting) lines.push(describeReading(s.extracting));
         for (const space of s.spaces) {
-          const detail =
-            space.error ?? (space.lastSync ? `synced ${ago(space.lastSync)}` : "starting");
+          const when = space.lastSync
+            ? `${space.error || space.unsent > 0 ? "last synced" : "synced"} ${ago(space.lastSync)}`
+            : !space.error && "starting";
+          const detail = [space.error, when].filter(Boolean).join(", ");
           const unsent = space.unsent > 0 ? `, ${space.unsent} waiting to upload` : "";
           lines.push(`${space.name}: ${space.state}, ${detail}${unsent}  ${space.server}`);
         }

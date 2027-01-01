@@ -1514,6 +1514,37 @@ test("a server that closes /events at once does not trigger a tight loop", async
   expect(events).toBeLessThanOrEqual(6);
 });
 
+test("a broken event connection reports offline without waiting for the next poll", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  let isOnline = true;
+  let drop = () => {};
+  const space = {
+    membership: { name: "personal", server: "https://sync.example" },
+    status: () => ({ cursor: 0, unsent: 0, rejected: [] }),
+    sync: async () => {
+      if (!isOnline) throw new Error("No server answers at this address");
+    },
+    listen: async () => {
+      if (!isOnline) throw new Error("No server answers at this address");
+      await new Promise<void>((resolve) => (drop = resolve));
+    },
+  } as unknown as SpaceSync;
+  const runner = new SyncRunner(space, () => {});
+  onTestFinished(() => runner.stop());
+  runner.start();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(runner.status().state).toBe("idle");
+
+  isOnline = false;
+  drop();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(runner.status()).toMatchObject({
+    state: "offline",
+    error: "No server answers at this address",
+  });
+});
+
 test("of two pulls of the same content the newer one stays, whichever device connects last", async () => {
   const { world, a, b } = await twoMachines();
   const path = "personal/mail/one";

@@ -166,6 +166,7 @@ export class SyncRunner {
         failed = true;
       }
       if (signal.aborted) return;
+      if (failed && this.#state === "idle") this.kick(0);
       // A connection that lasted longer than the wait for it was a good one, which only broke.
       wait = performance.now() - began > wait ? 2000 : Math.min(MAX_WAIT, 2 * wait);
       await new Promise<void>((resolve) => {
