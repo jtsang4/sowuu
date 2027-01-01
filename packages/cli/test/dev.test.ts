@@ -320,8 +320,10 @@ export default defineScript({
     () => `import { defineScript } from "@sowuu/sdk/script";
 export default defineScript({
   description: "Fails",
-  input: { how: { type: "enum", options: ["throw", "crash", "code"], required: true } },
+  input: { how: { type: "enum", options: ["throw", "crash", "code", "message", "words"], required: true } },
   run({ input }) {
+    if (input.how === "message") return { message: "Sent" } as never;
+    if (input.how === "words") return "Sent" as never;
     if (input.how === "throw") throw new Error("Out of order");
     if (input.how === "code") process.exitCode = 3;
     else (undefined as unknown as { length: number }).length.toFixed();
@@ -334,8 +336,11 @@ export default defineScript({
   expect(await run("code")).toMatchObject({ code: 3, log: "" });
   const crash = await run("crash");
   expect(crash.code).toBe(1);
-  expect(crash.log).toContain("recent.ts:8:");
+  expect(crash.log).toContain("recent.ts:10:");
   expect((await run("fly")).log).toContain('"how" must be one of throw, crash, code');
+  // What it did may be impossible to undo, so an unusual answer must not make anyone do it again.
+  expect(await run("message")).toMatchObject({ code: 0, out: "Sent", log: "" });
+  expect(await run("words")).toMatchObject({ code: 0, out: "Sent", log: "" });
 });
 
 test("a script and its collector share local files, separate in a trial and after a reset", async () => {

@@ -102,7 +102,7 @@ export async function runScript(
     inputJson,
     readOnly,
   }: { ifVersion?: string; inputJson?: boolean; readOnly?: boolean } = {},
-): Promise<{ outcome: Outcome | null } | null> {
+): Promise<{ outcome: unknown } | null> {
   // In the trial space, an error shows the line in the source.
   const inTrial = process.env.SOWUU_DEV === "1";
   if (inTrial) process.setSourceMapsEnabled(true);
@@ -264,12 +264,17 @@ async function checkExists(
   }
 }
 
-/** The path comes first, because the next command needs it. */
-export const describeOutcome = (
-  { dir, message, tentative }: Outcome,
-  isOnlyHere: boolean,
-): string =>
-  [
+/**
+ * The path comes first, because the next command needs it. By now the work is done, so a script that returns
+ * something else must not look as if it had failed, or somebody does the work twice.
+ */
+export const describeOutcome = (outcome: unknown, isOnlyHere: boolean): string => {
+  const { dir, message, tentative } = Object(outcome) as Partial<Outcome>;
+  if (typeof dir !== "string") {
+    const text = message ?? outcome;
+    return typeof text === "string" ? text : JSON.stringify(text, null, 2);
+  }
+  return [
     shown(dir),
     message,
     tentative && "Offline: another device may have been first.",
@@ -277,6 +282,7 @@ export const describeOutcome = (
   ]
     .filter(Boolean)
     .join("\n");
+};
 
 /** The same answers as the collector gets, and changes of what belongs to the extension. */
 function servicesFor(

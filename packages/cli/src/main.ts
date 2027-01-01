@@ -30,7 +30,6 @@ import {
 } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import type { Fields, Json } from "@sowuu/sdk";
-import type { Outcome } from "@sowuu/sdk/script";
 import { Command } from "commander";
 import { CHANGES_HELP, describeAuthor, describeChanges, fileLabel, plural } from "./changes.ts";
 import { runDaemon } from "./daemon.ts";
@@ -316,7 +315,7 @@ function part(text: string): string {
 }
 
 /** What an action or a script did. */
-async function printOutcome(client: Client, outcome: Outcome): Promise<void> {
+async function printOutcome(client: Client, outcome: unknown): Promise<void> {
   const { receiveOnly } = await client.status();
   print(outcome, () => describeOutcome(outcome, receiveOnly));
 }

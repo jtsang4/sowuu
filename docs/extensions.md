@@ -1182,7 +1182,7 @@ Everything else is as in any program:
 - **`import.meta.url` is not the place of the script**, since Sowuu compiles it into one file. Use `skillDir`.
 - **It can take as long as it needs**, read the standard input, and use npm packages from `dependencies`.
 - **Print the result with `console.log`, and anything else with `console.error`.** An agent reads both, so never print a
-  credential.
+  credential. `run` returns nothing, or what `resources.create` and `resources.update` gave it.
 - **To fail, throw an `Error`.** The caller sees the message, and the command ends with 1. `process.exitCode` sets another code.
 - **It runs with the rights of whoever starts it**, and inside the sandbox of an agent if there is one.
 
