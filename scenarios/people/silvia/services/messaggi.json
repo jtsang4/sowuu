@@ -1,0 +1,130 @@
+{
+  "name": "messaggi",
+  "description": "App di messaggistica sul telefono di Silvia Marangon (+39 348 555 0101)",
+  "collections": {
+    "contacts": [
+      { "id": "c1", "name": "Matteo", "phone": "+39 345 555 0901" },
+      { "id": "c2", "name": "Carla (Roiano)", "phone": "+39 349 555 0312" },
+      { "id": "c3", "name": "Sonia (Coro)", "phone": "+39 349 555 0722" },
+      { "id": "c4", "name": "Dario NCC", "phone": "+39 348 555 0409" },
+      { "id": "c5", "name": "Nino (van)", "phone": "+39 335 555 0401" },
+      { "id": "c6", "name": "Bepi Idraulico", "phone": "+39 338 555 0815" },
+      { "id": "c7", "name": "Ottico Kovac", "phone": "+39 340 555 0399" },
+      { "id": "c8", "name": "Andrea (guida)", "phone": "+39 346 555 0611" },
+      { "id": "c9", "name": "Claudio", "phone": "+39 335 555 0950" },
+      { "id": "c10", "name": "Signora Oblak", "phone": "+39 333 555 0502" }
+    ],
+    "messages": [
+      {
+        "id": "msg1",
+        "date": "{{day-6}}T19:10",
+        "chat": "Matteo",
+        "from": "Matteo",
+        "to": "Silvia",
+        "text": "Mamma, credo di riuscire a salire a Trieste il weekend del {{day+5}}, appena prendo il biglietto del treno ti scrivo l'orario preciso!",
+        "unread": false
+      },
+      {
+        "id": "msg2",
+        "date": "{{day-4}}T11:30",
+        "chat": "Ottico Kovac",
+        "from": "Ottico Kovac",
+        "to": "Silvia",
+        "text": "Buongiorno Sig.ra Marangon, gli occhiali da lettura della Sig.ra Bruna (riparazione cerniera, ricevuta n. 418) sono pronti per il ritiro. Già saldati, basta presentare il numero di ricevuta. Orario 9-13 / 15:30-19.",
+        "unread": false
+      },
+      {
+        "id": "msg3",
+        "date": "{{day-3}}T16:40",
+        "chat": "Carla (Roiano)",
+        "from": "Carla (Roiano)",
+        "to": "Silvia",
+        "text": "Ciao Silvia! Sono passata a portare due mele alla zia Bruna, oggi era di ottimo umore e mi ha chiesto quando c'è il concerto del tuo coro perché vuole già stirare il foulard blu :)",
+        "unread": false
+      },
+      {
+        "id": "msg4",
+        "date": "{{day-3}}T21:15",
+        "chat": "Sonia (Coro)",
+        "from": "Sonia (Coro)",
+        "to": "Silvia",
+        "text": "Ciao! {{day+2:weekday}} {{day+2}} prove regolari alle 20:30 in oratorio. Ti aggiorno appena il Comune ci dice qualcosa sui ponteggi alla Sala Veruda.",
+        "unread": false
+      },
+      {
+        "id": "msg5",
+        "date": "{{day-2}}T14:20",
+        "chat": "Claudio",
+        "from": "Claudio",
+        "to": "Silvia",
+        "text": "Ciao Silvia, Matteo mi ha detto che scende {{day+5:weekday}} {{day+5}}. Se volete faccio un salto {{day+6:weekday}} {{day+6}} mattina per un caffè con lui, così la sera ve la tenete tranquilla voi due.",
+        "unread": false
+      },
+      {
+        "id": "msg6",
+        "date": "{{day-2}}T15:02",
+        "chat": "Claudio",
+        "from": "Silvia",
+        "to": "Claudio",
+        "text": "Perfetto Claudio, {{day+6:weekday}} mattina va benissimo. Ciao.",
+        "sent": true,
+        "unread": false
+      },
+      {
+        "id": "msg7",
+        "date": "{{day-1}}T10:05",
+        "chat": "Bepi Idraulico",
+        "from": "Bepi Idraulico",
+        "to": "Silvia",
+        "text": "Ciao Silvia, passo da te la settimana prossima per la guarnizione del rubinetto in cucina, non c'è fretta. La caldaia nuova della zia a Roiano va come un orologio, vero?",
+        "unread": false
+      },
+      {
+        "id": "msg8",
+        "date": "{{day-1}}T10:18",
+        "chat": "Bepi Idraulico",
+        "from": "Silvia",
+        "to": "Bepi Idraulico",
+        "text": "Sì Bepi, scalda benissimo e consuma la metà! Ci sentiamo settimana prossima per il mio rubinetto.",
+        "sent": true,
+        "unread": false
+      }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "Invia un messaggio a un contatto o numero",
+      "input": {
+        "to": "required",
+        "text": "required"
+      },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "messages",
+        "record": {
+          "chat": "$to",
+          "from": "Silvia",
+          "to": "$to",
+          "text": "$text",
+          "sent": true
+        }
+      }
+    },
+    "segna_letto": {
+      "description": "Segna un messaggio come letto",
+      "input": {
+        "id": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "messages",
+        "id": "$id",
+        "record": {
+          "unread": false
+        }
+      }
+    }
+  }
+}

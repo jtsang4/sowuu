@@ -1,0 +1,116 @@
+{
+  "name": "agenda",
+  "description": "Calendario digitale di Silvia Marangon",
+  "collections": {
+    "events": [
+      {
+        "id": "e1",
+        "date": "{{day+4}}",
+        "time": "10:30",
+        "title": "Visita oculistica Zia Bruna (Dott. Rovis)",
+        "note": "Via Carducci 18 — accompagnarla io"
+      },
+      {
+        "id": "e2",
+        "date": "{{day+3}}",
+        "time": "09:30",
+        "title": "Tour Miramare — Frau Baumann (Vienna, 2 pax)",
+        "note": "Tedesco, 3 ore, ingresso parco"
+      },
+      {
+        "id": "e3",
+        "date": "{{day+5}}",
+        "time": "19:20",
+        "title": "Arrivo treno Matteo da Genova (Trieste Centrale)",
+        "note": "Ceniamo a casa"
+      },
+      {
+        "id": "e4",
+        "date": "{{day+8}}",
+        "time": "15:00",
+        "title": "Tour centro storico privato — Famiglia Conti (4 pax)",
+        "note": "Ritrovo Piazza Unità davanti Municipio"
+      },
+      {
+        "id": "e5",
+        "date": "{{day+2}}",
+        "time": "20:30",
+        "title": "Prove Coro San Giusto",
+        "note": "Oratorio San Giusto"
+      },
+      {
+        "id": "e6",
+        "date": "{{day+1}}",
+        "time": "10:00",
+        "title": "Passare da Zia Bruna (spesa)",
+        "note": "Alle 10 viene Luka per la fisioterapia"
+      },
+      {
+        "id": "e7",
+        "date": "{{day-5}}",
+        "time": "14:00",
+        "title": "Appuntamento Rag. Stabile",
+        "note": "Fatto"
+      }
+    ]
+  },
+  "deeds": {
+    "add": {
+      "description": "Aggiunge un evento in agenda",
+      "input": {
+        "date": "required",
+        "title": "required",
+        "time": "optional",
+        "note": "optional"
+      },
+      "outward": false,
+      "costs": false,
+      "adds": {
+        "collection": "events",
+        "record": {
+          "date": "$date",
+          "time": "$time",
+          "title": "$title",
+          "note": "$note"
+        }
+      }
+    },
+    "change": {
+      "description": "Modifica data, ora, titolo o nota di un evento esistente",
+      "input": {
+        "id": "required",
+        "date": "optional",
+        "time": "optional",
+        "title": "optional",
+        "note": "optional"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "events",
+        "id": "$id",
+        "record": {
+          "date": "$date",
+          "time": "$time",
+          "title": "$title",
+          "note": "$note"
+        }
+      }
+    },
+    "remove": {
+      "description": "Cancella un evento dall'agenda",
+      "input": {
+        "id": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "events",
+        "id": "$id",
+        "record": {
+          "cancelled": true
+        }
+      }
+    }
+  }
+}
