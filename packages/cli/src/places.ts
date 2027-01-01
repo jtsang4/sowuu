@@ -108,10 +108,9 @@ export function contentAt(root: string, text: string): string | null {
 
 export const valueAt = (root: string, text: string): string => contentAt(root, text) ?? text;
 
-/** A folder or a file of this device that is there. A name without a slash is a word. */
+/** A folder or a file of this device that is there. Only explicit paths count, so `docs/design.md` stays a word. */
 export function folderAt(text: string): string | null {
-  const isNamed = isPath(unquoted(text)) || unquoted(text).includes("/");
-  return isNamed && fs.existsSync(pathAt(text)) ? pathAt(text) : null;
+  return isPath(unquoted(text)) && fs.existsSync(pathAt(text)) ? pathAt(text) : null;
 }
 
 function directories(dir: string): string[] {

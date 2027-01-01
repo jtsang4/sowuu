@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { About, Wrote } from "@sowuu/core/about";
 import { afterAll, expect, onTestFinished, test } from "vite-plus/test";
-import { asked, describeAbout } from "../src/about.ts";
+import { asked, describeAbout, describeWrote, repeatsTitle } from "../src/about.ts";
 
 const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "sowuu-about-")));
 const root = join(dir, "context");
@@ -12,6 +12,8 @@ fs.writeFileSync(join(root, "personal/note/plan/index.md"), "# Plan\n");
 fs.mkdirSync(join(dir, "shop/.git"), { recursive: true });
 fs.writeFileSync(join(dir, "shop/.git/config"), '[remote "origin"]\n\turl = x:acme/shop\n');
 fs.writeFileSync(join(dir, "shop/login.ts"), "");
+fs.mkdirSync(join(dir, "shop/docs"), { recursive: true });
+fs.writeFileSync(join(dir, "shop/docs/design.md"), "");
 afterAll(() => fs.rmSync(dir, { recursive: true }));
 
 test("a link, a path in the context and a folder are things, and all else is a word", () => {
@@ -27,7 +29,18 @@ test("a link, a path in the context and a folder are things, and all else is a w
   for (const text of [".", "../shop", join(dir, "shop"), `${join(dir, "shop")}/`])
     expect(asked(root, [text])).toEqual({ things: [shop], words: [] });
   expect(asked(root, ["./login.ts"])).toEqual({ things: [shop], words: ["login.ts"] });
-  const words = ["login.ts", "acme/shop", "/deploy", "./gone", "note/gone", "https://"];
+  // Relative names without `./` stay ordinary word searches even when matching files or folders exist here.
+  const words = [
+    "login.ts",
+    "docs/design.md",
+    "acme/shop",
+    "err:timeout",
+    "C:\\Users\\ada\\report.txt",
+    "/deploy",
+    "./gone",
+    "note/gone",
+    "https://",
+  ];
   expect(asked(root, words)).toEqual({ things: [], words });
 });
 
@@ -112,4 +125,29 @@ test("an answer that left something out says that a ban can be among it, and how
   expect(text).toContain("sowuu search . --until 2026-12-02");
   expect(text).toContain("--limit 30");
   expect(text).not.toContain("All of it");
+});
+
+test("a title that repeats the first passage is not printed twice", () => {
+  const sentence = "What do they pay for https://insurer.example/aids/stairlift";
+  const repeated: Wrote = {
+    ...resource(sentence, at(20)),
+    uri: "sowuu://personal/talk/s1",
+    dir: "/c/personal/talk/s1",
+    passages: [
+      { text: sentence, at: at(20) },
+      { text: "Never mention the fall.", at: at(20) },
+    ],
+  };
+  const truncated: Wrote = {
+    ...resource("Check the `login`…", at(19)),
+    uri: "sowuu://personal/talk/s2",
+    dir: "/c/personal/talk/s2",
+    passages: [{ text: "## Check the `login` timeout before Friday", at: at(19) }],
+  };
+  const text = describeAbout({ ...nothing, wrote: [repeated, truncated] }, "sowuu search x", false);
+  expect(text.split(sentence)).toHaveLength(2);
+  expect(text).toContain("/c/personal/talk/s1  (2026-12-20)\n    10:10  " + sentence);
+  expect(text).toContain("/c/personal/talk/s2  (2026-12-19)\n    10:10  ## Check the `login`");
+  expect(repeatsTitle("Plan", "Plan the trip")).toBe(false);
+  expect(describeWrote([{ ...repeated, more: 2 }])).toContain("      (2 older left out)");
 });

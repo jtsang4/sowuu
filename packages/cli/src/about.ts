@@ -13,11 +13,17 @@ export function asked(root: string, given: string[]): { things: Thing[]; words: 
   const things: Thing[] = [];
   const words: string[] = [];
   for (const text of given) {
+    if (linkKey(text)) {
+      things.push({ link: text });
+      continue;
+    }
     const content = contentAt(root, text);
-    const place = content ? null : folderAt(text);
-    if (linkKey(text)) things.push({ link: text });
-    else if (content) things.push({ address: pathOf(content) });
-    else if (place && fs.statSync(place).isFile()) {
+    if (content) {
+      things.push({ address: pathOf(content) });
+      continue;
+    }
+    const place = folderAt(text);
+    if (place && fs.statSync(place).isFile()) {
       // Only its folder is in a field, and the text names the file.
       things.push({ folder: namesOfFolder(dirname(place)) });
       words.push(basename(place));
@@ -28,6 +34,23 @@ export function asked(root: string, given: string[]): { things: Thing[]; words: 
 }
 
 const oneLine = (text: string) => inLine(text).replace(/\s+/g, " ").trim();
+const plainTitle = (text: string) =>
+  oneLine(
+    text
+      .replace(/^\s*(?:#+|>|[-*])\s+/gm, "")
+      .replace(/\*\*|`/g, "")
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1"),
+  );
+
+/** Whether a title only repeats the first passage (whole, or truncated with `…`). */
+export function repeatsTitle(title: string, text: string | undefined): boolean {
+  if (!text) return false;
+  const heading = plainTitle(title);
+  const first = plainTitle(text);
+  if (!heading || !first) return false;
+  if (first === heading) return true;
+  return heading.endsWith("…") && first.startsWith(heading.slice(0, -1));
+}
 const two = (n: number) => String(n).padStart(2, "0");
 const timeOf = (date: Date) => `${two(date.getHours())}:${two(date.getMinutes())}`;
 const day = (time: number) => localDay(time);
@@ -71,7 +94,9 @@ export function describeAbout(found: About, again: string, hasFolder: boolean): 
     wrote
       .filter((place) => place.by === by)
       .flatMap((place) => [
-        head(place, `  (${firstDay(place)})`),
+        repeatsTitle(place.title, place.passages[0]?.text)
+          ? `${shown(place.dir)}  (${firstDay(place)})`
+          : head(place, `  (${firstDay(place)})`),
         ...describePassages(place, "    "),
       ]);
   const sections: [string, string[]][] = [

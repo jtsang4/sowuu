@@ -40,7 +40,7 @@ const TEMPORARY = [
   "/private/tmp/",
   "/var/folders/",
   "/private/var/folders/",
-  tmpdir() + sep,
+  tmpdir().replace(/[\\/]+$/, "") + sep,
 ];
 
 function fromHome(directory: string): string {

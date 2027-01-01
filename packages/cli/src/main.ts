@@ -31,7 +31,7 @@ import {
 import type { Trouble } from "@sowuu/core/reports";
 import type { Fields, Json } from "@sowuu/sdk";
 import { Command } from "commander";
-import { asked, describeAbout, describeWrote } from "./about.ts";
+import { asked, describeAbout, describeWrote, repeatsTitle } from "./about.ts";
 import { CHANGES_HELP, describeAuthor, describeChanges, fileLabel, plural } from "./changes.ts";
 import { runDaemon } from "./daemon.ts";
 import {
@@ -973,8 +973,14 @@ program
             const lines = r.matches?.map(({ path, snippet, conflict }) =>
               `    ${conflict ? "Other version: " : ""}${path}  ${snippet}`.trimEnd(),
             );
+            const title =
+              r.wrote && repeatsTitle(r.title, r.wrote[0]?.passages[0]?.text)
+                ? r.gone
+                  ? `(${GONE})`
+                  : ""
+                : titleOf(r);
             return [
-              `${shown(r.dir)}  ${titleOf(r)}`,
+              title ? `${shown(r.dir)}  ${title}` : shown(r.dir),
               ...(r.wrote ? describeWrote(r.wrote) : lines?.length ? lines : [`    ${r.snippet}`]),
             ].join("\n");
           })
