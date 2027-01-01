@@ -271,6 +271,8 @@ export default {
   "Collected automatically": "自动收集",
   "You’ll see what changed and what needs you here.": "这里会显示最近的变化和需要你处理的事。",
   "New and changed files appear here.": "新增和变动的文件会显示在这里。",
+  "Bring in what you have elsewhere": "把别处的内容收集进来",
+  "{kind}: {name} and {n} more": "{kind}：{name} 和另外 {n} 个",
   "Connect your other devices": "连接你的其他设备",
   "Through a server of your own that only sees encrypted content.":
     "通过你自己的服务器同步，内容全程加密。",

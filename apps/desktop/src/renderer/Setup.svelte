@@ -11,7 +11,7 @@
   const sources = live("sources");
   const status = live("status");
 
-  /** Direct content sources offered by active extensions, one row per extension. */
+  /** What the extensions that are on can bring in, in the words of each. */
   const offers = $derived(
     Object.values(
       Object.groupBy(
@@ -20,29 +20,31 @@
       ),
     ).map((items) => {
       const [first, ...others] = items!;
-      const isMany = others.length > 0;
-      return {
-        key: first!.extension,
-        icon: first!.writes.split("/")[0] || "other",
-        title: t(isMany ? first!.extensionTitle : first!.title),
-        detail: isMany
-          ? t("{name} and {n} more", { name: t(first!.title), n: count(others.length) })
-          : first!.description
-            ? t(first!.description)
-            : "",
-        section: "automatic" as const,
-      };
+      if (others.length === 0) return t(first!.title);
+      return t("{kind}: {name} and {n} more", {
+        kind: t(first!.extensionTitle),
+        name: t(first!.title),
+        n: count(others.length),
+      });
     }),
   );
 
   const steps = $derived(
     subscriptions.data && status.data
       ? [
-          ...(subscriptions.data.length === 0 ? offers : []),
+          ...(subscriptions.data.length === 0 && offers.length > 0
+            ? [
+                {
+                  icon: "other",
+                  title: t("Bring in what you have elsewhere"),
+                  detail: offers.join(" · "),
+                  section: "automatic" as const,
+                },
+              ]
+            : []),
           ...(status.data.spaces.length === 0
             ? [
                 {
-                  key: "sync",
                   icon: "home",
                   title: t("Connect your other devices"),
                   detail: t("Through a server of your own that only sees encrypted content."),
@@ -69,7 +71,7 @@
     class="flex w-full items-center text-left transition-colors duration-120 hover:bg-hover"
   >
     <span class="min-w-0 flex-1">
-      <Row {title} detail={detail || undefined}>
+      <Row {title} {detail}>
         {#snippet icon()}<Glyph {kind} size={18} />{/snippet}
       </Row>
     </span>
@@ -80,7 +82,7 @@
 {#if open.length > 0 || hasFolder}
   <div class="enter mt-8">
     <Rows>
-      {#each open as item (item.key)}
+      {#each open as item (item.section)}
         {@render step(item, () => navigation.go({ name: "settings", section: item.section }))}
       {/each}
       {#if hasFolder}
