@@ -1,74 +1,97 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-const execAsync = promisify(execFile);
-const NO_OCR = { status: "unavailable", reason: "No OCR engine on this device" } as const;
-const disabled = () => process.env.SOWUU_DISABLE_OCR === "1" || process.platform === "win32";
-export type OcrCapabilities = { image: boolean; pdf: boolean };
+export const NO_OCR = {
+  status: "unavailable",
+  reason: "Nothing here recognises text in pictures",
+} as const;
 
-const MAC_SCRIPT = `ObjC.import("Foundation");ObjC.import("Vision");ObjC.import("PDFKit");ObjC.import("AppKit");
-function ocr(h){const r=$.VNRecognizeTextRequest.alloc.init;r.recognitionLevel=$.VNRequestTextRecognitionLevelAccurate;r.usesLanguageCorrection=true;if(r.respondsToSelector("setAutomaticallyDetectsLanguage:"))r.automaticallyDetectsLanguage=true;if(!h.performRequestsError($([r]),Ref()))return"";const o=[];for(let i=0;i<r.results.count;i++){const c=r.results.objectAtIndex(i).topCandidates(1);if(c.count>0)o.push(ObjC.unwrap(c.objectAtIndex(0).string));}return o.join("\\n");}
-function run(a){const u=$.NSURL.fileURLWithPath(a[1]);if(a[0]==="img"){const h=$.VNImageRequestHandler.alloc.initWithURLOptions(u,$({}));return h.isNil()?"":ocr(h);}const d=$.PDFDocument.alloc.initWithURL(u);if(!d||d.isNil()||d.isLocked)return"{}";const res={};for(let k=2;k<a.length;k++){const p=Number(a[k]),pg=d.pageAtIndex(p-1);if(!pg||pg.isNil())continue;const b=pg.boundsForBox(0),s=150/72,img=pg.thumbnailOfSizeForBox($.NSMakeSize(Math.max(1,b.size.width*s),Math.max(1,b.size.height*s)),0);res[p]=ocr($.VNImageRequestHandler.alloc.initWithDataOptions(img.TIFFRepresentation,$({})));}return JSON.stringify(res);}`;
+/** Each page takes about a second, or several at low priority on a busy computer. */
+const PAGES_AT_ONCE = 5;
+const TIMEOUT = 60_000;
+/** Sowuu gives a file five minutes. What was read until then is worth more than nothing. */
+const ENOUGH = 3 * 60_000;
+/** Pixels on the longer side of a page. Its size in the file can be anything. */
+const LONGEST = 3000;
 
-const canRun = (cmd: string, args: string[]) => {
-  try {
-    execFileSync(cmd, args, { stdio: "ignore", timeout: 3000, windowsHide: true });
-    return true;
-  } catch {
-    return false;
+const VISION = `ObjC.import("Vision"); ObjC.import("PDFKit"); ObjC.import("AppKit");
+function recognise(handler) {
+  const request = $.VNRecognizeTextRequest.alloc.init;
+  request.recognitionLevel = 0;
+  request.usesLanguageCorrection = true;
+  request.automaticallyDetectsLanguage = true;
+  if (!handler.performRequestsError($([request]), $())) throw new Error("This is no picture that macOS can read");
+  const lines = [];
+  for (let i = 0; i < request.results.count; i++) {
+    const best = request.results.objectAtIndex(i).topCandidates(1);
+    if (best.count) lines.push(best.objectAtIndex(0).string.js);
   }
-};
-
-export function detectOcr(): OcrCapabilities {
-  if (disabled()) return { image: false, pdf: false };
-  if (process.platform === "darwin") {
-    const ok = canRun("/usr/bin/osascript", ["-l", "JavaScript", "-e", "1"]);
-    return { image: ok, pdf: ok };
-  }
-  return { image: canRun("tesseract", ["--version"]), pdf: false };
+  return lines.join("\\n");
 }
+function run([file, ...numbers]) {
+  const url = $.NSURL.fileURLWithPath(file), options = $({});
+  if (!numbers.length) return recognise($.VNImageRequestHandler.alloc.initWithURLOptions(url, options));
+  const pdf = $.PDFDocument.alloc.initWithURL(url), texts = {};
+  for (const number of numbers) {
+    try {
+      const page = pdf.pageAtIndex(number - 1), { width, height } = page.boundsForBox(0).size;
+      const scale = Math.min(150 / 72, ${LONGEST} / Math.max(width, height));
+      const picture = page.thumbnailOfSizeForBox($.NSMakeSize(width * scale, height * scale), 0);
+      texts[number] = recognise($.VNImageRequestHandler.alloc.initWithDataOptions(picture.TIFFRepresentation, options));
+    } catch {}
+  }
+  return JSON.stringify(texts);
+}`;
 
-const runCmd = (cmd: string, args: string[], signal: AbortSignal) =>
-  execAsync(cmd, args, {
+const run = async (program: string, args: string[], signal?: AbortSignal) => {
+  const { stdout } = await promisify(execFile)(program, args, {
     signal,
-    timeout: 30_000,
+    timeout: TIMEOUT,
     killSignal: "SIGKILL",
     maxBuffer: 8 * 1024 * 1024,
     windowsHide: true,
-  }).then((r) => r.stdout);
-
-const runOcr = async <T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T | typeof NO_OCR> => {
-  if (disabled()) return NO_OCR;
-  try {
-    return await fn();
-  } catch (error) {
-    if (signal.aborted) throw error;
-    return NO_OCR;
-  }
+    // Otherwise Tesseract takes four cores.
+    env: { ...process.env, OMP_THREAD_LIMIT: "1" },
+  });
+  return stdout.trim();
 };
 
-export const ocrImage = (filePath: string, signal: AbortSignal) =>
-  runOcr(signal, async () => {
-    const [cmd, args] =
-      process.platform === "darwin"
-        ? ["/usr/bin/osascript", ["-l", "JavaScript", "-e", MAC_SCRIPT, "img", filePath]]
-        : ["tesseract", [filePath, "stdout", "--psm", "3"]];
-    return { status: "ok" as const, text: (await runCmd(cmd, args, signal)).trim() };
-  });
+/** The limit of a process does not count for those that it starts. */
+const osascript = (script: string, args: string[], signal?: AbortSignal) =>
+  run(
+    "/usr/sbin/taskpolicy",
+    ["-m", "1500", "/usr/bin/osascript", "-l", "JavaScript", "-e", script, ...args],
+    signal,
+  );
 
-export const ocrPdfPages = (filePath: string, pages: number[], signal: AbortSignal) =>
-  runOcr(signal, async () => {
-    if (process.platform !== "darwin") return NO_OCR;
-    const texts = new Map<number, string>();
-    for (let i = 0; i < pages.length; i += 10) {
-      const batch = pages.slice(i, i + 10).map(String);
-      const out = await runCmd(
-        "/usr/bin/osascript",
-        ["-l", "JavaScript", "-e", MAC_SCRIPT, "pdf", filePath, ...batch],
-        signal,
-      );
-      for (const [k, v] of Object.entries(JSON.parse(out || "{}") as Record<string, string>))
-        texts.set(Number(k), v.trim());
+/** What this device can recognise text in. */
+export async function findOcr(): Promise<{ pictures: boolean; pages: boolean }> {
+  const works = (attempt: Promise<string>) => attempt.then(() => true).catch(() => false);
+  if (process.env.SOWUU_DISABLE_OCR === "1") return { pictures: false, pages: false };
+  if (process.platform !== "darwin")
+    return { pictures: await works(run("tesseract", ["--version"])), pages: false };
+  const isThere = await works(osascript("0", []));
+  return { pictures: isThere, pages: isThere };
+}
+
+/** The path is an argument of its own and no part of a script or a command line. */
+export const recognise = (path: string, signal: AbortSignal): Promise<string> =>
+  process.platform === "darwin"
+    ? osascript(VISION, [path], signal)
+    : run("tesseract", [path, "stdout"], signal);
+
+/** The texts by page. A page that could not be read is not there. */
+export async function recognisePages(path: string, pages: number[], signal: AbortSignal) {
+  const texts = new Map<number, string>();
+  const until = Date.now() + ENOUGH;
+  for (let i = 0; i < pages.length && Date.now() < until; i += PAGES_AT_ONCE) {
+    const some = pages.slice(i, i + PAGES_AT_ONCE).map(String);
+    try {
+      const found = JSON.parse(await osascript(VISION, [path, ...some], signal)) as object;
+      for (const [page, text] of Object.entries(found)) texts.set(Number(page), String(text));
+    } catch {
+      signal.throwIfAborted();
     }
-    return { status: "ok" as const, texts };
-  });
+  }
+  return texts;
+}

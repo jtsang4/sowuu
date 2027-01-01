@@ -1,45 +1,55 @@
+import { extname } from "node:path";
 import { defineCollector } from "@sowuu/sdk";
-import { detectOcr, ocrImage } from "./ocr.ts";
-import { capPages, extractOffice, MAX_FILE } from "./office.ts";
-import { extractPdf } from "./pdf.ts";
+import { findOcr, NO_OCR, recognise } from "./ocr.ts";
+import { readOffice } from "./office.ts";
+import { readPdf } from "./pdf.ts";
 
+/** Raise it when the same file would give another text, so that Sowuu reads all of them again. */
 const VERSION = "1";
 
-export default defineCollector((ctx) => {
-  const caps = detectOcr();
+export default defineCollector(async (ctx) => {
+  const ocr = await findOcr();
 
   ctx.extractor({
     id: "office",
     title: "Office documents",
     extensions: [".docx", ".odt", ".xlsx"],
-    methods: ["text"],
     version: VERSION,
-    extract: ({ path, name, size }) => Promise.resolve(extractOffice(path, name, size)),
+    extract: async ({ path }) => readOffice(path, extname(path)),
   });
 
   ctx.extractor({
     id: "pdf",
     title: "PDF documents",
     extensions: [".pdf"],
-    methods: caps.pdf ? ["text", "ocr"] : ["text"],
+    methods: ocr.pages ? ["text", "ocr"] : ["text"],
     version: VERSION,
-    extract: ({ path, size, signal }) => extractPdf(path, size, caps, signal),
+    extract: ({ path, signal }) => readPdf(path, ocr.pages, signal),
   });
 
   ctx.extractor({
     id: "image",
     title: "Pictures",
     extensions: [".png", ".jpg", ".jpeg", ".webp", ".heic"],
-    methods: caps.image ? ["ocr"] : [],
+    methods: ocr.pictures ? ["ocr"] : [],
     version: VERSION,
     async extract({ path, size, signal }) {
+      // An icon.
       if (size < 1024) return { status: "empty" };
-      if (size > MAX_FILE) return { status: "too-large", reason: "File exceeds 50 MB limit" };
-      if (!caps.image) return { status: "unavailable", reason: "No OCR engine on this device" };
-      const res = await ocrImage(path, signal);
-      if (res.status === "unavailable") return res;
-      if (res.text.replace(/\s+/g, "").length < 2) return { status: "empty" };
-      return capPages([{ page: 1, method: "ocr", text: res.text }]);
+      if (!ocr.pictures) return NO_OCR;
+      try {
+        const text = await recognise(path, signal);
+        return { status: "ok", pages: [{ page: 1, method: "ocr", text }] };
+      } catch (error) {
+        signal.throwIfAborted();
+        const { killed, stderr } = error as { killed?: boolean; stderr?: string };
+        const last = stderr
+          ?.trim()
+          .split("\n")
+          .at(-1)
+          ?.replace(/^.*?execution error: (Error: )*| \(-\d+\)$/g, "");
+        return { status: "unreadable", reason: killed ? "It took too long" : last || "No picture" };
+      }
     },
   });
 });

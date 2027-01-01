@@ -158,6 +158,25 @@ function makeUnicodeChinesePdf(): Buffer {
   ]);
 }
 
+/** What apps for scanning make: a picture, and their own name below it as text. */
+function makeStampedScan(text: string): Buffer {
+  const { w, h, raw } = drawText(text);
+  // Without the byte for the filter that begins each row of a PNG.
+  const rows = Array.from({ length: h }, (_, y) =>
+    raw.subarray(y * (1 + w * 3) + 1, (y + 1) * (1 + w * 3)),
+  );
+  const hex = zlib.deflateSync(Buffer.concat(rows)).toString("hex") + ">";
+  const stream = `q 400 0 0 ${Math.round((400 * h) / w)} 60 500 cm /P Do Q BT /F1 8 Tf 200 20 Td (Scanned with PaperCam) Tj ET`;
+  return assemblePdf([
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+    "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> /XObject << /P 6 0 R >> >> /Contents 5 0 R >> endobj",
+    "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj",
+    `5 0 obj << /Length ${stream.length} >> stream\n${stream}\nendstream endobj`,
+    `6 0 obj << /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /FlateDecode] /Length ${hex.length} >> stream\n${hex}\nendstream endobj`,
+  ]);
+}
+
 function assemblePdf(objs: string[], trailerExtra = ""): Buffer {
   const parts: Buffer[] = [Buffer.from("%PDF-1.4\n")];
   const offsets: number[] = [0];
@@ -181,8 +200,8 @@ function assemblePdf(objs: string[], trailerExtra = ""): Buffer {
   return Buffer.concat(parts);
 }
 
-/** Minimal crisp 5x7 uppercase/digit PNG builder so macOS Vision OCR is verified without binary fixtures. */
-function makeTextPng(text: string): Buffer {
+/** Minimal crisp 5x7 uppercase/digit picture so macOS Vision OCR is verified without binary fixtures. */
+function drawText(text: string): { w: number; h: number; raw: Buffer } {
   const font: Record<string, string[]> = {
     "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
     "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
@@ -221,6 +240,11 @@ function makeTextPng(text: string): Buffer {
       }
     }
   }
+  return { w, h, raw };
+}
+
+function makeTextPng(text: string): Buffer {
+  const { w, h, raw } = drawText(text);
   const chunk = (type: string, data: Buffer) => {
     const head = Buffer.alloc(8);
     head.writeUInt32BE(data.length, 0);
@@ -297,7 +321,11 @@ test("extracts .docx, .odt, and .xlsx, and rejects encrypted, corrupt, and ZIP-b
     makeZip([
       [
         "xl/workbook.xml",
-        `<workbook><sheets><sheet name="Summary"/><sheet name="Log"/></sheets></workbook>`,
+        `<workbook><sheets><sheet name="Summary" r:id="a"/><sheet name="Log" r:id="b"/></sheets></workbook>`,
+      ],
+      [
+        "xl/_rels/workbook.xml.rels",
+        `<Relationships><Relationship Id="a" Target="worksheets/sheet1.xml"/><Relationship Id="b" Target="worksheets/sheet2.xml"/></Relationships>`,
       ],
       ["xl/sharedStrings.xml", `<sst><si><t>Roof Reserve</t></si><si><t>Paid</t></si></sst>`],
       [
@@ -475,4 +503,154 @@ test.runIf(process.platform === "darwin")(
       expect(res.pages[0]?.text).toContain("4917");
     }
   },
+);
+
+/** Writes the file and reads it, in the process that files from strangers get. */
+function startReading() {
+  const { ext, dir } = startExtension();
+  return async (name: string, content: Buffer) => {
+    const path = join(dir, name);
+    fs.writeFileSync(path, content);
+    const end = name.slice(name.lastIndexOf("."));
+    const extractor = end === ".pdf" ? "pdf" : /^\.(png|jpg)$/.test(end) ? "image" : "office";
+    return ext.extract({ extractor, path, name, size: content.length }, { timeout: 60_000 });
+  };
+}
+const word = (body: string) =>
+  makeZip([["word/document.xml", `<w:document><w:body>${body}</w:body></w:document>`]]);
+const sheet = (rows: string, more: [string, string][] = []) =>
+  makeZip([
+    ["xl/workbook.xml", `<workbook><sheets><sheet name="Fees" r:id="a"/></sheets></workbook>`],
+    [
+      "xl/_rels/workbook.xml.rels",
+      `<Relationships><Relationship Id="a" Target="worksheets/sheet1.xml"/></Relationships>`,
+    ],
+    ["xl/worksheets/sheet1.xml", `<worksheet><sheetData>${rows}</sheetData></worksheet>`],
+    ...more,
+  ]);
+
+test("numbers in documents stay what a reader of the document sees", async () => {
+  const read = startReading();
+  const textOf = async (name: string, content: Buffer) => {
+    const result = await read(name, content);
+    return result.status === "ok" ? result.pages.map(({ text }) => text) : result;
+  };
+  // 500 was replaced by 700, and Word keeps both.
+  expect(
+    await textOf(
+      "tracked.docx",
+      word(
+        "<w:p><w:r><w:t>EUR </w:t></w:r><w:del><w:r><w:delText>500</w:delText></w:r></w:del><w:ins><w:r><w:t>700</w:t></w:r></w:ins></w:p>",
+      ),
+    ),
+  ).toEqual(["EUR 700"]);
+  expect(
+    await textOf(
+      "lines.docx",
+      word(
+        "<w:p><w:r><w:instrText>PAGEREF _Toc12</w:instrText><w:t>EUR 120</w:t><w:br/><w:t>3 payments, no. 7</w:t><w:noBreakHyphen/><w:t>41</w:t></w:r></w:p>",
+      ),
+    ),
+  ).toEqual(["EUR 120\n3 payments, no. 7-41"]);
+  expect(
+    await textOf(
+      "fees.odt",
+      makeZip([
+        [
+          "content.xml",
+          `<office:text><text:tracked-changes><text:p>Fee 180</text:p></text:tracked-changes><text:p>Fee 210<text:note><text:note-citation>1</text:note-citation><text:note-body><text:p>a year</text:p></text:note-body></text:note></text:p><text:p>2<text:line-break/>5</text:p></office:text>`,
+        ],
+      ]),
+    ),
+  ).toEqual(["Fee 210 a year\n2\n5"]);
+
+  // An amount stays below its heading, and a day is not 46357.
+  const cell = (at: string, text: string) =>
+    `<c r="${at}" t="inlineStr"><is><t>${text}</t></is></c>`;
+  const styles = `<styleSheet><numFmts><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="20"/></cellXfs></styleSheet>`;
+  expect(
+    await textOf(
+      "gaps.xlsx",
+      sheet(
+        `<row r="1">${cell("A1", "Name")}${cell("B1", "Paid")}${cell("C1", "Owed")}</row><row r="2"/><row r="3">${cell("A3", "Ines")}<c r="B3"/><c r="C3" s="0"><v>300</v></c><c r="D3" s="1"><v>46357</v></c><c r="E3" s="2"><v>0.395833333</v></c></row>`,
+        [["xl/styles.xml", styles]],
+      ),
+    ),
+  ).toEqual(["Name | Paid | Owed\nInes |  | 300 | 2026-12-01 | 09:30"]);
+
+  // Somebody moved the newer sheet to the front.
+  const moved = await read(
+    "moved.xlsx",
+    makeZip([
+      [
+        "xl/workbook.xml",
+        `<x:workbook><x:sheets><x:sheet name="2027" r:id="b"/><x:sheet name="2026" r:id="a"/></x:sheets></x:workbook>`,
+      ],
+      [
+        "xl/_rels/workbook.xml.rels",
+        `<Relationships><Relationship Id="a" Target="worksheets/sheet1.xml"/><Relationship Id="b" Target="/xl/worksheets/sheet2.xml"/></Relationships>`,
+      ],
+      [
+        "xl/worksheets/sheet1.xml",
+        `<x:worksheet><x:row><x:c><x:v>1</x:v></x:c></x:row></x:worksheet>`,
+      ],
+      [
+        "xl/worksheets/sheet2.xml",
+        `<x:worksheet><x:row><x:c><x:v>2</x:v></x:c></x:row></x:worksheet>`,
+      ],
+    ]),
+  );
+  expect(moved).toMatchObject({
+    pages: [
+      { label: "2027", text: "2" },
+      { label: "2026", text: "1" },
+    ],
+  });
+
+  // A number in two pieces, as after a change of the font.
+  const pieces = makeTextPdf(["DOSE"]).toString("latin1").replace("(DOSE) Tj", "(47) Tj (,5) Tj");
+  expect(await textOf("pieces.pdf", Buffer.from(pieces, "latin1"))).toEqual(["47,5"]);
+});
+
+test("files that want to keep a computer busy end soon, and the next one is read", async () => {
+  const read = startReading();
+  const first = Date.now();
+  expect(await read("open.docx", makeZip([["word/document.xml", "<".repeat(10_000_000)]]))).toEqual(
+    { status: "empty" },
+  );
+  expect(
+    await read("deep.docx", makeZip([["word/document.xml", "<a>".repeat(1_000_000)]])),
+  ).toMatchObject({ status: "unreadable" });
+  const rows = Array.from({ length: 1_000_000 }, (_, i) => `<row r="${i + 1}"/>`).join("");
+  expect(await read("rows.xlsx", sheet(rows))).toEqual({ status: "empty" });
+  expect(await read("entities.docx", word("<w:p><w:t>&a;</w:t></w:p>"))).toMatchObject({
+    status: "ok",
+  });
+  // It claims to have 10 bytes.
+  const lies = makeZip([["word/document.xml", "A".repeat(30_000_000)]]);
+  lies.writeUInt32LE(10, lies.lastIndexOf(Buffer.from("PK\x01\x02")) + 24);
+  expect(await read("lies.docx", lies)).toMatchObject({ status: "too-large" });
+  expect(Date.now() - first).toBeLessThan(45_000);
+  expect(await read("good.docx", word("<w:p><w:t>fine</w:t></w:p>"))).toMatchObject({
+    pages: [{ text: "fine" }],
+  });
+}, 90_000);
+
+test.runIf(process.platform === "darwin" && process.env.SOWUU_DISABLE_OCR !== "1")(
+  "a scan with a stamp, a page of any size and a broken picture",
+  async () => {
+    const read = startReading();
+    const { ext } = startExtension();
+    const image = (await ext.describe()).extractors.find((e) => e.id === "image");
+    if (!image?.methods.length) return;
+    expect(await read("stamped.pdf", makeStampedScan("PIN 4917"))).toMatchObject({
+      pages: [{ method: "ocr", text: expect.stringContaining("4917") as string }],
+    });
+    // As a picture, this page would need gigabytes.
+    const vast = makeTextPdf([""]).toString("latin1").replace("595 842", "200000 200000");
+    expect(await read("vast.pdf", Buffer.from(vast, "latin1"))).toEqual({ status: "empty" });
+    const broken = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(4000, 7)]);
+    expect(await read("broken.jpg", broken)).toMatchObject({ status: "unreadable" });
+  },
+  90_000,
 );
