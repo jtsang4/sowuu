@@ -310,6 +310,10 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
         fs.rmSync(saved, { recursive: true, force: true });
         fs.renameSync(next, saved);
         fs.renameSync(`${next}.json`, `${saved}.json`);
+        if (fs.existsSync(`${next}.storage`)) {
+          fs.rmSync(`${saved}.storage`, { recursive: true, force: true });
+          fs.renameSync(`${next}.storage`, `${saved}.storage`);
+        }
         records.write("state/services.json", services.state);
         run.next = index + 1;
         run.sessions = hub.count;

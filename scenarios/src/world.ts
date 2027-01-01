@@ -320,6 +320,9 @@ export class World {
   save(to: string): void {
     this.checkSessions();
     copy(this.home, to);
+    // The desktop remembers drafts and the last visit here, outside HOME.
+    const storage = join(this.root, "desktop/Local Storage");
+    if (fs.existsSync(storage)) copy(storage, `${to}.storage`);
     fs.writeFileSync(`${to}.json`, JSON.stringify({ id: this.id, sessions: [...this.sessions] }));
   }
 
@@ -334,6 +337,8 @@ export class World {
     if (walk(from).some(({ entry }) => entry.isSymbolicLink()))
       throw new Error("A saved home contains a symbolic link. Start with a fresh setup.");
     copy(from, this.home);
+    if (fs.existsSync(`${from}.storage`))
+      copy(`${from}.storage`, join(this.root, "desktop/Local Storage"));
     this.checkSessions();
     if (before !== this.id) relocate(this.home, before, this.id);
   }

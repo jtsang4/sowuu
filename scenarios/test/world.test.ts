@@ -175,6 +175,9 @@ test
       await run(first, "scan");
       await version.stop(first);
       const saved = join(first.root, "saved");
+      const storage = "desktop/Local Storage/leveldb";
+      mkdirSync(join(first.root, storage), { recursive: true });
+      writeFileSync(join(first.root, storage, "draft"), "previous visit");
       first.save(saved);
       // Not even the link to the login gets into what is kept.
       expect(
@@ -183,6 +186,7 @@ test
 
       const second = makeWorld(sowuu);
       second.load(saved);
+      expect(readFileSync(join(second.root, storage, "draft"), "utf8")).toBe("previous visit");
       expect(
         lstatSync(join(second.home, ".codex/auth.json"), { throwIfNoEntry: false }),
       ).toBeUndefined();
