@@ -528,7 +528,8 @@ before npm, even for disabled extensions.
   make a subscription a different one, and are shared across merged per-device subscriptions). Per-device content writes
   the short address device name into `device` (legacy lowercase ASCII slug for new devices where possible; stable across
   renames).
-- **Processors and UI.** Processors track seen revisions, ignore their own output, and pause runaway extension cycles.
+- **Processors and UI.** Processors track seen revisions, ignore their own output, and treat repeated changes to the same
+  resource within a window (more than 20 in 10 minutes) as a failure that backs off exponentially up to an hour.
   Pages and viewers mount into a DOM element (`Mount`), framework-neutral (Svelte 5 compiled with host compiler). Pages of
   an extension that `owns` content appear in navigation only once some of its content exists.
 - **No built-in model access.** Core has no LLM interface and never sends content to a model; extensions call models
