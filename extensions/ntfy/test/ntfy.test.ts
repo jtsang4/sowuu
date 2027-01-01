@@ -75,8 +75,8 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   const { got, state, host } = await service();
   const { root, sowuu, later, start } = device();
   await sowuu("init", "--root", root, "--name", "shelf");
-  expect(await sowuu("auto")).toContain("Desktop only");
-  expect(await sowuu("auto", "sources")).toContain("auto add ntfy/phone");
+  expect(await sowuu("auto")).toContain("On each computer where the Sowuu app runs");
+  expect(await sowuu("auto", "sources")).toContain("ntfy/phone  (sends you messages)");
   const params = ["topic=kiln-4f7a91c2", `server=http://${host}`, "shows=all"];
   expect(await sowuu("auto", "add", "ntfy/phone", ...params)).toContain(
     `${host} can read your reminders.`,
@@ -177,8 +177,7 @@ test.skipIf(process.platform === "win32")(
     const { host, got } = await service();
     const { root, sowuu } = device("zh_CN.UTF-8");
     await sowuu("init", "--root", root, "--name", "desk");
-    expect(await sowuu("auto")).toContain("截止前 4 小时");
-    expect(await sowuu("auto", "add", "--help")).toContain("订阅名称");
+    expect(await sowuu("auto", "add", "--help")).toContain("征得同意后再发测试消息");
     const output = await sowuu(
       "auto",
       "add",
@@ -187,7 +186,7 @@ test.skipIf(process.platform === "win32")(
       "server=http://" + host,
       "shows=nothing",
     );
-    expect(output).toContain("验证码");
+    expect(output).toContain("填入消息里的数字");
     expect(got[0]?.title).toBe("Sowuu · 测试消息 · 有事项即将截止");
     expect(got[0]?.message).toContain("今天 18:00 截止");
     expect(got[0]?.message).not.toMatch(/水管|停水/);

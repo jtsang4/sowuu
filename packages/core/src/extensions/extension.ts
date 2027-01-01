@@ -114,12 +114,8 @@ export class Extension {
     }
     for (const { id, summary, setup, params, notifies } of offered.sources) {
       checkSummary(id, summary, params, notifies);
-      if (
-        setup !== undefined &&
-        (typeof setup !== "string" || !setup.trim() || /[\r\n]/.test(setup) || setup.length > 200)
-      ) {
+      if (setup !== undefined && !/^.{1,200}$/.test(setup))
         throw new Error(`The setup sentence of source "${id}" must be one short line`);
-      }
     }
     return (this.contributions = offered);
   }

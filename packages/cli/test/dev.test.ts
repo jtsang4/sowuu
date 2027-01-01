@@ -213,7 +213,7 @@ export default defineCollector((ctx) => {
   const subPaused = await dev(extension, "check");
   expect(subPaused.code).toBe(2);
   expect(subPaused.out).toContain("Source careful/list is paused, so it did not run");
-  expect(subPaused.out).toContain(`untried  sowuu dev sub set ${subId} --resume`);
+  expect(subPaused.out).toContain(`untried  sowuu dev auto resume ${subId}`);
   expect(fs.existsSync(sourceMark)).toBe(false);
 });
 
@@ -282,7 +282,7 @@ export default defineCollector(ctx => {
 
   edit(index, (text) => text.replace('id: "example"', 'id: "other"'));
   const orphan = await dev(extension, "sub", "run");
-  expect(orphan.out).toMatch(/has no source "example" any more.*sowuu dev sub rm \w+/);
+  expect(orphan.out).toMatch(/has no source "example" any more.*sowuu dev auto rm \w+/);
   // The next check leaves nothing behind that fails from now on.
   await dev(extension, "check");
   const { out: rest } = await dev(extension, "sub", "ls");
@@ -523,7 +523,7 @@ test("credentials survive a reset, and the content does not", async () => {
   expect(check.out).toContain("this device cannot collect it: Log in first");
   // The message says what to do. A stack trace would look like a mistake.
   expect(check.log).not.toContain("Log in first");
-  expect(check.out).toContain("sub run ");
+  expect(check.out).toContain("auto run ");
   expect(check.code).toBe(2);
 });
 

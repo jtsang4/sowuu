@@ -192,12 +192,12 @@ async function checkSource(
   if (enabled().length === 0) {
     if (paused.length > 0) {
       report.warnings.push(`Source ${name} is paused, so it did not run`);
-      for (const s of paused) report.untried.push(`sub set ${s.id} --resume`);
+      for (const s of paused) report.untried.push(`auto resume ${s.id}`);
       return [];
     }
     const missing = paramsOf(source.params ?? {});
     if (missing) {
-      report.untried.push(`sub add ${name}${missing}`);
+      report.untried.push(`auto add ${name}${missing}`);
       return [];
     }
     subscriptions.add({ extension: extension.id, source: source.id });
@@ -211,7 +211,7 @@ async function checkSource(
       const { message } = error as Error;
       if (error instanceof Unavailable) {
         report.warnings.push(`Source ${name} says that this device cannot collect it: ${message}`);
-        report.untried.push(`sub run ${subscription.id}`);
+        report.untried.push(`auto run ${subscription.id}`);
         continue;
       }
       report.errors.push(`Source ${name}: ${message}`);

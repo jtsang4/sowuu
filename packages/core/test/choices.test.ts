@@ -646,7 +646,7 @@ test("a second subscription does not silently replace the value of a device", as
     core.subscribe({ extension: "mail", source, params: { folder } });
   for (const source of ["inbox", "sent"]) {
     const { id } = await add(source, "a");
-    await expect(add(source, "b")).rejects.toThrow(`sub set ${id}`);
+    await expect(add(source, "b")).rejects.toThrow(`auto set ${id}`);
     expect((await add(source, "a")).id).toBe(id);
     expect(chosen(core, source)).toEqual({ laptop: "a" });
   }
@@ -672,7 +672,7 @@ test("a device that lacks a required value of its own says so, and another one c
   await eventually(() =>
     expect(trouble()).toMatchObject({
       kind: "unavailable",
-      message: expect.stringContaining(`sub set ${id} folder=… --for "server"`) as string,
+      message: expect.stringContaining(`auto set ${id} folder=… --for "server"`) as string,
     }),
   );
   laptop.updateSubscription({ id, deviceParams: { [idOf(server)]: { folder: "b" } } });

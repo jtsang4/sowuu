@@ -22,11 +22,14 @@ import { createClient } from "@sowuu/core/ipc";
 import type { Reader } from "@sowuu/core/reader";
 import { INDEX, isAddressPath, isWithin, pathOf, URI_PREFIX, visibleName } from "@sowuu/core/names";
 import {
+  byRole,
   GONE,
   inactive,
   OutOfReach,
   PROBLEMS,
   refusalsByReason,
+  roleOf,
+  ROLES,
   TROUBLES,
 } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
@@ -379,7 +382,7 @@ const describeOutdated = (source: Outdated) => {
   const name = `"${sourceName(source)}"${device === null ? "" : ` on ${device}`}`;
   if (source.hint) return `${name} may be old: ${describeTrouble({ ...source, hint: undefined })}`;
   if (inactive(kind)) return `${name}: ${describeTrouble(source)}`;
-  // A source can return a long error. The full message belongs in status and sub ls.
+  // A source can return a long error. The full message belongs in status and auto ls.
   const why =
     kind === "error"
       ? since
@@ -555,8 +558,6 @@ async function pausedNote(client: Client): Promise<string[]> {
     `Automatic runs are paused. Check now with \`${name} auto run\`, or \`${name} auto resume\`.`,
   ];
 }
-
-const zh = Intl.DateTimeFormat().resolvedOptions().locale.startsWith("zh");
 
 program
   .command("status")
@@ -1771,7 +1772,7 @@ async function subscription(client: Client, name: string, params: string[], flag
 const describeCollectors = ({ collectors }: Subscriptions[number]) =>
   collectors
     .map(({ id, name, leaving }) => `${name ?? id}${leaving ? " (until another one can)" : ""}`)
-    .join(", ") || (zh ? "未选择发送设备" : "no device");
+    .join(", ") || "no device";
 
 /** An error that does not keep the source from being checked. It only notices changes later. */
 const watching = ({ state: { error } }: Subscriptions[number]): Trouble | null =>
@@ -1794,291 +1795,192 @@ const describePulled = (r: { new: number | null; since: number | null }) =>
     ? `${r.new} new or changed`
     : `Nothing new${r.since ? `, last checked ${ago(r.since)}` : ""}`;
 
-const say = (en: string, cn: string) => (zh ? cn : en);
+/** `what` names it: as the app does, or with all of its parameters. */
+const describeSubscription = (s: Subscriptions[number], what: string): string =>
+  [
+    [s.id, what, describePulling(s)].filter(Boolean).join("  "),
+    ...(s.summary ? [`    ${sentenceOf(s.summary, inEnglish)}`] : []),
+    ...s.collectors.flatMap(({ name, here, params, stopped, trouble }) => {
+      const why = s.enabled ? (stopped ?? trouble ?? (here ? watching(s) : null)) : null;
+      const own = Object.keys(params).length > 0 && describeValues(params);
+      return [own, why && describeTrouble(why)].flatMap((text) =>
+        text ? [`    ${here ? "here" : (name ?? "?")}: ${text}`] : [],
+      );
+    }),
+  ].join("\n");
 
-const isBrokenSub = (s: Subscriptions[number]) =>
-  s.enabled &&
-  (s.collectors.length === 0 ||
-    s.collectors.some(({ leaving, trouble }) => !leaving && Boolean(trouble)) ||
-    (s.here && s.state.error !== null));
+/** Who agrees that others can read their reminders should understand every word. */
+const say = (en: string, zh: string) =>
+  Intl.DateTimeFormat().resolvedOptions().locale.startsWith("zh") ? zh : en;
 
-const describeSubscriptionLines = (s: Subscriptions[number]): string[] => [
-  [s.id, `${s.extension}/${s.source}`, describeValues(s.params), describePulling(s)]
-    .filter(Boolean)
-    .join("  "),
-  ...(s.summary ? [`    ${sentenceOf(s.summary, inEnglish)}`] : []),
-  ...s.collectors.flatMap(({ name, here, params }) =>
-    Object.keys(params).length > 0
-      ? [`    ${here ? "here" : (name ?? "?")}: ${describeValues(params)}`]
-      : [],
-  ),
-  ...s.collectors.flatMap(({ name, here, stopped, trouble }) => {
-    const why = s.enabled ? (stopped ?? trouble ?? (here ? watching(s) : null)) : null;
-    return why
-      ? `${here ? "here" : (name ?? "?")}: ${describeTrouble(why)}`
-          .split("\n")
-          .map((l) => `    ${l}`)
-      : [];
-  }),
-];
-
-const pauseConsequence = (item: Subscriptions[number] | undefined) =>
-  item?.notifies
-    ? say(
-        "Paused. Stops messages here. Computer reminders stay on.",
-        "已暂停。停止发到这里，电脑提醒保持开启。",
-      )
-    : item?.startsAgent
-      ? say(
-          "Paused. Won’t start your agent. What it wrote stays.",
-          "已暂停。不再启动你的 Agent，它写下的内容会保留。",
-        )
+async function tryNotifier(client: Client, request: Parameters<Client["tryNotifier"]>[0]) {
+  const { readers } = await client.tryNotifier(request);
+  const confirm = `${program.name()} auto confirm`;
+  const until = request.replace
+    ? say("Until then, nothing changes.", "在那之前一切照旧。")
+    : request.devices
+      ? ""
       : say(
-          "Paused. Stops checking for updates. What arrived stays.",
-          "已暂停。不再检查更新，已经收到的内容会保留。",
+          "This device cannot send while it sleeps. With --on you choose another one.",
+          "这台设备休眠时发不出消息，可以用 --on 换一台。",
         );
+  print({ readers }, () =>
+    say(
+      `Test message sent. ${readers} can read your reminders. If you agree, run \`${confirm} <number>\` with the number in the message. ${until}`,
+      `测试消息已发送。${readers} 能看到你的提醒。如果同意，请运行 \`${confirm} <数字>\`，填入消息里的数字。${until}`,
+    ).trim(),
+  );
+}
 
-function autoCommand(name: "auto" | "sub"): Command {
-  const cli = program.name();
-  const section = (title: string, hint: string, items: Subscriptions) =>
-    [
-      title,
-      `  ${hint}`,
-      ...items.flatMap((s) => describeSubscriptionLines(s).map((l) => `  ${l}`)),
-    ].join("\n");
-  const cmd = new Command(name)
-    .summary(say("Manage what runs by itself, sources and reminders", "管理自动运行、来源与提醒"))
+// `sub` is its name up to v0.9.1. Programs and habits still use it.
+for (const auto of [program.command("auto"), program.command("sub", { hidden: true })]) {
+  const sources = `\`${program.name()} auto sources\``;
+  auto
+    .summary("Show or change what runs by itself")
     .description(
-      say(
-        "See and manage what runs by itself, brings content in, and sends messages to you",
-        "查看和管理自动运行、内容来源以及发给你的消息",
-      ),
+      "Show what starts your agent, brings content in, or sends you messages. Change, pause or remove it",
     )
-    .addHelpText(
-      "after",
-      say(
-        `\nRun \`${cli} auto\` to see everything running by itself, or \`${cli} auto pause\` to pause all devices.\nReminders fire for unseen items 4 hours before the deadline, or at 20:00 overnight.\nFor agents: when adding a message destination, use only the service and address the user chose, explain\nwho can read messages and what they include, and ask before sending the test. Only the user supplies\nthe code. Keep any subscription name private.`,
-        `\n运行 \`${cli} auto\` 查看全部状态，\`${cli} auto pause\` 暂停所有设备的自动运行和提醒。\n未查看的事项通常在截止前 4 小时提醒，夜间的提醒提前到晚上 8 点。\n给代理：设置消息接收方式时，只使用用户选定的服务和地址，先说明谁能看到消息及包含哪些内容，征得同意后再发测试消息。验证码只能由用户提供，订阅名称需保密。`,
-      ),
-    )
+    .allowExcessArguments()
     .action(
-      withClient(async (client) => {
-        const [subscriptions, { rules, ways, automaticPause }] = await Promise.all([
+      withClient(async (client, _options: object, { args: [unknown] }: Command) => {
+        if (unknown) auto.error(`error: unknown command '${unknown}'. See --help`);
+        const [subscriptions, { rules, automaticPause }] = await Promise.all([
           client.listSubscriptions(),
           client.notifications(),
         ]);
-        print({ automaticPause, subscriptions, notifications: { rules, ways } }, () => {
-          const order = (list: Subscriptions) =>
-            list.toSorted((a, b) => Number(isBrokenSub(b)) - Number(isBrokenSub(a)));
-          const agentItems = order(subscriptions.filter((s) => s.startsAgent && !s.notifies));
-          const contentItems = order(subscriptions.filter((s) => !s.startsAgent && !s.notifies));
-          const messageItems = order(subscriptions.filter((s) => s.notifies));
-          if (subscriptions.length === 0 && rules.length === 0 && !automaticPause) {
-            return say(
-              `Nothing runs by itself yet. Desktop only (4 hours before unseen deadlines, or 20:00 overnight).\nSee \`${cli} auto sources\` to add a source or message destination.`,
-              `还没有自动运行的内容。电脑提醒已开启（未查看的事项在截止前 4 小时提醒，夜间提前到 20:00）。\n运行 \`${cli} auto sources\` 查看可添加的来源或消息接收方式。`,
-            );
-          }
-          const blocks: string[] = [];
-          if (automaticPause)
-            blocks.push(
-              say(
-                describePause(automaticPause),
-                `自动运行和提醒已暂停。运行 \`${cli} auto resume\` 恢复。`,
-              ),
-            );
-          if (agentItems.length)
-            blocks.push(
-              section(
-                say("Starts your agent", "启动你的 Agent"),
-                say(
-                  "Starts your agent and can use model runs. Pausing keeps what it wrote.",
-                  "会启动你的 Agent，可能消耗模型额度。暂停后，它写下的内容仍会保留。",
+        print({ automaticPause, subscriptions, rules }, () =>
+          [
+            automaticPause && describePause(automaticPause),
+            subscriptions.length === 0 &&
+              `Nothing runs by itself yet. ${sources} lists what you can add.`,
+            ...byRole(subscriptions).map(({ title, hint, items }) => {
+              const isMessage = title === ROLES.message.title;
+              const lines = items.map((s) =>
+                describeSubscription(
+                  s,
+                  [`"${sourceName(s)}"`, s.notifies && describeValues(s.params)]
+                    .filter(Boolean)
+                    .join("  "),
                 ),
-                agentItems,
-              ),
-            );
-          if (contentItems.length)
-            blocks.push(
-              section(
-                say("Brings content in", "自动带入内容"),
-                say(
-                  "Content arrives by itself. Pausing keeps what arrived.",
-                  "内容会自动同步进来。暂停后，已经收到的内容仍会保留。",
-                ),
-                contentItems,
-              ),
-            );
-          blocks.push(
-            [
-              section(
-                say("Messages to you", "发给你的消息"),
-                say(
-                  "On this computer · 4 hours before unseen deadlines, or 20:00 overnight.",
-                  "在这台电脑上 · 未查看的事项通常在截止前 4 小时提醒，夜间提前到 20:00。",
-                ),
-                messageItems,
-              ),
-              ...(messageItems.length
-                ? []
-                : [
-                    say(
-                      `  Desktop only. See \`${cli} auto sources\` to add another destination.`,
-                      `  仅在电脑上提醒。运行 \`${cli} auto sources\` 查看其他消息方式。`,
-                    ),
-                  ]),
-              ...rules.map(
-                ({ path, on }) =>
-                  `  ${on ? say("Included", "单独开启") : say("Muted", "已关闭")}: ${path}`,
-              ),
-            ].join("\n"),
-          );
-          return blocks.join("\n\n");
-        });
+              );
+              if (isMessage) {
+                lines.unshift("On each computer where the Sowuu app runs");
+                lines.push(...rules.map(({ path, on }) => `${on ? "Included" : "Muted"}: ${path}`));
+              }
+              return lines.length > 0 && [title, hint, ...lines].join("\n").replace(/\n/g, "\n  ");
+            }),
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+        );
       }),
     );
 
-  cmd
+  auto
     .command("sources")
-    .description("List available sources and message destinations")
+    .description("List what you can add")
     .action(
       withClient(async (client) => {
-        const sources = await client.sources({ complete: true });
-        print(sources, () =>
-          sources
+        const all = await client.sources({ complete: true });
+        print(all, () =>
+          all
             .map((s) => {
               const names = Object.entries(s.params ?? {}).map(
                 ([n, f]) => `${n}${f.required ? "*" : ""}${f.perDevice ? " (per device)" : ""}`,
               );
-              const tags = [
+              const notes = [
                 s.startsAgent && "starts your agent",
-                s.notifies && "sends messages, confirms with a code",
+                s.notifies && "sends you messages",
                 s.perDevice && "starts on all devices",
               ].filter(Boolean);
-              const scope = tags.length ? `  (${tags.join(", ")})` : "";
-              const second = s.setup ? `Ask your agent: "${s.setup}"` : (s.description ?? s.title);
-              return `auto add ${s.extension}/${s.id}${scope}${names.length ? `  ${names.join(", ")}` : ""}\n    ${second}`;
+              const scope = notes.length > 0 ? `  (${notes.join(", ")})` : "";
+              const about = s.setup
+                ? `Your agent sets it up. Tell it: "${s.setup}"`
+                : (s.description ?? s.title);
+              return `${s.extension}/${s.id}${scope}  ${names.join(", ")}\n    ${about}`;
             })
             .join("\n"),
         );
       }),
     );
-
-  cmd
+  auto
     .command("add <source> [params...]")
-    .description("Add a source or send a test message for a destination")
+    .description("Add one of the sources, for example `auto add <extension>/<source>`")
     .option("--every <seconds>", "how often to check")
     .option("--on <device>", `${ON}. Defaults to here for shared sources`, append)
     .addHelpText(
       "after",
-      zh
-        ? `
-添加内容来源：${cli} auto add <扩展>/<来源> [参数=值...]
-  按设备分别采集的来源会在所有设备上开启（即使指定了 --on）。运行 \`${cli} auto sources\` 查看。
-添加消息接收方式：${cli} auto add <扩展>/<服务> [参数=值...]
-  使用随机的长订阅名称并妥善保密。默认发送标题和截止时间，shows=all 包含正文，shows=nothing 仅发送截止时间。
-  收到测试消息并确认后，运行 ${cli} auto confirm <验证码>。`
-        : `
-New per-device sources start on all devices, even with --on. See \`${cli} auto sources\`.
-For message destinations, check who can read reminders and what is included (default title and deadline;
-shows=all adds text; shows=nothing sends deadlines only). Keep any subscription name private.
-After checking the test message, run \`${cli} auto confirm <code>\`.`,
+      `\nA source with data of each device starts on all of them, even with --on. See ${sources}.\n${say(
+        `
+One that sends messages first sends a test. Whoever runs its server, and everyone who knows its address or
+name, can read your reminders, so choose a long random name and keep it to yourself. Reminders show title and
+deadline. shows=all adds the text, and shows=nothing leaves only the deadline.
+For agents: use only the service and address that the user chose. Say who can read the messages and what
+they show, and ask before the test. Only the user can read out the number in it.`,
+        `
+用来发消息的来源会先发一条测试消息。服务器的运营者，以及知道地址或名称的人，都能看到你的提醒，所以请用一串随机的长名称，并且不要告诉别人。
+提醒默认显示标题和截止时间。shows=all 加上正文，shows=nothing 只留截止时间。
+给 Agent：只使用用户选定的服务和地址。先说明谁能看到消息、消息里有什么，征得同意后再发测试消息。其中的数字只能由用户告诉你。`,
+      )}`,
     )
     .action(
-      withClient(async (client, sourceName: string, params: string[], flags: SubscribeFlags) => {
-        const [ext = "", id = ""] = sourceName.split("/");
-        const found = (await client.sources({ complete: true })).find(
-          (s) => s.extension === ext && s.id === id,
-        );
-        if (found?.notifies) {
-          const { readers } = await client.tryNotifier(
-            await subscription(client, sourceName, params, flags),
-          );
-          print({ readers }, () =>
-            [
-              zh
-                ? `已发送测试消息。${readers} 能看到提醒内容。确认开启请运行 ${cli} auto confirm <验证码>。`
-                : `Test sent. ${readers} can read your reminders. To turn them on, run ${cli} auto confirm <code>.`,
-              !flags.on &&
-                (zh
-                  ? "这台设备休眠时无法发送。用 --on 选择一台常开的设备。"
-                  : "This device cannot send while asleep. Use --on to choose one that stays awake."),
-            ]
-              .filter(Boolean)
-              .join("\n"),
-          );
-          return;
-        }
-        if (found?.setup) {
-          const given = new Set(params.map((p) => p.split("=")[0]));
-          const missing = Object.entries(found.params ?? {}).some(
-            ([k, f]) => f.required && !given.has(k),
-          );
-          if (missing) {
-            throw new Error(
-              `Set this up with your agent instead: "${found.setup}" (or pass its required parameters).`,
-            );
-          }
-        }
-        const created = await client.subscribe(
-          await subscription(client, sourceName, params, flags),
-        );
+      withClient(async (client, name: string, params: string[], flags: SubscribeFlags) => {
+        const request = await subscription(client, name, params, flags);
+        const known = await client.sources({ complete: true });
+        if (known.some((s) => s.notifies && `${s.extension}/${s.id}` === name))
+          return tryNotifier(client, request);
+        const created = await client.subscribe(request);
         const note = await pausedNote(client);
         print(created, () =>
-          [
-            `Subscribed: ${created.id}`,
-            `Collected by ${describeCollectors(created)}`,
-            ...note,
-          ].join("\n"),
+          [`Subscribed: ${created.id}`, `Runs on ${describeCollectors(created)}`, ...note].join(
+            "\n",
+          ),
         );
       }),
     );
-
-  cmd
+  auto
     .command("confirm <number>")
-    .description(
-      zh ? "输入测试消息中的验证码，开启提醒" : "Confirm a message destination with its test code",
-    )
+    .description("Agree to messages, with the number in the test message")
     .action(
       withClient(async (client, number: string) => {
         const added = await client.confirmNotifier({ number });
+        const by = describeCollectors(added);
         print(added, () =>
-          zh
-            ? `提醒已开启，编号 ${added.id}，由 ${describeCollectors(added)} 发送。`
-            : `${added.title} is on: ${added.id}, sent by ${describeCollectors(added)}`,
+          say(
+            `${added.title} is on: ${added.id}, sent by ${by}`,
+            `提醒已开启，编号 ${added.id}，由 ${by} 发送。`,
+          ),
         );
       }),
     );
-
-  cmd
+  auto
     .command("ls")
-    .description("List subscriptions")
+    .description("List them with all parameters")
     .action(
       withClient(async (client) => {
         const list = await client.listSubscriptions();
         const note = list.length > 0 ? await pausedNote(client) : [];
+        const lines = list.map((s) =>
+          describeSubscription(
+            s,
+            [`${s.extension}/${s.source}`, describeValues(s.params)].filter(Boolean).join("  "),
+          ),
+        );
         print(
           list,
-          () =>
-            [...note, ...list.flatMap((s) => [describeSubscriptionLines(s).join("\n")])].join(
-              "\n",
-            ) || `There is no subscription. See \`${cli} auto sources\`.`,
+          () => [...note, ...lines].join("\n") || `There is nothing yet. See ${sources}.`,
         );
       }),
     );
-
-  cmd
+  auto
     .command("pause [id]")
-    .description(
-      "Pause automatic runs and messages on all devices, or one item (saving and sync continue)",
-    )
+    .description("Pause one, or without an ID everything on all devices. Saving and sync continue")
     .action(async (id: string | undefined) => {
       if (id) {
         const client = await connect(home);
         const item = (await client.listSubscriptions()).find((s) => s.id === id);
         await client.updateSubscription({ id, enabled: false });
-        print({ id, enabled: false }, () => pauseConsequence(item));
-        return;
+        return print({ id, enabled: false }, () => `Paused. ${roleOf(item!).stops}`);
       }
       const starting = !(await isRunning(home));
       if (starting) await startDaemon(home, true);
@@ -2086,16 +1988,15 @@ After checking the test message, run \`${cli} auto confirm <code>\`.`,
       const started = starting && (await client.status()).automaticPause;
       printPause(started || (await client.pause())!);
     });
-
-  cmd
+  auto
     .command("resume [id]")
-    .description("Resume automatic runs on all devices, or resume one item by ID")
+    .description("Resume one, or without an ID everything. What you paused on its own stays paused")
     .action(
       withClient(async (client, id: string | undefined) => {
         if (id) {
           await client.updateSubscription({ id, enabled: true });
-          print({ id, enabled: true }, () => (zh ? `已恢复 ${id}。` : `Resumed ${id}.`));
-          return;
+          const note = await pausedNote(client);
+          return print({ id, enabled: true }, () => ["Resumed.", ...note].join(" "));
         }
         const automaticPause = await client.resume();
         if (automaticPause) return printPause(automaticPause);
@@ -2107,8 +2008,7 @@ After checking the test message, run \`${cli} auto confirm <code>\`.`,
         );
       }),
     );
-
-  cmd
+  auto
     .command("run [id]")
     .description("Check now and wait. Without an ID, all that this device collects")
     .action(
@@ -2133,18 +2033,15 @@ After checking the test message, run \`${cli} auto confirm <code>\`.`,
         const failed = results.some((r) => r.error);
         print(results, () =>
           results.length === 0
-            ? `This device collects nothing. See \`${cli} auto ls\`.`
+            ? `This device collects nothing. See \`${program.name()} auto ls\`.`
             : results.map((r) => `${r.id}  ${r.error ?? describePulled(r)}`).join("\n"),
         );
         if (failed) throw new Error("Not everything could be pulled");
       }),
     );
-
-  cmd
+  auto
     .command("set <id> [params...]")
-    .description(
-      "Change an item (message destinations send a test code to confirm). `name=` resets to default",
-    )
+    .description("Change one. `name=` goes back to the default of a parameter")
     .option("--every <seconds>")
     .option("--pause")
     .option("--resume")
@@ -2171,21 +2068,11 @@ After checking the test message, run \`${cli} auto confirm <code>\`.`,
           const present = isChange && (await client.listSubscriptions()).find((s) => s.id === id);
           const fields = present ? await paramsOf(client, present.extension, present.source) : {};
           const values = isChange && (await valuesFor(client, params, fields));
+          const devices = flags.on && (await findDevices(client, flags.on));
           if (present && present.notifies && values) {
-            const devices = flags.on ? await findDevices(client, flags.on) : undefined;
-            const { readers } = await client.tryNotifier({
-              extension: present.extension,
-              source: present.source,
-              params: values,
-              devices,
-              replace: id,
-            });
-            print({ readers }, () =>
-              zh
-                ? `已发送测试消息。${readers} 能看到提醒内容。确认更改请运行 ${cli} auto confirm <验证码>。`
-                : `Test sent. ${readers} can read your reminders. Confirm with \`${cli} auto confirm <code>\`.`,
-            );
-            return;
+            const { extension, source } = present;
+            const change = { extension, source, params: values, devices, replace: id };
+            return tryNotifier(client, change);
           }
           const [target] = flags.for ? await findDevices(client, [flags.for]) : [];
           await client.updateSubscription({
@@ -2194,16 +2081,15 @@ After checking the test message, run \`${cli} auto confirm <code>\`.`,
             ...(flags.every && { interval: Number(flags.every) }),
             ...(flags.pause && { enabled: false }),
             ...(flags.resume && { enabled: true }),
-            ...(flags.on && { devices: await findDevices(client, flags.on) }),
+            ...(devices && { devices }),
           });
         },
       ),
     );
-
-  cmd
+  auto
     .command("rm <id>")
-    .description("Remove an item. What arrived or was written stays unless cleared")
-    .option("--clear", "clear its collected items too")
+    .description("Remove one. What it brought in stays, unless you clear it")
+    .option("--clear", "delete what it brought in too, on all devices")
     .option("-y, --yes", "with --clear, do not ask")
     .action(
       withClient(async (client, id: string, { clear, yes }: { clear?: boolean; yes?: boolean }) => {
@@ -2212,34 +2098,18 @@ After checking the test message, run \`${cli} auto confirm <code>\`.`,
         if (clear) print(result, () => `Unsubscribed. Deleted ${amount(result.cleared)}`);
       }),
     );
-
   for (const on of [false, true]) {
-    const verb = on ? "unmute" : "mute";
-    const label = on ? (zh ? "恢复提醒" : "Unmuted") : zh ? "已关闭提醒" : "Muted";
-    cmd
-      .command(`${verb} <type-or-path>`)
-      .description(
-        on
-          ? zh
-            ? "恢复某个类别或单条内容的截止提醒"
-            : "Unmute deadline reminders for a type or a single path"
-          : zh
-            ? "关闭某个类别或单条内容的截止提醒"
-            : "Mute deadline reminders for a type or a single path",
-      )
+    auto
+      .command(`${on ? "unmute" : "mute"} <type-or-path>`)
+      .description(`${on ? "Bring back" : "Stop"} reminders about a type or a single thing`)
       .action(
         withClient(async (client, what: string) => {
           const path = await client.notify({ target: prefixAt(root(), what), on });
-          print({ path, on }, () => `${label} · ${path}`);
+          print({ path, on }, () => `${on ? "Unmuted" : "Muted"}: ${path}`);
         }),
       );
   }
-
-  return cmd;
 }
-
-program.addCommand(autoCommand("auto"));
-program.addCommand(autoCommand("sub"), { hidden: true });
 
 // Sync
 

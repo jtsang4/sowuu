@@ -39,7 +39,7 @@ export interface Setting extends Field {
    * check. After a change, the source goes on from its `cursor`. Otherwise it starts without one.
    */
   keepsCursor?: boolean;
-  /** Omit from forms in the app. Changed through `Unavailable.offer`, scripts, or the command line. */
+  /** The app never asks for it, because a script, an `offer` of `Unavailable` or the command line sets it. */
   hidden?: boolean;
 }
 
@@ -324,9 +324,9 @@ export interface SourceDefinition {
    * starts by itself.
    */
   summary?: readonly string[];
-  /** Starts the person's agent and can cost model runs. */
+  /** It starts the user's agent, which costs something. The app says so. */
   startsAgent?: boolean;
-  /** When an agent sets this up instead of a form: a sentence the user can copy to their agent. */
+  /** If only an agent can set it up: what the user says to it, in one sentence. The app offers that instead of a form. */
   setup?: string;
   /** Seconds between checks. */
   interval: number;

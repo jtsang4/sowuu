@@ -84,7 +84,6 @@ export interface SubscriptionInfo extends Subscription {
   here: boolean;
   /** It sends messages to the person and collects nothing. */
   notifies: boolean;
-  /** Starts the person's agent and can cost model runs. */
   startsAgent: boolean;
   /** Why this device does not collect it although it should. */
   blocked: Exclude<NotReady, "starting"> | "no-source" | null;
@@ -264,12 +263,6 @@ export class Subscriptions {
     return this.#find(subscription)?.source.summary;
   }
 
-  /** Stored parameters and devices of an existing subscription, for re-confirming a changed notifier. */
-  storedOf(id: string): Pick<Subscription, "extension" | "source" | "params" | "devices"> {
-    const { extension, source, params, devices } = this.#row(id);
-    return { extension, source, params, devices };
-  }
-
   /** What is known of its parameters, which is nothing while the extension is not ready. */
   fieldsOf(subscription: Pick<Subscription, "extension" | "source">): SourceFields {
     return this.#find(subscription)?.source.params ?? {};
@@ -349,7 +342,7 @@ export class Subscriptions {
         const isOther = Object.keys(present).some((n) => !sameJson(after[n], present[n]));
         if (collects && isOther) {
           throw new Error(
-            `It is collected there already, with other values. Change them with \`${command(`sub set ${same.id}`)}\``,
+            `It is collected there already, with other values. Change them with \`${command(`auto set ${same.id}`)}\``,
           );
         }
         this.#own.set(ownerOf(same.id, same), device, values);
@@ -420,7 +413,7 @@ export class Subscriptions {
     const edits = Object.keys({ ...params, ...deviceParams }).length > 0;
     if ((edits || interval !== undefined) && this.#find(row)?.source.notifies)
       throw new Error(
-        "To change what is sent or where, use `sowuu auto set` or `sowuu auto add` and confirm the new message.",
+        "To change what is sent or where, use `sowuu auto set` and confirm the new message.",
       );
     if (!edits) {
       this.#change(id, change, twins);
@@ -564,7 +557,7 @@ export class Subscriptions {
         throw new Error(`The extension "${info.extension}" is not ready: ${why}`);
       }
       throw new Error(
-        `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`${command(`sub rm ${id}`)}\``,
+        `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`${command(`auto rm ${id}`)}\``,
       );
     }
     if (job.notifies)

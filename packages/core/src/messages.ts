@@ -1,3 +1,5 @@
+import type { ListedSubscription } from "./core.ts";
+import type { Trouble } from "./reports.ts";
 import type { SyncStatus } from "./sync/space.ts";
 
 /** Only the background process can do this, and this process cannot reach it, as in the sandbox of an agent. */
@@ -124,6 +126,47 @@ export const inactive = (kind: keyof typeof TROUBLES) =>
   kind === "off" ||
   kind === "missing" ||
   kind === "no-source";
+
+/** What something that runs by itself does for the person, in the order in which they see it. */
+export const ROLES = {
+  agent: {
+    title: "Starts your agent",
+    hint: "Each start uses your agent’s quota or costs money.",
+    stops: "Your agent is not started any more. What it wrote stays.",
+  },
+  content: {
+    title: "Brings content in",
+    hint: "New content arrives by itself.",
+    stops: "Nothing new arrives. What is already there stays.",
+  },
+  message: {
+    title: "Messages to you",
+    hint: "You get a reminder 4 hours before something is due, if you haven’t seen it yet. Instead of at night, it comes at 20:00 the evening before.",
+    stops: "No messages are sent there. Reminders on your computers go on.",
+  },
+} as const;
+
+type Automatic = Pick<ListedSubscription, "notifies" | "startsAgent" | "enabled" | "collectors">;
+
+export const roleOf = ({ notifies, startsAgent }: Pick<Automatic, "notifies" | "startsAgent">) =>
+  ROLES[notifies ? "message" : startsAgent ? "agent" : "content"];
+
+/** Where it does not work and why, unless the person paused it. */
+export function brokenAt({ enabled, collectors }: Automatic) {
+  if (!enabled) return null;
+  if (collectors.length === 0) return { name: null, trouble: { kind: "nobody" } as Trouble };
+  const { name, trouble } = collectors.find((c) => !c.leaving && c.trouble) ?? {};
+  return trouble ? { name, trouble } : null;
+}
+
+/** All that runs by itself, in groups. What does not work comes first. */
+export const byRole = <T extends Automatic>(all: T[]) =>
+  Object.values(ROLES).map((role) => ({
+    ...role,
+    items: all
+      .filter((item) => roleOf(item) === role)
+      .sort((a, b) => Number(!!brokenAt(b)) - Number(!!brokenAt(a))),
+  }));
 
 export const NOT_RUNNING = "Sowuu is not running";
 

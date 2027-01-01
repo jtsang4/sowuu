@@ -461,7 +461,9 @@ test("collected content is cleared on all devices, and a deleted item stays away
   expect(await laptop.cli("sub", "sources")).toContain(
     "agent-sessions/codex  (starts on all devices)",
   );
-  expect(await laptop.cli("sub", "add", "--help")).toContain("all devices, even with --on");
+  expect(await laptop.cli("sub", "add", "--help")).toContain(
+    "starts on all of them, even with --on",
+  );
   const { sessions } = laptop;
   const write = (n: number) => {
     const id = `00000000-0000-4000-8000-00000000000${n}`;
@@ -849,8 +851,9 @@ test("the list of commands stays short, and the help of each has the details", a
   expect(await laptop.cli("ls", "--help")).toContain("original/");
   expect(await laptop.cli("rm", "--help")).toContain("Review the list");
   expect(await laptop.cli("agents", "add", "--help")).toMatch(/only if the\s+user/);
-  expect(await laptop.cli("auto", "--help")).toMatch(/ask before sending the test/i);
-  expect(await laptop.cli("auto", "--help")).toMatch(/subscription name private/i);
+  for (const name of ["auto", "sub"])
+    expect(await laptop.cli(name, "--help")).toMatch(/brings content in[\s\S]+--json/i);
+  expect(await laptop.cli("auto", "add", "--help")).toMatch(/ask before the test/);
   expect(list).toMatch(/^ {2}auto\b/m);
   for (const old of ["sub", "notify", "pause", "resume"])
     expect(list, `top-level help should not list ${old}`).not.toMatch(
@@ -861,18 +864,18 @@ test("the list of commands stays short, and the help of each has the details", a
   // Hidden `sub` alias runs the exact same code and keeps v0.9.1 JSON shapes.
   expect(await laptop.json("sub", "sources")).toEqual(await laptop.json("auto", "sources"));
   expect(await laptop.json("sub", "ls")).toEqual(await laptop.json("auto", "ls"));
-  // Setup sources explain what to ask the agent when required parameters are omitted.
-  await expect(laptop.cli("auto", "add", "personal-sources/web")).rejects.toThrow(
-    /Set this up with your agent/,
+  expect(await laptop.cli("auto", "sources")).toContain(
+    'Your agent sets it up. Tell it: "Collect in Sowuu',
   );
   // `sowuu auto` groups agent runs, content sources, and messages; pausing one item says what stops and stays.
   const goOn = await laptop.json<{ id: string }>("auto", "add", "questions/go-on");
   const overview = await laptop.cli("auto");
   expect(overview).toContain("Starts your agent");
-  expect(overview).toContain("can use model runs");
+  expect(overview).toContain("costs money");
   expect(overview).toContain("Messages to you");
+  await expect(laptop.cli("auto", "puase")).rejects.toThrow(/unknown command 'puase'/);
   expect(await laptop.cli("auto", "pause", goOn.id)).toContain("What it wrote stays.");
-  expect(await laptop.cli("auto", "resume", goOn.id)).toContain(goOn.id);
+  expect(await laptop.cli("auto", "resume", goOn.id)).toBe("Resumed.");
   await laptop.cli("auto", "rm", goOn.id);
   expect(await laptop.cli("read", "--help")).toMatch(/short such as `note\/plan`/);
   expect(await laptop.cli("rm", "--help")).toContain("A source does not bring them back");

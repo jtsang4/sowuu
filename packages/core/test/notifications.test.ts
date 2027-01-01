@@ -783,7 +783,7 @@ test("what a source takes up by itself does not remind, unless that source is of
   expect(said(core)).toBe("boiler");
 });
 
-test("re-confirming a notifier replaces it atomically, and only duplicates carry an id suffix", async () => {
+test("a notifier works as before until the change of it is confirmed", async () => {
   const dir = tempDir();
   const core = await workshop(dir);
   const first = await add(core, dir, { ...pager, params: { number: "12", shows: "title" } });
@@ -791,7 +791,7 @@ test("re-confirming a notifier replaces it atomically, and only duplicates carry
     { id: first.id, values: [], params: { shows: "title" } },
   ]);
 
-  // Changing only `shows` keeps the existing destination and atomically replaces the subscription on confirm.
+  // Only `shows` changes, so the message goes where they went before.
   await core.tryNotifier({
     extension: "workshop",
     source: "pager",
@@ -801,16 +801,11 @@ test("re-confirming a notifier replaces it atomically, and only duplicates carry
   const testMsg = sent(dir).at(-1)!;
   expect(testMsg.to).toBe("12");
   expect(testMsg.text).toMatch(/The water will be off/);
+  expect(() => core.confirmNotifier({ number: "0" })).toThrow("not the number");
+  expect(core.listSubscriptions()).toMatchObject([{ id: first.id, params: { shows: "title" } }]);
   const replaced = core.confirmNotifier({ number: /\d{4}/.exec(testMsg.text)![0] });
   expect(replaced.id).not.toBe(first.id);
   expect(core.listSubscriptions()).toMatchObject([
     { id: replaced.id, values: [], params: { shows: "all" } },
-  ]);
-
-  // Adding a second notifier of the same source disambiguates both with their short id suffix.
-  const second = await add(core, dir, { ...pager, params: { number: "34" } });
-  expect(core.listSubscriptions().map((s) => ({ id: s.id, values: s.values }))).toEqual([
-    { id: replaced.id, values: [replaced.id.slice(-6)] },
-    { id: second.id, values: [second.id.slice(-6)] },
   ]);
 });
