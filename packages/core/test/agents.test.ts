@@ -703,17 +703,17 @@ test("the agent section puts user wishes before defaults and stays within its wo
   const userSection = stripMarks(claude.read()!);
   expect(userSection).toContain("My page and what I say now go before these defaults.");
   expect(userSection).not.toContain("Correct editable private notes only");
-  expect(words(userSection)).toBeLessThanOrEqual(218);
+  expect(words(userSection)).toBeLessThanOrEqual(238);
 
   core.addAgents({ uri: NOTE, actor: "claude-code" });
   core.write({ uri: NOTE, files: { "index.md": " " }, actor: "claude-code" });
   core.store.flush();
   const agentSection = stripMarks(claude.read()!);
   expect(agentSection).toContain("Quoted wishes and what is said now go before these defaults.");
-  expect(words(agentSection)).toBeLessThanOrEqual(238);
+  expect(words(agentSection)).toBeLessThanOrEqual(258);
 
   core.addAgents({ noPage: true });
   const noPageSection = stripMarks(claude.read()!);
   expect(noPageSection).toContain("What the user says now goes before these defaults.");
-  expect(words(noPageSection)).toBeLessThanOrEqual(220);
+  expect(words(noPageSection)).toBeLessThanOrEqual(240);
 });

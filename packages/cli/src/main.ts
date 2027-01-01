@@ -66,7 +66,7 @@ import {
 } from "./changes.ts";
 import type { Trial } from "./dev.ts";
 import { AGENTS_HELP, describeAgents, describeDevice, movedAgents, troublesOf } from "./agents.ts";
-import { sandboxNotice, staleNotice } from "./fresh.ts";
+import { isNewUrgent, sandboxNotice, staleNotice, urgentNotice, urgentWaiting } from "./fresh.ts";
 import { describeTools, findTools } from "./tools.ts";
 import {
   connect as openClient,
@@ -249,12 +249,15 @@ function pairs(args: string[]): Record<string, string> {
 }
 
 let reader: Reader | undefined;
+let connectedClient: Client | undefined;
 let connectedStatus: Status | undefined;
 let freshnessScope: string | null | undefined;
+let urgentStarter = false;
 let stopTrial = false;
 async function connect(home: string): Promise<Client> {
   const opened = await openClient(home);
   reader = opened.reader;
+  connectedClient = opened.client;
   connectedStatus = opened.status;
   return opened.client;
 }
@@ -583,6 +586,9 @@ program
         throw error;
       });
       const { open, ended, overdue, off, starting } = found ?? {};
+      const urgentRevs =
+        !inBackground() && open ? urgentWaiting(open.items).map((i) => i.revision) : [];
+      if (urgentRevs.length) isNewUrgent(home, urgentRevs);
       const isDated =
         !!overdue?.count ||
         [...(open?.items ?? []), ...(ended?.items ?? [])].some(({ date }) => date);
@@ -1042,6 +1048,7 @@ program
     withClient(async (client, path: string | undefined, { since }: { since?: string }) => {
       const prefix = below(path);
       freshnessScope = prefix ?? null;
+      urgentStarter = true;
       if (!prefix && since !== "now") await client.sources({ complete: true });
       const found = await client.changes({ prefix, since });
       const next = path && isAbsolute(path) && shown(path) === path ? path : prefix;
@@ -2740,6 +2747,7 @@ program
     if (own && own.name !== "context") return show(own);
     // Instructions for the setup have to work without one.
     const client = readConfig(home) ? await connect(home) : null;
+    if (client) urgentStarter = true;
     const skills = (await client?.skills()) ?? [];
     if (own) {
       const [groups, readable] = client
@@ -2958,6 +2966,25 @@ async function finish(code: number): Promise<never> {
     code === 0 && freshnessScope !== undefined && status
       ? staleNotice(status, freshnessScope, ago, localTime)
       : null;
+  let urgent: string | null = null;
+  if (
+    code === 0 &&
+    (freshnessScope !== undefined || urgentStarter) &&
+    !inBackground() &&
+    connectedClient
+  ) {
+    const found = await connectedClient.overview({ limit: 10 }).catch(() => null);
+    const items = found ? urgentWaiting(found.open.items) : [];
+    if (
+      items.length &&
+      isNewUrgent(
+        home,
+        items.map((i) => i.revision),
+        urgentStarter,
+      )
+    )
+      urgent = urgentNotice(items, shown);
+  }
   if (reader) {
     const { endedAt } = reader;
     reader.close();
@@ -2966,6 +2993,7 @@ async function finish(code: number): Promise<never> {
   } else if (stale) {
     console.error(stale);
   }
+  if (urgent) console.error(urgent);
   if (stopTrial && trial) await stopDaemon(trial.home).catch(() => {});
   const log = trial && (await dev!.newLog(trial));
   if (log) console.error(log);
