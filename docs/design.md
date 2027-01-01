@@ -109,10 +109,12 @@ directory.
 - Intra-resource Markdown links (relative, root-relative, and nearest `[[name]]`) are resolved dynamically from the text
   and file list, not stored in backlinks.
 
-Below the space, names may use any script, capitals, and spaces. Addresses use Unicode NFC and preserve case. Each
-segment fits in 100 Unicode code points and 255 UTF-8 bytes, and a full address in 400 UTF-16 units (relative paths inside
-a resource fit in 240 UTF-16 units). Names must work on macOS, Linux, and Windows: no reserved names, trailing dot or
-space, control characters, text-direction overrides, or file/directory collisions. Look-alikes keep distinct addresses.
+Below the space, names may use any script, capitals, and spaces. Addresses and relative paths inside a resource use
+Unicode NFC, preserve case, and must work on macOS, Linux, and Windows: no OS-unsafe characters, ASCII control
+characters (`0x00–0x1F`), reserved Windows names, trailing dots or spaces, or file/directory collisions. Resource
+addresses additionally limit each segment to 100 Unicode code points and 255 UTF-8 bytes, the full address to 400 UTF-16
+units, and forbid Unicode control characters and text-direction overrides; relative file paths inside a resource fit in
+240 UTF-16 units. Look-alikes keep distinct addresses.
 Rules are checked when content is written, not on download, and unsaved files (including loose files outside resources)
 are reported. Only `README.md`, `AGENTS.md`, and `CLAUDE.md` in the root are left alone; no space may be named `skills`.
 Hidden files and temporary names (`~`, `.tmp`, `.swp`, `.part`, `.crdownload`) are ignored silently.
