@@ -192,8 +192,8 @@ export default {
   "One thing is overdue": "有一件事已逾期",
   "{n} things are overdue": "有 {n} 件事已逾期",
   "Due {time}": "原定{time}",
-  "{title} is turned off (1 open)": "「{title}」已关闭（有 1 项待处理）",
-  "{title} is turned off ({n} open)": "「{title}」已关闭（有 {n} 项待处理）",
+  "{title} is turned off (1 open)": "“{title}”已关闭（有 1 项待处理）",
+  "{title} is turned off ({n} open)": "“{title}”已关闭（有 {n} 项待处理）",
   "Turn on": "开启",
   "Last synced {time}. Newer changes may be on your other devices.":
     "上次同步是在{time}。其他设备上可能有更新的内容。",
