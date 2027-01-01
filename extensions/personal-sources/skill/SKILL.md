@@ -1,6 +1,6 @@
 ---
 name: personal-sources
-description: Keeps entries up to date from a web page, a feed, a file or a program, such as the dates of a club. Use it to connect one, and to repair one that stopped.
+description: Keep a web page, a feed, a file or the output of a program up to date here. Use it to connect or repair one.
 ---
 
 # Personal sources

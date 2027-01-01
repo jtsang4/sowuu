@@ -653,6 +653,13 @@ test("the instructions have the paths of this device", async () => {
   expect(context).toContain(`sowuu read ${laptop.at("personal/recipe/plum-cake")}`);
 });
 
+test("the list of commands stays short, and the help of each has the details", async () => {
+  const list = await laptop.cli("--help");
+  expect(list.split(/\s+/).length).toBeLessThanOrEqual(340);
+  expect(list).not.toContain("bring them back");
+  expect(await laptop.cli("rm", "--help")).toContain("A source does not bring them back");
+});
+
 test("the instructions end with what this user has, and name a skill only while it is on", async () => {
   const device = new Device("arranged");
   await device.cli("init", "--root", device.root, "--name", "Arranged");

@@ -1,6 +1,6 @@
 ---
 name: agent-sessions
-description: Past conversations of the user with Claude Code, Codex, and other agents, from all their devices. Use it to find out what was done, tried, or decided before.
+description: Past conversations of the user with their agents on all devices. Use it to find what was done, tried or decided.
 ---
 
 # Look things up in past sessions

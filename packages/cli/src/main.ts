@@ -539,6 +539,7 @@ async function pausedNote(client: Client): Promise<string[]> {
 
 program
   .command("pause")
+  .summary("Stop automatic runs and reminders on all devices")
   .description("Pause automatic runs and notifications on all devices. Saving and sync continue")
   .action(async () => {
     const starting = !(await isRunning(home));
@@ -550,6 +551,7 @@ program
 
 program
   .command("resume")
+  .summary("Start them again")
   .description("Start them again. A source that was paused alone stays paused")
   .action(
     withClient(async (client) => {
@@ -677,6 +679,7 @@ for (const on of [false, true]) {
 
 program
   .command("status")
+  .summary("Show what waits for the user and what does not work")
   .description("Show what waits for the user, what is synced, and what does not work")
   .option("-n, --limit <count>", "how many waiting and missed items to show", "10")
   .action(
@@ -807,6 +810,7 @@ const reasonForOmission = {
 
 program
   .command("ls [prefix]")
+  .summary("List the types, or the resources of one")
   .description("List the types, or the resources of one: what comes next, or the newest")
   .option("-n, --limit <count>", "", "50")
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
@@ -892,6 +896,7 @@ program
 
 program
   .command("search <words...>")
+  .summary("Find resources with every word in text or fields")
   .description("Find resources with every word in their text or fields and show the matches")
   .option("--in <prefix>", "only this type or directory")
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
@@ -983,6 +988,7 @@ function reading(r: NonNullable<Awaited<ReturnType<Client["read"]>>>): string[] 
 
 program
   .command("changes [path]")
+  .summary("Show what is new, changed or deleted")
   .description("Show changed files, lines and authors")
   .option(
     "--since <mark or day>",
@@ -1053,6 +1059,7 @@ async function readFile(client: Client, uri: string, file: string, revision?: st
 
 program
   .command("read <path> [version]")
+  .summary("Print a resource or file")
   .description("Print a resource or one of its files, as it is or as it was in a version")
   .action(
     withClient(async (client, path: string, version: string | undefined) => {
@@ -1138,6 +1145,7 @@ function describeVersion({
 
 program
   .command("history <path>")
+  .summary("List versions of a resource or file")
   .description(
     "List the versions of a resource with the files that each one changed, or those of one file",
   )
@@ -1183,6 +1191,7 @@ const range = (start: number, lines: number) => `${lines === 0 ? start - 1 : sta
 
 program
   .command("diff <path> [version] [other]")
+  .summary("Compare versions")
   .description("Show what changed in a resource, or in one of its files")
   .addHelpText(
     "after",
@@ -1241,6 +1250,7 @@ program
 
 program
   .command("restore <path> <version>")
+  .summary("Restore a resource or file")
   .description("Make an earlier version current again, of a resource or of one file only")
   .option("--if-current <version>", "stop if the file or resource changed since this version")
   .action(
@@ -1323,6 +1333,7 @@ program
 
 program
   .command("rm <path...>")
+  .summary("Delete resources on all devices")
   .description("Delete resources on all devices. A source does not bring them back")
   .addHelpText(
     "after",
@@ -1358,6 +1369,7 @@ With - instead of a path, it reads the output of other commands:
 
 program
   .command("clear <prefix>")
+  .summary("Delete what sources brought in")
   .description("Delete what sources brought in of a type or below a directory, on all devices")
   .addHelpText(
     "after",
@@ -1381,7 +1393,8 @@ the original at the source. If the source is collected again, it brings back wha
 
 program
   .command("undelete [path...]")
-  .description("Bring back deleted resources")
+  .summary("Bring back deleted resources")
+  .description("Bring back deleted resources, or all that were deleted below a directory")
   .addHelpText(
     "after",
     "\nWithout a path, put back files that went missing while deletions were paused. `sowuu ls --deleted` lists what can come back, and with `sowuu undelete -`, you can pipe a part of that list back in.",
@@ -1409,6 +1422,7 @@ program
 
 program
   .command("storage")
+  .summary("Show how much space everything takes")
   .description("Show how much space everything takes, here and on the server")
   .action(
     withClient(async (client) => {
@@ -1433,6 +1447,7 @@ program
 
 program
   .command("run <file>")
+  .summary("Run a script of a skill")
   .description("Run a script of a skill, with the options that follow the file")
   .usage("[options] <file> [options of the script]")
   .option("--input-json", "Read script options as a JSON object on standard input")
@@ -1939,6 +1954,7 @@ program.addCommand(serverCommand);
 
 program
   .command("connect <server>")
+  .summary("Start syncing through a server")
   .description("Start syncing this device's context through a server")
   .requiredOption("--token <token>", "access token from the server data directory")
   .action(
@@ -1987,6 +2003,7 @@ setupOptions(
 
 program
   .command("invite")
+  .summary("Let one more device join")
   .description("Create a text that lets one more device join within 10 minutes")
   .action(
     withClient(async (client) => {
@@ -2236,6 +2253,7 @@ service.command("uninstall").action(() => {
 
 program
   .command("update [version]")
+  .summary("Install the newest version")
   .alias("upgrade")
   .description("Install the newest version of Sowuu, or the one given, and restart it")
   .action(async (version: string | undefined) => {

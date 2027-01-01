@@ -1,6 +1,6 @@
 ---
 name: agent-providers
-description: Gives a task to the coding agent that the user has set up on this device, such as Claude Code or Codex. For extensions and programs that run without an agent, not for work that you can do yourself.
+description: Let an extension or a program give a task to the user's coding agent. Not for work that you can do yourself.
 ---
 
 # Let an agent do something
