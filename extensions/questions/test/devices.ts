@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { vi } from "vite-plus/test";
 
@@ -28,6 +29,10 @@ export class Place {
   readonly dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "questions-")));
   /** What all devices find in `PATH`. */
   readonly bin = join(this.dir, "bin");
+  /** Shared clock offset shim so deadline tests advance time instead of racing the wall clock. */
+  readonly clockShim = join(this.dir, "clock.mjs");
+  readonly #clock = join(this.dir, "clock");
+  #shift = 0;
   readonly devices: Device[] = [];
   #server: ChildProcess | undefined;
   #port = 0;
@@ -35,6 +40,27 @@ export class Place {
 
   constructor() {
     fs.mkdirSync(this.bin);
+    fs.writeFileSync(this.#clock, "0");
+    fs.writeFileSync(
+      this.clockShim,
+      `import { readFileSync } from "node:fs";
+const RealDate = Date;
+const shift = () => { try { return Number(readFileSync(${JSON.stringify(this.#clock)}, "utf8")) || 0; } catch { return 0; } };
+globalThis.Date = new Proxy(RealDate, {
+  apply: () => new RealDate(RealDate.now() + shift()).toString(),
+  construct: (target, args) => new target(...(args.length === 0 ? [RealDate.now() + shift()] : args)),
+  get: (target, prop, receiver) => prop === "now" ? () => RealDate.now() + shift() : Reflect.get(target, prop, receiver),
+});`,
+    );
+  }
+
+  now(): number {
+    return Date.now() + this.#shift;
+  }
+
+  advance(ms: number): void {
+    this.#shift += ms;
+    fs.writeFileSync(this.#clock, String(this.#shift));
   }
 
   /** Limited runs on Windows require an executable. Forward the command line and pipes to Node.js. */
@@ -125,13 +151,15 @@ export class Device {
     this.root = join(place.dir, name, "context");
   }
   get env() {
+    const imports = [`--import=${pathToFileURL(this.#place.clockShim).href}`];
+    if (this.beforeCommand) {
+      imports.push(`--import=data:text/javascript,${encodeURIComponent(this.beforeCommand)}`);
+    }
     return {
       ...process.env,
       PATH: [this.#place.bin, dirname(process.execPath), process.env.PATH].join(delimiter),
       SOWUU_HOME: this.home,
-      ...(this.beforeCommand && {
-        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(this.beforeCommand)}`,
-      }),
+      NODE_OPTIONS: imports.join(" "),
       SOWUU_ACTOR: this.actor,
       // Never the profile, the programs, the logins, or the sessions of whoever runs the tests.
       SHELL: "/usr/bin/false",

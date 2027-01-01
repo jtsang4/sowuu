@@ -238,10 +238,10 @@ test("the status tells what waits for the person from what they decided and nobo
 
   // At its end it is late, and the person hears that nobody did what they agreed to.
   await addMail(laptop, place);
-  const until = new Date(Date.now() + 4000).toISOString();
+  const until = new Date(place.now() + 60 * 60_000).toISOString();
   const short = await askToSend(laptop, undefined, { until });
   await agree(laptop, short);
-  await new Promise((resolve) => setTimeout(resolve, Date.parse(until) - Date.now() + 50));
+  place.advance(61 * 60_000);
   const status = (await laptop.cli("status", "--limit", "50")).split("\n");
   expect(status.find((line) => line.includes(laptop.at(short)))).toMatch(/^Waiting: /);
 });

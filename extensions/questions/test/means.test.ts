@@ -348,10 +348,10 @@ test("a step that names nothing is no step, and breaks nothing", async () => {
 });
 
 test("expired open cards are not mutated when their program disappears", async () => {
-  const soon = new Date(Date.now() + 2500).toISOString();
+  const soon = new Date(place.now() + 60 * 60_000).toISOString();
   const path = await askWith({ "step-with": "pigeon", until: soon });
   const before = (await laptop.question(path)).revision;
-  await new Promise((resolve) => setTimeout(resolve, Date.parse(soon) - Date.now() + 100));
+  place.advance(61 * 60_000);
   removePigeon(place);
   await expect(goOn(laptop, path)).rejects.toThrow("There is no new answer");
   expect((await laptop.question(path)).revision).toBe(before);
