@@ -340,12 +340,14 @@ export default {
   "Sowuu started without the login shell’s settings. Check the shell and run `sowuu daemon restart`.":
     "Sowuu 已启动，但未能读取登录 shell 的环境变量。请检查 shell，然后运行 `sowuu daemon restart`。",
   "Other version": "另一版本",
-  "Other files moved out of this folder. Check whether this new file should follow them.":
-    "这个文件夹里的其他文件已移走。请确认新文件是否也要一起移动。",
-  "Two devices moved the same file to different places. Both paths were kept.":
-    "两台设备把同一文件移到了不同位置。两处都保留了。",
-  "One device moved this file and another deleted it. The moved file was kept.":
-    "一台设备移动了文件，另一台删除了它。已保留移动后的文件。",
+  "Other files moved out of this folder. Check whether what is new here should follow them.":
+    "这个文件夹里的其他文件已移走。请确认这里新增的内容是否也要一起移动。",
+  "Two devices added different lines at the same place. Both were kept, one after the other.":
+    "两台设备在同一处添加了不同的内容。两边都保留了，一前一后。",
+  "Two devices moved this to different places. Both places were kept.":
+    "两台设备把它移到了不同位置。两处都保留了。",
+  "One device moved this and another deleted it. What was moved was kept.":
+    "一台设备移动了它，另一台删除了它。已保留移动后的内容。",
   "Another file is in the way of this move. Check both versions.":
     "移动的目标位置已有其他文件。请检查两个版本。",
   "Add index.md…": "添加 index.md…",

@@ -24,6 +24,7 @@ export type MergeNote =
       kind:
         | "delete-undone"
         | "edit-restored"
+        | "both-added"
         | "move-apart"
         | "move-delete"
         | "move-taken"
@@ -179,9 +180,12 @@ function mergeContent(
   const bothNew = authored && io.from === "empty" && singlePage(ours) && singlePage(theirs);
   // Even an ambiguous move (two copies of a file) is not a first write at its destination.
   const vanished = new Set<string>();
+  // Both may have moved and edited it. Its lines would count as new, and one that was replaced would return.
+  let goneFromBoth = false;
   if (shared) {
     for (const [path, file] of b) {
       if (!o.has(path) || !t.has(path)) vanished.add(file.hash);
+      goneFromBoth ||= !o.has(path) && !t.has(path);
     }
     if (vanished.size) followMoves(b, o, t, notes);
   }
@@ -200,9 +204,10 @@ function mergeContent(
       if (
         inBase ||
         bothNew ||
-        (shared && !vanished.has(inOurs.hash) && !vanished.has(inTheirs.hash))
+        (shared && !goneFromBoth && !vanished.has(inOurs.hash) && !vanished.has(inTheirs.hash))
       ) {
-        merged = mergeFile(inBase ?? null, inOurs, inTheirs, io, authored);
+        const onBothAdded = () => void notes.push({ kind: "both-added", file: path });
+        merged = mergeFile(inBase ?? null, inOurs, inTheirs, io, authored && onBothAdded);
       } else if (isSystemPath(ours.path) && path === INDEX) {
         // Nobody can settle a conflict in settings. The side already on the server wins ties.
         merged = mergeFile(null, inTheirs, inOurs, io, false);
@@ -309,7 +314,8 @@ function followMoves(
       }
       const file = opposite.get(from);
       if (!file) {
-        notes.push({ kind: "move-delete", file: to });
+        // With another file at the same destination, the two become versions of it.
+        if (!opposite.has(to)) notes.push({ kind: "move-delete", file: to });
         continue;
       }
       if (names.add(to)) {
@@ -370,17 +376,17 @@ function mergeFile(
   ours: FileEntry,
   theirs: FileEntry,
   io: MergeIo,
-  authored: boolean,
+  additions: Additions,
 ): FileEntry | null {
   const texts = [base, ours, theirs].map((entry) => (entry ? readText(entry, io) : ""));
   const [b, o, t] = texts;
   if (b == null || o == null || t == null) return null;
   const merged =
-    !base && authored
-      ? mergeAdditions("", o, t)
+    !base && additions
+      ? mergeAdditions("", o, t, additions)
       : ours.path === INDEX
-        ? mergeDocument(b, o, t, authored)
-        : mergeText(b, o, t, authored);
+        ? mergeDocument(b, o, t, additions)
+        : mergeText(b, o, t, additions);
   return merged === null ? null : io.put(ours.path, Buffer.from(merged));
 }
 
@@ -409,8 +415,19 @@ function anchors(base: string[], lines: string[]): number[] | null {
   return positions;
 }
 
+/**
+ * Whether different additions at one place may follow each other. The function hears of it, because
+ * such a text can contradict itself.
+ */
+type Additions = false | (() => void);
+
 /** When diff3 cannot separate the edits, keep complete additions at each gap, server first. */
-function mergeAdditions(base: string, ours: string, theirs: string): string | null {
+function mergeAdditions(
+  base: string,
+  ours: string,
+  theirs: string,
+  onBothAdded: () => void,
+): string | null {
   // Keep line endings with their lines. Extending the last word is an edit, not an insertion.
   const lines = (s: string) => (s ? s.split(/(?<=\n)/) : []);
   const [b, o, t] = [lines(base), lines(ours), lines(theirs)];
@@ -418,14 +435,18 @@ function mergeAdditions(base: string, ours: string, theirs: string): string | nu
     if (!ours.endsWith("\n") || !theirs.endsWith("\n")) return null;
     // Two first pages can start with the same heading. A different header needs a decision.
     while (b.length < o.length && o[b.length] === t[b.length]) b.push(o[b.length]!);
-    if (/^\uFEFF?---[ \t]*\r?\n/.test(ours) || /^\uFEFF?---[ \t]*\r?\n/.test(theirs)) {
-      if (!b.slice(1).some((line) => /^---[ \t]*\r?\n$/.test(line))) return null;
-    }
+  }
+  // In a header, the order of lines matters and a field can be there only once. It also has to stay first.
+  let header = -1;
+  if ([ours, theirs].some((text) => /^\uFEFF?---[ \t]*\r?\n/.test(text))) {
+    header = b.findIndex((line, i) => i > 0 && /^---[ \t]*\r?\n?$/.test(line));
+    if (header < 0) return null;
   }
   const left = anchors(b, o);
   const right = anchors(b, t);
   if (!left || !right) return null;
   const result: string[] = [];
+  let isCombined = false;
   let i = 0,
     j = 0;
   for (let k = 0; k <= b.length; k++) {
@@ -441,6 +462,10 @@ function mergeAdditions(base: string, ours: string, theirs: string): string | nu
       if (a !== c) {
         const taken = new Set(other);
         if (mine.some((line) => taken.has(line))) return null;
+        if (a && c) {
+          if (k <= header) return null;
+          isCombined = true;
+        }
         result.push(a);
       }
     }
@@ -448,6 +473,7 @@ function mergeAdditions(base: string, ours: string, theirs: string): string | nu
     i = x + 1;
     j = y + 1;
   }
+  if (isCombined) onBothAdded();
   return result.join("");
 }
 
@@ -455,7 +481,7 @@ export function mergeText(
   base: string,
   ours: string,
   theirs: string,
-  additions = true,
+  additions: Additions = () => {},
 ): string | null {
   if (ours === theirs || theirs === base) return ours;
   if (ours === base) return theirs;
@@ -465,7 +491,7 @@ export function mergeText(
   });
   const out: string[] = [];
   for (const region of regions) {
-    if (!region.ok) return additions ? mergeAdditions(base, ours, theirs) : null;
+    if (!region.ok) return additions ? mergeAdditions(base, ours, theirs, additions) : null;
     out.push(...region.ok);
   }
   return out.join("\n");
@@ -476,7 +502,7 @@ export function mergeDocument(
   base: string,
   ours: string,
   theirs: string,
-  additions = true,
+  additions: Additions = () => {},
 ): string | null {
   try {
     return mergeFields(base, ours, theirs, additions);
@@ -490,7 +516,7 @@ function mergeFields(
   base: string,
   ours: string,
   theirs: string,
-  additions: boolean,
+  additions: Additions,
 ): string | null {
   const [b, o, t] = [split(base), split(ours), split(theirs)];
   if (!b || !o || !t) return mergeText(base, ours, theirs, false);

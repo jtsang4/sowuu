@@ -6,27 +6,13 @@ import { changesSince } from "../src/changes.ts";
 import { allFiles, isHeld } from "../src/model.ts";
 import { copyName, filesOf } from "../src/store.ts";
 import type { Store } from "../src/store.ts";
-import { read, savedEdits, write } from "./helpers.ts";
+import { random, read, savedEdits, write } from "./helpers.ts";
 import { publish, World } from "./sync-helpers.ts";
 import type { Machine } from "./sync-helpers.ts";
 
 const RUNS = Number(process.env.SIMULATION_RUNS ?? 60);
 const FIRST_SEED = Number(process.env.SIMULATION_SEED ?? 1);
 const STEPS = 60;
-
-function random(seed: number) {
-  let state = seed * 2654435761;
-  const next = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  return {
-    chance: (p: number) => next() < p,
-    pick: <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)] as T,
-  };
-}
 
 class Unplugged extends Error {}
 

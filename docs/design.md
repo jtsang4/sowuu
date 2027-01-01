@@ -441,7 +441,7 @@ and merges any local edits.
 | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Changed different files                                    | Both changes                                                           |
 | Changed different lines of a text                          | Merged                                                                 |
-| Inserted distinct complete lines at the same place         | Both additions, first the one already on the server                    |
+| Inserted distinct complete lines at the same place         | Both additions, first the one already on the server, with a notice     |
 | Changed the same or neighbouring lines, or a binary file   | Both versions are kept                                                 |
 | Changed the same file, and the common version is not known | Both versions are kept                                                 |
 | Changed different metadata fields                          | Both changes                                                           |
@@ -469,8 +469,12 @@ Sowuu combines additions to authored text when every original line, including it
 place in order on both sides. At each gap it keeps identical additions once. Partial overlaps, ambiguous
 repetitions and unfinished lines in competing additions keep both versions. Metadata still follows its field rules.
 
+In the header of any other file, different additions at one place keep both versions, since a field can be there only once.
+Two complete additions can still contradict each other, such as two phone numbers under one heading, or break the order of
+a numbered list. Sowuu cannot know this. The device that combines them names the file in a notice.
 When a file was absent in the shared version, two first writes can start with the same complete lines.
-Sowuu keeps that opening once and combines the remaining additions unless either version matches a vanished file.
+Sowuu keeps that opening once and combines the remaining additions unless either version matches a vanished file. It also keeps both versions when a shared
+file is gone from both sides: both may have moved and edited it, and a line that one of them replaced would return.
 Two new resources at the same address can do this only for a single `index.md` with matching frontmatter.
 Each device must have completed a sync before creating its first revision. Only that upload carries its own ID
 as the optional sealed `firstWrite` field. An older device can carry it along safely because a different ID,

@@ -171,6 +171,40 @@ test("two devices starting the same page after sync keep both complete entries",
   }
 });
 
+test("a file that both devices moved and edited is no first write", async () => {
+  const { world, a, b } = await twoMachines();
+  const [from, to] = [`${NOTE}/Anna.md`, `${NOTE}/Anna B.md`];
+  write(a.store, from, "# Anna\nPhone: 1\n");
+  write(a.store, `${NOTE}/Ben.md`, "Ben\n");
+  await world.settle();
+  for (const m of [a, b]) {
+    fs.renameSync(m.store.dirOf(`${NOTE}/Ben.md`), m.store.dirOf(`${NOTE}/Ben C.md`));
+  }
+  write(b.store, `${NOTE}/Ben C.md`, "Ben C\n");
+  for (const m of [a, b]) fs.renameSync(m.store.dirOf(from), m.store.dirOf(to));
+  write(a.store, to, "# Anna\nPhone: 1\nmail\n");
+  write(b.store, to, "# Anna\nPhone: 2\n");
+  await world.settle();
+  const [copy] = a.store.head(NOTE)!.conflicts;
+  expect(read(a.store, to)).toBe("# Anna\nPhone: 1\nmail\n");
+  expect(read(a.store, `${NOTE}/conflicts/${copyName(copy!)}/Anna B.md`)).toBe(
+    "# Anna\nPhone: 2\n",
+  );
+  expect(copy!.files.map((f) => f.path)).toEqual(["Anna B.md", "Ben C.md"]);
+  expect(b.store.notices().map((n) => n.kind)).toEqual(["kept-both"]);
+});
+
+test("a file moved to a name that the other device has just used is no first write either", async () => {
+  const { world, a, b } = await twoMachines();
+  write(a.store, `${NOTE}/draft`, "moved\n");
+  await world.settle();
+  fs.renameSync(a.store.dirOf(`${NOTE}/draft`), a.store.dirOf(`${NOTE}/final`));
+  write(b.store, `${NOTE}/final`, "unrelated\n");
+  await world.settle();
+  expect(read(b.store, `${NOTE}/final`)).toBe("moved\n");
+  expect(b.store.head(NOTE)!.conflicts[0]!.files.map((f) => f.path)).toEqual(["final"]);
+});
+
 test("a missing base alone cannot establish two first writes", async () => {
   const world = new World();
   const a = await world.add("oak");

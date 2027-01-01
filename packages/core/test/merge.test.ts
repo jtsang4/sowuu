@@ -1,6 +1,7 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { parse, update } from "../src/document.ts";
 import { fileMoves, mergeDocument, mergeText } from "../src/merge.ts";
+import { random } from "./helpers.ts";
 
 test("a move pairs unique vanished and new files, even when only the changed paths are known", () => {
   const file = (path: string, hash: string) => ({ path, hash, size: hash.length });
@@ -102,6 +103,70 @@ test("an overlapping edit is not proof of two complete additions", () => {
     expect(mergeText(before, mine, other)).toBeNull();
     expect(mergeText(before, other, mine)).toBeNull();
   }
+});
+
+test("whoever combined two additions hears of it, since the text can contradict itself", () => {
+  const heard = vi.fn();
+  expect(mergeText("# Anna\n", "# Anna\nPhone: 1\n", "# Anna\nPhone: 2\n", heard)).toBe(
+    "# Anna\nPhone: 2\nPhone: 1\n",
+  );
+  expect(heard).toHaveBeenCalledOnce();
+  heard.mockClear();
+  mergeText("1\n2\n", "1\nsame\n2\n", "1\nsame\n2\n3\n", heard);
+  mergeText("1\n2\n3\n", "0\n1\n2\n3\n", "1\n2\n3\n4\n", heard);
+  expect(heard).not.toHaveBeenCalled();
+});
+
+test("different additions to the header of any file are not put one after the other", () => {
+  const card = "---\ntitle: Boiler\n---\ntext\n";
+  const add = (line: string) => card.replace("Boiler\n", `Boiler\n${line}\n`);
+  expect(mergeText(card, add("status: open"), add("status: done"))).toBeNull();
+  expect(mergeText("text\n", "first\ntext\n", "---\na: 1\n---\ntext\n")).toBeNull();
+  expect(mergeText(card, card + "ours\n", card + "theirs\n")).toBe(card + "theirs\nours\n");
+});
+
+/** Lines of a small vocabulary repeat, as blank lines, fences and brackets do. */
+test("no combination of edits drops, invents or reorders a line", () => {
+  const { chance, pick } = random(1);
+  const words = ["", "", "a", "b", "```", "|---|", "1. x", "}"];
+  const edited = (base: string[]) => {
+    const lines = [...base];
+    for (let n = pick([1, 2, 3]); n > 0; n--) {
+      const at = pick([...lines.keys(), lines.length]);
+      if (chance(0.3)) lines.splice(at, 1);
+      else lines.splice(at, 0, chance(0.5) ? pick(words) : `n${pick([...Array(30).keys()])}`);
+    }
+    return lines;
+  };
+  const filled = (text: string) => text.split(/\r?\n/).filter(Boolean);
+  const isWithin = (some: string[], all: string[]) => {
+    let at = 0;
+    for (const line of all) if (line === some[at]) at++;
+    return at === some.length;
+  };
+  let merged = 0;
+  for (let run = 0; run < 20_000; run++) {
+    const end = pick(["\n", "\r\n"]);
+    const base = Array.from({ length: pick([0, 1, 3, 6]) }, () => pick(words));
+    const texts = [base, edited(base), edited(base)].map(
+      (lines) => lines.join(end) + (chance(0.8) && lines.length ? end : ""),
+    );
+    const result = mergeText(texts[0]!, texts[1]!, texts[2]!);
+    if (result === null) continue;
+    merged++;
+    const [before, ours, theirs, after] = [...texts, result].map(filled) as string[][];
+    const count = (lines: string[], line: string) => lines.filter((l) => l === line).length;
+    for (const line of new Set([...ours!, ...theirs!])) {
+      const [was, mine, other] = [before!, ours!, theirs!].map((l) => count(l, line));
+      const isAdded = (mine! > was! && other! >= was!) || (other! > was! && mine! >= was!);
+      if (isAdded) expect(after, JSON.stringify(texts)).toContain(line);
+    }
+    expect([...ours!, ...theirs!]).toEqual(expect.arrayContaining(after!));
+    if (isWithin(before!, ours!) && isWithin(before!, theirs!)) {
+      expect(isWithin(before!, after!), JSON.stringify(texts)).toBe(true);
+    }
+  }
+  expect(merged).toBeGreaterThan(5000);
 });
 
 test("updating fields keeps the rest of the file", () => {
