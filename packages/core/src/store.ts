@@ -5,10 +5,10 @@ import { isDeepStrictEqual } from "node:util";
 import type { FileContent, Resource, ResourceSummary, Values } from "@sowuu/sdk";
 import { Blobs } from "./blobs.ts";
 import { Db } from "./db.ts";
-import { linksIn, parse, titleOf } from "./document.ts";
+import { linksIn, parse, split, titleOf, update } from "./document.ts";
 import { mergeRevisions, remainingCopy, sortFiles } from "./merge.ts";
 import type { Reason } from "./messages.ts";
-import { NOTICES, notSaved, PROBLEMS, REASONS } from "./messages.ts";
+import { GONE, GONE_FIELD, NOTICES, notSaved, PROBLEMS, REASONS } from "./messages.ts";
 import type { ConflictCopy, FileEntry, Kind, Origin, Revision, Snapshot } from "./model.ts";
 import {
   allFiles,
@@ -472,6 +472,7 @@ export class Store {
       time: number;
       actor: string | null;
       device: string;
+      gone?: boolean;
     }[];
   } {
     const live = "deleted = 0 AND kind != 'system'";
@@ -479,7 +480,7 @@ export class Store {
       `SELECT min(updated) AS first FROM resources WHERE ${live}`,
     );
     const latest = this.db.all<ResourceRow & { data: string }>(
-      `SELECT r.path, r.title, r.type, r.updated, v.data FROM resources r JOIN revisions v ON v.id = r.head
+      `SELECT r.path, r.title, r.type, r.updated, r.gone, v.data FROM resources r JOIN revisions v ON v.id = r.head
        WHERE ${live} ORDER BY r.updated DESC LIMIT 12`,
     );
     return {
@@ -490,9 +491,10 @@ export class Store {
          FROM resources WHERE ${live} AND updated > ? GROUP BY 1, 2`,
         Date.now() - 372 * 86_400_000,
       ),
-      latest: latest.map(({ path, title, type, updated, data }) => {
+      latest: latest.map(({ path, title, type, updated, gone, data }) => {
         const { actor, device } = JSON.parse(data) as Revision;
-        return { uri: uriOf(path), title, type, time: updated, actor, device };
+        const about = { uri: uriOf(path), title, type, time: updated, actor, device };
+        return { ...about, ...(gone > 0 && { gone: true }) };
       }),
     };
   }
@@ -863,6 +865,17 @@ export class Store {
     return items.filter((i) => i.extension === within.extension && i.source === within.source);
   }
 
+  /** Where the collected ones of these resources came from. */
+  origins(paths: string[]): { path: string; origin: Origin }[] {
+    const sql = `SELECT json_extract(v.data, '$.origin') AS origin
+      FROM resources r JOIN revisions v ON v.id = r.head
+      WHERE r.path = ? AND r.deleted = 0 AND r.kind = 'synced'`;
+    return paths.flatMap((path) => {
+      const { origin } = this.db.get<{ origin: string | null }>(sql, path) ?? {};
+      return origin ? [{ path, origin: JSON.parse(origin) as Origin }] : [];
+    });
+  }
+
   /** Whether the user deleted the files a moment ago. The next scan records it. */
   wasRemoved(path: string): boolean {
     const row = this.row(path);
@@ -870,14 +883,52 @@ export class Store {
     return this.rootIsPresent();
   }
 
-  /** Records whether the item still exists upstream. */
+  /** What is gone below a prefix although its `index.md` does not say so. */
+  goneUnsaid(prefix: string): string[] {
+    const rows = this.db.all<{ path: string }>(
+      `SELECT path FROM resources r WHERE gone = 1 AND deleted = 0 AND kind = 'synced'
+         AND json_extract(meta, ?) IS NULL AND ${BELOW}`,
+      jsonPath(GONE_FIELD.name),
+      prefix,
+      prefix,
+      prefix,
+      prefix,
+    );
+    return rows.map(({ path }) => path);
+  }
+
+  /** Records whether the item still exists upstream, also in its `index.md` for whoever reads only that. */
   markGone(path: string, gone = true): void {
-    const { origin, deleted } = this.head(path) ?? {};
-    if (!origin || deleted || Boolean(origin.goneUpstream) === gone) return;
-    if (this.#absorb(path) === "missing") return;
-    const { goneUpstream: _, ...rest } = origin;
-    const next = gone ? { ...rest, goneUpstream: true } : rest;
-    this.#commitAndWrite(path, { ...(this.head(path) as Revision), origin: next }, null);
+    const { name, value } = GONE_FIELD;
+    const row = this.row(path);
+    if (!row || row.deleted) return;
+    // A source that lists everything asks for each item each time, so this must not read the file.
+    const isMarked = row.gone > 0 === gone;
+    const said = (JSON.parse(row.meta) as Values)[name];
+    if (isMarked && (gone ? said !== undefined : said !== value)) return;
+    if (!this.head(path)?.origin || this.#absorb(path) === "missing") return;
+    const head = this.head(path) as Revision;
+    const files = this.#sayGone(head, gone);
+    if (!head.origin || (isMarked && !files)) return;
+    const { goneUpstream: _, ...rest } = head.origin;
+    const origin = gone ? { ...rest, goneUpstream: true } : rest;
+    this.#commitAndWrite(path, { ...head, origin, files: files ?? head.files }, null);
+  }
+
+  /** The files with a changed `index.md`. Null if it is right already, or cannot be changed here. */
+  #sayGone({ files }: Revision, gone: boolean): FileEntry[] | null {
+    const { name, value } = GONE_FIELD;
+    const index = files.find((f) => f.path === INDEX);
+    const text = index && this.blobs.read(index)?.toString("utf8");
+    if (text === undefined || !split(text)) return null;
+    // A field with this name can also be one of the extension.
+    const said = parse(text).meta[name];
+    if (gone ? said !== undefined : said !== value) return null;
+    const entry = this.blobs.putFile(
+      INDEX,
+      Buffer.from(update(text, { [name]: gone ? value : null })),
+    );
+    return files.map((file) => (file === index ? entry : file));
   }
 
   /** Makes an earlier revision current again, as a new revision. */
@@ -2383,6 +2434,7 @@ export class Store {
         .filter((key) => typeof meta[key] === "string" && meta[key] !== "")
         .map((key) => `${key}: ${meta[key] as string}`);
       if (r.conflicts > 0) status.push("CONFLICT");
+      if (r.gone > 0) status.push(GONE);
       const id = r.path.slice(group.length + 1);
       const date = localDate(r.updated);
       const title = r.title.replace(/[[\]\n]/g, " ").slice(0, 160);

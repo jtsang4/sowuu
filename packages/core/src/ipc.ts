@@ -47,6 +47,7 @@ const METHODS = [
   "unsearched",
   "changes",
   "read",
+  "outdated",
   "history",
   "readRevision",
   "readConflict",

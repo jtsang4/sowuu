@@ -277,6 +277,101 @@ test("collected content is cleared on all devices, and a deleted item stays away
   expect(await laptop.cli("storage")).toMatch(/files in[^]*on http:.*deletes in a day/);
 });
 
+test("what is gone or may be old is said wherever it is read, on both devices", async () => {
+  const source = join(dir, "bees");
+  const [visits, weight] = [join(dir, "visits.json"), join(dir, "weight")];
+  fs.mkdirSync(source);
+  const sowuu = { title: "Bees", api: 1, collector: "collector.ts", owns: ["visit", "hive"] };
+  const manifest = { name: "bees", version: "1.0.0", type: "module", sowuu };
+  fs.writeFileSync(join(source, "package.json"), JSON.stringify(manifest));
+  fs.writeFileSync(
+    join(source, "collector.ts"),
+    `import { readFileSync } from "node:fs";
+    import { defineCollector } from "@sowuu/sdk";
+    export default defineCollector((ctx) => {
+      const common = { interval: 3600, relation: "own" };
+      ctx.source({ ...common, id: "calendar", title: "Calendar", writes: "visit",
+        async changes({ cursor }) {
+          const ids = JSON.parse(readFileSync(${JSON.stringify(visits)}, "utf8"));
+          const deleted = (cursor ?? []).filter((id) => !ids.includes(id));
+          return { items: ids.map((id) => ({ id, version: "1" })), deleted, cursor: ids };
+        },
+        async fetch({ id }) { return { title: "Visit at " + id, body: "Bring the smoker" }; } });
+      ctx.source({ ...common, id: "scale", title: "Scale", writes: "hive",
+        async changes() {
+          try { return { items: [{ id: "meadow", version: readFileSync(${JSON.stringify(weight)}, "utf8") }] }; }
+          catch { throw new Error("The scale did not answer"); }
+        },
+        async fetch({ version }) { return { title: "Meadow", body: version }; } });
+    });`,
+  );
+  fs.writeFileSync(visits, '["nine"]');
+  fs.writeFileSync(weight, "41 kg");
+  await laptop.cli("ext", "add", source, "--yes");
+  const { id: calendar } = await laptop.json<{ id: string }>("sub", "add", "bees/calendar");
+  const { id: scale } = await laptop.json<{ id: string }>("sub", "add", "bees/scale");
+  await laptop.cli("sub", "run");
+  fs.writeFileSync(visits, '["two"]');
+  await laptop.cli("sub", "run", calendar);
+  expect(await laptop.cli("sub", "ls")).toMatch(/bees\/scale .*, checked here just now/);
+  fs.rmSync(weight);
+  await expect(laptop.cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
+
+  const date = String.raw`\d{4}-\d\d-\d\d \d\d:\d\d`;
+  const why = String.raw`The scale did not answer \(last up to date ${date}\)`;
+  await Promise.all(
+    [laptop, devbox].map(async (device) => {
+      const everything = async (...args: string[]) => {
+        const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env: device.env });
+        return { stdout, stderr };
+      };
+      await eventually(() => {
+        const list = device.read("personal/visit/LIST.md");
+        expect(list).toMatch(/Visit at nine.*gone at its source/);
+        expect(list).toMatch(/Visit at two\]\S+ [\d-]+$/m);
+        expect(device.read("personal/visit/nine/index.md")).toContain("gone: at its source");
+      });
+      for (const args of [
+        ["ls", "visit"],
+        ["search", "smoker"],
+      ]) {
+        const { stdout, stderr } = await everything(...args);
+        expect(stdout).toMatch(/Visit at nine {2}\(gone at its source\)$/m);
+        expect(stdout).toMatch(/Visit at two$/m);
+        expect(stderr).toBe("");
+      }
+      const visit = await device.cli("read", "sowuu://personal/visit/nine");
+      expect(visit.match(/at its source/g)).toHaveLength(1);
+
+      const where = device === laptop ? "" : String.raw`\. On Laptop`;
+      // The title is that of the extension, which only the laptop has.
+      const title = device === laptop ? "Scale" : "bees/scale";
+      const old = new RegExp(`Content from "${title}" may be old${where}: ${why}`);
+      await eventually(async () => {
+        expect((await everything("ls", "hive")).stderr).toMatch(old);
+      });
+      expect((await everything("search", "41")).stderr).toMatch(old);
+      expect(await device.cli("read", "sowuu://personal/hive/meadow")).toMatch(old);
+      expect(await device.json("read", "sowuu://personal/hive/meadow")).toMatchObject({
+        outdated: [{ subscription: scale, kind: "error" }],
+      });
+      expect(await device.json("ls", "hive")).toHaveLength(1);
+      const status = await device.cli("status");
+      expect(status).toMatch(new RegExp(`^Failed once, Sowuu tries again: .*${why}$`, "m"));
+      expect(status).not.toContain("Attention");
+      expect(await device.cli("sub", "ls")).toMatch(
+        new RegExp(`^ {4}${device === laptop ? "here" : "Laptop"}: ${why}$`, "m"),
+      );
+    }),
+  );
+  expect(await laptop.cli("sub", "ls")).toMatch(/bees\/scale .*, failed here just now/);
+  await expect(laptop.cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
+  expect(await laptop.cli("status")).toMatch(new RegExp(`^Attention: Scale: ${why}$`, "m"));
+  await laptop.cli("sub", "rm", calendar, "--clear", "--yes");
+  await laptop.cli("sub", "rm", scale, "--clear", "--yes");
+  await laptop.cli("ext", "rm", "bees");
+});
+
 test("many resources are narrowed down, deleted and brought back through a pipe", async () => {
   for (let n = 0; n < 12; n++) {
     const place = n % 3 === 0 ? "shop" : "home";

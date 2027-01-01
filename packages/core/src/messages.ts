@@ -64,7 +64,12 @@ export const NOTICES = {
   refused: "Refused a change from the server.",
 } as const;
 
-/** Why an extension, or something that it does, does not work on a device. */
+/** What Sowuu writes into `index.md` of an item that no longer exists at its source. */
+export const GONE_FIELD = { name: "gone", value: "at its source" } as const;
+/** Marks such an item in lists, in the same words. */
+export const GONE = `${GONE_FIELD.name} ${GONE_FIELD.value}`;
+
+/** Why an extension, or something that it does, does not work on a device, or brings in nothing new. */
 export const TROUBLES = {
   error: "It failed",
   unavailable: "This device cannot do it",
@@ -73,6 +78,8 @@ export const TROUBLES = {
   missing: "The extension is not installed",
   "no-source": "The extension no longer offers this",
   nobody: "No device does this now. The one that did was removed or left",
+  paused: "The source is paused",
+  removed: "The source was removed",
 } as const;
 
 export const NOT_RUNNING = "Sowuu is not running";

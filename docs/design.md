@@ -82,7 +82,7 @@ turns a path into the address, since only it knows the present directory. It tak
       scripts/due.ts
   personal/                         space
     todo/                           type
-      LIST.md                       generated: title, date, status
+      LIST.md                       generated: title, date, status, whether it is gone at its source
       k3f9x2/
         index.md                    metadata and text
         notes/2026-12-27T101500-3fa9.md
@@ -107,6 +107,10 @@ turns a path into the address, since only it knows the present directory. It tak
 - New resources get a random ID. With numbers, two offline devices would both create task 12.
 - `LIST.md` in each type directory makes the random IDs readable. It contains no summary, so it needs
   no model. Sowuu writes it again as soon as something else changes it.
+- What no longer exists at its source is marked with the same words everywhere: `gone at its source` in `LIST.md`,
+  in the command line and in the app, and the field `gone: at its source` in its `index.md`, for whoever reads only the
+  file. Sowuu writes the field when the item disappears and removes it when the item is back, so other checks
+  change nothing. A field `gone` of the extension stays as it is.
 - Resources refer to each other by address. Sowuu keeps an index of backlinks. A resource has one
   place, and there are no symbolic links.
 - A reference stays when what it refers to is deleted, so that bringing that back restores it. Until
@@ -465,9 +469,20 @@ Most differences between devices then need no rules at all:
   leaves, the others ask the user.
 - Several devices can collect the same. That is not coordinated, because it does no harm: what was pulled last
   stays, and different accounts have different addresses.
+- A failed check is told to whoever asks for the source, at once, with the time when everything was here the
+  last time. It is under "Needs attention" only after the second failure, because one often passes by itself, such as a
+  lost connection. Sowuu waits longer after each failure, up to six hours, so that it does not burden a service that has trouble.
+- Whoever reads collected content with `sowuu read`, `search` or `ls`, or in the app, learns once for each source that the
+  content may be old, if no device brings in anything new: each one failed or cannot do it, or somebody paused or removed the source.
+  When several devices collect the same, one that succeeds is enough. For data of each device, only that device counts.
+  The files do not say it, because every change of a file is a new version that syncs.
+- Each revision of collected content names its subscription (`subscription` in its origin), so that one feed that fails does not
+  cast doubt on another one. Without that, such as for content from Sowuu 0.9.1, all subscriptions to its source have to fail.
 - `Unavailable` says that a device cannot do something. This is no failure. Each device writes a report as
   a system resource: its name, its short name in addresses, system, version, and what does not work. The others show it. Reports do not
-  count as unsent changes, and repeated errors do not create new versions.
+  count as unsent changes, and repeated errors do not create new versions. What nobody has to repair, such as
+  a first failure or a paused source, is in a field of its own (`quiet`), because Sowuu 0.9.1 would ask the user to act on it. A device
+  tells of such failures at most once in half an hour, and at once when the source works again.
 - An action that needs a login runs where someone starts it, or says why it cannot. Passing it on to another device
   would mean to act there without anyone watching.
 - Two devices that each subscribed to their own data before they were connected have two entries. They count as one.
@@ -485,6 +500,8 @@ Each device chooses what it keeps:
   aside.
 
 None of these choices deletes anything on other devices.
+
+**Limit.** A device that is off or offline cannot say that it collects nothing. The others show its content without a remark.
 
 **Limit.** Sowuu refuses to connect when the context directory is inside iCloud Drive, Dropbox,
 OneDrive, or Google Drive. Two sync programs on the same files would undo each other's work. It
@@ -607,7 +624,7 @@ should not have to follow the versions of either.
 - **Sources** say what changed and return content. Sowuu handles the schedule, retries, and storage.
   It saves the position of a source only after all content before it is stored. A crash can repeat
   work, but it does not lose or duplicate content.
-- **Upstream deletions are only marked.** What the user deletes does not come back, [unless they want
+- **Upstream deletions are only [marked](#addresses-and-files).** What the user deletes does not come back, [unless they want
   it](#deleting). Sources need nothing for that: they list everything when they get no position.
 - **Types** describe how to create a resource, and which actions it has. The app makes forms and buttons from them. An
   action can have a condition (`when`), which decides when the app offers it, and can be `exclusive`.

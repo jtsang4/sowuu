@@ -2,6 +2,7 @@ import { Unavailable } from "@sowuu/sdk";
 import type { Changes, FileContent, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { format, sameJson } from "../document.ts";
+import { GONE_FIELD } from "../messages.ts";
 import type { FileEntry } from "../model.ts";
 import { INDEX, isResourcePath, isWithin, NameSet, randomId, safeId } from "../names.ts";
 import { Settings } from "../settings.ts";
@@ -48,7 +49,10 @@ function upgrade(row: unknown): unknown {
 
 export interface SubscriptionState {
   running: boolean;
+  /** When it was tried the last time, also if that failed. */
   lastRun: number | null;
+  /** When everything that the source had was here. Null also if only an older version knew it. */
+  lastSuccess: number | null;
   lastChange: number | null;
   /** Resources stored since this device first ran it. */
   stored: number;
@@ -58,6 +62,11 @@ export interface SubscriptionState {
   /** Attempts that failed since the last one that worked. */
   failures: number;
 }
+
+/** Whether the last check failed. An `error` can also mean that only `watch` did. */
+export const hasFailed = ({ error, lastRun, lastSuccess }: SubscriptionState): boolean =>
+  error !== null && lastRun !== lastSuccess;
+
 export interface SubscriptionInfo extends Subscription {
   id: string;
   title: string;
@@ -135,13 +144,17 @@ export class Subscriptions {
       ...s,
       id,
       params: split(this.#fieldsOf(s), s.params).shared,
-      title: this.#find(s)?.source.title ?? `${s.extension}/${s.source}`,
+      title: this.titleOf(s),
       here: this.#isHere(s),
       blocked: this.#blocked(s),
       state: this.#state(id),
     }));
     // Not by the last change, or a row would move while the user works on it.
     return list.sort((a, b) => a.title.localeCompare(b.title, "en") || (a.id < b.id ? -1 : 1));
+  }
+
+  titleOf(of: Pick<Subscription, "extension" | "source">): string {
+    return this.#find(of)?.source.title ?? `${of.extension}/${of.source}`;
   }
 
   /**
@@ -588,7 +601,9 @@ export class Subscriptions {
     const stored = this.#store.db.kv<SubscriptionState>(`subscription:${id}`);
     const running = Boolean(this.#jobs.get(id)?.run);
     const never = { lastRun: null, lastChange: null, stored: 0, error: null };
-    return { ...never, unavailable: false, failures: 0, ...stored, running };
+    // Versions until 0.9.1 did not note it.
+    const lastSuccess = stored && !stored.error ? stored.lastRun : null;
+    return { ...never, lastSuccess, unavailable: false, failures: 0, ...stored, running };
   }
 
   #save(id: string, change: Partial<SubscriptionState>): void {
@@ -642,7 +657,9 @@ export class Subscriptions {
           signal.throwIfAborted();
         } while (job.again && !manual);
         job.failures = 0;
-        this.#save(id, { lastRun: Date.now(), error: null, unavailable: false, failures: 0 });
+        const now = Date.now();
+        const fine = { error: null, unavailable: false, failures: 0 };
+        this.#save(id, { lastRun: now, lastSuccess: now, ...fine });
         this.#takeOver(id);
         // The process may have ended in between.
         const found = this.#find(job.subscription);
@@ -729,6 +746,12 @@ export class Subscriptions {
       await Promise.all(Array.from({ length: PARALLEL }, worker));
       signal.throwIfAborted();
       for (const gone of changes.deleted ?? []) this.#store.markGone(pathFor(gone));
+      // Versions until 0.9.1 did not write it into the file, and a source may say it only once.
+      for (const path of this.#store.goneUnsaid(`${SPACE}/${source.writes}`)) {
+        this.#store.markGone(path);
+        await new Promise((resolve) => setImmediate(resolve));
+        signal.throwIfAborted();
+      }
       if (!unavailable) {
         const absorbed = changes.absorbed?.filter(({ into }) => !failed.has(into));
         this.#dropAbsorbed(absorbed, pathFor);
@@ -792,18 +815,23 @@ export class Subscriptions {
     if (this.#store.isHeld(path) || !this.#settings.get(id)) return;
     if (content) {
       checkSourceContent(content);
-      const meta = {
+      const meta: Values = {
         title: content.title,
         ...(relation === "followed" && { relation }),
         ...(source.perDevice && { device: this.#store.device.slug }),
         ...content.meta,
       };
+      // It can come from `stored`, and the source has the item.
+      if (meta[GONE_FIELD.name] === GONE_FIELD.value) delete meta[GONE_FIELD.name];
       const files = { ...content.files, [INDEX]: format(meta, content.body) };
       this.#store.put(
         path,
         (head) =>
           content.keepsFiles && head && !head.deleted ? withKept(files, head.files) : files,
-        { kind: "synced", origin: { extension: extension.id, source: source.id, relation } },
+        {
+          kind: "synced",
+          origin: { extension: extension.id, source: source.id, relation, subscription: id },
+        },
       );
       this.#save(id, { stored: this.#state(id).stored + 1, lastChange: Date.now() });
     }

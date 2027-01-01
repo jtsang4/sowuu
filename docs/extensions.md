@@ -312,7 +312,8 @@ the network appears as its description, so save important ones with `files`. Age
 wrote it. Convert it to plain Markdown if most of it is HTML.
 
 **Deleted.** Items that disappeared upstream go into `deleted`. Sowuu keeps these resources and marks
-them: they have `gone: true` in lists, on pages, and with `--json`, and `sowuu read` says so. A page that shows
+them: they have `gone: true` in lists, on pages, and with `--json`. `LIST.md`, the command line, and the app say
+"gone at its source", and Sowuu writes `gone: at its source` into the frontmatter of `index.md`. A page that shows
 only what still exists leaves them out with `filter((r) => !r.gone)`. When the user deletes a resource, it does not
 come back unless the user wants it back. Your source needs nothing for that.
 
@@ -329,7 +330,8 @@ version has to change with each of the parts.
   as soon as it has that item.
 
 **Errors.** Throw an `Error` with a message that tells the user what to do. The message appears in
-`sowuu sub ls` and in the app. Sowuu tries again later and doubles the wait each time, up to
+`sowuu sub ls` and in the app, and beside content of the source, with the time of the last success. After the second
+failure in a row, it also appears under "Needs attention". Sowuu tries again later and doubles the wait each time, up to
 six hours. One item that fails does not stop the others, but it stops the cursor. If an item can
 never be read, return `null` from `fetch`. Sowuu then skips it until its version changes.
 

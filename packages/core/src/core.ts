@@ -36,7 +36,7 @@ import { checkExtension } from "./extensions/check.ts";
 import type { ChangeRequest, Place } from "./extensions/perform.ts";
 import { EACH, ExtensionManager, NOBODY } from "./extensions/manager.ts";
 import type { HostApi, TypeInfo } from "./extensions/protocol.ts";
-import { Subscriptions } from "./extensions/subscriptions.ts";
+import { hasFailed, Subscriptions } from "./extensions/subscriptions.ts";
 import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
 import { DeviceReports } from "./reports.ts";
 import { Pause } from "./pause.ts";
@@ -95,7 +95,19 @@ export interface Collector extends KnownDevice {
   leaving: boolean;
   /** The values that apply only there. */
   params: Values;
+  /** What only the user can repair. */
   trouble: Trouble | null;
+  /** Why it brings in nothing new at present. That includes `trouble`, and what may pass by itself. */
+  stopped: Trouble | null;
+}
+
+/** A source from which nothing new arrives on any device, so that what it brought in can be old. */
+export interface Outdated extends Trouble {
+  /** Null when there is none any more. */
+  subscription: string | null;
+  title: string;
+  /** Name of the device that says so, or null for this one and for what is the same on all. */
+  device: string | null;
 }
 
 /** Something of an extension that does not work and that only the user can repair. */
@@ -137,6 +149,11 @@ function filterOf({ from, to, ...rest }: Matching): Filter {
   const end = to ? startOf(to) : null;
   end?.setDate(end.getDate() + 1);
   return { ...rest, between: [from ? startOf(from).getTime() : 0, end?.getTime() ?? Infinity] };
+}
+
+/** Whether a device collects what is at this address. For data of each device, the address contains it. */
+function collectsAt({ devices }: SubscriptionInfo, { slug }: Collector, path: string): boolean {
+  return devices !== "all" || slug === null || path.split("/").includes(slug);
 }
 
 function startOf(day: string): Date {
@@ -483,6 +500,7 @@ export class Core {
       receiveOnly: this.#config.receiveOnly,
       devices: this.#devices(),
       needs: this.#needs(),
+      retrying: this.#retrying(),
       resources: this.store.count(),
       paused: this.store.paused() ?? null,
       automaticPause: this.#pauseStatus(),
@@ -611,6 +629,53 @@ export class Core {
       }),
       backlinks: this.store.backlinks(path),
     };
+  }
+
+  /**
+   * The sources of these resources from which nothing new arrives at present. One that still works on any
+   * device is not among them.
+   */
+  outdated({ uris }: { uris: string[] }): Outdated[] {
+    const all = this.listSubscriptions();
+    const found = new Map<string, Outdated | null>();
+    for (const { path, origin } of this.store.origins(uris.map(pathOf))) {
+      const { extension, source } = origin;
+      if (!source) continue;
+      const exact = all.filter((s) => s.id === origin.subscription);
+      // It can have been added again, or an older version did not say which one it was.
+      const possible =
+        exact.length > 0
+          ? exact
+          : all.filter((s) => s.extension === extension && s.source === source);
+      const collected = possible.map((s) => ({
+        subscription: s,
+        collectors: s.collectors.filter((c) => collectsAt(s, c, path)),
+      }));
+      const parts = collected.map(({ subscription: { id }, collectors }) => [
+        id,
+        ...collectors.map((c) => c.id),
+      ]);
+      const key = JSON.stringify([extension, source, parts]);
+      if (found.has(key)) continue;
+      const stops = collected.flatMap(({ subscription: { id, title, enabled }, collectors }) => {
+        const about = { subscription: id, title };
+        if (collectors.length === 0) return [{ ...about, device: null, kind: "nobody" as const }];
+        return collectors.map(({ name, here, stopped }): Outdated | null => {
+          // The other device may not have heard of it yet.
+          const since = stopped?.since === undefined ? {} : { since: stopped.since };
+          if (!enabled) return { ...about, device: null, kind: "paused", ...since };
+          return stopped && { ...about, device: here ? null : name, ...stopped };
+        });
+      });
+      const title = this.subscriptions.titleOf({ extension, source });
+      const removed = { subscription: null, title, device: null, kind: "removed" } as const;
+      const last = stops.reduce<Outdated | null>(
+        (a, b) => (b && (a?.since ?? 0) >= (b.since ?? 0) ? a : b),
+        stops[0] ?? null,
+      );
+      found.set(key, stops.length === 0 ? removed : stops.includes(null) ? null : last);
+    }
+    return [...found.values()].filter((item) => item !== null);
   }
 
   history({ uri }: { uri: string }): RevisionSummary[] {
@@ -764,14 +829,11 @@ export class Core {
       items.filter((i) => i.extension === extension && i.source === source);
     const byTitle = new Map<string, Set<string>>();
     for (const subscription of this.listSubscriptions()) {
-      const { id, title, enabled, devices, blocked, collectors } = subscription;
+      const { id, title, enabled, blocked, collectors } = subscription;
       const theirs = has(subscription);
       if (id === removed || !enabled || blocked === "off" || theirs.length === 0) continue;
-      // For data of each device, the address contains the device.
-      const isTheirs = ({ slug }: Collector) =>
-        devices !== "all" ||
-        slug === null ||
-        theirs.some(({ path }) => path.split("/").includes(slug));
+      const isTheirs = (collector: Collector) =>
+        theirs.some(({ path }) => collectsAt(subscription, collector, path));
       const names = collectors.filter(isTheirs).map((c) => c.name ?? c.id);
       if (names.length === 0) continue;
       const known = byTitle.get(title) ?? [];
@@ -1094,6 +1156,9 @@ export class Core {
           params: here || report?.slug ? this.subscriptions.ownParams(id, device) : {},
           leaving: devices !== "all" && !devices.includes(device),
           trouble: here ? this.#troubleOf(subscription) : (report?.subscriptions[id] ?? null),
+          stopped: here
+            ? this.#stoppedHere(subscription)
+            : (report?.subscriptions[id] ?? report?.quiet[id] ?? null),
         },
       ];
     });
@@ -1137,6 +1202,7 @@ export class Core {
       left: false,
       extensions: {},
       subscriptions: {},
+      quiet: {},
     };
     const said = (message: string | null) => (message ? { message } : {});
     for (const { id, error, state } of this.extensions.list()) {
@@ -1149,19 +1215,43 @@ export class Core {
       };
     }
     for (const subscription of this.subscriptions.list()) {
-      const trouble = this.#troubleOf(subscription);
-      if (trouble) report.subscriptions[subscription.id] = trouble;
+      const stopped = this.#stoppedHere(subscription);
+      if (!stopped) continue;
+      const isTrouble = this.#troubleOf(subscription) !== null;
+      report[isTrouble ? "subscriptions" : "quiet"][subscription.id] = stopped;
     }
     return report;
   }
 
+  /** Why this device brings in nothing new from a source that it should collect. */
+  #stoppedHere({ enabled, here, blocked, state }: SubscriptionInfo): Trouble | null {
+    if (!here) return null;
+    const since = state.lastSuccess === null ? {} : { since: state.lastSuccess };
+    if (!enabled) return { kind: "paused", ...since };
+    if (blocked) return { kind: blocked, ...since };
+    if (state.error === null || !hasFailed(state)) return null;
+    const kind = state.unavailable ? "unavailable" : "error";
+    return { kind, message: state.error, ...since };
+  }
+
+  /** The same, if only the user can repair it. */
   #troubleOf(subscription: SubscriptionInfo): Trouble | null {
-    const { enabled, here, blocked, state } = subscription;
-    // Turning an extension off is a decision and no trouble.
-    if (!enabled || !here || blocked === "off") return null;
-    if (blocked) return { kind: blocked };
-    if (!state.error || (!state.unavailable && state.failures < 2)) return null;
-    return { kind: state.unavailable ? "unavailable" : "error", message: state.error };
+    const stopped = this.#stoppedHere(subscription);
+    // Turning something off is a decision and no trouble.
+    if (!stopped || stopped.kind === "paused" || stopped.kind === "off") return null;
+    // One failure often passes by itself, such as a lost connection.
+    return stopped.kind === "error" && subscription.state.failures < 2 ? null : stopped;
+  }
+
+  /** Sources that failed the last time. Sowuu tries them again by itself, so the user need not act yet. */
+  #retrying(): Need[] {
+    return this.listSubscriptions().flatMap(({ id, title, enabled, collectors }) =>
+      collectors.flatMap(({ name, here, leaving, trouble, stopped }): Need[] =>
+        enabled && !leaving && !trouble && stopped?.kind === "error"
+          ? [{ subject: "subscription", id, title, device: here ? null : name, ...stopped }]
+          : [],
+      ),
+    );
   }
 
   #needs(): Need[] {

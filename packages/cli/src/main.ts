@@ -4,12 +4,12 @@ import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { createConfig, defaultHome, NotSetUpError, readConfig, VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
-import type { Collected, Need } from "@sowuu/core/core";
+import type { Collected, Need, Outdated } from "@sowuu/core/core";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
 import { isWithin } from "@sowuu/core/names";
-import { refusalsByReason, TROUBLES } from "@sowuu/core/messages";
+import { GONE, GONE_FIELD, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import type { Outcome } from "@sowuu/sdk/script";
 import { Command } from "commander";
@@ -179,6 +179,14 @@ const ago = (time: number) => {
     : `${Math.round(minutes / 1440)} days ago`;
 };
 
+/** On the clock of this device, in the form that `--since` and `LIST.md` have. */
+function dateAndTime(time: number): string {
+  const date = new Date(time);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const day = [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join("-");
+  return `${day} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
 const root = () => {
   const config = readConfig(home);
   if (!config) throw new NotSetUpError();
@@ -228,6 +236,23 @@ async function eachOf(args: string[], meaning: (text: string) => string): Promis
 /** Says when a list is not complete. */
 function sayRest(shown: number, all: number): void {
   if (shown < all) console.error(`${shown} of ${all}. Show more with --limit.`);
+}
+
+const titleOf = (r: { title: string; gone?: boolean }) =>
+  `${r.title}${r.gone ? `  (${GONE})` : ""}`;
+
+const describeTrouble = ({ kind, message, since }: Trouble) =>
+  `${message ?? TROUBLES[kind]}${since ? ` (last up to date ${dateAndTime(since)})` : ""}`;
+
+const describeOutdated = (source: Outdated) => {
+  const where = source.device === null ? "" : `. On ${source.device}`;
+  return `Content from "${source.title}" may be old${where}: ${describeTrouble(source)}`;
+};
+
+/** Says once for each source that what it brought in may be old. */
+async function sayOutdated(client: Client, list: { uri: string }[]): Promise<void> {
+  const outdated = await client.outdated({ uris: list.map(({ uri }) => uri) });
+  for (const source of outdated) console.error(describeOutdated(source));
 }
 
 const amount = (n: number) => `${n} ${n === 1 ? "resource" : "resources"}`;
@@ -374,6 +399,8 @@ program
           );
         }
         for (const need of s.needs) lines.push(describeNeed(need));
+        for (const need of s.retrying)
+          lines.push(`Failed once, Sowuu tries again: ${describeSubject(need)}`);
         for (const r of s.conflicts) lines.push(`Conflict: ${shown(r.dir)}  ${r.title}`);
         for (const p of s.problems) lines.push(`Problem: ${p.path}: ${p.message}`);
         for (const n of s.notices.slice(0, 10)) {
@@ -460,11 +487,8 @@ program
         return;
       }
       const list = await client.list({ ...filter, limit: Number(limit) });
-      print(list, () =>
-        list
-          .map((r) => `${shown(r.dir)}  ${r.title}${r.gone ? "  (gone at its source)" : ""}`)
-          .join("\n"),
-      );
+      print(list, () => list.map((r) => `${shown(r.dir)}  ${titleOf(r)}`).join("\n"));
+      await sayOutdated(client, list);
       if (list.length === 0) console.error("Nothing found.");
       else if (list.length === Number(limit)) sayRest(list.length, await client.countOf(filter));
     }),
@@ -491,12 +515,13 @@ program
               `    ${conflict ? "Other version: " : ""}${file}  ${snippet}`.trimEnd(),
             );
             return [
-              `${shown(r.dir)}  ${r.title}`,
+              `${shown(r.dir)}  ${titleOf(r)}`,
               ...(lines?.length ? lines : [`    ${r.snippet}`]),
             ].join("\n");
           })
           .join("\n"),
       );
+      await sayOutdated(client, found);
       const total = found.length === limit ? await client.countOf(filter) : found.length;
       if (total === 0) console.error("Nothing found. For recent edits, run `sowuu scan`.");
       else sayRest(found.length, total);
@@ -594,16 +619,21 @@ program
       const uri = content(path);
       const r = await client.read({ uri, preview: !program.opts().json });
       if (!r) throw new Error(`There is no content at ${path}`);
-      print(r, () => {
-        const meta = Object.entries(r.meta).map(
-          ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`,
+      const outdated = await client.outdated({ uris: [uri] });
+      print({ ...r, outdated }, () => {
+        const meta = Object.entries(r.meta).flatMap(([k, v]) =>
+          // The line above says it.
+          r.gone && k === GONE_FIELD.name && v === GONE_FIELD.value
+            ? []
+            : [`${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`],
         );
         return [
           `# ${r.title}`,
           shown(r.dir),
-          ...(r.gone ? ["It no longer exists at its source. Sowuu keeps it."] : []),
+          ...(r.gone ? [`It is ${GONE}. Sowuu keeps it.`] : []),
+          ...outdated.map(describeOutdated),
           ...meta,
-          ...r.backlinks.map((b) => `referred to by: ${shown(b.dir)}  ${b.title}`),
+          ...r.backlinks.map((b) => `referred to by: ${shown(b.dir)}  ${titleOf(b)}`),
           ...r.conflicts.flatMap((c) => [
             `CONFLICT with ${c.device}: ${shown(c.dir)}`,
             ...(c.unshown ?? []).map((file) => `  Not shown on this device: ${file}`),
@@ -873,18 +903,18 @@ function describeSettings(
     .join("\n");
 }
 
-const describeTrouble = ({ kind, message }: Trouble) => message ?? TROUBLES[kind];
 const describeElsewhere = (elsewhere: Extensions[number]["elsewhere"]) =>
   elsewhere.map((trouble) => `    on ${trouble.device}: ${describeTrouble(trouble)}`);
 
-function describeNeed({ subject, id, title, device, ...trouble }: Need): string {
+const describeSubject = ({ title, device, ...trouble }: Need) =>
+  `${title}${device === null ? "" : ` on ${device}`}: ${describeTrouble(trouble)}`;
+
+function describeNeed(need: Need): string {
+  const { subject, id, device, kind } = need;
   const command = subject === "subscription" ? `sub set ${id} --on` : `ext process-on ${id}`;
   const choose = `hoose another device with \`sowuu ${command} <device>\``;
-  const advice =
-    trouble.kind === "nobody" ? `C${choose}` : device ? `Repair it there, or c${choose}` : "";
-  const where = device === null ? "" : ` on ${device}`;
-  const text = `${title}${where}: ${describeTrouble(trouble)}`;
-  return `Attention: ${text}${advice && `\n  ${advice}`}`;
+  const advice = kind === "nobody" ? `C${choose}` : device ? `Repair it there, or c${choose}` : "";
+  return `Attention: ${describeSubject(need)}${advice && `\n  ${advice}`}`;
 }
 
 async function installPlan(client: Client, plan: InstallPlan, yes?: boolean): Promise<void> {
@@ -1075,11 +1105,12 @@ sub
                     ? [`    ${here ? "here" : (name ?? "?")}: ${JSON.stringify(params)}`]
                     : [],
                 ),
-                ...s.collectors.flatMap(({ name, here, trouble }) =>
-                  trouble
-                    ? [`    ${here ? "here" : (name ?? "?")}: ${describeTrouble(trouble)}`]
-                    : [],
-                ),
+                ...s.collectors.flatMap(({ name, here, stopped }) => {
+                  const why = s.enabled ? (stopped ?? (here ? watching(s) : null)) : null;
+                  return why
+                    ? [`    ${here ? "here" : (name ?? "?")}: ${describeTrouble(why)}`]
+                    : [];
+                }),
               ];
               return lines.join("\n");
             }),
@@ -1092,9 +1123,17 @@ const describeCollectors = ({ collectors }: Subscriptions[number]) =>
     .map(({ id, name, leaving }) => `${name ?? id}${leaving ? " (until another one can)" : ""}`)
     .join(", ") || "no device";
 
+/** An error that does not keep the source from being checked. It only notices changes later. */
+const watching = ({ state: { error } }: Subscriptions[number]): Trouble | null =>
+  error === null ? null : { kind: "error", message: error };
+
 function describePulling(s: Subscriptions[number]): string {
-  if (!s.enabled) return "paused";
-  const checked = s.state.lastRun ? `, checked here ${ago(s.state.lastRun)}` : "";
+  const { lastRun, lastSuccess } = s.state;
+  if (!s.enabled) {
+    return `paused${lastSuccess ? `, last up to date ${dateAndTime(lastSuccess)}` : ""}`;
+  }
+  const failed = !s.blocked && s.collectors.some((c) => c.here && c.stopped);
+  const checked = lastRun ? `, ${failed ? "failed" : "checked"} here ${ago(lastRun)}` : "";
   return `by ${describeCollectors(s)}${s.here ? checked : ""}`;
 }
 

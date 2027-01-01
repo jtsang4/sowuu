@@ -40,6 +40,8 @@ export interface Origin {
   extension: string;
   source?: string;
   relation?: "own" | "followed";
+  /** ID of the subscription that brought this version in. Versions until 0.9.1 do not say it. */
+  subscription?: string;
   /** The item disappeared upstream. */
   goneUpstream?: boolean;
 }
@@ -93,6 +95,7 @@ export const originSchema = z.object({
   extension: z.string(),
   source: z.string().optional(),
   relation: z.enum(["own", "followed"]).optional(),
+  subscription: z.string().optional(),
   goneUpstream: z.boolean().optional(),
 });
 const conflictSchema = z.looseObject({

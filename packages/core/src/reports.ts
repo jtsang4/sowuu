@@ -5,11 +5,23 @@ import type { Store } from "./store.ts";
 /** Why something that belongs to an extension does not happen on a device. */
 export const troubleSchema = z.object({
   kind: z
-    .enum(["error", "unavailable", "off", "failed", "missing", "no-source", "nobody"])
+    .enum([
+      "error",
+      "unavailable",
+      "off",
+      "failed",
+      "missing",
+      "no-source",
+      "nobody",
+      "paused",
+      "removed",
+    ])
     // Another version of Sowuu may know more of them.
     .catch("error"),
   /** What the extension said. */
   message: z.string().optional(),
+  /** For a source: when everything that it had was here the last time, if that is known. */
+  since: z.number().optional(),
 });
 export type Trouble = z.infer<typeof troubleSchema>;
 
@@ -27,12 +39,20 @@ const reportSchema = z.object({
   /** Only what does not work, by ID. */
   extensions: z.record(z.string(), troubleSchema).default({}),
   subscriptions: z.record(z.string(), troubleSchema).default({}),
+  /**
+   * Sources that bring in nothing new at present, for a reason that nobody has to repair: somebody turned
+   * them off, or they failed once. Not in `subscriptions`, because older versions ask the user to act on that.
+   */
+  quiet: z.record(z.string(), troubleSchema).default({}),
 });
 export type DeviceReport = z.infer<typeof reportSchema>;
 
 const DELAY = 2000;
-/** Messages can contain times or numbers that differ after each attempt. */
-const SAME_TROUBLE = 30 * 60_000;
+/**
+ * Messages can contain times or numbers that differ after each attempt, and a source can fail now and
+ * then. Such news waits, so that it does not make a new version each time.
+ */
+const MINOR_NEWS = 30 * 60_000;
 
 /**
  * What each device tells the others about itself. A login that expired on a server without a screen
@@ -44,7 +64,12 @@ export class DeviceReports {
   readonly #collect: () => DeviceReport;
   readonly #isShared: () => boolean;
   #timer: NodeJS.Timeout | undefined;
+  /** When the timer fires, on the clock of `performance`. */
+  #due = Infinity;
+  #isStopped = false;
   #written = 0;
+  /** When it last told of a failure that may pass by itself. */
+  #toldFailure = 0;
 
   constructor(store: Store, collect: () => DeviceReport, isShared: () => boolean) {
     this.#store = store;
@@ -55,8 +80,13 @@ export class DeviceReports {
 
   /** Something may have changed here. */
   touch(delay = DELAY): void {
-    this.#timer ??= setTimeout(() => {
-      this.#timer = undefined;
+    // Minor news can be waiting. What comes now may be more important.
+    const due = performance.now() + delay;
+    if (this.#isStopped || this.#due <= due) return;
+    clearTimeout(this.#timer);
+    this.#due = due;
+    this.#timer = setTimeout(() => {
+      this.#due = Infinity;
       this.#write();
     }, delay).unref();
   }
@@ -76,7 +106,7 @@ export class DeviceReports {
   }
 
   resume(): void {
-    this.#timer = undefined;
+    this.#isStopped = false;
   }
 
   forget(device: string): void {
@@ -85,8 +115,8 @@ export class DeviceReports {
 
   stop(): void {
     clearTimeout(this.#timer);
-    // Truthy, so that nothing starts it again.
-    this.#timer = setTimeout(() => {}, 0).unref();
+    this.#due = Infinity;
+    this.#isStopped = true;
   }
 
   #read(): DeviceReport {
@@ -99,19 +129,35 @@ export class DeviceReports {
     const next = this.#read();
     const last = this.#settings.get(id);
     if (last && canonical(last) === canonical(next)) return;
-    const wait = this.#written + SAME_TROUBLE - Date.now();
-    if (last && canonical(last, false) === canonical(next, false) && wait > 0) {
-      return this.touch(Math.min(wait, SAME_TROUBLE));
-    }
+    const fails = hasNewFailure(last, next);
+    const wait = (fails ? this.#toldFailure : this.#written) + MINOR_NEWS - Date.now();
+    if (last && isMinor(last, next) && wait > 0) return this.touch(Math.min(wait, MINOR_NEWS));
     this.#written = Date.now();
+    if (fails) this.#toldFailure = this.#written;
     this.#settings.set(id, next);
   }
 }
 
-function canonical({ extensions, subscriptions, ...rest }: DeviceReport, messages = true): string {
+/** That a source works again is not minor, or others would take its content for old. */
+function isMinor(last: DeviceReport, next: DeviceReport): boolean {
+  return (
+    canonical(last, false) === canonical(next, false) &&
+    Object.keys(last.quiet).every((id) => id in next.quiet)
+  );
+}
+
+/** Whether a source failed once that did not fail before. */
+function hasNewFailure(last: DeviceReport | undefined, next: DeviceReport): boolean {
+  return Object.entries(next.quiet).some(
+    ([id, { kind }]) => kind === "error" && last?.quiet[id] === undefined,
+  );
+}
+
+function canonical(report: DeviceReport, withMinor = true): string {
+  const { extensions, subscriptions, quiet, ...rest } = report;
   const list = (troubles: Record<string, Trouble>) =>
     Object.entries(troubles)
-      .map(([id, { kind, message }]) => [id, kind, messages ? message : null])
+      .map(([id, { kind, message, since }]) => [id, kind, since, withMinor ? message : null])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
   const { name, slug, platform, version, left } = rest;
   return JSON.stringify([
@@ -123,5 +169,8 @@ function canonical({ extensions, subscriptions, ...rest }: DeviceReport, message
     left,
     list(extensions),
     list(subscriptions),
+    list(
+      Object.fromEntries(Object.entries(quiet).filter(([, t]) => withMinor || t.kind !== "error")),
+    ),
   ]);
 }
