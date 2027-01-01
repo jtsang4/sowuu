@@ -885,7 +885,10 @@ export class Core {
 
   // Resources
 
-  list({ limit = 200, ...request }: Matching & { limit?: number; authored?: boolean }) {
+  list({
+    limit = 200,
+    ...request
+  }: Matching & { limit?: number; authored?: boolean; includeGone?: boolean }) {
     const { prefix, query: _, ...filter } = filterOf(request);
     return this.store.list(prefix, { limit, ...filter });
   }

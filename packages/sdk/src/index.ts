@@ -580,6 +580,7 @@ export interface Context {
   /** Turns an upstream file name into one that every system accepts. */
   safeFileName(name: string): string;
   resources: {
+    /** Includes items that are gone at their source (`gone: true`). */
     list(prefix: string): Promise<ResourceSummary[]>;
     read(uri: string): Promise<Resource | null>;
     search(query: string, options?: { limit?: number }): Promise<ResourceSummary[]>;

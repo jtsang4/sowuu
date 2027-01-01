@@ -8,8 +8,11 @@ import type {
 
 /** Host services available to extension UI. All of them go through the local core. */
 export interface UiHost {
-  /** Resources of a type such as `todo`, or below a prefix such as `personal/todo`. */
-  list(prefix: string): Promise<ResourceSummary[]>;
+  /**
+   * Resources of a type such as `todo`, or below a prefix such as `personal/todo`.
+   * Omits items that are gone at their source (`gone: true`) unless `includeGone` is set.
+   */
+  list(prefix: string, options?: { includeGone?: boolean }): Promise<ResourceSummary[]>;
   read(uri: string): Promise<Resource | null>;
   /** The text of one of the files of a resource, or null if it is not on this device. */
   readFile(resource: Pick<Resource, "uri" | "revision">, path: string): Promise<string | null>;

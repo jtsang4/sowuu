@@ -100,6 +100,9 @@ test("a source from a Git subdirectory pulls, retries what failed and survives a
   fs.writeFileSync(file, JSON.stringify({ a: "two", b: null }));
   await core.runSubscription({ id });
   expect(gone()).toBe(true);
+  expect(core.list({ prefix: "feed", includeGone: false, limit: 1 }).map((r) => r.uri)).toEqual([
+    "sowuu://personal/feed/a",
+  ]);
   fs.writeFileSync(file, JSON.stringify({ a: "two", b: "fixed" }));
   await core.runSubscription({ id });
   expect(gone()).toBeUndefined();

@@ -169,6 +169,8 @@ export interface DeletedResource {
 /** Which resources a list, a search or a selection is about. */
 export interface Filter {
   authored?: boolean;
+  /** Whether to include items that are gone at their source. Defaults to `true`. */
+  includeGone?: boolean;
   /** A type, or an address and all below it. */
   prefix?: string;
   /** Every word has to be in the title, text or fields. */
@@ -3527,7 +3529,15 @@ function matching(
   arePairsReady = false,
   variants?: ReadonlyMap<string, readonly string[]>,
 ) {
-  const { prefix = "", query = "", between, where = {}, among = {}, authored } = filter;
+  const {
+    prefix = "",
+    query = "",
+    between,
+    where = {},
+    among = {},
+    authored,
+    includeGone,
+  } = filter;
   const terms = termsOf(query);
   const values: (string | number)[] = [];
   let from = "resources r";
@@ -3538,6 +3548,7 @@ function matching(
   }
   const conditions = ["r.deleted = 0", system ? "r.kind = 'system'" : "r.kind != 'system'"];
   if (authored) conditions.push("r.kind = 'authored'");
+  if (includeGone === false) conditions.push("r.gone = 0");
   const and = (condition: string, ...of: (string | number)[]) => {
     conditions.push(condition);
     values.push(...of);

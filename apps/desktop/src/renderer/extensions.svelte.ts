@@ -71,7 +71,11 @@ async function act(target: string, action: string, input: Values = {}, seen?: st
 
 /** What everything in the window can do with the content. */
 export const content: Omit<UiHost, "settings"> = {
-  list: (prefix) => call("list", { prefix, limit: 5000 }),
+  list: async (prefix, options) => {
+    const includeGone = options?.includeGone ?? false;
+    const items = await call("list", { prefix, limit: 5000, includeGone });
+    return includeGone ? items : items.filter((item) => !item.gone);
+  },
   read: (uri) => call("read", { uri }),
   readFile: ({ uri, revision }, file) => call("readRevision", { uri, revision, file }),
   act,

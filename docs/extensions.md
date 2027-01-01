@@ -376,9 +376,8 @@ from before.
 
 **Deleted.** Put confirmed disappearances in `deleted`. Leaving out an item on one page changes nothing.
 Listing it again in `items` clears the mark even if `fetch` fails. Sowuu keeps the missing resources and marks
-them: they have `gone: true` in lists, on pages, and with `--json`. `LIST.md`, the command line, and the app say
-"gone at its source", and Sowuu adds a local comment `# gone at its source` to the frontmatter of `index.md`. A page that shows
-only what still exists leaves them out with `filter((r) => !r.gone)`. When the user deletes a resource, it does not
+them: they have `gone: true` in `ctx.resources.list()`, `sowuu ls --json`, and `read()`. `LIST.md`, the command line, and the app say
+"gone at its source", and Sowuu adds a local comment `# gone at its source` to the frontmatter of `index.md`. UI pages using `host.list()` omit them by default; pass `{ includeGone: true }` to show them. When the user deletes a resource, it does not
 come back unless the user wants it back. Your source needs nothing for that.
 
 **Items with several parts.** An item can consist of many files upstream, such as a conversation and the agents that
@@ -1409,17 +1408,17 @@ export default defineUi((ctx) => {
 
 Both receive a `host`, which reaches the content through these methods:
 
-| Method                       | Effect                                                                              |
-| ---------------------------- | ----------------------------------------------------------------------------------- |
-| `list(prefix)`               | Resources of a type or below a path such as `feed/news`, as in a list, at most 5000 |
-| `read(uri)`                  | One resource with its text, or `null`                                               |
-| `readFile(resource, path)`   | The text of one of its files, or `null` if it is not on this device                 |
-| `act(target, action, input)` | Runs an action. For `create`, the target is a type                                  |
-| `remove(uri)`                | Deletes a resource. The app says so and offers to undo it                           |
-| `onChange(prefix, callback)` | Calls back after changes. Returns a function that stops it                          |
-| `open(uri)`                  | Shows a resource                                                                    |
-| `settings.get(name)`         | One of the [settings](#settings) of the extension                                   |
-| `toast(text, kind)`          | Shows a short message. The kind is `info` or `error`                                |
+| Method                       | Effect                                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `list(prefix, options)`      | Resources of a type or below a path such as `feed/news`, at most 5000. Omits `gone` items unless `{ includeGone: true }` |
+| `read(uri)`                  | One resource with its text, or `null`                                                                                    |
+| `readFile(resource, path)`   | The text of one of its files, or `null` if it is not on this device                                                      |
+| `act(target, action, input)` | Runs an action. For `create`, the target is a type                                                                       |
+| `remove(uri)`                | Deletes a resource. The app says so and offers to undo it                                                                |
+| `onChange(prefix, callback)` | Calls back after changes. Returns a function that stops it                                                               |
+| `open(uri)`                  | Shows a resource                                                                                                         |
+| `settings.get(name)`         | One of the [settings](#settings) of the extension                                                                        |
+| `toast(text, kind)`          | Shows a short message. The kind is `info` or `error`                                                                     |
 
 The app shows the `title` of a page above it, so a page does not repeat it. A page cannot call the collector, and the window blocks requests and images from the network. Pull
 data with a source, and show the resources.
@@ -1753,6 +1752,7 @@ means to start again when the cursor has an old form.
 - Sowuu 0.6.1 and earlier ignore `absorbed`, `filters` and `groupBy`, refuse content with `keepsFiles`, and call `fetch` without `stored`. `host.readFile` does not
   exist there.
 - Sowuu 0.9.1 and earlier refuse content with `said`, call `fetch` without `cleared`, and have no `ctx.folderName`.
+- `host.list()` omits items with `gone: true` by default (pass `{ includeGone: true }` to include them). In Sowuu 0.9.1 and earlier, `host.list()` returned `gone` items too and ignored the second argument.
 - `ctx.notifier` does not exist in Sowuu 0.9.1 and earlier. A collector that calls it does not start there.
 - Sowuu is in early development. Until its first release, version 1 can still change.
 - Collectors and types run on Node.js 24 or newer. Pages run in the Chromium of the app.
