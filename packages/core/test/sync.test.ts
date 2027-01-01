@@ -1060,6 +1060,47 @@ test("changes that never pause are sent anyway, and a short series only once", a
   expect(syncs).toBe(3);
 });
 
+test("a device hears of news again soon after interruptions, however many there were", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  let isOnline = true;
+  let drop = () => {};
+  let isListening = false;
+  const space = {
+    membership: { name: "personal", server: "" },
+    status: () => ({}),
+    sync: async () => {
+      if (!isOnline) throw new Error("offline");
+    },
+    listen: async () => {
+      if (!isOnline) throw new Error("offline");
+      isListening = true;
+      await new Promise<void>((resolve) => (drop = resolve));
+      isListening = false;
+    },
+  } as unknown as SpaceSync;
+  const runner = new SyncRunner(space, () => {});
+  runner.start();
+  for (let i = 0; i < 6; i++) {
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(isListening).toBe(true);
+    drop();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(isListening, `after interruption ${i + 1}`).toBe(true);
+  }
+
+  isOnline = false;
+  drop();
+  await expect(runner.now()).rejects.toThrow("offline");
+  await vi.advanceTimersByTimeAsync(20 * 60_000);
+  isOnline = true;
+  await runner.now();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(isListening).toBe(true);
+  drop();
+  void runner.stop();
+});
+
 test("of two pulls of the same content the newer one stays, whichever device connects last", async () => {
   const { world, a, b } = await twoMachines();
   const path = "personal/mail/one";
