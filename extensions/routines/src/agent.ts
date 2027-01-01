@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Context, Resource, ResourceChange, Values } from "@sowuu/sdk";
 import { sowuu } from "./sowuu.ts";
+import { FAILURES } from "./words.ts";
 
 const string = { type: "string" };
 const list = { type: "array", items: string };
@@ -81,7 +82,7 @@ export async function agent(root: string, task: string, signal: AbortSignal): Pr
     typeof result.report !== "string" ||
     !Array.isArray(result.questions)
   )
-    throw new Error("The agent did not return a report and questions");
+    throw new Error(FAILURES.form);
   return { ...result, notice };
 }
 

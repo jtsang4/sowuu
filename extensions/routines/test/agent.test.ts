@@ -174,15 +174,25 @@ test("a routine chooses one device even without sowuu on PATH", async () => {
   const sub = { extension: "routines", source: "routine", id: "t1", params, enabled: true };
   const bin = mkdtempSync(join(tmpdir(), "bin-"));
   const command = join(bin, "my program.cjs");
-  const answer = (devices: string[]) =>
-    writeFileSync(command, `console.log(JSON.stringify(${JSON.stringify([{ ...sub, devices }])}))`);
+  const answer = (devices: string[], leaving: string[] = []) =>
+    writeFileSync(
+      command,
+      `console.log(JSON.stringify(${JSON.stringify([{ ...sub, devices, leaving }])}))`,
+    );
   vi.stubEnv("PATH", "");
   vi.stubEnv("SOWUU_CLI", command);
   try {
     answer(["pine", "birch"]);
     await expect(cli.subscription(params, signal)).rejects.toThrow("Choose one device");
     answer(["pine"]);
-    expect(await cli.subscription(params, signal)).toEqual({ id: "t1", device: "pine" });
+    expect(await cli.subscription(params, signal)).toEqual({
+      id: "t1",
+      device: "pine",
+      moves: false,
+    });
+    // Until the new one has asked once, the former one goes on.
+    answer(["birch"], ["pine"]);
+    expect(await cli.subscription(params, signal)).toMatchObject({ device: "pine", moves: true });
   } finally {
     vi.unstubAllEnvs();
     rmSync(bin, { recursive: true });

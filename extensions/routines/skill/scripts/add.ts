@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Values } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
 import { ACCESS, check } from "../../src/agent.ts";
-import { approval, directory, schedule } from "../../src/schedule.ts";
+import { directory, schedule, wordsOf } from "../../src/schedule.ts";
 import { find, LIST, sowuu } from "../../src/sowuu.ts";
 
 export default defineScript({
@@ -45,7 +45,7 @@ export default defineScript({
       ).uri;
     const note = await resources.read(uri);
     if (!note || note.conflicted) throw new Error("Choose an existing wish without conflicts");
-    const params: Values = { wish: uri, approved: [approval(note)], limit };
+    const params: Values = { wish: uri, approved: wordsOf(note), limit };
     if (at) params.at = at;
     if (days) params.days = days;
     if (plan.when) params.when = plan.when;
@@ -63,7 +63,7 @@ export default defineScript({
     const args = Object.entries(params).map(([name, value]) => `${name}=${String(value)}`);
     const { id } = JSON.parse(await sowuu(["--json", "sub", "add", "routines/routine", ...args]));
     console.log(note.dir);
-    console.log(`“${note.body.trim() || note.title}”`);
+    console.log(`“${wordsOf(note)}”`);
     console.log(`Runs on ${device.name} ${plan.text}, starting with new changes only.`);
     if (plan.when && !(await resources.list(plan.when)).length)
       console.log(`There is nothing under ${plan.when} yet. Check that this is the right place.`);

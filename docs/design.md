@@ -919,9 +919,9 @@ place. The choice and the samples for repairs stay on this device, also after th
 ### Routines
 
 A wish can be any text of the person, but nothing that a source brought in. The optional extension `routines` keeps
-the time or directory to watch and a fingerprint of the approved title and body in a subscription. A direct edit names
-no author, so changed words wait for approval even when the person may have written them. One chosen device checks the
-time and its changes. It starts with the next change, waits for five quiet minutes after an edit, and catches up once
+the time or directory to watch and the approved words in a subscription, where no file can change them and the person
+can read them. A direct edit names no author, so changed words wait for approval even when the person may have written
+them. One chosen device checks the time and its changes. It starts with the next change, waits for five quiet minutes after an edit, and catches up once
 after sleep.
 
 Only news starts a fresh agent, always with limited rights. The device chooses the agent independently of the
@@ -932,9 +932,15 @@ are material. Each question links to the wish and carries what a fresh agent nee
 
 A report lists the files that changed during the run. A direct edit by the person at the same time can also be among
 them, but not what came from another device or through a command. The listed revisions can inform the next run but
-cannot start one by themselves. Each run has a report of its own, because Sowuu brings nothing back that the person
+cannot start one by themselves. They are in a field of the report that the app does not show. Each run has a report of its own, because Sowuu brings nothing back that the person
 deleted, and a later result must not get lost with an earlier one. For the same reason no count depends on reports. A
 run that changed nothing and has nothing to tell leaves none.
+
+News that waits is not lost when somebody corrects a routine. The source keeps its place when its words, time or limit
+change. The next time follows from the last look, so an evening moved from 19:00 to 18:00 is caught up at once. A place in
+the changes means nothing on another device. There, a routine goes on after its last report, or without any after the
+scheduled time before. That can repeat something and leaves nothing out, except what was new before that time when the
+former device had been off for longer.
 
 Sowuu checks that a limited agent can start before creating anything and again when there is news to handle. If the
 check fails, Sources shows why. The news waits without a report or a counted attempt. The check repeats hourly until

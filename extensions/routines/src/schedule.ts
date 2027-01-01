@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { Resource, Values } from "@sowuu/sdk";
@@ -6,6 +5,7 @@ import type { Resource, Values } from "@sowuu/sdk";
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 export const MINUTE = 60_000;
 export const QUIET = 5 * MINUTE;
+export const DAY = 24 * 60 * MINUTE;
 
 export function schedule({ at, days, when, limit = 6 }: Values) {
   if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1)
@@ -36,6 +36,7 @@ export function schedule({ at, days, when, limit = 6 }: Values) {
     return {
       limit,
       when: whenChanged,
+      previous: (before: number) => before - DAY,
       chinese: `下次会在 ${whenChanged} 有变化且连续五分钟未再改动时检查。`,
       text: `after five minutes without further changes under ${whenChanged}`,
     };
@@ -52,11 +53,17 @@ export function schedule({ at, days, when, limit = 6 }: Values) {
       date.setDate(date.getDate() + 1);
     }
   };
+  const previous = (before: number) => {
+    let time = before - DAY;
+    while (next(time) > before) time -= DAY;
+    return next(time);
+  };
   const weekdays = on.map((d) => "日一二三四五六"[DAYS.indexOf(d)]).join("、");
   const chinese = `检查时间为${weekdays ? "每周" + weekdays : "每天"} ${at}。`;
   return {
     limit,
     next,
+    previous,
     chinese,
     text: `at ${at} ${on.length ? "on " + on.join(", ") : "every day"}`,
   };
@@ -84,9 +91,14 @@ export function local(time: number) {
   return `${day(time)} ${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
-/** Only these words go to the agent as instructions. The approval lives in the subscription. */
-export function approval({ uri, title, body }: Resource) {
-  return createHash("sha256")
-    .update(JSON.stringify([uri, title, body]))
-    .digest("hex");
+/** All that the agent gets as an instruction, as the person reads it. They approve this, and the subscription keeps it. */
+export function wordsOf({ title, body }: Pick<Resource, "title" | "body">) {
+  const text = body.trim();
+  return text.replace(/^#+ +/, "").startsWith(title) ? text : `${title}\n\n${text}`.trim();
+}
+
+/** Lines can be broken in another way after the words went through a form or a command. */
+export function isApproved(wish: Pick<Resource, "title" | "body">, { approved }: Values) {
+  const plain = (text: string) => text.trim().split(/\s+/).join(" ");
+  return typeof approved === "string" && plain(approved) === plain(wordsOf(wish));
 }

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { sowuuCommand, Unavailable } from "@sowuu/sdk";
 import type { ChangesRequest, Context, ResourceChange, ResourceChanges, Values } from "@sowuu/sdk";
+import { REASONS } from "./words.ts";
 
 /** `notice` gets what the command says beside its result, for example about files that it renamed. */
 export function sowuu(
@@ -31,6 +32,7 @@ type Subscription = {
   params: Values;
   id: string;
   devices: string[];
+  leaving: string[];
   collectors: { name: string }[];
   enabled: boolean;
 };
@@ -50,12 +52,11 @@ export function find(list: string, params: Values) {
   );
 }
 
-/** A source can have several collectors, including the former one during a move. Only one may act. */
+/** During a move the former device goes on until the new one has asked once. Only one may act. */
 export async function subscription(params: Values, signal: AbortSignal) {
   const sub = find(await sowuu(LIST, signal), params);
-  if (!sub?.enabled || sub.devices.length !== 1)
-    throw new Unavailable("Choose one device for this routine in Sources");
-  return { id: sub.id, device: sub.devices[0]! };
+  if (!sub?.enabled || sub.devices.length !== 1) throw new Unavailable(REASONS.device);
+  return { id: sub.id, device: sub.leaving[0] ?? sub.devices[0]!, moves: sub.leaving.length > 0 };
 }
 
 type Page = Pick<ResourceChanges, "changes" | "mark" | "since"> & {

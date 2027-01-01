@@ -4,7 +4,7 @@ import type { Context, Resource } from "@sowuu/sdk";
 import add from "../skill/scripts/add.ts";
 import { ACCESS } from "../src/agent.ts";
 import { routine } from "../src/collector.ts";
-import { approval } from "../src/schedule.ts";
+import { wordsOf } from "../src/schedule.ts";
 import * as cli from "../src/sowuu.ts";
 
 afterEach(() => {
@@ -59,7 +59,7 @@ test("a new wish is an ordinary note, the subscription and stop command belong t
     "add",
     "routines/routine",
     `wish=${uri}`,
-    `approved=${approval({ ...note, uri })}`,
+    `approved=${wordsOf(note)}`,
     "limit=6",
     "at=19:00",
     "days=mon,fri",
@@ -105,7 +105,7 @@ test("setting up the same again does not give it a second device", async () => {
     source: "routine",
     id: "t1",
     enabled: true,
-    params: { wish: note.uri, approved: [approval(note)], limit: 6, at: "19:00", days: ["mon"] },
+    params: { wish: note.uri, approved: wordsOf(note), limit: 6, at: "19:00", days: ["mon"] },
     collectors: [{ name: "Birch" }],
   };
   sowuu.mockImplementation(async (args) =>

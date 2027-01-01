@@ -10,8 +10,9 @@ import type {
   Values,
 } from "@sowuu/sdk";
 import { ACCESS, check, contextOf, isChinese, MINUTES, work } from "./agent.ts";
-import { approval, day, local, MINUTE, QUIET, schedule } from "./schedule.ts";
+import { day, isApproved, MINUTE, QUIET, schedule } from "./schedule.ts";
 import { changes, sowuu, subscription } from "./sowuu.ts";
+import { FAILURES, REASONS, say } from "./words.ts";
 
 type Attempt = {
   id: string;
@@ -22,11 +23,18 @@ type Attempt = {
   deviceLimit: number;
   chinese: boolean;
 };
+/** Why nothing happens, and for an agent what to do about it. */
+type Stop = { message: string; hint?: string };
 type State = {
   /** What changed after this is news. */
   mark: string;
-  next: number;
-  unavailable?: { reason: string; checkAt: number };
+  /** Another device looked last at this time. A mark does not count here then, and `mark` is only its day. */
+  from?: number;
+  /** When it looked last. The next time follows from this, also after somebody chose another one. */
+  checked: number;
+  /** What the person had chosen then. A limit or a failure of the past says nothing about other choices. */
+  chosen: string;
+  unavailable?: Stop & { checkAt: number };
   day: string;
   count: number;
   /** Starts of all routines on this device that day. Reports cannot tell, because the person may delete them. */
@@ -37,7 +45,7 @@ type State = {
   /** Revisions since `mark` that an agent may have written. They start nothing. */
   own: string[];
   /** Why nothing more happens that day. */
-  error?: string;
+  error?: Stop;
   retry?: number;
   attempt?: Attempt;
 };
@@ -68,27 +76,33 @@ const keyOf = (params: Values) =>
       .map((name) => [name, params[name]]),
   );
 const HOUR = 60 * MINUTE;
+/** What later runs need to know of one. It is a field inside a field, and the app shows no person those. */
+type OfRun = { revisions?: string[]; failure?: string };
+const ofRun = ({ run }: Values) => (run ?? {}) as OfRun;
 const version = (c: ResourceChange) => c.revision;
-const listOf = (value: Json | undefined) => (Array.isArray(value) ? (value as string[]) : []);
 
 const nothing = (cursor: State, more = false) => ({ items: [], cursor, more });
-const resumes = (next: number) =>
-  next ? `Next check on ${local(next)}.` : "Checks resume at midnight.";
 
 /** Says which limit was reached, if one was. */
-function spent({ count, starts }: State, limit: number, deviceLimit: number, next: number) {
-  if (count < limit && starts < deviceLimit) return undefined;
-  const which = count >= limit ? `${limit}` : `${deviceLimit} across all routines on this device`;
-  return `Daily limit of ${which} reached. ${resumes(next)}`;
+function spent({ count, starts }: State, plan: Plan, deviceLimit: number, id: string) {
+  const isOwn = count >= plan.limit;
+  if (!isOwn && starts < deviceLimit) return undefined;
+  const until = plan.next ? "UntilTime" : "UntilMidnight";
+  return {
+    message: REASONS[`${isOwn ? "spent" : "allSpent"}${until}`],
+    hint: isOwn
+      ? `It may start ${plan.limit} times a day. To allow more, run sowuu sub set ${id} limit=…`
+      : `They may start ${deviceLimit} times a day. To allow more, run sowuu ext set routines dailyLimit=…`,
+  };
 }
 
+/** Without an exact approval, no word of the wish goes to an agent. */
 function checkWish(wish: Resource | null, params: Values, id: string): asserts wish is Resource {
-  if (!wish || wish.conflicted)
-    throw new Unavailable("The wish is missing or has a conflict. Restore or resolve it first.");
-  const approved = approval(wish);
-  if (!listOf(params.approved).includes(approved))
+  if (!wish || wish.conflicted) throw new Unavailable(REASONS.missing);
+  if (!isApproved(wish, params))
     throw new Unavailable(
-      `The wish “${wish.title}” changed. Read it first. To approve these words, run sowuu sub set ${id} approved=${approved}. It then starts with what is new from that moment`,
+      REASONS.changed,
+      `Read the person the title and text of ${wish.uri}. If they agree, run sowuu sub set ${id} approved=… with exactly these words, the title first unless the text begins with it`,
     );
 }
 
@@ -121,10 +135,12 @@ function after(
   written: string[],
   error?: string,
 ) {
-  const { day, count, starts } = state;
+  const { day, chosen, count, starts } = state;
   const next: State = {
     mark: error ? state.mark : attempt.mark,
-    next: plan.next?.(now) ?? 0,
+    ...(error && state.from && { from: state.from }),
+    checked: now,
+    chosen,
     day,
     count,
     starts,
@@ -133,9 +149,12 @@ function after(
   };
   if (!error) return next;
   next.pending = true;
-  const limit = spent(state, plan.limit, attempt.deviceLimit, next.next);
+  const limit = spent(state, plan, attempt.deviceLimit, attempt.subscription);
   if (!limit && next.failures < 2) next.retry = now + MINUTE;
-  else next.error = `${error}. ${limit ?? resumes(next.next)}`;
+  else {
+    const message = REASONS[plan.next ? "failedUntilTime" : "failedUntilMidnight"];
+    next.error = { message, hint: error };
+  }
   return next;
 }
 
@@ -148,15 +167,15 @@ async function record(
   uri: string,
   job: Run | undefined,
 ): Promise<{ id: string; content?: SourceContent; next: State }> {
-  const result = job?.result ?? { error: "The agent was interrupted" };
+  const result = job?.result ?? { error: FAILURES.interrupted };
   // Each run has its own report. Nothing that is filed later comes back to one that the person deleted.
   const id = `${attempt.subscription}/${day(attempt.start)}-${attempt.id.slice(0, 8)}`;
   const filed = await ctx.resources.read(`sowuu://personal/report/${id}`);
   const now = Date.now();
   // The host can stop between saving the report and advancing the cursor.
   if (filed) {
-    const { revisions, failure } = filed.meta;
-    const next = after(state, attempt, plan, now, listOf(revisions), failure as string | undefined);
+    const { revisions, failure } = ofRun(filed.meta);
+    const next = after(state, attempt, plan, now, revisions ?? [], failure);
     return { id, content: { title: filed.title, body: filed.body, meta: filed.meta }, next };
   }
   // A direct edit may still be waiting for the file watcher.
@@ -186,15 +205,24 @@ async function record(
       : zh
         ? "运行失败"
         : "The run failed";
-  const again = zh
-    ? `${failure}。一分钟后重试一次。`
-    : `${failure}. Will try once more in a minute.`;
-  const limit = plan.next ? undefined : spent(state, plan.limit, attempt.deviceLimit, next.next);
+  const stop =
+    next.error ??
+    (plan.next ? undefined : spent(next, plan, attempt.deviceLimit, attempt.subscription));
+  const end = zh ? "。" : ".";
+  const goesOn = next.retry
+    ? zh
+      ? "一分钟后重试一次。"
+      : "It tries once more in a minute."
+    : stop
+      ? say(stop.message, zh) + end
+      : zh
+        ? plan.chinese
+        : `Next check ${plan.text}.`;
   const body = [
-    "body" in result && result.body,
+    "body" in result ? result.body : say(result.error, zh) + end,
     files.length &&
       `${zh ? "运行期间修改的文件" : "Changed during this run"}\n\n${files.join("\n")}`,
-    next.retry ? again : (next.error ?? limit ?? (zh ? plan.chinese : `Next check ${plan.text}.`)),
+    goesOn,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -203,9 +231,36 @@ async function record(
     device: ctx.device.slug,
     wish: uri,
   };
-  if (revisions.length) meta.revisions = revisions;
-  if (failure) meta.failure = failure;
+  const run: OfRun = { ...(revisions.length && { revisions }), ...(failure && { failure }) };
+  if (Object.keys(run).length) meta.run = run;
   return { id, content: { title, body, meta }, next };
+}
+
+/**
+ * When another device looked last, for one that takes over. Its last report says so. Without any, it is the time
+ * before this one, because that report would have come after it. Undefined if there was no other device.
+ */
+async function lookedElsewhere(
+  ctx: Context,
+  { id, moves }: { id: string; moves: boolean },
+  plan: Plan,
+  now: number,
+) {
+  const prefix = `sowuu://personal/report/${id}/`;
+  const [last] = (await ctx.resources.list("personal/report"))
+    .filter(({ uri }) => uri.startsWith(prefix))
+    .map(({ meta }) => ({ device: meta.device, time: Date.parse(meta.date as string) }))
+    .sort((a, b) => b.time - a.time);
+  if (last && last.device !== ctx.device.slug) return Math.min(last.time, now);
+  return moves ? plan.previous(now) : undefined;
+}
+
+/** On a device that joined lately, everything arrived lately. Then it counts when it was written. */
+async function writtenSince(ctx: Context, from: number) {
+  const begins = new Date(from).setHours(0, 0, 0, 0);
+  const updated = new Map((await ctx.resources.list("personal")).map((r) => [r.uri, r.updated]));
+  return ({ change, time, uri }: ResourceChange) =>
+    time > from && (change !== "new" || (updated.get(uri) ?? time) >= begins);
 }
 
 async function run(job: Run, start: NonNullable<Run["start"]>, notify: () => void) {
@@ -233,8 +288,18 @@ export function routine(ctx: Context, use = services): SourceDefinition {
     writes: "report",
     params: {
       wish: { type: "resource", label: "Wish", required: true, description: ACCESS },
-      at: { type: "string", label: "Local time", description: "For example, 19:00" },
-      days: { type: "list", label: "Days of the week", description: "For example, mon,wed,fri" },
+      at: {
+        type: "string",
+        label: "Local time",
+        keepsCursor: true,
+        description: "For example, 19:00",
+      },
+      days: {
+        type: "list",
+        label: "Days of the week",
+        keepsCursor: true,
+        description: "For example, mon,wed,fri",
+      },
       when: {
         type: "string",
         label: "After changes under",
@@ -243,16 +308,18 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       limit: {
         type: "number",
         label: "Starts per day",
+        keepsCursor: true,
         default: 6,
         description:
           "If the agent cannot start, Sources shows why and checks again in an hour. This does not count as a start.",
       },
-      // Sowuu puts texts beside the name of a source, and lists not. Nobody wants to read a fingerprint there.
       approved: {
-        type: "list",
-        label: "Approved text",
+        type: "text",
+        label: "Approved words",
         required: true,
-        description: "Use the routines skill to approve the words and choose one device.",
+        keepsCursor: true,
+        description:
+          "Your agent follows exactly these words. After you change the wish, it waits until they are the same here.",
       },
     },
     watch({ params, signal, notify }) {
@@ -279,9 +346,17 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       const watch = watches.get(key);
       const state = cursor as State | undefined;
       if (!state) {
-        const { mark } = await use.changes(ctx, undefined, plan.when);
-        const next = plan.next?.(now) ?? 0;
-        return nothing({ mark, next, day: today, count: 0, starts: 0, failures: 0, own: [] });
+        const sub = await use.subscription(params, signal);
+        const from = await lookedElsewhere(ctx, sub, plan, now);
+        const mark = from ? day(from) : (await use.changes(ctx, undefined, plan.when)).mark;
+        const begins = { mark, ...(from && { from }), checked: from ?? now, chosen: key };
+        return nothing({ ...begins, day: today, count: 0, starts: 0, failures: 0, own: [] });
+      }
+      if (state.chosen !== key) {
+        state.chosen = key;
+        state.failures = 0;
+        delete state.error;
+        delete state.unavailable;
       }
       // Each routine keeps the number in its cursor, and the highest is right after a restart.
       if (device.day !== today) device = { day: today, starts: 0 };
@@ -314,26 +389,29 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         delete state.retry;
       }
       state.starts = device.starts;
-      // If the clock was ahead when a time was noted, that is further away than it can be, and not waited for.
+      // If the clock was ahead when a time was noted, that is later than it can be, and not waited for.
       const waits = (until: number, longest: number) => now < until && until <= now + longest;
-      if (plan.next) state.next = Math.min(state.next, plan.next(now));
+      state.checked = Math.min(state.checked, now);
+      const next = plan.next?.(state.checked) ?? 0;
       if (state.unavailable && (waits(state.unavailable.checkAt, HOUR) || running))
-        throw new Unavailable(state.unavailable.reason);
-      if (state.error) throw new Unavailable(state.error);
+        throw new Unavailable(state.unavailable.message, state.unavailable.hint);
+      if (state.error) throw new Unavailable(state.error.message, state.error.hint);
       if (state.retry && waits(state.retry, MINUTE)) return nothing(state);
+      const wish = await ctx.resources.read(uri);
+      if (!wish || wish.conflicted || !isApproved(wish, params))
+        checkWish(wish, params, (await use.subscription(params, signal)).id);
       if (!watch || running) return nothing(state);
 
-      const wish = await ctx.resources.read(uri);
-      if (!wish || wish.conflicted || !listOf(params.approved).includes(approval(wish)))
-        checkWish(wish, params, (await use.subscription(params, signal)).id);
-
-      if (!state.retry && now < state.next) return nothing(state);
+      if (!state.retry && now < next) return nothing(state);
       const batch = await use.changes(ctx, state.mark, plan.when);
-      const news = batch.changes.filter((c) => material(c, plan.when) && c.uri !== wish.uri);
+      const isLater = state.from ? await writtenSince(ctx, state.from) : () => true;
+      const news = batch.changes.filter(
+        (c) => material(c, plan.when) && c.uri !== wish.uri && isLater(c),
+      );
       const outputs = new Set(state.own);
       if (news.length) {
         for (const { meta } of await ctx.resources.list("personal/report"))
-          for (const revision of listOf(meta.revisions)) outputs.add(revision);
+          for (const revision of ofRun(meta).revisions ?? []) outputs.add(revision);
       }
       const fresh = news.filter((c) => !outputs.has(version(c)));
       if (!fresh.length && !(state.pending && news.length)) {
@@ -344,8 +422,9 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         if (!news.length) {
           state.mark = batch.mark;
           state.own = [];
+          delete state.from;
         }
-        state.next = plan.next?.(now) ?? 0;
+        state.checked = now;
         return nothing(state);
       }
       if (plan.when && !state.retry && fresh.some((c) => c.time > now - QUIET && c.time <= now))
@@ -356,11 +435,10 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       if (running || sub.device !== ctx.device.id || watch.signal.aborted) return nothing(state);
       const deviceLimit = await ctx.settings.get("dailyLimit");
       if (typeof deviceLimit !== "number" || !Number.isSafeInteger(deviceLimit) || deviceLimit < 1)
-        throw new Unavailable("Set the daily limit for all routines to a positive whole number");
-      const next = plan.next?.(now) ?? 0;
-      const limit = spent(state, plan.limit, deviceLimit, next);
+        throw new Unavailable(REASONS.limit);
+      const limit = spent(state, plan, deviceLimit, sub.id);
       if (limit) {
-        state.next = next;
+        state.checked = now;
         state.error = limit;
         delete state.retry;
         delete state.unavailable;
@@ -371,8 +449,8 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         await use.check(contextOf(wish), signal);
       } catch (error) {
         signal.throwIfAborted();
-        const reason = error instanceof Error ? error.message : String(error);
-        state.unavailable = { reason, checkAt: Date.now() + HOUR };
+        const message = error instanceof Error ? error.message : String(error);
+        state.unavailable = { message, checkAt: Date.now() + HOUR };
         // The host saves the cursor only when the call succeeds. The next call shows the reason.
         return nothing(state, true);
       }
@@ -404,7 +482,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
             stop.throwIfAborted();
             return result;
           } catch (error) {
-            if (timeout.aborted) throw new Error(`Stopped after ${MINUTES} minutes`);
+            if (timeout.aborted) throw new Error(FAILURES.late);
             throw error;
           }
         },
