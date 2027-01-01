@@ -104,7 +104,7 @@ export const newQuestion = (draft: Draft, device: string): Creation => ({
   },
 });
 
-/** The moment in `until`. A day lasts until its end, on the clock of whoever looks. */
+/** The moment in `until`. A day lasts until its end on the asking device. */
 export function endOf(until: string): number {
   const isDay = /^\d{4}-\d{2}-\d{2}$/.test(until);
   return Date.parse(isDay ? `${until}T23:59:59.999` : until);

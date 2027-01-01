@@ -15,7 +15,7 @@ import {
 import type { Agreed } from "./changes.ts";
 import { rootOf } from "./places.ts";
 import { Failed, sowuu } from "./program.ts";
-import { isScript } from "./question.ts";
+import { isOver, isScript } from "./question.ts";
 import type { Step, StepByScript } from "./question.ts";
 import { usedBy, versionOf } from "./versions.ts";
 
@@ -161,7 +161,12 @@ export async function begin(uri: string, call: Call, waits: boolean): Promise<Be
     }
     const who = { id, device: device.slug, ...(waits && { pid: process.pid }) };
     const { tentative } = await resources.update(uri, beginStep(who, question.revision));
-    if (!tentative) return { id, agreed };
+    if (!tentative) {
+      if (!isOver(question.meta)) return { id, agreed };
+      // The deadline passed while waiting for the server.
+      await resources.update(uri, reopen({ kind: "refused", text: "It was too late." }, { id }));
+      throw new Error("It was too late.");
+    }
   } catch (error) {
     if (!(error instanceof NotAgreed)) throw error;
     await resources.update(uri, reopen(error.trouble, { step: changed }));

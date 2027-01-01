@@ -67,6 +67,9 @@ test("done after its end: neither agreeing nor doing is possible then", async ()
     status: "open",
     trouble: { kind: "refused" },
   });
+  await expect(
+    laptop.script("answer", "--question", laptop.at(late), "--text", "Yes"),
+  ).rejects.toThrow("too late");
   // It was missed, and never done.
   await laptop.script("withdraw", "--question", laptop.at(late));
   expect((await laptop.question(late)).meta.status).toBe("missed");

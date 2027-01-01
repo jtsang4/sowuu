@@ -290,7 +290,8 @@ another day, so a question also keeps what that one needs (`next.md`).
   without what happens if nobody answers, and one that is open already. It tells the asker what was answered about the same before.
 - **An answer is not consent.** An answer decides what was asked, stays true, and can be given in any words. Consent is for one
   step that reaches others, costs money, or cannot be undone. It holds once, for exactly what was shown, and no later than
-  `until`. Only the button "Do it" and `agree.ts` give it, and no sentence does, because whether "yes, but …" agrees would be a guess.
+  `until`. The asking device turns a local deadline into an instant. Enforcement depends on the devices’ clocks, and
+  the deadline applies to starting work. It cannot stop an operation in progress. Only the button "Do it" and `agree.ts` give it, and no sentence does, because whether "yes, but …" agrees would be a guess.
 - **The step is fixed before the person sees it.** What they agree to is copied with a code of everything that was shown. The
   click brings the version that was on the screen. A script runs only in the version, and with the content, that the step names.
 - **Each step happens at most once.** For a synced question the server decides who begins, even after a device

@@ -88,7 +88,6 @@ export default defineScript({
       about: await Promise.all((given.about ?? []).map(address)),
       choices: given.choices?.map((choice) => choice.trim()).filter(Boolean),
       otherwise: otherwise.trim(),
-      until,
       step: await stepOf(given, root, resources),
       next,
       goesOn: await goesOn(),
@@ -101,6 +100,8 @@ export default defineScript({
         `--until has to be a later moment, such as 2027-01-31T18:00, and not ${until}`,
       );
     }
+
+    if (until !== undefined) draft.until = new Date(endOf(until)).toISOString();
 
     const all = await resources.list("question");
     const same = all.find((q) => q.meta.status === "open" && plain(q.title) === plain(draft.title));

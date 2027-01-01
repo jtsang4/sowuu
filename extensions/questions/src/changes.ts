@@ -100,6 +100,8 @@ export const answer = {
   input: answerInput,
   exclusive: true,
   run({ resource: { meta }, input: { text }, actor }) {
+    if (meta.status === "open" && isOver(meta))
+      throw new Error("It is too late for this. Nothing was done");
     if (meta.status === "withdrawn" || meta.status === "missed") {
       throw new Error("Nobody asks this any more, so nobody would read the answer");
     }

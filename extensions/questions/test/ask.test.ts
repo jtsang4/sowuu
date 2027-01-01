@@ -38,7 +38,7 @@ test("a question has what somebody needs to answer it, and what the next agent n
       status: "open",
       consent: "",
       about: ["sowuu://personal/note/days", "sowuu://personal/note/kin#陈家/陈冬.md"],
-      until: "2999-05-04T12:00",
+      until: new Date("2999-05-04T12:00").toISOString(),
       device: "laptop",
       asked: { by: "tester", choices: ["18:00", "19:00"], otherwise: draft.otherwise },
     },
@@ -154,4 +154,12 @@ test("a question is asked even if nobody can say whether somebody goes on by its
   });
   fs.writeFileSync(join(place.bin, "sowuu"), command);
   expect((await laptop.question(path)).meta).toMatchObject({ status: "open" });
+});
+
+test("the same deadline reaches devices in different time zones", async () => {
+  for (const until of ["2999-01-03", "2999-01-03T09:10"]) {
+    const path = await laptop.ask({ title: "Time " + until + "?", otherwise: "Nothing.", until });
+    const local = until.includes("T") ? until : until + "T23:59:59.999";
+    expect((await laptop.question(path)).meta.until).toBe(new Date(local).toISOString());
+  }
 });
