@@ -95,7 +95,21 @@
   const selected = $derived(items?.some((item) => item.uri === view.uri));
 
   const select = (uri: string | null, file?: string) => navigation.go({ ...view, uri, file });
-  const search = (query: string) => navigation.amend({ ...view, query: query || undefined });
+  function search(query: string) {
+    goesToGroups = false;
+    navigation.amend({ ...view, query: query || undefined });
+  }
+  /**
+   * The arrow key can come before the answer to what was typed. That answer has the groups in another order, and a button
+   * that is moved loses the focus.
+   */
+  let goesToGroups = $state(false);
+  $effect(() => {
+    if (!goesToGroups || !filters.answered) return;
+    goesToGroups = false;
+    if (document.activeElement === input)
+      document.querySelector<HTMLElement>("#groups button")?.focus();
+  });
   const order = () => items?.map(({ uri }) => uri) ?? [];
 
   function onclick(event: MouseEvent, { uri, matches }: Item, mark: boolean) {
@@ -140,7 +154,7 @@
     }
     if (event.key === "ArrowDown" && isGrouped) {
       event.preventDefault();
-      document.querySelector<HTMLElement>("#groups button")?.focus();
+      goesToGroups = true;
     }
     if (isGrouped) return;
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
