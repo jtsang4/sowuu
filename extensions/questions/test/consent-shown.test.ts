@@ -206,3 +206,29 @@ test("a change after the last check still cannot reach the mail program", async 
     fs.writeFileSync(helper, original);
   }
 });
+
+test("a name with spaces cannot hide a changed attachment or a link", async () => {
+  const file = "personal/album/june/Jo 李.md";
+  laptop.write("personal/album/june/index.md", "# June\n");
+  laptop.write(file, "First draft");
+  await laptop.cli("scan");
+  const path = await askToSend(laptop, { to: "jo@example.org", text: laptop.at(file) });
+  await agree(laptop, path);
+  laptop.write(file, "Second draft");
+  await laptop.cli("scan");
+  await expect(goOn(laptop, path)).rejects.toThrow("changed");
+  expect(sent(place)).toEqual([]);
+  const other = join(place.dir, "another");
+  fs.writeFileSync(other, "Different text");
+  fs.unlinkSync(laptop.at(file));
+  fs.symlinkSync(other, laptop.at(file));
+  await expect(askToSend(laptop, { to: "jo@example.org", text: laptop.at(file) })).rejects.toThrow(
+    "link",
+  );
+});
+
+test("an option name cannot replace a displayed value", async () => {
+  await expect(
+    askToSend(laptop, { to: "jo@example.org", "to=other@example.org": true }),
+  ).rejects.toThrow("option");
+});

@@ -21,6 +21,13 @@ export interface StepByScript {
 }
 export const isScript = (step: Step): step is StepByScript => "script" in step;
 
+/** As in `sowuu run`. A name such as "to=someone" could override a different option. */
+export function checkOptions(input: Values): void {
+  if (!Object.keys(input).every((name) => /^(?!help$|no-)[a-z][\w-]*$/i.test(name))) {
+    throw new Error("Invalid script option name");
+  }
+}
+
 /** What was asked. It never changes: whoever wants to ask something else asks again. */
 export interface Asked {
   by: string;

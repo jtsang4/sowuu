@@ -8,7 +8,7 @@ import { addressOf, rootOf, within } from "../../src/places.ts";
 import { usedBy, versionOf } from "../../src/versions.ts";
 import type { Reading } from "../../src/places.ts";
 import { sowuu } from "../../src/program.ts";
-import { endOf, newQuestion } from "../../src/question.ts";
+import { checkOptions, endOf, newQuestion } from "../../src/question.ts";
 import type { Draft, Step } from "../../src/question.ts";
 import { plain, problemsOf } from "../../src/readable.ts";
 
@@ -207,6 +207,7 @@ async function stepOf(given: Given, root: string, resources: Reading): Promise<S
       "--step-input has to be an object with the options of the script and their values",
     );
   }
+  checkOptions(values as Values);
   // Some say it twice. Two different texts would leave open which one leaves.
   if (text && !Object.values(values as Values).includes(text)) {
     throw new Error("With --step-script, the text belongs in --step-input");

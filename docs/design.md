@@ -293,7 +293,8 @@ another day, so a question also keeps what that one needs (`next.md`).
   `until`. The asking device turns a local deadline into an instant. Enforcement depends on the devices’ clocks, and
   the deadline applies to starting work. It cannot stop an operation in progress. Only the button "Do it" and `agree.ts` give it, and no sentence does, because whether "yes, but …" agrees would be a guess.
 - **The step is fixed before the person sees it.** What they agree to is copied with a code of everything that was shown. The
-  click brings the version that was on the screen. A script runs only in the version, and with the content, that the step names.
+  click brings the version that was on the screen. Sowuu checks the revisions of resources it recognizes in script
+  options before claiming a step. The claim does not lock those resources against later edits.
 - **Each step happens at most once.** For a synced question the server decides who begins, even after a device
   disconnects. Only a local question that has never synced can begin alone. After a crash, nobody knows whether a
   mail has left. So the step is not repeated, and the person decides. The price is a step that sometimes has to be agreed to twice.
