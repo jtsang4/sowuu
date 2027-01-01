@@ -123,13 +123,20 @@ const isMethod = (name: string): name is Method => (METHODS as readonly string[]
 
 export type CoreEvent = { type: "change"; uris: string[] } | { type: "status" };
 
-export async function serve(core: Core, onShutdown: () => void): Promise<http.Server> {
+export async function serve(
+  core: Core,
+  onShutdown: () => void,
+  prepare?: () => Promise<void>,
+): Promise<http.Server> {
   const path = socketPath(core.home);
+  let ready = Promise.resolve();
   const server = http.createServer((request, response) => {
-    void handle(core, request, response, onShutdown).catch((error: unknown) => {
-      if (!response.headersSent) response.writeHead(500, { "content-type": "application/json" });
-      response.end(JSON.stringify({ error: (error as Error).message }));
-    });
+    void ready
+      .then(() => handle(core, request, response, onShutdown))
+      .catch((error: unknown) => {
+        if (!response.headersSent) response.writeHead(500, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: (error as Error).message }));
+      });
   });
   // The core holds the lock on its home, so a socket that is still there is left over.
   if (process.platform !== "win32") {
@@ -145,6 +152,11 @@ export async function serve(core: Core, onShutdown: () => void): Promise<http.Se
     server.listen(path, resolve);
   });
   if (process.platform !== "win32") fs.chmodSync(path, 0o600);
+  // Accept connections during startup, so another command knows there is already a daemon.
+  if (prepare) {
+    ready = prepare();
+    await ready;
+  }
   return server;
 }
 

@@ -10,15 +10,10 @@ export async function runDaemon(home = defaultHome()): Promise<void> {
   // have TERM too, so only the command that started us can tell us to use its environment.
   const terminal = process.env.SOWUU_FROM_TERMINAL === "1";
   delete process.env.SOWUU_FROM_TERMINAL;
-  const inherited = userEnvironment();
-  const login = terminal ? inherited : await loginShellEnv(inherited);
-  const env = login ?? inherited;
+  const env = userEnvironment();
   env.SOWUU_HOME = home;
   delete env.SOWUU_START_PAUSED;
-  delete env.SOWUU_FROM_TERMINAL;
-  if (process.env.SOWUU_DEV) env.SOWUU_DEV = process.env.SOWUU_DEV;
-  else delete env.SOWUU_DEV;
-  const core = new Core(home, { env: () => env, loginShellFailed: !login });
+  const core = new Core(home, { env: () => env });
   // A pause that starts the daemon must reach it before the first scheduled check.
   if (process.env.SOWUU_START_PAUSED === "1") {
     delete process.env.SOWUU_START_PAUSED;
@@ -32,7 +27,19 @@ export async function runDaemon(home = defaultHome()): Promise<void> {
     void core.stop().then(() => process.exit(0));
   };
   process.on("SIGINT", stop).on("SIGTERM", stop);
-  const server = await serve(core, stop);
+  const server = await serve(core, stop, async () => {
+    if (terminal) return;
+    const login = await loginShellEnv(env);
+    if (!login) {
+      core.loginShellFailed = true;
+      return;
+    }
+    // A profile cannot move a running daemon into a different home or a trial space.
+    for (const key of ["SOWUU_HOME", "SOWUU_DEV", "SOWUU_START_PAUSED", "SOWUU_FROM_TERMINAL"]) {
+      delete login[key];
+    }
+    Object.assign(env, login);
+  });
   if (process.env.SOWUU_DEV === "1") stopWhenIdle(server, home, stop);
   await core.start();
   if (!stopping) console.log(`${new Date().toISOString()} Sowuu is running for ${core.store.root}`);

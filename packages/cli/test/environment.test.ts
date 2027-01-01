@@ -155,15 +155,21 @@ unix("the service starts even without a shell and gives a local explanation", as
 });
 
 unix("a prompt gets EOF and a stuck profile cannot hold up the service", async () => {
-  const { dir, service, profile, cli } = device();
+  const { dir, env, service, profile, cli } = device();
   profile(`read -r answer || touch "$HOME/no-input"
 trap '' TERM
 sleep 60 &
 echo $! > "$HOME/helper"
 wait`);
-  await service();
-  expect(fs.existsSync(join(dir, "no-input"))).toBe(true);
-  expect(await cli("status")).toContain("login shell");
+  const ready = service();
+  await vi.waitFor(() => expect(fs.existsSync(join(dir, "no-input"))).toBe(true), {
+    timeout: 5000,
+  });
+  // A command that arrives meanwhile must wait for the service, not start a competing daemon.
+  env.TERM = "xterm";
+  const [status] = await Promise.all([cli("status"), ready]);
+  expect(status).toContain("login shell");
+  expect(fs.existsSync(join(dir, "data/logs/daemon.log"))).toBe(false);
   const pid = Number(fs.readFileSync(join(dir, "helper"), "utf8"));
   await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
 });

@@ -581,7 +581,8 @@ extensions and the programs they start. Sowuu keeps the locale and fills in miss
 A command in a terminal passes its own environment, including exports for just that command. On Windows
 the Task Scheduler, the app and the terminal pass the user's environment directly.
 
-The shell gets no input. If it fails or takes more than five seconds, Sowuu uses the inherited
+Commands that arrive while the shell starts wait for the same process. The shell gets no input.
+If it fails or takes more than five seconds, Sowuu uses the inherited
 environment and says so in `sowuu status` and the app until the next start. Sowuu keeps the answer
 in memory. Shell output and credentials stay out of the service definition, log and device reports.
 Only install extensions you trust with the same access as a program you run in a terminal.

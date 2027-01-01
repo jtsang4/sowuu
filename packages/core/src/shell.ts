@@ -42,6 +42,7 @@ export async function loginShellEnv(env = userEnvironment()): Promise<NodeJS.Pro
         resolve(null);
       };
       const timer = setTimeout(stop, 5000);
+      process.once("exit", stop);
       let text = "";
       child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
         text += chunk;
@@ -50,6 +51,7 @@ export async function loginShellEnv(env = userEnvironment()): Promise<NodeJS.Pro
       child.stdout.on("error", stop);
       child.on("error", stop);
       child.on("close", (code) => {
+        process.off("exit", stop);
         clearTimeout(timer);
         resolve(code === 0 ? (text.split(mark)[1] ?? null) : null);
       });

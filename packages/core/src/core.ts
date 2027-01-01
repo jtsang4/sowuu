@@ -230,7 +230,6 @@ export interface CoreOptions {
   userHome?: string;
   /** Where the extensions that come with Sowuu are. */
   builtinDir?: string;
-  loginShellFailed?: boolean;
   /** Environment for npm, Git and the programs of extensions. */
   env?: () => NodeJS.ProcessEnv;
 }
@@ -283,7 +282,7 @@ export class Core {
   readonly subscriptions: Subscriptions;
   readonly actions: Actions;
   readonly processors: Processors;
-  readonly #loginShellFailed: boolean;
+  loginShellFailed = false;
   readonly #skills: SkillFiles;
   readonly #reports: DeviceReports;
   readonly #pause: Pause;
@@ -304,7 +303,6 @@ export class Core {
     const config = readConfig(home);
     if (!config) throw new NotSetUpError();
     this.home = home;
-    this.#loginShellFailed = Boolean(options.loginShellFailed);
     this.#config = config;
     this.#lock = lockHome(home);
     this.secrets = new Secrets(home);
@@ -1318,7 +1316,7 @@ export class Core {
     const needs: Need[] = [];
     const retrying: Need[] = [];
     const unseen: Need[] = [];
-    if (this.#loginShellFailed) {
+    if (this.loginShellFailed) {
       needs.push({
         subject: "device",
         id: "shell",
