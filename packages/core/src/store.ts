@@ -204,7 +204,7 @@ interface ScanOptions {
 }
 
 /** Where a problem was noticed. Each place reports again as long as the problem lasts. */
-type Noticed = "scan" | "list" | "sync";
+type Noticed = "looks" | "scan" | "list" | "sync";
 
 const MARKER = ".sowuu";
 const README_FILE = "README.md";
@@ -253,6 +253,7 @@ export class Store {
   readonly #skillFor: (path: string) => string | undefined;
   readonly #dateFor: (prefix: string) => TypeDate | undefined;
   readonly #problems: Record<Noticed, Map<string, Problem[]>> = {
+    looks: new Map(),
     scan: new Map(),
     list: new Map(),
     sync: new Map(),
@@ -1329,7 +1330,8 @@ export class Store {
     }
     const found = new Set<string>();
     const places = new Map<string, string>();
-    this.#findResources("", found, places);
+    const alike = new Set<string>();
+    this.#findResources("", found, places, alike);
     const live = this.db.all<ResourceRow>(
       "SELECT * FROM resources WHERE (deleted = 0 OR writing IS NOT NULL) AND kind != 'system'",
     );
@@ -1348,10 +1350,10 @@ export class Store {
     if (!this.rootIsPresent()) return;
     for (const path of new Set([...this.#problems.scan.keys(), ...places.keys()])) {
       const message = places.get(path);
-      if (message === PROBLEMS.similar && !this.#problems.scan.has(path))
-        this.#report(path, [{ path, message }]);
-      else if (!found.has(path)) this.#report(path, message ? [{ path, message }] : []);
+      if (!found.has(path)) this.#report(path, message ? [{ path, message }] : []);
     }
+    for (const path of new Set([...this.#problems.looks.keys(), ...alike]))
+      this.#report(path, alike.has(path) ? [{ path, message: PROBLEMS.similar }] : [], "looks");
     if (isMany(missing.length, present) && !options.confirmDeletions) {
       const sample = missing.slice(0, 5).map(uriOf);
       this.#pause({ reason: "many-deletions", count: missing.length, sample });
@@ -1466,7 +1468,12 @@ export class Store {
   }
 
   /** Finds directories to look into. `places` gets what there is to say about any others. */
-  #findResources(path: string, found: Set<string>, places: Map<string, string>): void {
+  #findResources(
+    path: string,
+    found: Set<string>,
+    places: Map<string, string>,
+    alike: Set<string>,
+  ): void {
     const row = path ? this.row(path) : undefined;
     if (row?.disk && !row.deleted) return;
     let entries: fs.Dirent[];
@@ -1499,8 +1506,7 @@ export class Store {
         const looks = appearance(addressKey(entry.name));
         const other = seen.get(looks);
         if (other && other !== child) {
-          places.set(other, PROBLEMS.similar);
-          places.set(child, PROBLEMS.similar);
+          alike.add(other).add(child);
         }
         seen.set(looks, child);
         const reason =
@@ -1511,7 +1517,7 @@ export class Store {
         if (reason) places.set(child, notSaved(reason));
         else {
           if (child.endsWith(entry.name.normalize())) this.#spell(child, entry.name);
-          this.#findResources(child, found, places);
+          this.#findResources(child, found, places, alike);
         }
       } else if (entry.isSymbolicLink()) places.set(child, notSaved(REASONS.link));
     }

@@ -847,6 +847,22 @@ test("an older folder that somebody capitalised stays what it was where both nam
   }
 });
 
+test("look-alikes are told once, not again with every scan", async () => {
+  const store = openStore(tempDir());
+  for (const name of ["Mai", "M\u0430i"]) write(store, `personal/人/${name}/index.md`, name);
+  await store.scan();
+  expect(store.problems()).toHaveLength(2);
+  let told = 0;
+  store.events.on("problems", () => told++);
+  await store.scan();
+  store.scanFiles(["personal/人/Mai/index.md"]);
+  expect(store.problems()).toHaveLength(2);
+  expect(told).toBe(0);
+  fs.rmSync(join(store.root, "personal/人/Mai"), { recursive: true });
+  await store.scan();
+  expect(store.problems()).toEqual([]);
+});
+
 test("a title becomes the nearest name that every system can store", () => {
   for (const [title, name] of [
     ["Did she call back?", "Did she call back"],
