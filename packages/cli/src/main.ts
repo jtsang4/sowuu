@@ -2722,8 +2722,8 @@ function addTrialCommands(trial: Trial): void {
           const paused = Boolean((await client.status()).automaticPause);
           console.error(
             paused
-              ? "Automatic runs are paused, so sources and processors will not run; run `sowuu dev resume` to run them too."
-              : "Running sources and processors for real with your rights; run `sowuu dev pause` first to check types and skill without running them.",
+              ? "Automatic runs are paused, so sources and processors will not run; run `sowuu dev auto resume` to run them too."
+              : "Running sources and processors for real with your rights; run `sowuu dev auto pause` first to check types and skill without running them.",
           );
         }
         const report = await checkAll(trial, client, id);

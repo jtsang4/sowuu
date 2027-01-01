@@ -205,7 +205,7 @@ export default defineCollector((ctx) => {
   const live = await dev(extension, "check");
   expect(live.code).toBe(0);
   expect(live.log).toContain("Running sources and processors for real");
-  expect(live.log).toContain("sowuu dev pause");
+  expect(live.log).toContain("sowuu dev auto pause");
   expect(fs.existsSync(sourceMark)).toBe(true);
   expect(fs.existsSync(procMark)).toBe(true);
 
