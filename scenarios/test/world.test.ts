@@ -1076,7 +1076,7 @@ test.skipIf(!canRun)(
       type: "result",
       is_error: false,
       result: "OK",
-      structured_output: { title: "Ready", report: "The blue box", questions: [] },
+      structured_output: { title: "Ready", report: "The blue box", questions: [], settled: [] },
     };
     const client = vi.spyOn(outside, "askClient").mockResolvedValue({
       answer: "OK",
