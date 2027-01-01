@@ -23,7 +23,11 @@ export default defineTypes((ctx) => {
         when: { status: ["open", "answered", "agreed", "doing", "done"] },
         ...answer,
       },
-      withdraw: { title: "Put away", description: "Nobody has to answer any more", ...withdraw },
+      withdraw: {
+        title: "No longer needed",
+        description: "Nobody has to answer, and nothing is done",
+        ...withdraw,
+      },
     },
   });
 });
