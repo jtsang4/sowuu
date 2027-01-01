@@ -55,8 +55,8 @@ export default defineCollector((ctx) => {
         const stored = await ctx.resources.read(uriOf(row.id));
         if (stored) state.markStored(row.id);
         else if (row.stored) {
-          // The person deleted it.
-          state.forget(row.id);
+          // The person deleted it. If they bring it back, the checks go on.
+          state.clear(row.id);
           continue;
         }
         const copy = new Copy(stored, state.found(row.id));

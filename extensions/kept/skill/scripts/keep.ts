@@ -113,11 +113,13 @@ export default defineScript({
     const resource = await call.resources.read(uri);
     const trouble = from === undefined ? troubleOf(state.page(id)) : null;
     if (!resource) {
-      state.forget(id);
-      if (await isDeleted(uri))
+      if (await isDeleted(uri)) {
+        state.markStored(id);
         throw new Error(
           `The person deleted this copy, so nothing was saved. If they want it again, run \`sowuu undelete personal/kept/${id}\` and then this.`,
         );
+      }
+      state.forget(id);
       const hint = trouble?.login
         ? `The person can log in with \`${trouble.login}\`. Or save`
         : trouble?.to

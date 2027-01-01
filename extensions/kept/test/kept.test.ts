@@ -266,17 +266,21 @@ test("comments that are missing once make no new version", async ({ place }) => 
     ok: true,
     data: { document: { content: "# Spec\n\nRetries: 3.", reference_map: { comments } } },
   });
-  const all = { c1: { data: "<comment><quote>3</quote><msg>Keep it.</msg></comment>" } };
+  const said = (text: string) => ({ data: `<comment><msg>${text}</msg></comment>` });
+  const tips = { data: "too many" };
+  const all = { c1: said("Keep it."), c2: said("Why?") };
   lark.answer(answer(all));
   const url = "https://acme.feishu.cn/docx/abc";
   const device = await place.device("mac");
   await device.keep(url, "--approved");
-  lark.answer(answer({ tips: { data: "too many" } }));
-  place.clock(24);
-  expect(await device.keep(url)).toContain("did not return everything");
-  expect(await device.at(url, day(1))).toContain("Keep it.");
+  for (const [i, some] of [{ tips }, { c1: all.c1, tips }].entries()) {
+    lark.answer(answer(some));
+    place.clock(24 * (i + 1));
+    expect(await device.keep(url)).toContain("did not return everything");
+    expect(await device.at(url, day(i + 1))).toContain("Why?");
+  }
   lark.answer(answer(all));
-  place.clock(48);
+  place.clock(72);
   expect(await device.keep(url)).not.toContain("did not return everything");
   expect(await device.versions("/abc")).toHaveLength(1);
 });
@@ -430,20 +434,26 @@ describe.concurrent("checks", () => {
     const url = `${web.url}/a`;
     const device = await place.device("mac");
     await device.keep(url);
+    place.clock(5);
+    await device.check();
     const { dir } = await device.copy("/a");
     await device.cli("rm", dir);
+    let asked = 0;
+    web.pages["/a"] = (_, response) => void (asked++, response.end(page("A", "new text")));
+    place.clock(10);
+    expect(await device.check()).toContain("Nothing new");
+    expect(asked).toBe(0);
     expect(await device.keep(url)).toMatch(
       /FAILED[\s\S]*The person deleted this copy[\s\S]*undelete/,
     );
-    let asked = 0;
-    web.pages["/a"] = (_, response) => void (asked++, response.end(page("A", "text")));
-    place.clock(5);
-    await device.check();
-    expect(asked).toBe(0);
     const text = place.file("x.md", "# A\n\npaper");
     expect(await device.keep(url, "--from", text)).toMatch(/FAILED[\s\S]*nothing was saved/);
+
+    // If the person brings it back, its checks go on without anybody naming it again.
     await device.cli("undelete", dir);
-    expect(await device.keep(url)).toContain("Saved:");
+    place.clock(20);
+    await device.check();
+    expect((await device.copy("/a")).text).toContain("new text");
   });
 });
 

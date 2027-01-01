@@ -129,8 +129,12 @@ export class State {
     this.#db.prepare("DELETE FROM found WHERE id = ? AND path = ?").run(id, path);
   }
 
-  forget(id: string): void {
+  clear(id: string): void {
     this.#db.prepare("DELETE FROM found WHERE id = ?").run(id);
+  }
+
+  forget(id: string): void {
+    this.clear(id);
     this.#db.prepare("DELETE FROM pages WHERE id = ?").run(id);
   }
 
