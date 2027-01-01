@@ -163,7 +163,7 @@ export function changesSince(
       continue;
     }
     const now = store.revision(row.revision);
-    const { change, before } = compare(
+    const { change, before, beforePos } = compare(
       store,
       row,
       now,
@@ -175,6 +175,20 @@ export function changesSince(
     if (!change) {
       same.push(row.position);
       continue;
+    }
+    if (overview && change === "deleted" && !before.revision && !before.isGone) {
+      const by = authorsOf(
+        store,
+        row.path,
+        { ...span, base: Math.max(span.base, beforePos) },
+        nameOf,
+        change,
+        before.revision,
+      );
+      if (by.length === 1 && isKnownAgent(by[0]!.actor)) {
+        same.push(row.position);
+        continue;
+      }
     }
     const item = { row, change, isConflicted: Boolean(now?.conflicts.length) };
     if (now && isPulled(now) && !prefix) {
@@ -603,6 +617,10 @@ function contentKey(rev: Revision): string {
     .join("\0");
   return `${rev.origin?.goneUpstream ? 1 : 0}\0${files}`;
 }
+
+/** A named agent rather than the person in the app, a plain command, or an untagged file edit. */
+const isKnownAgent = (actor: string | null): boolean =>
+  actor !== null && actor !== "desktop" && actor !== "cli";
 
 function authorsOf(
   store: Store,

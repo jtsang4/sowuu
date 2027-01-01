@@ -1320,3 +1320,35 @@ test("overview reports pages created and deleted in the same window, but skips c
   ]);
   expect(store.deleted({ query: "water system" }).count).toBe(1);
 });
+
+test("overview hides a page created and deleted by the same known agent", () => {
+  const store = openStore(tempDir());
+  const since = markOf(store);
+  store.put("personal/note/scratch", { "index.md": "# Scratch\n" }, { actor: "claude-code" });
+  store.put("personal/note/scratch", { "index.md": "# Scratch v2\n" }, { actor: "claude-code" });
+  store.delete("personal/note/scratch", "claude-code");
+
+  const overview = changesSince(store, { since, overview: { shown: [], cards: [] } }, (id) => id);
+  expect(overview.changes).toEqual([]);
+  expect(overview.same).toBe(1);
+});
+
+test("overview shows a newly created and deleted page when deleted by the user, unknown actor, or another agent", () => {
+  const store = openStore(tempDir());
+  const since = markOf(store);
+  store.put("personal/note/by-user", { "index.md": "# By user\n" }, { actor: "desktop" });
+  store.delete("personal/note/by-user", "desktop");
+  store.put("personal/note/by-disk", { "index.md": "# By disk\n" });
+  store.delete("personal/note/by-disk");
+  store.put("personal/note/by-two", { "index.md": "# By two\n" }, { actor: "claude-code" });
+  store.delete("personal/note/by-two", "codex");
+
+  const overview = changesSince(store, { since, overview: { shown: [], cards: [] } }, (id) => id);
+  expect(
+    overview.changes.map((c) => [c.uri.replace("sowuu://personal/", ""), c.change]).sort(),
+  ).toEqual([
+    ["note/by-disk", "deleted"],
+    ["note/by-two", "deleted"],
+    ["note/by-user", "deleted"],
+  ]);
+});

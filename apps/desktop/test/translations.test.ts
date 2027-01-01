@@ -148,6 +148,20 @@ test("syncProblem distinguishes server and access errors from unreachable networ
     syncProblem({ state: "offline", error: "No server answers at this address: fetch failed" }),
   ).toBeNull();
   expect(syncProblem({ state: "offline", error: "The connection went silent" })).toBeNull();
+  for (const status of [429, 502, 503, 504]) {
+    expect(
+      syncProblem({
+        state: "offline",
+        error: `https://sync.example answered ${status}. Try again shortly, or check the server.`,
+      }),
+    ).toBeNull();
+  }
+  expect(
+    syncProblem({
+      state: "offline",
+      error: "https://sync.example answered 507. Try again shortly, or check the server.",
+    }),
+  ).toBe("https://sync.example answered 507. Try again shortly, or check the server.");
   expect(syncProblem({ state: "offline", error: "The server disk is full" })).toBe(
     "The server disk is full",
   );

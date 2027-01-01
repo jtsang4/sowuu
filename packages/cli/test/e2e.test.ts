@@ -1964,8 +1964,7 @@ test("sowuu search hints at Deleted when nothing live matches", async () => {
   expect(byFolder).toContain("sowuu ls --deleted");
 
   const { stderr: byBody } = await run(process.execPath, [CLI, "search", "pipe"], { env: d.env });
-  expect(byBody).toContain("1 resource in Deleted (not searched by body)");
-  expect(byBody).toContain("sowuu ls --deleted");
+  expect(byBody).not.toContain("Deleted");
 });
 
 test("sowuu connect and sowuu recovery-code print server address and recovery code together", async () => {

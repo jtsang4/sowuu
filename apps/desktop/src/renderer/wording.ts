@@ -10,9 +10,9 @@ const IN_WINDOW: Record<string, string> = {
   [PROBLEMS.hasIndex]: "This folder is already saved, or is part of one that is.",
 };
 
-/** Network errors where the server could not be reached, as opposed to an error it answered with. */
+/** Network errors and transient proxy or rate-limit statuses where the server is temporarily unreachable. */
 const UNREACHABLE =
-  /^(E[A-Z0-9_]+|UND_ERR_[A-Z0-9_]+|fetch failed\b|No server answers at this address\b|The connection went silent$|The operation was aborted\b|This operation was aborted\b)/;
+  /^(E[A-Z0-9_]+|UND_ERR_[A-Z0-9_]+|fetch failed\b|No server answers at this address\b|The connection went silent$|The operation was aborted\b|This operation was aborted\b)| answered (429|502|503|504)\. Try again shortly, or check the server\.$/;
 
 /** Why sync failed when the server answered with an error or refused access, rather than being out of reach. */
 export const syncProblem = ({

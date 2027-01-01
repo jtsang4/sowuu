@@ -523,8 +523,9 @@ write or upload is not finished.
 - When the user puts back the files of a missing directory, the new one gets another ID. If the old
   disk returns, Sowuu pauses instead of taking its old files for edits. Then only text that is in no
   version counts, as the other side of a conflict.
-- When more than ten resources and more than a fifth of all resources disappear or are emptied to zero bytes at once, or when the
-  whole directory is missing, Sowuu records no deletions or emptyings. It asks the user first.
+- When more than ten resources and more than a fifth of all resources disappear or are emptied to
+  zero bytes at once, or when the whole directory is missing, Sowuu records no deletions or
+  emptyings. It asks the user first.
 - Only one process works on the files. The app and the command line talk to it, and it keeps
   running when the app closes.
 - The app contains the command line program with its dependencies and runs it in place of Node.js. So
@@ -1149,7 +1150,8 @@ last looked, or else how many things have changed. It never says that nothing wa
 without a type, waits too, and no program can tell.
 
 - **All of it is in one place:** resources that their type puts there, conflicts, sources, extensions and a background process that do not work, refused
-  changes, files that are not saved, a paused directory, and a change to [the page about them](#what-agents-know-from-the-start)
+  changes, sync errors the server answered with (such as a full disk or lost access, not being offline or a transient 429/502/503/504),
+  files that are not saved, a paused directory, and a change to [the page about them](#what-agents-know-from-the-start)
   that waits for approval. All count, because a source that fails can hide the one
   message that matters.
 - **What is not known is not claimed.** During the first scan and while extensions start, the page says that it is still
@@ -1206,7 +1208,8 @@ counts these texts among the imports.
 
 Below it is what has happened since the person last looked, in groups by kind, the latest first by the time of writing.
 Below the others is that about which nothing is left to do, as its type says, such as a question that was closed. It is
-the answer that `sowuu changes` gives, which compares two states, so a page that an agent saved twenty times is one change. The
+the answer that `sowuu changes` gives, which compares two states, so a page that an agent saved twenty times is one change,
+except that pages created and deleted since the last look still appear unless the same known agent both made and deleted them. The
 number leaves out imports, changes of blank lines or line endings alone, and direct answers to cards already shown on the Overview. Other pages edited in the window on this
 device stay in the list and count with it, so the number always agrees with what is shown. The command line reserves the name `desktop` for the window. Beside each title are the first words that are new, and the name of a file
 only where people know it by that, such as a photo. Every kind has the number of all that is different, and its next look begins after everything that
