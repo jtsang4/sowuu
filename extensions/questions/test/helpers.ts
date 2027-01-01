@@ -111,10 +111,10 @@ export const askToSend = (
   });
 export const arrives = (device: Device, path: string, status: string): Promise<void> =>
   eventually(async () => expect((await device.question(path)).meta.status).toBe(status));
-export async function agree(device: Device, path: string, ...more: string[]): Promise<string> {
+export async function agree(device: Device, path: string, said = "Yes, do it"): Promise<string> {
   const text = await device.script("agree", "--question", device.at(path));
   const [, code = ""] = /--shown (\w+)/.exec(text) ?? [];
-  return device.script("agree", "--question", device.at(path), "--shown", code, ...more);
+  return device.script("agree", "--question", device.at(path), "--shown", code, "--said", said);
 }
 /** What the source does when it finds something. */
 export const goOn = (device: Device, path: string): Promise<string> =>

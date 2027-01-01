@@ -298,7 +298,9 @@ another day, so a question also keeps what that one needs (`next.md`).
   mail has left. So the step is not repeated, and the person decides. The price is a step that sometimes has to be agreed to twice.
 - **A text cannot agree.** An agent that reads a manipulated mail could edit the file of a question. An edit has no actor in the
   history. The newest version must record the actor who agreed and its parent must be the revision they saw. Restoring
-  a previous agreement changes that parent. A program with the rights of the user can run `agree.ts` as well.
+  a previous agreement changes that parent. In a conversation, `agree.ts` requires the preview's revision and the person's words.
+  Sowuu trusts that agent to show the preview and report consent faithfully. It cannot tell who supplied the words, interpret
+  qualifications, or stop an agent with command access from agreeing on its own.
 - **A script is better than words.** A step with the script of a skill runs without a model, so nothing can differ. Words go to an agent
   with full rights, and the person is told that it could deviate.
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights

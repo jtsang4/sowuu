@@ -132,8 +132,11 @@ export const agree = {
   exclusive: true,
   async run({ resource, input: { shown, said }, actor, seen }) {
     const { step, code } = await checkShown(resource);
-    if (seen === undefined ? shown !== code : seen !== resource.revision) {
+    if ((seen ?? shown) !== resource.revision) {
       throw new Error("The question has changed since it was shown. Look at it again");
+    }
+    if (seen === undefined && !(typeof said === "string" && said.trim())) {
+      throw new Error("Pass the person's own words of consent with --said");
     }
     if (isOver(resource.meta)) {
       throw new Error("It is too late for this. Nothing was done");

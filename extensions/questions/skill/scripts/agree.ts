@@ -1,5 +1,5 @@
 import { defineScript } from "@sowuu/sdk/script";
-import { agree, agreedIn } from "../../src/changes.ts";
+import { agree, agreedIn, troubleIn } from "../../src/changes.ts";
 import { describeStep } from "../../src/describe.ts";
 import { askedIn } from "../../src/question.ts";
 
@@ -28,12 +28,17 @@ export default defineScript({
     if (agreedIn(question)) throw new Error("Somebody has agreed already");
     console.log(
       [
+        ...(troubleIn(question)?.kind === "unknown"
+          ? ["This may already have happened. Check the outcome before agreeing again.", ""]
+          : []),
         question.title,
+        ...(question.body.trim() ? [question.body.trim()] : []),
+        ...(question.meta.until ? [`Answer by ${question.meta.until as string}`] : []),
         "",
         describeStep(asked.step),
         "",
-        "Nothing has happened yet. Show the person all of this, word for word. Only if they say that it should be done",
-        `exactly like that, run this again with --shown ${asked.code} --said "<their words>".`,
+        "Show the person all of this, word for word. Only if they say that it should be done",
+        `exactly like that, run this again with --shown ${question.revision} --said "<their words>".`,
         "If they say anything else, also “yes, but …”, pass it on with answer.ts.",
       ].join("\n"),
     );

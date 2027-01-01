@@ -81,3 +81,26 @@ test("done because of a sentence: a yes in words is an answer", async () => {
   ).rejects.toThrow();
   expect(sent(place)).toEqual([]);
 });
+
+test("a conversational agreement needs the person's words", async () => {
+  const path = await askToSend(laptop);
+  const preview = await laptop.script("agree", "--question", laptop.at(path));
+  const [, shown = ""] = /--shown (\w+)/.exec(preview)!;
+  await expect(
+    laptop.script("agree", "--question", laptop.at(path), "--shown", shown),
+  ).rejects.toThrow("--said");
+  expect((await laptop.question(path)).meta.status).toBe("open");
+});
+
+test("a preview cannot be replayed after a step with an unknown outcome", async () => {
+  const path = await askToSend(laptop, { to: "fail@example.org" });
+  const args = ["--question", laptop.at(path)];
+  const preview = await laptop.script("agree", ...args);
+  const [, shown = ""] = /--shown (\w+)/.exec(preview)!;
+  const consent = () => laptop.script("agree", ...args, "--shown", shown, "--said", "Yes");
+  await consent();
+  await expect(goOn(laptop, path)).rejects.toThrow("did not answer");
+  await expect(consent()).rejects.toThrow("changed since it was shown");
+  expect(await laptop.script("agree", ...args)).toContain("may already");
+  expect(sent(place)).toHaveLength(1);
+});

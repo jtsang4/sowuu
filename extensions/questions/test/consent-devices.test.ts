@@ -39,7 +39,7 @@ test("what was agreed to on another device is done exactly as shown, by no model
   expect(shown).toContain("text: Doors open at 18:00.\n");
   expect((await phone.question(path)).meta.status).toBe("open");
 
-  await agree(phone, path, "--said", "ja, schick es ab");
+  await agree(phone, path, "ja, schick es ab");
   await arrives(laptop, path, "agreed");
   expect(sent(place)).toEqual([]);
   expect(await goOn(laptop, path)).toBe("Sent to jo@example.org");
