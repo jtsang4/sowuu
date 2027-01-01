@@ -19,7 +19,8 @@ One directory, `~/sowuu`, with what a person and their agents need to remember, 
 read, search, and edit. It keeps every version, and syncs between devices, encrypted, if they want that.
 
 - **It comes with** past sessions of Claude Code, Codex, Antigravity, Factory Droid, Grok, Kimi Code, and Pi, searchable for
-  all agents; projects and tasks that agents claim, so that no two do the same; and notes.
+  all agents; notes; reading of PDFs, Office documents, and pictures; saved copies of web pages; routines; questions for
+  the user; phone reminders; and optional tasks and projects that agents can claim so no two take the same one.
 - **Extensions add the rest**, and the person's own agent can write them. An extension can collect content from services, programs,
   and files, define a kind of thing with its own fields, actions, and page, let an agent write something new from what is
   there, such as a review of the week, and teach every agent how to work with all of it.
