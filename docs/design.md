@@ -313,11 +313,13 @@ its files came from, the hash of each file, which files it skipped, and any unfi
   skipping non-Applications, development, or custom `SOWUU_HOME` copies.
 - **Service and login shell.** `sowuu service install` (and the app toggle) registers the daemon with systemd, launchd, or
   Windows Task Scheduler; `sowuu daemon restart` rewrites the service file so it tracks the current binary path. On macOS
-  and Linux, a daemon started outside a terminal loads the user's interactive login shell once (putting login `PATH` ahead
-  of service/container-only `PATH` directories kept at the end, filling missing `USER`/`LOGNAME`/`HOME`/`SHELL` from the
-  account, never overriding `SOWUU_HOME` or dev mode, timing out after 10 seconds with a status warning, and setting
+  and Linux, a daemon started outside a terminal (or via `sowuu daemon run`) loads the user's interactive login shell once
+  (putting login `PATH` ahead of service/container-only `PATH` directories kept at the end, filling missing
+  `USER`/`LOGNAME`/`HOME`/`SHELL` from the account, applying proxy variables only when `NODE_USE_ENV_PROXY=1`, never
+  overriding `SOWUU_HOME` or dev mode, timing out after 10 seconds with a status warning, and setting
   `SOWUU_READING_PROFILE` so profile calls to `sowuu` fail immediately instead of deadlocking); environment stays in
-  memory only. A daemon started from a terminal keeps that terminal's environment until restarted. For extensions,
+  memory only. A daemon started via `sowuu daemon start` (or auto-started by another CLI command) from a terminal with
+  `TERM` set keeps that terminal's environment until restarted. For extensions,
   scripts, and children, Sowuu puts its own binary first in `PATH`.
 - **Updates (`sowuu update`).** Updates via the package manager that installed the running copy (`npm`, `pnpm`, or `bun`),
   refusing app bundles, `npx`/`bunx`/`pnpm dlx`, project installs, newer Node.js requirements, and accidental downgrades
@@ -363,8 +365,9 @@ update, retries on startup, and merges local edits once updated.
   starting with a letter or digit require format 2 (including deletes and restores), and the local database locks out
   older readers from the first such revision.
 - **Protocol and health.** Incompatible server changes raise the protocol version announced at `/v1` (keeping old
-  protocols while supported); without a common protocol, requests stop and name which side must update. `/health` is for
-  operators only (no reasons or content, coalesced); devices check protocol, never server version.
+  protocols while supported); without a common protocol, sync refuses data requests, marks the space offline naming which
+  side must update, and retries `/v1` with backoff up to 60 seconds. `/health` is for operators only (no reasons or
+  content, coalesced); devices check protocol, never server version.
 
 ### Conflicts
 
@@ -447,9 +450,10 @@ devices run collectors:
   warn once per source when every collector is failing or unavailable (one succeeding collector is enough for shared
   sources; for per-device data, only that device counts), tracked per `subscription` in origin metadata (falling back to
   all subscriptions of the source for Sowuu 0.9.1 content). An item listed by two subscriptions stays with the one that
-  brought it in; if that subscription is paused or removed, the other takes over once it lists the item again. `read` and
-  resource pages show source status and pause controls (pausing a source applies across all devices and is undoable; a
-  receive-only device offers pause only for what it collects itself, and the pause syncs if sending is turned on).
+  brought it in; if that subscription is paused or removed, the other takes over once it lists the item again. `read`
+  prints source status, check-now, and pause/resume commands, while resource pages also let the person edit source
+  parameters (pausing a source applies across all devices and is undoable; a receive-only device offers pause only for
+  what it collects itself, and the pause syncs if sending is turned on).
   Login-dependent actions run only on the device where they are invoked.
 - **`Unavailable` and device reports.** `Unavailable` signals a missing capability, not an error, and may propose updated
   parameters approved in the app against the exact shown offer, or by an agent in conversation after the person has heard
@@ -544,10 +548,11 @@ PDFs on macOS, Linux pictures with Tesseract, none on Windows). Because files ca
   heap, 5-minute timeout, and a 10-file process lifetime. macOS adds an OS sandbox (temporary writes only, no child
   network) and a 1.5 GB memory cap (falling back to the memory cap inside another sandbox). Linux sets OOM-kill priority
   first; on Linux and Windows child programs can still reach the network.
-- **Caps and queue.** Core caps inputs/outputs at 50 MB, 1,000 pages, and 500,000 characters. Broken files retry once
-  after all others, then only on `sowuu read` (which gets its own process, bypassing queue and pause) or extension update.
-  Background extraction runs one file at a time at low priority (documents before images, newest first; image-only OCR
-  pauses on battery outside Windows).
+- **Caps and queue.** Core caps inputs/outputs at 50 MB, 1,000 pages, and 500,000 characters (`file-text` applies tighter
+  limits: 200 PDF pages, 25 MB unpacked Office XML, a 3-minute per-PDF OCR cap, and skipping images under 1 KB). Broken
+  files retry once after all others, then only on `sowuu read` (which gets its own process, bypassing queue and pause) or
+  extension update. Background extraction runs one file at a time at low priority (documents before images, newest first;
+  image-only extractors pause on battery outside Windows, while scanned PDFs still run OCR).
 - **Local-only and marked.** OCR text is always marked (`method: "recognised"`, with no confidence score). Extracted text
   never syncs; it is removed with the last version of its file or when the extension is turned off or removed, re-extracted
   when the extension updates, and safely ignored by older Sowuu versions (which still find files by name). `sowuu ls
