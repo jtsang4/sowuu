@@ -177,14 +177,17 @@ test("each device confirms this pause after stopping, even a mirror, and edits s
   await met(desk, box);
   const { id } = await box.subscribe(ticks);
   await eventually(() => expect(events(dir)).toEqual(["watch"]));
+  const before = box.changes({ since: "now" });
   const first = await desk.pause();
   expect(first).toMatchObject({ device: "desk", older: [] });
   await eventually(() => expect(desk.status().automaticPause?.pending).toEqual([]));
   expect(events(dir)).toEqual(["watch", "stop"]);
   expect(box.status().automaticPause?.since).toBe(first?.since);
+  expect(box.changes({ since: before.mark })).toEqual(before);
   const uri = "sowuu://personal/note/one";
   desk.write({ uri, files: { "index.md": "During the pause" } });
   await eventually(() => expect(box.read({ uri })?.body).toContain("During the pause"));
+  expect(box.changes({ since: before.mark }).changes).toMatchObject([{ uri, change: "new" }]);
   box.updateSubscription({ id, enabled: false });
   await box.sync();
   box.configure({ receiveOnly: true });
@@ -197,8 +200,10 @@ test("each device confirms this pause after stopping, even a mirror, and edits s
   await eventually(() => expect(desk.status().automaticPause?.pending).toEqual([]));
   expect(desk.read({ uri })?.body).toContain("During the pause");
   expect(box.status().automaticPause?.device).toBe("desk");
+  const paused = box.changes({ since: "now" });
   await desk.resume();
   await eventually(() => expect(box.status().automaticPause).toBeNull());
+  expect(box.changes({ since: paused.mark })).toEqual(paused);
   expect(box.listSubscriptions()[0]?.enabled).toBe(false);
 });
 

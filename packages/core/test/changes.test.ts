@@ -6,7 +6,7 @@ import { expect, test } from "vite-plus/test";
 import { changesSince } from "../src/changes.ts";
 import type { Store } from "../src/store.ts";
 import { install, publish } from "./mail.ts";
-import { openStore, startCore, tempDir, write } from "./helpers.ts";
+import { eventually, openStore, startCore, tempDir, write } from "./helpers.ts";
 import { twoMachines } from "./sync-helpers.ts";
 
 const DIARY = "personal/note/diary";
@@ -508,7 +508,10 @@ test("an older store knows from its history what changed, and an older program k
   const dir = tempDir();
   const before = openStore(dir);
   const write = (id: string, text: string, time: number, device = "laptop") => {
-    const { id: revision } = before.put(`personal/note/${id}`, { "index.md": `${text}\n` });
+    const { id: revision } = before.put(`personal/note/${id}`, {
+      "index.md": `${text}\n`,
+      "route.txt": "harbour",
+    });
     const sql =
       "UPDATE revisions SET data = json_set(data, '$.time', ?, '$.device', ?) WHERE id = ?";
     before.db.run(sql, time, device, revision);
@@ -522,7 +525,10 @@ test("an older store knows from its history what changed, and an older program k
   before.put("personal/article/x", { "index.md": "1\n" }, pulled);
   before.put("personal/article/x", { "index.md": "2\n" }, pulled);
   before.collectGarbage();
-  before.db.sql.exec("DROP TRIGGER moves_first; DROP TRIGGER moves_next; DROP TABLE moves");
+  before.db.sql.exec(`
+    DROP TRIGGER moves_first; DROP TRIGGER moves_next; DROP TABLE moves; DROP TABLE marks;
+    DROP TABLE search_files; UPDATE search SET body = '';
+  `);
   before.db.setKv("movesNoted", undefined);
   before.close();
 
@@ -535,19 +541,29 @@ test("an older store knows from its history what changed, and an older program k
   expect(found.collected).toMatchObject([{ new: 0, changed: 1 }]);
   expect(found.notedFrom).toBeGreaterThan(at(-1));
   const { mark } = found;
+  await eventually(() => expect(store.indexing).toBe(false));
+  const storePosition = store.lastMove();
+  expect(store.search("harbour")).toHaveLength(2);
+  expect(ask(store, { since: mark })).toMatchObject({ changes: [], collected: [], same: 0, mark });
   store.close();
 
-  // An older version does not know the table, but the database does.
-  const older = openStore(dir);
-  older.db.run("UPDATE resources SET head = 'r1' WHERE path = 'personal/note/a'");
+  // The older program changes one resource and rewrites the search text of both.
+  const older = new DatabaseSync(join(dir, "home", "state.db"));
+  older.exec(`
+    INSERT INTO revisions SELECT 'r1', path, json_set(data, '$.id', 'r1')
+      FROM revisions WHERE path = 'personal/note/a' ORDER BY rowid LIMIT 1;
+    UPDATE resources SET head = 'r1' WHERE path = 'personal/note/a';
+    UPDATE search SET body = '' WHERE path LIKE 'personal/note/%';
+  `);
   older.close();
   const again = openStore(dir);
-  again.db.run(
-    "INSERT INTO revisions SELECT 'r1', path, json_set(data, '$.id', 'r1') FROM revisions WHERE path = 'personal/note/a' LIMIT 1",
-  );
+  await eventually(() => expect(again.indexing).toBe(false));
+  expect(again.search("harbour")).toHaveLength(2);
+  expect(again.search("one")).toMatchObject([{ uri: "sowuu://personal/note/a" }]);
   const later = ask(again, { since: mark });
   expect(brief(later.changes)).toEqual([["note/a", "changed", "index.md changed -two +one"]]);
   expect(later.notedFrom).toBeUndefined();
+  expect(again.lastMove()).toBe(storePosition + 1);
 });
 
 test("a day can miss a late arrival before the upgrade, even when the answer is empty", () => {
