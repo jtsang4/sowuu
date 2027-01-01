@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
@@ -574,7 +574,8 @@ test("without the background process, the last state is there and says so", asyn
   for (const way of Object.values(ways)) {
     const { code, out, err } = await way("search", "valve");
     expect(code).toBe(0);
-    expect(out).toContain(at("note/boiler"));
+    // The results have slashes on every system.
+    expect(out).toContain(at("note/boiler").replaceAll(sep, "/"));
     expect(err).toMatch(/^Sowuu is not running\. Local snapshot from .*`sowuu daemon start`/);
     expect((await way("read", at("note/late"))).err).toContain("Read its files directly");
     expect((await way("daemon", "start")).err).toContain(
