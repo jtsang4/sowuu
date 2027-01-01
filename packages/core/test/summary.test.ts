@@ -1,6 +1,7 @@
 import type { Setting, Values } from "@sowuu/sdk";
 import { expect, test } from "vite-plus/test";
 import { inEnglish, MAX_SUMMARY, sentenceOf, summaryOf } from "../src/summary.ts";
+import { validate } from "../src/extensions/fields.ts";
 import { startCore, tempDir } from "./helpers.ts";
 import { install, publish } from "./mail.ts";
 
@@ -36,6 +37,8 @@ test("the first sentence whose parameters all have a value says what a source do
   );
   expect(say({ food: "fish" })).toBeNull();
   expect(summaryOf(undefined, { at: "19:00" }, String)).toBeNull();
+  expect(validate(FIELDS, { days: "mon, FRI" })).toEqual({ days: ["Mon", "Fri"] });
+  expect(() => validate(FIELDS, { days: "mon, fry" })).toThrow("a list of Mon, Tue");
 });
 
 test("another language translates the sentence and fixed options, leaving user texts literal", () => {

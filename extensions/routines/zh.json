@@ -8,7 +8,7 @@
   "Local time": "当地时间",
   "For example, 19:00. Your agent starts at this time, also when nothing has changed, because dates come closer.": "例如 19:00。到点就会启动 Agent，没有新变化也会，因为日子会越来越近。",
   "Days of the week": "每周哪几天",
-  "For example, mon,wed,fri": "例如 mon,wed,fri（周一、三、五）",
+  "For example, Mon, Wed, Fri": "例如 Mon, Wed, Fri（周一、三、五）",
   "After changes under": "以下目录发生变化时",
   "With a time, your agent starts only if something has changed here. Without one, it starts after five quiet minutes.": "如果同时设了时间，到点时这里有变化才启动 Agent；没有设时间，就等五分钟没有新变化后启动。",
   "If the agent cannot start, Sources shows why and checks again in an hour. This does not count as a start.": "如果 Agent 无法启动，“来源”会显示原因，一小时后再检查，不计入启动次数。",
@@ -39,11 +39,11 @@
   "Starts an agent at {at} on {days}": "{days} {at} 启动一次 Agent",
   "Starts an agent every day at {at}": "每天 {at} 启动一次 Agent",
   "Starts an agent after changes under {when}": "{when} 有变化后启动 Agent",
-  "mon": "周一",
-  "tue": "周二",
-  "wed": "周三",
-  "thu": "周四",
-  "fri": "周五",
-  "sat": "周六",
-  "sun": "周日"
+  "Mon": "周一",
+  "Tue": "周二",
+  "Wed": "周三",
+  "Thu": "周四",
+  "Fri": "周五",
+  "Sat": "周六",
+  "Sun": "周日"
 }

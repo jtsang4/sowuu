@@ -70,7 +70,7 @@ test("a new wish is an ordinary note, the subscription and stop command belong t
     `approved=${wordsOf(note)}`,
     "limit=6",
     "at=19:00",
-    "days=mon,fri",
+    "days=Mon,Fri",
   ]);
   expect(sowuu).toHaveBeenLastCalledWith(["sub", "run", "t1"]);
   expect(said()).toContain("Pine");
@@ -80,6 +80,12 @@ test("a new wish is an ordinary note, the subscription and stop command belong t
   expect(said()).toContain("19:00");
   expect(said()).toContain("limited rights");
   expect(said()).toContain("sowuu sub set t1 --pause");
+  expect(said()).toContain("One start at each chosen time, and one more after a failure");
+  vi.restoreAllMocks();
+  const once = example();
+  await once.run({ wish: note.uri, at: "19:00", limit: 1 });
+  expect(once.said()).toContain("One start at each chosen time, 24 a day");
+  expect(once.said()).not.toContain("after a failure");
 });
 
 test("a card shows only what the person needs to know of the setup, in the language of the wish", async () => {
@@ -129,7 +135,7 @@ test("setting up the same again does not give it a second device", async () => {
     source: "routine",
     id: "t1",
     enabled: true,
-    params: { wish: note.uri, approved: wordsOf(note), limit: 6, at: "19:00", days: ["mon"] },
+    params: { wish: note.uri, approved: wordsOf(note), limit: 6, at: "19:00", days: ["Mon"] },
     collectors: [{ name: "Birch" }],
   };
   sowuu.mockImplementation(async (args) =>

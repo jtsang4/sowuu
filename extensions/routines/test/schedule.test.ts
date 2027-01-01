@@ -41,9 +41,9 @@ test("each way to choose a time says in both languages what starts an agent", ()
     return [text, chinese];
   };
   expect(words({ at: "19:00" })).toEqual(["at 19:00 every day", "检查时间为每天 19:00。"]);
-  expect(words({ at: "19:00", days: ["mon"], when: "card" })).toEqual([
-    "at 19:00 on mon, if something has changed under personal/card",
-    "检查时间为每周一 19:00，personal/card 有变化才启动 Agent。",
+  expect(words({ at: "19:00", days: ["mon", "fri"], when: "card" })).toEqual([
+    "at 19:00 on Mon, Fri, if something has changed under personal/card",
+    "检查时间为每周一、五 19:00，personal/card 有变化才启动 Agent。",
   ]);
   expect(words({ when: "card" })[0]).toContain("after five minutes");
 });

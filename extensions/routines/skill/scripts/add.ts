@@ -59,7 +59,7 @@ export default defineScript({
       throw new Error("Choose an existing wish with text and without conflicts");
     const params: Values = { wish: uri, approved: wordsOf(note), limit };
     if (at) params.at = at;
-    if (days) params.days = days;
+    if (plan.days?.length) params.days = plan.days;
     if (plan.when) params.when = plan.when;
     // Adding it again would give it a second device, and then it runs on neither.
     const same = wish && find(await sowuu(LIST), params);
@@ -105,7 +105,7 @@ export default defineScript({
       "Your agent can edit your context and use any extra tools you allowed. It asks before sending, spending or doing anything irreversible.",
     );
     console.error(
-      `${plan.next ? "One start at each chosen time, and one more after a failure" : `Up to ${limit} starts a day`}, ${daily} a day across all routines on this device. It runs while awake and catches up once after sleep.`,
+      `${plan.next ? (limit > 1 ? "One start at each chosen time, and one more after a failure" : "One start at each chosen time") : `Up to ${limit} starts a day`}, ${daily} a day across all routines on this device. It runs while awake and catches up once after sleep.`,
     );
     if (existsSync(resolve(root, "skills/questions")) && !goesOn(await sowuu(LIST)))
       console.error(

@@ -9,7 +9,7 @@ import type {
   Values,
 } from "@sowuu/sdk";
 import { ACCESS, check, contextOf, isChinese, MINUTES, work } from "./agent.ts";
-import { day, isApproved, MINUTE, QUIET, schedule, wordsOf } from "./schedule.ts";
+import { day, DAYS, isApproved, MINUTE, QUIET, schedule, wordsOf } from "./schedule.ts";
 import { changes, isAuthored, sowuu, subscription } from "./sowuu.ts";
 import { FAILURES, REASONS, say, SUMMARY } from "./words.ts";
 
@@ -324,8 +324,9 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       days: {
         type: "list",
         label: "Days of the week",
+        options: [...DAYS.slice(1), DAYS[0]],
         keepsCursor: true,
-        description: "For example, mon,wed,fri",
+        description: "For example, Mon, Wed, Fri",
       },
       when: {
         type: "string",

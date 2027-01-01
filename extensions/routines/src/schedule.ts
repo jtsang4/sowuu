@@ -2,7 +2,10 @@ import { homedir } from "node:os";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { Resource, Values } from "@sowuu/sdk";
 
-const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+export const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const DAY_BY_LOWER = new Map<string, (typeof DAYS)[number]>(
+  DAYS.map((name) => [name.toLowerCase(), name]),
+);
 export const MINUTE = 60_000;
 export const QUIET = 5 * MINUTE;
 export const DAY = 24 * 60 * MINUTE;
@@ -31,8 +34,9 @@ export function schedule({ at, days, when, limit = 6 }: Values) {
   if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error("The daily limit must be a positive whole number");
   if (!at && !when) throw new Error("Choose --at 19:00, --when <path> or both");
-  const on = Array.isArray(days) ? days.map((d) => (d as string).toLowerCase()) : [];
-  if (on.some((d) => !DAYS.includes(d))) throw new Error("Use days such as mon,wed,fri");
+  const parsed = Array.isArray(days) ? days.map((d) => DAY_BY_LOWER.get(String(d).toLowerCase())) : [];
+  if (parsed.some((d) => d === undefined)) throw new Error("Use days such as mon,wed,fri");
+  const on = [...new Set(parsed as (typeof DAYS)[number][])];
   if (on.length && !at) throw new Error("--days goes with --at");
   const watched = when ? pathOf(when as string) : undefined;
   if (!at) {
@@ -71,6 +75,7 @@ export function schedule({ at, days, when, limit = 6 }: Values) {
   const condition = watched ? `, if something has changed under ${watched}` : "";
   return {
     limit,
+    days: on,
     when: watched,
     next,
     previous,

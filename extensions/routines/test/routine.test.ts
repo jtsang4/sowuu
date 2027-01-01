@@ -475,6 +475,8 @@ test("all that the program says to the person is in the language of the wish", a
     expect(zh).toHaveProperty([text], expect.stringMatching(/\p{Script=Han}/u));
   const names = (text: string) => text.match(/\{\w+\}/g)!.sort();
   for (const text of SUMMARY) expect(names(zh[text])).toEqual(names(text));
+  for (const option of routine({} as Context).params?.days?.options ?? [])
+    expect(zh).toHaveProperty([option], expect.stringMatching(/\p{Script=Han}/u));
   const { device, edit, work, wish, reports } = example();
   wish.title = "晚间";
   wish.body = "看看今天答应了谁什么事。";

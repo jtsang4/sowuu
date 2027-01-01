@@ -10,7 +10,7 @@ export interface Field {
   description?: string;
   required?: boolean;
   default?: Json;
-  /** Allowed values when `type` is `enum`. */
+  /** Allowed values when `type` is `enum` or `list`. */
   options?: readonly string[];
   /**
    * The type of the content when `type` is `resource`, such as `todo`. The value is its address. In the

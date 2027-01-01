@@ -82,9 +82,14 @@ export function check(name: string, field: Field, value: Json): Json {
         : fail(`one of ${field.options?.join(", ")}`);
     case "list": {
       const list = typeof value === "string" ? value.split(",").map((v) => v.trim()) : value;
-      return Array.isArray(list) && list.every((v) => typeof v === "string")
-        ? list
-        : fail("a list of texts");
+      if (!Array.isArray(list) || !list.every((v) => typeof v === "string"))
+        return fail("a list of texts");
+      if (!field.options?.length) return list;
+      const byLower = new Map(field.options.map((option) => [option.toLowerCase(), option]));
+      const chosen = list.map((item) => byLower.get(item.toLowerCase()));
+      return chosen.every((item) => item !== undefined)
+        ? chosen
+        : fail(`a list of ${field.options.join(", ")}`);
     }
     case "resource": {
       const { of = "" } = field;
