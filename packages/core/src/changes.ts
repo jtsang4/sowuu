@@ -367,22 +367,18 @@ function compare(
   const was = find("");
   const live = was?.deleted ? find("AND deleted = 0") : was;
   let revision = live ? store.revision(live.revision) : null;
-  if (
-    live &&
-    revision &&
-    isPulled(revision) &&
-    live.position < base &&
-    now?.parent !== live.revision
-  ) {
-    // A direct successor rules out a missing version of this resource, even if others have gaps.
-    const next = store.db.get<{ parent: string | null }>(
-      `SELECT json_extract(v.data, '$.parent') AS parent FROM moves m
-       LEFT JOIN revisions v ON v.id = m.revision
-       WHERE m.path = ? AND m.position > ? ORDER BY m.position LIMIT 1`,
-      path,
-      live.position,
-    );
-    if (next?.parent !== live.revision && live.position <= lastGap()) revision = null;
+  if (live && revision && isPulled(revision) && live.position < base) {
+    // A remote parent names the preceding upload. Only a local edit names the preceding head here.
+    const follows = (v: Revision | null) =>
+      v?.device === store.device.id && !v.merged && v.parent === live.revision;
+    if (!follows(now) && live.position <= lastGap()) {
+      const next = store.db.get<Move>(
+        "SELECT * FROM moves WHERE path = ? AND position > ? ORDER BY position LIMIT 1",
+        path,
+        live.position,
+      );
+      if (!next || !follows(store.revision(next.revision))) revision = null;
+    }
   }
   const before = { revision, isGone: live !== undefined && !revision };
   const wasHere = was !== undefined && !was.deleted;

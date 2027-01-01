@@ -591,6 +591,27 @@ test("a mark inside a gap left by older cleanup cannot borrow the preceding cont
   }
 });
 
+test("a remote parent cannot prove what was current here during a gap", async () => {
+  const { a, b } = await twoMachines();
+  const path = "personal/article/a";
+  const first = a.store.put(path, { "index.md": "one" }, pulled);
+  await a.cycle();
+  await b.cycle();
+  const missing = a.store.put(path, { "index.md": "two" }, pulled);
+  const since = markOf(a.store);
+  a.store.put(path, { "index.md": "three" }, pulled);
+  a.store.collectGarbage();
+  a.store.db.run("DELETE FROM moves WHERE revision = ?", missing.id);
+
+  // The server sees only the last version from b, on top of the first one from a.
+  b.store.put(path, { "index.md": "four" }, pulled);
+  const latest = b.store.put(path, { "index.md": "one" }, pulled);
+  await b.cycle();
+  await a.cycle();
+  expect(a.store.head(path)).toMatchObject({ id: latest.id, parent: first.id });
+  expect(ask(a.store, { since }).collected).toMatchObject([{ changed: 1 }]);
+});
+
 test("collecting garbage and a compact database change no answer", () => {
   const store = openStore(tempDir());
   const marks: string[] = [];
