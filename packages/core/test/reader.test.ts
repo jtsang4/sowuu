@@ -129,6 +129,13 @@ test("the reader leaves a download in progress and a crash's WAL and shared inde
   await wait(50);
   expect(fs.existsSync(download)).toBe(true);
   for (const [i, data] of state().entries()) expect(data.equals(before[i]!)).toBe(true);
+  for (const suffix of ["-wal", "-shm"]) {
+    const path = join(home, "state.db" + suffix);
+    fs.renameSync(path, path + ".hidden");
+    await expect(openReader(home)).rejects.toThrow(OutOfReach);
+    expect(fs.existsSync(path)).toBe(false);
+    fs.renameSync(path + ".hidden", path);
+  }
 });
 
 test("repeated reports with nothing new write nothing", async () => {

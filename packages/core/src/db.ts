@@ -238,10 +238,10 @@ function openToRead(file: string): DatabaseSync {
   const url = pathToFileURL(file);
   // Even a read-only connection normally writes the shared index, especially after a crash.
   url.searchParams.set("readonly_shm", "1");
-  if (!statSync(`${file}-wal`, { throwIfNoEntry: false })) {
-    // After a clean shutdown SQLite would create a new log. Never ignore a log we cannot read.
-    if (statSync(`${file}-journal`, { throwIfNoEntry: false })) throw new OutOfReach();
-    url.searchParams.set("immutable", "1");
-  }
+  const exists = (suffix: string) => !!statSync(file + suffix, { throwIfNoEntry: false });
+  const wal = exists("-wal");
+  // A missing or hidden log is not a clean shutdown if its index is still there.
+  if (wal !== exists("-shm") || exists("-journal")) throw new OutOfReach();
+  if (!wal) url.searchParams.set("immutable", "1");
   return new DatabaseSync(url, { readOnly: true, timeout: 1000 });
 }
