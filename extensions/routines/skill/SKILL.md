@@ -25,7 +25,9 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
   context. It has limited rights, including any exceptions set on the device. It asks before sending,
   spending or doing anything irreversible.
 - `sowuu ls report` finds the daily reports. Each gives the latest result first, the files that changed during
-  the run and the next check. Questions are there too when there is no questions skill.
+  the run and the next check. A decision gets a question card, or appears in the report if the questions skill is absent.
+  With the person's permission, `sowuu sub add questions/go-on` lets a fresh agent on this device continue from
+  answers to cards, including those from other sessions. A reply gives information. Only **Do it** approves a step.
 - Setup checks whether the agent can start with limited rights. If it cannot, the command gives the reason and creates
   nothing. If this happens later, Sources and `sowuu sub ls` show the reason. Sowuu keeps the news and checks again
   hourly, without a report or a counted start. Work resumes automatically when the check succeeds.

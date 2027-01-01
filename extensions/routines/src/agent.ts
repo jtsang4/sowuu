@@ -31,7 +31,7 @@ const question = {
   ),
   "step-input": text("Options for that script as JSON text, or empty"),
   next: text(
-    "Context for the next agent if the person replies with changes. A reply is not approval.",
+    "Leave the goal, what you tried and what remains for a fresh agent after the answer. A reply is not approval.",
   ),
 };
 type Question = { [K in keyof typeof question]: K extends "about" | "choices" ? string[] : string };
@@ -190,7 +190,11 @@ export async function work(
       continue;
     }
     try {
-      const uri = await services.ask(root, wish.uri, q, signal);
+      // A question with no next step waits for the session that asked it. This session ends here.
+      const next =
+        q.next?.trim() ||
+        `Use the answer to continue the approved wish.\n\n${wish.title}\n${wish.body}`;
+      const uri = await services.ask(root, wish.uri, { ...q, next }, signal);
       if (uri) {
         parts.push(`[${q.title}](${uri})`);
         open++;

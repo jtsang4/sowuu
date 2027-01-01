@@ -210,3 +210,25 @@ test("re-reading a folder includes each item only once and keeps collected mater
   expect((await changes(ctx, "old")).changes).toEqual([note, other]);
   expect((await changes(ctx, "old", "personal/note")).changes).toContainEqual(feed);
 });
+
+test("a decision leaves a card with enough for a fresh agent, even if the draft omitted next", async () => {
+  const ctx = { resources: { list: async () => [] } } as unknown as Context;
+  const draft = { ...q, next: " " };
+  const agent = async () => ({ title: "Draft ready", report: "Nothing sent.", questions: [draft] });
+  const ask = vi.fn(async () => "sowuu://personal/question/one");
+  const report = await work(ctx, wish, [], signal, { agent, ask });
+  expect(ask).toHaveBeenCalledWith(
+    expect.any(String),
+    wish.uri,
+    expect.objectContaining({
+      next: expect.stringContaining(wish.body),
+      title: q.title,
+      "step-text": q["step-text"],
+    }),
+    signal,
+  );
+  expect(report.body).toContain(
+    "[Should I cancel your appointment?](sowuu://personal/question/one)",
+  );
+  expect(report.body).not.toContain(wish.body);
+});

@@ -752,9 +752,11 @@ when the person may have written them. One chosen device checks its own clock an
 change, waits for five quiet minutes after an edit, and catches up once after sleep.
 
 Only news starts a fresh agent, always with limited rights. The wish is the instruction. Changes and earlier answers
-are material. The program files the questions, or includes them in the daily report when there is no `questions`
-extension. The report lists the files that changed during the run. A direct edit by the person at the same time can
-also be among them. These revisions can inform the next run but cannot start one by themselves.
+are material. Each question links to the wish and carries what a fresh agent needs to continue from an answer
+when `questions/go-on` is enabled. Without `questions`, the daily report includes the questions.
+
+The report lists the files that changed during the run. A direct edit by the person at the same time can also be
+among them. These revisions can inform the next run but cannot start one by themselves.
 
 Sowuu checks that a limited agent can start before creating anything and again when there is news to handle.
 If the check fails, Sources shows why. The news waits without a report or a counted attempt. The check repeats
