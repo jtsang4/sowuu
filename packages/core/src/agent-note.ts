@@ -46,6 +46,12 @@ type NoteReport = z.infer<typeof noteReportSchema>;
 /** Whoever works in the window of the app has the whole text in front of them. */
 const PERSON = "desktop";
 const LONG = 4000;
+const graphemes = new Intl.Segmenter();
+function lengthOf(text: string): number {
+  let count = 0;
+  for (const _ of graphemes.segment(text)) count++;
+  return count;
+}
 const LONGEST = 100_000;
 const REMEMBERED = 50;
 const EVERY = 5 * 60_000;
@@ -126,7 +132,7 @@ export class AgentNote {
     const head = this.#store.head(row.note);
     const text = head && this.#textOf(head);
     const title = this.#store.row(row.note)?.title ?? basename(row.note);
-    const characters = [...bodyOf(row.agreed.text)].length;
+    const characters = lengthOf(bodyOf(row.agreed.text));
     const waiting = text !== row.agreed.text;
     const isNew =
       head &&
@@ -426,7 +432,7 @@ export class AgentNote {
   #write(path: string, text: string): string {
     const body = bodyOf(text);
     const root = this.#short(this.#store.root);
-    const length = [...body].length;
+    const length = lengthOf(body);
     // A live import would give Claude Code whatever the other file says at session start.
     return textOf(root, `${root}/${path}/${INDEX}`, body, length > LONG ? length : null)
       .replaceAll("<!-- sowuu:", "<!-- sowuu-")

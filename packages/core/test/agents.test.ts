@@ -479,3 +479,11 @@ test("turning off all other devices never switches this one back on", async () =
   core.removeAgents({ where: "elsewhere" });
   expect(claude.read()).toBeNull();
 });
+
+test("the length warning counts a character once across scripts and accents", async () => {
+  const { core, claude } = await withNote(tempDir());
+  await edit(core, "海👨‍👩‍👧‍👦e\u0301".repeat(1000));
+  core.addAgents({ uri: NOTE });
+  expect(core.agents().page).toMatchObject({ characters: 3000, long: false });
+  expect(claude.read()).not.toContain("has grown");
+});
