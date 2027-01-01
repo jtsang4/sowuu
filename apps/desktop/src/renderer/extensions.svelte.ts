@@ -2,7 +2,15 @@ import { linkPath, uriOf, URI_PREFIX } from "@sowuu/core/names";
 import { toast } from "./toasts.svelte.ts";
 import { NOT_RUNNING } from "@sowuu/core/messages";
 import type { Values } from "@sowuu/sdk";
-import type { Mount, PageProps, UiContext, UiHost, UiSetup, ViewerProps } from "@sowuu/sdk/ui";
+import type {
+  Mount,
+  PageProps,
+  UiContext,
+  UiHost,
+  UiSetup,
+  ViewerDefinition,
+  ViewerProps,
+} from "@sowuu/sdk/ui";
 import { addTranslations, t } from "@sowuu/ui";
 import { untrack } from "svelte";
 import { call, live, onResourceChange } from "./core.svelte.ts";
@@ -15,9 +23,7 @@ export interface Page {
   mount: Mount<PageProps>;
   host: UiHost;
 }
-export interface Viewer {
-  type: string;
-  mount: Mount<ViewerProps>;
+export interface Viewer extends ViewerDefinition {
   host: UiHost;
 }
 interface Loaded {
@@ -50,6 +56,8 @@ export function viewerProps(
 
 async function act(target: string, action: string, input: Values = {}, seen?: string) {
   const result = await call("act", { target, action, input, actor: "desktop", seen });
+  if (result.tentative)
+    return { uri: result.uri, message: t("Offline. Another device may have been first.") };
   return { uri: result.uri, message: result.message ?? undefined };
 }
 

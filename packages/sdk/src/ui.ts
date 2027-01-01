@@ -62,11 +62,20 @@ export type ViewerProps = {
   markdown?: MarkdownSource & { text: string };
 };
 
+export interface ViewerDefinition {
+  type: string;
+  mount: Mount<ViewerProps>;
+  /** Actions the viewer offers itself, through host.act. */
+  actions?: readonly string[];
+  /** Frontmatter fields the viewer shows in its own words. */
+  fields?: readonly string[];
+}
+
 export interface UiContext {
   /** A page of its own, listed in the sidebar. */
   page(page: { id: string; title: string; mount: Mount<PageProps> }): void;
   /** Shows the text of resources of one type instead of plain Markdown. */
-  viewer(viewer: { type: string; mount: Mount<ViewerProps> }): void;
+  viewer(viewer: ViewerDefinition): void;
 }
 
 export type UiSetup = (ctx: UiContext) => void;

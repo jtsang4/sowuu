@@ -46,7 +46,9 @@
   const blocked = $derived(!!type?.overview && (pictures !== "ready" || !!resource.conflicted));
   const inertBody = $derived(blocked && !editing && !!viewer);
   const available = $derived(!incomplete && !blocked && ui === "complete" && !editing);
-  const offered = $derived(available ? possible(type?.actions ?? {}, resource.meta) : []);
+  const offered = $derived(
+    available ? possible(type?.actions ?? {}, resource.meta, viewer?.actions) : [],
+  );
   /** A note is added where the notes are, and all else from the header. */
   const actions = $derived(offered.filter(([name]) => name !== "note"));
   const note = $derived(offered.find(([name]) => name === "note")?.[1]);
@@ -162,7 +164,7 @@
       {resource.title}
     </h1>
     {@render sourceStatus()}
-    <Properties {resource} />
+    <Properties {resource} drawn={available ? viewer?.fields : undefined} />
     {#each resource.conflicts as conflict (conflict.id)}
       <Conflict {uri} revision={resource.revision} {conflict} />
     {/each}

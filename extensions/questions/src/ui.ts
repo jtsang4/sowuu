@@ -6,5 +6,10 @@ import Question from "./Question.svelte";
 addTranslations({ zh });
 
 export default defineUi((ctx) => {
-  ctx.viewer({ type: "question", mount: fromSvelte(Question) });
+  ctx.viewer({
+    type: "question",
+    mount: fromSvelte(Question),
+    fields: ["status", "consent", "about"],
+    actions: ["agree"],
+  });
 });

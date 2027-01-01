@@ -1,7 +1,3 @@
-<!--
-  All that one has to know to answer, and what came of it. The app draws the title, and the buttons for the actions of
-  the type: a sentence of one's own, and "Do it".
--->
 <script lang="ts">
   import type { ViewerProps } from "@sowuu/sdk/ui";
   import { Button, Markdown, Problem, t } from "@sowuu/ui";
@@ -83,11 +79,12 @@
 
   let busy = $state(false);
   let error = $state<string | null>(null);
-  async function choose(text: string) {
+  async function choose(text?: string) {
     busy = true;
     error = null;
     try {
-      const { message } = await host.act(uri, "answer", { text });
+      const { message } =
+        text === undefined ? await host.act(uri, "agree") : await host.act(uri, "answer", { text });
       if (message) host.toast(message);
     } catch (failure) {
       ({ message: error } = failure as Error);
@@ -102,15 +99,6 @@
     {#if resource.body.trim()}
       <div class="text"><Markdown {...markdown} text={resource.body} {uri} complete /></div>
     {/if}
-    {#await places then list}
-      {#if list.length > 0}
-        <p class="about">
-          {t("To look it up:")}
-          {#each list as { address, title } (address)}<a href={address}>{title}</a>{/each}
-        </p>
-      {/if}
-    {/await}
-
     {#if trouble && isOpen}
       <div class="trouble">
         {#if trouble.kind === "unknown"}
@@ -138,9 +126,17 @@
       </div>
     {/if}
 
-    {#if asked.step}<Step step={asked.step} {isOpen} />{/if}
+    {#if asked.step}
+      <Step
+        step={asked.step}
+        {busy}
+        agree={isOpen && !isMissed && meta.consent === "asked" ? () => choose() : undefined}
+      />
+    {/if}
 
     {#if isOpen && !isMissed}
+      <Problem text={error} />
+      {#if asked.step}<p class="other">{t("Other answers won’t approve this step.")}</p>{/if}
       {#if asked.choices?.length}
         <div class="choices">
           {#each asked.choices as choice (choice)}
@@ -148,12 +144,19 @@
           {/each}
         </div>
       {/if}
-      <Problem text={error} />
       <div class="otherwise">
         <p>{t("Without an answer: {otherwise}", { otherwise: asked.otherwise })}</p>
-        <p>{t("An answer by itself sends and pays nothing.")}</p>
       </div>
     {/if}
+
+    {#await places then list}
+      {#if list.length > 0}
+        <p class="about">
+          {t("To look it up:")}
+          {#each list as { address, title } (address)}<a href={address}>{title}</a>{/each}
+        </p>
+      {/if}
+    {/await}
 
     {#await said then list}
       {#if list.length > 0}<Said {list} {uri} />{/if}
@@ -210,6 +213,7 @@
     /* The outline of a button is outside of it, and a card cuts off what is outside of this. */
     padding: 1px;
   }
+  .other,
   .otherwise,
   .progress {
     color: var(--muted);

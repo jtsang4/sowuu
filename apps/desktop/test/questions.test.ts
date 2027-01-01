@@ -34,6 +34,8 @@ let time: string;
 let letter: string;
 beforeAll(async () => {
   await demo.cli("laptop", "init", "--root", demo.root("laptop"), "--name", "laptop");
+  demo.write("laptop", "personal/note/post/index.md", "# Friday post\n");
+  await demo.cli("laptop", "scan");
   time = await ask({
     title: "Which time should Jo get?",
     choices: "18:00,19:00",
@@ -41,6 +43,7 @@ beforeAll(async () => {
   });
   letter = await ask({
     title: "Shall I send Jo this letter?",
+    about: join(demo.root("laptop"), "personal/note/post"),
     otherwise: "Nothing is sent.",
     "step-words": "Send a letter to Jo",
     "step-text": LINES.join("\n"),
@@ -80,14 +83,57 @@ test("all of a step is on the page, and one click agrees to exactly that", async
     return around;
   });
   expect(hidden).toEqual([]);
-  await main().getByText("It could deviate from it").waitFor();
+  await main()
+    .getByText(/full access/)
+    .waitFor();
+  expect(await main().getByRole("link", { name: "Friday post" }).count()).toBe(1);
+  expect(await main().getByText("About", { exact: true }).count()).toBe(0);
   await main().getByRole("button", { name: "Do it" }).click();
   await main().getByText("You agreed.").waitFor();
+  expect(
+    await main()
+      .getByText(/^(agreed|given)$/)
+      .count(),
+  ).toBe(0);
   await eventually(async () => {
     expect(await state(letter)).toMatchObject({
       status: "agreed",
     });
   });
+  await main().getByRole("button", { name: "No longer needed" }).click();
+  await eventually(async () => expect(await state(letter)).toMatchObject({ status: "withdrawn" }));
+});
+
+test("a ten-line draft and its only approval button fit together before other answers", async () => {
+  const title = "May I email Jo about the new time for our meeting?";
+  await ask({
+    title,
+    otherwise: "Jo might arrive too early.",
+    text: "The group moved the meeting to six. Jo still has the first invitation. The last time we met, Jo asked for a reminder before leaving home. I suggest sending a note today so there is time to change the train ticket.",
+    choices: "I’ll tell Jo myself,Write a shorter note",
+    "step-words": "Send Jo a mail about the new time.",
+    "step-text": LINES.slice(0, 10).join("\n"),
+  });
+  await sidebar(/^Overview/).click();
+  const shown = card(title);
+  const button = shown.getByRole("button", { name: "Do it", exact: true });
+  await button.waitFor();
+  await eventually(async () => {
+    const bounds = await button.boundingBox();
+    const other = await shown.getByRole("button", { name: "Write a shorter note" }).boundingBox();
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(800);
+    expect(bounds!.y).toBeLessThan(other!.y);
+    expect(await button.isEnabled()).toBe(true);
+  });
+  expect(
+    await shown
+      .locator("section")
+      .filter({ hasText: LINES[9] })
+      .getByRole("button", { name: "Do it" })
+      .count(),
+  ).toBe(1);
+  await shown.getByRole("button", { name: "No longer needed" }).click();
+  await shown.waitFor({ state: "hidden" });
 });
 
 test("a question with photos is answered without scrolling, and not if one of them is missing", async () => {

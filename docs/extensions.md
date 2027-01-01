@@ -695,8 +695,8 @@ the actions that are possible now. One click or one sentence should be enough, s
 - Pictures of an authored resource appear small below the actions, and in full on a click. A viewer can show them in the text
   with `<Markdown {...markdown} complete />`, using `markdown` from its `ViewerProps`. A missing picture keeps actions unavailable.
   In collected text, a picture is a link to its file and web and mail addresses stay plain text.
-- A [viewer](#pages-and-viewers) of the type draws the text there too. The app adds the title and the actions, so a viewer
-  repeats neither. What is longer than about twenty lines is cut, and the actions appear only when the person has opened all
+- A [viewer](#pages-and-viewers) of the type draws the text there too. The app adds the title and any actions the viewer
+  leaves to it. What is longer than about twenty lines is cut, and the actions appear only when the person has opened all
   of it. So put everything that an action is about into the text or the viewer, and hide nothing there. If a
   viewer fails, the card shows the plain text without the actions.
 - The app sends the revision on screen as `seen`, also for a viewer that calls `host.act` on its resource. Sowuu refuses a newer revision before calling the action. A script has no `seen`.
@@ -1245,7 +1245,10 @@ Save a page. This prints the path of the new bookmark:
 ## Pages and viewers
 
 A page has its own entry in the sidebar. A viewer replaces the plain text of one type of resource.
-Title, properties, actions, and files around it stay.
+The app adds the title, properties, actions, and files. In `ctx.viewer`, name the properties the viewer shows itself
+in `fields` and the actions it offers itself in `actions`, for example `fields: ["price"], actions: ["buy"]`. On the
+Overview and the resource page, the app leaves these to the viewer. Call `host.act` with the resource address to act
+on exactly the version the person saw.
 
 ```ts bookmarks/ui.ts
 import { defineUi } from "@sowuu/sdk/ui";

@@ -5,8 +5,11 @@ import type { ActionDefinition, Values } from "@sowuu/sdk";
 export const possible = <A extends Pick<ActionDefinition, "when">>(
   actions: Record<string, A>,
   meta: Values,
+  drawn: readonly string[] = [],
 ): [name: string, action: A][] =>
-  Object.entries(actions).filter(([, { when = {} }]) => matches(meta, when));
+  Object.entries(actions).filter(
+    ([name, { when = {} }]) => !drawn.includes(name) && matches(meta, when),
+  );
 
 /** A type can refine a broader one. Registration order does not decide what a person sees. */
 export function forType<T>(

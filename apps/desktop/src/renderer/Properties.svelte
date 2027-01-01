@@ -8,14 +8,19 @@
   import PropertyValue from "./PropertyValue.svelte";
   import type { FullResource } from "./resource.ts";
 
-  const { resource }: { resource: FullResource } = $props();
+  const { resource, drawn = [] }: { resource: FullResource; drawn?: readonly string[] } = $props();
   const devices = deviceNames();
   const HIDDEN = new Set(["title", "type", "uri"]);
   /** Fields of a field are for programs. Who wants to see them opens the file. */
   const isObject = (value: Json) => typeof value === "object" && !Array.isArray(value);
   const entries = $derived(
     Object.entries(resource.meta).filter(
-      ([key, value]) => !HIDDEN.has(key) && value !== null && value !== "" && !isObject(value),
+      ([key, value]) =>
+        !HIDDEN.has(key) &&
+        !drawn.includes(key) &&
+        value !== null &&
+        value !== "" &&
+        !isObject(value),
     ),
   );
   const dates = live("dates");

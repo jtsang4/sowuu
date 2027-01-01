@@ -4,7 +4,7 @@
   import { isScript } from "./question.ts";
   import type { Step } from "./question.ts";
 
-  const { step, isOpen }: { step: Step; isOpen: boolean } = $props();
+  const { step, busy, agree }: { step: Step; busy: boolean; agree?: () => void } = $props();
   const values = $derived(
     isScript(step)
       ? Object.entries(step.input).map(([name, value]) => ({
@@ -23,21 +23,10 @@
 </script>
 
 <section>
-  <p class="label">
-    {#if isScript(step)}
-      {isOpen ? t("Only “Do it” does this, exactly and once") : t("Exactly this was proposed")}
-    {:else}
-      {isOpen
-        ? t("Only “Do it” lets an agent do this, once. It could deviate from it")
-        : t("This was proposed")}
-    {/if}
-  </p>
+  {#if !agree}<p class="label">{t("This was proposed")}</p>{/if}
   {#if step.words}<p class="words">{step.words}</p>{/if}
   {#if exact}
     <blockquote>{exact}</blockquote>
-    <div class="copy">
-      <Button kind="ghost" onclick={() => copy(exact)}>{isCopied ? t("Copied") : t("Copy")}</Button>
-    </div>
   {/if}
   {#if values.length > 0}
     <dl>
@@ -48,6 +37,23 @@
     </dl>
   {/if}
   {#if isScript(step)}<p class="program">{step.script}</p>{/if}
+  {#if agree || exact}
+    <div class="controls">
+      {#if agree}
+        <Button kind="primary" disabled={busy} onclick={agree}>{t("Do it")}</Button>
+        <p class="label">
+          {isScript(step)
+            ? t("Run this script once with these exact values.")
+            : t("Your agent gets full access for this step, once. It may make a mistake.")}
+        </p>
+      {/if}
+      {#if exact}
+        <Button kind="ghost" onclick={() => copy(exact)}>
+          {isCopied ? t("Copied") : t("Copy")}
+        </Button>
+      {/if}
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -65,7 +71,6 @@
     line-height: 17px;
   }
   .words {
-    margin-top: 4px;
     font-weight: 500;
   }
   blockquote,
@@ -78,8 +83,17 @@
     padding-left: 12px;
     border-left: 2px solid var(--line-strong);
   }
-  .copy {
-    margin: 6px 0 -6px -10px;
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .controls .label {
+    flex: 1;
+  }
+  .label + .words {
+    margin-top: 4px;
   }
   dl {
     display: grid;

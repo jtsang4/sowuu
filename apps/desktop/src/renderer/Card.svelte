@@ -50,7 +50,7 @@
     const isText = only && ["string", "text"].includes(only[1].type);
     return isText && others.length === 0 ? only[0] : null;
   }
-  const actions = $derived(possible(type?.actions ?? {}, item.meta));
+  const actions = $derived(possible(type?.actions ?? {}, item.meta, viewer?.actions));
   const spoken = $derived(actions.find(([, { input }]) => sentenceOf(input) !== null));
   const others = $derived(actions.filter((action) => action !== spoken));
   const FIRST = 3;

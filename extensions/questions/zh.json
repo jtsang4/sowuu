@@ -49,11 +49,7 @@
   "This was not done.": "这件事没有做。",
   "This was not done, because something in it changed after you agreed. Look at it again.": "这件事没有做，因为在你同意之后，其中的内容变了。请再看一遍。",
   "This was not done, because somebody changed the file of this question. Look at it again.": "这件事没有做，因为有人改动了这个问题的文件。请再看一遍。",
-  "An answer by itself sends and pays nothing.": "只是回答，不会发出或支付任何东西。",
   "Without an answer: {otherwise}": "如果不回答：{otherwise}",
-  "Only “Do it” does this, exactly and once": "只有点“就这么做”才会执行，完全照此，只做一次",
-  "Exactly this was proposed": "提议的内容如下",
-  "Only “Do it” lets an agent do this, once. It could deviate from it": "只有点“就这么做”才会让 Agent 去做，只做一次。它的做法可能与此有出入",
   "This was proposed": "提议的内容如下",
   "Copy": "复制",
   "Copied": "已复制",
@@ -61,5 +57,8 @@
   "Nobody asks this any more, so nobody would read the answer": "这个问题已经不再询问，回答也不会有人看到",
   "The question has changed since it was shown. Look at it again": "这个问题在显示之后变了。请再看一遍",
   "It is too late for this. Nothing was done": "已经来不及了。什么也没有做",
-  "It was too late.": "已经来不及了。"
+  "It was too late.": "已经来不及了。",
+  "Run this script once with these exact values.": "用上面列出的参数执行一次这个脚本。",
+  "Your agent gets full access for this step, once. It may make a mistake.": "你授权 Agent 用全部权限执行一次这一步。它可能会出错。",
+  "Other answers won’t approve this step.": "其他回答都不会授权执行这一步。"
 }
