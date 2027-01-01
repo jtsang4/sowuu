@@ -89,3 +89,12 @@ test("an agent working from files or a topic knows when to stop and what to repo
   expect(read(CONTEXT)).toMatch(/sowuu changes.*status.*ordinary file/);
   expect(read("extensions/agent-sessions/skill/SKILL.md")).toMatch(/instructions.*session/i);
 });
+
+test("sync instructions distinguish a local extension, collecting devices and the other copy of a conflict", () => {
+  const sync = read("packages/cli/skills/sync.md");
+  expect(sync).toContain("sowuu ext secret <id> <name>");
+  expect(sync).toMatch(/local directory.*only on this device/i);
+  expect(sync).toMatch(/each device.*all devices.*--on/);
+  expect(sync).toMatch(/sowuu read <path>.*conflicts\//);
+  expect(sync).toContain("sowuu connect http://127.0.0.1:7411");
+});

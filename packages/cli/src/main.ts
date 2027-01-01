@@ -1780,7 +1780,8 @@ sub
             const names = Object.entries(s.params ?? {}).map(
               ([n, f]) => `${n}${f.required ? "*" : ""}${f.perDevice ? " (per device)" : ""}`,
             );
-            return `${s.notifies ? "notify add " : ""}${s.extension}/${s.id}  ${names.join(", ")}\n    ${s.description ?? s.title}`;
+            const scope = s.perDevice ? "  (starts on all devices)" : "";
+            return `${s.notifies ? "notify add " : ""}${s.extension}/${s.id}${scope}  ${names.join(", ")}\n    ${s.description ?? s.title}`;
           })
           .join("\n"),
       );
@@ -1790,7 +1791,11 @@ sub
   .command("add <source> [params...]")
   .description("Subscribe, for example `sub add <extension>/<source>`")
   .option("--every <seconds>", "how often to check")
-  .option("--on <device>", `${ON}. This one unless said otherwise`, append)
+  .option("--on <device>", `${ON}. Defaults to here for shared sources`, append)
+  .addHelpText(
+    "after",
+    "\nNew per-device subscriptions start on all devices, even with --on. See `sowuu sub sources`.",
+  )
   .action(
     withClient(async (client, name: string, params: string[], flags: SubscribeFlags) => {
       const created = await client.subscribe(await subscription(client, name, params, flags));

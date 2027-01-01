@@ -307,6 +307,10 @@ test("an offline pause survives a crash and names who has yet to stop", async ()
 });
 
 test("collected content is cleared on all devices, and a deleted item stays away until wanted", async () => {
+  expect(await laptop.cli("sub", "sources")).toContain(
+    "agent-sessions/codex  (starts on all devices)",
+  );
+  expect(await laptop.cli("sub", "add", "--help")).toContain("all devices, even with --on");
   const { sessions } = laptop;
   const write = (n: number) => {
     const id = `00000000-0000-4000-8000-00000000000${n}`;
