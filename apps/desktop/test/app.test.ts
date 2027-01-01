@@ -73,10 +73,12 @@ test("a folder's first page can tell agents where to begin", async () => {
   await sidebar("Overview").click();
   demo.write("MacBook", "personal/book/mill/RULES.md", "Keep original names.");
   await demo.cli("MacBook", "scan");
+  await button(/^Bring in a folder/).waitFor();
   await button("Save this folder…").click();
   await page.getByRole("dialog").getByRole("textbox").fill("Read RULES.md first.");
   await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await button("Save this folder…").waitFor({ state: "hidden" });
+  await button(/^Bring in a folder/).waitFor({ state: "hidden" });
   expect(demo.read("MacBook", "personal/book/mill/index.md")).toBe("Read RULES.md first.\n");
   await sidebar("Everything").click();
 });

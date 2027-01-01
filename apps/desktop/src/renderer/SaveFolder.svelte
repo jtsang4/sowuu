@@ -1,6 +1,7 @@
 <!-- Asks what agents should read first in a folder that has no first page yet, and writes that page. -->
 <script lang="ts">
   import { Button, Dialog, Labeled, Problem, t } from "@sowuu/ui";
+  import { chosen } from "./chosen.svelte.ts";
   import { call, live, Task } from "./core.svelte.ts";
 
   const { folder, onclose }: { folder: string; onclose: () => void } = $props();
@@ -14,6 +15,8 @@
   const create = new Task(
     async () => {
       await call("createIndex", { path: folder, text });
+      // What was promised during setup is done.
+      chosen.folder = false;
       onclose();
     },
     { inForm: true },
