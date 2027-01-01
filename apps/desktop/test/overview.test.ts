@@ -850,13 +850,14 @@ test("shows when and where something was written, in that order, and says what a
 });
 
 test("counts what is news to the person, each thing once", async () => {
+  const time = Date.now();
   const change = (title: string, actor: string | null, rest: object = {}) => ({
     uri: `sowuu://personal/rehearsal/${title}`,
     type: "rehearsal",
     revision: title,
     title,
     change: "changed",
-    time: Date.now(),
+    time,
     by: [{ actor, device: "Desk" }],
     ...rest,
   });
