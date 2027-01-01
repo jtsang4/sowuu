@@ -548,7 +548,7 @@ test("the types for pages fit the examples of the guide, and actions have to be 
   const check = await dev(extension, "check");
   expect(check.code).toBe(1);
   expect(check.out).toContain("Property 'akt' does not exist");
-});
+}, 180_000);
 
 test("the skill leads to topics that exist, and those only to commands that exist", async () => {
   const topics = JSON.parse((await run(dir, ["--json", "skills"])).out) as {

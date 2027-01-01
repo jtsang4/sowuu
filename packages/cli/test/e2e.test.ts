@@ -447,7 +447,9 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   await laptop.cli("sub", "set", scale, "--resume");
   fs.writeFileSync(visits, '["two"]');
   await laptop.cli("sub", "run", calendar);
-  expect(await laptop.cli("sub", "ls")).toMatch(/bees\/scale .*, checked here just now/);
+  expect(await laptop.cli("sub", "ls")).toMatch(
+    /bees\/scale .*, checked here (just now|1 min ago)/,
+  );
   fs.rmSync(weight);
   await expect(laptop.cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
 

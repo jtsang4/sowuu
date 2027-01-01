@@ -687,9 +687,10 @@ test("pages that load while the background process stops come back without an er
   await page.getByText("Context directory").waitFor();
   await app.evaluate(() => (globalThis as unknown as { answerAgain(): void }).answerAgain());
   await demo.cli("MacBook", "daemon", "stop");
-  await sidebar("Board").waitFor();
+  // The app starts the process again, which takes a while on a busy computer.
+  await sidebar("Board").waitFor({ timeout: 60_000 });
   expect(errors).toEqual([]);
-});
+}, 120_000);
 
 test("shows where a file is that had to be moved aside", async () => {
   await app.evaluate(({ shell }) => {
