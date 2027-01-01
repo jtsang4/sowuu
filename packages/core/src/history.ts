@@ -326,10 +326,9 @@ export class History {
 
   /** The name as it was written, if only its case differs. Null if no version has such a file. */
   nameOf(path: string, file: string): string | null {
-    const has = "SELECT 1 FROM changed_files WHERE path = ? AND file = ? LIMIT 1";
-    if (this.#db.get(has, path, file)) return file;
+    if (this.#last(path, file, Number.MAX_SAFE_INTEGER)?.entry) return file;
     const names = this.#db.all<{ file: string }>(
-      "SELECT file, max(seq) AS seq FROM changed_files WHERE path = ? GROUP BY file ORDER BY seq DESC",
+      "SELECT file, max(seq) AS seq FROM changed_files WHERE path = ? GROUP BY file ORDER BY seq DESC, entry IS NULL",
       path,
     );
     return names.find((known) => fold(known.file) === fold(file))?.file ?? null;
@@ -364,14 +363,17 @@ export class History {
         const known = found.get(row.seq);
         // Seen from the new name, leaving the old one is the same step.
         if (known?.entry) continue;
+        const change = other !== null ? "moved" : this.#change(path, row).change;
         found.set(row.seq, {
           ...toVersion(version),
           file: at,
-          change: entry === null && other !== null ? "moved" : this.#change(path, row).change,
+          change,
           ...(other !== null && { other }),
           entry: entry === null ? null : (JSON.parse(entry) as FileEntry),
         });
         if (entry !== null && other !== null) collect(other, rows[i + 1]?.seq ?? from, row.seq);
+        // Follow only the occupant that moved here, not everyone who ever had its former name.
+        if (name !== file && (change === "added" || change === "moved")) break;
       }
     };
     collect(file, 0, Number.MAX_SAFE_INTEGER);
@@ -416,7 +418,7 @@ export class History {
       steps[0]?.file,
       steps[at]?.file,
       // It was moved only after this version, where it did not change.
-      later?.entry ? (later.other ?? later.file) : undefined,
+      later?.entry && later.change !== "added" ? (later.other ?? later.file) : undefined,
     ];
     const entry = names.map((name) => files.get(name ?? "")).find((found) => found);
     return entry ? { file: entry.path, entry } : null;

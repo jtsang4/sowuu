@@ -558,3 +558,26 @@ test("reading a current file does not build the history of the folder", async ()
   expect(await core.readFile({ uri, file: GATE })).toMatchObject({ text: "today" });
   expect(build).not.toHaveBeenCalled();
 });
+
+test("the current spelling wins after a move that only changed case", async () => {
+  const core = await house();
+  const [first] = await steps(core, GATE);
+  const lower = "Mill/17 gate.md";
+  await change(core, { [GATE]: null, [lower]: CARDS[GATE] });
+  await change(core, { [lower]: "spoilt" });
+  expect((await steps(core, GATE))[0]!.name).toBe(lower);
+  await core.restoreFile({ uri, file: GATE, revision: first!.id });
+  expect(now(core.store, lower)).toBe(CARDS[GATE]);
+});
+
+test("a deletion does not connect two files through a name they once shared", async () => {
+  const core = await house();
+  const [first] = await steps(core, GATE);
+  await change(core, { [GATE]: null });
+  await change(core, { [GATE]: "different" });
+  await change(core, { [GATE]: null, "new.md": "different" });
+  expect(await core.readFile({ uri, file: "new.md", revision: first!.id })).toMatchObject({
+    size: null,
+  });
+  expect((await steps(core, "new.md")).map((s) => s.change)).toEqual(["moved", "added"]);
+});
