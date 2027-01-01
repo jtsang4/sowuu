@@ -186,6 +186,12 @@ test("an unseen question reaches the phone once, then the person answers on its 
   try {
     await page.getByText(/The extension is turned off/).waitFor();
     expect(await demo.cli("desk", "auto")).toContain("The extension is turned off");
+    const ntfySwitch = page
+      .getByText(/The extension is turned off/)
+      .locator("xpath=ancestor::div[.//button[@role='switch']][1]")
+      .getByRole("switch");
+    expect(await ntfySwitch.getAttribute("aria-checked")).toBe("false");
+    expect(await ntfySwitch.isDisabled()).toBe(true);
   } finally {
     await demo.cli("desk", "ext", "enable", "ntfy");
   }

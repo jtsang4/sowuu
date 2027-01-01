@@ -168,16 +168,21 @@
   {const hint = $derived(broken?.trouble.hint)}
   {const target = $derived(notifyPath(item, source))}
   {const rule = $derived(target ? rules.find((r) => r.path === target && r.on && r.now) : null)}
+  {const isOff = $derived(
+    item.blocked === "off" ||
+      (item.collectors.length > 0 && item.collectors.every((c) => c.stopped?.kind === "off")),
+  )}
   {#snippet rowDetail()}
     <div>{detailOf(item)}</div>
     <label
       class={[
         "mt-1.5 inline-flex cursor-pointer items-center gap-2 text-small",
-        (!item.enabled || isPaused) && "opacity-40",
+        (!item.enabled || isPaused || isOff) && "opacity-40",
       ]}
     >
       <Switch
-        checked={!!rule}
+        checked={!!rule && !isOff}
+        disabled={isOff}
         label={t("Tell me right away")}
         onchange={(now) => target && notify.run({ target, on: true, now })}
       />
@@ -216,10 +221,11 @@
     <Menu label={t("More actions")} items={menuOf(item)}>
       <Ellipsis size={15} strokeWidth={1.6} />
     </Menu>
-    <!-- While everything is paused, it says what happens afterwards. -->
-    <span class={["flex", isPaused && "opacity-40"]}>
+    <!-- While everything is paused, it says what happens afterwards. When the extension is off, nothing runs. -->
+    <span class={["flex", isPaused && !isOff && "opacity-40"]}>
       <Switch
-        checked={item.enabled}
+        checked={item.enabled && !isOff}
+        disabled={isOff}
         label={t("Turned on")}
         onchange={(on) => turn.run(item.id, on)}
       />
