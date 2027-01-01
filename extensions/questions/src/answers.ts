@@ -3,11 +3,12 @@ import type { Resource, ResourceSummary } from "@sowuu/sdk";
 import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
 import type { Said } from "./answer.ts";
 import { realFile } from "./places.ts";
+import { partOf } from "./question.ts";
 import type { Reading } from "./places.ts";
 
 /** A link can replace a file on disk while the stored version still lists it. */
 export async function questionFile({ dir, uri }: Resource, file: string): Promise<string> {
-  const path = uri.slice("sowuu://".length);
+  const path = decodeURIComponent(uri.slice("sowuu://".length));
   return readFile(realFile(dir.slice(0, -path.length), path + "/" + file), "utf8");
 }
 
@@ -27,7 +28,7 @@ export async function answeredAbout(
   all: ResourceSummary[],
   { read }: Reading,
 ): Promise<string[]> {
-  const bare = (address: string) => address.split("#")[0] as string;
+  const bare = (address: string) => partOf(address).place;
   const wanted = new Set(about.map(bare));
   const candidates = all
     .filter(

@@ -66,7 +66,14 @@ test("an answer and an agreement are acted on, each once", async () => {
 
 test("what remains after a step goes to an agent, and the step is not done again", async () => {
   agentSays(place, { result: "Ben knows it too.", questions: [] });
-  const path = await askToSend(laptop, mail, { next: "Then ask how Ben should hear of it." });
+  const card = "personal/家人/妈妈 #2/吃药 #1.md";
+  laptop.write("personal/家人/妈妈 #2/index.md", "# 妈妈\n");
+  laptop.write(card, "早上\n");
+  await laptop.cli("scan");
+  const path = await askToSend(laptop, mail, {
+    next: "Then ask how Ben should hear of it.",
+    about: [laptop.at(card)],
+  });
   await agree(laptop, path);
   await arrives(laptop, path, "done");
   const [job, ...others] = asked(place);
@@ -74,6 +81,7 @@ test("what remains after a step goes to an agent, and the step is not done again
   expect(job!.prompt).toContain("the step is done. It must not be done or proposed again");
   expect(job!.prompt).toContain("Then ask how Ben should hear of it.");
   expect(job!.prompt).toContain("Sent to jo@example.org");
+  expect(job!.prompt).toContain(`This is about “妈妈”: ${laptop.at(card)}`);
   await new Promise((resolve) => setTimeout(resolve, 6000));
   expect(asked(place)).toHaveLength(1);
   expect(sent(place)).toEqual([mail]);

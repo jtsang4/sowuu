@@ -226,6 +226,23 @@ test("a name with spaces cannot hide a changed attachment or a link", async () =
   );
 });
 
+test("a folder named in any script cannot hide that its content changed", async () => {
+  const dir = "personal/家人/妈妈 #2";
+  laptop.write(`${dir}/index.md`, "# 妈妈\n");
+  laptop.write(`${dir}/吃药 #1.md`, "早上");
+  await laptop.cli("scan");
+  const link = "sowuu://" + dir.split("/").map(encodeURIComponent).join("/");
+  const file = `${link}/${encodeURIComponent("吃药 #1.md")}`;
+  for (const [n, text] of [laptop.at(dir), laptop.at(`${dir}/吃药 #1.md`), link, file].entries()) {
+    const path = await askToSend(laptop, { to: "jo@example.org", text });
+    await agree(laptop, path);
+    laptop.write(`${dir}/吃药 #1.md`, `晚上 ${n}`);
+    await laptop.cli("scan");
+    await expect(goOn(laptop, path), text).rejects.toThrow("changed");
+  }
+  expect(sent(place)).toEqual([]);
+});
+
 test("an option name cannot replace a displayed value", async () => {
   await expect(
     askToSend(laptop, { to: "jo@example.org", "to=other@example.org": true }),

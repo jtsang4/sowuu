@@ -60,6 +60,32 @@ test("a question has what somebody needs to answer it, and what the next agent n
   ).rejects.toThrow(`This is asked already, and nobody has answered yet: ${path}`);
 });
 
+test("what a question is about can have any name", async () => {
+  const dir = "personal/家人/妈妈 #2";
+  laptop.write(`${dir}/index.md`, "# 妈妈\n");
+  laptop.write(`${dir}/Été #1.md`, "x\n");
+  await laptop.cli("ls", "家人");
+  const link = "sowuu://" + dir.split("/").map(encodeURIComponent).join("/");
+  const about = [
+    laptop.at(dir),
+    link,
+    laptop.at(`${dir}/Été #1.md`).normalize("NFD"),
+    `${link}/${encodeURIComponent("Été #1.md")}`,
+    `${link}#Été #1.md`,
+  ];
+  const said = await laptop.script(
+    "ask",
+    "--title",
+    "Is this what she takes?",
+    "--otherwise",
+    "Nothing changes.",
+    ...about.flatMap((a) => ["--about", a]),
+  );
+  const { meta } = await laptop.json<{ meta: object }>("read", said.split("\n")[0]!);
+  const file = `${link}#Été #1.md`;
+  expect(meta).toMatchObject({ about: [link, link, file, file, file] });
+});
+
 test("what nobody could answer is not asked", async () => {
   const ask = (...args: string[]) => laptop.script("ask", ...args);
   const before = await laptop.cli("ls", "question");

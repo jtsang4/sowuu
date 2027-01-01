@@ -99,3 +99,9 @@ export function endOf(until: string): number {
 }
 export const isOver = ({ until }: Values, now = Date.now()): boolean =>
   typeof until === "string" && endOf(until) < now;
+
+/** An address of content has no `#` itself, but the name of a file behind it can. */
+export function partOf(address: string): { place: string; part?: string } {
+  const at = address.indexOf("#");
+  return at < 0 ? { place: address } : { place: address.slice(0, at), part: address.slice(at + 1) };
+}

@@ -7,7 +7,7 @@
   import { Button, Markdown, Problem, t } from "@sowuu/ui";
   import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
   import { troubleIn, workingIn } from "./changes.ts";
-  import { askedIn, isOver, NEXT } from "./question.ts";
+  import { askedIn, isOver, NEXT, partOf } from "./question.ts";
   import Said from "./Said.svelte";
   import Step from "./Step.svelte";
 
@@ -58,8 +58,8 @@
     const all = (Array.isArray(about) ? about : []).filter((a) => typeof a === "string");
     return Promise.all(
       all.map(async (address) => {
-        const [target = "", file] = address.split("#");
-        const found = await host.read(target);
+        const { place, part: file } = partOf(address);
+        const found = await host.read(place);
         const title = found?.title ?? t("Something that was deleted");
         const name = file?.replace(/^.*\//, "").replace(/\.md$/, "");
         return { address, title: name ? `${title} › ${name}` : title };

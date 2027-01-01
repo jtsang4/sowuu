@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Values } from "@sowuu/sdk";
-import { addressOf, realFile, within } from "./places.ts";
+import { contentAt, meant, realFile } from "./places.ts";
 import { sowuu } from "./program.ts";
 import type { Reading } from "./places.ts";
 
@@ -22,14 +22,14 @@ export async function usedBy(
     if (typeof value !== "string") continue;
     const name = value.replace(/^"(.*)"$/, "$1");
     if (!/^(sowuu:\/\/|[~/.]|[a-z]:|[a-z0-9-]+\/)/i.test(name)) continue;
-    const path = name.startsWith("sowuu://")
-      ? name.slice("sowuu://".length).replace(/#.*$/, "")
-      : within(root, /^[a-z0-9-]+\//.test(name) ? join(root, name) : name);
-    if (!path || path.split(/[\\/]/).includes("..")) continue;
-    if (existsSync(join(root, path))) realFile(root, path);
-    const address = await addressOf("sowuu://" + path, root, reading).catch(() => null);
-    const resource = address && (await reading.read(address.split("#")[0] as string));
-    if (resource) used[resource.uri] = resource.revision;
+    const places = meant(/^[a-z0-9-]+\//.test(name) ? join(root, name) : name, root);
+    for (const { path } of places) {
+      if (existsSync(join(root, path))) realFile(root, path);
+      const found = await contentAt(path, reading).catch(() => null);
+      if (!found) continue;
+      used[found.resource.uri] = found.resource.revision;
+      break;
+    }
   }
   return used;
 }

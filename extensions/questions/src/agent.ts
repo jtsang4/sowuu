@@ -5,7 +5,7 @@ import { finish, isLeftAfterStep, newAnswers, release, reopen } from "./changes.
 import { describeQuestion } from "./describe.ts";
 import { realFile, rootOf } from "./places.ts";
 import { Failed, sowuu } from "./program.ts";
-import { NEXT } from "./question.ts";
+import { NEXT, partOf } from "./question.ts";
 import { LONGEST } from "./readable.ts";
 import type { StepInWords } from "./question.ts";
 import { claimAnswers, note } from "./step.ts";
@@ -154,8 +154,8 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
   const named = [...(Array.isArray(about) ? about : []), from].filter((a) => typeof a === "string");
   const places = await Promise.all(
     named.map(async (address) => {
-      const [uri = "", file] = address.split("#");
-      const found = await resources.read(uri);
+      const { place, part: file } = partOf(address);
+      const found = await resources.read(place);
       const what = address === from ? "This serves" : "This is about";
       return found && `- ${what} “${found.title}”: ${found.dir}/${file ?? "index.md"}`;
     }),
