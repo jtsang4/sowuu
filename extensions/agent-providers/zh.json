@@ -35,5 +35,14 @@
   "This version of Claude Code is too old for limited rights. Update it": "这个版本的 Claude Code 太旧，不支持有限权限。请更新它",
   "This version of Codex is too old for limited rights. Update it": "这个版本的 Codex 太旧，不支持有限权限。请更新它",
   "Codex does not say what it can do, so it cannot be limited. Update it": "无法得知 Codex 有哪些功能，所以不能限制它。请更新 Codex",
-  "Codex does not say which provider it uses, so it cannot be limited. Update it": "无法得知 Codex 使用哪个提供商，所以不能限制它。请更新 Codex"
+  "Codex does not say which provider it uses, so it cannot be limited. Update it": "无法得知 Codex 使用哪个提供商，所以不能限制它。请更新 Codex",
+  "Limited rights need the agent's .exe because a command script runs through the shell": "有限权限需要 Agent 的 .exe 程序，因为命令脚本会经过 shell 运行",
+  "claudeMcp needs JSON with mcpServers": "claudeMcp 需要包含 mcpServers 的 JSON",
+  "Name the tools to allow in claudeAllow, for example mcp__inbox__lookup": "请在 claudeAllow 中列出允许的工具，例如 mcp__inbox__lookup",
+  "codexMcp needs one mcp_servers.name = { ... } per line": "codexMcp 需要每行一条 mcp_servers.name = { ... }",
+  "Name the tools to allow in codexMcp, for example enabled_tools=[\"lookup\"]": "请在 codexMcp 中列出允许的工具，例如 enabled_tools=[\"lookup\"]",
+  "It gave no answer": "没有给出回答",
+  "Its answer is not JSON": "返回的结果不是 JSON",
+  "Antigravity cannot run with limited rights. Choose Claude Code or Codex on this device, or let it act as you without asking: `sowuu ext set agent-providers rights=full`": "Antigravity 不能在有限权限下运行。请在这台设备上改选 Claude Code 或 Codex，或允许它不经询问以你的身份行事：`sowuu ext set agent-providers rights=full`",
+  "Pi cannot run with limited rights. Choose Claude Code or Codex on this device, or let it act as you without asking: `sowuu ext set agent-providers rights=full`": "Pi 不能在有限权限下运行。请在这台设备上改选 Claude Code 或 Codex，或允许它不经询问以你的身份行事：`sowuu ext set agent-providers rights=full`"
 }

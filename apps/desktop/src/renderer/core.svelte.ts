@@ -1,10 +1,10 @@
 import type { Client } from "@sowuu/core/ipc";
-import { BUILT_IN, CANNOT_ACT, FROM_NPM, NOT_RESPONDING, NOT_RUNNING } from "@sowuu/core/messages";
+import { NOT_RESPONDING, NOT_RUNNING } from "@sowuu/core/messages";
 import { t } from "@sowuu/ui";
 import type { AppEvent, AppState, Preferences } from "../bridge.ts";
 import { navigation } from "./navigation.svelte.ts";
 import { toast } from "./toasts.svelte.ts";
-import { inWindow } from "./wording.ts";
+import { translateError } from "./wording.ts";
 
 type Result<M extends keyof Client> = Awaited<ReturnType<Client[M]>>;
 type Input<M extends keyof Client> = Parameters<Client[M]>[0];
@@ -127,25 +127,7 @@ export function live<M extends keyof Client>(
 }
 
 /** What the extension says comes after a beginning that is always the same. */
-export function sayError(message: string): string {
-  if (message.startsWith(BUILT_IN)) {
-    // A command to turn it on is for the command line. Here, the switch is in the list.
-    const lines = message.split("\n");
-    const say = (start: string) =>
-      lines.filter((l) => l.startsWith(start)).map((l) => t(start) + l.slice(start.length));
-    return [...say(BUILT_IN), ...say(FROM_NPM)].join(" · ");
-  }
-  const answered = /^(.+) answered (\d+)\. Try again shortly, or check the server\.$/.exec(message);
-  if (answered) {
-    return t("{server} answered {status}. Try again shortly, or check the server.", {
-      server: answered[1]!,
-      status: answered[2]!,
-    });
-  }
-  if (!message.startsWith(CANNOT_ACT)) return t(inWindow(message));
-  const reason = t(message.slice(CANNOT_ACT.length));
-  return t("This device cannot do it: {reason}", { reason });
-}
+export const sayError = (message: string): string => translateError(message, t);
 
 /**
  * Something the user asked for: `busy` while it runs, and a message when it fails. A form shows

@@ -12,7 +12,7 @@ import {
   TROUBLES,
 } from "@sowuu/core/messages";
 import { KNOWN } from "../../../extensions/agent-sessions/src/known.ts";
-import { inWindow } from "../src/renderer/wording.ts";
+import { inWindow, translateError } from "../src/renderer/wording.ts";
 import zh from "../src/renderer/zh.ts";
 
 const DIR = join(import.meta.dirname, "../src");
@@ -96,5 +96,33 @@ test("the extensions that come with Sowuu bring their own", () => {
       [...own].filter((x) => !(x in texts) && !shared.includes(x)),
       name,
     ).toEqual([]);
+  }
+});
+
+test("core and sync failure reasons translate into Chinese, including patterned ones", () => {
+  const tr = (text: string, values: Record<string, string | number> = {}) =>
+    ((zh as Record<string, string>)[text] ?? text).replace(/\{(\w+)\}/g, (_, k: string) =>
+      String(values[k] ?? ""),
+    );
+  const samples = [
+    "The connection went silent",
+    "Wrong access token",
+    "This code is wrong, expired or already used",
+    "The server disk is full",
+    "Sowuu's background process is not responding.",
+    "This installation has expired. Start again.",
+    "Built-in extensions can only be turned off",
+    "Watching failed: The extension's process stopped",
+    'The extension "todo" is not ready: It is starting',
+    'The extension "Tasks" is not ready on this device: The extension is turned off',
+    '"topic" is required',
+    "Not a valid extension source: bad source",
+    'This device cannot do it: The extension "kept" is not ready: It is starting',
+    "https://sync.example answered 502. Try again shortly, or check the server.",
+  ];
+  for (const sample of samples) {
+    const out = translateError(sample, tr);
+    expect(out, sample).not.toBe(sample);
+    expect(out, sample).toMatch(/[\u4e00-\u9fff]/);
   }
 });

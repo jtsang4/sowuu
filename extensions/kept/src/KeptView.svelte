@@ -163,6 +163,23 @@
     }
   });
 
+  function sayTrouble(text: string): string {
+    let match: RegExpExecArray | null;
+    if ((match = /^The site answered with HTTP (\d+)\.$/.exec(text)))
+      return t("The site answered with HTTP {status}.", { status: match[1]! });
+    if ((match = /^The page could not be read: (.+)$/.exec(text)))
+      return t("The page could not be read: {reason}", { reason: t(match[1]!) });
+    if ((match = /^The answer looks like an error: (.+)$/.exec(text)))
+      return t("The answer looks like an error: {sample}", { sample: match[1]! });
+    if ((match = /^The page has much less text than before: (.+)$/.exec(text)))
+      return t("The page has much less text than before: {sample}", { sample: match[1]! });
+    if ((match = /^The address leads to a file \((.+)\), not to a page of text\.$/.exec(text)))
+      return t("The address leads to a file ({type}), not to a page of text.", {
+        type: match[1]!,
+      });
+    return t(text);
+  }
+
   function commentStatusLabel(status: string | undefined): string {
     switch (status) {
       case "resolved":
@@ -297,7 +314,7 @@
           <code>{pageTrouble.to}</code>
         </p>
       {:else if pageTrouble.kind === "doubt" || pageTrouble.kind === "failed"}
-        <p class="trouble-detail">{t(textIn(pageTrouble, "text"))}</p>
+        <p class="trouble-detail">{sayTrouble(textIn(pageTrouble, "text"))}</p>
       {/if}
       {#if pageTrouble.kind !== "failed"}
         <p class="trouble-hint">

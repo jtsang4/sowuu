@@ -13,7 +13,7 @@ import type {
 } from "@sowuu/sdk/ui";
 import { addTranslations, t } from "@sowuu/ui";
 import { untrack } from "svelte";
-import { call, live, onResourceChange } from "./core.svelte.ts";
+import { call, live, onResourceChange, sayError } from "./core.svelte.ts";
 import { navigation } from "./navigation.svelte.ts";
 import { remove } from "./remove.ts";
 
@@ -59,10 +59,14 @@ export function viewerProps(
 }
 
 async function act(target: string, action: string, input: Values = {}, seen?: string) {
-  const result = await call("act", { target, action, input, actor: "desktop", seen });
-  if (result.tentative)
-    return { uri: result.uri, message: t("Offline. Another device may have been first.") };
-  return { uri: result.uri, message: result.message ?? undefined };
+  try {
+    const result = await call("act", { target, action, input, actor: "desktop", seen });
+    if (result.tentative)
+      return { uri: result.uri, message: t("Offline. Another device may have been first.") };
+    return { uri: result.uri, message: result.message ?? undefined };
+  } catch (error) {
+    throw new Error(sayError((error as Error).message), { cause: error });
+  }
 }
 
 /** What everything in the window can do with the content. */
@@ -73,7 +77,7 @@ export const content: Omit<UiHost, "settings"> = {
   act,
   remove: (uri) => remove(uri),
   open: navigation.open,
-  toast: (text, kind) => toast(t(text), { kind }),
+  toast: (text, kind) => toast(sayError(text), { kind }),
   onChange(prefix, callback) {
     const within = (uri: string) => {
       const path = linkPath(uri) ?? "";

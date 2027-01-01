@@ -12,7 +12,7 @@
     Switch,
     t,
   } from "@sowuu/ui";
-  import { call, live, Task } from "./core.svelte.ts";
+  import { call, live, sayError, Task } from "./core.svelte.ts";
   import Configure from "./Configure.svelte";
   import { hasSettings, isIncomplete } from "./configure.ts";
   import CopyBox from "./CopyBox.svelte";
@@ -51,7 +51,7 @@
     const installed = await call("installExtension", { token });
     plan = null;
     source = "";
-    if (installed.error) toast(installed.error, { kind: "error" });
+    if (installed.error) toast(sayError(installed.error), { kind: "error" });
     if (await isIncomplete(installed)) configuring = installed;
   });
   const enable = new Task((id: string, enabled: boolean) =>
@@ -80,7 +80,7 @@
 </script>
 
 {#snippet extRow(item: (typeof all)[number])}
-  <Row error={item.state === "failed" ? item.error : null}>
+  <Row error={item.state === "failed" && item.error ? sayError(item.error) : null}>
     {#snippet title()}
       {t(item.title)} <span class="data font-normal text-faint">{item.version}</span>
     {/snippet}

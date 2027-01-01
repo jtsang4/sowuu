@@ -5,7 +5,7 @@ import { inactive, PROBLEMS, refusalsByReason, TROUBLES } from "@sowuu/core/mess
 import type { Trouble } from "@sowuu/core/reports";
 import { count, fullDate, t } from "@sowuu/ui";
 import { navigation } from "./navigation.svelte.ts";
-import { inWindow } from "./wording.ts";
+import { inWindow, translateError } from "./wording.ts";
 
 /** How much a message shows, by the value of the parameter that core adds. */
 export const SHOWS = {
@@ -21,7 +21,7 @@ export const nameOf = ({ title, values = [] }: { title: string; values?: string[
 /** Why it does not work. For a source, also until when its content is complete, as far as that is known. */
 export const textOf = ({ kind, message, since, neverSucceeded, lastSeen }: Trouble): string =>
   [
-    t(message || TROUBLES[kind]),
+    message ? translateError(message, t) : t(TROUBLES[kind]),
     ...(lastSeen ? [fullDate(lastSeen)] : []),
     ...(since
       ? [t("Last up to date: {time}", { time: fullDate(since) })]
@@ -129,7 +129,7 @@ export function troublesOf({
           : n === 1
             ? t("Refused changes to 1 resource")
             : t("Refused changes to {n} resources", { n: count(n) }),
-      detail: message === PROBLEMS.newer ? "" : t(message),
+      detail: message === PROBLEMS.newer ? "" : translateError(message, t),
     })),
     ...folders.map(({ path, message }) => ({
       id: path,

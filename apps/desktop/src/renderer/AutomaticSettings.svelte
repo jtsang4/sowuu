@@ -13,7 +13,7 @@
   import AutomaticRuns from "./AutomaticRuns.svelte";
   import Configure from "./Configure.svelte";
   import { hasSettings, isIncomplete } from "./configure.ts";
-  import { call, live, Task } from "./core.svelte.ts";
+  import { call, live, sayError, Task } from "./core.svelte.ts";
   import EditSource from "./EditSource.svelte";
   import { kindNames } from "./kinds.svelte.ts";
   import RemoveSource from "./RemoveSource.svelte";
@@ -127,7 +127,7 @@
           : c.stopped
             ? textOf(c.stopped)
             : // One failure may pass by itself, so it does not have the colour of a warning.
-              c.here && (state.error ?? last),
+              c.here && (state.error ? sayError(state.error) : last),
       ]
         .filter(Boolean)
         .join(" · "),

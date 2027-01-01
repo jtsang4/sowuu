@@ -56,5 +56,16 @@
   "Log in again with `gh auth login`": "请用 `gh auth login` 重新登录",
   "Log in again with `glab auth login`": "请用 `glab auth login` 重新登录",
   "Log in again with `lark-cli auth login`": "请用 `lark-cli auth login` 重新登录",
-  "Keep a copy of this page in Sowuu: …": "在 Sowuu 里保存这个页面的副本：……"
+  "Keep a copy of this page in Sowuu: …": "在 Sowuu 里保存这个页面的副本：……",
+  "The site says that nothing changed, but no text is here.": "网站表示没有变化，但本地没有正文。",
+  "The answer is not text that can be read.": "返回的内容不是可读文本。",
+  "The site sent a redirect with no destination.": "网站返回了跳转，但没有给出目标地址。",
+  "The page leads to a login.": "页面跳转到了登录页。",
+  "The site refuses to show the page.": "网站拒绝显示这个页面。",
+  "The site says that the page does not exist.": "网站表示这个页面不存在。",
+  "The site answered with HTTP {status}.": "网站返回了 HTTP {status}。",
+  "The page could not be read: {reason}": "无法读取页面：{reason}",
+  "The answer looks like an error: {sample}": "返回的内容看起来像错误页面：{sample}",
+  "The page has much less text than before: {sample}": "页面文字比之前少了很多：{sample}",
+  "The address leads to a file ({type}), not to a page of text.": "这个地址指向文件（{type}），而不是文字页面。"
 }

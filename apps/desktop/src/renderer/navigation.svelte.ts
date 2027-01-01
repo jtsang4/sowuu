@@ -1,7 +1,7 @@
 import { INDEX, legacy, pathOf, URI_PREFIX, uriOf } from "@sowuu/core/names";
 import { t } from "@sowuu/ui";
 import { toast } from "./toasts.svelte.ts";
-import { call } from "./core.svelte.ts";
+import { call, sayError } from "./core.svelte.ts";
 import { decoded } from "./links.ts";
 
 export type SettingsSection = "automatic" | "sync" | "device" | "general";
@@ -90,7 +90,7 @@ class Navigation {
         if (found) this.#show(pathOf(found.uri), found.file, fileQuery);
         else toast(t("This no longer exists"));
       })
-      .catch((error: Error) => toast(t(error.message), { kind: "error" }));
+      .catch((error: Error) => toast(sayError(error.message), { kind: "error" }));
   };
 
   #show(path: string, name?: string | null, fileQuery?: string): void {

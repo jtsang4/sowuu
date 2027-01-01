@@ -3,7 +3,7 @@
   import { linkPath } from "@sowuu/core/names";
 
   import { Button, Dialog, Labeled, Problem, t } from "@sowuu/ui";
-  import { call, Task } from "./core.svelte.ts";
+  import { call, sayError, Task } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
 
   interface Props {
@@ -139,7 +139,7 @@
           </Button>
         </div>
       {:catch error}
-        <Problem text={t(error.message)} />
+        <Problem text={sayError((error as Error).message)} />
       {/await}
     {/if}
   </form>

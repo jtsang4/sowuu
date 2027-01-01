@@ -67,5 +67,13 @@
   "For you to do": "由你来做",
   "This was for you to do": "之前由你来做",
   "Your agent can’t do this now: {program} was not found on the computer where this was asked.": "你的 Agent 现在做不了：在提问的那台电脑上没有找到 {program}。",
-  "Or instead:": "或者："
+  "Or instead:": "或者：",
+  "There is nothing to agree to. Answer in words": "这里没有可同意的步骤，请用文字回答",
+  "It changed a moment ago. Try again": "刚才内容有变动，请重试",
+  "Nobody asks this any more": "这个问题已经不再询问",
+  "Nobody has agreed to this": "还没有同意这一步",
+  "Somebody else has it by now": "已经有其他人接手了",
+  "A step cannot be released": "这一步无法释放",
+  "The question was edited. Answer it again": "问题已被修改，请重新回答",
+  "The connection was lost. Nothing was done. Ask for consent again": "连接中断，什么也没有做，请重新请求同意"
 }

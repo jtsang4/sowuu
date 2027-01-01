@@ -1,4 +1,4 @@
-import { PROBLEMS } from "@sowuu/core/messages";
+import { BUILT_IN, CANNOT_ACT, FROM_NPM, PROBLEMS } from "@sowuu/core/messages";
 
 /** The core tells agents which file to write. In the window, the person only wants to keep a folder. */
 const IN_WINDOW: Record<string, string> = {
@@ -12,3 +12,62 @@ const IN_WINDOW: Record<string, string> = {
 
 /** A message of the core as the window says it, before it is translated. */
 export const inWindow = (message: string): string => IN_WINDOW[message] ?? message;
+
+type Translate = (text: string, values?: Record<string, string | number>) => string;
+
+/** Translates a failure reason from the core, sync server, or an extension, including patterns. */
+export function translateError(message: string, t: Translate): string {
+  if (message.startsWith(BUILT_IN)) {
+    // A command to turn it on is for the command line. Here, the switch is in the list.
+    const lines = message.split("\n");
+    const say = (start: string) =>
+      lines.filter((l) => l.startsWith(start)).map((l) => t(start) + l.slice(start.length));
+    return [...say(BUILT_IN), ...say(FROM_NPM)].join(" · ");
+  }
+  if (message.startsWith(CANNOT_ACT)) {
+    return t("This device cannot do it: {reason}", {
+      reason: translateError(message.slice(CANNOT_ACT.length), t),
+    });
+  }
+  let match: RegExpExecArray | null;
+  if ((match = /^(.+) answered (\d+)\. Try again shortly, or check the server\.$/.exec(message))) {
+    return t("{server} answered {status}. Try again shortly, or check the server.", {
+      server: match[1]!,
+      status: match[2]!,
+    });
+  }
+  if ((match = /^Watching failed: (.+)$/.exec(message))) {
+    return t("Watching failed: {reason}", { reason: translateError(match[1]!, t) });
+  }
+  if ((match = /^The extension "(.+)" is not ready on this device: (.+)$/.exec(message))) {
+    return t("The extension “{name}” is not ready on this device: {reason}", {
+      name: t(match[1]!),
+      reason: translateError(match[2]!, t),
+    });
+  }
+  if ((match = /^The extension "(.+)" is not ready: (.+)$/.exec(message))) {
+    return t("The extension “{name}” is not ready: {reason}", {
+      name: t(match[1]!),
+      reason: translateError(match[2]!, t),
+    });
+  }
+  if ((match = /^"([^"]+)" is required$/.exec(message))) {
+    return t("“{name}” is required", { name: match[1]! });
+  }
+  if ((match = /^Not a valid extension source: (.+)$/.exec(message))) {
+    return t("Not a valid extension source: {source}", { source: match[1]! });
+  }
+  if ((match = /^"([^"]+)" is the name of an extension that comes with Sowuu$/.exec(message))) {
+    return t("“{name}” is the name of an extension that comes with Sowuu", { name: match[1]! });
+  }
+  if ((match = /^"([^"]+)" is too similar to "([^"]+)", which is installed$/.exec(message))) {
+    return t("“{name}” is too similar to “{other}”, which is installed", {
+      name: match[1]!,
+      other: match[2]!,
+    });
+  }
+  if ((match = /^No extension "([^"]+)"$/.exec(message))) {
+    return t("No extension “{name}”", { name: match[1]! });
+  }
+  return t(inWindow(message));
+}

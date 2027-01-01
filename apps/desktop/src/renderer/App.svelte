@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, locale, Logo, provideContent, t } from "@sowuu/ui";
-  import { app, live, onResourceChange } from "./core.svelte.ts";
+  import { app, live, onResourceChange, sayError } from "./core.svelte.ts";
   import { content } from "./extensions.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
   import Toasts from "./Toasts.svelte";
@@ -69,7 +69,7 @@
   <div class="drag flex h-full flex-col items-center justify-center gap-3 px-10 text-center">
     <Logo size={44} />
     <h1 class="wide mt-3 text-title font-semibold">{t("Sowuu could not start")}</h1>
-    <p class="no-drag max-w-lg text-muted select-text">{app.state.message}</p>
+    <p class="no-drag max-w-lg text-muted select-text">{sayError(app.state.message)}</p>
     <Button onclick={() => location.reload()}>{t("Try again")}</Button>
   </div>
 {:else}

@@ -42,5 +42,7 @@
   "Tasks": "任务",
   "Tasks that you and your agents share. Two agents cannot claim the same one.": "你和 Agent 共用的任务。两个 Agent 不会领到同一个。",
   "archived": "已归档",
-  "canceled": "已取消"
+  "canceled": "已取消",
+  "This task is done": "这项任务已完成",
+  "This task is canceled": "这项任务已取消"
 }
