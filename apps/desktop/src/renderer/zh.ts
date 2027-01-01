@@ -37,6 +37,7 @@ export default {
     "这项设置适用于所有设备，也包括以后加入的设备。",
   "This also resumes the source on other selected devices.":
     "其他已选设备上的这个来源也会恢复运行。",
+  "Automatic work failed on {device}.": "“{device}”上的自动处理失败了。",
   "The source is paused": "来源已暂停",
   "The source was removed": "来源已移除",
   "Last seen by the sync server": "上次连接同步服务器",

@@ -274,7 +274,13 @@ test("an answer with work left can resume its source, show a failure and be with
   expect((await state(path)).until).toBeUndefined();
   expect((await state(path)).status).toBe("answered");
   await shown.getByRole("button", { name: enable }).click();
-  await shown.getByText(/missing-agent|Codex:/).waitFor({ timeout: 30_000 });
+  await shown.getByText("Automatic work failed on laptop.").waitFor({ timeout: 30_000 });
+  const reason = main().getByText(/missing-agent|Codex:/);
+  await reason.waitFor();
+  expect(await reason.count()).toBe(1);
+  await shown.getByRole("button", { name: title }).click();
+  await reason.waitFor();
+  await sidebar(/^Overview/).click();
   expect(await list()).toHaveLength(1);
   await shown.getByRole("button", { name: "No longer needed" }).click();
   await shown.waitFor({ state: "hidden" });

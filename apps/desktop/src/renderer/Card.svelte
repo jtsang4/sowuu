@@ -192,7 +192,12 @@
         {#if viewer}
           {#key item.revision}
             {#if !isPartial && viewer.source && matches(item.meta, viewer.source.when ?? {})}
-              <SourceOffer extension={viewer.extension} offer={viewer.source} meta={item.meta} />
+              <SourceOffer
+                extension={viewer.extension}
+                offer={viewer.source}
+                meta={item.meta}
+                onOverview
+              />
             {/if}
             <Mounted
               mount={viewer.mount}

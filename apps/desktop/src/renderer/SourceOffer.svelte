@@ -10,8 +10,9 @@
     extension: string;
     offer: NonNullable<ViewerDefinition["source"]>;
     meta: Values;
+    onOverview?: boolean;
   }
-  const { extension, offer, meta }: Props = $props();
+  const { extension, offer, meta, onOverview = false }: Props = $props();
   const status = live("status");
   const sources = live("sources");
   const subscriptions = live("listSubscriptions");
@@ -58,10 +59,17 @@
     {#if !name && !device}
       <p class="text-warn">{t("Could not check whether this runs automatically.")}</p>
     {:else if status.data.automaticPause}
-      <p class="text-warn">{t("Automatic runs paused")}</p>
+      <p class="text-warn">
+        {device?.here
+          ? t("Automatic runs paused")
+          : t("On {device}: {text}", { device: name, text: t("Automatic runs paused") })}
+      </p>
     {:else if collector?.stopped && !paused}
       <p class="whitespace-pre-wrap text-warn">
-        {t("On {device}: {text}", { device: name, text: textOf(collector.stopped) })}
+        <!-- The Overview already gives the reason once for the whole source. -->
+        {onOverview && collector.stopped.kind === "error"
+          ? t("Automatic work failed on {device}.", { device: name })
+          : t("On {device}: {text}", { device: name, text: textOf(collector.stopped) })}
       </p>
     {:else if collector && !paused}
       <p class="font-medium text-ok">
