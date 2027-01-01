@@ -746,29 +746,32 @@ place. The approval and the samples stay on this device, also after the subscrip
 
 ### Routines
 
-A wish can be any text. The optional extension `routines` keeps the time or directory to watch and a fingerprint of the
-approved title and body in a subscription. A direct edit names no author, so changed words wait for approval even
-when the person may have written them. One chosen device checks its own clock and changes. It starts with the next
-change, waits for five quiet minutes after an edit, and catches up once after sleep.
+A wish can be any text of the person, but nothing that a source brought in. The optional extension `routines` keeps
+the time or directory to watch and a fingerprint of the approved title and body in a subscription. A direct edit names
+no author, so changed words wait for approval even when the person may have written them. One chosen device checks the
+time and its changes. It starts with the next change, waits for five quiet minutes after an edit, and catches up once
+after sleep.
 
 Only news starts a fresh agent, always with limited rights. The wish is the instruction. Changes and earlier answers
-are material. Each question links to the wish and carries what a fresh agent needs to continue from an answer
-when `questions/go-on` is enabled. Without `questions`, the report includes the questions.
+are material. Each question links to the wish and carries what a fresh agent needs to continue from an answer when
+`questions/go-on` is enabled. Without `questions`, the report includes the questions.
 
-A report lists the files that changed during the run. A direct edit by the person at the same time can also be
-among them. These revisions can inform the next run but cannot start one by themselves. Each run has a report of its own,
-because Sowuu brings nothing back that the person deleted, and a later result must not get lost with an earlier one. For
-the same reason no count depends on reports. A run that changed nothing and has nothing to tell leaves none.
+A report lists the files that changed during the run. A direct edit by the person at the same time can also be among
+them, but not what came from another device or through a command. The listed revisions can inform the next run but
+cannot start one by themselves. Each run has a report of its own, because Sowuu brings nothing back that the person
+deleted, and a later result must not get lost with an earlier one. For the same reason no count depends on reports. A
+run that changed nothing and has nothing to tell leaves none.
 
-Sowuu checks that a limited agent can start before creating anything and again when there is news to handle.
-If the check fails, Sources shows why. The news waits without a report or a counted attempt. The check repeats
-hourly until the agent is available.
+Sowuu checks that a limited agent can start before creating anything and again when there is news to handle. If the
+check fails, Sources shows why. The news waits without a report or a counted attempt. The check repeats hourly until
+the agent is available.
 
 The source saves the attempt in its cursor before it starts. Its watch stays open while the agent works and wakes the
 source for the result. Pausing cancels the work. A failure, an interruption or the 20-minute timeout leaves the input
-for one retry that day. The person hears of it only when that fails too. By default each routine can start six times a day and all routines on one device together 24.
-A new day clears retries. Reaching a limit is said when news has to wait for it. Then timed routines wait for the next scheduled time. Routines watching
-a directory can start at midnight if the changes have been quiet for five minutes.
+for one retry that day. The person hears of it only when that fails too. By default each routine can start six times a
+day and all routines on one device together 24. A new day clears retries. Reaching a limit is said when news has to
+wait for it. Then timed routines wait for the next scheduled time. Routines watching a directory can start at midnight
+if the changes have been quiet for five minutes.
 
 ### Development
 

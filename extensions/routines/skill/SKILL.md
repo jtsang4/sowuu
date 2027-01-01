@@ -18,7 +18,7 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
 
 - `--text` makes an ordinary note. `--wish` takes any existing text of the person, not what a source brought in. Read its
   title and text to the person before using it. If the words change, show the new words and wait for their approval before running the command in Sources.
-- `--at` follows this device's clock. It looks at new changes to the person's own content. `--when` takes a type,
+- `--at` is the person's local time. It looks at new changes to the person's own content. `--when` takes a type,
   a directory below it or its full path, including content from a source. It waits for five quiet minutes.
   Both start from now. After sleep there is one check. Without news there is no agent. Without anything to tell, there is no report.
 - Tell the person where and when it will run and give them the stop command the script prints. The agent can edit
