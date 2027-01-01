@@ -96,8 +96,7 @@ export class Extension {
       });
     } catch (error) {
       if (!problem) throw error;
-      const lead = /[.!?…]$/.test(problem.trim()) ? problem.trim() : `${problem.trim()}.`;
-      throw new Error(`${lead} Install it on such a device, then it is on all of them`, {
+      throw new Error(`${problem}. Install it on such a device, then it is on all of them`, {
         cause: error,
       });
     }
