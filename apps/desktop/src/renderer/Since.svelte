@@ -52,11 +52,10 @@
   );
   /** Of a few kinds more fits on one screen. */
   const few = $derived(groups.length > 2 ? 3 : 5);
-  const MOST = 100;
   let opened = $state<string | null>(null);
   const shownOf = (kind: string, items: ResourceChange[]) =>
     // One more line takes no more space than the words that say so.
-    items.slice(0, opened === kind ? MOST : items.length === few + 1 ? few + 1 : few);
+    opened === kind || items.length <= few + 1 ? items : items.slice(0, few);
   const collected = $derived(answer.data?.collected ?? []);
   const browse = (type: string) =>
     navigation.go({ name: "browse", prefix: `personal/${type}`, uri: null });
@@ -67,7 +66,7 @@
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
       <h2 id="since" class="wide text-lead font-semibold">{t("What has happened")}</h2>
       <select
-        class="period field"
+        class="period field max-w-full"
         aria-label={t("Time")}
         value={isLast ? "" : String(days ?? 7)}
         onchange={({ currentTarget: { value } }) => {
@@ -85,13 +84,20 @@
         {/each}
       </select>
     </div>
+    {#if answer.data.recentOnly}
+      <p class="mt-3 text-muted">{t("Only the latest items are available.")}</p>
+    {:else if answer.data.notedFrom !== undefined}
+      <p class="mt-3 text-muted">
+        {t("Some changes may be missing before {time}.", { time: moment(answer.data.notedFrom) })}
+      </p>
+    {/if}
     {#each groups as { kind, items, amounts } (kind)}
       {const shown = $derived(shownOf(kind, items))}
       <h3 class="mt-4 flex h-7 items-center gap-2.5">
         <span class="text-muted"><Glyph {kind} /></span>
         <span class="font-medium">{nameOf(kind)}</span>
         <!-- A part says nothing about how many there are. -->
-        {#if answer.data.more === 0 && next === null}
+        {#if !answer.data.recentOnly && answer.data.more === 0 && next === null}
           <span class="text-muted">{amounts}</span>
         {/if}
       </h3>
@@ -107,7 +113,7 @@
             >
               <span class="max-w-[55%] shrink-0 truncate">{change.title}</span>
               <span class="min-w-0 flex-1 truncate text-muted">{gist}</span>
-              <span class="shrink-0 text-small text-faint">
+              <span class="max-w-[40%] shrink-0 truncate text-small text-faint">
                 {[authorOf(change), shortDate(change.time)].filter(Boolean).join(" · ")}
               </span>
             </button>
@@ -118,19 +124,17 @@
         <button
           type="button"
           class="h-8 pl-6.5 text-accent hover:underline"
-          onclick={() => (opened === kind ? browse(kind) : (opened = kind))}
+          onclick={() => (opened = kind)}
         >
-          {opened === kind
-            ? t("Show all in a list")
-            : t("{n} more", { n: count(items.length - shown.length) })}
+          {t("{n} more", { n: count(items.length - shown.length) })}
         </button>
       {/if}
     {:else}
-      <p class="mt-3 text-muted">
-        {collected.length > 0
-          ? t("You and your agents changed nothing.")
-          : t("Nothing has changed.")}
-      </p>
+      {#if !collected.length && !answer.data.more && !answer.data.recentOnly}
+        <p class="mt-3 text-muted">
+          {answer.data.changes.length ? t("Nothing else has changed.") : t("Nothing has changed.")}
+        </p>
+      {/if}
     {/each}
     {#if answer.data.more > 0}
       {const { mark, more } = $derived(answer.data)}
@@ -143,12 +147,12 @@
       <h3 class="mt-6 text-small text-faint">{t("Collected from your sources")}</h3>
       <ul class="-mr-3 mt-1">
         {#each
-          collected as {
+          collected as { type, origin, actor, titles, ...numbers } (JSON.stringify([
+            origin.extension,
+            origin.source,
+            actor,
             type,
-            origin,
-            titles,
-            ...numbers
-          } (`${origin.extension} ${origin.source} ${type}`)
+          ]))
         }
           <li>
             <button
@@ -157,7 +161,10 @@
               class="flex h-8 w-full items-center gap-2.5 rounded-lg pr-3 text-left transition-colors duration-120 hover:bg-hover"
             >
               <span class="text-muted"><Glyph kind={type} /></span>
-              <span class="shrink-0 font-medium">{nameOf(type)}</span>
+              <span class="shrink-0 font-medium">{nameOf(kindOf(type))}</span>
+              {#if actor}
+                <span class="truncate">{authorOf({ by: [{ actor, device: null }] })}</span>
+              {/if}
               <span class="shrink-0 text-muted">{amountsOf(numbers)}</span>
               <span class="min-w-0 flex-1 truncate text-right text-small text-faint">
                 {titles.join(" · ")}

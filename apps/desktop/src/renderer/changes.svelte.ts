@@ -8,6 +8,8 @@ export interface ResourceChanges {
   /** What sources brought in, only counted, because it can be thousands. */
   collected: CollectedChanges[];
   same: number;
+  notedFrom?: number;
+  recentOnly?: boolean;
   /** How many changes did not fit in this answer. */
   more: number;
   mark: string;
@@ -30,6 +32,7 @@ export interface ResourceChange {
 }
 
 export interface CollectedChanges {
+  actor?: string;
   origin: { extension: string; source?: string };
   type: string;
   new: number;
@@ -73,7 +76,7 @@ export function changesSince(input: () => Since): { readonly data: ResourceChang
         const by = [{ actor, device: names.get(device) ?? null }];
         return { ...change, change: "changed", by };
       });
-    return { changes, collected: [], same: 0, more: 0, mark: "", since: "" };
+    return { changes, collected: [], same: 0, more: 0, mark: "", since: "", recentOnly: true };
   });
   return {
     get data() {
@@ -88,7 +91,7 @@ const humanize = (actor: string) =>
   actor.replace(/(^|-)([a-z])/g, (_, dash: string, c: string) => (dash && " ") + c.toUpperCase());
 
 /** Who it was, if that is known. */
-export function authorOf({ by }: ResourceChange): string {
+export function authorOf({ by }: Pick<ResourceChange, "by">): string {
   const actors = by.flatMap(({ actor }) => (actor ? [actor] : []));
   return [...new Set(actors.map((a) => (a === "desktop" ? t("you") : humanize(a))))].join(t(", "));
 }

@@ -563,6 +563,43 @@ test("says what has happened since they last looked, and how much was collected"
   expect(await askedFor(app)).toEqual({ since: day });
 });
 
+test("the changes include later rows and separate what came in from what was deleted", async () => {
+  const batch = {
+    type: "letter",
+    origin: { extension: "guesthouse", source: "mail" },
+    new: 7,
+    changed: 0,
+    deleted: 0,
+    back: 0,
+    titles: ["From Jo"],
+  };
+  const changes = Array.from({ length: 112 }, (_, i) => ({
+    uri: `sowuu://personal/guest/n${i}`,
+    type: "guest",
+    title: `Check-in number ${i}`,
+    time: Date.now() - 60000 * i,
+    by: [],
+    change: "new",
+  }));
+  await pretend(app, "changes", {
+    changes,
+    collected: [batch, { ...batch, actor: "desktop", new: 0, deleted: 2, titles: [] }],
+    since: "desk-12",
+    mark: "desk-90",
+    more: 0,
+    same: 0,
+    notedFrom: Date.now() - 86400000,
+  });
+  await page.reload();
+  const happened = page.getByRole("region", { name: "What has happened" });
+  await happened.getByText("107 more", { exact: true }).click();
+  await happened.getByText("Check-in number 111", { exact: true }).waitFor();
+  await happened.getByText("7 new", { exact: true }).waitFor();
+  await happened.getByText("2 deleted", { exact: true }).waitFor();
+  await happened.getByText(/Some changes may be missing/).waitFor();
+  await stopPretending(app);
+});
+
 test("does not say that nothing waits while an extension starts", async () => {
   const none = { count: 0, items: [] };
   const overview = { open: none, ended: none, starting: true, first: null, days: [], latest: [] };
