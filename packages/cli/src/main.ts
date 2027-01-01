@@ -44,7 +44,7 @@ import {
   runScript,
 } from "./script.ts";
 import { serverCommand } from "./server.ts";
-import { describeSkill, forRoot, readTopics, topicOf } from "./skills.ts";
+import { atRoot, describeSkill, forRoot, readTopics, topicOf } from "./skills.ts";
 import type { Topic } from "./skills.ts";
 import {
   checkServiceProgram,
@@ -252,12 +252,13 @@ function sayRest(shown: number, all: number): void {
 const titleOf = (r: { title: string; gone?: boolean }) =>
   `${r.title}${r.gone ? `  (${GONE})` : ""}`;
 
-const describeTrouble = ({ kind, message, since, lastSeen }: Trouble) =>
-  `${message ?? TROUBLES[kind]}${lastSeen ? ` ${dateAndTime(lastSeen)}` : ""}${since ? ` (last up to date ${dateAndTime(since)})` : ""}`;
+const describeTrouble = ({ kind, message, since, lastSeen, hint }: Trouble) =>
+  `${message ?? TROUBLES[kind]}${lastSeen ? ` ${dateAndTime(lastSeen)}` : ""}${since ? ` (last up to date ${dateAndTime(since)})` : ""}${hint ? "\n  " + atRoot(hint, root()) : ""}`;
 
 const describeOutdated = (source: Outdated) => {
   const { title, device, kind, since } = source;
   const name = `"${title}"${device === null ? "" : ` on ${device}`}`;
+  if (source.hint) return `${name} may be old: ${describeTrouble(source)}`;
   if (inactive(kind)) return `${name}: ${describeTrouble(source)}`;
   // A source can return a long error. The full message belongs in status and sub ls.
   const why =

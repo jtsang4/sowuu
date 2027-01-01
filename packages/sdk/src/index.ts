@@ -470,6 +470,16 @@ export interface CollectorContext extends Context {
   action(type: string, name: string, definition: Omit<ActionDefinition, "exclusive">): void;
 }
 
+/** A failed check with a next step for agents. Use only public, trusted text in the hint. */
+export class SourceError extends Error {
+  override name = "SourceError";
+  readonly hint: string;
+  constructor(message: string, hint: string) {
+    super(message);
+    this.hint = hint;
+  }
+}
+
 /**
  * Throw it in a collector when this device cannot do something, although another one might: nobody is
  * logged in here, or a program is missing. The message says what the user can do about it.

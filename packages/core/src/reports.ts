@@ -23,6 +23,8 @@ export const troubleSchema = z.object({
     .catch("error"),
   /** What the extension said. */
   message: z.string().optional(),
+  /** Next step for agents on the device with the source. */
+  hint: z.string().optional(),
   /** For a source: when everything that it had was here the last time, if that is known. */
   since: z.number().optional(),
   /** When the server last saw the collecting device, independently of any checks. */

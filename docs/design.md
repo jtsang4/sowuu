@@ -483,7 +483,8 @@ Most differences between devices then need no rules at all:
   stays, and different accounts have different addresses.
 - A failed check is told to whoever asks for the source, at once, with the time when everything was here the
   last time. It is under "Needs attention" only after the second failure, because one often passes by itself, such as a
-  lost connection. Sowuu waits longer after each failure, up to six hours, so that it does not burden a service that has trouble.
+  lost connection. A source can include a repair hint for the command line. Sowuu waits longer after each failure, up to six hours,
+  unless a source asks to keep its usual interval because checking less often would miss changes.
 - Whoever reads collected content with `sowuu read`, `search` or `ls`, or in the app, learns once for each source that the
   content may be old when every collector failed or is unavailable. A pause, removal or missing extension is stated on its own.
   When several devices collect the same, one that succeeds is enough. For data of each device, only that device counts.
@@ -666,7 +667,6 @@ should not have to follow the versions of either.
 - **Two parts, and pages.** `collector` can use everything that a device has. `types` is compiled for a system
   without files and programs, so a mistake there shows when the author compiles it, not on the user's server.
 - **Sources** say what changed and return content. Sowuu handles the schedule, retries, and storage.
-  A source can keep its usual interval after a failure when checking less often would miss changes.
   Sowuu saves the position of a source only after all content before it is stored. A crash can repeat
   work, but it does not lose or duplicate content.
 - **Upstream deletions are only [marked](#addresses-and-files).** What the user deletes does not come back, [unless they want

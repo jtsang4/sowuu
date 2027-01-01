@@ -1,4 +1,4 @@
-import { Unavailable } from "@sowuu/sdk";
+import { SourceError, Unavailable } from "@sowuu/sdk";
 import type { Changes, FileContent, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { format, sameJson } from "../document.ts";
@@ -56,6 +56,7 @@ export interface SubscriptionState {
   /** Resources stored since this device first ran it. */
   stored: number;
   error: string | null;
+  hint?: string;
   /** The error is not a failure: this device cannot do it, for example because nobody is logged in. */
   unavailable: boolean;
   /** Attempts that failed since the last one that worked. */
@@ -559,6 +560,7 @@ export class Subscriptions {
         lastRun: null,
         lastSuccess: null,
         error: null,
+        hint: undefined,
         failures: 0,
         unavailable: false,
       });
@@ -697,7 +699,7 @@ export class Subscriptions {
         } while (job.again && !manual);
         job.failures = 0;
         const now = Date.now();
-        const fine = { error: null, unavailable: false, failures: 0 };
+        const fine = { error: null, hint: undefined, unavailable: false, failures: 0 };
         this.#save(id, { lastRun: now, lastSuccess: now, ...fine });
         this.#takeOver(id);
         // The process may have ended in between.
@@ -713,6 +715,7 @@ export class Subscriptions {
         this.#save(id, {
           lastRun: Date.now(),
           error: (error as Error).message,
+          hint: error instanceof SourceError ? error.hint : undefined,
           unavailable,
           failures: job.failures,
         });
@@ -772,6 +775,7 @@ export class Subscriptions {
       };
       const queue = changes.items.values();
       const errors: string[] = [];
+      let hint: string | undefined;
       const failed = new Set<string>();
       let unavailable: Unavailable | undefined;
       const worker = async () => {
@@ -787,6 +791,7 @@ export class Subscriptions {
             if (path) this.#store.markGone(path, false);
             if (error instanceof Unavailable) unavailable = error;
             failed.add(item.id);
+            if (!errors.length && error instanceof SourceError) hint = error.hint;
             errors.push(`${item.id}: ${(error as Error).message}`);
           }
         }
@@ -803,7 +808,8 @@ export class Subscriptions {
       if (unavailable) throw unavailable;
       if (errors.length > 0) {
         const more = errors.length > 1 ? ` (and ${errors.length - 1} more)` : "";
-        throw new Error(`${errors[0]}${more}`);
+        const message = `${errors[0]}${more}`;
+        throw hint ? new SourceError(message, hint) : new Error(message);
       }
       if (job.startsOver) continue;
       if (changes.cursor !== undefined) this.#store.db.setKv(`cursor:${id}`, changes.cursor);

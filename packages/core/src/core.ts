@@ -1473,7 +1473,7 @@ export class Core {
     if (blocked) return { kind: blocked, ...since };
     if (state.error === null || !hasFailed(state)) return null;
     const kind = state.unavailable ? "unavailable" : "error";
-    return { kind, message: state.error, ...since };
+    return { kind, message: state.error, ...since, ...(state.hint && { hint: state.hint }) };
   }
 
   /** The same, if only the user can repair it. */

@@ -7,6 +7,10 @@ import type { BuildOptions, BuildResult, Plugin } from "esbuild";
 const SDK: Record<string, string> = {
   "@sowuu/sdk": `export const defineCollector = (setup) => setup;
 export const defineTypes = (setup) => setup;
+export class SourceError extends Error {
+  name = "SourceError";
+  constructor(message, hint) { super(message); this.hint = hint; }
+}
 export class Unavailable extends Error { name = "Unavailable"; }`,
   "@sowuu/sdk/ui": "export const defineUi = (setup) => setup;",
   "@sowuu/sdk/script": "export const defineScript = (script) => script;",

@@ -56,9 +56,12 @@ export function topicOf({
 
 /** The examples with paths of this device, when its context directory is not the usual one. */
 export function forRoot(topic: Topic, root = defaultRoot()): Topic {
-  if (root === defaultRoot()) return topic;
-  const text = topic.text.replace(/~\/sowuu(\/[^\s`"]*)/g, (_, path: string) => shown(root + path));
-  return { ...topic, text };
+  return { ...topic, text: atRoot(topic.text, root) };
+}
+
+export function atRoot(text: string, root: string): string {
+  if (root === defaultRoot()) return text;
+  return text.replace(/~\/sowuu(\/[^\s`"]*)/g, (_, path: string) => shown(root + path));
 }
 
 /** The first and the last line let an agent notice when its tool has cut off the rest. */

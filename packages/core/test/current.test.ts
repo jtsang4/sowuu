@@ -198,6 +198,32 @@ test("one failure is told to whoever asks, and only the second one needs the use
   expect(core.status()).toMatchObject({ needs: [], retrying: [] });
 });
 
+test("the repair hint travels with the failed check and clears on recovery", async () => {
+  const dir = tempDir();
+  says(dir, "laptop", { a: "41 kg" });
+  const core = await startCore(dir, "laptop");
+  const collector = COLLECTOR.replace(
+    "import { defineCollector",
+    "import { SourceError, defineCollector",
+  ).replace(
+    'new Error("The scale did not answer")',
+    'new SourceError("The scale did not answer", "sowuu skills mail")',
+  );
+  await install(core, publish(dir, { collector }));
+  const { id } = await core.subscribe(SCALE);
+  await core.runSubscription({ id });
+  says(dir, "laptop", null);
+  await fails(core, id);
+  const failure = { ...FAILED, hint: "sowuu skills mail" };
+  expect(old(core, "a")).toMatchObject([failure]);
+  expect(core.status()).toMatchObject({ needs: [], retrying: [failure] });
+  await fails(core, id);
+  expect(core.status()).toMatchObject({ needs: [failure] });
+  says(dir, "laptop", { a: "42 kg" });
+  await core.runSubscription({ id });
+  expect(stateOf(core, id).hint).toBeUndefined();
+});
+
 test("content of a source that is paused or removed can be old, until it is collected again", async () => {
   const dir = tempDir();
   says(dir, "laptop", { a: "41 kg" });

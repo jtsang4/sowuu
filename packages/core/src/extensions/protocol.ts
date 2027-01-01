@@ -1,4 +1,4 @@
-import { Unavailable } from "@sowuu/sdk";
+import { SourceError, Unavailable } from "@sowuu/sdk";
 import type {
   ActionDefinition,
   ActionResult,
@@ -104,7 +104,7 @@ export interface HostApi {
 export type Message =
   | { type: "call"; id: number; method: string; params: unknown }
   | { type: "result"; id: number; value: unknown }
-  | { type: "error"; id: number; message: string; unavailable?: boolean }
+  | { type: "error"; id: number; message: string; unavailable?: boolean; hint?: string }
   | { type: "cancel"; id: number };
 
 /** `fetch failed` says nothing. The reason is in the cause. */
@@ -169,8 +169,12 @@ export class Peer {
         const text = describeError(error);
         // Each side has its own copy of the class.
         const unavailable = (error as Error | undefined)?.name === "Unavailable";
+        const hint =
+          error instanceof Error && error.name === "SourceError"
+            ? (error as SourceError).hint
+            : undefined;
         if (!controller.signal.aborted)
-          this.#send({ type: "error", id, message: text, unavailable });
+          this.#send({ type: "error", id, message: text, unavailable, hint });
       } finally {
         this.#running.delete(id);
       }
@@ -179,8 +183,14 @@ export class Peer {
       this.#waiting.delete(message.id);
       if (message.type === "result") waiting?.resolve(message.value);
       else {
-        const { message: text, unavailable } = message;
-        waiting?.reject(unavailable ? new Unavailable(text) : new Error(text));
+        const { message: text, unavailable, hint } = message;
+        waiting?.reject(
+          unavailable
+            ? new Unavailable(text)
+            : hint
+              ? new SourceError(text, hint)
+              : new Error(text),
+        );
       }
     }
   }
