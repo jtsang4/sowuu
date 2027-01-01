@@ -1016,15 +1016,20 @@ second one. A day that was missed is looked at after sleep, unless the next time
 clear what a time costs, and the setup and the list of sources say it in one sentence (`summary`).
 
 An agent that comes every evening must not say the same thing every evening. It gets the last seven reports in short, the
-open questions and the last twenty settled ones, and repeats something only if it has changed or has become urgent.
+open cards and up to twenty settled ones, and repeats something only if it has changed or has become urgent. The open cards are
+those of any agent, with what they offer and why a step was not done, because the person sees one Overview and not one
+for each agent. All of them share a fixed number of characters: those of the same wish come first, then those about what is new,
+then what ends soonest. What does not fit goes along by title.
 Without anything new there is no report.
 
 The agent always has limited rights. The device chooses the agent independently of the conversation. Before setup, the
 skill asks for consent if the model provider differs or is unknown. The wish is the instruction. Changes, earlier reports
 and answers are material. Each question links to the wish and carries what a fresh agent needs to continue from an answer when
 `questions/go-on` is enabled. Setup asks for both together, because an answer that nobody takes up helps nobody. Without
-`questions`, the report includes the questions. When later news settles an open question, the run takes the card back and
-the report says so. It never takes back one that the person has answered meanwhile.
+`questions`, the report includes the questions. When later news settles an open card or makes it wrong, the run takes it back
+or replaces it, whoever asked. The reason stays with the card, and the report names it. It never takes back one that the
+person has answered meanwhile. If a program that the run named is not there, the card is for the person, because nobody is
+left who could ask better.
 
 A report lists the files that changed during the run. A direct edit by the person at the same time can also be among
 them, but not what came from another device or through a command. The listed revisions can inform the next run but

@@ -16,15 +16,18 @@ const wish = {
 const q = {
   title: "Should I cancel your appointment?",
   text: "The dentist expects you on the fifth.",
-  choices: ["I'll call"],
   about: ["sowuu://personal/note/diary"],
   otherwise: "Nothing is sent.",
   next: "Continue from this draft.",
   until: "",
+  instead: ["I'll call"],
   "step-words": "Send the draft to the dentist",
+  "step-with": "post",
   "step-text": "I cannot make it on the fifth.",
   "step-script": "",
   "step-input": "",
+  replaces: [] as string[],
+  because: "",
 };
 const signal = new AbortController().signal;
 
@@ -65,12 +68,13 @@ test("a fresh agent sees new material and earlier answers only for this wish", a
     expect(task).toContain("Ask about the week after.");
     expect(read).toHaveBeenCalledOnce();
     expect(task).toContain("A past permission never authorizes a new step");
+    expect(task).toContain("leave instead empty or list only non-approval alternatives");
     expect(task.split("Changes since last time (material)")[1]).toContain(news[0]!.title);
     expect(ask).toHaveBeenCalledWith(expect.any(String), wish.uri, q, signal);
     for (const text of [
       q.title,
       q.text,
-      q.choices[0],
+      q.instead[0],
       q.otherwise,
       q["step-words"],
       q["step-text"],
@@ -185,12 +189,18 @@ test("long cards, many long answers, skipped answer files and invalid report dat
 });
 
 test("only three questions can be open for the wish, including earlier ones", async () => {
-  const open = { uri: "sowuu://personal/question/one", meta: { from: wish.uri, status: "open" } };
+  const open = {
+    title: "One?",
+    uri: "sowuu://personal/question/one",
+    meta: { from: wish.uri, status: "open" },
+  };
   const followUp = {
+    title: "Two?",
     uri: "sowuu://personal/question/two",
     meta: { from: open.uri, status: "open" },
   };
   const missed = {
+    title: "Old?",
     uri: "sowuu://personal/question/old",
     meta: { ...open.meta, until: "2000-01-01" },
   };
@@ -210,7 +220,7 @@ test("only three questions can be open for the wish, including earlier ones", as
   expect(result.body).toContain("2 more");
 });
 
-test("news takes back a question that nobody has to answer any more, and never one with an answer", async () => {
+test("news takes back a card that nobody has to answer any more, whoever asked, and never one with an answer", async () => {
   const question = (name: string, from = wish.uri) => ({
     title: `Question ${name}`,
     uri: `sowuu://personal/question/${name}`,
@@ -226,7 +236,7 @@ test("news takes back a question that nobody has to answer any more, and never o
       list: async () => [...all, foreign],
       // The person answers one of them while the agent works.
       read: async (uri: string) => {
-        const found = all.find((q) => q.uri === uri)!;
+        const found = [...all, foreign].find((q) => q.uri === uri)!;
         return isOver && uri.endsWith("/answered")
           ? { ...found, meta: { ...found.meta, status: "answered" } }
           : found;
@@ -234,16 +244,23 @@ test("news takes back a question that nobody has to answer any more, and never o
     },
   } as unknown as Context;
   const agent = vi.fn(async (_root: string, task: string) => {
-    for (const { uri } of all) expect(task).toContain(uri);
+    for (const { uri } of [...all, foreign]) expect(task).toContain(uri);
     isOver = true;
     return {
       title: "",
       report: "",
       questions: [],
-      settled: [foreign, all[0]!, all[1]!, all[2]!].map(({ uri }) => uri),
+      settled: [
+        ...[foreign, all[0]!, all[1]!, all[2]!].map(({ uri }) => ({
+          card: uri,
+          because: "Rosa wrote.",
+        })),
+        { card: all[3]!.uri, because: " " },
+        { card: "sowuu://personal/note/evening", because: "It is no card." },
+      ],
     };
   });
-  const takeBack = vi.fn(async (_root: string, { uri }: { uri: string }) => {
+  const takeBack = vi.fn(async (_root: string, { uri }: { uri: string }, _because: string) => {
     if (uri.endsWith("/stuck")) throw new Error("No");
   });
   const { body } = await work(ctx, wish, [], signal, {
@@ -251,8 +268,14 @@ test("news takes back a question that nobody has to answer any more, and never o
     ask: fileQuestion,
     withdraw: takeBack,
   });
-  expect(takeBack.mock.calls.map(([, { uri }]) => uri)).toEqual([all[0]!.uri, all[1]!.uri]);
-  expect(body).toBe(`No longer asked: [Question moot](${all[0]!.uri})`);
+  expect(takeBack.mock.calls.map(([, { uri }, because]) => [uri, because])).toEqual(
+    [foreign, all[0]!, all[1]!].map(({ uri }) => [uri, "Rosa wrote."]),
+  );
+  expect(body).toBe(
+    [foreign, all[0]!]
+      .map(({ title, uri }) => `No longer asked: [${title}](${uri}). Rosa wrote.`)
+      .join("\n\n"),
+  );
 });
 
 test("follow every page without sending the initial collection", async () => {
@@ -448,4 +471,148 @@ test("a decision leaves a card with enough for a fresh agent, even if the draft 
     "[Should I cancel your appointment?](sowuu://personal/question/one)",
   );
   expect(report.body).not.toContain(wish.body);
+});
+
+test("all open cards go along with what they offer and why it was not done, the nearest first and within a bound", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "open-cards-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "results"));
+  writeFileSync(
+    join(dir, "results/one.md"),
+    "Nothing was sent. It sends only from another address.",
+  );
+  const card = (name: string, more: object = {}, files: { path: string }[] = []) => ({
+    uri: `sowuu://personal/question/${name}`,
+    dir,
+    title: `Card ${name}?`,
+    updated: 1,
+    body: "Because. ".repeat(300),
+    files,
+    ...more,
+    meta: {
+      status: "open",
+      from: "sowuu://personal/note/other",
+      asked: { step: { words: `Mail ${name}`, text: `Hello ${name}`, with: { name: "post" } } },
+      ...(more as { meta?: object }).meta,
+    },
+  });
+  const diary = "sowuu://personal/note/diary";
+  const all = [
+    ...Array.from({ length: 40 }, (_, i) => card(`far${i}`, { updated: i })),
+    card("near", { meta: { about: [`${diary}#may.md`] } }, [{ path: "results/one.md" }]),
+    card("ours", {
+      meta: { from: wish.uri, asked: { yours: { words: "Call Rosa, 055 501 0204" } } },
+    }),
+    card("agreed", { meta: { about: [diary], status: "agreed" } }),
+    card("nothing-left", { meta: { about: [diary], status: "answered" } }),
+    card("over", { meta: { about: [diary], until: "2000-01-01" } }),
+  ];
+  const ctx = {
+    resources: {
+      list: async (prefix: string) => all.filter(({ uri }) => uri.startsWith(`sowuu://${prefix}/`)),
+      read: async (uri: string) => all.find((q) => q.uri === uri),
+    },
+  } as unknown as Context;
+  const agent = vi.fn(async (_root: string, _task: string) => ({
+    title: "",
+    report: "",
+    questions: [],
+    settled: [],
+  }));
+  const news = [{ uri: diary, title: "Diary" }] as ResourceChange[];
+  await work(ctx, wish, news, signal, { agent, ask: fileQuestion, withdraw });
+  const task = agent.mock.calls[0]![1];
+  const shown = JSON.parse(/^Open cards.*\n(.*)$/m.exec(task)![1]!) as Record<string, string>[];
+  expect(shown[0]).toMatchObject({
+    title: "Card ours?",
+    forThePerson: expect.stringContaining("055 501 0204"),
+  });
+  expect(new Set(shown.slice(1, 3).map(({ title }) => title))).toEqual(
+    new Set(["Card near?", "Card agreed?"]),
+  );
+  expect(shown.find(({ title }) => title === "Card near?")).toMatchObject({
+    step: expect.stringContaining("Hello near"),
+    result: expect.stringContaining("another address"),
+  });
+  expect(task).toMatch(/More open cards, by title only\. \d+ others are not listed/);
+  expect(task).not.toContain("nothing-left");
+  expect(task).not.toContain("Card over?");
+  expect(task.length).toBeLessThan(20_000);
+});
+
+test("a question that nothing changes stays out of the report, and one without its program is for the person", async () => {
+  const ctx = { resources: { list: async () => [], read: async () => null } } as unknown as Context;
+  const run = (ask: (q: Record<string, unknown>) => Promise<string | null>) => {
+    const agent = async () => ({ title: "One", report: "", questions: [q], settled: [] });
+    const services = { agent, ask: vi.fn(async (_r: string, _f: string, d: typeof q) => ask(d)) };
+    return work(ctx, wish, [], signal, { ...services, withdraw });
+  };
+  const again = await run(async () => {
+    throw new Error("Nobody has answered yet", { cause: 73 });
+  });
+  expect(again.body).toBe("");
+  const handed = await run(async (draft) => {
+    if (draft["step-with"]) throw new Error("post is not here", { cause: 69 });
+    return "sowuu://personal/question/theirs";
+  });
+  expect(handed.body).toBe(`[${q.title}](sowuu://personal/question/theirs)`);
+  const refused = await run(async (draft) => {
+    throw new Error(draft["step-with"] ? "The first reason" : "The second");
+  });
+  expect(refused.body).toContain("Could not file the question. The first reason");
+  // Any other refusal keeps the step in the report.
+  let calls = 0;
+  const badDraft = await run(async (draft) => {
+    calls++;
+    if (draft["step-with"]) throw new Error("There is no post among the scripts");
+    return "sowuu://personal/question/broken";
+  });
+  expect(calls).toBe(1);
+  expect(badDraft.body).toContain("There is no post among the scripts");
+});
+
+test("duplicate replaces entries do not bypass the three open question limit", async () => {
+  const all = ["one", "two", "three"].map((name) => ({
+    uri: `sowuu://personal/question/${name}`,
+    title: name,
+    dir: "/nowhere",
+    updated: 1,
+    files: [],
+    meta: { from: wish.uri, status: "open" },
+  }));
+  const ctx = {
+    resources: {
+      list: async (prefix: string) => (prefix === "personal/question" ? all : []),
+      read: async (uri: string) => all.find((q) => q.uri === uri),
+    },
+  } as unknown as Context;
+  const dup = { ...q, replaces: [all[0]!.uri, all[0]!.uri, all[0]!.uri], because: "Moved." };
+  const agent = async () => ({ title: "", report: "", questions: [dup, q], settled: [] });
+  const ask = vi.fn(async () => "sowuu://personal/question/new");
+  const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
+  expect(ask).toHaveBeenCalledOnce();
+  expect(result.body).toContain("1 more");
+});
+
+test("a card that takes the place of another needs no place of its own", async () => {
+  const all = ["one", "two", "three"].map((name) => ({
+    uri: `sowuu://personal/question/${name}`,
+    title: name,
+    dir: "/nowhere",
+    updated: 1,
+    files: [],
+    meta: { from: wish.uri, status: "open" },
+  }));
+  const ctx = {
+    resources: {
+      list: async (prefix: string) => (prefix === "personal/question" ? all : []),
+      read: async (uri: string) => all.find((q) => q.uri === uri),
+    },
+  } as unknown as Context;
+  const next = { ...q, replaces: [all[0]!.uri], because: "Rosa moved it." };
+  const agent = async () => ({ title: "", report: "", questions: [next, q], settled: [] });
+  const ask = vi.fn(async () => "sowuu://personal/question/new");
+  await work(ctx, wish, [], signal, { agent, ask, withdraw });
+  expect(ask).toHaveBeenCalledOnce();
+  expect(ask).toHaveBeenCalledWith(expect.any(String), wish.uri, next, signal);
 });

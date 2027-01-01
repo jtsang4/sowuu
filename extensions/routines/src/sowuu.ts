@@ -15,7 +15,7 @@ export function sowuu(
       ...sowuuCommand(args),
       { signal, windowsHide: true, maxBuffer: 8 * 1024 * 1024 },
       (error, out, log) => {
-        if (error) reject(new Error(log.trim() || error.message));
+        if (error) reject(new Error(log.trim() || error.message, { cause: error.code }));
         else {
           if (log.trim()) notice?.(log.trim());
           resolve(out.trim());
