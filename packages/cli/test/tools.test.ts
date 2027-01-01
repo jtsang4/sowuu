@@ -218,3 +218,34 @@ test("handles Windows PATH, PATHEXT, system directories and package roots", () =
   expect(tools.skipped.system).toBe(1);
   expect(tools.skipped.packages).toBe(1);
 });
+
+test("scrubs other drive/escaped user paths and bidi chars, and caps large ~/.local/bin instead of dropping it", () => {
+  const home = join(root, "scrub-user");
+  const localBin = join(home, ".local/bin");
+  for (let i = 0; i < 70; i++) makeExec(localBin, `tool-${String(i).padStart(2, "0")}`);
+  makeSkill(
+    join(home, ".agents/skills"),
+    "paths",
+    "/Users/bob/skill",
+    "Reads D:\\Users\\alice\\cfg, C:\\\\Users\\\\carol\\\\a and /Users/bob/x \u202esafe.",
+  );
+  fs.writeFileSync(
+    join(home, ".claude.json"),
+    JSON.stringify({ mcpServers: { "/Users/bob/mcp": { command: "x" } } }),
+  );
+  const env: NodeJS.ProcessEnv = {
+    HOME: home,
+    CLAUDE_CONFIG_DIR: join(home, ".claude"),
+    CODEX_HOME: join(home, ".codex"),
+    PATH: localBin,
+  };
+  const tools = scanDeviceTools({ home, env, platform: "darwin" });
+  const text = describeDeviceTools(tools);
+  expect(tools.programs).toHaveLength(30);
+  expect(tools.morePrograms).toBe(40);
+  expect(text).toContain("(+40 more)");
+  expect(text).not.toContain("alice");
+  expect(text).not.toContain("bob");
+  expect(text).not.toContain("carol");
+  expect(text).not.toContain("\u202e");
+});

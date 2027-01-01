@@ -15,9 +15,10 @@ how you like to work and where you keep things.`;
 
 /** For agents. Whoever gets the page reads the rest of it there. */
 export const AGENTS_HELP = `
-For agents: add a page only if the user asked to tell all agents, and show it to them. Write it in their
-words. If they only repeat a wish, offer a draft and wait for their answer. Lasting preferences belong on the
-page, in the place of what they contradict. A subject, or what matters once a year, gets a page of its own.
+For agents: add a page only if the user asked to tell all agents or to set up agents to carry their affairs on, and
+show them what you put on it. Write it in their words. If they only repeat a wish, offer a draft and wait for their
+answer. Lasting preferences belong on the page, in the place of what they contradict. A subject, or what matters once
+a year, gets a page of its own.
 It is for the agents on this device. Use \`add --all\` only if the user named their other devices too.
 Use \`sowuu agents tools\` to list names of programs, skills and connectors here without reading secrets.`;
 

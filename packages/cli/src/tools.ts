@@ -197,7 +197,15 @@ function isPackageLink(full: string, isWin: boolean): boolean {
   }
 }
 
-function scanPrograms(env: NodeJS.ProcessEnv, isWin: boolean) {
+function isPersonalBinDir(dir: string, home: string, isWin: boolean): boolean {
+  const lowDir = slashLower(dir).replace(/\/+$/, "");
+  const lowHome = slashLower(home).replace(/\/+$/, "");
+  if (!lowHome) return false;
+  if (lowDir === `${lowHome}/bin` || lowDir === `${lowHome}/.local/bin`) return true;
+  return isWin && lowDir === `${lowHome}/appdata/local/bin`;
+}
+
+function scanPrograms(env: NodeJS.ProcessEnv, isWin: boolean, home: string) {
   const delimiter = isWin ? ";" : ":";
   const pathVal = env.PATH ?? env.Path ?? "";
   const exts = isWin ? winExts(env) : new Set<string>();
@@ -245,7 +253,8 @@ function scanPrograms(env: NodeJS.ProcessEnv, isWin: boolean) {
     skipped.packages += dirPkg;
 
     // A non-standard shared directory holding hundreds of binaries is almost certainly a package store.
-    if (dirNames.length > MAX_DIR_UNFILTERED) {
+    // Personal bin directories (~/bin, ~/.local/bin) are capped via MAX_PROGRAMS rather than dropped.
+    if (!isPersonalBinDir(dir, home, isWin) && dirNames.length > MAX_DIR_UNFILTERED) {
       skipped.packages += dirNames.length;
       continue;
     }
@@ -265,8 +274,14 @@ function scanPrograms(env: NodeJS.ProcessEnv, isWin: boolean) {
   };
 }
 
+const UNSAFE_CHARS_RE = /[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+
+function cleanText(text: string): string {
+  return text.replace(UNSAFE_CHARS_RE, "").replace(/\s+/g, " ").trim();
+}
+
 function firstSentence(text: string): string {
-  const clean = text.replace(/\s+/g, " ").trim();
+  const clean = cleanText(text);
   const sentence = /^.*?[.。!?！？](?=\s|$)/u.exec(clean)?.[0] ?? clean;
   const isCjk = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u.test(
     sentence,
@@ -280,17 +295,25 @@ function firstSentence(text: string): string {
 
 function scrubHome(text: string, home: string): string {
   const clean = home.replace(/[\\/]+$/, "");
-  if (!clean) return text;
-  const user = basename(clean);
-  let out = text.replaceAll(clean, "~");
-  if (user && user.length >= 2) {
-    // Also strip POSIX/Windows home prefixes carrying the username.
-    const escaped = user.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    out = out.replace(
-      new RegExp(`(?:/Users/|/home/|C:\\\\Users\\\\)${escaped}(?=[/\\\\]|\\b)`, "gi"),
-      "~",
-    );
+  let out = text;
+  if (clean) {
+    out = out.replaceAll(clean, "~");
+    const doubled = clean.replaceAll("\\", "\\\\");
+    if (doubled !== clean) out = out.replaceAll(doubled, "~");
+    const user = basename(clean);
+    if (user && user.length >= 2) {
+      const escaped = user.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      out = out.replace(
+        new RegExp(`(?:/Users/|/home/|[A-Za-z]:\\\\+Users\\\\+)${escaped}(?=[/\\\\]|\\b)`, "gi"),
+        "~",
+      );
+    }
   }
+  // Also scrub other literal user home paths (POSIX and Windows, single or escaped backslashes).
+  out = out.replace(
+    /(?:\/Users\/|\/home\/|[A-Za-z]:\\+Users\\+)[^/\\\s"'`<>|]+(?=[/\\]|\b)/gi,
+    "~",
+  );
   return out;
 }
 
@@ -391,9 +414,9 @@ function scanSkills(home: string, env: NodeJS.ProcessEnv) {
         continue;
       }
       const fm = parseFrontmatter(raw);
-      const name = fm.name || entry.name;
+      const name = cleanText(scrubHome(fm.name || entry.name, home));
       const key = name.toLowerCase();
-      if (key === "sowuu" || seenNames.has(key)) continue;
+      if (!name || key === "sowuu" || seenNames.has(key)) continue;
       seenNames.add(key);
       const summary = fm.description ? firstSentence(scrubHome(fm.description, home)) : "";
       found.push({ name, summary });
@@ -414,7 +437,7 @@ function scanConnectors(home: string, env: NodeJS.ProcessEnv) {
   const kimiDir = agentDir(home, env, "KIMI_CODE_HOME", ".kimi-code");
   const seen = new Set<string>();
   const add = (name: string) => {
-    const trimmed = name.trim();
+    const trimmed = cleanText(scrubHome(name, home));
     if (trimmed) seen.add(trimmed);
   };
 
@@ -470,7 +493,7 @@ export function scanDeviceTools(options: ToolScanOptions = {}): DeviceTools {
   const isWin = platform === "win32";
   const env = options.env ?? process.env;
   const home = options.home ?? (isWin ? env.USERPROFILE || env.HOME : env.HOME) ?? homedir();
-  const { programs, morePrograms, skipped } = scanPrograms(env, isWin);
+  const { programs, morePrograms, skipped } = scanPrograms(env, isWin, home);
   const { skills, moreSkills } = scanSkills(home, env);
   const { connectors, moreConnectors } = scanConnectors(home, env);
   return { programs, morePrograms, skills, moreSkills, connectors, moreConnectors, skipped };

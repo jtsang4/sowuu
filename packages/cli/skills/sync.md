@@ -33,11 +33,11 @@ Reading with programs, skills and connectors already on this device is covered w
 affairs on or names the service; sending, spending, changing or deleting always waits for explicit consent.
 
 Note in a few lines on the user's agent page (`sowuu agents add`) what this device's agents can reach, how to read and
-act with each, and what needs a yes, so interactive and limited background runs both know it. Bring read-only content
-into Sowuu (`sowuu skills`) so background runs see new items as changes; prefer one source per program when it has
-several lists. Tell the user in one or two sentences what was connected, where the content now is, who can read it, and
-how to stop it. Connectors (MCP) work in interactive sessions and via device allowlists in limited runs, not background
-polling yet.
+act with each, and what needs a yes, and show those lines to the user, so interactive and limited background runs both
+know it. Bring read-only content into Sowuu (`sowuu skills`) so background runs see new items as changes; prefer one
+source per program when it has several lists. Tell the user in one or two sentences what was connected, where the
+content now is, who can read it, and how to stop it. Connectors (MCP) work in interactive sessions and via device
+allowlists in limited runs, not background polling yet.
 
 To bring in an existing folder, put it at a free path such as `personal/note/archive` inside the context directory.
 Keep its `index.md` if it has one. One at the top covers all files and subfolders. If it is missing,

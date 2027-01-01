@@ -1198,9 +1198,9 @@ An older Sowuu ignores the new entries in device reports. Answers and pauses sti
 
 - **Files** are the main way. An agent searches, reads, and writes `~/sowuu` with its own tools.
 - **One page about the user**, if they want, is in the instructions of each agent (and passed read-only into limited
-  runs on this device). `sowuu agents tools` lists only names of non-system programs, installed skills (with their first
-  sentence) and configured connectors on this device without reading keys, tokens, arguments or user paths. See
-  [below](#what-agents-know-from-the-start).
+  runs on this device). `sowuu agents tools` lists only names of non-system, non-package programs, installed skills
+  (with their first sentence) and configured connectors on this device without reading keys, tokens, arguments or user
+  paths. See [below](#what-agents-know-from-the-start).
 - **The command line** (`sowuu`) finds, reads, and restores any content, with `--json` for programs. Its commands are the
   same whatever extensions there are. `sowuu ls --unsearched` lists files that search skips or covers
   only in part, with the reason. A search that finds nothing says how many there are. Both leave out `original/`, the raw
