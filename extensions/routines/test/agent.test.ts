@@ -169,6 +169,16 @@ test("what the program says about files that it set aside reaches the person", a
   expect(result).toEqual({ title: "Evening", body: "It renamed note/diary/CLAUDE.md" });
 });
 
+test("without cards, a question is in the report in the language of the wish", async () => {
+  const ctx = { resources: { list: async () => [] } } as unknown as Context;
+  const agent = async () => ({ title: "牙医", report: "", questions: [q] });
+  const chinese = { ...wish, body: "提醒我答应过的事。" };
+  const result = await work(ctx, chinese, [], signal, { agent, ask: async () => null });
+  expect(result.body).toContain("如果不回答：");
+  expect(result.body).not.toContain("Without an answer");
+  expect(result.body).toContain("[note/diary](sowuu://personal/note/diary)");
+});
+
 test("a summary can count the only news and its mark can already be at the end", async () => {
   const diary = { uri: "sowuu://personal/note/diary" };
   const letter = { uri: "sowuu://personal/note/letter" };

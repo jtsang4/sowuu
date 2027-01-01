@@ -94,7 +94,10 @@ export async function ask(root: string, from: string, q: Question, signal: Abort
   return uri as string;
 }
 
-function inReport(q: Question) {
+/** The report is in the language of the wish, also where no agent wrote it. */
+export const isChinese = ({ title, body }: Resource) => /\p{Script=Han}/u.test(body || title);
+
+function inReport(q: Question, zh: boolean) {
   return [
     `**${q.title}**`,
     q.text,
@@ -103,9 +106,9 @@ function inReport(q: Question) {
     q["step-text"],
     q["step-script"],
     q["step-input"],
-    `Without an answer, ${q.otherwise}`,
+    `${zh ? "如果不回答：" : "Without an answer: "}${q.otherwise}`,
     q.until,
-    ...q.about,
+    q.about.map((uri) => `[${uri.replace(/^sowuu:\/\/personal\//, "")}](${uri})`).join(" · "),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -138,6 +141,7 @@ export async function work(
   services = { agent, ask },
 ) {
   const root = contextOf(wish);
+  const zh = isChinese(wish);
   // A follow-up refers to the question it follows, which can itself be a follow-up.
   const questions = await ctx.resources.list("personal/question");
   const byUri = new Map(questions.map((q) => [q.uri, q]));
@@ -200,13 +204,18 @@ export async function work(
       if (uri) {
         parts.push(`[${q.title}](${uri})`);
         open++;
-      } else parts.push(inReport(q));
+      } else parts.push(inReport(q, zh));
     } catch (error) {
       signal.throwIfAborted();
-      parts.push(inReport(q), `Could not file the question. ${(error as Error).message}`);
+      parts.push(inReport(q, zh), `Could not file the question. ${(error as Error).message}`);
     }
   }
-  if (left) parts.push(`Three questions are open. ${left} more in this run.`);
+  if (left)
+    parts.push(
+      zh
+        ? `已有三个问题等你回答，这次还有 ${left} 个没有提出。`
+        : `Three questions are open. ${left} more in this run.`,
+    );
   const body = parts.filter((part) => part.trim()).join("\n\n");
   return { title: result.title.trim() || (body && wish.title), body };
 }

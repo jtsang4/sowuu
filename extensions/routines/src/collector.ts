@@ -9,7 +9,7 @@ import type {
   SourceDefinition,
   Values,
 } from "@sowuu/sdk";
-import { ACCESS, check, contextOf, MINUTES, work } from "./agent.ts";
+import { ACCESS, check, contextOf, isChinese, MINUTES, work } from "./agent.ts";
 import { approval, day, local, MINUTE, QUIET, schedule } from "./schedule.ts";
 import { changes, sowuu, subscription } from "./sowuu.ts";
 
@@ -378,7 +378,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       const before = (await use.changes(ctx)).mark;
       if (running || signal.aborted || watch.signal.aborted) return nothing(state);
       const begun = {
-        chinese: /\p{Script=Han}/u.test(wish.body || wish.title),
+        chinese: isChinese(wish),
         deviceLimit,
         id: randomUUID(),
         start: now,
