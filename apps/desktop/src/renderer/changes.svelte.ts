@@ -94,13 +94,17 @@ export const writtenAt = ({ written, time }: ResourceChange): number => written 
 
 /** A field of the frontmatter, or the lines around it. A text says "Breakfast: for two" with a capital. */
 const FIELD = /^(---|[a-z][\w-]*:(\s.*)?|\s*-\s+sowuu:.*)$/;
+/** Only files written as prose for people give a text excerpt; data and code files are named instead. */
+const PROSE = /\.(?:md|markdown|txt)$/i;
 
 /** The lines that somebody reads, without the fields of a page. */
 function textsOf(path: string, lines: string[]): string[] {
+  if (!PROSE.test(path)) return [];
   let isField = false;
   return lines.flatMap((line) => {
     // A field can have more of them below it, further to the right.
-    isField = path.endsWith(".md") && (FIELD.test(line) || (isField && /^\s/.test(line)));
+    isField =
+      /\.(?:md|markdown)$/i.test(path) && (FIELD.test(line) || (isField && /^\s/.test(line)));
     return (!isField && plain(line)) || [];
   });
 }
@@ -120,7 +124,7 @@ export function gistOf({ change, files = [] }: ResourceChange): string {
   );
   if (isLess) return t("Something was removed");
   // People know a photo or a PDF by its name. A page has words for that.
-  const named = files.find(({ path }) => !path.endsWith(".md"));
+  const named = files.find(({ path }) => !/\.(?:md|markdown)$/i.test(path));
   if (named) return named.path.split("/").at(-1)!;
   return change === "new" ? t("New") : change === "back" ? t("Brought back") : "";
 }

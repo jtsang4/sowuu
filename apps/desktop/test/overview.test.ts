@@ -898,7 +898,18 @@ test("says what has happened since they last looked, and how much was collected"
           },
         ],
       }),
-      ...Array.from({ length: 40 }, (_, n) => change(n + 3, "note", {})),
+      change(0, "note", {
+        title: "field-archive",
+        files: [
+          {
+            path: "materials.csv",
+            change: "new",
+            size: 64,
+            places: [{ line: 1, removed: [], added: ["model,kg_per_m2,euroclass"] }],
+          },
+        ],
+      }),
+      ...Array.from({ length: 39 }, (_, n) => change(n + 3, "note", {})),
     ],
     collected: [
       {
@@ -913,6 +924,26 @@ test("says what has happened since they last looked, and how much was collected"
         back: 0,
         conflicted: 0,
         titles: ["Letter 9"],
+      },
+      {
+        origin: { extension: "agent-sessions", source: "claude-code" },
+        type: "agent-session/claude-code",
+        new: 15,
+        changed: 0,
+        deleted: 0,
+        back: 0,
+        conflicted: 0,
+        titles: ["Studio notes"],
+      },
+      {
+        origin: { extension: "agent-sessions", source: "codex" },
+        type: "agent-session/codex",
+        new: 7,
+        changed: 0,
+        deleted: 0,
+        back: 0,
+        conflicted: 0,
+        titles: ["Site review"],
       },
     ],
     rest: [],
@@ -939,7 +970,11 @@ test("says what has happened since they last looked, and how much was collected"
   await happened.getByText("Claude Code").first().waitFor();
   await happened.getByText("40 changed").waitFor();
   await happened.getByText("37 more").waitFor();
+  await happened.getByText("materials.csv").waitFor();
+  expect(await happened.getByText(/model,kg/).count()).toBe(0);
   await happened.getByText("4,300 new").waitFor();
+  await happened.getByText("Conversations · Claude Code", { exact: true }).waitFor();
+  await happened.getByText("Conversations · Codex", { exact: true }).waitFor();
   expect(await askedFor(app)).toMatchObject({ since: "desk-12" });
   const period = happened.getByRole("combobox");
   expect(await period.locator("option:checked").textContent()).toContain("Since your last visit");

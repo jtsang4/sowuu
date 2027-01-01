@@ -2,7 +2,15 @@
 <script lang="ts">
   import type { ResourceChange, UnlistedChanges } from "@sowuu/sdk";
   import { count, Glyph, shortDate, t } from "@sowuu/ui";
-  import { amountsOf, authorOf, devicesOf, gistOf, writtenAt } from "./changes.svelte.ts";
+  import {
+    actorName,
+    amountsOf,
+    authorOf,
+    devicesOf,
+    gistOf,
+    writtenAt,
+  } from "./changes.svelte.ts";
+  import { live } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
   import { looked } from "./looked.svelte.ts";
   import { moment, PERIODS } from "./moments.ts";
@@ -23,8 +31,14 @@
   const { answer, changes, since } = $derived(news);
 
   const KINDS_OF_CHANGE = ["new", "changed", "deleted", "back"] as const;
+  const sources = live("sources");
   const nameOf = kindNames();
   const kindOf = (type: string) => type.split("/")[0] as string;
+  const sourceTitle = ({ extension, source }: { extension: string; source?: string }) => {
+    if (!source) return "";
+    const found = sources.data?.find((s) => s.extension === extension && s.id === source);
+    return found ? t(found.title) : (actorName(source) ?? source);
+  };
   const isLate = $derived(
     changes.some(
       ({ written, time }) => written !== undefined && written < since.time && time >= since.time,
@@ -52,6 +66,17 @@
   const sizeOf = (rest: UnlistedChanges | undefined) =>
     KINDS_OF_CHANGE.reduce((sum, change) => sum + (rest?.[change] ?? 0), 0);
   const collected = $derived(answer?.collected ?? []);
+  const sharedKinds = $derived(
+    new Set(
+      [...Map.groupBy(collected, ({ type }) => kindOf(type))]
+        .filter(
+          ([, items]) =>
+            new Set(items.map(({ origin }) => `${origin.extension}/${origin.source ?? ""}`)).size >
+            1,
+        )
+        .map(([kind]) => kind),
+    ),
+  );
   const browse = (prefix: string) => navigation.go({ name: "browse", prefix, uri: null });
 </script>
 
@@ -145,13 +170,18 @@
           ]))
         }
           <li>
+            {const label = $derived(
+              sharedKinds.has(kindOf(type))
+                ? [nameOf(kindOf(type)), sourceTitle(origin)].filter(Boolean).join(" · ")
+                : nameOf(kindOf(type)),
+            )}
             <button
               type="button"
               onclick={() => browse(`personal/${type}`)}
               class="flex h-8 w-full items-center gap-2.5 rounded-lg pr-3 text-left transition-colors duration-120 hover:bg-hover"
             >
               <span class="text-muted"><Glyph kind={type} /></span>
-              <span class="shrink-0 font-medium">{nameOf(kindOf(type))}</span>
+              <span class="shrink-0 font-medium">{label}</span>
               {#if actor}
                 <span class="truncate">{authorOf({ by: [{ actor, device: null }] })}</span>
               {/if}
