@@ -9,6 +9,31 @@ const DAY_BY_LOWER = new Map<string, (typeof DAYS)[number]>(
 export const MINUTE = 60_000;
 export const QUIET = 5 * MINUTE;
 export const DAY = 24 * 60 * MINUTE;
+export type Slot = { day: string; time: number };
+
+const two = (n: number) => String(n).padStart(2, "0");
+const formatDay = (y: number, m: number, d: number) => `${y}-${two(m + 1)}-${two(d)}`;
+export const isDay = (value: unknown): value is string =>
+  typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const parseDay = (ymd: string): [number, number, number] => {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return [y!, m! - 1, d!];
+};
+const shiftDay = (y: number, m: number, d: number, delta: number): [number, number, number] => {
+  const u = new Date(Date.UTC(y, m, d + delta));
+  return [u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate()];
+};
+/** Calendar days from `fromDay` to `toDay`, unaffected by summer time. */
+export function daysBetween(fromDay: string, toDay: string): number {
+  const [y1, m1, d1] = parseDay(fromDay);
+  const [y2, m2, d2] = parseDay(toDay);
+  return (Date.UTC(y2, m2, d2) - Date.UTC(y1, m1, d1)) / DAY;
+}
+/** Last millisecond of a local calendar day. */
+export function endOfDay(ymd: string): number {
+  const [y, m, d] = parseDay(ymd);
+  return new Date(y, m, d, 23, 59, 59, 999).getTime();
+}
 
 /** The directory to watch, in one form for all the ways to name it. */
 function pathOf(raw: string): string {
@@ -34,7 +59,9 @@ export function schedule({ at, days, when, limit = 6 }: Values) {
   if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error("The daily limit must be a positive whole number");
   if (!at && !when) throw new Error("Choose --at 19:00, --when <path> or both");
-  const parsed = Array.isArray(days) ? days.map((d) => DAY_BY_LOWER.get(String(d).toLowerCase())) : [];
+  const parsed = Array.isArray(days)
+    ? days.map((d) => DAY_BY_LOWER.get(String(d).toLowerCase()))
+    : [];
   if (parsed.some((d) => d === undefined)) throw new Error("Use days such as mon,wed,fri");
   const on = [...new Set(parsed as (typeof DAYS)[number][])];
   if (on.length && !at) throw new Error("--days goes with --at");
@@ -51,25 +78,46 @@ export function schedule({ at, days, when, limit = 6 }: Values) {
   if (typeof at !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(at))
     throw new Error("Give a local time such as --at 19:00");
   const [hour, minute] = at.split(":").map(Number);
-  const next = (after: number) => {
-    if (!Number.isFinite(after)) throw new Error("Invalid time");
-    const date = new Date(after);
+  const ok = (y: number, m: number, d: number) =>
+    !on.length || on.includes(DAYS[new Date(Date.UTC(y, m, d)).getUTCDay()]!);
+  const atDay = (y: number, m: number, d: number): Slot => ({
+    day: formatDay(y, m, d),
+    time: new Date(y, m, d, hour!, minute!, 0, 0).getTime(),
+  });
+  const afterDay = (ymd: string): Slot => {
+    let [y, m, d] = parseDay(ymd);
     for (;;) {
-      date.setHours(hour!, minute!, 0, 0);
-      if (date.getTime() > after && (!on.length || on.includes(DAYS[date.getDay()]!)))
-        return date.getTime();
-      date.setDate(date.getDate() + 1);
+      [y, m, d] = shiftDay(y, m, d, 1);
+      if (ok(y, m, d)) return atDay(y, m, d);
     }
   };
-  const previous = (before: number) => {
-    if (!Number.isFinite(before)) throw new Error("Invalid time");
-    let time = before - DAY;
-    while (next(time) > before) time -= DAY;
-    let last = next(time);
-    // A day with a change of the clock is shorter, so there can be two within its 24 hours.
-    while (next(last) <= before) last = next(last);
-    return last;
+  const nextSlot = (after: number): Slot => {
+    if (!Number.isFinite(after)) throw new Error("Invalid time");
+    const dt = new Date(after);
+    // Start a day earlier in case a spring-forward transition across midnight pushed yesterday's time into today.
+    let [y, m, d] = shiftDay(dt.getFullYear(), dt.getMonth(), dt.getDate(), -1);
+    for (;;) {
+      if (ok(y, m, d)) {
+        const hit = atDay(y, m, d);
+        if (hit.time > after) return hit;
+      }
+      [y, m, d] = shiftDay(y, m, d, 1);
+    }
   };
+  const previousSlot = (before: number): Slot => {
+    if (!Number.isFinite(before)) throw new Error("Invalid time");
+    const dt = new Date(before);
+    let [y, m, d] = shiftDay(dt.getFullYear(), dt.getMonth(), dt.getDate(), 1);
+    for (;;) {
+      if (ok(y, m, d)) {
+        const hit = atDay(y, m, d);
+        if (hit.time <= before) return hit;
+      }
+      [y, m, d] = shiftDay(y, m, d, -1);
+    }
+  };
+  const next = (after: number) => nextSlot(after).time;
+  const previous = (before: number) => previousSlot(before).time;
   const weekdays = on.map((d) => "日一二三四五六"[DAYS.indexOf(d)]).join("、");
   const chinese = `检查时间为${weekdays ? "每周" + weekdays : "每天"} ${at}${watched ? `，${watched} 有变化才启动 Agent` : ""}。`;
   const condition = watched ? `, if something has changed under ${watched}` : "";
@@ -79,6 +127,9 @@ export function schedule({ at, days, when, limit = 6 }: Values) {
     when: watched,
     next,
     previous,
+    nextSlot,
+    previousSlot,
+    afterDay,
     chinese,
     text: `at ${at} ${on.length ? "on " + on.join(", ") : "every day"}${condition}`,
   };
@@ -95,10 +146,9 @@ export function directory(root: string, path: string) {
     .replace(/\/index\.md$/, "");
 }
 
-const two = (n: number) => String(n).padStart(2, "0");
 export function day(time: number) {
   const date = new Date(time);
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  return formatDay(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
 export function local(time: number) {

@@ -54,3 +54,23 @@ test("a link and a folder give the same watch", () => {
   );
   expect(() => schedule({ when: "sowuu://personal/a%2fb" })).toThrow();
 });
+
+test("a spring-forward across midnight keeps each calendar day and weekday", () => {
+  const zone = process.env.TZ;
+  try {
+    process.env.TZ = "America/Nuuk";
+    const daily = schedule({ at: "23:30" });
+    const fri = new Date(2027, 2, 26, 23, 30).getTime();
+    const sat = daily.nextSlot!(fri);
+    const sun = daily.afterDay!(sat.day);
+    expect(sat.day).toBe("2027-03-27");
+    expect(sun.day).toBe("2027-03-28");
+    expect(daily.previousSlot!(sat.time).day).toBe("2027-03-27");
+    expect(daily.previousSlot!(sun.time).day).toBe("2027-03-28");
+    const saturdays = schedule({ at: "23:30", days: ["sat"] });
+    expect(saturdays.nextSlot!(fri).day).toBe("2027-03-27");
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});

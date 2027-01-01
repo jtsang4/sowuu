@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks().useRealTimers());
 
-function example(dailyLimit = 24) {
+function example(dailyLimit: number | (() => number) = 24) {
   const wish = {
     uri: "sowuu://personal/note/wish",
     dir: "/context/personal/note/wish",
@@ -68,7 +68,7 @@ function example(dailyLimit = 24) {
   function device(id = "pine", watches = true) {
     const ctx = {
       device: { name: "Pine", id, slug: id },
-      settings: { get: async () => dailyLimit },
+      settings: { get: async () => (typeof dailyLimit === "function" ? dailyLimit() : dailyLimit) },
       safeId: (s: string) => s,
       resources: {
         list: async (prefix: string) =>
@@ -402,20 +402,24 @@ test("another time, limit or text leaves what is new, and the next time follows 
   work.mockRejectedValueOnce(new Error("Provider offline"));
   await earlier.poll();
   await expect(earlier.finish()).rejects.toThrow(REASONS.failedUntilTime);
-  // What was started today still counts.
+  // What was started today still counts, and raising the limit ends the wait.
   const later = here({ at: "18:45", limit: 1 }, earlier.cursor());
   vi.setSystemTime(new Date(2027, 0, 2, 18, 50));
-  await later.poll();
+  await expect(later.poll()).rejects.toThrow(REASONS.spentUntilTime);
   expect(work).toHaveBeenCalledTimes(2);
+  const more = here({ at: "18:45", limit: 2 }, later.cursor());
+  await more.poll();
+  await more.finish();
+  expect(work).toHaveBeenCalledTimes(3);
 
   wish.body = "Look for birthdays.";
-  await expect(later.poll()).rejects.toThrow(REASONS.changed);
-  const approved = here({ at: "18:55", approved: wordsOf(wish) }, later.cursor());
+  await expect(more.poll()).rejects.toThrow(REASONS.changed);
+  const approved = here({ at: "18:55", approved: wordsOf(wish) }, more.cursor());
   vi.setSystemTime(new Date(2027, 0, 3, 18, 55));
   await approved.poll();
   await approved.finish();
   expect(work.mock.calls[2]![2].map((c) => c.uri)).toEqual(["sowuu://personal/note/diary"]);
-  expect(work).toHaveBeenCalledTimes(3);
+  expect(work).toHaveBeenCalledTimes(4);
 });
 
 test("another device goes on after the last report, without what only arrived there later", async () => {
@@ -1124,4 +1128,219 @@ test("a watch compares names with the encoded addresses of changes", async () =>
   expect(work.mock.calls[0]![2].map((c) => c.uri)).toEqual([
     "sowuu://personal/%E5%A6%88%E5%A6%88/Roof%20%232",
   ]);
+});
+
+test("a failure near midnight still retries after midnight, and the next evening still runs", async () => {
+  const { device, work } = example();
+  vi.setSystemTime(new Date(2027, 0, 1, 23, 58));
+  const a = device()({ at: "23:59" });
+  await a.poll();
+  work.mockRejectedValueOnce(new Error("Provider offline"));
+  vi.setSystemTime(new Date(2027, 0, 1, 23, 59, 30));
+  await a.poll();
+  await a.finish();
+  expect(work).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(new Date(2027, 0, 2, 0, 0, 30));
+  await a.poll();
+  await a.finish();
+  expect(work).toHaveBeenCalledTimes(2);
+  vi.setSystemTime(new Date(2027, 0, 2, 23, 59, 30));
+  await a.poll();
+  await a.finish();
+  expect(work).toHaveBeenCalledTimes(3);
+});
+
+test("an overnight crash or pause mid-run does not silently lose the retry or the next day", async () => {
+  const { device, work } = example();
+  work.mockImplementationOnce(() => new Promise(() => {}));
+  const a = device()(evening);
+  await a.poll();
+  later(3 * MINUTE);
+  await a.poll();
+  const inFlight = a.cursor();
+  // Crash overnight and reboot next morning: retries Jan 1, then still runs Jan 2 at 19:00.
+  vi.setSystemTime(new Date(2027, 0, 2, 8, 0));
+  const morning = device()(evening, inFlight);
+  await morning.poll();
+  later(MINUTE);
+  await morning.poll();
+  await morning.finish();
+  expect(work).toHaveBeenCalledTimes(2);
+  vi.setSystemTime(new Date(2027, 0, 2, 19, 0));
+  await morning.poll();
+  await morning.finish();
+  expect(work).toHaveBeenCalledTimes(3);
+
+  // Crash overnight and reboot after Jan 2's evening time: still runs for Jan 2.
+  work.mockImplementationOnce(() => new Promise(() => {}));
+  const b = device()(evening);
+  vi.setSystemTime(start);
+  await b.poll();
+  later(3 * MINUTE);
+  await b.poll();
+  vi.setSystemTime(new Date(2027, 0, 2, 19, 30));
+  const late = device()(evening, b.cursor());
+  await late.poll();
+  later(MINUTE);
+  await late.poll();
+  await late.finish();
+  expect(work).toHaveBeenCalledTimes(5);
+});
+
+test("a crash after the report was filed neither drops the next day nor repeats across a zone change", async () => {
+  const zone = process.env.TZ;
+  try {
+    process.env.TZ = "UTC";
+    vi.setSystemTime(Date.parse("2027-01-01T18:58:00Z"));
+    const { device, reports, work } = example();
+    const a = device()(evening);
+    await a.poll();
+    vi.setSystemTime(Date.parse("2027-01-01T19:00:00Z"));
+    await a.poll();
+    const beforeCursor = a.cursor();
+    await a.finish();
+    expect(reports()).toHaveLength(1);
+    // Zone shifts across midnight before the cursor is recovered: filed report is still found.
+    process.env.TZ = "Asia/Tokyo";
+    const sameDay = device()(evening, beforeCursor);
+    await sameDay.poll();
+    expect(work).toHaveBeenCalledTimes(1);
+    // Rebooting a day later after the next scheduled time still runs that next day.
+    process.env.TZ = "UTC";
+    vi.setSystemTime(Date.parse("2027-01-02T19:30:00Z"));
+    const nextDay = device()(evening, beforeCursor);
+    await nextDay.poll();
+    await nextDay.poll();
+    await nextDay.finish();
+    expect(work).toHaveBeenCalledTimes(2);
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test("a failed morning catch-up does not block that evening's scheduled time", async () => {
+  const { device, work } = example();
+  const a = device()(evening);
+  await a.poll();
+  // Missed Jan 1 19:00; morning catch-up on Jan 2 fails twice.
+  work
+    .mockRejectedValueOnce(new Error("Provider offline"))
+    .mockRejectedValueOnce(new Error("Still offline"));
+  vi.setSystemTime(new Date(2027, 0, 2, 8, 0));
+  await a.poll();
+  await a.finish();
+  later(MINUTE);
+  await a.poll();
+  await expect(a.finish()).rejects.toThrow(REASONS.failedUntilTime);
+  vi.setSystemTime(new Date(2027, 0, 2, 19, 0));
+  await a.poll();
+  await a.finish();
+  expect(work).toHaveBeenCalledTimes(3);
+});
+
+test("traveling east after a late catch-up or moving `at` earlier after catch-up still looks today", async () => {
+  const zone = process.env.TZ;
+  try {
+    process.env.TZ = "America/Los_Angeles";
+    vi.setSystemTime(new Date(2027, 0, 1, 7, 50));
+    const { device, work } = example();
+    const here = device();
+    const a = here({ at: "08:00" });
+    await a.poll();
+    // Caught up late on Jan 1 (23:00 LA = Jan 2 16:00 Tokyo).
+    vi.setSystemTime(new Date(2027, 0, 1, 23, 0));
+    await a.poll();
+    await a.finish();
+    expect(work).toHaveBeenCalledTimes(1);
+    process.env.TZ = "Asia/Tokyo";
+    vi.setSystemTime(new Date(2027, 0, 2, 17, 0));
+    await a.poll();
+    await a.finish();
+    expect(work).toHaveBeenCalledTimes(2);
+    // Moving `at` earlier after a morning catch-up on the next day still gives that day a look.
+    vi.setSystemTime(new Date(2027, 0, 4, 8, 30));
+    const b = here({ at: "19:00" }, a.cursor());
+    await b.poll();
+    await b.finish();
+    expect(work).toHaveBeenCalledTimes(3);
+    const earlier = here({ at: "07:00" }, b.cursor());
+    vi.setSystemTime(new Date(2027, 0, 4, 9, 0));
+    await earlier.poll();
+    await earlier.finish();
+    expect(work).toHaveBeenCalledTimes(4);
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test("raising the device daily limit ends the wait on the same day", async () => {
+  let limit = 1;
+  const { device, work } = example(() => limit);
+  const here = device();
+  const first = here({ at: "18:59" });
+  const second = here(evening);
+  await first.poll();
+  await second.poll();
+  vi.setSystemTime(new Date(2027, 0, 1, 19, 1));
+  await first.poll();
+  await first.finish();
+  await expect(second.poll()).rejects.toThrow(REASONS.allSpentUntilTime);
+  limit = 2;
+  await second.poll();
+  await second.finish();
+  expect(work).toHaveBeenCalledTimes(2);
+});
+
+test("taking over on the same day or taking back a routine with a stale cursor does not double-run", async () => {
+  const { device, work, subscription } = example();
+  const pine = device("pine");
+  const birch = device("birch");
+  const a = pine(evening);
+  await a.poll();
+  later(3 * MINUTE);
+  await a.poll();
+  await a.finish();
+  expect(work).toHaveBeenCalledTimes(1);
+  // Birch takes over on Jan 1 after Pine already filed a report, then `at` moves later.
+  subscription.mockResolvedValue({ id: "daily", device: "birch", moves: false });
+  const b = birch(evening);
+  await b.poll();
+  const moved = birch({ at: "20:00" }, b.cursor());
+  vi.setSystemTime(new Date(2027, 0, 1, 20, 5));
+  await moved.poll();
+  expect(work).toHaveBeenCalledTimes(1);
+  // Birch runs on Jan 2, then Pine (with its stale Jan 1 cursor) takes back over on Jan 2 evening.
+  vi.setSystemTime(new Date(2027, 0, 2, 20, 5));
+  await moved.poll();
+  await moved.finish();
+  expect(work).toHaveBeenCalledTimes(2);
+  subscription.mockResolvedValueOnce({ id: "daily", device: "birch", moves: true });
+  const back = pine({ at: "20:00" }, a.cursor());
+  vi.setSystemTime(new Date(2027, 0, 2, 20, 10));
+  await back.poll();
+  subscription.mockResolvedValue({ id: "daily", device: "pine", moves: false });
+  await back.poll();
+  expect(work).toHaveBeenCalledTimes(2);
+});
+
+test("a spring-forward across midnight in Nuuk runs once for each day", async () => {
+  const zone = process.env.TZ;
+  try {
+    process.env.TZ = "America/Nuuk";
+    vi.setSystemTime(new Date(2027, 2, 26, 12, 0));
+    const { device, work } = example();
+    const a = device()({ at: "23:30" });
+    await a.poll();
+    for (let half = 1; half <= 2 * 24 * 4; half++) {
+      later(30 * MINUTE);
+      await a.poll();
+      if ((a.cursor() as Values).attempt) await a.finish();
+    }
+    expect(work).toHaveBeenCalledTimes(4);
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 });

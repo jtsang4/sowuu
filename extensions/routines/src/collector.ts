@@ -9,7 +9,18 @@ import type {
   Values,
 } from "@sowuu/sdk";
 import { ACCESS, check, contextOf, isChinese, MINUTES, work } from "./agent.ts";
-import { day, DAYS, isApproved, MINUTE, QUIET, schedule, wordsOf } from "./schedule.ts";
+import {
+  day,
+  DAYS,
+  daysBetween,
+  endOfDay,
+  isApproved,
+  isDay,
+  MINUTE,
+  QUIET,
+  schedule,
+  wordsOf,
+} from "./schedule.ts";
 import { changes, isAuthored, sowuu, subscription } from "./sowuu.ts";
 import { FAILURES, REASONS, say, SUMMARY } from "./words.ts";
 
@@ -18,12 +29,24 @@ type Attempt = {
   mark: string;
   before: string;
   start: number;
+  /** Local day when the run began, so crash recovery finds its report even after a zone change. */
+  day?: string;
+  /** Chosen day this timed run looks for. */
+  due?: string;
   subscription: string;
   deviceLimit: number;
   chinese: boolean;
 };
 /** Why nothing happens, and for an agent what to do about it. */
-type Stop = { message: string; hint?: string };
+type Stop = {
+  message: string;
+  hint?: string;
+  kind?: "limit" | "failed";
+  /** When a timed failure wait ends (the next scheduled time). */
+  until?: number;
+  /** The chosen day whose run failed or hit a limit. */
+  skipped?: string;
+};
 type State = {
   /** What changed after this is news. */
   mark: string;
@@ -92,6 +115,15 @@ const version = (c: ResourceChange) => c.revision;
 
 const nothing = (cursor: State, more = false) => ({ items: [], cursor, more });
 
+const LIMIT_REASONS: readonly string[] = [
+  REASONS.spentUntilTime,
+  REASONS.spentUntilMidnight,
+  REASONS.allSpentUntilTime,
+  REASONS.allSpentUntilMidnight,
+];
+const isLimitError = (error: Stop) =>
+  error.kind === "limit" || LIMIT_REASONS.includes(error.message);
+
 /** Says which limit was reached, if one was. */
 function spent({ count, starts }: State, plan: Plan, deviceLimit: number, id: string) {
   const isOwn = count >= plan.limit;
@@ -145,14 +177,16 @@ function after(
   written: string[],
   error?: string,
 ) {
-  const { day, looked, chosen, count, starts } = state;
+  const { day: stateDay, chosen, count, starts } = state;
+  const started = Math.min(attempt.start, now);
+  const looked = !error ? (attempt.due ?? state.looked) : state.looked;
   const next: State = {
     mark: error ? state.mark : attempt.mark,
     ...(error && state.from && { from: state.from }),
-    checked: now,
+    checked: started,
     ...(looked && { looked }),
     chosen,
-    day,
+    day: stateDay,
     count,
     starts,
     failures: error ? state.failures + 1 : 0,
@@ -164,7 +198,12 @@ function after(
   if (!limit && next.failures < 2) next.retry = now + MINUTE;
   else {
     const message = REASONS[plan.next ? "failedUntilTime" : "failedUntilMidnight"];
-    next.error = { message, hint: error };
+    next.error = {
+      message,
+      hint: error,
+      kind: "failed",
+      ...(plan.next && { until: plan.next(started), skipped: attempt.due }),
+    };
   }
   return next;
 }
@@ -180,7 +219,7 @@ async function record(
 ): Promise<{ id: string; content?: SourceContent; next: State }> {
   const result = job?.result ?? { error: FAILURES.interrupted };
   // Each run has its own report. Nothing that is filed later comes back to one that the person deleted.
-  const id = `${attempt.subscription}/${day(attempt.start)}-${attempt.id.slice(0, 8)}`;
+  const id = `${attempt.subscription}/${attempt.day ?? day(attempt.start)}-${attempt.id.slice(0, 8)}`;
   const filed = await ctx.resources.read(`sowuu://personal/report/${id}`);
   const now = Date.now();
   // The host can stop between saving the report and advancing the cursor.
@@ -371,7 +410,15 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         const sub = await use.subscription(params, signal);
         const from = await lookedElsewhere(ctx, sub, plan, now);
         const mark = from ? day(from) : (await use.changes(ctx, undefined, plan.when)).mark;
-        const begins = { mark, ...(from && { from }), checked: from ?? now, chosen: key };
+        const looked =
+          from !== undefined && plan.previousSlot ? plan.previousSlot(from).day : undefined;
+        const begins = {
+          mark,
+          ...(from && { from }),
+          checked: from ?? now,
+          ...(looked && { looked }),
+          chosen: key,
+        };
         const first = { ...begins, day: today, count: 0, starts: 0, failures: 0, own: [] };
         // Whoever just added it without approved words should not wait for the next check to see them.
         return nothing(first, !params.approved);
@@ -407,12 +454,33 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       }
 
       if (state.day !== today) {
+        if (state.error && plan.previousSlot && isDay(state.day))
+          state.looked = plan.previousSlot(endOfDay(state.day)).day;
         state.day = today;
-        state.count = state.failures = 0;
-        delete state.error;
-        delete state.retry;
+        state.count = 0;
+        // Keep an active one-minute retry across midnight so a late failure or overnight crash is not dropped.
+        if (!state.retry) {
+          state.failures = 0;
+          delete state.error;
+        }
       }
       state.starts = device.starts;
+      if (state.error?.until !== undefined && now >= state.error.until) {
+        if (state.error.skipped) state.looked = state.error.skipped;
+        state.failures = 0;
+        delete state.error;
+      }
+      if (state.error && isLimitError(state.error)) {
+        const deviceLimit = await ctx.settings.get("dailyLimit");
+        if (
+          typeof deviceLimit === "number" &&
+          Number.isSafeInteger(deviceLimit) &&
+          deviceLimit >= 1 &&
+          !spent(state, plan, deviceLimit, "")
+        ) {
+          delete state.error;
+        }
+      }
       // If the clock was ahead when a time was noted, that is later than it can be, and not waited for.
       const waits = (until: number, longest: number) => now < until && until <= now + longest;
       // Earlier cursors stored `next` instead of `checked`.
@@ -424,10 +492,15 @@ export function routine(ctx: Context, use = services): SourceDefinition {
             ? oldNext - 1
             : now;
       state.checked = Math.min(checked, now);
-      let next = plan.next?.(state.checked) ?? 0;
-      if (plan.next && day(next) === state.looked) next = plan.next(next);
+      // Crossing the date line west can leave `looked` up to two days ahead; more means the clock was wrong.
+      if (state.looked && (!isDay(state.looked) || daysBetween(today, state.looked) > 2))
+        delete state.looked;
+      const next =
+        plan.afterDay && state.looked
+          ? plan.afterDay(state.looked).time
+          : (plan.next?.(state.checked) ?? 0);
       /** The day whose time has come, also when that was before a long sleep. */
-      const due = plan.next && day(plan.previous(now + 1));
+      const due = plan.previousSlot?.(now).day;
       if (state.unavailable && (waits(state.unavailable.checkAt, HOUR) || running))
         throw new Unavailable(state.unavailable.message, state.unavailable.hint);
       if (state.error) throw new Unavailable(state.error.message, state.error.hint);
@@ -439,8 +512,14 @@ export function routine(ctx: Context, use = services): SourceDefinition {
 
       if (!state.retry && now < next) return nothing(state);
       // Whoever opens the computer shortly before the time needs no look for a day that was missed as well.
-      const coming = plan.next?.(now) ?? Infinity;
-      if (!state.retry && !state.unavailable && day(coming) !== due && coming - now < HOUR)
+      const coming = plan.nextSlot?.(now);
+      if (
+        !state.retry &&
+        !state.unavailable &&
+        coming &&
+        coming.day !== due &&
+        coming.time - now < HOUR
+      )
         return nothing(state);
       const batch = await use.changes(ctx, state.mark, plan.when);
       const news = batch.changes.filter(
@@ -473,14 +552,25 @@ export function routine(ctx: Context, use = services): SourceDefinition {
 
       const sub = await use.subscription(params, signal);
       signal.throwIfAborted();
-      if (running || sub.device !== ctx.device.id || watch.signal.aborted) return nothing(state);
+      if (running || watch.signal.aborted) return nothing(state);
+      if (sub.device !== ctx.device.id) {
+        if (sub.moves) {
+          const from = await lookedElsewhere(ctx, sub, plan, now);
+          if (from !== undefined && from > state.checked) {
+            state.checked = from;
+            state.from = from;
+            state.mark = day(from);
+            if (plan.previousSlot) state.looked = plan.previousSlot(from).day;
+          }
+        }
+        return nothing(state);
+      }
       const deviceLimit = await ctx.settings.get("dailyLimit");
       if (typeof deviceLimit !== "number" || !Number.isSafeInteger(deviceLimit) || deviceLimit < 1)
         throw new Unavailable(REASONS.limit);
       const limit = spent(state, plan, deviceLimit, sub.id);
       if (limit) {
-        state.checked = now;
-        state.error = limit;
+        state.error = { ...limit, kind: "limit", ...(due && { skipped: due }) };
         delete state.retry;
         delete state.unavailable;
         return nothing(state, true);
@@ -499,11 +589,13 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       // The agent can also edit files outside the watched directory.
       const before = (await use.changes(ctx)).mark;
       if (running || signal.aborted || watch.signal.aborted) return nothing(state);
-      const begun = {
+      const begun: Attempt = {
         chinese: isChinese(wish),
         deviceLimit,
         id: randomUUID(),
         start: now,
+        day: today,
+        ...(due && { due }),
         mark: batch.mark,
         before,
         subscription: sub.id,
@@ -530,8 +622,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         },
       };
       const starts = ++device.starts;
-      const counted = { count: state.count + 1, starts, ...(due && { looked: due }) };
-      return nothing({ ...state, ...counted, attempt: begun }, true);
+      return nothing({ ...state, count: state.count + 1, starts, attempt: begun }, true);
     },
     async fetch({ params }) {
       return reports.get(keyOf(params)) ?? null;
