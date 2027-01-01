@@ -1,3 +1,5 @@
+import { t } from "@sowuu/ui";
+import { toast } from "./toasts.svelte.ts";
 import { call } from "./core.svelte.ts";
 import { decoded } from "./links.ts";
 
@@ -77,16 +79,16 @@ class Navigation {
       .replace(/^sowuu:\/\//, "")
       .replace(/#.*$/, "")
       .replace(/\/+$/, "");
-    if (path.split("/").length <= 3) return this.#show(path);
+    if (/^[a-z0-9-]+\/[a-z0-9-]+\/[a-z0-9-]+$/.test(path)) return this.#show(path);
     const { view } = this;
     void call("locate", { path: decoded(path) })
-      .catch(() => null)
       .then((found) => {
         // The user can be elsewhere by now.
         if (this.view !== view) return;
         if (found) this.#show(found.uri.slice("sowuu://".length), found.file);
-        else this.#show(path);
-      });
+        else toast(t("This no longer exists"));
+      })
+      .catch((error: Error) => toast(t(error.message), { kind: "error" }));
   };
 
   #show(path: string, name?: string | null): void {

@@ -249,12 +249,18 @@ test("collected links and pictures cannot act as app controls or reach outside",
 
 test("search hits open the matching file, including notes in a large folder", async () => {
   const dir = "personal/archive/forest";
-  demo.write("laptop", `${dir}/index.md`, "# Forest\n");
+  demo.write(
+    "laptop",
+    `${dir}/index.md`,
+    "# Forest\n\n[Map](sowuu://personal/archive/lost/Map.md)\n",
+  );
   for (let n = 0; n < 120; n++)
     demo.write("laptop", `${dir}/notes/tree ${n}.md`, `Oak grove ${n}\n`);
   demo.write("laptop", `${dir}/notes/wood.md`, "Birch bark\n");
   await demo.cli("laptop", "scan");
   await entry("Forest").click();
+  await link("Map").click();
+  await page.getByText("This no longer exists").waitFor();
   await main().getByLabel("Find a file by its name").fill("wood");
   await link("notes/wood.md").click();
   await title("wood").waitFor();
