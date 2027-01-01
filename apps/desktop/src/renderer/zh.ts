@@ -5,7 +5,7 @@ export default {
   "Time on {device}": "{device} 上的时间",
   "Time on {device} ({zone})": "{device} 上的时间（{zone}）",
   "Nothing to go on with here. What waits comes from {devices}.":
-    "本机没有待处理的事，等待处理的都在 {devices} 上。",
+    "这台电脑上没有要处理的，等着的都在 {devices} 上。",
   "Usually one, where you are logged in. All your devices see the content.":
     "通常选一台已登录的设备就够了。收集到的内容在所有设备上都能看到。",
   "Usually one, where you are logged in. The present one goes on until the new one has succeeded.":
@@ -15,26 +15,26 @@ export default {
   "Stops once {device} has succeeded": "{device} 成功后停止",
   "Which device does the background work?": "由哪台设备自动运行？",
   "One is enough, so that the work and its cost occur only once.":
-    "一台就够，避免重复运行和重复扣费。",
+    "一台就够，免得重复运行、重复花钱。",
   "You can use it on all your devices. It collects only on those that you choose for a source.":
     "装好后，所有设备都能使用。只有你为来源选定的设备才会收集。",
   "It runs with all of your user's rights. Install it only if you trust its author.":
-    "它拥有你的全部系统权限。只安装信任的扩展。",
+    "你能做的，它都能做。只安装你信任的扩展。",
   "This device cannot do it": "这台设备做不了",
   "This device cannot do it: {reason}": "这台设备做不了：{reason}",
   "Choose at least one device, or pause it": "请至少选择一台设备，或者暂停它",
   "On {device}: {text}": "{device}：{text}",
   "It stops receiving changes. What it already has stays on its disk. Sources that only it collected stop until you choose another device. If the recovery code was saved on it, create a new one afterwards.":
-    "移除后它不再接收更新，已有文件仍留在该设备上。仅由它收集的来源会暂停，需另选设备。如果它存过恢复码，请随后更换新码。",
+    "移除后，它不再收到更新，已有的文件仍留在它的磁盘上。只由它收集的来源会停下，直到你换一台设备。如果它存过恢复码，移除后请换一个新的。",
   "It failed": "运行失败",
   "Needs an agent to repair it": "需要 Agent 修复",
   "The extension is turned off": "扩展已停用",
-  "The extension did not start": "扩展未能启动",
-  "The extension is not installed": "未安装此扩展",
+  "The extension did not start": "扩展没能启动",
+  "The extension is not installed": "没有安装这个扩展",
   "The extension no longer offers this": "扩展不再提供这个来源",
   "Could not check whether this runs automatically.": "无法确认是否已开启自动运行。",
-  "Nobody will pick this up automatically.": "本机尚未开启自动运行。",
-  "This computer will pick this up automatically.": "这台电脑会自动运行。",
+  "Nobody will pick this up automatically.": "这项自动运行还没有开启。",
+  "This computer will pick this up automatically.": "它会在这台电脑上自动运行。",
   "This runs automatically on {device} when it is online.": "“{device}”在线时会自动运行。",
   "{device} was last seen {time}. It will pick this up when it is back online.":
     "“{device}”上次在线是 {time}，重新联网后会自动运行。",
@@ -44,9 +44,9 @@ export default {
   "Automatic runs are paused. Resume them so {device} can continue.":
     "自动运行已暂停，恢复后“{device}”会继续。",
   "{device} runs an older version that keeps running while paused. Update Sowuu there.":
-    "“{device}”版本较旧，暂停期间仍会继续运行，请先更新。",
+    "“{device}”的 Sowuu 版本较旧，暂停期间仍会运行。请在那台设备上更新。",
   "On {device}, run this command to turn it on:": "在“{device}”上运行此命令开启：",
-  "Nobody will pick this up automatically on {device}.": "“{device}”尚未开启自动运行。",
+  "Nobody will pick this up automatically on {device}.": "“{device}”上还没有开启这项自动运行。",
   "Turn on for {device}": "为“{device}”开启",
   "This applies to all devices, including new ones.":
     "这项设置适用于所有设备，也包括以后加入的设备。",
@@ -56,7 +56,7 @@ export default {
   "The source is paused": "来源已暂停",
   "The source was removed": "来源已移除",
   "Last seen by the sync server": "上次连接同步服务器",
-  "No device does this now": "未指定运行设备",
+  "No device does this now": "现在没有设备在做这件事",
   // Sidebar and list
   Back: "后退",
   Forward: "前进",
@@ -140,10 +140,10 @@ export default {
   Restored: "已恢复",
   "Restored {n} items": "已恢复 {n} 项内容",
   "It returns when a device that still has it is there.":
-    "等有这份内容的设备或来源上线后会自动恢复。",
+    "等有这份内容的设备或来源再次可用，它会自动回来。",
   "{n} return when a device that still has them is there.":
-    "另有 {n} 项会在对应设备或来源上线后恢复。",
-  "The content of {n} is not on this device any more.": "其中 {n} 项的正文不在本机。",
+    "另有 {n} 项，要等有内容的设备或来源再次可用才会回来。",
+  "The content of {n} is not on this device any more.": "有 {n} 项的内容本机已经没有了。",
   "Deleting…": "正在删除…",
   "Restoring…": "正在恢复…",
   "{n} left": "还剩 {n} 项",
@@ -229,26 +229,26 @@ export default {
   "Last synced {time}. Newer changes may be on your other devices.":
     "上次同步：{time}。其他设备上可能有更新的内容。",
   "Other devices are out of reach. Changes may be missing.":
-    "连不上其他设备，部分变化可能尚未同步。",
+    "连不上其他设备，有些变化可能还没同步过来。",
   Changes: "变化",
   Picture: "图片",
   "One thing is waiting for you": "有一件事在等你",
   "{n} things are waiting for you": "有 {n} 件事在等你",
   "Some of this was written earlier and has only now arrived.":
-    "部分内容写于更早时间，现在才同步过来。",
+    "有些内容是之前写的，现在才同步到这里。",
   "In progress": "进行中",
   "1 in progress": "1 项进行中",
   "{n} in progress": "{n} 项进行中",
   "Waiting for an agent": "等 Agent 继续",
   "Waiting for {name}": "等“{name}”继续",
-  "Nobody has gone on since {time}.": "自 {time} 起尚未继续。",
-  "Automatic work is not turned on for {device}.": "{device} 未开启自动运行。",
+  "Nobody has gone on since {time}.": "从 {time} 到现在，还没有 Agent 接着做。",
+  "Automatic work is not turned on for {device}.": "{device} 上还没有开启这项自动运行。",
   "Automatic work is paused.": "自动运行已暂停。",
   "{device} can’t be reached.": "连不上 {device}。",
   "this computer": "这台电脑",
-  "You can also ask an agent to go on.": "也可以直接让 Agent 继续。",
+  "You can also ask an agent to go on.": "也可以直接让 Agent 接着做。",
   "“{title}” waits for no answer any more. You had written this, and it was not sent:":
-    "“{title}”已无需回答，你写的内容未发出：",
+    "“{title}”已经不需要回答了。你写的这段话还没有发出：",
   "Needs you again": "又需要你处理",
   "Missed deadlines": "已过截止时间",
   "Ended {time}": "{time} 已截止",
@@ -260,7 +260,7 @@ export default {
   tomorrow: "明天",
   you: "你",
   "The latest version is not what you saw. Check it before trying again.":
-    "内容已更新，请查看新版后再试。",
+    "内容变了，请看过新版再试。",
   "Some details couldn’t be shown. Actions are unavailable.": "部分内容无法显示，暂时不能操作。",
   "Show all of it": "显示全文",
   "{n} files are not saved": "{n} 个文件没有保存",
@@ -304,8 +304,8 @@ export default {
   "Show files": "查看所在文件夹",
   Delete: "删除",
   "Referred to by": "被以下内容引用",
-  "What you wrote about this": "你提到这页时写的内容",
-  "Sent in your name, by you or by a program": "以你的名义发出（你或程序）",
+  "What you wrote about this": "你提到这一页时写的话",
+  "Sent in your name, by you or by a program": "以你的名义发出，可能是你写的，也可能来自程序",
   "Older ones are only in the conversations themselves.": "更早的内容请到对话原文中查看。",
   Save: "保存",
   Cancel: "取消",
@@ -348,14 +348,14 @@ export default {
   "Offline. Another device may have been first.": "当前离线，可能已有其他设备先领取。",
   "Somebody else changed the same lines": "有人同时改了相同的几行",
   "Take what you need from the other text, or choose one. Both stay in Versions.":
-    "可以从对方版本中取用需要的部分，或直接任选其一。历史版本都会保留。",
+    "可以从对方的文字里取用需要的部分，也可以直接选一个。两个版本都会留在历史里。",
   "Changed meanwhile": "期间的修改",
   "Your text": "你的文字",
   "Keep theirs": "保留对方的",
   "Save mine": "保存我的",
   "Discard what you wrote?": "放弃你写的内容？",
   "If you only leave this page, your text stays here until you come back.":
-    "如果只是离开此页，草稿会保留到你回来。",
+    "如果只是离开这一页，草稿会保留到你回来。",
   Discard: "放弃",
   "{device} changed this at the same time": "{device} 同时修改了这份内容",
   "{device} changed {file} at the same time": "{device} 同时修改了 {file}",
@@ -379,7 +379,7 @@ export default {
   "The content changed. Check the latest version before restoring.":
     "内容有变动，请查看最新版本再恢复。",
   "The name belongs to another file. Read the old version to recover its contents.":
-    "这个文件名已被另一个文件占用。可打开旧版本取回内容。",
+    "这个名字现在是另一个文件。可以打开旧版本，取回里面的内容。",
   "This file moved. Restore it at its new path.": "文件已移动，请到新位置恢复。",
   "The content of this version is not on this device": "本机没有这个版本的内容",
   "Restore this version": "恢复此版本",
@@ -412,8 +412,8 @@ export default {
   "{n} more in this folder": "这个文件夹里还有 {n} 个",
   Similar: "近似",
   "{file} is as it was at {time}. No other file changed.":
-    "{file} 已恢复到 {time} 的版本，其他文件未变动。",
-  "{file} is like this already": "{file} 已是该版本，无需恢复",
+    "{file} 已恢复到 {time} 的版本，其他文件没有变。",
+  "{file} is like this already": "{file} 已经是这个版本，不用恢复",
   Added: "新增",
   "Moved from {file}": "从 {file} 移来",
   "Moved to {file}": "移到 {file}",
@@ -458,7 +458,7 @@ export default {
   "Nothing new arrives. What is already there stays.": "不再收集新内容，已有内容会保留。",
   "Messages to you": "提醒",
   "You get a reminder 4 hours before something is due, if you haven’t seen it yet. Instead of at night, it comes at 20:00 the evening before.":
-    "事项截止前 4 小时若未查看会提醒你；若在夜间，则改在前一晚 20:00。",
+    "到期前 4 小时你还没看过，就会提醒你。如果那时是夜里，改在前一晚 20:00 提醒。",
   "No messages are sent there. Reminders on your computers go on.":
     "不再往那里发提醒。电脑上的提醒照常。",
   "Nothing runs by itself yet": "还没有自动运行的内容",
@@ -471,10 +471,10 @@ export default {
   "{name} and {n} more": "{name} 和另外 {n} 个",
   "Test message sent. {readers} can read your reminders.":
     "测试提醒已发送。{readers} 能看到你的提醒。",
-  "The present one stays until you confirm.": "确认前仍按原设置提醒。",
+  "The present one stays until you confirm.": "确认之前，仍按现在的方式提醒。",
   "If you agree, enter the number in the message": "如果同意，请输入提醒里的数字",
   "Messages come 10 minutes after the reminder on your computer, if you still haven’t seen it, and only between 07:00 and 22:00.":
-    "电脑提醒后 10 分钟仍未查看才会发送，仅限 07:00–22:00。",
+    "电脑提醒后 10 分钟你还没看，才会发出，而且只在 07:00 到 22:00 之间。",
   "Empty stays as it is": "留空则保持不变",
   "Extensions on this device": "这台设备上的扩展",
   "Ask your agent": "告诉你的 Agent",
@@ -537,7 +537,7 @@ export default {
   "Other files moved out of this folder. Check whether what is new here should follow them.":
     "这个文件夹里的其他文件已移走。请确认这里新增的内容是否也要一起移动。",
   "Two devices added different lines at the same place. Both were kept, one after the other.":
-    "两台设备在同一位置添加了不同内容，已依次保留。",
+    "两台设备在同一处添加了不同的内容。两边都保留了，一前一后。",
   "Two devices moved this to different places. Both places were kept.":
     "两台设备把它移到了不同位置。两处都保留了。",
   "One device moved this and another deleted it. What was moved was kept.":
@@ -613,7 +613,7 @@ export default {
   "Each device keeps its earlier versions, but the files become empty.":
     "各设备会保留历史版本，但文件内容会被清空。",
   "It and its automatic runs are removed on all your devices. What it brought in stays.":
-    "该扩展及其自动运行会从所有设备移除，已收集的内容会保留。",
+    "这个扩展和它的自动运行会从你的所有设备上移除，已收集的内容会保留。",
   "Its automatic runs are removed. What it brought in stays. Its directory is not touched.":
     "会移除它的自动运行，已收集的内容和本地扩展目录不受影响。",
   "Synced {time}": "上次同步：{time}",
@@ -636,12 +636,12 @@ export default {
     "所有设备都丢失时，用它找回内容。生成新码后旧码失效。",
   "Create a new code": "生成新的恢复码",
   "Within ten minutes, paste this into Sowuu on the other device. It works once.":
-    "10 分钟内粘贴到另一台设备的 Sowuu，仅限使用一次。",
+    "请在 10 分钟内粘贴到另一台设备的 Sowuu 里，只能用一次。",
   "On a server without a screen, run this. pnpm and Bun can install it too.":
     "在没有图形界面的服务器上运行以下命令。也可以用 pnpm 或 Bun 安装。",
   "Connect your devices": "连接你的设备",
   "Sync runs through a server of your own, started with sowuu server. It stores only encrypted content.":
-    "通过你自己用 sowuu server 启动的服务器同步，服务器只保存加密内容。",
+    "通过你自己用 sowuu server 启动的服务器同步。它只保存加密后的内容。",
   "First device": "第一台设备",
   "Access token": "访问令牌",
   Invitation: "邀请",
@@ -659,7 +659,7 @@ export default {
   "No page selected": "尚未选择页面",
   "Use a page you wrote or start a new one": "选择已有页面，或新建一页",
   "Sowuu instructions only; choose a page you wrote or start a new one":
-    "目前仅含 Sowuu 说明；可选一页你的笔记，或新建一页",
+    "目前只有 Sowuu 的说明。可以选一页你写的，也可以新建一页",
   "Choose a page…": "选择页面…",
   "Use this page": "使用这一页",
   "Choose a page for your agents": "为 Agent 选择页面",
@@ -668,7 +668,7 @@ export default {
   "Written down by agents · {n} characters, in every conversation":
     "由 Agent 记下 · {n} 个字，每次对话都会读",
   "That is a lot for every question. Shorten it, or ask an agent to do it":
-    "内容偏长，每次对话都会读取。建议精简，或让 Agent 帮你精简。",
+    "太长了，每次对话都要读一遍。可以自己精简，也可以让 Agent 来做",
   "This page is deleted": "此页已删除",
   "Change…": "更换…",
   "On this device": "在本机",
@@ -790,12 +790,12 @@ export default {
     "另一台设备删除了它，但本机修改过，已保留修改后的版本。",
   "Content from an extension is read-only. The edit was moved to saved-edits.":
     "扩展提供的内容是只读的，你的修改已移到 saved-edits。",
-  "This device is a read-only copy, so it keeps no changes of its own.":
-    "本机设为只读副本，不保留自己的修改。",
+  "This device only mirrors, so it keeps no changes of its own.":
+    "本机是只读副本，不保存在这里做的修改。",
   "An agent instruction file changed. Sowuu kept the edit in saved-edits.":
     "Agent 指令文件有改动，Sowuu 已将改动保存在 saved-edits。",
-  "This device is a read-only copy. The edit was moved to saved-edits.":
-    "本机设为只读副本，你的修改已移到 saved-edits。",
+  "This device only mirrors. The edit was moved to saved-edits.":
+    "本机是只读副本，你的修改已移到 saved-edits。",
   "A file that is not in the history was in the way. It was moved to saved-edits.":
     "有一个不在历史中的文件占用了位置，已移到 saved-edits。",
   "The context directory is not available. Nothing is treated as deleted.":
@@ -1011,7 +1011,7 @@ export default {
   "“{name}” is the name of an extension that comes with Sowuu": "“{name}”是 Sowuu 内置扩展的名称",
   "“{name}” is too similar to “{other}”, which is installed": "“{name}”与已安装的“{other}”过于相似",
   "{device} hasn’t been seen for {duration}. Nothing new from {names}.":
-    "{device} 已 {duration} 未上线，{names} 暂无新内容。",
+    "{device} 已有 {duration}未上线。{names} 没有新内容。",
   "{device} out of reach": "{device} 无法联系",
   "Could not reach the server": "无法连接到服务器",
   "The connection closed unexpectedly": "连接意外中断",

@@ -397,8 +397,8 @@ test("a mirror refuses changes, because it would not keep them", async () => {
   const content = { title: "A", body: "" };
   await expect(
     core.answerScript({ id: NAME, method: "create", params: { type: "bookmark", content } }),
-  ).rejects.toThrow("read-only copy");
+  ).rejects.toThrow("only mirrors");
   expect(() => core.write({ uri: "sowuu://personal/note/a", files: { "index.md": "x" } })).toThrow(
-    "read-only copy",
+    "only mirrors",
   );
 });

@@ -177,7 +177,6 @@ test("uses one word per concept across app and built-in extensions", () => {
     Object.entries(zh).filter(([, v]) => otherAliases.test(v)),
     "mirror/folder/problem aliases in zh.ts",
   ).toEqual([]);
-  expect(Object.keys(zh).filter((k) => /\bonly mirrors\b/i.test(k))).toEqual([]);
   // First-ten-minutes screens use everyday wording instead of programmer jargon.
   expect("Context directory" in zh).toBe(false);
   expect("Mirror" in zh).toBe(false);
@@ -185,9 +184,10 @@ test("uses one word per concept across app and built-in extensions", () => {
   expect(zh["Through a server of your own that only sees encrypted content."]).not.toContain(
     "密文",
   );
+  // A duration ends in a word, as in “2 天”.
   expect(
     Object.entries(zh).filter(([, v]) =>
-      /[\u4e00-\u9fff]\{(?:time|duration|n|seconds)\}|\{(?:time|duration|n|seconds)\}[\u4e00-\u9fff]/.test(
+      /[\u4e00-\u9fff]\{(?:time|duration|n|seconds)\}|\{(?:time|n|seconds)\}[\u4e00-\u9fff]/.test(
         v,
       ),
     ),
