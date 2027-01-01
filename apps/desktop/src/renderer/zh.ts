@@ -340,6 +340,14 @@ export default {
   "Sowuu started without the login shell’s settings. Check the shell and run `sowuu daemon restart`.":
     "Sowuu 已启动，但未能读取登录 shell 的环境变量。请检查 shell，然后运行 `sowuu daemon restart`。",
   "Other version": "另一版本",
+  "Add index.md…": "添加 index.md…",
+  "Add index.md": "添加 index.md",
+  "Create index.md": "创建 index.md",
+  "Sowuu will save the files in {folder} and its subfolders together.":
+    "Sowuu 会把 {folder} 和子文件夹中的文件一起保存。",
+  "The files will sync to your other devices.": "这些文件会同步到你的其他设备。",
+  "What should agents read first? (optional)": "Agent 应该先读什么？（可选）",
+  "Read RULES.md first.": "请先读 RULES.md。",
   "Two versions": "有两个版本",
   Compare: "比较",
   "Recent events": "最近事件",
@@ -537,8 +545,16 @@ export default {
   "Refused a change from the server.": "已拒绝服务器发来的一处修改。",
   "Use <space>/<type>/<id> with lowercase letters, digits and hyphens.":
     "请使用 <空间>/<类型>/<标识>，只含小写字母、数字和连字符。",
-  "Not saved: index.md is missing.": "未保存：缺少 index.md。",
-  "Not saved: it is not in the directory of a resource.": "未保存：它不在任何资源的目录里。",
+  "This directory is not empty. Choose a new or empty context directory, then put your folder under personal/note/ with an index.md inside it.":
+    "这个目录不为空。请新建或选择空的上下文目录，把你的文件夹放进其中的 personal/note/，再在文件夹里放一份 index.md。",
+  "Not saved. Add index.md as the first page for agents to read. Sowuu will save this folder and its subfolders together.":
+    "尚未保存。请添加 index.md，供 Agent 首先阅读。Sowuu 会把这个文件夹和子文件夹一起保存。",
+  "Not saved. Put these files in a folder such as personal/note/archive and add index.md there as the first page for agents to read.":
+    "尚未保存。请把文件放进 personal/note/archive 这样的文件夹，添加 index.md，供 Agent 首先阅读。",
+  "This folder already has an index.md or belongs to an existing resource.":
+    "文件夹中已有 index.md，或它已属于一个资源。",
+  "The folder is unavailable. Check its location and try again.":
+    "文件夹不可用。请检查它的位置后再试。",
   "index.md is missing. Sowuu keeps its last version.":
     "缺少 index.md。Sowuu 保留了它的上一个版本。",
   "Not saved: extensions and settings cannot be changed through files.":

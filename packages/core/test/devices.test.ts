@@ -3,7 +3,8 @@ import * as fs from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { Core } from "../src/core.ts";
-import { createConfig, readConfig } from "../src/config.ts";
+import { createConfig, readConfig, writeConfig } from "../src/config.ts";
+import { Db } from "../src/db.ts";
 import { format } from "../src/document.ts";
 import { call, serve, socketPath, subscribe } from "../src/ipc.ts";
 import { eventually, files, openStore, startCore, startServer, tempDir } from "./helpers.ts";
@@ -49,6 +50,22 @@ test("only named zones count, and a device can take its turn after an unfamiliar
   core.store.flush();
   expect(core.status().zone).toBe("Europe/London");
   expect(core.store.db.kv("zone")).toEqual({ name: "Europe/London", turn: 11 });
+});
+
+test("init can retry a rejected directory but cannot replace an adopted one", () => {
+  const dir = tempDir();
+  const home = join(dir, "home");
+  const root = join(dir, "books");
+  files(root, { "book.md": "my book" });
+  const before = createConfig(home, { root: join(dir, "empty") });
+  writeConfig(home, { ...before, root });
+  new Db(join(home, "state.db")).close();
+  expect(() => createConfig(home, { root })).toThrow("not empty");
+  const next = createConfig(home, { root: join(dir, "new") });
+  expect(next.root).toBe(join(dir, "new"));
+  openStore(dir, "oak", { home, root: next.root }).close();
+  fs.renameSync(next.root, join(dir, "missing"));
+  expect(createConfig(home, { root })).toEqual(next);
 });
 
 test("a device can leave, come back, and move to another server", async () => {

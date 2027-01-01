@@ -68,6 +68,7 @@ const METHODS = [
   "resolve",
   "fetch",
   "scan",
+  "createIndex",
   "storage",
   "restoreMissing",
   "configure",

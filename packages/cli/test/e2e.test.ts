@@ -102,6 +102,30 @@ afterAll(async () => {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 });
 
+test("a folder of files can be set up after a failed init without replacing a page", async () => {
+  const device = new Device("books");
+  onTestFinished(async () => {
+    await device.cli("daemon", "stop");
+  });
+  device.write("Field Books/Map.md", "map");
+  const books = join(device.root, "Field Books");
+  await expect(device.cli("init", "--root", books)).rejects.toThrow(
+    /not empty[\s\S]*sowuu init --root/,
+  );
+  expect(fs.existsSync(join(device.home, "config.json"))).toBe(false);
+  const root = join(device.root, "new");
+  await device.cli("init", "--root", root);
+  const folder = join(root, "personal/note/books");
+  fs.mkdirSync(dirname(folder), { recursive: true });
+  fs.renameSync(books, folder);
+  await device.cli("scan");
+  expect(await device.cli("status")).toContain(`sowuu scan --create-index ${shown(folder)}`);
+  await device.cli("scan", "--create-index", folder, "--text", "Read Map.md first.");
+  expect(await device.cli("read", folder)).toContain("Read Map.md first.");
+  expect(device.read("new/personal/note/books/Map.md")).toBe("map");
+  await expect(device.cli("scan", "--create-index", folder)).rejects.toThrow("already");
+});
+
 test("files written on one device appear on the other, both ways", async () => {
   laptop.write("personal/note/plan/index.md", "# Plan\n\nfrom the laptop\n");
   await eventually(() => {

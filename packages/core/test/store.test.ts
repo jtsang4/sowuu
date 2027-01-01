@@ -281,6 +281,48 @@ test("files outside any resource are reported, except those that guide agents", 
   expect(store.problems().map((p) => p.path)).toEqual(["idea.md", "personal/CLAUDE.md"]);
 });
 
+test("loose files have one explanation per folder and an index brings the tree in together", async () => {
+  const store = openStore(tempDir());
+  for (const dir of ["Field Books", "personal/note", NOTE]) {
+    for (let n = 1; n <= 12; n++) write(store, `${dir}/${n} Gate.md`, "water\n");
+  }
+  write(store, `${NOTE}/scans/Weir.png`, "scan");
+  await store.scan();
+  expect(store.problems().map((p) => p.path)).toEqual(["Field Books", "personal/note", NOTE]);
+  expect(store.problems().every((p) => p.message.includes("index.md"))).toBe(true);
+  expect(read(store, `${NOTE}/index.md`)).toBeNull();
+  store.createIndex(NOTE, "Read 1 Gate.md first.");
+  await store.scan();
+  expect(read(store, `${NOTE}/index.md`)).toBe("Read 1 Gate.md first.\n");
+  expect(store.head(NOTE)?.files).toHaveLength(14);
+  expect(store.problems().map((p) => p.path)).toEqual(["Field Books", "personal/note"]);
+  expect(() => store.createIndex(NOTE, "replace")).toThrow();
+  expect(read(store, `${NOTE}/index.md`)).toBe("Read 1 Gate.md first.\n");
+});
+
+test("creating an index checks the current folder, including other resources and links", async () => {
+  const store = openStore(tempDir(), "oak", { isReserved: (p) => p === "personal/books/auto" });
+  write(store, `${NOTE}/chapter/index.md`, "chapter");
+  write(store, "personal/books/auto/file", "a");
+  write(store, "personal/books/other/Index.md", "mine");
+  const outside = tempDir();
+  fs.symlinkSync(outside, store.dirOf("personal/books/link"), "junction");
+  await store.scan();
+  for (const path of [
+    NOTE,
+    "personal/books/auto",
+    "personal/books/other",
+    "personal/books/link",
+    "personal/note/..",
+    "personal/system/box",
+  ]) {
+    expect(() => store.createIndex(path, "")).toThrow();
+  }
+  expect(fs.readdirSync(outside)).toEqual([]);
+  expect(read(store, "personal/books/other/index.md")).toBe("mine");
+  expect(read(store, `${NOTE}/index.md`)).toBeNull();
+});
+
 test("names that cannot exist side by side everywhere are refused or reported", async () => {
   const store = openStore(tempDir());
   const clash = { "index.md": "x\n", "files/Photo.jpg": "1", "files/photo.jpg": "2" };

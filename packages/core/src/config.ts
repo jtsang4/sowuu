@@ -1,8 +1,10 @@
 import * as fs from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { randomId, slug } from "./names.ts";
+import { PROBLEMS } from "./messages.ts";
+import { isIgnored, randomId, slug } from "./names.ts";
 
 export const policySchema = z.object({
   mirror: z.boolean().optional(),
@@ -59,7 +61,18 @@ export function writeConfig(home: string, config: Config): void {
 
 export function createConfig(home: string, options: { root?: string; name?: string } = {}): Config {
   const existing = readConfig(home);
-  if (existing) return existing;
+  // A failed first start in an older version left a config but never adopted a directory.
+  const database = join(home, "state.db");
+  let adopted = false;
+  if (fs.existsSync(database)) {
+    const db = new DatabaseSync(database, { readOnly: true });
+    try {
+      adopted = !!db.prepare("SELECT 1 FROM kv WHERE key IN ('root', 'rootId')").get();
+    } finally {
+      db.close();
+    }
+  } else if (existing) return existing;
+  if (adopted && existing) return existing;
   const name = options.name ?? hostname().replace(/\.(local|lan|home)$/i, "");
   const config: Config = {
     root: resolve(options.root ?? defaultRoot()),
@@ -67,16 +80,19 @@ export function createConfig(home: string, options: { root?: string; name?: stri
     policy: {},
     receiveOnly: false,
   };
-  prepareRoot(config.root);
+  prepareRoot(config.root, adopted);
   writeConfig(home, config);
   return config;
 }
 
 /** A directory that cannot be used must be known before it is remembered. */
-function prepareRoot(root: string): void {
+function prepareRoot(root: string, adopted: boolean): void {
   const probe = join(root, `.sowuu-${randomId(6)}.tmp`);
   try {
     fs.mkdirSync(root, { recursive: true });
+    if (!adopted && fs.readdirSync(root).some((name) => !isIgnored(name))) {
+      throw new Error(PROBLEMS.nonempty);
+    }
     fs.writeFileSync(probe, "");
     fs.rmSync(probe);
   } catch (error) {

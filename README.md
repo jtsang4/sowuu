@@ -62,7 +62,10 @@ none, it adds `~/.sowuu/bin` to the profile of your shell, such as `~/.zshrc`. I
 have already, such as the one from npm. With `SOWUU_NO_MODIFY_PATH=1` in your environment, nothing is
 changed, and **Settings → General** shows the directory to add yourself.
 
-Set up a device in the app, or with `sowuu init`, which creates `~/sowuu`.
+Set up a device in the app, or with `sowuu init`, which creates `~/sowuu`. For another new or empty directory use `--root`.
+To keep an existing folder together, put it at a free path such as `~/sowuu/personal/note/archive`.
+Keep your `index.md`, or add one with `sowuu scan --create-index ~/sowuu/personal/note/archive`.
+This first page can be as short as “Read RULES.md first.”
 
 Sync between devices:
 

@@ -1156,6 +1156,12 @@ export class Core {
     this.store.refresh(path);
   }
 
+  async createIndex({ path, text }: { path: string; text: string }): Promise<void> {
+    await this.scan();
+    this.store.createIndex(path, text);
+    await this.scan();
+  }
+
   async scan({ confirmDeletions }: { confirmDeletions?: boolean } = {}): Promise<void> {
     await this.store.scan({ confirmDeletions });
     this.store.flush();

@@ -46,6 +46,9 @@ test("sets up this device and writes notes as files", async () => {
   await page.getByLabel("Name of this device").fill("MacBook");
   await button("Create").click();
   await page.getByRole("alert").getByText("There is a file").waitFor();
+  await page.getByLabel("Context directory").fill(demo.dir);
+  await button("Create").click();
+  await page.getByRole("alert").getByText("This directory is not empty").waitFor();
   await page.getByLabel("Context directory").fill(demo.root("MacBook"));
   await button("Create").click();
 
@@ -58,6 +61,18 @@ test("sets up this device and writes notes as files", async () => {
   const dir = join(demo.root("MacBook"), "personal/note");
   const [id] = fs.readdirSync(dir).filter((name) => !name.includes("."));
   expect(demo.read("MacBook", `personal/note/${id}/index.md`)).toContain("Written in the window");
+});
+
+test("a folder's first page can tell agents where to begin", async () => {
+  await sidebar("Overview").click();
+  demo.write("MacBook", "personal/book/mill/RULES.md", "Keep original names.");
+  await demo.cli("MacBook", "scan");
+  await button("Add index.md…").click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Read RULES.md first.");
+  await button("Create index.md").click();
+  await button("Add index.md…").waitFor({ state: "hidden" });
+  expect(demo.read("MacBook", "personal/book/mill/index.md")).toBe("Read RULES.md first.\n");
+  await sidebar("Everything").click();
 });
 
 test("shows what an agent writes, with images, and can take back a deletion", async () => {

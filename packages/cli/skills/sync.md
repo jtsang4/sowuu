@@ -15,10 +15,13 @@ In receive-only or mirror mode this change stays here until sending is turned on
 ## One device
 
 ```sh
-sowuu init                            # creates ~/sowuu. Another place: --root <directory>
+sowuu init                            # creates ~/sowuu. Use --root for a new or empty directory
 sowuu sub sources                     # what can be pulled in, such as sessions of Claude Code or Codex
 sowuu sub add agent-sessions/claude-code
 ```
+
+To bring in an existing folder, put it at a free path such as `personal/note/archive` inside the context directory.
+Keep its `index.md` if it has one. Otherwise see `sowuu skills context` for how to create the first page.
 
 The background process starts by itself with the first command, and syncs from then on.
 `sowuu service install` also starts it when the user logs in. For that, `sowuu` has to be installed, not

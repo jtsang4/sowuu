@@ -25,9 +25,15 @@ export const REASONS = {
 export type Reason = (typeof REASONS)[keyof typeof REASONS];
 
 export const PROBLEMS = {
+  nonempty:
+    "This directory is not empty. Choose a new or empty context directory, then put your folder under personal/note/ with an index.md inside it.",
   address: "Use <space>/<type>/<id> with lowercase letters, digits and hyphens.",
-  noIndex: "Not saved: index.md is missing.",
-  loose: "Not saved: it is not in the directory of a resource.",
+  noIndex:
+    "Not saved. Add index.md as the first page for agents to read. Sowuu will save this folder and its subfolders together.",
+  loose:
+    "Not saved. Put these files in a folder such as personal/note/archive and add index.md there as the first page for agents to read.",
+  hasIndex: "This folder already has an index.md or belongs to an existing resource.",
+  unavailableFolder: "The folder is unavailable. Check its location and try again.",
   indexKept: "index.md is missing. Sowuu keeps its last version.",
   system: "Not saved: extensions and settings cannot be changed through files.",
   reserved: "Not saved: this location belongs to an extension.",

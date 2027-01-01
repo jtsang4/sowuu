@@ -93,6 +93,10 @@ turns a path into the address, since only it knows the present directory. It tak
 
 - Every resource is a directory with an `index.md`, even when it holds only text. An attachment can
   then be added later without a new address.
+- Setup checks for a new or empty context directory before saving it. An existing folder can go inside
+  at a free path such as `personal/note/archive`. Sowuu reports loose files together by directory.
+  One `index.md` introduces the entire folder to agents. The app and `sowuu scan --create-index <directory>`
+  offer to add this first page, optionally with a sentence pointing to the owner's instructions.
 - `index.md` has metadata as YAML frontmatter, then Markdown. Address and type follow from the path,
   so they are not repeated in the file, where they could become wrong.
 - A search finds words across files in one resource. It names a file for each match and marks text from

@@ -1,5 +1,5 @@
 import type { Client } from "@sowuu/core/ipc";
-import { inactive, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
+import { inactive, PROBLEMS, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import { count, fullDate, t } from "@sowuu/ui";
 import { navigation } from "./navigation.svelte.ts";
@@ -27,6 +27,8 @@ export interface Unsettled {
   detail: string;
   /** The kind of content that it is about. */
   type?: string;
+  /** Its files are saved as soon as it has a first page, which the person can write here. */
+  folder?: string;
   action?: { label: string; run: () => void };
 }
 
@@ -37,6 +39,8 @@ const lastPart = (path: string) => path.split("/").at(-1) as string;
 export function troublesOf({
   conflicts,
   needs,
+  paused,
+  policy,
   problems,
   root,
   spaces,
@@ -45,7 +49,12 @@ export function troublesOf({
     label: t("Show"),
     run: () => void window.sowuu.openPath(path ? `${root}/${path}` : root),
   });
-  const [first] = problems;
+  const savable =
+    paused || policy.mirror ? [] : problems.filter(({ message }) => message === PROBLEMS.noIndex);
+  // Each of them has its own answer. When one is saved, the next takes its place.
+  const folders = savable.slice(0, MOST);
+  const others = problems.filter((problem) => !folders.includes(problem));
+  const [first] = others;
   return [
     ...needs.map(({ subject, id, title, values, device, ...trouble }): Unsettled => {
       const text = textOf(trouble);
@@ -75,11 +84,18 @@ export function troublesOf({
           : t("Refused changes to {n} resources", { n: count(n) }),
       detail: t(message),
     })),
-    ...(problems.length > MOST && first
+    ...folders.map(({ path, message }) => ({
+      id: path,
+      title: lastPart(path),
+      detail: t(message),
+      folder: path,
+      action: show(path),
+    })),
+    ...(others.length > MOST && first
       ? [
           {
             id: "problems",
-            title: t("{n} files are not saved", { n: count(problems.length) }),
+            title: t("{n} files are not saved", { n: count(others.length) }),
             detail: t("For example {name}: {text}", {
               name: lastPart(first.path),
               text: t(first.message),
@@ -87,7 +103,7 @@ export function troublesOf({
             action: show(""),
           },
         ]
-      : problems.map(({ path, message }) => ({
+      : others.map(({ path, message }) => ({
           id: path,
           title: lastPart(path),
           detail: t(message),

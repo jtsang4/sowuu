@@ -9,7 +9,7 @@ import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
 import { mergeRevisions, remainingCopy, sortFiles } from "./merge.ts";
 import type { Reason } from "./messages.ts";
-import { GONE, NOTICES, notSaved, PROBLEMS, REASONS } from "./messages.ts";
+import { GONE, NOTICES, notSaved, ONLY_MIRRORS, PROBLEMS, REASONS } from "./messages.ts";
 import type { ConflictCopy, FileEntry, Kind, Origin, Revision, Snapshot } from "./model.ts";
 import {
   allFiles,
@@ -398,7 +398,7 @@ export class Store {
     } else {
       const existing = fs.existsSync(this.root) ? fs.readdirSync(this.root) : [];
       if (existing.some((name) => !isIgnored(name))) {
-        throw new Error(`${this.root} is not empty. Choose an empty or new directory.`);
+        throw new Error(PROBLEMS.nonempty);
       }
       fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
       this.db.setKv("rootId", randomId(20));
@@ -1110,6 +1110,27 @@ export class Store {
 
   // Disk
 
+  /** Add just the first page. A whole-resource write would replace files the scan has yet to save. */
+  createIndex(path: string, text: string): void {
+    if (!isResourcePath(path)) throw new Error(PROBLEMS.address);
+    if (this.policy.mirror) throw new Error(ONLY_MIRRORS);
+    if (!this.rootIsPresent() || this.paused() || this.isLinked(path)) {
+      throw new Error(PROBLEMS.unavailableFolder);
+    }
+    if (this.row(path)?.deleted === 0) throw new Error(PROBLEMS.hasIndex);
+    const reason = this.#whyNotHere(path, undefined, true);
+    if (reason) throw new Error(reason);
+    const dir = this.dirOf(path);
+    if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(PROBLEMS.unavailableFolder);
+    }
+    if (fs.readdirSync(dir).some((name) => fold(name) === INDEX))
+      throw new Error(PROBLEMS.hasIndex);
+    fs.writeFileSync(join(dir, INDEX), text && !text.endsWith("\n") ? text + "\n" : text, {
+      flag: "wx",
+    });
+  }
+
   get scanning(): boolean {
     return this.#scans > 0;
   }
@@ -1275,6 +1296,7 @@ export class Store {
       // An index.md above other resources does not make them parts of a new one.
       if (hasIndex && !this.#overlapping(path)) return;
     } else if (hasIndex) places.set(path, PROBLEMS.address);
+    const loose: string[] = [];
     for (const entry of entries) {
       const child = path ? `${path}/${entry.name}` : entry.name;
       if (GUIDES.has(child)) continue;
@@ -1283,11 +1305,12 @@ export class Store {
         continue;
       }
       if (entry.isFile() && entry.name !== LIST && !isResourcePath(path) && !hasIndex) {
-        places.set(child, PROBLEMS.loose);
+        loose.push(child);
       }
       if (entry.isDirectory()) this.#findResources(child, found, places);
       else if (entry.isSymbolicLink()) places.set(child, notSaved(REASONS.link));
     }
+    if (loose.length) places.set(loose.length === 1 ? loose[0]! : path || ".", PROBLEMS.loose);
   }
 
   /** Whatever is in the directory of the skills and does not come from an extension. */
@@ -1360,7 +1383,17 @@ export class Store {
   problems(): Problem[] {
     const all = Object.values(this.#problems).flatMap((places) => [...places.values()].flat());
     const byPath = new Map(all.map((p) => [p.path, p]));
-    return [...byPath.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
+    // One index in the enclosing folder would also cover the files below it.
+    const covered = ({ path, message }: Problem) => {
+      if (message !== PROBLEMS.noIndex && message !== PROBLEMS.loose) return false;
+      for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) {
+        if (byPath.get(path.slice(0, i))?.message === PROBLEMS.noIndex) return true;
+      }
+      return false;
+    };
+    return [...byPath.values()]
+      .filter((p) => !covered(p))
+      .sort((a, b) => (a.path < b.path ? -1 : 1));
   }
 
   /** Works on one resource. A failure is reported and tried again, and does not stop the others. */
@@ -1711,9 +1744,9 @@ export class Store {
     if (this.#isExcluded(path)) return PROBLEMS.excluded;
     if (this.#overlapping(path)) return isNew ? PROBLEMS.above : PROBLEMS.inside;
     if (!isNew) return null;
-    if (!hasIndex) return PROBLEMS.noIndex;
     if (!row && isSystemPath(path)) return PROBLEMS.system;
-    return !row && this.#isReserved(path) ? PROBLEMS.reserved : null;
+    if (!row && this.#isReserved(path)) return PROBLEMS.reserved;
+    return hasIndex ? null : PROBLEMS.noIndex;
   }
 
   #acceptsEdits(row: ResourceRow, head: Revision): boolean {

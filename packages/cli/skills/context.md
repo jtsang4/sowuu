@@ -107,6 +107,9 @@ preferences. Leave out what the code or its history already says. Never save pas
   With `null`, each device uses its own clock. For a train, a meeting or a server log, include the offset at the
   source, as in `2027-01-31T18:00+01:00`. A program started by Sowuu can have the user's `TZ` even on a server.
 - Search before you create, and extend what exists.
+- For a folder the user wants to keep together, one `index.md` at its top covers all its files and subfolders.
+  If missing, `sowuu scan --create-index ~/sowuu/personal/note/archive --text "Read RULES.md first."` creates it without
+  replacing an existing page. Use the user's own instruction and path, or leave out `--text` for an empty page.
 - Link to other resources as `[the plan](sowuu://personal/note/plan)`: the path with `sowuu://` in the place of the context
   directory, which can be somewhere else on another device.
 

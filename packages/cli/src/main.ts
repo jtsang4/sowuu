@@ -1,4 +1,4 @@
-import { writeSync } from "node:fs";
+import { existsSync, writeSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
@@ -10,7 +10,7 @@ import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
 import { isWithin, URI_PREFIX } from "@sowuu/core/names";
-import { GONE, inactive, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
+import { GONE, inactive, PROBLEMS, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import type { Fields, Json } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
@@ -357,17 +357,34 @@ function describeCollected({ count, bytes, gone, collectedBy, onlyHere }: Collec
 
 const setupOptions = (command: Command) =>
   command
-    .option("--root <directory>", "where the context files live", defaultRoot())
+    .option("--root <directory>", "a new or empty directory for the context files", defaultRoot())
     .option("--name <name>", "name of this device");
 type SetupFlags = { root: string; name?: string };
 
 setupOptions(program.command("init").description("Set up this device")).action(
   async (flags: SetupFlags) => {
-    const existed = readConfig(home) !== null;
-    const config = createConfig(home, flags);
+    const previous = readConfig(home);
+    let config;
+    try {
+      config = createConfig(home, flags);
+    } catch (error) {
+      if ((error as Error).message !== PROBLEMS.nonempty || program.opts().json) throw error;
+      const sibling = resolve(flags.root, "..", "sowuu");
+      let next = sibling;
+      for (let i = 2; existsSync(next); i++) next = `${sibling}-${i}`;
+      const archive = shown(join(next, "personal/note/archive"));
+      throw new Error(
+        [
+          PROBLEMS.nonempty,
+          `Run: sowuu init --root ${shown(next)}`,
+          `Move your folder to ${archive}`,
+          `If it has no index.md, run: sowuu scan --create-index ${archive}`,
+        ].join("\n"),
+      );
+    }
     await connect(home);
     print(config, () =>
-      existed
+      previous?.device.id === config.device.id
         ? `Already set up. Context directory: ${config.root}`
         : `Context directory: ${config.root}\nThis device: ${config.device.name}`,
     );
@@ -522,7 +539,11 @@ program
         for (const need of s.unseen ?? []) lines.push(describeSubject(need));
         if (known) lines.push(...troublesOf(known, place));
         for (const r of s.conflicts) lines.push(`Conflict: ${shown(r.dir)}  ${r.title}`);
-        for (const p of s.problems) lines.push(`Problem: ${p.path}: ${p.message}`);
+        for (const p of s.problems) {
+          lines.push(`Problem: ${p.path}: ${p.message}`);
+          if (p.message === PROBLEMS.noIndex && !s.paused && !s.policy.mirror)
+            lines.push(`  sowuu scan --create-index ${shown(join(s.root, p.path))}`);
+        }
         for (const n of s.notices.slice(0, 10)) {
           lines.push(
             `${ago(n.time)}: ${n.path ? `${shown(join(s.root, n.path))}: ` : ""}${n.message}`,
@@ -834,7 +855,27 @@ program
   .command("scan")
   .description("Look for changed files now")
   .option("--confirm-deletions", "record that many resources were deleted on purpose")
-  .action(withClient(async (client, flags: { confirmDeletions?: boolean }) => client.scan(flags)));
+  .option("--create-index <directory>", "save a folder by adding its missing index.md")
+  .option("--text <sentence>", 'first page for agents, for example "Read RULES.md first."')
+  .action(
+    withClient(
+      async (
+        client,
+        flags: { confirmDeletions?: boolean; createIndex?: string; text?: string },
+      ) => {
+        if (flags.createIndex !== undefined) {
+          if (flags.confirmDeletions) throw new Error("Use --confirm-deletions separately");
+          const path = prefixAt(root(), pathAt(flags.createIndex));
+          await client.createIndex({ path, text: flags.text ?? "" });
+          const file = join(root(), path, "index.md");
+          print({ file }, () => `Created ${shown(file)}`);
+        } else {
+          if (flags.text !== undefined) throw new Error("--text needs --create-index");
+          await client.scan(flags);
+        }
+      },
+    ),
+  );
 
 program
   .command("rm <path...>")
