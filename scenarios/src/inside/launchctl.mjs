@@ -2,10 +2,10 @@
 // background process of Sowuu as the system would, and refuses everything else.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 const [command, domain = "", file] = process.argv.slice(2);
-const state = fileURLToPath(new URL("launched", import.meta.url));
+const state = join(process.env.TMPDIR, "launched");
 const fail = (text) => {
   console.error(text);
   process.exit(5);

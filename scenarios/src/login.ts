@@ -1,5 +1,6 @@
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
 /**
@@ -54,78 +55,8 @@ function codexProgram(): string {
 export const programOf = (kind: AgentKind): string =>
   kind === "claude" ? find("claude") : codexProgram();
 
-/** The address that the agents of this computer use, if it is not the usual one. It is no secret. */
-function baseUrl(): string | undefined {
-  if (process.env.ANTHROPIC_BASE_URL) return process.env.ANTHROPIC_BASE_URL;
-  try {
-    const text = fs.readFileSync(join(claudeConfig, "settings.json"), "utf8");
-    return (JSON.parse(text) as { env?: Record<string, string> }).env?.ANTHROPIC_BASE_URL;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Prepares a home directory in which both agents have the login of this computer, and returns the environment for it. What
- * belongs to the account, such as its address, skills from claude.ai, and connectors, stays away too.
- */
-export function prepareAgentHome(home: string, model?: Choice): Record<string, string> {
-  const claude = join(home, ".claude");
-  const codex = join(home, ".codex");
-  for (const dir of [claude, codex, join(home, "Library")]) fs.mkdirSync(dir, { recursive: true });
-  linkLogin(home);
-  write(
-    join(claude, "settings.json"),
-    JSON.stringify({
-      ...(model?.kind === "claude" && { model: model.model }),
-      disableClaudeAiConnectors: true,
-      skipDangerousModePermissionPrompt: true,
-      // They reach the account or other sessions of whoever runs the story.
-      permissions: {
-        deny: ["RemoteTrigger", "PushNotification", "ListAgents", "SendMessage", "CronCreate"],
-      },
-    }),
-  );
-  write(
-    join(codex, "config.toml"),
-    [
-      ...(model?.kind === "codex" ? [`model = ${JSON.stringify(model.model)}`] : []),
-      "[features]",
-      "apps = false",
-      "plugins = false",
-      "",
-    ].join("\n"),
-  );
-  const url = baseUrl();
-  return {
-    HOME: home,
-    CLAUDE_CONFIG_DIR: claude,
-    CLAUDE_SECURESTORAGE_CONFIG_DIR: claudeConfig,
-    CODEX_HOME: codex,
-    ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-    DISABLE_AUTOUPDATER: "1",
-    ...(url && { ANTHROPIC_BASE_URL: url }),
-  };
-}
-
-const linksIn = (home: string): [string, string][] => [
-  [join(HOME, "Library/Keychains"), join(home, "Library/Keychains")],
-  [codexLogin, join(home, ".codex/auth.json")],
-];
-
-export function linkLogin(home: string): void {
-  hideAccount(home);
-  for (const [target, path] of linksIn(home)) link(target, path);
-}
-
-/**
- * Claude Code asks for the account behind the login, and tells its address to agents. It does not ask if it knows one
- * since a short time, so it gets one without an address, and a new one each time that a world is opened.
- */
 function hideAccount(home: string): void {
   const file = join(home, ".claude/.claude.json");
-  const before = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as object) : {};
   const id = "00000000-0000-4000-8000-000000000000";
   const since = "2026-01-01T00:00:00Z";
   const oauthAccount = {
@@ -145,103 +76,145 @@ function hideAccount(home: string): void {
     fullName: "",
     profileFetchedAt: Date.now(),
   };
-  fs.writeFileSync(file, JSON.stringify({ ...before, oauthAccount }));
+  fs.writeFileSync(file, JSON.stringify({ oauthAccount }));
 }
-
-/** Before a home directory is copied or deleted, so that nothing can reach the real login through it. */
-export function removeLogin(home: string): void {
-  returnLogin(home);
-  for (const [, path] of linksIn(home)) {
-    if (fs.lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(path);
-  }
-}
-
-function link(target: string, path: string): void {
-  if (fs.existsSync(target) && !fs.lstatSync(path, { throwIfNoEntry: false })) {
-    fs.symlinkSync(target, path);
-  }
-}
-
-function write(file: string, text: string): void {
-  if (!fs.existsSync(file)) fs.writeFileSync(file, text);
-}
-
-function accountIn(file: string): string | undefined {
-  try {
-    const { tokens } = JSON.parse(fs.readFileSync(file, "utf8")) as {
-      tokens?: { account_id?: string; refresh_token?: string };
-    };
-    return tokens?.refresh_token && tokens.account_id;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Codex writes a renewed login through the link. If it ever replaces the link instead, the new one has to go back. */
-function returnLogin(home: string): void {
-  const file = join(home, ".codex/auth.json");
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (!stat || stat.isSymbolicLink()) return;
-  // An agent could have written it, so it only goes back if it belongs to the same account.
-  if (!accountIn(file) || accountIn(file) !== accountIn(codexLogin)) return fs.rmSync(file);
-  fs.copyFileSync(file, `${codexLogin}.new`);
-  fs.chmodSync(`${codexLogin}.new`, 0o600);
-  fs.renameSync(`${codexLogin}.new`, codexLogin);
-  fs.rmSync(file);
-  link(codexLogin, file);
-}
-
-/**
- * The rules of the system for an agent and for all that it starts. Nothing in the real home directory can be read or
- * changed, apart from programs and the login. A rule for one kind of access wins over one for `file*`, so each is written out.
- */
-export function sandboxProfile(open: { read: string[]; write: string[] }): string {
-  const text = (path: string) => JSON.stringify(path);
-  const below = (paths: string[]) => paths.map((path) => `(subpath ${text(path)})`).join(" ");
-  const keychains = join(HOME, "Library/Keychains");
-  const logins = [codexLogin, join(claudeConfig, ".credentials.json")];
-  const exact = logins.map((path) => `(literal ${text(path)})`).join(" ");
-  const settings = ["com.apple.security", ".GlobalPreferences"]
-    .map((name) => `(prefix ${text(join(HOME, "Library/Preferences", name))})`)
-    .join(" ");
-  const programs = [
-    dirname(dirname(fs.realpathSync(process.execPath))),
-    dirname(find("claude")),
-    ...(hasCodex() ? [dirname(codexProgram())] : []),
-  ];
-  // They reach the system, other programs, or the screen of whoever runs the story.
-  const commands = ["/bin/launchctl", "/usr/bin/crontab", "/usr/bin/at", "/usr/bin/osascript"];
-  commands.push("/usr/bin/open", "/usr/bin/pbcopy", "/usr/bin/pbpaste", "/usr/bin/say");
-  commands.push("/usr/sbin/screencapture", "/usr/bin/shortcuts");
-  // They show the programs of whoever runs the story, with their arguments, or end them.
-  commands.push("/bin/ps", "/usr/bin/pgrep", "/usr/bin/pkill", "/usr/bin/killall", "/usr/bin/top");
-  commands.push("/usr/sbin/lsof");
-  const closed = [HOME, "/private/tmp", "/Volumes", fs.realpathSync(tmpdir())];
-  // The second rule for `hideAccount`: what Claude Code would find out after all, it cannot keep for later sessions.
-  return `(version 1)
-(allow default)
-(deny file-read-data ${below(closed)})
-(deny file-write* ${below(closed)})
-(deny file-read-data (literal "/Applications") (literal "/Users"))
-(allow file-read-data ${below([...programs, keychains, ...open.read, ...open.write])} ${exact} ${settings}
-  (literal ${text(join(HOME, ".CFUserTextEncoding"))}))
-(allow file-write* ${below([keychains, ...open.write])} ${exact})
-(deny file-write* (regex #"/\\.claude/\\.claude\\.json$"))
-(deny process-exec ${commands.map((path) => `(literal ${text(path)})`).join(" ")})
-`;
-}
-
-function hasCodex(): boolean {
-  try {
-    codexProgram();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** For everything that is written down. An agent can print what it finds. */
 export const redact = (text: string): string =>
   text
     .replace(/sk-(ant-)?[\w-]{20,}/g, "[removed]")
     .replace(/eyJ[\w-]{15,}\.[\w-]{10,}\.[\w-]{10,}/g, "[removed]");
+
+const paths = (dirs: string[]) => dirs.map((dir) => `(subpath ${JSON.stringify(dir)})`).join(" ");
+
+/** Only the official client runs here. Model tools start separately, without this directory, environment or profile. */
+export function client({ kind, model }: Choice, root: string) {
+  const command = programOf(kind);
+  const env: Record<string, string> = {
+    PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+    TERM: "dumb",
+    LANG: "en_US.UTF-8",
+    TMPDIR: join(root, "tmp"),
+    MCP_TOOL_TIMEOUT: String(20 * 60_000),
+  };
+  fs.mkdirSync(env.TMPDIR!);
+  if (kind === "codex") {
+    env.HOME = root;
+    env.CODEX_HOME = join(root, ".codex");
+    fs.mkdirSync(env.CODEX_HOME);
+    // Codex registers apply_patch from the model catalog, independently of shell_tool.
+    const options = { cwd: root, env, encoding: "utf8" as const };
+    if (!/\b0\.180\.0\b/.test(execFileSync(command, ["--version"], options))) {
+      throw new Error(
+        "Only Codex 0.180.0 has been checked for isolated tools. Choose a Claude model.",
+      );
+    }
+    const bundled = execFileSync(command, ["debug", "models", "--bundled"], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const { models } = JSON.parse(bundled) as {
+      models: { slug: string; apply_patch_tool_type?: string }[];
+    };
+    const selected = models.find((it) => it.slug === model);
+    if (!selected || !Object.hasOwn(selected, "apply_patch_tool_type"))
+      throw new Error(`No supported Codex catalog entry for ${model}`);
+    const catalog = join(root, "models.json");
+    fs.writeFileSync(
+      catalog,
+      JSON.stringify({
+        models: [
+          {
+            ...selected,
+            tool_mode: "direct",
+            apply_patch_tool_type: null,
+            node_repl_disabled: true,
+          },
+        ],
+      }),
+    );
+    fs.writeFileSync(
+      join(env.CODEX_HOME, "config.toml"),
+      `model_catalog_json=${JSON.stringify(catalog)}\n`,
+    );
+    fs.symlinkSync(codexLogin, join(env.CODEX_HOME, "auth.json"));
+  } else {
+    // Keychain lookup uses the account's home. All configuration and state belong to this call.
+    env.HOME = HOME;
+    env.USER = process.env.USER ?? "";
+    env.CLAUDE_CONFIG_DIR = join(root, ".claude");
+    env.CLAUDE_SECURESTORAGE_CONFIG_DIR = claudeConfig;
+    env.CLAUDE_CODE_TMPDIR = env.TMPDIR!;
+    env.ENABLE_CLAUDEAI_MCP_SERVERS = "false";
+    env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+    env.DISABLE_AUTOUPDATER = "1";
+    fs.mkdirSync(env.CLAUDE_CONFIG_DIR);
+    hideAccount(root);
+  }
+  const literal = (file: string) => `(literal ${JSON.stringify(file)})`;
+  const login =
+    kind === "codex"
+      ? literal(codexLogin)
+      : `${paths([join(HOME, "Library/Keychains")])}
+    (prefix ${JSON.stringify(join(HOME, "Library/Preferences/com.apple.security"))})
+    (prefix ${JSON.stringify(join(HOME, "Library/Preferences/.GlobalPreferences"))})
+    ${literal(join(HOME, ".CFUserTextEncoding"))}`;
+  // Only Codex itself can renew its login. It replaces auth.json via a sibling temporary file.
+  const renew =
+    kind === "codex"
+      ? `(allow file-write* ${login} (prefix ${JSON.stringify(join(dirname(codexLogin), ".auth-"))}))`
+      : "";
+  const profile = `(version 1)
+(allow default)
+(deny file-read-data ${paths([HOME, "/Volumes", "/private/tmp", "/Users"])})
+(deny file-write*)
+(allow file-read-data ${paths([root])} ${literal(command)} ${login})
+(allow file-write* ${paths([root])} (literal "/dev/null"))
+${renew}
+(deny file-write* ${literal(join(root, ".claude/.claude.json"))})
+(deny process-exec)
+(allow process-exec ${literal(command)} ${kind === "claude" ? '(literal "/usr/bin/security")' : ""})
+`;
+  return { command, env, profile };
+}
+
+/** macOS applies this to the tool and every descendant, including the daemon and extensions. */
+export function sandboxProfile(open: { read: string[]; write: string[] }): string {
+  const system = [
+    "/bin",
+    "/usr/bin",
+    "/usr/lib",
+    "/usr/share",
+    "/System/Library",
+    "/Library/Developer/CommandLineTools",
+  ];
+  const ancestors = [...open.read, ...open.write, ...system]
+    .map((dir) => `(path-ancestors ${JSON.stringify(dir)})`)
+    .join(" ");
+  return `(version 1)
+(deny default)
+(import "dyld-support.sb")
+(allow mach-bootstrap syscall* process-fork)
+(allow signal (target self))
+(allow sysctl-read (sysctl-name-prefix "hw.") (sysctl-name-prefix "kern.os")
+  (sysctl-name "kern.version") (sysctl-name "kern.argmax") (sysctl-name "kern.hostname"))
+(allow file-read-metadata ${ancestors})
+(allow file-read* (literal "/dev/urandom") (literal "/dev/random") (literal "/var") (literal "/etc")
+  (literal "/tmp") (subpath "/private/var/select") (subpath "/private/var/db/timezone") (literal "/private/etc/localtime"))
+(allow file-read* file-write-data (literal "/dev/null") (subpath "/dev/fd"))
+(allow file-read* file-map-executable process-exec ${paths([...system, ...open.read, ...open.write])})
+(deny process-exec (literal "/usr/bin/security") (literal "/bin/ps") (literal "/bin/launchctl")
+  (literal "/usr/bin/osascript") (literal "/usr/bin/open") (literal "/usr/bin/pbpaste")
+  (literal "/usr/bin/pbcopy") (literal "/usr/sbin/screencapture") (literal "/usr/bin/shortcuts"))
+${
+  open.write.length
+    ? `(allow file-write* ${paths(open.write)})
+(deny file-write-create (vnode-type SYMLINK))
+(deny file-write-unlink ${open.write.map((dir) => `(literal ${JSON.stringify(dir)})`).join(" ")})
+(allow network* ${paths([...open.read, ...open.write])})`
+    : ""
+}
+`;
+}

@@ -51,6 +51,7 @@ export class Version {
     const options = ["--prod", "--prefer-offline", "--ignore-workspace", "--ignore-scripts"];
     execFileSync("pnpm", ["install", ...options, "--config.node-linker=hoisted"], {
       cwd: temp,
+      env: { ...process.env, npm_config_userconfig: "/dev/null" },
       stdio: "pipe",
     });
     fs.rmSync(to, { recursive: true, force: true });
@@ -98,7 +99,7 @@ export class Version {
         "-r",
         join(import.meta.dirname, "hidden.cjs"),
         dir,
-        `--user-data-dir=${join(world.home, "Library/Application Support/Sowuu")}`,
+        `--user-data-dir=${join(world.root, "desktop")}`,
       ],
     };
   }

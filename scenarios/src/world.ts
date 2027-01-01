@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Clock, copyInside } from "./clock.ts";
 import { dateOf } from "./dates.ts";
-import { linkLogin, prepareAgentHome, removeLogin, sandboxProfile } from "./login.ts";
+import { sandboxProfile } from "./login.ts";
 import type { AgentKind, Choice } from "./login.ts";
 import { listFiles, walk } from "./scenario.ts";
 import type { Scenario } from "./scenario.ts";
@@ -46,21 +46,30 @@ export class World {
 
   constructor(options: WorldOptions, id = newId()) {
     this.options = options;
+    if (!/^h[a-z2-9]{9}$/.test(id) || !/^_?[a-z][a-z0-9-]*$/i.test(options.person))
+      throw new Error("Invalid world name");
     this.id = id;
     this.root = join(options.base ?? BASE, id);
     this.home = join(this.root, options.person.replace(/^_/, ""));
     this.lib = join(this.root, "lib");
+    if (fs.existsSync(this.root)) {
+      this.killAll();
+      fs.rmSync(this.root, { recursive: true, force: true });
+    }
+    fs.mkdirSync(this.root, { mode: 0o700 });
     for (const dir of [this.home, this.lib, join(this.root, "tmp"), join(this.root, "bin")]) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
     this.clock = new Clock(this.lib);
-    const agentEnv = prepareAgentHome(this.home, options.worker);
+    for (const dir of [".claude", ".codex", "Library"]) fs.mkdirSync(join(this.home, dir));
     this.env = {
-      ...agentEnv,
+      HOME: this.home,
+      CLAUDE_CONFIG_DIR: join(this.home, ".claude"),
+      CODEX_HOME: join(this.home, ".codex"),
       ...this.clock.env(),
       SOWUU_HOME: join(this.home, ".sowuu"),
-      USER: process.env.USER ?? "",
-      LOGNAME: process.env.USER ?? "",
+      USER: basename(this.home),
+      LOGNAME: basename(this.home),
       SHELL: "/bin/zsh",
       LANG: "en_US.UTF-8",
       TERM: "xterm-256color",
@@ -72,7 +81,7 @@ export class World {
   }
 
   get sandbox(): string {
-    return join(this.lib, "profile");
+    return sandboxProfile({ read: [this.root], write: [this.home, this.env.TMPDIR!] });
   }
   get socket(): string {
     return join(this.lib, "hub.sock");
@@ -82,11 +91,11 @@ export class World {
     const { services, worker, sowuu } = this.options;
     const bin = join(this.root, "bin");
     for (const name of ["agent", "hub", "service", "launchctl", "ps"]) copyInside(name, this.lib);
-    const node = fs.realpathSync(process.execPath);
-    for (const name of ["node", "npm", "npx"]) {
-      fs.rmSync(join(bin, name), { force: true });
-      fs.symlinkSync(join(dirname(node), name), join(bin, name));
-    }
+    const node = join(bin, "node");
+    const installedNode = fs.realpathSync(process.execPath);
+    fs.copyFileSync(installedNode, node, fs.constants.COPYFILE_FICLONE);
+    const python = "/Library/Developer/CommandLineTools/usr/bin/python3";
+    if (fs.existsSync(python)) fs.symlinkSync(python, join(bin, "python3"));
     const script = (name: string, ...command: string[]) =>
       fs.writeFileSync(
         join(bin, name),
@@ -95,6 +104,8 @@ export class World {
       );
     const installed = join(this.root, "opt/sowuu");
     if (!fs.existsSync(installed)) copy(sowuu, installed);
+    for (const name of ["npm", "npx"])
+      script(name, join(installed, "node_modules/npm/bin", `${name}-cli.js`));
     script("sowuu", join(installed, "dist/main.mjs"));
     script(worker.kind, join(this.lib, "agent.mjs"), worker.kind);
     script("launchctl", join(this.lib, "launchctl.mjs"));
@@ -105,7 +116,6 @@ export class World {
       const text = `#!/bin/sh\n${name} "$@" | sed "s/$(/usr/bin/uname -n)/Home-Mac/"\n`;
       fs.writeFileSync(join(bin, basename(name)), text, { mode: 0o755 });
     }
-    fs.writeFileSync(this.sandbox, sandboxProfile({ read: [], write: [this.root] }));
   }
 
   /** The files that lie there before the story begins. They are from the day before. */
@@ -164,25 +174,33 @@ export class World {
         timeout: milliseconds,
         maxBuffer: 64 * 1024 * 1024,
       };
-      const program = join(this.root, "bin", command);
-      execFile(fs.existsSync(program) ? program : command, args, options, (error, out, log) => {
-        const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
-        resolve({ code, out, log });
-      });
+      const program = command.includes("/") ? command : join(this.root, "bin", command);
+      execFile(
+        "/usr/bin/sandbox-exec",
+        ["-p", this.sandbox, program, ...args],
+        options,
+        (error, out, log) => {
+          const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+          resolve({ code, out, log });
+        },
+      ).stdin?.end();
     });
   }
 
-  /** Everything that belongs to this world. Its processes have its path in their environment. */
+  /** A detached daemon runs the copy of Node in this world. Never read the environments of other processes. */
   processes(): number[] {
-    const all = execFileSync("/bin/ps", ["axeww", "-o", "pid=,command="], {
-      encoding: "utf8",
-      maxBuffer: 256 * 1024 * 1024,
-    });
-    return all
-      .split("\n")
-      .filter((line) => line.includes(this.root))
-      .map((line) => Number.parseInt(line, 10))
-      .filter((pid) => pid !== process.pid);
+    const lines = execFileSync("/bin/ps", ["-axo", "pid=,ppid=,comm="], { encoding: "utf8" })
+      .trim()
+      .split("\n");
+    const entries = lines.map((line) => line.trim().split(/\s+/, 3));
+    const mine = new Set<number>();
+    for (const [pid, , command] of entries)
+      if (command?.startsWith(this.root + "/")) mine.add(Number(pid));
+    for (let size = -1; size !== mine.size;) {
+      size = mine.size;
+      for (const [pid, parent] of entries) if (mine.has(Number(parent))) mine.add(Number(pid));
+    }
+    return [...mine];
   }
 
   killAll(): void {
@@ -197,23 +215,21 @@ export class World {
 
   /** Keeps a copy. Nothing may run meanwhile. */
   save(to: string): void {
-    removeLogin(this.home);
     copy(this.home, to);
     fs.writeFileSync(`${to}.json`, JSON.stringify({ id: this.id }));
-    linkLogin(this.home);
   }
 
   /** Makes the home directory what it was when it was saved, also if that was at another path. */
   load(from: string): void {
     const before = (JSON.parse(fs.readFileSync(`${from}.json`, "utf8")) as { id: string }).id;
+    if (walk(from).some(({ entry }) => entry.isSymbolicLink()))
+      throw new Error("A saved home contains a symbolic link. Start with a fresh setup.");
     copy(from, this.home);
     if (before !== this.id) relocate(this.home, before, this.id);
-    linkLogin(this.home);
   }
 
   remove(): void {
     this.killAll();
-    removeLogin(this.home);
     fs.rmSync(this.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }

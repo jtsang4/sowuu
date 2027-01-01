@@ -141,7 +141,7 @@ export class Window {
     const app = await _electron.launch({
       executablePath: electron,
       args: [...args, `--lang=${language}`],
-      env: world.env,
+      env: { ...world.env, COMMAND_PROFILE: world.sandbox },
       timeout: 30_000,
     });
     const page = await app.firstWindow();

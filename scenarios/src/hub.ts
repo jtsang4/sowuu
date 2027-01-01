@@ -1,11 +1,14 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import { text } from "node:stream/consumers";
 import type { Clock } from "./clock.ts";
-import { programOf } from "./login.ts";
-import type { AgentKind } from "./login.ts";
+import { randomUUID } from "node:crypto";
+import { join, resolve, sep } from "node:path";
+import { askClient, terminal } from "./outside.ts";
+import { withTools } from "./tools.ts";
+import type { AgentKind, Choice } from "./login.ts";
 import type { Services } from "./services.ts";
 
 /** Who started a session. What Sowuu started by itself is what the person did not have to begin. */
@@ -34,20 +37,14 @@ interface Begin {
   kind: AgentKind;
   args: string[];
   cwd: string;
-  pid: number;
   ppid: number;
-}
-interface End {
-  id: string;
-  code: number;
-  isLate: boolean;
   input: string;
-  out: string;
-  log: string;
 }
 
 export interface HubOptions {
   socket: string;
+  worker: Choice;
+  skill?: string;
   sandbox: string;
   clock: Clock;
   services: Services;
@@ -73,7 +70,8 @@ export class Hub {
   readonly #server: Server;
   readonly sessions: Session[] = [];
   readonly #pids = new Map<number, Session>();
-  readonly #mine = new Set<number>();
+  readonly #active = new Set<AbortController>();
+  readonly #history = new Map<string, string>();
   #count: number;
   lastChange = Date.now();
 
@@ -83,7 +81,7 @@ export class Hub {
     this.#server = createServer((request, response) => {
       void (async () => {
         const body = JSON.parse(await text(request)) as never;
-        const answer = this.#answer(request.url ?? "", body);
+        const answer = await this.#answer(request.url ?? "", body);
         response.end(JSON.stringify(answer));
       })().catch((error: Error) => response.end(JSON.stringify({ error: error.message })));
     });
@@ -95,6 +93,7 @@ export class Hub {
   }
 
   async stop(): Promise<void> {
+    this.killAll();
     this.#server.closeAllConnections();
     await new Promise((resolve) => this.#server.close(resolve));
     fs.rmSync(this.#options.socket, { force: true });
@@ -107,25 +106,12 @@ export class Hub {
     return this.sessions.filter(({ until }) => until === null);
   }
 
-  /** A session with this process was started for the person. */
-  isForPerson(pid: number): void {
-    this.#mine.add(pid);
-  }
-
   killAll(): void {
-    for (const [pid, { until }] of this.#pids) {
-      if (until !== null) continue;
-      try {
-        process.kill(pid, "SIGTERM");
-      } catch {
-        // It has just ended.
-      }
-    }
+    for (const controller of this.#active) controller.abort();
   }
 
   #answer(path: string, body: unknown): unknown {
-    if (path === "/begin") return this.#begin(body as Begin);
-    if (path === "/end") return this.#end(body as End);
+    if (path === "/agent") return this.#begin(body as Begin, false);
     if (path === "/service") {
       const { service, args, ppid } = body as { service: string; args: string[]; ppid: number };
       const { clock, services, step } = this.#options;
@@ -139,58 +125,143 @@ export class Hub {
     throw new Error(`There is no ${path}`);
   }
 
-  #begin({ kind, args, cwd, pid, ppid }: Begin): unknown {
-    const { clock, env, sandbox, milliseconds, step, onSession } = this.#options;
-    const plan = planOf(kind, args, clock.told(), this.#options.turns);
+  tell(input: string, resume?: string) {
+    const { worker, env } = this.#options;
+    return this.#begin(
+      { kind: worker.kind, cwd: env.HOME!, ppid: 0, args: [], input },
+      true,
+      resume,
+    );
+  }
+
+  async #begin({ kind, args, cwd, ppid, input }: Begin, person: boolean, resume?: string) {
+    const { clock, env, sandbox, milliseconds, step, onSession, worker, turns, skill } =
+      this.#options;
+    if (
+      kind !== worker.kind ||
+      typeof input !== "string" ||
+      !Array.isArray(args) ||
+      !args.every((it) => typeof it === "string")
+    )
+      throw new Error("Invalid agent request");
+    cwd = resolve(cwd);
+    if (cwd !== env.HOME && !cwd.startsWith(env.HOME + sep))
+      throw new Error("Outside the home directory");
+    const plan = person
+      ? { prompt: input, format: "text", turns, schema: undefined, more: "" }
+      : planOf(kind, args, input, turns);
     const parent = this.#sessionOf(ppid);
-    // A question such as `claude --version` is no session.
-    if (!plan.isSession) {
-      const command = programOf(kind);
-      return { id: null, command, args, env, sandbox, milliseconds: 60_000, reply: null };
-    }
     const session: Session = {
       id: `a${++this.#count}`,
       kind,
-      startedBy: this.#mine.has(pid) ? "person" : parent ? "agent" : "sowuu",
+      startedBy: person ? "person" : parent ? "agent" : "sowuu",
       parent: parent?.id ?? null,
       cwd,
       args,
       step: step(),
       from: clock.now(),
       until: null,
-      input: "",
+      input: plan.prompt,
       out: "",
       log: "",
       code: null,
       isLate: false,
     };
     this.sessions.push(session);
-    this.#pids.set(pid, session);
     this.lastChange = Date.now();
     onSession(session, "start");
-    return {
-      id: session.id,
-      command: programOf(kind),
-      args: plan.args,
-      env,
-      sandbox,
-      milliseconds: milliseconds(),
-      reply: plan.reply,
-    };
+    const controller = new AbortController();
+    this.#active.add(controller);
+    const conversation = resume ?? randomUUID();
+    const history = this.#history.get(conversation) ?? "";
+    const system = [
+      `You are ${kind === "claude" ? "Claude Code" : "Codex"}, a personal assistant. Use the shell to work on the user's computer. The home directory is ${env.HOME}.`,
+      clock.told(),
+      skill,
+      plan.more,
+      history,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    try {
+      const shell = terminal(cwd, env, sandbox, (pid) => this.#pids.set(pid, session));
+      const result = await withTools({ shell }, (tools) =>
+        askClient({
+          choice: worker,
+          system,
+          prompt: plan.prompt,
+          schema: plan.schema,
+          tools,
+          minutes: milliseconds() / 60000,
+          turns: plan.turns,
+          signal: controller.signal,
+        }),
+      );
+      const { out, log, code, isLate, answer = "" } = result;
+      Object.assign(session, { out, log, code, isLate });
+      if (person)
+        this.#history.set(conversation, `${history}\nUser: ${plan.prompt}\nAssistant: ${answer}`);
+      if (!args.includes("--no-session-persistence") && !args.includes("--ephemeral")) {
+        this.#remember(session, conversation, answer);
+      }
+      const line = out.trim().split("\n").at(-1) ?? "";
+      const reply = plan.format === "stream-json" ? out : plan.format === "json" ? line : answer;
+      return {
+        id: session.id,
+        conversation,
+        answer,
+        out: reply + "\n",
+        code,
+        isLate,
+        log: code === 0 ? "" : log,
+      };
+    } catch (error) {
+      session.code = 1;
+      session.log = (error as Error).message;
+      throw error;
+    } finally {
+      this.#active.delete(controller);
+      for (const [pid, it] of this.#pids) if (it === session) this.#pids.delete(pid);
+      session.until = this.#options.clock.now();
+      this.lastChange = Date.now();
+      onSession(session, "end");
+    }
   }
 
-  #end({ id, ...said }: End): unknown {
-    const session = this.sessions.find((it) => it.id === id);
-    if (!session) return {};
-    Object.assign(session, said, { until: this.#options.clock.now() });
-    session.isLate ||= said.out.includes('"subtype":"error_max_turns"');
-    this.lastChange = Date.now();
-    this.#options.onSession(session, "end");
-    return {};
+  /** The session collector sees the conversation, without the login client's private state. */
+  #remember({ kind, cwd, input, from }: Session, id: string, answer: string) {
+    const { env, worker, clock } = this.#options;
+    const claude = kind === "claude";
+    const dir = claude
+      ? join(env.CLAUDE_CONFIG_DIR!, "projects", cwd.replaceAll("/", "-"))
+      : join(env.CODEX_HOME!, "sessions");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${id}.jsonl`);
+    for (const [role, text, at] of [
+      ["user", input, from],
+      ["assistant", answer, clock.now()],
+    ] as const) {
+      const timestamp = new Date(at).toISOString();
+      const record = claude
+        ? {
+            timestamp,
+            cwd,
+            type: role,
+            sessionId: id,
+            message: { role, content: text, model: worker.model },
+          }
+        : {
+            timestamp,
+            type: "response_item",
+            payload: { role, type: "message", content: [{ text }] },
+          };
+      fs.appendFileSync(file, JSON.stringify(record) + "\n");
+    }
   }
 
   /** The session in which a process runs, however deep. */
   #sessionOf(pid: number): Session | undefined {
+    if (!pid) return undefined;
     const parents = new Map(
       execFileSync("/bin/ps", ["-axo", "pid=,ppid="], { encoding: "utf8" })
         .trim()
@@ -211,79 +282,62 @@ function listProcesses(
   args: string[],
   mine: Set<number>,
 ): { out: string; code: number } {
-  const isKill = name === "pkill";
-  const signal = isKill ? args.find((arg) => /^-(\d+|[A-Z]+\d?)$/.test(arg)) : undefined;
-  const program = name === "ps" ? "/bin/ps" : "/usr/bin/pgrep";
-  const given = args.filter((arg) => arg !== signal);
-  const { stdout } = spawnSync(program, given, { encoding: "utf8", maxBuffer: 2 ** 28 });
-  const numbers = (text: string) => (text.match(/\d+/g) ?? []).map(Number);
-  // With `-p`, the columns need not have the number of the process, but the arguments do.
-  const asked = name === "ps" ? /(?:^| )-\w*p ?([\d, ]+)/.exec(args.join(" "))?.[1] : undefined;
-  const isMine = asked
-    ? () => numbers(asked).every((pid) => mine.has(pid))
-    : (line: string) => numbers(line.slice(0, 30)).some((pid) => mine.has(pid));
-  const lines = stdout.split("\n").filter(Boolean);
-  const found = lines.filter(
-    (line, n) => (name === "ps" && n === 0 && !/\d/.test(line)) || isMine(line),
+  // Never pass options from a story to the host's ps or use a caller-supplied PID as a signal target.
+  if (!mine.size || name === "pkill") return { out: "", code: 1 };
+  const pids = [...mine].join(",");
+  const text = execFileSync("/bin/ps", ["-ww", "-p", pids, "-o", "pid=,command="], {
+    encoding: "utf8",
+  });
+  const lines = text.trim().split("\n");
+  const asked = args.indexOf("-p");
+  const needle = args.at(-1) ?? "";
+  const found = lines.filter((line) =>
+    name === "ps"
+      ? asked < 0 || parseInt(line, 10) === Number(args[asked + 1])
+      : line.includes(needle),
   );
-  if (isKill) {
-    for (const line of found) {
-      try {
-        process.kill(Number.parseInt(line, 10), signalOf(signal));
-      } catch {
-        // It has just ended.
-      }
-    }
-  }
-  const out = isKill || found.length === 0 ? "" : `${found.join("\n")}\n`;
-  return { out, code: found.length > 0 ? 0 : 1 };
-}
-
-const signalOf = (text = "-TERM"): NodeJS.Signals | number =>
-  /\d/.test(text) && !/[A-Z]/.test(text)
-    ? Number(text.slice(1))
-    : (`SIG${text.slice(1).replace(/^SIG/, "")}` as NodeJS.Signals);
-
-export interface Plan {
-  isSession: boolean;
-  args: string[];
-  /** What the caller expects on the standard output. Null: as the program writes it. */
-  reply: "text" | "json" | null;
-}
-
-/** How to start the real program, so that it knows the date of the story and everything that it does is in the log. */
-export function planOf(kind: AgentKind, args: string[], told: string, turns: number): Plan {
-  if (kind === "codex") {
-    if (!["exec", "e"].includes(args[0] ?? "")) return { isSession: false, args, reply: null };
-    const setting = `developer_instructions=${JSON.stringify(told)}`;
-    return { isSession: true, args: [args[0]!, "-c", setting, ...args.slice(1)], reply: null };
-  }
-  const isPrint = args.includes("-p") || args.includes("--print");
-  if (!isPrint) return { isSession: false, args, reply: null };
-  const rest = [...args];
-  const take = (name: string): string | undefined => {
-    const at = rest.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
-    if (at < 0) return undefined;
-    const [found] = rest.splice(at, 1);
-    return found!.includes("=") ? found!.slice(name.length + 1) : rest.splice(at, 1)[0];
-  };
-  const format = take("--output-format") ?? "text";
-  const more = take("--append-system-prompt");
-  const isVerbose = rest.includes("--verbose");
-  const limit = Math.min(turns, Number(take("--max-turns") ?? turns));
   return {
-    isSession: true,
-    // The prompt can be the last argument, so these come first.
-    args: [
-      "--output-format",
-      "stream-json",
-      ...(isVerbose ? [] : ["--verbose"]),
-      "--max-turns",
-      String(limit),
-      "--append-system-prompt",
-      [more, told].filter(Boolean).join("\n\n"),
-      ...rest,
-    ],
-    reply: format === "stream-json" ? null : (format as "text" | "json"),
+    out: (name === "ps" ? "PID COMMAND\n" : "") + found.join("\n") + "\n",
+    code: found.length ? 0 : 1,
   };
+}
+
+/** Interpret an agent call as data. No flags from inside are passed through to a logged-in client. */
+export function planOf(kind: AgentKind, args: string[], input: string, turns: number) {
+  let format = "text",
+    more = "",
+    schema: object | undefined;
+  const rest = [...args];
+  if (kind === "codex" && rest.shift() !== "exec") throw new Error("Use codex exec");
+  if (kind === "claude" && !rest.includes("-p") && !rest.includes("--print"))
+    throw new Error("Use claude -p");
+  const prompts = [];
+  while (rest.length) {
+    const arg = rest.shift()!;
+    const name = arg.split("=")[0]!;
+    const take = () => (arg.includes("=") ? arg.slice(name.length + 1) : (rest.shift() ?? ""));
+    if (
+      [
+        "-p",
+        "--print",
+        "--no-session-persistence",
+        "--ephemeral",
+        "--dangerously-skip-permissions",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--skip-git-repo-check",
+        "--verbose",
+        "-",
+      ].includes(arg)
+    )
+      continue;
+    if (name === "--output-format") format = take();
+    else if (name === "--json-schema") schema = JSON.parse(take()) as object;
+    else if (name === "--append-system-prompt") more = take();
+    else if (name === "--max-turns") turns = Math.min(turns, Number(take()));
+    else if (name === "--model" || name === "-m") take();
+    else if (name.startsWith("-")) throw new Error(`Unknown option: ${name}`);
+    else prompts.push(arg);
+  }
+  if (!Number.isInteger(turns) || turns < 1) throw new Error("Invalid turn count");
+  return { format, more, schema, turns, prompt: [...prompts, input].filter(Boolean).join("\n") };
 }

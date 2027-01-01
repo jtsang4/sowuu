@@ -1,6 +1,32 @@
 // Loaded by Electron before the app of Sowuu. The window exists and draws, but nobody sees it, it never takes the
 // focus, and there is no icon in the Dock.
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, session } = require("electron");
+const child = require("node:child_process");
+const { syncBuiltinESMExports } = require("node:module");
+const { join } = require("node:path");
+
+// A button in the window must not reach the real desktop or start an unsandboxed daemon.
+shell.openExternal = async () => {};
+shell.showItemInFolder = clipboard.writeText = () => {};
+dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+app.on("ready", () => {
+  session.defaultSession.webRequest.onBeforeRequest((details, done) => {
+    done({ cancel: /^(https?|wss?|ftp):/i.test(details.url) });
+  });
+});
+const execFile = child.execFile;
+child.execFile = (command, args, options, callback) => {
+  if (command !== process.execPath || !args[0]?.endsWith("/dist/main.mjs")) {
+    throw new Error("Unexpected desktop command");
+  }
+  return execFile(
+    "/usr/bin/sandbox-exec",
+    ["-p", process.env.COMMAND_PROFILE, join(process.env.HOME, "../bin/sowuu"), ...args.slice(1)],
+    options,
+    callback,
+  );
+};
+syncBuiltinESMExports();
 
 for (const name of ["show", "showInactive", "focus", "moveTop", "restore", "maximize"]) {
   BrowserWindow.prototype[name] = () => {};

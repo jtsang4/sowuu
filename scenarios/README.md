@@ -74,13 +74,18 @@ Make `people/<name>/` with these files, and run `check <name>` until it finds no
 
 ## How it stays apart from your computer
 
-Each run has its own computer: a directory in `/private/tmp` with a home directory, a context, commands, and a clock. The sandbox of macOS keeps agents
-from reading your home directory and from writing anywhere else. They get the login of Claude Code or Codex through a link, and it is never copied. They do not get your instructions, skills,
-hooks, plugins, MCP servers, or sessions. The window of the app is never shown and takes no focus.
+Each run has its own directory with a home, context, commands and clock. Shell commands, Sowuu and its background processes run in a macOS sandbox.
+They can use system programs, read the installation, work in the temporary home and talk to services over local sockets. They cannot reach the internet,
+create symbolic links, use the keychain or control other applications. The judge's shell has read-only access to the evidence. The player gets only the
+window controls and the actions of the person.
+
+The official model clients run separately with temporary configurations and their built-in file and shell tools disabled. Claude Code authenticates normally
+with the keychain. Codex uses a link in its private configuration and handles renewal itself. Only Codex 0.180.0 is supported, because how it enables tools
+depends on the version. The clients have network access. The harness gives each worker a shell over MCP, keeps the conversation for Sowuu and passes
+earlier exchanges along when somebody replies. The window of the app stays hidden.
 
 What still differs from a real computer:
 
-- Agents can use the internet, and the name of your account on this computer is in `$USER`, because the keychain needs it.
 - Node.js, Python, `date`, and the files that agents write have the time of the story, and agents are told the date. Other programs see the real one.
 - A session that takes longer than five minutes is stopped. The setup gets twenty.
 - The player reads the window as text with the order and the words of the real one. It does not see colours or pictures.

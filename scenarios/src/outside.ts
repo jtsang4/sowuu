@@ -1,193 +1,228 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
-import { dirname, join } from "node:path";
-import { prepareAgentHome, programOf, removeLogin, sandboxProfile } from "./login.ts";
+import { join } from "node:path";
+import { client, redact, sandboxProfile } from "./login.ts";
 import type { Choice } from "./login.ts";
+import { withTools } from "./tools.ts";
+import type { Tool } from "./tools.ts";
 
-/** An agent that plays a role and is no part of the story: the person, or the judge. */
 export interface Task {
   choice: Choice;
   system: string;
   prompt: string;
-  /** JSON Schema of the answer. Every property has to be required, because Codex refuses others. */
   schema: object;
-  /** The address of a server with its tools. Without one, it has those of an ordinary agent. */
   tools?: string;
-  /** A directory that it may read, in which it works. */
+  /** Only the judge has a directory of evidence. */
   directory?: string;
   minutes: number;
 }
 
 export interface Answer<T> {
   value: T;
-  /** Everything that it said and did, as its program writes it. */
   log: string;
   milliseconds: number;
 }
 
-/** It cannot go on for now, such as at a limit of the account. The run can continue later. */
 export class Interrupted extends Error {}
 
 export const isInterruption = (text: string): boolean =>
-  /hit your .*limit|usage limit|rate.?limit|overloaded|failed to authenticate|not logged in|log in again|ENOTFOUND|ECONNRE|connection error|API Error: 5\d\d/i.test(
+  /hit your .*limit|usage limit|rate.?limit|overloaded|failed to authenticate|not logged in|log in again|refresh.token|ENOTFOUND|ECONNRE|connection error|API Error: 5\d\d/i.test(
     text,
   );
 
-const BASE = "/private/tmp/o";
 const working = new Map<ChildProcess, string>();
 
-/** What is left of a program that was killed and could not clear up. The name holds the number of its process. */
-export function clearLeftovers(): void {
-  for (const name of fs.readdirSync(dirname(BASE))) {
-    const pid = Number(/^o(\d+)-\w{6}$/.exec(name)?.[1]);
-    if (!pid || isRunning(pid)) continue;
-    fs.rmSync(join(dirname(BASE), name), { recursive: true, force: true });
-  }
-}
-
-function isRunning(pid: number): boolean {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-}
-
-/** When somebody stops this program. */
 export function abandonOutside(): void {
   for (const [child, root] of working) {
     child.kill("SIGKILL");
-    removeLogin(join(root, "home"));
     fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+/** A new process, with no inherited descriptors, client environment, or access to the client directory. */
+export function terminal(
+  cwd: string,
+  env: Record<string, string>,
+  profile: string,
+  started?: (pid: number) => void,
+): Tool {
+  return {
+    description: `Run a shell command on this computer. Each call starts in ${cwd}.`,
+    input: { command: "The shell command" },
+    run: ({ command = "" }) =>
+      new Promise((resolve) => {
+        const child = execFile(
+          "/usr/bin/sandbox-exec",
+          ["-p", profile, "/bin/bash", "--noprofile", "--norc", "-c", command],
+          { cwd, env, timeout: 120_000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024 },
+          (error, out, log) => {
+            const text = [out, log, error && `Exit ${error.code ?? error.signal}`]
+              .filter(Boolean)
+              .join("\n");
+            resolve(text.length > 48000 ? `${text.slice(0, 48000)}\n… (cut)` : text || "Done.");
+          },
+        );
+        child.stdin?.end();
+        if (child.pid) started?.(child.pid);
+      }),
+  };
+}
+
+/** Only fixed switches cross from the harness into the program with the login. */
+export async function askClient({
+  choice,
+  system,
+  prompt,
+  schema,
+  tools,
+  minutes,
+  turns,
+  signal,
+}: Omit<Task, "schema"> & { schema?: object; turns?: number; signal?: AbortSignal }) {
+  const root = fs.mkdtempSync("/private/tmp/o-");
+  try {
+    const { command, env, profile } = client(choice, root);
+    const claude = choice.kind === "claude";
+    const file = join(root, "schema.json");
+    if (schema) fs.writeFileSync(file, JSON.stringify(schema));
+    const args = claude
+      ? [
+          "-p",
+          "--model",
+          choice.model,
+          "--system-prompt",
+          system,
+          "--setting-sources",
+          "",
+          "--disable-slash-commands",
+          "--tools",
+          "",
+          "--strict-mcp-config",
+          "--mcp-config",
+          JSON.stringify({ mcpServers: tools ? { me: { type: "http", url: tools } } : {} }),
+          "--no-session-persistence",
+          "--dangerously-skip-permissions",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--max-turns",
+          String(turns ?? 100),
+          ...(schema ? ["--json-schema", JSON.stringify(schema)] : []),
+        ]
+      : [
+          "exec",
+          "--model",
+          choice.model,
+          "--json",
+          "--ephemeral",
+          "--skip-git-repo-check",
+          "--sandbox",
+          "read-only",
+          "--web-search",
+          "disabled",
+          "--no-subagents",
+          ...[
+            "image_generation",
+            "apps",
+            "plugins",
+            "view_image",
+            "shell_tool",
+            "unified_exec",
+            "browser_use",
+            "computer_use",
+            "hooks",
+          ].flatMap((feature) => ["--disable", feature]),
+          ...(schema ? ["--output-schema", file] : []),
+          ...(tools
+            ? [
+                "-c",
+                `mcp_servers.me.url=${JSON.stringify(tools)}`,
+                "-c",
+                'mcp_servers.me.default_tools_approval_mode="approve"',
+                "-c",
+                'approval_policy="never"',
+              ]
+            : []),
+          "-",
+        ];
+    const child = spawn("/usr/bin/sandbox-exec", ["-p", profile, command, ...args], {
+      cwd: root,
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    working.set(child, root);
+    let out = "",
+      log = "";
+    child.stdout.setEncoding("utf8").on("data", (data: string) => (out += data));
+    child.stderr.setEncoding("utf8").on("data", (data: string) => (log += data));
+    child.stdin.on("error", () => {}).end(claude ? prompt : `${system}\n\n---\n\n${prompt}`);
+    let isLate = false;
+    const stop = () => {
+      isLate = true;
+      child.kill("SIGKILL");
+    };
+    const timer = setTimeout(stop, minutes * 60_000);
+    signal?.addEventListener("abort", stop);
+    try {
+      const status = await new Promise<number | null>((resolve, reject) =>
+        child.once("error", reject).once("close", resolve),
+      );
+      const events = out.split("\n").flatMap((line) => {
+        try {
+          return [
+            JSON.parse(line) as {
+              type: string;
+              result?: string;
+              structured_output?: unknown;
+              item?: { type: string; text: string };
+            },
+          ];
+        } catch {
+          return [];
+        }
+      });
+      const result = events.findLast((event) => event.type === "result");
+      const answer = claude
+        ? result?.result
+        : events.findLast((event) => event.item?.type === "agent_message")?.item?.text;
+      const text = schema && claude ? JSON.stringify(result?.structured_output) : answer;
+      isLate ||= out.includes('"subtype":"error_max_turns"');
+      return { out: redact(out), log: redact(log), code: status ?? 1, isLate, text, answer };
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+      working.delete(child);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 
 export async function askOutside<T>(task: Task): Promise<Answer<T>> {
   const began = Date.now();
-  const root = fs.mkdtempSync(`${BASE}${process.pid}-`);
-  const home = join(root, "home");
-  fs.mkdirSync(home);
-  try {
-    const env = prepareAgentHome(home);
-    const profile = join(root, "profile");
-    const read = task.directory ? [task.directory] : [];
-    fs.writeFileSync(profile, sandboxProfile({ read, write: [root] }));
-    const schema = join(root, "schema.json");
-    fs.writeFileSync(schema, JSON.stringify(task.schema));
-    const args = task.choice.kind === "claude" ? claudeArgs(task) : codexArgs(task, schema);
-    const prompt =
-      task.choice.kind === "claude" ? task.prompt : `${task.system}\n\n---\n\n${task.prompt}`;
-    const child = spawn(
-      "/usr/bin/sandbox-exec",
-      ["-f", profile, programOf(task.choice.kind), ...args],
-      {
-        cwd: task.directory ?? home,
-        env: {
-          ...env,
-          PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
-          USER: process.env.USER ?? "",
-          TERM: "dumb",
-          LANG: "en_US.UTF-8",
-          TMPDIR: root,
-          CLAUDE_CODE_TMPDIR: root,
-          MCP_TOOL_TIMEOUT: String(20 * 60_000),
+  const directory = task.directory;
+  const call = (tools?: string) => askClient({ ...task, tools });
+  const { out, log, isLate, code, text, answer } = directory
+    ? await withTools(
+        {
+          shell: terminal(
+            directory,
+            { HOME: directory, PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8" },
+            sandboxProfile({ read: [directory], write: [] }),
+          ),
         },
-        stdio: ["pipe", "pipe", "pipe"],
-      },
+        call,
+      )
+    : await call(task.tools);
+  if (isLate)
+    throw new Error(
+      `${task.choice.model} took longer than ${task.minutes} minutes or ran out of turns`,
     );
-    working.set(child, root);
-    child.once("close", () => working.delete(child));
-    let out = "";
-    let log = "";
-    child.stdout.setEncoding("utf8").on("data", (data: string) => (out += data));
-    child.stderr.setEncoding("utf8").on("data", (data: string) => (log += data));
-    child.stdin.on("error", () => {}).end(prompt);
-    let isLate = false;
-    const timer = setTimeout(() => {
-      isLate = true;
-      child.kill("SIGTERM");
-    }, task.minutes * 60_000);
-    const code = await new Promise<number | null>((resolve, reject) =>
-      child.once("error", reject).once("close", resolve),
-    );
-    clearTimeout(timer);
-    if (isLate) throw new Error(`${task.choice.model} took longer than ${task.minutes} minutes`);
-    const text = task.choice.kind === "claude" ? claudeAnswer(out) : codexAnswer(out);
-    if (code !== 0 || text === null) {
-      const reason = `${claudeError(out) ?? ""}\n${log || out.slice(-600)}`.trim();
-      if (isInterruption(reason)) throw new Interrupted(reason);
-      throw new Error(`${task.choice.model} gave no answer: ${reason}`);
-    }
-    return {
-      value: JSON.parse(text) as T,
-      log: out,
-      milliseconds: Date.now() - began,
-    };
-  } finally {
-    removeLogin(home);
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  if (code !== 0 || !text) {
+    const reason = redact([answer, log || out.slice(-600)].filter(Boolean).join("\n"));
+    if (isInterruption(reason)) throw new Interrupted(reason);
+    throw new Error(`${task.choice.model} gave no answer: ${reason}`);
   }
-}
-
-function claudeArgs({ choice, system, schema, tools }: Task): string[] {
-  const servers = tools ? { me: { type: "http", url: tools } } : {};
-  return [
-    "-p",
-    "--model",
-    choice.model,
-    "--system-prompt",
-    system,
-    "--json-schema",
-    JSON.stringify(schema),
-    "--strict-mcp-config",
-    "--mcp-config",
-    JSON.stringify({ mcpServers: servers }),
-    "--no-session-persistence",
-    "--dangerously-skip-permissions",
-    "--output-format",
-    "stream-json",
-    "--verbose",
-    // The person has only what the story gives them.
-    ...(tools ? ["--tools", ""] : []),
-  ];
-}
-
-function codexArgs({ choice, tools }: Task, schema: string): string[] {
-  return [
-    "exec",
-    "--model",
-    choice.model,
-    "--json",
-    "--ephemeral",
-    "--skip-git-repo-check",
-    "--dangerously-bypass-approvals-and-sandbox",
-    "--output-schema",
-    schema,
-    ...(tools ? ["-c", `mcp_servers.me.url=${JSON.stringify(tools)}`] : []),
-    "-",
-  ];
-}
-
-const eventsIn = (out: string): Record<string, unknown>[] =>
-  out.split("\n").flatMap((line) => {
-    try {
-      return [JSON.parse(line) as Record<string, unknown>];
-    } catch {
-      return [];
-    }
-  });
-
-function claudeAnswer(out: string): string | null {
-  const result = eventsIn(out).findLast(({ type }) => type === "result");
-  return result?.structured_output ? JSON.stringify(result.structured_output) : null;
-}
-function claudeError(out: string): string | null {
-  const result = eventsIn(out).findLast(({ type }) => type === "result");
-  return typeof result?.result === "string" ? result.result : null;
-}
-
-function codexAnswer(out: string): string | null {
-  const items = eventsIn(out).map(({ item }) => item as { type?: string; text?: string });
-  return items.findLast((item) => item?.type === "agent_message")?.text ?? null;
+  return { value: JSON.parse(text) as T, log: out, milliseconds: Date.now() - began };
 }

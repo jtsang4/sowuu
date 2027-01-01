@@ -1,3 +1,5 @@
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -17,8 +19,10 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { setTimeout as sleep } from "node:timers/promises";
+
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
+import { sandboxProfile } from "../src/login.ts";
+import { terminal } from "../src/outside.ts";
 import { timeOf } from "../src/dates.ts";
 import { Hub, planOf } from "../src/hub.ts";
 import type { Session } from "../src/hub.ts";
@@ -61,25 +65,18 @@ afterAll(async () => {
   rmSync(installed, { recursive: true, force: true });
 });
 
-test("an agent is told the date of the story, and its caller gets the answer it asked for", () => {
-  const plan = planOf(
-    "claude",
-    ["-p", "--output-format=json", "--append-system-prompt", "x", "hi"],
-    "NOW",
-    80,
-  );
-  expect(plan.reply).toBe("json");
-  expect(plan.args.slice(0, 2)).toEqual(["--output-format", "stream-json"]);
-  expect(plan.args[plan.args.indexOf("--append-system-prompt") + 1]).toBe("x\n\nNOW");
-  expect(plan.args.at(-1)).toBe("hi");
-  expect(plan.args[plan.args.indexOf("--max-turns") + 1]).toBe("80");
-  expect(planOf("claude", ["--version"], "NOW", 80)).toMatchObject({ isSession: false });
-  expect(planOf("codex", ["exec", "-"], "NOW", 80).args).toEqual([
-    "exec",
-    "-c",
-    'developer_instructions="NOW"',
-    "-",
-  ]);
+test("the login client receives only the prompt, schema and bounded turn count", () => {
+  expect(
+    planOf("claude", ["-p", "--output-format=json", "--append-system-prompt", "x", "hi"], "", 80),
+  ).toMatchObject({
+    format: "json",
+    more: "x",
+    prompt: "hi",
+    turns: 80,
+  });
+  expect(planOf("codex", ["exec", "-"], "hello", 80).prompt).toBe("hello");
+  expect(() => planOf("claude", ["-p", "--settings", "file"], "", 80)).toThrow("Unknown option");
+  expect(() => planOf("codex", ["exec", "-c", "alt"], "", 80)).toThrow("Unknown option");
 });
 
 test("a copy at another path has the new path everywhere, and what a link leads to stays as it is", () => {
@@ -162,23 +159,16 @@ test
       ).toBeUndefined();
 
       const second = makeWorld(sowuu);
-      const file = join(saved, ".claude/.claude.json");
-      writeFileSync(file, '{"oauthAccount":{"emailAddress":"real@example.com"},"other":1}');
       second.load(saved);
-      // Otherwise Claude Code asks for the account of whoever runs this, and tells its address to agents.
-      const known = JSON.parse(readFileSync(join(second.home, ".claude/.claude.json"), "utf8")) as {
-        oauthAccount: { emailAddress: string; profileFetchedAt: number };
-        other: number;
-      };
-      expect(known).toMatchObject({ oauthAccount: { emailAddress: "" }, other: 1 });
-      expect(Date.now() - known.oauthAccount.profileFetchedAt).toBeLessThan(60_000);
+      expect(
+        lstatSync(join(second.home, ".codex/auth.json"), { throwIfNoEntry: false }),
+      ).toBeUndefined();
       second.clock.set(timeOf(3, "16:00"));
       await version.wake(second);
       expect(await version.isBusy(second)).toBe(false);
       const status = await run(second, "status");
       expect(status).toContain("Home-Mac");
-      const inside = ["-f", second.sandbox, join(second.root, "bin/sowuu"), "status"];
-      expect((await second.run("/usr/bin/sandbox-exec", inside)).out).toBe(status);
+
       // The extensions that come with it compile, as on any computer.
       expect(await run(second, "ext", "ls")).not.toContain("failed");
       const text = await run(second, "read", "sowuu://personal/note/where");
@@ -224,6 +214,7 @@ test
       const ended: Session[] = [];
       const hub = new Hub({
         socket: world.socket,
+        worker: world.options.worker,
         sandbox: world.sandbox,
         clock: world.clock,
         services,
@@ -247,29 +238,24 @@ test
         });
         expect((await world.run("garage", ["fly"])).code).toBe(1);
 
-        // Claude Code refuses an unknown option before it does anything, which is enough to see who started it.
-        await world.run("claude", ["-p", "--no-such-option"]);
-        for (let n = 0; n < 50 && ended.length === 0; n++) await sleep(100);
-        expect(ended[0]).toMatchObject({ id: "a1", startedBy: "sowuu", step: 2 });
-        expect(ended[0]!.log).toContain("no-such-option");
+        expect((await world.run("claude", ["-p", "--no-such-option"])).log).toContain(
+          "no-such-option",
+        );
+        expect(ended).toHaveLength(0);
 
-        const inside = (command: string) =>
-          world.run("/usr/bin/sandbox-exec", ["-f", world.sandbox, "/bin/sh", "-c", command]);
-        const home = realpathSync(process.env.HOME!);
-        expect((await inside(`ls ${home}`)).log).toContain("not permitted");
+        const inside = (command: string) => world.run("/bin/sh", ["-c", command]);
         expect((await inside(`cat ${import.meta.filename}`)).log).toContain("not permitted");
         expect((await inside(`ls ${installed}`)).log).toContain("not permitted");
-        expect((await inside("echo no > /private/tmp/no")).code).not.toBe(0);
+
         // Nothing that an agent can look at says that this is a story.
-        const own = "find bin lib -type f | xargs grep -liE 'story|invented|person|judge|scenario'";
+        const own =
+          "find bin lib -type f ! -name node | xargs grep -liE 'story|invented|person|judge|scenario'";
         expect((await inside(`cd ${world.root} && ${own}`)).out).toBe("");
         expect((await inside("hostname; uname -sn")).out).toBe("Home-Mac\nDarwin Home-Mac\n");
-        // Here Claude Code would keep the account of whoever runs this, and tell the next agents.
-        expect((await inside("echo 1 > ~/.claude/.claude.json")).code).not.toBe(0);
         // An agent sees what runs here, and nothing else of this computer.
         const shown = (await inside("ps aux; ps -p $$ -o command=; pgrep -fl node")).out;
         expect(shown).toContain("COMMAND");
-        expect(shown).toContain("/bin/sh -c ps aux");
+        expect(shown).toContain("ps.mjs");
         expect(shown).not.toMatch(/vitest|launchd|WindowServer/);
         expect((await inside("/bin/ps aux")).code).not.toBe(0);
         expect((await inside("/bin/launchctl list")).code).not.toBe(0);
@@ -302,3 +288,62 @@ test
       }
     },
   );
+
+test.skipIf(!canRun)(
+  "story commands cannot reach another home, the network or another process",
+  async () => {
+    const other = join(installed, "elsewhere");
+    mkdirSync(other);
+    const marker = join(other, "marker");
+    writeFileSync(marker, "private");
+    const world = makeWorld(sowuu);
+    symlinkSync(marker, join(world.home, ".codex/auth.json"));
+    const server = createServer((socket) => socket.end("HTTP/1.0 200 OK\r\n\r\n"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const probe = async (command: string) => (await world.run("/bin/sh", ["-c", command])).code;
+      expect(await probe("echo hello > mine && cat mine")).toBe(0);
+      for (const command of [
+        `ls ${other}`,
+        `cat ${marker}`,
+        "cat ~/.codex/auth.json",
+        "echo no > ~/.codex/auth.json",
+        "/usr/bin/security help",
+        "/usr/bin/osascript -e 'return 1'",
+        'test -n "$CLAUDE_SECURESTORAGE_CONFIG_DIR"',
+
+        `echo no > ${marker}`,
+        `kill -0 ${process.pid}`,
+        `/bin/ps -p ${process.pid} -o pid`,
+        `curl -s --max-time 1 http://127.0.0.1:${port}/`,
+        "ln -s / nowhere",
+        "echo corrupt > ../lib/clock.mjs",
+        "echo corrupt > ../bin/claude",
+      ])
+        expect(await probe(command), command).not.toBe(0);
+      expect(readFileSync(marker, "utf8")).toBe("private");
+      expect(world.env.USER).toBe("smoke");
+      expect(world.env.CLAUDE_SECURESTORAGE_CONFIG_DIR).toBeUndefined();
+    } finally {
+      server.close();
+    }
+  },
+);
+
+test.skipIf(!canRun)("the judge's shell can only read its evidence", async () => {
+  const dir = mkdtempSync(join(installed, "evidence-"));
+  const marker = join(installed, "unrelated");
+  writeFileSync(marker, "outside");
+  writeFileSync(join(dir, "events.md"), "inside");
+  symlinkSync(marker, join(dir, "link"));
+  const shell = terminal(
+    dir,
+    { HOME: dir, PATH: "/bin:/usr/bin" },
+    sandboxProfile({ read: [dir], write: [] }),
+  );
+  expect(await shell.run({ command: "cat events.md" })).toContain("inside");
+  expect(await shell.run({ command: "cat link" })).toContain("not permitted");
+  expect(await shell.run({ command: "echo no > events.md" })).toContain("not permitted");
+  expect(readFileSync(join(dir, "events.md"), "utf8")).toBe("inside");
+});

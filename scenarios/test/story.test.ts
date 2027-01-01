@@ -187,3 +187,22 @@ test.skipIf(process.platform !== "darwin")("programs have the time of the story"
     "isinstance(n, d.date), (n - d.datetime(2027, 3, 1)).days, time.strftime('%d'))";
   expect(say("python3", "-c", python)).toBe(`${day} 19:30 True 2 03`);
 });
+
+test.skipIf(process.platform === "win32")(
+  "a story event cannot follow a link left by an agent",
+  () => {
+    const home = join(dir, "links");
+    fs.mkdirSync(home);
+    const outside = join(dir, "marker");
+    fs.writeFileSync(outside, "untouched");
+    fs.symlinkSync(dir, join(home, "parent"));
+    const step = {
+      day: 0,
+      time: "08:00",
+      title: "",
+      events: [{ write: { path: "parent/marker", text: "changed" } }],
+    };
+    expect(() => applyStep(step, smoke(), home, at.time)).toThrow("symbolic link");
+    expect(fs.readFileSync(outside, "utf8")).toBe("untouched");
+  },
+);

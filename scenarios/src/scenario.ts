@@ -170,10 +170,7 @@ function describe(error: unknown): string[] {
   return [code === "ENOENT" ? "the file is missing" : message];
 }
 
-/**
- * Everything below a directory, with `/`. It never follows a link, unlike `readdir` of Node.js: the home directory of an
- * invented person has links to the real login, and what is behind them must stay as it is.
- */
+/** Files below a directory, without following symbolic links. */
 export function walk(dir: string, below = ""): { path: string; entry: fs.Dirent }[] {
   return fs.readdirSync(join(dir, below), { withFileTypes: true }).flatMap((entry) => {
     const path = below ? `${below}/${entry.name}` : entry.name;

@@ -34,5 +34,9 @@ export function applyStep(step: Step, services: Services, home: string, time: nu
 export function pathIn(home: string, path: string): string {
   const file = normalize(join(home, path));
   if (!file.startsWith(home + sep)) throw new Error(`${path} is not in the home directory`);
+  for (let at = file; at !== home; at = dirname(at)) {
+    if (fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink())
+      throw new Error(`A symbolic link is in ${path}`);
+  }
   return file;
 }

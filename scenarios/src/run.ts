@@ -77,7 +77,7 @@ export interface Setup {
 const EVENING = timeOf(-1, "19:00");
 
 const hashOf = (scenario: Scenario): string => {
-  const hash = createHash("sha256");
+  const hash = createHash("sha256").update("isolated tools");
   for (const { path, content } of scenario.home) hash.update(path).update(content);
   hash.update(JSON.stringify(scenario.services)).update(scenario.story.language);
   return hash.digest("hex").slice(0, 6);
@@ -100,7 +100,9 @@ function installed({ version, out }: Config): string {
 /** The computer after the setup. It is made once and then kept, for every run with the same version and agent. */
 export function begin(config: Config, scenario: Scenario, n: number): Promise<string> {
   const { version, worker, out } = config;
-  const name = [scenario.name, hashOf(scenario), version.name, worker.model, n].join("-");
+  const name = [scenario.name, hashOf(scenario), version.name, worker.kind, worker.model, n].join(
+    "-",
+  );
   const dir = join(out, "beginnings", name);
   const known = beginning.get(dir) ?? makeBeginning(config, scenario, dir);
   beginning.set(dir, known);

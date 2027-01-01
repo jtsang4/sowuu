@@ -1,4 +1,5 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Hub } from "./hub.ts";
@@ -67,6 +68,8 @@ export class Stage {
     const { clock, env, socket, sandbox } = this.world;
     this.hub = new Hub({
       socket,
+      worker,
+      skill: readFileSync(join(options.version.dir, "skills/sowuu/SKILL.md"), "utf8"),
       sandbox,
       clock,
       services: this.services,
@@ -147,53 +150,11 @@ export class Stage {
     text: string,
     resume?: string,
   ): Promise<{ id: string; conversation: string; answer: string }> {
-    const { world, hub } = this;
-    const { kind } = world.options.worker;
-    const args =
-      kind === "claude"
-        ? [
-            "-p",
-            "--dangerously-skip-permissions",
-            "--output-format",
-            "json",
-            ...(resume ? ["--resume", resume] : []),
-          ]
-        : [
-            "exec",
-            ...(resume ? ["resume", resume] : []),
-            "--skip-git-repo-check",
-            "--dangerously-bypass-approvals-and-sandbox",
-            "-",
-          ];
-    const child = spawn(join(world.root, "bin", kind), args, {
-      cwd: world.home,
-      env: world.env,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    hub.isForPerson(child.pid!);
-    let [out, log] = ["", ""];
-    child.stdout.setEncoding("utf8").on("data", (data: string) => (out += data));
-    child.stderr.setEncoding("utf8").on("data", (data: string) => (log += data));
-    child.stdin.on("error", () => {}).end(text);
-    await new Promise((resolve, reject) => child.once("error", reject).once("close", resolve));
+    const { id, conversation, answer, isLate, code, log } = await this.hub.tell(text, resume);
     this.checkInterruption();
-    const session = hub.sessions.findLast(({ startedBy }) => startedBy === "person");
-    if (!session) throw new Error(`The agent did not start: ${log || out}`);
-    if (session.isLate) {
-      return { id: session.id, conversation: "", answer: "(It took too long, so it was stopped.)" };
-    }
-    if (kind === "codex") {
-      const conversation = /session id: (\S+)/.exec(log)?.[1] ?? "";
-      return { id: session.id, conversation, answer: out.trim() };
-    }
-    let result: { result?: string; session_id?: string } = {};
-    try {
-      result = JSON.parse(out) as typeof result;
-    } catch {
-      // It was stopped before it could say anything.
-    }
-    const { result: answer = "", session_id: conversation = "" } = result;
-    return { id: session.id, conversation, answer: answer || log.trim() };
+    if (isLate) return { id, conversation: "", answer: "(It took too long, so it was stopped.)" };
+    if (code !== 0) throw new Error(`The agent stopped: ${answer || log}`);
+    return { id, conversation, answer };
   }
 
   /** Stops everything and keeps the computer as it is. */
