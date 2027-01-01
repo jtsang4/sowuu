@@ -134,13 +134,11 @@ export class AgentNote {
     return agreed && agreed.text !== null ? agreed.revision : null;
   }
 
-  /** The approved body of the user's page while active on this device, or null. */
+  /** The text that the user approved, for agents that do not read the file, or null if this device has none. */
   agreed(): string | null {
     const row = this.#row;
     if (!row || !this.isOn(this.#store.device.id) || row.agreed.text === null) return null;
-    const body = bodyOf(row.agreed.text);
-    // Neutralize standalone @ imports just as #write() does for instruction files.
-    return body ? body.replace(/(?<![\p{L}\p{N}])@(?=\S)/gu, "＠") : null;
+    return withoutImports(bodyOf(row.agreed.text)) || null;
   }
 
   describe() {
@@ -469,12 +467,13 @@ export class AgentNote {
     const body = bodyOf(text);
     const root = this.#short(this.#store.root);
     const length = lengthOf(body);
-    // A live import would give Claude Code whatever the other file says at session start.
-    return textOf(root, `${root}/${path}/${INDEX}`, body, length > LONG ? length : null)
-      .replaceAll("<!-- sowuu:", "<!-- sowuu-")
-      .replace(/(?<![\p{L}\p{N}])@(?=\S)/gu, "＠");
+    const all = textOf(root, `${root}/${path}/${INDEX}`, body, length > LONG ? length : null);
+    return withoutImports(all.replaceAll("<!-- sowuu:", "<!-- sowuu-"));
   }
 }
+
+/** With a live import, Claude Code would read whatever the other file says at session start. */
+const withoutImports = (text: string) => text.replace(/(?<![\p{L}\p{N}])@(?=\S)/gu, "＠");
 
 const bodyOf = (text: string | null) => (text === null ? "" : parse(text).body.trim());
 
