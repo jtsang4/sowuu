@@ -1,6 +1,6 @@
 {
   "File text": "文件文本",
-  "Reads text from PDFs, office documents, and pictures so search and agents can find what is in them.": "读取 PDF、办公文档和图片里的文字，让搜索和 agent 能找到其中的内容。",
+  "Reads text from PDFs, Word, OpenDocument, and Excel. Recognises text in pictures and scanned PDFs on macOS, in pictures on Linux when Tesseract is installed, and not on Windows.": "读取 PDF、Word、OpenDocument 和 Excel 中的文字。在 macOS 上可识别图片和扫描版 PDF 中的文字，在 Linux 上安装 Tesseract 后可识别图片中的文字，Windows 上不支持识别。",
   "Office documents": "办公文档",
   "PDF documents": "PDF 文档",
   "Pictures": "图片"

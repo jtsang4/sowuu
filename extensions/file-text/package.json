@@ -16,7 +16,7 @@
   },
   "sowuu": {
     "title": "File text",
-    "description": "Reads text from PDFs, office documents, and pictures so search and agents can find what is in them.",
+    "description": "Reads text from PDFs, Word, OpenDocument, and Excel. Recognises text in pictures and scanned PDFs on macOS, in pictures on Linux when Tesseract is installed, and not on Windows.",
     "api": 1,
     "owns": [],
     "collector": "src/collector.ts",

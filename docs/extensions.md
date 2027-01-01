@@ -974,9 +974,15 @@ export default defineCollector((ctx) => {
   minute in a recording. A file without pages is one page.
 - Give `{ status: "empty" }` when there is no text. `"password-protected"`, `"unreadable"`, `"too-large"` and `"unavailable"` can have
   a `reason`, which the person sees. With `truncated: true` you say that a part is missing.
-- The process has no network, 256 MB for objects, and five minutes for a file. On macOS it can only write into `os.tmpdir()`, and so can
-  programs that it starts. Files over 50 MB do not come, and of the result 1,000 pages and 500,000 characters count.
+- The process has no network inside Node (`fetch`, `net`, `dgram`, `dns`), 256 MB for objects, and five minutes for a file.
+  On macOS, outside another sandbox, `sandbox-exec` also keeps programs it starts from the network and lets all of them write
+  only to `os.tmpdir()` and `/private/var/folders`, and `taskpolicy` limits total memory to 1.5 GB. Inside another sandbox there
+  is only the memory limit, and on Linux and Windows programs that an extractor starts can use the network and have no OS memory
+  cap (Linux OOM-kills the worker first). Files over 50 MB do not come, and of the result 1,000 pages and 500,000 characters count.
   Pass `signal` to programs, so that they end with the call.
+- The built-in extension `file-text` reads text from PDFs, `.docx`, `.odt`, and `.xlsx` on all systems. It recognises pictures
+  and scanned PDFs on macOS, pictures only on Linux when `tesseract` is installed, and neither on Windows. Another extension can
+  provide recognition or other formats through this hook.
 - Raise `version` when the same file would give a better text. Then all files are read again, as after every update of the extension.
 - `sowuu dev check` shows what it can read here. Then put a file into a folder and try `sowuu read <file>`.
 

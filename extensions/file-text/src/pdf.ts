@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import type { ExtractedPage, ExtractionResult } from "@sowuu/sdk";
 import { getDocumentProxy } from "unpdf";
-import { NO_OCR, recognisePages } from "./ocr.ts";
+import { recognisePages } from "./ocr.ts";
 
 const MAX_PAGES = 200;
 /** A page with fewer characters can be a picture with a stamp, as many apps for scanning add one. */
@@ -53,7 +53,8 @@ export async function readPdf(
           Object.assign(found, { method: "recognised", text });
       }
     } else if (poor.some(({ text }) => !text)) {
-      if (poor.length === count && poor.every(({ text }) => !text)) return NO_OCR;
+      if (poor.length === count && poor.every(({ text }) => !text))
+        return { status: "unavailable", reason: "Nothing here recognises scanned PDFs" };
       isPartial = true;
     }
     return { status: "ok", pages, truncated: isPartial };

@@ -67,7 +67,8 @@ const osascript = (script: string, args: string[], signal?: AbortSignal) =>
 /** What this device can recognise text in. */
 export async function findOcr(): Promise<{ pictures: boolean; pages: boolean }> {
   const works = (attempt: Promise<string>) => attempt.then(() => true).catch(() => false);
-  if (process.env.SOWUU_DISABLE_OCR === "1") return { pictures: false, pages: false };
+  if (process.env.SOWUU_DISABLE_OCR === "1" || process.platform === "win32")
+    return { pictures: false, pages: false };
   if (process.platform !== "darwin")
     return { pictures: await works(run("tesseract", ["--version"])), pages: false };
   const isThere = await works(osascript("0", []));
