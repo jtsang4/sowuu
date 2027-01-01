@@ -9,8 +9,10 @@
   import Reader from "./Reader.svelte";
   import Settings from "./Settings.svelte";
   import Sidebar from "./Sidebar.svelte";
+  import { Waiting } from "./waiting.svelte.ts";
 
   extensionUi.follow();
+  const waiting = new Waiting();
   let searching = $state(false);
   const view = $derived(navigation.view);
   void window.sowuu.target().then((target) => {
@@ -30,12 +32,12 @@
 <svelte:window {onkeydown} />
 
 <div class="flex h-full">
-  <Sidebar onsearch={() => (searching = true)} />
+  <Sidebar waiting={waiting.known ? waiting.count : 0} onsearch={() => (searching = true)} />
   <div
     class="@container my-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-paper shadow-raised"
   >
     {#if view.name === "home"}
-      <Home />
+      <Home {waiting} />
     {:else if view.name === "browse"}
       <List {view} />
       {#key view.uri}

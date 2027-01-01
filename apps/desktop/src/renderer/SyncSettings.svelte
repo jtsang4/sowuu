@@ -1,11 +1,12 @@
 <script lang="ts">
   import { ago, Button, Dialog, Row, Rows, Section, t } from "@sowuu/ui";
-  import Attention from "./Attention.svelte";
   import ConnectForm from "./ConnectForm.svelte";
   import CopyBox from "./CopyBox.svelte";
   import { call, live } from "./core.svelte.ts";
   import Paused from "./Paused.svelte";
   import SpaceSettings from "./SpaceSettings.svelte";
+  import Troubles from "./Troubles.svelte";
+  import { troublesOf } from "./troubles.ts";
 
   const status = live("status");
   let recovery = $state<string | null>(null);
@@ -16,7 +17,10 @@
 {#if status.data}
   {const { paused, spaces, notices, device, savedEdits } = $derived(status.data)}
   {#if paused}<Paused {paused} />{/if}
-  <Attention status={status.data} />
+  {const troubles = $derived(troublesOf(status.data))}
+  {#if troubles.length > 0}
+    <Section title={t("Needs attention")}><Troubles items={troubles} /></Section>
+  {/if}
   {#if spaces[0]}
     <SpaceSettings space={spaces[0]} here={device.id} {onrecovery} />
   {:else}

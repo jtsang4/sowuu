@@ -26,6 +26,9 @@ const CONTENT = new Set<string>([
   "deleted",
 ]);
 
+/** What belongs on the Overview changes with the content, and when an extension is there that says so. */
+const BOTH = "overview";
+
 /** The last answers, so that a view that was open before appears complete at once. */
 const recent = new Map<string, unknown>();
 function remember(key: string, value: unknown): void {
@@ -162,7 +165,7 @@ class App {
         for (const listener of listeners) listener(event.uris);
         refreshWhere((method) => CONTENT.has(method));
       } else if (event.type === "status") {
-        refreshWhere((method) => !CONTENT.has(method));
+        refreshWhere((method) => method === BOTH || !CONTENT.has(method));
       } else if (event.type === "preferences") {
         this.preferences = event.preferences;
       } else if (event.type === "settings") {

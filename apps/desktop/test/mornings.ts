@@ -1,0 +1,226 @@
+/**
+ * Takes pictures of the Overview on five mornings: `node test/mornings.ts <directory> [language] [dark|light] [morning…]`
+ *
+ * Everything in it is invented: a guesthouse, its extension, and what the agents of its owner did there.
+ */
+import * as fs from "node:fs";
+import { join } from "node:path";
+import type { ResourceChange, ResourceChanges } from "../src/renderer/changes.svelte.ts";
+import { Demo } from "./demo.ts";
+import { pretend, writeGuesthouse } from "./guesthouse.ts";
+
+const HOUR = 3_600_000;
+const day = (offset: number) => {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return date.toLocaleDateString("sv");
+};
+
+const MORNINGS = ["nothing", "two", "week", "first", "many"] as const;
+type Morning = (typeof MORNINGS)[number];
+/** Hours since they looked last. */
+const AGO = { nothing: 10, two: 14, week: 7 * 24 + 11, first: 0, many: 10 };
+
+async function main(out: string, language: string, dark: boolean, only: string[]) {
+  const zh = language.startsWith("zh");
+  const say = (en: string, cn: string) => (zh ? cn : en);
+  fs.mkdirSync(out, { recursive: true });
+
+  const requests = {
+    deposit: {
+      title: say("Should the Hendriks family get their deposit back?", "要把押金退给韩家吗？"),
+      until: `${day(0)}T23:45`,
+      text: say(
+        "They cancelled yesterday, two days after the free period ended. They write that their son is in hospital. The deposit is 180 €.\n\nWithout an answer, the booking site keeps the deposit.",
+        "他们昨天取消了，比免费取消的期限晚了两天，说孩子住院了。押金 1200 元。\n\n不回答的话，订房网站会扣下押金。",
+      ),
+    },
+    plumber: {
+      title: say("Can the plumber come on Tuesday morning?", "水管工周二上午来，行吗？"),
+      text: say(
+        "The repair takes about two hours, and the water is off meanwhile. No guests are booked that day.\n\nWithout an answer, nothing is agreed and the tap keeps dripping.",
+        "修理大约两小时，期间停水。那天没有客人。\n\n不回答的话，什么都不约，水龙头继续漏。",
+      ),
+    },
+    choir: {
+      title: say("May the choir use the big room on Saturday?", "合唱团周六能用大房间吗？"),
+      until: `${day(-3)}T12:00`,
+      text: say("Without an answer, they look elsewhere.", "不回答的话，他们另找地方。"),
+    },
+  };
+  const things: [path: string, title: string, line: string, hours: number][] = [
+    [
+      "guest/brandt",
+      say("Family Brandt, 8 to 11 January", "白先生一家，1 月 8 日至 11 日"),
+      say("They arrive at 19:30 instead of 15:00", "改为 19:30 到，原来是 15:00"),
+      1,
+    ],
+    [
+      "guest/calderon",
+      say("Ines Calderón, 14 January", "纪女士，1 月 14 日"),
+      say("One night, asks for a cot", "住一晚，需要婴儿床"),
+      2,
+    ],
+    [
+      "guest/wrona",
+      say("Tomasz Wrona, 3 January", "吴先生，1 月 3 日"),
+      say("Cancelled, free of charge", "已取消，不收费"),
+      60,
+    ],
+    [
+      "note/breakfast",
+      say("Breakfast orders this week", "本周早餐"),
+      say("Brandt: two children, no nuts", "白家：两个孩子，不吃坚果"),
+      1,
+    ],
+    [
+      "note/rules",
+      say("House rules", "住客须知"),
+      say("Quiet hours begin at 22:00", "22:00 以后请保持安静"),
+      11,
+    ],
+    [
+      "note/week",
+      say("What the week brought", "这一周的情况"),
+      say("11 nights sold, one complaint about noise", "卖出 11 晚，一次噪音投诉"),
+      3,
+    ],
+    [
+      "note/repairs",
+      say("Repairs in spring", "春天要修的"),
+      say("Ask for a second offer for the roof", "屋顶再问一家报价"),
+      12,
+    ],
+  ];
+
+  const demo = new Demo();
+  const shotOf = async (morning: Morning) => {
+    const dir = join(demo.dir, morning);
+    fs.mkdirSync(dir, { recursive: true });
+    const cli = (...args: string[]) => demo.cli(morning, ...args);
+    await cli("init", "--root", demo.root(morning), "--name", "MacBook");
+    if (morning !== "first") {
+      const { source, logOut } = writeGuesthouse(dir, morning === "many" ? 40 : 3);
+      await cli("ext", "add", source, "--yes");
+      await cli("sub", "add", "guesthouse/mail");
+      const put = (path: string, fields: Record<string, string | undefined>, text: string) => {
+        const lines = Object.entries(fields).flatMap(([k, v]) =>
+          v ? [`${k}: ${JSON.stringify(v)}`] : [],
+        );
+        demo.write(
+          morning,
+          `personal/${path}/index.md`,
+          `---\n${lines.join("\n")}\n---\n${text}\n`,
+        );
+      };
+      const asked = {
+        nothing: [],
+        two: ["plumber", "deposit"],
+        week: ["plumber", "choir"],
+        many: [],
+      } as const;
+      for (const id of asked[morning]) {
+        const { title, text, until } = { until: undefined, ...requests[id] };
+        put(`request/${id}`, { title, stage: "asked", until }, text);
+      }
+      for (const [path, title, line] of things) put(path, { title }, line);
+      const more = { nothing: 9, two: 36, week: 130, many: 4950 }[morning];
+      for (let n = 0; n < more; n++) {
+        const date = new Date(Date.now() - (n + 2) * (more > 1000 ? 1 : 5) * HOUR).toISOString();
+        put(
+          `note/n${n}`,
+          { title: `${say("Day sheet", "每日记录")} ${n + 1}`, date },
+          say("Two rooms to clean, breakfast for nine", "打扫两间房，九人早餐"),
+        );
+      }
+      await cli("scan");
+      await cli("sub", "run");
+      if (morning === "week") {
+        logOut();
+        await cli("sub", "run").catch(() => {});
+      }
+    }
+    const { app, page } = await demo.open(morning, { language, dark });
+    page.on("pageerror", (e) => console.log(`${morning}: ${e.message}`));
+    await page.getByRole("navigation").waitFor();
+    await pretend(app, "changes", answerFor(morning));
+    const ago = AGO[morning];
+    if (ago > 0) {
+      const seen = { mark: "macbook-12", time: Date.now() - ago * HOUR };
+      await page.evaluate(
+        (look) => localStorage.setItem("looked", look),
+        JSON.stringify({ since: null, seen }),
+      );
+    }
+    await page.reload();
+    await page.getByRole("heading", { level: 1 }).waitFor();
+    await page.waitForTimeout(1500);
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: join(out, `${morning}.png`) });
+  };
+
+  const answerFor = (morning: Morning): ResourceChanges => {
+    const shown = { nothing: 4, two: 7, week: 7, first: 0, many: 2 }[morning];
+    const some =
+      morning === "many" ? things.slice(-1).concat(things.slice(3, 4)) : things.slice(0, shown);
+    const change = (
+      path: string,
+      title: string,
+      line: string,
+      hours: number,
+      n: number,
+    ): ResourceChange => ({
+      uri: `sowuu://personal/${path}`,
+      type: path.split("/")[0]!,
+      title,
+      change: n % 5 === 1 ? "new" : n % 9 === 7 ? "deleted" : "changed",
+      time: Date.now() - hours * HOUR,
+      by: [
+        { actor: n % 3 === 1 ? null : n % 4 === 3 ? "desktop" : "claude-code", device: "MacBook" },
+      ],
+      files: [
+        { path: "index.md", change: "changed", places: [{ line: 4, removed: [], added: [line] }] },
+      ],
+    });
+    const changes = some.map((thing, n) => change(...thing, n));
+    const rest = { nothing: 3, two: 20, week: 130, first: 0, many: 0 }[morning];
+    for (let n = 0; n < rest; n++) {
+      changes.push(
+        change(
+          `note/n${n}`,
+          `${say("Day sheet", "每日记录")} ${n + 1}`,
+          say("Two rooms to clean, breakfast for nine", "打扫两间房，九人早餐"),
+          n + 4,
+          n + 8,
+        ),
+      );
+    }
+    const origin = { extension: "guesthouse", source: "mail" };
+    const count = { nothing: 3, two: 16, week: 41, first: 0, many: 4300 }[morning];
+    const none = { changed: 0, deleted: 0, back: 0 };
+    const titles = [
+      say("Letter 1", "来信 1"),
+      say("Letter 2", "来信 2"),
+      say("Letter 3", "来信 3"),
+    ];
+    return {
+      changes: changes.filter(({ time }) => time > Date.now() - AGO[morning] * HOUR),
+      collected: count ? [{ origin, type: "letter", new: count, ...none, titles }] : [],
+      same: 0,
+      more: 0,
+      mark: "macbook-90",
+      since: "macbook-12",
+    };
+  };
+
+  try {
+    await Promise.all(
+      MORNINGS.filter((name) => only.length === 0 || only.includes(name)).map(shotOf),
+    );
+  } finally {
+    await demo.close();
+  }
+}
+
+const [out = "mornings", language = "en", dark, ...only] = process.argv.slice(2);
+await main(out, language, dark === "dark", only);

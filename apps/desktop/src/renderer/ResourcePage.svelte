@@ -1,6 +1,5 @@
 <script lang="ts">
   import { ArrowLeft, Copy, Ellipsis, Lock } from "@lucide/svelte";
-  import { matches } from "@sowuu/core/dates";
   import type { Values } from "@sowuu/sdk";
   import { Button, Dialog, FieldsForm, IconButton, Markdown, Menu, t } from "@sowuu/ui";
   import type { MenuItem } from "@sowuu/ui";
@@ -14,10 +13,12 @@
   import History from "./History.svelte";
   import Mounted from "./Mounted.svelte";
   import { navigation } from "./navigation.svelte.ts";
+  import { possible } from "./possible.ts";
   import Properties from "./Properties.svelte";
   import { tick, untrack } from "svelte";
   import { draftOf } from "./drafts.ts";
   import { remove } from "./remove.ts";
+  import { textBelowTitle } from "./resource.ts";
   import type { FullResource } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
@@ -31,13 +32,10 @@
   const types = live("types");
   const type = $derived(types.data?.find((x) => isA(x.id)));
   const viewer = $derived(extensionUi.viewers.find((v) => isA(v.type)));
-  /** What makes sense in the present state. A field that is not set rules nothing out. */
-  const possible = $derived(
-    Object.entries(type?.actions ?? {}).filter(([, { when = {} }]) => matches(resource.meta, when)),
-  );
+  const offered = $derived(possible(type?.actions ?? {}, resource.meta));
   /** A note is added where the notes are, and all else from the header. */
-  const actions = $derived(possible.filter(([name]) => name !== "note"));
-  const note = $derived(possible.find(([name]) => name === "note")?.[1]);
+  const actions = $derived(offered.filter(([name]) => name !== "note"));
+  const note = $derived(offered.find(([name]) => name === "note")?.[1]);
   const asked = $derived(asking === null ? undefined : type?.actions[asking]);
 
   const act = new Task(async (action: string, input?: Values) => {
@@ -71,11 +69,7 @@
     { label: t("Delete"), danger: true, run: () => void removal.run() },
   ]);
 
-  // The title stands above the text, so the heading it came from is not shown again.
-  const text = $derived.by(() => {
-    const [line, heading] = /^\s*#[ \t]+(.+?)[ \t#]*(?:\n|$)/.exec(resource.body) ?? [];
-    return line && heading === resource.title ? resource.body.slice(line.length) : resource.body;
-  });
+  const text = $derived(textBelowTitle(resource));
   let heading: HTMLElement;
   $effect(() => {
     // It can be open already when the user comes here from a search.

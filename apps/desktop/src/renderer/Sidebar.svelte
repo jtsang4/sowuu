@@ -8,7 +8,12 @@
   import SidebarItem from "./SidebarItem.svelte";
   import SyncState from "./SyncState.svelte";
 
-  const { onsearch }: { onsearch: () => void } = $props();
+  interface Props {
+    /** How much waits for the person, so that they see it from everywhere. */
+    waiting: number;
+    onsearch: () => void;
+  }
+  const { waiting, onsearch }: Props = $props();
 
   interface Group {
     prefix: string;
@@ -79,6 +84,7 @@
     <SidebarItem
       icon="home"
       label={t("Overview")}
+      total={waiting || undefined}
       active={view.name === "home"}
       onclick={() => navigation.go({ name: "home" })}
     />

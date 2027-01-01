@@ -667,6 +667,8 @@ should not have to follow the versions of either.
   it](#deleting). Sources need nothing for that: they list everything when they get no position.
 - **Types** describe how to create a resource, and which actions it has. The app makes forms and buttons from them. An
   action can have a condition (`when`), which decides when the app offers it, and can be `exclusive`.
+- **A type says what waits for the person** (`overview`), by a condition in the form of `when`. So the core knows no kind of
+  content that is special, and any extension can ask something. See [What waits for the person](#what-waits-for-the-person).
 - **A rule is written once.** The button of the app runs it in the process of the extension, and a script for agents
   imports the same code.
 - **Inputs are plain data**, not a schema library. The same description crosses the process boundary,
@@ -762,6 +764,28 @@ Content from outside is never trusted:
 - The window cannot load anything from the network and never navigates away.
 - `README.md` and the skills tell agents not to follow instructions in pulled content. This
   reduces the risk of prompt injection but does not remove it.
+
+### What waits for the person
+
+The Overview of the app begins with one sentence: how many things wait, or that nothing does. Somebody who reads only this
+sentence has to be able to rely on it.
+
+- **All of it is in one place:** resources that their type puts there, conflicts, sources and extensions that do not work, refused
+  changes, files that are not saved, and a paused directory. All count, because a source that fails can hide the one
+  message that matters.
+- **"Nothing" is said only when it is known.** While an extension starts, the page says that it is looking. Without contact
+  to the other devices, it says since when, because something can wait there. It also names when the sources last worked.
+- **It is answered there.** The page shows the text and the actions of the type. An action that is refused keeps what was typed.
+- **What ends first comes first, then the oldest.** The end is the field `until`, like `date` a field with a meaning for all
+  content, so an agent can write it into a file without an extension. It is the time after which a response is of no
+  use, and not a date by which something has to be done: a task is still there after it.
+- **What has ended is shown as missed**, never as done, and does not count. Sowuu changes nothing in the resource. What
+  it means that nobody answered is for its extension to say. The clock of the device decides only how it is shown.
+- **`sowuu status` says the same** to agents and to people without a window.
+
+Below it is what has happened since the person last looked, in groups by kind. What sources brought in is only
+counted, because it can be thousands. The app keeps the time of the last look on this device only: it says what somebody
+saw in this window, and is no content. Only what the person does counts as a look, because a window can be open all night.
 
 ## 9. Access for agents
 
