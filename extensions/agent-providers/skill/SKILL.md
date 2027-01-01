@@ -32,6 +32,9 @@ no agent, one without limits, an old version, a provider that limited rights can
 only looks for the agent. Limits on use and an unreachable provider show only in a run. Use the same `--rights` and
 `--directory` as for the run, because the answer depends on them.
 
+In a collector, throw that reason as `Unavailable`. Then `sowuu status` and the app show it under what needs attention, on all
+devices of the user, until the work succeeds. In a conversation, tell the user.
+
 ## Get an answer that code can read
 
 ```sh
@@ -80,8 +83,7 @@ sowuu ext set agent-providers model=<name>
 sowuu ext set agent-providers rights=limited   # or full
 ```
 
-Without a choice, it uses the first agent installed. If a login is missing, `sowuu status` and the app on
-that device show the login command. Have the user log in there, then repeat the check.
+Without a choice, it uses the first one that is installed. If it is not logged in, the error says what the user has to do.
 
 The user can let a limited run use a particular MCP tool. For example, for an installed server called `mailbox`
 that offers `lookup`, use the line for the chosen agent:

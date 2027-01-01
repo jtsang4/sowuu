@@ -37,7 +37,7 @@
               onclick={() =>
                 navigation.go({
                   name: "settings",
-                  section: subject === "subscription" ? "sources" : "extensions",
+                  section: subject === "extension" ? "extensions" : "sources",
                 })
               }
             >

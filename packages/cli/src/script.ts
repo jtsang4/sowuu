@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import { relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import type { Field, Fields, Json, Values } from "@sowuu/sdk";
@@ -87,16 +86,6 @@ export async function runScript(
   if (!input) return null;
   const services = servicesFor(client, id, actor);
   await checkExists(fields, input, root, services.resources);
-  // A caller in the background has nobody to read its error. An older daemon only knows
-  // how to answer the script itself, so its refusal must not change the result of the run.
-  const report = (message: string | null) =>
-    client
-      .answerScript({
-        id,
-        method: "availability",
-        params: { file: relative(skillDir, path), message },
-      })
-      .catch(() => {});
   // Whoever reads the output may have had enough, such as `head`. The script still finishes its work.
   for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
   const inherited = inBackground();
@@ -110,10 +99,8 @@ export async function runScript(
       skillDir,
       ...services,
     });
-    await report(null);
     return { outcome: outcome ?? null };
   } catch (error) {
-    if (error instanceof Error && error.name === "Unavailable") await report(error.message);
     // Only what the author did not mean to throw needs a trace.
     const isMeant =
       error instanceof Error && (error.name === "Unavailable" || error.constructor === Error);

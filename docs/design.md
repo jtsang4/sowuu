@@ -799,9 +799,6 @@ different on each computer, and no agent could know them without a second kind o
   the time, and the sandbox of whoever started it. It asks the background process for resources, settings, and
   credentials, and gets the same answers as the collector. When the extension starts again meanwhile, for example after a change of its
   settings, the answer waits.
-- **A missing login is visible even if nobody saw the command.** A script can throw `Unavailable`
-  with what the user can do on this device. The message appears in `sowuu status` and the app until
-  the script succeeds or the extension restarts. It stays in memory on this device.
 - **There is no command that prints a credential.** An agent starts the script and does not see the token. This prevents
   accidents only. Every program of the user can read the file with the credentials.
 

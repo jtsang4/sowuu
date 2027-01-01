@@ -32,13 +32,56 @@ test.skipIf(process.platform === "win32")(
 );
 
 test.skipIf(process.platform === "win32")(
-  "a missing login appears on the overview and clears after the next successful check",
+  "a missing login of the agent appears with the source that needs it, until that succeeds",
   async () => {
     const demo = new Demo();
     const program = join(demo.dir, "claude");
     const root = demo.root("Desk");
     const cli = (...args: string[]) => demo.cli("Desk", ...args);
-    const check = () => cli("run", join(root, "skills/agent-providers/scripts/run.ts"), "--check");
+    const source = join(demo.dir, "follow-ups");
+    fs.mkdirSync(source);
+    fs.writeFileSync(
+      join(source, "package.json"),
+      JSON.stringify({
+        name: "follow-ups",
+        version: "1.0.0",
+        sowuu: { title: "Follow-ups", api: 1, owns: ["follow-up"], collector: "collector.ts" },
+      }),
+    );
+    const script = join(root, "skills/agent-providers/scripts/run.ts");
+    const command = [
+      join(import.meta.dirname, "../../../packages/cli/dist/main.mjs"),
+      "run",
+      script,
+    ];
+    fs.writeFileSync(
+      join(source, "collector.ts"),
+      `
+      import { execFile } from "node:child_process";
+      import { defineCollector, Unavailable } from "@sowuu/sdk";
+      const check = () =>
+        new Promise<void>((resolve, reject) => {
+          const args = ${JSON.stringify([...command, "--check"])};
+          execFile(process.execPath, args, (error, _, log) =>
+            error ? reject(new Unavailable(log.trim())) : resolve(),
+          );
+        });
+      export default defineCollector((ctx) => {
+        ctx.source({
+          id: "daily",
+          title: "Daily follow-ups",
+          params: {},
+          interval: 86400,
+          relation: "own",
+          writes: "follow-up",
+          async changes() {
+            await check();
+            return { items: [] };
+          },
+          fetch: () => ({ title: "", body: "" }),
+        });
+      });`,
+    );
     onTestFinished(() => demo.close());
     await cli("init", "--root", root, "--name", "Desk");
     await cli("ext", "set", "agent-providers", "agent=claude-code", `program=${program}`);
@@ -54,7 +97,10 @@ fi`,
       { mode: 0o755 },
     );
     const { page } = await demo.open("Desk", { language: "zh-CN" });
-    await expect(check()).rejects.toThrow("Claude Code is not logged in");
+    await cli("ext", "add", source, "--yes");
+    const { id } = JSON.parse(await cli("--json", "sub", "add", "follow-ups/daily")) as {
+      id: string;
+    };
     const login = page.getByText(/Claude Code.*登录.*`claude`.*`\/login`/);
     await login.waitFor();
     expect(await cli("status")).toContain(
@@ -65,7 +111,7 @@ fi`,
       program,
       fs.readFileSync(program, "utf8").replace("false", "true").replace("exit 1", "exit 0"),
     );
-    expect(await check()).toBe("Claude Code can start with limited rights");
+    await cli("sub", "run", id);
     await login.waitFor({ state: "detached" });
     expect(await cli("status")).not.toContain("not logged in");
   },

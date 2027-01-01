@@ -43,8 +43,6 @@ export class Extension {
   readonly skill: Skill | undefined;
   /** What Sowuu answers to its code, wherever that runs. */
   readonly host: HostApi;
-  /** Messages for this device, until the script works or the extension reloads. */
-  readonly unavailableScripts = new Map<string, string>();
   /** What it offers, once that is known. */
   contributions: Contributions = { sources: [], types: [], processors: [] };
   /** Another one after each reload, so that whoever used the old code knows. */
