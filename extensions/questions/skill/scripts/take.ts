@@ -34,9 +34,9 @@ export default defineScript({
     if (!question) throw new Error("The question is gone");
     const end = `When you are done: take.ts --question ${question.dir} --result "<what came of it>"`;
     if (question.meta.status === "agreed") {
-      const begun = await begin(uri, call, false);
-      if (isScript(begun.agreed.step)) {
-        console.log(await runScript(uri, begun, call));
+      const { id, step } = await begin(uri, call, false);
+      if (isScript(step)) {
+        console.log(await runScript(uri, id, step, call));
         console.log("The step was done as it was shown. There is nothing left to do for it.");
         if (question.files.some(({ path }) => path === NEXT)) {
           console.log(

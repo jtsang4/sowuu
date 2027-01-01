@@ -16,7 +16,7 @@
   const asked = $derived(askedIn(resource));
   const trouble = $derived(troubleIn(resource));
   const isOpen = $derived(meta.status === "open");
-  const isMissed = $derived(meta.status === "missed" || (isOpen && isOver(meta)));
+  const isMissed = $derived(isOpen && isOver(meta));
   const isLeft = $derived(resource.files.some(({ path }) => path === NEXT));
 
   const progress = $derived.by(() => {

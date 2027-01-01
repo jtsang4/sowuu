@@ -1,22 +1,17 @@
 // What can happen to a question. The buttons of the app and the scripts of the skill share these rules.
 import type { Action, Json, Resource, Values } from "@sowuu/sdk";
 import { ANSWER, writeAnswer } from "./answer.ts";
-import { askedIn, codeOf, isOver, NEXT } from "./question.ts";
-import type { Asked, Step } from "./question.ts";
+import { askedIn, isOver, NEXT } from "./question.ts";
+import type { Step } from "./question.ts";
 
 /** What the person agreed to. */
 export interface Agreed {
   /** The revision the person saw. Restoring an agreement gives it a different parent. */
   base: string;
-  /** A copy, because the question is a file that anybody can edit. */
-  step: Step;
-  code: string;
   by: string;
   time: string;
   /** Their words, when an agent passes them on. */
   said?: string;
-  /** Answers that were there. A later one takes the agreement back. */
-  answers: string[];
 }
 
 /** Somebody has begun. */
@@ -54,8 +49,6 @@ const TROUBLES: Record<Trouble["kind"], string> = {
 /** Whoever works longer than this is gone. */
 export const LONGEST = 30 * 60_000;
 
-type Question = Pick<Resource, "title" | "body" | "meta" | "files" | "revision">;
-
 const json = (value: unknown) => value as Json;
 export const agreedIn = ({ meta }: Pick<Resource, "meta">) =>
   meta.agreed as unknown as Agreed | undefined;
@@ -76,23 +69,6 @@ export function newAnswers(question: Pick<Resource, "files" | "meta">): string[]
 export const isLeftAfterStep = ({ meta }: Pick<Resource, "meta">): boolean =>
   (meta.handled as { step?: string } | undefined)?.step === "new";
 
-const codeNow = (question: Question): Promise<string> => {
-  const { title, body: text, meta } = question;
-  return codeOf({ title, text, until: meta.until, asked: askedIn(question) });
-};
-
-/** What the person sees is what was asked. */
-async function checkShown(question: Question): Promise<Asked> {
-  const asked = askedIn(question) as Asked | undefined;
-  if (!asked?.step) throw new Error("There is nothing to agree to. Answer in words");
-  if ((await codeNow(question)) !== asked.code) {
-    throw new Error(
-      "The question was changed after it was asked, so nobody can agree to it any more. Answer in words, or let it be asked again",
-    );
-  }
-  return asked;
-}
-
 const answerInput = { text: { type: "text", label: "Your answer", required: true } } as const;
 
 /** Any sentence. It never counts as an agreement, and takes one back. */
@@ -102,7 +78,7 @@ export const answer = {
   run({ resource: { meta }, input: { text }, actor }) {
     if (meta.status === "open" && isOver(meta))
       throw new Error("It is too late for this. Nothing was done");
-    if (meta.status === "withdrawn" || meta.status === "missed") {
+    if (meta.status === "withdrawn") {
       throw new Error("Nobody asks this any more, so nobody would read the answer");
     }
     const { file, content } = writeAnswer(text as string, actor);
@@ -123,17 +99,19 @@ export const answer = {
 
 /**
  * Consent to exactly the step that is shown, once. A click brings the version that was on the screen, and a script the
- * code of what it printed. Without either, nobody knows what the person saw.
+ * version that it printed. Without either, nobody knows what the person saw.
  */
 export const agree = {
   when: { status: ["open"], consent: ["asked"] },
   input: {
-    shown: { type: "string", label: "Code of what was shown" },
+    shown: { type: "string", label: "Version that was shown" },
     said: { type: "text", label: "The words of the person" },
   },
   exclusive: true,
-  async run({ resource, input: { shown, said }, actor, seen }) {
-    const { step, code } = await checkShown(resource);
+  run({ resource, input: { shown, said }, actor, seen }) {
+    if (!askedIn(resource)?.step) {
+      throw new Error("There is nothing to agree to. Answer in words");
+    }
     if ((seen ?? shown) !== resource.revision) {
       throw new Error("The question has changed since it was shown. Look at it again");
     }
@@ -145,12 +123,9 @@ export const agree = {
     }
     const agreed: Agreed = {
       base: resource.revision,
-      step: step as Step,
-      code,
       by: actor,
       time: new Date().toISOString(),
       ...(typeof said === "string" && { said }),
-      answers: answerFiles(resource),
     };
     return {
       set: { status: "agreed", consent: "given", agreed: json(agreed), trouble: null },
@@ -169,13 +144,8 @@ const resultFile = (text: string, actor: string): Record<string, string> => {
 export const withdraw: Action = {
   when: { status: ["open", "answered", "agreed"] },
   exclusive: true,
-  run: ({ resource: { meta } }) => ({
-    set: {
-      status: meta.status === "open" && isOver(meta) ? "missed" : "withdrawn",
-      consent: "",
-      agreed: null,
-      trouble: null,
-    },
+  run: () => ({
+    set: { status: "withdrawn", consent: "", agreed: null, trouble: null },
     message: "No longer asked",
   }),
 };
@@ -189,8 +159,7 @@ export const takeAnswers = (who: Who, checked: string): Action => ({
     const { meta } = resource;
     refuseBusy(resource);
     if (resource.revision !== checked) throw new Error("It changed a moment ago. Try again");
-    if (meta.status === "withdrawn" || meta.status === "missed")
-      throw new Error("Nobody asks this any more");
+    if (meta.status === "withdrawn") throw new Error("Nobody asks this any more");
     if (newAnswers(resource).length === 0 && !isLeftAfterStep(resource)) {
       throw new Error(
         meta.status === "open"
@@ -214,31 +183,15 @@ export class NotAgreed extends Error {
 }
 
 /**
- * Marks an agreed step as begun. `checked` is the version whose author is known, since this cannot see who wrote
- * the newest one.
+ * Marks an agreed step as begun. `checked` is the version that the person made when they agreed, since this cannot see
+ * who wrote the newest one.
  */
 export const beginStep = (who: Who, checked: string): Action => ({
   exclusive: true,
-  async run({ resource, actor }) {
+  run({ resource, actor }) {
     refuseBusy(resource);
-    const agreed = agreedIn(resource);
-    if (resource.meta.status !== "agreed" || !agreed) throw new Error("Nobody has agreed to this");
+    if (resource.meta.status !== "agreed") throw new Error("Nobody has agreed to this");
     if (resource.revision !== checked) throw new Error("It changed a moment ago. Try again");
-    if (answerFiles(resource).some((file) => !agreed.answers.includes(file))) {
-      throw new Error("There is an answer after the agreement, so it is not done");
-    }
-    const asked = askedIn(resource);
-    const { title, body: text, meta } = resource;
-    const now = await codeNow(resource);
-    const then = await codeOf({
-      title,
-      text,
-      until: meta.until,
-      asked: { ...asked, step: agreed.step },
-    });
-    if (now !== asked.code || then !== asked.code || agreed.code !== asked.code) {
-      throw new NotAgreed({ kind: "changed" });
-    }
     if (isOver(resource.meta)) throw new NotAgreed({ kind: "refused", text: "It was too late." });
     return {
       set: { status: "doing", working: json(workOf("step", who, actor, answerFiles(resource))) },
@@ -302,16 +255,11 @@ export const reopen = (
   { id, step }: { id?: string; step?: Step } = {},
 ): Action => ({
   exclusive: true,
-  async run({ resource, actor }) {
-    const { meta, title, body } = resource;
+  run({ resource, actor }) {
+    const { meta } = resource;
     if (id) mine(meta, id);
     else if (meta.status !== "agreed") throw new Error("Nobody has agreed to this");
     const asked = askedIn(resource);
-    const next = { ...asked, ...(step && { step }) };
-    // Of a question that somebody edited, the old code stays, so that nobody can agree to it.
-    if (step && (await codeNow(resource)) === asked.code) {
-      next.code = await codeOf({ title, text: body, until: meta.until, asked: next });
-    }
     const answers = workingIn(resource)?.answers ?? answerFiles(resource);
     const isAnswered =
       newAnswers({ files: resource.files, meta: { handled: { answers } } }).length > 0;
@@ -321,7 +269,7 @@ export const reopen = (
         consent: asked.step ? "asked" : "",
         agreed: null,
         working: null,
-        asked: json(next),
+        ...(step && { asked: json({ ...asked, step }) }),
         trouble: json(trouble),
       },
       // An answer removes the trouble, and whoever goes on from it has to know.

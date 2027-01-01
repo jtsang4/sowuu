@@ -115,14 +115,16 @@ test("while it is paused nothing begins, and what an agent does ends", async () 
   expect(sent(place)).toHaveLength(1);
 });
 
-test("a program that has begun when Sowuu is started again is not begun twice", async () => {
+test("done twice: a step that was ended together with Sowuu is for the person to judge", async () => {
   const path = await askToSend(laptop, { ...mail, slow: true });
   await agree(laptop, path);
   await eventually(() => expect(sent(place)).toHaveLength(1));
   await laptop.cli("daemon", "restart");
+  await arrives(laptop, path, "open");
   await new Promise((resolve) => setTimeout(resolve, 6000));
-  expect((await laptop.question(path)).meta.status).toBe("doing");
-  fs.writeFileSync(join(place.dir, "mail-go"), "");
-  await arrives(laptop, path, "done");
+  expect((await laptop.question(path)).meta).toMatchObject({
+    status: "open",
+    trouble: { kind: "unknown" },
+  });
   expect(sent(place)).toHaveLength(1);
 });

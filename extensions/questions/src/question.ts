@@ -34,7 +34,7 @@ export function checkScript(script: string, input: Values): void {
   }
 }
 
-/** What was asked. It never changes: whoever wants to ask something else asks again. */
+/** What was asked. Whoever wants to ask something else asks again. */
 export interface Asked {
   by: string;
   choices?: string[];
@@ -42,8 +42,6 @@ export interface Asked {
   step?: Step;
   /** The source `go-on` was there when it was asked, so nobody has to do anything after the answer. */
   goesOn?: boolean;
-  /** Of everything that is shown, so that nobody agrees to something else. */
-  code: string;
 }
 
 export interface Draft {
@@ -64,39 +62,16 @@ export const NEXT = "next.md";
 
 export const askedIn = ({ meta }: Pick<Resource, "meta">) => meta.asked as unknown as Asked;
 
-/** The same for the same question, and another one as soon as anything that the person sees differs. */
-export async function codeOf(shown: {
-  title: string;
-  text: string;
-  until?: Json;
-  asked: Pick<Asked, "choices" | "otherwise" | "step">;
-}): Promise<string> {
-  const { title, text, until = null, asked } = shown;
-  const { choices = [], otherwise, step = null } = asked;
-  const all = sorted([title, text.trim(), until, choices, otherwise, step as unknown as Json]);
-  const bytes = new TextEncoder().encode(JSON.stringify(all));
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(hash.slice(0, 8), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-/** The order of fields can change on the way through a file. */
-function sorted(value: Json): Json {
-  if (Array.isArray(value)) return value.map(sorted);
-  if (value === null || typeof value !== "object") return value;
-  const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1));
-  return Object.fromEntries(entries.map(([key, inner]) => [key, sorted(inner)]));
-}
-
 /** `device` is where it is asked. An agent there goes on, because the logins and the files of the work are there. */
 export const newQuestion = (draft: Draft, device: string): Creation => ({
-  async run({ actor }) {
+  run({ actor }) {
     const { title, text = "", until, next, choices, otherwise, step, about, from, goesOn } = draft;
-    const shown = { ...(choices?.length && { choices }), otherwise, ...(step && { step }) };
     const asked: Asked = {
       by: actor,
-      ...shown,
+      ...(choices?.length && { choices }),
+      otherwise,
+      ...(step && { step }),
       ...(goesOn && { goesOn }),
-      code: await codeOf({ title, text, until, asked: shown }),
     };
     return {
       title,

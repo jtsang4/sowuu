@@ -15,7 +15,7 @@ import {
 import type { Agreed } from "./changes.ts";
 import { rootOf } from "./places.ts";
 import { Failed, sowuu } from "./program.ts";
-import { checkScript, isOver, isScript } from "./question.ts";
+import { askedIn, checkScript, isOver, isScript } from "./question.ts";
 import type { Step, StepByScript } from "./question.ts";
 import { usedBy, versionOf } from "./versions.ts";
 
@@ -136,30 +136,30 @@ const isSame = (a: StepByScript, b: StepByScript) => {
   return a.version === b.version && all(a) === all(b);
 };
 
-export interface Begun {
-  id: string;
-  agreed: Agreed;
-}
-
 /**
  * Begins an agreed step, or says why not. From here on it counts as done as long as nobody says otherwise. `waits`
  * is false for somebody who reports the end later, in another process.
  */
-export async function begin(uri: string, call: Call, waits: boolean): Promise<Begun> {
+export async function begin(
+  uri: string,
+  call: Call,
+  waits: boolean,
+): Promise<{ id: string; step: Step }> {
   const { resources, device } = call;
   await checkConnection(uri, call);
   const question = await resources.read(uri);
   const agreed = question && agreedIn(question);
-  if (!question || question.meta.status !== "agreed" || !agreed) {
+  const step = question && askedIn(question)?.step;
+  if (!question || question.meta.status !== "agreed" || !agreed || !step) {
     throw new Error("Nobody has agreed to this");
   }
   const id = workId();
   let changed: Step | undefined;
   try {
     await checkAuthor(question, agreed);
-    if (isScript(agreed.step)) {
-      const now = await asNow(agreed.step, call);
-      if (!isSame(now, agreed.step)) {
+    if (isScript(step)) {
+      const now = await asNow(step, call);
+      if (!isSame(now, step)) {
         changed = now;
         throw new NotAgreed({ kind: "changed" });
       }
@@ -167,7 +167,7 @@ export async function begin(uri: string, call: Call, waits: boolean): Promise<Be
     const who = { id, device: device.slug, ...(waits && { pid: process.pid }) };
     const { tentative } = await resources.update(uri, beginStep(who, question.revision));
     if (!tentative) {
-      if (!isOver(question.meta)) return { id, agreed };
+      if (!isOver(question.meta)) return { id, step };
       // The deadline passed while waiting for the server.
       await resources.update(uri, reopen({ kind: "refused", text: "It was too late." }, { id }));
       throw new Error("It was too late.");
@@ -185,8 +185,12 @@ export async function begin(uri: string, call: Call, waits: boolean): Promise<Be
 const MINUTES = 10;
 
 /** Runs the script of a step that was begun, without any model, and notes what came of it. */
-export async function runScript(uri: string, { id, agreed }: Begun, call: Call): Promise<string> {
-  const step = agreed.step as StepByScript;
+export async function runScript(
+  uri: string,
+  id: string,
+  step: StepByScript,
+  call: Call,
+): Promise<string> {
   const file = join(rootOf(call.skillDir), "skills", step.script);
   const signal = AbortSignal.timeout(MINUTES * 60_000);
   let said: string;

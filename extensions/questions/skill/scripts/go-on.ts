@@ -4,7 +4,6 @@ import { troubleIn } from "../../src/changes.ts";
 import { SOON } from "../../src/program.ts";
 import { isScript } from "../../src/question.ts";
 import { begin, Later, runScript, tidy } from "../../src/step.ts";
-import type { Begun } from "../../src/step.ts";
 
 export default defineScript({
   description:
@@ -30,7 +29,7 @@ export default defineScript({
       return;
     }
     if (question?.meta.status === "agreed") {
-      let begun: Begun;
+      let begun: Awaited<ReturnType<typeof begin>>;
       try {
         begun = await begin(uri, call, true);
       } catch (error) {
@@ -40,9 +39,10 @@ export default defineScript({
         return;
       }
       // What a program has begun goes on until its end, because half of it would be worse.
-      const result = isScript(begun.agreed.step)
-        ? await runScript(uri, begun, call)
-        : await doInWords(uri, begun, call, stopped.signal);
+      const { id, step } = begun;
+      const result = isScript(step)
+        ? await runScript(uri, id, step, call)
+        : await doInWords(uri, id, step, call, stopped.signal);
       console.log(result);
       return;
     }

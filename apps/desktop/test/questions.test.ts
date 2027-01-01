@@ -1,11 +1,14 @@
+import * as fs from "node:fs";
 import { join } from "node:path";
-import type { Page } from "playwright";
+import type { ElectronApplication, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { Demo } from "./demo.ts";
+import { pretend, stopPretending } from "./guesthouse.ts";
 
 // What agents ask, answered in the real window.
 const demo = new Demo();
 const errors: string[] = [];
+let app: ElectronApplication;
 let page: Page;
 
 const eventually = (check: () => void | Promise<void>) =>
@@ -23,6 +26,8 @@ const state = async (path: string) => {
 };
 const open = (title: string) => page.getByRole("option", { name: title }).click();
 const main = () => page.getByRole("main");
+const sidebar = (name: RegExp) => page.getByRole("navigation").getByRole("button", { name });
+const card = (title: string) => page.getByRole("article").filter({ hasText: title });
 
 const LINES = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the letter.`);
 let time: string;
@@ -40,7 +45,7 @@ beforeAll(async () => {
     "step-words": "Send a letter to Jo",
     "step-text": LINES.join("\n"),
   });
-  ({ page } = await demo.open("laptop"));
+  ({ app, page } = await demo.open("laptop"));
   page.setDefaultTimeout(process.env.CI ? 45_000 : 6000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.getByRole("navigation").getByRole("button", { name: "Questions" }).click();
@@ -81,7 +86,42 @@ test("all of a step is on the page, and one click agrees to exactly that", async
   await eventually(async () => {
     expect(await state(letter)).toMatchObject({
       status: "agreed",
-      agreed: { by: "desktop", step: { text: LINES.join("\n") } },
+      agreed: { by: "desktop" },
     });
   });
+});
+
+test("the card on the Overview agrees to what it shows, and to nothing that changed meanwhile", async () => {
+  const draft = { otherwise: "Nothing is sent.", "step-words": "Write to Jo" };
+  const first = await ask({
+    ...draft,
+    title: "May Jo come at six?",
+    "step-text": "Come at 18:00.",
+  });
+  const second = await ask({
+    ...draft,
+    title: "May Jo bring chairs?",
+    "step-text": "Bring 2 chairs.",
+  });
+  await sidebar(/^Overview/).click();
+  await card("May Jo come at six?").getByText("Come at 18:00.").waitFor();
+  await card("May Jo come at six?").getByRole("button", { name: "Do it" }).click();
+  await eventually(async () => expect(await state(first)).toMatchObject({ status: "agreed" }));
+
+  // The window still shows the old text, as in the moment before it hears of a change.
+  const shown = card("May Jo bring chairs?");
+  await shown.getByText("Bring 2 chairs.").waitFor();
+  await pretend(app, "overview", await page.evaluate(() => window.sowuu.call("overview")));
+  demo.write("laptop", "personal/note/other/index.md", "# Other\n");
+  const file = join(second, "index.md");
+  fs.writeFileSync(
+    file,
+    fs.readFileSync(file, "utf8").replaceAll("Bring 2 chairs.", "Bring 200 chairs."),
+  );
+  await demo.cli("laptop", "scan");
+  await shown.getByText("Bring 2 chairs.").waitFor();
+  await shown.getByRole("button", { name: "Do it" }).click();
+  await page.getByText("The latest version is not what you saw.").waitFor();
+  await stopPretending(app);
+  expect(await state(second)).toMatchObject({ status: "open", consent: "asked" });
 });

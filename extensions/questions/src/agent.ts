@@ -9,7 +9,7 @@ import { NEXT } from "./question.ts";
 import { LONGEST } from "./readable.ts";
 import type { StepInWords } from "./question.ts";
 import { claimAnswers, note } from "./step.ts";
-import type { Begun, Call } from "./step.ts";
+import type { Call } from "./step.ts";
 
 /** With `limited` it changes files in the context directory, and reaches nobody. */
 type Rights = "limited" | "full";
@@ -203,12 +203,11 @@ const STEP_MINUTES = 10;
 /** Lets an agent with all rights do what the person agreed to. */
 export async function doInWords(
   uri: string,
-  begun: Begun,
+  id: string,
+  { words, text: exact }: StepInWords,
   call: Call,
   signal: AbortSignal,
 ): Promise<string> {
-  const { id, agreed } = begun;
-  const { words, text: exact } = agreed.step as StepInWords;
   const task = [
     "The person has seen the following step and agreed to it. Do it once, exactly as it is written, and nothing else.",
     `The step: ${words}`,

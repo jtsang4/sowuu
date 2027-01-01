@@ -29,28 +29,28 @@ beforeAll(async () => {
 afterAll(() => place.remove());
 beforeEach(() => forget(place));
 
-test("done differently than shown: an edited step cannot be agreed to", async () => {
+test("done differently than shown: a step that was edited after the preview", async () => {
   const path = await askToSend(laptop);
+  const { revision } = await laptop.question(path);
   const text = laptop.read(`${path}/index.md`)!;
   laptop.write(`${path}/index.md`, text.replace("jo@example.org", "eve@example.org"));
   await laptop.cli("scan");
-  await expect(agree(laptop, path)).rejects.toThrow("was changed after it was asked");
+  const said = ["--said", "Yes"];
+  await expect(
+    laptop.script("agree", "--question", laptop.at(path), "--shown", revision, ...said),
+  ).rejects.toThrow("has changed since it was shown");
+  expect(await laptop.script("agree", "--question", laptop.at(path))).toContain("eve@example.org");
 });
 
-test("done differently than shown: what the person saw has to be what they agree to", async () => {
+test("done differently than shown: a click without the version that was on the screen", async () => {
   const path = await askToSend(laptop);
-  await expect(
-    laptop.script("agree", "--question", laptop.at(path), "--shown", "0123456789abcdef"),
-  ).rejects.toThrow("has changed since it was shown");
-  expect((await laptop.question(path)).meta.status).toBe("open");
-
-  // A button of the app brings the version that was on the screen instead of the code.
+  // A button of the app brings the version that was on the screen.
   const now = (await laptop.question(path)) as unknown as Resource;
   const click = (seen?: string) =>
     agreeTo.run({ resource: now, input: {}, actor: "desktop", ...(seen && { seen }) });
-  await expect(click("an-earlier-version")).rejects.toThrow("has changed since it was shown");
-  await expect(click()).rejects.toThrow("has changed since it was shown");
-  expect((await click(now.revision)).set).toMatchObject({ status: "agreed" });
+  expect(() => click("an-earlier-version")).toThrow("has changed since it was shown");
+  expect(() => click()).toThrow("has changed since it was shown");
+  expect(click(now.revision).set).toMatchObject({ status: "agreed" });
 });
 
 test("done differently than shown: content that the step names has changed", async () => {

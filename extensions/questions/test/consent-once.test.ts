@@ -70,9 +70,8 @@ test("done after its end: neither agreeing nor doing is possible then", async ()
   await expect(
     laptop.script("answer", "--question", laptop.at(late), "--text", "Yes"),
   ).rejects.toThrow("too late");
-  // It was missed, and never done.
   await laptop.script("withdraw", "--question", laptop.at(late));
-  expect((await laptop.question(late)).meta.status).toBe("missed");
+  expect((await laptop.question(late)).meta.status).toBe("withdrawn");
 });
 
 test("done because of a sentence: a yes in words is an answer", async () => {

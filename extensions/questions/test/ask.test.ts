@@ -45,7 +45,7 @@ test("a question has what somebody needs to answer it, and what the next agent n
   });
   expect(laptop.read(`${path.slice(laptop.root.length + 1)}/next.md`)).toBe("Write to Jo.\n");
   expect(await laptop.cli("ls", "question", "--where", "status=open")).toBe(
-    `${path}  ${draft.title}`,
+    `${path}  ${draft.title}  (until: 2999-05-04 12:00)`,
   );
   // Who reads the diary sees that something is open about it.
   expect(await laptop.cli("read", laptop.at("personal/note/days"))).toContain(path);
