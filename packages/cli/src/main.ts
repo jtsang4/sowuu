@@ -433,7 +433,13 @@ program
       const limit = Number(flags.limit);
       if (!Number.isSafeInteger(limit) || limit <= 0)
         throw new Error("Use a positive whole number for --limit.");
-      const { open, ended, starting, unchecked } = await client.overview({ complete: true, limit });
+      const found = await client.overview({ complete: true, limit }).catch((error: unknown) => {
+        // The background process is from before an update.
+        if (error instanceof Error && error.message.startsWith("Unknown method: overview."))
+          return null;
+        throw error;
+      });
+      const { open, ended, starting, unchecked } = found ?? {};
       // A failed start must be in the status too.
       const s = await client.status();
       // After an update, an older process can still be running. The next lines say so.
@@ -468,18 +474,22 @@ program
         }
         const isQuiet =
           open?.count === 0 &&
-          [s.needs, s.conflicts, s.problems, refusals, unchecked].every((x) => x.length === 0) &&
+          [s.needs, s.conflicts, s.problems, refusals, unchecked ?? []].every(
+            (x) => x.length === 0,
+          ) &&
           !s.paused;
         if (!open)
           lines.push("Restart with `sowuu daemon restart` to check what waits for the user.");
         else if (starting)
           lines.push("Extensions are still starting, so something can be missing here.");
-        else if (unchecked.length)
+        else if (unchecked?.length)
           lines.push(
             `No extension checks: ${unchecked.join(", ")}. See \`sowuu ls ${unchecked[0]}\`.`,
           );
         else if (isQuiet) {
-          const isAlone = s.spaces.some(({ state, lastSync }) => state !== "idle" || !lastSync);
+          const isAlone =
+            (s.unseen ?? []).length > 0 ||
+            s.spaces.some(({ state, lastSync }) => state !== "idle" || !lastSync);
           lines.push(
             `Nothing waits for the user${isAlone ? ", unless another device has it" : ""}.`,
           );
