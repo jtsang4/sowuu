@@ -285,6 +285,7 @@ const TRIED: Record<
   agents: { reads: [[]] },
   "agents add": { asks: [[at("note/boiler"), "--all"]] },
   "agents rm": { asks: [["--all"]] },
+  "agents tools": { not: "reads only PATH and local agent directories without opening Sowuu" },
   run: {
     reads: [
       [script("todo/scripts/due.ts")],
