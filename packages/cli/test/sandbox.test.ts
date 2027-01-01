@@ -14,9 +14,10 @@ const work = join(dir, "work");
 const env: NodeJS.ProcessEnv = {
   ...process.env,
   SOWUU_BACKGROUND: undefined,
-  CODEX_SANDBOX: undefined,
   SANDBOX_RUNTIME: undefined,
+  CODEX_SANDBOX: undefined,
   HOME: dir,
+  XDG_CONFIG_HOME: join(dir, "config"),
   USERPROFILE: dir,
   SOWUU_HOME: home,
   CLAUDE_CONFIG_DIR: join(dir, "claude"),
@@ -93,114 +94,176 @@ const SUBSCRIPTION = "<subscription>";
 const named = new Map<string, string>();
 
 /**
- * What each command of the program is tried with. `reads` has to give the same as outside. All others say what to ask
- * for. A command or an option of a reading command that is missing here fails the test.
+ * Successful reads and errors must match the socket. Commands in `asks` need permission.
+ * Account for every command and every option of the ones that use the client.
  */
-const TRIED: Record<string, { reads?: string[][]; asks?: string[][]; not?: string }> = {
-  init: { asks: [[]] },
+const TRIED: Record<
+  string,
+  { reads?: string[][]; errors?: string[][]; asks?: string[][]; not?: string }
+> = {
+  init: { asks: [["--root", root, "--name", "Here"]] },
   join: {
     asks: [
-      ["private-invitation"],
-      ["--server", "https://example.org", "--recovery", "private-code"],
+      ["private-invitation", "--root", root, "--name", "Here"],
+      ["--server", "https://example.org", "--recovery", "private-recovery"],
     ],
   },
   server: { not: "runs until it is stopped, and is for another computer" },
-  "daemon run": { asks: [[]] },
+  "daemon run": { asks: [["--home", home]] },
   "daemon start": { asks: [[]] },
   "daemon stop": { asks: [[]] },
   "daemon restart": { asks: [[]] },
-  "daemon logs": { not: "prints a file" },
+  "daemon logs": { reads: [[]] },
   "service install": { not: "changes the system, so the test must not start it" },
-  "service status": { not: "asks the system" },
+  "service status": { reads: [[]] },
   "service uninstall": { not: "changes the system, so the test must not start it" },
   update: { not: "would install something" },
-  status: { reads: [[], ["--limit", "1"]] },
+  status: { reads: [[], ["--limit", "1"]], errors: [["-n", "-1"]] },
   ls: {
+    errors: [["--since", "bad"]],
     reads: [
       [],
       ["note"],
       ["todo"],
       ["feed"],
       ["note", "--limit", "1"],
+      ["feed", "-n", "2"],
       ["--deleted"],
       ["--unsearched"],
       ["--where", "status=open", "--since", "2020-01-01", "--until", "2090-01-01"],
     ],
   },
   search: {
+    errors: [["valve", "--since", "bad"]],
     reads: [
       ["valve"],
+      ["valve", "-n", "1"],
       ["nothing-has-this"],
       ["valve", "--in", "note", "--limit", "1", "--since", "2020-01-01", "--until", "2090-01-01"],
       ["valve", "--where", "status=open"],
     ],
   },
-  changes: { reads: [[], ["note"], ["--since", "now"], ["--since", "2020-01-01"]] },
-  read: { reads: [[at("note/boiler")], [at("note/plan")], [FEED]] },
+  changes: {
+    errors: [["--since", "bad"]],
+    reads: [[], ["note"], ["--since", "now"], ["--since", "2020-01-01"]],
+  },
+  read: { errors: [[at("note/no-such")]], reads: [[at("note/boiler")], [at("note/plan")], [FEED]] },
   history: { reads: [[at("note/boiler")]] },
-  skills: { reads: [[], ["context"], ["todo"]] },
+  skills: { errors: [["unknown-topic"]], reads: [[], ["context"], ["todo"]] },
   agents: { reads: [[]] },
-  "agents add": { asks: [[at("note/boiler")]] },
-  "agents rm": { asks: [[]] },
+  "agents add": { asks: [[at("note/boiler"), "--all"]] },
+  "agents rm": { asks: [["--all"]] },
   run: {
     reads: [
       [script("todo/scripts/due.ts")],
       [script("todo/scripts/add.ts"), "--help"],
       ["--input-json", script("todo/scripts/due.ts")],
       ["--show-version", script("todo/scripts/add.ts")],
-      ["--if-version", "abc", script("todo/scripts/due.ts")],
       ["--if-version", "<version>", script("todo/scripts/due.ts")],
+      [script("feed/read.ts")],
     ],
-    asks: [[script("todo/scripts/add.ts"), "--title", "Buy a valve's seal"]],
+    errors: [
+      ["--if-version", "abc", script("todo/scripts/due.ts")],
+      [script("todo/scripts/add.ts")],
+    ],
+    asks: [
+      [script("todo/scripts/add.ts"), "--title", "Buy a valve's seal"],
+      [script("feed/key.ts")],
+    ],
   },
   pause: { asks: [[]] },
   resume: { asks: [[]] },
   restore: { asks: [[at("note/boiler"), "abc"]] },
   // It finds no conflict, and says the same as outside.
-  resolve: { reads: [[at("note/boiler"), "--use", "copy"]] },
+  resolve: { errors: [[at("note/boiler"), "--use", "copy"]] },
   fetch: { asks: [[at("note/boiler")]] },
-  scan: { asks: [[], ["--confirm-deletions"], ["--create-index", at("note/folder")]] },
+  scan: {
+    asks: [[], ["--confirm-deletions"], ["--create-index", at("note/folder"), "--text", "Hello"]],
+  },
   rm: { asks: [[at("note/boiler")]] },
-  clear: { asks: [["feed", "--yes"]] },
+  clear: {
+    asks: [
+      ["feed", "--yes"],
+      ["feed", "-y"],
+    ],
+  },
   undelete: { asks: [[], [at("note/old")]] },
   dev: { not: "runs any of these in the trial space of an extension" },
   storage: { asks: [[]] },
   "ext new": { not: "writes into the present directory" },
   "ext ls": { reads: [[]] },
-  "ext add": { asks: [["file:."]] },
-  "ext update": { asks: [["todo"]] },
+  "ext add": {
+    asks: [
+      ["file:.", "--yes"],
+      [".", "-y"],
+    ],
+  },
+  "ext update": {
+    asks: [
+      ["todo", "--yes"],
+      ["feed", "-y"],
+    ],
+  },
   "ext rm": { asks: [["feed"]] },
   "ext enable": { asks: [["todo"]] },
   "ext disable": { asks: [["todo"]] },
   "ext process-on": { asks: [["feed", "Here"]] },
   "ext reload": { asks: [["todo"]] },
-  "ext set": { reads: [["agent-providers"]], asks: [["agent-providers", "agent=codex"]] },
-  "ext secret": { asks: [["feed", "password"]] },
+  "ext set": {
+    errors: [["unknown-extension"]],
+    reads: [["agent-providers"]],
+    asks: [["agent-providers", "agent=codex"]],
+  },
+  "ext secret": {
+    asks: [
+      ["feed", "login"],
+      ["feed", "login", "--remove"],
+    ],
+  },
   "sub sources": { reads: [[]] },
-  "sub add": { asks: [["feed/list"]] },
+  "sub add": { asks: [["feed/list", "--on", "here", "--every", "3600"]] },
   "sub ls": { reads: [[]] },
   "sub run": { asks: [[SUBSCRIPTION]] },
-  "sub set": { asks: [["abc", "--pause"]] },
-  "sub rm": { asks: [["abc"]] },
-  connect: { asks: [["http://127.0.0.1:1", "--token", "abc"]] },
+  "sub set": {
+    asks: [
+      ["abc", "--pause", "--every", "3600", "--for", "here"],
+      ["abc", "--resume", "--on", "here"],
+    ],
+  },
+  "sub rm": {
+    asks: [
+      ["abc", "--clear", "--yes"],
+      [SUBSCRIPTION, "--clear", "-y"],
+    ],
+  },
+  connect: {
+    asks: [
+      ["http://127.0.0.1:1", "--token", "private-token"],
+      ["https://example.org", "--token=-Vprivate"],
+    ],
+  },
   invite: { asks: [[]] },
-  devices: { asks: [[]] },
+  devices: { asks: [[], ["--remove", "abc"]] },
   "recovery-code": { asks: [[]] },
   sync: { asks: [[]] },
   disconnect: { asks: [[]] },
-  config: { asks: [["--name", "Other"]] },
+  config: {
+    asks: [["--name", "Other", "--mode", "mirror", "--max-file-size", "100", "--exclude", "food"]],
+  },
 };
 
 /** From the help of the program itself. */
 async function commandsOf(...path: string[]): Promise<{ name: string; options: string[] }[]> {
-  const { out } = await outside(...path, "--help");
+  const { out, code } = await outside(...path, "--help");
+  expect(code, path.join(" ")).toBe(0);
   const part = (title: string) => out.split(`\n${title}:\n`)[1]?.split("\n\n")[0] ?? "";
   const names = [...part("Commands").matchAll(/^ {2}([a-z][\w-]*)/gm)]
     .map(([, name]) => name!)
     .filter((name) => name !== "help");
-  const options = [...part("Options").matchAll(/^ {2}(?:-\w, )?(--[a-z-]+)/gm)]
-    .map(([, name]) => name!)
-    .filter((name) => name !== "--help" && name !== "--version");
+  const options = [...part("Options").matchAll(/^ {2}(?:(-\w), )?(--[\w-]+)/gm)]
+    .flatMap(([, short, name]) => (short ? [short, name!] : [name!]))
+    .filter((name) => !["-h", "--help", "-V", "--version"].includes(name));
+  if (!path.length) expect(options).toEqual(["--json"]);
   const below = await Promise.all(names.map((name) => commandsOf(...path, name)));
   // A group explains itself on the standard error output, unless it does something, too.
   const isGroup = names.length > 0 && (await outside(...path)).err.startsWith("Usage:");
@@ -213,7 +276,10 @@ beforeAll(async () => {
   fs.mkdirSync(work, { recursive: true });
   fs.mkdirSync(join(dir, "codex"));
   fs.writeFileSync(join(dir, "blocked.mjs"), BLOCKED);
-  server = spawn(process.execPath, [CLI, "server", "--data", join(dir, "server"), "--port", "0"]);
+  server = spawn(process.execPath, [CLI, "server", "--data", join(dir, "server"), "--port", "0"], {
+    env,
+    cwd: work,
+  });
   const [, url, token] = await new Promise<string[]>((done) => {
     let text = "";
     server.stdout!.on("data", (chunk) => {
@@ -262,6 +328,22 @@ beforeAll(async () => {
     "2027-01-31",
   );
   await sure("ext", "new", join(dir, "feed"));
+  const skill = join(dir, "feed", "skill");
+  fs.writeFileSync(
+    join(skill, "read.ts"),
+    `export default {description:"Read", async run({resources}) {
+    const hits = await resources.search("valve");
+    const note = await resources.read("sowuu://personal/note/boiler");
+    const changes = await resources.changes({since:"now"});
+    console.log(hits.length, note.title, changes.mark);
+  }}`,
+  );
+  fs.writeFileSync(
+    join(skill, "key.ts"),
+    `export default {description:"Key", async run({secrets}) {
+    console.log(await secrets.get("login"));
+  }}`,
+  );
   await sure("ext", "add", join(dir, "feed"), "--yes");
   named.set("<version>", await sure("run", "--show-version", script("todo/scripts/due.ts")));
   await sure("sub", "add", "feed/list");
@@ -296,20 +378,23 @@ async function each<T>(items: T[], work: (item: T) => Promise<void>): Promise<vo
 }
 
 /** Compared again if something happened in between, such as the end of a minute. */
-const expectSame = (way: (...args: string[]) => Promise<Result>, args: string[]) =>
+const SNAPSHOT = "Local snapshot. Recent changes may be missing.\n";
+const expectSame = (way: (...args: string[]) => Promise<Result>, args: string[], code = 0) =>
   vi.waitFor(
     async () => {
       const [there, here] = await Promise.all([way(...args), outside(...args)]);
-      const local = args.includes("skills") && args.includes("context");
-      expect(there, args.join(" ")).toEqual({
-        ...here,
-        err: here.err + (local ? "" : "Local snapshot. Recent changes may be missing.\n"),
-      });
+      const command = args.filter((arg) => arg !== "--json");
+      const local =
+        command[0] === "daemon" ||
+        command[0] === "service" ||
+        (command[0] === "skills" && command[1] === "context");
+      expect(here.code, args.join(" ") + " " + here.err).toBe(code);
+      expect(there, args.join(" ")).toEqual({ ...here, err: here.err + (local ? "" : SNAPSHOT) });
     },
     { timeout: 20_000, interval: 200 },
   );
 
-const tries = (kind: "reads" | "asks") =>
+const tries = (kind: "reads" | "asks" | "errors") =>
   Object.entries(TRIED).flatMap(([name, tried]) =>
     (tried[kind] ?? []).map((args) => [
       ...name.split(" "),
@@ -317,12 +402,14 @@ const tries = (kind: "reads" | "asks") =>
     ]),
   );
 
-test("every command and every option of one that reads is tried here", async () => {
+test("every command is accounted for and every option that uses the client is tried", async () => {
   const commands = await commandsOf();
   expect(commands.map(({ name }) => name).sort()).toEqual(Object.keys(TRIED).sort());
   const missing = commands.flatMap(({ name, options }) => {
-    const reads = TRIED[name]?.reads?.flat() ?? [];
-    return reads.length ? options.filter((option) => !reads.includes(option)) : [];
+    const tried = TRIED[name]!;
+    if (tried.not) return [];
+    const args = [tried.reads, tried.errors, tried.asks].flat(2);
+    return options.filter((option) => !args.includes(option)).map((option) => name + " " + option);
   });
   expect(missing).toEqual([]);
 });
@@ -331,26 +418,33 @@ describe.each(Object.keys(ways))("in %s", (name) => {
   const way = ways[name]!;
 
   test("whatever only reads gives the same answer as outside", { timeout: 120_000 }, async () => {
-    const all = tries("reads");
-    // What follows the file of a script belongs to the script.
-    const json = all.filter(([command]) => command !== "run").map((args) => ["--json", ...args]);
-    await each([...all, ...json], (args) => expectSame(way, args));
+    for (const kind of ["reads", "errors"] as const) {
+      await each(
+        tries(kind).flatMap((args) => [args, ["--json", ...args]]),
+        (args) => expectSame(way, args, kind === "reads" ? 0 : 1),
+      );
+    }
     expect((await way("read", at("note/plan"))).out).toContain("(2000 bytes, not downloaded)");
   });
 
   test("everything else names the command to ask for", { timeout: 120_000 }, async () => {
-    await each(tries("asks"), async (args) => {
-      const { code, out, err } = await way(...args);
-      const command = args.join(" ");
-      expect.soft({ code, out }, command).toEqual({ code: 1, out: "" });
-      if (args[0] === "join" || args[0] === "connect") {
-        expect
-          .soft(err, command)
-          .toBe(`Ask to repeat this \`sowuu ${args[0]}\` command outside the sandbox.\n`);
-      } else {
-        expect.soft(err, command).toMatch(/^Ask to run `sowuu [^\n]+` outside the sandbox\.\n$/);
-      }
-    });
+    await each(
+      tries("asks").flatMap((args) => [args, ["--json", ...args]]),
+      async (args) => {
+        const { code, out, err } = await way(...args);
+        const command = args.join(" ");
+        expect.soft({ code, out }, command).toEqual({ code: 1, out: "" });
+        const name = args.find((arg) => arg !== "--json");
+        if (name === "connect" || name === "join") {
+          expect
+            .soft(err, command)
+            .toBe(`Ask to repeat this \`sowuu ${name}\` command outside the sandbox.\n`);
+        } else {
+          expect.soft(err, command).toMatch(/^Ask to run `sowuu [^\n]+` outside the sandbox\.\n$/);
+          for (const arg of args) if (!arg.includes("'")) expect.soft(err, command).toContain(arg);
+        }
+      },
+    );
     const [last] = tries("asks").filter(([command]) => command === "run");
     expect((await way(...last!)).err).toContain(`--title 'Buy a valve'\\''s seal'`);
     expect((await outside("ls", "todo")).out).not.toContain("seal");
@@ -363,6 +457,13 @@ describe.each(Object.keys(ways))("in %s", (name) => {
       timeout: 20_000,
     });
     // Nobody has asked for the changes outside yet, so nothing but the background process can have named the mark.
+    await vi.waitFor(
+      async () => {
+        const changed = await way("changes", "--since", "2020-01-01");
+        expect(changed.out).toContain(id);
+      },
+      { timeout: 20_000 },
+    );
     await expectSame(way, ["changes", "--since", "2020-01-01"]);
   });
 });
