@@ -80,6 +80,8 @@ sowuu ext set <id>                        # the settings of an extension. name=v
 sowuu ext process-on <id> laptop          # which device does the background work of an extension
 ```
 
+A value that refers to content is its path, such as `topic=~/sowuu/personal/note/plan`.
+
 ## Delete what a source brought in
 
 ```sh

@@ -289,7 +289,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
     `import { readFileSync } from "node:fs";
     import { defineCollector } from "@sowuu/sdk";
     export default defineCollector((ctx) => {
-      const common = { interval: 3600, relation: "own" };
+      const common = { interval: 3600, relation: "own", params: { about: { type: "resource", of: "note" } } };
       ctx.source({ ...common, id: "calendar", title: "Calendar", writes: "visit",
         async changes({ cursor }) {
           const ids = JSON.parse(readFileSync(${JSON.stringify(visits)}, "utf8"));
@@ -309,8 +309,31 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   fs.writeFileSync(weight, "41 kg");
   await laptop.cli("ext", "add", source, "--yes");
   const { id: calendar } = await laptop.json<{ id: string }>("sub", "add", "bees/calendar");
-  const { id: scale } = await laptop.json<{ id: string }>("sub", "add", "bees/scale");
+  laptop.write("personal/note/apiary/index.md", "# Apiary\n");
+  await laptop.cli("scan");
+  const note = laptop.at("personal/note/apiary");
+  for (const wrong of ["personal/note/none", "personal/visit/nine"].map((p) => laptop.at(p))) {
+    await expect(laptop.cli("sub", "add", "bees/scale", `about=${wrong}`)).rejects.toThrow(
+      "about: There is no note at",
+    );
+  }
+  const { id: scale } = await laptop.json<{ id: string }>(
+    "sub",
+    "add",
+    "bees/scale",
+    `about=${note}`,
+  );
+  await laptop.cli("sub", "set", scale, "about=");
+  expect(await laptop.cli("sub", "ls")).toMatch(/bees\/scale {2}by Laptop/);
+  await laptop.cli("sub", "set", scale, `about=${note}`);
+  expect(await laptop.cli("sub", "ls")).toContain(`bees/scale  about=${note}  by Laptop`);
   await laptop.cli("sub", "run");
+  const healthy = await laptop.cli("read", "sowuu://personal/hive/meadow");
+  expect(healthy.match(/Scale/g)).toHaveLength(1);
+  expect(healthy).toContain(
+    `source: "Scale · Apiary", checked just now. Check now: \`sowuu sub run ${scale}\`. ` +
+      `Pause it on all devices: \`sowuu sub set ${scale} --pause\``,
+  );
   fs.writeFileSync(visits, '["two"]');
   await laptop.cli("sub", "run", calendar);
   expect(await laptop.cli("sub", "ls")).toMatch(/bees\/scale .*, checked here just now/);
@@ -347,7 +370,11 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
       // The title is that of the extension, which only the laptop has.
       const title = device === laptop ? "Scale" : "bees/scale";
       const old = new RegExp(
-        String.raw`^"${title}"${where} may be old \(last success ${date}\)$`,
+        String.raw`^"${title}"${where} may be old \(last up to date ${date}\)$`,
+        "m",
+      );
+      const line = new RegExp(
+        String.raw`^source: "${title} · Apiary"${where} may be old \(last up to date ${date}\)\. .*--pause`,
         "m",
       );
       await eventually(async () => {
@@ -355,9 +382,9 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
       });
       expect((await everything("ls", "hive")).stderr).toMatch(old);
       expect((await everything("search", "41")).stderr).toMatch(old);
-      expect(await device.cli("read", "sowuu://personal/hive/meadow")).toMatch(old);
+      expect(await device.cli("read", "sowuu://personal/hive/meadow")).toMatch(line);
       expect(await device.json("read", "sowuu://personal/hive/meadow")).toMatchObject({
-        outdated: [{ subscription: scale, kind: "error" }],
+        source: { subscription: scale, stopped: { kind: "error" } },
       });
       expect(await device.json("ls", "hive")).toHaveLength(1);
       const status = await device.cli("status");
@@ -381,6 +408,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   const paused = await laptop.cli("read", "sowuu://personal/hive/meadow");
   expect(paused).toContain("The source is paused");
   expect(paused).not.toContain("may be old");
+  expect(paused).toContain(`Resume it on all devices: \`sowuu sub set ${scale} --resume\``);
   await laptop.cli("sub", "rm", calendar, "--clear", "--yes");
   await laptop.cli("sub", "rm", scale, "--clear", "--yes");
   await laptop.cli("ext", "rm", "bees");
@@ -693,6 +721,9 @@ test("reading still works after an update while the previous daemon is running",
     },
     dates: () => {
       throw new Error("Unknown method: dates. Restart Sowuu after an update.");
+    },
+    sourceOf: () => {
+      throw new Error("Unknown method: sourceOf. Restart Sowuu after an update.");
     },
   } as unknown as Core;
   const ipc = await serve(core, () => {});

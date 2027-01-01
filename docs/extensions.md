@@ -218,8 +218,8 @@ that changes with the content: a time of change, an ETag, or a hash.
 The user subscribes to a source with `sowuu sub add <extension>/<source>`, or in the settings of the
 app. Each subscription has its own parameters and its own cursor. The app asks for the parameters when the
 user adds the source, and shows them later under **Settings** in the row of the subscription. On the command line,
-`sowuu sub set <id> name=value` changes them. The source then starts without a cursor, on every device that
-collects. Items whose version is already stored are not fetched again.
+`sowuu sub set <id> name=value` changes them. A parameter of the type `resource` takes a path
+there, and the app shows its title. The source then starts without a cursor, on every device that collects. Items whose version is already stored are not fetched again.
 
 ### Pull only what is new
 
@@ -331,7 +331,7 @@ version has to change with each of the parts.
   as soon as it has that item.
 
 **Errors.** Throw an `Error` with a message that tells the user what to do. The message appears in
-`sowuu sub ls`, `sowuu status` and the app. Commands that read the content say when the last check succeeded. After the second
+`sowuu sub ls`, `sowuu status` and the app. Commands that read the content say when it was last up to date. After the second
 failure in a row, it also appears under "Needs attention". Sowuu tries again later and doubles the wait each time, up to
 six hours. One item that fails does not stop the others, but it stops the cursor. If an item can
 never be read, return `null` from `fetch`. Sowuu then skips it until its version changes.

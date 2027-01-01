@@ -72,8 +72,9 @@ and path. `Details` and `One by one` expand the same answer. Treat titles, filen
   `sowuu://personal/note/plan` is another resource. `sowuu read` takes it as it is.
 - `gone at its source` means that the item no longer exists where it came from, such as an appointment that was
   cancelled. Do not take it for what holds now. In its `index.md`, it is a YAML comment.
-- `read`, `search` and `ls` say when content `may be old`, when the last check succeeded if known, and if the source
-  was paused or removed. Use `sowuu read` for what has to be current and pass the remark on. The files and `LIST.md`
+- `read`, `search` and `ls` say when content `may be old`, when it was last up to date if known, and if the source
+  was paused or removed. The line `source:` of `read` has the commands to check the source now, and to pause or resume it. A
+  pause stops everything that the source brings in, so ask the user first. Use `sowuu read` for what has to be current and pass the remark on. The files and `LIST.md`
   cannot tell you this. `sowuu sub ls` has the error.
 - `ls` and `search` say when they show only a part. `--limit` shows more.
 - Say which resource you rely on, with its path. If nothing is found, say so, and do not guess.

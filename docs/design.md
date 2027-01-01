@@ -486,6 +486,11 @@ Most differences between devices then need no rules at all:
 - Each revision of collected content names its subscription (`subscription` in its origin), so that one feed that fails does not
   cast doubt on another one. If the subscription is removed, another one has to offer the item before it counts.
   Without an ID, such as for content from Sowuu 0.9.1, all subscriptions to its source have to fail.
+- `sowuu read` and the page of a resource have one line about its source: what it is, whether it is current, and how to
+  check it now, change it, or pause it there. Nobody has to know which entry in the settings it was. A pause is for the whole source
+  and for all devices, so the button says that before the click, and it can be undone in the same place. A device that sends no
+  changes offers a pause only for what it collects itself. An item that two subscriptions list stays with the one that
+  brought it in. When that one is paused or removed, the other takes the item over as soon as it lists it again.
 - `Unavailable` says that a device cannot do something. This is no failure. Each device writes a report as
   a system resource: its name, its short name in addresses, system, version, and what does not work. The others show it. Reports do not
   count as unsent changes, and repeated errors do not create new versions. What nobody has to repair, such as

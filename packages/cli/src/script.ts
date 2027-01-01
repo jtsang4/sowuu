@@ -174,17 +174,22 @@ function readInput(fields: Fields, args: string[], root: string): Values {
     if (field.type === "list") return [name, (all as string[]).join(",")];
     const last = all.at(-1) as Json;
     if (field.type !== "resource" || last === "") return [name, last];
-    const uri = uriAt(root, last as string);
-    const type = uri?.split("/").slice(3).join("/") ?? "";
-    if (!uri || !isWithin(type, field.of ?? "")) throw noContent(name, field, last as string);
-    return [name, uri];
+    return [name, addressFor(`--${name}`, field, last as string, root)];
   });
   return validate(fields, Object.fromEntries(given) as Values);
 }
 
-const noContent = (name: string, { of }: Field, path: string) =>
+/** The address for a field that refers to content, which people name by its path. */
+export function addressFor(name: string, field: Field, path: string, root: string): string {
+  const uri = uriAt(root, path);
+  const type = uri?.split("/").slice(3).join("/") ?? "";
+  if (!uri || !isWithin(type, field.of ?? "")) throw noContent(name, field, path);
+  return uri;
+}
+
+export const noContent = (name: string, { of }: Field, path: string) =>
   new Error(
-    `--${name}: There is no ${of ?? "content"} at ${path}. ` +
+    `${name}: There is no ${of ?? "content"} at ${path}. ` +
       `Give the path of its directory, as \`sowuu ls${of ? ` ${of}` : ""}\` prints it`,
   );
 
@@ -198,7 +203,7 @@ async function checkExists(
   for (const [name, field] of Object.entries(fields)) {
     const uri = input[name];
     if (field.type !== "resource" || typeof uri !== "string" || (await read(uri))) continue;
-    throw noContent(name, field, placeOf(root, uri));
+    throw noContent(`--${name}`, field, placeOf(root, uri));
   }
 }
 

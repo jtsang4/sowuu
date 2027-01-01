@@ -4,14 +4,15 @@ import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { createConfig, defaultHome, NotSetUpError, readConfig, VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
-import type { Collected, Need, Outdated } from "@sowuu/core/core";
+import type { Collected, ContentSource, Need, Outdated } from "@sowuu/core/core";
 import { dateOfType, dateText, standingOf } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
-import { isWithin } from "@sowuu/core/names";
+import { isWithin, URI_PREFIX } from "@sowuu/core/names";
 import { GONE, inactive, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
+import type { Fields, Json } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
 import { Command } from "commander";
 import { CHANGES_HELP, describeChanges } from "./changes.ts";
@@ -33,7 +34,15 @@ import type { Trial } from "./dev.ts";
 import { describeAgents, describeDevice, movedAgents, NO_PAGE, troublesOf } from "./agents.ts";
 import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
 import { pathAt, placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "./places.ts";
-import { describeOutcome, drain, inBackground, readOptions, runScript } from "./script.ts";
+import {
+  addressFor,
+  describeOutcome,
+  drain,
+  inBackground,
+  noContent,
+  readOptions,
+  runScript,
+} from "./script.ts";
 import { serverCommand } from "./server.ts";
 import { describeSkill, forRoot, readTopics, topicOf } from "./skills.ts";
 import type { Topic } from "./skills.ts";
@@ -254,20 +263,40 @@ const describeOutdated = (source: Outdated) => {
   const why =
     kind === "error"
       ? since
-        ? `last success ${dateAndTime(since)}`
+        ? `last up to date ${dateAndTime(since)}`
         : "check failed"
       : describeTrouble({ ...source, message: undefined });
   return `${name} may be old (${why})`;
 };
 
+/** Where content comes from, whether it is current, and how to change that. */
+function describeSource(source: ContentSource): string {
+  const { title, values, subscription: id, stopped, checked, collected, collectedBy } = source;
+  const name = [title, ...values].join(" · ");
+  const last = checked
+    ? `checked ${ago(checked)}`
+    : `collected ${ago(collected)}${collectedBy === null ? "" : ` on ${collectedBy}`}`;
+  const state = [
+    stopped ? describeOutdated({ ...stopped, title: name }) : `"${name}"`,
+    !stopped?.since && last,
+  ];
+  const isPaused = stopped?.kind === "paused";
+  const where = source.reach === "everywhere" ? "on all devices" : "on this device";
+  const commands = [
+    source.canCheck && `Check now: \`sowuu sub run ${id}\``,
+    source.reach &&
+      `${isPaused ? "Resume" : "Pause"} it ${where}: \`sowuu sub set ${id} ${isPaused ? "--resume" : "--pause"}\``,
+    !id && stopped?.kind !== "removed" && "Several can have brought it in: `sowuu sub ls`",
+  ];
+  return [`source: ${state.filter(Boolean).join(", ")}`, ...commands.filter(Boolean)].join(". ");
+}
+
 /** A CLI update can precede the next start of the background process. */
-async function outdatedFor(client: Client, uris: string[]): Promise<Outdated[] | undefined> {
-  if (uris.length === 0) return [];
+async function ifKnown<T>(answer: Promise<T>): Promise<T | undefined> {
   try {
-    return await client.outdated({ uris });
+    return await answer;
   } catch (error) {
-    if (!(error instanceof Error && error.message.startsWith("Unknown method: outdated.")))
-      throw error;
+    if (!(error instanceof Error && error.message.startsWith("Unknown method: "))) throw error;
     console.error("Run `sowuu daemon restart` to see whether collected content may be old.");
     return undefined;
   }
@@ -275,10 +304,8 @@ async function outdatedFor(client: Client, uris: string[]): Promise<Outdated[] |
 
 /** Says once for each source that what it brought in may be old. */
 async function sayOutdated(client: Client, list: { uri: string }[]): Promise<void> {
-  const outdated = await outdatedFor(
-    client,
-    list.map(({ uri }) => uri),
-  );
+  if (list.length === 0) return;
+  const outdated = await ifKnown(client.outdated({ uris: list.map(({ uri }) => uri) }));
   for (const source of outdated ?? []) console.error(describeOutdated(source));
 }
 
@@ -669,8 +696,8 @@ program
       const uri = content(path);
       const r = await client.read({ uri, preview: !program.opts().json });
       if (!r) throw new Error(`There is no content at ${path}`);
-      const outdated = r.kind === "synced" ? await outdatedFor(client, [uri]) : [];
-      print({ ...r, outdated }, () => {
+      const source = r.kind === "synced" ? await ifKnown(client.sourceOf({ uri })) : null;
+      print({ ...r, source }, () => {
         const meta = Object.entries(r.meta).map(
           ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`,
         );
@@ -678,7 +705,7 @@ program
           `# ${r.title}`,
           shown(r.dir),
           ...(r.gone ? [`(${GONE})`] : []),
-          ...(outdated ?? []).map(describeOutdated),
+          ...(source ? [describeSource(source)] : []),
           ...meta,
           ...r.backlinks.map((b) => `referred to by: ${shown(b.dir)}  ${titleOf(b)}`),
           ...r.conflicts.flatMap((c) => [
@@ -927,6 +954,41 @@ ext
 type Extensions = Awaited<ReturnType<Client["listExtensions"]>>;
 type Subscriptions = Awaited<ReturnType<Client["listSubscriptions"]>>;
 
+/** As the command line takes it, so content has its path. */
+const describeValue = (value: Json | undefined): string =>
+  Array.isArray(value)
+    ? value.map(String).join(",")
+    : typeof value === "string"
+      ? value.startsWith(URI_PREFIX) && uriAt(root(), value)
+        ? place(value)
+        : value
+      : (JSON.stringify(value) ?? "");
+const describeValues = (values: Record<string, Json>) =>
+  Object.entries(values)
+    .map(([name, value]) => `${name}=${describeValue(value)}`)
+    .join(" ");
+
+/** `name=value` for these fields. Content is named by its path, and has to exist. */
+async function valuesFor(
+  client: Client,
+  args: string[],
+  fields: Fields = {},
+): Promise<Record<string, string>> {
+  const values = pairs(args);
+  for (const [name, value] of Object.entries(values)) {
+    const field = fields[name];
+    if (field?.type !== "resource" || value === "") continue;
+    const uri = addressFor(name, field, value, root());
+    if (!(await client.read({ uri }))) throw noContent(name, field, value);
+    values[name] = uri;
+  }
+  return values;
+}
+const paramsOf = async (client: Client, extension: string, source: string) =>
+  (await client.sources({ complete: true })).find(
+    (s) => s.extension === extension && s.id === source,
+  )?.params;
+
 function describeSettings(
   fields: Extensions[number]["settings"]["fields"],
   values: Extensions[number]["settings"]["values"],
@@ -940,12 +1002,7 @@ function describeSettings(
         required && value === undefined && "required",
         perDevice && "only on this device",
       ].filter(Boolean);
-      const text = Array.isArray(value)
-        ? value.map(String).join(",")
-        : typeof value === "string"
-          ? value
-          : (JSON.stringify(value) ?? "");
-      return `${name}=${text}${about.length > 0 ? `\n    ${about.join(". ")}` : ""}`;
+      return `${name}=${describeValue(value)}${about.length > 0 ? `\n    ${about.join(". ")}` : ""}`;
     })
     .join("\n");
 }
@@ -1051,10 +1108,10 @@ ext
   .description("Change settings, for example `ext set chat language=en`. Without values, show them")
   .action(
     withClient(async (client, id: string, args: string[]) => {
+      const present = (await client.listExtensions()).find((e) => e.id === id);
+      const change = await valuesFor(client, args, present?.settings.fields);
       const info =
-        args.length > 0
-          ? await client.configureExtension({ id, values: pairs(args) })
-          : (await client.listExtensions()).find((e) => e.id === id);
+        args.length > 0 ? await client.configureExtension({ id, values: change }) : present;
       if (!info) throw new Error(`No extension "${id}"`);
       const { fields, values } = info.settings;
       print(values, () => describeSettings(fields, values) || `"${id}" has no settings`);
@@ -1120,7 +1177,7 @@ sub
       const created = await client.subscribe({
         extension,
         source,
-        params: pairs(params),
+        params: await valuesFor(client, params, await paramsOf(client, extension, source)),
         interval: flags.every ? Number(flags.every) : undefined,
         devices: flags.on && (await findDevices(client, flags.on)),
       });
@@ -1146,10 +1203,12 @@ sub
             ...note,
             ...list.map((s) => {
               const lines = [
-                `${s.id}  ${s.extension}/${s.source}  ${JSON.stringify(s.params)}  ${describePulling(s)}`,
+                [s.id, `${s.extension}/${s.source}`, describeValues(s.params), describePulling(s)]
+                  .filter(Boolean)
+                  .join("  "),
                 ...s.collectors.flatMap(({ name, here, params }) =>
                   Object.keys(params).length > 0
-                    ? [`    ${here ? "here" : (name ?? "?")}: ${JSON.stringify(params)}`]
+                    ? [`    ${here ? "here" : (name ?? "?")}: ${describeValues(params)}`]
                     : [],
                 ),
                 ...s.collectors.flatMap(({ name, here, stopped, trouble }) => {
@@ -1247,7 +1306,10 @@ sub
           for?: string;
         },
       ) => {
-        const values = params.length > 0 ? pairs(params) : undefined;
+        const isChange = params.length > 0;
+        const present = isChange && (await client.listSubscriptions()).find((s) => s.id === id);
+        const fields = present ? await paramsOf(client, present.extension, present.source) : {};
+        const values = isChange && (await valuesFor(client, params, fields));
         const [target] = flags.for ? await findDevices(client, [flags.for]) : [];
         await client.updateSubscription({
           id,
