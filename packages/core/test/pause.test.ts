@@ -380,3 +380,46 @@ test("pause stops a manual startsAgent run, blocks starting while paused, and co
   await core.runSubscription({ id });
   expect(events(dir).filter((e) => e === "start")).toHaveLength(beforeManual + 1);
 });
+
+test("two manual runs arriving during a scheduled run start the source only once more", async () => {
+  const dir = tempDir();
+  const gate = join(dir, "hold");
+  fs.writeFileSync(gate, "");
+  const core = await startCore(
+    dir,
+    "desk",
+    fixture(
+      dir,
+      `
+    ctx.source({
+      ...source,
+      startsAgent: true,
+      interval: 3600,
+      async changes() {
+        log("start");
+        while (existsSync(${JSON.stringify(gate)})) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        log("done");
+        return { items: [] };
+      },
+    });
+  `,
+    ),
+  );
+  const { id } = await core.subscribe(ticks);
+  await eventually(() => expect(events(dir)).toEqual(["start"]));
+
+  // Both manual requests arrive while the scheduled run is held open.
+  const first = core.runSubscription({ id });
+  const second = core.runSubscription({ id });
+  // Give both requests a turn to enter run() and wait on the scheduled run.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  fs.rmSync(gate);
+  const [a, b] = await Promise.all([first, second]);
+  expect(a.error).toBeNull();
+  expect(b.error).toBeNull();
+  // One scheduled run plus one shared manual run, never two manual runs.
+  expect(events(dir).filter((e) => e === "start")).toHaveLength(2);
+});

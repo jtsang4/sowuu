@@ -568,16 +568,15 @@ export class Subscriptions {
     }
     if (job.notifies)
       throw new Error("It has nothing to send. Sowuu gives it each message in time");
-    // Two manual runs at once share the in-flight run so an agent is started only once.
-    if (job.manual) {
-      await job.manual;
-      return this.#state(id);
-    }
-    // A request from the user has its own lifetime, even when a scheduled check is in progress.
-    while (job.run) await job.run.catch(() => {});
-    if (job.manual) {
-      await job.manual;
-      return this.#state(id);
+    // Two manual runs at once share the in-flight run so an agent is started only once,
+    // even when both arrived while a scheduled check was already in progress.
+    for (;;) {
+      if (job.manual) {
+        await job.manual;
+        return this.#state(id);
+      }
+      if (!job.run) break;
+      await job.run.catch(() => {});
     }
     job.abort.signal.throwIfAborted();
     if (job.startsAgent && this.isPaused)
