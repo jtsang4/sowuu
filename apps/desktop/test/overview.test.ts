@@ -390,6 +390,40 @@ test("shows a few of many, and the others when asked", async () => {
   await headline("Nothing is waiting for you").waitFor();
 });
 
+test("the page names what it cannot check when an extension is off", async () => {
+  ask("old", "Keep the booking?", "Still waiting.", { date: "1996-05-10" });
+  await card("Keep the booking?").waitFor();
+  await demo.cli("desk", "ext", "disable", "guesthouse");
+  try {
+    await headline("No requests found").waitFor();
+    await page.getByText("Not checked for requests").waitFor();
+    await page.locator("main header").getByRole("button", { name: "Request", exact: true }).click();
+    await page.getByRole("option", { name: /Keep the booking/ }).waitFor();
+    await page
+      .getByRole("navigation")
+      .getByRole("button", { name: /^Overview/ })
+      .click();
+  } finally {
+    await demo.cli("desk", "ext", "enable", "guesthouse");
+  }
+  await card("Keep the booking?").waitFor();
+  ask("old", "Keep the booking?", "", { stage: "no" });
+  await headline("Nothing is waiting for you").waitFor();
+});
+
+test("does not reuse an all clear when a refresh fails", async () => {
+  await headline("Nothing is waiting for you").waitFor();
+  await pretend(app, "overview", null, "complete");
+  try {
+    ask("failure", "Check the price?", "The price changed.");
+    await headline("Could not check what’s waiting").waitFor();
+  } finally {
+    await stopPretending(app);
+    ask("failure", "Check the price?", "", { stage: "no" });
+  }
+  await headline("Nothing is waiting for you").waitFor();
+});
+
 test("counts a source that does not work among what waits", async () => {
   logOut();
   await demo.cli("desk", "sub", "run").catch(() => {});

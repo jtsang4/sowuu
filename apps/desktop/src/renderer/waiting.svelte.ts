@@ -16,11 +16,18 @@ export class Waiting {
     });
   }
 
-  readonly overview = $derived(this.#overview.data);
+  readonly overview = $derived(this.#overview.data?.open ? this.#overview.data : undefined);
+  readonly failed = $derived(
+    this.#overview.failed ||
+      this.#status.failed ||
+      (this.#overview.data !== undefined && !this.overview),
+  );
   readonly status = $derived(this.#status.data);
   readonly troubles = $derived(this.status ? troublesOf(this.status) : []);
   /** While an extension starts, nobody can say that nothing waits. */
-  readonly known = $derived(this.status !== undefined && this.overview?.starting === false);
+  readonly known = $derived(
+    !this.failed && this.status !== undefined && this.overview?.starting === false,
+  );
   readonly count = $derived(
     (this.overview?.open.count ?? 0) + this.troubles.length + (this.status?.paused ? 1 : 0),
   );

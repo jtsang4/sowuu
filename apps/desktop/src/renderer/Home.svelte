@@ -44,6 +44,7 @@
   });
   const total = $derived(kinds.reduce((sum, [, n]) => sum + n, 0));
 
+  const unchecked = $derived(overview?.unchecked ?? []);
   const open = $derived(overview?.open.items ?? []);
   /** So many with everything that they say. The others have a line, until it is their turn. */
   const FIRST = 3;
@@ -82,6 +83,8 @@
     const n = waiting.count;
     if (n > 1) return t("{n} things are waiting for you", { n: count(n) });
     if (n === 1) return t("One thing is waiting for you");
+    if (alone) return t("Nothing waiting on this device");
+    if (unchecked.length) return t("No requests found");
     return total === 0 ? t("Nothing here yet") : t("Nothing is waiting for you");
   });
 
@@ -97,7 +100,7 @@
       : t("All {n} sources work, last checked at {time}.", { n: here.length, time });
   });
   /** Something that another device has can be missing here. */
-  const alone = $derived(status?.spaces.find((space) => space.state === "offline"));
+  const alone = $derived(status?.spaces.find((space) => space.state !== "idle" || !space.lastSync));
 
   const here = () => looked.here();
   $effect(() => {
@@ -111,12 +114,19 @@
 
 <main class="min-w-0 flex-1 overflow-y-auto">
   <div class="drag h-10"></div>
-  {#if overview && status && groups.data}
+  {#if waiting.failed || groups.failed}
+    <h1 class="wide mx-auto max-w-[800px] px-6 text-title">
+      {t("Could not check what’s waiting")}
+    </h1>
+  {:else if overview && status && groups.data}
     <div class="mx-auto max-w-[800px] px-6 pb-16 @2xl:px-12">
       <AutomaticRuns {status} />
       <header class="enter">
         <p class="text-lead text-muted">{today()}</p>
-        <h1 class="wide mt-1 text-[32px]/[38px] font-semibold text-balance @2xl:text-display">
+        <h1
+          aria-live="polite"
+          class="wide mt-1 text-[32px]/[38px] font-semibold text-balance @2xl:text-display"
+        >
           {headline}
         </h1>
         {#if total === 0}
@@ -131,7 +141,26 @@
               : t("{n} more are too late now.", { n: count(ended.length) })}
           </p>
         {/if}
-        {#if alone}
+        {#if unchecked.length && waiting.known}
+          <p class="mt-2 flex flex-wrap items-baseline gap-x-2 text-lead text-muted">
+            {t("Not checked for requests")}
+            {#each unchecked as kind (kind)}
+              <button
+                class="text-accent hover:underline"
+                onclick={() =>
+                  navigation.go({ name: "browse", prefix: `personal/${kind}`, uri: null })
+                }
+              >
+                {nameOf(kind)}
+              </button>
+            {/each}
+          </p>
+        {/if}
+        {#if alone?.state === "syncing"}
+          <p class="mt-2 text-lead text-muted">
+            {t("Checking for changes on your other devices…")}
+          </p>
+        {:else if alone}
           <p class="mt-2 text-lead text-warn">
             {alone.lastSync
               ? t(

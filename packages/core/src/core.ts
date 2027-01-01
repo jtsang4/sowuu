@@ -704,6 +704,13 @@ export class Core {
   async overview({ limit = 20, complete = false }: { limit?: number; complete?: boolean } = {}) {
     if (complete) await this.extensions.started();
     const now = Date.now();
+    // Plain files and content from a missing extension can look exactly alike.
+    const types = this.actions.types();
+    const unchecked = new Set<string>();
+    for (const { path } of this.store.groups()) {
+      const name = path.slice(path.indexOf("/") + 1);
+      if (!types.some(({ id }) => isWithin(name, id))) unchecked.add(name.split("/")[0]!);
+    }
     const found = this.actions.onOverview().map(({ item, type }) => ({
       uri: item.uri,
       updated: item.updated,
@@ -725,6 +732,7 @@ export class Core {
       }),
     });
     return {
+      unchecked: [...unchecked],
       open: withText(open),
       ended: withText(ended),
       next: open.find(({ date }) => date && !date.overdue)?.date?.time ?? null,
@@ -1505,7 +1513,8 @@ export class Core {
       const theirs = other?.extensions[id];
       if (other && theirs) needs.push({ ...about, device: other.name, ...theirs });
     }
-    for (const { id, title, enabled, devices, collectors } of this.listSubscriptions()) {
+    const reported = new Set<string>();
+    for (const { id, title, enabled, devices, collectors, extension } of this.listSubscriptions()) {
       if (!enabled) continue;
       const about = { subject: "subscription", id, title } as const;
       if (collectors.length === 0) needs.push({ ...about, device: null, kind: "nobody" });
@@ -1518,15 +1527,12 @@ export class Core {
           unseen.push({ ...about, device, ...stopped });
         // Each device has its own data here, and one that has none is no problem.
         if (!trouble || (devices === "all" && trouble.kind !== "error")) continue;
+        if (here && trouble.kind === "failed") reported.add(extension);
         needs.push({ ...about, device, ...trouble });
       }
     }
     for (const { id, title, state, error } of this.extensions.list()) {
-      // Its sources say so themselves.
-      const isSaid = this.subscriptions
-        .list()
-        .some((s) => s.extension === id && s.enabled && s.here && s.blocked === "failed");
-      if (state !== "failed" || isSaid) continue;
+      if (state !== "failed" || reported.has(id)) continue;
       const said = error === null ? {} : { message: error };
       needs.push({ subject: "extension", id, title, device: null, kind: "failed", ...said });
     }

@@ -774,7 +774,9 @@ sentence has to be able to rely on it.
   changes, files that are not saved, and a paused directory. All count, because a source that fails can hide the one
   message that matters.
 - **"Nothing" is said only when it is known.** While an extension starts, the page says that it is looking. Without contact
-  to the other devices, it says since when, because something can wait there. It also names when the sources last worked.
+  to the other devices, it says since when, because something can wait there. If no active type describes a folder,
+  the page names it and links to it. Ordinary files and files whose extension is missing or off can look alike.
+  A failed check never leaves a previous “nothing” on screen.
 - **It is answered there.** The page shows the text and the actions of the type. An action that is refused keeps what was typed.
 - **Nobody agrees to what they have not seen.** Sowuu does not know which action matters, so this holds for all. Content that is
   too long is cut, and then the only button shows the rest. This also holds when it becomes longer while it is open.

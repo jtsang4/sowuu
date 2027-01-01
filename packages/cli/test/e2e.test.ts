@@ -765,6 +765,26 @@ test("reading still works after an update while the previous daemon is running",
   }
 });
 
+test("status with an older background process still reports problems and asks for a restart", async () => {
+  const device = new Device("earlier");
+  fs.mkdirSync(device.home, { recursive: true });
+  const status = await laptop.json<ReturnType<Core["status"]>>("status");
+  const core = {
+    home: device.home,
+    status: () => status,
+    overview: () => ({ days: [], latest: [] }),
+  } as unknown as Core;
+  const ipc = await serve(core, () => {});
+  try {
+    const text = await device.cli("status");
+    expect(text).toContain("sowuu daemon restart");
+    expect(text).not.toContain("Nothing waits");
+    expect(await device.json("status")).toMatchObject({ overview: null, root: status.root });
+  } finally {
+    await new Promise((resolve) => ipc.close(resolve));
+  }
+});
+
 test("status counts refused resources by reason and keeps the details in JSON", async () => {
   const device = new Device("reader");
   fs.mkdirSync(device.home, { recursive: true });
@@ -811,10 +831,14 @@ export default defineTypes((ctx) => ctx.type({ id: "firing", title: "Firing", da
       fs.mkdirSync(dirname(join(source, name)), { recursive: true });
       fs.writeFileSync(join(source, name), text);
     }
-    await device.cli("ext", "add", source, "--yes");
     const vase =
-      "---\ntitle: Fire two vases?\nstage: asked\nkeep: false\npickup: 2999-03-10T18:00\n---\n40 cm high.\n";
+      "---\ntitle: Fire two vases?\nstage: asked\nkeep: false\npickup: 2999-03-10T18:00\n---\n# Keep upright\n40 cm high.\n";
     device.write("personal/firing/vase/index.md", vase);
+    await device.cli("scan");
+    const before = await device.cli("status");
+    expect(before).not.toContain("Nothing waits");
+    expect(before).toContain("No extension checks: firing");
+    await device.cli("ext", "add", source, "--yes");
     device.write(
       "personal/firing/cup/index.md",
       vase.replace("2999", "2026").replace("two vases", "a cup"),
@@ -824,6 +848,7 @@ export default defineTypes((ctx) => ctx.type({ id: "firing", title: "Firing", da
     expect(await device.cli("status")).toContain(
       [
         `Waiting: ${device.at("personal/firing/vase")}  Fire two vases?  (until 2999-03-10 18:00)`,
+        "    # Keep upright",
         "    40 cm high.",
         `    How to respond: ${device.at("skills/kiln/SKILL.md")}`,
         `Ended: ${device.at("personal/firing/cup")}  Fire a cup?  (2026-03-10 18:00)`,

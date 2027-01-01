@@ -429,11 +429,17 @@ program
   .description("Show what waits for the user, what is synced, and what does not work")
   .action(
     withClient(async (client) => {
+      const {
+        open,
+        ended,
+        starting,
+        unchecked = [],
+      } = await client.overview({ complete: true, limit: 10 });
+      // A failed start must be in the status too.
       const s = await client.status();
-      const { open, ended, starting } = await client.overview({ complete: true, limit: 10 });
       // After an update, an older process can still be running. The next lines say so.
       const known = await client.agents().catch(() => null);
-      print({ ...s, overview: { open, ended, starting } }, () => {
+      print({ ...s, overview: open ? { open, ended, starting, unchecked } : null }, () => {
         const lines = [`${s.root}  ${s.resources} resources  (${s.device.name}, ${s.version})`];
         if (s.version !== VERSION) lines.push("Updated. Apply it with `sowuu daemon restart`.");
         if (s.automaticPause) lines.push(describePause(s.automaticPause));
@@ -462,24 +468,29 @@ program
           );
         }
         const isQuiet =
-          [open.items, s.needs, s.conflicts, s.problems, refusals].every((x) => x.length === 0) &&
+          open?.count === 0 &&
+          [s.needs, s.conflicts, s.problems, refusals, unchecked].every((x) => x.length === 0) &&
           !s.paused;
-        if (starting)
+        if (!open)
+          lines.push("Restart with `sowuu daemon restart` to check what waits for the user.");
+        else if (starting)
           lines.push("Extensions are still starting, so something can be missing here.");
+        else if (unchecked.length)
+          lines.push(`No extension checks: ${unchecked.join(", ")}. See \`sowuu ls ${unchecked[0]}\`.`);
         else if (isQuiet) {
-          const isAlone = s.spaces.some(({ state }) => state === "offline");
+          const isAlone = s.spaces.some(({ state, lastSync }) => state !== "idle" || !lastSync);
           lines.push(
             `Nothing waits for the user${isAlone ? ", unless another device has it" : ""}.`,
           );
         }
-        for (const item of open.items) lines.push(describeWaiting(item));
-        if (open.count > open.items.length) {
+        for (const item of open?.items ?? []) lines.push(describeWaiting(item));
+        if (open && open.count > open.items.length) {
           lines.push(`Waiting: ${open.count - open.items.length} more`);
         }
-        for (const { dir, title, date } of ended.items.slice(0, 5)) {
+        for (const { dir, title, date } of ended?.items.slice(0, 5) ?? []) {
           lines.push(`Ended: ${shown(dir)}  ${title}  (${moment(date!)})`);
         }
-        if (ended.count > 5) lines.push(`Ended: ${ended.count - 5} more`);
+        if (ended?.count > 5) lines.push(`Ended: ${ended.count - 5} more`);
         for (const need of s.needs) lines.push(describeNeed(need));
         const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
         for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);
@@ -1045,7 +1056,11 @@ function moment({ time, wholeDay }: NonNullable<OverviewItem["date"]>): string {
 /** Enough to decide whether to look at it, or even to answer. */
 const LONGEST_TEXT = 400;
 function describeWaiting({ dir, title, body, date, skill }: OverviewItem): string {
-  const text = body.replace(/^\s*#[ \t]+.*\n/, "").trim();
+  const text = body
+    .replace(/^\s*#[ \t]+(.+?)[ \t#]*(?:\r?\n|$)/, (line, heading) =>
+      heading === title ? "" : line,
+    )
+    .trim();
   const isLong = text.length > LONGEST_TEXT;
   const part = isLong ? `${text.slice(0, LONGEST_TEXT).trimEnd()} … (see \`sowuu read\`)` : text;
   return [
