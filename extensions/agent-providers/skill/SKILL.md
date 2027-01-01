@@ -57,7 +57,8 @@ the answer. Say in the task what it may change.
 - **Claude Code can read** only the working directory. It has no shell and no web access.
 - **Codex can read all files of the user**, also outside of Sowuu, such as keys. It can run programs, without network
   access, and search the web. What it reads goes to its model provider, and it could write it into a note.
-- **Neither can use `sowuu`**, also not `sowuu search`. They search the files themselves. Pass what they would not find.
+- **Codex can use the commands of `sowuu` that only read**, such as `sowuu search` and `sowuu changes`. Claude Code searches
+  the files itself. Pass it what it would not find.
 - **Antigravity and Pi** refuse limited runs, and so do old versions of Claude Code and Codex. On Windows, limited runs
   need the agent's executable, and nobody has tried Codex there.
 - **The agent's own settings do not count**: no hooks, plugins, skills and MCP servers. Only the address and the model of
