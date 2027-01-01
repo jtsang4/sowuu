@@ -17,8 +17,11 @@
   const active = $derived(items.filter((item) => !isWorking(item)));
   const working = $derived(items.filter(isWorking));
   const opensWorking = $derived(Boolean(openItem && isWorking(openItem)));
-  // What the person chose holds until this changes, not until the next news replaces every item.
+  // What the person chose holds until this changes or the list empties, not until the next news replaces every item.
   let showWorking = $derived(opensWorking);
+  $effect(() => {
+    if (working.length === 0) showWorking = false;
+  });
   const types = live("types");
   const kindOf = ({ type }: OverviewItem) => forType(type, types.data, ({ id }) => id)?.title;
 </script>

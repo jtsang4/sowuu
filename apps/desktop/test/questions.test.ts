@@ -594,8 +594,18 @@ esac
     const [gate, meadow, shed] = titles as [string, string, string];
     for (const title of titles) await ask({ ...draft, title });
     await card(gate).getByRole("button", { name: "Yes" }).click();
-    await main().getByRole("button", { name: "1 in progress" }).waitFor({ timeout: 30_000 });
+    const oneWorking = main().getByRole("button", { name: "1 in progress" });
+    await oneWorking.waitFor({ timeout: 30_000 });
     expect(await lineOf(page, gate).count()).toBe(0);
+    // Unfold, let the in-progress list empty while another card stays open, then fill again: it starts folded.
+    await oneWorking.click();
+    expect(await oneWorking.getAttribute("aria-expanded")).toBe("true");
+    const [subscription] = await list();
+    await demo.cli("laptop", "sub", "set", subscription!.id, "--pause");
+    await oneWorking.waitFor({ state: "detached" });
+    await demo.cli("laptop", "sub", "set", subscription!.id, "--resume");
+    await oneWorking.waitFor();
+    expect(await oneWorking.getAttribute("aria-expanded")).toBe("false");
     // The next one is open by now.
     await card(meadow).getByRole("button", { name: "Yes" }).click();
     const working = main().getByRole("button", { name: "2 in progress" });
@@ -631,7 +641,6 @@ esac
     const said = await demo.cli("laptop", "status");
     expect(said).toMatch(new RegExp(`In progress: .*${meadow.replace("?", "\\?")}`));
 
-    const [subscription] = await list();
     await demo.cli("laptop", "sub", "set", subscription!.id, "--pause");
     await card(meadow).getByText("The source is paused").waitFor();
     await (await opened(page, gate)).getByRole("button", { name: "Dismiss" }).click();
