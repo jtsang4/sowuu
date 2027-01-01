@@ -218,10 +218,10 @@ test("what does not fit is named with a command for it right above the next mark
   expect(next).toMatch(/^Next time: sowuu changes --since /);
   // Each command can be run as it is, until the last part says so.
   const sheets = new Set<string>();
-  let part = await device.cli(...command.split("One by one: sowuu ")[1]!.split(" "));
+  let part = await device.cli(...command.split("More: sowuu ")[1]!.split(" "));
   for (;;) {
     for (const [, name] of part.matchAll(/ {2}(Sheet \d+) {2}/g)) sheets.add(name!);
-    const goOn = /^Go on: sowuu (.*)$/m.exec(part)?.[1];
+    const goOn = /^Not shown in .*\n {4}More: sowuu (.*)$/m.exec(part)?.[1];
     expect(part.includes("Next time: ")).toBe(!goOn);
     if (!goOn) break;
     part = await device.cli(...goOn.split(" "));
@@ -514,6 +514,15 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   expect(stopped).toContain("Automatic runs paused");
   expect(stopped).toContain("The scale did not answer");
   expect(stopped).not.toContain("Sowuu tries again");
+  const pausedRead = await laptop.cli("read", "sowuu://personal/hive/meadow");
+  expect(pausedRead).toContain("Automatic runs are paused, so collected content may be old.");
+  expect(pausedRead).not.toContain("--pause");
+  const listing = async (...args: string[]) =>
+    (await run(process.execPath, [CLI, ...args], { env: laptop.env })).stderr;
+  expect(await listing("ls", "hive")).toContain("Automatic runs are paused");
+  expect(await listing("search", "meadow", "--in", "hive")).toContain("Automatic runs are paused");
+  // What the user wrote does not get old by it.
+  expect(await listing("ls", "note")).not.toContain("paused");
   await expect(laptop.cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
   expect(await laptop.cli("status")).toMatch(new RegExp(`^Waiting: Scale · Apiary: ${why}$`, "m"));
   await laptop.cli("sub", "set", scale, "--pause");

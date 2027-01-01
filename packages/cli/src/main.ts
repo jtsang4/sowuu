@@ -8,6 +8,7 @@ import { defaultRoot } from "@sowuu/core/config";
 import type {
   Collected,
   ContentSource,
+  KnowingAgents,
   Need,
   Outdated,
   OverviewItem,
@@ -252,6 +253,11 @@ const root = () => {
   return config.root;
 };
 const place = (uri: string) => placeOf(root(), uri);
+/** As every other answer names a resource. */
+const withPlace = (known: KnowingAgents, directory = root()) => ({
+  ...known,
+  page: known.page && { ...known.page, dir: placeOf(directory, known.page.uri) },
+});
 
 /** The address of the content that an argument means. */
 function content(text: string): string {
@@ -353,7 +359,7 @@ const describeOutdated = (source: Outdated) => {
 };
 
 /** Where content comes from, whether it is current, and how to change that. */
-function describeSource(source: ContentSource): string {
+function describeSource(source: ContentSource, isAllPaused: boolean): string {
   const { subscription: id, stopped, checked, collected, collectedBy } = source;
   const name = sourceName(source);
   const last = checked
@@ -370,13 +376,14 @@ function describeSource(source: ContentSource): string {
   const commands = [
     source.canCheck && `Check now: \`${sub} run ${id}\``,
     source.reach &&
+      (isPaused || !isAllPaused) &&
       `${isPaused ? "Resume" : "Pause"} it ${where}: \`${sub} set ${id} ${isPaused ? "--resume" : "--pause"}\``,
     !id && stopped?.kind !== "removed" && `Several can have brought it in: \`${sub} ls\``,
   ];
   const text = [`source: ${state.filter(Boolean).join(", ")}`, ...commands.filter(Boolean)].join(
     ". ",
   );
-  return text + hintLine(stopped ?? {});
+  return text + hintLine(stopped ?? {}) + (isAllPaused ? `\n${ALL_PAUSED}` : "");
 }
 
 /** A CLI update can precede the next start of the background process. */
@@ -390,9 +397,19 @@ async function ifKnown<T>(answer: Promise<T>): Promise<T | undefined> {
   }
 }
 
+/** A pause of everything is no fault of a source, and stops all of them. */
+const ALL_PAUSED = `Automatic runs are paused, so collected content may be old. The user can start them again: \`${program.name()} resume\`.`;
+const isAllPaused = async (client: Client) => (await client.status()).automaticPause != null;
+
 /** Says once for each source that what it brought in may be old. */
 async function sayOutdated(client: Client, list: { uri: string }[]): Promise<void> {
   if (list.length === 0) return;
+  if (await isAllPaused(client)) {
+    const places = (await client.groups()).filter(({ collected }) => collected > 0);
+    const isCollected = ({ uri }: { uri: string }) =>
+      places.some(({ path }) => isWithin(pathOf(uri), path));
+    if (list.some(isCollected)) console.error(ALL_PAUSED);
+  }
   const outdated = await ifKnown(client.outdated({ uris: list.map(({ uri }) => uri) }));
   for (const source of outdated ?? []) console.error(describeOutdated(source) + hintLine(source));
 }
@@ -662,7 +679,8 @@ program
       const s = await client.status();
       // After an update, an older process can still be running. The next lines say so.
       const known = await client.agents().catch(() => null);
-      print({ ...s, overview: open ? { open, ended, starting } : null }, () => {
+      const { page = null } = known ? withPlace(known, s.root) : {};
+      print({ ...s, page, overview: open ? { open, ended, starting } : null }, () => {
         const lines = [`${s.root}  ${amount(s.resources)}  (${s.device.name}, ${s.version})`];
         if (s.version !== VERSION) lines.push("Updated. Apply it with `sowuu daemon restart`.");
         if (s.automaticPause) lines.push(describePause(s.automaticPause));
@@ -998,7 +1016,7 @@ async function readFile(client: Client, uri: string, file: string, revision?: st
   const source = found.kind === "synced" ? await ifKnown(client.sourceOf({ uri })) : null;
   if (program.opts<{ json?: boolean }>().json) return print({ ...found, source }, () => "");
   if (found.goneUpstream) console.error(GONE);
-  if (source) console.error(describeSource(source));
+  if (source) console.error(describeSource(source, await isAllPaused(client)));
   for (const c of found.conflicts) {
     console.error(`CONFLICT with ${c.device}. The other version: ${fileAt(uri, c.file)}`);
   }
@@ -1037,6 +1055,7 @@ program
       if (!r) throw new Error(`There is no content at ${path}. ${nearby(root(), uri)}`);
       if (file && r.files.length > 1) return readFile(client, uri, file);
       const source = r.kind === "synced" ? await ifKnown(client.sourceOf({ uri })) : null;
+      const areAllPaused = source ? await isAllPaused(client) : false;
       print({ ...r, source }, () => {
         const meta = Object.entries(r.meta).map(
           ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`,
@@ -1045,7 +1064,7 @@ program
           `# ${r.title}`,
           shown(r.dir),
           ...(r.gone ? [`(${GONE})`] : []),
-          ...(source ? [describeSource(source)] : []),
+          ...(source ? [describeSource(source, areAllPaused)] : []),
           ...meta,
           ...r.backlinks.map((b) => `referred to by: ${shown(b.dir)}  ${titleOf(b)}`),
           ...r.conflicts.flatMap((c) => [
@@ -1053,6 +1072,11 @@ program
             ...(c.unshown ?? []).map((file) => `  Not shown on this device: ${file}`),
             ...(c.needsDownload ? [`  Download with sowuu fetch ${shown(r.dir)}`] : []),
           ]),
+          ...(r.conflicts.length > 0
+            ? [
+                "Merge what is there into the files here, then delete that copy. Ask the user where both contradict each other.",
+              ]
+            : []),
           ...reading(r),
         ].join("\n");
       });
@@ -2061,7 +2085,7 @@ const agents = program
   .action(
     withClient(async (client) => {
       const known = await client.agents();
-      print(known, () => describeAgents(known, place));
+      print(withPlace(known), () => describeAgents(known, place));
     }),
   );
 agents
@@ -2081,7 +2105,7 @@ agents
         moved: movedAgents(),
       });
       const known = await client.agents();
-      print(known, () => {
+      print(withPlace(known), () => {
         return [
           ...known.devices.flatMap(describeDevice),
           `Take it back: sowuu agents rm${all ? " --all" : ""}`,
@@ -2102,7 +2126,7 @@ agents
       if (known.devices[0]?.agents.some(({ state }) => state === "failed")) {
         throw new Error(describeDevice(known.devices[0]).join("\n"));
       }
-      print(known, () =>
+      print(withPlace(known), () =>
         all
           ? "Removed the page here. Other devices will remove it when they sync."
           : "Removed the page from the agent instructions on this device.",

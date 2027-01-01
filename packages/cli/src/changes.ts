@@ -11,8 +11,8 @@ import { localDay } from "@sowuu/core/dates";
 import { shown } from "./places.ts";
 
 export const CHANGES_HELP = `
-Each resource appears once, the latest first. What does not fit is counted: “One by one” lists it, and below a path
-“Go on” does. Then save “Next time” for this device and path.
+Each resource appears once, the latest first. What does not fit is counted, with a command that shows more.
+The command behind “Next time” shows what came after this answer, on this device.
 
   sowuu changes
   sowuu changes note --since 2027-01-31
@@ -42,9 +42,7 @@ export function describeChanges(found: ResourceChanges, path?: string, prefix?: 
     ...(same > 0 ? [`${plural(same, "resource")} changed and ended up the same.`] : []),
     ...rest.flatMap(({ place, request, ...counts }) => [
       `Not shown in ${shown(place)}: ${describeCounts(counts)}`,
-      prefix
-        ? `Go on: ${command(path, request.since)}`
-        : `    One by one: ${command(request.prefix, request.since)}`,
+      `    More: ${command(prefix ? path : request.prefix, request.since)}`,
     ]),
     ...(prefix && rest.length > 0 ? [] : [`Next time: ${command(path, mark)}`]),
   ];
@@ -65,7 +63,7 @@ function describeChange(
   ];
   const isUnknown = !change.files && !shortened;
   const isOnlyText = files.length === 1 && moreFiles === 0 && files[0]!.path === INDEX;
-  const rest = isAlone ? "Read the new files for the rest." : `Details: ${command(change.uri)}`;
+  const rest = isAlone ? "Read the new files for the rest." : `More: ${command(change.uri)}`;
   return [
     `${shown(dir)}  ${inLine(title)}  (${notes.filter(Boolean).join(", ")})`,
     ...(isUnknown ? ["    Cannot compare. A version is missing on this device."] : []),
@@ -79,7 +77,7 @@ function describeChange(
 function describeHidden(changes: ResourceChange[], command: (path: string) => string): string[] {
   const hidden = changes.find(({ files, shortened }) => shortened && !files);
   if (!hidden) return [];
-  return [`Deleted and collected texts omitted. Details for one: ${command(hidden.uri)}`];
+  return [`The text of what was deleted or collected is left out. For one: ${command(hidden.uri)}`];
 }
 
 export const describeAuthor = ({ actor, device }: ChangeAuthor) =>
@@ -146,6 +144,6 @@ function describeCollected(group: CollectedChanges, command: string): string[] {
   return [
     `${type} from ${inLine(source)}: ${describeCounts(group)}${actor ? ` by ${inLine(actor)}` : ""}`,
     ...titles.map((title) => `    ${inLine(title)}`),
-    `    One by one: ${command}`,
+    `    More: ${command}`,
   ];
 }
