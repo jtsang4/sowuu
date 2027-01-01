@@ -114,7 +114,7 @@ export default defineScript({
       "Asked. Nobody has answered yet, so go on with what does not depend on it, or end here.",
       choices.length > 0 && `Answers to click: ${choices.map((c) => `[${c}]`).join(" ")}`,
       isLeft &&
-        !draft.goesOn &&
+        draft.goesOn === false &&
         "On this device, nobody goes on from the answer by itself. If the person wants that, run: sowuu sub add questions/go-on",
       before.length > 0 &&
         `Answered earlier about the same. If one of these settles it, take the question back with withdraw.ts:\n${before.join("\n")}`,
@@ -124,8 +124,11 @@ export default defineScript({
 });
 
 /** Whether the person has chosen that answers are acted on here. */
-async function goesOn(): Promise<boolean> {
-  const all = JSON.parse(await sowuu(["--json", "sub", "ls"])) as {
+async function goesOn(): Promise<boolean | undefined> {
+  // Without the command nobody can tell, and the question is worth more than that.
+  const list = await sowuu(["--json", "sub", "ls"]).catch(() => null);
+  if (list === null) return undefined;
+  const all = JSON.parse(list) as {
     extension: string;
     source: string;
     enabled: boolean;

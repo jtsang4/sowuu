@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { Place } from "./devices.ts";
@@ -126,4 +127,16 @@ test("a step is either words or a script that exists, and never half of both", a
   await expect(step({ "step-script": script, "step-input": "[1]" })).rejects.toThrow(
     "has to be an object",
   );
+});
+
+test("a question is asked even if nobody can say whether somebody goes on by itself", async () => {
+  const command = fs.readFileSync(join(place.bin, "sowuu"), "utf8");
+  place.program("sowuu", "exit 127");
+  const path = await laptop.ask({
+    ...draft,
+    title: "Does Jo bring the chairs?",
+    next: "Write to Jo.",
+  });
+  fs.writeFileSync(join(place.bin, "sowuu"), command);
+  expect((await laptop.question(path)).meta).toMatchObject({ status: "open" });
 });
