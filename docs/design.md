@@ -936,10 +936,9 @@ should not have to follow the versions of either.
   if the script itself is killed.
 - **The limits are lists of what is allowed**, so that a new version cannot widen them: the tools of Claude Code, the features of
   Codex, and the places to write. Every other feature that Codex names is turned off. A version that does not know one of the
-  options does not start. The agent enforces the limits, and a prompt alone could not. When the user has an active approved
-  page for their agents on this device (`sowuu agents`), limited runs receive only that approved version read-only, marked as
-  the user's own words; unapproved background edits never change what the next run is told, and nothing is passed when no
-  page is active or it was withdrawn.
+  options does not start. The agent enforces the limits, and a prompt alone could not.
+- **A limited run gets the page about the user** in its prompt, if this device has one, since it does not read the agent's own
+  instructions. It is the version that the user approved, without live imports. A run that cannot get it does not start.
 - **Exceptions are the user's own.** The usual permissions, hooks, plugins and MCP servers could send something even from a
   sandbox, so they are left out. The user can allow single MCP tools on a device.
   The servers themselves, settings of an administrator and the agent's connection to its provider remain trusted.
@@ -953,17 +952,17 @@ should not have to follow the versions of either.
   one answer need no session, and what matters here differs for each agent: no questions, and no session. It is
   also what Google permits for Antigravity: its own unmodified program, and its login nowhere else.
 
-Personal sources is an optional extension. Running `--help` on an installed program needs no consent. Reading (`list`,
-`show`) and hourly checks with programs or skills already installed on this device are covered when the person asked
-agents to look after their affairs or named the service, and not by a plain setup; the agent says afterwards what it
-connected, where the content now is, who can read it, and how to stop it. It asks once before running unknown code,
-using any other input, spending money or using a key. Links in collected content and redirects count as other inputs,
-except when a redirect only adds a trailing slash to an address without a key. A preview with a program or key requires
+Personal sources is an optional extension. The agent connects the exact address or file the person asked to keep
+up to date and says what came in. It asks once before using any other input, running a program with the person's
+full rights, spending money or using a key. Reading with a program that the person's agents can use here is covered if the
+person asked them to look after their affairs, or named that service. A plain setup covers nothing. Links in collected content and redirects count as other inputs, except
+when a redirect only adds a trailing slash to an address without a key. A preview with a program or key requires
 the agent to confirm consent. Sowuu cannot check the conversation or control what the agent runs in a shell.
-Only the device where the input was chosen can read it. One program source can run several fixed lists of the same
-executable (`outputs()`) and an optional fixed `--detail` command template with `{id}` (strict safe ids, no shell,
-cached per unchanged summary); if a second read fails, the entry is visibly marked incomplete rather than silently
-storing cut text, and retried on the next check. A conversion runs in a fresh JavaScript interpreter in
+Only the device where the input was chosen can read it. A program can print several lists, and with a second command the
+whole of one entry. The ID of an entry comes from outside and becomes an argument, so it can be no option and no path, and there
+is no shell. Entries are read one after the other, and again only when the list says something else about them. A check stops
+after a minute or three failures in a row, in case the service wants a pause. Until the rest is read, those entries say that they
+are incomplete. A conversion runs in a fresh JavaScript interpreter in
 WebAssembly with text and inert data only. Neither a file edit nor a synced parameter can supply a program or address, so a
 program and its files must be outside the context directory. What is at a chosen path can still be replaced there,
 as with an update. The regular subscription controls stop it. A rejected response leaves the last good entries in
@@ -1197,10 +1196,11 @@ An older Sowuu ignores the new entries in device reports. Answers and pauses sti
 ## 9. Access for agents
 
 - **Files** are the main way. An agent searches, reads, and writes `~/sowuu` with its own tools.
-- **One page about the user**, if they want, is in the instructions of each agent (and passed read-only into limited
-  runs on this device). `sowuu agents tools` lists only names of non-system, non-package programs, installed skills
-  (with their first sentence) and configured connectors on this device without reading keys, tokens, arguments or user
-  paths. See [below](#what-agents-know-from-the-start).
+- **One page about the user**, if they want, is in the instructions of each agent. See [below](#what-agents-know-from-the-start).
+- **What agents can use outside Sowuu** is in `sowuu agents tools`: names of programs, skills and connectors, and what the
+  person has to have asked for before an agent reads with them. There is no list of known programs. Those of the system are left
+  out, and of the rest the smallest directories come first, because people fill them by hand. A name that could hold a key, an
+  account or an address is only counted. The command reads configuration itself, so that no agent has to open it.
 - **The command line** (`sowuu`) finds, reads, and restores any content, with `--json` for programs. Its commands are the
   same whatever extensions there are. `sowuu ls --unsearched` lists files that search skips or covers
   only in part, with the reason. A search that finds nothing says how many there are. Both leave out `original/`, the raw
@@ -1365,8 +1365,7 @@ where their makers say, or where their programs look. Pi is left out, because no
 - **Access over the network**, for agents that do not run on one of the user's devices.
 - **Stale marks for derived content.** Sowuu does not record which revisions a result came from.
 - **Sources for services** such as chat and meetings. The extensions that come with Sowuu cover agent
-  sessions, questions, projects, and tasks. Background polling of MCP connectors is not built yet (interactive sessions
-  and device allowlists in `agent-providers` can use them).
+  sessions, questions, projects, and tasks. Personal sources cannot read from connectors (MCP).
 
 ## 11. How the guarantees are tested
 

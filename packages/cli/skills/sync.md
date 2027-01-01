@@ -23,21 +23,16 @@ sowuu auto sources                    # what can be pulled in here
 sowuu auto add <source>               # add name=value for each parameter marked *
 ```
 
-### What this person's agents can reach here
+### If the user wants agents to look after their affairs
 
-Only when the user asks agents to carry their affairs on (not a plain "set up Sowuu" or library only): run
-`sowuu agents tools` first, before searching directories or reading config files (never read keys, tokens or agent
-config files directly). Inspect `--help` of relevant installed programs and `SKILL.md` of relevant skills.
+Much of that is in programs that their agents can use here, such as their mail. Not after a plain "set up Sowuu":
 
-Reading with programs, skills and connectors already on this device is covered when the request covers carrying their
-affairs on or names the service; sending, spending, changing or deleting always waits for explicit consent.
-
-Note in a few lines on the user's agent page (`sowuu agents add`) what this device's agents can reach, how to read and
-act with each, and what needs a yes, and show those lines to the user, so interactive and limited background runs both
-know it. Bring read-only content into Sowuu (`sowuu skills`) so background runs see new items as changes; prefer one
-source per program when it has several lists. Tell the user in one or two sentences what was connected, where the
-content now is, who can read it, and how to stop it. Connectors (MCP) work in interactive sessions and via device
-allowlists in limited runs, not background polling yet.
+1. Run `sowuu agents tools` before you look around yourself. It says what you may read, and what needs a yes.
+2. Keep what matters up to date in Sowuu. `sowuu skills` has a topic for the output of programs. Agents in the background
+   cannot run these programs. They see only what is in Sowuu. Connectors cannot be collected yet.
+3. Write on the page for all agents (`sowuu agents --help`) in a few lines what can be reached here, how to read it and
+   act with it, and what needs a yes. Show the user these lines.
+4. Tell the user in one or two sentences what is collected, who can read it there, and how to stop it.
 
 To bring in an existing folder, put it at a free path such as `personal/note/archive` inside the context directory.
 Keep its `index.md` if it has one. One at the top covers all files and subfolders. If it is missing,
