@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { OverviewItem } from "@sowuu/core/core";
 import { expect, test } from "vite-plus/test";
+import { removeDir } from "../../core/test/remove-dir.ts";
 import {
   IDLE_STALE,
   isNewUrgent,
@@ -184,12 +185,24 @@ test("sowuu search prints one-line urgent notice once per chat and never in back
   const dir = mkdtempSync(join(tmpdir(), "sowuu-urgent-cli-"));
   const home = join(dir, ".sowuu");
   const root = join(dir, "sowuu");
-  const baseEnv = {
-    PATH: process.env.PATH ?? "",
+  const baseEnv: NodeJS.ProcessEnv = {
+    ...process.env,
     HOME: dir,
+    USERPROFILE: dir,
     SOWUU_HOME: home,
     SOWUU_ACTOR: "cli",
   };
+  for (const key of [
+    "CLAUDE_CODE_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "CODEX_SESSION_ID",
+    "TERM_SESSION_ID",
+    "TMUX_PANE",
+    "WT_SESSION",
+    "SOWUU_BACKGROUND",
+  ]) {
+    delete baseEnv[key];
+  }
   const run = (args: string[], extra: Record<string, string> = {}) => {
     try {
       const out = execFileSync(process.execPath, [cli, ...args], {
@@ -218,7 +231,7 @@ test("sowuu search prints one-line urgent notice once per chat and never in back
     return JSON.parse(res) as { code: number; out: string; err: string };
   };
   try {
-    run(["init"]);
+    run(["init", "--root", root, "--name", "Urgent"]);
     const now = new Date();
     const tomorrow = new Date(
       now.getFullYear(),
@@ -265,9 +278,10 @@ test("sowuu search prints one-line urgent notice once per chat and never in back
     runBoth(["status"], { CLAUDE_CODE_SESSION_ID: "chat-c" });
     const afterStatus = runBoth(["search", "Allergy"], { CLAUDE_CODE_SESSION_ID: "chat-c" });
     expect(afterStatus.out + afterStatus.err).not.toContain("Waiting for the user");
-    // Read-only SOWUU_HOME (cannot write urgent-shown.json): silent on search/read, shown on changes/skills.
-    rmSync(join(home, "urgent-shown.json"), { force: true });
-    chmodSync(home, 0o555);
+    // Unwritable urgent-shown.json (as in a read-only SOWUU_HOME): silent on search/read, shown on changes/skills.
+    const shownFile = join(home, "urgent-shown.json");
+    rmSync(shownFile, { force: true });
+    mkdirSync(shownFile);
     try {
       const roSearch = runBoth(["search", "Allergy"], { CLAUDE_CODE_SESSION_ID: "chat-ro" });
       expect(roSearch.out + roSearch.err).not.toContain("Waiting for the user");
@@ -276,12 +290,12 @@ test("sowuu search prints one-line urgent notice once per chat and never in back
       const roSkills = runBoth(["skills", "context"], { CLAUDE_CODE_SESSION_ID: "chat-ro" });
       expect(roSkills.err).toContain(want);
     } finally {
-      chmodSync(home, 0o755);
+      rmSync(shownFile, { recursive: true, force: true });
     }
   } finally {
     try {
       execFileSync(process.execPath, [cli, "daemon", "stop"], { env: baseEnv, stdio: "ignore" });
     } catch {}
-    rmSync(dir, { recursive: true, force: true });
+    removeDir(dir);
   }
 });
