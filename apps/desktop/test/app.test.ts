@@ -749,8 +749,11 @@ test("says where the person is, so that other devices read times as they do", as
   const away = zone === "UTC" ? "Asia/Shanghai" : "UTC";
   await createClient(demo.home("devbox")).here({ zone: away });
   await eventually(async () => expect(await zoneAt("MacBook")).toBe(away));
-  await heading.click();
-  await eventually(async () => expect(await zoneAt("devbox")).toBe(zone));
+  await eventually(async () => {
+    // The window hears of it a moment after the background process, and a click before that says nothing new.
+    await heading.click();
+    expect(await zoneAt("devbox")).toBe(zone);
+  });
 });
 
 test("one click pauses automatic runs and shows when the other device has stopped", async () => {
