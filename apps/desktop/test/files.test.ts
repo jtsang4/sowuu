@@ -237,10 +237,35 @@ test("a text that stands alone looks as it did", async () => {
     "See [this](other.md) and [[that]].",
   ]);
   await version(1).click();
+  await dialog().getByText("Restoring replaces later edits.").waitFor();
   await dialog().getByRole("button", { name: "Restore this version" }).click();
   await eventually(() =>
     expect(demo.read("laptop", `${note}/index.md`)).toContain("[this](other.md)"),
   );
+});
+
+test("taking back one change in Versions keeps later edits", async () => {
+  const note = "personal/note/budget";
+  demo.write("laptop", `${note}/index.md`, "# Budget\n\nApproved EUR 1500.\nUnchanged note.\n");
+  await entry("Budget").click();
+  await main().getByText("Approved EUR 1500.").waitFor();
+  demo.write("laptop", `${note}/index.md`, "# Budget\n\nBudget omitted.\nUnchanged note.\n");
+  await main().getByText("Budget omitted.").waitFor();
+  demo.write(
+    "laptop",
+    `${note}/index.md`,
+    "# Budget\n\nBudget omitted.\nUnchanged note.\n\nMorning check: pump ready.\n",
+  );
+  await main().getByText("Morning check: pump ready.").waitFor();
+  await openVersions();
+  await version(1).click();
+  await dialog().getByText("Restoring replaces later edits.").waitFor();
+  await dialog().getByRole("button", { name: "Take back this change" }).click();
+  await eventually(() => {
+    const text = demo.read("laptop", `${note}/index.md`);
+    expect(text).toContain("Approved EUR 1500.");
+    expect(text).toContain("Morning check: pump ready.");
+  });
 });
 
 test("collected links and pictures cannot act as app controls or reach outside", async () => {

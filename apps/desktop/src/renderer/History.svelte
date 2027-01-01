@@ -111,6 +111,37 @@
       ? selected.file === undefined && compared?.to?.available === true
       : selected.file?.size != null && shown?.size != null;
   });
+  const canTakeBack = $derived(
+    only === undefined &&
+      resource.kind === "authored" &&
+      selected !== undefined &&
+      !selected.merged &&
+      at < list.length - 1,
+  );
+  const takeBack = new Task(
+    async (revision: string) => {
+      const res = await call("undo", { uri, version: revision, actor: "desktop" });
+      const [item] = res.items;
+      if (!item) toast(t("Nothing to take back"));
+      else {
+        const back = item.revision;
+        const msg =
+          item.outcome === "merged"
+            ? t("Took back this change and kept later edits")
+            : item.outcome === "conflict"
+              ? t("Kept later edits and added the earlier version as a conflict copy")
+              : item.outcome === "kept"
+                ? t("Kept later edits")
+                : t("Took back this change");
+        toast(
+          msg,
+          back ? { undo: () => void call("undo", { uri, version: back, actor: "desktop" }) } : {},
+        );
+      }
+      ondone();
+    },
+    { inForm: true },
+  );
 
   const CHANGES = {
     added: () => t("Added"),
@@ -259,31 +290,49 @@
     {/if}
     <div class="mt-3 flex min-h-7 items-center justify-between gap-4">
       <span class="text-small text-faint">
-        {#if restore.error}
-          <span class="text-danger" role="alert">{restore.error}</span>
+        {#if restore.error ?? takeBack.error}
+          <span class="text-danger" role="alert">{restore.error ?? takeBack.error}</span>
         {:else if name === undefined}
           {t("Choose a file to see its versions and bring back only this one")}
-        {:else if isMarked("removed")}
-          {t("Marked lines are new in this version, crossed out ones were removed")}
-        {:else if isMarked("new") && at < list.length - 1}
-          {t("Marked lines are new in this version")}
+        {:else}
+          {const hint = $derived(
+            isMarked("removed")
+              ? t("Marked lines are new in this version, crossed out ones were removed")
+              : isMarked("new") && at < list.length - 1
+                ? t("Marked lines are new in this version")
+                : "",
+          )}
+          {#if hint}{hint}{/if}{#if canRestore && only === undefined}
+            {#if hint}{" · "}{/if}{t("Restoring replaces later edits.")}
+          {/if}
         {/if}
       </span>
-      {#if only === undefined || resource.kind === "authored"}
-        <Button
-          kind={name === undefined ? "plain" : "primary"}
-          disabled={!canRestore || restore.busy}
-          onclick={() => selected && restore.run(selected.id)}
-        >
-          {#if only !== undefined}
-            {t("Restore only this file")}
-          {:else if name === undefined && selected}
-            {t("Restore all {n} files", { n: count(selected.count) })}
-          {:else}
-            {t("Restore this version")}
-          {/if}
-        </Button>
-      {/if}
+      <span class="flex shrink-0 items-center gap-2">
+        {#if canTakeBack}
+          <Button
+            kind="primary"
+            disabled={takeBack.busy || restore.busy}
+            onclick={() => selected && takeBack.run(selected.id)}
+          >
+            {t("Take back this change")}
+          </Button>
+        {/if}
+        {#if only === undefined || resource.kind === "authored"}
+          <Button
+            kind={canTakeBack || name === undefined ? "plain" : "primary"}
+            disabled={!canRestore || restore.busy || takeBack.busy}
+            onclick={() => selected && restore.run(selected.id)}
+          >
+            {#if only !== undefined}
+              {t("Restore only this file")}
+            {:else if name === undefined && selected}
+              {t("Restore all {n} files", { n: count(selected.count) })}
+            {:else}
+              {t("Restore this version")}
+            {/if}
+          </Button>
+        {/if}
+      </span>
     </div>
   </div>
 </div>

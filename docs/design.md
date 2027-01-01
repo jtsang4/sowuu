@@ -233,8 +233,9 @@ restores a version also takes the path of one file: `sowuu history`, `read`, `di
 - A comparison of a whole resource stops after two seconds or 400,000 characters, and only names the files after that. Each of
   them can be compared by itself.
 - In the app, each file has a page with its text, its versions, and a button that brings back only this file. The versions of
-  the resource lead there too, because whoever finds that something was spoilt sees first when, and then which file. What the
-  app cannot show says what it is and where it lies. A file that was deleted or moved still has its page.
+  the resource show both added and removed lines, offer **Take back this change** to reverse a version without overwriting
+  later edits, and warn on **Restore this version** when later edits would be replaced. What the app cannot show says what it
+  is and where it lies. A file that was deleted or moved still has its page.
 
 **Limit.** A device receives one change for all that happened since the last sync. When a file was moved and edited in between, the other
 devices see one file that is gone and a new one.
