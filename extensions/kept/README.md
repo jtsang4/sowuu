@@ -40,6 +40,7 @@ replaced the copy loses nothing: what is missing is added at the next run.
 An answer that failed, is empty, or looks like a login, an error or much less than before is never stored. The copy
 then says why it is not up to date. The person can take such a text with `--accept`.
 
-Each device checks the pages that were kept on it. Which programs it may run, the rules that agents wrote, and the
+Each device checks the pages that were kept on it. It has one subscription for public pages and one for each
+program, so a login that is missing marks only the pages that need it. Which programs it may run, the rules that agents wrote, and the
 addresses it checks are only in the directory of the extension on that device, so nothing that syncs can start a program.
 Rules for Feishu minutes and chats are missing, because the shape of their answers could not be established.

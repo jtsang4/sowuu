@@ -133,7 +133,7 @@ export class Copy {
     if (stored && same && !this.isBehind) return null;
 
     const own = /^(?:original\/|comments\.md$)/;
-    const files: Record<string, FileContent> = { [CHECKS]: this.checks };
+    const files: Record<string, FileContent> = this.checks ? { [CHECKS]: this.checks } : {};
     let isComplete = true;
     for (const path of this.#paths()) {
       const content = this.text(path);

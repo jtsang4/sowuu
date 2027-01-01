@@ -53,5 +53,10 @@
   "The page has no text that can be read.": "页面中没有可读的文字。",
   "There was no answer within 30 seconds.": "30 秒内没有回应。",
   "The text is longer than 1,000,000 characters.": "文字超过 100 万个字符。",
-  "Url": "地址"
+  "Url": "地址",
+  "Program": "程序",
+  "The program that reads the pages. Empty for public pages": "用来读取页面的程序，公开网页留空",
+  "Log in again with `gh auth login`": "请用 `gh auth login` 重新登录",
+  "Log in again with `glab auth login`": "请用 `glab auth login` 重新登录",
+  "Log in again with `lark-cli auth login`": "请用 `lark-cli auth login` 重新登录"
 }

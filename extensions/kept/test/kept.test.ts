@@ -210,7 +210,7 @@ describe.concurrent("programs", () => {
 
       gh.fail("To get started with GitHub CLI, please run:  gh auth login", 4);
       place.clock(5);
-      expect(await device.check()).toContain("Log in on mac with `gh auth login`");
+      expect(await device.check()).toContain("Log in again with `gh auth login`");
       expect(troubleOf(await device.copy("/7"))).toMatchObject({
         kind: "login",
         login: "gh auth login",
@@ -228,6 +228,20 @@ describe.concurrent("programs", () => {
       expect((await device.copy("/7")).text).toContain("Retries: 5");
     },
   );
+
+  test("do not make other pages look old when their login is missing", async ({ place, web }) => {
+    web.pages["/a"] = page("Fees", "fee 1");
+    const gh = place.program("gh");
+    gh.answer(issue("Retries: 3"));
+    const device = await place.device("mac");
+    await device.keep(`${web.url}/a`);
+    await device.keep(ISSUE, "--approved");
+    gh.fail("HTTP 401: Bad credentials (https://api.github.com/graphql)");
+    place.clock(5);
+    await device.check();
+    const { needs } = await device.json<{ needs: { values: string[] }[] }>("status");
+    expect(needs.map((n) => n.values)).toEqual([["gh"]]);
+  });
 
   test(
     "need a yes each, also when a rule changes later",

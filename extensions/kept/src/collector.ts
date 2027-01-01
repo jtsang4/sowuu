@@ -3,6 +3,7 @@
  * and `fetch` does it for one of them. What a check found is first written down on this device, and the copy
  * is then put together from that, so a crash at any point loses nothing.
  */
+import { randomUUID } from "node:crypto";
 import { defineCollector, Unavailable } from "@sowuu/sdk";
 import type { Resource, SourceContent } from "@sowuu/sdk";
 import { addressesIn, keyOf } from "./address.ts";
@@ -25,7 +26,7 @@ const mustCheck = (row: Row, stored: Resource | null, now: number): boolean =>
 export default defineCollector((ctx) => {
   let opened: State | undefined;
   const open = async () => (opened ??= new State(await ctx.localDir()));
-  let reporting: string | undefined;
+  const reporting = new Set<string>();
 
   ctx.source({
     id: "pages",
@@ -34,24 +35,31 @@ export default defineCollector((ctx) => {
     writes: "kept",
     relation: "followed",
     interval: 4 * 3600,
+    params: {
+      program: {
+        type: "string",
+        label: "Program",
+        description: "The program that reads the pages. Empty for public pages",
+      },
+    },
 
-    async changes({ cursor }) {
+    async changes({ cursor, params }) {
       const state = await open();
+      const pages = state.pages(typeof params.program === "string" ? params.program : "");
       const now = Date.now();
       // Everything was tried a moment ago. Now it is time to say who has to log in.
-      if (reporting && cursor === reporting) {
-        reporting = undefined;
-        for (const row of state.pages()) {
+      if (typeof cursor === "string" && reporting.delete(cursor)) {
+        for (const row of pages) {
           const login = troubleOf(row)?.login;
           if (!login || isQuiet(row, now)) continue;
           if (checkingOf(await ctx.resources.read(uriOf(row.id))) !== "") continue;
-          throw new Unavailable(`Log in on ${ctx.device.name} with \`${login}\``, `Run ${login}`);
+          throw new Unavailable(`Log in again with \`${login}\``, `Run ${login}`);
         }
         return { items: [] };
       }
       const asked: string[] = [];
       const others: string[] = [];
-      for (const row of state.pages()) {
+      for (const row of pages) {
         const stored = await ctx.resources.read(uriOf(row.id));
         if (stored) state.markStored(row.id);
         else if (row.stored) {
@@ -70,9 +78,10 @@ export default defineCollector((ctx) => {
         else if (!stored && copy.versions.length === 0 && now - row.tried > 3600_000)
           state.forget(row.id);
       }
-      reporting = `${now}-${asked.length + others.length}`;
+      const turn = randomUUID();
+      reporting.add(turn);
       const items = [...asked, ...others].map((id) => ({ id, version: String(now) }));
-      return { items, cursor: reporting, more: true };
+      return { items, cursor: turn, more: true };
     },
 
     async fetch({ id, signal }): Promise<SourceContent | null> {
@@ -168,7 +177,7 @@ export default defineCollector((ctx) => {
     watches: ["agent-session", "note", "todo"],
     async run({ changed }) {
       const state = await open();
-      if (state.pages().length === 0) return [];
+      if (state.isEmpty) return [];
       for (const { uri, updated, deleted } of changed) {
         const body = deleted ? "" : ((await ctx.resources.read(uri))?.body ?? "");
         for (const address of addressesIn(body)) state.use(ctx.safeId(keyOf(address)), updated);

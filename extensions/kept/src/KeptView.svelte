@@ -65,8 +65,10 @@
     return !isSeen;
   }
 
+  const shownUri = $derived(resource.uri);
   $effect(() => {
-    const { uri } = resource;
+    // Only leaving the page ends the visit, not a check that brings the same page again.
+    const uri = shownUri;
     return () => {
       for (const key of shownNow.keys()) if (key.startsWith(`${uri}::`)) shownNow.delete(key);
     };

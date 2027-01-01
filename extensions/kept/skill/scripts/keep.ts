@@ -76,13 +76,14 @@ export default defineScript({
       const content = await handedIn(from, title, url, accept);
       const file = handedFile(now, content, date);
       const [path] = Object.keys(file);
-      state.add(id, url, now);
+      const program = state.page(id)?.program ?? "";
+      state.add(id, url, program, now);
       state.remember(id, file);
       const hasIt = async () =>
         (await call.resources.read(uri))?.files.some((f) => f.path === path) ?? false;
       let isStored = false;
       for (let i = 0; i < 3 && !isStored; i++) {
-        await collect(() => true);
+        await collect(program, () => true);
         isStored = await hasIt();
       }
     } else {
@@ -105,9 +106,10 @@ export default defineScript({
           state.allow(consent, path);
         }
       }
-      state.add(id, url, now);
+      const program = match?.consent ?? "";
+      state.add(id, url, program, now);
       state.ask(id, now, accept);
-      await collect(() => !state.page(id)?.due);
+      await collect(program, () => !state.page(id)?.due);
     }
 
     const resource = await call.resources.read(uri);

@@ -10,6 +10,7 @@ interface Subscription {
   extension: string;
   enabled: boolean;
   here: boolean;
+  params: { program?: string };
 }
 
 async function sowuu<T>(...args: string[]): Promise<T> {
@@ -18,21 +19,33 @@ async function sowuu<T>(...args: string[]): Promise<T> {
   return (stdout.trim() ? JSON.parse(stdout) : undefined) as T;
 }
 
-/** Each device checks the pages that were kept on it, so each has a subscription of its own. */
-async function subscription(): Promise<string> {
-  const all = (await sowuu<Subscription[]>("sub", "ls")).filter((s) => s.extension === "kept");
+/**
+ * Each device checks the pages that were kept on it, so each has a subscription of its own, and one more for
+ * each program. So a login that is missing marks only the pages that need it.
+ */
+async function subscription(program: string): Promise<string> {
+  const all = (await sowuu<Subscription[]>("sub", "ls")).filter(
+    (s) => s.extension === "kept" && (s.params.program ?? "") === program,
+  );
   const paused = all.find((s) => !s.enabled);
   if (paused)
     throw new Error(
       `The person paused the saved copies. If they agree, \`sowuu sub set ${paused.id} --resume\` goes on.`,
     );
-  const own = all.find((s) => s.here) ?? (await sowuu<Subscription>("sub", "add", "kept/pages"));
+  const own =
+    all.find((s) => s.here) ??
+    (await sowuu<Subscription>(
+      "sub",
+      "add",
+      "kept/pages",
+      ...(program ? [`program=${program}`] : []),
+    ));
   return own.id;
 }
 
 /** Runs the collector until `isDone`, because a run that had already begun can miss what was asked. */
-export async function collect(isDone: () => boolean): Promise<void> {
-  const id = await subscription();
+export async function collect(program: string, isDone: () => boolean): Promise<void> {
+  const id = await subscription(program);
   let problem: unknown;
   for (let i = 0; i < 4; i++) {
     problem = undefined;

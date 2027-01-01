@@ -157,9 +157,11 @@ export class Device {
 
   /** What the background does when it is time. Says why if it could not do everything. */
   async check(): Promise<string> {
-    const all = await this.json<{ id: string; extension: string }[]>("sub", "ls");
-    const { id } = all.find((s) => s.extension === "kept")!;
-    return await this.cli("sub", "run", id).catch((e: { stdout: string }) => e.stdout);
+    const all = await this.json<{ id: string; extension: string; here: boolean }[]>("sub", "ls");
+    const said = all
+      .filter((s) => s.extension === "kept" && s.here)
+      .map(({ id }) => this.cli("sub", "run", id).catch((e: { stdout: string }) => e.stdout));
+    return (await Promise.all(said)).join("\n");
   }
 
   /** A button on the page of a copy. */

@@ -17,6 +17,8 @@ const QUIET = 30 * DAY;
 export interface Row {
   id: string;
   url: string;
+  /** What reads it, as the person was asked about it. Empty for the web. */
+  program: string;
   /** When somebody asked for a check that has not happened yet. */
   due: number | null;
   /** Take the next answer, even if it looks like an error. */
@@ -53,7 +55,7 @@ export class State {
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS pages (
-        id TEXT PRIMARY KEY, url TEXT NOT NULL, due INTEGER, accept INTEGER NOT NULL DEFAULT 0,
+        id TEXT PRIMARY KEY, url TEXT NOT NULL, program TEXT NOT NULL, due INTEGER, accept INTEGER NOT NULL DEFAULT 0,
         tried INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL,
         stored INTEGER NOT NULL DEFAULT 0, etag TEXT, modified TEXT, tagged TEXT, trouble TEXT
       ) STRICT;
@@ -68,8 +70,13 @@ export class State {
     this.#db.close();
   }
 
-  pages(): Row[] {
-    return this.#db.prepare("SELECT * FROM pages ORDER BY id").all() as unknown as Row[];
+  get isEmpty(): boolean {
+    return !this.#db.prepare("SELECT 1 FROM pages LIMIT 1").get();
+  }
+
+  pages(program: string): Row[] {
+    const rows = this.#db.prepare("SELECT * FROM pages WHERE program = ? ORDER BY id").all(program);
+    return rows as unknown as Row[];
   }
 
   page(id: string): Row | undefined {
@@ -77,12 +84,12 @@ export class State {
   }
 
   /** From now on, this device takes care of it. */
-  add(id: string, url: string, now: number): void {
+  add(id: string, url: string, program: string, now: number): void {
     this.#db
       .prepare(
-        "INSERT INTO pages (id, url, used) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET used = excluded.used",
+        "INSERT INTO pages (id, url, program, used) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET used = excluded.used, program = excluded.program",
       )
-      .run(id, url, now);
+      .run(id, url, program, now);
   }
 
   ask(id: string, now: number, accept: boolean): void {
