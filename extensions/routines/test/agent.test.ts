@@ -234,16 +234,21 @@ test("only five questions can be open for the wish, including earlier ones, and 
   );
   const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
   const task = agent.mock.calls[0]![1];
-  expect(task).toContain("Card slots open for this wish: 1 of 5 (4 of 8 if ending within 24 hours).");
+  expect(task).toContain(
+    "Card slots open for this wish: 1 of 5 (4 of 8 if it ends by the end of tomorrow).",
+  );
   expect(task).toContain("Put what matters most first.");
   expect(ask).toHaveBeenCalledOnce();
   expect(result.body).not.toContain("sowuu://personal/question/new");
-  expect(result.body).toContain("5 questions are open. 2 more not put on a card:");
-  expect(result.body).toContain(`- ${q.title}`);
+  expect(result.body).toContain("5 questions are open. 2 not on a card yet");
+  expect(result.body).toContain(`**${q.title}**`);
+  expect(result.body).toContain(q.text);
+  expect(result.body).toContain(q["step-text"]);
+  expect(result.waiting).toEqual([q, q]);
 });
 
-test("questions ending within 24 hours can be filed up to eight open, and unfiled titles stand in the report", async () => {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 2, 3, 18, 0) });
+test("questions ending by the end of tomorrow can be filed up to eight open, and unfiled drafts stand whole in the report", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 2, 2, 13, 51) });
   onTestFinished(() => void vi.useRealTimers());
   const open = ["one", "two", "three", "four", "five"].map((name) => ({
     title: name,
@@ -254,20 +259,16 @@ test("questions ending within 24 hours can be filed up to eight open, and unfile
   const ctx = {
     resources: { list: async () => open, read: async () => null },
   } as unknown as Context;
-  const soon = (title: string, hours: number) => ({
-    ...q,
-    title,
-    until: new Date(Date.now() + hours * 3600_000).toISOString(),
-  });
+  const at = (title: string, until: string) => ({ ...q, title, until });
   const agent = async () => ({
     title: "Evening",
     report: "",
     questions: [
-      soon("Later next week?", 48),
-      soon("Drive Mum tomorrow at 17:15?", 23),
-      soon("Confirm delivery tonight?", 4),
-      soon("Answer Noe before 19:00?", 1),
-      soon("Ninth urgent question?", 2),
+      at("Day after tomorrow?", "2027-03-04T12:00"),
+      at("Allergy test tomorrow 16:30?", "2027-03-03T16:30"),
+      at("Confirm delivery tonight?", "2027-03-02T22:00"),
+      at("Drive Mum tomorrow 17:15?", "2027-03-03T17:15"),
+      at("Ninth urgent question?", "2027-03-03T20:00"),
     ],
     settled: [],
   });
@@ -276,14 +277,98 @@ test("questions ending within 24 hours can be filed up to eight open, and unfile
   );
   const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
   expect(ask.mock.calls.map(([, , draft]) => draft.title)).toEqual([
-    "Drive Mum tomorrow at 17:15?",
+    "Allergy test tomorrow 16:30?",
     "Confirm delivery tonight?",
-    "Answer Noe before 19:00?",
+    "Drive Mum tomorrow 17:15?",
   ]);
-  expect(result.body).toContain("8 questions are open. 2 more not put on a card:");
-  expect(result.body).toContain("- Later next week?");
-  expect(result.body).toContain("- Ninth urgent question?");
-  expect(result.body).not.toContain("- Drive Mum tomorrow at 17:15?");
+  expect(result.body).toContain("8 questions are open. 2 not on a card yet");
+  expect(result.body).toContain("**Day after tomorrow?**");
+  expect(result.body).toContain("**Ninth urgent question?**");
+  expect(result.body).toContain(q["step-text"]);
+  expect(result.body).not.toContain("**Allergy test tomorrow 16:30?**");
+  expect(result.waiting?.map((d) => d.title)).toEqual([
+    "Day after tomorrow?",
+    "Ninth urgent question?",
+  ]);
+});
+
+test("next run files waiting drafts when room opens, or after settling, and re-checks when sources change", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 2, 4, 8, 0) });
+  onTestFinished(() => void vi.useRealTimers());
+  const draft = { ...q, title: "Sign the estate deed?", about: ["sowuu://personal/note/estate"] };
+  const expired = { ...q, title: "Expired draft?", until: "2027-03-03T12:00:00.000Z" };
+  const changed = { ...q, title: "Changed source draft?", about: ["sowuu://personal/note/news"] };
+  const emptyCtx = {
+    resources: { list: async () => [], read: async () => null },
+  } as unknown as Context;
+  const agent = vi.fn(async (_root: string, _task: string) => ({
+    title: "",
+    report: "",
+    questions: [],
+    settled: [],
+  }));
+  const ask = vi.fn(async () => "sowuu://personal/question/filed");
+  const news = [{ uri: "sowuu://personal/note/news", title: "News" }] as ResourceChange[];
+  const res = await work(
+    emptyCtx,
+    wish,
+    news,
+    signal,
+    { agent, ask, withdraw },
+    [],
+    [draft, expired, changed],
+  );
+  // `draft` filed immediately without re-preparing; `expired` dropped; `changed` handed to agent.
+  expect(ask).toHaveBeenCalledOnce();
+  expect(ask).toHaveBeenCalledWith(
+    expect.any(String),
+    wish.uri,
+    expect.objectContaining({ title: draft.title }),
+    signal,
+  );
+  const task = agent.mock.calls[0]![1];
+  expect(task).toContain("sowuu://personal/question/filed");
+  expect(task).toContain("Prepared last run but sources changed");
+  expect(task).toContain("Changed source draft?");
+  expect(task).not.toContain("Expired draft?");
+  expect(res.waiting).toBeUndefined();
+
+  // When all five slots are full, settling one card frees a slot for a carried draft in the same run.
+  const full = ["one", "two", "three", "four", "five"].map((name) => ({
+    uri: `sowuu://personal/question/${name}`,
+    title: name,
+    dir: `/nowhere/${name}`,
+    updated: 1,
+    files: [],
+    meta: { from: wish.uri, status: "open" },
+  }));
+  const fullCtx = {
+    resources: {
+      list: async () => full,
+      read: async (uri: string) => full.find((item) => item.uri === uri) ?? null,
+    },
+  } as unknown as Context;
+  const settleAgent = vi.fn(async (_root: string, _task: string) => ({
+    title: "",
+    report: "",
+    questions: [],
+    settled: [{ card: full[0]!.uri, because: "Handled by phone." }],
+  }));
+  const ask2 = vi.fn(async () => "sowuu://personal/question/filed2");
+  const takeBack = vi.fn(async () => {});
+  const res2 = await work(
+    fullCtx,
+    wish,
+    [],
+    signal,
+    { agent: settleAgent, ask: ask2, withdraw: takeBack },
+    [],
+    [draft],
+  );
+  expect(settleAgent.mock.calls[0]![1]).toContain("Already prepared and waiting for a card slot");
+  expect(takeBack).toHaveBeenCalledOnce();
+  expect(ask2).toHaveBeenCalledOnce();
+  expect(res2.waiting).toBeUndefined();
 });
 
 test("news takes back a card that nobody has to answer any more, whoever asked, and never one with an answer", async () => {
@@ -659,7 +744,7 @@ test("duplicate replaces entries do not bypass the five open question limit", as
   );
   const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
   expect(ask).toHaveBeenCalledOnce();
-  expect(result.body).toContain("1 more");
+  expect(result.body).toContain("1 not on a card yet");
 });
 
 test("a card that takes the place of another needs no place of its own", async () => {

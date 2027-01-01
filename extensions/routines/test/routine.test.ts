@@ -1,5 +1,6 @@
 import { test as anywhere, afterEach, beforeEach, expect, vi } from "vite-plus/test";
 import type { Context, Json, Resource, ResourceChange, Values } from "@sowuu/sdk";
+import type { Question } from "../src/agent.ts";
 import { routine } from "../src/collector.ts";
 import { DAY, MINUTE, QUIET, wordsOf } from "../src/schedule.ts";
 import { FAILURES, REASONS, SUMMARY } from "../src/words.ts";
@@ -46,7 +47,15 @@ function example(dailyLimit: number | (() => number) = 24) {
       files: [{ path: file, change: "changed", size: 1 }],
     });
   const work = vi.fn(
-    async (_ctx: Context, _wish: Resource, _news: ResourceChange[], _signal: AbortSignal) => ({
+    async (
+      _ctx: Context,
+      _wish: Resource,
+      _news: ResourceChange[],
+      _signal: AbortSignal,
+      _services?: unknown,
+      _repairs?: unknown,
+      _pending?: Question[],
+    ): Promise<{ title: string; body: string; waiting?: Question[] }> => ({
       title: "Bring a ladder",
       body: "Rosa expects it on Saturday.",
     }),
@@ -1622,4 +1631,45 @@ test("aborting a manual run stops the running agent", async () => {
   byHand.stop.abort(new Error("Automatic runs are paused"));
   await expect(pending).rejects.toThrow("Automatic runs are paused");
   expect(work.mock.calls[0]![3].aborted).toBe(true);
+});
+
+test("waiting drafts travel through the cursor to the next run and survive a failed run", async () => {
+  const { device, work } = example();
+  const draft = {
+    title: "Sign deed?",
+    text: "R$86k vs R$180k.",
+    about: ["sowuu://personal/note/estate"],
+    otherwise: "Nothing sent.",
+    until: "",
+    "step-words": "Reply to Marli",
+    "step-with": "zap",
+    "step-text": "No.",
+    "step-script": "",
+    "step-input": "",
+    instead: [],
+    next: "",
+    replaces: [],
+    because: "",
+  };
+  work
+    .mockResolvedValueOnce({ title: "Evening", body: "Full draft.", waiting: [draft] })
+    .mockRejectedValueOnce(new Error("Provider offline"))
+    .mockResolvedValueOnce({ title: "", body: "" });
+  const a = device()(evening);
+  await a.poll();
+  later(2 * MINUTE);
+  await a.poll();
+  await a.finish();
+  expect(a.cursor()).toMatchObject({ waiting: [draft] });
+  later(today);
+  await a.poll();
+  await a.finish();
+  expect(work.mock.calls[1]![6]).toEqual([draft]);
+  // Failure keeps waiting drafts intact for the retry.
+  expect(a.cursor()).toMatchObject({ waiting: [draft] });
+  later(MINUTE);
+  await a.poll();
+  await a.finish();
+  expect(work.mock.calls[2]![6]).toEqual([draft]);
+  expect(a.cursor()).not.toHaveProperty("waiting");
 });

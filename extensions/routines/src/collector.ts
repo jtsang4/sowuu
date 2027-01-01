@@ -9,6 +9,7 @@ import type {
   Values,
 } from "@sowuu/sdk";
 import { ACCESS, check, contextOf, isChinese, MINUTES, work } from "./agent.ts";
+import type { Question } from "./agent.ts";
 import {
   day,
   DAYS,
@@ -71,16 +72,18 @@ type State = {
   /** Why nothing more happens that day. */
   error?: Stop;
   retry?: number;
+  /** Drafts held back by the open-card limit, ready to file when there is room. */
+  waiting?: Question[];
   attempt?: Attempt;
 };
 
-type Result = { title: string; body: string } | { error: string };
+type Result = { title: string; body: string; waiting?: Question[] } | { error: string };
 type Plan = ReturnType<typeof schedule>;
 type Run = {
   signal: AbortSignal;
   attempt: Attempt;
   inputs: Set<string>;
-  start?: () => Promise<{ title: string; body: string }>;
+  start?: () => Promise<{ title: string; body: string; waiting?: Question[] }>;
   result?: Result;
 };
 
@@ -177,10 +180,12 @@ function after(
   written: string[],
   error?: string,
   manual = false,
+  waiting?: Question[],
 ) {
   const { day: stateDay, chosen, count, starts } = state;
   const started = Math.min(attempt.start, now);
   const looked = !error ? (attempt.due ?? state.looked) : state.looked;
+  const kept = error ? state.waiting : waiting;
   const next: State = {
     mark: error ? state.mark : attempt.mark,
     ...(error && state.from && { from: state.from }),
@@ -192,6 +197,7 @@ function after(
     starts,
     failures: error ? state.failures + 1 : 0,
     own: error ? [...state.own, ...written] : written,
+    ...(kept?.length && { waiting: kept }),
   };
   if (!error) return next;
   next.pending = true;
@@ -227,7 +233,7 @@ async function record(
   // The host can stop between saving the report and advancing the cursor.
   if (filed) {
     const { revisions, failure } = ofRun(filed.meta);
-    const next = after(state, attempt, plan, now, revisions ?? [], failure);
+    const next = after(state, attempt, plan, now, revisions ?? [], failure, false, state.waiting);
     return { id, content: { title: filed.title, body: filed.body, meta: filed.meta }, next };
   }
   // A direct edit may still be waiting for the file watcher.
@@ -244,8 +250,9 @@ async function record(
   }
 
   const failure = "error" in result ? result.error : undefined;
+  const waiting = "waiting" in result ? result.waiting : undefined;
   const revisions = changed.map(version);
-  const next = after(state, attempt, plan, now, revisions, failure, manual);
+  const next = after(state, attempt, plan, now, revisions, failure, manual, waiting);
   const edited = changed.filter((c) => material(c));
   const files = during(changed);
   // The person has nothing to read or do after a run without a result, or before the second try.
@@ -652,7 +659,15 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         try {
           await requireAuthored(current, stop);
           checkWish(current, params, sub.id);
-          const result = await use.work(ctx, current, news, stop, undefined, sub.repairs);
+          const result = await use.work(
+            ctx,
+            current,
+            news,
+            stop,
+            undefined,
+            sub.repairs,
+            state.waiting,
+          );
           stop.throwIfAborted();
           return result;
         } catch (error) {
