@@ -29,6 +29,8 @@ export interface ExtensionOptions {
 interface Running {
   process: ExtensionProcess;
   loaded: Map<Part, Promise<unknown>>;
+  calls: number;
+  idle?: NodeJS.Timeout;
 }
 
 /**
@@ -52,7 +54,6 @@ export class Extension {
   /** Stopping a source must never interrupt an action in the same extension. */
   #automatic: Running | undefined;
   #calls = 0;
-  #idle: NodeJS.Timeout | undefined;
   #stopped = false;
   /** Until every process that it had is gone. */
   #ended: Promise<unknown> = Promise.resolve();
@@ -189,44 +190,49 @@ export class Extension {
 
   async #use<T>(work: (running: Running) => Promise<T>, automatic = false): Promise<T> {
     if (this.#stopped) throw new Error("The extension was stopped");
-    clearTimeout(this.#idle);
+    const running = automatic
+      ? (this.#automatic ??= this.#start(true))
+      : (this.#running ??= this.#start(false));
+    clearTimeout(running.idle);
+    running.calls++;
     this.#calls++;
     try {
-      const running = automatic
-        ? (this.#automatic ??= this.#start(true))
-        : (this.#running ??= this.#start(false));
       return await work(running);
     } finally {
       const { idle = IDLE } = this.#options;
-      if (--this.#calls === 0) {
-        if (this.#stopped) this.#finished.resolve();
-        else if (idle !== null) this.#idle = setTimeout(() => void this.#end(), idle).unref();
-      }
+      // A source that watches keeps its process, but not the one for actions.
+      if (--running.calls === 0 && idle !== null)
+        running.idle = setTimeout(() => this.#stop(running), idle).unref();
+      if (--this.#calls === 0 && this.#stopped) this.#finished.resolve();
     }
   }
 
   #start(automatic: boolean): Running {
-    const process = new ExtensionProcess(this.host, automatic);
-    const running: Running = { process, loaded: new Map() };
-    void process.exited.then(() => {
-      if (this.#running === running) this.#running = undefined;
-      if (this.#automatic === running) this.#automatic = undefined;
-    });
+    const process = new ExtensionProcess(this.host, automatic ? this.device.id : undefined);
+    const running: Running = { process, loaded: new Map(), calls: 0 };
+    void process.exited.then(() => this.#forget(running));
     return running;
   }
 
+  /** The next call starts another one. */
+  #forget(running: Running): void {
+    clearTimeout(running.idle);
+    if (this.#running === running) this.#running = undefined;
+    if (this.#automatic === running) this.#automatic = undefined;
+  }
+
+  #stop(running: Running): void {
+    this.#forget(running);
+    this.#ended = Promise.all([this.#ended, running.process.stop()]);
+  }
+
   async stopAutomatic(): Promise<void> {
-    const running = this.#automatic;
-    this.#automatic = undefined;
-    if (running) this.#ended = Promise.all([this.#ended, running.process.stop()]);
+    if (this.#automatic) this.#stop(this.#automatic);
     await this.#ended;
   }
 
   async #end(): Promise<void> {
-    clearTimeout(this.#idle);
-    const running = this.#running;
-    this.#running = undefined;
-    if (running) this.#ended = Promise.all([this.#ended, running.process.stop()]);
+    if (this.#running) this.#stop(this.#running);
     await this.stopAutomatic();
   }
 
@@ -239,11 +245,7 @@ export class Extension {
       );
       loaded.set(part, loading);
       // Whatever was wrong may be gone at the next call, but Node.js loads a file only once.
-      loading.catch(() => {
-        if (this.#running === running) this.#running = undefined;
-        if (this.#automatic === running) this.#automatic = undefined;
-        this.#ended = Promise.all([this.#ended, process.stop()]);
-      });
+      loading.catch(() => this.#stop(running));
     }
     return loading;
   }

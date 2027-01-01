@@ -15,6 +15,7 @@ import { Installer } from "./installer.ts";
 import type { Lock, Staged } from "./installer.ts";
 import { readPackage, readTranslations } from "./manifest.ts";
 import type { ExtensionPackage } from "./manifest.ts";
+import { endLeftovers } from "./programs.ts";
 import type { Contributions, HostApi } from "./protocol.ts";
 import { readSkill } from "./skills.ts";
 import type { Skill } from "./skills.ts";
@@ -666,6 +667,7 @@ export class ExtensionManager {
 
   async stopAutomatic(): Promise<void> {
     await Promise.all(this.#all().map((extension) => extension.stopAutomatic()));
+    endLeftovers(this.#options.store.device.id);
   }
 
   async stop(): Promise<void> {

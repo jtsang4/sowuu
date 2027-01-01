@@ -1,7 +1,7 @@
 import { fork } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { endPrograms, processGroups } from "./programs.ts";
+import { automaticFlag, endPrograms, processGroups } from "./programs.ts";
 import { Peer } from "./protocol.ts";
 import type { HostApi, Message, WorkerApi } from "./protocol.ts";
 
@@ -19,9 +19,11 @@ export class ExtensionProcess {
   #stopping?: Promise<void>;
   readonly exited: Promise<void>;
 
-  constructor(host: HostApi, automatic = false) {
+  /** With the ID of this device for automatic runs, which can be stopped together with their programs. */
+  constructor(host: HostApi, device?: string) {
+    const automatic = device !== undefined;
     this.#automatic = automatic;
-    this.#child = fork(FILE, automatic ? ["--automatic"] : [], {
+    this.#child = fork(FILE, automatic ? [automaticFlag(device)] : [], {
       detached: automatic && process.platform !== "win32",
       serialization: "advanced",
       env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },

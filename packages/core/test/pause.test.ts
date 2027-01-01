@@ -4,47 +4,9 @@ import { setTimeout as wait } from "node:timers/promises";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { Core } from "../src/core.ts";
 import { createConfig } from "../src/config.ts";
-import { eventually, files, startCore, startServer, tempDir } from "./helpers.ts";
+import { events, fixture, ticks } from "./clock.ts";
+import { eventually, startCore, startServer, tempDir } from "./helpers.ts";
 import { met } from "./mail.ts";
-
-function fixture(dir: string, collector: string) {
-  const builtinDir = join(dir, "builtin");
-  files(join(builtinDir, "clock"), {
-    "package.json": {
-      name: "clock",
-      version: "1.0.0",
-      sowuu: {
-        title: "Clock",
-        api: 1,
-        collector: "clock.ts",
-        types: "types.ts",
-        owns: ["tick", "count"],
-      },
-    },
-    "types.ts": `export default (ctx) => ctx.type({ id: "tick", title: "Tick", actions: {} });`,
-    "clock.ts": `
-      import { spawn } from "node:child_process";
-      import { appendFileSync, existsSync } from "node:fs";
-      const log = (text) => appendFileSync(${JSON.stringify(join(dir, "events"))}, text + "\\n");
-      const wait = () => new Promise(resolve => {
-        const timer = setInterval(() => {
-          if (existsSync(${JSON.stringify(join(dir, "finish"))})) { clearInterval(timer); resolve(); }
-        }, 20);
-      });
-      export default (ctx) => {
-        const source = { id: "ticks", title: "Ticks", writes: "tick", interval: 3600, relation: "own",
-          fetch: ({ id }) => ({ title: id, body: id }) };
-        ${collector}
-      };`,
-  });
-  return { builtinDir };
-}
-
-const events = (dir: string) =>
-  fs.existsSync(join(dir, "events"))
-    ? fs.readFileSync(join(dir, "events"), "utf8").trim().split("\n")
-    : [];
-const ticks = { extension: "clock", source: "ticks" };
 
 test("a pause stops even the helpers of a source and leaves an action in the same collector alone", async () => {
   const dir = tempDir();

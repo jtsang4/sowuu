@@ -211,4 +211,15 @@ export default (ctx) => ctx.type({
   await expect(watching).rejects.toThrow("enough");
   await pause();
   expect(await count()).toBe("1");
+  // What watches by itself has a process of its own, and keeps only that one.
+  const always = extension.call(
+    "collector",
+    "watch",
+    { source: "never", params: {}, token: "t" },
+    { timeout: Infinity, automatic: true },
+  );
+  always.catch(() => {});
+  expect(await count()).toBe("2");
+  await pause();
+  expect(await count()).toBe("1");
 });

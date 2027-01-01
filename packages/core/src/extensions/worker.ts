@@ -13,7 +13,7 @@ import type {
 } from "@sowuu/sdk";
 import { safeFileName, safeId } from "../names.ts";
 import { Peer } from "./protocol.ts";
-import { endPrograms, processGroups } from "./programs.ts";
+import { automaticFlag, endPrograms, processGroups } from "./programs.ts";
 import type { Contributions, HostApi, Message, Observed, PartInit, WorkerApi } from "./protocol.ts";
 
 /** Entry point of the process that runs one extension. Each part is loaded when it is needed. */
@@ -196,7 +196,7 @@ function describe(): Contributions {
 process.on("message", (message) => void peer.receive(message as Message));
 process.on("disconnect", () => {
   // The daemon can die without asking the extension to stop.
-  if (process.argv.includes("--automatic")) endPrograms(processGroups(process.pid));
+  if (process.argv.at(-1)?.startsWith(automaticFlag(""))) endPrograms(processGroups(process.pid));
   process.exit(0);
 });
 process.on("unhandledRejection", (error) => {
