@@ -18,7 +18,7 @@ Each resource appears once, the latest first. What does not fit is counted: “O
   sowuu changes note --since 2027-01-31
   sowuu changes ~/sowuu/personal/note/diary`;
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** What comes from elsewhere must not look like a line of its own, or control the terminal. */
 const inLine = (text: string) => text.replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
 
@@ -111,7 +111,7 @@ export function fileLabel(path: string, change: string, from?: string): string {
 function describeFile(file: FileChange, isOnlyText: boolean): string[] {
   const { path, change, from, size, reason, added = 0, removed = 0, places = [] } = file;
   const detail = reason
-    ? `, ${size} bytes, ${REASONS[reason]}`
+    ? `, ${plural(size, "byte")}, ${REASONS[reason]}`
     : added + removed === 0 && change === "changed"
       ? " (only blank lines or the ends of lines)"
       : "";

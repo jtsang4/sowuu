@@ -127,6 +127,22 @@ test("a folder of files can be set up after a failed init without replacing a pa
   await expect(device.cli("scan", "--create-index", folder)).rejects.toThrow("already");
 });
 
+test("one resource, file or byte has its own form", async () => {
+  const device = new Device("garden");
+  await device.cli("init", "--root", device.root, "--name", "Garden");
+  onTestFinished(async () => {
+    await device.cli("daemon", "stop");
+  });
+  device.write("personal/note/leaf/index.md", "# Leaf\n");
+  await device.cli("scan");
+  expect(await device.cli("status")).toContain("  1 resource  ");
+  expect(await device.cli("history", "note/leaf")).toMatch(/  1 file\b/);
+  device.write("personal/note/leaf/a.txt", "a");
+  await device.cli("scan");
+  expect(await device.cli("read", "note/leaf")).toContain("a.txt (1 byte)");
+  expect(await device.cli("history", "note/leaf")).toContain("  2 files");
+});
+
 test("files written on one device appear on the other, both ways", async () => {
   laptop.write("personal/note/plan/index.md", "# Plan\n\nfrom the laptop\n");
   await eventually(() => {

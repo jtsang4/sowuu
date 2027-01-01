@@ -1,8 +1,9 @@
 <!-- Asks before a subscription is removed, and whether what it brought in goes too. -->
 <script lang="ts">
-  import { Button, count, Dialog, Problem, t } from "@sowuu/ui";
+  import { Button, Dialog, Problem, t } from "@sowuu/ui";
   import CollectedNote from "./CollectedNote.svelte";
   import { call, Task } from "./core.svelte.ts";
+  import { deletedCount } from "./remove.ts";
   import { toast } from "./toasts.svelte.ts";
 
   const { id, name, onclose }: { id: string; name: string; onclose: () => void } = $props();
@@ -13,7 +14,7 @@
     async () => {
       const { cleared } = await call("unsubscribe", { id, clear, actor: "desktop" });
       onclose();
-      if (cleared > 0) toast(t("Deleted {n} resources", { n: count(cleared) }));
+      if (cleared > 0) toast(deletedCount(cleared));
     },
     { inForm: true },
   );

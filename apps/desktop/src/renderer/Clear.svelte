@@ -1,8 +1,9 @@
 <!-- Asks before all that sources brought in at one place is deleted. -->
 <script lang="ts">
-  import { Button, count, Dialog, Problem, t } from "@sowuu/ui";
+  import { Button, Dialog, Problem, t } from "@sowuu/ui";
   import CollectedNote from "./CollectedNote.svelte";
   import { call, Task } from "./core.svelte.ts";
+  import { deletedCount } from "./remove.ts";
   import { toast } from "./toasts.svelte.ts";
 
   const { prefix, name, onclose }: { prefix: string; name: string; onclose: () => void } = $props();
@@ -11,7 +12,7 @@
     async () => {
       const { count: n } = await call("clear", { prefix, actor: "desktop" });
       onclose();
-      toast(t("Deleted {n} resources", { n: count(n) }));
+      toast(deletedCount(n));
     },
     { inForm: true },
   );

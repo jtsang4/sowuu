@@ -863,6 +863,11 @@ test("an extension and a source are set up in the settings, here and on the othe
   await dialog.getByRole("button", { name: "Add" }).click();
   await dialog.waitFor({ state: "detached" });
   await report("devbox", "oslo", "Roof celsius s3cret short=false");
+  await row("Reports · oslo").getByRole("button", { name: "Remove" }).click();
+  await dialog.getByLabel("Also delete what it brought in").check();
+  await dialog.getByText(/^\s*1 resource, /).waitFor();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.waitFor({ state: "detached" });
   await row("Reports · oslo").getByRole("button", { name: "Settings" }).click();
   await dialog.getByLabel("City").fill("lima");
   await dialog.getByRole("switch", { name: "Short reports" }).click();

@@ -13,6 +13,7 @@ import { filesOfSkill } from "@sowuu/core/extensions/skills";
 import type { Client } from "@sowuu/core/ipc";
 import type { Fields } from "@sowuu/sdk";
 import { isWithin, slug } from "@sowuu/core/names";
+import { plural } from "./changes.ts";
 import { isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
 import { valueAt } from "./places.ts";
 import { loadScript } from "./script.ts";
@@ -222,7 +223,7 @@ export async function newLog(trial: Trial): Promise<string> {
     .map((line) => line.replace(/^\d{4}-\S+Z /, ""));
   const last = lines.slice(-200);
   if (lines.length > last.length)
-    last.unshift(`… ${lines.length - last.length} more lines in ${file}`);
+    last.unshift(`… ${plural(lines.length - last.length, "more line")} in ${file}`);
   return last.join("\n");
 }
 
@@ -365,7 +366,7 @@ async function checkTypes(dir: string): Promise<Partial<CheckReport>> {
     execFile(process.execPath, [program, ...args], { cwd: dir, env }, (error, stdout, stderr) => {
       if (!error) return done({ passed: ["The types are correct"] });
       const lines = (stdout.trim() || stderr.trim() || error.message).split("\n");
-      const more = lines.length > 30 ? [`… and ${lines.length - 30} more lines`] : [];
+      const more = lines.length > 30 ? [`… and ${plural(lines.length - 30, "more line")}`] : [];
       done({ errors: [`The types are wrong:\n${[...lines.slice(0, 30), ...more].join("\n")}`] });
     });
   });

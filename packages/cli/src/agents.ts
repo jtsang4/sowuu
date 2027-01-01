@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { KnowingAgents, KnowingDevice } from "@sowuu/core/core";
 import { AGENT_VARIABLES } from "@sowuu/core/agent-files";
+import { plural } from "./changes.ts";
 
 /** Where the agents of this shell have their files, which the background process cannot know. */
 export const movedAgents = (env = process.env): Record<string, string> =>
@@ -20,7 +21,7 @@ export function describeAgents(
   if (!page) return NO_PAGE;
   const { uri, title, characters, deleted, change } = page;
   const lines = [
-    `${place(uri)}  ${title}  ${deleted ? "(deleted)" : `(${characters} characters)`}`,
+    `${place(uri)}  ${title}  ${deleted ? "(deleted)" : `(${plural(characters, "character")})`}`,
     ...devices.flatMap((device) => ["", ...describeDevice(device)]),
   ];
   if (devices.length > 1) {

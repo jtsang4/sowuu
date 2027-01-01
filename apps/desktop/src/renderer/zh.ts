@@ -79,17 +79,21 @@ export default {
   "Actions for {name}": "“{name}”的操作",
   "Delete collected content…": "删除采集来的内容…",
   "Delete collected content in {name}?": "删除“{name}”中采集来的内容？",
+  "1 resource, {size}.": "共 1 项，{size}。",
   "{n} resources, {size}.": "共 {n} 项，{size}。",
-  "They disappear on all devices.": "它们会从所有设备上删除。",
-  "They disappear only on this device, because it sends no changes.":
-    "这台设备不发送改动，所以它们只会从本机删除。",
+  "This content disappears on all devices.": "这些内容会从所有设备上删除。",
+  "This content disappears only on this device, because it sends no changes.":
+    "这台设备不发送改动，所以这些内容只会从本机删除。",
   "What you wrote yourself stays.": "你自己写的内容不受影响。",
   "When the source is collected again, it brings back what it still has. What was deleted there in the meantime is lost, such as old conversations an agent deleted.":
     "以后重新采集时，来源里还有的内容会再次导入。来源自己已经删掉的则找不回来，例如 Agent 自动清理的旧对话。",
+  "1 resource no longer exists at its source and cannot be brought back.":
+    "其中 1 项在来源里已经没有了，删除后无法再导入。",
   "{n} of them no longer exist at their source, so nothing brings them back.":
     "其中 {n} 项在来源里已经没有了，删除后无法再导入。",
   "{title} is still collected by {devices}, so it returns at once. Pause or remove it first.":
     "{devices} 仍在采集 {title}，删掉的内容会马上再次导入。请先暂停或移除这个来源。",
+  "Deleted 1 resource": "已删除 1 项内容",
   "Deleted {n} resources": "已删除 {n} 项内容",
   "Also delete what it brought in": "同时删除它导入的内容",
   "Nothing new arrives.": "不再获取新内容。",
@@ -125,8 +129,12 @@ export default {
   "Last day": "结束日期",
   "Show all in a list": "在列表中显示全部",
   "Show all {n} files": "显示全部 {n} 个文件",
-  "{n} more were deleted together with others from their source, or became part of others. What the source still has returns when it is collected again.":
-    "另有 {n} 项是随来源一起删除的，或已并入其他内容。重新采集时，来源里还有的会再次导入。",
+  "1 more was deleted with others from its source or became part of another resource.":
+    "另有 1 项是随来源一起删除的，或已并入其他内容。",
+  "{n} more were deleted with others from their source or became part of other resources.":
+    "另有 {n} 项是随来源一起删除的，或已并入其他内容。",
+  "What the source still has returns when it is collected again.":
+    "重新采集时，来源里还有的会再次导入。",
   "Search in {name}": "在“{name}”中搜索",
   "Choose something to read": "选择一项内容来阅读",
   Today: "今天",
@@ -166,6 +174,7 @@ export default {
   "{n} things are waiting for you": "有 {n} 件事在等你",
   "Some of this was written earlier and has only now arrived.":
     "有些内容早就写好了，现在才同步到这里。",
+  "One more is waiting": "还有 1 件在等你",
   "{n} more are waiting": "还有 {n} 件在等你",
   "Missed deadlines": "错过截止时间的事",
   "Ended {time}": "{time} 已截止",
@@ -493,6 +502,7 @@ export default {
   "Choose a page…": "选择页面…",
   "Use this page": "使用这一页",
   "Choose a page for your agents": "为 Agent 选择页面",
+  "1 character, in every session": "1 个字，每次会话都会读",
   "{n} characters, in every session": "{n} 个字，每次会话都会读",
   "That is a lot for every question. Shorten it, or ask an agent to do it":
     "每次提问都读这么多，太长了。请精简一下，或者让 Agent 来做",

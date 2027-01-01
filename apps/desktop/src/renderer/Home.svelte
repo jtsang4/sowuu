@@ -205,7 +205,11 @@
           {:else if rest.length > 0}
             <Rows>
               <Row
-                title={t("{n} more are waiting", { n: count(overview.open.count - FIRST) })}
+                title={
+                  overview.open.count - FIRST === 1
+                    ? t("One more is waiting")
+                    : t("{n} more are waiting", { n: count(overview.open.count - FIRST) })
+                }
                 detail={rest
                   .slice(0, 3)
                   .map(({ title }) => title)

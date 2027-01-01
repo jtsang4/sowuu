@@ -59,7 +59,9 @@
           detail={
             page.deleted
               ? t("This page is deleted")
-              : t("{n} characters, in every session", { n: count(page.characters) })
+              : page.characters === 1
+                ? t("1 character, in every session")
+                : t("{n} characters, in every session", { n: count(page.characters) })
           }
           error={
             page.long

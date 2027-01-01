@@ -31,7 +31,7 @@ import type { Trouble } from "@sowuu/core/reports";
 import type { Fields, Json } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
 import { Command } from "commander";
-import { CHANGES_HELP, describeAuthor, describeChanges, fileLabel } from "./changes.ts";
+import { CHANGES_HELP, describeAuthor, describeChanges, fileLabel, plural } from "./changes.ts";
 import { runDaemon } from "./daemon.ts";
 import {
   checkAll,
@@ -380,8 +380,8 @@ async function sayOutdated(client: Client, list: { uri: string }[]): Promise<voi
   for (const source of outdated ?? []) console.error(describeOutdated(source) + hintLine(source));
 }
 
-const amount = (n: number) => `${n} ${n === 1 ? "resource" : "resources"}`;
-const size = (bytes: number) => (bytes < 1e5 ? `${bytes} bytes` : megabytes(bytes));
+const amount = (n: number) => plural(n, "resource");
+const size = (bytes: number) => (bytes < 1e5 ? plural(bytes, "byte") : megabytes(bytes));
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
 
 /** Whether the user agrees. The text before the question is on the standard error output, like it. */
@@ -398,15 +398,19 @@ async function mayClear(found: Collected, yes?: boolean): Promise<boolean> {
   console.error(describeCollected(found));
   if (yes) return true;
   if (!process.stdin.isTTY) throw new Error("Nothing was deleted. Pass --yes to go on.");
-  return confirm(found.onlyHere ? "Delete them on this device?" : "Delete them on all devices?");
+  return confirm(found.onlyHere ? "Delete on this device?" : "Delete on all devices?");
 }
 
 function describeCollected({ count, bytes, gone, collectedBy, onlyHere }: Collected): string {
   return [
     `${amount(count)} from sources, ${megabytes(bytes)}.`,
-    ...(onlyHere ? ["This device sends no changes, so the others keep them."] : []),
+    ...(onlyHere ? ["This device sends no changes, so the others keep their copies."] : []),
     "A source that is collected again brings back what it still has. What was deleted there is lost.",
-    ...(gone > 0 ? [`${gone} of them no longer exist at their source.`] : []),
+    ...(gone > 0
+      ? [
+          `${amount(gone)} no longer ${gone === 1 ? "exists at its source" : "exist at their source"}.`,
+        ]
+      : []),
     ...collectedBy.map(
       ({ devices, ...source }) =>
         `${sourceName(source)} is still collected by ${devices.join(", ")}, so it returns at once. To avoid that, pause or remove it first.`,
@@ -642,7 +646,7 @@ program
       // After an update, an older process can still be running. The next lines say so.
       const known = await client.agents().catch(() => null);
       print({ ...s, overview: open ? { open, ended, starting } : null }, () => {
-        const lines = [`${s.root}  ${s.resources} resources  (${s.device.name}, ${s.version})`];
+        const lines = [`${s.root}  ${amount(s.resources)}  (${s.device.name}, ${s.version})`];
         if (s.version !== VERSION) lines.push("Updated. Apply it with `sowuu daemon restart`.");
         if (s.automaticPause) lines.push(describePause(s.automaticPause));
         for (const space of s.spaces) {
@@ -653,7 +657,7 @@ program
         }
         const refusals = [...refusalsByReason(s.spaces)];
         for (const [message, n] of refusals) {
-          lines.push(`  Refused changes to ${n} ${n === 1 ? "resource" : "resources"}: ${message}`);
+          lines.push(`  Refused changes to ${amount(n)}: ${message}`);
         }
         if (s.spaces.length === 0)
           lines.push(
@@ -665,7 +669,7 @@ program
           lines.push(`DELETIONS PAUSED: ${s.root} is not available.`);
         if (s.paused?.reason === "many-deletions") {
           lines.push(
-            `DELETIONS PAUSED: ${s.paused.count} resources disappeared, for example ${s.paused.sample.slice(0, 1).map(place).join("")}.`,
+            `DELETIONS PAUSED: ${amount(s.paused.count)} disappeared, for example ${s.paused.sample.slice(0, 1).map(place).join("")}.`,
             "  Undo with `sowuu undelete`, or record the deletion with `sowuu scan --confirm-deletions`.",
           );
         }
@@ -770,7 +774,9 @@ program
         sayRest(found.items.length, found.count);
         if (found.waiting > 0) {
           console.error(
-            `${found.waiting} more were cleared, or became part of others. A source can bring them back.`,
+            found.waiting === 1
+              ? "1 more was cleared, or became part of another. A source can bring it back."
+              : `${found.waiting} more were cleared, or became part of others. A source can bring them back.`,
           );
         }
         return;
@@ -892,7 +898,7 @@ function reading(r: NonNullable<Awaited<ReturnType<Client["read"]>>>): string[] 
   const omitted = new Map(preview?.omitted.map(({ file, reason }) => [file, reason]));
   const show = (file: string) => {
     const reason = omitted.get(file);
-    return `file: ${file} (${sizes.get(file)} bytes${reason ? ", " + reasonForOmission[reason] : ""})`;
+    return `file: ${file} (${plural(sizes.get(file)!, "byte")}${reason ? ", " + reasonForOmission[reason] : ""})`;
   };
   const rest = new Set(sizes.keys());
   for (const { file, text } of preview?.files ?? []) {
@@ -900,7 +906,7 @@ function reading(r: NonNullable<Awaited<ReturnType<Client["read"]>>>): string[] 
     rest.delete(file);
   }
   if (rest.size) lines.push("", ...[...rest].slice(0, 16).map(show));
-  if (rest.size > 16) lines.push(`${rest.size - 16} more files.`);
+  if (rest.size > 16) lines.push(`${plural(rest.size - 16, "more file")}.`);
   if (preview?.excluded)
     lines.push(
       "",
@@ -1319,7 +1325,7 @@ program
         [
           restored > 0 && `${amount(restored)} restored.`,
           waiting > 0 &&
-            `${amount(waiting)} can return from their source or from another device, if it still has them.`,
+            `${amount(waiting)} can return from ${waiting === 1 ? "its" : "their"} source or from another device, if it still has ${waiting === 1 ? "it" : "them"}.`,
           lost > 0 && `The content of ${amount(lost)} is not on this device any more.`,
         ]
           .filter(Boolean)
@@ -1902,7 +1908,7 @@ setupOptions(
     );
     await client.sync();
     const { root, resources } = await client.status();
-    print(joined, () => `Joined "${joined.space}". ${resources} resources in ${root}`);
+    print(joined, () => `Joined "${joined.space}". ${amount(resources)} in ${root}`);
   },
 );
 
@@ -1961,7 +1967,7 @@ program
       const { spaces, resources } = await client.status();
       print({ resources }, () =>
         spaces.length > 0
-          ? `Synced with ${spaces.map((s) => s.server).join(", ")}. ${resources} resources here`
+          ? `Synced with ${spaces.map((s) => s.server).join(", ")}. ${amount(resources)} here`
           : "This device is not connected to a server. See `sowuu connect` and `sowuu join`.",
       );
     }),

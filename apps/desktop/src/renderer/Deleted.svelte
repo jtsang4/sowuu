@@ -120,10 +120,15 @@
         {/if}
         {#if waiting > 0}
           <p class="mt-3.5 max-w-lg text-small text-muted">
-            {t(
-              "{n} more were deleted together with others from their source, or became part of others. What the source still has returns when it is collected again.",
-              { n: count(waiting) },
-            )}
+            {waiting === 1
+              ? t(
+                  "1 more was deleted with others from its source or became part of another resource.",
+                )
+              : t(
+                  "{n} more were deleted with others from their source or became part of other resources.",
+                  { n: count(waiting) },
+                )}
+            {t("What the source still has returns when it is collected again.")}
           </p>
         {/if}
       </Section>
