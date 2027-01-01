@@ -1411,21 +1411,30 @@ export default defineTypes((ctx) => {
     );
     device.write("personal/firing/plate/index.md", vase.replace("asked", "done"));
     await device.cli("scan");
-    expect(await device.cli("status")).toContain(
+    const status = await device.cli("status");
+    const listed = await device.cli("ls", "firing");
+    expect(status).toContain(
       [
-        `Waiting: ${device.at("personal/firing/vase")}  Fire two vases?  (until 2999-03-10 18:00)`,
+        `Waiting: ${device.at("personal/firing/vase")}  Fire two vases?  (pickup: 2999-03-10 18:00)`,
         "    # Keep upright",
         "    40 cm high.",
         "    When the user has decided: sowuu skills kiln",
-        `Missed: ${device.at("personal/firing/cup")}  Fire a cup?  (ended 2026-03-10 18:00)`,
+        `Missed: ${device.at("personal/firing/cup")}  Fire a cup?  (pickup: 2026-03-10 18:00)`,
       ].join("\n"),
+    );
+    expect(listed).toContain(
+      `${device.at("personal/firing/vase")}  Fire two vases?  (pickup: 2999-03-10 18:00)`,
+    );
+    expect(listed).toContain(
+      `${device.at("personal/firing/cup")}  Fire a cup?  (pickup: 2026-03-10 18:00)`,
     );
     expect(await device.json("status")).toMatchObject({
       overview: { open: { count: 1, items: [{ title: "Fire two vases?" }] }, ended: { count: 1 } },
     });
     device.write("personal/firing/paid/jug/index.md", vase.replace("2999", "2026"));
     await device.cli("scan");
-    expect(await device.cli("status")).toContain("(overdue since 2026-03-10 18:00)");
+    expect(await device.cli("status")).toContain("(pickup: 2026-03-10 18:00, overdue)");
+    expect(await device.cli("ls", "firing/paid")).toContain("(pickup: 2026-03-10 18:00, overdue)");
     for (let i = 0; i < 10; i++) device.write(`personal/firing/next${i}/index.md`, vase);
     await device.cli("scan");
     expect(await device.cli("status")).toContain("sowuu status --limit 12");

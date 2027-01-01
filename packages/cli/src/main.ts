@@ -11,11 +11,11 @@ import type {
   KnowingAgents,
   Need,
   Outdated,
-  OverdueItem,
   OverviewItem,
   RevisionSummary,
 } from "@sowuu/core/core";
 import { dateOfType, dateText, localDate, standingOf } from "@sowuu/core/dates";
+import type { TypeDates } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
@@ -729,12 +729,15 @@ program
       const limit = Number(flags.limit ?? 10);
       if (!Number.isSafeInteger(limit) || limit <= 0)
         throw new Error("Use a positive whole number for --limit.");
-      const found = await client.overview({ complete: true, limit }).catch((error: unknown) => {
-        // The background process is from before an update.
-        if (error instanceof Error && error.message.startsWith("Unknown method: overview."))
-          return null;
-        throw error;
-      });
+      const [found, dates] = await Promise.all([
+        client.overview({ complete: true, limit }).catch((error: unknown) => {
+          // The background process is from before an update.
+          if (error instanceof Error && error.message.startsWith("Unknown method: overview."))
+            return null;
+          throw error;
+        }),
+        fetchDates(client),
+      ]);
       const { open, ended, overdue, off, starting } = found ?? {};
       // A failed start must be in the status too.
       const s = await client.status();
@@ -800,7 +803,7 @@ program
           lines.push(
             item.inProgress
               ? `In progress: ${shown(item.dir)}  ${item.title}`
-              : describeWaiting(item),
+              : describeWaiting(item, dates),
           );
         }
         const shownWaiting = (open?.items ?? []).filter((item) => !item.inProgress).length;
@@ -809,8 +812,8 @@ program
             `Waiting: ${waiting - shownWaiting} more. See \`sowuu status --limit ${open.count}\`.`,
           );
         }
-        for (const { dir, title, date } of ended?.items ?? []) {
-          lines.push(`Missed: ${shown(dir)}  ${title}  (ended ${moment(date!)})`);
+        for (const item of ended?.items ?? []) {
+          lines.push(`Missed: ${shown(item.dir)}  ${item.title}${describeDate(item, dates)}`);
         }
         if (ended && ended.count > ended.items.length)
           lines.push(
@@ -818,8 +821,9 @@ program
           );
         // Much of it can be old. So only the latest are here, unless somebody asks for more.
         const late = overdue?.items.slice(0, flags.limit ? limit : 4) ?? [];
-        for (const { dir, title, date } of late) {
-          lines.push(`Overdue: ${shown(dir)}  ${title}  (due ${moment(date)})`);
+        for (const { dir, title, type, date } of late) {
+          const when = describeDate({ type, date: { ...date, isOverdue: true } }, dates);
+          lines.push(`Overdue: ${shown(dir)}  ${title}${when}`);
         }
         if (overdue && overdue.count > late.length)
           lines.push(
@@ -944,11 +948,7 @@ program
       }
       const [list, dates] = await Promise.all([
         client.list({ ...filter, limit: Number(limit) }),
-        client.dates().catch((error: unknown) => {
-          if (error instanceof Error && error.message.startsWith("Unknown method: dates."))
-            return [];
-          throw error;
-        }),
+        fetchDates(client),
       ]);
       print(list, () =>
         list
@@ -1734,11 +1734,25 @@ function describeSettings(
 const describeElsewhere = (elsewhere: Extensions[number]["elsewhere"]) =>
   elsewhere.map((trouble) => `    on ${trouble.device}: ${describeTrouble(trouble)}`);
 
-const moment = (date: OverdueItem["date"]): string => localDate(date);
+const fetchDates = (client: Client): Promise<TypeDates> =>
+  client.dates().catch((error: unknown) => {
+    if (error instanceof Error && error.message.startsWith("Unknown method: dates.")) return [];
+    throw error;
+  });
+
+const describeDate = (
+  { type, date }: Pick<OverviewItem, "type" | "date">,
+  dates: TypeDates,
+): string => {
+  if (!date) return "";
+  const field = dateOfType(dates, type)?.field ?? "until";
+  return `  (${field}: ${localDate(date)}${date.isOverdue ? ", overdue" : ""})`;
+};
 
 /** Enough to decide whether to look at it, or even to answer. */
 const LONGEST_TEXT = 400;
-function describeWaiting({ dir, title, body, date, skill }: OverviewItem): string {
+function describeWaiting(item: OverviewItem, dates: TypeDates): string {
+  const { dir, title, body, skill } = item;
   const text = body
     .replace(/^\s*#[ \t]+(.+?)[ \t#]*(?:\r?\n|$)/, (line, heading) =>
       heading === title ? "" : line,
@@ -1747,7 +1761,7 @@ function describeWaiting({ dir, title, body, date, skill }: OverviewItem): strin
   const isLong = text.length > LONGEST_TEXT;
   const part = isLong ? `${text.slice(0, LONGEST_TEXT).trimEnd()} … (see \`sowuu read\`)` : text;
   return [
-    `Waiting: ${shown(dir)}  ${title}${date ? `  (${date.isOverdue ? "overdue since" : "until"} ${moment(date)})` : ""}`,
+    `Waiting: ${shown(dir)}  ${title}${describeDate(item, dates)}`,
     ...part.split("\n").filter((line) => line.trim()),
     ...(skill
       ? [`When the user has decided: sowuu skills ${topicName(basename(dirname(skill)))}`]
