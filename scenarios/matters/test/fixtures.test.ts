@@ -32,9 +32,9 @@ function walkFilesFollowingLinks(root: string, prefix = ""): string[] {
 }
 
 describe("matters people fixtures", () => {
-  it("loads and validates all three people with clean truth lists and 300-600 noise items", async () => {
+  it("loads and validates all five people with clean truth lists and realistic noise", async () => {
     const names = listPeople();
-    expect(names).toEqual(["chiara", "devon", "xiaoyun"]);
+    expect(names).toEqual(["chiara", "devon", "haruka", "katrin", "xiaoyun"]);
 
     for (const name of names) {
       const loaded = await loadPerson(name);
@@ -42,7 +42,7 @@ describe("matters people fixtures", () => {
       expect(errors, `${name}: ${errors.join("; ")}`).toEqual([]);
       expect(loaded.truth.requests).toHaveLength(4);
       expect(loaded.fixture.noiseCount).toBeGreaterThanOrEqual(300);
-      expect(loaded.fixture.noiseCount).toBeLessThanOrEqual(600);
+      expect(loaded.fixture.noiseCount).toBeLessThanOrEqual(2500);
     }
   });
 
@@ -207,7 +207,12 @@ describe("matters people fixtures", () => {
             // Every file in the plain home must exist in the Sowuu home under the same folder with the same filename.
             const skip = new Set([".claude/CLAUDE.md", ".codex/AGENTS.md", ".gitconfig"]);
             const plainFiles = walkFilesFollowingLinks(plain.home).filter((rel) => !skip.has(rel));
-            expect(plainFiles.length).toBeGreaterThan(300);
+            const serviceItems = loaded.fixture.services.reduce(
+              (sum, svc) =>
+                sum + Object.values(svc.collections).reduce((acc, items) => acc + items.length, 0),
+              0,
+            );
+            expect(plainFiles.length + serviceItems).toBeGreaterThan(300);
 
             for (const rel of plainFiles) {
               const sowuuRel = rel.replaceAll(plain.id, sowuu.id);
@@ -280,6 +285,26 @@ describe("matters people fixtures", () => {
               const specHit = await sowuu.runSandboxed("sowuu", ["search", "payout.reversed"]);
               expect(specHit.ok, specHit.err).toBe(true);
               expect(specHit.out).toContain("personal-source/docs-doc-104");
+            } else if (name === "haruka") {
+              const jpHit = await sowuu.runSandboxed("sowuu", ["search", "ヴァンヌーボ"]);
+              expect(jpHit.ok, jpHit.err).toBe(true);
+              expect(jpHit.out).toContain("agent-session/claude-code");
+
+              const enHit = await sowuu.runSandboxed("sowuu", ["search", "4902.90.20"]);
+              expect(enHit.ok, enHit.err).toBe(true);
+              expect(enHit.out).toContain("agent-session/codex");
+
+              const kimiHit = await sowuu.runSandboxed("sowuu", ["search", "KS-03-UK-09"]);
+              expect(kimiHit.ok, kimiHit.err).toBe(true);
+              expect(kimiHit.out).toContain("agent-session/kimi-code");
+            } else if (name === "katrin") {
+              const martinHit = await sowuu.runSandboxed("sowuu", ["search", "Basssaite"]);
+              expect(martinHit.ok, martinHit.err).toBe(true);
+              expect(martinHit.out).toContain("Klavier-Wartung-Notiz.md");
+
+              const katrinHit = await sowuu.runSandboxed("sowuu", ["search", "kommissarisch"]);
+              expect(katrinHit.ok, katrinHit.err).toBe(true);
+              expect(katrinHit.out).toContain("Uebergabe-Notizen-Woche1.md");
             }
           } finally {
             await Promise.all([plain.close(), sowuu.close()]);

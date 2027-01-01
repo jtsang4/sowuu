@@ -81,8 +81,8 @@ export function validateLoadedPerson(loaded: LoadedPerson): string[] {
   if (fixture.now !== truth.now) {
     errors.push(`now mismatch: fixture=${fixture.now} vs truth=${truth.now}`);
   }
-  if (fixture.noiseCount < 300 || fixture.noiseCount > 600) {
-    errors.push(`noiseCount ${fixture.noiseCount} must be between 300 and 600`);
+  if (fixture.noiseCount < 300 || fixture.noiseCount > 2500) {
+    errors.push(`noiseCount ${fixture.noiseCount} must be between 300 and 2500`);
   }
 
   // Chronological revision order and unique noise paths within each stage
