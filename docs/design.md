@@ -849,7 +849,9 @@ no author, so changed words wait for approval even when the person may have writ
 time and its changes. It starts with the next change, waits for five quiet minutes after an edit, and catches up once
 after sleep.
 
-Only news starts a fresh agent, always with limited rights. The wish is the instruction. Changes and earlier answers
+Only news starts a fresh agent, always with limited rights. The device chooses the agent independently of the
+conversation. Before setup, the skill asks for consent if the model provider differs or is unknown.
+The wish is the instruction. Changes and earlier answers
 are material. Each question links to the wish and carries what a fresh agent needs to continue from an answer when
 `questions/go-on` is enabled. Without `questions`, the report includes the questions.
 

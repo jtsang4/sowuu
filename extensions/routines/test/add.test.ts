@@ -157,7 +157,10 @@ test("the command, skill and app explain file access before setup", () => {
   expect(source.params?.wish?.description).toBe(notice);
   expect(add.description).toContain(notice);
   const skill = readFileSync(new URL("../skill/SKILL.md", import.meta.url), "utf8");
-  expect(skill.split("sowuu run")[0]).toContain(notice);
+  const beforeSetup = skill.split("/scripts/add.ts")[0]!;
+  expect(beforeSetup).toContain(notice);
+  expect(beforeSetup).toContain("--rights limited --check");
+  expect(beforeSetup).toMatch(/provider.*different or unknown.*wait for approval/s);
   const zh = JSON.parse(readFileSync(new URL("../zh.json", import.meta.url), "utf8"));
   expect(zh[source.description!]).toContain(zh[notice]);
   expect(zh[notice]).toMatch(/Claude Code.*上下文目录.*Codex.*所有文件.*模型提供商/);
