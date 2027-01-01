@@ -217,6 +217,7 @@ export class World {
   #processList(): { pid: number; ppid: number; command: string }[] {
     const lines = execFileSync("/bin/ps", ["-ww", "-axo", "pid=,ppid=,command="], {
       encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
     })
       .trim()
       .split("\n");
@@ -261,15 +262,14 @@ export class World {
       const children = byParent.get(entry.pid) ?? [];
       return children.length > 0 && children.every((child) => isSleep(child.command));
     };
-    const isIdleSowuu = (command: string) =>
+    const isIdleSowuu = ({ pid, command }: { pid: number; command: string }) =>
       command.startsWith(this.root + "/") &&
       (/\/opt\/sowuu\/dist\/main\.mjs\b.*\bdaemon run\b/.test(command) ||
-        /\/opt\/sowuu\/dist\/worker\.mjs\b/.test(command) ||
+        (/\/opt\/sowuu\/dist\/worker\.mjs\b/.test(command) &&
+          !fs.existsSync(join(this.env.TMPDIR!, `worker-${pid}`))) ||
         /\/opt\/sowuu\/node_modules\/.*\/esbuild\b.*--service=/.test(command));
     return mine
-      .filter(
-        (entry) => !isIdleSowuu(entry.command) && !isSleep(entry.command) && !isIdleShell(entry),
-      )
+      .filter((entry) => !isIdleSowuu(entry) && !isSleep(entry.command) && !isIdleShell(entry))
       .map(({ pid, command }) => ({ pid, command }));
   }
 

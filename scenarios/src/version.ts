@@ -94,15 +94,13 @@ export class Version {
       world.run("sowuu", ["--json", "sub", "ls"], 20_000),
       world.run("sowuu", ["--json", "ext", "ls"], 20_000),
     ]);
-    if (subs.code === 0) {
-      const sources = JSON.parse(subs.out) as { state?: { running?: boolean } }[];
-      if (sources.some(({ state }) => state?.running)) return true;
-    }
-    if (exts.code === 0) {
-      const installed = JSON.parse(exts.out) as { state?: string }[];
-      if (installed.some(({ state }) => state === "starting")) return true;
-    }
-    return false;
+    if (subs.code !== 0 || exts.code !== 0) return true;
+    const sources = JSON.parse(subs.out) as { state?: { running?: boolean } }[];
+    const installed = JSON.parse(exts.out) as { state?: string }[];
+    return (
+      sources.some(({ state }) => state?.running) ||
+      installed.some(({ state }) => state === "starting")
+    );
   }
 
   /** The real app, with a window that nobody at this computer sees. */

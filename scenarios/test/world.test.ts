@@ -985,3 +985,69 @@ test.skipIf(!canRun)(
     }
   },
 );
+
+test.skipIf(!canRun)(
+  "an extension can be processing a change with no subscription, subprocess or session",
+  async () => {
+    const small = mkdtempSync(join(installed, "processor-"));
+    mkdirSync(join(small, "dist"));
+    writeFileSync(
+      join(small, "dist/worker.mjs"),
+      `
+    import {writeFileSync} from "node:fs";
+    process.on("message", ({method, id}) => {
+      if (method === "process") setTimeout(() => {
+        writeFileSync("processed","done");
+        process.send({type:"result",id});
+      }, 1600);
+    });
+    writeFileSync("ready", "");
+  `,
+    );
+    const records = new Records(join(small, "records"));
+    const stage = new Stage({
+      scenario,
+      version,
+      worker: { kind: "claude", model: "none" },
+      sowuu: small,
+      records,
+      minutes: 1,
+    });
+    const w = stage.world;
+    const worker = spawn(
+      "/usr/bin/sandbox-exec",
+      ["-p", w.sandbox, join(w.root, "bin/node"), join(w.root, "opt/sowuu/dist/worker.mjs")],
+      {
+        cwd: w.home,
+        env: w.env,
+        stdio: ["ignore", "ignore", "ignore", "ipc"],
+      },
+    );
+    try {
+      await vi.waitFor(() => expect(existsSync(join(w.home, "ready"))).toBe(true), {
+        timeout: 5000,
+      });
+      worker.send({ type: "call", id: 0, method: "watch" });
+      worker.send({ type: "call", id: 1, method: "process" });
+      await stage.untilQuiet(0.15, 400);
+      expect(existsSync(join(w.home, "processed"))).toBe(true);
+      expect(records.entries().at(-1)).toMatchObject({ kind: "quiet", isCut: false });
+    } finally {
+      worker.kill("SIGKILL");
+      await stage.close();
+    }
+  },
+);
+
+test.skipIf(!canRun)("a failed status probe is no evidence of quiet", async () => {
+  const w = makeWorld(sowuu);
+  mkdirSync(w.env.SOWUU_HOME!);
+  writeFileSync(join(w.env.SOWUU_HOME!, "config.json"), "{}");
+  const run = vi.spyOn(w, "run").mockResolvedValue({ code: 1, out: "", log: "timeout" });
+  try {
+    expect(await version.isBusy(w)).toBe(true);
+  } finally {
+    run.mockRestore();
+    rmSync(join(w.env.SOWUU_HOME!, "config.json"));
+  }
+});

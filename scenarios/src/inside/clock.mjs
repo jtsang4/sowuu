@@ -1,8 +1,9 @@
 // Loaded into every Node.js program of an invented person with `NODE_OPTIONS=--import=<this file>`. It moves the
 // clock by the number of milliseconds in the file `offset` beside it. Time itself goes on as usual.
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
+import { join } from "node:path";
 
 const offset = Number(readFileSync(new URL("offset", import.meta.url), "utf8"));
 const Real = Date;
@@ -20,3 +21,31 @@ globalThis.Date = Shifted;
 // Sowuu names a device after the computer, and that is not the one of whoever runs the story.
 os.hostname = () => "Home-Mac";
 syncBuiltinESMExports();
+
+// Both versions use the same IPC for extensions. A watch stays open until shutdown.
+if (process.send && process.argv[1] === join(import.meta.dirname, "../opt/sowuu/dist/worker.mjs")) {
+  const busy = join(os.tmpdir(), `worker-${process.pid}`);
+  const pending = new Set();
+  const finish = (id) => {
+    if (pending.delete(id) && !pending.size) rmSync(busy, { force: true });
+  };
+  // Installing a message listener during preload would consume calls before the worker is ready.
+  const observe = ({ type, id, method }) => {
+    if (type === "cancel") finish(id);
+    if (type === "call" && method !== "watch") {
+      if (!pending.size) writeFileSync(busy, "");
+      pending.add(id);
+    }
+  };
+  function ready(name) {
+    if (name !== "message") return;
+    process.off("newListener", ready);
+    process.on("message", observe);
+  }
+  process.on("newListener", ready);
+  const send = process.send;
+  process.send = function (message, ...args) {
+    if (message.type === "result" || message.type === "error") finish(message.id);
+    return send.call(this, message, ...args);
+  };
+}
