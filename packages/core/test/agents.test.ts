@@ -665,9 +665,13 @@ test("an edit inside the opening mark is also kept", () => {
   const write = (text: string | null) =>
     writeSection(file, text, "demo", (bytes) => edits.push(bytes));
   write("page");
+  const firstLine = fs.readFileSync(file, "utf8").split("\n")[0]!;
+  expect(firstLine).toContain("Delete the block");
+  expect(firstLine).toContain("sowuu agents rm");
+  expect(firstLine.replace(/^<!-- sowuu:begin \w+ \w+ [a-f0-9]+ | -->$/g, "").length).toBeLessThanOrEqual(51);
   fs.writeFileSync(
     file,
-    fs.readFileSync(file, "utf8").replace("Edit the page", "My addition. Edit the page"),
+    fs.readFileSync(file, "utf8").replace("Edit in Sowuu", "My addition. Edit in Sowuu"),
   );
   write(null);
   expect(edits[0]?.toString()).toContain("My addition.");

@@ -148,7 +148,7 @@ export function writeSection(file: string, text: string | null, id: string, save
       .toString("latin1")
       .replace(/\r?\n/g, eol);
     const mark = (value: string) =>
-      `<!-- sowuu:begin ${markId} ${kind} ${digest(value)} Edit the page in Sowuu. Remove with sowuu agents rm -->`;
+      `<!-- sowuu:begin ${markId} ${kind} ${digest(value)} Edit in Sowuu. Delete the block or sowuu agents rm -->`;
     const section = [mark(body), body, `<!-- sowuu:end ${markId} -->`, ""].join(eol);
     const end =
       text === null
