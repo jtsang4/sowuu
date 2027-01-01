@@ -161,6 +161,14 @@ export function shown(path: string): string {
 export const quoted = (arg: string): string =>
   /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`;
 
+/** A word or a condition in a command that is printed to be copied, as every shell takes it where that is possible. */
+export function argument(text: string): string {
+  if (/^[\w@%+:,./][\w@%+=:,./~-]*$/.test(text)) return text;
+  if (!/["$`!\\]/.test(text)) return `"${text}"`;
+  // PowerShell doubles a quote inside quotes.
+  return process.platform === "win32" ? `'${text.replaceAll("'", "''")}'` : quoted(text);
+}
+
 /** The directory of the content with an address, as it is printed. */
 export const placeOf = (root: string, uri: string): string => shown(join(root, pathOf(uri)));
 

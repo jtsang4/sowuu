@@ -29,6 +29,7 @@ import {
   TROUBLES,
 } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
+import { MAX_FILES_OF_ONE } from "@sowuu/core/search";
 import { inEnglish, sentenceOf } from "@sowuu/core/summary";
 import type { Fields, Json } from "@sowuu/sdk";
 import { Command } from "commander";
@@ -67,6 +68,7 @@ import {
   stopDaemon,
 } from "./launch.ts";
 import {
+  argument,
   nearby,
   pathAt,
   pathIn,
@@ -940,13 +942,13 @@ program
   .command("search <words-or-things...>")
   .summary("Find by words, link, path or folder")
   .description(
-    "Find resources with every word in their text or fields, or all about a link, a path in the context, or a folder",
+    "Find resources with every word in their text, fields or names of files, or all about a link, a path in the context, or a folder",
   )
   .option("--in <prefix>", "only this type or directory")
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
   .option("--since <date>", "content dated this day or later, such as 2027-01-31")
   .option("--until <date>", "content dated this day or earlier")
-  .option("-n, --limit <count>", "how many resources")
+  .option("-n, --limit <count>", "how many resources, or files with --in and one resource")
   .addHelpText("after", SEARCH_HELP)
   .action(
     withClient(async (client, given: string[], flags: SearchFlags) => {
@@ -972,18 +974,20 @@ program
           console.error("Nothing found. For recent edits, run `sowuu scan`. Or search for a word.");
         return;
       }
-      const limit = Number(flags.limit ?? 20);
+      const limit = flags.limit ? Number(flags.limit) : undefined;
       const found = await client.search({ ...filter, limit, wrote: 2000 });
-      const showMore = (dir: string, more: number) => {
-        const command = [
-          "sowuu search",
-          ...words.map(shown),
+      const showMore = (dir: string, files: number, more: number) => {
+        const query = words.map(argument).join(" ");
+        const options = [
           `--in ${shown(dir)}`,
-          ...Object.entries(where ?? {}).map(([field, value]) => `--where "${field}=${value}"`),
+          ...Object.entries(where ?? {}).map((of) => `--where ${argument(of.join("="))}`),
           ...(from ? [`--since ${from}`] : []),
           ...(to ? [`--until ${to}`] : []),
+          ...(files + more > MAX_FILES_OF_ONE ? [`--limit ${files + more}`] : []),
         ].join(" ");
-        return `    ${more} more in this folder. See \`${command}\`.`;
+        const isOption = words.some((word) => word.startsWith("-"));
+        const command = isOption ? `${options} -- ${query}` : `${query} ${options}`;
+        return `    ${more} more in this folder. See \`sowuu search ${command}\`.`;
       };
       print(found, () =>
         found
@@ -991,7 +995,7 @@ program
             const lines = r.matches?.map(({ path, snippet, conflict }) =>
               `    ${conflict ? "Other version: " : ""}${path}  ${snippet}`.trimEnd(),
             );
-            const more = !r.wrote && r.moreMatches ? [showMore(r.dir, r.moreMatches)] : [];
+            if (r.moreMatches) lines?.push(showMore(r.dir, r.matches.length, r.moreMatches));
             const title =
               r.wrote && repeatsTitle(r.title, r.wrote[0]?.passages[0]?.text)
                 ? r.gone
@@ -1000,17 +1004,13 @@ program
                 : titleOf(r);
             return [
               title ? `${shown(r.dir)}  ${title}` : shown(r.dir),
-              ...(r.wrote
-                ? describeWrote(r.wrote)
-                : lines?.length
-                  ? [...lines, ...more]
-                  : [`    ${r.snippet}`]),
+              ...(r.wrote ? describeWrote(r.wrote) : lines?.length ? lines : [`    ${r.snippet}`]),
             ].join("\n");
           })
           .join("\n"),
       );
       await sayOutdated(client, found);
-      const total = found.length === limit ? await client.countOf(filter) : found.length;
+      const total = found.length === (limit ?? 20) ? await client.countOf(filter) : found.length;
       if (total === 0) console.error("Nothing found. For recent edits, run `sowuu scan`.");
       else sayRest(found.length, total);
       if (total > 3) return;

@@ -1519,3 +1519,36 @@ test("agents can work by name, and scan names any rejected folder at once", asyn
   expect(all).not.toContain("more in this folder");
   for (let i = 1; i <= 7; i++) expect(all).toContain(`来电${i}.md`);
 });
+
+test.skipIf(process.platform === "win32")(
+  "the command that shows the rest of a folder works as it is printed",
+  async () => {
+    const d = new Device("copier");
+    onTestFinished(async () => void (await d.cli("daemon", "stop")));
+    await d.cli("init", "--root", d.root, "--name", "Copier");
+    const folder = "personal/note/it's 合唱 $HOME";
+    d.write(`${folder}/index.md`, `---\nplace: a "b" $c\n---\n# Folder\n`);
+    const text = `say "hi" -5 \\$HOME don't \`x\` back\\ 没回 100% a!b`;
+    for (let i = 0; i < 60; i++) d.write(`${folder}/${i}.md`, text);
+    await d.cli("scan");
+    for (const word of [
+      '"hi"',
+      "-5",
+      "$HOME",
+      "don't",
+      "`x`",
+      "back\\",
+      "没回",
+      "100%",
+      "a!b",
+      '-5 "hi',
+    ]) {
+      const out = await d.cli("search", "--where", 'place=a "b" $c', "--", word);
+      const command = /55 more in this folder\. See `(sowuu .+)`\.$/m.exec(out)?.[1];
+      expect(command, out).toBeDefined();
+      const script = `sowuu() { "${process.execPath}" "${CLI}" "$@"; }; ${command}`;
+      const { stdout: rest } = await run("/bin/sh", ["-c", script], { env: d.env });
+      expect(rest.match(/^ {4}\d+\.md /gm), command).toHaveLength(60);
+    }
+  },
+);
