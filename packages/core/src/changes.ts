@@ -96,12 +96,23 @@ export function changesSince(
     span.before,
     ...below(prefix),
   );
+  // Earlier cleanup could erase the move immediately after a version whose content survived.
+  // Find the last hole before the mark at most once, and only for an uncertain comparison.
+  let gap: number | undefined;
+  const lastGap = () =>
+    (gap ??=
+      store.db.get<{ position: number }>(
+        `SELECT position FROM moves m WHERE position < ? AND NOT EXISTS
+           (SELECT 1 FROM moves n WHERE n.position = m.position + 1)
+         ORDER BY position DESC LIMIT 1`,
+        span.base,
+      )?.position ?? 0);
   const found: Found[] = [];
   const collected: Found[] = [];
   const same: number[] = [];
   for (const row of rows) {
     const now = store.revision(row.revision);
-    const { change } = compare(store, row, now, span.base);
+    const { change } = compare(store, row, now, span.base, lastGap);
     if (!change) same.push(row.position);
     else {
       const isConflicted = Boolean(now?.conflicts.length);
@@ -112,7 +123,7 @@ export function changesSince(
   const describe = ({ row, change }: Found): ResourceChange => {
     const { path, revision, type } = row;
     const now = store.revision(revision);
-    const { before } = compare(store, row, now, span.base);
+    const { before } = compare(store, row, now, span.base, lastGap);
     const title = titleOf(store, row, now);
     return {
       uri: uriOf(path),
@@ -345,6 +356,7 @@ function compare(
   { path, deleted, revision: head }: Move,
   now: Revision | null,
   base: number,
+  lastGap: () => number,
 ): { change?: ChangeKind; before: Before } {
   const find = (condition: string) =>
     store.db.get<Move>(
@@ -354,7 +366,24 @@ function compare(
     );
   const was = find("");
   const live = was?.deleted ? find("AND deleted = 0") : was;
-  const revision = live ? store.revision(live.revision) : null;
+  let revision = live ? store.revision(live.revision) : null;
+  if (
+    live &&
+    revision &&
+    isPulled(revision) &&
+    live.position < base &&
+    now?.parent !== live.revision
+  ) {
+    // A direct successor rules out a missing version of this resource, even if others have gaps.
+    const next = store.db.get<{ parent: string | null }>(
+      `SELECT json_extract(v.data, '$.parent') AS parent FROM moves m
+       LEFT JOIN revisions v ON v.id = m.revision
+       WHERE m.path = ? AND m.position > ? ORDER BY m.position LIMIT 1`,
+      path,
+      live.position,
+    );
+    if (next?.parent !== live.revision && live.position <= lastGap()) revision = null;
+  }
   const before = { revision, isGone: live !== undefined && !revision };
   const wasHere = was !== undefined && !was.deleted;
   if (deleted) return wasHere ? { change: "deleted", before } : { before };

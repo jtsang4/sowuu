@@ -558,6 +558,39 @@ test("content from a source that changed back is not taken for what somebody saw
   expect(answer()).toMatchObject([{ changed: 1 }]);
 });
 
+test("a mark inside a gap left by older cleanup cannot borrow the preceding content", async () => {
+  const { a } = await twoMachines();
+  const path = "personal/article/a";
+  const pull = (text: string) => a.store.put(path, { "index.md": text }, pulled);
+  const other = (text: string) => a.store.put("personal/article/b", { "index.md": text }, pulled);
+  other("old");
+  pull("one\n");
+  await a.cycle();
+  const early = markOf(a.store);
+  const missing = pull("two\n");
+  const during = markOf(a.store);
+  a.store.put(DIARY, { "index.md": "notes\n" });
+  const later = markOf(a.store);
+  pull("one\n");
+  // Another resource crossing the same gap still has its direct successor.
+  other("new");
+  a.store.db.run("UPDATE resources SET inflight = head WHERE path = 'personal/article/b'");
+  other("old");
+  a.store.collectGarbage();
+  // Older cleanup also removed the record that this revision had been current.
+  a.store.db.run("DELETE FROM moves WHERE revision = ?", missing.id);
+  a.restart();
+  expect(ask(a.store, { since: early }).collected).toEqual([]);
+  for (const since of [during, later]) {
+    expect(ask(a.store, { since }).collected).toMatchObject([{ changed: 1 }]);
+    const [item] = ask(a.store, { since, prefix: path }).changes;
+    expect(item?.change).toBe("changed");
+    expect(item?.before).toBeUndefined();
+    expect(item?.files).toBeUndefined();
+    expect(ask(a.store, { since, prefix: "personal/article/b" }).same).toBe(1);
+  }
+});
+
 test("collecting garbage and a compact database change no answer", () => {
   const store = openStore(tempDir());
   const marks: string[] = [];

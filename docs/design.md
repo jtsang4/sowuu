@@ -198,6 +198,8 @@ compares two states of the same device, for any kind of content and down to sing
 - When discarding old versions of collected content, a device keeps when each resource appeared or was deleted, and
   its last move in each answer that can be read on. So even after cleanup, the remaining parts still name it.
   Content that a source changed and changed back then counts as changed, because nobody can compare it any more.
+  If earlier cleanup left a gap before the mark and the next version cannot confirm which one came before it,
+  Sowuu counts the change without claiming to know the earlier text.
 
 **Limit.** For a change from another device, the answer names who made the last version that it sent, and not everybody who worked
 on it there in between. A file from the last seconds is missing until Sowuu has looked at it, and one that cannot be read
