@@ -725,6 +725,30 @@ test("a search with many results says too that files are still being indexed", a
   expect((await search()).err).toContain("Still indexing files. Results may be incomplete.");
 });
 
+test("in a sandbox, an out-of-date space stays one line on stderr", async () => {
+  await outside("daemon", "stop");
+  const copy = join(work, "stale-sandbox");
+  fs.mkdirSync(copy);
+  for (const name of ["state.db", "lock.db", "config.json"])
+    fs.copyFileSync(join(home, name), join(copy, name));
+  const weekAgo = Date.now() - 7 * 86_400_000;
+  const db = new DatabaseSync(join(copy, "state.db"));
+  db.prepare(
+    "UPDATE kv SET value = json_set(value, '$.connections[0].state', 'offline', '$.connections[0].lastSync', ?) WHERE key = 'known'",
+  ).run(weekAgo);
+  db.close();
+  const { code, err } = await start(process.execPath, [CLI, "changes", "--since", "now"], {
+    SOWUU_HOME: copy,
+    SANDBOX_RUNTIME: "1",
+  });
+  expect(code).toBe(0);
+  const lines = err.trim().split("\n");
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain("Local snapshot from");
+  expect(lines[0]).toContain("this content may be out of date");
+  expect(lines[0]).toContain("7 days ago");
+});
+
 test.runIf(process.platform === "darwin")(
   "a hidden home does not turn a skill into an unknown topic",
   async () => {

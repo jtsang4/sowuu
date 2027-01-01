@@ -552,6 +552,12 @@ has one sync loop. A change waits for a short pause, so that a series of changes
 three seconds, because some programs never pause. The loop starts after the first scan, so that edits and deletions made while Sowuu was
 off are recorded before changes arrive.
 
+Each space remembers the time of its last completed sync in its local store so that a restart while offline still
+knows how long ago it was in step. When another device belongs to the space and this device is not syncing, `sowuu search`,
+`read`, `ls`, and `changes` (including empty answers) print one line on standard error if it has been offline for more than
+a minute since that sync, or has not synced for more than six minutes. In step, during a brief server restart, or on a
+single-device space, nothing extra is printed. Direct file reads without `sowuu` carry no such notice.
+
 One commit is one complete change of one resource.
 
 To send, a device uploads the content first, in pieces of 4 MiB, then the revision. The revision names
@@ -1341,7 +1347,8 @@ Allowing that socket would also let it install extensions, which run with all th
   It leaves the store, downloads and copies of skills alone and never opens the file with the keys.
 - **Every such answer says that recent changes may be missing**, once on standard error, also with `--json`.
   The background process can hold its lock while it is stuck. When the lock is free, the command also says when
-  the store was last written. A different version has to start its own background process first.
+  the store was last written. If the space is also behind other devices, both facts are combined into that same
+  single line. A different version has to start its own background process first.
 - **The background process records what only it knows**, such as which extensions run and what sources last did.
   It checks for changes at most five times a second while busy and saves only what changed. The reader gets counts
   and sync progress from the store. The latest change with a mark is the end of its answer to `sowuu changes`.

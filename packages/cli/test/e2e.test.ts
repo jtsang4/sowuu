@@ -1855,3 +1855,95 @@ test("status never says synced beside waiting to upload", async () => {
     await new Promise((resolve) => ipc.close(resolve));
   }
 });
+
+test("ls, search, read, and empty changes warn on stderr when a shared space is behind, and stay silent when in step", async () => {
+  const device = new Device("stale-notice");
+  fs.mkdirSync(device.home, { recursive: true });
+  fs.copyFileSync(join(laptop.home, "config.json"), join(device.home, "config.json"));
+  const { spaces: _, ...status } = await laptop.json<ReturnType<Core["status"]>>("status");
+  const now = Date.now();
+  let space = {
+    name: "personal",
+    server: "http://127.0.0.1:7411",
+    state: "offline" as "idle" | "syncing" | "offline",
+    error: "No server answers at this address" as string | null,
+    lastSync: now - 3 * 3600_000,
+    cursor: 5,
+    unsent: 0,
+    rejected: [],
+    hasOthers: true,
+  };
+  const note = {
+    uri: "sowuu://personal/note/kiln",
+    dir: join(laptop.root, "personal/note/kiln"),
+    type: "note",
+    title: "Kiln Schedule",
+    revision: "r1",
+    updated: now,
+    meta: {},
+    body: "# Kiln Schedule\n\nFeb 18 full.\n",
+    files: [{ path: "index.md", size: 30 }],
+    kind: "authored",
+    actor: "cli",
+    origin: null,
+    conflicts: [],
+    backlinks: [],
+  };
+  const core = {
+    home: device.home,
+    status: () => ({ ...status, spaces: [space] }),
+    groups: () => [{ path: "personal/note", count: 1, collected: 0 }],
+    list: () => [note],
+    dates: () => [],
+    outdated: () => ({ sources: [], automaticPause: null }),
+    search: () => [],
+    countOf: () => 0,
+    unsearched: () => ({ files: [], count: 0, original: 0, indexing: false, extracting: null }),
+    locate: () => ({ uri: note.uri, file: null }),
+    read: () => note,
+    sources: () => [],
+    changes: () => ({
+      changes: [],
+      collected: [],
+      authored: [],
+      same: 0,
+      rest: [],
+      since: "desk-0-000000",
+      mark: "desk-0-000000",
+    }),
+  } as unknown as Core;
+  const ipc = await serve(core, () => {});
+  const callCli = (...args: string[]) => run(process.execPath, [CLI, ...args], { env: device.env });
+  try {
+    for (const args of [
+      ["ls"],
+      ["ls", "note"],
+      ["search", "missing-word"],
+      ["read", "note/kiln"],
+      ["changes"],
+      ["--json", "ls", "note"],
+      ["--json", "changes"],
+    ]) {
+      const { stdout, stderr } = await callCli(...args);
+      expect(stderr, args.join(" ")).toContain("This content may be out of date:");
+      expect(stderr, args.join(" ")).toContain("(3 h ago). Sync does not work now");
+      if (args[0] === "--json") expect(() => JSON.parse(stdout)).not.toThrow();
+    }
+
+    // Silent when in step, syncing, solo, or briefly offline (<= 1 min).
+    for (const quiet of [
+      { state: "idle" as const, error: null, lastSync: now - 10_000, hasOthers: true },
+      { state: "syncing" as const, error: null, lastSync: now - 3 * 3600_000, hasOthers: true },
+      { state: "offline" as const, error: "gone", lastSync: now - 20_000, hasOthers: true },
+      { state: "offline" as const, error: "gone", lastSync: now - 3 * 3600_000, hasOthers: false },
+    ]) {
+      space = { ...space, ...quiet };
+      for (const args of [["ls", "note"], ["read", "note/kiln"], ["changes"]]) {
+        const { stderr } = await callCli(...args);
+        expect(stderr, `${quiet.state}/${quiet.hasOthers} ${args.join(" ")}`).toBe("");
+      }
+    }
+  } finally {
+    await new Promise((resolve) => ipc.close(resolve));
+  }
+});

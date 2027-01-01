@@ -84,7 +84,7 @@ export async function startDaemon(home: string, paused = false): Promise<void> {
   throw new Error(`Sowuu did not start. See ${logFile(home)}`);
 }
 
-type Status = Awaited<ReturnType<Client["status"]>>;
+export type Status = Awaited<ReturnType<Client["status"]>>;
 
 async function statusOf(home: string): Promise<Status | null> {
   try {
@@ -125,7 +125,9 @@ export const isOutOfReach = (home: string): Promise<boolean> =>
   );
 
 /** In a sandbox that keeps it from the background process, the client only reads. */
-export async function connect(home: string): Promise<{ client: Client; reader?: Reader }> {
+export async function connect(
+  home: string,
+): Promise<{ client: Client; reader?: Reader; status?: Status }> {
   let status: Status | null;
   try {
     status = await statusOf(home);
@@ -142,5 +144,5 @@ export async function connect(home: string): Promise<{ client: Client; reader?: 
   }
   // A command and a script read and write dates like the background process. One from before an update says nothing.
   if (status?.zone) setZone(status.zone);
-  return { client: createClient(home) };
+  return { client: createClient(home), status: status ?? undefined };
 }

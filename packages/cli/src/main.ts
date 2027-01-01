@@ -56,6 +56,7 @@ import { asked, describeAbout, describeWrote, repeatsTitle } from "./about.ts";
 import { CHANGES_HELP, describeAuthor, describeChanges, fileLabel, plural } from "./changes.ts";
 import type { Trial } from "./dev.ts";
 import { AGENTS_HELP, describeAgents, describeDevice, movedAgents, troublesOf } from "./agents.ts";
+import { sandboxNotice, staleNotice } from "./fresh.ts";
 import { describeTools, findTools } from "./tools.ts";
 import {
   connect as openClient,
@@ -66,6 +67,7 @@ import {
   startDaemon,
   stopDaemon,
 } from "./launch.ts";
+import type { Status } from "./launch.ts";
 import {
   argument,
   nearby,
@@ -237,10 +239,13 @@ function pairs(args: string[]): Record<string, string> {
 }
 
 let reader: Reader | undefined;
+let connectedStatus: Status | undefined;
+let freshnessScope: string | null | undefined;
 let stopTrial = false;
 async function connect(home: string): Promise<Client> {
   const opened = await openClient(home);
   reader = opened.reader;
+  connectedStatus = opened.status;
   return opened.client;
 }
 
@@ -251,8 +256,8 @@ const withClient =
 
 const append = (value: string, others: string[] = []) => [...others, value];
 
-const ago = (time: number) => {
-  const minutes = Math.round((Date.now() - time) / 60_000);
+const ago = (time: number, now = Date.now()) => {
+  const minutes = Math.round((now - time) / 60_000);
   const abs = Math.abs(minutes);
   if (abs < 1) return "just now";
   const amount =
@@ -767,6 +772,7 @@ program
     withClient(async (client, prefix: string | undefined, flags: ListFlags) => {
       const { limit, deleted, unsearched, where, since: from, until: to } = flags;
       const isNarrowed = where !== undefined || from !== undefined || to !== undefined;
+      freshnessScope = below(prefix) ?? null;
       if (deleted) {
         if (isNarrowed || unsearched)
           throw new Error("--deleted takes no other filter than a type or a directory");
@@ -864,6 +870,7 @@ program
       const { in: part, where, since: from, until: to } = flags;
       const { things, words } = asked(root(), given);
       const filter = { query: words.join(" "), prefix: below(part), where, from, to };
+      freshnessScope = filter.prefix ?? null;
       if (things.length > 0) {
         const limit = flags.limit ? Number(flags.limit) : undefined;
         const found = await client.about({ ...filter, things, limit });
@@ -1010,6 +1017,7 @@ program
   .action(
     withClient(async (client, path: string | undefined, { since }: { since?: string }) => {
       const prefix = below(path);
+      freshnessScope = prefix ?? null;
       if (!prefix && since !== "now") await client.sources({ complete: true });
       const found = await client.changes({ prefix, since });
       const next = path && isAbsolute(path) && shown(path) === path ? path : prefix;
@@ -1121,6 +1129,7 @@ program
           throw error;
         return { uri: content(path), file: undefined };
       });
+      freshnessScope = pathOf(uri);
       if (version !== undefined || (file !== undefined && file !== "index.md")) {
         return readFile(client, uri, file ?? "index.md", version);
       }
@@ -2827,15 +2836,18 @@ function addTrialCommands(trial: Trial): void {
 
 /** Ends the program, because open connections would keep it alive. */
 async function finish(code: number): Promise<never> {
+  const status = reader?.status ?? connectedStatus;
+  const stale =
+    code === 0 && freshnessScope !== undefined && status
+      ? staleNotice(status, freshnessScope, ago, dateAndTime)
+      : null;
   if (reader) {
     const { endedAt } = reader;
     reader.close();
     // A held lock says nothing about whether the watcher is responding.
-    console.error(
-      endedAt === null
-        ? "Local snapshot. Recent changes may be missing. Check the file itself when that matters."
-        : `Sowuu is not running. Local snapshot from ${new Date(endedAt).toLocaleString()}. Check the file itself when that matters. Ask to run \`sowuu daemon start\` outside the sandbox.`,
-    );
+    console.error(sandboxNotice(endedAt, stale));
+  } else if (stale) {
+    console.error(stale);
   }
   if (stopTrial && trial) await stopDaemon(trial.home).catch(() => {});
   const log = trial && (await dev!.newLog(trial));
