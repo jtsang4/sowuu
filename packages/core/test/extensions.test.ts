@@ -826,6 +826,7 @@ test("startsAgent, setup, and hidden flow from SDK declarations, and invalid set
 test("commands wait while extensions start, never block pausing, and say honestly when the limit passes", async () => {
   const dir = tempDir();
   const gate = join(dir, "go");
+  const entered = join(dir, "entered");
   const extDir = join(dir, "slow-ext");
   files(extDir, {
     "package.json": {
@@ -844,8 +845,9 @@ test("commands wait while extensions start, never block pausing, and say honestl
       export default defineTypes((ctx) => ctx.type({ id: "slow", title: "Slow" }));
     `,
     "collector.ts": `
-      import { existsSync } from "node:fs";
+      import { existsSync, writeFileSync } from "node:fs";
       import { defineCollector } from "@sowuu/sdk";
+      writeFileSync(${JSON.stringify(entered)}, "");
       while (!existsSync(${JSON.stringify(gate)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
       export default defineCollector((ctx) => {
         ctx.source({
@@ -883,16 +885,23 @@ test("commands wait while extensions start, never block pausing, and say honestl
   expect(code).toMatch(/^\d{4}$/);
   await first.stop();
 
-  // Restart with gate closed so the extension stays in "starting".
+  // Restart with gate closed and a short limit so commands hit the starting timeout deterministically.
   fs.rmSync(gate);
+  fs.rmSync(entered, { force: true });
   const second = new Core(home, { builtinDir: join(dir, "none"), startTimeout: 400 });
   const server = await serve(second, () => {});
   await second.start();
   const client = createClient(home);
-  onTestFinished(async () => {
-    fs.writeFileSync(gate, "");
+  let secondClosed = false;
+  const closeSecond = async () => {
+    if (secondClosed) return;
+    secondClosed = true;
     await new Promise((resolve) => server.close(resolve));
     if (second.store.db.sql.isOpen) await second.stop();
+  };
+  onTestFinished(async () => {
+    fs.writeFileSync(gate, "");
+    await closeSecond();
   });
 
   // Status, live lists, and pausing answer immediately without waiting for the stuck extension.
@@ -914,17 +923,40 @@ test("commands wait while extensions start, never block pausing, and say honestl
   );
   // The failed confirmation did not discard the pending code.
   expect((await client.notifications()).pending).toBe("slow-ext/bell");
+  await closeSecond();
 
-  // Now let the extension finish starting while commands are waiting.
+  // Restart with the normal start limit and gate closed so waiting commands never race a 400 ms timer.
+  fs.rmSync(entered, { force: true });
+  const third = new Core(home, { builtinDir: join(dir, "none") });
+  const thirdServer = await serve(third, () => {});
+  await third.start();
+  const thirdClient = createClient(home);
+  onTestFinished(async () => {
+    fs.writeFileSync(gate, "");
+    await new Promise((resolve) => thirdServer.close(resolve));
+    if (third.store.db.sql.isOpen) await third.stop();
+  });
+
+  // Wait until the worker is actually blocked on the gate, then send commands that must wait for it.
+  await eventually(() => expect(fs.existsSync(entered)).toBe(true));
+  expect((await thirdClient.listExtensions()).find((e) => e.id === "slow-ext")?.state).toBe(
+    "starting",
+  );
+  let settled = false;
   const waiting = Promise.all([
-    client.notify({ target: "slow", on: false }),
-    client.runSubscription({ id: sub.id }),
-    client.confirmNotifier({ number: code }),
-    client.checkExtension({ id: "slow-ext" }),
-    client.listExtensions({ complete: true }),
-    client.listSubscriptions({ complete: true }),
-  ]);
-  setTimeout(() => fs.writeFileSync(gate, ""), 100);
+    thirdClient.notify({ target: "slow", on: false }),
+    thirdClient.runSubscription({ id: sub.id }),
+    thirdClient.confirmNotifier({ number: code }),
+    thirdClient.checkExtension({ id: "slow-ext" }),
+    thirdClient.listExtensions({ complete: true }),
+    thirdClient.listSubscriptions({ complete: true }),
+  ]).finally(() => {
+    settled = true;
+  });
+  // Status still answers while the other commands remain queued behind the gate.
+  expect((await thirdClient.status()).device.name).toBe("box");
+  expect(settled).toBe(false);
+  fs.writeFileSync(gate, "");
   const [muted, state, confirmed, report, exts, subs] = await waiting;
   expect(muted).toBe("slow");
   expect(state.stored).toBe(1);

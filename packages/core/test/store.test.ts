@@ -432,16 +432,14 @@ test("an edit made while the disk is full stays intact on disk, and DeviceReport
     () => true,
   );
   reports.touch(0);
-  await new Promise((r) => setTimeout(r, 40));
-  expect(reports.diskFull).toBe(true);
+  await eventually(() => expect(reports.diskFull).toBe(true));
 
   failPut = false;
   await store.scan();
   expect(store.problems()).toEqual([]);
   expect(store.read(NOTE)?.body).toBe("edited while disk was full\n");
   reports.touch(0);
-  await new Promise((r) => setTimeout(r, 40));
-  expect(reports.diskFull).toBe(false);
+  await eventually(() => expect(reports.diskFull).toBe(false));
   reports.stop();
 
   const { isDiskFull } = await import("../src/messages.ts");
