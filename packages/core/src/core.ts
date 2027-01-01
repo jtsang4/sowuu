@@ -1464,20 +1464,23 @@ export class Core {
   updateSubscription(request: {
     id: string;
     enabled?: boolean;
+    /** Undo only the pause that returned this revision. */
+    undo?: string;
     interval?: number;
     devices?: string[];
     /** Those that change. An empty value goes back to the default. `perDevice` ones apply on `devices`, or else here. */
     params?: Values;
     /** `perDevice` ones by the ID of the device. */
     deviceParams?: Record<string, Values>;
-  }): void {
+  }): string | null {
     const { id, devices, ...change } = request;
     this.#assertKnown([...(devices ?? []), ...Object.keys(change.deviceParams ?? {})]);
-    this.subscriptions.update(id, { ...change, devices });
+    const pause = this.subscriptions.update(id, { ...change, devices });
     if (devices) {
       const known = this.#devices().map((device) => device.id);
       this.subscriptions.assign(id, devices, known);
     }
+    return pause;
   }
   /** With `clear`, what it brought in goes too, on all devices. Returns how much that was. */
   async unsubscribe(request: {

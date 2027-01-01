@@ -488,7 +488,8 @@ Most differences between devices then need no rules at all:
   Without an ID, such as for content from Sowuu 0.9.1, all subscriptions to its source have to fail.
 - `sowuu read` and the page of a resource have one line about its source: what it is, whether it is current, and how to
   check it now, change it, or pause it there. Nobody has to know which entry in the settings it was. A pause is for the whole source
-  and for all devices, so the button says that before the click, and it can be undone in the same place. A device that sends no
+  and for all devices, so the button says that before the click. Undo applies only to that pause. If the settings
+  changed meanwhile, the user can still resume the source explicitly. A device that sends no
   changes offers a pause only for what it collects itself. An item that two subscriptions list stays with the one that
   brought it in. When that one is paused or removed, the other takes the item over as soon as it lists it again.
 - `Unavailable` says that a device cannot do something. This is no failure. Each device writes a report as

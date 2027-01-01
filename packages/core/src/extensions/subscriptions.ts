@@ -180,6 +180,17 @@ export class Subscriptions {
     return this.#all().find((s) => s.id === id || s.twins.includes(id));
   }
 
+  /** A pause belongs to these settings, including what each device collects. */
+  #revision(id: string, row: Subscription, twins: string[]): string {
+    const own = this.#store.list(`${SPACE}/system/subscription-device/${ownerOf(id, row)}`, {
+      system: true,
+    });
+    const shared = [id, ...twins].map(
+      (key) => this.#store.row(`${SPACE}/system/subscription/${key}`)!.head,
+    );
+    return [...shared, ...own.map((item) => item.revision)].sort().join(" ");
+  }
+
   /** The `perDevice` parameters that apply on a device. */
   ownParams(id: string, device: string): Values {
     const row = this.#row(id);
@@ -314,20 +325,26 @@ export class Subscriptions {
       params = {},
       deviceParams = {},
       devices,
+      undo,
       ...change
     }: {
       enabled?: boolean;
+      undo?: string;
       interval?: number;
       params?: Values;
       deviceParams?: Record<string, Values>;
       devices?: string[];
     },
-  ): void {
+  ): string | null {
     const entry = this.#entry(id);
+    if (undo !== undefined && (!entry || undo !== this.#revision(id, entry.row, entry.twins)))
+      throw new Error("The source changed. Check its settings before resuming.");
     if (!entry || entry.id !== id) throw new Error("No such subscription");
     const { row, twins } = entry;
-    if (Object.keys({ ...params, ...deviceParams }).length === 0)
-      return this.#change(id, change, twins);
+    if (Object.keys({ ...params, ...deviceParams }).length === 0) {
+      this.#change(id, change, twins);
+      return row.enabled && change.enabled === false ? this.#revision(id, row, twins) : null;
+    }
     const found = this.#find(row);
     if (!found) throw new Error(`The extension "${row.extension}" is not ready`);
     const fields = found.source.params ?? {};
@@ -353,6 +370,7 @@ export class Subscriptions {
     for (const [device, values] of own) this.#own.set(ownerOf(id, row), device, values);
     this.#change(id, next, changed ? [] : twins);
     this.reconcile();
+    return null;
   }
 
   /**

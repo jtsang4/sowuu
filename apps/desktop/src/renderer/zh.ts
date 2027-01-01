@@ -196,6 +196,8 @@ export default {
   "Pause this source on all devices": "在所有设备上暂停这个来源",
   "Pause this source on this device": "在本机暂停这个来源",
   "Resume this source": "恢复这个来源",
+  "The source changed. Check its settings before resuming.":
+    "来源已更改。请先检查设置，再恢复采集。",
   "All sources": "所有来源",
   "Added notes": "备注",
   "Marked lines are new in this version": "标色的行是这个版本新增的",

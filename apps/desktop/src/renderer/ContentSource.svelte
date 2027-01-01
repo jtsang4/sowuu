@@ -24,14 +24,15 @@
   let editing = $state.raw<ListedSubscription | null>(null);
 
   const check = new Task(() => call("runSubscription", { id }));
-  const turn = new Task((id: string, enabled: boolean) =>
-    call("updateSubscription", { id, enabled }),
+  const resume = new Task((id: string, undo?: string) =>
+    call("updateSubscription", { id, enabled: true, undo }),
   );
   const pause = new Task(async () => {
     const paused = id;
-    await call("updateSubscription", { id: paused, enabled: false });
+    const revision = await call("updateSubscription", { id: paused, enabled: false });
+    if (!revision) return;
     toast(t("Nothing new arrives. What it brought in stays."), {
-      undo: () => void turn.run(paused, true),
+      undo: () => void resume.run(paused, revision),
     });
   });
   const edit = new Task(async () => {
@@ -83,12 +84,7 @@
   <div class="mt-2 flex items-center gap-1 text-small text-muted">
     <p class="min-w-0 wrap-anywhere select-text">{text}</p>
     {#if isPaused && source.reach}
-      <Button
-        kind="ghost"
-        class="text-small"
-        disabled={turn.busy}
-        onclick={() => turn.run(id, true)}
-      >
+      <Button kind="ghost" class="text-small" disabled={resume.busy} onclick={() => resume.run(id)}>
         {t("Resume this source")}
       </Button>
     {/if}

@@ -999,6 +999,14 @@ test("says what is gone at its source, and that content can be old when its sour
   await main.getByText(/Apiary · Checked /).waitFor();
   await choose("Pause this source on all devices");
   await paused.waitFor();
+  await cli("sync");
+  await demo.cli("devbox", "sync");
+  await demo.cli("devbox", "sub", "set", scale, "--every", "7200");
+  await demo.cli("devbox", "sync");
+  await cli("sync");
+  await button("Undo").last().click();
+  await page.getByText("The source changed. Check its settings before resuming.").waitFor();
+  await paused.waitFor();
   await main.getByRole("button", { name: "Resume this source" }).click();
   await main.getByText(/Apiary · Checked /).waitFor();
 

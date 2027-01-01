@@ -503,6 +503,30 @@ test("a source can be stopped from another device, unless that one sends nothing
   expect(from(laptop, "a")).toMatchObject({ subscription: id, reach: "here" });
 });
 
+test("undo cannot start a changed source or cancel a later pause", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const collector = COLLECTOR.replace(
+    "params: {",
+    'params: { folder: { type: "string", perDevice: true },',
+  );
+  await install(core, publish(dir, { collector }));
+  const { id } = await core.subscribe(SCALE);
+  const pause = () => core.updateSubscription({ id, enabled: false })!;
+  const resume = (undo?: string) => core.updateSubscription({ id, enabled: true, undo });
+  const first = pause();
+  core.updateSubscription({ id, params: { folder: "garden" } });
+  expect(() => resume(first)).toThrow("The source changed");
+  resume();
+  const second = pause();
+  resume(second);
+  const third = pause();
+  expect(() => resume(second)).toThrow("The source changed");
+  expect(core.listSubscriptions()[0]!.enabled).toBe(false);
+  resume(third);
+  expect(core.listSubscriptions()[0]!.enabled).toBe(true);
+});
+
 test("a pause made before joining still holds when both devices subscribed to their own data", async () => {
   const dir = tempDir();
   const { laptop, server, join: connect } = await twoDevices(dir);
