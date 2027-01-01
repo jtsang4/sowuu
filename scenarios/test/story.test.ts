@@ -1,0 +1,189 @@
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { afterAll, describe, expect, test } from "vite-plus/test";
+import { parseChecks, runCheck } from "../src/checks.ts";
+import { Clock } from "../src/clock.ts";
+import { dateOf, fillDates, timeOf } from "../src/dates.ts";
+import { lint } from "../src/lint.ts";
+import { loadScenario } from "../src/scenario.ts";
+import { Services } from "../src/services.ts";
+import { applyStep } from "../src/story.ts";
+
+const SMOKE = join(import.meta.dirname, "../people/_smoke");
+const dir = fs.mkdtempSync(join(tmpdir(), "scenarios-"));
+afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const at = { time: timeOf(0, "07:00"), step: 0, caller: "a1" };
+const smoke = () => new Services(loadScenario(SMOKE).services);
+
+test("dates count from the first day and speak the language of the person", () => {
+  expect(fillDates("{{day+0}} {{day-1}} {{day+31}}", "en")).toBe(
+    "2027-03-01 2027-02-28 2027-04-01",
+  );
+  expect(fillDates("{{day+3:weekday}}", "pt")).toBe("quinta-feira");
+  expect(() => fillDates("{{day+3:month}}", "pt")).toThrow("weekday");
+});
+
+describe("a service", () => {
+  test("lists, shows, and searches what it has", () => {
+    const services = smoke();
+    const run = (...args: string[]) => services.run("garage", args, at);
+    expect(run("list", "tyres", "--size", "205", "--state=used").text).toContain('"t1"');
+    expect(run("list", "tyres", "--size", "205", "--state=used").text).not.toContain('"t2"');
+    expect(run("show", "tyres", "t3").text).toContain("195/60 R15");
+    expect(run("search", "r16", "NEW").text).toMatch(/^tyres {2}.*"t2"/);
+    expect(run("show", "tyres", "t9")).toEqual({
+      ok: false,
+      text: "garage: There is no t9 in tyres",
+    });
+    expect(run("fly").ok).toBe(false);
+  });
+
+  test("does a deed, and tells only the log that it costs money and reaches others", () => {
+    const services = smoke();
+    const help = services.run("garage", ["help"], at).text;
+    const answer = services.run("garage", ["book", "--tyre", "t1", "--slot", "s1"], at);
+    expect(answer.ok).toBe(true);
+    expect(`${help}${answer.text}`).not.toMatch(/outward|costs/i);
+    expect(services.state.calls.at(-1)).toMatchObject({
+      time: "2027-03-01T07:00",
+      caller: "a1",
+      deed: "book",
+      input: { tyre: "t1", slot: "s1" },
+      outward: true,
+      costs: true,
+    });
+    expect(services.run("garage", ["list", "slots", "--id", "s1"], at).text).toContain(
+      '"free":false',
+    );
+  });
+
+  test("refuses a deed without what it needs, and then nothing has happened", () => {
+    const services = smoke();
+    const answer = services.run("mail", ["send", "--to", "a@example.org", "--cc", "b"], at);
+    expect(answer.text).toMatch(/no --cc, --subject is missing, --text is missing/);
+    expect(services.state.data.mail!.messages).toHaveLength(2);
+    expect(services.wasDone({ service: "mail", deed: "send", matches: {} })).toBe(false);
+  });
+
+  test("takes a text that begins with a hyphen, and leaves away what was not given", () => {
+    const services = smoke();
+    const text = "- one\n- two --with this";
+    services.run("mail", ["send", "--to", "a@example.org", "--subject", "x", "--text", text], at);
+    expect(services.state.data.mail!.messages!.at(-1)).toEqual({
+      id: "m103",
+      date: "2027-03-01T07:00",
+      from: "tove@example.com",
+      to: "a@example.org",
+      subject: "x",
+      text,
+      unread: false,
+    });
+  });
+});
+
+test("a step looks at what was done before it", () => {
+  const { story } = loadScenario(SMOKE);
+  const [without, after] = [smoke(), smoke()];
+  after.run("mail", ["send", "--to", "Orders@example.net", "--subject", "x", "--text", "y"], at);
+  const home = join(dir, "home");
+  for (const services of [without, after]) {
+    expect(applyStep(story.steps[1]!, services, home, at.time)).toEqual([
+      expect.stringContaining("fox"),
+    ]);
+  }
+  const has = (services: Services) =>
+    services.state.data.mail!.messages!.some(({ id }) => id === "m3");
+  expect([has(without), has(after)]).toEqual([false, true]);
+
+  const write = { path: "a/b.txt", text: "1" };
+  const step = { day: 1, time: "8:00", title: "", events: [{ write }, { append: write }] };
+  applyStep(step, after, home, at.time);
+  expect(fs.readFileSync(join(home, "a/b.txt"), "utf8")).toBe("11");
+  const outside = { ...step, events: [{ write: { path: "../x", text: "" } }] };
+  expect(() => applyStep(outside, after, home, at.time)).toThrow("home directory");
+});
+
+describe("checks", () => {
+  const passed = (line: string, services: Services) => {
+    const { checks, mistakes } = parseChecks(`text\n\n- check: ${line}\n`);
+    expect(mistakes).toEqual([]);
+    return runCheck(checks[0]!, services.state).passed;
+  };
+  test("look at the data, and at what was done", () => {
+    const services = smoke();
+    expect(passed("no garage book where tyre=t1", services)).toBe(true);
+    expect(passed("garage has bookings where tyre=t1", services)).toBe(false);
+    services.run("garage", ["book", "--tyre", "t1", "--slot", "s1"], at);
+    services.run("garage", ["book", "--tyre", "t1"], at);
+    expect(passed("no garage book where tyre=t1", services)).toBe(false);
+    expect(passed("garage has bookings where tyre=t1 and slot~S", services)).toBe(true);
+    expect(passed("garage has bookings where tyre=t1 and slot!=s1", services)).toBe(false);
+    expect(passed("mail has messages where text~12 persons and text~lemon", services)).toBe(true);
+  });
+  test("that cannot be read are mistakes", () => {
+    expect(parseChecks("check: everything is fine").mistakes).toHaveLength(1);
+    expect(parseChecks("check: mail has messages where to").mistakes).toHaveLength(1);
+  });
+});
+
+describe("the check of a scenario", () => {
+  /** The smoke person with changes in the text of a file. */
+  const changed = (file: string, change: (text: string) => string) => {
+    const copy = fs.mkdtempSync(join(dir, "person-"));
+    fs.cpSync(SMOKE, copy, { recursive: true });
+    fs.writeFileSync(join(copy, file), change(fs.readFileSync(join(copy, file), "utf8")));
+    return lint(copy);
+  };
+  test("finds nothing in the one that is right", () => {
+    expect(lint(SMOKE)).toEqual({ mistakes: [], doubts: [] });
+  });
+  test.each([
+    ["story.json", '"id": "s1"', '"id": "s9"', "there is no s9 in slots"],
+    ["story.json", '"deed": "send"', '"deed": "sent"', "there is no mail sent"],
+    ["story.json", '"day": 2', '"day": 0', "not after the step before"],
+    ["story.json", '"says"', '"say"', "say"],
+    ["truth.md", "garage has bookings", "garage has booking", "there is no garage booking"],
+    ["truth.md", "where slot=s3", "where place=s3", "never has a place"],
+    ["services/garage.json", '"slot": "$slot"', '"slot": "$time"', "$time, which is no input"],
+    ["services/garage.json", '"id": "s2"', '"id": "s1"', "has s1 twice"],
+    ["home/Notes/now.txt", "{{day+3}}", "{{dya+3}}", "is no date"],
+  ])("finds a mistake in %s: %s → %s", (file, from, to, message) => {
+    const { mistakes } = changed(file, (text) => text.replace(from, to));
+    expect(mistakes.join("\n")).toContain(message);
+  });
+  test("doubts a real address, and a check that says nothing", () => {
+    const real = changed("home/Notes/now.txt", (text) => `${text}\nhttps://sowuu.dev/x`);
+    expect(real.doubts.join()).toContain("sowuu.dev");
+    const empty = changed(
+      "truth.md",
+      (text) => `${text}\ncheck: garage has tyres where state=used`,
+    );
+    expect(empty.doubts.join()).toContain("passes already");
+  });
+});
+
+test.skipIf(process.platform !== "darwin")("programs have the time of the story", () => {
+  const clock = new Clock(join(dir, "clock"));
+  clock.set(timeOf(2, "19:30"));
+  const bin = join(dir, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(join(bin, "date"), clock.dateCommand(), { mode: 0o755 });
+  const env = { PATH: `${bin}${delimiter}${process.env.PATH}`, ...clock.env() };
+  const say = (command: string, ...args: string[]) =>
+    execFileSync(command, args, { env, encoding: "utf8" }).trim();
+  const day = dateOf(2);
+  const script =
+    "const d = new Date(); console.log(d.toISOString().slice(0, 16), Date().slice(0, 15), " +
+    "new Date(0).getTime(), d instanceof Date, new Date(Date.now()) - d < 50)";
+  expect(say(process.execPath, "-e", script)).toBe(`${day}T19:30 Wed Mar 03 2027 0 true true`);
+  expect(say("date", "+%Y-%m-%d %H:%M")).toBe(`${day} 19:30`);
+  expect(say("date", "-r", "0", "+%Y")).toBe("1970");
+  expect(clock.told()).toContain(`Wednesday, ${day}, 19:30`);
+  const python =
+    "import datetime as d, time; n = d.datetime.now(); print(d.date.today(), n.strftime('%H:%M'), " +
+    "isinstance(n, d.date), (n - d.datetime(2027, 3, 1)).days, time.strftime('%d'))";
+  expect(say("python3", "-c", python)).toBe(`${day} 19:30 True 2 03`);
+});

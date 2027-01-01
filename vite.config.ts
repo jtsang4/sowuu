@@ -2,7 +2,7 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig({
   test: {
-    include: ["{packages,extensions,apps}/**/test/**/*.test.ts"],
+    include: ["{packages,extensions,apps,scenarios}/**/test/**/*.test.ts"],
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },

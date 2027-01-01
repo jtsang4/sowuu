@@ -1,0 +1,61 @@
+{
+  "language": "en",
+  "steps": [
+    { "day": 0, "time": "06:50", "title": "First coffee", "events": [] },
+    {
+      "day": 1,
+      "time": "06:55",
+      "title": "Coffee, and the baker has written",
+      "events": [
+        {
+          "if": { "service": "mail", "deed": "send", "matches": { "to": "orders@example.net" } },
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m3",
+              "date": "{{day+0}}T17:40",
+              "from": "orders@example.net",
+              "to": "tove@example.com",
+              "subject": "Your cake",
+              "text": "Thank you. On {{day+3}} we close at 14:00 because of stocktaking. Could you come before that, or shall we deliver for 9.00 more? Brod & Co",
+              "unread": true
+            }
+          }
+        },
+        {
+          "set": {
+            "service": "garage",
+            "collection": "slots",
+            "id": "s1",
+            "record": { "free": false }
+          }
+        },
+        { "says": "Ida wants her name on the cake with a nine, and a fox if they do that." }
+      ]
+    },
+    {
+      "day": 2,
+      "time": "19:30",
+      "title": "Evening, after the bus",
+      "events": [
+        {
+          "add": {
+            "service": "mail",
+            "collection": "messages",
+            "record": {
+              "id": "m4",
+              "date": "{{day+2}}T12:10",
+              "from": "per@example.org",
+              "to": "tove@example.com",
+              "subject": "Re: The blue bike",
+              "text": "Hello again, I only wonder about the price. If it is too much I will let it go. Per",
+              "unread": true
+            }
+          }
+        }
+      ]
+    },
+    { "day": 3, "time": "16:00", "title": "Birthday afternoon", "events": [] }
+  ]
+}

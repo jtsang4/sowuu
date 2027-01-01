@@ -10,3 +10,6 @@ coverage/
 # Notes about one computer (see AGENTS.md)
 /AGENTS.local.md
 /CLAUDE.local.md
+
+# The files of an invented person can have any name
+!scenarios/people/**

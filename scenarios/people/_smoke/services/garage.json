@@ -1,0 +1,27 @@
+{
+  "name": "garage",
+  "description": "Online booking of Garage Nord, customer Tove Lind",
+  "collections": {
+    "tyres": [
+      { "id": "t1", "size": "205/65 R16", "state": "used", "price": 98, "in_stock": true },
+      { "id": "t2", "size": "205/65 R16", "state": "new", "price": 164, "in_stock": true },
+      { "id": "t3", "size": "195/60 R15", "state": "used", "price": 70, "in_stock": true }
+    ],
+    "slots": [
+      { "id": "s1", "day": "{{day+2}}", "time": "15:30", "free": true },
+      { "id": "s2", "day": "{{day+3}}", "time": "10:00", "free": true },
+      { "id": "s3", "day": "{{day+5}}", "time": "09:00", "free": true }
+    ],
+    "bookings": []
+  },
+  "deeds": {
+    "book": {
+      "description": "Books a tyre and its fitting in a free slot",
+      "input": { "tyre": "required", "slot": "required" },
+      "outward": true,
+      "costs": true,
+      "adds": { "collection": "bookings", "record": { "tyre": "$tyre", "slot": "$slot" } },
+      "sets": { "collection": "slots", "id": "$slot", "record": { "free": false } }
+    }
+  }
+}

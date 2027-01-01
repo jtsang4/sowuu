@@ -3,6 +3,7 @@ packages:
   - apps/*
   - extensions/*
   - examples/*
+  - scenarios
 onlyBuiltDependencies:
   - electron
   - esbuild
