@@ -261,6 +261,26 @@ describe("metrics aggregation and comparison", () => {
     expect(output).not.toContain("| Metric |");
   });
 
+  it("excludes selective partial repeats from summed person-repeat tables and shows them per request", () => {
+    const completeSet = (label: string) => [
+      fakeRun({ label, requestId: "devon-1", repeat: 1, commandsUsed: 10 }),
+      fakeRun({ label, requestId: "devon-2", repeat: 1, commandsUsed: 10 }),
+      fakeRun({ label, requestId: "devon-1", repeat: 2, commandsUsed: 12 }),
+      fakeRun({ label, requestId: "devon-2", repeat: 2, commandsUsed: 12 }),
+      // Selective repeat 3 only ran devon-1.
+      fakeRun({ label, requestId: "devon-1", repeat: 3, commandsUsed: 9 }),
+    ];
+    const table = formatComparison([
+      { label: "a", runs: completeSet("a") },
+      { label: "b", runs: completeSet("b") },
+    ]);
+    expect(table).toContain("a (2 repeats)");
+    expect(table).toContain("Partial repeats in `a` excluded from summed person-repeat tables");
+    expect(table).toContain("| commands used | 22 (20–24) | 22 (20–24) |");
+    expect(table).toContain("## Per-request breakdown (all repeats)");
+    expect(table).toContain("r3: 1/2 (chk 1/2)");
+  });
+
   it("warns when truth hashes differ across sets", () => {
     const table = formatComparison([
       { label: "a", runs: [fakeRun({ label: "a", truthHash: "111" })] },

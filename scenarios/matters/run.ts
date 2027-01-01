@@ -38,7 +38,7 @@ Options:
   --sowuu <dir>       Built Sowuu checkout to test
   --no-sowuu          Run without Sowuu (plain agent baseline)
   --person <name>     Person name (devon, xiaoyun, chiara), comma-separated list, or "all" (default: all)
-  --request <id>      Run only one request id (e.g. devon-1)
+  --request <id>      Run only selected request id(s), comma-separated (e.g. devon-1,xiaoyun-3)
   --repeat <n>        Number of repeats per person (default: 1)
   --parallel <n>      Concurrent fresh-agent runs (default: 3)
   --agent <model>     Fresh agent model (default: claude:claude-sonnet-5-6)
@@ -101,6 +101,15 @@ function resolvePeopleArg(raw: string): string[] {
     }
   }
   return names;
+}
+
+function resolveRequestsArg(raw: string | undefined): Set<string> | null {
+  if (!raw) return null;
+  const ids = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return ids.length > 0 ? new Set(ids) : null;
 }
 
 async function cmdCheck(args: string[]): Promise<void> {
@@ -181,12 +190,13 @@ async function cmdRejudge(args: string[]): Promise<void> {
   const judgeText = choiceText(judgeChoice);
   const parallel = parsePositiveInt("parallel", values.parallel);
   const peopleFilter = values.person === "all" ? null : new Set(resolvePeopleArg(values.person));
+  const requestFilter = resolveRequestsArg(values.request);
   const set = loadLabelSet(outDir, label);
 
   const selected = set.runs.filter(
     (r) =>
       (!peopleFilter || peopleFilter.has(r.person)) &&
-      (!values.request || r.requestId === values.request),
+      (!requestFilter || requestFilter.has(r.requestId)),
   );
   if (selected.length === 0) {
     throw new Error(`No saved runs in "${label}" matched filter`);
@@ -346,11 +356,12 @@ async function cmdRun(): Promise<void> {
     }
   }
 
+  const requestFilter = resolveRequestsArg(values.request);
   const jobs: Job[] = [];
   for (let repeat = 1; repeat <= repeatCount; repeat++) {
     for (const loaded of loadedPeople) {
-      const reqs = values.request
-        ? loaded.truth.requests.filter((r) => r.id === values.request)
+      const reqs = requestFilter
+        ? loaded.truth.requests.filter((r) => requestFilter.has(r.id))
         : loaded.truth.requests;
       for (const request of reqs) {
         jobs.push({ loaded, request, repeat });

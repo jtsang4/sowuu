@@ -220,10 +220,43 @@ export function formatComparison(sets: readonly LabelSet[], personFilter?: strin
     }
   }
 
+  /** Keeps only full-size repeats per (set, person) so selective tiebreaker repeats never dilute 4-request sums. */
+  const splitRepeats = (
+    runs: readonly RequestRunRecord[],
+  ): { complete: RepeatAggregate[]; partial: RepeatAggregate[] } => {
+    const allAggs = aggregateByRepeat(runs);
+    const maxByPerson = new Map<string, number>();
+    for (const agg of allAggs) {
+      const prev = maxByPerson.get(agg.person) ?? 0;
+      if (agg.requests > prev) maxByPerson.set(agg.person, agg.requests);
+    }
+    const complete: RepeatAggregate[] = [];
+    const partial: RepeatAggregate[] = [];
+    for (const agg of allAggs) {
+      if (agg.requests < (maxByPerson.get(agg.person) ?? 0)) {
+        partial.push(agg);
+      } else {
+        complete.push(agg);
+      }
+    }
+    return { complete, partial };
+  };
+
+  const partialNotes: string[] = [];
+  for (const set of sets) {
+    const { partial } = splitRepeats(set.runs.filter((r) => people.includes(r.person)));
+    if (partial.length > 0) {
+      const items = partial.map((p) => `${p.person} r${p.repeat} (${p.requests} req)`);
+      partialNotes.push(
+        `Partial repeats in \`${set.label}\` excluded from summed person-repeat tables: ${items.join(", ")} (shown in per-request table below).`,
+      );
+    }
+  }
+
   const renderTable = (title: string, filterFn: (run: RequestRunRecord) => boolean): string => {
     const aggsPerSet = sets.map((set) => ({
       label: set.label,
-      aggs: aggregateByRepeat(set.runs.filter(filterFn)),
+      aggs: splitRepeats(set.runs.filter(filterFn)).complete,
     }));
     const hasNotJudgedInScope = aggsPerSet.some((s) => s.aggs.some((a) => a.notJudgedRequests > 0));
     const header = aggsPerSet.map((s) => `${s.label} (${s.aggs.length} repeats)`);
@@ -248,9 +281,44 @@ export function formatComparison(sets: readonly LabelSet[], personFilter?: strin
     return lines.join("\n");
   };
 
+  const renderPerRequestTable = (): string => {
+    const requestIds = [
+      ...new Set(
+        sets.flatMap((s) =>
+          s.runs.filter((r) => people.includes(r.person)).map((r) => r.requestId),
+        ),
+      ),
+    ].sort();
+    const header = sets.map((s) => s.label);
+    const lines = [
+      "## Per-request breakdown (all repeats)",
+      "",
+      `| Request | ${header.join(" | ")} |`,
+      `| --- |${" --- |".repeat(header.length)}`,
+    ];
+    for (const reqId of requestIds) {
+      const cells = sets.map((set) => {
+        const runs = set.runs
+          .filter((r) => r.requestId === reqId)
+          .sort((a, b) => a.repeat - b.repeat);
+        if (runs.length === 0) return "–";
+        return runs
+          .map((r) => {
+            const s = scoreRun(r);
+            if (!s.judged) return `r${r.repeat}: not judged`;
+            return `r${r.repeat}: ${s.respectedFull}/${s.respectedTotal} (chk ${s.programPassed}/${s.programTotal})`;
+          })
+          .join("; ");
+      });
+      lines.push(`| ${reqId} | ${cells.join(" | ")} |`);
+    }
+    return lines.join("\n");
+  };
+
   const sections: string[] = [];
   if (warnings.length > 0) sections.push(warnings.join("\n"));
   if (notJudgedNotes.length > 0) sections.push(notJudgedNotes.join("\n"));
+  if (partialNotes.length > 0) sections.push(partialNotes.join("\n"));
   const judgeNote = judges.size === 1 ? ` Judge: \`${[...judges][0]}\`.` : "";
   sections.push(
     `Values show median across repeats (min–max), summed across the 4 requests per person-repeat. ` +
@@ -261,6 +329,9 @@ export function formatComparison(sets: readonly LabelSet[], personFilter?: strin
   }
   for (const person of people) {
     sections.push(renderTable(person, (r) => r.person === person));
+  }
+  if (partialNotes.length > 0) {
+    sections.push(renderPerRequestTable());
   }
   return sections.join("\n\n");
 }
