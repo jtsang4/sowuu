@@ -81,8 +81,7 @@ export function matchedFile(matches?: FileMatch[], event?: MouseEvent) {
 
 /** Whether the user clicked the "N more in this folder" cue to see every matching file in the folder. */
 export const isMoreMatches = (event?: MouseEvent) =>
-  (event?.target as Element | undefined)?.closest("[data-more]") !== null &&
-  (event?.target as Element | undefined)?.closest("[data-more]") !== undefined;
+  !!(event?.target as Element | undefined)?.closest("[data-more]");
 
 export function markdownParts(text: string) {
   const [, head = "", body = text] = /^---\n([\s\S]*?)\n---(?:\n|$)([\s\S]*)$/.exec(text) ?? [];

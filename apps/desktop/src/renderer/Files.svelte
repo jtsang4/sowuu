@@ -5,6 +5,7 @@
   import { Button, count, fileSize, isImage, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import Highlight from "./Highlight.svelte";
+  import { near } from "./kinds.svelte.ts";
   import { addressOf } from "./links.ts";
   import Note from "./Note.svelte";
   import type { FullResource } from "./resource.ts";
@@ -167,7 +168,7 @@
           </span>
           {#if item.snippet}
             <span class="mt-0.5 block truncate text-small text-muted">
-              <Highlight text={item.snippet} words={searchWords} />
+              <Highlight text={near(item.snippet, searchWords)} words={searchWords} />
             </span>
           {/if}
         </span>

@@ -40,6 +40,21 @@ export const detailOf = ({ meta }: ResourceSummary, nameOf?: (slug: string) => s
     ...(nameOf && typeof meta.device === "string" ? [nameOf(meta.device)] : []),
   ].join(" · ");
 
+/**
+ * An excerpt that begins shortly before the first word searched, for a line that is cut at its end. Chinese characters
+ * take the space of two letters.
+ */
+export function near(text: string, words: string): string {
+  const [before, found] = split(text, words);
+  if (!found) return text;
+  const letters = Array.from(new Intl.Segmenter().segment(before!.text), ({ segment }) => segment);
+  let room = 24;
+  const from = letters.findLastIndex((letter) => (room -= letter > "\u2e7f" ? 2 : 1) < 0) + 1;
+  return from > 0
+    ? "…" + letters.slice(from).join("").trimStart() + text.slice(before!.text.length)
+    : text;
+}
+
 /** Matching pieces of a text, for marking what was searched. */
 export function split(text: string, words: string): { text: string; found: boolean }[] {
   if (!words) return [{ text, found: false }];

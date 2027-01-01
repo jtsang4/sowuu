@@ -311,6 +311,13 @@ test("search hits open the matching file, including notes in a large folder", as
     demo.write("laptop", `${dir}/notes/tree ${n}.md`, `Oak grove ${n}\n`);
   demo.write("laptop", `${dir}/notes/une forêt.md`, "Tree cover\n");
   demo.write("laptop", `${dir}/notes/wood.md`, "Birch bark\n");
+  const lead =
+    "排练结束后顺便聊了今年春演想换一个更适合女高音的曲目，还核对了下周四晚上的场地钥匙交接细节，";
+  demo.write(
+    "laptop",
+    `${dir}/a rather long directory/with a long name in it/${"call ".repeat(12)}.md`,
+    `${lead}还没回。\n`,
+  );
   await demo.cli("laptop", "scan");
   await entry("Forest").click();
   await link("Map").click();
@@ -344,6 +351,16 @@ test("search hits open the matching file, including notes in a large folder", as
   await page.keyboard.press("Enter");
   await title("wood").waitFor();
   await link("Forest").click();
+  // A long name and a long beginning leave the word itself in sight.
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("没回");
+  const [word, line] = [
+    dialog().locator("mark", { hasText: "没回" }),
+    dialog().locator("[data-match]"),
+  ];
+  const [inner, outer] = [(await word.boundingBox())!, (await line.boundingBox())!];
+  expect(inner.x + inner.width).toBeLessThan(outer.x + outer.width);
+  await page.keyboard.press("Escape");
   await openVersions();
   await dialog()
     .getByRole("button", { name: /more files/ })
