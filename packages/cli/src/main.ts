@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, rmSync, writeSync } from "node:fs";
+import { existsSync, readdirSync, rmdirSync, rmSync, statSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
@@ -2147,35 +2147,40 @@ program
     }),
   );
 
-type DirectorySnapshot =
-  | { existed: false; dir: string }
-  | { existed: true; dir: string; entries: Set<string> | null };
+/** What the background process writes into a new context directory by itself. */
+const GENERATED = [".sowuu", "README.md", "skills"];
 
-function snapshotDir(dir: string): DirectorySnapshot {
-  const stat = lstatSync(dir, { throwIfNoEntry: false });
-  if (stat)
-    return { existed: true, dir, entries: stat.isDirectory() ? new Set(readdirSync(dir)) : null };
-  let top = dir;
-  while (dirname(top) !== top && !existsSync(dirname(top))) top = dirname(top);
-  return { existed: false, dir: top };
-}
-
-function restoreDir(snap: DirectorySnapshot): void {
-  if (!snap.existed) {
-    rmSync(snap.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    return;
-  }
-  if (!snap.entries || !existsSync(snap.dir)) return;
-  for (const name of readdirSync(snap.dir)) {
-    if (!snap.entries.has(name)) {
-      rmSync(join(snap.dir, name), {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-        retryDelay: 100,
-      });
+/**
+ * Call it before a setup. What it returns takes the setup back if it fails. In the context directory only files of
+ * Sowuu go, because somebody can save their own there while the server has not answered.
+ */
+function setupUndo(root: string): () => Promise<void> {
+  const namesIn = (dir: string) =>
+    statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(dir) : [];
+  const pathsIn = (dir: string) => namesIn(dir).map((name) => join(dir, name));
+  const before = new Set([...pathsIn(home), ...pathsIn(root)]);
+  const missing = [home, root].flatMap((dir) => {
+    const dirs: string[] = [];
+    for (let at = dir; !existsSync(at); at = dirname(at)) dirs.push(at);
+    return dirs;
+  });
+  return async () => {
+    // If the background process did not start, the error names its log.
+    if (existsSync(logFile(home)) && !(await isRunning(home))) return;
+    await stopDaemon(home);
+    if (await isRunning(home)) return;
+    for (const path of [...pathsIn(home), ...GENERATED.map((name) => join(root, name))]) {
+      if (!before.has(path))
+        rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
-  }
+    for (const dir of missing) {
+      try {
+        rmdirSync(dir);
+      } catch {
+        // It was not created, or somebody else uses it by now.
+      }
+    }
+  };
 }
 
 setupOptions(
@@ -2204,9 +2209,7 @@ setupOptions(
       : { invite: argument ?? (await askForInvitation()) };
     if ("invite" in request) parseInvite(request.invite);
     else recoverySecret(request.recoveryCode);
-    const rollback = readConfig(home)
-      ? null
-      : [snapshotDir(home), snapshotDir(resolve(flags.root ?? defaultRoot()))];
+    const undo = readConfig(home) ? null : setupUndo(resolve(flags.root));
     let client: Client;
     let joined: Awaited<ReturnType<Client["join"]>>;
     try {
@@ -2214,10 +2217,8 @@ setupOptions(
       client = await connect(home);
       joined = await client.join(request);
     } catch (error) {
-      if (rollback) {
-        await stopDaemon(home).catch(() => {});
-        for (const snap of rollback) restoreDir(snap);
-      }
+      // Whatever this cannot take back, the reason of the failure is what the person needs.
+      await undo?.().catch(() => {});
       throw error;
     }
     await client.sync();

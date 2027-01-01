@@ -1,6 +1,8 @@
 import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -133,6 +135,63 @@ test("a failed join leaves no config, directory, or background process behind", 
   expect(fs.existsSync(device.home)).toBe(false);
   expect(fs.readdirSync(device.root)).toEqual([]);
   await expect(device.cli("status")).rejects.toThrow("not set up");
+});
+
+test("a failed join deletes only its own files, and the next one works", async () => {
+  const device = new Device("patient-join");
+  const neighbour = join(dir, "patient-join/new/neighbour.txt");
+  const root = join(dir, "patient-join/new/context");
+  // Somebody does not wait for the answer.
+  let meanwhile = () => {};
+  const broken = createServer((_, response) => {
+    meanwhile();
+    response.writeHead(500).end("broken");
+  });
+  await new Promise<void>((done) => broken.listen(0, "127.0.0.1", done));
+  onTestFinished(async () => {
+    broken.close();
+    await device.cli("daemon", "stop").catch(() => {});
+  });
+  const { port: at } = broken.address() as AddressInfo;
+  const invitation = `sowuu-invite-${Buffer.from(
+    JSON.stringify({
+      u: `http://127.0.0.1:${at}`,
+      n: "personal",
+      k: Buffer.alloc(32, 1).toString("base64url"),
+    }),
+  ).toString("base64url")}`;
+  const attempt = () =>
+    expect(device.cli("join", invitation, "--root", root, "--name", "Patient")).rejects.toThrow();
+
+  const note = join(root, "personal/note/sail/index.md");
+  meanwhile = () => {
+    fs.mkdirSync(dirname(note), { recursive: true });
+    fs.writeFileSync(note, "# Mend the sail\n");
+    fs.writeFileSync(neighbour, "mine");
+  };
+  await attempt();
+  expect(fs.readFileSync(note, "utf8")).toBe("# Mend the sail\n");
+  expect(fs.readFileSync(neighbour, "utf8")).toBe("mine");
+  expect(fs.readdirSync(root)).toEqual(["personal"]);
+  expect(fs.existsSync(device.home)).toBe(false);
+
+  // The data directory can be a link, for example to another disk.
+  meanwhile = () => {};
+  fs.rmSync(root, { recursive: true });
+  const disk = join(dir, "patient-join/disk");
+  fs.mkdirSync(disk);
+  fs.writeFileSync(join(disk, "keep.txt"), "mine");
+  fs.symlinkSync(disk, device.home, "junction");
+  await attempt();
+  expect(fs.readdirSync(disk)).toEqual(["keep.txt"]);
+  expect(fs.existsSync(root)).toBe(false);
+
+  const { invite } = await laptop.json<{ invite: string }>("invite");
+  expect(await device.cli("join", invite, "--root", root, "--name", "Patient")).toContain("Joined");
+  const { id } = (await device.json<{ id: string; name: string }[]>("devices")).find(
+    ({ name }) => name === "Patient",
+  )!;
+  await laptop.cli("devices", "--remove", id);
 });
 
 test("a folder of files can be set up after a failed init without replacing a page", async () => {
