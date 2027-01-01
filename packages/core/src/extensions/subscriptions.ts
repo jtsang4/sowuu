@@ -281,14 +281,14 @@ export class Subscriptions {
    */
   #missing(id: string, { source, extension }: Found, params: Values): string | null {
     if (source.notifies && destination(extension.id, source.id, params) !== id)
-      return "The message settings changed. Confirm them again with `sowuu notify add`.";
+      return "The message settings changed. Confirm them again with `sowuu auto add`.";
     const lacking = Object.entries(source.params ?? {}).find(
       ([name, { required, perDevice }]) => required && perDevice && params[name] === undefined,
     );
     if (!lacking) return null;
     const [name, { label = name }] = lacking;
     const device = this.#store.device.name;
-    const repair = command(`sub set ${id} ${name}=… --for "${device}"`);
+    const repair = command(`auto set ${id} ${name}=… --for "${device}"`);
     return `"${label}" is not set for ${device}. Enter it in the settings, or run \`${repair}\``;
   }
 
@@ -323,7 +323,7 @@ export class Subscriptions {
     }
     const { source } = found;
     if (source.notifies && !tried) {
-      const add = command(`notify add ${extension}/${name}`);
+      const add = command(`auto add ${extension}/${name}`);
       throw new Error(`It sends messages to the user, so add it with \`${add}\``);
     }
     const fields = source.params ?? {};
@@ -332,7 +332,7 @@ export class Subscriptions {
     const { shared, own } = sort(fields, params, devices, request.deviceParams);
     const valid = validate(sharedFields(fields), shared);
     if (tried && (!source.notifies || tried !== destination(extension, name, valid)))
-      throw new Error("The message settings changed. Run `sowuu notify add` again.");
+      throw new Error("The message settings changed. Run `sowuu auto add` again.");
     const same = this.list().find(
       (s) =>
         (!tried || s.id === tried) &&
@@ -420,7 +420,7 @@ export class Subscriptions {
     const edits = Object.keys({ ...params, ...deviceParams }).length > 0;
     if ((edits || interval !== undefined) && this.#find(row)?.source.notifies)
       throw new Error(
-        "To change what is sent or where, use `sowuu notify add` and confirm the new message.",
+        "To change what is sent or where, use `sowuu auto set` or `sowuu auto add` and confirm the new message.",
       );
     if (!edits) {
       this.#change(id, change, twins);

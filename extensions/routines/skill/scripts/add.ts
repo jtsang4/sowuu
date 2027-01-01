@@ -94,8 +94,8 @@ export default defineScript({
     const { automaticPause } = JSON.parse(await sowuu(["--json", "status"]));
     if (automaticPause)
       print(
-        "Automatic runs are paused on all devices, so it waits for sowuu resume.",
-        "所有设备的自动运行都已暂停，运行 sowuu resume 后才会开始。",
+        "Automatic runs are paused on all devices, so it waits for sowuu auto resume.",
+        "所有设备的自动运行都已暂停，运行 sowuu auto resume 后才会开始。",
       );
     print(
       `To stop it, run sowuu sub set ${id} --pause`,

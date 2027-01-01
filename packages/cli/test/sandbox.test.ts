@@ -254,11 +254,33 @@ const TRIED: Record<
       [parts, FIRST, "unknown"],
     ],
   },
-  notify: { reads: [[]] },
-  "notify add": { asks: [["ntfy/phone", "shows=nothing", "--on", "Here"]] },
-  "notify confirm": { asks: [["123"]] },
-  "notify on": { asks: [["note"]] },
-  "notify off": { asks: [[at("note/plan")]] },
+  auto: { reads: [[]] },
+  "auto sources": { reads: [[]] },
+  "auto add": {
+    asks: [
+      ["feed/list", "--on", "here", "--every", "3600"],
+      ["ntfy/phone", "shows=nothing", "--on", "Here"],
+    ],
+  },
+  "auto confirm": { asks: [["123"]] },
+  "auto ls": { reads: [[]] },
+  "auto pause": { asks: [[], ["abc"]] },
+  "auto resume": { asks: [[], ["abc"]] },
+  "auto run": { asks: [[SUBSCRIPTION]] },
+  "auto set": {
+    asks: [
+      ["abc", "--pause", "--every", "3600", "--for", "here"],
+      ["abc", "--resume", "--on", "here"],
+    ],
+  },
+  "auto rm": {
+    asks: [
+      ["abc", "--clear", "--yes"],
+      [SUBSCRIPTION, "--clear", "-y"],
+    ],
+  },
+  "auto mute": { asks: [[at("note/plan")]] },
+  "auto unmute": { asks: [["note"]] },
   skills: { errors: [["unknown-topic"]], reads: [[], ["context"], ["todo"]] },
   agents: { reads: [[]] },
   "agents add": { asks: [[at("note/boiler"), "--all"]] },
@@ -281,8 +303,6 @@ const TRIED: Record<
       [script("feed/key.ts")],
     ],
   },
-  pause: { asks: [[]] },
-  resume: { asks: [[]] },
   restore: {
     asks: [
       [boiler, FIRST],
@@ -333,22 +353,6 @@ const TRIED: Record<
     asks: [
       ["feed", "login"],
       ["feed", "login", "--remove"],
-    ],
-  },
-  "sub sources": { reads: [[]] },
-  "sub add": { asks: [["feed/list", "--on", "here", "--every", "3600"]] },
-  "sub ls": { reads: [[]] },
-  "sub run": { asks: [[SUBSCRIPTION]] },
-  "sub set": {
-    asks: [
-      ["abc", "--pause", "--every", "3600", "--for", "here"],
-      ["abc", "--resume", "--on", "here"],
-    ],
-  },
-  "sub rm": {
-    asks: [
-      ["abc", "--clear", "--yes"],
-      [SUBSCRIPTION, "--clear", "-y"],
     ],
   },
   connect: {

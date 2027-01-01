@@ -840,8 +840,8 @@ export default {
   "Notification service": "通知服务",
   "Check notification permissions on the computer.": "请检查电脑的通知权限。",
   "The service did not accept the message.": "服务未接收消息。",
-  "The message settings changed. Confirm them again with `sowuu notify add`.":
-    "消息设置已更改。请用 `sowuu notify add` 重新确认。",
+  "The message settings changed. Confirm them again with `sowuu auto add`.":
+    "消息设置已更改。请用 `sowuu auto add` 重新确认。",
   "Start when I log in": "登录电脑时启动",
   "Collects and syncs after a restart, even if this window stays closed":
     "重启电脑后，不打开窗口也会继续采集和同步",

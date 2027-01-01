@@ -28,27 +28,27 @@ and `sowuu ext secret my-list key` after installation. Keep credentials out of c
 ```sh
 sowuu dev check
 sowuu dev ls my-list
-sowuu dev sub run
+sowuu dev auto run
 ```
 
 Run after edits. The check runs each source several times and each processor, for real, so they only read.
 What sends or changes something outside belongs in a notifier, an action or a script, which the check does not run.
-After `sowuu dev pause`, no source or processor runs by itself or in the check until `sowuu dev resume`.
+After `sowuu dev auto pause`, no source or processor runs by itself or in the check until `sowuu dev auto resume`.
 Read a result with `sowuu dev read <path>` using the directory from the list.
 Verify a second pull stores nothing. Fix errors and try the commands listed for anything untested.
 
 Installed code runs with the user's full rights. Ask once for any missing approval of the code, its inputs
 and hourly collection. Install with `sowuu ext add . --yes` and keep the directory in place.
-Only if the user wants regular checks, subscribe and verify using the ID printed by `sub add`.
+Only if the user wants regular checks, subscribe and verify using the ID printed by `auto add`.
 
 ```sh
-sowuu sub add my-list/list
-sowuu sub run <id>
+sowuu auto add my-list/list
+sowuu auto run <id>
 sowuu ls my-list
 ```
 
-For repairs, compare `sowuu sub ls` and saved entries with the source. Test changes in `dev` first.
-Apply approved edits with `sowuu ext reload my-list` and verify with `sowuu sub run <id>`.
+For repairs, compare `sowuu auto ls` and saved entries with the source. Test changes in `dev` first.
+Apply approved edits with `sowuu ext reload my-list` and verify with `sowuu auto run <id>`.
 
 For paging, device-specific data, entries that wait for an answer of the user, actions, processors, notifiers that reach the user on their phone, pages or publishing, read the relevant sections
 of `.sowuu/docs/extensions.md` or `sowuu skills extension-guide`. Examples are in `.sowuu/examples`.

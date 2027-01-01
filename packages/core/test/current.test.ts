@@ -220,7 +220,7 @@ test("a next step for a login that is missing is told only on that device", asyn
   expect(core.status()).toMatchObject({ needs: [{ ...failure, hint: "sowuu skills mail" }] });
   await eventually(() =>
     expect(old(server, "a")).toMatchObject([
-      { ...failure, hint: expect.stringContaining("sowuu sub ls") },
+      { ...failure, hint: expect.stringContaining("sowuu auto ls") },
     ]),
   );
 });
@@ -338,7 +338,7 @@ test("the repair hint stays on the collecting device and clears on recovery", as
   expect(core.status()).toMatchObject({ needs: [failure] });
   await eventually(() =>
     expect(old(server, "a")).toMatchObject([
-      { ...FAILED, hint: expect.stringContaining("sowuu sub ls") },
+      { ...FAILED, hint: expect.stringContaining("sowuu auto ls") },
     ]),
   );
   expect(old(server, "a")[0]?.hint).not.toContain("sowuu skills mail");

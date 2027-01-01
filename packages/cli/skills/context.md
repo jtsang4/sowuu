@@ -47,4 +47,4 @@ sowuu status                             # what waits for the user
 - Pause a source or delete a resource (`sowuu rm <path>`) only on request.
 - Stopping halfway? Record progress, attempts and remaining work with reasons in the usual place.
   Include directory and branch for code. Tell the user where to continue.
-- To inform all agents: `sowuu agents --help`. Reminders: `sowuu notify --help`.
+- To inform all agents: `sowuu agents --help`. For automatic runs and reminders: `sowuu auto --help`.

@@ -62,7 +62,7 @@ test("a named file needs no further yes, the preview is pinned, and a normal sub
   await expect(script("keep", "--preview", "wrong")).rejects.toThrow(/preview/);
   fs.writeFileSync(reader, "throw Error('not in the preview');");
   const command = await script("keep", "--preview", token);
-  expect(command).toContain("sowuu sub add personal-sources/file name=pond");
+  expect(command).toContain("sowuu auto add personal-sources/file name=pond");
   const sub = await run("sub", "add", "personal-sources/file", "name=pond", "--every", "1800");
   const id = sub.match(/Subscribed: (\w+)/)![1]!;
   await run("sub", "run", id);

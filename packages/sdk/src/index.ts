@@ -23,7 +23,7 @@ export type Fields = Record<string, Field>;
 
 /**
  * One setting of an extension, or one parameter of a source. The user changes it in the settings of the
- * app, or with `sowuu ext set` and `sowuu sub set`.
+ * app, or with `sowuu ext set` and `sowuu auto set`.
  */
 export interface Setting extends Field {
   /**

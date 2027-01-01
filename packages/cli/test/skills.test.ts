@@ -135,7 +135,7 @@ test("an agent working from files or a topic knows when to stop and what to repo
   expect(context).toMatch(/pause a source.*only on request/i);
   expect(context).toMatch(/sowuu changes.*status.*ordinary file/);
   expect(context).toMatch(/ban, a decision, a date.*at its source.*later changes/i);
-  expect(context).toContain("sowuu notify --help");
+  expect(context).toContain("sowuu auto --help");
   expect(read("extensions/agent-sessions/skill/SKILL.md")).toMatch(/instructions.*session/i);
 });
 

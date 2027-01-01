@@ -85,7 +85,7 @@ test("a new extension works at once and leaves the user's own context alone", as
   const item = (await dev(extension, "read", uri)).out;
   expect(item).toContain("First observation");
   expect(item).toMatch(
-    /sowuu dev sub run (\w+).*Pause it in this trial: `sowuu dev sub set \1 --pause/,
+    /sowuu dev auto run (\w+).*Pause it in this trial: `sowuu dev auto pause \1/,
   );
   expect((await dev(extension, "sub", "run")).out).toContain("Nothing new, last checked just now");
   expect(fs.existsSync(join(home, "config.json"))).toBe(false);
@@ -109,10 +109,10 @@ test("the printed starter installs from its own directory with consent", async (
     expect(install).toMatchObject({ code: 0, out: "Installed my-list 0.1.0" });
     expect(install.log).toContain("on this device only");
     expect(install.log).not.toContain("Says it uses:");
-    expect(skill).toContain("sowuu sub add my-list/list");
-    const { out } = await local(["sub", "add", "my-list/list"]);
+    expect(skill).toContain("sowuu auto add my-list/list");
+    const { out } = await local(["auto", "add", "my-list/list"]);
     const id = out.match(/Subscribed: (\S+)/)![1]!;
-    expect(skill).toContain("sowuu sub run <id>");
+    expect(skill).toContain("sowuu auto run <id>");
     expect((await local(["sub", "run", id])).code).toBe(0);
     expect(skill).toContain("sowuu ls my-list");
     expect((await local(["ls", "my-list"])).out).toContain("First observation");
@@ -148,13 +148,13 @@ test("the list keeps the same address across edits and refuses a broken response
 
 test("a trial can be paused independently, even with a stopped daemon or broken extension", async () => {
   const extension = await create("quiet");
-  expect((await dev(extension, "pause")).out).toContain("sowuu dev resume");
-  expect((await dev(extension, "sub", "add", "quiet/list")).code).toBe(0);
-  expect((await dev(extension, "sub", "run")).code).toBe(0);
+  expect((await dev(extension, "auto", "pause")).out).toContain("sowuu dev auto resume");
+  expect((await dev(extension, "auto", "add", "quiet/list")).code).toBe(0);
+  expect((await dev(extension, "auto", "run")).code).toBe(0);
   await dev(extension, "daemon", "stop");
   fs.writeFileSync(join(extension, "collector.ts"), "export default (");
   expect((await dev(extension, "status")).out).toContain("Automatic runs paused");
-  expect((await dev(extension, "resume")).out).toBe("Automatic runs resumed.");
+  expect((await dev(extension, "auto", "resume")).out).toBe("Automatic runs resumed.");
   expect(fs.existsSync(join(home, "config.json"))).toBe(false);
 });
 
@@ -187,7 +187,7 @@ export default defineCollector((ctx) => {
 });`,
   );
 
-  expect((await dev(extension, "pause")).code).toBe(0);
+  expect((await dev(extension, "auto", "pause")).code).toBe(0);
   const paused = await dev(extension, "check");
   expect(paused.code).toBe(2);
   expect(paused.log).toContain("Automatic runs are paused, so sources and processors will not run");
@@ -195,11 +195,11 @@ export default defineCollector((ctx) => {
   expect(paused.out).toContain("The types are correct");
   expect(paused.out).toContain("The skill fits its scripts");
   expect(paused.out).toContain("Automatic runs are paused, so sources and processors did not run");
-  expect(paused.out).toContain("untried  sowuu dev resume");
+  expect(paused.out).toContain("untried  sowuu dev auto resume");
   expect(fs.existsSync(sourceMark)).toBe(false);
   expect(fs.existsSync(procMark)).toBe(false);
 
-  expect((await dev(extension, "resume")).code).toBe(0);
+  expect((await dev(extension, "auto", "resume")).code).toBe(0);
   const live = await dev(extension, "check");
   expect(live.code).toBe(0);
   expect(live.log).toContain("Running sources and processors for real");
@@ -639,7 +639,7 @@ test("the skill leads to topics that exist, and those only to commands that exis
     }
   }
   const usage = async (...words: string[]) => (await run(dir, [...words, "--help"])).out;
-  const groups = ["ext", "sub", "daemon", "service"];
+  const groups = ["ext", "auto", "sub", "daemon", "service"];
   expect([...commands]).toContain("skills context");
   const unknown = await Promise.all(
     [...commands].map(async (command) => {

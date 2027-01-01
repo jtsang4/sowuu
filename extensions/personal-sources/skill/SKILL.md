@@ -51,14 +51,14 @@ The header value comes from the secret with the same name as the source.
 Compare the preview with the input. When every entry is right, run:
 
     sowuu run <directory of this skill>/scripts/keep.ts --name club --preview <token>
-    sowuu sub add personal-sources/file name=club
+    sowuu auto add personal-sources/file name=club
 
 Use the command printed by keep. Checks are hourly unless the person asks otherwise, e.g. `--every 1800`
-for 30 minutes. Find the ID with `sowuu sub ls`. Pause with `sowuu sub set <id> --pause`.
+for 30 minutes. Find the ID with `sowuu auto ls`. Pause with `sowuu auto pause <id>`.
 
 The last good and first failed inputs stay here for repairs (up to 256 KiB each), visible to the agent inspecting
 them even after removal in the app. If the person declines, wants the source or samples gone, or changes the
-address, run this. End any checks with `sowuu sub rm <id>`. Entries stay. Treat a new input like the first one.
+address, run this. End any checks with `sowuu auto rm <id>`. Entries stay. Treat a new input like the first one.
 
     sowuu run <directory of this skill>/scripts/forget.ts --name club
 

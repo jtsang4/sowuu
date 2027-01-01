@@ -30,7 +30,7 @@ async function subscription(program: string): Promise<string> {
   const paused = all.find((s) => !s.enabled);
   if (paused)
     throw new Error(
-      `The person paused the saved copies. If they agree, \`sowuu sub set ${paused.id} --resume\` goes on.`,
+      `The person paused the saved copies. If they agree, \`sowuu auto resume ${paused.id}\` goes on.`,
     );
   const own =
     all.find((s) => s.here) ??

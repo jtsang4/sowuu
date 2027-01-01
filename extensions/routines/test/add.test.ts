@@ -157,7 +157,7 @@ test("say when a routine would wait without a reason that anybody sees", async (
   );
   await run({ text: "Check the cards", when: "crad" });
   expect(said()).toContain("nothing under personal/crad yet");
-  expect(said()).toContain("sowuu resume");
+  expect(said()).toContain("sowuu auto resume");
 });
 
 test("a routine that may ask says when nobody would go on from the answer", async () => {

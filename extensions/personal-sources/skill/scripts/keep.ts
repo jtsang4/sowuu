@@ -38,6 +38,6 @@ export default defineScript({
     });
     console.log(`Kept on ${call.device.name}: ${JSON.stringify(input)}`);
     console.log("To check it hourly here, run:");
-    console.log(`sowuu sub add personal-sources/${input.kind} name=${name}`);
+    console.log(`sowuu auto add personal-sources/${input.kind} name=${name}`);
   },
 });

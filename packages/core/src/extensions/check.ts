@@ -66,7 +66,7 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
   const paused = parts.subscriptions.isPaused;
   for (const source of sources) {
     if (source.notifies)
-      report.untried.push(`notify add ${id}/${source.id}${paramsOf(source.params ?? {})}`);
+      report.untried.push(`auto add ${id}/${source.id}${paramsOf(source.params ?? {})}`);
     else if (!paused) params.push(...(await checkSource(source, extension, parts, report)));
   }
 
@@ -91,7 +91,7 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
       .join(" and ");
     if (what) {
       report.warnings.push(`Automatic runs are paused, so ${what} did not run`);
-      report.untried.push("resume");
+      report.untried.push("auto resume");
     }
   }
 

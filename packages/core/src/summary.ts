@@ -1,6 +1,6 @@
 import type { Setting, Values } from "@sowuu/sdk";
 
-/** One line in the list of sources and `sowuu sub ls`. */
+/** One line in the list of sources and `sowuu auto ls`. */
 export const MAX_SUMMARY = 200;
 const CONTROL = /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u;
 const clean = (text: string) =>

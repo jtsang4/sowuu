@@ -202,7 +202,7 @@ async function main(out: string, language: string, dark: boolean, only: string[]
       }
       await cli("scan");
       await cli("sub", "run");
-      if (morning === "paused") await cli("pause");
+      if (morning === "paused") await cli("auto", "pause");
       if (morning === "page" || morning === "approve") {
         fs.mkdirSync(join(dir, "claude"), { recursive: true });
         demo.write(morning, ME, about(breakfast));

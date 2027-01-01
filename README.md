@@ -175,7 +175,7 @@ To continue automatically after answers, tell your agent directly, “When I’v
 This applies to questions asked on that computer. You can also turn it on there from the card or with:
 
 ```sh
-sowuu sub add questions/go-on
+sowuu auto add questions/go-on
 ```
 
 ## Extensions
@@ -186,7 +186,7 @@ Programs run with your rights. Sowuu asks the agent to confirm your consent even
 It cannot stop an agent from running a program directly.
 
 ```sh
-sowuu sub add agent-sessions/codex          # keep your Codex sessions, on each of your devices
+sowuu auto add agent-sessions/codex         # keep your Codex sessions, on each of your devices
 sowuu ext add @me/sowuu-crm                 # npm, with the registries in your .npmrc
 sowuu ext add "git:git@github.com:me/extensions.git:packages/telegram#v0.3.0"
 sowuu ext add ./my-extension                # a directory, on this device only
@@ -196,22 +196,23 @@ You install an extension once, and it is on all your devices. For each source yo
 for example the one that is logged in. The others need no setup and can read and work on everything:
 
 ```sh
-sowuu sub set <id> --on "Home server"       # takes over once it has succeeded there
+sowuu auto set <id> --on "Home server"      # takes over once it has succeeded there
 ```
 
 What an extension lets you set is under **Settings** in its row, or in `sowuu ext set <id>`.
 
 While you use a computer with Sowuu running, you usually get a reminder four hours before a deadline on the Overview,
-unless you’ve seen the item on any device. **Mute** on a reminded card or `sowuu notify off repair` turns off reminders
-for a type. Use `sowuu notify on repair` to turn them back on.
+unless you’ve seen the item on any device. **Mute** on a reminded card or `sowuu auto mute repair` turns off reminders
+for a type. Use `sowuu auto unmute repair` to turn them back on.
 
 If you still haven’t seen the item, Sowuu can remind you on your phone about ten minutes later. In
-[ntfy](https://ntfy.sh), subscribe with a long, random name. Use the same name after `topic=` below.
+[ntfy](https://ntfy.sh), subscribe with a long, random name. Use the same name after `topic=` below,
+or add it under **Settings → Automatic → Messages to you**.
 **The server and anyone who knows the name can read your reminders.** To use your own server, add `server=https://…`.
 
 ```sh
-sowuu notify add ntfy/phone topic=<subscription-name> --on "Home server"
-sowuu notify confirm <code>
+sowuu auto add ntfy/phone topic=<subscription-name> --on "Home server"
+sowuu auto confirm <code>
 ```
 
 Check the test message before entering its code. By default each reminder includes the title and deadline.
@@ -221,8 +222,8 @@ Reminders due between 22:00 and 08:00 move to 20:00 the evening before. If somet
 and ends before 10:00, a computer you’re using can tell you right away. Your phone waits until 07:00 and
 skips anything that has already ended.
 
-**Pause automatic runs** on the Overview or `sowuu pause` stops automatic runs and notifications. Saving and sync continue.
-`sowuu status` shows which devices have yet to confirm. Use `sowuu resume` to start again.
+**Pause all** in **Automatic**, **Pause automatic runs** on the Overview, or `sowuu auto pause` stops automatic runs and notifications. Saving and sync continue.
+`sowuu status` shows which devices have yet to confirm. Use `sowuu auto resume` to start again.
 
 An extension runs with all rights of your user. Install only what you trust.
 

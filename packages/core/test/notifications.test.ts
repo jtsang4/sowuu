@@ -308,7 +308,7 @@ const titles = (dir: string) => sent(dir).map(({ title }) => title);
 test("a notifier is on once somebody has read the number in a message that looks like all others", async () => {
   const dir = tempDir();
   const core = await workshop(dir);
-  await expect(core.subscribe(pager)).rejects.toThrow("sowuu notify add workshop/pager");
+  await expect(core.subscribe(pager)).rejects.toThrow("sowuu auto add workshop/pager");
   expect(await core.tryNotifier(pager)).toEqual({ readers: "The operator of 12" });
   expect(sent(dir)).toEqual([
     {
@@ -451,13 +451,13 @@ test("only the settings tried by the person can send, even after an older device
   expect(sent(dir)).toEqual([]);
   await core.resume();
   const forged = { ...pager, confirmed: true };
-  await expect(core.subscribe(forged)).rejects.toThrow("notify add");
+  await expect(core.subscribe(forged)).rejects.toThrow("auto add");
   const { id } = await add(core, dir);
   for (const params of [
     { number: "someone-else", shows: "title" },
     { number: "12", shows: "all" },
   ])
-    expect(() => core.updateSubscription({ id, params })).toThrow("notify add");
+    expect(() => core.updateSubscription({ id, params })).toThrow("auto set");
   const path = "personal/system/subscription/" + id;
   const row = core.store.list(path, { system: true })[0]!.meta;
   core.store.put(
@@ -469,9 +469,7 @@ test("only the settings tried by the person can send, even after an older device
   later(20 * MINUTE);
   await core.tell();
   expect(sent(dir)).toEqual([]);
-  expect(core.status().needs).toMatchObject([
-    { id, message: expect.stringContaining("notify add") },
-  ]);
+  expect(core.status().needs).toMatchObject([{ id, message: expect.stringContaining("auto add") }]);
 });
 
 test("a service error cannot put the address or the body into a report", async () => {

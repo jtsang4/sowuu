@@ -425,7 +425,7 @@ test("an offline pause survives a crash and names who has yet to stop", async ()
   const { pid } = await laptop.json<{ pid: number }>("status");
   server.kill();
   try {
-    const text = await laptop.cli("pause");
+    const text = await laptop.cli("auto", "pause");
     process.kill(pid, "SIGKILL");
     expect(text).toContain("No confirmation yet from Dev Box");
     const status = await laptop.cli("status");
@@ -447,7 +447,7 @@ test("an offline pause survives a crash and names who has yet to stop", async ()
   });
   server.kill();
   try {
-    expect(await devbox.cli("resume")).toContain("once this one has synced");
+    expect(await devbox.cli("auto", "resume")).toContain("once this one has synced");
   } finally {
     await startServer();
   }
@@ -587,8 +587,8 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   const healthy = await laptop.cli("read", "sowuu://personal/hive/meadow");
   expect(healthy.match(/Scale/g)).toHaveLength(1);
   expect(healthy).toContain(
-    `source: "Scale · Apiary", checked just now. Check now: \`sowuu sub run ${scale}\`. ` +
-      `Pause it on all devices: \`sowuu sub set ${scale} --pause\``,
+    `source: "Scale · Apiary", checked just now. Check now: \`sowuu auto run ${scale}\`. ` +
+      `Pause it on all devices: \`sowuu auto pause ${scale}\``,
   );
   const item = "sowuu://personal/hive/meadow";
   await laptop.cli("sync");
@@ -654,7 +654,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
         "m",
       );
       const line = new RegExp(
-        String.raw`^source: "${title} · Apiary"${where} may be old \(last up to date ${date}\)\. .*--pause`,
+        String.raw`^source: "${title} · Apiary"${where} may be old \(last up to date ${date}\)\. .*auto pause`,
         "m",
       );
       await eventually(async () => {
@@ -684,14 +684,14 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
     }),
   );
   expect(await laptop.cli("sub", "ls")).toMatch(/bees\/scale .*, failed here just now/);
-  await laptop.cli("pause");
+  await laptop.cli("auto", "pause");
   const stopped = await laptop.cli("status");
   expect(stopped).toContain("Automatic runs paused");
   expect(stopped).toContain("The scale did not answer");
   expect(stopped).not.toContain("Sowuu tries again");
   const pausedRead = await laptop.cli("read", "sowuu://personal/hive/meadow");
   expect(pausedRead).toContain("Automatic runs are paused, so collected content may be old.");
-  expect(pausedRead).not.toContain("--pause");
+  expect(pausedRead).not.toContain("auto pause");
   const listing = async (...args: string[]) =>
     (await run(process.execPath, [CLI, ...args], { env: laptop.env })).stderr;
   expect(await listing("read", `${item}/last.txt`)).toContain("Automatic runs are paused");
@@ -707,11 +707,11 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   await expect(laptop.cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
   expect(await laptop.cli("status")).toMatch(new RegExp(`^Waiting: Scale · Apiary: ${why}$`, "m"));
   await laptop.cli("sub", "set", scale, "--pause");
-  await laptop.cli("resume");
+  await laptop.cli("auto", "resume");
   const paused = await laptop.cli("read", "sowuu://personal/hive/meadow");
   expect(paused).toContain("The source is paused");
   expect(paused).not.toContain("may be old");
-  expect(paused).toContain(`Resume it on all devices: \`sowuu sub set ${scale} --resume\``);
+  expect(paused).toContain(`Resume it on all devices: \`sowuu auto resume ${scale}\``);
   await laptop.cli("sub", "rm", calendar, "--clear", "--yes");
   await laptop.cli("sub", "rm", scale, "--clear", "--yes");
   await laptop.cli("ext", "rm", "bees");
@@ -849,8 +849,31 @@ test("the list of commands stays short, and the help of each has the details", a
   expect(await laptop.cli("ls", "--help")).toContain("original/");
   expect(await laptop.cli("rm", "--help")).toContain("Review the list");
   expect(await laptop.cli("agents", "add", "--help")).toMatch(/only if the\s+user/);
-  expect(await laptop.cli("notify", "--help")).toMatch(/ask before sending the test/i);
-  expect(await laptop.cli("notify", "--help")).toMatch(/subscription name private/i);
+  expect(await laptop.cli("auto", "--help")).toMatch(/ask before sending the test/i);
+  expect(await laptop.cli("auto", "--help")).toMatch(/subscription name private/i);
+  expect(list).toMatch(/^ {2}auto\b/m);
+  for (const old of ["sub", "notify", "pause", "resume"])
+    expect(list, `top-level help should not list ${old}`).not.toMatch(
+      new RegExp(`^ {2}${old}\\b`, "m"),
+    );
+  for (const removed of ["notify", "pause", "resume"])
+    await expect(laptop.cli(removed)).rejects.toThrow(/unknown command/i);
+  // Hidden `sub` alias runs the exact same code and keeps v0.9.1 JSON shapes.
+  expect(await laptop.json("sub", "sources")).toEqual(await laptop.json("auto", "sources"));
+  expect(await laptop.json("sub", "ls")).toEqual(await laptop.json("auto", "ls"));
+  // Setup sources explain what to ask the agent when required parameters are omitted.
+  await expect(laptop.cli("auto", "add", "personal-sources/web")).rejects.toThrow(
+    /Set this up with your agent/,
+  );
+  // `sowuu auto` groups agent runs, content sources, and messages; pausing one item says what stops and stays.
+  const goOn = await laptop.json<{ id: string }>("auto", "add", "questions/go-on");
+  const overview = await laptop.cli("auto");
+  expect(overview).toContain("Starts your agent");
+  expect(overview).toContain("can use model runs");
+  expect(overview).toContain("Messages to you");
+  expect(await laptop.cli("auto", "pause", goOn.id)).toContain("What it wrote stays.");
+  expect(await laptop.cli("auto", "resume", goOn.id)).toContain(goOn.id);
+  await laptop.cli("auto", "rm", goOn.id);
   expect(await laptop.cli("read", "--help")).toMatch(/short such as `note\/plan`/);
   expect(await laptop.cli("rm", "--help")).toContain("A source does not bring them back");
 });
@@ -902,8 +925,8 @@ test("a task goes from the list to the end with the commands of its skill", asyn
   );
   const id = task.split("/").at(-1)!;
   for (const page of [`todo/${id}`, `personal/todo/${id}/index.md`, task])
-    expect(await laptop.json("notify", "off", page)).toEqual({ path: `todo/${id}`, on: false });
-  await laptop.cli("notify", "on", `todo/${id}`);
+    expect(await laptop.json("auto", "mute", page)).toEqual({ path: `todo/${id}`, on: false });
+  await laptop.cli("auto", "unmute", `todo/${id}`);
   // Another agent of the same kind on the same device has the same name.
   await expect(laptop.script("todo/claim", "--task", task)).rejects.toThrow(
     "Already claimed by tester@laptop. Unless that was you, choose another task",

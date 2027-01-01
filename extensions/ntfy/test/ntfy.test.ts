@@ -75,10 +75,10 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   const { got, state, host } = await service();
   const { root, sowuu, later, start } = device();
   await sowuu("init", "--root", root, "--name", "shelf");
-  expect(await sowuu("notify")).toContain("Desktop only");
-  expect(await sowuu("sub", "sources")).toContain("notify add ntfy/phone");
+  expect(await sowuu("auto")).toContain("Desktop only");
+  expect(await sowuu("auto", "sources")).toContain("auto add ntfy/phone");
   const params = ["topic=kiln-4f7a91c2", `server=http://${host}`, "shows=all"];
-  expect(await sowuu("notify", "add", "ntfy/phone", ...params)).toContain(
+  expect(await sowuu("auto", "add", "ntfy/phone", ...params)).toContain(
     `${host} can read your reminders.`,
   );
   expect(got).toEqual([
@@ -88,13 +88,13 @@ test("somebody connects their phone, and hears there of what ends soon", async (
       message: expect.stringContaining(`${host} can read these reminders.`),
     },
   ]);
-  await expect(sowuu("notify", "confirm", "12")).rejects.toThrow("not the number");
+  await expect(sowuu("auto", "confirm", "12")).rejects.toThrow("not the number");
   const number = /\d{4}$/.exec(got[0]!.message)![0];
-  expect(await sowuu("notify", "confirm", number)).toMatch(
+  expect(await sowuu("auto", "confirm", number)).toMatch(
     /^Phone \(ntfy\) is on: [\w-]+, sent by shelf/,
   );
-  expect(await sowuu("notify")).toContain("shows=all");
-  expect(await sowuu("notify")).not.toContain("kiln-4f7a91c2");
+  expect(await sowuu("auto")).toContain("shows=all");
+  expect(await sowuu("auto")).not.toContain("kiln-4f7a91c2");
 
   // A type of the person's own, without any other extension that would know of messages.
   const extension = join(root, "../repairs");
@@ -123,7 +123,7 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   later(11);
   await soon(async () => expect(await sowuu("status", "--json")).toContain("HTTP 503"));
   for (const args of [
-    ["notify", "--json"],
+    ["auto", "--json"],
     ["sub", "ls"],
     ["sub", "ls", "--json"],
     ["status", "--json"],
@@ -137,12 +137,19 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   expect(Buffer.byteLength(got[1]!.message)).toBeLessThanOrEqual(4096);
 
   await ask("shelf", "The shelf is loose", "It holds the glazes.");
-  await sowuu("notify", "off", join(root, "personal/repair/shelf"));
+  await sowuu("auto", "mute", join(root, "personal/repair/shelf"));
   later(120);
   await new Promise((resolve) => setTimeout(resolve, 1500));
   expect(got).toHaveLength(2);
-  await sowuu("notify", "on", "repair/shelf");
+  await sowuu("auto", "unmute", "repair/shelf");
   await soon(() => expect(got[2]?.title).toBe("Sowuu · The shelf is loose"));
+
+  // `auto set <id> shows=nothing` re-confirms and atomically replaces the notifier.
+  const [first] = JSON.parse(await sowuu("auto", "ls", "--json")) as { id: string }[];
+  expect(await sowuu("auto", "set", first!.id, "shows=nothing")).toContain("auto confirm");
+  const nextCode = /\d{4}$/.exec(got.at(-1)!.message)![0];
+  await sowuu("auto", "confirm", nextCode);
+  expect(await sowuu("auto")).toContain("shows=nothing");
 });
 
 test("a confirmation stays on the chosen server, even when it redirects the post", async () => {
@@ -151,14 +158,14 @@ test("a confirmation stays on the chosen server, even when it redirects the post
   chosen.state.redirect = "http://" + other.host;
   const { root, sowuu } = device();
   await sowuu("init", "--root", root, "--name", "desk");
-  const add = (...values: string[]) => sowuu("notify", "add", "ntfy/phone", ...values);
+  const add = (...values: string[]) => sowuu("auto", "add", "ntfy/phone", ...values);
   const server = "server=http://" + chosen.host;
   await expect(add("topic=one,two", server)).rejects.toThrow("one subscription");
   await expect(add("topic=one", server + "/elsewhere")).rejects.toThrow("HTTPS");
   await expect(add("topic=one", server)).rejects.toThrow();
   expect(other.got).toEqual([]);
   chosen.state.redirect = "";
-  await sowuu("pause");
+  await sowuu("auto", "pause");
   await expect(add("topic=one", server)).rejects.toThrow(/paused/);
   expect(chosen.got).toEqual([]);
 });
@@ -170,10 +177,10 @@ test.skipIf(process.platform === "win32")(
     const { host, got } = await service();
     const { root, sowuu } = device("zh_CN.UTF-8");
     await sowuu("init", "--root", root, "--name", "desk");
-    expect(await sowuu("notify")).toContain("截止前 4 小时");
-    expect(await sowuu("notify", "add", "--help")).toContain("订阅名称");
+    expect(await sowuu("auto")).toContain("截止前 4 小时");
+    expect(await sowuu("auto", "add", "--help")).toContain("订阅名称");
     const output = await sowuu(
-      "notify",
+      "auto",
       "add",
       "ntfy/phone",
       "topic=made-up-name",

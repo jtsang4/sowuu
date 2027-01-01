@@ -53,8 +53,8 @@ Entries left out of the list stay where they are.
 
 Describe the source and its [permissions](#permissions) in `package.json`, and how agents use it in
 `skill/SKILL.md`. Test the real rows with the same three `dev` commands. Once you trust the code, run
-`sowuu ext add .` here and confirm. `sowuu sub add my-list/list` starts hourly collection on this device.
-Use `sowuu ext reload my-list` after changes and `sowuu sub run` to check now.
+`sowuu ext add .` here and confirm. `sowuu auto add my-list/list` starts hourly collection on this device.
+Use `sowuu ext reload my-list` after changes and `sowuu auto run` to check now.
 
 ## A complete extension
 
@@ -253,11 +253,14 @@ A source answers two questions, and Sowuu does the rest.
 Sowuu takes care of the schedule, retries, storage, history, and sync. The version can be any string
 that changes with the content: a time of change, an ETag, or a hash.
 
-The user subscribes to a source with `sowuu sub add <extension>/<source>`, or in the settings of the
-app. Each subscription has its own parameters and its own cursor. The app asks for the parameters when the
-user adds the source, and shows them later under **Settings** in the row of the subscription. Texts among them follow the title wherever Sowuu names
+The user subscribes to a source with `sowuu auto add <extension>/<source>`, or under **Automatic** in Settings.
+Each subscription has its own parameters and its own cursor. The app asks for visible parameters when the
+user adds the source, and shows them later under **Settings…** in the row's **…** menu. Mark a parameter with
+`hidden: true` when it is changed only through `Unavailable.offer`, scripts, or the command line. Set
+`startsAgent: true` if the source starts the person's agent and can use model runs, and `setup` to one short
+sentence the user can copy into their agent instead of filling a form. Texts among parameters follow the title wherever Sowuu names
 the source, as in `Mail · Receipts`, except those of the type `text`, which can be long. On the command line,
-`sowuu sub set <id> name=value` changes them. A parameter of the type `resource` takes a path
+`sowuu auto set <id> name=value` changes them. A parameter of the type `resource` takes a path
 there, and the app shows its title. The source then starts without a cursor, on every device that collects. Items whose version
 is already stored from this source are not fetched again. Mark a parameter with `keepsCursor: true` if it changes only
 when or how the source works, such as the time of a check, and not what it offers. After a change of such a parameter
@@ -387,7 +390,7 @@ version has to change with each of the parts.
   as soon as it has that item.
 
 **Errors.** Throw an `Error` with a message that tells the user what to do. The message appears in
-`sowuu sub ls`, `sowuu status` and the app. Commands that read the content say when it was last up to date. After the second
+`sowuu auto`, `sowuu auto ls`, `sowuu status` and the app. Commands that read the content say when it was last up to date. After the second
 failure in a row, it also counts among what waits for the user. Sowuu tries again later and doubles the wait each time, up to
 six hours. One item that fails does not stop the others, but it stops the cursor. If an item can
 never be read, return `null` from `fetch`. Sowuu then skips it until its version changes.
@@ -395,13 +398,13 @@ never be read, return `null` from `fetch`. Sowuu then skips it until its version
 If an agent can help, throw `new SourceError(message, hint)` from `@sowuu/sdk`. The app shows the message.
 The CLI also prints the hint in status, subscription details and when reading old content. Give the command
 to run on the collecting device. Use `~/sowuu` for its context directory. Other devices show the message
-and point to `sowuu sub ls` there. Use trusted text and keep private inputs and credentials out of both strings.
+and point to `sowuu auto ls` there. Use trusted text and keep private inputs and credentials out of both strings.
 
 **Limits.** Each call has five minutes. Sowuu calls `fetch` for up to four items at the same time.
 Pass `signal` to `fetch` and other slow work, so that it stops when the user removes the subscription or pauses
-automatic runs. `sowuu pause` ends the processes of scheduled sources and processors. Do not leave programs
+automatic runs. `sowuu auto pause` ends the processes of scheduled sources and processors. Do not leave programs
 in the background whose parent has ended, because Sowuu cannot find them. An interrupted call can run
-again after `sowuu resume`. Actions and manual checks run in a separate process.
+again after `sowuu auto resume`. Actions and manual checks run in a separate process.
 
 `fetch` always follows a `changes` call in the same process. A source can therefore remember what
 `changes` returned, as both examples do. Do not count on more than that. The process starts when something
@@ -452,7 +455,7 @@ In both cases the extension is loaded again and reads the new
 value. Put the command into your error message, because it works everywhere. In the trial space, `dev`
 follows after `sowuu`.
 
-A value that is right on one device only, such as a directory, gets [`perDevice`](#a-value-for-each-device). Do not ask for a credential in `params`. Parameters sync to all devices and appear in `sowuu sub ls`.
+A value that is right on one device only, such as a directory, gets [`perDevice`](#a-value-for-each-device). Do not ask for a credential in `params`. Parameters sync to all devices and appear in `sowuu auto ls`.
 
 The address of a server belongs with the token if actions of the collector need it too. An action does not
 know the parameters of a subscription, so read the address with `ctx.secrets.get("server")` in both places. Never
@@ -558,8 +561,8 @@ The source reads `params.directory` as usual, and gets the value of the device i
 subscription. All of them can be changed on any device, so a server without a screen needs no visit:
 
 ```sh
-sowuu sub set <id> directory=/data/logs                    # on this device
-sowuu sub set <id> directory=/srv/logs --for "Home server" # on another one
+sowuu auto set <id> directory=/data/logs                    # on this device
+sowuu auto set <id> directory=/srv/logs --for "Home server" # on another one
 ```
 
 - The values sync, so that every device can show them. A credential does not belong here either.
@@ -964,8 +967,8 @@ export default defineCollector((ctx) => {
 - Put the entire destination in `params`. Changing a parameter needs a new confirmation. Use HTTPS and refuse redirects.
 - Sowuu adds the parameter `shows`, with which people choose how much a message contains.
 
-The person turns it on with `sowuu notify add <extension>/<notifier>` and the number from a first message. They choose the
-devices, pause it and remove it like a source. Try it with `sowuu dev notify add`. That sends a real message.
+The person turns it on with `sowuu auto add <extension>/<notifier>` (or in **Settings → Automatic**) and the number from a first message. They choose the
+devices, pause it and remove it like a source. Try it with `sowuu dev auto add`. That sends a real message.
 Sowuu calls `send` for what has a [`date`](#types-and-actions) and is on the Overview, whatever extension it is from.
 
 ## Let an agent do it
@@ -1510,14 +1513,14 @@ stay out of it. It is not a sandbox: code still runs with your rights, so networ
 Sowuu, and external programs act for real.
 
 ```sh
-sowuu dev check                    # types, skill, sources and processors. They run for real
-sowuu dev pause                    # no source or processor runs, also not in the check
-sowuu dev sub add bookmarks/feed   # and all other commands that work with content
+sowuu dev check                     # types, skill, sources and processors. They run for real
+sowuu dev auto pause                # no source or processor runs, also not in the check
+sowuu dev auto add bookmarks/feed   # and all other commands that work with content
 sowuu dev run skill/scripts/add.ts --url https://example.com
 sowuu dev press bookmark create --url https://example.com   # does what the button in the app does
 sowuu dev shot reading-list page.png --dark
-sowuu dev open                     # the app, with the trial space
-sowuu dev reset                    # empties it. Credentials stay
+sowuu dev open                      # the app, with the trial space
+sowuu dev reset                     # empties it. Credentials stay
 ```
 
 - **Changes apply by themselves.** Each command first compiles and starts the extension again if a file is
@@ -1532,8 +1535,8 @@ sowuu dev reset                    # empties it. Credentials stay
 `sowuu dev check` ends with 0 when all is well, with 1 after an error, and with 2 when something is left to
 try, such as settings that are required and have no value. It runs every enabled source that has a
 subscription or needs no parameters, several times, and every processor, all for real. It never runs notifiers,
-actions or scripts, so what sends or changes something outside Sowuu belongs there. After `sowuu dev pause`, it
-checks the rest and runs no source or processor until `sowuu dev resume`.
+actions or scripts, so what sends or changes something outside Sowuu belongs there. After `sowuu dev auto pause`, it
+checks the rest and runs no source or processor until `sowuu dev auto resume`.
 It fails if something is wrong, and warns about what usually shows only later:
 
 - versions that change although the content does not, so that each check saves everything again

@@ -839,12 +839,16 @@ name against its built-in extensions before asking npm, even for extensions that
 
 ### Stopping automatic runs
 
-**Pause automatic runs** on the Overview or `sowuu pause` stops sources, processors and notifications on this device at once and on
+Everything that runs by itself — sources that start the person's agent, sources that bring content in, and message
+destinations — lives in one place: **Automatic** in Settings and `sowuu auto` on the command line. Broken items appear
+first, with a quiet warning in the sidebar when something fails.
+
+**Pause all** in **Automatic**, **Pause automatic runs** on the Overview, or `sowuu auto pause` stops sources, processors and notifications on this device at once and on
 the others as they sync. The button appears when a type can trigger reminders, a source is active or a processor is on. Saving,
 history and sync continue. Actions, scripts and checks the user starts run separately, so they can finish and still
-work during a pause. A trial space has its own pause (`sowuu dev pause`).
+work during a pause. A trial space has its own pause (`sowuu dev auto pause`).
 
-- Each pause is a separate system resource. `sowuu resume` removes all the pauses the device knows about. A
+- Each pause is a separate system resource. `sowuu auto resume` removes all the pauses the device knows about. A
   simultaneous pause elsewhere therefore holds until someone who has seen it resumes. Nobody edits a pause, so its end
   always wins, even against a device that brings the old one to another server. Dates are for display only.
 - Each device cancels the calls and ends the processes for automatic runs, including their child processes, before
@@ -1024,7 +1028,7 @@ holds the user's real context.
   rights, so agents ask before running external programs, using keys, or reaching outside services.
 - **One command tells whether it works.** `sowuu dev check` checks compilation, types, and the skill, and
   runs sources and processors for real while skipping notifiers, actions, and scripts. It looks for mistakes
-  that otherwise show only after days, and says what it could not try. With `sowuu dev pause`, it skips
+  that otherwise show only after days, and says what it could not try. With `sowuu dev auto pause`, it skips
   running sources and processors too.
 - **Everything an author needs comes with the program**: guide, types, examples, and a way of working. It
   needs no checkout and always fits the installed version. The skill in `skills/sowuu` therefore only
@@ -1133,7 +1137,7 @@ What waits can be of no use before the person looks again. So Sowuu tells them, 
   A computer checks for changes after waking. Offline computers can both show the same notification.
   The clock of the sender decides when to try. A time in the future on another device never postpones the attempt.
 - **One message covers all that is due.** Each one of a day makes the next wait twice as long, beginning with an hour.
-  Against agents that set a short end for everything, this helps little. So the card has **Mute**, and `sowuu notify off` takes a type or one resource.
+  Against agents that set a short end for everything, this helps little. So the card has **Mute**, and `sowuu auto mute` takes a type or one resource.
   The more exact choice counts.
 - **On a computer, only the running app speaks**, and only while somebody uses the computer. The background process does not open the app.
   A click opens one item or the Overview. Only the title shown counts as seen. There are no buttons in the notification, because it can be cut, and nobody agrees to what they

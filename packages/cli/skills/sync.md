@@ -6,21 +6,21 @@ description: Set up a device, connect devices, run without a screen, and repair
 
 Begin with `sowuu status` for setup, sync, known problems and what waits for the user.
 
-When the user wants all automatic work to stop, run `sowuu pause`. Sources and processors stop here and on
+When the user wants all automatic work to stop, run `sowuu auto pause`. Sources, routines and reminders stop here and on
 the other devices as they sync. Check `sowuu status` for devices that have yet to confirm or need an update.
-Saving, history, sync and manual actions continue. Run `sowuu resume` when the user asks to start again.
-To pause one subscription on request, use `sowuu sub set <id> --pause`. Resume it with `sowuu sub set <id> --resume`.
+Saving, history, sync and manual actions continue. Run `sowuu auto resume` when the user asks to start again.
+To pause one subscription on request, use `sowuu auto pause <id>`. Resume it with `sowuu auto resume <id>`.
 In receive-only or mirror mode this change stays here until sending is turned on. Other devices can still collect.
 
 ## One device
 
 Keep the context outside other synced directories such as iCloud or Dropbox. Before subscribing, check that
-the user wants that source and scope. `sowuu sub sources` identifies sources that start on every device.
+the user wants that source and scope. `sowuu auto sources` identifies sources that start on every device.
 
 ```sh
 sowuu init                            # defaults to ~/sowuu. Use --root for a new or empty directory
-sowuu sub sources                     # what can be pulled in here
-sowuu sub add <source>                # add name=value for each parameter marked *
+sowuu auto sources                    # what can be pulled in here
+sowuu auto add <source>               # add name=value for each parameter marked *
 ```
 
 To bring in an existing folder, put it at a free path such as `personal/note/archive` inside the context directory.
@@ -78,17 +78,17 @@ Extensions installed from npm or Git sync. An extension from a local directory r
 Other devices can receive its content.
 
 A new subscription normally collects here. Sources with data from each device start on all devices, even with `--on`.
-Check `sowuu sub sources` first and get consent for that scope. Devices that join later also collect these sources.
+Check `sowuu auto sources` first and get consent for that scope. Devices that join later also collect these sources.
 
 ```sh
-sowuu sub ls                              # which devices collect, and what does not work there
-sowuu sub add <source> --on "Home server" # for a shared source, choose the collector
-sowuu sub set <id> --on laptop            # the previous collector continues until this one succeeds
-sowuu sub set <id> --on here --on server  # for data of each device: only these, and those that join later
-sowuu sub set <id> name=value             # other parameters. The source starts from the beginning
-sowuu sub set <id> directory=/srv/logs --for "Home server" # a parameter that each device has for itself
-sowuu ext set <id>                        # the settings of an extension. name=value changes them
-sowuu ext process-on <id> laptop          # choose a processor device for a synced extension
+sowuu auto ls                              # which devices collect, and what does not work there
+sowuu auto add <source> --on "Home server" # for a shared source, choose the collector
+sowuu auto set <id> --on laptop            # the previous collector continues until this one succeeds
+sowuu auto set <id> --on here --on server  # for data of each device: only these, and those that join later
+sowuu auto set <id> name=value             # other parameters. The source starts from the beginning
+sowuu auto set <id> directory=/srv/logs --for "Home server" # a parameter that each device has for itself
+sowuu ext set <id>                         # the settings of an extension. name=value changes them
+sowuu ext process-on <id> laptop           # choose a processor device for a synced extension
 ```
 
 A value that refers to content is its path, such as `topic=~/sowuu/personal/note/plan`.
@@ -98,7 +98,7 @@ A value that refers to content is its path, such as `topic=~/sowuu/personal/note
 ```sh
 sowuu clear recipe/family-blog            # clear collected items known here
 sowuu clear recipe/family-blog/laptop     # only that of one device, where the path names it
-sowuu sub rm <id> --clear                 # remove it and clear its items if distinguishable
+sowuu auto rm <id> --clear                 # remove it and clear its items if distinguishable
 sowuu ls --deleted                        # single items that were deleted, and stay away
 sowuu undelete <path>                     # brings back one of them, or all below a directory
 sowuu ls --deleted recipe --limit 5000 | sowuu undelete -   # everything on that list
@@ -107,7 +107,7 @@ sowuu storage                             # how much space is used, here and on 
 
 Clearing leaves originals and authored pages alone. It syncs when sending is enabled. Pause or remove the
 subscription first to keep the source from bringing items back. What is gone at the source can be lost.
-Get the user's consent before clearing, including with `sub rm --clear`. Both commands need `--yes` without
+Get the user's consent before clearing, including with `auto rm --clear`. Both commands need `--yes` without
 a terminal. Freeing space on the server can take a day.
 
 A source cannot bring back an item deleted with `sowuu rm` or in the app unless the user asks to restore it.
@@ -128,7 +128,7 @@ Let the user decide which device collects, because another one can be logged in 
 | `DELETIONS PAUSED: … is not available`      | The directory or its disk is missing. Bring it back. Do not run `init` again                  |
 | `DELETIONS PAUSED: … resources disappeared` | Ask the user. `sowuu undelete` brings them back, `sowuu scan --confirm-deletions` confirms it |
 | `Waiting: … (two versions)`                 | `sowuu read <path>` names the other copy in `conflicts/`. Open it before merging              |
-| A source shows an error                     | `sowuu sub ls` has the message. `sowuu sub run <id>` tries again                              |
+| A source shows an error                     | `sowuu auto ls` has the message. `sowuu auto run <id>` tries again                            |
 | `Failed once`                               | Sowuu tries again unless paused. Until it succeeds, content of this source may be old         |
 | `Last seen by the sync server`              | That device has been away. The time is its last contact, not a successful check               |
 | `Waiting: … on …`                           | Something of an extension needs the user. The line says on which device, and what to do       |

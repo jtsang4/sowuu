@@ -88,7 +88,7 @@ test.skipIf(process.env.SOWUU_APP)(
     await page.getByRole("option", { name: "Give the deposit back?" }).waitFor();
     expect(await said()).toEqual([]);
     later(2);
-    await demo.cli("desk", "notify", "on", "request");
+    await demo.cli("desk", "auto", "unmute", "request");
     await eventually(async () => expect(await said()).toHaveLength(1));
     const [first] = await said();
     expect(first?.title).toBe("Give the deposit back?");
@@ -123,7 +123,7 @@ test.skipIf(process.env.SOWUU_APP)(
     await page.getByRole("option", { name: "Can the plumber come?" }).waitFor();
     // An hour after the first one, another one may come.
     later(65);
-    await demo.cli("desk", "notify", "on", "request");
+    await demo.cli("desk", "auto", "unmute", "request");
     await eventually(async () =>
       expect((await said()).map(({ title }) => title)).toEqual([
         "Give the deposit back?",
@@ -142,13 +142,13 @@ test.skipIf(process.env.SOWUU_APP)(
 
     await card("Can the plumber come?").getByRole("button", { name: "Mute Requests" }).click();
     await page.getByText("Notifications muted for Requests").waitFor();
-    expect(await demo.cli("desk", "notify")).toContain("Muted: request");
+    expect(await demo.cli("desk", "auto")).toContain("Muted: request");
     await button("Settings").click();
     await page.getByText("Muted · Requests").waitFor();
     await page.getByText(/at 20:00 overnight/).waitFor();
-    await demo.cli("desk", "pause");
+    await demo.cli("desk", "auto", "pause");
     await page.getByRole("heading", { name: "Automatic runs paused" }).waitFor();
-    await demo.cli("desk", "resume");
+    await demo.cli("desk", "auto", "resume");
     await button("Undo").click();
     await page.getByText("Muted · Requests").waitFor({ state: "detached" });
   },
@@ -170,14 +170,16 @@ test("an unseen question reaches the phone once, then the person answers on its 
   const host = `127.0.0.1:${(ntfy.address() as AddressInfo).port}`;
 
   const topic = ["topic=guests-51ce80d2", `server=http://${host}`];
-  await demo.cli("desk", "notify", "add", "ntfy/phone", ...topic);
-  await demo.cli("desk", "notify", "confirm", /\d{4}$/.exec(got[0]!.message)![0]);
+  await demo.cli("desk", "auto", "add", "ntfy/phone", ...topic);
+  await demo.cli("desk", "auto", "confirm", /\d{4}$/.exec(got[0]!.message)![0]);
   await page.getByText("Phone (ntfy)", { exact: true }).waitFor();
   await page.getByText(/Title and deadline/).waitFor();
-  const { ways } = JSON.parse(await demo.cli("desk", "notify", "--json"));
-  await demo.cli("desk", "sub", "set", ways[0].id, "--pause");
+  const {
+    notifications: { ways },
+  } = JSON.parse(await demo.cli("desk", "auto", "--json"));
+  await demo.cli("desk", "auto", "pause", ways[0].id);
   await page.getByText(/Paused · Stops messages here\. Computer reminders stay on\./).waitFor();
-  await demo.cli("desk", "sub", "set", ways[0].id, "--resume");
+  await demo.cli("desk", "auto", "resume", ways[0].id);
   await page.getByText(/Title and deadline/).waitFor();
   await demo.cli("desk", "ext", "disable", "ntfy");
   try {
