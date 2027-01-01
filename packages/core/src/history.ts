@@ -25,8 +25,8 @@ export interface Version {
   device: string;
   actor: string | null;
   deleted: boolean;
-  /** It joins what two devices changed. What each of them did is in the versions before it. */
-  merged: boolean;
+  parent: string | null;
+  merged: string | null;
   /** How many files it has. */
   count: number;
 }
@@ -49,12 +49,11 @@ interface Row {
   other: string | null;
 }
 type Files = Map<string, FileEntry>;
-interface VersionRow extends Omit<Version, "deleted" | "merged"> {
+interface VersionRow extends Omit<Version, "deleted"> {
   deleted: number;
-  merged: number;
 }
 
-const COLUMNS = "v.seq, v.id, v.time, v.device, v.actor, v.deleted, v.merged, v.count";
+const COLUMNS = "v.seq, v.id, v.time, v.device, v.actor, v.deleted, v.parent, v.merged, v.count";
 /** The old name of a moved file is no change of its own. */
 const IS_CHANGE = "NOT (entry IS NULL AND other IS NOT NULL)";
 const PAUSE = 15;
@@ -193,15 +192,16 @@ export class History {
     const rows = deleted ? [] : rowsOf(before, byPath(revision.files));
     this.#db.transaction(() => {
       this.#db.run(
-        `INSERT INTO versions (id, path, time, device, actor, deleted, merged, count)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO versions (id, path, time, device, actor, deleted, parent, merged, count)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         path,
         revision.time,
         revision.device,
         revision.actor,
         Number(deleted),
-        Number(revision.merged !== null),
+        revision.parent,
+        revision.merged,
         revision.files.length,
       );
       const { seq } = this.#db.get<{ seq: number }>("SELECT seq FROM versions WHERE id = ?", id)!;
@@ -423,7 +423,6 @@ export const byPath = (files: readonly FileEntry[]): Files =>
 const toVersion = (row: VersionRow): Version => ({
   ...row,
   deleted: row.deleted === 1,
-  merged: row.merged === 1,
 });
 
 interface Changed {

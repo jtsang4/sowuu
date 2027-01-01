@@ -962,13 +962,14 @@ export class Core {
     await this.#lookAtVersions(path);
     const { versions } = this.store;
     const nameOf = this.#deviceNames();
-    const summary = ({ id, time, device, actor, deleted, merged, count }: Version) => ({
+    const summary = ({ id, time, device, actor, deleted, parent, merged, count }: Version) => ({
       id,
       time,
       device,
       deviceName: nameOf(device),
       actor,
       deleted,
+      parent,
       merged,
       count,
     });

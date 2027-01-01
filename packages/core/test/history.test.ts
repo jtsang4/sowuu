@@ -75,6 +75,7 @@ test("the history names the files of each version, and one file comes back by it
   await change(core, { "Mill/18 Wheel.md": "# Wheel\n\nlater\n", "new.md": "new\n" });
 
   const all = await core.history({ uri });
+  expect(all[0]).toMatchObject({ parent: all[1]!.id, merged: null });
   expect(all.map((v) => v.changes)).toEqual([
     [
       { file: "Mill/18 Wheel.md", change: "changed" },
@@ -267,6 +268,8 @@ test("restoring one file here keeps what another device wrote in the others mean
   expect(merged).toEqual([1, 1]);
   for (const { store } of [a, b]) {
     const changes = (await changesOf(store)).flat();
+    const { parent, merged } = store.head(HOUSE)!;
+    expect(store.versions.versions(HOUSE)[0]).toMatchObject({ parent, merged });
     expect(changes.filter((c) => c === "changed Mill/18 Wheel.md")).toHaveLength(1);
     expect(changes.filter((c) => c === `changed ${GATE}`)).toHaveLength(2);
   }
