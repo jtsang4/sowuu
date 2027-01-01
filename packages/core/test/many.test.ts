@@ -283,3 +283,77 @@ test("updating an old search index yields, survives a restart and follows edits"
   expect(store.countOf({ query: "rucksack" })).toBe(148);
   expect(store.search("balloon")).toHaveLength(1);
 });
+
+test("text of a mail or a calendar is found however it is encoded, or named as not searched", () => {
+  const store = openStore(tempDir());
+  const base64 = (text: string) => Buffer.from(text).toString("base64");
+  const mail = (...lines: string[]) => ["MIME-Version: 1.0", ...lines].join("\r\n");
+  const attached = (...part: string[]) =>
+    mail(
+      'Content-Type: multipart/mixed; boundary="a b"',
+      "",
+      "--a b",
+      "Content-Type: text/plain; charset=utf-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      base64("a parasol"),
+      "--a b",
+      ...part,
+      "--a b--",
+    );
+  store.put("personal/papers/a", {
+    "index.md": "# Mail",
+    "chinese.eml": mail(
+      `Subject: =?UTF-8?B?${base64("搬家公司")}?=\r\n =?utf-8?Q?_=E6=8A=A5=E4=BB=B7?=`,
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      base64("请确认合同编号"),
+    ),
+    "latin.eml": mail(
+      "Content-Type: text/plain;\r\n charset=iso-8859-1",
+      "Content-Transfer-Encoding: quoted-printable",
+      "",
+      "Caf=E9 at the cross=",
+      "roads",
+    ),
+    "pdf.eml": attached(
+      "Content-Type: application/pdf; name=lease.pdf",
+      "Content-Transfer-Encoding: base64",
+      "",
+      base64("%PDF walnut"),
+    ),
+    "forwarded.eml": attached(
+      "Content-Type: message/rfc822",
+      "",
+      "Content-Transfer-Encoding: quoted-printable",
+      "",
+      "a tram=",
+      "poline",
+    ),
+    "strange.eml": mail(
+      "Content-Type: text/plain; charset=unknown",
+      "Content-Transfer-Encoding: base64",
+      "",
+      base64("walnut"),
+    ),
+    "day.ics": "BEGIN:VCALENDAR\r\nSUMMARY:Order a sand\r\n wich\r\nEND:VCALENDAR",
+  });
+  for (const [query, file] of [
+    ["搬家公司 报价", "chinese.eml"],
+    ["合同编号", "chinese.eml"],
+    ["Café crossroads", "latin.eml"],
+    ["lease.pdf", "pdf.eml"],
+    ["trampoline", "forwarded.eml"],
+    ["sandwich", "day.ics"],
+  ] as const) {
+    expect(store.search(query), query).toMatchObject([{ matches: [{ file }] }]);
+  }
+  expect(store.search("parasol")).toHaveLength(1);
+  // The letters of an encoded attachment are no text.
+  expect(store.search(base64("%PDF walnut").slice(0, 8))).toEqual([]);
+  expect(store.unsearched({}).sort((a, b) => (a.file < b.file ? -1 : 1))).toMatchObject([
+    { file: "pdf.eml", reason: "encoded" },
+    { file: "strange.eml", reason: "encoded" },
+  ]);
+});

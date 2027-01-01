@@ -1,5 +1,6 @@
 import type { Blobs } from "./blobs.ts";
 import { parse } from "./document.ts";
+import { mailText } from "./mail.ts";
 import { chunksOf } from "./model.ts";
 import type { FileEntry } from "./model.ts";
 import { CONFLICTS, fold, INDEX } from "./names.ts";
@@ -14,7 +15,7 @@ interface Part {
 
 export interface Omission {
   file: string;
-  reason: "original" | "missing" | "binary" | "partial" | "limit";
+  reason: "original" | "missing" | "binary" | "encoded" | "partial" | "limit";
 }
 
 /** A cutoff can fall inside a character. Only an incomplete last character may be dropped. */
@@ -32,15 +33,9 @@ function decode(bytes: Buffer, partial: boolean): string | null {
   }
 }
 
-/** Join wrapped lines and decode escaped bytes in mail that declares quoted-printable. */
-function unquote(text: string): string {
-  if (!/^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/im.test(text)) return text;
-  const bytes = Buffer.from(text)
-    .toString("latin1")
-    .replace(/=\r?\n/g, "")
-    .replace(/=([\da-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-  return decode(Buffer.from(bytes, "latin1"), false) ?? text;
-}
+/** Calendars and contacts wrap long lines, also within a word. */
+const unfold = (text: string) =>
+  /^\s*BEGIN:V(?:CALENDAR|CARD)\b/i.test(text) ? text.replace(/\r?\n[ \t]/g, "") : text;
 
 export function indexedText(blobs: Blobs, body: string, files: [string, FileEntry][]) {
   const texts = new Map<string, string>();
@@ -78,7 +73,11 @@ export function indexedText(blobs: Blobs, body: string, files: [string, FileEntr
     if (file.endsWith(".md")) {
       const doc = parse(text);
       text = (typeof doc.meta.title === "string" ? doc.meta.title : "") + "\n" + doc.body;
-    } else text = unquote(text);
+    } else {
+      const mail = mailText(text);
+      if (mail && !mail.isComplete && !partial) omitted.push({ file, reason: "encoded" });
+      text = mail?.text ?? unfold(text);
+    }
     texts.set(file, text);
   }
   // Keep the order of the resource, so the current copy wins when a word occurs in both.

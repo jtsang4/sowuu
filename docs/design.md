@@ -99,8 +99,9 @@ turns a path into the address, since only it knows the present directory. It tak
   a conflict copy as the other version. `original/` holds raw source data, often another copy of the
   readable text, and stays out of search.
 - Search uses the title and body of Markdown and the text of other files as written, including markup.
-  It recognises UTF-8 and UTF-16 attachments with a byte order mark by their contents, and decodes simple
-  quoted-printable mail. It reads up to 1 MB per file, with 4 MB besides `index.md` per resource.
+  It recognises UTF-8 and UTF-16 attachments with a byte order mark by their contents. In a mail it decodes the
+  headers and the parts that are text, and in calendars and contacts it joins wrapped lines. It reads up to 1 MB per
+  file, with 4 MB besides `index.md` per resource.
   Within those 4 MB, the `index.md` of each conflict copy comes first, then the smallest files.
 - An address contains nothing that can change, such as a title or a project.
 - New resources get a random ID. With numbers, two offline devices would both create task 12.

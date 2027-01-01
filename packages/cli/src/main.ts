@@ -339,6 +339,7 @@ const below = (prefix?: string) => prefix && prefixAt(root(), prefix);
 const reasonForOmission = {
   original: "raw source data",
   binary: "binary or unsupported encoding",
+  encoded: "a part of this mail could not be read",
   missing: "not downloaded",
   partial: "only the beginning was searched",
   limit: "resource size limit",
