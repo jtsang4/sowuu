@@ -875,7 +875,9 @@ test("the list of commands stays short, and the help of each has the details", a
   expect(overview).toContain("costs money");
   expect(overview).toContain("Messages to you");
   expect(overview).toContain(`\`sowuu auto pause ${goOn.id}\``);
-  const withoutTimes = (text: string) => text.replaceAll(/just now|\d+ min ago/g, "");
+  // The first check can end between the two calls.
+  const withoutTimes = (text: string) =>
+    text.replaceAll(/(, checked here )?(just now|\d+ min ago)/g, "");
   expect(withoutTimes(await laptop.cli("auto", "ls"))).toBe(withoutTimes(overview));
   await expect(laptop.cli("auto", "puase")).rejects.toThrow(/unknown command 'puase'/);
   expect(await laptop.cli("auto", "pause", goOn.id)).toContain("What it wrote stays.");
