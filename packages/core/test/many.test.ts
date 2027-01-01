@@ -122,6 +122,12 @@ test("a date without a time belongs to that local day for matches and omitted fi
   core.store.put("personal/talk/day", {
     "index.md": "---\ndate: 2027-03-05\nfrom: Heron\n---\n# Spring\n",
   });
+  core.store.put("personal/talk/quoted", {
+    "index.md": "---\ndate: ' 2027-03-05 '\n---\n# Quoted\n",
+  });
+  core.store.put("personal/talk/ten", {
+    "index.md": "---\ndate: 2027-03-05 10:00\n---\n# Ten\n",
+  });
   core.store.put("personal/talk/eve", {
     "index.md": "---\ndate: 2027-03-04T20:00:00Z\n---\n# Eve\n",
   });
@@ -133,12 +139,12 @@ test("a date without a time belongs to that local day for matches and omitted fi
     expect(
       core.list(dayFilter).map((r) => r.title),
       tz,
-    ).toEqual(tz === "Asia/Shanghai" ? ["Eve", "Spring"] : ["Spring"]);
+    ).toEqual(["Ten", ...(tz === "Asia/Shanghai" ? ["Eve"] : []), "Spring", "Quoted"]);
     expect(
       core.search({ ...dayFilter, query: "heron" }).map((r) => r.title),
       tz,
     ).toEqual(["Spring"]);
-    expect(core.countOf(dayFilter), tz).toBe(tz === "Asia/Shanghai" ? 2 : 1);
+    expect(core.countOf(dayFilter), tz).toBe(tz === "Asia/Shanghai" ? 4 : 3);
     expect(
       core.list({ prefix: "talk", to: "2027-03-04" }).map((r) => r.title),
       tz,
@@ -158,7 +164,22 @@ test("a date without a time belongs to that local day for matches and omitted fi
   onTestFinished(() => reader.close());
   expect(
     await reader.client.list({ prefix: "talk", from: "2027-03-05", to: "2027-03-05" }),
-  ).toMatchObject([{ title: "Spring", updated: Date.parse("2027-03-05T00:00") }]);
+  ).toMatchObject([
+    { title: "Ten" },
+    { title: "Spring", updated: Date.parse("2027-03-05T00:00") },
+    { title: "Quoted" },
+  ]);
+
+  // The clock goes forward on 14 March there, so that day has 23 hours.
+  for (const [id, date] of [
+    ["first", "2027-03-14"],
+    ["last", "2027-03-14 23:30"],
+    ["next", "2027-03-15"],
+  ]) {
+    core.store.put(`personal/talk/${id}`, { "index.md": `---\ndate: ${date}\n---\n# ${id}\n` });
+  }
+  const shortDay = { prefix: "talk", from: "2027-03-14", to: "2027-03-14" };
+  expect(core.list(shortDay).map((r) => r.title)).toEqual(["last", "first"]);
 });
 
 test("an old index gains files and their names without changing the resource", () => {

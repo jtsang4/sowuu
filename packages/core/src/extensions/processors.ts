@@ -3,6 +3,7 @@ import type { ChangedResource, ProcessorOutput, Values } from "@sowuu/sdk";
 import { format } from "../document.ts";
 import { checkOutputs } from "./answers.ts";
 import { INDEX, isResourcePath, isWithin, uriOf } from "../names.ts";
+import { timeOf } from "../store.ts";
 import type { ResourceRow, Store } from "../store.ts";
 import type { Extension } from "./extension.ts";
 import type { ExtensionManager } from "./manager.ts";
@@ -284,13 +285,14 @@ export class Processors {
 }
 
 function changedResource(row: ResourceRow): ChangedResource {
+  const meta = JSON.parse(row.meta) as Values;
   return {
     uri: uriOf(row.path),
     type: row.type,
     title: row.title,
     revision: row.head,
-    updated: row.updated,
-    meta: JSON.parse(row.meta) as Values,
+    updated: timeOf(meta, row.updated),
+    meta,
     deleted: row.deleted === 1,
   };
 }

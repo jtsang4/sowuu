@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vite-plus/test";
-import { calendarDay, parseDate, relativeTime, zonelessStart } from "../src/dates.ts";
+import { parseDate, relativeTime } from "../src/dates.ts";
 
 const zone = process.env.TZ;
 afterEach(() => {
@@ -39,12 +39,6 @@ test("what is no date is none, and no other day either", () => {
   ]) {
     expect(parseDate(value), String(value)).toBeNull();
   }
-  expect(calendarDay("2027-03-05")).toBe("2027-03-05");
-  expect(calendarDay("2027-03-05T10:00")).toBeNull();
-  expect(calendarDay("2027-02-30")).toBeNull();
-  expect(zonelessStart("2027-03-05T10:00Z")).toBeNull();
-  expect(zonelessStart("2027-03-05T10:00+08:00")).toBeNull();
-  expect(zonelessStart("2027-03-05")).toBe(Date.parse("2027-03-05T00:00"));
 });
 
 test("future times are shown as ahead rather than just now, in English and Chinese", () => {

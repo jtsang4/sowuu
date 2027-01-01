@@ -12,7 +12,7 @@ import type {
   Values,
 } from "@sowuu/sdk";
 import { Blobs } from "./blobs.ts";
-import { calendarDay, parseDate, zonelessStart } from "@sowuu/ui/dates";
+import { parseDate } from "@sowuu/ui/dates";
 import { dateText, inOrder, localDay } from "./dates.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
@@ -765,7 +765,7 @@ export class Store {
       type: row.type,
       title: row.title,
       revision: row.head,
-      updated: zonelessStart(meta.date) ?? row.updated,
+      updated: timeOf(meta, row.updated),
       ...(row.conflicts > 0 && { conflicted: true }),
       ...(row.gone > 0 && { gone: true }),
       meta,
@@ -2961,7 +2961,7 @@ export class Store {
       if (r.conflicts > 0) status.push("CONFLICT");
       if (r.gone > 0) status.push(GONE);
       const page = relative(dirname(file), this.dirOf(`${r.path}/${INDEX}`)).replaceAll(sep, "/");
-      const date = dateText(meta, typeDate) ?? calendarDay(meta.date) ?? localDay(r.effective);
+      const date = dateText(meta, typeDate) ?? localDay(r.effective);
       const title = r.title.replace(/[[\]\n]/g, " ").slice(0, 160);
       return `- [${title}](${encodePath(page)}) ${[date, ...status].join(" · ")}`;
     });
@@ -3380,10 +3380,11 @@ function contentKey(file: string): string {
   return `${s.size}:${s.mtimeNs}:${s.ino}`;
 }
 
-/** A calendar day or local time in `meta.date` stays on that day in the current zone. */
-const ZONELESS_DATE =
-  "((r.meta ->> '$.date') GLOB '????-??-??' OR ((r.meta ->> '$.date') GLOB '????-??-??[T ]??:??*' AND NOT ((r.meta ->> '$.date') LIKE '%Z' OR (r.meta ->> '$.date') LIKE '%z' OR (r.meta ->> '$.date') LIKE '%+%' OR substr(r.meta ->> '$.date', 11) LIKE '%-%')))";
-const RESOURCE_TIME = `(CASE WHEN ${ZONELESS_DATE} THEN coalesce(date_ms(r.meta ->> '$.date'), r.updated) ELSE r.updated END)`;
+/** A day or time without a zone is read anew, because the person can be in another one than when it was saved. */
+const RESOURCE_TIME = "coalesce(date_ms(r.meta ->> '$.date'), r.updated)";
+/** The same for a row that is here already. */
+export const timeOf = (meta: Values, updated: number): number =>
+  parseDate(meta.date)?.start ?? updated;
 
 const DAY = /^\d{4}-\d\d-\d\d$/;
 

@@ -312,6 +312,40 @@ export default defineCollector((ctx) => ctx.processor({
   expect(await core.history({ uri })).toHaveLength(1);
 });
 
+test("a processor gets the day of a date where the person is now", async () => {
+  const zone = process.env.TZ;
+  onTestFinished(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  core.here({ zone: "Asia/Shanghai" });
+  const text = "---\ndate: 2027-03-05\n---\n# Spring\n";
+  core.write({ uri: "sowuu://personal/note/day", files: { "index.md": text } });
+  core.here({ zone: "America/Los_Angeles" });
+  files(join(dir, "times"), {
+    "package.json": {
+      name: "times",
+      version: "0.0.1",
+      sowuu: { title: "Times", api: 1, collector: "index.ts", owns: ["times"] },
+    },
+    "index.ts": `
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => ctx.processor({
+  id: "all", title: "All", watches: ["note"],
+  run: async ({ changed }) => changed.map((c) => ({ path: "times/day", title: "Time", body: String(c.updated) })),
+}));`,
+  });
+  const plan = await core.inspectExtension({ source: `file:${join(dir, "times")}` });
+  await core.installExtension(plan);
+  await eventually(() =>
+    expect(core.read({ uri: "sowuu://personal/times/day" })?.body.trim()).toBe(
+      String(Date.parse("2027-03-05T00:00-08:00")),
+    ),
+  );
+});
+
 test("a processor with an interval runs without a change, and again after a pause", async () => {
   const dir = tempDir();
   files(join(dir, "clock"), {
