@@ -168,7 +168,8 @@ When devices are connected, only one agent can claim a task.
 
 **Questions for you.** An agent that works without you asks what only you can decide. You answer on any device, with one click
 or one sentence, and agree there to what may be sent, paid, or deleted. Work that remains stays on the Overview.
-On the computer where the question was asked, you can let your agent continue automatically from the card or with:
+To continue automatically after answers, tell your agent directly, “When I’ve answered, go on by yourself.”
+This applies to questions asked on that computer. You can also turn it on there from the card or with:
 
 ```sh
 sowuu sub add questions/go-on

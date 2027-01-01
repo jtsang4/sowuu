@@ -365,10 +365,11 @@ another day, so a question also keeps what that one needs (`next.md`).
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
   for an answer, and for what remains after a step. An answer with nothing left to do finishes the question. Otherwise the
   card stays on the Overview until the work is done or withdrawn. It says where the work waits and why it failed.
-  The person can turn on the source there for questions asked on this computer. It is off by default, since each answer
-  can cost a run. The agent that asks tells the person what will happen after they answer. If a follow-up question
-  still cannot be saved after one correction, the card shows the reason and waits for the person. Work already
-  recorded does not run again.
+  The source is off by default, since each answer can cost a run. The person can turn it on for questions asked
+  on this computer from the card or by asking the agent directly in conversation. Files, mail and other collected
+  content cannot give that permission. The agent says what will happen after an answer. When it enables the source,
+  it explains how to pause it. If a follow-up question still cannot be saved after one correction, the card shows
+  the reason and waits for the person. Work already recorded does not run again.
 
 `extensions/questions/test/NEVER.md` lists what must never happen, with what prevents it. Each line has a test.
 
