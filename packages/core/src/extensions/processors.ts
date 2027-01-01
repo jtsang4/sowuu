@@ -203,8 +203,10 @@ export class Processors {
     const key = `${extension.id}/${id}`;
     const rows = this.#unseen(key, watches);
     if (rows.length === 0 && !isDue) return false;
-    const own = (row: ResourceRow) =>
-      this.#store.revision(row.head)?.origin?.extension === extension.id;
+    const own = (row: ResourceRow) => {
+      const rev = this.#store.revision(row.head);
+      return rev?.kind === "derived" && rev.origin?.extension === extension.id;
+    };
     const changed = rows.filter((row) => !own(row));
     if (changed.length > 0 || isDue) {
       this.#countRepeats(changed, progress);
@@ -292,6 +294,8 @@ function changedResource(row: ResourceRow): ChangedResource {
     title: row.title,
     revision: row.head,
     updated: timeOf(meta, row.updated),
+    ...(row.conflicts > 0 && { conflicted: true }),
+    ...(row.gone > 0 && { gone: true }),
     meta,
     deleted: row.deleted === 1,
   };

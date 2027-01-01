@@ -312,6 +312,64 @@ export default defineCollector((ctx) => ctx.processor({
   expect(await core.history({ uri })).toHaveLength(1);
 });
 
+test("a processor reacts to synced items from a source in the same extension, including gone items", async () => {
+  const dir = tempDir();
+  const dataFile = join(dir, "items.json");
+  fs.writeFileSync(dataFile, JSON.stringify({ a: "first" }));
+  files(join(dir, "combo"), {
+    "package.json": {
+      name: "combo",
+      version: "0.0.1",
+      sowuu: { title: "Combo", api: 1, collector: "index.ts", owns: ["combo-item", "combo-alert"] },
+    },
+    "index.ts": `
+import { readFileSync } from "node:fs";
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => {
+  ctx.source({
+    id: "pull", title: "Pull", interval: 3600, relation: "own", writes: "combo-item",
+    async changes() {
+      const data = JSON.parse(readFileSync(${JSON.stringify(dataFile)}, "utf8")) as Record<string, string | null>;
+      return {
+        items: Object.entries(data).filter(([, v]) => v).map(([id, v]) => ({ id, version: v! })),
+        deleted: Object.entries(data).filter(([, v]) => !v).map(([id]) => id),
+      };
+    },
+    async fetch({ id, version }) {
+      return { title: id, body: version };
+    },
+  });
+  ctx.processor({
+    id: "watch", title: "Watch", watches: ["combo-item", "combo-alert"],
+    async run({ changed }) {
+      return changed.map((c) => ({
+        path: "combo-alert/" + c.uri.split("/").at(-1),
+        title: c.gone ? "GONE:" + c.title : "SEEN:" + c.title,
+        body: c.gone ? "disappeared" : "present",
+      }));
+    },
+  });
+});`,
+  });
+  const core = await startCore(dir, "laptop");
+  await core.installExtension(
+    await core.inspectExtension({ source: `file:${join(dir, "combo")}` }),
+  );
+  const { id } = await core.subscribe({ extension: "combo", source: "pull" });
+  await core.runSubscription({ id });
+  await eventually(() =>
+    expect(core.read({ uri: "sowuu://personal/combo-alert/a" })?.title).toBe("SEEN:a"),
+  );
+  fs.writeFileSync(dataFile, JSON.stringify({ a: null }));
+  await core.runSubscription({ id });
+  await eventually(() =>
+    expect(core.read({ uri: "sowuu://personal/combo-alert/a" })?.title).toBe("GONE:a"),
+  );
+  // Derived output must not trigger the processor in a loop.
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  expect(await core.history({ uri: "sowuu://personal/combo-alert/a" })).toHaveLength(2);
+});
+
 test("a processor gets the day of a date where the person is now", async () => {
   const zone = process.env.TZ;
   onTestFinished(() => {
