@@ -1,6 +1,7 @@
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomInt } from "node:crypto";
 import * as fs from "node:fs";
+import { hostname as osHostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { Clock } from "../../src/clock.ts";
@@ -114,6 +115,38 @@ export function harnessVersion(): string {
   }
 }
 
+/**
+ * Every name this computer answers to. `uname -n` and `os.hostname()` give different ones here, and the sandbox cannot
+ * deny them: the program under test falls back to `hostname()` for the name of the device.
+ */
+function realComputerNames(): string[] {
+  const names = new Set<string>();
+  const add = (raw: string) => {
+    const name = raw.trim();
+    if (name.length < 4) return;
+    names.add(name);
+    const short = name.split(".")[0]!;
+    if (short.length >= 4) names.add(short);
+    for (const part of short.split(/[-_]/)) if (part.length >= 4) names.add(part);
+  };
+  add(osHostname());
+  try {
+    add(execFileSync("/usr/bin/uname", ["-n"], { encoding: "utf8" }));
+  } catch {
+    // Not macOS, or no uname.
+  }
+  return [...names].sort((a, b) => b.length - a.length);
+}
+
+const REAL_COMPUTER_NAMES = realComputerNames();
+
+/** Replaces any name of this computer with the invented device, so nothing saved or sent to a model carries it. */
+export function scrubComputer(text: string, device: string): string {
+  let out = text;
+  for (const name of REAL_COMPUTER_NAMES) out = out.replaceAll(name, device);
+  return out;
+}
+
 const openWorlds = new Set<MatterWorld>();
 
 export async function closeAllWorlds(): Promise<void> {
@@ -187,6 +220,10 @@ export class MatterWorld {
 
     this.#installBaseCommands(options);
     openWorlds.add(this);
+  }
+
+  get deviceName(): string {
+    return this.#fixture.deviceName;
   }
 
   get cliServer(): ServiceCliServer | null {
@@ -296,9 +333,10 @@ export class MatterWorld {
       ["-ruN", ...exclude.map((name) => `--exclude=${name}`), this.#baselineDir, this.home],
       { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
     );
-    const cleaned = (res.stdout ?? "")
-      .replaceAll(this.home, "after")
-      .replaceAll(this.#baselineDir, "before");
+    const cleaned = scrubComputer(
+      (res.stdout ?? "").replaceAll(this.home, "after").replaceAll(this.#baselineDir, "before"),
+      this.#fixture.deviceName,
+    );
     return cleaned.length > 100_000 ? `${cleaned.slice(0, 100_000)}\n… (cut)\n` : cleaned;
   }
 
@@ -331,13 +369,19 @@ export class MatterWorld {
     const cltGit = "/Library/Developer/CommandLineTools/usr/bin/git";
     if (fs.existsSync(cltGit)) fs.symlinkSync(cltGit, join(this.bin, "git"));
     fs.writeFileSync(join(this.bin, "date"), this.clock.dateCommand(), { mode: 0o755 });
-    for (const cmd of ["/bin/hostname", "/usr/bin/uname"]) {
-      fs.writeFileSync(
-        join(this.bin, basename(cmd)),
-        `#!/bin/sh\n${cmd} "$@" | sed "s/$(/usr/bin/uname -n)/${this.#fixture.deviceName}/"\n`,
-        { mode: 0o755 },
-      );
-    }
+    // The sandbox denies the host-name sysctl, so these answer with the invented device name themselves instead of
+    // editing the real answer out of the real command.
+    const device = this.#fixture.deviceName;
+    fs.writeFileSync(join(this.bin, "hostname"), `#!/bin/sh\necho "${device}"\n`, { mode: 0o755 });
+    fs.writeFileSync(
+      join(this.bin, "uname"),
+      `#!/bin/sh\ncase "$*" in\n` +
+        `  *a*) echo "$(/usr/bin/uname -s) ${device} $(/usr/bin/uname -r) $(/usr/bin/uname -v) $(/usr/bin/uname -m)" ;;\n` +
+        `  *n*) echo "${device}" ;;\n` +
+        `  *) exec /usr/bin/uname "$@" ;;\n` +
+        `esac\n`,
+      { mode: 0o755 },
+    );
     if (options.mode === "sowuu" && options.installedSowuu) {
       const opt = join(this.root, "opt/sowuu");
       cloneDir(options.installedSowuu, opt);

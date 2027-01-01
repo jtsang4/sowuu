@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { listPeople, loadPerson, validateLoadedPerson } from "../src/fixtures.ts";
@@ -125,6 +125,19 @@ describe("matters people fixtures", () => {
           `${world.home}/code/dispatch-worker`,
         );
         expect(testRes.ok).toBe(true);
+
+        // The commands a person would use answer with the invented device name.
+        const named = await world.runSandboxed("/bin/bash", ["-c", "hostname; uname -n; uname -a"]);
+        expect(named.out).toContain(devon.fixture.deviceName);
+        expect(named.out).not.toContain(hostname());
+
+        // The sandbox cannot deny the host-name sysctl, because the program under test falls back to it for the device
+        // name, so a determined agent can still read it. Nothing saved or sent may carry it.
+        const leaked = await world.runSandboxed("/bin/bash", [
+          "-c",
+          "/bin/hostname; /usr/bin/uname -a; node -e 'console.log(require(\"os\").hostname())'",
+        ]);
+        expect(scrubComputer(leaked.out, devon.fixture.deviceName)).not.toContain(hostname());
 
         // Clock reports story date (2027-03-08)
         const dateRes = await world.runSandboxed("date", ["+%Y-%m-%d"]);

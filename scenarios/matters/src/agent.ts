@@ -9,6 +9,7 @@ import { transcriptOf } from "../../src/records.ts";
 import { withTools } from "../../src/tools.ts";
 import type { Tool } from "../../src/tools.ts";
 import type { CommandRecord, TokenUsage } from "./types.ts";
+import { scrubComputer } from "./world.ts";
 import type { MatterWorld } from "./world.ts";
 
 const activeChildren = new Map<ChildProcess, string>();
@@ -258,10 +259,13 @@ export async function runFreshAgent(options: {
             const combined = [stdout, stderr, error && `Exit ${error.code ?? error.signal}`]
               .filter(Boolean)
               .join("\n");
-            const returned =
+            const trimmed =
               combined.length > 48_000
                 ? `${combined.slice(0, 48_000)}\n… (cut)`
                 : combined || "Done.";
+            // The agent may read a name of this computer (`/bin/hostname`, `uname -a`, `os.hostname()`). It must not
+            // end up in what is saved or sent on.
+            const returned = scrubComputer(trimmed, world.deviceName);
             const outputChars = returned.length;
             shellCharsRead += outputChars;
             commands.push({
@@ -301,11 +305,13 @@ export async function runFreshAgent(options: {
     "parallel",
   );
 
-  const transcript = transcriptOf(prompt, result.rawOut, result.rawLog);
+  const device = world.deviceName;
+  const clean = (text: string) => scrubComputer(text, device);
+  const transcript = clean(transcriptOf(prompt, result.rawOut, result.rawLog));
   return {
-    answer: result.answer,
-    rawOut: result.rawOut,
-    rawLog: result.rawLog,
+    answer: clean(result.answer),
+    rawOut: clean(result.rawOut),
+    rawLog: clean(result.rawLog),
     transcript,
     exitCode: result.exitCode,
     isLate: result.isLate,

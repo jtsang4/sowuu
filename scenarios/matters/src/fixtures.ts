@@ -146,7 +146,10 @@ export function validateLoadedPerson(loaded: LoadedPerson): string[] {
   const forbiddenHostPatterns: RegExp[] = [
     /\/Users\//,
     ...(user.length >= 3 ? [new RegExp(`\\b${escapeRegExp(user)}\\b`, "i")] : []),
-    ...(shortHost.length >= 4 ? [new RegExp(`\\b${escapeRegExp(shortHost)}\\b`, "i")] : []),
+    // Also each part of a hyphenated name on its own: a fixture naming only one part of it would pass otherwise.
+    ...[shortHost, ...shortHost.split(/[-_]/)]
+      .filter((part) => part.length >= 4)
+      .map((part) => new RegExp(`\\b${escapeRegExp(part)}\\b`, "i")),
   ];
   const serialized = JSON.stringify({ truth, fixture });
   for (const re of forbiddenHostPatterns) {
