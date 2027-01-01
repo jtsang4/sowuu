@@ -37,11 +37,12 @@ test("changes seen on one device are not new on the other, while later edits sta
   // Looking on the laptop shares the server sequence through its device report.
   const laptopView = laptop.changes({ since: "2020-01-01", overview: OVERVIEW });
   expect(laptopView.changes).toHaveLength(6);
-  const { seq } = laptop.seen({ mark: laptopView.mark });
-  expect(seq).toBeGreaterThan(0);
+  laptop.seen({ mark: laptopView.mark });
 
-  await eventually(() => expect(home.status().looked?.seq).toBe(seq));
-  expect(home.changes({ since: homeStart, overview: OVERVIEW }).changes).toEqual([]);
+  await eventually(() => {
+    expect(home.status().looked?.seq).toBeGreaterThan(0);
+    expect(home.changes({ since: homeStart, overview: OVERVIEW }).changes).toEqual([]);
+  });
 
   // `sowuu changes` and non-last-visit queries still report everything from their mark.
   expect(home.changes({ since: homeStart }).changes).toHaveLength(6);
@@ -82,6 +83,7 @@ test("clocks that are ahead or behind do not hide or repeat changes", async () =
   );
 
   // Laptop clock is 1 year ahead of home when its person looks.
+  await laptop.sync();
   const firstView = laptop.changes({ since: "2020-01-01", overview: OVERVIEW });
   shift = 365 * 24 * HOUR;
   const { seq: seqAhead } = laptop.seen({ mark: firstView.mark });
@@ -144,6 +146,7 @@ test("unsent local edits, receive-only changes, and changes not yet on screen st
   );
 
   // Capture a stale Overview mark on laptop before a third synced note arrives.
+  await laptop.sync();
   const staleMark = laptop.changes({ since: "2020-01-01", overview: OVERVIEW }).mark;
   writeNote(laptop, "arrived-later");
   await eventually(() =>
@@ -422,4 +425,33 @@ test("a revoked device that joins again does not hide changes made while it was 
   expect(titles(home.changes({ since: homeBefore, overview: OVERVIEW }).changes)).toEqual([
     "while-revoked",
   ]);
+});
+
+test("a visit recorded before local edits finish syncing is sent once sync assigns their server numbers", async () => {
+  const dir = tempDir();
+  const { laptop, server: home, join } = await twoDevices(dir);
+  await join();
+  await met(laptop, home);
+
+  const homeStart = home.changes({ since: "now" }).mark;
+  for (let n = 1; n <= 3; n++) writeNote(laptop, `before-sync-${n}`);
+  // The person interacts with the Overview right after writing, before the background sync uploads them.
+  const viewed = laptop.changes({ since: "2020-01-01", overview: OVERVIEW }).mark;
+  laptop.seen({ mark: viewed });
+
+  await eventually(() =>
+    expect(home.read({ uri: "sowuu://personal/note/before-sync-3" })).toBeTruthy(),
+  );
+  // Without calling `seen` again, the pending visit reaches `home` once `laptop` finishes syncing.
+  await eventually(() =>
+    expect(home.changes({ since: homeStart, overview: OVERVIEW }).changes).toEqual([]),
+  );
+
+  // A note written after the look still shows up as new on the other device.
+  writeNote(laptop, "after-look");
+  await eventually(() =>
+    expect(titles(home.changes({ since: homeStart, overview: OVERVIEW }).changes)).toEqual([
+      "after-look",
+    ]),
+  );
 });

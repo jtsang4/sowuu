@@ -488,6 +488,7 @@ export class Core {
   #ownZone: string | undefined;
   #zone = "";
   #verifiedLooked?: { move: number; key: string; ok: boolean };
+  #pendingLooked?: { upto: number; time: number };
 
   constructor(home: string, options: CoreOptions = {}) {
     const config = readConfig(home);
@@ -611,6 +612,7 @@ export class Core {
     this.store.events.on("reset", (space) => {
       if (space !== "personal") return;
       this.#verifiedLooked = undefined;
+      this.#pendingLooked = undefined;
       this.#reports.refresh();
     });
     // The daemon serves requests while the first scan is still running.
@@ -1377,11 +1379,23 @@ export class Core {
   #noteLooked(mark: string): number | null {
     const upto = markPosition(this.store, mark);
     if (upto === null) return null;
+    return this.#recordLooked(upto, Date.now());
+  }
+
+  #recordLooked(upto: number, now: number): number | null {
     const runner = this.#spaces.get("personal");
     if (!runner) return null;
     const place = runner.space.syncedPlace(upto);
-    if (!place || !runner.space.sends) return place?.seq ?? null;
-    const now = Date.now();
+    if (!runner.space.sends) return place?.seq ?? null;
+    if (this.#hasUnsyncedUpTo(upto, place?.seq ?? 0)) {
+      // The person already saw these moves; finish recording once sync assigns their server numbers.
+      if (!this.#pendingLooked || upto >= this.#pendingLooked.upto) {
+        this.#pendingLooked = { upto, time: now };
+      }
+    } else if (this.#pendingLooked && this.#pendingLooked.upto <= upto) {
+      this.#pendingLooked = undefined;
+    }
+    if (!place) return null;
     const saved = this.store.db.kv<Looked>("looked");
     const prev = saved && this.#hasPlace(saved.seq, saved.mark) ? saved : undefined;
     if (prev && place.seq <= prev.seq && prev.time <= now && now - prev.time < MINOR_NEWS) {
@@ -1391,6 +1405,22 @@ export class Core {
     this.store.db.setKv("looked", { time: now, ...chosen } satisfies Looked);
     this.#reports.touch();
     return place.seq;
+  }
+
+  #hasUnsyncedUpTo(upto: number, coveredSeq: number): boolean {
+    return (
+      this.store.db.get(
+        "SELECT 1 FROM moves WHERE position <= ? AND instr(path, 'personal/') = 1 AND (seq IS NULL OR mark IS NULL OR seq > ?) LIMIT 1",
+        upto,
+        coveredSeq,
+      ) !== undefined
+    );
+  }
+
+  #flushLooked(): void {
+    const pending = this.#pendingLooked;
+    if (!pending) return;
+    this.#recordLooked(pending.upto, pending.time);
   }
 
   /** Whether `(seq, mark)` belongs to this space's current server history. */
@@ -3083,6 +3113,7 @@ export class Core {
     const runner = new SyncRunner(space, (state) => {
       if (membership.name === "personal" && this.#state === "running" && state !== "syncing") {
         this.#pause.synced();
+        if (state === "idle") this.#flushLooked();
       }
       this.events.emit("status");
       // A device that stops syncing sends no report. Refresh its last contact in the background,
