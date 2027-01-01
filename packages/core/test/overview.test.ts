@@ -170,13 +170,25 @@ test("names all that waits, also what the page does not show yet", async () => {
 
 test("what waits is gone while its extension is off, and there again after that", async () => {
   const core = await pottery();
-  ask(core, "vase", { date: "1996-05-10" });
+  ask(core, "vase", { title: "Fire the vase?", date: "1996-05-10" });
   const count = async () => (await core.overview()).open.count;
   expect(await count()).toBe(1);
   await core.extensions.setEnabled("kiln", false);
-  expect(await count()).toBe(0);
+  expect(await core.overview()).toMatchObject({
+    open: { count: 0 },
+    disabled: [
+      { extension: "kiln", title: "kiln", open: 1, overdue: 0, sample: ["Fire the vase?"] },
+    ],
+  });
   await core.extensions.setEnabled("kiln", true);
   expect(await count()).toBe(1);
+  expect((await core.overview()).disabled).toEqual([]);
+
+  // Once settled, turning the extension off leaves no disabled notice.
+  await core.act({ target: "personal/firing/vase", action: "accept" });
+  await core.extensions.setEnabled("kiln", false);
+  expect((await core.overview()).disabled).toEqual([]);
+  await core.extensions.setEnabled("kiln", true);
 });
 
 test("types with date.overdue surface late items on Overview and mark settled items in changes", async () => {
@@ -241,6 +253,13 @@ export default defineTypes((ctx) => {
     Atlas: false,
     "Bench log": false,
   });
+
+  // Turning off the custom extension still reports its overdue items.
+  await core.extensions.setEnabled("shelf", false);
+  expect((await core.overview()).disabled).toEqual([
+    { extension: "shelf", title: "shelf", open: 0, overdue: 2, sample: ["Atlas", "Scores"] },
+  ]);
+  await core.extensions.setEnabled("shelf", true);
 });
 
 test("the first scan cannot report an all clear before it reaches the last folder", async () => {

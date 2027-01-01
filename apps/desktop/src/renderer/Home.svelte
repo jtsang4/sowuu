@@ -5,7 +5,7 @@
   import BringFolder from "./BringFolder.svelte";
   import Card from "./Card.svelte";
   import { chosen } from "./chosen.svelte.ts";
-  import { live } from "./core.svelte.ts";
+  import { call, live, Task } from "./core.svelte.ts";
   import { typeTitle } from "./kinds.svelte.ts";
   import KnownChange from "./KnownChange.svelte";
   import MayBeOld from "./MayBeOld.svelte";
@@ -28,6 +28,24 @@
   const open = $derived(overview?.open.items ?? []);
   const overdue = $derived(overview?.overdue?.items ?? []);
   const overdueCount = $derived(overview?.overdue?.count ?? 0);
+  const disabled = $derived(overview?.disabled ?? []);
+  const turnOn = new Task((id: string) => call("enableExtension", { id, enabled: true }));
+  const disabledLabel = (item: (typeof disabled)[number]) => {
+    const title = t(item.title);
+    if (item.open > 0 && item.overdue > 0)
+      return t("{title} is turned off ({open} open, {overdue} overdue)", {
+        title,
+        open: count(item.open),
+        overdue: count(item.overdue),
+      });
+    if (item.open > 0)
+      return item.open === 1
+        ? t("{title} is turned off (1 open)", { title })
+        : t("{title} is turned off ({n} open)", { title, n: count(item.open) });
+    return item.overdue === 1
+      ? t("{title} is turned off (1 overdue)", { title })
+      : t("{title} is turned off ({n} overdue)", { title, n: count(item.overdue) });
+  };
   /** So many with everything that they say. The others have a line, until it is their turn. */
   const FIRST = 3;
   let more = $state(false);
@@ -137,6 +155,7 @@
       alone !== undefined ||
       old.length > 0 ||
       !!status?.needs.length ||
+      disabled.length > 0 ||
       news.answer.notedFrom !== undefined;
     // The page that the agents read is shown among the changes, until the person has seen it.
     const isPageNews = page?.change && !page.change.waiting;
@@ -162,6 +181,7 @@
       !news.answer.answered &&
       !page?.change &&
       !overdueCount &&
+      !disabled.length &&
       !authored.length &&
       !news.changes.length &&
       !news.answer.rest.length &&
@@ -259,6 +279,19 @@
       {/if}
       {#if missed}{@render missedList()}{/if}
       {#if overdueCount > 0}{@render overdueList()}{/if}
+      {#if disabled.length > 0}
+        <div class="mt-7">
+          <Rows>
+            {#each disabled as item (item.extension)}
+              <Row title={disabledLabel(item)} detail={item.sample.join(" · ")}>
+                <Button disabled={turnOn.busy} onclick={() => turnOn.run(item.extension)}>
+                  {t("Turn on")}
+                </Button>
+              </Row>
+            {/each}
+          </Rows>
+        </div>
+      {/if}
       {#if written !== null}
         <Authored items={authored} heading={headline === written ? null : written} />
       {/if}

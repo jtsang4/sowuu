@@ -179,6 +179,16 @@ test("an unseen question reaches the phone once, then the person answers on its 
   await page.getByText("Paused", { exact: true }).waitFor();
   await demo.cli("desk", "sub", "set", ways[0].id, "--resume");
   await page.getByText(/Title and deadline/).waitFor();
+  await demo.cli("desk", "ext", "disable", "ntfy");
+  try {
+    await page.getByText("The extension is turned off", { exact: true }).waitFor();
+    const off = await demo.cli("desk", "notify");
+    expect(off).toContain("extension turned off");
+    expect(off).not.toContain("reminders go out about 10 minutes later");
+  } finally {
+    await demo.cli("desk", "ext", "enable", "ntfy");
+  }
+  await page.getByText(/Title and deadline/).waitFor();
   await page.getByRole("tab", { name: "Sources" }).click();
   const row = `Phone (ntfy) · ${ways[0].id.slice(-6)}`;
   await page.getByText(row, { exact: true }).waitFor();

@@ -1065,8 +1065,8 @@ without a type, waits too, and no program can tell.
   that waits for approval. All count, because a source that fails can hide the one
   message that matters.
 - **What is not known is not claimed.** During the first scan and while extensions start, the page says that it is still
-  checking. Offline, or with a source that may be old, it counts the changes "so far", and names the last sync or the source
-  with the reason and the time until which it is complete. Its name and the words are those on the page of what it brought in.
+  checking. Offline, or with a source that may be old, or while a disabled extension still has open or overdue items, it counts the changes "so far", and names the last sync, the source
+  with the reason and the time until which it is complete, or the disabled extension with how many items are hidden inside it. Its name and the words are those on the page of what it brought in.
   A failed check never leaves a previous number on screen. Folders that no extension describes are not listed: they are the
   normal case, and nobody can do anything about the list.
 - **Everything is there once.** What waits, what was missed, and a conflict are not among the changes below. An answer in

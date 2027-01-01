@@ -547,6 +547,13 @@ test("what waits is gone with its extension, without a claim about the folders",
   try {
     await nothingWaits();
     expect(await page.locator("main header").textContent()).not.toMatch(/Request|folder/);
+    const notice = page.getByText("Guesthouse is turned off (1 open)", { exact: true });
+    await notice.waitFor();
+    await page.getByText("Keep the booking?", { exact: true }).first().waitFor();
+    const cliStatus = await demo.cli("desk", "status");
+    expect(cliStatus).toContain("Turned off: Guesthouse (1 open, e.g. Keep the booking?)");
+    expect(cliStatus).not.toContain("Nothing known waits for the user");
+    await button("Turn on").click();
   } finally {
     await demo.cli("desk", "ext", "enable", "guesthouse");
   }

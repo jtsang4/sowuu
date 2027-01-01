@@ -11,6 +11,7 @@ import type {
   Resource,
   ResourceContent,
   SourceOfWork,
+  TypeDate,
   Values,
 } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
@@ -249,6 +250,27 @@ export interface OverdueItem {
   date: DateValue;
 }
 
+/** Remembered metadata of a type, kept locally even when its extension is turned off or removed. */
+export interface KnownType {
+  extension: string;
+  id: string;
+  title: string;
+  plural?: string;
+  /** Localized title and plural from the extension's translation files. */
+  translations?: Record<string, Record<string, string>>;
+  overview?: TypeInfo["overview"];
+  date?: TypeDate;
+}
+
+/** A disabled extension that still has open or overdue resources in the store. */
+export interface DisabledOverview {
+  extension: string;
+  title: string;
+  open: number;
+  overdue: number;
+  sample: string[];
+}
+
 /** What `tryNotifier` takes, as for a source. */
 type NewNotifier = Pick<
   Parameters<Subscriptions["add"]>[0],
@@ -303,7 +325,11 @@ function startOf(day: string): Date {
 }
 
 /** The date that decides whether it still waits. What its type calls closed has none. */
-function overviewDate({ date }: TypeInfo, meta: Values, now: number): OverviewItem["date"] {
+function overviewDate(
+  { date }: Pick<TypeInfo, "date">,
+  meta: Values,
+  now: number,
+): OverviewItem["date"] {
   const standing = date && standingOf(meta, date, now);
   if (!standing || !("date" in standing)) return null;
   return { ...standing.date, isOverdue: standing.state === "overdue" };
@@ -461,6 +487,7 @@ export class Core {
   #trying?: { request: NewNotifier; number: string; left: number; tried: string };
   #away = new Set<string>();
   #dates: TypeDates | undefined;
+  #knownTypes: KnownType[] | undefined;
   /** Of this device itself. */
   #ownZone: string | undefined;
   #zone = "";
@@ -495,6 +522,7 @@ export class Core {
         if (known) return;
         this.#skills.update(this.extensions.skills());
         this.#rememberDates();
+        this.#rememberTypes();
         this.subscriptions.reconcile();
         this.processors.kick();
         this.events.emit("status");
@@ -974,9 +1002,76 @@ export class Core {
           date,
         })),
       },
+      disabled: this.#disabledOverview(now),
       next: nextEvents.length ? Math.min(...nextEvents) : null,
       starting: this.#known?.starting ?? this.#isStarting(),
     };
+  }
+
+  /**
+   * Disabled extensions whose remembered types still have open or overdue resources on disk.
+   * Keeps turning off an extension from hiding waiting work without a word.
+   */
+  #disabledOverview(now: number): DisabledOverview[] {
+    const disabled = this.extensions.list().filter((ext) => ext.state === "disabled");
+    if (!disabled.length) return [];
+    const disabledIds = new Set(disabled.map((ext) => ext.id));
+    const remembered = this.knownTypes().filter((type) => disabledIds.has(type.extension));
+    if (!remembered.length) return [];
+    const ready = this.actions.types();
+    const allTypes = [...ready, ...remembered].sort((a, b) => b.id.length - a.id.length);
+    const results: DisabledOverview[] = [];
+    for (const ext of disabled) {
+      const own = remembered.filter(
+        (type) => type.extension === ext.id && (type.overview !== undefined || type.date?.overdue),
+      );
+      if (!own.length) continue;
+      const seen = new Set<string>();
+      const found: { title: string; kind: "open" | "overdue"; end: number; updated: number }[] = [];
+      for (const type of own) {
+        for (const item of this.store.list(type.id)) {
+          if (item.conflicted || seen.has(item.uri)) continue;
+          if (allTypes.find(({ id }) => isWithin(item.type, id)) !== type) continue;
+          if (type.overview !== undefined && matchesAmong(item.meta, type.overview)) {
+            const date = overviewDate(type, item.meta, now);
+            if (date !== null && !date.isOverdue && date.end <= now) continue;
+            seen.add(item.uri);
+            found.push({
+              title: item.title,
+              kind: "open",
+              end: date?.end ?? Infinity,
+              updated: item.updated,
+            });
+          } else if (type.date?.overdue !== undefined) {
+            const standing = standingOf(item.meta, type.date, now);
+            if (standing.state !== "overdue") continue;
+            seen.add(item.uri);
+            found.push({
+              title: item.title,
+              kind: "overdue",
+              end: standing.date.end,
+              updated: item.updated,
+            });
+          }
+        }
+      }
+      if (found.length > 0) {
+        found.sort(
+          (a, b) =>
+            Number(a.kind === "overdue") - Number(b.kind === "overdue") ||
+            a.end - b.end ||
+            a.updated - b.updated,
+        );
+        results.push({
+          extension: ext.id,
+          title: ext.title,
+          open: found.filter((x) => x.kind === "open").length,
+          overdue: found.filter((x) => x.kind === "overdue").length,
+          sample: found.slice(0, 3).map(({ title }) => title),
+        });
+      }
+    }
+    return results;
   }
 
   #onOverview(now: number) {
@@ -2556,6 +2651,46 @@ export class Core {
     this.#dates = dates;
     this.store.db.setKv("dates", dates);
     this.store.refreshLists();
+  }
+
+  /** Type definitions remembered locally so names and open-item notices survive disabling or removal. */
+  knownTypes(): KnownType[] {
+    return (this.#knownTypes ??= this.store.db.kv<KnownType[]>("knownTypes") ?? []);
+  }
+
+  #rememberTypes(): void {
+    const readyExts = new Map(
+      this.extensions
+        .list()
+        .filter((ext) => ext.state === "ready")
+        .map((ext) => [ext.id, ext]),
+    );
+    const fresh = this.actions.types().map(({ extension, id, title, plural, overview, date }) => {
+      const ext = readyExts.get(extension);
+      const translations: Record<string, Record<string, string>> = {};
+      for (const [lang, table] of Object.entries(ext?.translations ?? {})) {
+        const picked: Record<string, string> = {};
+        if (table[title]) picked[title] = table[title];
+        if (plural && table[plural]) picked[plural] = table[plural];
+        if (Object.keys(picked).length > 0) translations[lang] = picked;
+      }
+      return {
+        extension,
+        id,
+        title,
+        ...(plural !== undefined && { plural }),
+        ...(Object.keys(translations).length > 0 && { translations }),
+        ...(overview !== undefined && { overview }),
+        ...(date !== undefined && { date }),
+      } satisfies KnownType;
+    });
+    const next = [
+      ...fresh,
+      ...this.knownTypes().filter(({ extension }) => !readyExts.has(extension)),
+    ].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.extension < b.extension ? -1 : 1));
+    if (JSON.stringify(next) === JSON.stringify(this.knownTypes())) return;
+    this.#knownTypes = next;
+    this.store.db.setKv("knownTypes", next);
   }
 
   /** `complete` waits for extensions that are still starting. */

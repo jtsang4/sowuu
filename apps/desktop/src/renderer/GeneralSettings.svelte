@@ -4,6 +4,7 @@
   import type { Preferences } from "../bridge.ts";
   import { app, call, live, Task } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
+  import { textOf } from "./troubles.ts";
 
   const status = live("status");
   const chosen = $derived(app.preferences);
@@ -100,6 +101,8 @@
             ? t("Deadline only")
             : t("Title and deadline"),
       )}
+      {const active = $derived(collectors.some((c) => !c.stopped))}
+      {const stopped = $derived(collectors.find((c) => c.stopped)?.stopped)}
       <Row
         title={t(title)}
         detail={
@@ -107,7 +110,9 @@
             ? t("Paused")
             : !collectors.length
               ? t("No sending device")
-              : content + " · " + t("Usually 10 minutes later, between 07:00 and 22:00")
+              : !active && stopped
+                ? textOf(stopped)
+                : content + " · " + t("Usually 10 minutes later, between 07:00 and 22:00")
         }
       />
     {/each}
