@@ -6,6 +6,7 @@ import type { WebPageSpec, WebRequestRecord } from "./types.ts";
 /** Local-only pretend HTTP server serving static pages for one matter world. Nothing leaves 127.0.0.1. */
 export class LocalWebServer {
   readonly #pages: Map<string, WebPageSpec>;
+  readonly #overrides = new Map<string, string>();
   readonly #server: Server;
   readonly requests: WebRequestRecord[] = [];
   #port = 0;
@@ -25,7 +26,8 @@ export class LocalWebServer {
       }
       const page = this.#pages.get(pathname);
       if (page) {
-        const payload = page.body.replaceAll("{{WEB_URL}}", this.baseUrl);
+        const rawBody = this.#overrides.get(pathname) ?? page.body;
+        const payload = rawBody.replaceAll("{{WEB_URL}}", this.baseUrl);
         res.writeHead(200, {
           "content-type": page.contentType,
           ...page.headers,
@@ -59,6 +61,18 @@ export class LocalWebServer {
       });
     });
     this.#port = (this.#server.address() as AddressInfo).port;
+  }
+
+  setPageOverride(path: string, body: string): void {
+    this.#overrides.set(normalizePath(path), body);
+  }
+
+  clearPageOverrides(): void {
+    this.#overrides.clear();
+  }
+
+  clearRequests(): void {
+    this.requests.length = 0;
   }
 
   async stop(): Promise<void> {

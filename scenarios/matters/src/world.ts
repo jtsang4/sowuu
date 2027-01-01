@@ -1,8 +1,11 @@
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import * as fs from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { Clock } from "../../src/clock.ts";
+
+const execFileAsync = promisify(execFile);
 import { sandboxProfile } from "../../src/login.ts";
 import { listFiles, walk } from "../../src/scenario.ts";
 import type { ServiceSpec } from "../../src/scenario.ts";
@@ -116,6 +119,7 @@ export class MatterWorld {
   readonly mode: "sowuu" | "no-sowuu";
   readonly #fixture: PersonFixture;
   readonly #baselineDir: string;
+  readonly #linkedFolders = new Set<string>();
 
   constructor(options: MatterWorldOptions) {
     this.#fixture = options.fixture;
@@ -132,7 +136,7 @@ export class MatterWorld {
     for (const dir of [this.home, this.bin, this.lib, tmp]) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
-    for (const dir of [".claude", ".codex", ".kimi"]) {
+    for (const dir of [".claude", ".codex", ".kimi-code"]) {
       fs.mkdirSync(join(this.home, dir), { recursive: true });
     }
 
@@ -148,6 +152,9 @@ export class MatterWorld {
       LANG: "en_US.UTF-8",
       TERM: "dumb",
       TMPDIR: tmp,
+      CLAUDE_CONFIG_DIR: join(this.home, ".claude"),
+      CODEX_HOME: join(this.home, ".codex"),
+      KIMI_CODE_HOME: join(this.home, ".kimi-code"),
       npm_config_offline: "true",
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_CONFIG_GLOBAL: join(this.home, ".gitconfig"),
@@ -209,7 +216,7 @@ export class MatterWorld {
       if (!options.sowuuCheckout || !options.installedSowuu) {
         throw new Error("sowuu mode requires sowuuCheckout and installedSowuu");
       }
-      this.#setupSowuu(options.sowuuCheckout, sub);
+      await this.#setupSowuu(options.sowuuCheckout, sub);
     } else {
       this.#setupPlain(sub);
     }
@@ -254,11 +261,13 @@ export class MatterWorld {
       ".claude",
       ".codex",
       ".kimi",
+      ".kimi-code",
       ".sowuu",
       ".gitconfig",
       ".git",
       "Library",
       ".DS_Store",
+      ...this.#linkedFolders,
     ];
     const res = spawnSync(
       "/usr/bin/diff",
@@ -366,31 +375,76 @@ export class MatterWorld {
     git(["checkout", "-q", repo.checkoutBranch]);
   }
 
-  #setupSowuu(checkout: SowuuCheckout, sub: (text: string) => string): void {
+  async #setupSowuu(checkout: SowuuCheckout, sub: (text: string) => string): Promise<void> {
     for (const agentDir of [".claude", ".codex"]) {
       fs.cpSync(join(checkout.dir, "skills/sowuu"), join(this.home, agentDir, "skills/sowuu"), {
         recursive: true,
       });
     }
-    const sowuu = (...args: string[]) =>
-      execFileSync(join(this.bin, "sowuu"), args, {
+    const sowuu = async (...args: string[]): Promise<string> => {
+      const { stdout } = await execFileAsync(join(this.bin, "sowuu"), args, {
         cwd: this.home,
         env: this.env,
         encoding: "utf8",
-        stdio: "pipe",
+        timeout: 120_000,
+        maxBuffer: 16 * 1024 * 1024,
       });
-    const stopDaemon = () => {
+      return stdout;
+    };
+    const stopDaemon = async (): Promise<void> => {
       try {
-        sowuu("daemon", "stop");
+        await sowuu("daemon", "stop");
       } catch {
         // Not running.
       }
     };
+    const listSubs = async (): Promise<
+      {
+        id: string;
+        extension: string;
+        source: string;
+        params?: Record<string, string>;
+        state?: { running?: boolean; lastRun?: number | null; error?: string | null };
+      }[]
+    > =>
+      JSON.parse(await sowuu("--json", "sub", "ls")) as {
+        id: string;
+        extension: string;
+        source: string;
+        params?: Record<string, string>;
+        state?: { running?: boolean; lastRun?: number | null; error?: string | null };
+      }[];
+
+    const waitSubsIdle = async (): Promise<
+      {
+        id: string;
+        extension: string;
+        source: string;
+        params?: Record<string, string>;
+        state?: { running?: boolean; lastRun?: number | null; error?: string | null };
+      }[]
+    > => {
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const subs = await listSubs();
+        if (subs.every((s) => !s.state?.running)) return subs;
+        if (Date.now() > deadline) {
+          throw new Error(`Timed out waiting for subscriptions to finish: ${JSON.stringify(subs)}`);
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    };
+
+    const runSubOnce = async (id: string): Promise<void> => {
+      await waitSubsIdle();
+      await sowuu("sub", "run", id);
+      await waitSubsIdle();
+    };
 
     const firstTime = this.#fixture.revisions[0]?.at ?? this.#fixture.now;
     this.clock.set(Date.parse(firstTime));
-    sowuu("init", "--root", join(this.home, "sowuu"), "--name", this.#fixture.deviceName);
-    stopDaemon();
+    await sowuu("init", "--root", join(this.home, "sowuu"), "--name", this.#fixture.deviceName);
+    await stopDaemon();
 
     // Write the neutral intro page for `sowuu agents add`.
     const meFile = join(this.home, "sowuu/personal/note", this.#fixture.meNote.id, "index.md");
@@ -402,55 +456,187 @@ export class MatterWorld {
     const firstSec = Date.parse(firstTime) / 1000;
     fs.utimesSync(meFile, firstSec, firstSec);
 
-    // Write collected agent sessions grouped by chronological stage so history dates stay realistic.
+    // Pure synchronous JS reader for `personal-sources` web pages (no model calls).
+    const readerFile = join(this.lib, "ps-reader.js");
+    fs.writeFileSync(readerFile, PERSONAL_SOURCE_READER);
+    const tryScript = join(this.home, "sowuu/skills/personal-sources/scripts/try.ts");
+    const keepScript = join(this.home, "sowuu/skills/personal-sources/scripts/keep.ts");
+
     const sortedSessions = [...this.#fixture.rawSessions].sort((a, b) =>
       a.updated.localeCompare(b.updated),
     );
     let sessionCursor = 0;
 
-    // Replay chronological revision stages so `sowuu history` and `sowuu diff` record real multi-week edits.
+    const takenOverFolders = new Set<string>();
+    const sessionSubs = new Map<RawSessionSpec["agent"], string>();
+    const webSubs = new Map<string, string>();
+
+    const collectSessions = async (
+      agents: Set<RawSessionSpec["agent"]>,
+      stageMs: number,
+    ): Promise<void> => {
+      for (const agent of agents) {
+        const existingId = sessionSubs.get(agent);
+        if (!existingId) {
+          await waitSubsIdle();
+          await sowuu("sub", "add", `agent-sessions/${agent}`);
+          const subs = await waitSubsIdle();
+          const found = subs.find((s) => s.extension === "agent-sessions" && s.source === agent);
+          if (!found) throw new Error(`Failed to locate agent-sessions/${agent} subscription`);
+          sessionSubs.set(agent, found.id);
+        } else {
+          const subs = await waitSubsIdle();
+          const cur = subs.find((s) => s.id === existingId);
+          if ((cur?.state?.lastRun ?? 0) < stageMs) {
+            await runSubOnce(existingId);
+          }
+        }
+      }
+    };
+
+    const collectWebPage = async (
+      sowuuPath: string,
+      rawContent: string,
+      stageMs: number,
+    ): Promise<void> => {
+      const slugMatch = /^personal-source\/([^/]+)\/index\.md$/.exec(sowuuPath);
+      const urlMatch = /^from:\s*"?\{\{WEB_URL\}\}([^"\s]+)"?/m.exec(rawContent);
+      if (!slugMatch || !urlMatch) {
+        throw new Error(`Unsupported personal-source entry without WEB_URL: ${sowuuPath}`);
+      }
+      const slug = slugMatch[1]!;
+      const urlPath = urlMatch[1]!;
+
+      const existingId = webSubs.get(slug);
+      if (!existingId) {
+        await waitSubsIdle();
+        const fullUrl = `${this.web.baseUrl}${urlPath}`;
+        const tryOut = await sowuu(
+          "run",
+          tryScript,
+          "--name",
+          slug,
+          "--url",
+          fullUrl,
+          "--reader",
+          readerFile,
+        );
+        const token = /Preview:\s*(\S+)/.exec(tryOut)?.[1];
+        if (!token) throw new Error(`personal-sources try.ts returned no preview token: ${tryOut}`);
+        await sowuu("run", keepScript, "--name", slug, "--preview", token);
+        await sowuu("sub", "add", "personal-sources/web", `name=${slug}`);
+        const subs = await waitSubsIdle();
+        const found = subs.find(
+          (s) =>
+            s.extension === "personal-sources" && s.source === "web" && s.params?.name === slug,
+        );
+        if (!found)
+          throw new Error(`Failed to locate personal-sources/web subscription for ${slug}`);
+        webSubs.set(slug, found.id);
+      } else {
+        const subs = await waitSubsIdle();
+        const cur = subs.find((s) => s.id === existingId);
+        if ((cur?.state?.lastRun ?? 0) < stageMs) {
+          await runSubOnce(existingId);
+        }
+      }
+    };
+
+    // Replay chronological stages: stage all files, raw sessions, and web overrides BEFORE waking the daemon.
     for (const stage of this.#fixture.revisions) {
-      this.clock.set(Date.parse(stage.at));
-      const sec = Date.parse(stage.at) / 1000;
+      const stageMs = Date.parse(stage.at);
+      this.clock.set(stageMs);
+      const sec = stageMs / 1000;
+
+      const newFolders: { topDir: string; resDir: string }[] = [];
+      const webUpdates: { sowuuPath: string; content: string }[] = [];
+      let wroteUserFiles = false;
+
+      for (const file of stage.files) {
+        if (file.plainPath === null) {
+          const urlMatch = /^from:\s*"?\{\{WEB_URL\}\}([^"\s]+)"?/m.exec(file.content);
+          if (urlMatch) {
+            this.web.setPageOverride(urlMatch[1]!, stripFrontmatter(file.content));
+          }
+          webUpdates.push({ sowuuPath: file.sowuuPath, content: file.content });
+          continue;
+        }
+        const { topDir, rest } = splitTopFolder(file.plainPath);
+        const resDir = join(this.home, "sowuu/personal/note", topDir.toLowerCase());
+        const dest = join(resDir, rest);
+        fs.mkdirSync(dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, sub(file.content));
+        fs.utimesSync(dest, sec, sec);
+        wroteUserFiles = true;
+        if (!takenOverFolders.has(topDir)) {
+          takenOverFolders.add(topDir);
+          newFolders.push({ topDir, resDir });
+        }
+      }
+
+      const agentsTouched = new Set<RawSessionSpec["agent"]>();
       while (
         sessionCursor < sortedSessions.length &&
         sortedSessions[sessionCursor]!.updated <= stage.at
       ) {
         const sess = sortedSessions[sessionCursor++]!;
-        this.#writeSowuuSession(sess, sub);
+        writeRawSessionJsonl(this.home, sess, sub);
+        agentsTouched.add(sess.agent);
       }
-      for (const file of stage.files) {
-        const dest = join(this.home, "sowuu/personal", file.sowuuPath);
-        fs.mkdirSync(dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, sub(file.content));
-        fs.utimesSync(dest, sec, sec);
+
+      for (const { topDir, resDir } of newFolders) {
+        await sowuu("scan", "--create-index", resDir);
+        const linkPath = join(this.home, topDir);
+        if (!fs.existsSync(linkPath)) {
+          fs.symlinkSync(resDir, linkPath);
+          this.#linkedFolders.add(topDir);
+        }
       }
-      sowuu("scan");
-      stopDaemon();
+      if (wroteUserFiles && newFolders.length === 0) {
+        await sowuu("scan");
+      }
+
+      if (agentsTouched.size > 0) {
+        await collectSessions(agentsTouched, stageMs);
+      }
+
+      for (const item of webUpdates) {
+        await collectWebPage(item.sowuuPath, item.content, stageMs);
+      }
+
+      await waitSubsIdle();
+      await stopDaemon();
     }
 
     if (sessionCursor < sortedSessions.length) {
       const lastSess = sortedSessions.at(-1)!;
-      this.clock.set(Date.parse(lastSess.updated));
+      const lastMs = Date.parse(lastSess.updated);
+      this.clock.set(lastMs);
+      const agentsTouched = new Set<RawSessionSpec["agent"]>();
       while (sessionCursor < sortedSessions.length) {
-        this.#writeSowuuSession(sortedSessions[sessionCursor++]!, sub);
+        const sess = sortedSessions[sessionCursor++]!;
+        writeRawSessionJsonl(this.home, sess, sub);
+        agentsTouched.add(sess.agent);
       }
-      sowuu("scan");
-      stopDaemon();
+      await collectSessions(agentsTouched, lastMs);
+      await waitSubsIdle();
+      await stopDaemon();
     }
 
-    this.clock.set(Date.parse(this.#fixture.now));
-    sowuu("agents", "add", join(this.home, "sowuu/personal/note", this.#fixture.meNote.id));
-    stopDaemon();
-  }
-
-  #writeSowuuSession(sess: RawSessionSpec, sub: (text: string) => string): void {
-    const dir = join(this.home, "sowuu/personal/agent-session", sess.agent, sess.device, sess.id);
-    fs.mkdirSync(dir, { recursive: true });
-    const file = join(dir, "index.md");
-    fs.writeFileSync(file, sub(formatSowuuSession(sess, this.home)));
-    const sec = Date.parse(sess.updated) / 1000;
-    fs.utimesSync(file, sec, sec);
+    // Restore live final web pages and sync subscriptions at `now` so nothing auto-fetches mid-run.
+    this.web.clearPageOverrides();
+    const nowMs = Date.parse(this.#fixture.now);
+    this.clock.set(nowMs);
+    const finalSubs = await waitSubsIdle();
+    for (const s of finalSubs) {
+      if ((s.state?.lastRun ?? 0) < nowMs) {
+        await runSubOnce(s.id);
+      }
+    }
+    await sowuu("agents", "add", join(this.home, "sowuu/personal/note", this.#fixture.meNote.id));
+    await waitSubsIdle();
+    await stopDaemon();
+    this.web.clearRequests();
   }
 
   #setupPlain(sub: (text: string) => string): void {
@@ -480,9 +666,17 @@ export class MatterWorld {
     fs.mkdirSync(this.#baselineDir, { recursive: true });
     for (const entry of fs.readdirSync(this.home)) {
       if (
-        [".claude", ".codex", ".kimi", ".sowuu", ".gitconfig", "Library", ".DS_Store"].includes(
-          entry,
-        )
+        [
+          ".claude",
+          ".codex",
+          ".kimi",
+          ".kimi-code",
+          ".sowuu",
+          ".gitconfig",
+          "Library",
+          ".DS_Store",
+        ].includes(entry) ||
+        this.#linkedFolders.has(entry)
       ) {
         continue;
       }
@@ -520,22 +714,33 @@ export class MatterWorld {
   }
 }
 
-function formatSowuuSession(sess: RawSessionSpec, home: string): string {
-  const fullCwd = sess.cwd.startsWith("~/") ? join(home, sess.cwd.slice(2)) : sess.cwd;
-  const frontmatter = [
-    "---",
-    `agent: ${sess.agent}`,
-    `date: ${JSON.stringify(sess.started)}`,
-    `updated: ${JSON.stringify(sess.updated)}`,
-    `directory: ${JSON.stringify(fullCwd)}`,
-    `project: ${JSON.stringify(sess.project)}`,
-    `model: ${JSON.stringify(sess.model)}`,
-    "---",
-  ].join("\n");
-  const turns = sess.messages
-    .map((m) => `## ${m.role === "user" ? "User" : "Assistant"}\n\n${m.text}`)
-    .join("\n\n");
-  return `${frontmatter}\n\n# ${sess.title}\n\n${turns}\n`;
+const PERSONAL_SOURCE_READER = `function items(text) {
+  const titleMatch = /^#\\s+(.+)$/m.exec(text);
+  const title = titleMatch ? titleMatch[1].trim() : "Page";
+  const dateMatch = /(?:Updated|Date|更新日期|版本日期)[：:]\\s*(\\d{4}-\\d{2}-\\d{2})/i.exec(text);
+  const entry = { id: "page", title, body: text };
+  if (dateMatch) entry.date = dateMatch[1];
+  return [entry];
+}
+`;
+
+function splitTopFolder(plainPath: string): { topDir: string; rest: string } {
+  const slash = plainPath.indexOf("/");
+  if (slash <= 0) {
+    throw new Error(`Expected plainPath below a folder, got "${plainPath}"`);
+  }
+  return { topDir: plainPath.slice(0, slash), rest: plainPath.slice(slash + 1) };
+}
+
+function stripFrontmatter(text: string): string {
+  const match = /^---\r?\n[\s\S]*?\r?\n---\r?\n*/.exec(text);
+  return match ? text.slice(match[0].length) : text;
+}
+
+/** Deterministic RFC-4122 v4-shaped UUID so both homes use identical session filenames. */
+export function sessionUuid(seed: string): string {
+  const hex = createHash("sha256").update(seed).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 function writeRawSessionJsonl(
@@ -544,53 +749,78 @@ function writeRawSessionJsonl(
   sub: (text: string) => string,
 ): void {
   const fullCwd = sess.cwd.startsWith("~/") ? join(home, sess.cwd.slice(2)) : sess.cwd;
-  let targetFile: string;
-  let lines: string[];
+  const slug = fullCwd.replaceAll("/", "-");
+  const uuid = sessionUuid(`${sess.agent}:${sess.device}:${sess.id}`);
+  const sec = Date.parse(sess.updated) / 1000;
+
   if (sess.agent === "claude-code") {
-    const slug = fullCwd.replaceAll("/", "-");
-    targetFile = join(home, ".claude/projects", slug, `${sess.id}.jsonl`);
-    lines = sess.messages.map((m) =>
-      JSON.stringify({
-        timestamp: m.at,
-        cwd: fullCwd,
-        type: m.role,
-        sessionId: sess.id,
-        message: { role: m.role, content: sub(m.text), model: sess.model },
-      }),
-    );
+    const targetFile = join(home, ".claude/projects", slug, `${uuid}.jsonl`);
+    const lines = [
+      JSON.stringify({ type: "custom-title", customTitle: sess.title, sessionId: uuid }),
+      ...sess.messages.map((m) =>
+        JSON.stringify({
+          timestamp: m.at,
+          cwd: fullCwd,
+          type: m.role,
+          sessionId: uuid,
+          message: {
+            role: m.role,
+            content: sub(m.text),
+            ...(m.role === "assistant" ? { model: sess.model } : {}),
+          },
+        }),
+      ),
+    ];
+    fs.mkdirSync(dirname(targetFile), { recursive: true });
+    fs.writeFileSync(targetFile, `${lines.join("\n")}\n`);
+    fs.utimesSync(targetFile, sec, sec);
   } else if (sess.agent === "codex") {
     const day = sess.started.slice(0, 10).replaceAll("-", "/");
-    targetFile = join(home, ".codex/sessions", day, `${sess.id}.jsonl`);
-    lines = [
+    const stamp = sess.started.slice(0, 19).replaceAll(":", "-");
+    const targetFile = join(home, ".codex/sessions", day, `rollout-${stamp}-${uuid}.jsonl`);
+    const lines = [
       JSON.stringify({
         timestamp: sess.started,
         type: "session_meta",
-        payload: { id: sess.id, cwd: fullCwd, model: sess.model },
+        payload: { id: uuid, cwd: fullCwd, model: sess.model },
       }),
       ...sess.messages.map((m) =>
         JSON.stringify({
           timestamp: m.at,
           type: "response_item",
-          payload: { role: m.role, type: "message", content: [{ text: sub(m.text) }] },
+          payload: { type: "message", role: m.role, content: [{ text: sub(m.text) }] },
         }),
       ),
     ];
+    fs.mkdirSync(dirname(targetFile), { recursive: true });
+    fs.writeFileSync(targetFile, `${lines.join("\n")}\n`);
+    fs.utimesSync(targetFile, sec, sec);
   } else {
-    targetFile = join(home, ".kimi/sessions", `${sess.id}.jsonl`);
-    lines = sess.messages.map((m) =>
-      JSON.stringify({
-        timestamp: m.at,
-        cwd: fullCwd,
-        model: sess.model,
-        role: m.role,
-        content: sub(m.text),
-      }),
-    );
+    const sessDir = join(home, ".kimi-code/sessions", slug, `session_${sess.id}`);
+    const stateFile = join(sessDir, "state.json");
+    const wireFile = join(sessDir, "agents/main/wire.jsonl");
+    const lines = [
+      JSON.stringify({ type: "llm.request", model: sess.model, time: sess.started }),
+      ...sess.messages.map((m) =>
+        m.role === "user"
+          ? JSON.stringify({
+              type: "context.append_message",
+              time: m.at,
+              message: { role: "user", content: sub(m.text) },
+            })
+          : JSON.stringify({
+              type: "context.append_loop_event",
+              time: m.at,
+              event: { type: "content.part", part: { type: "text", text: sub(m.text) } },
+            }),
+      ),
+    ];
+    fs.mkdirSync(dirname(wireFile), { recursive: true });
+    fs.writeFileSync(stateFile, `${JSON.stringify({ title: sess.title, workDir: fullCwd })}\n`);
+    fs.writeFileSync(wireFile, `${lines.join("\n")}\n`);
+    fs.utimesSync(stateFile, sec, sec);
+    fs.utimesSync(wireFile, sec, sec);
   }
-  fs.mkdirSync(dirname(targetFile), { recursive: true });
-  fs.writeFileSync(targetFile, `${lines.join("\n")}\n`);
-  const sec = Date.parse(sess.updated) / 1000;
-  fs.utimesSync(targetFile, sec, sec);
 }
 
 const CLONE_PERL = "exit(syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 ? 0 : 1)";

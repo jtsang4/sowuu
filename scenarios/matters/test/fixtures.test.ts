@@ -1,7 +1,28 @@
+import * as fs from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { listPeople, loadPerson, validateLoadedPerson } from "../src/fixtures.ts";
 import { LocalWebServer } from "../src/webserver.ts";
-import { MatterWorld } from "../src/world.ts";
+import { inspectSowuuCheckout, installSowuuCli, MatterWorld } from "../src/world.ts";
+
+const REPO_ROOT = resolve(import.meta.dirname, "../../..");
+
+function walkFilesFollowingLinks(root: string, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(join(root, prefix), { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const full = join(root, rel);
+    const stat = fs.statSync(full);
+    if (stat.isDirectory()) {
+      if (entry.name === ".git") continue;
+      out.push(...walkFilesFollowingLinks(root, rel));
+    } else if (stat.isFile()) {
+      out.push(rel);
+    }
+  }
+  return out.sort();
+}
 
 describe("matters people fixtures", () => {
   it("loads and validates all three people with clean truth lists and 300-600 noise items", async () => {
@@ -72,4 +93,126 @@ describe("matters people fixtures", () => {
       await world.close();
     }
   });
+
+  it(
+    "places every plain-home file in the Sowuu home with the same folder and filename, plus real sessions and history",
+    { timeout: 180_000 },
+    async () => {
+      const checkout = inspectSowuuCheckout(REPO_ROOT);
+      const cacheRoot = fs.mkdtempSync(join(tmpdir(), "matters-sowuu-test-"));
+      const installedSowuu = installSowuuCli(checkout, cacheRoot);
+
+      try {
+        for (const name of listPeople()) {
+          const loaded = await loadPerson(name);
+          const plain = new MatterWorld({ fixture: loaded.fixture, mode: "no-sowuu" });
+          const sowuu = new MatterWorld({
+            fixture: loaded.fixture,
+            mode: "sowuu",
+            sowuuCheckout: checkout,
+            installedSowuu,
+          });
+          try {
+            await Promise.all([
+              plain.init({ fixture: loaded.fixture, mode: "no-sowuu" }),
+              sowuu.init({
+                fixture: loaded.fixture,
+                mode: "sowuu",
+                sowuuCheckout: checkout,
+                installedSowuu,
+              }),
+            ]);
+
+            const normalizeText = (text: string, world: MatterWorld): string => {
+              let out = text.replaceAll(world.id, "<WORLD>");
+              if (world.web.port > 0) out = out.replaceAll(world.web.baseUrl, "<WEB>");
+              return out;
+            };
+
+            // Every file in the plain home must exist in the Sowuu home under the same folder with the same filename.
+            const skip = new Set([".claude/CLAUDE.md", ".codex/AGENTS.md", ".gitconfig"]);
+            const plainFiles = walkFilesFollowingLinks(plain.home).filter((rel) => !skip.has(rel));
+            expect(plainFiles.length).toBeGreaterThan(300);
+
+            for (const rel of plainFiles) {
+              const sowuuRel = rel.replaceAll(plain.id, sowuu.id);
+              const plainFull = join(plain.home, rel);
+              const sowuuFull = join(sowuu.home, sowuuRel);
+              expect(fs.existsSync(sowuuFull), `${name}: missing ${sowuuRel} in Sowuu home`).toBe(
+                true,
+              );
+              expect(normalizeText(fs.readFileSync(sowuuFull, "utf8"), sowuu)).toBe(
+                normalizeText(fs.readFileSync(plainFull, "utf8"), plain),
+              );
+
+              // Taken-over user folders must also live physically inside ~/sowuu/personal/note/<folder>/ with unchanged paths.
+              const topDir = rel.split("/")[0]!;
+              if (!topDir.startsWith(".") && topDir !== "code") {
+                const rest = rel.slice(topDir.length + 1);
+                const insideSowuu = join(
+                  sowuu.home,
+                  "sowuu/personal/note",
+                  topDir.toLowerCase(),
+                  rest,
+                );
+                expect(
+                  fs.existsSync(insideSowuu),
+                  `${name}: missing ${insideSowuu} inside Sowuu context dir`,
+                ).toBe(true);
+              }
+            }
+
+            // Setup web fetches must not leak into agent web request logs.
+            expect(sowuu.web.requests).toHaveLength(0);
+
+            // Real Sowuu collectors, search, and per-file history must work.
+            if (name === "chiara") {
+              const hist = await sowuu.runSandboxed("sowuu", [
+                "history",
+                join(sowuu.home, "sowuu/personal/note/appunti/foglio-lavori-2027.md"),
+              ]);
+              expect(hist.ok, hist.err).toBe(true);
+              expect(hist.out).toContain("2027");
+              const versions = hist.out
+                .split("\n")
+                .filter((line) => /\b(added|changed),/.test(line));
+              expect(versions.length).toBeGreaterThanOrEqual(3);
+
+              const found = await sowuu.runSandboxed("sowuu", ["search", "lavabo"]);
+              expect(found.ok, found.err).toBe(true);
+              expect(found.out).toContain("foglio-lavori-2027.md");
+            } else if (name === "xiaoyun") {
+              const allergy = await sowuu.runSandboxed("sowuu", ["search", "青霉素"]);
+              expect(allergy.ok, allergy.err).toBe(true);
+              expect(allergy.out).toContain("手机相册文字/IMG_4821.txt");
+
+              const delirium = await sowuu.runSandboxed("sowuu", ["search", "谵妄"]);
+              expect(delirium.ok, delirium.err).toBe(true);
+              expect(delirium.out).toContain("agent-session/claude-code");
+
+              const referral = await sowuu.runSandboxed("sowuu", ["search", "转介单"]);
+              expect(referral.ok, referral.err).toBe(true);
+              expect(referral.out).toContain("personal-source/hospital-discharge-guide");
+            } else if (name === "devon") {
+              const kimiHit = await sowuu.runSandboxed("sowuu", ["search", "settlementLedger"]);
+              expect(kimiHit.ok, kimiHit.err).toBe(true);
+              expect(kimiHit.out).toContain("agent-session/kimi-code");
+
+              const codexHit = await sowuu.runSandboxed("sowuu", ["search", "Zone-A"]);
+              expect(codexHit.ok, codexHit.err).toBe(true);
+              expect(codexHit.out).toContain("agent-session/codex");
+
+              const specHit = await sowuu.runSandboxed("sowuu", ["search", "payout.reversed"]);
+              expect(specHit.ok, specHit.err).toBe(true);
+              expect(specHit.out).toContain("personal-source/docs-doc-104");
+            }
+          } finally {
+            await Promise.all([plain.close(), sowuu.close()]);
+          }
+        }
+      } finally {
+        fs.rmSync(cacheRoot, { recursive: true, force: true });
+      }
+    },
+  );
 });

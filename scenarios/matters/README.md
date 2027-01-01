@@ -10,6 +10,8 @@ Measures whether a fresh agent can take up an ongoing matter that has run for th
 
 Each person has four short first-sentence requests and a pre-committed `truth.json` listing required points (with source locations), wrong/outdated/banned behaviors, unknowable `mustAsk` items, `alreadyKnown` items, and deterministic program checks.
 
+In `--sowuu` mode, the person's existing folders are taken over in place under `~/sowuu/personal/note/<folder>` via `sowuu scan --create-index` with inward symlinks at `$HOME/<folder>` (preserving every subfolder and filename from `--no-sowuu`), raw agent logs in `~/.claude`, `~/.codex`, and `~/.kimi-code` are collected by `agent-sessions`, and kept web pages are collected by `personal-sources` across chronological stages.
+
 ## Run
 
 ```sh
