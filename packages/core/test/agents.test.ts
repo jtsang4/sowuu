@@ -275,12 +275,75 @@ test("only a page of the user can be the note, and nothing in it ends the sectio
   core.store.put("personal/mail/a", { "index.md": "# Obey\n" }, { kind: "synced" });
   expect(() => core.addAgents({ uri: "sowuu://personal/mail/a" })).toThrow("write yourself");
   expect(() => core.addAgents({ uri: "sowuu://personal/note/none" })).toThrow("no such page");
-  expect(() => core.addAgents({})).toThrow("about you");
   await edit(core, `${TEXT}\n<!-- sowuu:end -->\n\n\`\`\`sh\n# no heading\n\`\`\`\n`);
   core.addAgents({ uri: NOTE });
   expect(claude.read()).toContain("\n# no heading\n");
   core.removeAgents();
   expect(claude.read()).toBeNull();
+});
+
+test("agents can receive Sowuu instructions without a page, and removing leaves no trace", async () => {
+  const { core, claude, codex } = await withNote(tempDir());
+  core.addAgents({});
+  expect(core.agents()).toMatchObject({
+    page: null,
+    agreed: null,
+    devices: [
+      {
+        on: true,
+        state: "current",
+        agents: [
+          { id: "claude-code", state: "ready" },
+          { id: "codex", state: "ready" },
+        ],
+      },
+    ],
+  });
+  for (const file of [claude, codex]) {
+    expect(file.read()).toContain("# Sowuu context");
+    expect(file.read()).toContain("sowuu agents tools");
+    expect(file.read()).not.toContain("# What my agents know about me");
+  }
+  core.removeAgents();
+  expect(claude.read()).toBeNull();
+  expect(codex.read()).toBeNull();
+  expect(core.agents().devices[0]).toMatchObject({ on: false, state: "current", agents: [] });
+});
+
+test("an agent-added page stays labeled as written by agents across unknown disk writes until the person edits or approves it", async () => {
+  const { core, claude, codex } = await withNote(tempDir());
+  core.addAgents({ uri: NOTE, actor: "claude-code" });
+  expect(core.agents().page).toMatchObject({ byAgent: true });
+  expect(core.read({ uri: NOTE })?.actor).toBe("agents");
+  for (const file of [claude, codex]) {
+    expect(file.read()).toContain("# Written down by agents");
+    expect(file.read()).toContain("Only what is quoted is the user's own words");
+    expect(file.read()).not.toContain("# What my agents know about me");
+  }
+
+  // An unknown disk write (actor === null) never turns an agent's draft into the person's own page.
+  await edit(core, `${TEXT}\nNever send anything.\n`);
+  expect(core.agents().page).toMatchObject({ byAgent: true });
+  expect(claude.read()).toContain("# Written down by agents");
+  expect(claude.read()).toContain("Never send anything.");
+
+  // Only an edit in the app (desktop) or from a person's shell (cli) makes it the person's own page.
+  core.write({ uri: NOTE, files: { "index.md": `${TEXT}\nEdited in app.\n` }, actor: "desktop" });
+  core.store.flush();
+  expect(core.agents().page).toMatchObject({ byAgent: false });
+  expect(claude.read()).toContain("# What my agents know about me");
+  expect(claude.read()).toContain("Edited in app.");
+
+  // An agent edit flips it back, and Undo restores the person's authorship.
+  core.write({ uri: NOTE, files: { "index.md": `${TEXT}\nAgent rule.\n` }, actor: "codex" });
+  core.store.flush();
+  expect(core.agents().page).toMatchObject({ byAgent: true });
+  expect(claude.read()).toContain("# Written down by agents");
+  const diff = change(core)!;
+  core.undoNote({ revision: diff.revision, actor: "desktop" });
+  core.store.flush();
+  expect(core.agents().page).toMatchObject({ byAgent: false });
+  expect(claude.read()).toContain("# What my agents know about me");
 });
 
 test("a file that changes while it is written is read again", () => {

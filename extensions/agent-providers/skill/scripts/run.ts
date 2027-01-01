@@ -27,15 +27,14 @@ contacting anyone, spending money or doing anything irreversible, stop and ask f
 what remains undone, with the details or draft the person needs to decide. Do the same if a tool or permission is missing.`;
 const OWN_WORDS = `
 If there is an AGENTS.md or CLAUDE.md in the present directory itself, read it first. The user wrote it for you.`;
-const AGREED_PAGE = (page: string) => `
-
-The user's own words for their agents (approved by them; read-only here, because edits from a
-background run wait for their approval and do not take effect on their own):
-
-${page}`;
+const AGREED_PAGE = (page: string, byAgent: boolean) =>
+  byAgent
+    ? `\n\nWritten down by agents (read-only here; edits from a background run wait for approval). Only what is quoted is the user's own words; what the user says now and their own files go first:\n\n${page}`
+    : `\n\nThe user's own words for their agents (approved by them; read-only here, because edits from a
+background run wait for their approval and do not take effect on their own):\n\n${page}`;
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-async function agreedPage(signal: AbortSignal): Promise<string | null> {
+async function agreedPage(signal: AbortSignal): Promise<{ text: string; byAgent: boolean } | null> {
   if (!process.env.SOWUU_CLI) return null;
   try {
     const [program, args] = sowuuCommand(["--json", "agents"]);
@@ -44,8 +43,13 @@ async function agreedPage(signal: AbortSignal): Promise<string | null> {
       windowsHide: true,
       maxBuffer: 1024 * 1024,
     });
-    const { agreed } = JSON.parse(stdout) as { agreed?: unknown };
-    return typeof agreed === "string" && agreed.trim() ? agreed.trim() : null;
+    const { agreed, page } = JSON.parse(stdout) as {
+      agreed?: unknown;
+      page?: { byAgent?: boolean } | null;
+    };
+    return typeof agreed === "string" && agreed.trim()
+      ? { text: agreed.trim(), byAgent: Boolean(page?.byAgent) }
+      : null;
   } catch (error) {
     if (signal.aborted) throw error;
     throw new Error(`Could not read the user's agent page: ${(error as Error).message}`, {
@@ -147,7 +151,10 @@ export default defineScript({
       if (schema) await writeFile(join(scratch, "schema.json"), schema);
       const approved = limited && !check ? await agreedPage(signal) : null;
       const prompt =
-        guide + (approved ? AGREED_PAGE(approved) : "") + "\n\nYour task:\n\n" + wanted;
+        guide +
+        (approved ? AGREED_PAGE(approved.text, approved.byAgent) : "") +
+        "\n\nYour task:\n\n" +
+        wanted;
       const job = { prompt, model, schema, scratch, limits };
       if (check) {
         if (limited) await agent.check?.(job, ask);

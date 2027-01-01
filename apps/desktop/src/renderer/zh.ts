@@ -614,11 +614,15 @@ export default {
     "要让 Agent 使用 Sowuu 技能，在终端运行一次这个命令。",
   "No page selected": "尚未选择页面",
   "Use a page you wrote or start a new one": "选择你写的页面，或新建一页",
+  "Sowuu instructions only; choose a page you wrote or start a new one":
+    "目前只带 Sowuu 说明；可选一页你写的页面，或新建一页",
   "Choose a page…": "选择页面…",
   "Use this page": "使用这一页",
   "Choose a page for your agents": "为 Agent 选择页面",
   "1 character, in every session": "1 个字，每次会话都会读",
   "{n} characters, in every session": "{n} 个字，每次会话都会读",
+  "Written down by agents · {n} characters, in every session":
+    "由 Agent 记下 · {n} 个字，每次会话都会读",
   "That is a lot for every question. Shorten it, or ask an agent to do it":
     "每次提问都读这么多，太长了。请精简一下，或者让 Agent 来做",
   "This page is deleted": "此页已删除",

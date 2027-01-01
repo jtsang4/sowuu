@@ -63,14 +63,7 @@ import {
   takePicture,
 } from "./dev.ts";
 import type { Trial } from "./dev.ts";
-import {
-  AGENTS_HELP,
-  describeAgents,
-  describeDevice,
-  movedAgents,
-  NO_PAGE,
-  troublesOf,
-} from "./agents.ts";
+import { AGENTS_HELP, describeAgents, describeDevice, movedAgents, troublesOf } from "./agents.ts";
 import { describeTools, findTools } from "./tools.ts";
 import {
   connect as openClient,
@@ -1066,6 +1059,10 @@ program
       if (!r) throw new Error(`There is no content at ${path}. ${nearby(root(), uri)}`);
       if (file && r.files.length > 1) return readFile(client, uri, file);
       const source = r.kind === "synced" ? await ifKnown(client.sourceOf({ uri })) : null;
+      const author =
+        r.kind === "authored" && r.actor && r.actor !== "desktop" && r.actor !== "cli"
+          ? `written by: ${r.actor}`
+          : null;
       print({ ...r, source }, () => {
         const meta = Object.entries(r.meta).map(
           ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`,
@@ -1075,6 +1072,7 @@ program
           shown(r.dir),
           ...(r.gone ? [`(${GONE})`] : []),
           ...(source ? [describeSource(source)] : []),
+          ...(author ? [author] : []),
           ...meta,
           ...r.backlinks.map((b) => `referred to by: ${shown(b.dir)}  ${titleOf(b)}`),
           ...r.conflicts.flatMap((c) => [
@@ -2405,12 +2403,11 @@ const agents = program
   );
 agents
   .command("add [page]")
-  .description("Add a copy of your page to each agent’s instructions")
+  .description("Add Sowuu instructions, or a copy of your page, to each agent’s instructions")
   .option("--all", "include current and future devices only if the user asked for all devices")
   .action(
     withClient(async (client, page: string | undefined, { all = false }: { all?: boolean }) => {
       if (inBackground()) throw new Error("Only the user can select a page for agents");
-      if (!page && !(await client.agents()).page) throw new Error(NO_PAGE);
       const uri = page && content(page);
       if (uri && !(await client.read({ uri })))
         throw new Error(`There is no content at ${page}. ${nearby(root(), uri)}`);
@@ -2418,6 +2415,7 @@ agents
         uri,
         everywhere: all,
         moved: movedAgents(),
+        actor: actor(),
       });
       const known = await client.agents();
       print(withPlace(known), () => {

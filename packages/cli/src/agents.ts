@@ -9,16 +9,13 @@ export const movedAgents = (env = process.env): Record<string, string> =>
     AGENT_VARIABLES.flatMap((name) => (env[name] ? [[name, resolve(env[name])]] : [])),
   );
 
-export const NO_PAGE = `No page selected. Run sowuu agents add <page> with the path of a page you wrote.
-To start one, write personal/note/me/index.md in your context directory. You might include who you are,
-how you like to work and where you keep things.`;
+export const NO_PAGE = `No page selected. Run sowuu agents add for Sowuu instructions only, or sowuu agents add <page> for a page you wrote.`;
 
 /** For agents. Whoever gets the page reads the rest of it there. */
 export const AGENTS_HELP = `
-For agents: add a page only if the user asked to tell all agents, or that agents look after their affairs, and show
-it to them. Write it in their words. If they only repeat a wish, offer a draft and wait for their answer. Lasting
-preferences belong on the page, in the place of what they contradict. A subject, or what matters once a year, gets a
-page of its own.
+For agents: at setup, run \`sowuu agents add\` with no page so agents know Sowuu with no agent-written rules.
+Add a page only when the user asks to tell all agents, or states a lasting preference: write down a rule only when
+they stated it, with their words in quotes and the day, replacing what it contradicts.
 It is for the agents on this device. Use \`add --all\` only if the user named their other devices too.`;
 
 /** `place` prints the directory of an address, and `here` is this device. */
@@ -26,10 +23,23 @@ export function describeAgents(
   { page, everywhere, devices }: KnowingAgents,
   place: (uri: string) => string,
 ): string {
-  if (!page) return NO_PAGE;
-  const { uri, title, characters, deleted, change } = page;
+  if (!page) {
+    if (!devices.some(({ on }) => on)) return NO_PAGE;
+    const lines = [
+      "Sowuu instructions only (no page selected). Add a page with sowuu agents add <page>.",
+      ...devices.flatMap((device) => ["", ...describeDevice(device)]),
+    ];
+    if (devices.length > 1) {
+      lines.push("", everywhere ? "Devices that join later are included." : ALL);
+    }
+    return lines.join("\n");
+  }
+  const { uri, title, characters, deleted, byAgent, change } = page;
+  const note = deleted
+    ? "(deleted)"
+    : `(${plural(characters, "character")}${byAgent ? ", written down by agents" : ""})`;
   const lines = [
-    `${place(uri)}  ${title}  ${deleted ? "(deleted)" : `(${plural(characters, "character")})`}`,
+    `${place(uri)}  ${title}  ${note}`,
     ...devices.flatMap((device) => ["", ...describeDevice(device)]),
   ];
   if (devices.length > 1) {
@@ -81,10 +91,10 @@ export function describeDevice({ name, id, here, on, state, agents }: KnowingDev
 /** What of it somebody has to know who asks how Sowuu is. */
 export function troublesOf({ page, devices }: KnowingAgents, place: (uri: string) => string) {
   const [here] = devices;
-  if (!page) return [];
   return [
-    page.change?.waiting && "Waiting: changes to your page need approval. See `sowuu agents`",
-    devices.some(({ on }) => on) &&
+    page?.change?.waiting && "Waiting: changes to your page need approval. See `sowuu agents`",
+    page &&
+      devices.some(({ on }) => on) &&
       page.long &&
       `The page about you has ${page.characters} characters, and every session reads it. Shorten it: ${place(page.uri)}`,
     ...(here?.agents ?? [])

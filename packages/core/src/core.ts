@@ -1308,6 +1308,7 @@ export class Core {
       ...resource,
       ...(preview && { preview: this.store.preview(head) }),
       kind: head.kind,
+      actor: head.actor ?? (this.#agentNote.isByAgent(path) ? "agents" : null),
       origin: head.origin ?? null,
       conflicts: head.conflicts.map((c) => {
         const unshown = missing.get(c.id) ?? [];
@@ -2626,7 +2627,7 @@ export class Core {
     const page = this.#agentNote.describe();
     const others = this.#others();
     const devices = this.#devices().map((device): KnowingDevice => {
-      const on = page !== null && this.#agentNote.isOn(device.id);
+      const on = this.#agentNote.isOn(device.id);
       const report = device.here ? this.#agentNote.report : others.get(device.id)?.note;
       const agents = Object.entries(report?.agents ?? {}).map(([id, agent]) => ({ id, ...agent }));
       const wanted = on ? this.#agentNote.revision : null;

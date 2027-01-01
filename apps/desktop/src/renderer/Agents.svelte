@@ -59,9 +59,13 @@
           detail={
             page.deleted
               ? t("This page is deleted")
-              : page.characters === 1
-                ? t("1 character, in every session")
-                : t("{n} characters, in every session", { n: count(page.characters) })
+              : page.byAgent
+                ? t("Written down by agents · {n} characters, in every session", {
+                    n: count(page.characters),
+                  })
+                : page.characters === 1
+                  ? t("1 character, in every session")
+                  : t("{n} characters, in every session", { n: count(page.characters) })
           }
           error={
             page.long
@@ -91,14 +95,30 @@
           </Row>
         {/if}
       {:else}
-        <Row title={t("No page selected")} detail={t("Use a page you wrote or start a new one")}>
+        <Row
+          title={t("No page selected")}
+          detail={
+            here.on
+              ? t("Sowuu instructions only; choose a page you wrote or start a new one")
+              : t("Use a page you wrote or start a new one")
+          }
+        >
           <Button kind="primary" onclick={() => (choosing = true)}>
             {t("Choose a page…")}
           </Button>
         </Row>
+        {#if here.on}
+          <Row title={t("On this device")} detail={t("Also agents that you install later")}>
+            <Switch
+              label={t("On this device")}
+              checked={here.on}
+              onchange={(on) => void (on ? add.run(false) : remove.run("here"))}
+            />
+          </Row>
+        {/if}
       {/if}
     </Rows>
-    {#if page && (here.on || here.agents.length > 0 || others.length > 0)}
+    {#if (page || here.on) && (here.on || here.agents.length > 0 || others.length > 0)}
       <div class="mt-3">
         <Rows>
           {#if here.on || here.agents.length > 0}

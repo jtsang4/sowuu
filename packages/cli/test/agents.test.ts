@@ -18,7 +18,7 @@ const env: NodeJS.ProcessEnv = {
   HOME: home,
   USERPROFILE: home,
   SOWUU_HOME: join(home, ".sowuu"),
-  SOWUU_ACTOR: "tester",
+  SOWUU_ACTOR: "cli",
 };
 for (const name of AGENT_VARIABLES) delete env[name];
 env.CLAUDE_CONFIG_DIR = join(home, ".claude");
@@ -54,7 +54,12 @@ afterAll(async () => {
 test("one command lets the agents know a page, and one takes it back", async () => {
   expect(await cli("agents")).toContain("No page selected");
   expect(JSON.parse(await cli("--json", "agents"))).toHaveProperty("page", null);
-  await expect(cli("agents", "add")).rejects.toThrow("sowuu agents add <page>");
+  expect(await cli("agents", "add")).toContain("ready for the next session");
+  expect(await cli("agents")).toContain("Sowuu instructions only");
+  expect(read(".claude/CLAUDE.md")).toContain("# Sowuu context");
+  expect(read(".codex/AGENTS.md")).toContain("sowuu agents tools");
+  await cli("agents", "rm");
+  expect(read(".claude/CLAUDE.md")).toBeNull();
   write(PAGE, TEXT);
   write(join(home, ".claude/CLAUDE.md"), "Use tabs.\n");
   expect(await cli("agents", "add", "personal/note/me")).toBe(
@@ -269,5 +274,29 @@ test.skipIf(process.platform === "win32")(
     expect(seen[2]).not.toContain("The user's own words for their agents");
     expect(seen[2]).not.toContain(SECRET);
     expect(seen[2]).not.toContain("Unseen text");
+
+    // 4. An agent adding a page marks it as written by agents in CLAUDE.md, sowuu read, and limited runs,
+    //    and an unknown disk write never clears that label until the person selects it from their shell.
+    write(PAGE, TEXT);
+    await cli("scan");
+    await run(["agents", "add", dirname(PAGE)], { SOWUU_ACTOR: "", CLAUDECODE: "1" });
+    expect(read(".claude/CLAUDE.md")).toContain("# Written down by agents");
+    expect(read(".claude/CLAUDE.md")).toContain("Only what is quoted is the user's own words");
+    expect(await cli("agents")).toContain("written down by agents");
+    expect(await cli("read", dirname(PAGE))).toContain("written by: agents");
+    // Unknown disk write (actor === null) before any background edit keeps "# Written down by agents".
+    write(PAGE, `${TEXT}\nDisk edit.\n`);
+    await eventually(() => expect(read(".claude/CLAUDE.md")).toContain("Disk edit."));
+    expect(read(".claude/CLAUDE.md")).toContain("# Written down by agents");
+    expect(await runLimited()).toBe("Done");
+    const fourth = JSON.parse(
+      fs.readFileSync(prompts, "utf8").trim().split("\n").at(-1)!,
+    ) as string;
+    expect(fourth).toContain("Written down by agents");
+    expect(fourth).toContain("Disk edit.");
+    expect(fourth).not.toContain("The user's own words for their agents");
+    await cli("agents", "add", dirname(PAGE));
+    expect(read(".claude/CLAUDE.md")).toContain("# What my agents know about me");
+    await cli("agents", "rm");
   },
 );
