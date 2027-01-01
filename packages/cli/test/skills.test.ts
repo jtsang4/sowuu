@@ -98,3 +98,11 @@ test("sync instructions distinguish a local extension, collecting devices and th
   expect(sync).toMatch(/sowuu read <path>.*conflicts\//);
   expect(sync).toContain("sowuu connect http://127.0.0.1:7411");
 });
+
+test("the installed skill distinguishes the topic list from a complete topic", () => {
+  const installed = read(SKILL);
+  expect(installed).toMatch(/^sowuu skills +# list/m);
+  expect(installed).toMatch(/topic ends with `\[sowuu:skills\] end of <topic>`/);
+  expect(installed).toMatch(/after an update/i);
+  expect(read("packages/cli/skills/extensions.md")).toMatch(/before.*trial.*full rights/is);
+});
