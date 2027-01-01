@@ -987,7 +987,6 @@ export class Store {
       );
       this.db.run("DELETE FROM uploaded WHERE space = ?", id);
       this.db.setKv(`observed:${name}`, undefined);
-      this.db.run("DELETE FROM kv WHERE key LIKE ? || '/%'", `new:${name}`);
       for (const key of ["position", "rejected"]) this.db.setKv(`sync:${id}:${key}`, undefined);
     });
   }
@@ -1006,7 +1005,7 @@ export class Store {
     const first = this.db.kv(`new:${revision.path}`);
     if (!first) return false;
     let at: Revision | null = revision;
-    while (at?.parent && !at.merged) at = this.revision(at.parent);
+    while (at?.parent && !at.merged && !at.deleted) at = this.revision(at.parent);
     return at?.id === first && !at.merged;
   }
 
@@ -1038,7 +1037,6 @@ export class Store {
         const isNew = !row.server && this.#isFirstWrite(ours);
         this.#merge(base, ours, theirs, base ? "shared" : isNew ? "empty" : undefined);
       }
-      if (row && !row.server) this.db.setKv(`new:${path}`, undefined);
       this.db.run(
         "UPDATE resources SET server = ?, inflight = NULL WHERE path = ?",
         theirs.id,
@@ -1136,7 +1134,6 @@ export class Store {
   }
 
   markAccepted(path: string, revisionId: string): void {
-    this.db.setKv(`new:${path}`, undefined);
     this.db.run(
       "UPDATE resources SET server = ?, inflight = NULL WHERE path = ?",
       revisionId,

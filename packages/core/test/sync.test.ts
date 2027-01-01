@@ -289,6 +289,38 @@ test("a page that another device has had is no first write, even if nobody here 
   expect(b.store.head(page)?.conflicts).toHaveLength(1);
 });
 
+test("deleting an unsent page ends the first write even if its address is reused", async () => {
+  const { world, a, b } = await twoMachines();
+  const path = "personal/note/monday";
+  b.store.put(path, { "index.md": "# Monday\nOld log\n" });
+  b.store.delete(path);
+  b.store.put(path, { "index.md": "# Monday\nReplacement\n" });
+  a.store.put(path, { "index.md": "# Monday\nOther log\n" });
+  await world.settle();
+  expect(read(b.store, `${path}/index.md`)).toBe("# Monday\nOther log\n");
+  expect(b.store.head(path)?.conflicts).toHaveLength(1);
+});
+
+test("uploading and starting over in an older program ends a first write", async () => {
+  const { world, a, b } = await twoMachines();
+  const path = "personal/note/monday";
+  b.store.put(path, { "index.md": "# Monday\nPhone: 1\n" });
+  // Older programs update only the resource on acceptance and reset.
+  const old = vi.spyOn(b.store, "markAccepted").mockImplementation((key, id) => {
+    b.store.db.run("UPDATE resources SET server = ?, inflight = NULL WHERE path = ?", id, key);
+  });
+  await b.cycle();
+  old.mockRestore();
+  await a.cycle();
+  a.store.put(path, { "index.md": "# Monday\nPhone: 2\n" });
+  await a.cycle();
+  b.store.db.run("UPDATE resources SET server = NULL, inflight = NULL WHERE path = ?", path);
+  b.store.put(path, { "index.md": "# Monday\nPhone: 1\nmail\n" });
+  await world.settle();
+  expect(read(b.store, `${path}/index.md`)).toBe("# Monday\nPhone: 2\n");
+  expect(b.store.head(path)?.conflicts).toHaveLength(1);
+});
+
 test("a missing base alone cannot establish two first writes", async () => {
   const world = new World();
   const a = await world.add("oak");

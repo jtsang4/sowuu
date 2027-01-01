@@ -481,8 +481,8 @@ file is gone from both sides: both may have moved and edited it, and a line that
 A new resource can do this too, only for a single `index.md` on both sides with the same frontmatter. It is enough that
 the offline device knows that its page began with nothing: it created the page after a complete sync that showed
 nothing at this address, and no other device has ever had it. It does not matter how often the page changed on
-the other devices meanwhile. This proof stays on the device. Connecting to another space and a server that was
-restored from a backup erase it, and then both versions stay.
+the other devices meanwhile. This proof stays on the device. Deleting the page, uploading it, connecting to
+another space or starting over after a server restore ends that proof. Then both versions stay.
 
 The device where a file was deleted gets a notice when another device brings it back in a merge. It looks for the
 deletion in its last 20 versions of the resource. More than three files with the same notice count as one event, named

@@ -78,6 +78,10 @@ CREATE INDEX IF NOT EXISTS moves_path ON moves(path, position);
 -- base: the earliest start of an answer that can be continued up to this position.
 CREATE TABLE IF NOT EXISTS marks (position INTEGER PRIMARY KEY, name TEXT NOT NULL, base INTEGER NOT NULL) STRICT;
 -- Triggers, so that an older Sowuu that opens this store notes its changes too.
+-- Accepting a version or starting over ends the proof that a page exists only here.
+CREATE TRIGGER IF NOT EXISTS end_first_write AFTER UPDATE OF server ON resources BEGIN
+  DELETE FROM kv WHERE key = 'new:' || NEW.path;
+END;
 CREATE TRIGGER IF NOT EXISTS moves_first AFTER INSERT ON resources WHEN NEW.kind != 'system' BEGIN
   INSERT INTO moves (path, revision, deleted, time)
   VALUES (NEW.path, NEW.head, NEW.deleted, CAST(unixepoch('subsec') * 1000 AS INTEGER));
