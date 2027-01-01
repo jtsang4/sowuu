@@ -13,14 +13,11 @@ import { removeDir } from "../../../packages/core/test/remove-dir.ts";
 const APP = join(import.meta.dirname, "..");
 /**
  * What starts the app. Nobody at a Mac sees its windows, so that tests can run while they work. `SHOW_WINDOWS=1` shows
- * them. A packaged app takes no such file and shows its window.
+ * them. On GitHub they show on every system, so that real windows are tested too, and so does a packaged app.
  */
-export const START = [
-  ...(process.platform === "darwin" && !process.env.SHOW_WINDOWS
-    ? ["-r", join(import.meta.dirname, "unseen.cjs")]
-    : []),
-  APP,
-];
+const unseen =
+  process.platform === "darwin" && !process.env.SHOW_WINDOWS && !process.env.GITHUB_ACTIONS;
+export const START = [...(unseen ? ["-r", join(import.meta.dirname, "unseen.cjs")] : []), APP];
 const CLI = join(APP, "../../packages/cli/dist/main.mjs");
 const run = promisify(execFile);
 const LOG_LINES = 40;
