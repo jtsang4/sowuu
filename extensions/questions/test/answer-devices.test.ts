@@ -113,3 +113,26 @@ test("two agents taking the same answers must wait for the server", async () => 
     await place.serve();
   }
 });
+
+test("asking on a second device mentions resuming when go-on is paused elsewhere", async () => {
+  await laptop.cli("sub", "add", "questions/go-on");
+  const [sub] = await laptop.json<{ id: string }[]>("sub", "ls");
+  await laptop.cli("sub", "set", sub!.id, "--pause");
+  try {
+    await eventually(async () =>
+      expect(await phone.json("sub", "ls")).toMatchObject([{ id: sub!.id, enabled: false }]),
+    );
+    const script = `${phone.root}/skills/questions/scripts/ask.ts`;
+    const out = await phone.type(
+      JSON.stringify({ title: "Paused elsewhere?", otherwise: "Nothing.", next: "Follow up." }),
+      "run",
+      script,
+      "--stdin",
+    );
+    expect(out).toContain("sowuu sub add questions/go-on");
+    expect(out).toContain(`sowuu sub set ${sub!.id} --resume`);
+    expect(out).toContain("other selected devices");
+  } finally {
+    await laptop.cli("sub", "rm", sub!.id);
+  }
+});
