@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -15,7 +16,7 @@ import { join } from "node:path";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import type { Result } from "../src/convert.ts";
 import { entriesOf } from "../src/details.ts";
-import { isSafeId, readInput, readOne, select } from "../src/input.ts";
+import { findProgram, isSafeId, programCall, readInput, readOne, select } from "../src/input.ts";
 import { open } from "../src/state.ts";
 
 const secrets = { get: async () => "fake-key" };
@@ -84,6 +85,33 @@ test("only a bounded file or the direct output of the chosen program is read", a
     arg,
   ]);
   expect(await readInput(select({ command }), "desk", secrets, temporary())).toBe(arg);
+});
+
+test("Windows resolves .cmd programs from npm and passes arguments without shell parsing", () => {
+  const dir = temporary();
+  // npm writes both an extensionless Unix shim and a .cmd wrapper beside it.
+  writeFileSync(join(dir, "calendar"), "#!/bin/sh\necho unix\n");
+  chmodSync(join(dir, "calendar"), 0o755);
+  writeFileSync(join(dir, "calendar.cmd"), "@echo off\r\n");
+  chmodSync(join(dir, "calendar.cmd"), 0o755);
+  mkdirSync(join(dir, "folder.cmd"));
+  expect(findProgram("calendar", dir, true)).toBe(join(realpathSync(dir), "calendar.cmd"));
+  expect(findProgram("folder", dir, true)).toBeNull();
+
+  const call = programCall("C:\\npm files\\calendar.cmd", ["a&calc", "%PATH%", "b\\"], true);
+  expect(call.verbatim).toBe(true);
+  expect(call.args).toEqual([
+    "/d",
+    "/v:off",
+    "/s",
+    "/c",
+    '""%SOWUU_PART_0%" "%SOWUU_PART_1%" "%SOWUU_PART_2%" "%SOWUU_PART_3%""',
+  ]);
+  expect(call.env["SOWUU_PART_0"]).toBe("C:\\npm files\\calendar.cmd");
+  expect(call.env["SOWUU_PART_1"]).toBe("a&calc");
+  expect(call.env["SOWUU_PART_2"]).toBe("%PATH%");
+  expect(call.env["SOWUU_PART_3"]).toBe("b\\\\");
+  expect(() => programCall("calendar.cmd", ['say "hi"'], true)).toThrow(".cmd");
 });
 
 test("a concurrent preview cannot overwrite another source's approved input", () => {

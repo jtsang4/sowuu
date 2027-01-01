@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { text } from "node:stream/consumers";
+import { windowsShell } from "@sowuu/sdk";
 
 export interface Start {
   args: string[];
@@ -45,12 +46,11 @@ export async function run(
   { cwd, signal }: { cwd: string; signal: AbortSignal },
 ): Promise<Ended> {
   signal.throwIfAborted();
-  // Windows starts a script only through its shell, which needs quotes.
-  const isScript = WINDOWS && /\.(cmd|bat)$/i.test(program);
-  const quoted = (arg: string) => `"${arg.replaceAll('"', '\\"')}"`;
-  const child = spawn(isScript ? quoted(program) : program, isScript ? args.map(quoted) : args, {
+  // Windows starts a script only through its shell. Arguments travel via env so nothing is parsed.
+  const shell = WINDOWS && /\.(cmd|bat)$/i.test(program) ? windowsShell(program, args) : undefined;
+  const child = spawn(shell?.command ?? program, shell?.args ?? args, {
     cwd,
-    shell: isScript,
+    ...(shell && { env: { ...process.env, ...shell.env }, windowsVerbatimArguments: true }),
     // A group of its own, so that its helpers end with it.
     detached: !WINDOWS,
     windowsHide: true,

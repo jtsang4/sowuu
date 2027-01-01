@@ -682,13 +682,35 @@ export function defineCollector(setup: CollectorSetup): CollectorSetup {
 }
 
 // The same declarations also serve viewers, which have no Node.js types.
-declare const process: { execPath: string; env: { SOWUU_CLI?: string } };
+declare const process: { execPath: string; env: { SOWUU_CLI?: string; ComSpec?: string } };
 
 /** In a collector or a script, use `spawn(...sowuuCommand(args))` to run this copy without a shell. */
 export function sowuuCommand(args: readonly string[]): [string, string[]] {
   const cli = process.env.SOWUU_CLI;
   if (!cli) throw new Error("Start this program through Sowuu");
   return [process.execPath, [cli, ...args]];
+}
+
+/**
+ * What makes `cmd.exe` start a `.cmd` or `.bat` script on Windows without parsing argument text or
+ * expanding `%VAR%`. Pass `windowsVerbatimArguments: true` and merge `env` into `process.env`.
+ */
+export function windowsShell(
+  path: string,
+  args: readonly string[],
+): { command: string; args: string[]; env: Record<string, string> } {
+  // Extensions get the source of this function, so it uses nothing from outside it.
+  if ([path, ...args].some((arg) => /["\r\n\0]/.test(arg)))
+    throw new Error("A quotation mark or a line break cannot be passed to a .cmd file on Windows.");
+  // A backslash at the end would take the quotation mark after it along.
+  const values = [path, ...args.map((arg) => arg.replace(/\\+$/, "$&$&"))];
+  const env = Object.fromEntries(values.map((value, i) => [`SOWUU_PART_${i}`, value]));
+  const line = values.map((value, i) => (value ? `"%SOWUU_PART_${i}%"` : '""')).join(" ");
+  return {
+    command: process.env.ComSpec ?? "cmd.exe",
+    args: ["/d", "/v:off", "/s", "/c", `"${line}"`],
+    env,
+  };
 }
 
 /**

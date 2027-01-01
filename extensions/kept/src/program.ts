@@ -3,27 +3,10 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { windowsShell } from "@sowuu/sdk";
 
 const run = promisify(execFile);
 const onWindows = process.platform === "win32";
-
-/**
- * What makes the shell of Windows start a script. npm installs its programs there as `.cmd`, which Node.js does not
- * start itself. The line only names variables, and the shell does not look into their values again. So nothing in an
- * address can become a command, and `%41` stays as it is.
- */
-export function throughShell(
-  path: string,
-  args: string[],
-): { args: string[]; env: Record<string, string> } {
-  if (args.some((arg) => /["\r\n\0]/.test(arg)))
-    throw new Error("A quotation mark or a line break cannot be passed to a .cmd file on Windows.");
-  // A backslash at the end would take the quotation mark after it along.
-  const values = [path, ...args.map((arg) => arg.replace(/\\+$/, "$&$&"))];
-  const env = Object.fromEntries(values.map((value, i) => [`KEPT_PART_${i}`, value]));
-  const line = values.map((value, i) => (value ? `"%KEPT_PART_${i}%"` : '""')).join(" ");
-  return { args: ["/d", "/v:off", "/s", "/c", `"${line}"`], env };
-}
 
 /** What the program prints. Fails as `execFile` does, and ends the program if nobody waits any more. */
 export async function outputOf(
@@ -32,10 +15,10 @@ export async function outputOf(
   { signal, maxBuffer }: { signal: AbortSignal; maxBuffer: number },
 ): Promise<string> {
   signal.throwIfAborted();
-  const shell = onWindows && /\.(?:cmd|bat)$/i.test(path) ? throughShell(path, args) : undefined;
+  const shell = onWindows && /\.(?:cmd|bat)$/i.test(path) ? windowsShell(path, args) : undefined;
   // The background service can have another PATH than the terminal where the person allowed the program.
   const places = [dirname(path), dirname(process.execPath), process.env.PATH];
-  const running = run(shell ? (process.env.ComSpec ?? "cmd.exe") : path, shell?.args ?? args, {
+  const running = run(shell?.command ?? path, shell?.args ?? args, {
     cwd: homedir(),
     env: { ...process.env, ...shell?.env, PATH: places.filter(Boolean).join(delimiter) },
     maxBuffer,

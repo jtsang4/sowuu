@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vite-plus/test";
+import { windowsShell } from "@sowuu/sdk";
 import { read } from "../src/fetch.ts";
-import { throughShell } from "../src/program.ts";
 import { addRule, matchRule } from "../src/rules.ts";
 import { putProgram } from "./place.ts";
 
@@ -40,14 +40,14 @@ test("a program gets exactly the arguments that its rule says", async () => {
 });
 
 test("the shell of Windows does not get to see what an address contains", () => {
-  const { args, env } = throughShell("C:\\npm files\\gh.cmd", ["a&calc", "", "%PATH%", "b\\"]);
+  const { args, env } = windowsShell("C:\\npm files\\gh.cmd", ["a&calc", "", "%PATH%", "b\\"]);
   expect(args).toEqual([
     "/d",
     "/v:off",
     "/s",
     "/c",
-    '""%KEPT_PART_0%" "%KEPT_PART_1%" "" "%KEPT_PART_3%" "%KEPT_PART_4%""',
+    '""%SOWUU_PART_0%" "%SOWUU_PART_1%" "" "%SOWUU_PART_3%" "%SOWUU_PART_4%""',
   ]);
   expect(Object.values(env)).toEqual(["C:\\npm files\\gh.cmd", "a&calc", "", "%PATH%", "b\\\\"]);
-  for (const bad of ['"', "\n"]) expect(() => throughShell("gh.cmd", [bad])).toThrow(".cmd");
+  for (const bad of ['"', "\n"]) expect(() => windowsShell("gh.cmd", [bad])).toThrow(".cmd");
 });

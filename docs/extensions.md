@@ -1103,6 +1103,9 @@ export default defineCollector((ctx) => {
   can call `spawn(...sowuuCommand(args))` or `execFile(...sowuuCommand(args))` without a shell on macOS, Linux, and
   Windows — even when only the app is installed and nothing is on `PATH`. Sowuu also puts a matching `sowuu` first in
   `PATH` for child programs such as agents.
+- **`windowsShell(path, args)`** from `@sowuu/sdk` returns `{ command, args, env }` for starting a `.cmd` or `.bat`
+  program on Windows (such as one installed by npm) via `cmd.exe` with `windowsVerbatimArguments: true`, passing every
+  argument through environment variables so `%VAR%` and shell metacharacters are not interpreted.
 
 `sowuu skills agent-providers` has all options.
 

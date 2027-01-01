@@ -7,10 +7,12 @@ import {
   fstatSync,
   readSync,
   realpathSync,
+  statSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import { windowsShell } from "@sowuu/sdk";
 import type { CollectorContext } from "@sowuu/sdk";
 
 export type Input =
@@ -34,6 +36,48 @@ export const placeOf = (input: Input): string =>
 const LIMIT = 256 * 1024;
 const tooLong = "The input exceeds the 256 KiB sample limit.";
 const run = promisify(execFile);
+const onWindows = process.platform === "win32";
+
+/** Finds the executable as a terminal would, preferring `.exe` and `.cmd` over npm's POSIX shims on Windows. */
+export function findProgram(
+  program: string,
+  envPath = process.env.PATH ?? "",
+  isWindows = onWindows,
+): string | null {
+  const names =
+    isWindows && !/\.(?:exe|cmd|bat)$/i.test(program)
+      ? [`${program}.exe`, `${program}.cmd`]
+      : [program];
+  const dirs = /[\\/]/.test(program) ? [""] : envPath.split(delimiter).filter(Boolean);
+  for (const path of dirs.flatMap((dir) => names.map((name) => resolve(dir, name)))) {
+    try {
+      accessSync(path, constants.X_OK);
+      if (!statSync(path).isFile()) continue;
+      // An update can replace what a link leads to. The directory itself can belong to one shell only.
+      return join(realpathSync.native(dirname(path)), basename(path));
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+/** How Node.js starts a program, routing `.cmd`/`.bat` scripts through `cmd.exe` on Windows. */
+export function programCall(
+  path: string,
+  args: string[],
+  isWindows = onWindows,
+): { command: string; args: string[]; env: NodeJS.ProcessEnv; verbatim: boolean } {
+  const shell = isWindows && /\.(?:cmd|bat)$/i.test(path) ? windowsShell(path, args) : undefined;
+  // The background service can have another PATH than the terminal where the person allowed the program.
+  const places = [dirname(path), dirname(process.execPath), process.env.PATH];
+  return {
+    command: shell?.command ?? path,
+    args: shell?.args ?? args,
+    env: { ...process.env, ...shell?.env, PATH: places.filter(Boolean).join(delimiter) },
+    verbatim: shell !== undefined,
+  };
+}
 
 export function select({
   url,
@@ -89,27 +133,15 @@ export function select({
   const one = detail ? commands.at(-1)!.slice(1) : undefined;
   if (one && !one.some((arg) => arg.includes("{id}")))
     throw new Error("--detail needs {id} where the id of an entry goes.");
-  const paths = /[\\/]/.test(program)
-    ? [resolve(program)]
-    : (process.env.PATH ?? "")
-        .split(delimiter)
-        .filter(Boolean)
-        .map((dir) => join(dir, program));
-  for (const path of paths) {
-    try {
-      accessSync(path, constants.X_OK);
-      // An update can replace what a link leads to. The directory itself can belong to one shell only.
-      const found = join(realpathSync.native(dirname(path)), basename(path));
-      return {
-        kind: "program",
-        path: found,
-        args,
-        ...(more.length && { more }),
-        ...(one && { detail: one }),
-      };
-    } catch {
-      continue;
-    }
+  const found = findProgram(program);
+  if (found) {
+    return {
+      kind: "program",
+      path: found,
+      args,
+      ...(more.length && { more }),
+      ...(one && { detail: one }),
+    };
   }
   throw new Error("Program not found. Give the full path to the executable.");
 }
@@ -190,20 +222,39 @@ async function web(
 async function output(path: string, args: string[], context: string, abort?: AbortSignal) {
   checkProgram(path, args, context);
   const signal = AbortSignal.any([AbortSignal.timeout(30_000), ...(abort ? [abort] : [])]);
+  signal.throwIfAborted();
+  const call = programCall(path, args);
+  const child = run(call.command, call.args, {
+    // The background process has another present directory than whoever tried it.
+    cwd: homedir(),
+    env: call.env,
+    encoding: "buffer",
+    maxBuffer: LIMIT,
+    windowsHide: true,
+    windowsVerbatimArguments: call.verbatim,
+    ...(!onWindows && { signal }),
+  });
+  child.child.stdin?.end();
+  // Windows ends only the process itself, and that can be the shell around the program.
+  const stop = () => {
+    const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+    execFile(
+      taskkill,
+      ["/pid", String(child.child.pid), "/t", "/f"],
+      { windowsHide: true },
+      (e) => {
+        if (e) child.child.kill();
+      },
+    );
+  };
+  if (onWindows) signal.addEventListener("abort", stop, { once: true });
   try {
-    const child = run(path, args, {
-      // The background process has another present directory than whoever tried it.
-      cwd: homedir(),
-      encoding: "buffer",
-      signal,
-      maxBuffer: LIMIT,
-      windowsHide: true,
-    });
-    child.child.stdin?.end();
     return textOf((await child).stdout);
   } catch (error) {
     if ((error as Error).message === notText) throw error;
     throw new Error("The program failed or returned more than 256 KiB.");
+  } finally {
+    signal.removeEventListener("abort", stop);
   }
 }
 
