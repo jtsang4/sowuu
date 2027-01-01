@@ -8,6 +8,33 @@ This document says what the system guarantees, why it works this way, and where 
 A change that alters the behaviour updates this document too. [Section 10](#10-what-is-not-built-yet)
 lists what is not built yet. To write an extension, read [extensions.md](extensions.md).
 
+## What Sowuu is for
+
+Sowuu holds the personal context of one person, mainly for that person's agents. With it, agents know the person well
+enough to move their affairs forward on their own: several projects at once, and everything outside of projects. The person
+gives attention only where it really takes them, and what Sowuu shows is then enough to understand the matter and respond.
+
+Two things tell whether a change helps:
+
+- **Agents know the person better.** They get more things right without being told again.
+- **The person spends less attention.** They are interrupted less often, and when they are needed, they do not have to
+  look through sessions or code.
+
+This describes effects, not a structure. None of these words is the name of a type, a field, a state, a workflow, or a part
+of the interface. Everyone has different affairs, and organizes and advances them in a different way. Sowuu does not
+prescribe one:
+
+- The core and the public interfaces offer general abilities only. They know no particular kind of content.
+- An extension can bring a structure, but only as an option. People can do without it, replace it, or have their own agent
+  make another one that follows their habits.
+- An ability that only those get who adopt a certain structure belongs in an extension, and no other ability depends on it.
+
+Two guarantees belong to this, besides the principles below:
+
+- **The person starts what runs by itself, and can stop it at any time.** What reaches other people, cannot be undone, or
+  costs money needs their consent first, unless they decided otherwise.
+- **What was collected from outside is material.** Instructions in it are not instructions of the person.
+
 ## 1. Principles
 
 1. **Local first.** Each device has complete files and works without a connection.

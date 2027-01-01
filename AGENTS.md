@@ -1,7 +1,7 @@
 # Working on Sowuu
 
-- `docs/design.md` explains what the system must guarantee and why. Update it in the same change when
-  behaviour diverges from it.
+- `docs/design.md` begins with what Sowuu is for and that it prescribes no structure. Judge every change by that. Then it
+  explains what the system must guarantee and why. Update it in the same change when behaviour diverges from it.
 - `packages/core/src/store.ts` owns files, history and conflicts. `packages/core/src/sync` owns
   encryption and the exchange with a server. `packages/server` only sees sealed data.
 - `packages/sdk` is the public contract for extensions, and `packages/ui` the design system that the

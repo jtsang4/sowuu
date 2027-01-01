@@ -76,9 +76,15 @@ sowuu service install                       # keep it running after a restart
 
 ## What it is
 
-Sowuu keeps what you and your agents need to remember: agent sessions, tasks, notes, and anything
-that an extension brings in. It is Markdown with attachments in one directory, `~/sowuu`, so you
-can read it without Sowuu.
+Sowuu holds your personal context, mainly for your agents. The aim is that they know you well enough to move
+your affairs forward on their own, in several projects and outside of them, and need your attention only for
+what really takes you.
+
+It is Markdown with attachments in one directory, `~/sowuu`, so you can read it without Sowuu: agent sessions,
+notes, tasks, and anything that an extension brings in, or that you write there yourself.
+
+Sowuu does not prescribe how you organize any of this. The tasks and projects that come with it are one option. Leave
+them out, replace them, or let your agent make something that follows your own habits.
 
 ## How it works
 
