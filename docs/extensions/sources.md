@@ -157,7 +157,7 @@ Mark device-specific paths in `params` with `perDevice: true` so users can confi
 
 ## When a device cannot run, and multiple devices
 
-Throw `new Unavailable(message, hint?, offeredParams?)` when this device lacks a login, program, or valid parameter (shown immediately on all devices; retried on schedule; warning in `dev check`). Passing `offeredParams` (non-`perDevice` params) shows a one-click approval diff in the app. Never throw `Unavailable` at top-level `defineCollector` — register the same sources/processors/actions on every device. Restrict platforms with npm `"os"` / `"cpu"`.
+Throw `new Unavailable(message, hint?, offer?)` when this device lacks a login, program, or valid parameter (shown immediately on all devices; retried on schedule; warning in `dev check`). Passing `offer` (non-`perDevice` params) shows a one-click approval diff in the app. Never throw `Unavailable` at top-level `defineCollector` — register the same sources/processors/actions on every device. Restrict platforms with npm `"os"` / `"cpu"`.
 
 When two devices collect the same source, latest write wins without conflicts: keep content deterministic, include the account in the ID (`ctx.safeId(account)`), and use authored types (not sources) for user-edited content.
 
