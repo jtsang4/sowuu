@@ -150,6 +150,7 @@ export default defineCollector((ctx) => {
       const has = new Copy(stored, state.found(id));
       let failed = before.trouble ?? null;
       let note = before.note ?? "";
+      let seen: string | undefined;
 
       if (mustCheck(row, stored, now)) {
         const latest = has.versions.findLast((v) => !v.handed);
@@ -159,7 +160,6 @@ export default defineCollector((ctx) => {
         const isTagged = latest !== undefined && latest.hash === row.tagged;
         const localDir = await ctx.localDir();
         let trouble: Trouble | null = null;
-        let seen: string | undefined;
         const match = matchRule(row.url, localDir);
         const answer = await read(
           row.url,
@@ -215,11 +215,13 @@ export default defineCollector((ctx) => {
 
       const copy = new Copy(stored, state.found(id));
       for (const path of copy.dropped) state.drop(id, path);
+      // Only a check that actually read the page turns automatic checking on.
+      const checking = seen ? "" : checkingOf(stored);
       return copy.content(row.url, {
-        checking: row.due === null ? checkingOf(stored) : "",
+        checking,
         trouble: failed,
         note,
-        quiet: row.due === null && isQuiet(row, now),
+        quiet: checking === "" && row.due === null && isQuiet(row, now),
       });
     },
   });

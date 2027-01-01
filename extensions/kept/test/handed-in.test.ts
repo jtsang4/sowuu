@@ -104,4 +104,7 @@ test("a text that the person hands in can be all there is, and then nothing is c
     "No check has read it",
   );
   expect((await device.copy(url)).meta.checking).toBe("Off");
+  // Retrying an unreadable handed-in page does not turn automatic checking on (or offer "Stop checking").
+  expect(await device.keep(url)).toContain("NOT UP TO DATE");
+  expect((await device.copy(url)).meta.checking).toBe("Off");
 });
