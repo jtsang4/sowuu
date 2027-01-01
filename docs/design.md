@@ -307,8 +307,9 @@ another day, so a question also keeps what that one needs (`next.md`).
   that it could deviate.
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
   for an answer, and for what remains after a step. It is off until the person turns it on, since each answer then costs a run.
-  The page of a question links what was asked after it. What an agent says about its own questions is not relied on: in trials
-  it promised some that it had not asked.
+  Taking answers also waits for the server in a synced space. A direct edit alone cannot start that agent. A merge can carry
+  answers from several devices, including text edited by hand. The files are context, never proof of consent.
+  The page of a question links what was asked after it.
 
 `extensions/questions/test/NEVER.md` lists what must never happen, with what prevents it. Each line has a test.
 

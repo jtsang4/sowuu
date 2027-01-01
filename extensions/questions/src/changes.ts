@@ -181,11 +181,14 @@ export const withdraw: Action = {
 type Who = Pick<Working, "id" | "device" | "pid">;
 
 /** Takes the answers, so that nobody else goes on from them. */
-export const takeAnswers = (who: Who): Action => ({
+export const takeAnswers = (who: Who, checked: string): Action => ({
   exclusive: true,
   run({ resource, actor }) {
     const { meta } = resource;
     refuseBusy(resource);
+    if (resource.revision !== checked) throw new Error("It changed a moment ago. Try again");
+    if (meta.status === "withdrawn" || meta.status === "missed")
+      throw new Error("Nobody asks this any more");
     if (newAnswers(resource).length === 0 && !isLeftAfterStep(resource)) {
       throw new Error(
         meta.status === "open"

@@ -1,14 +1,21 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { Resource, ResourceSummary } from "@sowuu/sdk";
 import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
 import type { Said } from "./answer.ts";
+import { realFile } from "./places.ts";
 import type { Reading } from "./places.ts";
 
+/** A link can replace a file on disk while the stored version still lists it. */
+export async function questionFile({ dir, uri }: Resource, file: string): Promise<string> {
+  const path = uri.slice("sowuu://".length);
+  return readFile(realFile(dir.slice(0, -path.length), path + "/" + file), "utf8");
+}
+
 /** Everything that the person said about a question and what came of it, the earliest first. */
-export async function saidIn({ dir, files }: Pick<Resource, "dir" | "files">): Promise<Said[]> {
+export async function saidIn(question: Resource): Promise<Said[]> {
+  const { files } = question;
   const names = files.map(({ path }) => path).filter((f) => ANSWER.test(f) || RESULT.test(f));
-  const all = names.map(async (file) => readAnswer(file, await readFile(join(dir, file), "utf8")));
+  const all = names.map(async (file) => readAnswer(file, await questionFile(question, file)));
   return inOrder(await Promise.all(all));
 }
 

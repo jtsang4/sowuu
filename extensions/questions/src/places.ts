@@ -17,6 +17,15 @@ export function rootOf(skillDir: string): string {
   return dirname(skills);
 }
 
+/** A file in the context must still be at its recorded path when we read it. */
+export function realFile(root: string, path: string): string {
+  const actual = realpathSync.native(join(root, path));
+  if (relative(realpathSync.native(root), actual).replaceAll(sep, "/") !== path) {
+    throw new Error(`A link leads elsewhere: ${path}`);
+  }
+  return actual;
+}
+
 function real(path: string): string {
   try {
     return realpathSync.native(path);

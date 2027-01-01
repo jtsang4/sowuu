@@ -1,9 +1,9 @@
 import { defineScript } from "@sowuu/sdk/script";
 import { saidIn } from "../../src/answers.ts";
-import { finish, takeAnswers, workingIn } from "../../src/changes.ts";
+import { finish, workingIn } from "../../src/changes.ts";
 import { describeQuestion } from "../../src/describe.ts";
 import { isScript, NEXT } from "../../src/question.ts";
-import { begin, runScript, tidy, workId } from "../../src/step.ts";
+import { begin, claimAnswers, runScript, tidy } from "../../src/step.ts";
 
 export default defineScript({
   description:
@@ -22,8 +22,8 @@ export default defineScript({
   },
   async run({ input: { question: uri, result }, resources, device, skillDir }) {
     const call = { resources, device, skillDir };
-    const before = await resources.read(uri);
     if (result) {
+      const before = await resources.read(uri);
       const working = before && workingIn(before);
       if (!working) throw new Error("Nobody has begun it. Take it first, without --result");
       if (working.pid) throw new Error(`${working.by} on ${working.device} is at it, and not you`);
@@ -51,7 +51,7 @@ export default defineScript({
       );
       return;
     }
-    await resources.update(uri, takeAnswers({ id: workId(), device: device.slug }));
+    await claimAnswers(question, call, false);
     console.log(describeQuestion(question, await saidIn(question)));
     if (question.files.some(({ path }) => path === NEXT)) {
       console.log(`\nWhat remains to be done: ${question.dir}/${NEXT}`);

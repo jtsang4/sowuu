@@ -1,15 +1,14 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { Resource } from "@sowuu/sdk";
-import { answeredAbout, saidIn } from "./answers.ts";
-import { finish, isLeftAfterStep, newAnswers, release, reopen, takeAnswers } from "./changes.ts";
+import { answeredAbout, questionFile, saidIn } from "./answers.ts";
+import { finish, isLeftAfterStep, newAnswers, release, reopen } from "./changes.ts";
 import { describeQuestion } from "./describe.ts";
-import { rootOf } from "./places.ts";
+import { realFile, rootOf } from "./places.ts";
 import { Failed, sowuu } from "./program.ts";
 import { NEXT } from "./question.ts";
 import { LONGEST } from "./readable.ts";
 import type { StepInWords } from "./question.ts";
-import { note, workId } from "./step.ts";
+import { claimAnswers, note } from "./step.ts";
 import type { Begun, Call } from "./step.ts";
 
 /** With `limited` it changes files in the context directory, and reaches nobody. */
@@ -26,7 +25,7 @@ interface Job {
 /** Gives a task to the agent of the person. Another way to start one only has to replace this. */
 async function askAgent<T>(root: string, job: Job): Promise<T> {
   const { task, schema, rights, minutes, signal } = job;
-  const script = join(root, "skills/agent-providers/scripts/run.ts");
+  const script = realFile(root, "skills/agent-providers/scripts/run.ts");
   const args = [
     "--rights",
     rights,
@@ -86,20 +85,18 @@ const MINUTES = 20;
 
 /** Gives the answers of a question to a fresh agent, and notes what came of it. */
 export async function goOn(question: Resource, call: Call, signal: AbortSignal): Promise<string> {
-  const { resources, device, skillDir } = call;
+  const { resources, skillDir } = call;
   const { uri } = question;
   const root = rootOf(skillDir);
-  const id = workId();
-  await resources.update(uri, takeAnswers({ id, device: device.slug, pid: process.pid }));
+  const id = await claimAnswers(question, call, true);
   try {
-    const taken = (await resources.read(uri)) as Resource;
-    const task = await taskFrom(taken, call);
+    const task = await taskFrom(question, call);
     const job = { schema: RESULT, rights: "limited", minutes: MINUTES, signal } as const;
     let { result, questions } = await askAgent<{ result: string; questions: FollowUp[] }>(root, {
       ...job,
       task,
     });
-    let refused = await fileAll(questions, taken, root, signal);
+    let refused = await fileAll(questions, question, root, signal);
     if (refused.length > 0) {
       // It keeps no session, so it has to hear everything again.
       const again = [
@@ -111,7 +108,7 @@ export async function goOn(question: Resource, call: Call, signal: AbortSignal):
       ].join("\n\n");
       const before = refused;
       ({ questions } = await askAgent<{ questions: FollowUp[] }>(root, { ...job, task: again }));
-      refused = await fileAll(questions, taken, root, signal);
+      refused = await fileAll(questions, question, root, signal);
       // Whoever gave up on one has to say so, and some only leave it out.
       if (questions.length < before.length) refused = before;
     }
@@ -134,7 +131,7 @@ async function fileAll(
   root: string,
   signal: AbortSignal,
 ): Promise<{ draft: FollowUp; why: string }[]> {
-  const script = join(root, "skills/questions/scripts/ask.ts");
+  const script = realFile(root, "skills/questions/scripts/ask.ts");
   const refused: { draft: FollowUp; why: string }[] = [];
   const remaining = await readNext(before);
   for (const draft of questions) {
@@ -154,9 +151,9 @@ async function fileAll(
   return refused;
 }
 
-async function readNext({ dir, files }: Resource): Promise<string> {
-  if (!files.some(({ path }) => path === NEXT)) return "";
-  return (await readFile(join(dir, NEXT), "utf8")).trim();
+async function readNext(question: Resource): Promise<string> {
+  if (!question.files.some(({ path }) => path === NEXT)) return "";
+  return (await questionFile(question, NEXT)).trim();
 }
 
 async function taskFrom(question: Resource, { resources, skillDir }: Call): Promise<string> {
@@ -178,7 +175,7 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
     others,
     resources,
   );
-  const skill = await readFile(join(skillDir, "SKILL.md"), "utf8");
+  const skill = await readFile(realFile(skillDir, "SKILL.md"), "utf8");
   const [, howToAsk = ""] = /^## How to ask\n([\s\S]*?)(?=^## )/m.exec(skill) ?? [];
   return [
     isLeftAfterStep(question)

@@ -96,3 +96,17 @@ test("an answer is lost: one from a device that was away is found although the q
   await goOn(laptop, path);
   expect(asked(place).at(-1)!.prompt).toContain("Neither of them");
 });
+
+test("two agents taking the same answers must wait for the server", async () => {
+  const path = await askForTime(laptop);
+  await answer(laptop, path, "18:00");
+  await arrives(phone, path, "answered");
+  place.disconnect();
+  try {
+    const take = (device: Device) => device.script("take", "--question", device.at(path));
+    const results = await Promise.allSettled([take(laptop), take(phone)]);
+    expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+  } finally {
+    await place.serve();
+  }
+});

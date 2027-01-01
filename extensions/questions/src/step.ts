@@ -9,6 +9,7 @@ import {
   NotAgreed,
   release,
   reopen,
+  takeAnswers,
   workingIn,
 } from "./changes.ts";
 import type { Agreed } from "./changes.ts";
@@ -44,6 +45,7 @@ export async function tidy(uri: string, { resources, device }: Call): Promise<vo
   if (question?.meta.status !== "doing" || !working) return;
   if (!isGone(working, isAlive, device.slug)) return;
   const { id, kind } = working;
+  if (kind === "answer") await checkAuthor(question);
   await resources.update(
     uri,
     kind === "answer" ? release(id) : reopen({ kind: "unknown" }, { id }),
@@ -61,13 +63,23 @@ export async function checkConnection(uri: string, { resources }: Call): Promise
 /**
  * An edit or a merge has no actor. A restore can have one, but it cannot bring back the original parent.
  */
-async function checkAuthor({ dir, revision, conflicted }: Resource, agreed: Agreed): Promise<void> {
+async function checkAuthor(
+  { dir, revision, conflicted }: Resource,
+  agreed?: Agreed,
+): Promise<void> {
   const [newest] = JSON.parse(await sowuu(["--json", "history", dir])) as {
     id: string;
     actor: string | null;
     parent: string | null;
+    merged: string | null;
   }[];
   if (newest?.id !== revision) throw new Later("It changed a moment ago. Try again");
+  if (!agreed) {
+    // Two offline answers can first appear together in a merge. Neither author can grant consent here.
+    if (!newest.actor && !newest.merged)
+      throw new Error("The question was edited. Answer it again");
+    return;
+  }
   if (
     conflicted ||
     !newest.actor ||
@@ -77,6 +89,24 @@ async function checkAuthor({ dir, revision, conflicted }: Resource, agreed: Agre
   ) {
     throw new NotAgreed({ kind: "edited" });
   }
+}
+
+/** Claim exactly the answers we will show, and only after the server confirms the claim. */
+export async function claimAnswers(
+  question: Resource,
+  call: Call,
+  waits: boolean,
+): Promise<string> {
+  const { uri, revision } = question;
+  const { resources, device } = call;
+  await checkConnection(uri, call);
+  await checkAuthor(question);
+  const id = workId();
+  const who = { id, device: device.slug, ...(waits && { pid: process.pid }) };
+  const { tentative } = await resources.update(uri, takeAnswers(who, revision));
+  if (!tentative) return id;
+  await resources.update(uri, release(id));
+  throw new Later("The connection was lost, so it waits");
 }
 
 /** The script, and the content that its values name, as they are now. */
