@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionResult, ChangesRequest, Resource, ResourceContent, Values } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
+import type { Db } from "./db.ts";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
 import {
@@ -323,7 +324,7 @@ export interface CoreOptions {
   /** Where the extensions that come with Sowuu are. */
   builtinDir?: string;
   /** Another process has the store. This one answers from it, without changing anything. */
-  known?: Known;
+  reader?: { db: Db; known: Known };
   /** Environment for npm and Git, if not that of this process. */
   env?: () => NodeJS.ProcessEnv;
 }
@@ -426,7 +427,7 @@ export class Core {
     if (!config) throw new NotSetUpError();
     this.home = home;
     this.#config = config;
-    const { known } = options;
+    const known = options.reader?.known;
     this.#known = known;
     if (!known) this.#lock = lockHome(home);
     this.secrets = new Secrets(home);
@@ -435,7 +436,7 @@ export class Core {
       home,
       device: config.device,
       policy: config.policy,
-      readOnly: known !== undefined,
+      reader: options.reader?.db,
       isReserved: (path) => this.#isReserved(path),
       skillFor: (path) => this.#skills.for(path),
       dateFor: (prefix) => dateAt(this.dates(), prefix),

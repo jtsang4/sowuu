@@ -198,7 +198,10 @@ export class ExtensionManager {
     this.#settings = new Settings(options.store, "extension", rowSchema);
     this.#choices = new Choices(options.store);
     // Left behind by a crash.
-    if (!options.known) fs.rmSync(this.#buildDir, { recursive: true, force: true });
+    if (!options.store.db.readOnly) {
+      this.#installer.discardInterrupted();
+      fs.rmSync(this.#buildDir, { recursive: true, force: true });
+    }
   }
 
   // State
@@ -637,7 +640,7 @@ export class ExtensionManager {
     const entry: Entry = { wanted };
     this.#entries.set(id, entry);
     const { known } = this.#options;
-    if (known) return this.#recall(entry, known[id]);
+    if (this.#options.store.db.readOnly) return this.#recall(entry, known?.[id]);
     try {
       const dir = await wanted.locate();
       entry.dir = dir;

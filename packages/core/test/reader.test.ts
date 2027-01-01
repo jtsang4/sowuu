@@ -1,3 +1,6 @@
+import * as fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as wait } from "node:timers/promises";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { KNOWN } from "../src/core.ts";
@@ -14,7 +17,7 @@ test("a process that only reads refuses all that is not on its list", async () =
   core.write({ uri: "personal/note/a", files: { "index.md": "# A\n" } });
   await eventually(() => expect(core.store.db.kv(KNOWN)).toBeDefined());
   const before = core.store.db.all("SELECT * FROM kv");
-  const { client, endedAt } = await openReader(core.home);
+  const { client, endedAt, close } = await openReader(core.home);
   expect(endedAt).toBeNull();
   expect(await client.list({ prefix: "note" })).toHaveLength(1);
 
@@ -31,17 +34,98 @@ test("a process that only reads refuses all that is not on its list", async () =
   await expect(client.answerScript(secret as never)).rejects.toThrow(OutOfReach);
   expect(core.list({ prefix: "note" })).toMatchObject([{ title: "A" }]);
   expect(core.store.db.all("SELECT * FROM kv")).toEqual(before);
+  close();
 });
 
 test("the store of another version is not read before its background process has started", async () => {
   const core = await startCore(tempDir(), "laptop");
   await eventually(() => expect(core.store.db.kv(KNOWN)).toBeDefined());
   await core.stop();
-  const { client, endedAt } = await openReader(core.home);
+  const { client, endedAt, close } = await openReader(core.home);
   expect(endedAt).toBeGreaterThan(0);
   expect(await client.status()).toMatchObject({ device: { name: "laptop" } });
+  close();
   const db = new Db(join(core.home, "state.db"));
   db.setKv(KNOWN, { ...db.kv<Known>(KNOWN), version: "0.0.1" });
   db.close();
-  await expect(openReader(core.home)).rejects.toThrow("Sowuu has been updated");
+  await expect(openReader(core.home)).rejects.toThrow("sowuu daemon restart");
+});
+
+test("one answer sees one commit, even while the writer is changing the tables", async () => {
+  const core = await startCore(tempDir(), "desk");
+  const uri = "personal/note/a";
+  core.write({ uri, files: { "index.md": "# One\n" } });
+  const { db } = core.store;
+  await eventually(() => expect(db.kv(KNOWN)).toBeDefined());
+  db.sql.exec("BEGIN IMMEDIATE; ALTER TABLE resources RENAME TO unfinished");
+  const first = await openReader(core.home);
+  db.sql.exec("ROLLBACK");
+  core.write({ uri, files: { "index.md": "# Two\n" } });
+  expect((await first.client.read({ uri }))?.title).toBe("One");
+  first.close();
+  const next = await openReader(core.home);
+  expect((await next.client.read({ uri }))?.title).toBe("Two");
+  next.close();
+});
+
+test("old, new and broken stores are left as they are", async () => {
+  const core = await startCore(tempDir(), "desk");
+  await eventually(() => expect(core.store.db.kv(KNOWN)).toBeDefined());
+  await core.stop();
+  const file = join(core.home, "state.db");
+  const check = async (message: string) => {
+    const before = fs.readFileSync(file);
+    await expect(openReader(core.home)).rejects.toThrow(message);
+    expect(fs.readFileSync(file).equals(before)).toBe(true);
+    expect(fs.readdirSync(core.home).filter((f) => f.startsWith("state."))).toEqual(["state.db"]);
+  };
+  const change = (sql: string) => {
+    const db = new DatabaseSync(file);
+    db.exec(sql);
+    db.close();
+  };
+  change("PRAGMA user_version = 2");
+  await check("newer version");
+  change("PRAGMA user_version = 1; DELETE FROM kv WHERE key = 'known'; DROP TABLE marks");
+  await check("sowuu daemon restart");
+  fs.writeFileSync(file, "broken".repeat(100));
+  await check("Cannot read");
+});
+
+test("a damaged piece stays for the background process to repair", async () => {
+  const core = await startCore(tempDir(), "desk");
+  const uri = "personal/note/ink";
+  core.write({ uri, files: { "index.md": "# Indigo\n" } });
+  await eventually(() => expect(core.store.db.kv(KNOWN)).toBeDefined());
+  const { hash } = core.store.head(uri)!.files[0]!;
+  await core.stop();
+  const file = join(core.home, "blobs", hash.slice(0, 2), hash);
+  fs.writeFileSync(file, "broken");
+  const reader = await openReader(core.home);
+  await expect(reader.client.read({ uri })).rejects.toThrow("damaged");
+  reader.close();
+  expect(fs.readFileSync(file, "utf8")).toBe("broken");
+});
+
+test("the reader leaves a download in progress and a crash's WAL and shared index alone", async () => {
+  const core = await startCore(tempDir(), "desk");
+  await eventually(() => expect(core.store.db.kv(KNOWN)).toBeDefined());
+  const uri = "personal/note/ink";
+  core.write({ uri, files: { "index.md": "# Ink\n" } });
+  // A separate copy with nobody holding a lock, as after a crash.
+  const home = tempDir();
+  const download = join(home, "extensions", "staging-part");
+  fs.mkdirSync(download, { recursive: true });
+  for (const name of ["config.json", "blobs", "state.db", "state.db-wal", "state.db-shm"]) {
+    fs.cpSync(join(core.home, name), join(home, name), { recursive: true });
+  }
+  const state = () =>
+    ["state.db", "state.db-wal", "state.db-shm"].map((file) => fs.readFileSync(join(home, file)));
+  const before = state();
+  const reader = await openReader(home);
+  expect((await reader.client.read({ uri }))?.title).toBe("Ink");
+  reader.close();
+  await wait(50);
+  expect(fs.existsSync(download)).toBe(true);
+  for (const [i, data] of state().entries()) expect(data.equals(before[i]!)).toBe(true);
 });

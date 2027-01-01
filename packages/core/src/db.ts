@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { OutOfReach } from "./messages.ts";
@@ -138,7 +138,14 @@ export class Db {
     this.readOnly = readOnly;
     if (readOnly) {
       this.sql = openToRead(file);
-      this.#checkVersion();
+      try {
+        // All queries for one answer, including the saved state, must see the same commit.
+        this.sql.exec("PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; BEGIN");
+        if (this.#checkVersion() !== 1) throw new OutOfReach();
+      } catch (error) {
+        this.sql.close();
+        throw error;
+      }
       return;
     }
     this.sql = new DatabaseSync(file, { timeout: 5000 });
@@ -226,8 +233,13 @@ export class Db {
 
 /** For a process that may not write next to the file, also while another one has it open. */
 function openToRead(file: string): DatabaseSync {
-  // SQLite would have to create the log that the last process removed when it ended. Nobody writes then.
   const url = pathToFileURL(file);
-  if (!existsSync(`${file}-wal`)) url.searchParams.set("immutable", "1");
-  return new DatabaseSync(url, { readOnly: true, timeout: 5000 });
+  // Even a read-only connection normally writes the shared index, especially after a crash.
+  url.searchParams.set("readonly_shm", "1");
+  if (!statSync(`${file}-wal`, { throwIfNoEntry: false })) {
+    // After a clean shutdown SQLite would create a new log. Never ignore a log we cannot read.
+    if (statSync(`${file}-journal`, { throwIfNoEntry: false })) throw new OutOfReach();
+    url.searchParams.set("immutable", "1");
+  }
+  return new DatabaseSync(url, { readOnly: true, timeout: 1000 });
 }

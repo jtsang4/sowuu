@@ -30,13 +30,8 @@ export const READING: {
     "outdated",
     "sourceOf",
     "history",
-    "readRevision",
-    "readConflict",
     "deleted",
-    "deletedAddresses",
-    "addresses",
     "countOf",
-    "filters",
     "collected",
     "listExtensions",
     "skills",
@@ -44,7 +39,6 @@ export const READING: {
     "answerScript",
     "sources",
     "listSubscriptions",
-    "types",
     "dates",
     "agents",
   ],
@@ -55,6 +49,7 @@ export interface Reader {
   client: Client;
   /** When the background process changed something last, if it does not run any more. */
   endedAt: number | null;
+  close(): void;
 }
 
 /**
@@ -63,10 +58,36 @@ export interface Reader {
  */
 export async function openReader(home: string): Promise<Reader> {
   if (!readConfig(home)) throw new NotSetUpError();
-  const known = readKnown(home);
-  const core = new Core(home, { known });
-  await core.extensions.started();
-  const endedAt = isLocked(home) ? null : lastWrite(home);
+  const file = join(home, "state.db");
+  let db: Db | undefined;
+  try {
+    db = new Db(file, true);
+    const known = db.kv<Known>(KNOWN);
+    if (!known || known.version !== VERSION) {
+      throw new Error(
+        "Use the same version of Sowuu and run `sowuu daemon restart` outside the sandbox.",
+      );
+    }
+    if (!known.extensions || !known.answers?.status || !Array.isArray(known.subscriptions)) {
+      throw new Error(
+        "Sowuu's saved state is incomplete. Run `sowuu daemon restart` outside the sandbox.",
+      );
+    }
+    const core = new Core(home, { reader: { db, known } });
+    await core.extensions.started();
+    const endedAt = isLocked(home) ? null : lastWrite(home);
+    return { client: clientFor(core, known, endedAt), endedAt, close: () => core.store.close() };
+  } catch (error) {
+    db?.close();
+    const code = (error as { errcode?: number }).errcode;
+    if (code === undefined && !(error instanceof SyntaxError)) throw error;
+    if (code === 5 || code === 6) throw new Error("Sowuu's database is busy. Try again shortly.");
+    if (code === 14 || code === 8) throw new OutOfReach();
+    throw new Error("Cannot read Sowuu's database. Check it outside the sandbox.");
+  }
+}
+
+function clientFor(core: Core, known: Known, endedAt: number | null): Client {
   const refusal = () => Object.assign(new OutOfReach(), { isRunning: endedAt === null });
   const answer = async (name: keyof Client, params: unknown) => {
     const { method } = (params ?? {}) as { method?: keyof ScriptApi };
@@ -77,33 +98,11 @@ export async function openReader(home: string): Promise<Reader> {
     if (Object.hasOwn(known.answers, name)) return known.answers[name as keyof Known["answers"]];
     return (core[name] as (params: unknown) => unknown).call(core, params);
   };
-  const client = new Proxy({} as Client, {
+  return new Proxy({} as Client, {
     get: (_, name) =>
       // Whoever awaits an object asks for this.
       name === "then" ? undefined : (params: unknown) => answer(name as keyof Client, params),
   });
-  return { client, endedAt };
-}
-
-function readKnown(home: string): Known {
-  let db: Db;
-  try {
-    db = new Db(join(home, "state.db"), true);
-  } catch (error) {
-    // The sandbox hides the file as well, or nothing was stored yet.
-    if ((error as { errcode?: number }).errcode === undefined) throw error;
-    throw new OutOfReach();
-  }
-  try {
-    const known = db.kv<Known>(KNOWN);
-    // Until the process has started in this version, the store can have another form.
-    if (known?.version === VERSION) return known;
-  } finally {
-    db.close();
-  }
-  throw new OutOfReach(
-    "Sowuu has been updated. The next start of its background process applies it",
-  );
 }
 
 /** The background process keeps this lock as long as it lives. A sandbox can hide processes, but not this. */

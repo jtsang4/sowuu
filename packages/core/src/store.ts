@@ -67,7 +67,7 @@ export interface DiskPolicy {
 
 export interface StoreOptions {
   /** Another process may be changing it at the same time. */
-  readOnly?: boolean;
+  reader?: Db;
   /** The directory agents and people work in. */
   root: string;
   /** Sowuu's own data: history, database, settings. */
@@ -267,9 +267,9 @@ export class Store {
     this.#isReserved = options.isReserved ?? (() => false);
     this.#skillFor = options.skillFor ?? (() => undefined);
     this.#dateFor = options.dateFor ?? (() => undefined);
-    if (options.readOnly) {
-      this.db = new Db(join(this.home, "state.db"), true);
-      this.blobs = new Blobs(join(this.home, "blobs"));
+    if (options.reader) {
+      this.db = options.reader;
+      this.blobs = new Blobs(join(this.home, "blobs"), null);
       return;
     }
     fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
@@ -440,7 +440,7 @@ export class Store {
   }
 
   close(): void {
-    this.flush();
+    if (!this.db.readOnly) this.flush();
     this.db.close();
   }
 

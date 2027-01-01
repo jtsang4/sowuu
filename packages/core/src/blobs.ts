@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { join } from "node:path";
+import { OutOfReach } from "./messages.ts";
 import type { FileEntry } from "./model.ts";
 import { chunksOf } from "./model.ts";
 import { randomId } from "./names.ts";
@@ -15,10 +16,10 @@ export function sha256(data: Uint8Array | string): string {
 /** Local content store. A piece is addressed by the hash of its content and verified on every read. */
 export class Blobs {
   readonly #dir: string;
-  readonly #beforePut: ((hash: string) => void) | undefined;
+  readonly #beforePut: ((hash: string) => void) | null;
 
-  /** Without `beforePut`, this only reads. */
-  constructor(dir: string, beforePut?: (hash: string) => void) {
+  /** A reader leaves damaged pieces for the background process to repair. */
+  constructor(dir: string, beforePut: ((hash: string) => void) | null = () => {}) {
     this.#dir = dir;
     this.#beforePut = beforePut;
     if (beforePut) fs.mkdirSync(dir, { recursive: true });
@@ -37,12 +38,13 @@ export class Blobs {
   }
 
   put(content: Uint8Array): string {
+    if (!this.#beforePut) throw new OutOfReach();
     const hash = sha256(content);
     const target = this.#path(hash);
     if (fs.existsSync(target) && fs.statSync(target).size === content.length) return hash;
     fs.mkdirSync(join(this.#dir, hash.slice(0, 2)), { recursive: true });
     const temp = `${target}.${randomId(6)}`;
-    this.#beforePut?.(hash);
+    this.#beforePut(hash);
     fs.writeFileSync(temp, content);
     fs.renameSync(temp, target);
     return hash;
@@ -81,7 +83,8 @@ export class Blobs {
       throw error;
     }
     if (sha256(content) === hash) return content;
-    if (this.#beforePut) fs.rmSync(this.#path(hash));
+    if (!this.#beforePut) throw new Error("Part of this content is damaged");
+    fs.rmSync(this.#path(hash));
     return null;
   }
 

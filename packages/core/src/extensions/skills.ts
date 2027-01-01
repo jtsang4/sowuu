@@ -82,13 +82,18 @@ export class SkillFiles {
 
   /** The same check as in `write`, for a process that only reads. */
   assertOriginal(id: string, { dir }: Skill): void {
-    const textOf = (path: string) => fs.existsSync(path) && fs.readFileSync(path, "utf8");
-    const copy = (file: string) => join(this.dirOf(id), file);
-    const other = filesOfSkill(dir).find((file) => textOf(copy(file)) !== textOf(join(dir, file)));
+    const copy = this.dirOf(id);
+    if (this.#store.isLinked(`${SKILLS}/${id}`)) throw new Error("Its directory is a link");
+    const other = filesOfSkill(dir).find((file) => {
+      const path = join(copy, file);
+      return (
+        blocking(copy, file) ||
+        !fs.existsSync(path) ||
+        !fs.readFileSync(path).equals(fs.readFileSync(join(dir, file)))
+      );
+    });
     if (other === undefined) return;
-    throw new Error(
-      `${copy(other)} is not the original, so nothing was run. Sowuu puts it back soon`,
-    );
+    throw new Error(`${join(copy, other)} is not the original, so nothing was run`);
   }
 
   /** Makes the copies match the extensions. */
