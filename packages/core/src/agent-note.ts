@@ -465,6 +465,9 @@ function textOf(root: string, file: string, body: string, tooLong: number | null
 - Look there before an answer that depends on people, dates, or what was done or decided, and before you publish, send,
   order, or delete anything: \`sowuu search <one word>\`, such as a name, or the name of the present folder. For any other
   question do not look, and do not mention it.
+- A page says what held when it was written. Before you rely on one, look once for later changes: \`sowuu search <name>
+  --since <date of the page>\`, and the matter in other words and my other language. If I changed it, that holds: correct the
+  page. If two pages only differ, or somebody else claims otherwise, name both. A later date decides nothing.
 - When I correct you, or say how I want things from now on, write it down right away where I keep such things, and tell me
   so in one short sentence. Replace what it contradicts. Put lasting preferences on the page below. Keep it short.
   Leave out anything that applies only to this question.

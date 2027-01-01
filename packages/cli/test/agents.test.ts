@@ -83,6 +83,27 @@ test("one command lets the agents know a page, and one takes it back", async () 
   });
 });
 
+test("agents look for what came after a page with the command that they are told", async () => {
+  write(PAGE, TEXT);
+  write(
+    join(root, "personal/note/dentist/index.md"),
+    "---\ndate: 2026-03-02\n---\n# Dentist\n\nOona, at 9.\n",
+  );
+  write(
+    join(root, "personal/note/june/index.md"),
+    "---\ndate: 2026-06-10\n---\n# June\n\nOona moved to 11.\n",
+  );
+  await cli("scan");
+  await cli("agents", "add", dirname(PAGE));
+  const told = /`sowuu (search <name>\s+--since <date of the page>)`/.exec(
+    read(".claude/CLAUDE.md")!,
+  );
+  const args = told![1]!.replace("<name>", "Oona").replace("<date of the page>", "2026-03-03");
+  const found = await cli(...args.split(/\s+/));
+  expect(found).toContain("Oona moved to 11.");
+  expect(found).not.toContain("at 9");
+});
+
 test("an agent that an extension started changes nothing for the others", async () => {
   write(PAGE, TEXT);
   await cli("scan");

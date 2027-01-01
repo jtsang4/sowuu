@@ -80,6 +80,10 @@ session on this device and path. `Details` and `One by one` expand the same answ
   pause affects the whole source on the devices shown. Pause only on request. Use `sowuu read` for
   what has to be current and pass the remark on. The files and `LIST.md` cannot tell you this. `sowuu sub ls` has the error.
 - `ls` and `search` say when they show only a part. `--limit` shows more.
+- A page says what held when it was written. Before you rely on one, look once for later changes: `sowuu search <name>
+  --since <date of the page>`, and the matter in other words and the user's other language. If the user changed it, that
+  holds: correct the page. If two pages only differ, or somebody else claims otherwise, name both. A later date decides
+  nothing.
 - Say which resource you rely on, with its path. If nothing is found, say so, and do not guess.
 
 ## What waits for the user
