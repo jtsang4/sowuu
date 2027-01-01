@@ -1046,3 +1046,87 @@ test("the text of a card that was just opened is there for a screen reader, and 
     await card(title).waitFor({ state: "hidden" });
   }
 });
+
+test("typing on a step card offers 'Do it with this change', shows progress then what was sent, and names script updates", async () => {
+  const title = "Ask KB Audiology to move Alistair’s review?";
+  const path = await ask({
+    title,
+    otherwise: "The appointment stands.",
+    "step-words": "Mail to KB Audiology",
+    "step-text": "Hi, could we move Alistair’s 10 March review?",
+    "step-with": post,
+  });
+  await sidebar(/^Overview/).click();
+  await pretendRunning();
+  try {
+    const shown = card(title);
+    const box = shown.getByRole("textbox", { name: "Answer" });
+    await box.waitFor();
+    expect(await shown.getByRole("button", { name: "Do it with this change" }).count()).toBe(0);
+    await box.fill("Say any morning after the 13th, not 15th or 16th.");
+    const changeBtn = shown.getByRole("button", { name: "Do it with this change" });
+    await changeBtn.waitFor();
+    await eventually(async () =>
+      expect(await shown.getByRole("button", { name: "No longer needed" }).isEnabled()).toBe(true),
+    );
+    await changeBtn.click();
+    await eventually(async () => expect((await state(path)).status).toBe("agreed"));
+    expect((await state(path)).agreed).toMatchObject({
+      change: "Say any morning after the 13th, not 15th or 16th.",
+    });
+
+    // While in progress, shows "In progress" and "Original proposal".
+    await sidebar(/^Questions/).click();
+    await open(title);
+    await main().getByText("In progress", { exact: true }).waitFor();
+    await main().getByText("Original proposal", { exact: true }).waitFor();
+
+    // Once sent, shows their words above what was sent and hides the old proposal.
+    fs.mkdirSync(join(path, "results"), { recursive: true });
+    fs.writeFileSync(
+      join(path, "results/2027-03-01T204300-abcd.md"),
+      '---\nauthor: "questions"\ntime: 2027-03-01T20:43:00.000Z\n---\nMail to KB Audiology\n\n> Could we move Alistair’s review to any morning after 13 March?\n\nSent.\n',
+    );
+    const indexFile = join(path, "index.md");
+    fs.writeFileSync(
+      indexFile,
+      fs.readFileSync(indexFile, "utf8").replace("status: agreed", "status: done"),
+    );
+    await demo.cli("laptop", "scan");
+    await main()
+      .getByText("Could we move Alistair’s review to any morning after 13 March?")
+      .waitFor();
+    expect(await main().getByText("Original proposal").count()).toBe(0);
+    expect(await main().getByText("Hi, could we move Alistair’s 10 March review?").count()).toBe(0);
+
+    // A reopened card from a script update says the program updated and what it sends is the same.
+    const updTitle = "Confirm Sharon’s visit?";
+    const updPath = await ask({
+      title: updTitle,
+      otherwise: "Sharon does not hear back.",
+      "step-words": "Mail to Sharon",
+      "step-text": "Hi Sharon, thanks for looking in on Dad.",
+      "step-with": post,
+    });
+    const updFile = join(updPath, "index.md");
+    fs.writeFileSync(
+      updFile,
+      fs
+        .readFileSync(updFile, "utf8")
+        .replace("status: open", "status: open\ntrouble:\n  kind: changed\n  what: script"),
+    );
+    await demo.cli("laptop", "scan");
+    await sidebar(/^Questions/).click();
+    await open(updTitle);
+    await main()
+      .getByText(
+        "Not done, because the program that does this was updated. What it sends is the same.",
+      )
+      .waitFor();
+    await main().getByRole("button", { name: "Do it", exact: true }).waitFor();
+    await main().getByRole("button", { name: "No longer needed" }).click();
+    await main().getByText("Nobody has to answer this any more.").waitFor();
+  } finally {
+    await stopPretending(app);
+  }
+});

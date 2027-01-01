@@ -10,12 +10,23 @@
     host: ViewerProps["host"];
     busy: boolean;
     isAgreed: boolean;
+    isChanged?: boolean;
+    isPrimary?: boolean;
     /** Agrees to the step, or says that the person has done their part. Absent once it is decided. */
     onclick?: () => void;
     /** Whether somebody would do the step. Unknown at first. */
     runs?: boolean;
   }
-  const { act, host, busy, isAgreed, onclick, runs }: Props = $props();
+  const {
+    act,
+    host,
+    busy,
+    isAgreed,
+    isChanged = false,
+    isPrimary = true,
+    onclick,
+    runs,
+  }: Props = $props();
   const { step, yours } = $derived(act);
   const script = $derived(step && isScript(step) ? step : undefined);
   /**
@@ -64,7 +75,13 @@
   {#if yours}
     <p class="label">{onclick ? t("For you to do") : t("This was for you to do")}</p>
   {:else if !onclick}
-    <p class="label">{isAgreed ? t("You agreed to this") : t("This was proposed")}</p>
+    <p class="label">
+      {isChanged
+        ? t("Original proposal")
+        : isAgreed
+          ? t("You agreed to this")
+          : t("This was proposed")}
+    </p>
   {/if}
   {#if words}<p class="words">{words}</p>{/if}
   {#if exact}
@@ -111,7 +128,9 @@
           {t("“Do it” appears here once your agent may go on from answers. See below.")}
         </p>
       {:else if onclick}
-        <Button kind="primary" disabled={busy || !runs} {onclick}>{t("Do it")}</Button>
+        <Button kind={isPrimary ? "primary" : "plain"} disabled={busy || !runs} {onclick}>
+          {t("Do it")}
+        </Button>
         <p class="label">
           {means
             ? t(

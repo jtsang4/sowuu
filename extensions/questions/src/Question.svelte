@@ -2,7 +2,7 @@
   import type { ViewerProps } from "@sowuu/sdk/ui";
   import { Button, Markdown, now, Problem, t } from "@sowuu/ui";
   import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
-  import { LONGEST, troubleIn, troubleText, workingIn } from "./changes.ts";
+  import { agreedIn, LONGEST, troubleIn, troubleText, workingIn } from "./changes.ts";
   import { askedIn, isOver, NEXT, partOf } from "./question.ts";
   import Said from "./Said.svelte";
   import Step from "./Step.svelte";
@@ -10,10 +10,19 @@
   const { host, resource, markdown, sourceRuns }: ViewerProps = $props();
   const { uri, meta } = $derived(resource);
   const asked = $derived(askedIn(resource));
+  const agreed = $derived(agreedIn(resource));
   const trouble = $derived(troubleIn(resource));
   const isOpen = $derived(meta.status === "open");
   const isMissed = $derived(isOpen && isOver(meta));
   const isLeft = $derived(resource.files.some(({ path }) => path === NEXT));
+  const isChanged = $derived(Boolean(agreed?.change));
+  const isChangedAndSent = $derived(
+    isChanged && meta.consent === "given" && (meta.status === "done" || meta.status === "answered"),
+  );
+  const canAnswer = $derived(meta.status !== "withdrawn" && !isMissed);
+  const canChange = $derived(
+    isOpen && !isMissed && Boolean(asked?.step) && meta.consent === "asked" && sourceRuns === true,
+  );
 
   const progress = $derived.by(() => {
     if (isMissed) return t("It is too late for an answer. Nothing was done.");
@@ -23,7 +32,11 @@
         if (!isLeft) return t("Answered.");
         return meta.consent === "given" ? t("The step is done.") : undefined;
       case "agreed":
-        return isOver(meta) ? t("Your approval expired before the step began.") : undefined;
+        return isOver(meta)
+          ? t("Your approval expired before the step began.")
+          : isChanged
+            ? t("In progress")
+            : undefined;
       case "blocked":
         return t(
           "A follow-up question could not be saved. Reply to continue, or choose “No longer needed”.",
@@ -37,9 +50,10 @@
             ? t("This has been running for too long and may have stopped.")
             : t("Automatic work has been running for too long and may have stopped.");
         }
-        return working?.kind === "step"
-          ? t("It is being done now.")
-          : t("An agent goes on from here now.");
+        if (working?.kind === "step") {
+          return isChanged ? t("In progress") : t("It is being done now.");
+        }
+        return t("An agent goes on from here now.");
       }
       case "withdrawn":
         return t("Nobody has to answer this any more.");
@@ -112,6 +126,28 @@
 
   let busy = $state(false);
   let error = $state<string | null>(null);
+  let typed = $state<Record<string, string>>({});
+  const readDraft = (target: string) => {
+    try {
+      const stored = localStorage.getItem(`draft:${target}#sentence`);
+      return stored ? ((JSON.parse(stored) as { text?: string }).text ?? "") : "";
+    } catch {
+      return "";
+    }
+  };
+  const writeDraft = (target: string, text: string) => {
+    try {
+      if (text) localStorage.setItem(`draft:${target}#sentence`, JSON.stringify({ text }));
+      else localStorage.removeItem(`draft:${target}#sentence`);
+    } catch {
+      // Ignore storage limits.
+    }
+  };
+  const reply = $derived(typed[uri] ?? readDraft(uri));
+  function onReplyInput(value: string) {
+    typed[uri] = value;
+    writeDraft(uri, value);
+  }
   async function choose(text?: string) {
     busy = true;
     error = null;
@@ -124,6 +160,30 @@
     } finally {
       busy = false;
     }
+  }
+  async function submitReply(withChange: boolean, event?: SubmitEvent) {
+    event?.preventDefault();
+    const text = reply.trim();
+    if (!text || busy) return;
+    busy = true;
+    error = null;
+    try {
+      const { message } = withChange
+        ? await host.act(uri, "agree", { change: text })
+        : await host.act(uri, "answer", { text });
+      onReplyInput("");
+      if (message) host.toast(message);
+    } catch (failure) {
+      ({ message: error } = failure as Error);
+    } finally {
+      busy = false;
+    }
+  }
+  function onReplyKeydown(event: KeyboardEvent) {
+    // Enter submits a plain answer only, never consent.
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    void submitReply(false);
   }
 </script>
 
@@ -145,9 +205,19 @@
           <p>{t("This was not done.")}</p>
         {:else if trouble.kind === "changed"}
           <p>
-            {t(
-              "This was not done, because something in it changed after you agreed. Look at it again.",
-            )}
+            {#if trouble.what === "script"}
+              {t(
+                "Not done, because the program that does this was updated. What it sends is the same.",
+              )}
+            {:else if trouble.what === "page"}
+              {t("Not done, because a page it names changed after you agreed.")}
+            {:else if trouble.what === "file"}
+              {t("Not done, because a file it uses changed after you agreed.")}
+            {:else}
+              {t(
+                "This was not done, because something in it changed after you agreed. Look at it again.",
+              )}
+            {/if}
           </p>
         {:else}
           <p>
@@ -164,12 +234,14 @@
       <Markdown {...markdown} text={resource.body} {uri} complete />
     {/if}
 
-    {#if asked.step || asked.yours}
+    {#if (asked.step || asked.yours) && !isChangedAndSent}
       <Step
         act={asked}
         {host}
         {busy}
         isAgreed={meta.consent === "given"}
+        {isChanged}
+        isPrimary={!(canChange && reply.trim())}
         onclick={decide}
         runs={sourceRuns}
       />
@@ -211,6 +283,29 @@
         </p>
       {/if}
     {/await}
+
+    {#if canAnswer}
+      {#if !isOpen || isMissed}<Problem text={error} />{/if}
+      <form class="reply" onsubmit={(event) => submitReply(false, event)}>
+        <textarea
+          rows="1"
+          class="sentence"
+          aria-label={t("Answer")}
+          placeholder={t("Your answer")}
+          value={reply}
+          oninput={(event) => onReplyInput(event.currentTarget.value)}
+          onkeydown={onReplyKeydown}
+        ></textarea>
+        <div class="reply-actions">
+          <Button type="submit" disabled={busy || !reply.trim()}>{t("Answer")}</Button>
+          {#if canChange && reply.trim()}
+            <Button kind="primary" disabled={busy} onclick={() => submitReply(true)}>
+              {t("Do it with this change")}
+            </Button>
+          {/if}
+        </div>
+      </form>
+    {/if}
   </div>
 {:else if resource.body.trim()}
   <!-- Somebody wrote the file by hand. -->
@@ -266,5 +361,35 @@
   .otherwise,
   .progress {
     color: var(--muted);
+  }
+  .reply {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .sentence {
+    flex: 1 1 180px;
+    min-width: 0;
+    min-height: 28px;
+    max-height: 140px;
+    padding: 4px 10px;
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    font: inherit;
+    field-sizing: content;
+    resize: none;
+  }
+  .sentence:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+  }
+  .reply-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 1px;
   }
 </style>

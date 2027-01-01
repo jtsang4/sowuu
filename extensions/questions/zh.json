@@ -75,5 +75,11 @@
   "Somebody else has it by now": "已经有其他人接手了",
   "A step cannot be released": "这一步无法释放",
   "The question was edited. Answer it again": "问题已被修改，请重新回答",
-  "The connection was lost. Nothing was done. Ask for consent again": "连接中断，什么也没有做，请重新请求同意"
+  "The connection was lost. Nothing was done. Ask for consent again": "连接中断，什么也没有做，请重新请求同意",
+  "Do it with this change": "改好就这么做",
+  "In progress": "进行中",
+  "Original proposal": "原提议",
+  "Not done, because the program that does this was updated. What it sends is the same.": "没有做，因为执行这一步的程序更新了。要发送的内容没有变。",
+  "Not done, because a page it names changed after you agreed.": "没有做，因为它提到的页面在你同意之后变了。",
+  "Not done, because a file it uses changed after you agreed.": "没有做，因为它用到的文件在你同意之后变了。"
 }

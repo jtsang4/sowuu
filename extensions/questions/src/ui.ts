@@ -11,7 +11,7 @@ export default defineUi((ctx) => {
     type: "question",
     mount: fromSvelte(Question),
     fields: ["status", "consent", "about", "hasNext", "workingUntil", "missing"],
-    actions: ["agree"],
+    actions: ["agree", "answer"],
     // Before the person agrees, they see whether anybody would do it.
     source: {
       ...GO_ON,
