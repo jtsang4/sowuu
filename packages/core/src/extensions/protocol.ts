@@ -73,6 +73,8 @@ export interface WorkerApi {
     seen?: string;
   }): ActionResult;
   process(call: { processor: string; changed: ChangedResource[] }): ProcessorOutput[];
+  /** The time zone for everything from here on. */
+  zone(name: string): void;
   /** What the extension has done since it started, for `sowuu dev check`. */
   observed(call: null): Observed;
   /** Acknowledges delivery of all preceding cancellations. */

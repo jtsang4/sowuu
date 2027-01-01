@@ -480,6 +480,10 @@ export class ExtensionManager {
     return this.#info(id);
   }
 
+  setZone(name: string): void {
+    for (const { extension } of this.#entries.values()) extension?.setZone(name);
+  }
+
   /** Starts all extensions again, for example after something they were told at start changed. */
   async restart(): Promise<void> {
     for (const entry of this.#entries.values()) entry.wanted.key = "";

@@ -17,6 +17,15 @@
     },
   });
 
+  /** Times without a zone are read where the person is, also by devices that are somewhere else. */
+  function here() {
+    if (app.state.phase !== "ready" || !document.hasFocus()) return;
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    // A background process from before an update does not know it.
+    window.sowuu.call("here", { zone: timeZone }).catch(() => {});
+  }
+  $effect(here);
+
   /** Links work the same wherever they are: in texts, in extension pages and in the app itself. */
   function followLink(event: MouseEvent) {
     const link = (event.target as Element).closest?.("a[href]");
@@ -28,6 +37,7 @@
   }
 </script>
 
+<svelte:window onfocus={here} onpointerdown={here} />
 <svelte:document onclick={followLink} />
 
 {#if app.state.phase === "ready"}

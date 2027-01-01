@@ -713,6 +713,15 @@ test("connects to a server, adds a device and settles a conflict", async () => {
   });
 });
 
+test("says where the person is, so that other devices read times as they do", async () => {
+  const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const zoneAt = async (device: string) =>
+    (JSON.parse(await demo.cli(device, "--json", "status")) as { zone: string | null }).zone;
+  await page.getByRole("heading").first().click();
+  await eventually(async () => expect(await zoneAt("MacBook")).toBe(zone));
+  await eventually(async () => expect(await zoneAt("devbox")).toBe(zone));
+});
+
 test("one click pauses automatic runs and shows when the other device has stopped", async () => {
   await sidebar("Overview").click();
   await page.getByRole("heading", { level: 1 }).waitFor();

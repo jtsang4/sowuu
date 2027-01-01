@@ -81,6 +81,7 @@ const handlers: Handlers = {
     return result;
   },
   process: ({ processor, changed }, signal) => find(processors, processor).run({ changed, signal }),
+  zone: (name) => void (process.env.TZ = name),
   observed: (): Observed => ({ hosts: [...hosts], secrets: [...secrets], actions: [...acted] }),
   stopping: () => new Promise<void>((resolve) => setImmediate(resolve)),
 };

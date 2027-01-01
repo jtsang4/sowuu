@@ -3,6 +3,7 @@ import { noteReportSchema } from "./agent-note.ts";
 import { Settings } from "./settings.ts";
 import { canonical as canonicalJson } from "./document.ts";
 import type { Store } from "./store.ts";
+import { zoneSchema } from "./zone.ts";
 
 /** Why something that belongs to an extension does not happen on a device. */
 export const troubleSchema = z.object({
@@ -53,6 +54,8 @@ const reportSchema = z.object({
   quiet: z.record(z.string(), troubleSchema).default({}),
   /** What its agents know about the user. Versions until 0.6.1 do not say it, and do nothing about it. */
   note: noteReportSchema.optional(),
+  /** If somebody used the app there. Versions until 0.9.1 do not say it. */
+  zone: zoneSchema.optional().catch(undefined),
 });
 export type DeviceReport = z.infer<typeof reportSchema>;
 
@@ -105,6 +108,10 @@ export class DeviceReports {
     const all = this.#settings.all();
     all.delete(this.#store.device.id);
     return all;
+  }
+
+  owns(path: string): boolean {
+    return this.#settings.owns(path);
   }
 
   /** The last thing the others hear from this device. */
@@ -171,7 +178,7 @@ function canonical(report: DeviceReport, withMinor = true): string {
     Object.entries(troubles)
       .map(([id, { kind, message, since }]) => [id, kind, since, withMinor ? message : null])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
-  const { name, slug, platform, version, left, note } = rest;
+  const { name, slug, platform, version, left, note, zone } = rest;
   return JSON.stringify([
     name,
     slug,
@@ -185,5 +192,6 @@ function canonical(report: DeviceReport, withMinor = true): string {
       Object.fromEntries(Object.entries(quiet).filter(([, t]) => withMinor || t.kind !== "error")),
     ),
     canonicalJson(note),
+    zone,
   ]);
 }

@@ -279,7 +279,7 @@ Sources bring in thousands of resources, so nothing may assume that somebody goe
 
 - Lists and searches take the same conditions: a type or path, words, a period, and values of fields. Whatever can be
   listed can also be counted, and selected as a whole, including what is not on the screen yet.
-- A period consists of whole days on the clock of the device. It looks at the same time that lists show and sort by, so
+- A period consists of whole days [where the person is](#times-without-a-time-zone). It looks at the same time that lists show and sort by, so
   a conversation belongs to the day on which it began.
 - A type names what it can be narrowed down by (`filters`). Sowuu offers only values that occur.
 - A type can also name what its resources belong to (`groupBy`), such as a project. That is one more condition, so
@@ -287,12 +287,32 @@ Sources bring in thousands of resources, so nothing may assume that somebody goe
 - A type can name the date that matters for its resources (`date`), such as when a task is due. Lists, `sowuu ls`, and
   `LIST.md` then show it instead of the last change and are in its order: what comes next is first. For what still has
   to be done after that date, the type says when that is so (`overdue`). Without it, a date just passes.
-  - A day without a time lasts until midnight on the clock of each device. Periods, the overview, and a list of several
+  - A day without a time lasts until midnight where the person is. Periods, the overview, and a list of several
     types stay with the last change.
   - `LIST.md` does not say "overdue", because the file stays the same when a day passes.
   - Each device remembers what its types say, so that lists keep their order while an extension starts.
 - Deleting and restoring take many addresses. Sowuu does it in small steps, so that it answers other requests
   meanwhile.
+
+### Times without a time zone
+
+People and agents write `2027-01-31T18:00` and mean the time where the person is. A server often runs on UTC. In Shanghai,
+what ends at 18:00 would end eight hours later for it, and with it every "today".
+
+- **The computer on which the person used the app last says where they are.** The name of its zone is in the report of that
+  device. All others read and write dates in it: the background process, its extensions and the programs that they start,
+  commands, and scripts. It works by setting `TZ` for these processes, so no extension has to know of it. The name brings
+  summer time with it.
+- **No clock decides which computer was the last.** Each new zone gets the next number. It is only noted when it differs
+  from the one that holds, so the report does not say when somebody was there.
+- **A time that names its zone** (`2027-01-31T18:00+01:00`) is the same moment everywhere. Sources and agents write it so
+  when it belongs to a place or comes from elsewhere.
+- Where nobody has used the app on any device, each device goes by its own clock.
+- An older Sowuu goes by its own clock, and does not say where the person is. It leaves the reports of the others as they are.
+
+**Limits.** When the person travels, a time without a zone moves with them. That is right for "call before 18:00", and wrong for a
+train that leaves at home. After a journey, the old zone holds until they use the app. What a list sorts by
+(`date` without a zone) is read once, when the content is saved.
 
 `sowuu storage` says how much space the files, the history and the database take, and how much is used on the
 server.

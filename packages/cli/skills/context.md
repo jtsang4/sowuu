@@ -103,6 +103,8 @@ preferences. Leave out what the code or its history already says. Never save pas
   letters, digits, and hyphens for the ID. The file starts with a `# Title`. Other files in the same
   directory are attachments. Keep text files in their own format. Search finds them after a few seconds, or
   at once after `sowuu scan`. Reserve `original/` for raw source data that stays out of search.
+- A time such as `2027-01-31T18:00` means 18:00 where the user is, also after a journey. For what happens at a fixed place,
+  such as a train or a meeting, add the zone: `2027-01-31T18:00+01:00`.
 - Search before you create, and extend what exists.
 - Link to other resources as `[the plan](sowuu://personal/note/plan)`: the path with `sowuu://` in the place of the context
   directory, which can be somewhere else on another device.

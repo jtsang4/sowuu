@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { call, createClient, NotRunningError } from "@sowuu/core/ipc";
 import type { Client } from "@sowuu/core/ipc";
 import { appImage, NotSetUpError, readConfig } from "@sowuu/core";
+import { setZone } from "@sowuu/core/zone";
 
 /**
  * The command that runs this program again: Node.js, or the desktop app acting as Node.js. The app
@@ -67,15 +68,18 @@ export async function startDaemon(home: string, paused = false): Promise<void> {
   throw new Error(`Sowuu did not start. See ${logFile(home)}`);
 }
 
-export async function isRunning(home: string): Promise<boolean> {
+type Status = Awaited<ReturnType<Client["status"]>>;
+
+async function statusOf(home: string): Promise<Status | null> {
   try {
-    await call(home, "status");
-    return true;
+    return (await call(home, "status")) as Status;
   } catch (error) {
-    if (error instanceof NotRunningError) return false;
+    if (error instanceof NotRunningError) return null;
     throw error;
   }
 }
+
+export const isRunning = async (home: string): Promise<boolean> => (await statusOf(home)) !== null;
 
 export async function stopDaemon(home: string): Promise<boolean> {
   if (!(await isRunning(home))) return false;
@@ -87,6 +91,12 @@ export async function stopDaemon(home: string): Promise<boolean> {
 }
 
 export async function connect(home: string): Promise<Client> {
-  if (!(await isRunning(home))) await startDaemon(home);
+  let status = await statusOf(home);
+  if (!status) {
+    await startDaemon(home);
+    status = await statusOf(home);
+  }
+  // A command and a script read and write dates like the background process. One from before an update says nothing.
+  if (status?.zone) setZone(status.zone);
   return createClient(home);
 }

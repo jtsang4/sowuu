@@ -131,6 +131,13 @@ export class Extension {
     }, automatic);
   }
 
+  /** A source that watches can keep its process for weeks. Others start with the present zone. */
+  setZone(name: string): void {
+    // One that ends just now needs it no more.
+    for (const running of [this.#running, this.#automatic])
+      running?.process.call("zone", name).catch(() => {});
+  }
+
   /** What it has done since its process started. */
   async observed(): Promise<Observed> {
     const all = await Promise.all(

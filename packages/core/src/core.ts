@@ -60,6 +60,8 @@ import { VERSION } from "./version.ts";
 import { Watcher } from "./watcher.ts";
 import { decodeFiles } from "./wire.ts";
 import type { SentFiles } from "./wire.ts";
+import { currentZone, isZone, latestZone, setZone } from "./zone.ts";
+import type { Zone } from "./zone.ts";
 
 export interface CoreEvents {
   /** Addresses of changed resources. */
@@ -359,6 +361,9 @@ export class Core {
   #maintenance: NodeJS.Timeout | undefined;
   #away = new Set<string>();
   #dates: TypeDates | undefined;
+  /** Of this device itself. */
+  #ownZone = "";
+  #zone = "";
 
   constructor(home: string, options: CoreOptions = {}) {
     const config = readConfig(home);
@@ -421,6 +426,7 @@ export class Core {
       if (paths.some((p) => this.extensions.ownsSetting(p))) void this.extensions.reconcile();
       else if (paths.some((p) => this.subscriptions.ownsSetting(p))) this.subscriptions.reconcile();
       this.processors.kick();
+      if (paths.some((p) => this.#reports.owns(p))) this.#followZone();
       if (this.#agentNote.concerns(paths)) {
         this.#agentNote.look();
         this.events.emit("status");
@@ -456,6 +462,8 @@ export class Core {
 
   async start(): Promise<void> {
     if (this.#firstScan || this.#state === "stopping") return;
+    this.#ownZone = this.#zone = currentZone();
+    this.#followZone();
     void this.extensions.reconcile();
     this.#firstScan = this.#watcher.start();
     await this.#firstScan;
@@ -620,6 +628,7 @@ export class Core {
       pid: process.pid,
       root: this.store.root,
       device: this.store.device,
+      zone: this.#latestZone()?.name ?? null,
       policy: this.store.policy,
       receiveOnly: this.#config.receiveOnly,
       devices: this.#devices(),
@@ -1430,6 +1439,39 @@ export class Core {
     return this.#spaces.size > 0 ? this.#reports.others() : new Map();
   }
 
+  /** Where the person is, as far as somebody used the app on any device. */
+  #latestZone(): Zone | undefined {
+    const others = [...this.#others().values()].map(({ zone }) => zone);
+    const known = [this.store.db.kv<Zone>("zone"), ...others];
+    return latestZone(known.filter((zone) => zone && isZone(zone.name)));
+  }
+
+  /** Somebody uses the app on this device. */
+  here({ zone }: { zone: string }): void {
+    const latest = this.#latestZone();
+    if (zone === latest?.name || !isZone(zone)) return;
+    this.store.db.setKv("zone", { name: zone, turn: (latest?.turn ?? 0) + 1 } satisfies Zone);
+    this.#followZone();
+    this.events.emit("status");
+  }
+
+  /**
+   * A time without a zone means the one where the person is, also on a server that runs on UTC. Everything that reads
+   * or writes dates uses the zone of its process.
+   */
+  #followZone(): void {
+    if (!this.#ownZone) return;
+    const zone = this.#latestZone()?.name ?? this.#ownZone;
+    if (zone === this.#zone) return;
+    this.#zone = zone;
+    setZone(zone);
+    this.extensions.setZone(zone);
+    // At the start, they are as this device wrote them in the same zone.
+    if (this.#state !== "running") return;
+    this.store.refreshLists();
+    this.events.emit("change", []);
+  }
+
   /** Whoever stopped syncing does nothing for the others any more. */
   #present(device: string): string {
     return this.#others().get(device)?.left ? NOBODY : device;
@@ -1449,6 +1491,7 @@ export class Core {
       subscriptions: {},
       quiet: {},
       note: this.#agentNote.report,
+      zone: this.store.db.kv<Zone>("zone"),
     };
     const said = (message: string | null) => (message ? { message } : {});
     for (const { id, error, state } of this.extensions.list()) {
@@ -1864,6 +1907,7 @@ export class Core {
     await Promise.race([runner.now().catch(() => {}), limit]);
     await runner.stop();
     this.#spaces.delete(space);
+    this.#followZone();
     if (space === "personal") this.#pause.synced();
     this.secrets.set(SPACE_SECRET + space, null);
     this.store.forgetSyncProblems(space);

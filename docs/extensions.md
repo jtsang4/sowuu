@@ -218,9 +218,12 @@ such as `.env` or `a.tmp`, and the directory `conflicts`. Clean file names from 
 Some frontmatter fields have a meaning to Sowuu:
 
 - `date` is the time when the content happened, in ISO format. Lists sort by it. Without it, they
-  sort by the time of the last change.
-- Extensions run on the user's device, so `new Date()` has the user's time zone. Use it for "today" and
+  sort by the time of the last change. Write it with its zone. This one field is read only once, when the content is
+  saved. All other times are read anew each time.
+- `new Date()` has the time zone where the user is, also on a server that runs on UTC. Use it for "today" and
   "this week". `toISOString()` gives the date in UTC, which can be another day.
+- When a source knows the zone of a time, write it with that: `2027-01-31T18:00+01:00`. Without one, it means 18:00
+  wherever the user is at that moment.
 - `status`, `assignee`, and `project` appear in `LIST.md`, the overview that Sowuu writes for each
   type. The app draws a mark for the statuses `open`, `doing`, `done`, `canceled`, `active`, and
   `archived`.
@@ -664,8 +667,8 @@ Lists, `sowuu ls`, and `LIST.md` then show this date, with the name of the field
 next is first, then what has no date, then what has passed, the latest first. `overdue` has the form of `when` of an
 action. With other values, such as for a task that is done, the date does not count any more, and the task is at the end.
 
-The value is a day such as `2027-01-31`, which lasts until midnight, or a time such as `2027-01-31T18:00`, which is local
-unless it names a zone. Anything else counts as no date. For the time when content was made, put it
+The value is a day such as `2027-01-31`, which lasts until midnight, or a time such as `2027-01-31T18:00`, which is
+meant where the user is unless it names a zone. Anything else counts as no date. For the time when content was made, put it
 into the frontmatter field `date`, which needs no declaration.
 
 **Filters.** If there can be hundreds of resources, name the fields by which people narrow them down, for example

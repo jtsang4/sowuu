@@ -347,7 +347,10 @@ export interface Creation {
  * an answer is of no use any more.
  */
 export interface TypeDate {
-  /** The frontmatter field. It has a day such as `2027-01-31`, or a time such as `2027-01-31T18:00`. */
+  /**
+   * The frontmatter field. It has a day such as `2027-01-31`, or a time such as `2027-01-31T18:00`. Both are meant where
+   * the user is, on every device. A time that belongs to a place names its zone: `2027-01-31T18:00+01:00`.
+   */
   field: string;
   /**
    * For what still has to be done after that date: while the frontmatter has one of these values, for example
