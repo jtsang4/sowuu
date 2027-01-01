@@ -1,6 +1,6 @@
 ---
 name: sowuu
-description: Sowuu keeps the user's personal context, such as tasks, projects, notes, and past agent sessions, as Markdown files that sync between their devices. Use when the user mentions Sowuu, ~/sowuu, or a sowuu:// address, asks to remember something or to look up what was done or decided before, wants a task recorded or claimed, wants to set up sync or a server for Sowuu, or wants to write, test, or publish a Sowuu extension. After the conversation is summarized or compacted, run `sowuu skills <topic>` again.
+description: Sowuu keeps the user's personal context, in whatever order they like, and their past agent sessions, as Markdown files that sync between their devices. Use when the user mentions Sowuu, ~/sowuu, or a sowuu:// address, asks to remember something, to look up what was done or decided before, or to leave unfinished work for another agent, wants a task recorded or claimed there, wants all agents to know something about them, wants to set up sync or a server for Sowuu, or wants to write, test, or publish a Sowuu extension. After the conversation is summarized or compacted, run `sowuu skills <topic>` again.
 ---
 
 # Sowuu
@@ -15,7 +15,8 @@ sowuu skills <topic>    # prints one
 
 | The user wants to                                                      | Topic        |
 | ---------------------------------------------------------------------- | ------------ |
-| find, save, or change context, or work on a task                       | `context`    |
+| find, save, or change context, hand over work, or work on a task       | `context`    |
+| have their agents know them from the first answer on                   | `context`    |
 | bring in content from a service, or add a type, an action, or a page   | `extensions` |
 | set up a device, connect devices, run a server, or repair any of these | `sync`       |
 

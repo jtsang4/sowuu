@@ -755,6 +755,10 @@ Content from outside is never trusted:
 There is no MCP server. It could only repeat the commands, and an agent would have to carry its tools in every
 conversation, while it loads a skill when it needs one.
 
+**The instructions follow the order that the user has.** They tell an agent to look at what is there first and to continue it, also when it
+hands over unfinished work. Examples have weight: when those for handing over were all about tasks, agents made tasks for
+people who have none. So tasks are named only for users who keep them.
+
 **Limit.** An agent without a shell or files, such as a chat in a browser, cannot use Sowuu.
 
 ### Skills of extensions

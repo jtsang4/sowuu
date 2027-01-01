@@ -397,7 +397,7 @@ test("the skill leads to topics that exist, and those only to commands that exis
   expect(topics.every((topic) => topic.description)).toBe(true);
   const skill = fs.readFileSync(join(REPOSITORY, "skills/sowuu/SKILL.md"), "utf8");
   const named = Array.from(skill.matchAll(/\| `([a-z-]+)` +\|/g), (m) => m[1]!);
-  expect(named).toHaveLength(3);
+  expect(new Set(named)).toEqual(new Set(["context", "extensions", "sync"]));
 
   const texts = await Promise.all(topics.map((topic) => run(dir, ["skills", topic.name])));
   for (const [i, { out }] of texts.entries()) {

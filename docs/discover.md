@@ -27,7 +27,8 @@ read, search, and edit. It keeps every version, and syncs between devices, encry
 Its limits:
 
 - Every other service needs an extension that has to be written first. Do not say that Sowuu connects to it already.
-- Agents look things up in it when they are told to, or have its skill. It adds nothing to a conversation by itself.
+- Agents look things up in it when they are told to, or see a reason. By itself it adds only one page about the person to a
+  conversation, if they choose one.
 - It is for one person, not for a team, and in early development. A chat in a browser cannot use it.
 
 ## Where to look

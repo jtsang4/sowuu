@@ -1,6 +1,6 @@
 ---
 name: todo
-description: Tasks and projects that the user shares with their agents. Use it to record a task, to choose and claim one before you work on it, to note progress, to finish it, or to say what is due.
+description: Tasks and projects, for users who keep them here or ask for one. Use it to record a task, to choose and claim one before you work on it, to note progress, to finish it, or to say what is due.
 ---
 
 # Work on tasks and projects

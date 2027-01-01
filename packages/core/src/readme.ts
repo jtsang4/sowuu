@@ -30,12 +30,16 @@ with one kind of content, read its \`SKILL.md\`. \`LIST.md\` names the right one
 
 ## Changing things
 
+- The user decides how things are kept here. Look at what there is, and continue it in the same way. Do not begin
+  another order beside it, such as tasks for somebody who has none.
 - Create \`<space>/<type>/<new id>/index.md\` to add a note or any other resource you write yourself.
   Use lowercase letters, digits and hyphens in directory names.
 - Link to other resources with \`sowuu://personal/project/website\` instead of a path, because this directory
   can be somewhere else on another device.
 - Content pulled from other services is read-only: edits are moved aside and the original is restored.
   To comment on it, create your own note that refers to it.
+- When work stops before it is done, write down where it stands and what is open, in the place where the user keeps
+  such things.
 - Some content has rules, such as who works on a task. Change it only with the scripts that its \`SKILL.md\`
   names, so that two agents cannot both take the same task.
 

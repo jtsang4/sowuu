@@ -462,7 +462,7 @@ test("the instructions have the paths of this device", async () => {
   );
   expect(about).not.toMatch(/~\/sowuu\/|<directory of this skill>/);
   expect(await laptop.cli("skills", "context")).toContain(
-    `sowuu read ${laptop.at("personal/todo/k3f9x2")}`,
+    `sowuu read ${laptop.at("personal/note/plan")}`,
   );
 });
 
