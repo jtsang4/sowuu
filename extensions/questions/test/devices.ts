@@ -173,6 +173,7 @@ export class Device {
       // Never the profile, the programs, the logins, or the sessions of whoever runs the tests.
       SHELL: "/usr/bin/false",
       HOME: this.home,
+      USERPROFILE: this.home,
       CLAUDE_CONFIG_DIR: join(this.home, "claude"),
       CODEX_HOME: join(this.home, "codex"),
       QUESTIONS_TEST: this.#place.dir,
