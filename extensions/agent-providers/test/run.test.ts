@@ -64,6 +64,22 @@ async function run(
   return lines.join("\n");
 }
 
+/** Let the real processes start before the deadline fires, even on a busy machine. */
+async function timeOutAfterWrite(file: string, settings: Record<string, string> = {}) {
+  const deadline = new AbortController();
+  const timer = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+  const finished = expect(run({ task: "x", minutes: 0.02 }, settings)).rejects.toThrow(
+    "was not done after 0.02 minutes",
+  );
+  try {
+    await vi.waitFor(() => expect(fs.statSync(file).size).toBeGreaterThan(0), 30_000);
+    expect(timer).toHaveBeenCalledWith(1200);
+  } finally {
+    deadline.abort();
+    await finished;
+  }
+}
+
 const CLAUDE = `console.log(JSON.stringify({ is_error: false, result: "Done", structured_output: after("--json-schema") && args.includes("--json-schema") ? { path: "a" } : undefined }));`;
 const CODEX = `fs.writeFileSync(after("--output-last-message"), args.includes("--output-schema") ? fs.readFileSync(after("--output-schema"), "utf8") : "Done\\n");`;
 
@@ -237,12 +253,14 @@ test.skipIf(onWindows)("the session that Antigravity keeps is deleted", async ()
   put("agy", agy(`say({ status: "ERROR", error: "No quota" }); process.exit(1)`));
   await expect(run({ task: "x" }, antigravity)).rejects.toThrow("Antigravity: No quota");
   // It has to end by itself, or the session counts as one that is still going.
+  const ready = join(dir, "ready");
   put(
     "agy",
     agy(`process.on("SIGTERM", () => { say({ status: "ERROR", error: "interrupted" }); process.exit(1); });
+  fs.writeFileSync(${JSON.stringify(ready)}, "ready");
   setInterval(() => {}, 1000)`),
   );
-  await expect(run({ task: "x", minutes: 0.02 }, antigravity)).rejects.toThrow("was not done");
+  await timeOutAfterWrite(ready, antigravity);
   expect(forgotten()).toBe(4);
 
   put("agy", `console.error("Error: authentication required. Run 'agy login'"); process.exit(1)`);
@@ -293,11 +311,8 @@ test.skipIf(onWindows)("an agent that takes too long ends with all that it start
       `process.on("SIGTERM", () => {}); setInterval(() => require("fs").appendFileSync(${JSON.stringify(file)}, "x"), 20)`,
     )}], { stdio: "inherit" }); setInterval(() => {}, 1000);`,
   );
-  await expect(run({ task: "x", minutes: 0.02 })).rejects.toThrow(
-    "was not done after 0.02 minutes",
-  );
+  await timeOutAfterWrite(file);
   const { size } = fs.statSync(file);
-  expect(size).toBeGreaterThan(0);
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(fs.statSync(file).size).toBe(size);
 });
