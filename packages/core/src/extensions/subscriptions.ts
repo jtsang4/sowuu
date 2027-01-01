@@ -575,7 +575,7 @@ export class Subscriptions {
         failures: 0,
       };
       this.#jobs.set(id, job);
-      this.#startOver(id, params);
+      this.#startOver(id, params, found.source.params ?? {});
       if (!this.#automatic.signal.aborted) this.#start(id, job, found);
     }
     this.#onChange();
@@ -620,16 +620,21 @@ export class Subscriptions {
     if (found.source.watches) this.#watch(id, job, found);
   }
 
-  /** With other parameters a source offers something else, so its position means nothing any more. */
-  #startOver(id: string, params: Values): void {
+  /**
+   * With other parameters a source offers something else, so its position means nothing any more. Those that
+   * are `keepsCursor` only end an error of the past.
+   */
+  #startOver(id: string, params: Values, fields: SourceFields): void {
     const { db } = this.#store;
     const before = db.kv<Values>(`params:${id}`);
     if (before && sameJson(before, params)) return;
+    const offer = (values: Values) =>
+      Object.fromEntries(Object.entries(values).filter(([name]) => !fields[name]?.keepsCursor));
     db.transaction(() => {
       db.setKv(`params:${id}`, params);
       // Versions until 0.6.0 noted no parameters, and another device can have changed them since. To list
       // once more costs little, because items that are stored already are not fetched.
-      db.setKv(`cursor:${id}`, undefined);
+      if (!before || !sameJson(offer(before), offer(params))) db.setKv(`cursor:${id}`, undefined);
       if (!before) return;
       db.setKv(`subscription:${id}`, {
         ...this.#state(id),

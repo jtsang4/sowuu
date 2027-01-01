@@ -305,7 +305,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 export default defineCollector((ctx) => {
   const source = (id, writes, perDevice) => ctx.source({
     id, title: id, interval: 3600, relation: "own", writes, perDevice,
-    params: { folder: { type: "string", required: true }, short: { type: "boolean", default: false } },
+    params: { folder: { type: "string", required: true }, short: { type: "boolean", default: false }, hour: { type: "number", default: 8, keepsCursor: true } },
     async changes({ params, cursor }) {
       const items = readFileSync(DIR + "/" + params.folder, "utf8").trim().split("\\n");
       appendFileSync(DIR + "/asked", ctx.device.slug + " " + params.folder + " " + (cursor ?? 0) + "\\n");
@@ -368,6 +368,26 @@ test("a subscription with other parameters starts from the beginning, on whichev
   await new Promise((resolve) => setTimeout(resolve, 800));
   expect(asked()).toBe(before);
   expect(laptop.listSubscriptions()).toHaveLength(1);
+});
+
+test("a parameter that does not change what a source offers leaves its position", async () => {
+  const dir = tempDir();
+  fs.writeFileSync(join(dir, "work"), "a\nb\n");
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: PAGED }));
+  const params = { folder: "work" };
+  const { id } = await core.subscribe({ extension: "mail", source: "inbox", params });
+  await eventually(() => expect(names(core, "mail")).toEqual(["a", "b"]));
+  const asked = () => fs.readFileSync(join(dir, "asked"), "utf8").trim().split("\n");
+  // It is asked again at once, and not in an hour.
+  core.updateSubscription({ id, params: { hour: "7" } });
+  await eventually(() => expect(asked()).toEqual(["laptop work 0", "laptop work 2"]));
+  // Together with one that does, it starts over, also if nobody collected in between.
+  core.updateSubscription({ id, enabled: false });
+  core.updateSubscription({ id, params: { hour: "6" } });
+  core.updateSubscription({ id, params: { short: "true" } });
+  core.updateSubscription({ id, enabled: true });
+  await eventually(() => expect(asked().at(-1)).toBe("laptop work 0"));
 });
 
 test("a cursor from before Sowuu noted the parameters is not used for others", async () => {

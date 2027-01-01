@@ -251,7 +251,9 @@ user adds the source, and shows them later under **Settings** in the row of the 
 the source, as in `Mail · Receipts`. On the command line,
 `sowuu sub set <id> name=value` changes them. A parameter of the type `resource` takes a path
 there, and the app shows its title. The source then starts without a cursor, on every device that collects. Items whose version
-is already stored from this source are not fetched again.
+is already stored from this source are not fetched again. Mark a parameter with `keepsCursor: true` if it changes only
+when or how the source works, such as the time of a check, and not what it offers. After a change of such a parameter
+the source is asked again at once and gets its last cursor.
 
 ### Pull only what is new
 
@@ -1612,6 +1614,7 @@ means to start again when the cursor has an old form.
   becomes `ctx.action` in the collector.
 - Sowuu 0.6.0 and earlier ignore `perDevice` in `params`. There, all devices share the value. They also do not note the field
   `device`.
+- Sowuu 0.9.1 and earlier ignore `keepsCursor`. There, every change of a parameter starts without a cursor.
 - `ctx.settings` and `host.settings` do not exist in Sowuu 0.6.0 and earlier. There, an extension that reads them fails
   when it does so.
 - Sowuu 0.6.1 and earlier ignore `overview`. There, what waits is only in the list of its type.

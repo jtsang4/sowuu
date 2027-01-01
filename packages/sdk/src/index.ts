@@ -34,6 +34,11 @@ export interface Setting extends Field {
    * anywhere.
    */
   perDevice?: boolean;
+  /**
+   * For a parameter that changes when or how a source works, but not what it offers, such as the time of a
+   * check. After a change, the source goes on from its `cursor`. Otherwise it starts without one.
+   */
+  keepsCursor?: boolean;
 }
 
 /** Reads the extension's own settings. */
