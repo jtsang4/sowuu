@@ -207,14 +207,16 @@ export class Processors {
     const changed = rows.filter((row) => !own(row));
     if (changed.length > 0 || isDue) {
       this.#countRepeats(changed, progress);
-      const answer = await extension.call(
-        "collector",
-        "process",
-        {
-          processor: id,
-          changed: changed.map(changedResource),
-        },
-        { signal, automatic: !!signal },
+      const answer = await this.#manager.collect(() =>
+        extension.call(
+          "collector",
+          "process",
+          {
+            processor: id,
+            changed: changed.map(changedResource),
+          },
+          { signal, automatic: !!signal },
+        ),
       );
       const outputs = checkOutputs(answer);
       if (this.#stopped || signal?.aborted) return false;

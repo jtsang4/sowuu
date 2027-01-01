@@ -146,6 +146,7 @@ export interface ManagerOptions {
   /** Settings come from the manager itself. */
   host: (extension: string) => Omit<HostApi, "setting">;
   onChange: () => void;
+  onCollect?: (running: boolean) => void;
   builtinDir?: string;
   env?: () => NodeJS.ProcessEnv;
 }
@@ -166,6 +167,19 @@ export class ExtensionManager {
   #work: Promise<void> = Promise.resolve();
   readonly #first = Promise.withResolvers<void>();
   #stopped = false;
+
+  #collecting = 0;
+
+  /** A source or processor may edit files directly, including through a program it starts. */
+  async collect<T>(work: () => Promise<T>): Promise<T> {
+    if (!this.#collecting) this.#options.onCollect?.(true);
+    this.#collecting++;
+    try {
+      return await work();
+    } finally {
+      if (!--this.#collecting) this.#options.onCollect?.(false);
+    }
+  }
 
   constructor(options: ManagerOptions) {
     this.#options = options;

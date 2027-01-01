@@ -222,6 +222,8 @@ export class Store {
   readonly home: string;
   readonly device: Device;
   readonly events = new EventEmitter<{
+    /** Local edits, before changes to the same path are batched together. */
+    commit: [revision: Revision, restoredFrom?: string];
     change: [paths: string[]];
     notice: [Notice];
     problems: [];
@@ -914,7 +916,7 @@ export class Store {
     this.#requireContent(old.files);
     this.#absorb(path);
     const snapshot = edited(this.head(path), old, "restore");
-    return this.#commitAndWrite(path, snapshot, actor);
+    return this.#commitAndWrite(path, snapshot, actor, revisionId);
   }
 
   #requireContent(files: FileEntry[]): void {
@@ -957,7 +959,12 @@ export class Store {
         ? head.files
         : [...copy.files, ...head.files].filter((f) => names.add(f.path) === null);
     const conflicts = head.conflicts.filter((c) => c.id !== conflictId);
-    return this.#commitAndWrite(path, { ...head, files: sortFiles([...files]), conflicts }, actor);
+    return this.#commitAndWrite(
+      path,
+      { ...head, files: sortFiles([...files]), conflicts },
+      actor,
+      use === "copy" ? conflictId : undefined,
+    );
   }
 
   /** Takes back a change, as if it had never been made. Edits made since then stay. */
@@ -2160,9 +2167,20 @@ export class Store {
 
   // Bookkeeping
 
-  #commitAndWrite(path: string, snapshot: Snapshot, actor: string | null): Revision {
+  #commitAndWrite(
+    path: string,
+    snapshot: Snapshot,
+    actor: string | null,
+    restoredFrom?: string,
+  ): Revision {
     const parent = this.row(path)?.head ?? null;
-    const revision = this.#commit(path, snapshot, { parent, merged: null, actor });
+    const revision = this.#commit(
+      path,
+      snapshot,
+      { parent, merged: null, actor },
+      undefined,
+      restoredFrom,
+    );
     this.#settle(path);
     return revision;
   }
@@ -2172,6 +2190,7 @@ export class Store {
     snapshot: Snapshot,
     meta: Pick<Revision, "parent" | "merged" | "actor">,
     time = Date.now(),
+    restoredFrom?: string,
   ): Revision {
     const { mayReturn, wanted, content, ...rest } = snapshot;
     const revision: Revision = {
@@ -2188,6 +2207,7 @@ export class Store {
       this.#insertRevision(revision);
       this.#setHead(revision);
     });
+    this.events.emit("commit", revision, restoredFrom);
     return revision;
   }
 

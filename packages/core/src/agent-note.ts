@@ -1,10 +1,11 @@
 import * as fs from "node:fs";
-import { homedir, uptime } from "node:os";
+import { homedir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { z } from "zod";
 import { findAgents, repositoryOf, writeSection } from "./agent-files.ts";
 import type { AgentFile } from "./agent-files.ts";
 import { parse } from "./document.ts";
+import { differences } from "./lines.ts";
 import { NOTICES } from "./messages.ts";
 import type { Revision } from "./model.ts";
 import { INDEX, pathOf, randomId, uriOf } from "./names.ts";
@@ -16,7 +17,7 @@ import type { Store } from "./store.ts";
 const versionSchema = z.object({ revision: z.string(), text: z.string().nullable() });
 type Version = z.infer<typeof versionSchema>;
 
-const noteSchema = z.object({
+const pageSchema = z.object({
   /** Its path. Any page can be the note. */
   note: z.string(),
   /**
@@ -26,10 +27,14 @@ const noteSchema = z.object({
   agreed: versionSchema,
   /** What the user saw last. */
   seen: versionSchema,
+});
+const noteSchema = z.object({
+  // A settings merge must keep the path together with the text the user chose for it.
+  page: pageSchema,
   /** The last revisions that were agreed, so that a later change can build on them. */
   before: z.array(z.string()).default([]),
 });
-type NoteRow = z.infer<typeof noteSchema>;
+type NoteRow = z.infer<typeof pageSchema> & { before: string[] };
 
 const consentSchema = z.object({ on: z.boolean() });
 const EVERYWHERE = "all";
@@ -92,7 +97,7 @@ const REMEMBERED = 50;
 const EVERY = 5 * 60_000;
 const FILES = "agents.files";
 const MOVED = "agents.moved";
-const HELD = "agents.held";
+const CHANGED = "The page has changed again. Look at it first";
 const WORKING = "agents.working";
 
 /**
@@ -101,12 +106,14 @@ const WORKING = "agents.working";
  */
 export class AgentNote {
   readonly #store: Store;
-  readonly #note: Settings<NoteRow>;
+  readonly #note: Settings<z.infer<typeof noteSchema>>;
   readonly #consent: Settings<z.infer<typeof consentSchema>>;
   readonly #home: string;
   readonly #onChange: () => void;
   #report: NoteReport = { revision: null, agents: {} };
   #timer: NodeJS.Timeout | undefined;
+  #path: string | undefined;
+  readonly #local = new Set<string>();
 
   constructor(store: Store, onChange: () => void, home = homedir()) {
     this.#store = store;
@@ -114,6 +121,13 @@ export class AgentNote {
     this.#home = home;
     this.#note = new Settings(store, "agents", noteSchema);
     this.#consent = new Settings(store, "agents-on", consentSchema);
+    this.#path = this.#row?.note;
+    store.events.on("commit", ({ path, kind, id }, restoredFrom) => {
+      if (path !== this.#path || kind !== "authored" || this.#working().length) return;
+      if (restoredFrom && !this.#row?.before.includes(restoredFrom)) return;
+      this.#local.add(id);
+      if (this.#local.size > REMEMBERED) this.#local.delete(this.#local.values().next().value!);
+    });
   }
 
   /** Only after the first look at the files, so that what happened before is judged by what ran then. */
@@ -129,12 +143,12 @@ export class AgentNote {
 
   /** Whether one of these paths has something to do with it. */
   concerns(paths: string[]): boolean {
-    const note = this.#row?.note;
-    return paths.some((p) => p === note || this.#note.owns(p) || this.#consent.owns(p));
+    return paths.some((p) => p === this.#path || this.#note.owns(p) || this.#consent.owns(p));
   }
 
   get #row(): NoteRow | undefined {
-    return this.#note.get("note");
+    const row = this.#note.get("note");
+    return row && { ...row.page, before: row.before };
   }
 
   /** Whether the user agreed to it for a device. */
@@ -166,7 +180,13 @@ export class AgentNote {
     const text = head && this.#textOf(head);
     const title = this.#store.row(row.note)?.title ?? basename(row.note);
     const characters = [...bodyOf(row.agreed.text)].length;
-    const isNew = head && this.#isUsed() && text !== undefined && text !== row.seen.text;
+    const waiting = text !== row.agreed.text;
+    const isNew =
+      head &&
+      head.kind === "authored" &&
+      this.#isUsed() &&
+      text !== undefined &&
+      (waiting || text !== row.seen.text);
     return {
       uri: uriOf(row.note),
       title,
@@ -176,9 +196,12 @@ export class AgentNote {
       change: isNew
         ? {
             revision: head.id,
-            waiting: text !== row.agreed.text,
+            waiting,
             deleted: head.deleted,
-            ...differences(bodyOf(row.seen.text), bodyOf(text)),
+            ...changedLines(
+              bodyOf(text === row.seen.text ? row.agreed.text : row.seen.text),
+              bodyOf(text),
+            ),
             time: head.time,
             actor: head.actor,
             device: head.device,
@@ -205,8 +228,8 @@ export class AgentNote {
     const row = this.#row;
     const path = uri ? pathOf(uri) : row?.note;
     if (!path) throw new Error("Say which page is about you");
-    // Whoever names the page agrees to what it says now. Before, nobody followed its changes.
-    if (uri || !row || !this.#isUsed()) {
+    if (uri) {
+      this.#store.refresh(path);
       const now = this.#current(path);
       const before = row?.note === path ? row.before : [];
       this.#save({ note: path, agreed: now, seen: now, before });
@@ -236,18 +259,39 @@ export class AgentNote {
   /** The user has seen this version, so agents may have it. */
   accept(revision: string): void {
     const row = this.#require();
-    const found = this.#store.revision(revision);
-    const text = found?.path === row.note ? this.#textOf(found) : undefined;
-    if (text === undefined) throw new Error("This version of the note is not on this device");
-    const version = { revision, text };
+    const head = this.#checked(row.note, revision);
+    const version = head.deleted ? { revision, text: null } : this.#current(row.note);
     this.#save({ ...row, agreed: version, seen: version });
     this.look();
   }
 
-  /** What the user saw last. The text is null if the page was deleted then. */
-  get seen(): { uri: string; text: string | null } {
-    const { note, seen } = this.#require();
-    return { uri: uriOf(note), text: seen.text };
+  undo(revision: string, actor: string): void {
+    const row = this.#require();
+    const { note } = row;
+    const head = this.#checked(note, revision);
+    const seen = this.#textOf(head) === row.seen.text ? row.agreed : row.seen;
+    if (seen.text === null) this.#store.delete(note, actor);
+    else if (head.deleted) this.#store.restore(note, seen.revision, actor);
+    else
+      this.#store.put(
+        note,
+        (current) => {
+          if (current?.id !== revision) throw new Error(CHANGED);
+          return {
+            ...Object.fromEntries(current.files.map((f) => [f.path, f])),
+            [INDEX]: seen.text!,
+          };
+        },
+        { actor },
+      );
+    this.accept(this.#store.head(note)!.id);
+  }
+
+  #checked(path: string, revision: string): Revision {
+    this.#store.refresh(path);
+    const head = this.#store.head(path);
+    if (head?.id !== revision || head.kind !== "authored") throw new Error(CHANGED);
+    return head;
   }
 
   /**
@@ -255,16 +299,18 @@ export class AgentNote {
    * user. It is known by its process, so that it cannot count for ever when that is killed.
    */
   working(pid: number, isRunning: boolean): void {
-    const note = this.#row?.note;
+    const note = this.#path;
     // What was on the disk before belongs to the time before, and what is there at the end to the work.
-    if (note) this.#store.refresh(note);
-    this.look();
-    const others = this.#working().filter((work) => work.pid !== pid);
-    const all = isRunning ? [...others, { pid, since: Date.now() }] : others;
+    if (note) {
+      this.#store.refresh(note);
+      this.look();
+    }
+    const others = this.#working().filter((other) => other !== pid);
+    const all = isRunning ? [...others, pid] : others;
     this.#store.db.setKv(WORKING, all);
   }
 
-  #working(): { pid: number; since: number }[] {
+  #working(): number[] {
     return this.#store.db.kv(WORKING) ?? [];
   }
 
@@ -276,15 +322,16 @@ export class AgentNote {
     const work = this.#working();
     const alive = work.filter(isAlive);
     const note = this.#row?.note;
+    this.#path = note;
     try {
       // What it left belongs to it, even if nobody has looked at the file since.
       if (note && alive.length < work.length) this.#store.refresh(note);
+      if (alive.length < work.length) this.#store.db.setKv(WORKING, alive);
       this.#judge();
       this.#renew();
     } catch (error) {
       console.error("Could not update what agents know about the user", error);
     }
-    if (alive.length < work.length) this.#store.db.setKv(WORKING, alive);
     if (JSON.stringify(this.#report) !== before) this.#onChange();
   }
 
@@ -294,11 +341,6 @@ export class AgentNote {
     if (!head || !this.#isUsed() || head.id === row.agreed.revision) return;
     const text = this.#textOf(head);
     if (text === undefined || text === row.agreed.text) return;
-    const isMine = head.device === this.#store.device.id;
-    if (this.#working().length > 0 && isMine && head.actor !== PERSON) {
-      this.hold(head.id);
-      return;
-    }
     if ((text?.length ?? 0) > LONGEST || !this.#isAgreed(head, row)) return;
     const version = { revision: head.id, text };
     this.#save({ ...row, agreed: version, seen: head.actor === PERSON ? version : row.seen });
@@ -309,44 +351,25 @@ export class AgentNote {
    * and tells the others. They do not guess: a Sowuu that is too old to know it says nothing.
    */
   #isAgreed(revision: Revision, row: NoteRow): boolean {
-    const { id, actor, device, parent, merged } = revision;
-    // First, because the user can agree to what was held back.
-    if (row.before.includes(id)) return true;
-    if (this.#held().includes(id)) return false;
-    if (actor === PERSON) return true;
-    if (this.#textOf(revision) === row.agreed.text) return true;
-    if (device !== this.#store.device.id) return false;
-    const from = [parent, merged].filter((p) => p !== null);
-    return (
-      from.length > 0 &&
-      from.every((p) => {
-        const earlier = this.#store.revision(p);
-        return earlier !== null && this.#isAgreed(earlier, row);
-      })
-    );
-  }
-
-  isWaiting(path: string): boolean {
-    return this.#row?.note === path && (this.describe()?.change?.waiting ?? false);
-  }
-
-  /** This version has something that the user has not seen, whoever wrote the rest of it. */
-  hold(revision: string): void {
-    const held = this.#held().filter((id) => id !== revision);
-    this.#store.db.setKv(HELD, [...held, revision].slice(-REMEMBERED));
-  }
-
-  #held(): string[] {
-    return this.#store.db.kv(HELD) ?? [];
+    const { id, parent, merged } = revision;
+    if (revision.kind !== "authored") return false;
+    if (row.before.includes(id) || this.#textOf(revision) === row.agreed.text) return true;
+    if (!parent || !this.#local.has(id)) return false;
+    return [parent, merged].every((p) => {
+      if (!p || row.before.includes(p)) return true;
+      const earlier = this.#store.revision(p);
+      return earlier !== null && this.#isAgreed(earlier, row);
+    });
   }
 
   #isUsed(): boolean {
     return [...this.#consent.all().values()].some(({ on }) => on);
   }
 
-  #save(row: NoteRow): void {
-    const before = [...row.before.filter((id) => id !== row.agreed.revision), row.agreed.revision];
-    this.#note.set("note", { ...row, before: before.slice(-REMEMBERED) });
+  #save({ before, ...page }: NoteRow): void {
+    const ids = [...before.filter((id) => id !== page.agreed.revision), page.agreed.revision];
+    this.#path = page.note;
+    this.#note.set("note", { page, before: ids.slice(-REMEMBERED) });
   }
 
   #require(): NoteRow {
@@ -445,10 +468,10 @@ export class AgentNote {
     const body = bodyOf(text);
     const root = this.#short(this.#store.root);
     const length = [...body].length;
-    return textOf(root, `${root}/${path}/${INDEX}`, body, length > LONG ? length : null).replaceAll(
-      "<!-- sowuu:",
-      "<!-- sowuu-",
-    );
+    // A live import would give Claude Code whatever the other file says at session start.
+    return textOf(root, `${root}/${path}/${INDEX}`, body, length > LONG ? length : null)
+      .replaceAll("<!-- sowuu:", "<!-- sowuu-")
+      .replace(/(?<![\p{L}\p{N}])@(?=\S)/gu, "＠");
   }
 }
 
@@ -495,28 +518,18 @@ function lower(body: string): string {
     .join("\n");
 }
 
-/** Lines that only one of the texts has, without the mark of a list. Where they are does not matter to somebody who checks a change. */
-function differences(before: string, after: string): Pick<NoteChange, "added" | "removed"> {
-  const linesOf = (text: string) =>
-    text
-      .split("\n")
-      .map((line) => line.trim().replace(/^[-*+]\s+/, ""))
-      .filter(Boolean);
-  const without = (lines: string[], others: string[]) => {
-    const left = [...others];
-    return lines.filter((line) => {
-      const at = left.indexOf(line);
-      if (at >= 0) left.splice(at, 1);
-      return at < 0;
-    });
+function changedLines(before: string, after: string) {
+  const lines = (text: string) => (text ? text.split(/\r?\n/) : []);
+  const old = lines(before);
+  const now = lines(after);
+  const changes = differences(old, now);
+  return {
+    removed: changes.flatMap((part) => old.slice(...part.old)).filter(Boolean),
+    added: changes.flatMap((part) => now.slice(...part.now)).filter(Boolean),
   };
-  const [old, now] = [linesOf(before), linesOf(after)];
-  return { added: without(now, old), removed: without(old, now) };
 }
 
-/** After a restart of the computer, another process can have its number. */
-function isAlive({ pid, since }: { pid: number; since: number }): boolean {
-  if (since < Date.now() - uptime() * 1000) return false;
+function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

@@ -813,24 +813,23 @@ the user can choose **one page about themselves**, and each of their agents gets
   `sowuu status` says so. The agent has to name what it dropped. Without that sentence, agents dropped a list that is needed once
   a year as outdated, and only said that they had moved things.
 
-**A change of the page counts at once**, or a correction would have to be repeated to the next agent. The app shows what changed, with a way
-back, until the user has seen it. **One kind of change waits until then**: what was made by work that Sowuu itself began while nobody was
-there. That work reads mail and web pages, and one misled line would otherwise hold in every session.
+**Ordinary edits count from the next session.** The Overview shows the changes since the user last looked, with Undo.
+A change made during unattended work waits for the user to approve it. Otherwise, one line from an email could become
+an instruction in every session.
 
-- **Agents get the agreed text, and never the page.** The text is a system resource, so nothing that edits files can change it. Each
-  device writes it into the files of its agents. Claude Code could include the page by its path, but then it would read
-  whatever is there.
-- **The device where a change is made decides.** It agrees at once, unless such work is running there. The others do not guess. So a
-  change waits too when it comes from a Sowuu that is too old to decide, unless it was made in the app.
-- **What waits stays in later changes.** A version is agreed only if the versions that it builds on are. Otherwise the next
-  correction would carry the line along. What the user writes in the app counts, because they have the whole text in front of them.
-- **Sowuu recognizes the work by its command.** The processes of extensions pass on that nobody may be there, and `sowuu run`
-  then says when it begins and ends. If it is killed, its process number tells.
+- **Only an agreed copy of the page goes into the instructions.** It syncs as a system resource, together with the
+  path the user chose. Links stay links. Sowuu renders a file import such as `@other.md` with a full-width `＠` so
+  Claude Code cannot load a different text later.
+- **The device that made an edit decides.** It records local edits before changes are grouped together. Only edits of
+  authored pages count, and both sides of a merge must be agreed. A name such as `desktop` proves nothing about a
+  change. If the device runs an older Sowuu or the history cannot confirm a restored version, the change waits.
+- **Source checks, processors and commands they start** can write files directly. Sowuu checks the page when work
+  begins and ends. It tracks background `sowuu run` commands by process number, also across a restart.
 
-**Limits.** An agent that edits a file directly leaves no name. So while such work runs, a change that the user or an agent in a
-conversation makes in the file waits as well. Sowuu does not recognize an agent that an extension starts without `sowuu run`,
-or that the user starts on a schedule of their own: their changes count at once. An agent with all rights of the user can change the files of
-other agents itself. And while Sowuu does not run, the copies do not follow.
+**Limits.** A direct file edit does not identify its author. While such work runs, a simultaneous edit by the user
+can wait too. Programs outside these runs, including an independently scheduled agent, can make changes that count
+at once. An agent with the user's full rights can also edit the instructions itself. While Sowuu is stopped the
+copies stay as they were.
 
 The files of Claude Code and Codex were checked in the requests that they send. Those of Antigravity, Factory Droid, Grok, and Kimi Code are
 where their makers say, or where their programs look. Pi is left out, because nothing confirmed its file.

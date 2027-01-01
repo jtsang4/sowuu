@@ -1486,6 +1486,8 @@ agents
   .option("--all", "on all your devices")
   .action(
     withClient(async (client, { all = false }: { all?: boolean }) => {
+      if (inBackground())
+        throw new Error("Only the user can remove the page from agent instructions");
       await client.removeAgents({ where: all ? "everywhere" : "here" });
       const known = await client.agents();
       if (known.devices[0]?.agents.some(({ state }) => state === "failed")) {

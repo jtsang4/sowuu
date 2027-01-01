@@ -5,7 +5,7 @@ import { expect, test } from "vite-plus/test";
 import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import { change, device, edit, FILE, NOTE, TEXT, withNote } from "./agents-helpers.ts";
-import { eventually, startServer, tempDir, write } from "./helpers.ts";
+import { eventually, startServer, tempDir } from "./helpers.ts";
 
 async function twoDevices() {
   const dir = tempDir();

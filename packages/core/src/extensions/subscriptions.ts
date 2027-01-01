@@ -708,10 +708,12 @@ export class Subscriptions {
     if (!found) throw new Error("The extension is not ready");
     const missing = this.#missing(id, found, job.params);
     if (missing) throw new Unavailable(missing);
-    await found.extension.with(
-      "collector",
-      (process) => this.#pullFrom(process, found, id, job, signal),
-      !manual,
+    await this.#manager.collect(() =>
+      found.extension.with(
+        "collector",
+        (process) => this.#pullFrom(process, found, id, job, signal),
+        !manual,
+      ),
     );
   }
 

@@ -334,3 +334,94 @@ test("a crash after moving the file leaves the original recoverable on removal",
   expect(fs.readFileSync(file, "utf8")).toBe("Mine");
   expect(fs.readdirSync(dir)).toEqual(["CLAUDE.md"]);
 });
+
+test.each(["synced", "derived"] as const)(
+  "a %s replacement cannot become instructions",
+  async (kind) => {
+    const { core, claude } = await withNote(tempDir());
+    core.addAgents({ uri: NOTE });
+    const revision = core.store.put("personal/note/me", { "index.md": "Unseen" }, { kind });
+    core.store.flush();
+    expect(claude.read()).not.toContain("Unseen");
+    expect(() => core.acceptNote({ revision: revision.id })).toThrow();
+  },
+);
+
+test("a name, a toggle and a restore cannot approve background work", async () => {
+  const { core, claude } = await withNote(tempDir());
+  core.addAgents({ uri: NOTE });
+  core.working({ pid: process.pid, running: true });
+  const { revision } = core.write({
+    uri: NOTE,
+    files: { "index.md": TEXT + "Unseen" },
+    actor: "desktop",
+  });
+  core.working({ pid: process.pid, running: false });
+  expect(claude.read()).not.toContain("Unseen");
+  core.removeAgents();
+  core.addAgents({});
+  expect(claude.read()).not.toContain("Unseen");
+  core.undoNote({ revision, actor: "desktop" });
+  core.store.flush();
+  core.restore({ uri: NOTE, revision, actor: "desktop" });
+  core.store.flush();
+  expect(claude.read()).not.toContain("Unseen");
+  expect(change(core)?.waiting).toBe(true);
+});
+
+test("the device that makes a change must vouch for it, whatever name it gives", async () => {
+  const { core, claude } = await withNote(tempDir());
+  core.addAgents({ uri: NOTE });
+  const page = core.store.head("personal/note/me")!;
+  core.store.integrate({
+    ...page,
+    id: "olddevice",
+    device: "older",
+    actor: "desktop",
+    parent: page.id,
+    files: [core.store.blobs.putFile("index.md", Buffer.from(TEXT + "Unseen"))],
+  });
+  core.store.flush();
+  expect(claude.read()).not.toContain("Unseen");
+});
+
+test("a held change is visible even if it reverts an immediate change", async () => {
+  const { core, claude } = await withNote(tempDir());
+  core.addAgents({ uri: NOTE });
+  await edit(core, TEXT + "Published\n");
+  core.working({ pid: process.pid, running: true });
+  await edit(core, TEXT);
+  core.working({ pid: process.pid, running: false });
+  expect(change(core)).toMatchObject({ waiting: true, removed: ["Published"] });
+  core.acceptNote(change(core)!);
+  expect(claude.read()).not.toContain("Published");
+});
+
+test("a page cannot import other files into a session", async () => {
+  const { core, claude } = await withNote(tempDir());
+  const body =
+    "请用中文写。\n@~/sowuu/personal/mail/a/index.md\n@include.md\n[mail](sowuu://personal/mail/a)\nme@example.org";
+  await edit(core, body);
+  core.addAgents({ uri: NOTE });
+  expect(claude.read()).not.toMatch(/\s@/);
+  expect(claude.read()).toContain("请用中文写。");
+  expect(claude.read()).toContain("me@example.org");
+  expect(claude.read()).toContain("[mail](sowuu://personal/mail/a)");
+});
+
+test("Undo checks what is on disk before writing and restores attachments after deletion", async () => {
+  const { core } = await withNote(tempDir());
+  core.write({ uri: NOTE, files: { "photo.txt": "saved", "index.md": TEXT } });
+  core.addAgents({ uri: NOTE });
+  await edit(core, TEXT + "First\n");
+  const first = change(core)!;
+  write(core.store, FILE, TEXT + "First\nLater\n");
+  expect(() => core.undoNote({ revision: first.revision, actor: "desktop" })).toThrow("again");
+  expect(() => core.acceptNote(first)).toThrow("again");
+  core.remove({ uri: NOTE });
+  core.store.flush();
+  core.undoNote({ revision: change(core)!.revision, actor: "desktop" });
+  expect(fs.readFileSync(join(core.store.root, "personal/note/me/photo.txt"), "utf8")).toBe(
+    "saved",
+  );
+});

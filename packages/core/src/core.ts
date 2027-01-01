@@ -318,6 +318,7 @@ export class Core {
       store: this.store,
       dir: join(home, "extensions"),
       host: (extension) => this.#hostFor(extension),
+      onCollect: (running) => this.#agentNote.working(process.pid, running),
       onChange: () => {
         this.#skills.update(this.extensions.skills());
         this.#rememberDates();
@@ -783,8 +784,6 @@ export class Core {
   }) {
     const path = contentPath(uri);
     if (this.store.policy.mirror) throw new Error(ONLY_MIRRORS);
-    const head = this.store.head(path);
-    const addsUnseen = base !== undefined && head?.id !== base && this.#agentNote.isWaiting(path);
     const revision = this.store.put(
       path,
       (head) => {
@@ -812,7 +811,6 @@ export class Core {
       },
       { actor: actor ?? null },
     );
-    if (addsUnseen) this.#agentNote.hold(revision.id);
     return { uri: uriOf(path), dir: this.store.placeOf(path), revision: revision.id };
   }
 
@@ -1461,12 +1459,8 @@ export class Core {
   }
   /** Brings back what the user saw last. `revision` is the one that they do not want. */
   undoNote({ revision, actor }: { revision: string; actor: string }): void {
-    const { uri, text } = this.#agentNote.seen;
-    if (this.store.head(pathOf(uri))?.id !== revision) {
-      throw new Error("The page has changed again. Look at it first");
-    }
-    if (text === null) this.store.delete(pathOf(uri), actor);
-    else this.write({ uri, files: { [INDEX]: text }, base: revision, actor });
+    this.#agentNote.undo(revision, actor);
+    this.events.emit("status");
   }
   /** A command of an extension begins or ends. See `AgentNote.working`. */
   working({ pid, running }: { pid: number; running: boolean }): void {
