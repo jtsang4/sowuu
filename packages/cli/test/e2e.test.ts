@@ -489,7 +489,8 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   await laptop.cli("sub", "rm", calendar, "--clear", "--yes");
   await laptop.cli("sub", "rm", scale, "--clear", "--yes");
   await laptop.cli("ext", "rm", "bees");
-});
+  // More than forty commands one after the other, which a slow computer does not finish in a minute.
+}, 180_000);
 
 test("many resources are narrowed down, deleted and brought back through a pipe", async () => {
   for (let n = 0; n < 12; n++) {
