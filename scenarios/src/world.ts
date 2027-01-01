@@ -349,6 +349,14 @@ export class World {
   }
 }
 
+/**
+ * A saved world keeps its name while nobody else uses it. The person's own programs contain the path, and a card that
+ * waits for a yes remembers the program it would run. In another directory, each of these cards would come back.
+ */
+export function nameToLoad(saved: string, base = BASE): string {
+  return fs.existsSync(join(base, saved)) ? newId() : saved;
+}
+
 /** One call of the system (`clonefileat`, which Node.js lacks), and many times as fast as `cp` with thousands of files. */
 const CLONE = "exit(syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 ? 0 : 1)";
 

@@ -36,7 +36,7 @@ import { Stage } from "../src/stage.ts";
 import { builtAt, Version } from "../src/version.ts";
 import { controlMark } from "../src/visit.ts";
 import { Window } from "../src/window.ts";
-import { relocate, World } from "../src/world.ts";
+import { nameToLoad, relocate, World } from "../src/world.ts";
 
 /** With the real programs of Sowuu, but without a model. Worlds need the sandbox of macOS, and Claude Code. */
 const canRun =
@@ -99,6 +99,19 @@ test("the login client receives only the prompt, schema and bounded turn count",
     "error: unknown option '--mcp-config'",
   );
   expect(() => planOf("codex", ["exec", "-c", "alt"], "", 80)).toThrow("Invalid override");
+});
+
+test("a saved world goes on under its own name, unless somebody is using it", () => {
+  const base = mkdtempSync(join(tmpdir(), "world-"));
+  try {
+    expect(nameToLoad("habcdefgh2", base)).toBe("habcdefgh2");
+    mkdirSync(join(base, "habcdefgh2"));
+    const other = nameToLoad("habcdefgh2", base);
+    expect(other).toMatch(/^h[a-z2-9]{9}$/);
+    expect(other).not.toBe("habcdefgh2");
+  } finally {
+    rmSync(base, { recursive: true });
+  }
 });
 
 test("a copy at another path has the new path everywhere, and what a link leads to stays as it is", () => {

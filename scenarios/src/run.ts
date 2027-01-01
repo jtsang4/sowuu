@@ -14,6 +14,7 @@ import { changedFiles, Stage } from "./stage.ts";
 import { planStops, StepTimeline } from "./story.ts";
 import type { Version } from "./version.ts";
 import { visit } from "./visit.ts";
+import { nameToLoad } from "./world.ts";
 
 /** Bump whenever harness mechanics, judging, or fair-play rules change incompatibly. */
 export const HARNESS_VERSION = 3;
@@ -249,7 +250,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
       minutes: config.minutes.session,
       services: before.read<ServiceState>(isNew ? "services.json" : "state/services.json")!,
       sessions: it.state?.sessions ?? setup.sessions,
-      ...(it.state && { id: it.state.world }),
+      id: it.state?.world ?? nameToLoad(madeIn),
     });
     const { world, hub, services } = stage;
     const run: RunState = it.state ?? {
