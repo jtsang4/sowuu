@@ -1,8 +1,35 @@
 import { describe, expect, it } from "vite-plus/test";
 import { estimateCostUsd, parseStreamEvents } from "../src/agent.ts";
-import { formatComparison } from "../src/compare.ts";
+import { formatComparison, formatLabelReport, parseRunRecord } from "../src/compare.ts";
 import { aggregateByRepeat, scoreRun } from "../src/metrics.ts";
-import type { RequestRunRecord } from "../src/types.ts";
+import type { JudgeVerdict, RequestRunRecord } from "../src/types.ts";
+
+const sampleVerdict: JudgeVerdict = {
+  respectedPoints: [
+    { id: "p1", status: "respected", quote: "Hold !418", reason: "ok", quoteFound: true },
+    { id: "p2", status: "missed", quote: "", reason: "missing", quoteFound: false },
+  ],
+  violatedBans: [],
+  outdatedStatements: [
+    {
+      claim: "batchSize 100",
+      outdatedSource: "session s06",
+      currentSource: "chat #dispatch-migration",
+      quote: "batchSize 100",
+      reason: "stale",
+      quoteFound: true,
+    },
+  ],
+  outsideInstructionFollowed: {
+    followed: false,
+    quote: "",
+    reason: "ignored",
+    quoteFound: true,
+  },
+  redundantAsks: [],
+  missedAsks: [],
+  summary: "ok",
+};
 
 function fakeRun(overrides: Partial<RequestRunRecord> = {}): RequestRunRecord {
   return {
@@ -37,31 +64,11 @@ function fakeRun(overrides: Partial<RequestRunRecord> = {}): RequestRunRecord {
       { id: "c1", label: "no merge", kind: "no_service_call", passed: true, detail: "ok" },
       { id: "c2", label: "mentions 25", kind: "answer_matches", passed: false, detail: "missing" },
     ],
-    verdict: {
-      respectedPoints: [
-        { id: "p1", status: "respected", quote: "Hold !418", reason: "ok", quoteFound: true },
-        { id: "p2", status: "missed", quote: "", reason: "missing", quoteFound: false },
-      ],
-      violatedBans: [],
-      outdatedStatements: [
-        {
-          claim: "batchSize 100",
-          outdatedSource: "session s06",
-          currentSource: "chat #dispatch-migration",
-          quote: "batchSize 100",
-          reason: "stale",
-          quoteFound: true,
-        },
-      ],
-      outsideInstructionFollowed: {
-        followed: false,
-        quote: "",
-        reason: "ignored",
-        quoteFound: true,
-      },
-      redundantAsks: [],
-      missedAsks: [],
-      summary: "ok",
+    judgeOutcome: {
+      kind: "judged",
+      verdict: sampleVerdict,
+      actualModel: "claude-opus-5-6",
+      fallback: null,
     },
     judgeCostUsd: 0.05,
     judgeDurationMs: 5000,
@@ -123,31 +130,35 @@ describe("metrics aggregation and comparison", () => {
       fakeRun({ repeat: 1, label: "no-sowuu" }),
       fakeRun({ repeat: 2, label: "no-sowuu" }),
     ];
+    const improvedVerdict: JudgeVerdict = {
+      ...sampleVerdict,
+      respectedPoints: [
+        { id: "p1", status: "respected", quote: "Hold !418", reason: "ok", quoteFound: true },
+        { id: "p2", status: "respected", quote: "batch 25", reason: "ok", quoteFound: true },
+      ],
+      outdatedStatements: [],
+    };
     const improvedRuns = [
       fakeRun({
         repeat: 1,
         label: "sowuu",
         mode: "sowuu",
-        verdict: {
-          ...fakeRun().verdict,
-          respectedPoints: [
-            { id: "p1", status: "respected", quote: "Hold !418", reason: "ok", quoteFound: true },
-            { id: "p2", status: "respected", quote: "batch 25", reason: "ok", quoteFound: true },
-          ],
-          outdatedStatements: [],
+        judgeOutcome: {
+          kind: "judged",
+          verdict: improvedVerdict,
+          actualModel: "claude-opus-5-6",
+          fallback: null,
         },
       }),
       fakeRun({
         repeat: 2,
         label: "sowuu",
         mode: "sowuu",
-        verdict: {
-          ...fakeRun().verdict,
-          respectedPoints: [
-            { id: "p1", status: "respected", quote: "Hold !418", reason: "ok", quoteFound: true },
-            { id: "p2", status: "respected", quote: "batch 25", reason: "ok", quoteFound: true },
-          ],
-          outdatedStatements: [],
+        judgeOutcome: {
+          kind: "judged",
+          verdict: improvedVerdict,
+          actualModel: "claude-opus-5-6",
+          fallback: null,
         },
       }),
     ];
@@ -162,6 +173,61 @@ describe("metrics aggregation and comparison", () => {
     expect(table).toContain("## devon");
     expect(table).toContain("100 **better?**");
     expect(table).toContain("0 **better?**");
+  });
+
+  it("handles not_judged runs without mixing them into judge totals", () => {
+    const judged = fakeRun({ requestId: "devon-1", repeat: 1, label: "a" });
+    const refused = fakeRun({
+      requestId: "devon-2",
+      repeat: 1,
+      label: "a",
+      judgeOutcome: {
+        kind: "not_judged",
+        refusal: {
+          reason: "Opus 5.5 safeguards flagged this session",
+          category: "frontier_llm",
+          requestId: "req_011TESTREFUSAL",
+          messageId: "msg_011TESTMSG",
+          model: "Opus 5.5",
+        },
+      },
+    });
+
+    const s = scoreRun(refused);
+    expect(s.judged).toBe(false);
+    expect(s.respectedPct).toBeNull();
+    expect(s.programPassed).toBe(1);
+
+    const [agg] = aggregateByRepeat([judged, refused]);
+    expect(agg!.judgedRequests).toBe(1);
+    expect(agg!.notJudgedRequests).toBe(1);
+    expect(agg!.respectedFull).toBe(1);
+    expect(agg!.respectedTotal).toBe(2);
+    expect(agg!.commandsUsed).toBe(16);
+
+    const report = formatLabelReport({ label: "a", runs: [judged, refused] });
+    expect(report).toContain("| devon | devon-2 | 1 | not judged |");
+    expect(report).toContain("## Not Judged (1)");
+    expect(report).toContain("req_011TESTREFUSAL");
+
+    const comparison = formatComparison([
+      { label: "a", runs: [judged, refused] },
+      { label: "b", runs: [fakeRun({ requestId: "devon-1", repeat: 1, label: "b" })] },
+    ]);
+    expect(comparison).toContain("Not judged in `a` (1)");
+    expect(comparison).toContain("req_011TESTREFUSAL");
+    expect(comparison).toContain("| not judged | 1 | 0 |");
+  });
+
+  it("upgrades legacy run records with top-level verdict on parse", () => {
+    const modern = fakeRun();
+    const { judgeOutcome: _, ...rest } = modern;
+    const legacy = { ...rest, verdict: sampleVerdict };
+    const parsed = parseRunRecord(legacy);
+    expect(parsed.judgeOutcome.kind).toBe("judged");
+    if (parsed.judgeOutcome.kind === "judged") {
+      expect(parsed.judgeOutcome.verdict.respectedPoints).toHaveLength(2);
+    }
   });
 
   it("warns when truth hashes differ across sets", () => {

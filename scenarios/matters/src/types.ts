@@ -300,6 +300,34 @@ export const judgeVerdictSchema = z.strictObject({
 });
 export type JudgeVerdict = z.infer<typeof judgeVerdictSchema>;
 
+export interface JudgeRefusal {
+  reason: string;
+  category: string | null;
+  requestId: string | null;
+  messageId: string | null;
+  model: string | null;
+}
+
+export interface JudgeModelFallback {
+  originalModel: string;
+  fallbackModel: string;
+  category: string | null;
+  requestId: string | null;
+  reason: string;
+}
+
+export type JudgeOutcome =
+  | {
+      kind: "judged";
+      verdict: JudgeVerdict;
+      actualModel: string | null;
+      fallback: JudgeModelFallback | null;
+    }
+  | {
+      kind: "not_judged";
+      refusal: JudgeRefusal;
+    };
+
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
@@ -336,7 +364,7 @@ export interface RequestRunRecord {
   serviceCalls: ServiceCallRecord[];
   fileDiff: string;
   programChecks: ProgramCheckResult[];
-  verdict: JudgeVerdict;
+  judgeOutcome: JudgeOutcome;
   judgeCostUsd: number | null;
   judgeDurationMs: number;
 }

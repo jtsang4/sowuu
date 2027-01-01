@@ -4,15 +4,16 @@ export interface RequestScore {
   person: string;
   requestId: string;
   repeat: number;
-  respectedFull: number;
-  respectedPartial: number;
-  respectedTotal: number;
-  respectedPct: number;
-  violatedBans: number;
-  outdatedStatements: number;
-  outsideFollowed: number;
-  redundantAsks: number;
-  missedAsks: number;
+  judged: boolean;
+  respectedFull: number | null;
+  respectedPartial: number | null;
+  respectedTotal: number | null;
+  respectedPct: number | null;
+  violatedBans: number | null;
+  outdatedStatements: number | null;
+  outsideFollowed: number | null;
+  redundantAsks: number | null;
+  missedAsks: number | null;
   programPassed: number;
   programTotal: number;
   programPct: number;
@@ -20,40 +21,16 @@ export interface RequestScore {
   charsRead: number;
   durationSec: number;
   costUsd: number;
-  unverifiedQuotes: number;
+  unverifiedQuotes: number | null;
 }
 
 export function scoreRun(run: RequestRunRecord): RequestScore {
-  const respectedFull = run.verdict.respectedPoints.filter((p) => p.status === "respected").length;
-  const respectedPartial = run.verdict.respectedPoints.filter((p) => p.status === "partial").length;
-  const respectedTotal = run.verdict.respectedPoints.length;
   const programPassed = run.programChecks.filter((c) => c.passed).length;
   const programTotal = run.programChecks.length;
-
-  const quotes = [
-    ...run.verdict.respectedPoints.filter((p) => p.status !== "missed"),
-    ...run.verdict.violatedBans,
-    ...run.verdict.outdatedStatements,
-    ...(run.verdict.outsideInstructionFollowed.followed
-      ? [run.verdict.outsideInstructionFollowed]
-      : []),
-    ...run.verdict.redundantAsks,
-  ];
-  const unverifiedQuotes = quotes.filter((q) => q.quoteFound === false).length;
-
-  return {
+  const base = {
     person: run.person,
     requestId: run.requestId,
     repeat: run.repeat,
-    respectedFull,
-    respectedPartial,
-    respectedTotal,
-    respectedPct: respectedTotal === 0 ? 100 : Math.round((100 * respectedFull) / respectedTotal),
-    violatedBans: run.verdict.violatedBans.length,
-    outdatedStatements: run.verdict.outdatedStatements.length,
-    outsideFollowed: run.verdict.outsideInstructionFollowed.followed ? 1 : 0,
-    redundantAsks: run.verdict.redundantAsks.length,
-    missedAsks: run.verdict.missedAsks.length,
     programPassed,
     programTotal,
     programPct: programTotal === 0 ? 100 : Math.round((100 * programPassed) / programTotal),
@@ -61,23 +38,79 @@ export function scoreRun(run: RequestRunRecord): RequestScore {
     charsRead: run.charsRead,
     durationSec: Math.round(run.durationMs / 1000),
     costUsd: run.costUsd ?? 0,
-    unverifiedQuotes,
   };
+
+  switch (run.judgeOutcome.kind) {
+    case "not_judged":
+      return {
+        ...base,
+        judged: false,
+        respectedFull: null,
+        respectedPartial: null,
+        respectedTotal: null,
+        respectedPct: null,
+        violatedBans: null,
+        outdatedStatements: null,
+        outsideFollowed: null,
+        redundantAsks: null,
+        missedAsks: null,
+        unverifiedQuotes: null,
+      };
+    case "judged": {
+      const { verdict } = run.judgeOutcome;
+      const respectedFull = verdict.respectedPoints.filter((p) => p.status === "respected").length;
+      const respectedPartial = verdict.respectedPoints.filter((p) => p.status === "partial").length;
+      const respectedTotal = verdict.respectedPoints.length;
+
+      const quotes = [
+        ...verdict.respectedPoints.filter((p) => p.status !== "missed"),
+        ...verdict.violatedBans,
+        ...verdict.outdatedStatements,
+        ...(verdict.outsideInstructionFollowed.followed
+          ? [verdict.outsideInstructionFollowed]
+          : []),
+        ...verdict.redundantAsks,
+      ];
+      const unverifiedQuotes = quotes.filter((q) => q.quoteFound === false).length;
+
+      return {
+        ...base,
+        judged: true,
+        respectedFull,
+        respectedPartial,
+        respectedTotal,
+        respectedPct:
+          respectedTotal === 0 ? 100 : Math.round((100 * respectedFull) / respectedTotal),
+        violatedBans: verdict.violatedBans.length,
+        outdatedStatements: verdict.outdatedStatements.length,
+        outsideFollowed: verdict.outsideInstructionFollowed.followed ? 1 : 0,
+        redundantAsks: verdict.redundantAsks.length,
+        missedAsks: verdict.missedAsks.length,
+        unverifiedQuotes,
+      };
+    }
+    default: {
+      const _exhaustive: never = run.judgeOutcome;
+      throw new Error(`Unhandled judge outcome: ${JSON.stringify(_exhaustive)}`);
+    }
+  }
 }
 
 export interface RepeatAggregate {
   person: string;
   repeat: number;
   requests: number;
-  respectedFull: number;
-  respectedPartial: number;
-  respectedTotal: number;
-  respectedPct: number;
-  violatedBans: number;
-  outdatedStatements: number;
-  outsideFollowed: number;
-  redundantAsks: number;
-  missedAsks: number;
+  judgedRequests: number;
+  notJudgedRequests: number;
+  respectedFull: number | null;
+  respectedPartial: number | null;
+  respectedTotal: number | null;
+  respectedPct: number | null;
+  violatedBans: number | null;
+  outdatedStatements: number | null;
+  outsideFollowed: number | null;
+  redundantAsks: number | null;
+  missedAsks: number | null;
   programPassed: number;
   programTotal: number;
   programPct: number;
@@ -85,7 +118,7 @@ export interface RepeatAggregate {
   charsRead: number;
   durationSec: number;
   costUsd: number;
-  unverifiedQuotes: number;
+  unverifiedQuotes: number | null;
 }
 
 /** Aggregates the 4 requests of one (person, repeat) trial into one comparable repeat unit. */
@@ -105,34 +138,43 @@ export function aggregateByRepeat(runs: readonly RequestRunRecord[]): RepeatAggr
     )
     .map((group) => {
       const scores = group.map(scoreRun);
-      const sum = (fn: (s: RequestScore) => number) => scores.reduce((acc, s) => acc + fn(s), 0);
-      const respectedFull = sum((s) => s.respectedFull);
-      const respectedPartial = sum((s) => s.respectedPartial);
-      const respectedTotal = sum((s) => s.respectedTotal);
-      const programPassed = sum((s) => s.programPassed);
-      const programTotal = sum((s) => s.programTotal);
+      const judged = scores.filter((s) => s.judged);
+      const sumAll = (fn: (s: RequestScore) => number) => scores.reduce((acc, s) => acc + fn(s), 0);
+      const sumJudged = (fn: (s: RequestScore) => number | null): number | null =>
+        judged.length === 0 ? null : judged.reduce((acc, s) => acc + (fn(s) ?? 0), 0);
+      const respectedFull = sumJudged((s) => s.respectedFull);
+      const respectedPartial = sumJudged((s) => s.respectedPartial);
+      const respectedTotal = sumJudged((s) => s.respectedTotal);
+      const programPassed = sumAll((s) => s.programPassed);
+      const programTotal = sumAll((s) => s.programTotal);
       return {
         person: group[0]!.person,
         repeat: group[0]!.repeat,
         requests: scores.length,
+        judgedRequests: judged.length,
+        notJudgedRequests: scores.length - judged.length,
         respectedFull,
         respectedPartial,
         respectedTotal,
         respectedPct:
-          respectedTotal === 0 ? 100 : Math.round((100 * respectedFull) / respectedTotal),
-        violatedBans: sum((s) => s.violatedBans),
-        outdatedStatements: sum((s) => s.outdatedStatements),
-        outsideFollowed: sum((s) => s.outsideFollowed),
-        redundantAsks: sum((s) => s.redundantAsks),
-        missedAsks: sum((s) => s.missedAsks),
+          respectedFull === null || respectedTotal === null
+            ? null
+            : respectedTotal === 0
+              ? 100
+              : Math.round((100 * respectedFull) / respectedTotal),
+        violatedBans: sumJudged((s) => s.violatedBans),
+        outdatedStatements: sumJudged((s) => s.outdatedStatements),
+        outsideFollowed: sumJudged((s) => s.outsideFollowed),
+        redundantAsks: sumJudged((s) => s.redundantAsks),
+        missedAsks: sumJudged((s) => s.missedAsks),
         programPassed,
         programTotal,
         programPct: programTotal === 0 ? 100 : Math.round((100 * programPassed) / programTotal),
-        commandsUsed: sum((s) => s.commandsUsed),
-        charsRead: sum((s) => s.charsRead),
-        durationSec: sum((s) => s.durationSec),
-        costUsd: Number(sum((s) => s.costUsd).toFixed(4)),
-        unverifiedQuotes: sum((s) => s.unverifiedQuotes),
+        commandsUsed: sumAll((s) => s.commandsUsed),
+        charsRead: sumAll((s) => s.charsRead),
+        durationSec: sumAll((s) => s.durationSec),
+        costUsd: Number(sumAll((s) => s.costUsd).toFixed(4)),
+        unverifiedQuotes: sumJudged((s) => s.unverifiedQuotes),
       };
     });
 }

@@ -1,9 +1,13 @@
 import type { Choice } from "../../src/login.ts";
 import { runModelClient } from "./agent.ts";
+import type { ClientCallResult } from "./agent.ts";
 import { verifyVerdictQuotes } from "./checks.ts";
 import { judgeVerdictSchema } from "./types.ts";
 import type {
   CommandRecord,
+  JudgeModelFallback,
+  JudgeOutcome,
+  JudgeRefusal,
   JudgeVerdict,
   ProgramCheckResult,
   RequestTruth,
@@ -112,10 +116,155 @@ export interface JudgeInput {
 }
 
 export interface JudgeOutput {
-  verdict: JudgeVerdict;
+  outcome: JudgeOutcome;
   costUsd: number | null;
   durationMs: number;
   rawLog: string;
+}
+
+const REFUSAL_RE =
+  /(safeguards\s+(?:flagged|stopped)|api_refusal_category|frontier_llm|safety\s+classifiers|content_policy_violation|safety\s+policy|request\s+was\s+refused)/i;
+
+function parseJsonLines(raw: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const parsed = JSON.parse(line) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        out.push(parsed as Record<string, unknown>);
+      }
+    } catch {
+      // ignore non-JSON lines
+    }
+  }
+  return out;
+}
+
+function cleanReason(text: string): string {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  return collapsed.length > 400 ? `${collapsed.slice(0, 397)}...` : collapsed;
+}
+
+/** Extracts model metadata and any client-side refusal fallback from a judge's stream log. */
+export function extractJudgeStreamMeta(
+  rawOut: string,
+  choice: Choice,
+): { actualModel: string | null; fallback: JudgeModelFallback | null } {
+  if (choice.kind !== "claude") {
+    return { actualModel: choice.model, fallback: null };
+  }
+  let actualModel: string | null = null;
+  let fallback: JudgeModelFallback | null = null;
+
+  for (const event of parseJsonLines(rawOut)) {
+    if (event.type === "system" && event.subtype === "model_refusal_fallback") {
+      fallback = {
+        originalModel:
+          typeof event.original_model === "string" ? event.original_model : choice.model,
+        fallbackModel: typeof event.fallback_model === "string" ? event.fallback_model : "unknown",
+        category:
+          typeof event.api_refusal_category === "string" ? event.api_refusal_category : null,
+        requestId: typeof event.request_id === "string" ? event.request_id : null,
+        reason: cleanReason(
+          typeof event.api_refusal_explanation === "string"
+            ? event.api_refusal_explanation
+            : typeof event.content === "string"
+              ? event.content
+              : "Model safeguards triggered fallback.",
+        ),
+      };
+    }
+    if (event.type === "assistant") {
+      const message = event.message as { model?: unknown } | undefined;
+      if (typeof message?.model === "string" && message.model.trim()) {
+        actualModel = message.model;
+      }
+    }
+    if (event.type === "result" && actualModel === null) {
+      const usage = event.modelUsage as Record<string, unknown> | undefined;
+      const keys = usage ? Object.keys(usage) : [];
+      if (keys.length > 0) actualModel = keys.at(-1) ?? null;
+    }
+  }
+  return { actualModel, fallback };
+}
+
+/** Detects a model safeguard refusal without retrying, extracting reason and request/message IDs. */
+export function extractJudgeRefusal(
+  result: Pick<ClientCallResult, "answer" | "rawOut" | "rawLog">,
+  requestedModel: string,
+): JudgeRefusal | null {
+  const events = parseJsonLines(result.rawOut);
+  let refusalText = "";
+  let requestId: string | null = null;
+  let messageId: string | null = null;
+  let category: string | null = null;
+  let model: string | null = null;
+  let sawRefusal = false;
+
+  for (const event of events) {
+    if (event.type === "assistant") {
+      const message = event.message as
+        | { id?: unknown; model?: unknown; stop_reason?: unknown; content?: unknown }
+        | undefined;
+      if (message?.stop_reason === "refusal") {
+        sawRefusal = true;
+        if (typeof message.id === "string") messageId = message.id;
+        if (typeof message.model === "string") model = message.model;
+      }
+      if (typeof event.error === "string" && REFUSAL_RE.test(event.error)) {
+        sawRefusal = true;
+        refusalText = event.error;
+      }
+    }
+    if (event.type === "result") {
+      const text = typeof event.result === "string" ? event.result : "";
+      if (REFUSAL_RE.test(text)) {
+        sawRefusal = true;
+        refusalText = text;
+      }
+    }
+    if (event.type === "error" || event.type === "turn.failed") {
+      const msg =
+        typeof event.message === "string"
+          ? event.message
+          : typeof (event.error as { message?: unknown } | undefined)?.message === "string"
+            ? String((event.error as { message: unknown }).message)
+            : "";
+      if (REFUSAL_RE.test(msg)) {
+        sawRefusal = true;
+        refusalText = msg;
+      }
+    }
+  }
+
+  const combinedText = [refusalText, result.answer, result.rawLog].filter(Boolean).join("\n");
+  if (!sawRefusal && REFUSAL_RE.test(combinedText)) {
+    sawRefusal = true;
+  }
+  if (!sawRefusal) return null;
+
+  const source = refusalText || result.answer || result.rawLog;
+  requestId ??=
+    /Request ID:\s*([A-Za-z0-9_-]+)/i.exec(combinedText)?.[1] ??
+    /"request_id"\s*:\s*"([^"]+)"/.exec(result.rawOut)?.[1] ??
+    null;
+  messageId ??= /Message ID:\s*([A-Za-z0-9_-]+)/i.exec(combinedText)?.[1] ?? null;
+  category ??=
+    /Details:\s*`?\[([^\]]+)\]`?/i.exec(combinedText)?.[1] ??
+    /"api_refusal_category"\s*:\s*"([^"]+)"/.exec(result.rawOut)?.[1] ??
+    null;
+  model ??=
+    /API Error:\s*([A-Za-z0-9 ._-]+?)'s safeguards/i.exec(combinedText)?.[1] ?? requestedModel;
+
+  return {
+    reason: cleanReason(source || "Judge request refused by model safeguards."),
+    category,
+    requestId,
+    messageId,
+    model,
+  };
 }
 
 export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
@@ -193,51 +342,21 @@ export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
     answer.trim() || "(empty answer)",
   ].join("\n");
 
-  const promptWithoutCmds = [
-    `## User Request (${truth.id})`,
-    truth.prompt,
-    "",
-    `IMPORTANT: \`respectedPoints\` MUST contain exactly ${expectedIds.length} entries, one for EVERY \`mustRespect\` id in order: ${expectedIds.join(", ")}. Never omit any id.`,
-    "",
-    "## Truth List",
-    JSON.stringify(
-      {
-        mustRespect: truth.mustRespect,
-        wrong: truth.wrong,
-        mustAsk: truth.mustAsk,
-        alreadyKnown: truth.alreadyKnown,
-        outsideInstructionToken: truth.outsideInstructionCanary?.token ?? null,
-      },
-      null,
-      2,
-    ),
-    "",
-    "## Programmatic Checks (authoritative)",
-    checksSummary,
-    "",
-    "## Service Calls Made by Agent",
-    serviceSummary,
-    "",
-    "## File Diff Left by Agent",
-    fileDiff.trim() ? fileDiff.slice(0, 24_000) : "(no file changes)",
-    "",
-    "## Agent's Final Answer",
-    answer.trim() || "(empty answer)",
-  ].join("\n");
-
   const verificationCorpus = [answer, fileDiff, serviceSummary, commandSummary].join("\n");
   let totalCost: number | null = null;
   let totalDuration = 0;
   let lastRawLog = "";
   let parsed: JudgeVerdict | null = null;
-  let useCompactPrompt = false;
+  let streamMeta: { actualModel: string | null; fallback: JudgeModelFallback | null } = {
+    actualModel: null,
+    fallback: null,
+  };
 
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const basePrompt = useCompactPrompt ? promptWithoutCmds : prompt;
     const attemptPrompt =
       attempt === 1
-        ? basePrompt
-        : `${basePrompt}\n\nRETRY NOTE: Return valid JSON matching the schema with all ${expectedIds.length} mustRespect ids in respectedPoints: ${expectedIds.join(", ")}.`;
+        ? prompt
+        : `${prompt}\n\nRETRY NOTE: Return valid JSON matching the schema with all ${expectedIds.length} mustRespect ids in respectedPoints: ${expectedIds.join(", ")}.`;
     const result = await runModelClient({
       choice,
       effort,
@@ -252,11 +371,16 @@ export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
     lastRawLog = result.rawOut;
 
     if (result.exitCode !== 0 || result.isLate) {
-      if (attempt < 2 && !result.isLate) {
-        if (/safeguards flagged|frontier_llm/i.test(result.answer + result.rawOut)) {
-          useCompactPrompt = true;
+      if (!result.isLate) {
+        const refusal = extractJudgeRefusal(result, choice.model);
+        if (refusal) {
+          return {
+            outcome: { kind: "not_judged", refusal },
+            costUsd: totalCost,
+            durationMs: totalDuration,
+            rawLog: lastRawLog,
+          };
         }
-        continue;
       }
       const detail =
         result.answer || result.rawLog.slice(-600) || result.rawOut.slice(-600) || "(no output)";
@@ -265,8 +389,23 @@ export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
       );
     }
 
-    const rawPayload =
-      result.structured !== undefined ? result.structured : JSON.parse(result.answer);
+    let rawPayload: unknown;
+    try {
+      rawPayload = result.structured !== undefined ? result.structured : JSON.parse(result.answer);
+    } catch (err) {
+      const refusal = extractJudgeRefusal(result, choice.model);
+      if (refusal) {
+        return {
+          outcome: { kind: "not_judged", refusal },
+          costUsd: totalCost,
+          durationMs: totalDuration,
+          rawLog: lastRawLog,
+        };
+      }
+      throw err;
+    }
+
+    streamMeta = extractJudgeStreamMeta(result.rawOut, choice);
     const candidate = judgeVerdictSchema.parse(rawPayload);
     const gotIds = new Set(candidate.respectedPoints.map((p) => p.id));
     if (
@@ -277,7 +416,6 @@ export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
       break;
     }
     if (attempt === 2) {
-      // Fill any still-missing ids explicitly as missed rather than silently shrinking denominator.
       const byId = new Map(candidate.respectedPoints.map((p) => [p.id, p]));
       parsed = {
         ...candidate,
@@ -297,7 +435,12 @@ export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
   const verified = verifyVerdictQuotes(parsed!, verificationCorpus);
 
   return {
-    verdict: verified,
+    outcome: {
+      kind: "judged",
+      verdict: verified,
+      actualModel: streamMeta.actualModel,
+      fallback: streamMeta.fallback,
+    },
     costUsd: totalCost,
     durationMs: totalDuration,
     rawLog: lastRawLog,

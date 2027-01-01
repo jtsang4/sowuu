@@ -28,7 +28,10 @@ node scenarios/matters/run.ts --no-sowuu --person all --repeat 2 --label no-sowu
 
 # Compare two or more labeled runs person by person
 node scenarios/matters/run.ts compare no-sowuu baseline
+
+# Re-judge saved runs with another judge model without re-running the fresh agent
+node scenarios/matters/run.ts rejudge baseline --judge codex:gpt-6.3-astra
 ```
 
 Default fresh agent: `claude:claude-sonnet-5-6` (`--effort high`). Default judge: `claude:claude-opus-5-6`.
-Override with `--agent`, `--effort`, and `--judge`. Results are saved under `<repo>-matters` (or `--out`). Re-running skips already completed request-repeat files with matching truth hash and models unless `--force` is passed.
+Override with `--agent`, `--effort`, and `--judge`. Results are saved under `<repo>-matters` (or `--out`). Re-running skips already completed request-repeat files with matching truth hash and models unless `--force` is passed. If a judge refuses a request under model safeguards, the run is saved as `not_judged` with the refusal reason and request ID without retrying or altering the prompt.
