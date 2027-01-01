@@ -151,6 +151,8 @@ export interface Need extends Trouble {
   subject: "device" | "extension" | "subscription";
   id: string;
   title: string;
+  /** What tells a source apart from others with the same title. */
+  values?: string[];
   /** Name of the device where it does not work, or null for this one. */
   device: string | null;
 }
@@ -1502,9 +1504,10 @@ export class Core {
       if (other && theirs) needs.push({ ...about, device: other.name, ...theirs });
     }
     const reported = new Set<string>();
-    for (const { id, title, enabled, devices, collectors, extension } of this.listSubscriptions()) {
+    for (const subscription of this.listSubscriptions()) {
+      const { id, title, values, enabled, devices, collectors, extension } = subscription;
       if (!enabled) continue;
-      const about = { subject: "subscription", id, title } as const;
+      const about = { subject: "subscription", id, title, values } as const;
       if (collectors.length === 0) needs.push({ ...about, device: null, kind: "nobody" });
       const noneWorking = collectors.every((c) => c.stopped);
       for (const { name, here, leaving, trouble, stopped } of collectors) {

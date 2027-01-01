@@ -784,7 +784,7 @@ sentence has to be able to rely on it.
   nothing was found, the page says so in the line about the last check and links to the folder. Ordinary files and files
   whose extension is missing or off can look alike.
   A failed check never leaves a previous “nothing” on screen. A source whose content may be old is named with the reason
-  and the time until which it is complete, in the words of the resource page.
+  and the time until which it is complete. Its name and the words are those on the page of what it brought in.
 - **It is answered there.** The page shows the text and the actions of the type. An action that is refused keeps what was typed.
 - **Nobody agrees to what they have not seen.** Sowuu does not know which action matters, so this holds for all. Content that is
   too long is cut, and then the only button shows the rest. This also holds when it becomes longer while it is open.

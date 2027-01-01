@@ -461,7 +461,7 @@ test("names a source whose content may be old, and does not say that all was che
     await page.reload();
     await headline("Nothing is waiting for you").waitFor();
     await page
-      .getByText(/^May be old\.\s+Booking mail: No connection · Last up to date: /)
+      .getByText(/^Booking mail · May be old · No connection · Last up to date: /)
       .waitFor();
     expect(await page.getByText("last checked").count()).toBe(0);
     const unseen = [{ ...about, device: "Attic", kind: "unseen", lastSeen: since }];
@@ -469,7 +469,7 @@ test("names a source whose content may be old, and does not say that all was che
     await page.reload();
     await headline("No requests found").waitFor();
     await page
-      .getByText(/^May be old\.\s+Booking mail on Attic: Last seen by the sync server · /)
+      .getByText(/^Booking mail on Attic · May be old · Last seen by the sync server · /)
       .waitFor();
     expect(await page.getByText("last checked").count()).toBe(0);
   } finally {

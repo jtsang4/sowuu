@@ -2,14 +2,13 @@
 <script lang="ts">
   import { Ellipsis } from "@lucide/svelte";
   import type { ListedSubscription } from "@sowuu/core/core";
-  import { inactive } from "@sowuu/core/messages";
   import { ago, Button, Menu, t } from "@sowuu/ui";
   import type { MenuItem } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
   import EditSource from "./EditSource.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import { toast } from "./toasts.svelte.ts";
-  import { nameOf, textOf } from "./troubles.ts";
+  import { nameOf, staleness } from "./troubles.ts";
 
   const { uri }: { uri: string } = $props();
   const answer = live("sourceOf", () => ({ uri }));
@@ -51,13 +50,7 @@
       : t("Collected {time}", { time: ago(collected) });
     return [
       device ? t("From {name} on {device}", { name, device }) : t("From {name}", { name }),
-      ...(running
-        ? [t("Checking…")]
-        : [
-            stopped && !inactive(stopped.kind) && t("May be old"),
-            stopped && textOf(stopped),
-            !stopped?.since && last,
-          ]),
+      ...(running ? [t("Checking…")] : [stopped && staleness(stopped), !stopped?.since && last]),
     ]
       .filter(Boolean)
       .join(" · ");

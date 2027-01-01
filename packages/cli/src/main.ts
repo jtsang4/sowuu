@@ -269,10 +269,14 @@ const describeOutdated = (source: Outdated) => {
   return `${name} may be old (${why})`;
 };
 
+/** As the app names it. */
+const sourceName = ({ title, values = [] }: Pick<Need, "title" | "values">) =>
+  [title, ...values].join(" · ");
+
 /** Where content comes from, whether it is current, and how to change that. */
 function describeSource(source: ContentSource): string {
-  const { title, values, subscription: id, stopped, checked, collected, collectedBy } = source;
-  const name = [title, ...values].join(" · ");
+  const { subscription: id, stopped, checked, collected, collectedBy } = source;
+  const name = sourceName(source);
   const last = checked
     ? `checked ${ago(checked)}`
     : `collected ${ago(collected)}${collectedBy === null ? "" : ` on ${collectedBy}`}`;
@@ -1084,8 +1088,8 @@ function describeWaiting({ dir, title, body, date, skill }: OverviewItem): strin
   ].join("\n    ");
 }
 
-const describeSubject = ({ title, device, ...trouble }: Need) =>
-  `${title}${device === null ? "" : ` on ${device}`}: ${describeTrouble(trouble)}`;
+const describeSubject = ({ title, values, device, ...trouble }: Need) =>
+  `${sourceName({ title, values })}${device === null ? "" : ` on ${device}`}: ${describeTrouble(trouble)}`;
 
 function describeNeed(need: Need): string {
   const { subject, id, device, kind } = need;

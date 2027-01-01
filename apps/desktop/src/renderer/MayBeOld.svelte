@@ -1,24 +1,17 @@
-<!-- Sources whose content here may be old, and why. -->
+<!-- Sources whose content here may be old, and why. What they brought in says the same on its page. -->
 <script lang="ts">
-  import { inactive } from "@sowuu/core/messages";
-  import type { Trouble } from "@sowuu/core/reports";
+  import type { Need } from "@sowuu/core/core";
   import { t } from "@sowuu/ui";
-  import { textOf } from "./troubles.ts";
+  import { nameOf, staleness } from "./troubles.ts";
 
-  interface Props {
-    /** `device` is null for this one. */
-    sources: (Trouble & { title: string; device: string | null })[];
-    class?: string;
-  }
-  const { sources, class: className }: Props = $props();
+  const { sources, class: className }: { sources: Need[]; class?: string } = $props();
+  const textOf = (source: Need) => {
+    const { device } = source;
+    const name = nameOf(source);
+    return [device === null ? name : t("{name} on {device}", { name, device }), staleness(source)];
+  };
 </script>
 
-{#each sources as source (`${source.title} ${source.device}`)}
-  {const text = $derived(textOf(source))}
-  <p class={["mt-2 text-muted select-text", className]}>
-    {#if !inactive(source.kind)}{t("May be old.")}{/if}
-    {source.device === null
-      ? t("{title}: {text}", { title: t(source.title), text })
-      : t("{title} on {device}: {text}", { title: t(source.title), device: source.device, text })}
-  </p>
+{#each sources as source (`${source.id} ${source.device}`)}
+  <p class={["mt-2 text-muted select-text", className]}>{textOf(source).join(" · ")}</p>
 {/each}

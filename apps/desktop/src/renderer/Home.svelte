@@ -13,6 +13,7 @@
   import Paused from "./Paused.svelte";
   import Setup from "./Setup.svelte";
   import Since from "./Since.svelte";
+  import { nameOf as sourceName } from "./troubles.ts";
   import Troubles from "./Troubles.svelte";
   import { untrack } from "svelte";
   import type { Waiting } from "./waiting.svelte.ts";
@@ -97,12 +98,12 @@
   const checked = $derived.by(() => {
     if (old.length || status?.needs.some(({ subject }) => subject === "subscription")) return null;
     const here = (waiting.sources ?? []).filter((s) => s.enabled && s.here && !s.blocked);
-    const times = here.map(({ state }) => state.lastRun);
+    const times = here.map(({ state }) => state.lastSuccess);
     const isFine = here.every(({ state }) => !state.error);
     if (times.length === 0 || !isFine || times.includes(null)) return null;
     const time = moment(Math.min(...times.map(Number)));
     return here.length === 1
-      ? t("{name} was last checked {time}.", { name: t(here[0]!.title), time })
+      ? t("{name} was last checked {time}.", { name: sourceName(here[0]!), time })
       : t("All {n} sources have been checked since {time}.", { n: here.length, time });
   });
   /** Something that another device has can be missing here. */

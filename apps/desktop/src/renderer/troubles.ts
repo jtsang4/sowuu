@@ -1,11 +1,11 @@
 import type { Client } from "@sowuu/core/ipc";
-import { refusalsByReason, TROUBLES } from "@sowuu/core/messages";
+import { inactive, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import { count, fullDate, t } from "@sowuu/ui";
 import { navigation } from "./navigation.svelte.ts";
 
 /** How people name a source. */
-export const nameOf = ({ title, values }: { title: string; values: string[] }): string =>
+export const nameOf = ({ title, values = [] }: { title: string; values?: string[] }): string =>
   [t(title), ...values].join(" · ");
 
 /** Why it does not work. For a source, also until when its content is complete, as far as that is known. */
@@ -15,6 +15,10 @@ export const textOf = ({ kind, message, since, lastSeen }: Trouble): string =>
     ...(lastSeen ? [fullDate(lastSeen)] : []),
     ...(since ? [t("Last up to date: {time}", { time: fullDate(since) })] : []),
   ].join(" · ");
+
+/** Why nothing new comes from a source, and that its content may be old unless somebody decided so. */
+export const staleness = (trouble: Trouble): string =>
+  [...(inactive(trouble.kind) ? [] : [t("May be old")]), textOf(trouble)].join(" · ");
 
 /** Something that Sowuu cannot settle alone. */
 export interface Unsettled {
@@ -43,12 +47,12 @@ export function troublesOf({
   });
   const [first] = problems;
   return [
-    ...needs.map(({ subject, id, title, device, ...trouble }): Unsettled => {
+    ...needs.map(({ subject, id, title, values, device, ...trouble }): Unsettled => {
       const text = textOf(trouble);
       const section = subject === "extension" ? "extensions" : "sources";
       return {
         id: `${subject} ${id} ${device}`,
-        title: t(title),
+        title: nameOf({ title, values }),
         detail: device === null ? text : t("On {device}: {text}", { device, text }),
         // What is wrong with the process itself is repaired in a terminal. The text has the command.
         ...(subject !== "device" && {

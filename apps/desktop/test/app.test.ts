@@ -982,11 +982,14 @@ test("says what is gone at its source, and that content can be old when its sour
   // One failure alarms nobody, and a second one does.
   const attention = main.getByText(/^The scale did not answer · Last up to date: /);
   await sidebar("Overview").click();
-  await main.getByText(/^May be old\.\s+Hive scale: The scale did not answer · /).waitFor();
+  await main
+    .getByText(/^Hive scale · Apiary · May be old · The scale did not answer · Last up to date: /)
+    .waitFor();
   expect(await attention.count()).toBe(0);
   await expect(cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
   await attention.waitFor();
-  expect(await main.getByText("May be old.").count()).toBe(0);
+  await main.getByText("Hive scale · Apiary", { exact: true }).waitFor();
+  expect(await main.getByText("May be old").count()).toBe(0);
 
   bees.weight("42 kg");
   await sidebar("Hive").click();

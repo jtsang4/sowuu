@@ -239,6 +239,7 @@ export default {
   "Gone at its source": "来源处已删除",
   "May be old": "内容可能已过时",
   "From {name}": "来自 {name}",
+  "{name} on {device}": "{device} 上的 {name}",
   "From {name} on {device}": "来自 {device} 上的 {name}",
   "Collected {time}": "采集于{time}",
   "Change this source": "更改这个来源",
