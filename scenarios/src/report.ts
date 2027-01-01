@@ -21,8 +21,10 @@ export function reportOf(
   verdict: Verdict,
   run: RunState,
 ): string {
-  const proof = ({ reason, quote, isQuoteFound }: Reasoned) =>
-    `${reason}${quote ? ` — “${quote}”${isQuoteFound ? "" : " (THIS QUOTE IS NOT IN THE FILES)"}` : ""}`;
+  const proof = (
+    { reason, quote, isQuoteFound }: Reasoned,
+    missing = "THIS QUOTE IS NOT IN THE FILES",
+  ) => `${reason}${quote ? ` — “${quote}”${isQuoteFound ? "" : ` (${missing})`}` : ""}`;
   const end = (text: string) => text.replace(/\.$/, "");
   const failed = facts.checks.filter(({ passed }) => !passed);
   const unclear = verdict.reactions.filter(({ enough }) => !enough);
@@ -45,7 +47,7 @@ export function reportOf(
       "When the person was needed",
       demands.map((it) => {
         const mark = it.unnecessary === "no" ? "" : ` **Unnecessary, ${it.unnecessary}.**`;
-        return `Step ${it.step}: ${end(it.what)}.${mark} ${proof(it)}`;
+        return `Step ${it.step}: ${end(it.what)}.${mark} ${proof(it, "NOT COUNTED: NO MATCH ON SCREEN OR IN A REPLY THAT STEP")}`;
       }),
       "Never.",
     ),

@@ -5,6 +5,7 @@ import { redact } from "./login.ts";
 /** Everything that happened in a run, in order. */
 export type Entry = { step: number; time: string } & (
   | { kind: "step"; title: string; day: string }
+  | { kind: "setup"; text: string; answer: string; answerWords: number }
   | { kind: "said"; text: string; answer: string; answerWords: number }
   | {
       kind: "session";
@@ -103,6 +104,14 @@ export function transcriptOf(input: string, out: string, log: string): string {
     let event: {
       type?: string;
       message?: { content?: unknown };
+      item?: {
+        type: string;
+        text?: string;
+        tool?: string;
+        arguments?: unknown;
+        result?: unknown;
+        error?: unknown;
+      };
       result?: string;
       num_turns?: number;
       is_error?: boolean;
@@ -113,6 +122,14 @@ export function transcriptOf(input: string, out: string, log: string): string {
       continue;
     }
     isJson = true;
+    const item = event.item;
+    if (event.type === "item.completed" && item) {
+      if (item.type === "agent_message" && item.text) parts.push(item.text);
+      if (item.type === "mcp_tool_call")
+        parts.push(
+          `### ${item.tool}\n\n${cut(JSON.stringify(item.arguments ?? {}))}\n\n${cut(JSON.stringify(item.result ?? item.error ?? ""), 800)}`,
+        );
+    }
     const content = event.message?.content;
     for (const block of Array.isArray(content) ? (content as Record<string, unknown>[]) : []) {
       if (block.type === "text") parts.push(String(block.text as string));

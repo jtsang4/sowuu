@@ -300,13 +300,13 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
     await stage.untilQuiet();
 
     const heard: { said: string; answer: string }[] = [];
-    const hear = (said: string, answer: string) => {
+    const hear = (said: string, answer: string, kind: "setup" | "said" = "said") => {
       const answerWords = countWords(answer, scenario.story.language);
-      stage.note({ kind: "said", text: said, answer, answerWords });
+      stage.note({ kind, text: said, answer, answerWords });
       heard.push({ said, answer });
     };
     // They come back to what the agent said when it had set everything up.
-    if (index === 0) hear(setup.said, setup.answer);
+    if (index === 0) hear(setup.said, setup.answer, "setup");
     let conversation = "";
     for (const said of says) {
       const told = await stage.tell(said);
@@ -339,7 +339,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
     });
     records.write(`player/step-${index + 1}.jsonl`, log);
     stage.note({ kind: "visit", visit: result });
-    memory.push(`**${step.title}, day ${step.day}:** ${result.remembers}`);
+    memory.push(`**Day ${step.day}, ${step.time}** ${result.remembers}`);
     await stage.untilQuiet();
   }
 }

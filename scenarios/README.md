@@ -46,6 +46,10 @@ runs/<label>/<person>-<n>/
 ```
 
 - The judge gives a quote for each point. The report marks a quote that is nowhere in the files, and then do not believe the point.
+- A request for attention counts only with a quote from the window or an agent reply the person received in that step.
+  The player gets the time, their own account of earlier moments and direct exchanges. Step titles and hidden events stay with the judge.
+- The table counts words shown, once per distinct line in each visit, plus replies. It lists the setup reply separately.
+  These numbers describe how much there was to read. They can't tell how much the person read.
 - The judge can be wrong. Before you change Sowuu because of a number, read the events behind it.
 - Two runs of the same version differ a lot. `compare` shows the middle value with the lowest and highest, and says "better" or "worse" only if no run of one
   set lies among those of the other. With less than three runs of each, it adds a question mark.

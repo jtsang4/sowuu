@@ -191,7 +191,7 @@ export async function visit(options: VisitOptions): Promise<{ visit: Visit; log:
     memory.length > 0
       ? `# What you remember\n\n${memory.join("\n\n")}`
       : "Yesterday evening your agent set up Sowuu for you, as you asked. You have not looked at it yet.",
-    `# Now\n\nIt is ${day.format(world.clock.now())}, ${step.time}. ${step.title}.`,
+    `# Now\n\nIt is ${day.format(world.clock.now())}, ${step.time}.`,
     ...heard.map(
       ({ said, answer }) =>
         `You ${memory.length > 0 ? "have just" : "had"} said to your agent: "${said}"\n\nIt answered:\n\n${answer}`,

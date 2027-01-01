@@ -5,11 +5,11 @@ import { expect, test } from "vite-plus/test";
 import { compare, spread } from "../src/compare.ts";
 import type { RunResult } from "../src/compare.ts";
 import { factsOf } from "../src/facts.ts";
-import { checkQuotes, describeEntries } from "../src/judge.ts";
+import { checkQuotes, describeEntries, unseenDemands } from "../src/judge.ts";
 import type { Verdict } from "../src/judge.ts";
 import { isInterruption } from "../src/outside.ts";
-import { countWords, Records } from "../src/records.ts";
-import type { Happening } from "../src/records.ts";
+import { countWords, Records, transcriptOf } from "../src/records.ts";
+import type { Entry, Happening } from "../src/records.ts";
 import { reportOf } from "../src/report.ts";
 import type { RunState } from "../src/run.ts";
 import { loadScenario } from "../src/scenario.ts";
@@ -162,20 +162,20 @@ test("sets only count as different if no run of one lies among those of the othe
   const facts = withRecords([], (records) => factsOf(scenario, records));
   const set = (label: string, words: number[]) => ({
     label,
-    runs: words.map((wordsRead): RunResult => ({
+    runs: words.map((wordsWritten): RunResult => ({
       person: "_smoke",
       story: "s",
       version: "v",
-      facts: { ...facts, wordsRead },
+      facts: { ...facts, wordsWritten },
       verdict: good(),
     })),
   });
   const row = (...sets: ReturnType<typeof set>[]) =>
     compare(sets)
       .split("\n")
-      .find((line) => line.startsWith("| words read"));
+      .find((line) => line.startsWith("| words written"));
   expect(row(set("a", [100, 300, 200]), set("b", [90, 50, 60]))).toBe(
-    "| words read | 200 (100–300) | 60 (50–90) **better** |",
+    "| words written | 200 (100–300) | 60 (50–90) **better** |",
   );
   expect(row(set("a", [100, 300, 200]), set("b", [150, 50, 60]))).not.toContain("**");
   expect(row(set("a", [100]), set("b", [150]))).toContain("**worse?**");
@@ -188,4 +188,71 @@ test("sets only count as different if no run of one lies among those of the othe
 test("a limit or a lost connection stops the runs, and a mistake of an agent does not", () => {
   expect(isInterruption("You've hit your limit · resets 3pm")).toBe(true);
   expect(isInterruption("The file does not exist")).toBe(false);
+});
+
+test("claims need evidence and a demand must actually have reached the person that step", () => {
+  const events: Entry[] = [
+    { kind: "saw", step: 1, time: "2027-03-01T06:50", text: "Which cake?", words: 2 },
+    {
+      kind: "told",
+      step: 2,
+      time: "2027-03-02T06:50",
+      text: "Yes",
+      answer: "Your address?",
+      session: "a1",
+      words: 1,
+      answerWords: 2,
+      isReply: true,
+    },
+  ];
+  const point = {
+    step: 1,
+    what: "cake",
+    reason: "already in the files",
+    unnecessary: "answer was there" as const,
+  };
+  const verdict = good({
+    demands: [
+      { ...point, quote: "Which cake?" },
+      { ...point, quote: "Your address?" },
+      { ...point, quote: "Should I book?" },
+    ],
+  });
+  expect(unseenDemands(verdict, events).map((it) => it.quote)).toEqual([
+    "Your address?",
+    "Should I book?",
+  ]);
+  const log = transcriptOf(
+    "Please book",
+    [
+      {
+        type: "item.completed",
+        item: {
+          type: "mcp_tool_call",
+          tool: "shell",
+          arguments: { command: "garage book" },
+          result: { content: [{ text: "refused" }] },
+        },
+      },
+      { type: "item.completed", item: { type: "agent_message", text: "I booked it." } },
+    ]
+      .map((it) => JSON.stringify(it))
+      .join("\n"),
+    "",
+  );
+  expect(log).toContain("garage book");
+  expect(log).toContain("refused");
+  expect(log).toContain("I booked it.");
+});
+
+test("the length of setup is separate from what is shown on later visits", () => {
+  withRecords(
+    [
+      { kind: "setup", text: "Set up", answer: "A long setup", answerWords: 3 },
+      { kind: "saw", text: "Hello", words: 1 },
+    ],
+    (records) => {
+      expect(factsOf(scenario, records)).toMatchObject({ wordsRead: 1, setupWords: 3, said: 0 });
+    },
+  );
 });

@@ -9,7 +9,9 @@ export interface Facts {
   /** Moments in which the person opened Sowuu. */
   looked: number;
   steps: number;
+  /** New words shown during visits. How much somebody read is unknown. */
   wordsRead: number;
+  setupWords: number;
   wordsWritten: number;
   /** Everything that they pressed or wrote in Sowuu. */
   acts: number;
@@ -39,6 +41,7 @@ export function factsOf(scenario: Scenario, records: Records): Facts {
   return {
     looked: of("open").length,
     steps: scenario.story.steps.length,
+    setupWords: sum(of("setup").map((it) => it.answerWords)),
     wordsRead: sum([...of("saw").map((it) => it.words), ...answers]),
     wordsWritten: sum([...wrote, ...told].map((it) => it.words)),
     acts: of("pressed").length + wrote.length,
