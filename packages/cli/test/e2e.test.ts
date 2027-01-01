@@ -140,7 +140,7 @@ test("one resource, file or byte has its own form", async () => {
   device.write("personal/note/leaf/a.txt", "a");
   await device.cli("scan");
   expect(await device.cli("read", "note/leaf")).toContain("a.txt (1 byte)");
-  expect(await device.cli("history", "note/leaf")).toContain("  2 files");
+  expect(await device.cli("history", "note/leaf/a.txt")).toContain("added, 1 byte ");
 });
 
 test("files written on one device appear on the other, both ways", async () => {
