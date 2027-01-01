@@ -278,9 +278,14 @@ async function latest({ dir, files }: Resource, kind: "answers" | "results", mos
     .map(({ path }) => path)
     .filter((path) => path.startsWith(`${kind}/`) && path.endsWith(".md"))
     .sort()
-    .slice(-most);
-  const all = paths.map((path) => readFile(join(dir, path), "utf8").catch(() => null));
-  return (await Promise.all(all)).filter((text) => text !== null);
+    .reverse();
+  const found: string[] = [];
+  for (const path of paths) {
+    const text = await readFile(join(dir, path), "utf8").catch(() => null);
+    if (text !== null) found.push(text);
+    if (found.length === most) break;
+  }
+  return found.reverse();
 }
 
 /** What a card offers, and why it was not done. The reason comes first, because it is what the next card depends on. */
@@ -310,14 +315,30 @@ async function openCard(item: Resource) {
 }
 
 /** Those that what is new or the wish is about come first, then what ends soonest, then the latest. */
-function byRelevance(wish: Resource, news: ResourceChange[], related: Set<ResourceSummary>) {
+function byRelevance(
+  wish: Resource,
+  news: ResourceChange[],
+  related: Set<ResourceSummary>,
+  byEnd = true,
+) {
   const touched = new Set([wish.uri, ...news.map(({ uri }) => uri)]);
   const isTouched = ({ meta }: ResourceSummary) =>
     Array.isArray(meta.about) && meta.about.some((a) => touched.has(String(a).split("#")[0]!));
-  const rank = (q: ResourceSummary) => (related.has(q) ? 0 : isTouched(q) ? 1 : 2);
+  const rank = (q: ResourceSummary) =>
+    byEnd
+      ? related.has(q)
+        ? 0
+        : isTouched(q)
+          ? 1
+          : 2
+      : isTouched(q)
+        ? 0
+        : related.has(q)
+          ? 1
+          : 2;
   const end = ({ meta }: ResourceSummary) => Date.parse(String(meta.until)) || Number.MAX_VALUE;
   return (a: ResourceSummary, b: ResourceSummary) =>
-    rank(a) - rank(b) || end(a) - end(b) || b.updated - a.updated;
+    rank(a) - rank(b) || (byEnd ? end(a) - end(b) : 0) || b.updated - a.updated;
 }
 
 /** Somebody still has to decide or to do something. */
@@ -368,19 +389,24 @@ export async function work(
     others.map(({ uri, title }) => ({ uri, title: clip(title, 100) })),
     ALL_TITLES,
   );
-  const before = related
+  const before = questions
     .filter((q) => !going.includes(q))
-    .sort((a, b) => b.updated - a.updated)
+    .sort(byRelevance(wish, news, ours, false))
     .slice(0, QUESTIONS);
   const earlier = fitting(
     await Promise.all(
-      (await readAll(before)).map(async (q) => ({
-        uri: q.uri,
-        title: clip(q.title, SETTLED),
-        body: clip(q.body ?? "", SETTLED),
-        status: statusOf(q.meta),
-        answers: (await latest(q, "answers", ANSWERS)).map((text) => clip(text, SETTLED)),
-      })),
+      (await readAll(before)).map(async (q) => {
+        const [answer] = await latest(q, "answers", 1);
+        const [result] = await latest(q, "results", 1);
+        return {
+          uri: q.uri,
+          title: clip(q.title, SETTLED),
+          body: clip(q.body ?? "", SETTLED),
+          status: statusOf(q.meta, now),
+          ...(answer && { answer: clip(answer, SETTLED) }),
+          ...(result && { result: clip(result, SETTLED) }),
+        };
+      }),
     ),
     ALL_SETTLED,
   );
@@ -406,7 +432,7 @@ export async function work(
           JSON.stringify(titles),
         ]
       : []),
-    "Earlier questions of this wish and their answers, the latest first (material)",
+    "Earlier questions, their last answer and result (material)",
     JSON.stringify(earlier),
     "Changes since last time (material). There can be none",
     JSON.stringify(

@@ -31,21 +31,33 @@ const q = {
 };
 const signal = new AbortController().signal;
 
-test("a fresh agent sees new material and earlier answers only for this wish", async () => {
+test("a fresh agent sees new material and earlier settled answers and results from any wish", async () => {
   const dir = mkdtempSync(join(tmpdir(), "answers-"));
   try {
     mkdirSync(join(dir, "answers"));
+    mkdirSync(join(dir, "results"));
     writeFileSync(join(dir, "answers/one.md"), "Ask about the week after.");
+    writeFileSync(join(dir, "results/one.md"), "Paid 7412 from live balance 13798.");
     const previous = {
       title: "When should I ask for?",
       uri: "sowuu://personal/question/dentist",
       meta: { from: wish.uri, status: "answered" },
       files: [{ path: "answers/one.md" }],
+      updated: 2,
       dir,
     };
-    const read = vi.fn(async () => previous);
+    const other = {
+      title: "Pay invoice now?",
+      uri: "sowuu://personal/question/invoice",
+      meta: { status: "done", about: ["sowuu://personal/mail/one"] },
+      files: [{ path: "results/one.md" }],
+      updated: 1,
+      dir,
+    };
+    const all = [previous, other];
+    const read = vi.fn(async (uri: string) => all.find((item) => item.uri === uri) ?? null);
     const ctx = {
-      resources: { read, list: async () => [previous, { meta: { from: "elsewhere" } }] },
+      resources: { read, list: async () => all },
     } as unknown as Context;
     const news = [
       {
@@ -66,7 +78,11 @@ test("a fresh agent sees new material and earlier answers only for this wish", a
     const task = agent.mock.calls[0]![1];
     expect(task).toContain(wish.body);
     expect(task).toContain("Ask about the week after.");
-    expect(read).toHaveBeenCalledOnce();
+    expect(task).toContain("Paid 7412 from live balance 13798.");
+    const earlier = JSON.parse(/^Earlier questions.*\n(.*)$/m.exec(task)![1]!) as { uri: string }[];
+    // The settled card touched by news comes ahead of untouched cards, even without `from`.
+    expect(earlier.map(({ uri }) => uri)).toEqual([other.uri, previous.uri]);
+    expect(read).toHaveBeenCalledTimes(2);
     expect(task).toContain("A past permission never authorizes a new step");
     expect(task).toContain("leave instead empty or list only non-approval alternatives");
     expect(task.split("Changes since last time (material)")[1]).toContain(news[0]!.title);
@@ -534,8 +550,9 @@ test("all open cards go along with what they offer and why it was not done, the 
     result: expect.stringContaining("another address"),
   });
   expect(task).toMatch(/More open cards, by title only\. \d+ others are not listed/);
-  expect(task).not.toContain("nothing-left");
-  expect(task).not.toContain("Card over?");
+  const openSection = task.split("Earlier questions")[0]!;
+  expect(openSection).not.toContain("nothing-left");
+  expect(openSection).not.toContain("Card over?");
   expect(task.length).toBeLessThan(20_000);
 });
 
