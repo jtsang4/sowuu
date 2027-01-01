@@ -134,8 +134,8 @@ test("what search does not take for text is not compared line by line either, an
   });
   const [change] = changesSince(store, { since: mark }, () => null).changes;
   expect(change!.files).toMatchObject([
-    { path: "check.pdf", reason: "binary" },
     { path: "list.txt", places: [{ added: ["plums"] }] },
+    { path: "check.pdf", reason: "binary" },
   ]);
   expect(store.unsearched({})).toMatchObject([{ path: "check.pdf", reason: "binary" }]);
 });
@@ -931,4 +931,153 @@ test("changes, diff and history agree when a move is ambiguous or a PDF looks li
   expect((await core.history({ uri }))[0]!.changes).toEqual(
     diff.map(({ file, change }) => ({ file, change })),
   );
+});
+
+test("multi-file changes put the file changed last first, even for a new resource", () => {
+  const store = openStore(tempDir());
+  const start = markOf(store);
+
+  // 1. New resource with frontmatter flips on index.md and a result file added last.
+  const req = "personal/item/ferry";
+  const body = "On 28 December Nessa asked to check before broadcast.\n";
+  store.put(req, { "index.md": `---\ntitle: Ask Nessa?\nstatus: open\n---\n${body}` });
+  const afterAsk = markOf(store);
+  store.put(req, { "index.md": `---\ntitle: Ask Nessa?\nstatus: doing\n---\n${body}` });
+  store.put(req, {
+    "index.md": `---\ntitle: Ask Nessa?\nstatus: done\n---\n${body}`,
+    "results/2027-01-01.md": "---\nauthor: agent\n---\nI sent the email to Nessa.\n",
+  });
+  for (const since of [start, afterAsk]) {
+    const [found] = ask(store, { since, prefix: req }).changes;
+    expect(found!.files![0]!.path).toBe("results/2027-01-01.md");
+    expect(found!.files![0]!.places!.flatMap((p) => p.added)).toContain(
+      "I sent the email to Nessa.",
+    );
+  }
+
+  // 2. Note with pictures: showable text stays ahead of binary files, even when >=8 pictures are added later.
+  const together = "personal/note/coast";
+  store.put(together, {
+    "index.md": "# Coast\n\nWaves at dusk.\n",
+    "photo.jpg": new Uint8Array([1, 0, 2]),
+  });
+  expect(
+    ask(store, { since: start, prefix: together }).changes[0]!.files!.map((f) => f.path),
+  ).toEqual(["index.md", "photo.jpg"]);
+  const binaryFirst = "personal/note/alphabet";
+  store.put(binaryFirst, { "index.md": "# Alphabet\n" });
+  const afterAlpha = markOf(store);
+  store.put(binaryFirst, {
+    "index.md": "# Alphabet\n",
+    "a.png": new Uint8Array([1, 0, 4]),
+    "z.md": "Words after the picture.\n",
+  });
+  expect(
+    ask(store, { since: afterAlpha })
+      .changes.find((c) => c.uri.endsWith(binaryFirst))!
+      .files!.map((f) => f.path),
+  ).toEqual(["z.md", "a.png"]);
+  const addedLater = "personal/note/harbor";
+  store.put(addedLater, { "index.md": "# Harbor\n\nBoats at anchor.\n" });
+  const afterHarbor = markOf(store);
+  const gallery: Record<string, string | Uint8Array> = {
+    "index.md": "# Harbor\n\nBoats at anchor.\n",
+  };
+  for (let i = 1; i <= 9; i++) gallery[`p${i}.jpg`] = new Uint8Array([1, 0, i]);
+  store.put(addedLater, gallery);
+  const harbor = ask(store, { since: start }).changes.find((c) => c.uri.endsWith(addedLater))!;
+  expect(harbor.files!.map((f) => f.path)).toEqual([
+    "index.md",
+    "p1.jpg",
+    "p2.jpg",
+    "p3.jpg",
+    "p4.jpg",
+    "p5.jpg",
+    "p6.jpg",
+    "p7.jpg",
+  ]);
+  expect(harbor.moreFiles).toBe(2);
+  expect(harbor.files![0]!.places!.flatMap((p) => p.added)).toContain("Boats at anchor.");
+  const harborPhotosOnly = ask(store, { since: afterHarbor }).changes.find((c) =>
+    c.uri.endsWith(addedLater),
+  )!;
+  expect(harborPhotosOnly.files!.map((f) => f.path)).toEqual([
+    "p1.jpg",
+    "p2.jpg",
+    "p3.jpg",
+    "p4.jpg",
+    "p5.jpg",
+    "p6.jpg",
+    "p7.jpg",
+    "p8.jpg",
+  ]);
+  expect(harborPhotosOnly.moreFiles).toBe(1);
+
+  // 3. Conversation: index.md body changes each turn alongside auxiliary files, so index.md stays first.
+  const chat = "personal/chat/session";
+  store.put(chat, { "index.md": "# Chat\n\nTurn 1.\n", "agents/a.md": "Subagent A.\n" });
+  store.put(chat, {
+    "index.md": "# Chat\n\nTurn 1.\n\nTurn 2.\n",
+    "agents/a.md": "Subagent A.\n",
+    "agents/b.md": "Subagent B.\n",
+  });
+  const session = ask(store, { since: start }).changes.find((c) => c.uri.endsWith(chat))!;
+  expect(session.files![0]!.path).toBe("index.md");
+
+  // 4. Folder with 200 cards where one changes in a later revision: that card leads instead of being buried.
+  const deck = "personal/deck/cards";
+  const cards: Record<string, string> = { "index.md": "# Deck\n\n200 study cards.\n" };
+  for (let i = 1; i <= 200; i++) {
+    cards[`card-${String(i).padStart(3, "0")}.md`] = `Card ${i} original.\n`;
+  }
+  store.put(deck, cards);
+  const afterDeck = markOf(store);
+  store.put(deck, { ...cards, "card-150.md": "Card 150 revised.\n" });
+  const deckNew = ask(store, { since: start }).changes.find((c) => c.uri.endsWith(deck))!;
+  expect(deckNew.files![0]!.path).toBe("card-150.md");
+  expect(deckNew.files![0]!.places!.flatMap((p) => p.added)).toContain("Card 150 revised.");
+  const deckChanged = ask(store, { since: afterDeck }).changes.find((c) => c.uri.endsWith(deck))!;
+  expect(deckChanged.files!.map((f) => f.path)).toEqual(["card-150.md"]);
+
+  // 5. Task with a later note file, then marked done (frontmatter only): the note leads.
+  const task = "personal/todo/valve";
+  store.put(task, { "index.md": "---\ntitle: Order valve\nstatus: open\n---\nCheck size.\n" });
+  store.put(task, {
+    "index.md": "---\ntitle: Order valve\nstatus: open\n---\nCheck size.\n",
+    "notes/2027-01-01.md": "---\nauthor: claude\n---\nOrdered from Acme.\n",
+  });
+  store.put(task, {
+    "index.md": "---\ntitle: Order valve\nstatus: done\n---\nCheck size.\n",
+    "notes/2027-01-01.md": "---\nauthor: claude\n---\nOrdered from Acme.\n",
+  });
+  const todo = ask(store, { since: start }).changes.find((c) => c.uri.endsWith(task))!;
+  expect(todo.files![0]!.path).toBe("notes/2027-01-01.md");
+
+  // 6. Entry bound: once the walk hits its file-entry budget, unreached files keep index.md-first alphabetical order
+  // for both Overview (limited) and single-resource changes (unlimited).
+  const big = "personal/deck/bounded";
+  const initial: Record<string, string> = { "index.md": "# Bounded\n\nMany cards.\n" };
+  for (let i = 1; i <= 999; i++) initial[`c-${String(i).padStart(3, "0")}.md`] = `Card ${i}\n`;
+  let rev = store.put(big, initial);
+  const kept = Object.fromEntries(rev.files.map((f) => [f.path, f]));
+  rev = store.put(big, { ...kept, "c-500.md": "Card 500 early edit\n" });
+  kept["c-500.md"] = rev.files.find((f) => f.path === "c-500.md")!;
+  for (let r = 1; r <= 60; r++) {
+    rev = store.put(big, { ...kept, "c-900.md": `Card 900 edit ${r}\n` });
+    kept["c-900.md"] = rev.files.find((f) => f.path === "c-900.md")!;
+  }
+  const bigMany = ask(store, { since: start }).changes.find((c) => c.uri.endsWith(big))!;
+  expect(bigMany.files!.map((f) => f.path).slice(0, 4)).toEqual([
+    "c-900.md",
+    "index.md",
+    "c-001.md",
+    "c-002.md",
+  ]);
+  const bigAlone = ask(store, { since: start, prefix: big }).changes[0]!;
+  expect(bigAlone.files!.map((f) => f.path).slice(0, 4)).toEqual([
+    "c-900.md",
+    "index.md",
+    "c-001.md",
+    "c-002.md",
+  ]);
 });

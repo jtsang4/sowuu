@@ -561,6 +561,157 @@ export function compareFile(
   return { ...result, hunks: hunksOf(old.text, now.text) };
 }
 
+/** Maximum file entries read when walking back to order changed files, so large folders stay fast. */
+const MAX_FILE_ENTRIES = 50_000;
+/** Minimum entry cost per revision step, so deep histories of small resources stay bounded too. */
+const STEP_COST = 50;
+/** Maximum non-text files probed before stopping the search for showable text. */
+const MAX_NON_TEXT_PROBES = 64;
+
+type TextResult = ReturnType<typeof textOf>;
+
+function previousOf(store: Store, curr: Revision, before: Revision | null): Revision | null {
+  if (before && (curr.parent === before.id || curr.merged === before.id)) return before;
+  let prevId = curr.parent;
+  if (curr.merged) {
+    const pos = (id: string | null) =>
+      id
+        ? (store.db.get<{ position: number }>(
+            "SELECT max(position) AS position FROM moves WHERE path = ? AND revision = ?",
+            curr.path,
+            id,
+          )?.position ?? -1)
+        : -1;
+    if (pos(curr.merged) > pos(curr.parent)) prevId = curr.merged;
+  }
+  return prevId ? store.revision(prevId) : null;
+}
+
+function indexFirst<T extends { file: string }>(items: T[]): T[] {
+  const at = items.findIndex(({ file }) => file === INDEX);
+  return at > 0 ? [items[at]!, ...items.slice(0, at), ...items.slice(at + 1)] : items;
+}
+
+function isShowable(
+  head: Revision,
+  item: ReturnType<typeof changesBetween>[number],
+  readText: (entry: FileEntry) => TextResult,
+): boolean {
+  if (item.from) return true;
+  const old = item.before ?? commonVersion(head, item.file);
+  if (old && "why" in readText(old)) return false;
+  if (item.after && "why" in readText(item.after)) return false;
+  return true;
+}
+
+/**
+ * Orders changed files so showable text changed last comes first, breaking ties with `index.md` and
+ * then by path. Markdown frontmatter-only edits count behind text changes, and files whose text
+ * cannot be shown (pictures, binary, large, missing) rank behind showable text. Walks back until
+ * `limit` showable files are found or `MAX_FILE_ENTRIES` entries have been read; unreached files
+ * keep `index.md`-first alphabetical order.
+ */
+function orderFiles(
+  store: Store,
+  before: Revision | null,
+  head: Revision,
+  all: ReturnType<typeof changesBetween>,
+  limit: number,
+  textCache: Map<string, TextResult>,
+): ReturnType<typeof changesBetween> {
+  const ordered = indexFirst(all);
+  if (ordered.length <= 1 || !head.parent || head.id === before?.id) return ordered;
+  const readText = (entry: FileEntry): TextResult => {
+    let result = textCache.get(entry.hash);
+    if (!result) {
+      result = textOf(store.blobs, entry);
+      textCache.set(entry.hash, result);
+    }
+    return result;
+  };
+  const remaining = new Map(ordered.map((item) => [item.file, item]));
+  const contentStep = new Map<string, number>();
+  const hashStep = new Map<string, number>();
+  const showable = new Map<string, boolean>();
+  const seen = new Set<string>();
+  let curr: Revision | null = head;
+  let currFiles = new Map(head.deleted ? [] : filesOf(head));
+  let entries = Math.max(STEP_COST, currFiles.size);
+  let showableFound = 0;
+  let nonTextProbed = 0;
+  for (
+    let step = 0;
+    curr &&
+    curr.id !== before?.id &&
+    entries + Math.max(STEP_COST, currFiles.size) <= MAX_FILE_ENTRIES;
+    step++
+  ) {
+    if (seen.has(curr.id)) break;
+    seen.add(curr.id);
+    const prev = previousOf(store, curr, before);
+    const prevFiles = new Map(!prev || prev.deleted ? [] : filesOf(prev));
+    entries += Math.max(STEP_COST, prevFiles.size);
+    for (const [file, item] of remaining) {
+      const a = currFiles.get(file);
+      const b = prevFiles.get(file);
+      if (a?.hash === b?.hash) continue;
+      if (!hashStep.has(file)) hashStep.set(file, step);
+      if (!a || !b || !file.endsWith(".md") || bodyChanged(readText, a, b)) {
+        contentStep.set(file, step);
+        remaining.delete(file);
+        if (file === INDEX || nonTextProbed < MAX_NON_TEXT_PROBES) {
+          const ok = isShowable(head, item, readText);
+          showable.set(file, ok);
+          if (ok) showableFound++;
+          else nonTextProbed++;
+        }
+        if (Number.isFinite(limit) && showableFound >= limit) break;
+      }
+    }
+    if (remaining.size === 0 || (Number.isFinite(limit) && showableFound >= limit)) break;
+    if (!prev || (before && prev.id === before.id)) break;
+    curr = prev;
+    currFiles = prevFiles;
+  }
+  const rankIndex = (file: string) => (file === INDEX ? 0 : 1);
+  const at = (map: Map<string, number>, file: string) => map.get(file) ?? Infinity;
+  const byStep = (a: (typeof ordered)[number], b: (typeof ordered)[number]) =>
+    at(contentStep, a.file) - at(contentStep, b.file) ||
+    at(hashStep, a.file) - at(hashStep, b.file) ||
+    rankIndex(a.file) - rankIndex(b.file) ||
+    (a.file < b.file ? -1 : 1);
+  const foundText: typeof ordered = [];
+  const unreached: typeof ordered = [];
+  const foundOther: typeof ordered = [];
+  for (const item of ordered) {
+    const { file } = item;
+    if (!contentStep.has(file) && !hashStep.has(file)) unreached.push(item);
+    else if (showable.get(file) === true || !contentStep.has(file)) foundText.push(item);
+    else foundOther.push(item);
+  }
+  foundText.sort(byStep);
+  foundOther.sort(byStep);
+  return [...foundText, ...unreached, ...foundOther];
+}
+
+function bodyChanged(
+  readText: (entry: FileEntry) => TextResult,
+  a: FileEntry,
+  b: FileEntry,
+): boolean {
+  const [old, now] = [bodyOf(readText, b), bodyOf(readText, a)];
+  return old === null || now === null || old !== now;
+}
+
+function bodyOf(readText: (entry: FileEntry) => TextResult, entry: FileEntry): string | null {
+  const content = readText(entry);
+  if ("why" in content) return null;
+  const { text } = content;
+  if (!text.startsWith("---\n") && !text.startsWith("---\r\n")) return text;
+  const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text);
+  return match ? text.slice(match[0].length) : text;
+}
+
 function compareFiles(
   store: Store,
   before: Revision | null,
@@ -569,33 +720,50 @@ function compareFiles(
   limits: Limits,
 ): Pick<ResourceChange, "files" | "moreFiles" | "shortened"> {
   const left = { ...limits };
-  const all = changesBetween(before, head);
-  const index = all.findIndex(({ file }) => file === INDEX);
-  if (index > 0) all.unshift(...all.splice(index, 1));
-  const files: FileChange[] = [];
+  const textCache = new Map<string, TextResult>();
+  const all = orderFiles(
+    store,
+    before,
+    head,
+    changesBetween(before, head),
+    limits.files,
+    textCache,
+  );
+  const shown: FileChange[] = [];
+  const unshown: FileChange[] = [];
+  let nonTextProbed = 0;
   let isShortened = all.length > limits.files;
-  for (const { file: path, from, before, after: now, change: kind } of all.slice(0, limits.files)) {
+  for (const { file: path, from, before, after: now, change: kind } of all) {
+    if (shown.length >= limits.files) break;
+    if (Number.isFinite(limits.files) && nonTextProbed >= MAX_NON_TEXT_PROBES && path !== INDEX) {
+      continue;
+    }
     const old = before ?? commonVersion(head, path);
     const entry = (now ?? old) as FileEntry;
     const change = kind === "moved" || kind === "added" ? "new" : kind;
     const file: FileChange = { path, change, ...(from && { from }), size: entry.size };
-    files.push(file);
-    if (from) continue;
-    const [was, is] = [readLines(store, old), readLines(store, now)];
+    if (from) {
+      shown.push(file);
+      continue;
+    }
+    const [was, is] = [readLines(store, old, textCache), readLines(store, now, textCache)];
     const reason = [was, is].find((text) => typeof text === "string");
     if (reason) {
       file.reason = reason as FileChange["reason"];
+      nonTextProbed++;
+      if (unshown.length < limits.files) unshown.push(file);
       continue;
     }
+    shown.push(file);
     const isNew = change === "new" && !old;
     const text = is as string[];
-    const shown = isNew && path === INDEX ? withoutTitle(text, title) : text;
-    const places = placesOf(was as string[], shown);
+    const shownText = isNew && path === INDEX ? withoutTitle(text, title) : text;
+    const places = placesOf(was as string[], shownText);
     file.added = places.reduce((sum, { added }) => sum + added.length, 0);
     file.removed = places.reduce((sum, { removed }) => sum + removed.length, 0);
     const budget = isNew ? Math.min(left.heads, left.head) : left.edits;
     file.places = shorten(
-      isNew ? textFirst(shown, endOfFields(text), places, budget) : places,
+      isNew ? textFirst(shownText, endOfFields(text), places, budget) : places,
       budget,
       limits.width,
     );
@@ -605,6 +773,7 @@ function compareFiles(
     const wanted = places.flatMap((p) => [...p.removed, ...p.added]);
     isShortened ||= lines < wanted.length || wanted.some((line) => line.length > limits.width);
   }
+  const files = [...shown, ...unshown].slice(0, limits.files);
   const moreFiles = all.length - files.length;
   return { files, ...(moreFiles > 0 && { moreFiles }), ...(isShortened && { shortened: true }) };
 }
@@ -621,9 +790,10 @@ function commonVersion({ conflicts }: Revision, path: string): FileEntry | undef
 function readLines(
   store: Store,
   entry: FileEntry | undefined,
+  textCache?: Map<string, TextResult>,
 ): string[] | NonNullable<FileChange["reason"]> {
   if (!entry) return [];
-  const content = textOf(store.blobs, entry);
+  const content = textCache?.get(entry.hash) ?? textOf(store.blobs, entry);
   if ("why" in content) return content.why;
   const lines = content.text.split(/\r?\n/);
   if (lines.at(-1) === "") lines.pop();

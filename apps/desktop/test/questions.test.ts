@@ -568,16 +568,15 @@ test("the card explains offline and older-version remote devices in plain senten
 test("card file links open files whose folder and name have other scripts, spaces, or #", async () => {
   const dir = "personal/家人/妈妈 #2";
   const file = `${dir}/吃药 #1.md`;
-  fs.mkdirSync(demo.at("laptop", dir), { recursive: true });
-  fs.writeFileSync(demo.at("laptop", `${dir}/index.md`), "# 妈妈\n");
-  fs.writeFileSync(demo.at("laptop", file), "早上两片。\n");
+  demo.write("laptop", `${dir}/index.md`, "# 妈妈\n");
+  demo.write("laptop", file, "早上两片。\n");
   await demo.cli("laptop", "scan");
 
   const title = "要按新单子备药吗？";
   await ask({
     title,
     text: "请先看一下药单。",
-    about: [demo.at("laptop", file)],
+    about: join(demo.root("laptop"), file),
     otherwise: "按旧单子。",
   });
   await card(title).getByRole("link", { name: "妈妈 › 吃药 #1" }).click();
@@ -585,4 +584,27 @@ test("card file links open files whose folder and name have other scripts, space
   await sidebar(/^Overview/).click();
   await card(title).getByRole("button", { name: "No longer needed" }).click();
   await card(title).waitFor({ state: "hidden" });
+});
+
+test("after a step finishes, the Overview change line shows the result instead of the question", async () => {
+  const title = "Email Nessa about the ferry recording?";
+  const path = await ask({
+    title,
+    text: "On 28 December Nessa asked to check before broadcast.",
+    otherwise: "No email goes out.",
+    "step-words": "Email nessa@ferry.example.",
+    "step-text": "Hi Nessa, may we air your story?",
+  });
+  const file = join(path, "index.md");
+  fs.mkdirSync(join(path, "results"), { recursive: true });
+  fs.writeFileSync(
+    join(path, "results/2027-01-01T120000-abcd.md"),
+    "---\nauthor: questions\ntime: 2027-01-01T12:00:00.000Z\n---\nI sent the email to Nessa.\n",
+  );
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("status: open", "status: done"));
+  await demo.cli("laptop", "scan");
+  await card(title).waitFor({ state: "hidden" });
+  const row = main().getByRole("button", { name: new RegExp(title) });
+  await row.getByText("I sent the email to Nessa.").waitFor();
+  expect(await row.getByText(/On 28 December/).count()).toBe(0);
 });
