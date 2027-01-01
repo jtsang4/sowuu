@@ -533,6 +533,57 @@ test("without approved words it shows them at once, and starts nothing", async (
   expect(work).toHaveBeenCalledOnce();
 });
 
+test("old cursors, old reports and old fingerprint approvals still work", async () => {
+  const { device, edit, work, wish, files, subscription } = example();
+  // Earlier versions stored approved as a list of hashes, and revisions at the top of a report's meta.
+  const legacy = device()({ ...evening, approved: ["a".repeat(64)] });
+  await legacy.poll();
+  await expect(legacy.poll()).rejects.toMatchObject({
+    message: REASONS.unapproved,
+    offer: { approved: wordsOf(wish) },
+  });
+  // Earlier cursors stored `next` instead of `checked`, and a string `error`.
+  edit("note/agent");
+  const oldCursor = {
+    mark: "0",
+    next: new Date(2027, 0, 1, 19, 0).getTime(),
+    day: "2027-01-01",
+    count: 0,
+    starts: 0,
+    failures: 1,
+    own: [],
+    error: "Old failure text",
+  };
+  const resumed = device()(evening, oldCursor);
+  files.set("sowuu://personal/report/daily/2027-01-01-old", {
+    uri: "sowuu://personal/report/daily/2027-01-01-old",
+    title: "Old",
+    body: "",
+    meta: { date: new Date(start).toISOString(), device: "pine", revisions: ["1"] },
+    files: [],
+  } as unknown as Resource);
+  // A report without a valid date must not poison another device's start time.
+  files.set("sowuu://personal/report/daily/2027-01-01-bad", {
+    uri: "sowuu://personal/report/daily/2027-01-01-bad",
+    title: "Bad",
+    body: "",
+    meta: { device: "pine" },
+    files: [],
+  } as unknown as Resource);
+  later(3 * MINUTE);
+  await resumed.poll();
+  expect(work).not.toHaveBeenCalled();
+  edit("note/fresh");
+  later(today);
+  await resumed.poll();
+  await resumed.finish();
+  expect(work).toHaveBeenCalledTimes(1);
+  subscription.mockResolvedValue({ id: "daily", device: "birch", moves: false });
+  const birch = device("birch")(evening);
+  await birch.poll();
+  expect(Number.isFinite((birch.cursor() as Values).checked)).toBe(true);
+});
+
 test("a changed wish needs fresh approval, also on the first check after losing a cursor", async () => {
   const { device, edit, work, wish } = example();
   const a = device()(evening);

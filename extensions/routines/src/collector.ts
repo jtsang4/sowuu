@@ -78,7 +78,14 @@ const keyOf = (params: Values) =>
 const HOUR = 60 * MINUTE;
 /** What later runs need to know of one. It is a field inside a field, and the app shows no person those. */
 type OfRun = { revisions?: string[]; failure?: string };
-const ofRun = ({ run }: Values) => (run ?? {}) as OfRun;
+function ofRun({ run, revisions, failure }: Values): OfRun {
+  if (run && typeof run === "object" && !Array.isArray(run)) return run as OfRun;
+  // Earlier versions stored these at the top of the report's fields.
+  return {
+    ...(Array.isArray(revisions) && { revisions: revisions.map(String) }),
+    ...(typeof failure === "string" && { failure }),
+  };
+}
 const version = (c: ResourceChange) => c.revision;
 
 const nothing = (cursor: State, more = false) => ({ items: [], cursor, more });
@@ -101,7 +108,7 @@ function checkWish(wish: Resource | null, params: Values, id: string): asserts w
   if (!wish || wish.conflicted) throw new Unavailable(REASONS.missing);
   if (!isApproved(wish, params))
     throw new Unavailable(
-      params.approved ? REASONS.changed : REASONS.unapproved,
+      typeof params.approved === "string" && params.approved ? REASONS.changed : REASONS.unapproved,
       `Read the person the title and text of ${wish.uri}. If they agree, run sowuu sub set ${id} approved=… with exactly these words, the title first unless the text begins with it. Never do this for words that they have not heard`,
       { approved: wordsOf(wish) },
     );
@@ -251,6 +258,7 @@ async function lookedElsewhere(
   const [last] = (await ctx.resources.list("personal/report"))
     .filter(({ uri }) => uri.startsWith(prefix))
     .map(({ meta }) => ({ device: meta.device, time: Date.parse(meta.date as string) }))
+    .filter(({ time }) => Number.isFinite(time))
     .sort((a, b) => b.time - a.time);
   if (last && last.device !== ctx.device.slug) return Math.min(last.time, now);
   return moves ? plan.previous(now) : undefined;
@@ -390,7 +398,15 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       state.starts = device.starts;
       // If the clock was ahead when a time was noted, that is later than it can be, and not waited for.
       const waits = (until: number, longest: number) => now < until && until <= now + longest;
-      state.checked = Math.min(state.checked, now);
+      // Earlier cursors stored `next` instead of `checked`.
+      const oldNext = (state as { next?: unknown }).next;
+      const checked =
+        typeof state.checked === "number" && Number.isFinite(state.checked)
+          ? state.checked
+          : typeof oldNext === "number" && Number.isFinite(oldNext) && oldNext > 0
+            ? oldNext - 1
+            : now;
+      state.checked = Math.min(checked, now);
       const next = plan.next?.(state.checked) ?? 0;
       if (state.unavailable && (waits(state.unavailable.checkAt, HOUR) || running))
         throw new Unavailable(state.unavailable.message, state.unavailable.hint);

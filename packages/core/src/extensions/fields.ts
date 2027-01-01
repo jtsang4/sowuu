@@ -23,7 +23,15 @@ export function validate(fields: Fields, input: Values): Values {
  * extension are left out, and an empty value goes back to its default.
  */
 export function amend(fields: Fields, present: Values, change: Values): Values {
-  const kept = Object.entries(present).filter(([name]) => Object.hasOwn(fields, name));
+  const kept = Object.entries(present).filter(([name, value]) => {
+    if (!Object.hasOwn(fields, name) || value === null || value === "") return false;
+    try {
+      check(name, fields[name]!, value);
+      return true;
+    } catch {
+      return false;
+    }
+  });
   const given = Object.entries(change).map(([name, value]) => [name, value === "" ? null : value]);
   const all = validate(fields, { ...Object.fromEntries(kept), ...Object.fromEntries(given) });
   return Object.fromEntries(Object.entries(all).filter(([, value]) => value !== null));

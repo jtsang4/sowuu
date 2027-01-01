@@ -390,6 +390,39 @@ test("a parameter that does not change what a source offers leaves its position"
   await eventually(() => expect(asked().at(-1)).toBe("laptop work 0"));
 });
 
+test("a stored parameter from an older version whose type changed does not block other edits", async () => {
+  const dir = tempDir();
+  fs.writeFileSync(join(dir, "work"), "a\n");
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: PAGED }));
+  const { id } = await core.subscribe({
+    extension: "mail",
+    source: "inbox",
+    params: { folder: "work" },
+  });
+  // As when an extension turns an optional list parameter into text.
+  const path = `personal/system/subscription/${id}`;
+  const row = core.store.list("personal/system/subscription", { system: true })[0]!;
+  core.store.put(
+    path,
+    {
+      "index.md": `---\n${Object.entries({
+        ...row.meta,
+        params: { folder: "work", short: ["old"] },
+      })
+        .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+        .join("\n")}\n---\n`,
+    },
+    { kind: "system" },
+  );
+  core.updateSubscription({ id, params: { hour: "9" } });
+  expect(core.listSubscriptions().find((s) => s.id === id)?.params).toMatchObject({
+    folder: "work",
+    hour: 9,
+    short: false,
+  });
+});
+
 test("a cursor from before Sowuu noted the parameters is not used for others", async () => {
   const dir = tempDir();
   fs.writeFileSync(join(dir, "work"), "a\nb\nc\n");

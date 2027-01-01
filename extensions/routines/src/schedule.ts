@@ -45,6 +45,7 @@ export function schedule({ at, days, when, limit = 6 }: Values) {
     throw new Error("Give a local time such as --at 19:00");
   const [hour, minute] = at.split(":").map(Number);
   const next = (after: number) => {
+    if (!Number.isFinite(after)) throw new Error("Invalid time");
     const date = new Date(after);
     for (;;) {
       date.setHours(hour!, minute!, 0, 0);
@@ -54,6 +55,7 @@ export function schedule({ at, days, when, limit = 6 }: Values) {
     }
   };
   const previous = (before: number) => {
+    if (!Number.isFinite(before)) throw new Error("Invalid time");
     let time = before - DAY;
     while (next(time) > before) time -= DAY;
     return next(time);

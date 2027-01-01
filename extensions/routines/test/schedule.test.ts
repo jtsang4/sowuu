@@ -8,6 +8,8 @@ test("the device's clock decides the day, even across a weekend or a new year", 
   expect(local(next!(time))).toBe("2027-01-01 19:00");
   expect(local(next!(next!(time)))).toBe("2027-01-04 19:00");
   expect(local(schedule({ at: "00:00" }).next!(time))).toBe("2027-01-01 00:00");
+  expect(() => next!(Number.NaN)).toThrow();
+  expect(() => schedule({ at: "19:00" }).previous(Number.NaN)).toThrow();
 });
 
 test("a directory means the same thing on another device", () => {
