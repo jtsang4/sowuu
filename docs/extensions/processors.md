@@ -30,7 +30,7 @@ export default defineCollector((ctx) => {
 - **`path`**: must sit inside `owns` without `personal/`, with at least two segments (`reading-list/open`). Return `{ path, deleted: true }` to remove a derived resource.
 - **`changed`**: up to 200 changed resources since the last success, with `deleted: true` on removals and `gone: true` when gone upstream. First runs see existing resources; check `updated` if each item costs money.
 - **`interval`**: optional seconds to also run periodically (`changed` is `[]`); unchanged output writes no new version.
-- **Retries & loops**: Errors retry starting at 30s with the same changes. A processor ignores its own derived output; cross-extension cycles pause with a notice.
+- **Retries & loops**: Errors retry starting at 30s with the same changes (backing off exponentially up to 1 hour). A processor ignores its own derived output; rapid loops (more than 20 changes to the same resource in 10 minutes) fail with a notice and enter the same backoff.
 - **Where it runs**: npm/Git extensions run processors on one chosen device (`sowuu ext process-on`); built-in and local extensions run on each device that has them.
 
 ## Reading changes (`ctx.resources.changes`)
