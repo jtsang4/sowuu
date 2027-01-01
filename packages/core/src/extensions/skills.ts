@@ -18,6 +18,23 @@ export interface Skill {
 
 export { SKILL_FILE };
 
+const CONDITION = /<!-- if:([\w-]+) -->\r?\n*((?:(?!<!-- if:[\w-]+ -->)[\s\S])*?)<!-- endif:\1 -->/g;
+
+/** Drops sections that belong to an extension that is turned off on this device. */
+function render(file: string, data: Buffer, enabled: ReadonlySet<string>): Buffer {
+  if (!file.endsWith(".md")) return data;
+  const text = data.toString("utf8");
+  if (!text.includes("<!-- if:")) return data;
+  return Buffer.from(
+    text
+      .replace(CONDITION, (_, id: string, body: string) =>
+        enabled.has(id) ? body.replace(/\r?\n+$/, "") : "",
+      )
+      .replace(/\n{3,}/g, "\n\n"),
+    "utf8",
+  );
+}
+
 /** The skill of the extension in a directory. Says what is wrong with one that agents could not use. */
 export function readSkill(id: string, packageDir: string, manifest: ExtensionManifest) {
   if (manifest.skill === undefined) return undefined;
@@ -81,7 +98,11 @@ export class SkillFiles {
   }
 
   /** The same check as in `write`, for a process that only reads. */
-  assertOriginal(id: string, { dir }: Skill): void {
+  assertOriginal(
+    id: string,
+    { dir }: Skill,
+    enabled: ReadonlySet<string> = new Set(this.#wanted?.keys()),
+  ): void {
     const copy = this.dirOf(id);
     if (this.#store.isLinked(`${SKILLS}/${id}`)) throw new Error("Its directory is a link");
     const other = filesOfSkill(dir).find((file) => {
@@ -89,7 +110,7 @@ export class SkillFiles {
       return (
         blocking(copy, file) ||
         !fs.existsSync(path) ||
-        !fs.readFileSync(path).equals(fs.readFileSync(join(dir, file)))
+        !fs.readFileSync(path).equals(render(file, fs.readFileSync(join(dir, file)), enabled))
       );
     });
     if (other === undefined) return;
@@ -127,9 +148,13 @@ export class SkillFiles {
     const { [id]: known, ...others } = this.#store.skills();
     if (this.#store.isLinked(`${SKILLS}/${id}`)) throw new Error("Its directory is a link");
     const dir = this.dirOf(id);
+    const enabled = new Set(this.#wanted?.keys());
     const contents = new Map(
       skill
-        ? filesOfSkill(skill.dir).map((file) => [file, fs.readFileSync(join(skill.dir, file))])
+        ? filesOfSkill(skill.dir).map((file) => [
+            file,
+            render(file, fs.readFileSync(join(skill.dir, file)), enabled),
+          ])
         : [],
     );
     const files = Object.fromEntries([...contents].map(([file, data]) => [file, sha256(data)]));

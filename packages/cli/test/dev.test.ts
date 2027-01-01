@@ -358,6 +358,11 @@ export default defineScript({
       "    sowuu run <directory of this skill>/scripts/recent.ts --limit 1 | sort --reverse",
       "    sowuu run <directory of this skill>/scripts/recent.ts && sowuu ls --where a=b",
       "See [these](references/two%20words.md) and [all](references/).",
+      "<!-- if:missing-ext -->",
+      "Optional.",
+      "<!-- endif:missing-ext -->",
+      "<!-- if:questions -->",
+      "Unclosed.",
       "",
     ].join("\n"),
   );
@@ -369,7 +374,11 @@ export default defineScript({
     "error    SKILL.md links to references/none.md, which is not in the skill",
     "error    SKILL.md mentions the script scripts/gone.ts, which does not exist",
     "error    SKILL.md uses --most, which scripts/recent.ts does not have",
+    "error    SKILL.md has an unclosed <!-- if:questions --> marker",
   ]);
+  expect(out).toContain(
+    "warning  SKILL.md checks <!-- if:missing-ext -->, which is not installed here",
+  );
 
   edit(file, (source) => source.replace(/description: .*,/, ""));
   expect((await dev(extension, "check")).out).toContain("`description`: Invalid input");

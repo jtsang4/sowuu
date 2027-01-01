@@ -94,6 +94,48 @@ test("a skill is away while its extension is turned off", async () => {
   await eventually(() => expect(read(core.store, SCRIPT)).toContain("defineScript"));
 });
 
+test("skills omit instructions for extensions that are turned off", async () => {
+  const dir = tempDir();
+  const builtin = join(import.meta.dirname, "../../../extensions");
+  const core = await startCore(dir, "laptop", { builtinDir: builtin });
+  await core.extensions.started();
+  await eventually(() =>
+    expect(read(core.store, "skills/routines/SKILL.md")).toContain("questions/go-on"),
+  );
+  expect(read(core.store, "skills/routines/SKILL.md")).not.toContain("<!-- ");
+
+  await core.enableExtension({ id: "questions", enabled: false });
+  await eventually(() =>
+    expect(read(core.store, "skills/routines/SKILL.md")).not.toContain("questions/go-on"),
+  );
+  const withoutQuestions = read(core.store, "skills/routines/SKILL.md");
+  expect(withoutQuestions).not.toContain("questions");
+  expect(withoutQuestions).not.toContain("<!-- ");
+  expect(withoutQuestions).not.toContain("\n\n\n");
+  expect(withoutQuestions).toContain("and any open decisions.");
+  expect(savedEdits(core.store)).toEqual({});
+  // Scripts in the skill still pass the integrity check after conditional rendering.
+  expect((await core.openScript({ file: pathOf(core, "skills/routines/scripts/add.ts") })).id).toBe(
+    "routines",
+  );
+
+  await core.enableExtension({ id: "questions", enabled: true });
+  await eventually(() =>
+    expect(read(core.store, "skills/routines/SKILL.md")).toContain("questions/go-on"),
+  );
+
+  // An unclosed marker never silently swallows following text, even before a closed block for the same extension.
+  const source = bookmarks(dir);
+  fs.writeFileSync(
+    join(source, "skill/SKILL.md"),
+    `${skill("Pages to read")}\n<!-- if:questions -->\nKeep this line.\n\n<!-- if:questions -->\nOptional.\n<!-- endif:questions -->\n`,
+  );
+  await install(core, source);
+  await core.enableExtension({ id: "questions", enabled: false });
+  await eventually(() => expect(read(core.store, FILE)).not.toContain("Optional."));
+  expect(read(core.store, FILE)).toContain("Keep this line.");
+});
+
 test("edits of a skill are kept aside, and what others put there stays but is reported", async () => {
   const dir = tempDir();
   const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });

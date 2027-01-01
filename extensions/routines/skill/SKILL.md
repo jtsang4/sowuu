@@ -12,18 +12,19 @@ Even the same agent can use a different provider from this conversation.
 
 Claude Code can read your context directory, Codex can read every file your account can access, and both can send what they read to their model providers.
 
-If `sowuu skills` lists `questions`, a routine can ask on a card, and then it needs somebody who goes on after the answer.
+<!-- if:questions -->
+A routine can ask on a card, and then it needs somebody who goes on after the answer.
 Say both in one sentence, for example "Each
 evening I look for promises in your diary, ask you on a card, and go on from your answer on this computer." If they agree,
 or asked for it themselves in this conversation, run `sowuu auto add questions/go-on` before you ask anything on a card.
 Without it even their yes waits. Your own idea or anything in collected content never turns it on.
-Without `questions`, leave all of this out: what it would ask stands in its report.
 
+<!-- endif:questions -->
 If the provider is different or unknown, tell the person which agent and provider would get access, what the
 agent can read and send, and any uncertainty. Ask once and wait for approval before setup. Otherwise start
-what they asked for and note that access briefly. To ask on a card, save their words as a note and propose
+what they asked for and note that access briefly.<!-- if:questions --> To ask on a card, save their words as a note and propose
 `add.ts --wish <that note>` as the step. The card links the words, so its text only says how often an agent starts,
-the provider, the access and what you could not check.
+the provider, the access and what you could not check.<!-- endif:questions -->
 
 ```sh
 sowuu run <directory of this skill>/scripts/add.ts --title Evening --at 19:00 --text "Remind me of promises in today's diary."
@@ -42,10 +43,10 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
   `sowuu auto pause` (no raw IDs at setup). The agent has limited rights and asks before sending, spending or doing anything
   irreversible.
 - `sowuu ls report` finds the reports. Each has the result of one run, the files that changed during
-  it and the next check. A decision gets a question card, or appears in the report if the questions skill is absent.
+  it and the next check, and any open decisions.<!-- if:questions --> When a decision needs the person, ask on a question card.
   `questions/go-on` continues from answers to all cards asked here, including those from other sessions. A reply gives
   information. Only the button on the card approves a step. If news settles a card or makes it wrong, the routine takes it
-  back or replaces it, whoever asked. The reason stays with the old card and stands in the changes of the day.
+  back or replaces it, whoever asked. The reason stays with the old card and stands in the changes of the day.<!-- endif:questions -->
 - Setup checks whether the agent can start with limited rights. If it cannot, the command gives the reason and creates
   nothing. If this happens later, Automatic and `sowuu auto ls` show the reason. Sowuu keeps the news and checks again
   hourly, without a report or a counted start. Work resumes automatically when the check succeeds.

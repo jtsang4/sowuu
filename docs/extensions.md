@@ -1207,6 +1207,14 @@ load it only when they work with this content, so it costs nothing until then. T
 sync, and Sowuu puts it back after an edit. An extension whose ID is also a topic of Sowuu, such as `sync`, gets the
 topic `sync-extension` in `sowuu skills`.
 
+To include instructions only while another extension is turned on, wrap them in `<!-- if:<id> -->` and `<!-- endif:<id> -->` markers. Sowuu strips the markers when that extension is on and omits the section when it is off:
+
+```md
+<!-- if:questions -->
+Ask on a question card before sending anything.
+<!-- endif:questions -->
+```
+
 ### Scripts
 
 For a script that starts unattended work, set `background: true` in `defineScript`. Even when the user starts

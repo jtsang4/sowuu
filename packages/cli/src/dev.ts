@@ -243,12 +243,12 @@ export async function reset({ home, root }: Trial): Promise<void> {
 // Checking
 
 export async function checkAll(trial: Trial, client: Client, id: string): Promise<CheckReport> {
-  const [report, types, all, skill] = await Promise.all([
+  const [report, types, all] = await Promise.all([
     client.checkExtension({ id }),
     checkTypes(trial.dir),
     client.listExtensions(),
-    checkSkill(trial, client),
   ]);
+  const skill = await checkSkill(trial, client, new Set(all.map((e) => e.id)));
   const { source, pictured } = readState(trial);
   // Only the app can run them, and only a look at them shows whether they are right.
   const isUnseen = all.find((e) => e.id === id)?.hasUi && pictured !== source;
@@ -269,6 +269,7 @@ export async function checkAll(trial: Trial, client: Client, id: string): Promis
 /** How a SKILL.md mentions a script: `sowuu run <directory of this skill>/scripts/a.ts --name value`. */
 const MENTION = /sowuu (?:dev )?run (?:<[^>]*>\/)?(\S+\.[cm]?[jt]s)\b([^\n`|&;]*)/g;
 const LINK = /\]\((?!\w+:|[/#])([^)#\s]+)/g;
+const CONDITION_MARK = /<!-- (end)?if:([\w-]+) -->/g;
 
 function decoded(link: string): string {
   try {
@@ -279,7 +280,11 @@ function decoded(link: string): string {
 }
 
 /** Whether the scripts say what they do, and whether the instructions fit them. */
-async function checkSkill(trial: Trial, client: Client): Promise<Partial<CheckReport>> {
+async function checkSkill(
+  trial: Trial,
+  client: Client,
+  knownExtensions: ReadonlySet<string>,
+): Promise<Partial<CheckReport>> {
   const manifest = fs.readFileSync(join(trial.dir, "package.json"), "utf8");
   const { skill } = (JSON.parse(manifest) as { sowuu: { skill?: string } }).sowuu;
   const dir = skill && join(trial.dir, skill);
@@ -287,6 +292,7 @@ async function checkSkill(trial: Trial, client: Client): Promise<Partial<CheckRe
   if (!dir || !fs.existsSync(dir)) return {};
   const passed: string[] = [];
   const errors: string[] = [];
+  const warnings: string[] = [];
   const untried: string[] = [];
   const files = filesOfSkill(dir);
   const { source, scripts } = readState(trial);
@@ -330,9 +336,23 @@ async function checkSkill(trial: Trial, client: Client): Promise<Partial<CheckRe
         errors.push(`${file} uses --${name}, which ${known} does not have`);
       }
     }
+    let open: string | null = null;
+    for (const [, isEnd, target] of text.matchAll(CONDITION_MARK)) {
+      if (!isEnd) {
+        if (open) errors.push(`${file} has an unclosed <!-- if:${open} --> marker`);
+        open = target!;
+        if (!knownExtensions.has(open))
+          warnings.push(`${file} checks <!-- if:${open} -->, which is not installed here`);
+      } else if (open === target) {
+        open = null;
+      } else {
+        errors.push(`${file} has an unexpected <!-- endif:${target} --> marker`);
+      }
+    }
+    if (open) errors.push(`${file} has an unclosed <!-- if:${open} --> marker`);
   }
   if (errors.length === before) passed.push("The skill fits its scripts");
-  return { passed, errors, untried };
+  return { passed, errors, warnings, untried };
 }
 
 /** With the compiler that the extension brings, because Sowuu itself needs none. */

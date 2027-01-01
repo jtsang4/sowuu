@@ -2363,7 +2363,8 @@ export class Core {
 
   /** What somebody reads in the copy and what runs must be the same. */
   #checkCopy(id: string, skill: Skill): void {
-    if (this.#known) return this.#skills.assertOriginal(id, skill);
+    if (this.#known)
+      return this.#skills.assertOriginal(id, skill, new Set(this.extensions.skills().keys()));
     const { edited, old } = this.#skills.write(id, skill);
     const again = "Nothing was run. Read the skill again before you run it";
     const dir = this.#skills.dirOf(id);
