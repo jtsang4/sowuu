@@ -483,31 +483,42 @@ function placesIn(lines: string[]): Above[][] {
  * could have come in between. That a heading got another name, or is gone, changes nothing for the lines below it.
  */
 function staysInPlace(base: string, ours: string, theirs: string, merged: string): boolean {
-  const marks = (text: string) => text.split("\n").filter(isMark).join("\n");
-  const inBase = marks(base);
-  const others = [ours, theirs].map((text) => marks(text) !== inBase);
-  if (!others.includes(true)) return true;
   const b = base.split("\n");
+  const o = ours.split("\n");
+  const t = theirs.split("\n");
+  if (![b, o, t].some((lines) => lines.some(isMark))) return true;
+  // The same sequence of headings or fences can enclose different lines. Look for marks
+  // in the edits, including a closing fence removed here and inserted further down.
+  const inspect = (lines: string[]) => {
+    const edits = differences(b, lines);
+    let changesMarks = false;
+    const newMarks: number[] = [];
+    for (const { old, now } of edits) {
+      const before = b.slice(...old).filter(isMark).length;
+      const after = lines.slice(...now).filter(isMark).length;
+      if (before || after) changesMarks = true;
+      if (after <= before) continue;
+      for (let i = now[0]; i < now[1]; i++) if (isMark(lines[i]!)) newMarks.push(i);
+    }
+    return { lines, edits, changesMarks, newMarks };
+  };
+  const left = inspect(o);
+  const right = inspect(t);
+  if (!left.changesMarks && !right.changesMarks) return true;
   const m = merged.split("\n");
   const inMerged = placesIn(m);
   const without = (list: Above[], others: Above[]) =>
     list.filter((a) => !others.some(({ level, line }) => level === a.level && line === a.line));
 
-  const stays = (side: string[], other: string[]) => {
+  const stays = ({ lines: side, edits }: typeof left, other: typeof left) => {
+    if (!other.changesMarks) return true;
     const places = placesIn(side);
-    const inOther = placesIn(other);
+    const inOther = placesIn(other.lines);
     /** Headings and fences that did not only get another name. */
-    const fresh = new Set<string>();
-    for (const { old, now } of differences(b, other)) {
-      const marks = other.slice(...now).filter(isMark);
-      if (marks.length <= b.slice(...old).filter(isMark).length) continue;
-      for (let n = now[0]; n < now[1]; n++) {
-        const mark = inOther[n]!.at(-1);
-        if (mark && isMark(other[n]!)) fresh.add(mark.line);
-      }
-    }
+    const fresh = new Set(other.newMarks.map((n) => inOther[n]!.at(-1)?.line));
     const isMoved = (was: Above[], now: Above[]) => {
       const gone = new Set(without(was, now).map(({ level }) => level));
+      if (gone.has(0) && !now.some(({ level }) => level === 0)) return true;
       return without(now, was).some(({ level, line }) => fresh.has(line) || !gone.has(level));
     };
     /** For each line, where it is in the merged text. */
@@ -519,7 +530,7 @@ function staysInPlace(base: string, ours: string, theirs: string, merged: string
       [i, j] = [old[1], now[1]];
     }
     // A replacement belongs under its original heading just as much as a new line does.
-    for (const { now } of differences(b, side)) {
+    for (const { now } of edits) {
       for (let n = now[0]; n < now[1]; n++) {
         const place = at.get(n);
         if (place !== undefined && !isBlank(side[n]!) && isMoved(places[n]!, inMerged[place]!))
@@ -528,8 +539,7 @@ function staysInPlace(base: string, ours: string, theirs: string, merged: string
     }
     return true;
   };
-  const [o, t] = [ours.split("\n"), theirs.split("\n")];
-  return (!others[1] || stays(o, t)) && (!others[0] || stays(t, o));
+  return stays(left, right) && stays(right, left);
 }
 
 /**

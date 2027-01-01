@@ -177,6 +177,19 @@ test("a replacement cannot give another person credit for a payment or turn inst
   }
 });
 
+test("moving a heading or a block boundary can also put an edit in the wrong place", () => {
+  const page = "## Ada\n- Keys\n- Unit 2\n- Deposit due\n- Call\n\n## Ben\n- Unit 3\n";
+  const moved = page.replace("## Ben\n", "").replace("- Unit 2", "## Ben\n- Unit 2");
+  expect(mergeText(page, page.replace("- Call", "- Paid\n- Call"), moved)).toBeNull();
+  const sample = "~~~\nhelp\n~~~\nTest manually\n- mail\n- call\n";
+  const longer = sample.replace("~~~\nTest", "Test") + "~~~\n";
+  expect(mergeText(sample, sample.replace("- mail", "- stop\n- mail"), longer)).toBeNull();
+  expect(mergeText(longer, sample, longer.replace("mail", "print"))).toBeNull();
+  const card = "---\nname: Test\nowner: Ada\nfee: unpaid\nunit: 2\n---\n";
+  const shorter = card.replace("2\n---\n", "2\n").replace("Test\n", "Test\n---\n");
+  expect(mergeText(card, shorter, card.replace("unpaid", "paid"))).toBeNull();
+});
+
 test("sections that two devices begin follow each other, and a task can follow a sentence", () => {
   const day = "# Monday\n\n";
   const [ran, read] = ["## Morning\n\nRan.\n", "## Evening\n\nRead.\n"];

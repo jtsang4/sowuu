@@ -474,8 +474,8 @@ passages between those lines. At each gap Sowuu keeps identical additions once. 
 a paragraph, both stay, with a blank line between them if each had one above. Partial overlaps, ambiguous
 repetitions and unfinished lines in competing additions keep both versions. Metadata still follows its field rules.
 In the header of any other file, different additions keep both versions, since a field can be there only once.
-In Markdown, a new heading or fence can give a line written on the other device a different meaning.
-Sowuu checks where both added and replaced lines would land and keeps both versions if that happens.
+In Markdown, Sowuu keeps both versions if a new or moved heading would take in a line added or replaced
+on the other device, or if that line would cross the boundary of a fenced code block or a header.
 A heading can still get another name or go away while somebody writes below it. A device can also add a
 section while another changes a line elsewhere. Competing list entries stay separate when a continuation
 could attach to the wrong item.
