@@ -1,6 +1,6 @@
 ---
 name: kept
-description: Saves readable copies of pages that the person names by their link, such as web pages, Feishu/Lark documents, GitHub and GitLab issues, and knows what they said on earlier days. Use when the person gives a link to work with, asks what a page said before or what changed in it, or has the text of a page that you cannot open.
+description: Keep what a page says that the user names by its link, and look up what it said before. Use it when they give a link to work with, ask what changed in a page, or have the text of one that you cannot open. For web pages, Feishu/Lark documents, GitHub and GitLab.
 ---
 
 # Saved copies

@@ -40,6 +40,9 @@ export function topicName(extension: string): string {
   return fs.existsSync(join(DIRECTORY, `${base}.md`)) ? `${extension}-extension` : extension;
 }
 
+/** Enough to see whether a skill fits. A name alone does not say that. */
+const firstSentence = (text: string): string => /^.*?[.。](?=\s|$)/s.exec(text)?.[0] ?? text;
+
 const MOST_TYPES = 20;
 export const NOT_SET_UP =
   "Sowuu is not set up on this device, or does not run. See `sowuu skills sync`.";
@@ -50,7 +53,7 @@ export const NOT_SET_UP =
  */
 export function describeArrangement(
   groups: { path: string; count: number }[],
-  skills: { id: string; owns?: string[] }[],
+  skills: { id: string; description: string; owns?: string[] }[],
 ): string {
   const owners = skills.flatMap(({ id, owns = [] }) => owns.map((place) => ({ id, place })));
   const counts = new Map<string, { count: number; skill?: string }>();
@@ -69,7 +72,9 @@ export function describeArrangement(
     return `${String(count).padStart(6)}  ${type}${hint}`;
   });
   const more = types.length - lines.length;
-  const others = skills.filter(({ id }) => !used.has(id)).map(({ id }) => topicName(id));
+  const others = skills
+    .filter(({ id }) => !used.has(id))
+    .map(({ id, description }) => `- ${topicName(id)}: ${firstSentence(description)}`);
   return [
     "## What is here",
     "",
@@ -77,9 +82,7 @@ export function describeArrangement(
       ? lines
       : ["No resources listed. Check `sowuu status` for files that could not be saved."]),
     ...(more > 0 ? [`${more} more types. See \`sowuu ls\`.`] : []),
-    ...(others.length > 0
-      ? ["", `Other skills: ${others.join(", ")}. \`sowuu skills\` says what each is for.`]
-      : []),
+    ...(others.length > 0 ? ["", "Other skills, for `sowuu skills <skill>`:", "", ...others] : []),
   ].join("\n");
 }
 

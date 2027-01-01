@@ -53,9 +53,9 @@ test("what every request has to read stays short", () => {
 
 test("the arrangement of a user shows the largest types and leads to their skills", () => {
   const skills = [
-    { id: "bees", owns: ["hive/wood"] },
-    { id: "sync", owns: ["tide"] },
-    { id: "other", owns: [] },
+    { id: "bees", description: "Hives.", owns: ["hive/wood"] },
+    { id: "sync", description: "Tides.", owns: ["tide"] },
+    { id: "other", description: "Read v1.2 of a page. Use it for links.", owns: [] },
   ];
   const groups = [
     { path: "personal/hive/wood/laptop", count: 2 },
@@ -70,7 +70,7 @@ test("the arrangement of a user shows the largest types and leads to their skill
   expect(lines[3]).toBe("     5  personal/hive/wood  (skill: bees)");
   expect(lines[4]).toBe("     4  personal/hive/casa");
   expect(lines).toContain("13 more types. See `sowuu ls`.");
-  expect(lines.at(-1)).toMatch(/^Other skills: other\./);
+  expect(lines.at(-1)).toBe("- other: Read v1.2 of a page.");
   expect(describeArrangement([], [])).toContain("No resources listed. Check `sowuu status`");
 });
 

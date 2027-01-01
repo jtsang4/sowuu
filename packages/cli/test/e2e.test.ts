@@ -753,12 +753,12 @@ test("the instructions end with what this user has, and name a skill only while 
   const here = async () => (await device.cli("skills", "context")).split("## What is here")[1];
   const on = await here();
   expect(on).toContain("     2  personal/barn\n     1  personal/todo  (skill: todo)");
-  expect(on).toMatch(/^Other skills: .*questions/m);
+  expect(on).toMatch(/^- questions: /m);
   await device.cli("ext", "disable", "todo");
   const off = await here();
   expect(off).toContain("     1  personal/todo\n");
   expect(off).not.toContain("skill: todo");
-  expect(off).not.toMatch(/^Other skills: .*todo/m);
+  expect(off).not.toMatch(/^- todo: /m);
   // Somebody who has not set it up gets the way to do that, and no error.
   const empty = { ...device.env, SOWUU_HOME: join(dir, "nobody") };
   const { stdout } = await run(process.execPath, [CLI, "skills", "context"], { env: empty });
