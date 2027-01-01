@@ -395,7 +395,7 @@ export class Core {
   readonly events = new EventEmitter<CoreEvents>();
   readonly #lock: DatabaseSync | undefined;
   readonly #known: Known | undefined;
-  #telling: NodeJS.Timeout | undefined;
+  #recording: NodeJS.Timeout | undefined;
   #lastKnown?: string;
   readonly #watcher: Watcher;
   readonly #spaces = new Map<string, SyncRunner>();
@@ -482,7 +482,7 @@ export class Core {
       void this.extensions.reconcile();
       return;
     }
-    for (const event of ["status", "change"] as const) this.events.on(event, () => this.#tell());
+    for (const event of ["status", "change"] as const) this.events.on(event, () => this.#record());
     this.store.events.on("change", (paths) => {
       const control = paths.some(isPause);
       if (control && this.#state !== "stopping") {
@@ -567,7 +567,7 @@ export class Core {
   }
 
   async stop(): Promise<void> {
-    clearTimeout(this.#telling);
+    clearTimeout(this.#recording);
     this.#state = "stopping";
     await this.#pause.settled();
     const watching = this.#watcher.stop();
@@ -581,7 +581,7 @@ export class Core {
     await processing;
     await watching;
     await Promise.all([...this.#spaces.values()].map((runner) => runner.stop()));
-    this.#tellNow();
+    this.#recordNow();
     this.store.close();
     this.#lock?.close();
   }
@@ -663,14 +663,14 @@ export class Core {
   }
 
   /** Not for each event, because it takes longer the more there is. */
-  #tell(): void {
+  #record(): void {
     if (this.#state === "stopping") return;
-    this.#telling ??= setTimeout(() => this.#tellNow(), 200);
+    this.#recording ??= setTimeout(() => this.#recordNow(), 200);
   }
 
-  #tellNow(): void {
-    clearTimeout(this.#telling);
-    this.#telling = undefined;
+  #recordNow(): void {
+    clearTimeout(this.#recording);
+    this.#recording = undefined;
     try {
       this.store.nameMove();
       const known = this.known();

@@ -41,6 +41,7 @@ export const READING: {
     "answerScript",
     "sources",
     "listSubscriptions",
+    "notifications",
     "dates",
     "agents",
   ],
