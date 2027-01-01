@@ -74,9 +74,18 @@ export class ExtensionProcess {
         // It has ended already.
       }
     }
-    for (const stream of [this.#child.stdout, this.#child.stderr]) {
-      stream?.on("data", (data: Buffer) => host.log(data.toString().trimEnd()));
-    }
+    const stderr: string[] = [];
+    let stderrBytes = 0;
+    this.#child.stdout?.on("data", (data: Buffer) => host.log(data.toString().trimEnd()));
+    this.#child.stderr?.on("data", (data: Buffer) => {
+      const text = data.toString();
+      if (stderrBytes < 8192) {
+        const piece = text.slice(0, 8192 - stderrBytes);
+        stderr.push(piece);
+        stderrBytes += piece.length;
+      }
+      host.log(text.trimEnd());
+    });
     this.#peer = new Peer(
       (message) => {
         if (this.#child.connected) this.#child.send(message, () => {});
@@ -85,16 +94,42 @@ export class ExtensionProcess {
     );
     this.#child.on("message", (message) => void this.#peer.receive(message as Message));
     this.exited = new Promise((resolve) => {
-      const onExit = () => {
-        const { pid } = this.#child;
-        if (automatic && !this.#stopping && pid && process.platform !== "win32")
-          endPrograms(new Set([pid]));
-        const reason = new Error("The extension's process stopped");
+      let settled = false;
+      let flushTimer: NodeJS.Timeout | undefined;
+      let exitCode: number | null = null;
+      let exitSignal: NodeJS.Signals | null = null;
+
+      const finish = (code: number | null, signal: NodeJS.Signals | null, spawnError?: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(flushTimer);
+        const detail = summarizeStderr(stderr.join(""));
+        let message = "The extension's process stopped";
+        if (!this.#stopping) {
+          const status = signal ? ` (${signal})` : code !== null ? ` (exit ${code})` : "";
+          if (spawnError) message = `${message}: ${spawnError.message}`;
+          else if (detail) message = `${message}${status}: ${detail}`;
+          else message = `${message}${status}`;
+          if (!detail) host.log(message);
+        }
+        const reason = new Error(message);
         this.#abort.abort(reason);
         this.#peer.close(reason);
         resolve();
       };
-      this.#child.once("exit", onExit).once("error", onExit);
+
+      this.#child.once("exit", (code, signal) => {
+        exitCode = code;
+        exitSignal = signal;
+        const { pid } = this.#child;
+        if (automatic && !this.#stopping && pid && process.platform !== "win32")
+          endPrograms(new Set([pid]));
+        // Wait briefly for stderr to flush (`close`), without hanging if a grandchild inherited stdio.
+        flushTimer = setTimeout(() => finish(exitCode, exitSignal), 500);
+        flushTimer.unref();
+      });
+      this.#child.once("close", (code, signal) => finish(code ?? exitCode, signal ?? exitSignal));
+      this.#child.once("error", (err) => finish(exitCode, exitSignal, err));
     });
   }
 
@@ -132,4 +167,14 @@ export class ExtensionProcess {
     await this.exited;
     clearTimeout(timer);
   }
+}
+
+function summarizeStderr(raw: string): string {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim());
+  if (lines.length === 0) return "";
+  const joined = lines.slice(0, 6).join("\n");
+  return joined.length > 600 ? `${joined.slice(0, 599)}…` : joined;
 }

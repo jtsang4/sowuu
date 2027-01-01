@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import dgram from "node:dgram";
 import dns from "node:dns";
 import net from "node:net";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import type {
   ActionDefinition,
@@ -130,21 +130,69 @@ const handlers: Handlers = {
   stopping: () => new Promise<void>((resolve) => setImmediate(resolve)),
 };
 
-/** While its author works on it, the log shows where in the source an error came from. */
+/** Source maps are embedded in every bundle, so errors and crashes name the author's file and line. */
 const inTrial = process.env.SOWUU_DEV === "1";
-if (inTrial) process.setSourceMapsEnabled(true);
+process.setSourceMapsEnabled(true);
+
+const realExit = process.exit.bind(process);
+const ownDir = import.meta.dirname.replaceAll("\\", "/");
+const isInternalFrame = (line: string): boolean =>
+  line.replaceAll("\\", "/").includes(ownDir) ||
+  /\(?node:(internal|events|timers|diagnostics_channel)/.test(line);
 
 /** Without the frames of Sowuu and Node.js, which tell the author nothing. */
 function trace(error: unknown): string {
-  const own = import.meta.dirname.replaceAll("\\", "/");
   return inspect(error)
     .split("\n")
-    .filter(
-      (line) =>
-        !line.replaceAll("\\", "/").includes(own) && !/ \(?node:(internal|events)/.test(line),
-    )
+    .filter((line) => !isInternalFrame(line))
     .join("\n");
 }
+
+/** First source `file:line` outside Sowuu and Node internals, if any. */
+function where(error: unknown): string | null {
+  if (!(error instanceof Error) || !error.stack) return null;
+  for (const line of error.stack.split("\n").slice(1)) {
+    if (isInternalFrame(line)) continue;
+    const match = /(?:\(|\bat\s+)((?:file:\/\/\/|[A-Za-z]:\\|\/)[^():\s]+):(\d+)(?::\d+)?\)?$/.exec(
+      line.trim(),
+    );
+    if (!match) continue;
+    const raw = match[1]!;
+    const file = raw.startsWith("file://") ? fileURLToPath(raw) : raw;
+    return `${file}:${match[2]!}`;
+  }
+  return null;
+}
+
+function withLocation(error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+  const loc = where(error);
+  if (!loc || error.message.includes(loc)) return error;
+  try {
+    error.message = `${error.message} (${loc})`;
+  } catch {
+    // Frozen error object; fall back to original.
+  }
+  return error;
+}
+
+function writeStderrSync(text: string): void {
+  try {
+    fs.writeSync(2, `${text.trimEnd()}\n`);
+  } catch {
+    // stderr may already be closed.
+  }
+}
+
+/** Record where an extension ended the worker itself before terminating. */
+const wrappedExit = ((code?: string | number | null) => {
+  const numeric = typeof code === "number" ? code : code ? Number(code) : 0;
+  const marker = new Error(`Extension called process.exit(${numeric})`);
+  Error.captureStackTrace(marker, wrappedExit);
+  writeStderrSync(trace(marker));
+  return realExit(numeric);
+}) as typeof process.exit;
+process.exit = wrappedExit;
 
 const peer = new Peer(
   (message) => {
@@ -159,8 +207,17 @@ const peer = new Peer(
       const isRefusal =
         error instanceof Error &&
         (error.name === "Unavailable" || (isAction && error.constructor === Error));
-      if (inTrial && !signal.aborted && !isRefusal)
+      if (!signal.aborted && !isRefusal) {
         console.error(`${method} failed: ${trace(error)}`);
+        const isSourceError = error instanceof Error && error.name === "SourceError";
+        const wantsLocation =
+          !isSourceError &&
+          (method === "load" ||
+            method === "describe" ||
+            inTrial ||
+            (error instanceof Error && error.constructor !== Error));
+        if (wantsLocation) throw withLocation(error);
+      }
       throw error;
     }
   },
@@ -278,8 +335,12 @@ process.on("message", (message) => void peer.receive(message as Message));
 process.on("disconnect", () => {
   // The daemon can die without asking the extension to stop.
   if (process.argv.at(-1)?.startsWith(automaticFlag(""))) endPrograms(processGroups(process.pid));
-  process.exit(0);
+  realExit(0);
+});
+process.on("uncaughtException", (error) => {
+  writeStderrSync(`Uncaught error: ${trace(error)}`);
+  realExit(1);
 });
 process.on("unhandledRejection", (error) => {
-  void host("log", `Unhandled error: ${error instanceof Error ? error.stack : String(error)}`);
+  console.error(`Unhandled error: ${trace(error)}`);
 });

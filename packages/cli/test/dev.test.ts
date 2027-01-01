@@ -668,3 +668,76 @@ test("the skill leads to topics that exist, and those only to commands that exis
   expect(commands.size).toBeGreaterThan(20);
   expect(unknown.flat()).toEqual([]);
 });
+
+test("an extension that throws while loading, crashes, or exits reports file and line in dev check and logs", async () => {
+  const extension = await create("crasher");
+  dropSkill(extension);
+  const file = join(extension, "collector.ts");
+  const readLog = async () => {
+    const logPath = (await dev(extension, "daemon", "logs")).out;
+    return fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "";
+  };
+
+  // 1. Throws while loading (top-level throw)
+  fs.writeFileSync(
+    file,
+    `import { defineCollector } from "@sowuu/sdk";
+function initFail() {
+  throw new Error("Load boom");
+}
+initFail();
+export default defineCollector(() => {});
+`,
+  );
+  const loaded = await dev(extension, "check");
+  expect(loaded.code).toBe(1);
+  expect(loaded.out).toContain("Load boom");
+  expect(loaded.out).toContain("collector.ts:3");
+  expect(await readLog()).toMatch(/Load boom[\s\S]*collector\.ts:3/);
+
+  // 2. Uncaught crash in an async timer during check
+  fs.writeFileSync(
+    file,
+    `import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => {
+  ctx.source({
+    id: "list", title: "List", interval: 3600, relation: "own", writes: "crasher",
+    changes() {
+      return new Promise(() => {
+        setTimeout(() => {
+          throw new Error("Timer crash");
+        }, 20);
+      });
+    },
+    async fetch() { return null; },
+  });
+});
+`,
+  );
+  const crashed = await dev(extension, "check");
+  expect(crashed.code).toBe(1);
+  expect(crashed.out).toContain("Timer crash");
+  expect(crashed.out).toContain("collector.ts:8");
+  expect(await readLog()).toMatch(/Timer crash[\s\S]*collector\.ts:8/);
+
+  // 3. Ends by itself via process.exit(0)
+  fs.writeFileSync(
+    file,
+    `import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => {
+  ctx.source({
+    id: "list", title: "List", interval: 3600, relation: "own", writes: "crasher",
+    async changes() {
+      process.exit(0);
+    },
+    async fetch() { return null; },
+  });
+});
+`,
+  );
+  const exited = await dev(extension, "check");
+  expect(exited.code).toBe(1);
+  expect(exited.out).toMatch(/process\.exit\(0\)/);
+  expect(exited.out).toContain("collector.ts:6");
+  expect(await readLog()).toMatch(/process\.exit\(0\)[\s\S]*collector\.ts:6/);
+});
