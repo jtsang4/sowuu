@@ -76,7 +76,7 @@
       >
         {#if looked.last}
           <option value="">
-            {t("Since you last looked, {time}", { time: moment(looked.last.time) })}
+            {t("Since your last visit · {time}", { time: moment(looked.last.time) })}
           </option>
         {/if}
         {#each PERIODS as { name, days: n } (n)}
@@ -139,12 +139,12 @@
     {#if answer.data.more > 0}
       {const { mark, more } = $derived(answer.data)}
       <p class="mt-3 flex items-center gap-3 text-muted">
-        {t("These are the first. {n} more came after them.", { n: count(more) })}
-        <Button onclick={() => (next = mark)}>{t("Show the next ones")}</Button>
+        {t("{n} more changes follow.", { n: count(more) })}
+        <Button onclick={() => (next = mark)}>{t("Next changes")}</Button>
       </p>
     {/if}
     {#if collected.length > 0}
-      <h3 class="mt-6 text-small text-faint">{t("Collected from your sources")}</h3>
+      <h3 class="mt-6 text-small text-faint">{t("Imported automatically")}</h3>
       <ul class="-mr-3 mt-1">
         {#each
           collected as { type, origin, actor, titles, ...numbers } (JSON.stringify([

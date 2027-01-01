@@ -433,12 +433,7 @@ program
       const limit = Number(flags.limit);
       if (!Number.isSafeInteger(limit) || limit <= 0)
         throw new Error("Use a positive whole number for --limit.");
-      const {
-        open,
-        ended,
-        starting,
-        unchecked = [],
-      } = await client.overview({ complete: true, limit });
+      const { open, ended, starting, unchecked } = await client.overview({ complete: true, limit });
       // A failed start must be in the status too.
       const s = await client.status();
       // After an update, an older process can still be running. The next lines say so.

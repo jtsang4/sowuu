@@ -180,6 +180,7 @@ test("keeps unsaved text, and merges or asks when somebody else was faster", asy
 test("a day of the overview opens what happened then", async () => {
   await sidebar("Overview").click();
   await page.getByRole("button", { name: /in the past year/ }).focus();
+  expect(await page.getByText("Connect your other devices").count()).toBe(0);
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
   await page.getByRole("status").getByText("Notes").waitFor();

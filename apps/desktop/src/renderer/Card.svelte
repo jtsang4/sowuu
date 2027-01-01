@@ -165,7 +165,7 @@
       <Button onclick={expand}>{t("Show all of it")}</Button>
     {:else if isPartial}
       <p class="basis-full text-warn">
-        {t("Something here cannot be shown, so no button is offered.")}
+        {t("Some details couldn’t be shown. Actions are unavailable.")}
       </p>
     {:else}
       {#each others.slice(0, FIRST) as [name, action] (name)}

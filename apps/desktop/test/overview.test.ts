@@ -46,7 +46,7 @@ afterAll(async () => {
 
 test("says that nothing waits, and on what that is based", async () => {
   await headline("Nothing is waiting for you").waitFor();
-  await page.getByText(/^Booking mail works, last checked at \d\d:\d\d\.$/).waitFor();
+  await page.getByText(/^Booking mail last checked today, \d\d:\d\d\.$/).waitFor();
   await page
     .getByRole("region", { name: "What has happened" })
     .getByText("Family Brandt")
@@ -228,7 +228,7 @@ test("offers no action while a part of it cannot be shown", async () => {
   // It does not work.
   await pretend(app, "extensionUi", "throw new Error('broken');");
   await page.reload();
-  await card("Repair the roof?").getByText("Something here cannot be shown").waitFor();
+  await card("Repair the roof?").getByText("Some details couldn’t be shown").waitFor();
   expect(await accept.count()).toBe(0);
   await stopPretending(app);
   // It works, but not for this one.
@@ -236,12 +236,12 @@ test("offers no action while a part of it cannot be shown", async () => {
   offer("stage: asked\nprice: 950");
   await card("Repair the roof?").getByText("In May. Price: 950").waitFor();
   offer("stage: asked");
-  await card("Repair the roof?").getByText("Something here cannot be shown").waitFor();
+  await card("Repair the roof?").getByText("Some details couldn’t be shown").waitFor();
   expect(await accept.count()).toBe(0);
 
   await button("Repair the roof?").click();
   await headline("Repair the roof?").waitFor();
-  await page.getByText("Something here cannot be shown").waitFor();
+  await page.getByText("Some details couldn’t be shown").waitFor();
   expect(await button("Accept").count()).toBe(0);
   await page
     .getByRole("navigation")
@@ -369,7 +369,7 @@ test("the end arrives in the open window, even when nobody writes anything", asy
   await headline("2 things are waiting for you").waitFor();
   await headline("One thing is waiting for you").waitFor();
   expect(await card("Reserve the table?").count()).toBe(0);
-  await page.getByText("It ended").waitFor();
+  await page.getByText("Ended ").waitFor();
   ask("late", "Replace the towels?", "", { stage: "no" });
   ask("tonight", "Reserve the table?", "", { stage: "no" });
   await headline("Nothing is waiting for you").waitFor();
@@ -377,10 +377,10 @@ test("the end arrives in the open window, even when nobody writes anything", asy
 
 test("says what is too late, and does not ask for it any more", async () => {
   ask("choir", "May the choir come?", "They look elsewhere.", { until: at(-30) });
-  await page.getByText("One more is too late now.").waitFor();
+  await page.getByText("One deadline was missed.").waitFor();
   await headline("Nothing is waiting for you").waitFor();
   expect(await page.getByRole("article").count()).toBe(0);
-  await page.getByText("It ended").waitFor();
+  await page.getByText("Ended ").waitFor();
   await button("Show").click();
   await page.getByRole("heading", { level: 1, name: "May the choir come?" }).waitFor();
   await page
@@ -443,7 +443,7 @@ test("counts a source that does not work among what waits", async () => {
   await demo.cli("desk", "sub", "run").catch(() => {});
   await headline("One thing is waiting for you").waitFor();
   await page.getByText(/^Nobody is logged in.* · Last up to date: .+$/).waitFor();
-  expect(await page.getByText("last checked at").count()).toBe(0);
+  expect(await page.getByText("last checked").count()).toBe(0);
   await button("Show").first().click();
   await page.getByRole("tab", { name: "Sources", selected: true }).waitFor();
   await page
@@ -516,7 +516,7 @@ test("says what has happened since they last looked, and how much was collected"
   await happened.getByText("4,300 new").waitFor();
   expect(await askedFor(app)).toEqual({ since: "desk-12" });
   const period = happened.getByRole("combobox");
-  expect(await period.locator("option:checked").textContent()).toContain("Since you last looked");
+  expect(await period.locator("option:checked").textContent()).toContain("Since your last visit");
 
   // They are here now, so a look a minute later still compares with the same.
   await headline("One thing is waiting for you").click();
@@ -546,12 +546,12 @@ test("says what has happened since they last looked, and how much was collected"
   await pretend(app, "changes", { ...answer, more: 3906 });
   await look(30, "desk-12");
   await page.reload();
-  await happened.getByText("3,906 more came after them").waitFor();
+  await happened.getByText("3,906 more changes follow").waitFor();
   expect(await happened.getByText("40 changed").count()).toBe(0);
   await headline("One thing is waiting for you").click();
   const seen = await page.evaluate(() => localStorage.getItem("looked"));
   expect(JSON.parse(seen!)).toMatchObject({ since: { mark: "desk-12" }, seen: { mark: null } });
-  await happened.getByRole("button", { name: "Show the next ones" }).click();
+  await happened.getByRole("button", { name: "Next changes" }).click();
   await eventually(async () => expect(await askedFor(app)).toEqual({ since: "desk-90" }));
 
   // The core does not know this mark any more. The day of the last look is still right.
@@ -605,5 +605,5 @@ test("does not say that nothing waits while an extension starts", async () => {
   const overview = { open: none, ended: none, starting: true, first: null, days: [], latest: [] };
   await pretend(app, "overview", overview);
   await page.reload();
-  await headline("Looking…").waitFor();
+  await headline("Checking for requests…").waitFor();
 });

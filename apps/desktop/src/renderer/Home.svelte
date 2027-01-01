@@ -1,16 +1,5 @@
 <script lang="ts">
-  import {
-    Button,
-    count,
-    Glyph,
-    kindColor,
-    longDay,
-    Row,
-    Rows,
-    Section,
-    shortDate,
-    t,
-  } from "@sowuu/ui";
+  import { Button, count, Glyph, kindColor, Row, Rows, Section, t } from "@sowuu/ui";
   import AutomaticRuns from "./AutomaticRuns.svelte";
   import Card from "./Card.svelte";
   import { live } from "./core.svelte.ts";
@@ -82,7 +71,7 @@
   });
 
   const headline = $derived.by(() => {
-    if (!waiting.known) return t("Looking…");
+    if (!waiting.known) return t("Checking for requests…");
     const n = waiting.count;
     if (n > 1) return t("{n} things are waiting for you", { n: count(n) });
     if (n === 1) return t("One thing is waiting for you");
@@ -97,10 +86,10 @@
     const times = here.map(({ state }) => state.lastRun);
     const isFine = here.every(({ state }) => !state.error);
     if (times.length === 0 || !isFine || times.includes(null)) return null;
-    const time = shortDate(Math.min(...times.map(Number)));
+    const time = moment(Math.min(...times.map(Number)));
     return here.length === 1
-      ? t("{name} works, last checked at {time}.", { name: t(here[0]!.title), time })
-      : t("All {n} sources work, last checked at {time}.", { n: here.length, time });
+      ? t("{name} last checked {time}.", { name: t(here[0]!.title), time })
+      : t("All {n} sources checked since {time}.", { n: here.length, time });
   });
   /** Something that another device has can be missing here. */
   const alone = $derived(status?.spaces.find((space) => space.state !== "idle" || !space.lastSync));
@@ -134,7 +123,7 @@
         </h1>
         {#if total === 0}
           <p class="mt-2 text-lead text-muted">
-            {t("What your agents do, and what they need from you, will be here.")}
+            {t("You’ll see what your agents did and what they need from you here.")}
           </p>
         {/if}
         {#if ended.length > 0}
@@ -142,8 +131,8 @@
             {moreEnded
               ? t("At least {n} deadlines have passed.", { n: count(ended.length) })
               : ended.length === 1
-                ? t("One more is too late now.")
-                : t("{n} more are too late now.", { n: count(ended.length) })}
+                ? t("One deadline was missed.")
+                : t("{n} deadlines were missed.", { n: count(ended.length) })}
           </p>
         {/if}
         {#if unchecked.length && waiting.known}
@@ -168,13 +157,10 @@
         {:else if alone}
           <p class="mt-2 text-lead text-warn">
             {alone.lastSync
-              ? t(
-                  "No contact with your other devices since {time}. Something can be waiting there.",
-                  {
-                    time: moment(alone.lastSync),
-                  },
-                )
-              : t("No contact with your other devices. Something can be waiting there.")}
+              ? t("Last synced {time}. Other devices may have newer requests.", {
+                  time: moment(alone.lastSync),
+                })
+              : t("Other devices are out of reach. Requests may be missing.")}
           </p>
         {:else if checked}
           <p class="mt-2 text-lead text-muted">{checked}</p>
@@ -211,10 +197,10 @@
       {/if}
       {#if ended.length > 0}
         <div class="mt-11">
-          <Section title={t("Too late now")}>
+          <Section title={t("Missed deadlines")}>
             <Rows>
               {#each ended as item (item.uri)}
-                <Row title={item.title} detail={t("It ended {time}", { time: end(item.date!) })}>
+                <Row title={item.title} detail={t("Ended {time}", { time: end(item.date!) })}>
                   {#snippet icon()}<Glyph kind={item.type} />{/snippet}
                   <Button onclick={() => navigation.open(item.uri)}>{t("Show")}</Button>
                 </Row>
@@ -226,17 +212,15 @@
           </Section>
         </div>
       {/if}
-      <Setup empty={total === 0} />
-      {#if total > 0}
+      {#if total === 0}
+        <Setup />
+      {:else}
         <KnownChange />
         <Since {above} />
         <section class="mt-12">
           <h2 class="wide text-lead font-semibold">{t("The past year")}</h2>
           <p class="mt-0.5 mb-4 text-muted">
-            {t("{n} things are kept here since {date}. A larger dot is a day with more of them.", {
-              n: count(total),
-              date: longDay(overview.first ?? Date.now()),
-            })}
+            {t("Larger dots mark days with more items.")}
           </p>
           <Lattice
             days={overview.days}

@@ -5,7 +5,6 @@
   import { live } from "./core.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
 
-  const { empty }: { empty: boolean } = $props();
   const subscriptions = live("listSubscriptions");
   const status = live("status");
 
@@ -34,7 +33,7 @@
   const open = $derived(steps.filter((step) => !step.done));
 </script>
 
-{#if open.length > 0 && (empty || open.length === steps.length)}
+{#if open.length > 0}
   <div class="enter mt-8">
     <Rows>
       {#each open as step (step.section)}

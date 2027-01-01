@@ -796,7 +796,7 @@ test("status counts refused resources by reason and keeps the details in JSON", 
   ];
   status.spaces[0]!.rejected = rejected;
   const none = { count: 0, items: [] };
-  const overview = async () => ({ open: none, ended: none, starting: false });
+  const overview = async () => ({ open: none, ended: none, starting: false, unchecked: [] });
   const core = { home: device.home, status: () => status, overview } as unknown as Core;
   const ipc = await serve(core, () => {});
   try {

@@ -32,9 +32,9 @@
   const type = $derived(forType(resource.type, types.data, (type) => type.id));
   const viewer = $derived(forType(resource.type, extensionUi.viewers, (viewer) => viewer.type));
   let broken = $state<string>();
-  const state = $derived(type && extensionUi.stateOf(type.extension));
-  const incomplete = $derived(broken === resource.revision || state === "failed");
-  const available = $derived(!incomplete && state === "complete" && !editing);
+  const ui = $derived(type && extensionUi.stateOf(type.extension));
+  const incomplete = $derived(broken === resource.revision || ui === "failed");
+  const available = $derived(!incomplete && ui === "complete" && !editing);
   const offered = $derived(available ? possible(type?.actions ?? {}, resource.meta) : []);
   /** A note is added where the notes are, and all else from the header. */
   const actions = $derived(offered.filter(([name]) => name !== "note"));
@@ -170,7 +170,7 @@
       {/if}
     </div>
     {#if incomplete}
-      <p class="mt-3 text-warn">{t("Something here cannot be shown, so no button is offered.")}</p>
+      <p class="mt-3 text-warn">{t("Some details couldn’t be shown. Actions are unavailable.")}</p>
     {/if}
     <Files {resource} addNote={note && addNote} />
     <Backlinks links={resource.backlinks} />
