@@ -146,7 +146,7 @@ export default defineScript({
       if (late.aborted) throw new Error(`${agent.title} was not done after ${minutes} minutes`);
       const { message } = (stopped.signal.aborted ? stopped.signal.reason : error) as Error;
       if (
-        /not (?:logged|signed) in|\/login\b|authentication required|claude auth login|codex login|OAuth token revoked|401 Unauthorized|sign in again/i.test(
+        /not (?:logged|signed) in|\/login\b|authentication required|claude auth login|codex login|OAuth token revoked|sign in again/i.test(
           message,
         )
       ) {
