@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { Context, Resource } from "@sowuu/sdk";
+import type { Context, Resource, Values } from "@sowuu/sdk";
 import type { Change } from "./sowuu.ts";
 import { sowuu } from "./sowuu.ts";
 
@@ -27,7 +27,9 @@ const question = {
     "Exact action after approval, including recipient and subject when applicable",
   ),
   "step-text": text("Only the exact message body to send, or empty"),
-  "step-script": text("Path of the script to run on approval, or empty"),
+  "step-script": text(
+    "Path from the context directory, such as skills/mail/scripts/send.ts, or empty",
+  ),
   "step-input": text("Options for that script as JSON text, or empty"),
   next: text(
     "Context for the next agent if the person replies with changes. A reply is not approval.",
@@ -73,7 +75,8 @@ export async function agent(root: string, task: string, signal: AbortSignal): Pr
 export async function ask(root: string, from: string, q: Question, signal: AbortSignal) {
   const script = join(root, "skills/questions/scripts/ask.ts");
   if (!existsSync(script)) return null;
-  const draft = JSON.stringify({ ...q, from });
+  const step = q["step-script"];
+  const draft = JSON.stringify({ ...q, from, "step-script": step && resolve(root, step) });
   const { uri } = JSON.parse(await sowuu(["--json", "run", script, "--stdin"], signal, draft));
   return uri as string;
 }
@@ -107,6 +110,12 @@ Keep title, choices and otherwise free of paths, code and addresses. Include up 
 what happens otherwise, and in next what a fresh agent needs to continue.
 For anything external, irreversible or with a cost, propose a step and wait. Use step-words with the exact step-text, or step-script with step-input as JSON text. Leave unused fields empty.`;
 
+function statusOf({ status, until }: Values) {
+  if (status !== "open" || typeof until !== "string") return status;
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(until) ? until + "T23:59:59.999" : until;
+  return Date.parse(end) < Date.now() ? "missed" : status;
+}
+
 export async function work(
   ctx: Context,
   wish: Resource,
@@ -134,7 +143,7 @@ export async function work(
     }
     return false;
   });
-  let open = related.filter((q) => q.meta.status === "open").length;
+  let open = related.filter((q) => statusOf(q.meta) === "open").length;
   const earlier = [];
   for (const q of related) {
     const item = await ctx.resources.read(q.uri);
@@ -144,7 +153,7 @@ export async function work(
       if (/^answers\/[^/]+\.md$/.test(path))
         answers.push(await readFile(join(item.dir, path), "utf8"));
     }
-    earlier.push({ title: q.title, body: item.body, status: q.meta.status, answers });
+    earlier.push({ title: q.title, body: item.body, status: statusOf(q.meta), answers });
   }
   const task = [
     instructions,

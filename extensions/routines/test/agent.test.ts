@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Context, Resource } from "@sowuu/sdk";
 import { expect, test, vi } from "vite-plus/test";
-import { work } from "../src/agent.ts";
+import { work, agent as start, ask as fileQuestion } from "../src/agent.ts";
+import * as cli from "../src/sowuu.ts";
 import { changes } from "../src/sowuu.ts";
 
 const wish = {
@@ -86,8 +87,12 @@ test("only three questions can be open for the wish, including earlier ones", as
     uri: "sowuu://personal/question/two",
     meta: { from: open.uri, status: "open" },
   };
+  const missed = {
+    uri: "sowuu://personal/question/old",
+    meta: { ...open.meta, until: "2000-01-01" },
+  };
   const ctx = {
-    resources: { list: async () => [open, followUp], read: async () => null },
+    resources: { list: async () => [open, followUp, missed], read: async () => null },
   } as unknown as Context;
   const agent = async () => ({ title: "One", report: "One report.", questions: [q, q, q] });
   const ask = vi.fn(async () => "sowuu://personal/question/new");
@@ -109,4 +114,45 @@ test("follow every page without sending the initial collection", async () => {
   expect(result.changes).toHaveLength(2);
   expect(result.mark).toBe("end");
   expect(page).toHaveBeenLastCalledWith({ since: "two", prefix: "card" });
+});
+
+test("always request limited rights and file a step as data from the agent's directory", async () => {
+  const root = mkdtempSync(join(tmpdir(), "routine-"));
+  const call = vi.spyOn(cli, "sowuu");
+  try {
+    call.mockResolvedValueOnce(
+      JSON.stringify({ title: "Diary", report: "One promise", questions: [] }),
+    );
+    await start(root, "An invented wish", signal);
+    const [args, stop, task] = call.mock.calls[0]!;
+    expect(args[args.indexOf("--rights") + 1]).toBe("limited");
+    expect(args).toContain("--schema");
+    expect(task).toBe("An invented wish");
+    expect(stop).toBe(signal);
+    expect(await fileQuestion(root, wish.uri, q, signal)).toBeNull();
+    const dir = join(root, "skills/questions/scripts");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "ask.ts"), "");
+    call.mockResolvedValueOnce(JSON.stringify({ uri: "sowuu://personal/question/new" }));
+    const file = "skills/mail/scripts/send.ts";
+    const proposed = {
+      ...q,
+      "step-text": "",
+      "step-script": file,
+      "step-input": '{"body":"Hello, Rosa"}',
+    };
+    expect(await fileQuestion(root, wish.uri, proposed, signal)).toBe(
+      "sowuu://personal/question/new",
+    );
+    const [command, , body] = call.mock.calls[1]!;
+    expect(command).toEqual(["--json", "run", join(dir, "ask.ts"), "--stdin"]);
+    expect(JSON.parse(body!)).toEqual({
+      ...proposed,
+      from: wish.uri,
+      "step-script": join(root, file),
+    });
+  } finally {
+    call.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  }
 });
