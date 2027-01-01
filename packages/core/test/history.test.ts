@@ -290,7 +290,12 @@ test("a change that was taken back does not stay the present one", async () => {
   await store.scan();
   put(store, { [GATE]: "tentative\n" });
   await store.scan();
-  store.undo(HOUSE, store.head(HOUSE)!.id);
+  const tentative = store.head(HOUSE)!.id;
+  expect((await versionsOf(store, GATE))[0]!.id).toBe(tentative);
+  store.undo(HOUSE, tentative);
+  const head = store.head(HOUSE)!.id;
+  expect((await versionsOf(store, GATE))[0]!.id).toBe(head);
+  expect(store.versions.versions(HOUSE)[0]!.id).toBe(head);
   put(store, { "new.md": "x\n" });
   await store.scan();
   const [last] = await versionsOf(store, GATE);

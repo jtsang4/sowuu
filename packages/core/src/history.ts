@@ -87,7 +87,22 @@ export class History {
     let state: Files | undefined;
     let pauseAt = Date.now() + PAUSE;
     // While this goes on, more can be saved.
-    for (let missing; (missing = this.#missing(path)).length > 0;) {
+    for (;;) {
+      const missing = this.#missing(path);
+      if (!missing.length) {
+        // Undo and a merge that kept the current version can leave a later revision beside it.
+        // If the head was already indexed, put it last and recalculate only that part of the history.
+        const earlier = this.#db.get<{ seq: number }>(
+          `SELECT seq FROM versions WHERE id = (SELECT head FROM resources WHERE path = ?)
+           AND seq < (SELECT max(seq) FROM versions WHERE path = ?)`,
+          path,
+          path,
+        );
+        if (!earlier) return;
+        this.#dropFrom(path, earlier.seq);
+        state = undefined;
+        continue;
+      }
       state ??= this.#state(path);
       let next = this.#revision(missing[0]!.id);
       for (const i of missing.keys()) {
@@ -106,7 +121,8 @@ export class History {
   #missing(path: string): { id: string }[] {
     return this.#db.all(
       `SELECT id FROM revisions WHERE path = ? AND id NOT IN (SELECT id FROM versions WHERE path = ?)
-       ORDER BY rowid`,
+       ORDER BY id = (SELECT head FROM resources WHERE path = ?), rowid`,
+      path,
       path,
       path,
     );
@@ -132,10 +148,13 @@ export class History {
       path,
       path,
     );
-    if (!gone) return;
+    if (gone) this.#dropFrom(path, 0);
+  }
+
+  #dropFrom(path: string, seq: number): void {
     this.#db.transaction(() => {
-      this.#db.run("DELETE FROM changed_files WHERE path = ?", path);
-      this.#db.run("DELETE FROM versions WHERE path = ?", path);
+      this.#db.run("DELETE FROM changed_files WHERE path = ? AND seq >= ?", path, seq);
+      this.#db.run("DELETE FROM versions WHERE path = ? AND seq >= ?", path, seq);
     });
   }
 
