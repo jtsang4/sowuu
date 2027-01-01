@@ -93,7 +93,10 @@ test("a named file needs no further yes, the preview is pinned, and a normal sub
   expect(await run("read", saved.uri)).toContain("26 cm");
   const sample = `${root.replaceAll("\\", "/")}/skills/personal-sources/scripts/sample.ts`;
   const hint = `sowuu run "${sample}" --name pond`;
-  expect(await run("status")).toContain(hint);
+  for (const list of ["status", "auto"])
+    expect((await run(list)).replaceAll(/\n +/g, "\n")).toContain(
+      `Your agent can repair it with:\n${hint}`,
+    );
   const stale = await run("read", saved.uri);
   expect(stale.split("\n")).toContain(`  ${hint}`);
   expect(stale).toContain('"File · pond" may be old');

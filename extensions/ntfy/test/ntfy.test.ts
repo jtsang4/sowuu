@@ -76,6 +76,7 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   const { root, sowuu, later, start } = device();
   await sowuu("init", "--root", root, "--name", "shelf");
   expect(await sowuu("auto")).toContain("On each computer where the Sowuu app runs");
+  expect(await sowuu("auto")).toContain("sowuu auto add ntfy/phone topic=… server=… shows=…\n");
   expect(await sowuu("auto", "sources")).toContain("ntfy/phone  (sends you messages)");
   const params = ["topic=kiln-4f7a91c2", `server=http://${host}`, "shows=all"];
   expect(await sowuu("auto", "add", "ntfy/phone", ...params)).toContain(
@@ -93,7 +94,11 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   expect(await sowuu("auto", "confirm", number)).toMatch(
     /^Phone \(ntfy\) is on: [\w-]+, sent by shelf/,
   );
-  expect(await sowuu("auto")).toContain("shows=all");
+  const overview = await sowuu("auto");
+  expect(overview).toContain("shows=all");
+  expect(overview).toMatch(
+    /sowuu auto set notify-\w+ topic=… server=… shows=…\n +sowuu auto confirm <number>/,
+  );
   expect(await sowuu("auto")).not.toContain("kiln-4f7a91c2");
 
   // A type of the person's own, without any other extension that would know of messages.

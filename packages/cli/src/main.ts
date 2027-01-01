@@ -375,7 +375,7 @@ const hintLine = ({ hint }: Pick<Trouble, "hint">) => (hint ? `\n  ${atRoot(hint
 const describeTrouble = ({ kind, message, since, neverSucceeded, lastSeen, hint }: Trouble) =>
   `${message || TROUBLES[kind]}${lastSeen ? ` ${dateAndTime(lastSeen)}` : ""}${
     since ? ` (last up to date ${dateAndTime(since)})` : neverSucceeded ? " (never up to date)" : ""
-  }${hintLine({ hint })}`;
+  }${hint?.startsWith("sowuu ") ? "\n  Your agent can repair it with:" : ""}${hintLine({ hint })}`;
 
 const describeOutdated = (source: Outdated) => {
   const { device, kind, since } = source;
@@ -1809,6 +1809,37 @@ const describeSubscription = (s: Subscriptions[number], what: string): string =>
     }),
   ].join("\n");
 
+/** What the person can do next with a group. The names of parameters come from its sources. */
+function nextSteps(
+  items: Subscriptions,
+  notifiers: Awaited<ReturnType<Client["sources"]>> | null,
+): string[] {
+  const auto = `${program.name()} auto`;
+  const idOf = (found: Subscriptions) => (found.length === 1 ? found[0]!.id : "<id>");
+  if (!notifiers) {
+    const id = idOf(items);
+    return items.length > 0
+      ? [
+          `Pause or remove one: \`${auto} pause ${id}\`, \`${auto} rm ${id}\`. Add: \`${auto} sources\``,
+        ]
+      : [];
+  }
+  return notifiers.map(({ extension, id, title, params = {} }) => {
+    const values = Object.entries(params).flatMap(([name, { hidden }]) =>
+      hidden ? [] : [`${name}=…`],
+    );
+    const present = items.filter((s) => s.extension === extension && s.source === id);
+    const step = present.length > 0 ? `set ${idOf(present)}` : `add ${extension}/${id}`;
+    return [
+      present.length > 0
+        ? `To change where "${title}" sends them, which is not shown here, name what changes:`
+        : `To send them to "${title}" too:`,
+      `  ${[auto, step, ...values].join(" ")}`,
+      `  ${auto} confirm <number>  with the number in the test message`,
+    ].join("\n");
+  });
+}
+
 /** Who agrees that others can read their reminders should understand every word. */
 const say = (en: string, zh: string) =>
   Intl.DateTimeFormat().resolvedOptions().locale.startsWith("zh") ? zh : en;
@@ -1844,9 +1875,10 @@ for (const auto of [program.command("auto"), program.command("sub", { hidden: tr
     .action(
       withClient(async (client, _options: object, { args: [unknown] }: Command) => {
         if (unknown) auto.error(`error: unknown command '${unknown}'. See --help`);
-        const [subscriptions, { rules, automaticPause }] = await Promise.all([
+        const [subscriptions, { rules, automaticPause }, known] = await Promise.all([
           client.listSubscriptions(),
           client.notifications(),
+          client.sources({ complete: true }),
         ]);
         print({ automaticPause, subscriptions, rules }, () =>
           [
@@ -1867,6 +1899,7 @@ for (const auto of [program.command("auto"), program.command("sub", { hidden: tr
                 lines.unshift("On each computer where the Sowuu app runs");
                 lines.push(...rules.map(({ path, on }) => `${on ? "Included" : "Muted"}: ${path}`));
               }
+              lines.push(...nextSteps(items, isMessage ? known.filter((s) => s.notifies) : null));
               return lines.length > 0 && [title, hint, ...lines].join("\n").replace(/\n/g, "\n  ");
             }),
           ]
@@ -2041,7 +2074,9 @@ they show, and ask before the test. Only the user can read out the number in it.
     );
   auto
     .command("set <id> [params...]")
-    .description("Change one. `name=` goes back to the default of a parameter")
+    .description(
+      "Change one. `name=` goes back to the default of a parameter. One that sends messages first sends a test to confirm",
+    )
     .option("--every <seconds>")
     .option("--pause")
     .option("--resume")

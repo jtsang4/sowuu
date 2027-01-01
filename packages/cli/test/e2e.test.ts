@@ -873,6 +873,7 @@ test("the list of commands stays short, and the help of each has the details", a
   expect(overview).toContain("Starts your agent");
   expect(overview).toContain("costs money");
   expect(overview).toContain("Messages to you");
+  expect(overview).toContain(`\`sowuu auto pause ${goOn.id}\``);
   await expect(laptop.cli("auto", "puase")).rejects.toThrow(/unknown command 'puase'/);
   expect(await laptop.cli("auto", "pause", goOn.id)).toContain("What it wrote stays.");
   expect(await laptop.cli("auto", "resume", goOn.id)).toBe("Resumed.");
