@@ -527,9 +527,9 @@ export type ExtractionMethod = "text" | "ocr";
 
 /** One page or sheet of text read from a file. */
 export interface ExtractedPage {
-  /** 1-based page or sheet number. */
+  /** From 1. A file without pages is one. */
   page: number;
-  /** Optional sheet or section name, for example a spreadsheet tab. */
+  /** Shown instead of the number, for example the name of a sheet. */
   label?: string;
   method: ExtractionMethod;
   text: string;
@@ -543,7 +543,7 @@ export type ExtractionResult =
   | { status: "password-protected" | "unreadable" | "too-large"; reason?: string };
 
 export interface ExtractorCall {
-  /** Absolute path to the file bytes on disk. Read-only. */
+  /** A copy for this call. Its name has the right end and nothing else of the real one. */
   path: string;
   /** File name with extension, for example `Scan_20261104_001.pdf`. */
   name: string;

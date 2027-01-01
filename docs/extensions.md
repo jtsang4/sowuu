@@ -942,7 +942,8 @@ const { changes, rest, mark: next } = await ctx.resources.changes({ since: mark,
 
 ## Extractors
 
-An extractor turns files that Sowuu cannot search directly into plain text per page. Sowuu keeps the result in the local index of this device and never changes the original file:
+An extractor turns files that are no text into text, so that search finds it and `sowuu read <file>` prints it. Sowuu gives it one
+file at a time, keeps the result on this device, and never changes the file:
 
 ```ts
 import { defineCollector } from "@sowuu/sdk";
@@ -964,11 +965,20 @@ export default defineCollector((ctx) => {
 });
 ```
 
-- `extensions` lists lowercase file extensions with a leading dot. `methods` declares whether this device can read directly (`"text"`), recognise from pictures (`"ocr"`), or neither (`[]`), so other devices know which computer can read a file.
-- Every page carries `method: "text"` or `method: "ocr"`. Sowuu marks recognised pages in search and `read` so agents do not treat misread digits or dates as certain.
-- Return `{ status: "empty" }`, `{ status: "password-protected" }`, `{ status: "unreadable", reason }`, `{ status: "too-large" }`, or `{ status: "unavailable", reason }` instead of throwing for expected file problems.
-- Extractors run in an isolated process with a 256 MB V8 heap cap and are recycled periodically. On macOS, when not already inside a sandbox, Sowuu wraps the worker in `sandbox-exec` so neither Node nor child programs it starts can use the network. On Linux, Windows, and inside an outer sandbox, `fetch`, `net`, `dgram`, and `dns` are blocked inside Node and proxy variables are removed, while child programs started by the worker are not network-sandboxed. Pass `signal` to child programs so timeouts and `sowuu pause` stop them at once.
-- Bump `version` (or the package version) when reading improves; Sowuu re-extracts cached files automatically.
+- `extensions` are ends of file names in small letters. For an end that a built-in extension also reads, yours is used.
+- `path` is a copy for this call, with a name that is safe in a command. `name` is the real one.
+- `methods` says what this device can do: `"text"` for what is in the file as text, `"ocr"` for what is recognised and can be wrong.
+  Without `methods` it is `["text"]`. If a program that you need is missing, give `[]`. Sowuu then does not call `extract`,
+  and names another device that can read such files. What only has `"ocr"` waits while the computer runs on its battery.
+- Each page has a `method` too, and Sowuu marks the recognised ones. `label` is shown instead of the number, for example the name of a sheet, or the
+  minute in a recording. A file without pages is one page.
+- Give `{ status: "empty" }` when there is no text. `"password-protected"`, `"unreadable"`, `"too-large"` and `"unavailable"` can have
+  a `reason`, which the person sees. With `truncated: true` you say that a part is missing.
+- The process has no network, 256 MB for objects, and five minutes for a file. On macOS it can only write into `os.tmpdir()`, and so can
+  programs that it starts. Files over 50 MB do not come, and of the result 1,000 pages and 500,000 characters count.
+  Pass `signal` to programs, so that they end with the call.
+- Raise `version` when the same file would give a better text. Then all files are read again, as after every update of the extension.
+- `sowuu dev check` shows what it can read here. Then put a file into a folder and try `sowuu read <file>`.
 
 ## Notifiers
 

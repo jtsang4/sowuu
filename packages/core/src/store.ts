@@ -82,7 +82,7 @@ import {
   withCjkBigrams,
   wordFormRange,
 } from "./search.ts";
-import type { CachedExtraction, FileMatch, Omission } from "./search.ts";
+import type { Extraction, FileMatch, Omission } from "./search.ts";
 
 export interface Device {
   id: string;
@@ -115,8 +115,6 @@ export interface StoreOptions {
   skillFor?: (path: string) => string | undefined;
   /** The date that matters for the resources below a prefix, if their type names one. */
   dateFor?: (prefix: string) => TypeDate | undefined;
-  /** Whether an extension was turned off on this device, so its cached text is ignored. */
-  isExtractorDisabled?: (extensionId: string) => boolean;
 }
 
 /** What Sowuu has put into the directory of one skill. */
@@ -293,7 +291,6 @@ export class Store {
   readonly #isReserved: (path: string) => boolean;
   readonly #skillFor: (path: string) => string | undefined;
   readonly #dateFor: (prefix: string) => TypeDate | undefined;
-  readonly #isExtractorDisabled: (extensionId: string) => boolean;
   readonly #problems: Record<Noticed, Map<string, Problem[]>> = {
     looks: new Map(),
     scan: new Map(),
@@ -316,7 +313,6 @@ export class Store {
     this.#isReserved = options.isReserved ?? (() => false);
     this.#skillFor = options.skillFor ?? (() => undefined);
     this.#dateFor = options.dateFor ?? (() => undefined);
-    this.#isExtractorDisabled = options.isExtractorDisabled ?? (() => false);
     if (!options.reader) fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
     this.db = options.reader ?? new Db(join(this.home, "state.db"));
     this.versions = new History(this.db);
@@ -2780,39 +2776,54 @@ export class Store {
     return content?.subarray(0, MAX_INDEXED).toString("utf8") ?? null;
   }
 
-  extractedOf(hash: string): CachedExtraction | null {
-    const r = this.db.get<{
-      extractor: string;
-      status: string;
-      reason: string | null;
-      pages: string | null;
-      truncated: number;
-    }>("SELECT extractor, status, reason, pages, truncated FROM extracted WHERE hash = ?", hash);
-    if (!r || this.#isExtractorDisabled(r.extractor.split("/")[0]!)) return null;
+  /** What an extension read in a file with this content, as in `Extractors`. */
+  extractedOf(hash: string): Extraction | null {
+    const row = this.db.get<{ key: string; status: string; reason: string | null; pages: string }>(
+      `SELECT extractor || ',' || version AS key, status, reason, pages, truncated
+       FROM extracted WHERE hash = ?`,
+      hash,
+    );
+    if (!row) return null;
+    const { pages, reason, ...rest } = row as typeof row & { truncated: number };
     return {
-      status: r.status,
-      ...(r.reason !== null && { reason: r.reason }),
-      ...(r.pages !== null && { pages: JSON.parse(r.pages) as ExtractedPage[] }),
-      ...(r.truncated ? { truncated: true } : {}),
+      ...rest,
+      truncated: rest.truncated === 1,
+      pages: JSON.parse(pages) as ExtractedPage[],
+      ...(reason && { reason }),
     };
   }
 
+  /** The next time that its resources are indexed, search finds the text. */
   saveExtracted(
     hash: string,
-    extractor: string,
-    version: string,
-    res: ExtractionResult | { status: "timeout" | "error"; reason?: string },
+    [extractor, version]: readonly [string, string],
+    result: ExtractionResult | { status: "timeout" | "error"; reason?: string },
   ): void {
+    const { pages = [], truncated = false } = result.status === "ok" ? result : {};
     this.db.run(
       "INSERT OR REPLACE INTO extracted VALUES (?, ?, ?, ?, ?, ?, ?)",
       hash,
       extractor,
       version,
-      res.status,
-      "reason" in res ? (res.reason ?? null) : null,
-      res.status === "ok" ? JSON.stringify(res.pages) : null,
-      res.status === "ok" && res.truncated ? 1 : 0,
+      result.status,
+      "reason" in result ? (result.reason ?? null) : null,
+      JSON.stringify(pages),
+      Number(truncated),
     );
+  }
+
+  /** For files that no text is known of without an extension: whether the index has what one said, by path. */
+  extractedInIndex(): Map<string, boolean> {
+    const rows = this.db.all<{ file: string; known: number }>(
+      `SELECT f.path || '/' || (j.value ->> '$.file') AS file, 1 AS known
+       FROM search_files f, json_each(f.parts) j
+       WHERE instr(f.parts, '"pages"') AND j.value -> '$.pages' IS NOT NULL
+       UNION ALL SELECT f.path || '/' || (j.value ->> '$.file'), j.value ->> '$.reason' != 'binary'
+       FROM search_files f, json_each(f.omitted) j
+       WHERE f.omitted IS NOT NULL
+         AND j.value ->> '$.reason' NOT IN ('original', 'missing', 'encoded', 'partial', 'limit')`,
+    );
+    return new Map(rows.map(({ file, known }) => [file, known === 1]));
   }
 
   reindex(path: string): void {
@@ -2820,13 +2831,6 @@ export class Store {
     const head = row && this.revision(row.head);
     if (row && !row.deleted && row.kind !== "system" && head)
       this.db.transaction(() => this.#index(head, row.title));
-  }
-
-  reindexExtracted(): void {
-    const rows = this.db.all<{ path: string }>(
-      `SELECT path FROM search_files WHERE parts LIKE '%"pages"%' OR omitted IS NOT NULL`,
-    );
-    if (rows.length) this.db.transaction(() => rows.forEach(({ path }) => this.reindex(path)));
   }
 
   #textForSearch(revision: Revision, body = parse(this.#indexText(revision) ?? "").body) {
@@ -3262,7 +3266,12 @@ export class Store {
       for (const { data } of this.db.sql.prepare("SELECT data FROM revisions").iterate()) {
         for (const entry of allFiles(JSON.parse(data as string) as Revision)) {
           for (const hash of chunksOf(entry)) keep.add(hash);
+          keep.add(entry.hash);
         }
+      }
+      // The text of a file goes with its last version.
+      for (const { hash } of this.db.all<{ hash: string }>("SELECT hash FROM extracted")) {
+        if (!keep.has(hash)) this.db.run("DELETE FROM extracted WHERE hash = ?", hash);
       }
       // An interrupted scan can cache a file before the revision that would keep it exists.
       for (const { path, entry } of this.db.sql

@@ -178,33 +178,25 @@ interface Part {
   pages?: PageSpan[];
 }
 
-const TERMINAL = /^(?:password-protected|unreadable|too-large|unavailable|timeout|error)$/;
-
-export type OmissionReason =
-  | "original"
-  | "missing"
-  | "binary"
-  | "encoded"
-  | "partial"
-  | "limit"
-  | "password-protected"
-  | "unreadable"
-  | "too-large"
-  | "unavailable"
-  | "timeout"
-  | "error";
-
 export interface Omission {
   file: string;
-  reason: OmissionReason;
+  /** The others say why an extension found no text, as in `ExtractionResult`. */
+  reason: "original" | "missing" | "binary" | "encoded" | "partial" | "limit" | (string & {});
 }
 
-export interface CachedExtraction {
+/** What an extension read in a file. */
+export interface Extraction {
+  /** The extractor and its version. */
+  key: string;
   status: string;
-  reason?: string | null;
-  pages?: ExtractedPage[];
-  truncated?: boolean;
+  reason?: string;
+  pages: ExtractedPage[];
+  truncated: boolean;
 }
+
+/** Recognised text can be wrong, and a part of it is enough to say so. */
+export const methodOf = (pages: readonly { method: ExtractionMethod }[]): ExtractionMethod =>
+  pages.some(({ method }) => method === "ocr") ? "ocr" : "text";
 
 /**
  * The text of a file, or null if it has none to search or to compare.
@@ -256,40 +248,30 @@ export function svgText(xml: string): string {
     .trim();
 }
 
-function joinExtracted(got: CachedExtraction, limit: number) {
+function joined({ pages, truncated }: Extraction, room: number) {
   let text = "";
   const spans: PageSpan[] = [];
-  let cut = Boolean(got.truncated);
-  for (const p of got.pages ?? []) {
-    const piece = (text ? "\n\n" : "") + p.text.normalize();
-    const room = limit - Buffer.byteLength(text);
-    if (room <= 0) {
-      cut = true;
-      break;
-    }
-    const add = Buffer.byteLength(piece) > room ? piece.slice(0, room) : piece;
-    cut ||= add.length < piece.length;
-    text += add;
-    spans.push({
-      page: p.page,
-      end: text.length,
-      method: p.method,
-      ...(p.label && { label: p.label }),
-    });
+  for (const { text: added, ...page } of pages) {
+    const bytes = Buffer.from((text && "\n\n") + added.normalize());
+    text += bytes.subarray(0, room).toString("utf8");
+    spans.push({ ...page, end: text.length });
+    room -= bytes.length;
+    if (room <= 0)
+      return { text, spans, truncated: truncated || room < 0 || pages.length > spans.length };
   }
-  return { text, spans, cut };
+  return { text, spans, truncated };
 }
 
 export function indexedText(
   blobs: Blobs,
   body: string,
   files: [string, FileEntry][],
-  extracted?: (entry: FileEntry) => CachedExtraction | null,
+  extracted: (entry: FileEntry) => Extraction | null,
 ) {
   // A Mac can write an accent or a Korean syllable in pieces. A query always has it in one.
   body = body.normalize();
   const texts = new Map<string, string>();
-  const pageMaps = new Map<string, PageSpan[]>();
+  const pagesOf = new Map<string, PageSpan[]>();
   const omitted: Omission[] = [];
   let left = 4 * MAX_INDEXED;
   // Give small files a chance even beside several long ones. Each version's index comes first.
@@ -307,6 +289,17 @@ export function indexedText(
       omitted.push({ file, reason: "limit" });
       continue;
     }
+    // Before its content is read, which takes long for thousands of pictures.
+    const read = extracted(entry);
+    if (read?.status === "ok") {
+      const { text, spans, truncated } = joined(read, Math.min(left, MAX_INDEXED));
+      texts.set(file, text);
+      pagesOf.set(file, spans);
+      left = Math.max(0, left - Buffer.byteLength(text));
+      if (truncated) omitted.push({ file, reason: "partial" });
+      continue;
+    }
+    if (read?.status === "empty") continue;
     const chunk = blobs.get(chunksOf(entry)[0]!);
     if (!chunk || (entry.chunks && blobs.missing(entry).length)) {
       omitted.push({ file, reason: "missing" });
@@ -316,23 +309,7 @@ export function indexedText(
     const partial = bytes.length < entry.size;
     let text = decode(bytes, partial);
     if (text === null) {
-      const got = extracted?.(entry);
-      if (got?.status === "ok" && got.pages?.length) {
-        const { text: joined, spans, cut } = joinExtracted(got, Math.min(left, MAX_INDEXED));
-        if (joined) {
-          texts.set(file, joined);
-          pageMaps.set(file, spans);
-          left = Math.max(0, left - Buffer.byteLength(joined));
-        }
-        if (cut) omitted.push({ file, reason: "partial" });
-        continue;
-      }
-      if (got?.status !== "empty") {
-        omitted.push({
-          file,
-          reason: got && TERMINAL.test(got.status) ? (got.status as OmissionReason) : "binary",
-        });
-      }
+      omitted.push({ file, reason: read?.status ?? "binary" });
       continue;
     }
     if (partial) omitted.push({ file, reason: "partial" });
@@ -355,7 +332,7 @@ export function indexedText(
     const text = texts.get(file);
     if (text === undefined) continue;
     body += "\n\n" + text;
-    const pages = pageMaps.get(file);
+    const pages = pagesOf.get(file);
     parts.push({ file, end: body.length, ...(pages && { pages }) });
   }
   let room = MAX_INDEXED;
@@ -380,7 +357,11 @@ export function previews(indexed: { body: string; parts: string; omitted: string
   const files = textsOf(indexed).flatMap(({ file, text, method }) =>
     file !== INDEX && text.trim() ? [{ file, text: text.trim(), ...(method && { method }) }] : [],
   );
-  files.sort((a, b) => (a.file < b.file ? 1 : -1));
+  // What somebody wrote beside the page comes before what stands in a file.
+  files.sort(
+    (a, b) =>
+      Number(a.method !== undefined) - Number(b.method !== undefined) || (a.file < b.file ? 1 : -1),
+  );
   return {
     omitted,
     files: files.slice(0, 8).map(({ file, text, method }) => ({
@@ -399,7 +380,7 @@ export const textsOf = (indexed: { body: string; parts: string }) => {
       file,
       text: indexed.body.slice(i === 0 ? 0 : parts[i - 1]!.end + 2, end),
       ...(pages?.length && {
-        method: (pages.some((p) => p.method === "ocr") ? "ocr" : "text") as ExtractionMethod,
+        method: methodOf(pages),
       }),
     }))
     .filter(({ file }) => !file.startsWith(CONFLICTS + "/"));
@@ -591,13 +572,22 @@ export function excerpts(
   const matches = shown.map(({ file, start, end, kinds, pages }): FileMatch => {
     const display = body.slice(start, end);
     const at = bestPlace(display, terms, similar);
-    const pg = pages?.find((p) => at < p.end) ?? pages?.at(-1);
+    const page = pages?.find((p) => at < p.end) ?? pages?.at(-1);
+    // The excerpt can reach into the pages beside it.
+    const near = pages?.filter(
+      (p, i) => p.end > at - BEFORE && (pages[i - 1]?.end ?? 0) < at + AFTER,
+    );
     return {
       path: file,
       snippet: snippet(display, at),
       ...(isCopy(file) && { conflict: true }),
       ...(kinds.includes(1) && { similar: true }),
-      ...(pg && { page: pg.page, method: pg.method, ...(pg.label && { label: pg.label }) }),
+      ...(page && {
+        method: methodOf(near?.length ? near : [page]),
+        // A file without pages has just one.
+        ...(pages!.length > 1 && { page: page.page }),
+        ...(page.label && { label: page.label }),
+      }),
     };
   });
 

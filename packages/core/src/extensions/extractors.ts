@@ -1,205 +1,289 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
+import { Unavailable } from "@sowuu/sdk";
 import type { ExtractionMethod } from "@sowuu/sdk";
 import type { FileEntry } from "../model.ts";
 import { CONFLICTS, fold, INDEX, randomId } from "../names.ts";
+import { onBattery } from "../power.ts";
 import type { Store } from "../store.ts";
 import type { Extension } from "./extension.ts";
 import type { ExtensionManager } from "./manager.ts";
 import type { ExtractorInfo } from "./protocol.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-type Handler = { ext: Extension; info: ExtractorInfo; key: string; version: string };
 
-/** Runs registered file extractors at low priority and caches results in SQLite on this device. */
+/** Larger files stay unread. Even a copy of one for the extension would take long. */
+const MAX_SIZE = 50 * 1024 * 1024;
+const TIMEOUT = 5 * 60_000;
+const FAILED = new Set(["timeout", "error"]);
+/** Until a look whether the computer has mains power again. */
+const POWER = 60_000;
+/** A folder with many files is indexed as a whole, so not after each of them. */
+const MANY = 100;
+const INTERVAL = 15_000;
+
+interface Reader {
+  extension: Extension;
+  info: ExtractorInfo;
+  /** Who reads, in which version, and with what means. Another one reads the file again. */
+  key: [extractor: string, version: string];
+}
+interface Job {
+  entry: FileEntry;
+  reader: Reader;
+  /** The same file can be in several resources. */
+  resources: string[];
+}
+
+/** Lets extensions read the files that nobody can search otherwise, one at a time, and keeps the text on this device. */
 export class Extractors {
   readonly #store: Store;
   readonly #manager: ExtensionManager;
+  readonly #temp: string;
   #timer: NodeJS.Timeout | undefined;
+  #due = 0;
   #work: Promise<void> | undefined;
+  #asked: Promise<unknown> = Promise.resolve();
   #stopped = false;
   #again = false;
-  #auto = new AbortController();
-  #done = 0;
-  #total = 0;
+  #automatic = new AbortController();
+  /** What failed once. The computer may have slept or been too busy, so each gets another chance after all others. */
+  readonly #failed = new Set<string>();
+  #progress: { done: number; total: number; waiting?: true } | null = null;
 
   constructor(store: Store, manager: ExtensionManager) {
     this.#store = store;
     this.#manager = manager;
+    this.#temp = join(store.home, "reading");
+    // Left behind by a crash.
+    if (!store.db.readOnly) fs.rmSync(this.#temp, { recursive: true, force: true });
   }
 
-  get busy() {
+  get busy(): boolean {
     return this.#work !== undefined;
   }
-  progress() {
-    return this.#work && this.#total > 0 ? { done: this.#done, total: this.#total } : null;
+
+  /** `waiting`: for mains power. */
+  get progress() {
+    return this.#progress;
   }
-  pause() {
-    this.#auto.abort();
-    clearTimeout(this.#timer);
-    this.#timer = undefined;
+
+  pause(): void {
+    this.#automatic.abort();
+    this.#progress = null;
   }
-  resume() {
-    this.#auto = new AbortController();
-    this.kick(500);
+
+  resume(): void {
+    this.#automatic = new AbortController();
+    this.kick();
   }
-  async stop() {
+
+  async stop(): Promise<void> {
     this.#stopped = true;
     this.pause();
+    clearTimeout(this.#timer);
     await this.#work;
   }
 
+  /** Looks for work soon. Changes in quick succession lead to one look. In a pause it only brings the index up to date. */
   kick(delay = 1500): void {
-    if (this.#stopped || this.#auto.signal.aborted) return;
+    if (this.#stopped) return;
     if (this.#work) return void (this.#again = true);
-    if (this.#timer || !this.#handlers().size) return;
+    const due = Date.now() + delay;
+    if (this.#timer && this.#due <= due) return;
+    clearTimeout(this.#timer);
+    this.#due = due;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       this.#again = false;
-      this.#work = this.#run(this.#auto.signal).finally(() => {
-        this.#work = undefined;
-        this.#done = this.#total = 0;
-        if (this.#again && !this.#stopped && !this.#auto.signal.aborted) this.kick(500);
-      });
+      this.#work = this.#run(this.#automatic.signal)
+        .catch((error: unknown) => console.error("Could not read files", error))
+        .finally(() => {
+          this.#work = undefined;
+          if (this.#again) this.kick();
+        });
     }, delay).unref();
   }
 
+  /** How this device reads files, by the end of their name. */
   capabilities(): Record<string, ExtractionMethod[]> {
     return Object.fromEntries(
-      [...this.#handlers()]
-        .filter(([, h]) => h.info.methods.length)
-        .map(([e, h]) => [e, [...h.info.methods]]),
+      [...this.#readers()].flatMap(([end, { info }]) =>
+        info.methods.length ? [[end, [...info.methods]]] : [],
+      ),
     );
   }
 
-  /** Extracts one file immediately for `sowuu read <file>`, caching the result. */
-  async extractNow(resource: string, entry: FileEntry) {
-    const h = this.#handlers().get(extname(entry.path).toLowerCase());
-    if (!h) return this.#store.extractedOf(entry.hash);
-    const cur = this.#store.db.get<{ k: string }>(
-      "SELECT extractor || '@' || version AS k FROM extracted WHERE hash = ?",
-      entry.hash,
-    );
-    if (cur?.k !== `${h.key}@${h.version}`) {
-      await this.#one(entry, h);
-      this.#store.reindex(resource);
-    }
+  /** Why there is no text of such a file yet. */
+  whyUnread(file: string): "waiting" | "unavailable" | "binary" {
+    const reader = this.#readers().get(extname(file).toLowerCase());
+    return !reader ? "binary" : reader.info.methods.length ? "waiting" : "unavailable";
+  }
+
+  /** Reads a file that somebody asks for, unless that was done. What failed before gets another chance. */
+  async readNow(entry: FileEntry) {
+    const reader = this.#readers().get(extname(entry.path).toLowerCase());
+    const before = this.#store.extractedOf(entry.hash);
+    const isDone = before?.key === String(reader?.key) && !FAILED.has(before.status);
+    if (!reader?.info.methods.length || isDone) return before;
+    await (this.#asked = this.#asked.then(() => this.#read(entry, reader, { now: true })));
+    this.kick();
     return this.#store.extractedOf(entry.hash);
   }
 
-  #handlers(): Map<string, Handler> {
-    const map = new Map<string, Handler>();
-    // Ready lists built-ins before user extensions; reverse so user extensions override built-ins.
-    for (const ext of [...this.#manager.ready()].reverse()) {
-      for (const info of ext.contributions.extractors) {
-        const h: Handler = {
-          ext,
-          info,
-          key: `${ext.id}/${info.id}`,
-          version: `${ext.package.version}:${info.version ?? ""}`,
-        };
-        for (const e of info.extensions) if (!map.has(e)) map.set(e, h);
-      }
-    }
-    return map;
+  #readers(): Map<string, Reader> {
+    // One that the user installed comes before a built-in one, which is earlier in the list.
+    return new Map(
+      this.#manager.ready().flatMap((extension) =>
+        extension.contributions.extractors.flatMap((info) => {
+          const version = [extension.package.version, info.version ?? "", ...info.methods].join(
+            ":",
+          );
+          const key: Reader["key"] = [`${extension.id}/${info.id}`, version];
+          return info.extensions.map((end) => [end, { extension, info, key }] as const);
+        }),
+      ),
+    );
   }
 
-  async #wait(signal: AbortSignal): Promise<boolean> {
-    while ((this.#store.indexing || this.#store.scanning) && !this.#stopped && !signal.aborted)
-      await sleep(100);
-    return !this.#stopped && !signal.aborted;
+  /** What an extension read goes when it is turned off or removed. */
+  #forget(): void {
+    const { db } = this.#store;
+    const ids = db.all<{ id: string }>(
+      "SELECT DISTINCT substr(extractor, 1, instr(extractor, '/') - 1) AS id FROM extracted",
+    );
+    for (const { id } of ids) {
+      if (!["off", "missing"].includes(this.#manager.whyNot(id) ?? "")) continue;
+      db.run("DELETE FROM extracted WHERE instr(extractor, ? || '/') = 1", id);
+    }
   }
 
   async #run(signal: AbortSignal): Promise<void> {
-    const handlers = (await this.#wait(signal)) ? this.#handlers() : new Map<string, Handler>();
-    if (!handlers.size) return;
-    const cached = new Map(
-      this.#store.db
-        .all<{ hash: string; k: string }>(
-          "SELECT hash, extractor || '@' || version AS k FROM extracted",
+    const { db, blobs } = this.#store;
+    while ((this.#store.indexing || this.#store.scanning) && !this.#stopped) await sleep(100);
+    if (this.#stopped) return;
+    this.#forget();
+    const readers = this.#readers();
+    const done = new Map(
+      db
+        .all<{ hash: string; extractor: string; version: string }>(
+          "SELECT hash, extractor, version FROM extracted",
         )
-        .map((r) => [r.hash, r.k]),
+        .map((row) => [row.hash, String([row.extractor, row.version])]),
     );
-    const jobs: { resource: string; entry: FileEntry; handler: Handler }[] = [];
-    const seen = new Set<string>();
-    let completed = 0;
-    for (const { path, head } of this.#store.db.all<{ path: string; head: string }>(
+    const indexed = this.#store.extractedInIndex();
+    const jobs = new Map<string, Job>();
+    const outdated = new Set<string>();
+    const finished = new Set<string>();
+    for (const { path, head } of db.all<{ path: string; head: string }>(
       "SELECT path, head FROM resources WHERE deleted = 0 AND kind != 'system' ORDER BY updated DESC",
     )) {
       for (const entry of this.#store.revision(head)?.files ?? []) {
-        const p = entry.path;
-        if (p === INDEX || fold(p).startsWith("original/") || p.startsWith(CONFLICTS + "/"))
+        const { path: file, hash } = entry;
+        // An older Sowuu or a crash can have left the index without the text, or with one that is gone.
+        const isIndexed = indexed.get(`${path}/${file}`);
+        if (isIndexed !== undefined && isIndexed !== done.has(hash)) outdated.add(path);
+        if (
+          file === INDEX ||
+          fold(file).startsWith("original/") ||
+          file.startsWith(`${CONFLICTS}/`)
+        )
           continue;
-        const handler = handlers.get(extname(p).toLowerCase());
-        if (!handler || seen.has(entry.hash)) continue;
-        seen.add(entry.hash);
-        if (cached.get(entry.hash) === `${handler.key}@${handler.version}`) completed++;
-        else if (!this.#store.blobs.missing(entry).length)
-          jobs.push({ resource: path, entry, handler });
+        const reader = readers.get(extname(file).toLowerCase());
+        // `ls --unsearched` names a device that can.
+        if (!reader?.info.methods.length) continue;
+        if (done.get(hash) === String(reader.key)) finished.add(hash);
+        else if (jobs.has(hash)) jobs.get(hash)!.resources.push(path);
+        else if (!blobs.missing(entry).length) jobs.set(hash, { entry, reader, resources: [path] });
       }
     }
-    if (!jobs.length) return;
-    // Exact-text formats before image OCR so PDFs and Office docs are searchable first.
-    jobs.sort(
-      (a, b) =>
-        Number(!a.handler.info.methods.includes("text")) -
-        Number(!b.handler.info.methods.includes("text")),
-    );
-    this.#done = completed;
-    this.#total = completed + jobs.length;
-    const dirty = new Set<string>();
-    let n = 0;
-    let at = Date.now();
-    const flush = () => {
-      for (const r of dirty) if (!this.#stopped) this.#store.reindex(r);
-      dirty.clear();
-      n = 0;
-      at = Date.now();
+    let since = Date.now();
+    const index = async () => {
+      for (const path of outdated) {
+        if (this.#stopped) return;
+        outdated.delete(path);
+        this.#store.reindex(path);
+        await sleep(0);
+      }
+      since = Date.now();
     };
-    try {
-      for (const { resource, entry, handler } of jobs) {
-        if (!(await this.#wait(signal))) return;
-        const status = await this.#one(entry, handler, signal);
-        if (this.#stopped || signal.aborted) return;
-        this.#done++;
-        dirty.add(resource);
-        const age = Date.now() - at;
-        const small = (this.#store.head(resource)?.files.length ?? 0) <= 100;
-        if ((status === "ok" && (small || age >= 3000)) || ++n >= 250 || age >= 15_000) flush();
-        if (!this.#stopped && !signal.aborted) await sleep(25);
+    await index();
+
+    // Documents first. Recognising text costs the most, and most pictures have none.
+    const onlyPictures = ({ reader }: Job) => !reader.info.methods.includes("text");
+    const rank = (job: Job) => +onlyPictures(job) + 2 * +this.#failed.has(job.entry.hash);
+    const queue = [...jobs.values()].sort((a, b) => rank(a) - rank(b));
+    const total = finished.size + queue.length;
+    let count = finished.size;
+    for (const job of queue) {
+      if (this.#stopped || signal.aborted) break;
+      const waiting = onlyPictures(job) && (await onBattery());
+      this.#progress = { done: count, total, ...(waiting && { waiting }) };
+      if (waiting) {
+        // Once this run is over.
+        setTimeout(() => this.kick(POWER)).unref();
+        break;
       }
-    } finally {
-      if (dirty.size && !this.#stopped) flush();
+      const { hash } = job.entry;
+      const isLast = this.#failed.has(hash);
+      const isRead = await this.#read(job.entry, job.reader, { signal, isLast });
+      if (this.#stopped || signal.aborted) break;
+      if (!isRead && !isLast) {
+        this.#failed.add(hash);
+        queue.push(job);
+      } else count++;
+      for (const path of job.resources) outdated.add(path);
+      const isSmall = job.resources.every((path) => this.#sizeOf(path) <= MANY);
+      if (isSmall || Date.now() - since > INTERVAL) await index();
+      // Something new comes before the rest of thousands of pictures.
+      if (this.#again) break;
     }
+    await index();
+    if (!this.#progress?.waiting && !this.#again) this.#progress = null;
   }
 
-  async #one(entry: FileEntry, { ext, info, key, version }: Handler, signal?: AbortSignal) {
-    if (!info.methods.length) {
-      this.#store.saveExtracted(entry.hash, key, version, {
-        status: "unavailable",
-        reason: "No OCR engine on this device",
-      });
-      return "unavailable";
-    }
-    const temp = join(tmpdir(), `sowuu-x-${randomId(10)}${extname(entry.path).toLowerCase()}`);
+  #sizeOf(path: string): number {
+    return this.#store.head(path)?.files.length ?? 0;
+  }
+
+  /** Whether there is a result to keep. `isLast`: then a failure is one. */
+  async #read(
+    entry: FileEntry,
+    { extension, info, key }: Reader,
+    {
+      signal,
+      now = false,
+      isLast = now,
+    }: { signal?: AbortSignal; now?: boolean; isLast?: boolean },
+  ): Promise<boolean> {
+    const save = (result: Parameters<Store["saveExtracted"]>[2]) => {
+      // It was stopped, replaced or turned off meanwhile.
+      if (this.#stopped || signal?.aborted || this.#manager.get(extension.id) !== extension)
+        return false;
+      this.#store.saveExtracted(entry.hash, key, result);
+      return true;
+    };
+    if (entry.size > MAX_SIZE) return save({ status: "too-large", reason: "More than 50 MB" });
+    // The name is for the extension to read, never a part of a path or a command.
+    const path = join(this.#temp, randomId(10) + extname(entry.path).toLowerCase());
     try {
-      this.#store.blobs.exportFile(entry, temp);
-      const res = await ext.extract(
-        { extractor: info.id, path: temp, name: basename(entry.path), size: entry.size },
-        { timeout: 60_000, signal },
-      );
-      if (this.#stopped || signal?.aborted) return null;
-      this.#store.saveExtracted(entry.hash, key, version, res);
-      return res.status;
+      fs.mkdirSync(this.#temp, { recursive: true, mode: 0o700 });
+      this.#store.blobs.exportFile(entry, path);
+    } catch {
+      // The disk is full, or the content has just gone. That says nothing about the file.
+      fs.rmSync(path, { force: true });
+      return false;
+    }
+    try {
+      const call = { extractor: info.id, path, name: basename(entry.path), size: entry.size };
+      return save(await extension.extract(call, { inBackground: !now, signal, timeout: TIMEOUT }));
     } catch (error) {
-      if (this.#stopped || signal?.aborted) return null;
-      const err = error as Error;
-      const status = err.name === "TimeoutError" ? "timeout" : "error";
-      this.#store.saveExtracted(entry.hash, key, version, { status, reason: err.message });
-      return status;
+      const { name, message } = error as Error;
+      if (!isLast || error instanceof Unavailable) return false;
+      if (name === "TimeoutError") return save({ status: "timeout" });
+      return save({ status: "error", reason: message });
     } finally {
-      fs.rmSync(temp, { force: true });
+      fs.rmSync(path, { force: true });
     }
   }
 }

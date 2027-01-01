@@ -14,7 +14,7 @@ import type { SettingFields } from "./choices.ts";
 import { Extension } from "./extension.ts";
 import { Installer } from "./installer.ts";
 import type { Lock, Staged } from "./installer.ts";
-import { readPackage, readTranslations } from "./manifest.ts";
+import { platformProblem, readPackage, readTranslations } from "./manifest.ts";
 import type { ExtensionPackage } from "./manifest.ts";
 import { endLeftovers } from "./programs.ts";
 import type { Contributions, HostApi, TypeInfo } from "./protocol.ts";
@@ -686,7 +686,9 @@ export class ExtensionManager {
         // Others were compiled when they were installed. This one changes while its author works on it.
         if (origin === "local") await extension.compile();
         if (offers) extension.contributions = offers;
-        else await this.#describe(extension);
+        // What an extractor can read depends on the programs of this device, not of the one that installed it.
+        if (!offers || (offers.extractors.length && !platformProblem(entry.package)))
+          await this.#describe(extension);
       } catch (error) {
         await extension.stop();
         throw error;

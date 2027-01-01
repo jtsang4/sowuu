@@ -127,13 +127,9 @@ finds nothing names what is similar and does nothing. Where a command takes a ty
 - Search uses the title and body of Markdown, the readable text of SVG files without markup, and the text of other
   files as written, including markup.
   It recognises UTF-8 and UTF-16 attachments with a byte order mark by their contents. In a mail it decodes the
-  headers and the parts that are text, and in calendars and contacts it joins wrapped lines. For binary files such as
-  PDFs, office documents, or pictures, an extension can register an extractor (`ctx.extractor`) that turns one file into
-  pages of text marked as read directly (`text`) or recognised from a picture (`ocr`). Results stay in the local database
-  of this device and feed the same `search_files` text and page offsets; originals never change, and broken or encrypted
-  files are recorded once instead of retried in a loop. Search marks recognised hits with `(p. N, OCR)` and `sowuu read <file>`
-  warns to verify amounts, dates, dosages, and codes in the original. When a device cannot read a file, `ls --unsearched`
-  and `read` say so and name another device whose report shows that it can. It reads up to 1 MB per
+  headers and the parts that are text, and in calendars and contacts it joins wrapped lines. An extension can read
+  what is no text, such as PDFs, office documents and pictures (see [Extractors](#extractors)). Search marks words that
+  were recognised in a picture, since they can be wrong, and names the page. It reads up to 1 MB per
   file, with 4 MB besides `index.md` per resource.
   Within those 4 MB, the `index.md` of each conflict copy comes first, then the smallest files.
 - Search also finds text and numbers in the fields of `index.md`, including lists. It shows the matching value with
@@ -946,10 +942,7 @@ should not have to follow the versions of either.
 - **Processors** write resources from other resources. Sowuu stores which revision each one has seen,
   so a processor catches up after an error, a restart, or its installation. It does not react to its
   own output. When extensions trigger each other in a circle, Sowuu pauses them.
-- **Extractors** turn binary files into pages of text in an isolated worker process (256 MB V8 heap cap, network denied,
-  recycled every ten calls). They run at low priority after normal indexing, stop with `sowuu pause`, continue after a
-  restart, and refresh automatically when an extension updates. The built-in extension `file-text` reads `.docx`, `.odt`,
-  `.xlsx`, PDFs (`unpdf` with `eval` off), and pictures via macOS Vision or Linux `tesseract` when installed.
+- **Extractors** read files that are no text. See [below](#extractors).
 - **Pages and viewers** fill an element of the window (`Mount`). The contract knows no
   framework. The app and `@sowuu/ui` use Svelte 5, and Sowuu compiles Svelte for extensions with its
   own copy, so that they do not depend on a matching version.
@@ -1020,6 +1013,30 @@ device. Addresses to check, rules and consent do not sync, so nothing from anoth
 address with a secret in it is refused, because it would be in files, lists and messages. The built-in rules for Feishu/Lark,
 GitHub and GitLab come from their public documentation and were not run against real accounts; an unexpected answer shape
 ends in an error rather than a wrong copy.
+
+### Extractors
+
+An extractor of an extension turns a file that is no text into pages of text. The built-in extension `file-text` does so for
+PDFs, Word, OpenDocument, and Excel. Text in pictures and scanned PDFs it recognises on macOS, on Linux only in pictures and if
+Tesseract is installed, and on Windows not at all. The files can come from anybody, so:
+
+- **Each file is read in a process apart**, from a copy that is deleted afterwards. The process has no network, 256 MB for
+  objects, and five minutes, and ends after ten files. On macOS the system also keeps the programs that it starts from the
+  network, lets all of them write temporary files only, and ends the process at 1.5 GB. Inside another sandbox there is only
+  the limit of memory. On Linux and Windows a program that an extractor starts can use the network, and memory has no other limit. Linux
+  ends this process first when memory runs out.
+- **What comes back is limited too**: files of up to 50 MB, 1,000 pages, and 500,000 characters.
+- **A broken file costs only itself.** What ends the process or takes too long is tried once more after all others, and then
+  only when somebody reads it with `sowuu read` or the extension is updated. Whoever reads a file has a process of their own, so neither
+  the queue nor a pause gets in the way.
+- **It stays in the background.** One file at a time, with low priority, documents before pictures, and the newest first.
+  Files that only have text in pictures wait while the computer runs on its battery. Windows is not asked about that. There is no other
+  rule about what is worth reading: a photo without text takes less than half a second. `sowuu status` shows how far it is, and a pause stops it.
+- **Text that was recognised is marked**, because a digit can be wrong: in search, in previews, in what is related, in `read`, with `--json`
+  as `method`, and in the app. Nothing says how sure a program is, since it can be sure of a wrong digit.
+- **The text stays on this device** and is never synced. Each device reads files by its own means, and `ls --unsearched` names another
+  one that can if this one cannot. It goes with the last version of its file, and when the extension is turned off or removed.
+  An update of the extension reads everything again. An older Sowuu opens the store, and finds these files by name once it has indexed them itself.
 
 ### Routines
 

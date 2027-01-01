@@ -8,8 +8,6 @@ import { DatabaseSync } from "node:sqlite";
 import type {
   ActionResult,
   ChangesRequest,
-  ExtractedPage,
-  ExtractionMethod,
   Resource,
   ResourceContent,
   SourceOfWork,
@@ -59,6 +57,7 @@ import {
   SKILLS,
 } from "./names.ts";
 import { Actions } from "./extensions/actions.ts";
+import { methodOf } from "./search.ts";
 import { filesOfSkill, pathBelow, SkillFiles } from "./extensions/skills.ts";
 import type { Skill } from "./extensions/skills.ts";
 import { Processors } from "./extensions/processors.ts";
@@ -504,7 +503,6 @@ export class Core {
       isReserved: (path) => this.#isReserved(path),
       skillFor: (path) => this.#skills.for(path),
       dateFor: (prefix) => dateAt(this.dates(), prefix),
-      isExtractorDisabled: (id) => this.extensions?.whyNot(id) === "off",
     });
     this.#skills = new SkillFiles(this.store);
     this.extensions = new ExtensionManager({
@@ -518,7 +516,6 @@ export class Core {
         this.#rememberDates();
         this.subscriptions.reconcile();
         this.processors.kick();
-        this.store.reindexExtracted();
         this.extractors.kick();
         this.events.emit("status");
       },
@@ -861,7 +858,7 @@ export class Core {
       paused: this.store.paused() ?? null,
       automaticPause: this.#pauseStatus(),
       runsByItself: this.#runsByItself(),
-      extracting: this.extractors.progress(),
+      extracting: this.extractors.progress,
       problems: this.store.problems(),
     };
   }
@@ -1292,23 +1289,30 @@ export class Core {
   unsearched({ limit, ...request }: Omit<Matching, "query"> & { limit?: number }) {
     const filter = filterOf(request);
     return {
-      files: this.store.unsearched(filter, limit).map((item) => {
-        const elsewhere = this.#peerFor(item.path, item.reason);
-        return { ...item, ...(elsewhere && { elsewhere }) };
-      }),
+      files: this.store
+        .unsearched(filter, limit)
+        .map(({ path, ...item }) => ({ ...item, path, ...this.#whyUnread(path, item.reason) })),
       ...this.store.countUnsearched(filter),
       indexing: this.#known?.indexing ?? this.store.indexing,
-      extracting: this.#known?.status.extracting ?? this.extractors.progress(),
+      extracting: this.#known ? this.#known.status.extracting : this.extractors.progress,
     };
   }
 
-  #peerFor(file: string, reason: string): string | undefined {
-    if (reason !== "binary" && reason !== "unavailable") return undefined;
-    const ext = extname(file).toLowerCase();
-    for (const report of this.#others().values()) {
-      if (!report.left && report.extract?.[ext]?.length) return report.name;
-    }
-    return undefined;
+  #previewOf(head: Revision) {
+    const { omitted, ...preview } = this.store.preview(head);
+    return {
+      ...preview,
+      omitted: omitted.map(({ file, reason }) => ({ file, ...this.#whyUnread(file, reason) })),
+    };
+  }
+
+  /** The index knows only that a file is no text. `elsewhere` names a device that can read it when this one cannot. */
+  #whyUnread(file: string, reason: string): { reason: string; elsewhere?: string } {
+    if (reason === "binary") reason = this.extractors.whyUnread(file);
+    if (reason !== "binary" && reason !== "unavailable") return { reason };
+    const end = extname(file).toLowerCase();
+    const able = [...this.#others().values()].find((r) => !r.left && r.extract?.[end]?.length);
+    return { reason, ...(able && { elsewhere: able.name }) };
   }
 
   /** What is different on this device since an earlier answer or a day. */
@@ -1338,7 +1342,7 @@ export class Core {
     const onDisk = missing.size > 0 && this.store.row(path)?.disk != null;
     return {
       ...resource,
-      ...(preview && { preview: this.store.preview(head) }),
+      ...(preview && { preview: this.#previewOf(head) }),
       kind: head.kind,
       actor:
         (head.actor && head.actor !== "cli" ? head.actor : null) ??
@@ -1625,39 +1629,32 @@ export class Core {
       ({ file: name, entry } = at);
     }
     const content = textOf(this.store.blobs, entry);
-    let method: ExtractionMethod | undefined;
-    let extracted:
-      | { method: ExtractionMethod; pages: ExtractedPage[]; truncated?: boolean }
-      | undefined;
-    let extraction: { status: string; reason?: string; elsewhere?: string } | undefined;
-    if (!("text" in content) && content.why === "binary") {
-      const got =
-        !this.#known && !this.store.blobs.missing(entry).length
-          ? await this.extractors.extractNow(path, entry)
-          : this.store.extractedOf(entry.hash);
-      if (got?.status === "ok" && got.pages?.length) {
-        method = got.pages.some((p) => p.method === "ocr") ? "ocr" : "text";
-        extracted = { method, pages: got.pages, ...(got.truncated && { truncated: true }) };
-      } else {
-        const status = got ? got.status : "unavailable";
-        const elsewhere = this.#peerFor(name, got?.status ?? "binary");
-        if (got || elsewhere)
-          extraction = {
-            status,
-            ...(got?.reason && { reason: got.reason }),
-            ...(elsewhere && { elsewhere }),
-          };
-      }
-    }
+    // Photos and scans are larger than any text that is worth printing.
+    const why = "why" in content ? content.why : undefined;
+    const found =
+      why &&
+      ((why !== "missing" && !this.#known && (await this.extractors.readNow(entry))) ||
+        this.store.extractedOf(entry.hash));
+    const { reason: status, ...elsewhere } = this.#whyUnread(name, found ? found.status : "binary");
     return {
       ...base,
       file: name,
       size: entry.size,
       hash: entry.hash,
       ...content,
-      ...(method && { method }),
-      ...(extracted && { extracted }),
-      ...(extraction && { extraction }),
+      /** The text of a file that is none, from an extension. */
+      ...((found || (why && why !== "missing")) && {
+        extracted: {
+          status,
+          ...(found && {
+            pages: found.pages,
+            truncated: found.truncated,
+            ...(found.reason && { reason: found.reason }),
+            ...(found.pages.length > 0 && { method: methodOf(found.pages) }),
+          }),
+          ...elsewhere,
+        },
+      }),
       /** Whether exactly this is on the disk, under this name. */
       onDisk:
         row.disk === head.id &&
@@ -2494,9 +2491,7 @@ export class Core {
       note: this.#agentNote.report,
       zone: this.store.db.kv<Zone>("zone"),
       notified: this.#notifications.own,
-      ...(Object.keys(this.extractors.capabilities()).length > 0 && {
-        extract: this.extractors.capabilities(),
-      }),
+      extract: this.extractors.capabilities(),
     };
     const said = (message: string | null) => (message ? { message } : {});
     for (const { id, error, state } of this.extensions.list()) {

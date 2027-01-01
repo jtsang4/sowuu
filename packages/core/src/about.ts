@@ -1,5 +1,5 @@
 import { linkKey } from "@sowuu/sdk";
-import type { ResourceSummary, Said, Values } from "@sowuu/sdk";
+import type { ExtractionMethod, ResourceSummary, Said, Values } from "@sowuu/sdk";
 import { fit } from "./fit.ts";
 import type { LeftOut, Passage } from "./fit.ts";
 import { finderOf, partsOf } from "./links.ts";
@@ -24,6 +24,8 @@ export interface Wrote extends ResourceSummary {
 export interface Naming extends ResourceSummary {
   /** Where it names the thing. Empty if only a field does. */
   snippet: string;
+  /** How the excerpt was read, if it is from a file that is no text. */
+  method?: ExtractionMethod;
   /** The beginning of its latest file, if that is another one than where it names the thing. */
   latest?: { path: string; text: string };
 }
@@ -134,10 +136,13 @@ export function about(
       const place = named.length > 0 ? texts : textsOf(text());
       const where = place.find((file) => named.some(({ find }) => find(file.text) >= 0));
       const at = where && Math.max(...named.map(({ find }) => find(where.text)));
-      const [latest] = kind === "authored" ? previews(text()).files : [];
+      const [newest] = kind === "authored" ? previews(text()).files : [];
+      // Nobody here wrote what stands in a file.
+      const latest = newest?.method ? undefined : newest;
       return {
         ...summary,
         snippet: where ? snippet(where.text, at!) : "",
+        ...(where?.method && { method: where.method }),
         ...(latest &&
           latest.file !== (where?.file ?? INDEX) && {
             latest: { path: latest.file, text: latest.text },
