@@ -217,6 +217,9 @@ test("sync instructions distinguish a local extension, collecting devices and th
   expect(sync).toMatch(/each device.*all devices.*--on/);
   expect(sync).toMatch(/sowuu read <path>.*conflicts\//);
   expect(sync).toContain("sowuu connect http://127.0.0.1:7411");
+  expect(sync).not.toMatch(/\bcards?\b/i);
+  expect(read(CONTEXT)).not.toMatch(/\bwishes?\b/i);
+  expect(read("packages/cli/src/main.ts")).not.toContain("including a routine");
 });
 
 test("the installed skill distinguishes the topic list from a complete topic", () => {

@@ -2320,7 +2320,7 @@ they show, and ask before the test. Only the user can read out the number in it.
   auto
     .command("run [id]")
     .description(
-      "Check now and wait. With an ID, runs it now (including a routine); without one, checks all content sources on this device",
+      "Check now and wait. With an ID, runs it now (including one that starts an agent); without one, checks all content sources on this device",
     )
     .action(
       withClient(async (client, id: string | undefined) => {

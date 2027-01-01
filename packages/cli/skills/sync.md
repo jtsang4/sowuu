@@ -33,7 +33,7 @@ Much of that is in programs that their agents can use here, such as their mail. 
 3. Run `sowuu agents add` with no page. Write no rules or facts page at setup; record a rule later only when stated,
    with the user's words in quotes and the day.
 4. End setup with one short paragraph (at most 100 words or 180 CJK chars; no headings, tables, or bullet lists): what
-   works now, how many cards wait and the earliest deadline (no repeated cards, file summaries, or raw IDs), what
+   works now, how many items wait and the earliest date (no repeated items, file summaries, or raw IDs), what
    stayed untouched, who can read it, and `sowuu auto pause`. Never ask to confirm a list.
 
 Never edit originals at setup. Move a folder only if its parent allows links (`ln -s . .sowuu-link-test && rm

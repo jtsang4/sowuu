@@ -93,7 +93,7 @@ export function check(name: string, field: Field, value: Json): Json {
     }
     case "resource": {
       const { of = "" } = field;
-      const example = uriOf(`personal/${of || "todo"}/k3f9x2`);
+      const example = uriOf(`personal/${of || "note"}/k3f9x2`);
       const raw = typeof value === "string" ? value.trim() : "";
       const path = raw.startsWith(URI_PREFIX) ? (linkPath(raw) ?? "") : raw.normalize();
       const isRight = isResourcePath(path) && isWithin(path.split("/").slice(1).join("/"), of);
