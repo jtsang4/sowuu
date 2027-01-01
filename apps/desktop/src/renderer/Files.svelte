@@ -1,17 +1,13 @@
 <script lang="ts">
   import { FileText, Image } from "@lucide/svelte";
+  import type { Snippet } from "svelte";
   import { Button, count, fileSize, t } from "@sowuu/ui";
   import Note from "./Note.svelte";
   import { isImage } from "./resource.ts";
   import type { FullResource } from "./resource.ts";
 
-  const {
-    resource,
-    noteAction,
-  }: {
-    resource: FullResource;
-    noteAction?: { title: string; run: () => void };
-  } = $props();
+  /** `addNote` comes after the notes, or where they would be. */
+  const { resource, addNote }: { resource: FullResource; addNote?: Snippet } = $props();
   const files = $derived(resource.files.filter((f) => f.path !== "index.md"));
   const notes = $derived(files.filter((f) => /^notes\/.*\.md$/.test(f.path)));
   const others = $derived(files.filter((f) => !notes.includes(f)));
@@ -19,19 +15,17 @@
   let hasAll = $derived((void resource.uri, false));
 </script>
 
-{#if notes.length > 0}
-  <section class="mt-12">
-    <h2 class="mb-3 text-small text-faint">{t("Added notes")}</h2>
-    <ol class="space-y-3">
-      {#each notes as { path } (path)}
-        <li><Note uri={resource.uri} revision={resource.revision} file={path} /></li>
-      {/each}
-    </ol>
-    {#if noteAction}
-      <Button kind="ghost" class="-mx-2.5 mt-2" onclick={noteAction.run}>
-        {t(noteAction.title)}
-      </Button>
+{#if notes.length > 0 || addNote}
+  <section class={notes.length > 0 ? "mt-12" : "mt-6"}>
+    {#if notes.length > 0}
+      <h2 class="mb-3 text-small text-faint">{t("Added notes")}</h2>
+      <ol class="space-y-3">
+        {#each notes as { path } (path)}
+          <li><Note uri={resource.uri} revision={resource.revision} file={path} /></li>
+        {/each}
+      </ol>
     {/if}
+    {@render addNote?.()}
   </section>
 {/if}
 {#if others.length > 0}

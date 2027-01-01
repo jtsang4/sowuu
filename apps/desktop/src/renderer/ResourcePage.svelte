@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ArrowLeft, Copy, Ellipsis, Lock } from "@lucide/svelte";
-  import { matchesCondition, typeForName } from "@sowuu/core/dates";
+  import { matches } from "@sowuu/core/dates";
   import { inactive } from "@sowuu/core/messages";
   import type { Values } from "@sowuu/sdk";
   import { Button, Dialog, FieldsForm, IconButton, Markdown, Menu, t } from "@sowuu/ui";
@@ -31,14 +31,15 @@
   const isA = (id: string) => resource.type === id || resource.type.startsWith(`${id}/`);
   const types = live("types");
   const outdated = live("outdated", () => (resource.kind === "synced" ? { uris: [uri] } : null));
-  const type = $derived(typeForName(types.data, resource.type));
+  const type = $derived(types.data?.find((x) => isA(x.id)));
   const viewer = $derived(extensionUi.viewers.find((v) => isA(v.type)));
   /** What makes sense in the present state. A field that is not set rules nothing out. */
-  const actions = $derived(
-    Object.entries(type?.actions ?? {}).filter(([, { when = {} }]) =>
-      matchesCondition(resource.meta, when),
-    ),
+  const possible = $derived(
+    Object.entries(type?.actions ?? {}).filter(([, { when = {} }]) => matches(resource.meta, when)),
   );
+  /** A note is added where the notes are, and all else from the header. */
+  const actions = $derived(possible.filter(([name]) => name !== "note"));
+  const note = $derived(possible.find(([name]) => name === "note")?.[1]);
   const asked = $derived(asking === null ? undefined : type?.actions[asking]);
 
   const act = new Task(async (action: string, input?: Values) => {
@@ -62,10 +63,6 @@
     if (type?.actions[name]?.input) asking = name;
     else void act.run(name);
   };
-  const noteAction = $derived.by(() => {
-    const found = actions.find(([name]) => name === "note");
-    return found ? { title: found[1].title, run: () => choose("note") } : undefined;
-  });
   const menu = $derived<MenuItem[]>([
     ...actions.slice(2).map(([name, { title }]) => ({ label: t(title), run: () => choose(name) })),
     ...(resource.kind === "authored"
@@ -167,7 +164,7 @@
             })}
       </p>
     {/each}
-    <Properties {resource} {type} />
+    <Properties {resource} />
     {#each resource.conflicts as conflict (conflict.id)}
       <Conflict {uri} revision={resource.revision} {conflict} />
     {/each}
@@ -180,13 +177,25 @@
         {@render plain()}
       {/if}
     </div>
-    <Files {resource} {noteAction} />
+    <Files {resource} addNote={note && addNote} />
     <Backlinks links={resource.backlinks} />
   </article>
 </main>
 
 {#snippet plain()}
   {#if text.trim()}<Markdown {text} {uri} />{/if}
+{/snippet}
+
+{#snippet addNote()}
+  <Button
+    kind="ghost"
+    class="-mx-2.5 mt-2"
+    title={note?.description && t(note.description)}
+    disabled={act.busy}
+    onclick={() => choose("note")}
+  >
+    {t(note?.title ?? "")}
+  </Button>
 {/snippet}
 
 {#if asked?.input && asking}
