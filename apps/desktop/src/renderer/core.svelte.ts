@@ -28,6 +28,7 @@ const CONTENT = new Set<string>([
   "history",
   "compare",
   "deleted",
+  "unsearched",
 ]);
 
 /** What belongs on the Overview or a page's reminder line changes with status too. */

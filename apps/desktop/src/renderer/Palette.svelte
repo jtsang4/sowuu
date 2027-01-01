@@ -68,6 +68,7 @@
       ? { query: words, limit: LIMIT }
       : null,
   );
+  const coverage = live("unsearched", () => (words ? { limit: 1 } : null));
   const found = $derived<(Found & { matches?: FileMatch[]; moreMatches?: number })[] | undefined>(
     related ?? searched.data,
   );
@@ -138,6 +139,11 @@
     <kbd class="data">esc</kbd>
   </label>
   <div id="choices" role="listbox" class="min-h-0 overflow-y-auto border-t border-line p-2">
+    {#if words && coverage.data?.indexing}
+      <p class="px-2.5 py-1.5 text-small text-muted">
+        {t("Still indexing files. Results may be incomplete.")}
+      </p>
+    {/if}
     {#each shown as place, i (place.title)}
       {@render choice(i, place.icon, place)}
     {/each}

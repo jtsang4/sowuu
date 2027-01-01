@@ -738,6 +738,11 @@ test("a search with many results says too that files are still being indexed", a
   db.exec("UPDATE kv SET value = json_set(value, '$.indexing', json('true')) WHERE key = 'known'");
   db.close();
   expect((await search()).err).toContain("Still indexing files. Results may be incomplete.");
+  const about = await start(process.execPath, [CLI, "search", boiler], {
+    SOWUU_HOME: copy,
+    SANDBOX_RUNTIME: "1",
+  });
+  expect(about.err).toContain("Still indexing files. Results may be incomplete.");
 });
 
 test("in a sandbox, an out-of-date space stays one line on stderr", async () => {

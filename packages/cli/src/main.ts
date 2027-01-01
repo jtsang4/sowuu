@@ -902,6 +902,12 @@ program
       const { things, words } = asked(root(), given);
       const filter = { query: words.join(" "), prefix: below(part), where, from, to };
       freshnessScope = filter.prefix ?? null;
+      const coverageOf = (options: Parameters<Client["unsearched"]>[0]) =>
+        client.unsearched(options).catch((error: unknown) => {
+          if (error instanceof Error && error.message.startsWith("Unknown method: unsearched"))
+            return null;
+          throw error;
+        });
       if (things.length > 0) {
         const limit = flags.limit ? Number(flags.limit) : undefined;
         const found = await client.about({ ...filter, things, limit });
@@ -919,6 +925,15 @@ program
         await sayOutdated(client, all);
         if (all.length === 0)
           console.error("Nothing found. For recent edits, run `sowuu scan`. Or search for a word.");
+        const coverage = await coverageOf({
+          prefix: filter.prefix,
+          where,
+          from,
+          to,
+          limit: 1,
+          actionable: true,
+        });
+        if (coverage?.indexing) console.error("Still indexing files. Results may be incomplete.");
         return;
       }
       const limit = flags.limit ? Number(flags.limit) : undefined;
@@ -984,13 +999,14 @@ program
           );
         }
       } else sayRest(found.length, total);
-      const coverage = await client
-        .unsearched({ prefix: filter.prefix, where, from, to, limit: 1, actionable: true })
-        .catch((error: unknown) => {
-          if (error instanceof Error && error.message.startsWith("Unknown method: unsearched"))
-            return null;
-          throw error;
-        });
+      const coverage = await coverageOf({
+        prefix: filter.prefix,
+        where,
+        from,
+        to,
+        limit: 1,
+        actionable: true,
+      });
       if (coverage?.indexing) console.error("Still indexing files. Results may be incomplete.");
       const missed = coverage?.count;
       if (total > 3 || !missed) return;

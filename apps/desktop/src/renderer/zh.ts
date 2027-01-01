@@ -96,6 +96,7 @@ export default {
   Search: "搜索",
   Items: "内容",
   "Nothing here": "没有内容",
+  "Still indexing files. Results may be incomplete.": "正在为文件建立索引，结果可能还不完整。",
   All: "全部",
   Other: "其他",
   "Show more": "显示更多",

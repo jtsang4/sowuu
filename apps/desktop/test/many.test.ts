@@ -1,4 +1,6 @@
+import * as fs from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { Demo } from "./demo.ts";
@@ -279,4 +281,43 @@ test("more of the list stays loaded when something is opened, and a search can g
   await total(written);
   await rows().first().click();
   expect(await page.getByLabel("Search in Everything").inputValue()).toBe("find cause");
+});
+
+test("both palette and list search warn while files are still being indexed", async () => {
+  demo.write("laptop", "personal/note/locked/index.md", "# Locked\n\nBody.\n");
+  demo.write("laptop", "personal/note/locked/extra.md", "Extra text.\n");
+  await demo.cli("laptop", "scan");
+  await demo.cli("laptop", "daemon", "stop");
+  const home = demo.home("laptop");
+  const db = new DatabaseSync(join(home, "state.db"));
+  const rev = db
+    .prepare("SELECT data FROM revisions WHERE path = 'personal/note/locked' LIMIT 1")
+    .get() as { data: string };
+  const { files } = JSON.parse(rev.data) as {
+    files: { path: string; hash: string; chunks?: string[] }[];
+  };
+  const extra = files.find((f) => f.path === "extra.md")!;
+  const chunk = extra.chunks?.[0] ?? extra.hash;
+  const blob = join(home, "blobs", chunk.slice(0, 2), chunk);
+  db.exec("DELETE FROM unflushed; DELETE FROM search_w_rows WHERE path = 'personal/note/locked'");
+  db.close();
+  // Nobody can read a directory as a file, on any system.
+  fs.renameSync(blob, `${blob}.aside`);
+  fs.mkdirSync(blob);
+  try {
+    await demo.cli("laptop", "status");
+    await sidebar("Everything").click();
+    await page.getByLabel("Search in Everything").fill("locked");
+    await page.getByText("Still indexing files. Results may be incomplete.").waitFor();
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("dialog").getByRole("combobox").fill("locked");
+    await page
+      .getByRole("dialog")
+      .getByText("Still indexing files. Results may be incomplete.")
+      .waitFor();
+    await page.keyboard.press("Escape");
+  } finally {
+    fs.rmdirSync(blob);
+    fs.renameSync(`${blob}.aside`, blob);
+  }
 });

@@ -56,6 +56,7 @@
   const found = live("search", () =>
     words && !isGrouped ? { ...filter, query: words, where, limit } : null,
   );
+  const coverage = live("unsearched", () => (words ? { prefix: view.prefix, limit: 1 } : null));
   const total = live("countOf", () => ({ ...filter, where }));
   const items = $derived<Item[] | undefined>(
     isGrouped ? undefined : words ? found.data : listed.data,
@@ -258,6 +259,11 @@
     offered={filters.data}
     onchange={(chosen) => navigation.amend({ ...view, ...chosen })}
   />
+  {#if words && coverage.data?.indexing}
+    <p class="mx-5 mb-2 text-small text-muted">
+      {t("Still indexing files. Results may be incomplete.")}
+    </p>
+  {/if}
   {#if (total.data && !isGrouped) || selection.work}
     <div class="mb-1 shrink-0 pr-3 pl-5">
       <SelectionBar total={total.data ?? 0} {selection} {addresses}>
