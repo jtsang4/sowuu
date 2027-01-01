@@ -24,7 +24,7 @@ async function sowuu<T>(...args: string[]): Promise<T> {
  * each program. So a login that is missing marks only the pages that need it.
  */
 async function subscription(program: string): Promise<string> {
-  const all = (await sowuu<Subscription[]>("sub", "ls")).filter(
+  const all = (await sowuu<Subscription[]>("auto", "ls")).filter(
     (s) => s.extension === "kept" && (s.params.program ?? "") === program,
   );
   const paused = all.find((s) => !s.enabled);
@@ -35,7 +35,7 @@ async function subscription(program: string): Promise<string> {
   const own =
     all.find((s) => s.here) ??
     (await sowuu<Subscription>(
-      "sub",
+      "auto",
       "add",
       "kept/pages",
       ...(program ? [`program=${program}`] : []),
@@ -50,7 +50,7 @@ export async function collect(program: string, isDone: () => boolean): Promise<v
   for (let i = 0; i < 4; i++) {
     problem = undefined;
     // It also fails when another page needs a login.
-    await sowuu("sub", "run", id).catch((error: unknown) => (problem = error));
+    await sowuu("auto", "run", id).catch((error: unknown) => (problem = error));
     if (isDone()) return;
   }
   if (problem) throw new Error(`Sowuu could not collect: ${said(problem)}`);

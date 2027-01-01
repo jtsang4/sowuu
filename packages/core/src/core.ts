@@ -1288,7 +1288,7 @@ export class Core {
    */
   async tryNotifier(asked: NewNotifier): Promise<{ readers: string }> {
     const before = this.subscriptions.list().find(({ id }) => id === asked.replace);
-    if (asked.replace && !before) throw new Error("No such subscription");
+    if (asked.replace && !before) throw new Error("No such entry");
     const request = {
       ...asked,
       ...(before && {
@@ -2157,11 +2157,11 @@ export class Core {
     const id = request.subscription;
     const all = this.subscriptions.list();
     const found = all.find((s) => s.id === id);
-    if (!found) throw new Error("No such subscription");
+    if (!found) throw new Error("No such entry");
     const { extension, source } = found;
     if (all.some((s) => s.id !== id && s.extension === extension && s.source === source)) {
       throw new Error(
-        "Another subscription collects from the same source, and nobody can tell what came from which",
+        "Another entry collects from the same source, and nobody can tell what came from which",
       );
     }
     return { items: this.store.collected({ extension, source }), removed: id };

@@ -182,7 +182,7 @@ test("a step is either words or a script that exists, and never half of both", a
 
 test("a question is asked even if nobody can say whether somebody goes on by itself", async () => {
   laptop.beforeCommand = `
-    if (process.argv.includes("sub") || process.argv.includes("--show-version")) {
+    if (process.argv.includes("auto") || process.argv.includes("--show-version")) {
       console.error("Out of order");
       process.exit(127);
     }`;

@@ -208,3 +208,19 @@ test("the installed skill distinguishes the topic list from a complete topic", (
   expect(installed).toMatch(/after an update/i);
   expect(read("packages/cli/skills/extensions.md")).toMatch(/before.*trial.*full rights/is);
 });
+
+test("user- and agent-readable texts do not use retired names for Automatic", () => {
+  const files = [
+    "packages/cli/src/main.ts",
+    "packages/cli/skills/sync.md",
+    "extensions/kept/skill/scripts/keep.ts",
+    "extensions/personal-sources/skill/scripts/forget.ts",
+    "extensions/routines/src/collector.ts",
+    "extensions/routines/src/words.ts",
+  ];
+  for (const file of files) {
+    const text = read(file);
+    expect(text, file).not.toMatch(/Subscribed:|Unsubscribed\.|in Subscriptions|in Sources|Sources shows/);
+  }
+  expect(read("packages/cli/skills/sync.md")).not.toMatch(/\bsubscrib/i);
+});

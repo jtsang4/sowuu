@@ -387,7 +387,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         keepsCursor: true,
         default: 6,
         description:
-          "If the agent cannot start, Sources shows why and checks again in an hour. This does not count as a start.",
+          "If the agent cannot start, Automatic shows why and checks again in an hour. This does not count as a start.",
       },
     },
     watch({ params, signal, notify }) {

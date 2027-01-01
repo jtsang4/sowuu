@@ -351,7 +351,7 @@ test("a subscription with other parameters starts from the beginning, on whichev
     laptop.updateSubscription({ id, params });
   expect(update({ folder: "" })).toThrow('"folder" is required');
   expect(update({ size: "1" })).toThrow("Unknown input: size");
-  expect(update({ folder: "elsewhere" })).toThrow("already a subscription");
+  expect(update({ folder: "elsewhere" })).toThrow("already added");
   await laptop.unsubscribe({ id: other });
   update({ folder: "home", short: "true" })();
   // Without waiting for the next check, which is an hour away.

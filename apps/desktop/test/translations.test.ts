@@ -112,6 +112,8 @@ test("core and sync failure reasons translate into Chinese, including patterned 
     "Sowuu's background process is not responding.",
     "This installation has expired. Start again.",
     "Built-in extensions can only be turned off",
+    "No such entry",
+    "This is paused",
     "Watching failed: The extension's process stopped",
     'The extension "todo" is not ready: It is starting',
     'The extension "Tasks" is not ready on this device: The extension is turned off',

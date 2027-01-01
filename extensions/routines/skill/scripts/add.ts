@@ -73,7 +73,7 @@ export default defineScript({
       );
     }
     const args = Object.entries(params).map(([name, value]) => `${name}=${String(value)}`);
-    const { id } = JSON.parse(await sowuu(["--json", "sub", "add", "routines/routine", ...args]));
+    const { id } = JSON.parse(await sowuu(["--json", "auto", "add", "routines/routine", ...args]));
     console.error(note.dir);
     console.error(`“${wordsOf(note)}”`);
     const zh = isChinese(note);
@@ -110,6 +110,6 @@ export default defineScript({
       );
     if (!installed) console.error("For automatic startup at login, use sowuu service install.");
     // The first check saves the starting point before the person makes another edit.
-    await sowuu(["sub", "run", id]);
+    await sowuu(["auto", "run", id]);
   },
 });

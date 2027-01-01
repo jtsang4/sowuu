@@ -404,7 +404,7 @@ export class Subscriptions {
     const entry = this.#entry(id);
     if (undo !== undefined && (!entry || undo !== this.#revision(id, entry.row, entry.twins)))
       throw new Error("The source changed. Check its settings before resuming.");
-    if (!entry || entry.id !== id) throw new Error("No such subscription");
+    if (!entry || entry.id !== id) throw new Error("No such entry");
     const { row, twins } = entry;
     const change = {
       ...(enabled !== undefined && { enabled }),
@@ -437,7 +437,7 @@ export class Subscriptions {
       const isTaken = [...this.#settings.all()].some(
         ([other, s]) => other !== id && !twins.includes(other) && this.#isSameSource(s, next),
       );
-      if (isTaken) throw new Error("There is already a subscription with these values");
+      if (isTaken) throw new Error("This is already added with these values");
       // Otherwise the second entry for the same thing would come to light with the old values.
       for (const twin of twins) this.#settings.delete(twin);
     }
@@ -471,7 +471,7 @@ export class Subscriptions {
 
   #row(id: string): Subscription {
     const row = this.#settings.get(id);
-    if (!row) throw new Error("No such subscription");
+    if (!row) throw new Error("No such entry");
     return row;
   }
 
@@ -549,15 +549,15 @@ export class Subscriptions {
     const job = this.#jobs.get(id);
     if (!job) {
       const info = this.list().find((s) => s.id === id);
-      if (!info) throw new Error("No such subscription");
-      if (!info.enabled) throw new Error("This subscription is paused");
+      if (!info) throw new Error("No such entry");
+      if (!info.enabled) throw new Error("This is paused");
       if (!info.here) throw new Error("This device does not collect it");
       if (!this.#manager.get(info.extension)) {
         const why = this.#manager.explain(info.extension);
         throw new Error(`The extension "${info.extension}" is not ready: ${why}`);
       }
       throw new Error(
-        `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`${command(`auto rm ${id}`)}\``,
+        `The extension "${info.extension}" has no source "${info.source}" any more. Remove it with \`${command(`auto rm ${id}`)}\``,
       );
     }
     if (job.notifies)
@@ -728,7 +728,7 @@ export class Subscriptions {
 
   #stop(id: string, job: Job): void {
     clearTimeout(job.timer);
-    job.abort.abort(new Error("The subscription changed"));
+    job.abort.abort(new Error("The source changed"));
     this.#jobs.delete(id);
   }
 

@@ -14,7 +14,7 @@ export default defineScript({
     db.forget();
     console.log(`Forgot ${name}. Nothing reads it on ${call.device.name} any more.`);
     if (db.source.live)
-      console.log("Remove its subscription too: see sowuu auto ls, then sowuu auto rm <id>.");
+      console.log("Remove it in Automatic too: see sowuu auto ls, then sowuu auto rm <id>.");
     if (db.source.input.kind === "web" && db.source.input.header)
       console.log(
         `Its key is still here. sowuu ext secret personal-sources ${name} --remove deletes it.`,

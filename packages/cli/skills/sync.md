@@ -9,12 +9,12 @@ Begin with `sowuu status` for setup, sync, known problems and what waits for the
 When the user wants all automatic work to stop, run `sowuu auto pause`. Sources and processors stop here and on
 the other devices as they sync. Check `sowuu status` for devices that have yet to confirm or need an update.
 Saving, history, sync and manual actions continue. Run `sowuu auto resume` when the user asks to start again.
-To pause one subscription on request, use `sowuu auto pause <id>`. Resume it with `sowuu auto resume <id>`.
+To pause one source on request, use `sowuu auto pause <id>`. Resume it with `sowuu auto resume <id>`.
 In receive-only or mirror mode this change stays here until sending is turned on. Other devices can still collect.
 
 ## One device
 
-Keep the context outside other synced directories such as iCloud or Dropbox. Before subscribing, check that
+Keep the context outside other synced directories such as iCloud or Dropbox. Before adding a source, check that
 the user wants that source and scope. `sowuu auto sources` identifies sources that start on every device.
 
 ```sh
@@ -88,7 +88,7 @@ Connect, join, remove a device, or disconnect only if the user asked for that.
 Extensions installed from npm or Git sync. An extension from a local directory runs only on this device.
 Other devices can receive its content.
 
-A new subscription normally collects here. Sources with data from each device start on all devices, even with `--on`.
+A new source normally collects here. Sources with data from each device start on all devices, even with `--on`.
 Check `sowuu auto sources` first and get consent for that scope. Devices that join later also collect these sources.
 
 ```sh
@@ -116,8 +116,7 @@ sowuu ls --deleted recipe --limit 5000 | sowuu undelete -   # everything on that
 sowuu storage                             # how much space is used, here and on the server
 ```
 
-Clearing leaves originals and authored pages alone. It syncs when sending is enabled. Pause or remove the
-subscription first to keep the source from bringing items back. What is gone at the source can be lost.
+Clearing leaves originals and authored pages alone. It syncs when sending is enabled. Pause or remove it first to keep the source from bringing items back. What is gone at the source can be lost.
 Get the user's consent before clearing, including with `auto rm --clear`. Both commands need `--yes` without
 a terminal. Freeing space on the server can take a day.
 

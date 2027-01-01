@@ -64,7 +64,7 @@ test("a named file needs no further yes, the preview is pinned, and a normal sub
   const command = await script("keep", "--preview", token);
   expect(command).toContain("sowuu auto add personal-sources/file name=pond");
   const sub = await run("sub", "add", "personal-sources/file", "name=pond", "--every", "1800");
-  const id = sub.match(/Subscribed: (\w+)/)![1]!;
+  const id = sub.match(/Added: (\w+)/)![1]!;
   await run("sub", "run", id);
   expect(await run("sub", "run", id)).toContain("Nothing new");
   const [state] = JSON.parse(await run("--json", "sub", "ls"));
@@ -215,7 +215,7 @@ function detail(text, row) { return { body: JSON.parse(text).text } }`;
   expect(trial).toContain("1 have only what the list says");
   await box("keep", "--preview", trial.match(/Preview: (\S+)/)![1]!);
   const sub = await run("sub", "add", "personal-sources/program", "name=box");
-  const id = sub.match(/Subscribed: (\w+)/)![1]!;
+  const id = sub.match(/Added: (\w+)/)![1]!;
   const check = () => run("sub", "run", id);
   await check();
   const text = async (title: string) => {

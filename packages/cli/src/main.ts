@@ -2088,7 +2088,7 @@ they show, and ask before the test. Only the user can read out the number in it.
         const created = await client.subscribe(request);
         const note = await pausedNote(client);
         print(created, () =>
-          [`Subscribed: ${created.id}`, `Runs on ${describeCollectors(created)}`, ...note].join(
+          [`Added: ${created.id}`, `Runs on ${describeCollectors(created)}`, ...note].join(
             "\n",
           ),
         );
@@ -2245,7 +2245,7 @@ they show, and ask before the test. Only the user can read out the number in it.
       withClient(async (client, id: string, { clear, yes }: { clear?: boolean; yes?: boolean }) => {
         if (clear && !(await mayClear(await client.collected({ subscription: id }), yes))) return;
         const result = await client.unsubscribe({ id, clear, actor: actor() });
-        if (clear) print(result, () => `Unsubscribed. Deleted ${amount(result.cleared)}`);
+        if (clear) print(result, () => `Removed. Deleted ${amount(result.cleared)}`);
       }),
     );
   for (const on of [false, true]) {

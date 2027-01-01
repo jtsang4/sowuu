@@ -511,7 +511,7 @@ test("collected content is cleared on all devices, and a deleted item stays away
   await eventually(async () => expect(await listed(devbox)).toEqual([first, ...others]));
   await expect(laptop.cli("undelete", first!)).rejects.toThrow("Nothing was deleted");
   expect(await laptop.cli("sub", "rm", again.id, "--clear", "--yes")).toBe(
-    "Unsubscribed. Deleted 3 resources",
+    "Removed. Deleted 3 resources",
   );
   await eventually(async () => expect(await listed(devbox)).toEqual([]));
   expect(await laptop.cli("storage")).toMatch(/files in[^]*on http:.*deletes in a day/);

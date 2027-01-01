@@ -1,5 +1,4 @@
 export default {
-  Subscribed: "已订阅",
   "Turned on": "已启用",
   Disconnected: "已断开",
   "Which devices collect it?": "由哪台设备采集？",
@@ -284,7 +283,7 @@ export default {
     "先在 {names} 上更新 Sowuu，才能为它单独设置。",
   "What names a device applies only there, and the rest to all of them. What is already there stays as it is.":
     "标有设备名的只对那台设备生效，其余对所有采集它的设备生效。已有的内容保持不变。",
-  "There is already a subscription with these values": "已有一个相同设置的订阅",
+  "This source is already added with these values": "已添加过相同设置的来源",
   "They stay on this device and are never synced.": "凭据只保存在本机，不会同步。",
   "Saved. Enter a new one to replace it.": "已保存。输入新内容可替换。",
   "Works in the background on {device}": "后台工作在 {device} 上运行",
@@ -920,12 +919,12 @@ export default {
   "That is not the number in the message.": "输入的不是消息里的数字。",
   "It changed meanwhile, in the same lines": "期间有人修改了相同的几行",
   "The resource is deleted. Bring it back first.": "这项内容已删除，请先恢复。",
-  "Another subscription collects from the same source, and nobody can tell what came from which":
-    "已有另一个来源在采集同一处内容，无法区分各自采集的结果",
+  "Another entry collects from the same source, and nobody can tell what came from which":
+    "已有另一项在采集同一处内容，无法区分各自采集的结果",
   "This device is not connected to a sync server": "这台设备尚未连接同步服务器",
   "No such resource": "找不到这项内容",
   "No such revision": "找不到这个版本",
-  "No such subscription": "找不到这个来源",
+  "No such entry": "找不到这一项",
   "No such conflict": "找不到这个冲突",
   "Part of this content is damaged": "这份内容有一部分已损坏",
   "This data was created by a newer version of Sowuu. Update Sowuu to open it.":
@@ -952,7 +951,7 @@ export default {
     "它有依赖项但缺少 package-lock.json，无法固定内容",
   "Others keep changing this resource. Try again.": "其他操作一直在修改这项内容，请重试。",
   "Notifications are paused.": "通知已暂停。",
-  "This subscription is paused": "已暂停",
+  "This is paused": "已暂停",
   "This device does not collect it": "这台设备不采集这项内容",
   "The extension is not ready": "扩展尚未就绪",
   "The extension was stopped": "扩展已停止",

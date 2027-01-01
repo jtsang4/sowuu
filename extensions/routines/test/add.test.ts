@@ -63,7 +63,7 @@ test("a new wish is an ordinary note, the subscription and stop command belong t
   const uri = write.mock.calls[0]![0];
   expect(sowuu.mock.calls.find(([args]) => args.includes("add"))?.[0]).toEqual([
     "--json",
-    "sub",
+    "auto",
     "add",
     "routines/routine",
     `wish=${uri}`,
@@ -72,7 +72,7 @@ test("a new wish is an ordinary note, the subscription and stop command belong t
     "at=19:00",
     "days=Mon,Fri",
   ]);
-  expect(sowuu).toHaveBeenLastCalledWith(["sub", "run", "t1"]);
+  expect(sowuu).toHaveBeenLastCalledWith(["auto", "run", "t1"]);
   expect(said()).toContain("Pine");
   expect(said().split("\n")[0]).toMatch(
     /Claude Code.*context directory.*Codex.*every file.*model providers/,

@@ -222,7 +222,7 @@ async function afterAnswer({ act, next }: Draft): Promise<string> {
   if (!step && !next) return `${tell} Their answer is saved. No more work is planned.`;
   try {
     const [list, status] = await Promise.all([
-      sowuu(["--json", "sub", "ls"]),
+      sowuu(["--json", "auto", "ls"]),
       sowuu(["--json", "status"]),
     ]);
     const all = JSON.parse(list) as {

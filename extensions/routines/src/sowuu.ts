@@ -37,7 +37,7 @@ type Subscription = {
   enabled: boolean;
 };
 
-export const LIST = ["--json", "sub", "ls"];
+export const LIST = ["--json", "auto", "ls"];
 
 /** The routine with exactly these parameters in the output of `LIST`. */
 export function find(list: string, params: Values) {

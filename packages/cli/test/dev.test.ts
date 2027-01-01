@@ -111,7 +111,7 @@ test("the printed starter installs from its own directory with consent", async (
     expect(install.log).not.toContain("Says it uses:");
     expect(skill).toContain("sowuu auto add my-list/list");
     const { out } = await local(["auto", "add", "my-list/list"]);
-    const id = out.match(/Subscribed: (\S+)/)![1]!;
+    const id = out.match(/Added: (\S+)/)![1]!;
     expect(skill).toContain("sowuu auto run <id>");
     expect((await local(["sub", "run", id])).code).toBe(0);
     expect(skill).toContain("sowuu ls my-list");

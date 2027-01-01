@@ -10,7 +10,7 @@ export const REASONS = {
   collected: "The wish came in through a source. Choose a page that you wrote yourself",
   changed: "The words of the wish changed. Nothing starts until you approve them",
   unapproved: "Nothing starts until you approve the words of the wish",
-  device: "Choose one device for this routine in Sources",
+  device: "Choose one device for this routine in Automatic",
   windows: "Routines do not work on Windows yet. Choose another device",
   limit: "The daily limit for all routines has to be a positive whole number",
   spentUntilTime:

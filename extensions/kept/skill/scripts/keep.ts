@@ -172,7 +172,7 @@ export default defineScript({
     }
     if (!earlier && resource.meta.checking === "")
       console.log(
-        `Sowuu checks it again ${watch ? "every 4 hours" : "while it is in use"}. The person can stop that on its page or in Subscriptions.`,
+        `Sowuu checks it again ${watch ? "every 4 hours" : "while it is in use"}. The person can stop that on its page or in Automatic.`,
       );
     console.log(warning(url));
   },
