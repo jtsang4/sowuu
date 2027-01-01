@@ -6,7 +6,7 @@ import { isSeq } from "yaml";
 import { canonical, commentsIn, join, sameJson, setField, split } from "./document.ts";
 import type { ConflictCopy, FieldOwner, FileEntry, Revision, Snapshot } from "./model.ts";
 import { digestOf, isHeld, isWanted, matchingFile, sameSnapshot, unknownFields } from "./model.ts";
-import { INDEX, isSystemPath, NameSet, spell, spellingOf, typeOf } from "./names.ts";
+import { INDEX, isPause, isSystemPath, NameSet, spell, spellingOf, typeOf } from "./names.ts";
 
 export interface MergeIo {
   /** Returns null when the content is no longer available. */
@@ -133,6 +133,9 @@ function mergeContent(
     return { snapshot, notes: [], time: snapshot.time };
   }
   if (ours.deleted && theirs.deleted) return { snapshot: theirs, notes: [] };
+  // Nobody edits a pause, so a device that still has it has only not heard of its end.
+  if (isPause(ours.path) && (ours.deleted || theirs.deleted))
+    return { snapshot: ours.deleted ? ours : theirs, notes: [] };
   if (ours.deleted) return { snapshot: theirs, notes: ["delete-undone"] };
   if (theirs.deleted) return { snapshot: ours, notes: ["edit-restored"] };
 

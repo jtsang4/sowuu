@@ -99,3 +99,24 @@ test("what the user wants back during a pause comes right after it", async () =>
   await core.resume();
   await eventually(() => expect(events(dir)).toEqual(["cursor undefined", "cursor undefined"]));
 });
+
+test("a device that still has an old pause cannot bring it back on another server", async () => {
+  const dir = tempDir();
+  const one = await startCore(dir, "one", none(dir));
+  const two = await startCore(dir, "two", none(dir));
+  await one.connect(await startServer(dir));
+  await two.join({ invite: await one.invite() });
+  await met(one, two);
+  await one.pause();
+  await eventually(() => expect(one.status().automaticPause?.confirmed).toBe(1));
+  await two.disconnect();
+  await one.resume();
+  expect(two.status().automaticPause).toBeTruthy();
+  await one.disconnect();
+  await one.connect(await startServer(dir, "second"));
+  await one.sync();
+  await two.join({ invite: await one.invite() });
+  for (const core of [two, one, two]) await core.sync();
+  for (const core of [one, two])
+    expect(core.status()).toMatchObject({ automaticPause: null, notices: [], conflicts: [] });
+});
