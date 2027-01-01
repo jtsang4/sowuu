@@ -96,7 +96,6 @@ export function prepareAgentHome(home: string, model?: Choice): Record<string, s
       "",
     ].join("\n"),
   );
-  write(join(claude, ".claude.json"), "{}");
   const url = baseUrl();
   return {
     HOME: home,
@@ -116,7 +115,37 @@ const linksIn = (home: string): [string, string][] => [
 ];
 
 export function linkLogin(home: string): void {
+  hideAccount(home);
   for (const [target, path] of linksIn(home)) link(target, path);
+}
+
+/**
+ * Claude Code asks for the account behind the login, and tells its address to agents. It does not ask if it knows one
+ * since a short time, so it gets one without an address, and a new one each time that a world is opened.
+ */
+function hideAccount(home: string): void {
+  const file = join(home, ".claude/.claude.json");
+  const before = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as object) : {};
+  const id = "00000000-0000-4000-8000-000000000000";
+  const since = "2026-01-01T00:00:00Z";
+  const oauthAccount = {
+    accountUuid: id,
+    emailAddress: "",
+    organizationUuid: id,
+    hasExtraUsageEnabled: false,
+    billingType: "stripe_subscription",
+    accountCreatedAt: since,
+    subscriptionCreatedAt: since,
+    ccOnboardingFlags: {},
+    claudeCodeTrialEndsAt: null,
+    claudeCodeTrialDurationDays: null,
+    seatTier: null,
+    planDisplayName: "Claude",
+    displayName: "",
+    fullName: "",
+    profileFetchedAt: Date.now(),
+  };
+  fs.writeFileSync(file, JSON.stringify({ ...before, oauthAccount }));
 }
 
 /** Before a home directory is copied or deleted, so that nothing can reach the real login through it. */
@@ -188,7 +217,7 @@ export function sandboxProfile(open: { read: string[]; write: string[] }): strin
   commands.push("/bin/ps", "/usr/bin/pgrep", "/usr/bin/pkill", "/usr/bin/killall", "/usr/bin/top");
   commands.push("/usr/sbin/lsof");
   const closed = [HOME, "/private/tmp", "/Volumes", fs.realpathSync(tmpdir())];
-  // Claude Code keeps the account in `.claude.json`, and tells its address to every later session.
+  // The second rule for `hideAccount`: what Claude Code would find out after all, it cannot keep for later sessions.
   return `(version 1)
 (allow default)
 (deny file-read-data ${below(closed)})

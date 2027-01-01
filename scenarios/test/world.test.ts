@@ -162,7 +162,16 @@ test
       ).toBeUndefined();
 
       const second = makeWorld(sowuu);
+      const file = join(saved, ".claude/.claude.json");
+      writeFileSync(file, '{"oauthAccount":{"emailAddress":"real@example.com"},"other":1}');
       second.load(saved);
+      // Otherwise Claude Code asks for the account of whoever runs this, and tells its address to agents.
+      const known = JSON.parse(readFileSync(join(second.home, ".claude/.claude.json"), "utf8")) as {
+        oauthAccount: { emailAddress: string; profileFetchedAt: number };
+        other: number;
+      };
+      expect(known).toMatchObject({ oauthAccount: { emailAddress: "" }, other: 1 });
+      expect(Date.now() - known.oauthAccount.profileFetchedAt).toBeLessThan(60_000);
       second.clock.set(timeOf(3, "16:00"));
       await version.wake(second);
       expect(await version.isBusy(second)).toBe(false);
