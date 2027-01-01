@@ -32,7 +32,6 @@ export const READING: {
     "history",
     "deleted",
     "countOf",
-    "collected",
     "listExtensions",
     "skills",
     "openScript",
@@ -50,7 +49,7 @@ export interface Reader {
   /** When the background process changed something last, if it does not run any more. */
   endedAt: number | null;
   zone: string | null;
-  close(): void;
+  close: () => void;
 }
 
 /**
@@ -82,7 +81,7 @@ export async function openReader(home: string): Promise<Reader> {
     await core.extensions.started();
     const endedAt = isLocked(home) ? null : lastWrite(home);
     return {
-      client: clientFor(core, known, endedAt),
+      client: clientFor(core, known),
       endedAt,
       zone: known.status.zone,
       close: () => core.store.close(),
@@ -97,14 +96,13 @@ export async function openReader(home: string): Promise<Reader> {
   }
 }
 
-function clientFor(core: Core, known: Known, endedAt: number | null): Client {
-  const refusal = () => Object.assign(new OutOfReach(), { isRunning: endedAt === null });
+function clientFor(core: Core, known: Known): Client {
   const answer = async (name: keyof Client, params: unknown) => {
     const { method } = (params ?? {}) as { method?: keyof ScriptApi };
     const isAllowed =
       READING.methods.includes(name) &&
       (name !== "answerScript" || READING.script.includes(method!));
-    if (!isAllowed) throw refusal();
+    if (!isAllowed) throw new OutOfReach();
     if (name === "listExtensions" || name === "agents") return known[name];
     return (core[name] as (params: unknown) => unknown).call(core, params);
   };

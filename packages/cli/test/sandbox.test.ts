@@ -13,6 +13,8 @@ const root = join(dir, "context");
 const work = join(dir, "work");
 const env: NodeJS.ProcessEnv = {
   ...process.env,
+  CODEX_SANDBOX: undefined,
+  SANDBOX_RUNTIME: undefined,
   HOME: dir,
   USERPROFILE: dir,
   SOWUU_HOME: home,
@@ -94,10 +96,15 @@ const named = new Map<string, string>();
  * for. A command or an option of a reading command that is missing here fails the test.
  */
 const TRIED: Record<string, { reads?: string[][]; asks?: string[][]; not?: string }> = {
-  init: { not: "sets up a device" },
-  join: { not: "sets up a device" },
+  init: { asks: [[]] },
+  join: {
+    asks: [
+      ["private-invitation"],
+      ["--server", "https://example.org", "--recovery", "private-code"],
+    ],
+  },
   server: { not: "runs until it is stopped, and is for another computer" },
-  "daemon run": { not: "is for the service of the system" },
+  "daemon run": { asks: [[]] },
   "daemon start": { asks: [[]] },
   "daemon stop": { asks: [[]] },
   "daemon restart": { asks: [[]] },
@@ -150,7 +157,7 @@ const TRIED: Record<string, { reads?: string[][]; asks?: string[][]; not?: strin
   // It finds no conflict, and says the same as outside.
   resolve: { reads: [[at("note/boiler"), "--use", "copy"]] },
   fetch: { asks: [[at("note/boiler")]] },
-  scan: { asks: [["--confirm-deletions"], ["--create-index", at("note/folder")]] },
+  scan: { asks: [[], ["--confirm-deletions"], ["--create-index", at("note/folder")]] },
   rm: { asks: [[at("note/boiler")]] },
   clear: { asks: [["feed", "--yes"]] },
   undelete: { asks: [[], [at("note/old")]] },
@@ -267,7 +274,11 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  await Promise.all([outside("daemon", "stop"), elsewhere("daemon", "stop")]);
+  await Promise.all([
+    outside("daemon", "stop"),
+    elsewhere("daemon", "stop"),
+    start(process.execPath, [CLI, "daemon", "stop"], { SOWUU_HOME: join(work, "copy") }),
+  ]);
   server.kill();
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -286,7 +297,11 @@ const expectSame = (way: (...args: string[]) => Promise<Result>, args: string[])
   vi.waitFor(
     async () => {
       const [there, here] = await Promise.all([way(...args), outside(...args)]);
-      expect(there, args.join(" ")).toEqual(here);
+      const local = args.includes("skills") && args.includes("context");
+      expect(there, args.join(" ")).toEqual({
+        ...here,
+        err: here.err + (local ? "" : "Local snapshot. Recent changes may be missing.\n"),
+      });
     },
     { timeout: 20_000, interval: 200 },
   );
@@ -325,8 +340,13 @@ describe.each(Object.keys(ways))("in %s", (name) => {
       const { code, out, err } = await way(...args);
       const command = args.join(" ");
       expect.soft({ code, out }, command).toEqual({ code: 1, out: "" });
-      expect.soft(err, command).toContain("outside the sandbox: sowuu " + args[0]!);
-      expect.soft(err, command).not.toMatch(/EPERM|EACCES|EROFS|readonly database/);
+      if (args[0] === "join" || args[0] === "connect") {
+        expect
+          .soft(err, command)
+          .toBe(`Ask to repeat this \`sowuu ${args[0]}\` command outside the sandbox.\n`);
+      } else {
+        expect.soft(err, command).toMatch(/^Ask to run `sowuu [^\n]+` outside the sandbox\.\n$/);
+      }
     });
     const [last] = tries("asks").filter(([command]) => command === "run");
     expect((await way(...last!)).err).toContain(`--title 'Buy a valve'\\''s seal'`);
@@ -341,10 +361,6 @@ describe.each(Object.keys(ways))("in %s", (name) => {
     });
     // Nobody has asked for the changes outside yet, so nothing but the background process can have named the mark.
     await expectSame(way, ["changes", "--since", "2020-01-01"]);
-    expect(await way("scan")).toMatchObject({
-      code: 0,
-      err: expect.stringContaining("Not needed"),
-    });
   });
 });
 
@@ -355,9 +371,52 @@ test("without the background process, the last state is there and says so", asyn
     const { code, out, err } = await way("search", "valve");
     expect(code).toBe(0);
     expect(out).toContain(at("note/boiler"));
-    expect(err).toMatch(/^Sowuu is not running\. This is what it knew at .*`sowuu daemon start`/);
+    expect(err).toMatch(/^Sowuu is not running\. Local snapshot from .*`sowuu daemon start`/);
     expect((await way("read", at("note/late"))).err).toContain("Read its files directly");
-    expect((await way("daemon", "start")).err).toContain("outside the sandbox: sowuu daemon start");
-    expect((await way("scan")).err).toContain("outside the sandbox: sowuu scan");
+    expect((await way("daemon", "start")).err).toContain(
+      "`sowuu daemon start` outside the sandbox",
+    );
+    expect((await way("scan")).err).toContain("`sowuu scan` outside the sandbox");
   }
 });
+
+test("a missing socket in a writable home is no reason to start a process in the sandbox", async () => {
+  await outside("daemon", "stop");
+  const copy = join(work, "copy");
+  fs.mkdirSync(copy);
+  for (const name of ["state.db", "lock.db", "config.json"])
+    fs.copyFileSync(join(home, name), join(copy, name));
+  const before = fs.readdirSync(copy);
+  for (const sandbox of [{ CODEX_SANDBOX: "seatbelt" }, { SANDBOX_RUNTIME: "1" }]) {
+    const run = (...args: string[]) =>
+      start(process.execPath, [CLI, ...args], { SOWUU_HOME: copy, ...sandbox });
+    const read = await run("search", "valve");
+    expect(read.code).toBe(0);
+    expect(read.err).toContain("Sowuu is not running");
+    expect((await run("daemon", "start")).err).toBe(
+      "Ask to run `sowuu daemon start` outside the sandbox.\n",
+    );
+    expect(fs.readdirSync(copy)).toEqual(before);
+  }
+});
+
+test.runIf(process.platform === "darwin")(
+  "a hidden home does not turn a skill into an unknown topic",
+  async () => {
+    const hide = PROFILE + `(deny file-read* (subpath "${home}"))`;
+    for (const args of [["skills"], ["skills", "todo"], ["search", "valve"]]) {
+      const result = await start("/usr/bin/sandbox-exec", [
+        "-p",
+        hide,
+        process.execPath,
+        CLI,
+        ...args,
+      ]);
+      expect(result).toEqual({
+        code: 1,
+        out: "",
+        err: `Ask to run \`sowuu ${args.join(" ")}\` outside the sandbox.\n`,
+      });
+    }
+  },
+);

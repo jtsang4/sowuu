@@ -238,7 +238,7 @@ export function call(home: string, method: string, params?: unknown): Promise<un
       rejectWith(
         GONE.has(error.code ?? "")
           ? new NotRunningError()
-          : error.syscall === "connect" && DENIED.has(error.code ?? "")
+          : DENIED.has(error.code ?? "")
             ? new OutOfReach()
             : error,
       );
@@ -256,6 +256,12 @@ export function call(home: string, method: string, params?: unknown): Promise<un
       },
     );
     request.on("error", reject);
+    // A process can hold the socket without answering. Allow for the login shell during startup.
+    if (method === "status") {
+      request.setTimeout(15_000, () =>
+        request.destroy(new Error("Sowuu's background process is not responding.")),
+      );
+    }
     request.end(params === undefined ? "" : JSON.stringify(params));
   });
 }

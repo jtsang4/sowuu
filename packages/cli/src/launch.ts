@@ -4,6 +4,7 @@ import { delimiter, dirname, join } from "node:path";
 import { call, createClient, DENIED, NotRunningError } from "@sowuu/core/ipc";
 import type { Client } from "@sowuu/core/ipc";
 import { OutOfReach } from "@sowuu/core/messages";
+import type { Reader } from "@sowuu/core/reader";
 import { openReader } from "@sowuu/core/reader";
 import { appImage, NotSetUpError, readConfig } from "@sowuu/core";
 import { setZone } from "@sowuu/core/zone";
@@ -90,8 +91,12 @@ async function statusOf(home: string): Promise<Status | null> {
   try {
     return (await call(home, "status")) as Status;
   } catch (error) {
-    if (error instanceof NotRunningError) return null;
-    throw error;
+    if (!(error instanceof NotRunningError)) throw error;
+    // macOS reports a missing socket before it checks the sandbox. Starting a daemon
+    // would already have changed the store by the time the system refused listen().
+    if (process.env.CODEX_SANDBOX === "seatbelt" || process.env.SANDBOX_RUNTIME === "1")
+      throw new OutOfReach();
+    return null;
   }
 }
 
@@ -117,11 +122,11 @@ export function isDenied(error: unknown): boolean {
 export const isOutOfReach = (home: string): Promise<boolean> =>
   isRunning(home).then(
     () => false,
-    (error) => error instanceof OutOfReach,
+    (error) => isDenied(error),
   );
 
 /** In a sandbox that keeps it from the background process, the client only reads. */
-export async function connect(home: string): Promise<Client> {
+export async function connect(home: string): Promise<{ client: Client; reader?: Reader }> {
   let status: Status | null;
   try {
     status = await statusOf(home);
@@ -131,18 +136,11 @@ export async function connect(home: string): Promise<Client> {
     }
   } catch (error) {
     if (!isDenied(error)) throw error;
-    const { client, endedAt, zone } = await openReader(home);
-    if (endedAt !== null) {
-      const time = new Date(endedAt).toLocaleString();
-      console.error(
-        `Sowuu is not running. This is what it knew at ${time}, without later edits. ` +
-          "To start it, ask to run `sowuu daemon start` outside the sandbox.",
-      );
-    }
-    if (zone) setZone(zone);
-    return client;
+    const reader = await openReader(home);
+    if (reader.zone) setZone(reader.zone);
+    return { client: reader.client, reader };
   }
   // A command and a script read and write dates like the background process. One from before an update says nothing.
   if (status?.zone) setZone(status.zone);
-  return createClient(home);
+  return { client: createClient(home) };
 }

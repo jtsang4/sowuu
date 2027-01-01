@@ -17,6 +17,7 @@ import { dateOfType, dateText, localDay, standingOf } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
+import type { Reader } from "@sowuu/core/reader";
 import { isWithin, pathOf, URI_PREFIX } from "@sowuu/core/names";
 import {
   GONE,
@@ -48,7 +49,7 @@ import {
 import type { Trial } from "./dev.ts";
 import { describeAgents, describeDevice, movedAgents, NO_PAGE, troublesOf } from "./agents.ts";
 import {
-  connect,
+  connect as openClient,
   isDenied,
   isOutOfReach,
   isRunning,
@@ -201,6 +202,13 @@ function pairs(args: string[]): Record<string, string> {
       return [arg.slice(0, at), arg.slice(at + 1)];
     }),
   );
+}
+
+let reader: Reader | undefined;
+async function connect(home: string): Promise<Client> {
+  const opened = await openClient(home);
+  reader = opened.reader;
+  return opened.client;
 }
 
 const withClient =
@@ -402,6 +410,7 @@ type SetupFlags = { root: string; name?: string };
 
 setupOptions(program.command("init").description("Set up this device")).action(
   async (flags: SetupFlags) => {
+    await isRunning(home);
     const previous = readConfig(home);
     let config;
     try {
@@ -1216,11 +1225,7 @@ program
           print({ file }, () => `Created ${shown(file)}`);
         } else {
           if (flags.text !== undefined) throw new Error("--text needs --create-index");
-          await client.scan(flags).catch((error: unknown) => {
-            const isSeen = error instanceof OutOfReach && error.isRunning;
-            if (!isSeen || flags.confirmDeletions) throw error;
-            console.error("Not needed: Sowuu notices changed files by itself within seconds.");
-          });
+          await client.scan(flags);
         }
       },
     ),
@@ -1362,7 +1367,8 @@ Extensions bring scripts to work with their content. \`sowuu skills\` lists the 
       ) => {
         if (flags.showVersion) {
           const version = await scriptVersion(client, file);
-          return print(version, () => version);
+          print(version, () => version);
+          return finish(0);
         }
         try {
           const done = await runScript(client, root(), file, ownOptions, actor(), flags);
@@ -1616,6 +1622,7 @@ ext
   .option("--remove", "delete the stored one")
   .action(
     withClient(async (client, extension: string, name: string, flags: { remove?: boolean }) => {
+      if (reader) throw new OutOfReach();
       const value = flags.remove ? null : await askForSecret(name);
       await client.setSecret({ extension, name, value });
       const done = { extension, name, stored: value !== null };
@@ -1872,6 +1879,7 @@ setupOptions(
     if (Boolean(flags.server) !== Boolean(flags.recovery)) {
       throw new Error("Pass an invitation, or both --server and --recovery");
     }
+    await isRunning(home);
     const invite = flags.recovery ? argument : (argument ?? (await askForInvitation()));
     createConfig(home, flags);
     const client = await connect(home);
@@ -2060,10 +2068,7 @@ program
     const own = topic && topics.find((t) => t.name === topic);
     if (own) return show(own);
     // Instructions for the setup have to work without one.
-    let missing: unknown;
-    const client = readConfig(home)
-      ? await connect(home).catch((error: unknown) => void (missing = error))
-      : null;
+    const client = readConfig(home) ? await connect(home) : null;
     const skills = ((await client?.skills()) ?? []).map(topicOf).map((skill) => {
       const isTaken = topics.some((t) => t.name === skill.name);
       return isTaken ? { ...skill, name: `${skill.name}-extension` } : skill;
@@ -2076,7 +2081,6 @@ program
       );
     }
     const skill = all.find((s) => s.name === topic);
-    if (!skill && missing) throw missing;
     if (!skill) throw new Error(`No topic "${topic}". See \`sowuu skills\`.`);
     show(skill);
   });
@@ -2086,7 +2090,11 @@ daemon
   .command("run")
   .description("Run in the foreground")
   .option("--home <directory>", "Sowuu data directory", home)
-  .action((flags: { home: string }) => runDaemon(resolve(flags.home)));
+  .action(async (flags: { home: string }) => {
+    const dir = resolve(flags.home);
+    await isRunning(dir);
+    await runDaemon(dir);
+  });
 daemon.command("start").action(async () => {
   if (!(await isRunning(home))) await startDaemon(home);
   print({ running: true }, () => "The background process is running");
@@ -2247,6 +2255,16 @@ function addTrialCommands(trial: Trial): void {
 
 /** Ends the program, because open connections would keep it alive. */
 async function finish(code: number): Promise<never> {
+  if (reader) {
+    const { endedAt } = reader;
+    reader.close();
+    // A held lock says nothing about whether the watcher is responding.
+    console.error(
+      endedAt === null
+        ? "Local snapshot. Recent changes may be missing."
+        : `Sowuu is not running. Local snapshot from ${new Date(endedAt).toLocaleString()}. Ask to run \`sowuu daemon start\` outside the sandbox.`,
+    );
+  }
   const log = trial && (await newLog(trial));
   if (log) console.error(log);
   process.exit(code);
@@ -2262,10 +2280,28 @@ program.hook("postAction", async (_, command) => {
 /** An agent can ask for a command that its sandbox does not allow, and needs to know which one. */
 async function explain(error: unknown): Promise<string> {
   const { message } = error as Error;
-  if (!isDenied(error) || !(await isOutOfReach(home))) return message;
-  const why = error instanceof OutOfReach ? error.message : new OutOfReach().message;
-  const command = ["sowuu", ...process.argv.slice(2)].map(quoted).join(" ");
-  return `${why}. The sandbox of your agent is in the way. Ask to run only this outside the sandbox: ${command}\nIf you cannot ask, tell the user.`;
+  if (
+    !isDenied(error) ||
+    (!reader && !(error instanceof OutOfReach) && !(await isOutOfReach(home)))
+  )
+    return message;
+  reader?.close();
+  reader = undefined;
+  const command = args[devAt];
+  const given = process.argv.slice(2);
+  // Invitations, recovery codes and access tokens must stay out of the conversation.
+  if (
+    command === "join" ||
+    command === "connect" ||
+    given.some((arg) =>
+      /[\r\n`]|(?:^--[\w-]*(?:token|password|secret|key)(?:=|$)|(?:token|password|secret|api[-_]?key)=)|:\/\/[^/]*@/i.test(
+        arg,
+      ),
+    )
+  ) {
+    return `Ask to repeat this \`sowuu ${command}\` command outside the sandbox.`;
+  }
+  return `Ask to run \`${["sowuu", ...given].map(quoted).join(" ")}\` outside the sandbox.`;
 }
 
 // Explicit, because inside the desktop app the runtime is Electron and the library would guess wrong.

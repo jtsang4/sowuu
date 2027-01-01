@@ -217,7 +217,7 @@ compares two states of the same device, for any kind of content and down to sing
 - **Whoever asks keeps a mark**, such as `laptop-1857-3fa9c2`, which the last answer gave. Sowuu remembers no readers. The name of
   the device in it is for people. The last part belongs to what this device noted until that position. So a mark from
   another device, or one that is younger than a backup that was restored, is refused and not misunderstood. To tell
-  them apart, Sowuu gives each position a random name the first time it issues a mark there (`marks`). A day works too, for a start.
+  them apart, Sowuu gives each position a random name when it prepares or issues a mark there (`marks`). A day works too, for a start.
 - **A mark for a part is not one for the whole.** Who asked about tasks only has heard nothing of the notes, so the mark says
   what it is about, and a question about more is refused.
 - **One answer covers everything, and a question about a path lists it.** Without a path, the latest changes are shown, one of
@@ -1079,25 +1079,24 @@ people who have none. So tasks are named only for users who keep them.
 
 ### In the sandbox of an agent
 
-Codex and Claude Code can run their commands in a sandbox that lets them read the files of the user but neither connect
-to the background process nor write outside the project. Reading commands give the same answer there as outside.
+Codex and Claude Code can let an agent read the user's files while keeping it from connecting to Sowuu's socket.
+Allowing that socket would also let it install extensions, which run with all the user's rights.
 
-- **The command reads the store itself**, with the code that the background process uses, when the system refuses the
-  connection. It opens the database without the right to write, and never opens the file with the keys.
-- **Nobody is told to allow the socket.** Whoever can connect to the background process can install an extension, which
-  runs without any sandbox. So the permission for the socket would be the permission for everything.
-- **One list names what works without the background process** (`READING` in `reader.ts`). Everything else is refused,
-  also a method that somebody adds and forgets there. A test takes all commands from the program, runs each one that
-  reads inside and outside a sandbox, and compares the output.
-- **What only the background process knows is in the store**: whether the sync works, which extensions run, what the
-  sources last did. It writes this down after something has happened, at most five times a second, because that
-  takes longer the more content there is. It also names the mark that `sowuu changes` prints.
-- **A refusal is one sentence and one command.** It says that the sandbox is in the way, and which command to ask
-  permission for. An agent that cannot ask tells the user.
-- **If the background process does not run**, the answer comes with the time of its last change, because nobody has taken
-  in later edits. After an update of Sowuu, its background process has to start once before this works.
-- **What the sandbox hides stays hidden.** If it does not show Sowuu's own directory, every command says which
-  permission it needs.
+- **A reading command opens the store itself** when the system refuses the connection. It uses the same code as the
+  background process. All its queries see one committed state, including changes still in the write-ahead log.
+  It leaves the store, downloads and copies of skills alone and never opens the file with the keys.
+- **Every such answer says that recent changes may be missing**, once on standard error, also with `--json`.
+  The background process can hold its lock while it is stuck. When the lock is free, the command also says when
+  the store was last written. A different version has to start its own background process first.
+- **The background process records what only it knows**, such as which extensions run and what sources last did.
+  It checks for changes at most five times a second while busy and saves only what changed. The reader gets counts
+  and sync progress from the store. The latest change with a mark is the end of its answer to `sowuu changes`.
+  Cleanup keeps the positions needed to continue from such a mark, whatever the start of the answer.
+- **Only the methods in `READING` in `reader.ts` are available**, also to a skill script. A script runs in the
+  agent's sandbox and stops at a refused call. Anything it did on its own before that still counts.
+  Tests compare reading commands, options and errors over the socket and in the sandbox.
+- **A refusal names the one command to ask permission for** outside the sandbox. Credentials and invitations stay
+  out of that request. The same applies when the sandbox hides Sowuu's own directory.
 
 ### Skills of extensions
 

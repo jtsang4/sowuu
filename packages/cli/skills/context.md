@@ -8,6 +8,9 @@ description: Find, save, and change what the user and their agents should rememb
 `index.md`, such as `~/sowuu/personal/todo/k3f9x2`: the space, the type, and the ID. Commands print these paths and take
 them. If the command says that this device is not set up, see `sowuu skills sync`.
 
+A local snapshot may miss recent edits. Check the file itself when that matters. If a command needs permission
+outside the sandbox, ask for just that command. If you cannot ask, tell the user what remains undone.
+
 ## Follow the user's own way of working
 
 Start with `sowuu ls` and a search. Use the places, format and language you find. The tasks and projects below are
