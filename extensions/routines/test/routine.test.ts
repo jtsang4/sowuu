@@ -378,6 +378,13 @@ test("what only programs need is one field that nobody has to read", async () =>
   });
 });
 
+test("on Windows, the source says at once that it cannot do it", async () => {
+  vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+  const { device, changes } = example();
+  await expect(device()(evening).poll()).rejects.toThrow(REASONS.windows);
+  expect(changes).not.toHaveBeenCalled();
+});
+
 test("nobody hears of a failure when the second try works", async () => {
   const { device, edit, reports, work } = example();
   work.mockRejectedValueOnce(new Error("Provider offline"));

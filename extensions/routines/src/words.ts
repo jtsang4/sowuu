@@ -10,6 +10,7 @@ export const REASONS = {
   changed:
     "The words of the wish changed. To approve them, put them into “Approved words” in its settings",
   device: "Choose one device for this routine in Sources",
+  windows: "Routines do not work on Windows yet. Choose another device",
   command: "The background process did not find the command sowuu in its PATH",
   limit: "The daily limit for all routines has to be a positive whole number",
   spentUntilTime:

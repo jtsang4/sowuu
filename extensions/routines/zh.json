@@ -21,6 +21,7 @@
   "The wish is missing or has two versions. Restore it, or settle the conflict first": "找不到你的要求，或它有两个版本。请先恢复它，或解决冲突",
   "The words of the wish changed. To approve them, put them into “Approved words” in its settings": "要求的原文改过了。如果认可，请把新的原文填进设置里的「已确认的原文」",
   "Choose one device for this routine in Sources": "请在「来源」里为它选定一台设备",
+  "Routines do not work on Windows yet. Choose another device": "例行安排还不支持 Windows，请选别的设备",
   "The background process did not find the command sowuu in its PATH": "后台进程在 PATH 中找不到 sowuu 命令",
   "The daily limit for all routines has to be a positive whole number": "所有例行安排的每日上限必须是正整数",
   "It has started as often as it may in one day. What is new waits until the next time": "今天的启动次数已用完，新内容留到下一个检查时间处理",

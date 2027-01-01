@@ -338,6 +338,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       );
     },
     async changes({ cursor, params, signal }) {
+      if (process.platform === "win32") throw new Unavailable(REASONS.windows);
       const plan = schedule(params);
       const uri = params.wish as string;
       const now = Date.now();

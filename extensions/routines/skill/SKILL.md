@@ -43,7 +43,7 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
   `--resume` lets it continue. After a change to its words, time or limit, for example
   `sowuu sub set <id> at=18:00`, it goes on with everything new since it looked last. With another `when`, it starts from then on.
   Choose only one device, for example `sowuu sub set <id> --on here`. That one goes on after the last report, or without any
-  after the time before, so the person can hear of something twice. A run stops after 20 minutes. After a failure it
+  after the time before, so the person can hear of something twice. It does not work on Windows yet. A run stops after 20 minutes. After a failure it
   tries once more, and only a second failure is reported. If news waits because of the daily limit, Sources says so,
   and checks resume at the next scheduled time for `--at` or at midnight for `--when`. `--limit` sets the number of
   starts per day, including retries (six by default). All routines together can start 24 times a day on this device.

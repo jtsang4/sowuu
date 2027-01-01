@@ -5,6 +5,7 @@ import { defineScript } from "@sowuu/sdk/script";
 import { ACCESS, check } from "../../src/agent.ts";
 import { directory, schedule, wordsOf } from "../../src/schedule.ts";
 import { find, LIST, sowuu } from "../../src/sowuu.ts";
+import { REASONS } from "../../src/words.ts";
 
 export default defineScript({
   description: `Let an agent look after a wish on this device when there is news. ${ACCESS}`,
@@ -18,6 +19,7 @@ export default defineScript({
     limit: { type: "number", default: 6, description: "Most starts in a day, including retries" },
   },
   async run({ input, device, resources, skillDir, settings }) {
+    if (process.platform === "win32") throw new Error(REASONS.windows);
     const { text, wish, title, at, days, limit } = input;
     if (!!text?.trim() === !!wish) throw new Error("Give either --text or --wish <path>");
     const root = resolve(skillDir, "../..");

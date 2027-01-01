@@ -130,6 +130,14 @@ test("say when a routine would wait without a reason that anybody sees", async (
   expect(said()).toContain("sowuu resume");
 });
 
+test("on Windows, setup says so before it creates anything", async () => {
+  vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+  const { run, write, sowuu } = example();
+  await expect(run({ text: "Look after it.", at: "19:00" })).rejects.toThrow("Windows");
+  expect(write).not.toHaveBeenCalled();
+  expect(sowuu).not.toHaveBeenCalled();
+});
+
 test("refuse an unavailable agent before creating a note or a subscription", async () => {
   const { run, sowuu, write, said } = example();
   sowuu.mockImplementation(async (args) => {
