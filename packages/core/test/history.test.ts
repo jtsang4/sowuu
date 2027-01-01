@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import type { Core } from "../src/core.ts";
+import { uriOf } from "../src/names.ts";
 import { Store } from "../src/store.ts";
 import {
   eventually,
@@ -248,6 +249,11 @@ test("a path leads to the resource that has it", async () => {
   const file = "café.md".normalize("NFD");
   expect(core.locate({ path: `${HOUSE}/${file}` })?.file).toBe("café.md");
   expect(await core.readFile({ uri, file: "café.md" })).toMatchObject({ file: "Café.md" });
+  const roof = "personal/Écrits/Roof #2 屋顶";
+  write(core.store, `${roof}/index.md`, "# Roof\n");
+  write(core.store, `${roof}/Été.md`, "x\n");
+  const asked = `${roof}/Été.md`.normalize("NFD");
+  expect(core.locate({ path: asked })).toEqual({ uri: uriOf(roof), file: "Été.md" });
 });
 
 test("restoring one file here keeps what another device wrote in the others meanwhile", async () => {

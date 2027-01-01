@@ -1218,7 +1218,9 @@ export class Core {
    * nothing was ever there.
    */
   locate({ path }: { path: string }): { uri: string; file: string | null } | null {
-    const segments = path.split("/");
+    // macOS can hand over names in another form.
+    const asked = path.normalize();
+    const segments = asked.split("/");
     // The longest one, because earlier versions of Sowuu could have a resource inside another.
     const places = segments
       .map((_, i) => segments.slice(0, segments.length - i).join("/"))
@@ -1230,7 +1232,7 @@ export class Core {
       found = find();
     }
     if (!found) return null;
-    return { uri: uriOf(found), file: path.slice(found.length + 1).normalize("NFC") || null };
+    return { uri: uriOf(found), file: asked.slice(found.length + 1) || null };
   }
 
   /** Newest first. Only `files` asks for the full list of files in each version. */

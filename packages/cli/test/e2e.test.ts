@@ -1001,6 +1001,31 @@ test("one spoilt file among many comes back on both devices, and the others keep
   );
 });
 
+test("a file has its own versions in a folder with any name, by its path and by its address", async () => {
+  const mum = "personal/家人/妈妈 #2 100%";
+  const file = `${mum}/吃药/Été #1.md`;
+  laptop.write(`${mum}/index.md`, "# 妈妈\n");
+  laptop.write(file, "一片\n");
+  await laptop.cli("scan");
+  laptop.write(file, "两片\n");
+  await laptop.cli("scan");
+  const address = "sowuu://" + file.split("/").map(encodeURIComponent).join("/");
+  const places = [laptop.at(file), laptop.at(file).normalize("NFD"), address];
+  for (const place of places) {
+    expect(await laptop.cli("read", place)).toBe("两片");
+    const own = (await laptop.cli("history", place)).split("\n");
+    expect(own.map((line) => line.split("  ")[2])).toEqual(["changed, 7 bytes", "added, 7 bytes"]);
+    const before = own[1]!.split(" ")[0]!;
+    expect(await laptop.cli("diff", place, before)).toMatch(/\n-一片\n\+两片$/);
+    expect(await laptop.cli("read", place, before)).toBe("一片");
+  }
+  const [, first] = (await laptop.cli("history", address)).split("\n");
+  expect(await laptop.cli("restore", address, first!.split(" ")[0]!)).toContain(laptop.at(file));
+  expect(laptop.read(file)).toBe("一片\n");
+  await eventually(() => expect(devbox.read(file)).toBe("一片\n"));
+  expect(await laptop.cli("history", laptop.at(mum))).toContain("changed 吃药/Été #1.md");
+});
+
 test("status counts refused resources by reason and keeps the details in JSON", async () => {
   const device = new Device("reader");
   fs.mkdirSync(device.home, { recursive: true });

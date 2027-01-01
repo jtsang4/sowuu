@@ -85,6 +85,7 @@ export function isSpaceName(name: string): boolean {
   return SEGMENT.test(name) && name !== SKILLS && !nameProblem(name);
 }
 
+/** Parentheses too, because they would end a link in Markdown that somebody pastes an address into. */
 export function encodePath(path: string): string {
   return path
     .split("/")

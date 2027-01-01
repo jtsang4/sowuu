@@ -76,7 +76,7 @@ export function pathIn(root: string, given: string): string | null {
   if (!text.startsWith(URI_PREFIX)) return shortAt(root, text) ?? within(root, text);
   const path = text.slice(URI_PREFIX.length).replace(/#.*$/, "").replace(/\/+$/, "");
   try {
-    return decodeURIComponent(path);
+    return decodeURIComponent(path).normalize();
   } catch {
     return path;
   }

@@ -133,4 +133,11 @@ test("links, file paths and pipelines carry punctuation literally", () => {
   expect(prefixAt(root, uri)).toBe(raw);
   expect(addressFor("--person", { type: "resource", of: "人%" }, join(root, raw), root)).toBe(uri);
   expect(urisIn(root, "sowuu://personal/人%2Fbad/id")).toEqual([]);
+  // A file in it, also from a system that writes an accent as a letter of its own.
+  const file = `${raw}/Été #1.md`;
+  for (const form of ["NFC", "NFD"]) {
+    const name = encodeURIComponent("Été #1.md".normalize(form));
+    expect(pathIn(root, `${uri}/${name}`)).toBe(file);
+    expect(pathIn(root, join(root, file.normalize(form)))).toBe(file);
+  }
 });
