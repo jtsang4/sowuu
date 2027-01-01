@@ -1,16 +1,14 @@
 /** Reads one address. What comes back is either the text or the reason why there is none, never a guess. */
-import { execFile } from "node:child_process";
-import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { promisify } from "node:util";
 import { linkKey } from "@sowuu/sdk";
 import { withoutQuery } from "./address.ts";
 import { isHtml, readPage } from "./html.ts";
 import type { Page } from "./html.ts";
+import { outputOf } from "./program.ts";
 import type { Match, Reading } from "./rules.ts";
 
-const run = promisify(execFile);
 const MOST_BYTES = 8 * 1024 * 1024;
 const MOST_TEXT = 1_000_000;
 const TIMEOUT = 30_000;
@@ -161,17 +159,8 @@ async function runProgram(
 ): Promise<Answer> {
   let answer: string;
   try {
-    // The background service can have another PATH than the terminal where the person allowed the program.
-    const places = [dirname(path), dirname(process.execPath), process.env.PATH];
-    const child = run(path, args, {
-      cwd: homedir(),
-      env: { ...process.env, PATH: places.filter(Boolean).join(delimiter) },
-      maxBuffer: MOST_BYTES,
-      signal,
-      windowsHide: true,
-    });
-    child.child.stdin?.end();
-    answer = (await child).stdout.replace(/\r\n/g, "\n");
+    const printed = await outputOf(path, args, { signal, maxBuffer: MOST_BYTES });
+    answer = printed.replace(/\r\n/g, "\n");
   } catch (error) {
     // The time was over, which is no fault of the program.
     signal.throwIfAborted();
@@ -181,7 +170,7 @@ async function runProgram(
       stderr = "",
       message,
     } = error as { code?: unknown; stdout?: string; stderr?: string; message: string };
-    if (code === "ENOENT") return trouble("failed", `\`${rule.program}\` is no longer at ${path}.`);
+    if (!existsSync(path)) return trouble("failed", `\`${rule.program}\` is no longer at ${path}.`);
     const output = [stderr, stdout].filter(Boolean).join("\n");
     if (rule.login?.isMissing(code, output)) {
       return trouble("login", `\`${rule.program}\` is not logged in.`, {
@@ -241,7 +230,7 @@ export function findProgram(name: string): string | null {
   const isWindows = process.platform === "win32";
   // Beside `gh.cmd`, npm puts a `gh` that only a Unix shell can run.
   const names =
-    isWindows && !/\.(?:exe|cmd)$/i.test(name) ? [`${name}.exe`, `${name}.cmd`] : [name];
+    isWindows && !/\.(?:exe|cmd|bat)$/i.test(name) ? [`${name}.exe`, `${name}.cmd`] : [name];
   const dirs = /[\\/]/.test(name)
     ? [""]
     : (process.env.PATH ?? "").split(delimiter).filter(Boolean);

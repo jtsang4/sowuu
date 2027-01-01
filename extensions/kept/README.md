@@ -44,6 +44,10 @@ Each device checks the pages that were kept on it. It has one subscription for p
 program, so a login that is missing marks only the pages that need it. Which programs it may run, the rules that agents wrote, and the
 addresses it checks are only in the directory of the extension on that device, so nothing that syncs can start a program.
 
+On Windows, npm installs its programs as `.cmd` files, which only the shell can start. `src/program.ts` passes the arguments
+in variables, so nothing in an address becomes a command. Only a quotation mark or a line break in an argument of a rule
+cannot be passed that way, and the copy then says so.
+
 The built-in rules for Feishu/Lark (`lark-cli`), GitHub (`gh`) and GitLab (`glab`) were written from their public
 documentation and source and have not been run against real accounts. If a program's real answer has another shape,
 Sowuu keeps the last good copy (or saves nothing) and reports why; an agent can check what the program prints and
