@@ -103,7 +103,7 @@
         </h1>
         {#if total === 0}
           <p class="mt-2 text-lead text-muted">
-            {t("What you add stays here, whichever agent you use next.")}
+            {t("What your agents do, and what they need from you, will be here.")}
           </p>
         {/if}
         {#if ended.length > 0}
@@ -185,7 +185,7 @@
         <section class="mt-12">
           <h2 class="wide text-lead font-semibold">{t("The past year")}</h2>
           <p class="mt-0.5 mb-4 text-muted">
-            {t("{n} things are kept here since {date}. The larger a dot, the more that day left.", {
+            {t("{n} things are kept here since {date}. A larger dot is a day with more of them.", {
               n: count(total),
               date: longDay(overview.first ?? Date.now()),
             })}

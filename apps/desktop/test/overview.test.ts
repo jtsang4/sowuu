@@ -137,7 +137,7 @@ test("counts a source that does not work among what waits", async () => {
   logOut();
   await demo.cli("desk", "sub", "run").catch(() => {});
   await headline("One thing is waiting for you").waitFor();
-  await page.getByText("Nobody is logged in. Newer letters are missing here").waitFor();
+  await page.getByText(/^Nobody is logged in.* · Last up to date: .+$/).waitFor();
   expect(await page.getByText("last checked at").count()).toBe(0);
   await button("Show").first().click();
   await page.getByRole("tab", { name: "Sources", selected: true }).waitFor();
@@ -236,6 +236,14 @@ test("says what has happened since they last looked, and how much was collected"
     const { since } = (await askedFor(app)) as { since: string };
     expect(since).toMatch(/^\d{4}-\d\d-\d\d$/);
   });
+
+  // The core does not know this mark any more. The day of the last look is still right.
+  await pretend(app, "changes", answer, "forgotten-5");
+  await look(30, "forgotten-5");
+  await page.reload();
+  await happened.getByText("4,300 new").waitFor();
+  const day = new Date(Date.now() - 30 * HOUR).toLocaleDateString("sv");
+  expect(await askedFor(app)).toEqual({ since: day });
 });
 
 test("does not say that nothing waits while an extension starts", async () => {

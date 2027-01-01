@@ -42,6 +42,8 @@ const watchers = new Set<{ method: string; refresh: () => void }>();
 class Live<M extends keyof Client> {
   /** `undefined` until the first answer. While new input is answered, the previous answer stays. */
   data = $state.raw<Result<M> | undefined>();
+  /** The last question had no answer. */
+  failed = $state(false);
 
   constructor(method: M, input: () => Input<M> | null, every?: number) {
     $effect(() => {
@@ -63,7 +65,9 @@ class Live<M extends keyof Client> {
           if (stopped) return;
           remember(key, answer);
           this.data = answer;
+          this.failed = false;
         } catch (error) {
+          if (!stopped) this.failed = true;
           console.warn(`${method}: ${(error as Error).message}`);
         } finally {
           running = false;

@@ -49,14 +49,19 @@ export interface Since {
  * What has changed since then, as live data.
  *
  * `sowuu changes` is being built beside this. Until the core has it, the answer is made of the latest changes, which are
- * few. After that, this is `live("changes", …)` and nothing else.
+ * few. After that, `latest` goes away.
  */
 export function changesSince(input: () => Since): { readonly data: ResourceChanges | undefined } {
   const method = "changes" as never;
-  const since = () => input().mark ?? new Date(input().time).toLocaleDateString("sv");
-  const answer = live<never>(method, () => ({ since: since() }) as never) as {
-    data: ResourceChanges | undefined;
-  };
+  const ask = (since: () => string | null) =>
+    live<never>(method, () => {
+      const mark = since();
+      return (mark === null ? null : { since: mark }) as never;
+    }) as { data: ResourceChanges | undefined; failed: boolean };
+  const day = () => new Date(input().time).toLocaleDateString("sv");
+  const exact = ask(() => input().mark ?? day());
+  // The core can have forgotten a mark, for example after it was set up again. The day is less exact, and still right.
+  const byDay = ask(() => (exact.failed ? day() : null));
   const overview = live("overview");
   const status = live("status");
   const latest = $derived.by((): ResourceChanges | undefined => {
@@ -72,7 +77,8 @@ export function changesSince(input: () => Since): { readonly data: ResourceChang
   });
   return {
     get data() {
-      return answer.data ?? latest;
+      if (!exact.failed) return exact.data;
+      return byDay.failed ? latest : byDay.data;
     },
   };
 }

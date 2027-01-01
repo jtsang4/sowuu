@@ -18,6 +18,8 @@ const day = (offset: number) => {
 
 const MORNINGS = ["nothing", "two", "week", "first", "many"] as const;
 type Morning = (typeof MORNINGS)[number];
+/** What the booking mail brought since then. */
+const LETTERS = { nothing: 3, two: 16, week: 41, first: 0, many: 4300 };
 /** Hours since they looked last. */
 const AGO = { nothing: 10, two: 14, week: 7 * 24 + 11, first: 0, many: 10 };
 
@@ -100,7 +102,7 @@ async function main(out: string, language: string, dark: boolean, only: string[]
     const cli = (...args: string[]) => demo.cli(morning, ...args);
     await cli("init", "--root", demo.root(morning), "--name", "MacBook");
     if (morning !== "first") {
-      const { source, logOut } = writeGuesthouse(dir, morning === "many" ? 40 : 3);
+      const { source, logOut } = writeGuesthouse(dir, morning === "many" ? 40 : LETTERS[morning]);
       await cli("ext", "add", source, "--yes");
       await cli("sub", "add", "guesthouse/mail");
       const put = (path: string, fields: Record<string, string | undefined>, text: string) => {
@@ -124,7 +126,7 @@ async function main(out: string, language: string, dark: boolean, only: string[]
         put(`request/${id}`, { title, stage: "asked", until }, text);
       }
       for (const [path, title, line] of things) put(path, { title }, line);
-      const more = { nothing: 9, two: 36, week: 130, many: 4950 }[morning];
+      const more = { nothing: 9, two: 36, week: 130, many: 650 }[morning];
       for (let n = 0; n < more; n++) {
         const date = new Date(Date.now() - (n + 2) * (more > 1000 ? 1 : 5) * HOUR).toISOString();
         put(
@@ -132,6 +134,11 @@ async function main(out: string, language: string, dark: boolean, only: string[]
           { title: `${say("Day sheet", "每日记录")} ${n + 1}`, date },
           say("Two rooms to clean, breakfast for nine", "打扫两间房，九人早餐"),
         );
+      }
+      // The source alone would take minutes to bring so many.
+      for (let n = 40; morning === "many" && n < LETTERS.many; n++) {
+        const date = new Date(Date.now() - n * HOUR).toISOString();
+        put(`letter/n${n}`, { title: `${say("Letter", "来信")} ${n}`, date }, "…");
       }
       await cli("scan");
       await cli("sub", "run");
@@ -196,12 +203,12 @@ async function main(out: string, language: string, dark: boolean, only: string[]
       );
     }
     const origin = { extension: "guesthouse", source: "mail" };
-    const count = { nothing: 3, two: 16, week: 41, first: 0, many: 4300 }[morning];
+    const count = LETTERS[morning];
     const none = { changed: 0, deleted: 0, back: 0 };
     const titles = [
-      say("Letter 1", "来信 1"),
-      say("Letter 2", "来信 2"),
-      say("Letter 3", "来信 3"),
+      say("Olsen: may we bring a dog?", "钱女士：可以带狗吗？"),
+      say("Booking confirmed, 14 January", "1 月 14 日的订单已确认"),
+      say("Laundry: invoice for December", "洗衣房：十二月账单"),
     ];
     return {
       changes: changes.filter(({ time }) => time > Date.now() - AGO[morning] * HOUR),

@@ -1,17 +1,14 @@
-<!-- Quiet while all is well, and says what is wrong otherwise. -->
+<!-- Whether this device is in step with the others. What waits for the person is counted at the Overview. -->
 <script lang="ts">
   import { t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
-  import { troublesOf } from "./troubles.ts";
 
   const status = live("status");
   const [text, tone] = $derived.by((): [string, string] => {
     if (!status.data) return ["", "bg-faint"];
     const { paused, spaces } = status.data;
-    const attention = troublesOf(status.data).length;
     if (paused) return [t("Deletions paused"), "bg-danger"];
-    if (attention > 0) return [t("Needs attention: {n}", { n: attention }), "bg-warn"];
     const [space] = spaces;
     if (!space) return [t("Only on this device"), "bg-faint"];
     if (space.state === "offline") {

@@ -699,7 +699,8 @@ test("connects to a server, adds a device and settles a conflict", async () => {
   await demo.cli("MacBook", "sync");
   demo.write("devbox", `${NOTE}/index.md`, "# Design\n\nLine from the devbox\n");
   await demo.cli("devbox", "sync");
-  await page.getByRole("button", { name: "Needs attention: 1" }).click();
+  await sidebar("Overview").click();
+  await page.getByRole("heading", { level: 1, name: "One thing is waiting for you" }).waitFor();
   await button("Compare").click();
   await page.getByText("Dev Box changed this at the same time").waitFor();
   await button("Use the version from Dev Box").click();

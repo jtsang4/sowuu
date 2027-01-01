@@ -48,7 +48,7 @@ export default defineTypes((ctx) => {
     },
   });
   ctx.type({ id: "guest", title: "Guest", plural: "Guests", create });
-  ctx.type({ id: "letter", title: "Letter", plural: "Letters" });
+  ctx.type({ id: "letter", title: "Letter", plural: "Letters", create });
 });`,
     "collector.ts": `import { existsSync } from "node:fs";
 import { defineCollector, Unavailable } from "@sowuu/sdk";
@@ -76,7 +76,7 @@ export default defineCollector((ctx) => ctx.source({
       Day: "日期",
       Reason: "原因",
       "Booking mail": "订房邮箱",
-      "Nobody is logged in. Newer letters are missing here": "没有登录，新的来信不在这里",
+      "Nobody is logged in. Newer letters are missing here": "没有登录，收不到新的来信",
       "They will be told": "会转告他们",
       "Yes, they will be told": "可以，会转告他们",
       "No, they will be told": "不行，会转告他们",
@@ -93,10 +93,16 @@ export default defineCollector((ctx) => ctx.source({
   return { source: `git:file://${repo}`, logOut: () => fs.rmSync(login) };
 }
 
-/** Lets the window hear an invented answer to one question, and the real one to all others. `askedFor` says what it asked. */
-export const pretend = (app: ElectronApplication, method: string, value: unknown) =>
+/** Lets the window hear an invented answer to one question, and the real one to all others. `askedFor` says what it asked. Questions
+ * that contain `unknown` are refused. */
+export const pretend = (
+  app: ElectronApplication,
+  method: string,
+  value: unknown,
+  unknown?: string,
+) =>
   app.evaluate(
-    ({ ipcMain }, { method, value }) => {
+    ({ ipcMain }, { method, value, unknown }) => {
       type Handler = (event: unknown, ...args: unknown[]) => unknown;
       const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })
         ._invokeHandlers;
@@ -104,10 +110,11 @@ export const pretend = (app: ElectronApplication, method: string, value: unknown
       real.set("call", (event, name, ...rest) => {
         if (name !== method) return call(event, name, ...rest);
         Object.assign(globalThis, { askedFor: rest[0] });
-        return { value };
+        const isRefused = unknown && JSON.stringify(rest[0]).includes(unknown);
+        return isRefused ? { error: "Unknown mark" } : { value };
       });
     },
-    { method, value },
+    { method, value, unknown },
   );
 
 export const askedFor = (app: ElectronApplication): Promise<unknown> =>

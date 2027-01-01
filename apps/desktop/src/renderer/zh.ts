@@ -43,7 +43,6 @@ export default {
   Synced: "已同步",
   "Syncing…": "正在同步…",
   "Offline, {n} waiting": "离线，{n} 项待发送",
-  "Needs attention: {n}": "{n} 项需要处理",
   "just now": "刚刚",
   Undo: "撤销",
   Paused: "已暂停",
@@ -151,8 +150,8 @@ export default {
     "{time} 之后没有再联系上你的其他设备，那边可能还有事在等你。",
   "No contact with your other devices. Something can be waiting there.":
     "联系不上你的其他设备，那边可能还有事在等你。",
-  "{name} works, last checked at {time}.": "“{name}”工作正常，上次检查是 {time}。",
-  "All {n} sources work, last checked at {time}.": "{n} 个来源都工作正常，上次检查是 {time}。",
+  "{name} works, last checked at {time}.": "“{name}”工作正常，上次检查时间：{time}。",
+  "All {n} sources work, last checked at {time}.": "{n} 个来源都工作正常，上次检查时间：{time}。",
   "{n} more are waiting": "还有 {n} 件在等你",
   "{n} more follow when these are done.": "处理完这些，还有 {n} 件。",
   "Too late now": "已经来不及了",
@@ -180,12 +179,12 @@ export default {
   "Nothing has changed.": "没有变化。",
   "You and your agents changed nothing.": "你和你的 Agent 没有改动。",
   "{n} more changes are not shown here.": "另有 {n} 项变化没有显示在这里。",
-  "Collected from your sources": "从来源收集的",
+  "Collected from your sources": "自动收进来的",
   "The past year": "过去一年",
-  "{n} things are kept here since {date}. The larger a dot, the more that day left.":
-    "自 {date}起，这里保存了 {n} 份内容。圆点越大，那天留下的越多。",
-  "What you add stays here, whichever agent you use next.":
-    "你存进来的内容一直都在，换用任何 Agent 都不会丢。",
+  "{n} things are kept here since {date}. A larger dot is a day with more of them.":
+    "自 {date}起，这里保存了 {n} 项内容。圆点越大，当天的内容越多。",
+  "What your agents do, and what they need from you, will be here.":
+    "Agent 做了什么、需要你决定什么，都会显示在这里。",
   "{n} in the past year": "过去一年共 {n} 份",
   "Nothing on this day": "这一天没有内容",
   "Bring in the conversations you already have with agents": "导入你和 Agent 已有的对话",
@@ -328,7 +327,6 @@ export default {
   "Background process": "后台进程",
   "Sowuu started without the login shell’s settings. Check the shell and run `sowuu daemon restart`.":
     "Sowuu 已启动，但未能读取登录 shell 的环境变量。请检查 shell，然后运行 `sowuu daemon restart`。",
-  "Needs attention": "需要处理",
   "Other version": "另一版本",
   "Two versions": "有两个版本",
   Compare: "比较",
