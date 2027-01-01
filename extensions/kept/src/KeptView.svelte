@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import type { ViewerProps } from "@sowuu/sdk/ui";
-  import { Button, Markdown, t } from "@sowuu/ui";
+  import { ago, Button, Markdown, t } from "@sowuu/ui";
   import { describePassage } from "./diff.ts";
   import type { ChangedPassage, DiffReport, PassageDetail } from "./diff.ts";
   import type { VersionManifest } from "./versions.ts";
@@ -17,6 +17,40 @@
       ? (meta.details as Record<string, unknown>)
       : meta,
   );
+  const url = $derived(typeof meta.url === "string" ? meta.url : "");
+  const serviceId = $derived(
+    typeof details.service === "string"
+      ? details.service
+      : typeof meta.service === "string"
+        ? meta.service
+        : "",
+  );
+  const serviceName = $derived.by(() => {
+    const raw = typeof details.serviceTitle === "string" ? details.serviceTitle : "";
+    if (raw) return t(raw);
+    switch (serviceId) {
+      case "feishu":
+        return t("Feishu");
+      case "github":
+        return "GitHub";
+      case "gitlab":
+        return "GitLab";
+      case "web":
+        return t("Web");
+      default:
+        return serviceId;
+    }
+  });
+  const checkedAt = $derived(typeof details.checked === "string" ? details.checked : "");
+  const checkedLabel = $derived.by(() => {
+    if (origin === "handed-in" && watching === "manual") {
+      return fetchedAt ? t("Handed in on {date}", { date: formatDay(fetchedAt) }) : t("Handed in");
+    }
+    if (!checkedAt) return "";
+    const ms = Date.parse(checkedAt);
+    if (Number.isNaN(ms)) return "";
+    return t("Checked {time}", { time: ago(ms) });
+  });
   const status = $derived(typeof meta.status === "string" ? meta.status : "ok");
   const errorText = $derived(typeof details.error === "string" ? details.error : "");
   const loginCommand = $derived(
@@ -117,21 +151,28 @@
     },
   );
 
+  function stripLeadingTitle(text: string, heading: string): string {
+    const lines = text.replace(/^\s+/, "").split(/\r?\n/);
+    const first = lines[0]?.trim() ?? "";
+    const match = /^#\s+(.+)$/.exec(first);
+    if (!match) return text;
+    const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+    if (norm(match[1]!) !== norm(heading)) return text;
+    let i = 1;
+    while (i < lines.length && lines[i]!.trim() === "") i++;
+    return lines.slice(i).join("\n");
+  }
+
   const watchLabel = $derived.by(() => {
-    if (origin === "handed-in" && watching === "manual") {
-      return fetchedAt ? t("Handed in on {date}", { date: formatDay(fetchedAt) }) : t("Handed in");
-    }
     switch (watching) {
-      case "pinned":
-        return t("Watching kept on");
       case "cooling":
         return t("Checking once a day");
       case "stopped":
-        return t("Automatic checks stopped after 30 quiet days");
+        return t("Automatic checks stopped");
       case "manual":
-        return t("Not checked automatically");
+        return origin === "handed-in" ? "" : t("Not checked automatically");
       default:
-        return t("Checking while in use");
+        return "";
     }
   });
 
@@ -267,14 +308,13 @@
 {/snippet}
 
 <div class="kept">
-  <div class="bar">
-    <span class="meta">
-      {t("External material, data only")}
-      {#if watchLabel}· {watchLabel}{/if}
-      {#if origin === "handed-in" && watching !== "manual" && fetchedAt}
-        · {t("Handed in on {date}", { date: formatDay(fetchedAt) })}
-      {/if}
-    </span>
+  <div class="source-bar">
+    {#if url}
+      <a href={url} class="source-link">{url}</a>
+    {/if}
+    <p class="source-meta">
+      {[serviceName, checkedLabel, watchLabel].filter(Boolean).join(" · ")}
+    </p>
   </div>
 
   {#if troubleHeading}
@@ -415,9 +455,17 @@
         {t("Viewing version from {date}", { date: formatDateTime(historical.at) })}
         {#if historical.origin === "handed-in"}· {t("Handed in")}{/if}
       </p>
-      <Markdown {...markdown} text={historical.text} uri={resource.uri} />
+      <Markdown
+        {...markdown}
+        text={stripLeadingTitle(historical.text, resource.title)}
+        uri={resource.uri}
+      />
     {:else if resource.body.trim()}
-      <Markdown {...markdown} text={resource.body} uri={resource.uri} />
+      <Markdown
+        {...markdown}
+        text={stripLeadingTitle(resource.body, resource.title)}
+        uri={resource.uri}
+      />
     {/if}
   {/await}
 </div>
@@ -427,16 +475,27 @@
     display: grid;
     gap: 16px;
   }
-  .bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+  .source-bar {
+    display: grid;
+    gap: 4px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
   }
-  .meta {
+  .source-link {
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--accent);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .source-link:hover {
+    text-decoration: underline;
+  }
+  .source-meta {
     font-size: 12px;
     line-height: 17px;
-    color: var(--faint);
+    color: var(--muted);
   }
   .trouble {
     display: grid;

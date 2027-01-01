@@ -216,6 +216,7 @@ export default defineCollector((ctx: CollectorContext) => {
           const composed = composeSnapshot(existing, item.staged, {
             url: item.url,
             service,
+            serviceTitle: serviceTitle(service, localDir),
             watching: phase,
             pinned: item.pinned,
             checkedAt: item.staged.at,
@@ -358,6 +359,7 @@ export default defineCollector((ctx: CollectorContext) => {
             {
               url: item.url,
               service,
+              serviceTitle: serviceTitle(service, localDir),
               watching: phase,
               pinned: item.pinned,
               checkedAt: nowIso,
@@ -547,10 +549,11 @@ export default defineCollector((ctx: CollectorContext) => {
         const rule = rules.find((r) => r.service === service);
         const program = rule && rule.kind === "command" ? rule.program : null;
         const name = serviceTitle(service, localDir);
+        const zhName = service === "feishu" ? "飞书" : name;
         const title = preferChinese
           ? service === "web"
             ? "留存你反复提到的网页？"
-            : `留存你反复提到的 ${name} 链接？`
+            : `留存你反复提到的 ${zhName} 链接？`
           : service === "web"
             ? "Keep web pages you named again?"
             : `Keep ${name} links you named again?`;

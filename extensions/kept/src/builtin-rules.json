@@ -2,7 +2,7 @@
   {
     "id": "feishu-doc",
     "service": "feishu",
-    "title": "Feishu / Lark",
+    "title": "Feishu",
     "match": "^https://(?<host>[a-z0-9-]+\\.(?:feishu\\.cn|larksuite\\.com))/(?:docx|docs)/(?<token>[A-Za-z0-9][A-Za-z0-9_-]*)(?:\\?.*)?$",
     "kind": "command",
     "program": "lark-cli",
@@ -28,7 +28,7 @@
   {
     "id": "feishu-wiki",
     "service": "feishu",
-    "title": "Feishu / Lark",
+    "title": "Feishu",
     "match": "^https://(?<host>[a-z0-9-]+\\.(?:feishu\\.cn|larksuite\\.com))/wiki/(?<token>[A-Za-z0-9][A-Za-z0-9_-]*)(?:\\?.*)?$",
     "kind": "command",
     "program": "lark-cli",
@@ -54,7 +54,7 @@
   {
     "id": "feishu-minutes",
     "service": "feishu",
-    "title": "Feishu / Lark",
+    "title": "Feishu",
     "match": "^https://(?<host>[a-z0-9-]+\\.(?:feishu\\.cn|larksuite\\.com))/minutes/(?<token>[A-Za-z0-9][A-Za-z0-9_-]*)(?:\\?.*)?$",
     "kind": "command",
     "program": "lark-cli",
@@ -80,7 +80,7 @@
   {
     "id": "feishu-thread",
     "service": "feishu",
-    "title": "Feishu / Lark",
+    "title": "Feishu",
     "match": "^https://(?<host>[a-z0-9-]+\\.(?:feishu\\.cn|larksuite\\.com))/(?:messenger/)?thread/(?<token>[A-Za-z0-9][A-Za-z0-9_-]*)(?:\\?.*)?$",
     "kind": "command",
     "program": "lark-cli",
@@ -222,7 +222,7 @@
   {
     "id": "web",
     "service": "web",
-    "title": "Web pages",
+    "title": "Web",
     "match": "^https?://.+",
     "kind": "http",
     "format": "html"

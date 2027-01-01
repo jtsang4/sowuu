@@ -12,6 +12,8 @@ import { contentHash, makeVersionId, MAX_VERSIONS, thinVersions } from "./versio
 import type { SnapshotOrigin, VersionEntry, VersionManifest } from "./versions.ts";
 
 export interface KeptDetails {
+  service?: string;
+  serviceTitle?: string;
   origin: SnapshotOrigin;
   fetched: string;
   checked: string;
@@ -34,6 +36,8 @@ export function readDetails(meta: Values | undefined): Partial<KeptDetails> {
   const num = (k: string) => (typeof nested[k] === "number" ? nested[k] : undefined);
   const origin = str("origin");
   return {
+    service: str("service") ?? (typeof meta.service === "string" ? meta.service : undefined),
+    serviceTitle: str("serviceTitle"),
     ...(origin === "fetched" || origin === "handed-in" ? { origin } : {}),
     fetched: str("fetched"),
     checked: str("checked"),
@@ -68,6 +72,7 @@ export interface IncomingContent {
 export interface WatchMeta {
   url: string;
   service: string;
+  serviceTitle?: string;
   watching: WatchPhase;
   pinned: boolean;
   checkedAt: string;
@@ -149,6 +154,12 @@ export function composeSnapshot(
       versions: prevVersions,
     };
     const details: Values = {
+      service: watch.service,
+      ...(watch.serviceTitle
+        ? { serviceTitle: watch.serviceTitle }
+        : prevDetails.serviceTitle
+          ? { serviceTitle: prevDetails.serviceTitle }
+          : {}),
       origin: prevLatest.origin,
       fetched: prevLatest.at,
       checked: watch.checkedAt,
@@ -291,6 +302,12 @@ export function composeSnapshot(
   }
 
   const details: Values = {
+    service: watch.service,
+    ...(watch.serviceTitle
+      ? { serviceTitle: watch.serviceTitle }
+      : prevDetails.serviceTitle
+        ? { serviceTitle: prevDetails.serviceTitle }
+        : {}),
     origin: incoming.origin,
     fetched: incoming.at,
     checked: watch.checkedAt,
@@ -334,6 +351,12 @@ export function composeStatusOnly(
   const prev = existing.meta;
   const prevDetails = readDetails(prev);
   const nextDetails: Values = {
+    ...(prevDetails.service && { service: prevDetails.service }),
+    ...(patch.serviceTitle
+      ? { serviceTitle: patch.serviceTitle }
+      : prevDetails.serviceTitle
+        ? { serviceTitle: prevDetails.serviceTitle }
+        : {}),
     ...(prevDetails.origin && { origin: prevDetails.origin }),
     ...(prevDetails.fetched && { fetched: prevDetails.fetched }),
     ...(patch.checkedAt !== undefined
