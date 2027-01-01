@@ -148,14 +148,19 @@ export class Window {
       env: { ...world.env, COMMAND_PROFILE: world.sandbox },
       timeout: 30_000,
     });
-    const page = await app.firstWindow();
-    page.setDefaultTimeout(6000);
-    await app.context().addInitScript({ content: shiftedDate(world.clock.offset) });
-    await page.reload();
-    await page.locator("main, form").first().waitFor({ timeout: 30_000 });
-    const window = new Window(app, page);
-    await window.#settle();
-    return window;
+    try {
+      const page = await app.firstWindow({ timeout: 30_000 });
+      page.setDefaultTimeout(6000);
+      await app.context().addInitScript({ content: shiftedDate(world.clock.offset) });
+      await page.reload();
+      await page.locator("main, form").first().waitFor({ timeout: 30_000 });
+      const window = new Window(app, page);
+      await window.#settle();
+      return window;
+    } catch (error) {
+      await closeApp(app);
+      throw error;
+    }
   }
 
   /** Until the page has all its answers and nothing changes any more. After 20 seconds, nobody waits any longer. */
@@ -212,7 +217,28 @@ export class Window {
   }
 
   async close(): Promise<void> {
-    await this.#app.close().catch(() => {});
+    await closeApp(this.#app);
+  }
+}
+
+/** A stalled main process cannot acknowledge Playwright's request to quit. */
+async function closeApp(app: ElectronApplication) {
+  const child = app.process();
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      app.close(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          child.kill("SIGKILL");
+          resolve();
+        }, 10_000);
+      }),
+    ]);
+  } catch {
+    child.kill("SIGKILL");
+  } finally {
+    clearTimeout(timer);
   }
 }
 

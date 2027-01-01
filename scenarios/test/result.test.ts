@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "vite-plus/test";
+import { _electron } from "playwright";
+import type { ElectronApplication } from "playwright";
+import { expect, test, vi } from "vite-plus/test";
 import { compare, readSet, spread } from "../src/compare.ts";
 import type { RunResult } from "../src/compare.ts";
 import { factsOf } from "../src/facts.ts";
@@ -24,7 +26,9 @@ import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
 import { withTools } from "../src/tools.ts";
 import { controlMark } from "../src/visit.ts";
-import { describePage } from "../src/window.ts";
+import type { Version } from "../src/version.ts";
+import type { World } from "../src/world.ts";
+import { Window, describePage } from "../src/window.ts";
 
 const scenario = loadScenario(join(import.meta.dirname, "../people/_smoke"));
 const box = (y: number) => ({ x: 0, y, width: 100, height: 20 });
@@ -537,4 +541,26 @@ test("the judge hears whether the person could decide and sees their own work se
       ).toContain("| actions in real life | 1 |");
     },
   );
+});
+
+test("a desktop that never opens a window or acknowledges close cannot outlive the visit", async () => {
+  const kill = vi.fn();
+  const firstWindow = vi.fn().mockRejectedValue(new Error("No window"));
+  const app = { firstWindow, process: () => ({ kill }), close: () => new Promise(() => {}) };
+  const launch = vi
+    .spyOn(_electron, "launch")
+    .mockResolvedValue(app as unknown as ElectronApplication);
+  vi.useFakeTimers();
+  try {
+    const version = { app: () => ({ electron: "unused", args: [] }) } as unknown as Version;
+    const opening = Window.open(version, {} as World, "en");
+    const failed = expect(opening).rejects.toThrow("No window");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(firstWindow).toHaveBeenCalledWith({ timeout: 30_000 });
+    expect(kill).toHaveBeenCalledWith("SIGKILL");
+    await failed;
+  } finally {
+    launch.mockRestore();
+    vi.useRealTimers();
+  }
 });
