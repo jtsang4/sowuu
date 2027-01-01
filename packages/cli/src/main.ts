@@ -455,7 +455,7 @@ program
 program
   .command("status")
   .description("Show what waits for the user, what is synced, and what does not work")
-  .option("-n, --limit <count>", "how many waiting and ended items to show", "10")
+  .option("-n, --limit <count>", "how many waiting and missed items to show", "10")
   .action(
     withClient(async (client, flags: { limit: string }) => {
       const limit = Number(flags.limit);
@@ -467,12 +467,12 @@ program
           return null;
         throw error;
       });
-      const { open, ended, starting, unchecked } = found ?? {};
+      const { open, ended, starting } = found ?? {};
       // A failed start must be in the status too.
       const s = await client.status();
       // After an update, an older process can still be running. The next lines say so.
       const known = await client.agents().catch(() => null);
-      print({ ...s, overview: open ? { open, ended, starting, unchecked } : null }, () => {
+      print({ ...s, overview: open ? { open, ended, starting } : null }, () => {
         const lines = [`${s.root}  ${s.resources} resources  (${s.device.name}, ${s.version})`];
         if (s.version !== VERSION) lines.push("Updated. Apply it with `sowuu daemon restart`.");
         if (s.automaticPause) lines.push(describePause(s.automaticPause));
@@ -502,25 +502,19 @@ program
         }
         const isQuiet =
           open?.count === 0 &&
-          [s.needs, s.conflicts, s.problems, refusals, unchecked ?? []].every(
-            (x) => x.length === 0,
-          ) &&
+          [s.needs, s.conflicts, s.problems, refusals].every((x) => x.length === 0) &&
           !known?.page?.change?.waiting &&
           !s.paused;
         if (!open)
           lines.push("Restart with `sowuu daemon restart` to check what waits for the user.");
         else if (starting)
           lines.push("Extensions are still starting, so something can be missing here.");
-        else if (unchecked?.length)
-          lines.push(
-            `No extension checks: ${unchecked.join(", ")}. See \`sowuu ls ${unchecked[0]}\`.`,
-          );
         else if (isQuiet) {
           const isAlone =
             (s.unseen ?? []).length > 0 ||
             s.spaces.some(({ state, lastSync }) => state !== "idle" || !lastSync);
           lines.push(
-            `Nothing waits for the user${isAlone ? ", unless another device has it" : ""}.`,
+            `Nothing known waits for the user${isAlone ? " so far. Another device may have more" : ""}.`,
           );
         }
         for (const item of open?.items ?? []) lines.push(describeWaiting(item));
@@ -530,20 +524,21 @@ program
           );
         }
         for (const { dir, title, date } of ended?.items ?? []) {
-          lines.push(`Ended: ${shown(dir)}  ${title}  (${moment(date!)})`);
+          lines.push(`Missed: ${shown(dir)}  ${title}  (ended ${moment(date!)})`);
         }
         if (ended && ended.count > ended.items.length)
           lines.push(
-            `Ended: ${ended.count - ended.items.length} more. See \`sowuu status --limit ${ended.count}\`.`,
+            `Missed: ${ended.count - ended.items.length} more. See \`sowuu status --limit ${ended.count}\`.`,
           );
         for (const need of s.needs) lines.push(describeNeed(need));
         const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
         for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);
         for (const need of s.unseen ?? []) lines.push(describeSubject(need));
         if (known) lines.push(...troublesOf(known, place));
-        for (const r of s.conflicts) lines.push(`Conflict: ${shown(r.dir)}  ${r.title}`);
+        for (const r of s.conflicts)
+          lines.push(`Waiting: ${shown(r.dir)}  ${r.title}  (two versions)`);
         for (const p of s.problems) {
-          lines.push(`Problem: ${p.path}: ${p.message}`);
+          lines.push(`Waiting: ${p.path}: ${p.message}`);
           if (p.message === PROBLEMS.noIndex && !s.paused && !s.policy.mirror)
             lines.push(`  sowuu scan --create-index ${shown(join(s.root, p.path))}`);
         }
@@ -1157,7 +1152,7 @@ function describeNeed(need: Need): string {
   const command = subject === "subscription" ? `sub set ${id} --on` : `ext process-on ${id}`;
   const choose = `hoose another device with \`sowuu ${command} <device>\``;
   const advice = kind === "nobody" ? `C${choose}` : device ? `Repair it there, or c${choose}` : "";
-  return `Attention: ${describeSubject(need)}${advice && `\n  ${advice}`}`;
+  return `Waiting: ${describeSubject(need)}${advice && `\n  ${advice}`}`;
 }
 
 async function installPlan(client: Client, plan: InstallPlan, yes?: boolean): Promise<void> {

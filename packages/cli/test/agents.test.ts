@@ -139,7 +139,7 @@ test("an agent that an extension started changes nothing for the others", async 
   for (const file of [".claude/CLAUDE.md", ".codex/AGENTS.md"]) {
     expect(read(file)).not.toContain("Mallory");
   }
-  expect(await cli("status")).toContain("waiting for approval");
+  expect(await cli("status")).toContain("need approval");
   await expect(run(["agents", "add", dirname(PAGE)], { SOWUU_BACKGROUND: "1" })).rejects.toThrow(
     "Only the user can select",
   );

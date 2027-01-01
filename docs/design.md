@@ -943,7 +943,7 @@ sentence has to be able to rely on it.
   a type that does not, it is shown as missed, never as done, and does not count. What the type calls closed has no date
   that matters, and then only `overview` decides. This also changes while the page is
   open. The clock of the device decides only how it is shown. Sowuu changes nothing in the resource.
-- **`sowuu status` says the same** to agents and to people without a window.
+- **`sowuu status` says the same** in the same words to agents and to people without a window.
 
 Below it is what has happened since the person last looked, in groups by kind, the latest first. It is the answer that
 `sowuu changes` gives: every kind has the number of all that is different, and its next look begins after everything that

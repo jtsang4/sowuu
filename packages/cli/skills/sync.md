@@ -121,11 +121,11 @@ Let the user decide which device collects, because another one can be logged in 
 | `Updated. Apply it with …`                  | `sowuu daemon restart`                                                                        |
 | `DELETIONS PAUSED: … is not available`      | The directory or its disk is missing. Bring it back. Do not run `init` again                  |
 | `DELETIONS PAUSED: … resources disappeared` | Ask the user. `sowuu undelete` brings them back, `sowuu scan --confirm-deletions` confirms it |
-| `Conflict: …`                               | See `sowuu skills context`                                                                    |
+| `Waiting: … (two versions)`                 | See `sowuu skills context`                                                                    |
 | A source shows an error                     | `sowuu sub ls` has the message. `sowuu sub run <id>` tries again                              |
 | `Failed once`                               | Sowuu tries again unless paused. Until it succeeds, content of this source may be old         |
 | `Last seen by the sync server`              | That device has been away. The time is its last contact, not a successful check               |
-| `Attention: …`                              | Something of an extension needs the user. The line says on which device, and what to do       |
+| `Waiting: … on …`                           | Something of an extension needs the user. The line says on which device, and what to do       |
 | An extension failed                         | `sowuu ext ls` has the message                                                                |
 | Something else                              | `sowuu daemon logs` prints where the log is                                                   |
 

@@ -74,7 +74,7 @@ export function troublesOf({ page, devices }: KnowingAgents, place: (uri: string
   const [here] = devices;
   if (!page) return [];
   return [
-    page.change?.waiting && "Changes to your page are waiting for approval. See `sowuu agents`",
+    page.change?.waiting && "Waiting: changes to your page need approval. See `sowuu agents`",
     devices.some(({ on }) => on) &&
       page.long &&
       `The page about you has ${page.characters} characters, and every session reads it. Shorten it: ${place(page.uri)}`,

@@ -32,7 +32,7 @@ no agent, one without limits, an old version, a provider that limited rights can
 only looks for the agent. Limits on use and an unreachable provider show only in a run. Use the same `--rights` and
 `--directory` as for the run, because the answer depends on them.
 
-In a collector, throw that reason as `Unavailable`. Then `sowuu status` and the app show it under what needs attention, on all
+In a collector, throw that reason as `Unavailable`. Then `sowuu status` and the app show it under what waits for the user, on all
 devices of the user, until the work succeeds. In a conversation, tell the user.
 
 ## Get an answer that code can read

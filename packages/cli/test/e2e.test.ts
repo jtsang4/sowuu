@@ -477,7 +477,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
       expect(await device.json("ls", "hive")).toHaveLength(1);
       const status = await device.cli("status");
       expect(status).toMatch(new RegExp(`^Failed once, Sowuu tries again: .*${why}$`, "m"));
-      expect(status).not.toContain("Attention");
+      expect(status).not.toMatch(/^Waiting: Scale/m);
       expect(await device.cli("sub", "ls")).toMatch(
         new RegExp(`^ {4}${device === laptop ? "here" : "Laptop"}: ${why}$`, "m"),
       );
@@ -490,9 +490,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   expect(stopped).toContain("The scale did not answer");
   expect(stopped).not.toContain("Sowuu tries again");
   await expect(laptop.cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
-  expect(await laptop.cli("status")).toMatch(
-    new RegExp(`^Attention: Scale · Apiary: ${why}$`, "m"),
-  );
+  expect(await laptop.cli("status")).toMatch(new RegExp(`^Waiting: Scale · Apiary: ${why}$`, "m"));
   await laptop.cli("sub", "set", scale, "--pause");
   await laptop.cli("resume");
   const paused = await laptop.cli("read", "sowuu://personal/hive/meadow");
@@ -850,7 +848,7 @@ test("status with an older background process still reports problems and asks fo
   try {
     const text = await device.cli("status");
     expect(text).toContain("sowuu daemon restart");
-    expect(text).not.toContain("Nothing waits");
+    expect(text).not.toContain("Nothing known waits");
     expect(await device.json("status")).toMatchObject({ overview: null, root: status.root });
   } finally {
     await new Promise((resolve) => ipc.close(resolve));
@@ -868,7 +866,7 @@ test("status counts refused resources by reason and keeps the details in JSON", 
   ];
   status.spaces[0]!.rejected = rejected;
   const none = { count: 0, items: [] };
-  const overview = async () => ({ open: none, ended: none, starting: false, unchecked: [] });
+  const overview = async () => ({ open: none, ended: none, starting: false });
   const core = { home: device.home, status: () => status, overview } as unknown as Core;
   const ipc = await serve(core, () => {});
   try {
@@ -879,7 +877,7 @@ test("status counts refused resources by reason and keeps the details in JSON", 
       "  Refused changes to 2 resources: Update this device.",
     ]);
     expect(text).toContain("Refused changes to 1 resource: Invalid change.");
-    expect(text).not.toContain("Nothing waits");
+    expect(text).not.toContain("Nothing known waits");
   } finally {
     await new Promise((resolve) => ipc.close(resolve));
   }
@@ -894,16 +892,16 @@ test("status does not say that nothing waits while a change to the page about th
   const core = {
     home: device.home,
     status: () => ({ ...status, spaces: [], needs: [], conflicts: [], problems: [], paused: null }),
-    overview: () => ({ open: none, ended: none, starting: false, unchecked: [] }),
+    overview: () => ({ open: none, ended: none, starting: false }),
     agents: () => ({ page: { uri: "sowuu://personal/note/me", change }, devices: [] }),
   } as unknown as Core;
   const ipc = await serve(core, () => {});
   try {
     const text = await device.cli("status");
-    expect(text).toContain("waiting for approval");
-    expect(text).not.toContain("Nothing waits");
+    expect(text).toContain("Waiting: changes to your page need approval");
+    expect(text).not.toContain("Nothing known waits");
     change.waiting = false;
-    expect(await device.cli("status")).toContain("Nothing waits for the user");
+    expect(await device.cli("status")).toContain("Nothing known waits for the user");
   } finally {
     await new Promise((resolve) => ipc.close(resolve));
   }
@@ -913,7 +911,7 @@ test("status begins with what waits for the user, for agents and for people with
   const device = new Device("pottery");
   await device.cli("init", "--root", device.root, "--name", "Pottery");
   try {
-    expect(await device.cli("status")).toContain("Nothing waits for the user.");
+    expect(await device.cli("status")).toContain("Nothing known waits for the user.");
     const source = join(dir, "kiln");
     const manifest = { title: "Kiln", api: 1, types: "types.ts", owns: ["firing"], skill: "skill" };
     const files = {
@@ -936,8 +934,9 @@ export default defineTypes((ctx) => {
     device.write("personal/firing/vase/index.md", vase);
     await device.cli("scan");
     const before = await device.cli("status");
-    expect(before).not.toContain("Nothing waits");
-    expect(before).toContain("No extension checks: firing");
+    // Sowuu cannot know that a folder of the user asks for something, and does not claim the opposite.
+    expect(before).toContain("Nothing known waits for the user.");
+    expect(before).not.toContain("firing");
     await device.cli("ext", "add", source, "--yes");
     device.write(
       "personal/firing/cup/index.md",
@@ -951,7 +950,7 @@ export default defineTypes((ctx) => {
         "    # Keep upright",
         "    40 cm high.",
         `    How to respond: ${device.at("skills/kiln/SKILL.md")}`,
-        `Ended: ${device.at("personal/firing/cup")}  Fire a cup?  (2026-03-10 18:00)`,
+        `Missed: ${device.at("personal/firing/cup")}  Fire a cup?  (ended 2026-03-10 18:00)`,
       ].join("\n"),
     );
     expect(await device.json("status")).toMatchObject({

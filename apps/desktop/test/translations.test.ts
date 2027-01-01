@@ -21,6 +21,10 @@ test("every text in the window has a Chinese translation", () => {
   expect([...used].filter((text) => !(text in zh))).toEqual([]);
 });
 
+test("a date that is over does not read like one that is ahead", () => {
+  expect(zh["Ended {time}"]).not.toBe(zh["Until {time}"]);
+});
+
 test("every problem and notice of the core has a Chinese translation", () => {
   const texts = [
     ...Object.values(PROBLEMS).map(inWindow),
