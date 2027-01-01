@@ -86,13 +86,23 @@ export class Version {
     if (this.isSetUp(world)) await world.run("sowuu", ["daemon", "stop"]);
   }
 
-  /** Whether it collects or processes something right now. The sessions of agents are counted elsewhere. */
+  /** Whether extensions, subscriptions, or background commands are working right now. */
   async isBusy(world: World): Promise<boolean> {
+    if (world.activeProcesses().length > 0) return true;
     if (!this.isSetUp(world)) return false;
-    const { code, out } = await world.run("sowuu", ["--json", "sub", "ls"], 20_000);
-    if (code !== 0) return false;
-    const sources = JSON.parse(out) as { state?: { running?: boolean } }[];
-    return sources.some(({ state }) => state?.running);
+    const [subs, exts] = await Promise.all([
+      world.run("sowuu", ["--json", "sub", "ls"], 20_000),
+      world.run("sowuu", ["--json", "ext", "ls"], 20_000),
+    ]);
+    if (subs.code === 0) {
+      const sources = JSON.parse(subs.out) as { state?: { running?: boolean } }[];
+      if (sources.some(({ state }) => state?.running)) return true;
+    }
+    if (exts.code === 0) {
+      const installed = JSON.parse(exts.out) as { state?: string }[];
+      if (installed.some(({ state }) => state === "starting")) return true;
+    }
+    return false;
   }
 
   /** The real app, with a window that nobody at this computer sees. */

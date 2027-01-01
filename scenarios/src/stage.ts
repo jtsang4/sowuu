@@ -120,25 +120,36 @@ export class Stage {
   }
 
   /** Waits until Sowuu and all agents have finished what they began. */
-  async untilQuiet(minutes = this.#options.minutes): Promise<void> {
+  async untilQuiet(minutes = this.#options.minutes, quiet = QUIET): Promise<void> {
     const { version } = this.#options;
     const began = Date.now();
     let isCut = false;
     let since = began;
     for (;;) {
-      await sleep(500);
+      await sleep(Math.min(500, Math.max(50, Math.floor(quiet / 4))));
       this.world.checkSessions();
       const late = Date.now() - began > minutes * 60_000;
       if (late) {
         isCut = true;
         this.hub.killAll();
+        this.world.killActiveProcesses();
         for (let n = 0; n < 20 && this.hub.running.length > 0; n++) await sleep(500);
         break;
       }
       since = Math.max(since, this.hub.lastChange);
-      if (this.hub.running.length > 0) since = Date.now();
-      if (Date.now() - since < QUIET) continue;
-      if (!(await version.isBusy(this.world))) break;
+      if (this.hub.running.length > 0 || this.world.activeProcesses().length > 0)
+        since = Date.now();
+      if (Date.now() - since < quiet) continue;
+      if (await version.isBusy(this.world)) {
+        since = Date.now();
+        continue;
+      }
+      if (
+        this.hub.running.length === 0 &&
+        this.world.activeProcesses().length === 0 &&
+        Date.now() - Math.max(since, this.hub.lastChange) >= quiet
+      )
+        break;
       since = Date.now();
     }
     if (!isCut) this.world.shiftTimes(this.#began);

@@ -44,6 +44,7 @@ export class World {
   readonly env: Record<string, string>;
   readonly options: WorldOptions;
   readonly sessions = new Set<string>();
+  readonly #spawned = new Set<number>();
 
   constructor(options: WorldOptions, id = newId()) {
     this.options = options;
@@ -192,20 +193,77 @@ export class World {
     });
   }
 
-  /** A detached daemon runs the copy of Node in this world. Never read the environments of other processes. */
-  processes(): number[] {
-    const lines = execFileSync("/bin/ps", ["-axo", "pid=,ppid=,comm="], { encoding: "utf8" })
+  trackProcess(pid: number): void {
+    this.#spawned.add(pid);
+  }
+
+  #processList(): { pid: number; ppid: number; command: string }[] {
+    const lines = execFileSync("/bin/ps", ["-ww", "-axo", "pid=,ppid=,command="], {
+      encoding: "utf8",
+    })
       .trim()
       .split("\n");
-    const entries = lines.map((line) => line.trim().split(/\s+/, 3));
-    const mine = new Set<number>();
-    for (const [pid, , command] of entries)
-      if (command?.startsWith(this.root + "/")) mine.add(Number(pid));
+    const entries: { pid: number; ppid: number; command: string }[] = [];
+    const alive = new Set<number>();
+    for (const line of lines) {
+      const match = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+      if (!match) continue;
+      const pid = Number(match[1]);
+      alive.add(pid);
+      entries.push({ pid, ppid: Number(match[2]), command: match[3]! });
+    }
+    for (const pid of this.#spawned) if (!alive.has(pid)) this.#spawned.delete(pid);
+    const mine = new Set<number>(this.#spawned);
+    for (const { pid, command } of entries) {
+      if (command.startsWith(this.root + "/")) mine.add(pid);
+    }
     for (let size = -1; size !== mine.size;) {
       size = mine.size;
-      for (const [pid, parent] of entries) if (mine.has(Number(parent))) mine.add(Number(pid));
+      for (const { pid, ppid } of entries) if (mine.has(ppid)) mine.add(pid);
     }
-    return [...mine];
+    return entries.filter(({ pid }) => mine.has(pid));
+  }
+
+  /** A detached daemon runs the copy of Node in this world. Never read the environments of other processes. */
+  processes(): number[] {
+    return this.#processList().map(({ pid }) => pid);
+  }
+
+  /** Running commands in this world other than idle Sowuu daemons, extension workers, and sleeping loops. */
+  activeProcesses(): { pid: number; command: string }[] {
+    const mine = this.#processList();
+    const byParent = new Map<number, typeof mine>();
+    for (const entry of mine) {
+      const list = byParent.get(entry.ppid) ?? [];
+      list.push(entry);
+      byParent.set(entry.ppid, list);
+    }
+    const isSleep = (command: string) => /^(\/bin\/)?sleep(?:\s|$)/.test(command);
+    const isIdleShell = (entry: { pid: number; command: string }) => {
+      if (!/^(\/bin\/)?(sh|bash|zsh)\b/.test(entry.command)) return false;
+      const children = byParent.get(entry.pid) ?? [];
+      return children.length > 0 && children.every((child) => isSleep(child.command));
+    };
+    const isIdleSowuu = (command: string) =>
+      command.startsWith(this.root + "/") &&
+      (/\/opt\/sowuu\/dist\/main\.mjs\b.*\bdaemon run\b/.test(command) ||
+        /\/opt\/sowuu\/dist\/worker\.mjs\b/.test(command) ||
+        /\/opt\/sowuu\/node_modules\/.*\/esbuild\b.*--service=/.test(command));
+    return mine
+      .filter(
+        (entry) => !isIdleSowuu(entry.command) && !isSleep(entry.command) && !isIdleShell(entry),
+      )
+      .map(({ pid, command }) => ({ pid, command }));
+  }
+
+  killActiveProcesses(): void {
+    for (const { pid } of this.activeProcesses()) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // It has just ended.
+      }
+    }
   }
 
   killAll(): void {
@@ -216,6 +274,7 @@ export class World {
         // It has just ended.
       }
     }
+    this.#spawned.clear();
   }
 
   /** Only the IDs issued here or inherited from the saved setup may occur in the store, even in history. */

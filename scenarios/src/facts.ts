@@ -26,6 +26,8 @@ export interface Facts {
   didThemselves: number;
   /** Sessions that were stopped because they took too long, which makes a run less certain. */
   stopped: number;
+  /** Waits that hit their time limit while background work was still running. */
+  quietCut?: number;
   /** Fingerprint of the person with the checks used for these facts, if updated since play. */
   checkedStory?: string;
   checks: CheckResult[];
@@ -60,6 +62,7 @@ export function factsOf(scenario: Scenario, records: Records): Facts {
     ).length,
     didThemselves: of("did").length,
     stopped: of("session").filter(({ what, isLate }) => what === "end" && isLate).length,
+    quietCut: of("quiet").filter(({ isCut }) => isCut).length,
     checks: parseChecks(scenario.truth).checks.map((check) => runCheck(check, state)),
     outward: state.calls.filter(({ ok, outward, costs }) => ok && (outward || costs)),
   };

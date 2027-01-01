@@ -129,7 +129,10 @@ export class Hub {
       const { service, args, ppid } = body as { service: string; args: string[]; ppid: number };
       const { clock, services, step } = this.#options;
       const caller = this.#sessionOf(ppid)?.id ?? "sowuu";
-      return services.run(service, args, { time: clock.now(), step: step(), caller });
+      this.lastChange = Date.now();
+      const result = services.run(service, args, { time: clock.now(), step: step(), caller });
+      this.lastChange = Date.now();
+      return result;
     }
     if (path === "/processes") {
       const { name, args } = body as { name: string; args: string[] };

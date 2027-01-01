@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
@@ -27,8 +28,10 @@ import { copyInstructions, fileTools, terminal } from "../src/outside.ts";
 import { timeOf } from "../src/dates.ts";
 import { Hub, planOf, SESSION_LIMIT } from "../src/hub.ts";
 import type { Session } from "../src/hub.ts";
+import { Records } from "../src/records.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
+import { Stage } from "../src/stage.ts";
 import { Version } from "../src/version.ts";
 import { controlMark } from "../src/visit.ts";
 import { Window } from "../src/window.ts";
@@ -184,7 +187,9 @@ test
       ).toBeUndefined();
       second.clock.set(timeOf(3, "16:00"));
       await version.wake(second);
-      expect(await version.isBusy(second)).toBe(false);
+      await vi.waitFor(async () => expect(await version.isBusy(second)).toBe(false), {
+        timeout: 15_000,
+      });
 
       // The extensions that come with it compile, as on any computer.
       expect(await run(second, "ext", "ls")).not.toContain("failed");
@@ -752,6 +757,104 @@ test.skipIf(!canRun)(
       expect((await win.look()).text).toContain('button "Violet"');
     } finally {
       await win.close();
+    }
+  },
+);
+
+test.skipIf(!canRun)(
+  "untilQuiet waits for active background work and late-starting sessions, ignores sleeping loops, and cuts off hung work",
+  async () => {
+    const recDir = mkdtempSync(join(installed, "quiet-"));
+    const records = new Records(recDir);
+    const probe = Object.create(version) as Version;
+    let triggerDuringBusy = false;
+    let sessionDone = false;
+    let sessionStarted = Promise.withResolvers<void>();
+    const client = vi.spyOn(outside, "askClient").mockImplementation(async () => {
+      sessionStarted.resolve();
+      await new Promise((r) => setTimeout(r, 700));
+      sessionDone = true;
+      return { answer: "done", text: "done", out: "", code: 0, log: "", isLate: false };
+    });
+    const stage = new Stage({
+      scenario,
+      version: probe,
+      worker: { kind: "claude", model: "none" },
+      sowuu,
+      records,
+      minutes: 1,
+    });
+    probe.isBusy = async (w) => {
+      if (triggerDuringBusy) {
+        triggerDuringBusy = false;
+        sessionStarted = Promise.withResolvers<void>();
+        void w.run("claude", ["-p", "--no-session-persistence", "late"]);
+        await sessionStarted.promise;
+        return false;
+      }
+      return Version.prototype.isBusy.call(probe, w);
+    };
+    try {
+      await stage.hub.start();
+      const marker = join(stage.world.home, "worker-done");
+      // 1. Background child process (not a subscription) keeps untilQuiet waiting until done.
+      const bg = spawn(
+        "/usr/bin/sandbox-exec",
+        [
+          "-p",
+          stage.world.sandbox,
+          join(stage.world.root, "bin/node"),
+          "-e",
+          `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ok"), 900)`,
+        ],
+        { cwd: stage.world.home, env: stage.world.env, stdio: "ignore" },
+      );
+      if (bg.pid) stage.world.trackProcess(bg.pid);
+      await stage.untilQuiet(1, 300);
+      expect(existsSync(marker)).toBe(true);
+      expect(records.entries().at(-1)).toMatchObject({ kind: "quiet", isCut: false });
+
+      // 2. A session that starts while isBusy is checking must still finish before untilQuiet returns.
+      triggerDuringBusy = true;
+      sessionDone = false;
+      await stage.untilQuiet(1, 300);
+      expect(sessionDone).toBe(true);
+
+      // 3. A sleeping loop script does not block untilQuiet.
+      const sleeper = spawn(
+        "/usr/bin/sandbox-exec",
+        ["-p", stage.world.sandbox, "/bin/sh", "-c", "sleep 30"],
+        { cwd: stage.world.home, env: stage.world.env, stdio: "ignore" },
+      );
+      if (sleeper.pid) stage.world.trackProcess(sleeper.pid);
+      await new Promise((r) => setTimeout(r, 150));
+      expect(stage.world.activeProcesses()).toEqual([]);
+      await stage.untilQuiet(1, 300);
+      expect(records.entries().at(-1)).toMatchObject({ kind: "quiet", isCut: false });
+      sleeper.kill("SIGKILL");
+
+      // 4. Hung active background work is cut off with isCut: true and killed.
+      const hung = spawn(
+        "/usr/bin/sandbox-exec",
+        [
+          "-p",
+          stage.world.sandbox,
+          join(stage.world.root, "bin/node"),
+          "-e",
+          "setInterval(() => {}, 1000)",
+        ],
+        { cwd: stage.world.home, env: stage.world.env, stdio: "ignore" },
+      );
+      if (hung.pid) stage.world.trackProcess(hung.pid);
+      await new Promise((r) => setTimeout(r, 100));
+      await stage.untilQuiet(0.015, 200);
+      expect(records.entries().at(-1)).toMatchObject({ kind: "quiet", isCut: true });
+      await new Promise((r) => setTimeout(r, 100));
+      expect(stage.world.activeProcesses()).toEqual([]);
+    } finally {
+      client.mockRestore();
+      await stage.close();
+      rmSync(recDir, { recursive: true, force: true });
     }
   },
 );

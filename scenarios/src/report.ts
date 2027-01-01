@@ -41,6 +41,8 @@ export function reportOf(
     verdict.summary,
     facts.stopped > 0 &&
       `**Sessions cut off by a time limit: ${facts.stopped}.** This may have affected the result.`,
+    (facts.quietCut ?? 0) > 0 &&
+      `**Background work was cut off by a time limit: ${facts.quietCut}.** This may have affected the result.`,
     `| | |\n| --- | ---: |\n${MEASURES.map((it) => `| ${it.name.replace(/^ +/, "– ")} | ${it.of(facts, verdict)} |`).join("\n")}`,
     section(
       "How each matter ended",

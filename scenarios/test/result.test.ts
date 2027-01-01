@@ -141,9 +141,15 @@ test("what the person had to do is counted from what happened", () => {
   });
 });
 
-test("a wait that expires without a running session adds no cutoffs", () => {
+test("a wait that expires without a running session adds no session cutoffs, and notes the wait cutoff", () => {
   withRecords([{ kind: "quiet", seconds: 300, isCut: true }], (records) => {
-    expect(factsOf(scenario, records).stopped).toBe(0);
+    const facts = factsOf(scenario, records);
+    expect(facts.stopped).toBe(0);
+    expect(facts.quietCut).toBe(1);
+    const run = { version: "v", beginning: "/x/b", seconds: 60, steps: 4 } as unknown as RunState;
+    expect(reportOf(scenario, facts, good(), run)).toContain(
+      "Background work was cut off by a time limit: 1",
+    );
   });
 });
 
