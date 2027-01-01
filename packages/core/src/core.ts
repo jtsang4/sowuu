@@ -1879,8 +1879,9 @@ export class Core {
     return [...this.extensions.skills()].flatMap(([id, skill]) => {
       if (!skill) return [];
       const files = filesOfSkill(skill.dir);
-      const { description } = skill;
-      return [{ id, title: titles.get(id) ?? id, description, dir: this.#skills.dirOf(id), files }];
+      const { description, owns } = skill;
+      const dir = this.#skills.dirOf(id);
+      return [{ id, title: titles.get(id) ?? id, description, owns, dir, files }];
     });
   }
 

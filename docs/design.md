@@ -1098,6 +1098,17 @@ conversation, while it loads a skill when it needs one.
 hands over unfinished work. Examples have weight: when those for handing over were all about tasks, agents made tasks for
 people who have none. So tasks are named only for users who keep them.
 
+**An agent reads little, and all of it is true here.** What it reads for an everyday request takes the place of the user's own
+content, and a sentence about something that this user does not have makes the agent look for it. So:
+
+- **The general instructions name no extension and no type of one.** Any of them can be off. `sowuu skills context` ends with what this
+  user has: each type, how much is in it, and which skill belongs to it. That comes from the store when somebody asks.
+- **What matters in one situation is said by the command, in that situation.** Only who has two versions in front of them needs to know how to
+  merge them. `read`, `ls` and `search` say that everything is paused when they show what a source brought in, and `status` names the
+  skill with which to answer. The instructions do not repeat it.
+- **A sentence stays if runs are worse without it, or if it protects something that would be lost**, such as a password that
+  must not be saved. A test limits the length of the general instructions, and fails when they name an extension.
+
 **Limit.** An agent without a shell or files, such as a chat in a browser, cannot use Sowuu.
 
 ### In the sandbox of an agent

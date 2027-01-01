@@ -1,10 +1,10 @@
 ---
-description: Write, try and install a Sowuu extension for a source, a type, actions or a page
+description: Write, try and install an extension
 ---
 
 # Write an extension
 
-For one website, file or program, read `sowuu skills personal-sources` before trying it. Ask before
+For one website, file or program, look in `sowuu skills` for a way that needs no extension, before trying it. Ask before
 running a program with the user's rights, using a key or spending money, even for a trial.
 For a package, choose a short lowercase name with hyphens. Work outside the context directory.
 

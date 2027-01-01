@@ -1,0 +1,71 @@
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vite-plus/test";
+import { README } from "../../core/src/readme.ts";
+import { describeArrangement } from "../src/skills.ts";
+
+const REPOSITORY = join(import.meta.dirname, "../../..");
+const read = (file: string) => fs.readFileSync(join(REPOSITORY, file), "utf8");
+const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
+const SKILL = "skills/sowuu/SKILL.md";
+const CONTEXT = "packages/cli/skills/context.md";
+const general = new Map([
+  ...[
+    SKILL,
+    ...fs
+      .readdirSync(join(REPOSITORY, "packages/cli/skills"))
+      .map((name) => `packages/cli/skills/${name}`),
+  ].map((file) => [file, read(file)] as const),
+  ["README.md of the context directory", README],
+]);
+
+/** Every extension can be off, and then whatever the instructions say about it is wrong. */
+test("the general instructions name no extension and none of its types", () => {
+  const names = fs.readdirSync(join(REPOSITORY, "extensions")).flatMap((id) => {
+    const { owns } = (
+      JSON.parse(read(`extensions/${id}/package.json`)) as { sowuu: { owns: string[] } }
+    ).sowuu;
+    return [id, ...owns];
+  });
+  expect(names).toContain("todo");
+  for (const [file, text] of general) {
+    // A word such as "question" is no name in a sentence, but it is one in a command.
+    const code = Array.from(text.matchAll(/```[\s\S]*?```|`[^`]+`/g), ([found]) => found).join(
+      "\n",
+    );
+    const isName = (name: string) => new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(code);
+    expect(names.filter(isName), file).toEqual([]);
+  }
+});
+
+/**
+ * Every session of every agent pays for these. Before you raise a limit, look for a sentence that the output of a
+ * command could say at the moment when it matters, or that a better command makes unnecessary.
+ */
+test("what every request has to read stays short", () => {
+  expect(words(read(SKILL))).toBeLessThanOrEqual(270);
+  expect(words(read(CONTEXT))).toBeLessThanOrEqual(400);
+  expect(words(README)).toBeLessThanOrEqual(330);
+});
+
+test("the arrangement of a user shows the largest types and leads to their skills", () => {
+  const skills = [
+    { id: "bees", owns: ["hive/wood"] },
+    { id: "sync", owns: ["tide"] },
+    { id: "other", owns: [] },
+  ];
+  const groups = [
+    { path: "personal/hive/wood/laptop", count: 2 },
+    { path: "personal/hive/wood/phone", count: 3 },
+    { path: "team/tide", count: 9 },
+    ...Array.from({ length: 30 }, (_, n) => ({ path: `personal/t${n}`, count: 1 })),
+  ];
+  const lines = describeArrangement(groups, skills).split("\n");
+  // A topic of Sowuu has that name already.
+  expect(lines[2]).toBe("     9  team/tide  (skill: sync-extension)");
+  expect(lines[3]).toBe("     5  personal/hive  (skill: bees)");
+  expect(lines).toContain("12 more types. See `sowuu ls`.");
+  expect(lines.at(-1)).toMatch(/^Other skills: other\./);
+  expect(describeArrangement([], [])).toContain("Nothing yet.");
+});

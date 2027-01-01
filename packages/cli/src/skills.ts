@@ -4,6 +4,7 @@ import { VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
 import { SKILL_FILE } from "@sowuu/core/extensions/skills";
 import type { Client } from "@sowuu/core/ipc";
+import { isWithin } from "@sowuu/core/names";
 import { shown } from "./places.ts";
 
 const DIRECTORY = join(
@@ -32,6 +33,49 @@ export function readTopics(): Topic[] {
   });
 }
 
+/** What `sowuu skills` calls the skill of an extension. Its own topics came first. */
+export const topicName = (extension: string): string =>
+  fs.existsSync(join(DIRECTORY, `${extension}.md`)) ? `${extension}-extension` : extension;
+
+const MOST_TYPES = 20;
+export const NOT_SET_UP =
+  "Sowuu is not set up on this device, or does not run. See `sowuu skills sync`.";
+
+/**
+ * What this user has, and which skill goes with it. The general instructions cannot know it, and would
+ * otherwise describe the arrangement of somebody else.
+ */
+export function describeArrangement(
+  groups: { path: string; count: number }[],
+  skills: { id: string; owns?: string[] }[],
+): string {
+  const counts = new Map<string, number>();
+  for (const { path, count } of groups) {
+    const type = path.split("/", 2).join("/");
+    counts.set(type, (counts.get(type) ?? 0) + count);
+  }
+  const types = [...counts].sort(([, a], [, b]) => b - a);
+  const used = new Set<string>();
+  const lines = types.slice(0, MOST_TYPES).map(([type, count]) => {
+    const name = type.slice(type.indexOf("/") + 1);
+    const skill = skills.find(({ owns = [] }) => owns.some((place) => isWithin(place, name)));
+    if (skill) used.add(skill.id);
+    const hint = skill ? `  (skill: ${topicName(skill.id)})` : "";
+    return `${String(count).padStart(6)}  ${type}${hint}`;
+  });
+  const more = types.length - lines.length;
+  const others = skills.filter(({ id }) => !used.has(id)).map(({ id }) => topicName(id));
+  return [
+    "## What is here",
+    "",
+    ...(lines.length > 0 ? lines : ["Nothing yet."]),
+    ...(more > 0 ? [`${more} more types. See \`sowuu ls\`.`] : []),
+    ...(others.length > 0
+      ? ["", `Other skills: ${others.join(", ")}. \`sowuu skills\` says what each is for.`]
+      : []),
+  ].join("\n");
+}
+
 /** The skill of an extension. Its files are in the context directory, where agents read them too. */
 export function topicOf({
   id,
@@ -42,7 +86,7 @@ export function topicOf({
   // It may be missing for a moment, while the directory is away.
   const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   return {
-    name: id,
+    name: topicName(id),
     description,
     file,
     text: text

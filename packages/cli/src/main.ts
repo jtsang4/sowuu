@@ -1,5 +1,5 @@
 import { existsSync, writeSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { styleText } from "node:util";
@@ -48,7 +48,14 @@ import {
   takePicture,
 } from "./dev.ts";
 import type { Trial } from "./dev.ts";
-import { describeAgents, describeDevice, movedAgents, NO_PAGE, troublesOf } from "./agents.ts";
+import {
+  AGENTS_HELP,
+  describeAgents,
+  describeDevice,
+  movedAgents,
+  NO_PAGE,
+  troublesOf,
+} from "./agents.ts";
 import {
   connect as openClient,
   isDenied,
@@ -81,7 +88,16 @@ import {
   scriptVersion,
 } from "./script.ts";
 import { serverCommand } from "./server.ts";
-import { atRoot, describeSkill, forRoot, readTopics, topicOf } from "./skills.ts";
+import {
+  atRoot,
+  describeArrangement,
+  describeSkill,
+  forRoot,
+  NOT_SET_UP,
+  readTopics,
+  topicName,
+  topicOf,
+} from "./skills.ts";
 import type { Topic } from "./skills.ts";
 import {
   checkServiceProgram,
@@ -534,7 +550,7 @@ program
 
 program
   .command("resume")
-  .description("Resume automatic runs on all devices. Individually paused sources stay paused")
+  .description("Start them again. A source that was paused alone stays paused")
   .action(
     withClient(async (client) => {
       const automaticPause = await client.resume();
@@ -791,7 +807,7 @@ const reasonForOmission = {
 
 program
   .command("ls [prefix]")
-  .description("List resources: what comes next, or the newest. Without a prefix, list the types")
+  .description("List the types, or the resources of one: what comes next, or the newest")
   .option("-n, --limit <count>", "", "50")
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
   .option("--since <date>", "only from this day on, such as 2027-01-31")
@@ -1313,7 +1329,7 @@ program
     `
 With - instead of a path, it reads the output of other commands:
 
-  sowuu search draft --in agent-session --limit 1000 | sowuu rm -`,
+  sowuu ls recipe --until 2026-12-31 --limit 5000 | sowuu rm -`,
   )
   .action(
     withClient(async (client, args: string[]) => {
@@ -1346,7 +1362,7 @@ program
   .addHelpText(
     "after",
     `
-For example, \`sowuu clear agent-session/codex\`. What people and agents wrote stays, and so does
+For example, \`sowuu clear recipe/family-blog\`. What people and agents wrote stays, and so does
 the original at the source. If the source is collected again, it brings back what it still has.`,
   )
   .option("-y, --yes", "do not ask")
@@ -1365,7 +1381,7 @@ the original at the source. If the source is collected again, it brings back wha
 
 program
   .command("undelete [path...]")
-  .description("Bring back deleted resources, or all that were deleted below a directory")
+  .description("Bring back deleted resources")
   .addHelpText(
     "after",
     "\nWithout a path, put back files that went missing while deletions were paused. `sowuu ls --deleted` lists what can come back, and with `sowuu undelete -`, you can pipe a part of that list back in.",
@@ -1425,12 +1441,10 @@ program
   .addHelpText(
     "after",
     `
-Extensions bring scripts to work with their content. \`sowuu skills\` lists the instructions for them, and
-\`--help\` after the file explains one:
+Extensions bring scripts to work with their content. \`sowuu skills <extension>\` prints the commands.
+\`--help\` behind the file explains the options of one:
 
-  sowuu skills todo
-  sowuu run ~/sowuu/skills/todo/scripts/add.ts --help
-  sowuu run ~/sowuu/skills/todo/scripts/add.ts --title "Fix the login"`,
+  sowuu run ~/sowuu/skills/<extension>/scripts/<name>.ts --help`,
   )
   .action(
     withClient(
@@ -1574,7 +1588,9 @@ function describeWaiting({ dir, title, body, date, skill }: OverviewItem): strin
   return [
     `Waiting: ${shown(dir)}  ${title}${date ? `  (${date.isOverdue ? "overdue since" : "until"} ${moment(date)})` : ""}`,
     ...part.split("\n").filter((line) => line.trim()),
-    ...(skill ? [`How to respond: ${shown(skill)}`] : []),
+    ...(skill
+      ? [`When the user has decided: sowuu skills ${topicName(basename(dirname(skill)))}`]
+      : []),
   ].join("\n    ");
 }
 
@@ -1755,7 +1771,7 @@ sub
   );
 sub
   .command("add <source> [params...]")
-  .description("Subscribe, for example `sub add agent-sessions/codex`")
+  .description("Subscribe, for example `sub add <extension>/<source>`")
   .option("--every <seconds>", "how often to check")
   .option("--on <device>", `${ON}. This one unless said otherwise`, append)
   .action(
@@ -2081,7 +2097,8 @@ program
 
 const agents = program
   .command("agents")
-  .description("Show the page and agent instruction files on each device")
+  .description("Show the page that all agents of the user read first")
+  .addHelpText("after", AGENTS_HELP)
   .action(
     withClient(async (client) => {
       const known = await client.agents();
@@ -2138,22 +2155,24 @@ agents
 
 program
   .command("skills [topic]")
-  .description("Print instructions for agents that fit this version. Without a topic, list them")
+  .description("Print instructions for agents. Begin with `sowuu skills context`")
   .action(async (topic: string | undefined) => {
     const show = (found: Topic) => {
       const skill = forRoot(found, readConfig(home)?.root);
       print(skill, () => describeSkill(skill));
     };
     const topics = readTopics();
-    const own = topic && topics.find((t) => t.name === topic);
-    if (own) return show(own);
+    const own = topics.find((t) => t.name === topic);
+    if (own && own.name !== "context") return show(own);
     // Instructions for the setup have to work without one.
     const client = readConfig(home) ? await connect(home) : null;
-    const skills = ((await client?.skills()) ?? []).map(topicOf).map((skill) => {
-      const isTaken = topics.some((t) => t.name === skill.name);
-      return isTaken ? { ...skill, name: `${skill.name}-extension` } : skill;
-    });
-    const all = [...topics, ...skills];
+    const skills = (await client?.skills()) ?? [];
+    if (own) {
+      const groups = (await client?.groups()) ?? [];
+      const text = client ? describeArrangement(groups, skills) : NOT_SET_UP;
+      return show({ ...own, text: `${own.text.trimEnd()}\n\n${text}` });
+    }
+    const all = [...topics, ...skills.map(topicOf)];
     if (!topic) {
       return print(
         all.map(({ name, description, file }) => ({ name, description, file })),

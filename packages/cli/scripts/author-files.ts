@@ -32,12 +32,9 @@ const skills = join(target, "../skills");
 fs.rmSync(skills, { recursive: true, force: true });
 fs.cpSync(join(import.meta.dirname, "../skills"), skills, { recursive: true });
 const guides = {
-  "extension-guide": [
-    "extensions.md",
-    "Everything about extensions: manifest, sources, actions, pages, publishing",
-  ],
-  "design-system": ["design-system.md", "Colours, type, and components for pages of extensions"],
-  server: ["server.md", "Run a sync server with HTTPS, S3, backups, and updates"],
+  "extension-guide": ["extensions.md", "Everything about extensions"],
+  "design-system": ["design-system.md", "Components for pages of extensions"],
+  server: ["server.md", "Run a sync server"],
 };
 for (const [topic, [file, description]] of Object.entries(guides)) {
   const text = guide(file as string, ".sowuu/");

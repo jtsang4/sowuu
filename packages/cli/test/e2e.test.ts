@@ -647,14 +647,33 @@ test("content is named by its directory, from wherever somebody is", async () =>
 
 test("the instructions have the paths of this device", async () => {
   const about = await laptop.cli("skills", "todo");
-  expect(about).toContain(
-    `sowuu run ${laptop.at("skills/todo/scripts/claim.ts")} --task ${laptop.at("personal/todo/k3f9x2")}`,
-  );
+  expect(about).toContain(`sowuu run ${laptop.at("skills/todo/scripts/claim.ts")} --task <path>`);
   expect(about).not.toMatch(/~\/sowuu\/|<directory of this skill>/);
   const context = await laptop.cli("skills", "context");
-  expect(context).toContain(`sowuu read ${laptop.at("personal/todo/k3f9x2")}`);
-  expect(context).toContain("sowuu agents add <page>");
-  expect(context).toContain("sowuu agents rm");
+  expect(context).toContain(`sowuu read ${laptop.at("personal/recipe/plum-cake")}`);
+});
+
+test("the instructions end with what this user has, and name a skill only while it is on", async () => {
+  const device = new Device("arranged");
+  await device.cli("init", "--root", device.root, "--name", "Arranged");
+  device.write("personal/barn/gate/index.md", "# Gate\n");
+  device.write("personal/barn/roof/index.md", "# Roof\n");
+  await device.cli("scan");
+  await device.script("todo/add", "--title", "Mend the gate");
+  const here = async () => (await device.cli("skills", "context")).split("## What is here")[1];
+  const on = await here();
+  expect(on).toContain("     2  personal/barn\n     1  personal/todo  (skill: todo)");
+  expect(on).toMatch(/^Other skills: .*questions/m);
+  await device.cli("ext", "disable", "todo");
+  const off = await here();
+  expect(off).toContain("     1  personal/todo\n");
+  expect(off).not.toContain("skill: todo");
+  expect(off).not.toMatch(/^Other skills: .*todo/m);
+  // Somebody who has not set it up gets the way to do that, and no error.
+  const empty = { ...device.env, SOWUU_HOME: join(dir, "nobody") };
+  const { stdout } = await run(process.execPath, [CLI, "skills", "context"], { env: empty });
+  expect(stdout).toContain("not set up on this device");
+  await device.cli("daemon", "stop");
 });
 
 test("a task goes from the list to the end with the commands of its skill", async () => {
@@ -1168,7 +1187,7 @@ export default defineTypes((ctx) => {
         `Waiting: ${device.at("personal/firing/vase")}  Fire two vases?  (until 2999-03-10 18:00)`,
         "    # Keep upright",
         "    40 cm high.",
-        `    How to respond: ${device.at("skills/kiln/SKILL.md")}`,
+        "    When the user has decided: sowuu skills kiln",
         `Missed: ${device.at("personal/firing/cup")}  Fire a cup?  (ended 2026-03-10 18:00)`,
       ].join("\n"),
     );

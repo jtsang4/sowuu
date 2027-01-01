@@ -1,5 +1,5 @@
 ---
-description: Set up a device, connect devices through a server, run Sowuu on a machine without a screen, and repair it
+description: Set up a device, connect devices, run without a screen, and repair
 ---
 
 # Set up Sowuu and connect devices
@@ -16,12 +16,14 @@ In receive-only or mirror mode this change stays here until sending is turned on
 
 ```sh
 sowuu init                            # creates ~/sowuu. Use --root for a new or empty directory
-sowuu sub sources                     # what can be pulled in, such as sessions of Claude Code or Codex
-sowuu sub add agent-sessions/claude-code
+sowuu sub sources                     # what can be pulled in here
+sowuu sub add <source>                # one of them
 ```
 
 To bring in an existing folder, put it at a free path such as `personal/note/archive` inside the context directory.
-Keep its `index.md` if it has one. Otherwise see `sowuu skills context` for how to create the first page.
+Keep its `index.md` if it has one. One at the top covers all files and subfolders. If it is missing,
+`sowuu scan --create-index ~/sowuu/personal/note/archive --text "Read RULES.md first."` creates it, with the user's own
+instruction or without `--text`.
 On macOS or Linux, editors and scripts can keep using the old path after the move.
 Create the link outside the context directory, pointing inwards, for example `ln -s ~/sowuu/personal/note/archive "$HOME/Field Books"`.
 
@@ -91,12 +93,12 @@ A value that refers to content is its path, such as `topic=~/sowuu/personal/note
 ## Delete what a source brought in
 
 ```sh
-sowuu clear agent-session/codex           # what was collected there, on all devices. It asks first
-sowuu clear agent-session/codex/laptop    # only that of one device
+sowuu clear recipe/family-blog            # what was collected there, on all devices. It asks first
+sowuu clear recipe/family-blog/laptop     # only that of one device, where the path names it
 sowuu sub rm <id> --clear                 # the subscription and all that it brought in
 sowuu ls --deleted                        # single items that were deleted, and stay away
 sowuu undelete <path>                     # brings back one of them, or all below a directory
-sowuu ls --deleted agent-session --limit 5000 | sowuu undelete -   # everything on that list
+sowuu ls --deleted recipe --limit 5000 | sowuu undelete -   # everything on that list
 sowuu storage                             # how much space is used, here and on the server
 ```
 
@@ -121,7 +123,7 @@ Let the user decide which device collects, because another one can be logged in 
 | `Updated. Apply it with …`                  | `sowuu daemon restart`                                                                        |
 | `DELETIONS PAUSED: … is not available`      | The directory or its disk is missing. Bring it back. Do not run `init` again                  |
 | `DELETIONS PAUSED: … resources disappeared` | Ask the user. `sowuu undelete` brings them back, `sowuu scan --confirm-deletions` confirms it |
-| `Waiting: … (two versions)`                 | See `sowuu skills context`                                                                    |
+| `Waiting: … (two versions)`                 | `sowuu read <path>` shows both versions and says how to merge them                            |
 | A source shows an error                     | `sowuu sub ls` has the message. `sowuu sub run <id>` tries again                              |
 | `Failed once`                               | Sowuu tries again unless paused. Until it succeeds, content of this source may be old         |
 | `Last seen by the sync server`              | That device has been away. The time is its last contact, not a successful check               |

@@ -13,6 +13,13 @@ export const NO_PAGE = `No page selected. Run sowuu agents add <page> with the p
 To start one, write personal/note/me/index.md in your context directory. You might include who you are,
 how you like to work and where you keep things.`;
 
+/** For agents. Whoever gets the page reads the rest of it there. */
+export const AGENTS_HELP = `
+For agents: add a page only if the user asked to tell all agents, and show it to them. Write it in their
+words. If they only repeat a wish, offer a draft and wait for their answer. Lasting preferences belong on the
+page, in the place of what they contradict. A subject, or what matters once a year, gets a page of its own.
+It is for the agents on this device. Use \`add --all\` only if the user named their other devices too.`;
+
 /** `place` prints the directory of an address, and `here` is this device. */
 export function describeAgents(
   { page, everywhere, devices }: KnowingAgents,
@@ -34,9 +41,9 @@ export function describeAgents(
       ...change.removed.map((line) => `  - ${line}`),
       ...change.added.map((line) => `  + ${line}`),
     );
-    if (change.waiting && devices[0]?.on)
-      lines.push(`Approve the current page: sowuu agents add ${place(uri)}`);
     lines.push("Review or undo these changes in Overview.");
+    if (change.waiting && devices[0]?.on)
+      lines.push(`Once the user has approved them: sowuu agents add ${place(uri)}`);
   }
   return lines.join("\n");
 }

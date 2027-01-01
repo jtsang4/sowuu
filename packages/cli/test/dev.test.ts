@@ -557,7 +557,7 @@ test("the skill leads to topics that exist, and those only to commands that exis
   }[];
   expect(topics.every((topic) => topic.description)).toBe(true);
   const skill = fs.readFileSync(join(REPOSITORY, "skills/sowuu/SKILL.md"), "utf8");
-  const named = Array.from(skill.matchAll(/\| `([a-z-]+)` +\|/g), (m) => m[1]!);
+  const named = Array.from(skill.matchAll(/^sowuu skills ([a-z]+)/gm), (m) => m[1]!);
   expect(named).toHaveLength(3);
 
   const texts = await Promise.all(topics.map((topic) => run(dir, ["skills", topic.name])));
@@ -576,7 +576,7 @@ test("the skill leads to topics that exist, and those only to commands that exis
   }
   const usage = async (...words: string[]) => (await run(dir, [...words, "--help"])).out;
   const groups = ["ext", "sub", "daemon", "service"];
-  expect([...commands]).toContain("skills todo");
+  expect([...commands]).toContain("skills context");
   const unknown = await Promise.all(
     [...commands].map(async (command) => {
       const [name = "", second = ""] = command.split(" ");
