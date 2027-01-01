@@ -1,10 +1,9 @@
 import { defineCollector } from "@sowuu/sdk";
 import { detectOcr, ocrImage } from "./ocr.ts";
-import { extractOffice, MAX_FILE, MAX_TEXT } from "./office.ts";
+import { capPages, extractOffice, MAX_FILE } from "./office.ts";
 import { extractPdf } from "./pdf.ts";
 
 const VERSION = "1";
-const MIN_IMAGE_BYTES = 1024;
 
 export default defineCollector((ctx) => {
   const caps = detectOcr();
@@ -34,20 +33,13 @@ export default defineCollector((ctx) => {
     methods: caps.image ? ["ocr"] : [],
     version: VERSION,
     async extract({ path, size, signal }) {
-      if (size < MIN_IMAGE_BYTES) return { status: "empty" };
+      if (size < 1024) return { status: "empty" };
       if (size > MAX_FILE) return { status: "too-large", reason: "File exceeds 50 MB limit" };
       if (!caps.image) return { status: "unavailable", reason: "No OCR engine on this device" };
       const res = await ocrImage(path, signal);
       if (res.status === "unavailable") return res;
       if (res.text.replace(/\s+/g, "").length < 2) return { status: "empty" };
-      const truncated = res.text.length > MAX_TEXT;
-      return {
-        status: "ok",
-        pages: [
-          { page: 1, method: "ocr", text: truncated ? res.text.slice(0, MAX_TEXT) : res.text },
-        ],
-        ...(truncated && { truncated: true }),
-      };
+      return capPages([{ page: 1, method: "ocr", text: res.text }]);
     },
   });
 });

@@ -967,7 +967,7 @@ export default defineCollector((ctx) => {
 - `extensions` lists lowercase file extensions with a leading dot. `methods` declares whether this device can read directly (`"text"`), recognise from pictures (`"ocr"`), or neither (`[]`), so other devices know which computer can read a file.
 - Every page carries `method: "text"` or `method: "ocr"`. Sowuu marks recognised pages in search and `read` so agents do not treat misread digits or dates as certain.
 - Return `{ status: "empty" }`, `{ status: "password-protected" }`, `{ status: "unreadable", reason }`, `{ status: "too-large" }`, or `{ status: "unavailable", reason }` instead of throwing for expected file problems.
-- Extractors run in an isolated process with capped memory (256 MB V8 heap) and no network access, and are recycled periodically. Pass `signal` to child programs so timeouts and `sowuu pause` stop them at once.
+- Extractors run in an isolated process with a 256 MB V8 heap cap and are recycled periodically. On macOS, when not already inside a sandbox, Sowuu wraps the worker in `sandbox-exec` so neither Node nor child programs it starts can use the network. On Linux, Windows, and inside an outer sandbox, `fetch`, `net`, `dgram`, and `dns` are blocked inside Node and proxy variables are removed, while child programs started by the worker are not network-sandboxed. Pass `signal` to child programs so timeouts and `sowuu pause` stop them at once.
 - Bump `version` (or the package version) when reading improves; Sowuu re-extracts cached files automatically.
 
 ## Notifiers
