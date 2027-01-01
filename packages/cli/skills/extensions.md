@@ -51,5 +51,6 @@ sowuu ls my-list
 For repairs, compare `sowuu auto ls` and saved entries with the source. Test changes in `dev` first.
 Apply approved edits with `sowuu ext reload my-list` and verify with `sowuu auto run <id>`.
 
-For paging, device-specific data, entries that wait for an answer of the user, actions, processors, notifiers that reach the user on their phone, pages or publishing, read the relevant sections
-of `.sowuu/docs/extensions.md` or `sowuu skills extension-guide`. Examples are in `.sowuu/examples`.
+For sources, types, Overview items, processors, and pages, read `sowuu skills extension-guide` (under 250 lines,
+also in `.sowuu/docs/extensions.md`). For more detail by topic, run `sowuu skills extension-guide/<topic>`
+(`sources`, `types`, `processors`, `ui`, `skills-and-publish`). Examples are in `.sowuu/examples`.

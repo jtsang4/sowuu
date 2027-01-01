@@ -19,17 +19,28 @@ export interface Topic {
   text: string;
 }
 
+function parseTopic(name: string, path: string): Topic {
+  const [, description = "", text = ""] =
+    /^---\r?\ndescription: (.*)\r?\n---\s+([\s\S]*)$/.exec(fs.readFileSync(path, "utf8")) ?? [];
+  return { name, description, file: path, text };
+}
+
 /**
  * Instructions for agents. They come with the program, so that the skill in `skills/sowuu`, which people
  * install once, never gets old.
  */
 export function readTopics(): Topic[] {
-  return fs.readdirSync(DIRECTORY).map((file) => {
-    const path = join(DIRECTORY, file);
-    const [, description = "", text = ""] =
-      /^---\r?\ndescription: (.*)\r?\n---\s+([\s\S]*)$/.exec(fs.readFileSync(path, "utf8")) ?? [];
-    return { name: file.replace(/\.md$/, ""), description, file: path, text };
-  });
+  return fs
+    .readdirSync(DIRECTORY, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .map((entry) => parseTopic(entry.name.replace(/\.md$/, ""), join(DIRECTORY, entry.name)));
+}
+
+/** A topic under a guide, such as `extension-guide/sources`. Not listed by top-level `sowuu skills`. */
+export function readSubtopic(name: string): Topic | undefined {
+  if (!/^[a-z0-9-]+\/[a-z0-9-]+$/.test(name)) return undefined;
+  const path = join(DIRECTORY, `${name}.md`);
+  return fs.existsSync(path) ? parseTopic(name, path) : undefined;
 }
 
 /** What `sowuu skills` calls the skill of an extension. Its own topics came first. */

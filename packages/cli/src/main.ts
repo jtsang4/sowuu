@@ -86,6 +86,7 @@ import {
   describeSkill,
   forRoot,
   NOT_SET_UP,
+  readSubtopic,
   readTopics,
   topicName,
   topicOf,
@@ -2608,7 +2609,7 @@ program
       print(skill, () => describeSkill(skill));
     };
     const topics = readTopics();
-    const own = topics.find((t) => t.name === topic);
+    const own = topics.find((t) => t.name === topic) ?? (topic ? readSubtopic(topic) : undefined);
     if (own && own.name !== "context") return show(own);
     // Instructions for the setup have to work without one.
     const client = readConfig(home) ? await connect(home) : null;

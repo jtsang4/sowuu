@@ -1,6 +1,8 @@
 # {{title}}
 
-Run `sowuu skills extensions` for the development steps. Edit `rows.ts` to read a list.
+Run `sowuu skills extensions` for the development steps and `sowuu skills extension-guide` for the
+short reference (plus `sowuu skills extension-guide/<topic>` for details). No Node.js or `npm install`
+is needed: Sowuu compiles TypeScript and Svelte itself. Edit `rows.ts` to read a list.
 `collector.ts` turns each row into a searchable entry. Explain access in `package.json`
 and how to use the entries in `skill/SKILL.md`.
 

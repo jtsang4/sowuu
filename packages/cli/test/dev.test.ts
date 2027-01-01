@@ -579,7 +579,15 @@ test("settings can be tried from the command line, and have to be when they are 
 });
 
 test("the types for pages fit the examples of the guide, and actions have to be tried", async () => {
-  const guide = fs.readFileSync(join(REPOSITORY, "docs/extensions.md"), "utf8");
+  const guide = [
+    join(REPOSITORY, "docs/extensions.md"),
+    ...fs
+      .readdirSync(join(REPOSITORY, "docs/extensions"))
+      .filter((name) => name.endsWith(".md"))
+      .map((name) => join(REPOSITORY, "docs/extensions", name)),
+  ]
+    .map((file) => fs.readFileSync(file, "utf8"))
+    .join("\n\n");
   for (const [, file, text] of guide.matchAll(/^```\w+ (bookmarks\/\S+)\r?\n([\s\S]*?)^```/gm)) {
     fs.mkdirSync(dirname(join(dir, file!)), { recursive: true });
     fs.writeFileSync(join(dir, file!), text!);

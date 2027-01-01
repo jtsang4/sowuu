@@ -2,7 +2,13 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { README } from "../../core/src/readme.ts";
-import { describeArrangement, topicName } from "../src/skills.ts";
+import {
+  describeArrangement,
+  describeSkill,
+  readSubtopic,
+  readTopics,
+  topicName,
+} from "../src/skills.ts";
 
 const REPOSITORY = join(import.meta.dirname, "../../..");
 const read = (file: string) => fs.readFileSync(join(REPOSITORY, file), "utf8");
@@ -232,4 +238,50 @@ test("user- and agent-readable texts do not use retired names for Automatic", ()
     );
   }
   expect(read("packages/cli/skills/sync.md")).not.toMatch(/\bsubscrib/i);
+});
+
+test("extension-guide fits in 250 lines, serves its topics, cuts total prose, and agrees with agent-providers on Codex", () => {
+  const main = read("docs/extensions.md");
+  const mainLines = main.trimEnd().split("\n").length;
+  expect(mainLines).toBeLessThanOrEqual(240);
+
+  const built = readTopics().find((t) => t.name === "extension-guide");
+  expect(built).toBeDefined();
+  expect(describeSkill(built!).split("\n").length).toBeLessThanOrEqual(250);
+
+  const topicRefs = [...main.matchAll(/extension-guide\/([a-z0-9-]+)/g)].map((m) => m[1]!);
+  expect(topicRefs.length).toBeGreaterThanOrEqual(4);
+  for (const name of new Set(topicRefs)) {
+    const sub = readSubtopic(`extension-guide/${name}`);
+    expect(sub, `missing subtopic extension-guide/${name}`).toBeDefined();
+    expect(sub!.text.length).toBeGreaterThan(100);
+  }
+  expect(readSubtopic("extension-guide/../secret")).toBeUndefined();
+
+  const allDocs = [
+    main,
+    ...fs
+      .readdirSync(join(REPOSITORY, "docs/extensions"))
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => read(`docs/extensions/${f}`)),
+  ];
+  const combined = allDocs.join("\n");
+  // Strictly shorter in total than the original 14,376-word monolith.
+  expect(allDocs.reduce((sum, text) => sum + words(text), 0)).toBeLessThan(9000);
+  for (const required of [
+    "ctx.log",
+    "stored.said",
+    "ctx.resources.search",
+    "ctx.extractor",
+    "windowsShell",
+    "<!-- if:questions -->",
+    "sourceRuns",
+    "perSubscription",
+  ]) {
+    expect(combined).toContain(required);
+  }
+
+  const processorsDoc = read("docs/extensions/processors.md");
+  expect(processorsDoc).not.toMatch(/Neither can use `sowuu`/i);
+  expect(processorsDoc).toMatch(/Codex.*read-only `sowuu`/i);
 });

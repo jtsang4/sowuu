@@ -39,7 +39,15 @@ interface Listed {
 }
 
 /** Code blocks with a file name after the language, such as "ts chat/index.ts". */
-const guide = fs.readFileSync(join(REPOSITORY, "docs/extensions.md"), "utf8");
+const guide = [
+  join(REPOSITORY, "docs/extensions.md"),
+  ...fs
+    .readdirSync(join(REPOSITORY, "docs/extensions"))
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => join(REPOSITORY, "docs/extensions", name)),
+]
+  .map((file) => fs.readFileSync(file, "utf8"))
+  .join("\n\n");
 const examples = new Map(
   Array.from(guide.matchAll(/^```\w+ (\S+)\r?\n([\s\S]*?)^```/gm), (m) => [m[1]!, m[2]!]),
 );
