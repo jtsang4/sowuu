@@ -41,7 +41,7 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
 - `sowuu ls report` finds the reports. Each has the result of one run, the files that changed during
   it and the next check. A decision gets a question card, or appears in the report if the questions skill is absent.
   `questions/go-on` continues from answers to all cards asked here, including those from other sessions. A reply gives
-  information. Only **Do it** approves a step. If news settles a question, the routine takes its card back.
+  information. Only the button on the card approves a step. If news settles a question, the routine takes its card back.
 - Setup checks whether the agent can start with limited rights. If it cannot, the command gives the reason and creates
   nothing. If this happens later, Sources and `sowuu sub ls` show the reason. Sowuu keeps the news and checks again
   hourly, without a report or a counted start. Work resumes automatically when the check succeeds.

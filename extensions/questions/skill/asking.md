@@ -35,8 +35,9 @@ for an agent in `step-words` and the exact outgoing text in `step-text`. The per
 program, recipient and subject once, in plain language. An agent could deviate.
 
 For a step, the title asks whether to do it, and names what a yes gives up (“Cancel Jo’s visit on Monday and
-offer Friday?”). Sowuu adds **Do it** for consent. Leave choices for alternatives only. A sentence, even “yes,
-but …”, is an answer. Consent holds once. A changed step needs fresh consent.
+offer Friday?”). Sowuu adds the button for consent. Its label depends on their language, so your texts
+name no button. Leave choices for alternatives only. A sentence, even “yes, but …”, is an answer.
+Consent holds once. A changed step needs fresh consent.
 
 With a step, **text** is at most two sentences (40 words): why, and what neither the title nor the message says.
 Repeat nothing that the card shows already. `step-words` only names the act, such as “Mail to Jo”. Keep the message as

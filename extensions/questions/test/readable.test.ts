@@ -1,5 +1,8 @@
+import * as fs from "node:fs";
+import type { TypesContext } from "@sowuu/sdk";
 import { expect, test } from "vite-plus/test";
 import { foreign, plain, problemsOf } from "../src/readable.ts";
+import types from "../src/types.ts";
 
 test.each([
   ["Should I delete ~/Downloads/old?", "a path"],
@@ -52,4 +55,24 @@ test("the same question is recognised whatever its punctuation", () => {
   expect(plain("Should I  tell Jo? ")).toBe(plain("should I tell Jo"));
   expect(plain("告诉她吗？")).toBe(plain("告诉她吗"));
   expect(plain("18:00?")).not.toBe(plain("19:00?"));
+});
+
+test("no text for agents names a button, because its label depends on the language of the person", () => {
+  const titles: string[] = [];
+  const type: TypesContext["type"] = ({ actions = {} }) =>
+    void titles.push(...Object.values(actions).map(({ title }) => title));
+  void types({ type } as TypesContext);
+  expect(titles).toContain("Do it");
+  const named = new RegExp(`(\\*\\*|["“「])(${titles.join("|")})(\\*\\*|["”」])`);
+  const root = new URL("../..", import.meta.url);
+  const files = ["questions/skill", "routines/skill"].flatMap((dir) =>
+    fs
+      .readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.(md|ts)$/.test(file))
+      .map((file) => `${dir}/${file}`),
+  );
+  expect(files).toContain("questions/skill/scripts/ask.ts");
+  for (const file of [...files, "questions/src/agent.ts"]) {
+    expect(fs.readFileSync(new URL(file, root), "utf8"), file).not.toMatch(named);
+  }
 });

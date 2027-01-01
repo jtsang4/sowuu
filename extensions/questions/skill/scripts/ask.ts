@@ -42,7 +42,7 @@ const input = {
   "step-words": {
     type: "text",
     description:
-      'What will be done after "Do it", for an agent that gets only this and --step-text',
+      "What will be done after the person agreed, for an agent that gets only this and --step-text",
   },
   "step-text": { type: "text", description: "The exact text that leaves, if one does" },
   "step-script": {
@@ -152,7 +152,7 @@ async function afterAnswer({ step, next }: Draft): Promise<string> {
         !source && existing && !existing.enabled
           ? " Note that resuming also resumes it on other selected devices."
           : "";
-      const waiting = step ? "Even after “Do it”, the step" : "Work after their answer";
+      const waiting = step ? "Even after they agree, the step" : "Work after their answer";
       return [
         tell,
         "Nobody goes on automatically here.",
@@ -163,7 +163,7 @@ async function afterAnswer({ step, next }: Draft): Promise<string> {
     }
     const problem = source.blocked ?? source.state.error;
     if (problem) return `${tell} Automatic work is on here but has a problem: ${problem}`;
-    const consent = step ? " Only “Do it” approves this step, once." : "";
+    const consent = step ? " Only the button on the card approves this step, once." : "";
     return `${tell}${consent} Include the following sentence, translating it if needed.\nYour agent will continue automatically when this computer is online (pause with \`sowuu sub set ${source.id} --pause\`).`;
   } catch {
     return `${tell} It is unknown whether anyone will continue automatically. They can check on the Overview.`;
