@@ -288,7 +288,7 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
   expect(await isOn("On this computer")).toBe("true");
 });
 
-test("folds Extensions into General, hides empty owned pages from sidebar, and keeps Board reachable via ⌘K and Settings", async () => {
+test("folds Extensions into General and hides empty owned pages from sidebar, ⌘K and Settings until content exists", async () => {
   // Four Settings tabs: Automatic, Sync, This device, General (no separate Extensions tab).
   const tabs = await page.getByRole("tab").allTextContents();
   expect(tabs.map((x) => x.trim())).toEqual(["Automatic", "Sync", "This device", "General"]);
@@ -297,26 +297,87 @@ test("folds Extensions into General, hides empty owned pages from sidebar, and k
   await page.getByRole("tab", { name: "This device", exact: true }).click();
   await row("Agent providers").getByRole("button", { name: "Settings" }).waitFor();
 
-  // Board is absent from the sidebar while there are zero tasks.
+  // Board is absent from sidebar, Settings, and ⌘K while there are zero tasks.
   expect(await sidebar("Board").count()).toBe(0);
-
-  // Reachable from Settings → General → Built-in extensions → Projects and tasks → Open Board.
   await page.getByRole("tab", { name: "General", exact: true }).click();
   await page.locator("summary", { hasText: "Built-in extensions" }).click();
-  await row("Projects and tasks").getByRole("button", { name: "Open Board" }).click();
-  await page.getByLabel("Add a task").waitFor();
-  // Visible in sidebar while currently open; disappears again when leaving while still empty.
-  await sidebar("Board").waitFor();
-  await sidebar(/^Overview/).click();
-  expect(await sidebar("Board").count()).toBe(0);
-
-  // Reachable via ⌘K typing "Board", and appears permanently in sidebar once a task exists.
+  expect(await row("Projects and tasks").getByRole("button", { name: "Open Board" }).count()).toBe(
+    0,
+  );
   await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByRole("dialog");
   await palette.getByRole("combobox").fill("Board");
-  await palette.getByRole("option", { name: "Board" }).click();
-  await page.getByLabel("Add a task").fill("First task");
-  await page.keyboard.press("Enter");
-  await sidebar(/^Overview/).click();
+  expect(await palette.getByRole("option", { name: "Board" }).count()).toBe(0);
+  await page.keyboard.press("Escape");
+
+  // Once a task exists, Board appears in sidebar, ⌘K, and Settings.
+  await demo.cli(
+    "desk",
+    "run",
+    join(demo.root("desk"), "skills/todo/scripts/add.ts"),
+    "--title=First task",
+  );
   await sidebar("Board").waitFor();
+  await row("Projects and tasks").getByRole("button", { name: "Open Board" }).waitFor();
+  await page.keyboard.press("ControlOrMeta+k");
+  await palette.getByRole("combobox").fill("Board");
+  await palette.getByRole("option", { name: "Board" }).click();
+  await page.getByLabel("Add a task").waitFor();
+});
+
+test("turning off extensions one by one and all together leaves no unavailable offers", async () => {
+  const empty = new Demo();
+  try {
+    await empty.cli("solo", "init", "--root", empty.root("solo"), "--name", "Solo");
+    const { page: p } = await empty.open("solo");
+    p.setDefaultTimeout(process.env.CI ? 20_000 : 8000);
+    await p.getByText("Nothing here yet").waitFor();
+    // With agent-sessions enabled, Overview offers Conversations from the extension.
+    await p.getByRole("button", { name: /Conversations/ }).waitFor();
+
+    const allExts = [
+      "agent-providers",
+      "agent-sessions",
+      "file-text",
+      "kept",
+      "ntfy",
+      "personal-sources",
+      "questions",
+      "routines",
+      "todo",
+    ];
+    for (const id of allExts) {
+      await empty.cli("solo", "ext", "disable", id);
+      if (id === "agent-sessions") {
+        await eventually(async () =>
+          expect(await p.getByRole("button", { name: /Conversations/ }).count()).toBe(0),
+        );
+      } else if (id === "questions") {
+        await p.getByText("New and changed files appear here.").waitFor();
+      } else if (id === "file-text") {
+        expect(await empty.cli("solo", "skills", "context")).not.toContain(
+          "Non-text files readable",
+        );
+      }
+      await empty.cli("solo", "ext", "enable", id);
+    }
+
+    // Turning off every built-in extension removes all extension offers and Messages to you.
+    for (const id of allExts) await empty.cli("solo", "ext", "disable", id);
+    await p.getByText("New and changed files appear here.").waitFor();
+    expect(await p.getByRole("button", { name: /Conversations/ }).count()).toBe(0);
+    await p.keyboard.press("ControlOrMeta+k");
+    expect(await p.getByRole("dialog").getByRole("option", { name: "Board" }).count()).toBe(0);
+    await p.keyboard.press("Escape");
+    await p.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+    await p.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
+    await p.getByText("Nothing runs by itself yet").waitFor();
+    expect(await p.getByRole("heading", { name: "Messages to you" }).count()).toBe(0);
+    expect(await p.getByText("On this computer").count()).toBe(0);
+    const context = await empty.cli("solo", "skills", "context");
+    expect(context).not.toContain("Non-text files readable");
+    expect(context).not.toContain("Skills for what is here");
+  } finally {
+    await empty.close();
+  }
 });

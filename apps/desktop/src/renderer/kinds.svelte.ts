@@ -4,8 +4,8 @@ import { t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
 import { humanizeKind } from "./wording.ts";
 
-/** Names that also appear when the extension is off. */
-const PLAIN: Record<string, string> = { note: "Notes", "agent-session": "Conversations" };
+/** Names that also appear without an extension. */
+const PLAIN: Record<string, string> = { note: "Notes" };
 
 /** Names for kinds of content, from the extensions that define them, also when those are off. */
 export function kindNames(): (type: string) => string {

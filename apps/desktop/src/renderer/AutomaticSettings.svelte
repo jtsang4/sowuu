@@ -25,6 +25,7 @@
   const sources = live("sources");
   const subscriptions = live("listSubscriptions");
   const extensions = live("listExtensions");
+  const types = live("types");
   const notifications = live("notifications");
   const status = live("status");
   const kindName = kindNames();
@@ -76,6 +77,18 @@
     isAsked(source) || source.startsAgent || (devices.length > 1 && !source.perDevice);
 
   const notifiers = $derived(sources.data?.filter((s) => s.notifies) ?? []);
+  const hasDeadlines = $derived(types.data?.some((x) => Boolean(x.overview && x.date)) ?? false);
+  const hasAuthored = $derived(
+    (sources.data?.some((s) => Boolean(s.authored)) ?? false) ||
+      all.some((x) => Boolean(notifyPath(x))),
+  );
+  const hasMessages = $derived(
+    all.some((x) => x.notifies) ||
+      rules.length > 0 ||
+      notifiers.length > 0 ||
+      hasDeadlines ||
+      hasAuthored,
+  );
   /** Sources of one extension are one row. One that reads the device itself, or asks nothing, is added only once. */
   const offers = $derived(
     Object.values(
@@ -288,11 +301,17 @@
     </Rows>
   {/if}
   {#if all.length === 0}{@render offered(false)}{/if}
+  {#if all.length === 0 && offers.length === 0 && !hasMessages}
+    <p class="text-muted">{t("Nothing runs by itself yet")}</p>
+  {/if}
 
   {#each byRole(all) as { title, hint, items } (title)}
     {const isMessages = $derived(title === ROLES.message.title)}
-    {#if isMessages || items.length > 0}
-      <Section title={t(title)} hint={all.length + rules.length > 0 ? t(hint) : undefined}>
+    {#if (isMessages && hasMessages) || items.length > 0}
+      <Section
+        title={t(title)}
+        hint={all.length + rules.length > 0 && (!isMessages || hasDeadlines) ? t(hint) : undefined}
+      >
         {#snippet action()}
           {#if isMessages && notifiers.length > 0}
             <Button onclick={() => add(notifiers)}>{t("Add…")}</Button>

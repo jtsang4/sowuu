@@ -2075,20 +2075,38 @@ async function tryNotifier(client: Client, request: Parameters<Client["tryNotifi
 
 /** All that runs by itself, in the groups of the app, each with its next steps. */
 async function printAutomatic(client: Client): Promise<void> {
-  const [subscriptions, { rules, automaticPause, here, pending }, known] = await Promise.all([
-    client.listSubscriptions({ complete: true }),
-    client.notifications(),
-    client.sources({ complete: true }),
-  ]);
+  const [subscriptions, { rules, automaticPause, here, pending }, known, types] = await Promise.all(
+    [
+      client.listSubscriptions({ complete: true }),
+      client.notifications(),
+      client.sources({ complete: true }),
+      client.types({ complete: true }).catch(() => []),
+    ],
+  );
   const fieldsOf = (s: Subscriptions[number]) =>
     known.find(({ extension, id }) => extension === s.extension && id === s.source)?.params;
+  const hasDeadlines = types.some((t) => Boolean(t.overview && t.date));
+  const hasNotifiers = known.some((s) => Boolean(s.notifies));
+  const hasAuthored = known.some((s) => Boolean(s.authored));
   print({ automaticPause, subscriptions, rules, here, pending }, () =>
     [
       automaticPause && describePause(automaticPause),
       subscriptions.length === 0 &&
-        `Nothing runs by itself yet. \`${program.name()} auto sources\` lists what you can add.`,
+        (known.length > 0
+          ? `Nothing runs by itself yet. \`${program.name()} auto sources\` lists what you can add.`
+          : "Nothing runs by itself yet."),
       ...byRole(subscriptions).map(({ title, hint, items }) => {
         const isMessage = title === ROLES.message.title;
+        if (
+          isMessage &&
+          items.length === 0 &&
+          rules.length === 0 &&
+          !hasNotifiers &&
+          !hasDeadlines &&
+          !hasAuthored
+        ) {
+          return false;
+        }
         const lines = items.map((s) => describeSubscription(s, fieldsOf(s)));
         if (isMessage) {
           lines.unshift(
@@ -2107,7 +2125,11 @@ async function printAutomatic(client: Client): Promise<void> {
         lines.push(
           ...nextSteps(items, isMessage ? known.filter((s) => s.notifies) : null, pending),
         );
-        return lines.length > 0 && [title, hint, ...lines].join("\n").replace(/\n/g, "\n  ");
+        const shownHint = isMessage && !hasDeadlines ? null : hint;
+        return (
+          lines.length > 0 &&
+          [title, ...(shownHint ? [shownHint] : []), ...lines].join("\n").replace(/\n/g, "\n  ")
+        );
       }),
     ]
       .filter(Boolean)
@@ -2720,8 +2742,10 @@ program
     const client = readConfig(home) ? await connect(home) : null;
     const skills = (await client?.skills()) ?? [];
     if (own) {
-      const groups = (await client?.groups()) ?? [];
-      const text = client ? describeArrangement(groups, skills) : NOT_SET_UP;
+      const [groups, readable] = client
+        ? await Promise.all([client.groups(), client.readableFiles().catch(() => [])])
+        : [[], []];
+      const text = client ? describeArrangement(groups, skills, readable) : NOT_SET_UP;
       return show({ ...own, text: `${own.text.trimEnd()}\n\n${text}` });
     }
     const all = [...topics, ...skills.map(topicOf)];

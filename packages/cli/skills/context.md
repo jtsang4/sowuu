@@ -5,7 +5,7 @@ description: Find, save and change content
 # Work with the user's context
 
 Pages: `~/sowuu/<space>/<type>/<id>/index.md` (commands take these paths).
-`LIST.md`, text: file tools. PDFs, Office, pictures: `sowuu read`.
+`LIST.md`, text: file tools.
 
 **Look first.** Follow the user's organization, format, language and rules; what they say now or on their page goes before these defaults.
 
@@ -49,4 +49,4 @@ sowuu status                             # what waits
 - Take back changes (`sowuu undo --dry-run`),
   pause a source, `sowuu rm <path>`, `sowuu auto notify` (“Tell me right away”) only on request.
 - Stopping halfway? Note progress, attempts, open work, directory and branch.
-- Agents: `sowuu agents --help`. Reminders: `sowuu auto --help`.
+- Agents: `sowuu agents --help`. Automatic runs: `sowuu auto --help`.

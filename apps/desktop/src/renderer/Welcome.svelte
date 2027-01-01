@@ -78,7 +78,7 @@
       />
       <p class="mt-5 text-lead text-muted">
         {mode === "start"
-          ? t("Your tasks, notes and conversations with agents, as ordinary files on this device.")
+          ? t("Ordinary files on this device, ready for you and your agents.")
           : t("Everything you have elsewhere arrives here, and changes flow both ways.")}
       </p>
       <div class="mt-6 space-y-5">

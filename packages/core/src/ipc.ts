@@ -124,6 +124,7 @@ const METHODS = {
   reloadExtension: "none",
   checkExtension: "extensions",
   skills: "none",
+  readableFiles: "none",
   openScript: "none",
   answerScript: "none",
   processOn: "none",

@@ -270,11 +270,8 @@ export default {
   "Removed {n} lines: {text}": "已删去 {n} 行：{text}",
   "Some changes may be missing before {time}.": "{time}之前的变化可能不完整。",
   "Imported automatically": "自动导入",
-  "You’ll see what your agents did and what they need from you here.":
-    "你可以在这里查看 Agent 做了什么、哪些事需要你决定。",
-  "Bring in the conversations you already have with agents": "导入你和 Agent 已有的对话",
-  "Claude Code, Codex and others, from this device. They stay readable after the agent deletes them.":
-    "读取本机的 Claude Code、Codex 等 Agent 的对话。即使 Agent 清理了记录，这里仍可查阅。",
+  "You’ll see what changed and what needs you here.": "这里会显示最近的变化和需要你处理的事。",
+  "New and changed files appear here.": "新增和变动的文件会显示在这里。",
   "Connect your other devices": "连接你的其他设备",
   "Through a server of your own that only sees encrypted content.":
     "通过你自己的服务器同步，服务器只能看到密文。",
@@ -744,8 +741,8 @@ export default {
   "Up to {n} MB": "不超过 {n} MB",
 
   // First start
-  "Your tasks, notes and conversations with agents, as ordinary files on this device.":
-    "你的任务、笔记和与 Agent 的对话，都是本机上的普通文件。",
+  "Ordinary files on this device, ready for you and your agents.":
+    "本机上的普通文件，你和 Agent 都能用。",
   "You have no permission to write to this directory": "没有这个目录的写入权限",
   "There is a file where the directory should be": "这个位置已经有一个同名文件",
   "No server answers at this address": "这个地址没有服务器响应",

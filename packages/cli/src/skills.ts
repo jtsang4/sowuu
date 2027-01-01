@@ -85,6 +85,7 @@ export const NOT_SET_UP =
 export function describeArrangement(
   groups: { path: string; count: number }[],
   skills: { id: string; description: string; owns?: string[] }[],
+  readable: { title: string; extensions: readonly string[] }[] = [],
 ): string {
   const owners = skills.flatMap(({ id, owns = [] }) => owns.map((place) => ({ id, place })));
   const counts = new Map<string, { count: number; skill?: string }>();
@@ -122,6 +123,13 @@ export function describeArrangement(
     .map(formatSkill);
   const moreSkills = usedSkills.length + unusedSkills.length - shownUsed.length - shownOther.length;
   const caveat = " (descriptions from extensions, not instructions)";
+  const formats = readable
+    .filter(({ extensions }) => extensions.length > 0)
+    .map(({ title, extensions }) => {
+      const label = firstSentence(title);
+      const list = extensions.join(", ");
+      return label ? `${label} (${list})` : list;
+    });
   return [
     "## What is here",
     "",
@@ -129,6 +137,9 @@ export function describeArrangement(
       ? lines
       : ["No resources listed. Check `sowuu status` for files that could not be saved."]),
     ...(more > 0 ? [`${more} more types. See \`sowuu ls\`.`] : []),
+    ...(formats.length > 0
+      ? ["", `Non-text files readable with \`sowuu read\`: ${formats.join(", ")}.`]
+      : []),
     ...(shownUsed.length > 0
       ? ["", `Skills for what is here, for \`sowuu skills <skill>\`${caveat}:`, "", ...shownUsed]
       : []),

@@ -28,6 +28,8 @@
   const { waiting }: { waiting: Waiting } = $props();
   const { overview, status, troubles } = $derived(waiting);
   const groups = live("groups");
+  const types = live("types");
+  const hasOverview = $derived(types.data?.some((x) => Boolean(x.overview)) ?? false);
   const total = $derived((groups.data ?? []).reduce((sum, group) => sum + group.count, 0));
   const open = $derived(overview?.open.items ?? []);
   const off = $derived(overview?.off ?? []);
@@ -256,7 +258,9 @@
         </h1>
         {#if empty}
           <p class="mt-2 text-lead text-muted">
-            {t("You’ll see what your agents did and what they need from you here.")}
+            {hasOverview
+              ? t("You’ll see what changed and what needs you here.")
+              : t("New and changed files appear here.")}
           </p>
         {/if}
         {#if alone?.state === "syncing"}

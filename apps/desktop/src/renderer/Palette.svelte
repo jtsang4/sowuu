@@ -9,7 +9,7 @@
   import { live } from "./core.svelte.ts";
   import { shownDate } from "./dates.ts";
   import type { ShownDate } from "./dates.ts";
-  import { extensionUi } from "./extensions.svelte.ts";
+  import { extensionUi, isPageUseful } from "./extensions.svelte.ts";
   import { detailOf, deviceNames } from "./kinds.svelte.ts";
   import Highlight from "./Highlight.svelte";
   import { addressOf } from "./links.ts";
@@ -27,6 +27,8 @@
   let at = $derived((void words, 0));
   let dialog: HTMLDialogElement;
 
+  const extensions = live("listExtensions");
+  const groups = live("groups");
   const setting = (section: (View & { name: "settings" })["section"], name: string) => ({
     icon: "other",
     title: `${t("Settings")}: ${t(name)}`,
@@ -34,11 +36,13 @@
   });
   const places = $derived<{ icon: string; title: string; view: View }[]>([
     { icon: "home", title: t("Overview"), view: { name: "home" } },
-    ...extensionUi.pages.map((page) => ({
-      icon: page.id,
-      title: t(page.title),
-      view: { name: "page", id: page.id } satisfies View,
-    })),
+    ...extensionUi.pages
+      .filter((page) => isPageUseful(page, extensions.data, groups.data))
+      .map((page) => ({
+        icon: page.id,
+        title: t(page.title),
+        view: { name: "page", id: page.id } satisfies View,
+      })),
     { icon: "everything", title: t("Everything"), view: { name: "browse", prefix: "", uri: null } },
     setting("automatic", "Automatic"),
     setting("sync", "Sync"),

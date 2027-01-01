@@ -1,4 +1,4 @@
-import { linkPath, uriOf, URI_PREFIX } from "@sowuu/core/names";
+import { isWithin, linkPath, uriOf, URI_PREFIX } from "@sowuu/core/names";
 import { toast } from "./toasts.svelte.ts";
 import { NOT_RUNNING } from "@sowuu/core/messages";
 import type { Values } from "@sowuu/sdk";
@@ -23,6 +23,23 @@ export interface Page {
   title: string;
   mount: Mount<PageProps>;
   host: UiHost;
+}
+
+/** A page about content of its extension is offered only once there is some. */
+export function isPageUseful(
+  { extension }: { extension: string },
+  extensions: { id: string; owns: string[] }[] | undefined,
+  groups: { path: string }[] | undefined,
+): boolean {
+  const owns = extensions?.find((e) => e.id === extension)?.owns ?? [];
+  return (
+    owns.length === 0 ||
+    Boolean(
+      groups?.some(({ path }) =>
+        owns.some((own) => isWithin(path.slice(path.indexOf("/") + 1), own)),
+      ),
+    )
+  );
 }
 export interface Viewer extends ViewerDefinition {
   extension: string;

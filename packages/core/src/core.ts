@@ -2408,6 +2408,12 @@ export class Core {
     });
   }
 
+  /** Non-text file types that active extractors can read on this device. */
+  async readableFiles() {
+    await this.extensions.started();
+    return this.extractors.readable();
+  }
+
   /**
    * Prepares a script of a skill for one run. The place of the file says which extension it belongs to:
    * the copy in the context directory, or the directory in which its author works on it.

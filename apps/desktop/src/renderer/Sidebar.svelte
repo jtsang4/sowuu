@@ -1,9 +1,8 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight, Pause, Search, Settings2 } from "@lucide/svelte";
-  import { isWithin } from "@sowuu/core/names";
   import { Button, count, IconButton, Logo, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
-  import { extensionUi } from "./extensions.svelte.ts";
+  import { extensionUi, isPageUseful } from "./extensions.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
   import { sidebarGroups } from "./sidebar.ts";
@@ -40,17 +39,10 @@
   );
   const isPaused = $derived(!!status.data?.automaticPause);
   const view = $derived(navigation.view);
-  /** A page about content of its extension shows nothing until there is some. ⌘K and the settings open it too. */
-  const isUseful = ({ id, extension }: { id: string; extension: string }) => {
-    const owns = extensions.data?.find((e) => e.id === extension)?.owns ?? [];
-    return (
-      owns.length === 0 ||
-      (view.name === "page" && view.id === id) ||
-      groups.data?.some(({ path }) =>
-        owns.some((own) => isWithin(path.slice(path.indexOf("/") + 1), own)),
-      )
-    );
-  };
+  /** A page about content of its extension shows nothing until there is some. */
+  const isUseful = (page: { id: string; extension: string }) =>
+    (view.name === "page" && view.id === page.id) ||
+    isPageUseful(page, extensions.data, groups.data);
   const selected = $derived(view.name === "browse" ? view.prefix : null);
   const browse = (prefix: string) => navigation.go({ name: "browse", prefix, uri: null });
   const mac = window.sowuu.platform === "darwin";

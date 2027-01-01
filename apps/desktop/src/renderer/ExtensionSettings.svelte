@@ -18,13 +18,14 @@
   import CopyBox from "./CopyBox.svelte";
   import DeviceChoice from "./DeviceChoice.svelte";
   import Elsewhere from "./Elsewhere.svelte";
-  import { extensionUi } from "./extensions.svelte.ts";
+  import { extensionUi, isPageUseful } from "./extensions.svelte.ts";
   import InstallQuestion from "./InstallQuestion.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import { toast } from "./toasts.svelte.ts";
   import { textOf } from "./troubles.ts";
 
   const extensions = live("listExtensions");
+  const groups = live("groups");
   const status = live("status");
   const devices = $derived(status.data?.devices ?? []);
   const all = $derived(extensions.data ?? []);
@@ -92,7 +93,11 @@
       {#if item.state !== "disabled"}<Elsewhere items={item.elsewhere} />{/if}
       {#if workOf(item)}<span class="block">{workOf(item)}</span>{/if}
     {/snippet}
-    {#each extensionUi.pages.filter((p) => p.extension === item.id) as page (page.id)}
+    {#each
+      extensionUi.pages.filter(
+        (p) => p.extension === item.id && isPageUseful(p, all, groups.data),
+      ) as page (page.id)
+    }
       <Button kind="ghost" onclick={() => navigation.go({ name: "page", id: page.id })}>
         {t("Open {name}", { name: t(page.title) })}
       </Button>

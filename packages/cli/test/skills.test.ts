@@ -90,6 +90,11 @@ test("the arrangement of a user shows the largest types and leads to their skill
   expect(describeArrangement([], [])).toContain("No resources listed. Check `sowuu status`");
   expect(describeArrangement([], [])).not.toContain("Skills for what is here");
   expect(describeArrangement([], [])).not.toContain("Other skills");
+  expect(describeArrangement([], [])).not.toContain("sowuu read");
+  expect(describeArrangement([], [], [{ title: "PDF documents", extensions: [".pdf"] }])).toContain(
+    "Non-text files readable with `sowuu read`: PDF documents (.pdf).",
+  );
+  expect(read(CONTEXT)).not.toMatch(/PDFs|Office|pictures/);
 });
 
 test("used skills keep descriptions even when every skill is in use or many skills are installed", () => {

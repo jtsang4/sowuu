@@ -234,3 +234,28 @@ test("built-in file-text indexes PDF and DOCX into search and read, and reports 
   expect(zh.out).toContain("billing.pdf");
   expect(zh.out).toContain("窑炉发票28600元");
 });
+
+test("skills context names non-text readers only while an extractor is on, and auto hides Messages to you when nothing can notify", async () => {
+  const on = (await cli("skills", "context")).out;
+  expect(on).toContain("Non-text files readable with `sowuu read`:");
+  expect(on).toContain("PDF documents (.pdf)");
+  expect(on).not.toContain("Pictures"); // SOWUU_DISABLE_OCR=1 means pictures cannot be read here
+
+  await cli("ext", "disable", "file-text");
+  const off = (await cli("skills", "context")).out;
+  expect(off).not.toContain("Non-text files readable");
+  expect(off).not.toContain(".pdf");
+  await cli("ext", "enable", "file-text");
+
+  // Disable all extensions that can notify or trigger reminders.
+  for (const id of ["questions", "routines", "ntfy"]) await cli("ext", "disable", id);
+  const autoQuiet = (await cli("auto")).out;
+  expect(autoQuiet).not.toContain("Messages to you");
+  expect(autoQuiet).not.toContain("4 hours before something is due");
+  // Re-enabling only ntfy shows Messages to you without the 4-hour deadline hint.
+  await cli("ext", "enable", "ntfy");
+  const autoNtfy = (await cli("auto")).out;
+  expect(autoNtfy).toContain("Messages to you");
+  expect(autoNtfy).not.toContain("4 hours before something is due");
+  for (const id of ["questions", "routines"]) await cli("ext", "enable", id);
+});

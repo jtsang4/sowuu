@@ -114,6 +114,19 @@ export class Extractors {
     );
   }
 
+  /** Kinds of non-text files this device can read now, with their endings. */
+  readable(): { title: string; extensions: string[] }[] {
+    const byExtractor = new Map<string, { title: string; extensions: string[] }>();
+    for (const [end, { extension, info }] of this.#readers()) {
+      if (!info.methods.length) continue;
+      const id = `${extension.id}/${info.id}`;
+      const entry = byExtractor.get(id);
+      if (entry) entry.extensions.push(end);
+      else byExtractor.set(id, { title: info.title, extensions: [end] });
+    }
+    return [...byExtractor.values()];
+  }
+
   /** Why there is no text of such a file yet. */
   whyUnread(file: string): "waiting" | "unavailable" | "binary" {
     const reader = this.#readers().get(extname(file).toLowerCase());
