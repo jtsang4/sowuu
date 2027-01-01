@@ -15,6 +15,7 @@ afterEach(() => {
 
 function example(skillDir = "/context/skills/routines") {
   const output = vi.spyOn(console, "log").mockImplementation(() => {});
+  const aside = vi.spyOn(console, "error").mockImplementation(() => {});
   const sowuu = vi.spyOn(cli, "sowuu").mockImplementation(async (args) => {
     if (args.includes("--check")) return "Codex can start with limited rights";
     if (args.includes("read")) return '{"kind":"authored"}';
@@ -44,7 +45,9 @@ function example(skillDir = "/context/skills/routines") {
         read: async (uri: string) => ({ ...note, uri }),
       },
     } as unknown as Call);
-  return { run, note, write, sowuu, said: () => output.mock.calls.flat().join("\n") };
+  const result = () => output.mock.calls.flat().join("\n");
+  const said = () => [...aside.mock.calls.flat(), result()].join("\n");
+  return { run, note, write, sowuu, said, result };
 }
 
 test("a new wish is an ordinary note, the subscription and stop command belong to it", async () => {
@@ -74,6 +77,21 @@ test("a new wish is an ordinary note, the subscription and stop command belong t
   expect(said()).toContain("19:00");
   expect(said()).toContain("limited rights");
   expect(said()).toContain("sowuu sub set t1 --pause");
+});
+
+test("a card shows only what the person needs to know of the setup, in the language of the wish", async () => {
+  const { run, note, result } = example();
+  await run({ wish: note.uri, at: "19:00" });
+  expect(result()).toBe(
+    "Runs on Pine at 19:00 every day, starting with new changes only.\nTo stop it, run sowuu sub set t1 --pause",
+  );
+  vi.restoreAllMocks();
+  const chinese = example();
+  Object.assign(chinese.note, { title: "本子", body: "每天看一眼本子。" });
+  await chinese.run({ wish: note.uri, at: "19:00" });
+  expect(chinese.result()).toBe(
+    "已在“Pine”开始，只看从现在起的新变化。检查时间为每天 19:00。\n要停下来，运行 sowuu sub set t1 --pause",
+  );
 });
 
 test("bad input leaves no note, and an existing wish is never rewritten", async () => {

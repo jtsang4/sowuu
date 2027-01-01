@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Values } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
-import { ACCESS, check } from "../../src/agent.ts";
+import { ACCESS, check, isChinese } from "../../src/agent.ts";
 import { directory, schedule, wordsOf } from "../../src/schedule.ts";
 import { find, goesOn, LIST, sowuu } from "../../src/sowuu.ts";
 import { REASONS } from "../../src/words.ts";
@@ -34,8 +34,9 @@ export default defineScript({
         );
     }
     const plan = schedule({ at: at ?? null, days: days ?? [], when: when ?? null, limit });
-    console.log(ACCESS);
-    console.log(await check(root));
+    // A card shows the person what goes to the standard output, in the language of their wish. The rest is for the agent.
+    console.error(ACCESS);
+    console.error(await check(root));
     const daily = (await settings.get("dailyLimit")) as number;
     const { installed } = JSON.parse(await sowuu(["--json", "service", "status"]));
     const uri =
@@ -66,26 +67,40 @@ export default defineScript({
     }
     const args = Object.entries(params).map(([name, value]) => `${name}=${String(value)}`);
     const { id } = JSON.parse(await sowuu(["--json", "sub", "add", "routines/routine", ...args]));
-    console.log(note.dir);
-    console.log(`“${wordsOf(note)}”`);
-    console.log(`Runs on ${device.name} ${plan.text}, starting with new changes only.`);
+    console.error(note.dir);
+    console.error(`“${wordsOf(note)}”`);
+    const zh = isChinese(note);
+    const print = (english: string, chinese: string) => console.log(zh ? chinese : english);
+    print(
+      `Runs on ${device.name} ${plan.text}, starting with new changes only.`,
+      `已在“${device.name}”开始，只看从现在起的新变化。${plan.chinese}`,
+    );
     if (plan.when && !(await resources.list(plan.when)).length)
-      console.log(`There is nothing under ${plan.when} yet. Check that this is the right place.`);
+      print(
+        `There is nothing under ${plan.when} yet. Check that this is the right place.`,
+        `${plan.when} 里还没有内容，请确认位置对不对。`,
+      );
     const { automaticPause } = JSON.parse(await sowuu(["--json", "status"]));
     if (automaticPause)
-      console.log("Automatic runs are paused on all devices, so it waits for sowuu resume.");
-    console.log(
-      `Your agent can edit your context and use any extra tools you allowed. It asks before sending, spending or doing anything irreversible.`,
+      print(
+        "Automatic runs are paused on all devices, so it waits for sowuu resume.",
+        "所有设备的自动运行都已暂停，运行 sowuu resume 后才会开始。",
+      );
+    print(
+      `To stop it, run sowuu sub set ${id} --pause`,
+      `要停下来，运行 sowuu sub set ${id} --pause`,
     );
-    console.log(
+    console.error(
+      "Your agent can edit your context and use any extra tools you allowed. It asks before sending, spending or doing anything irreversible.",
+    );
+    console.error(
       `Up to ${limit} starts a day, ${daily} across all routines on this device. It runs while awake and catches up once after sleep.`,
     );
     if (existsSync(resolve(root, "skills/questions")) && !goesOn(await sowuu(LIST)))
-      console.log(
+      console.error(
         "It can ask, but nobody here goes on after an answer yet. If the person agreed to that too, run sowuu sub add questions/go-on",
       );
-    if (!installed) console.log("For automatic startup at login, use sowuu service install.");
-    console.log(`To stop it, run sowuu sub set ${id} --pause`);
+    if (!installed) console.error("For automatic startup at login, use sowuu service install.");
     // The first check saves the starting point before the person makes another edit.
     await sowuu(["sub", "run", id]);
   },
