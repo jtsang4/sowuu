@@ -6,7 +6,9 @@ description: Find, save, and change what the user and their agents should rememb
 
 `sowuu status` prints the directory of the context, normally `~/sowuu`. In it, each resource is a directory with an
 `index.md`, such as `~/sowuu/personal/todo/k3f9x2`: the space, the type, and the ID. Commands print these paths and take
-them. If the command says that this device is not set up, see `sowuu skills sync`.
+them. You can also give the `index.md`, a link such as `sowuu://personal/todo/k3f9x2`, or a short path such as
+`personal/todo/k3f9x2` or `todo/k3f9x2`. An existing path from your present directory takes precedence.
+If the command says that this device is not set up, see `sowuu skills sync`.
 
 A local snapshot may miss recent edits. Check the file itself when that matters. If a command needs permission
 outside the sandbox, ask for just that command. If you cannot ask, tell the user what remains undone.

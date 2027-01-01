@@ -20,7 +20,7 @@ import { isWithin } from "@sowuu/core/names";
 import { encodeFiles } from "@sowuu/core/wire";
 import { z } from "zod";
 import { exposeCommand } from "./launch.ts";
-import { pathAt, placeOf, shown, uriAt } from "./places.ts";
+import { nearby, pathAt, placeOf, shown, uriAt } from "./places.ts";
 
 const definitionSchema = z.object({
   description: z.string().trim().min(1),
@@ -244,10 +244,11 @@ export function addressFor(name: string, field: Field, path: string, root: strin
   return uri;
 }
 
-export const noContent = (name: string, { of }: Field, path: string) =>
+export const noContent = (name: string, { of }: Field, path: string, hint?: string) =>
   new Error(
     `${name}: There is no ${of ?? "content"} at ${path}. ` +
-      `Give the path of its directory, as \`sowuu ls${of ? ` ${of}` : ""}\` prints it`,
+      `Give the path of its directory, as \`sowuu ls${of ? ` ${of}` : ""}\` prints it` +
+      (hint ? `. ${hint}` : ""),
   );
 
 /** Whoever names content means something that exists. */
@@ -260,7 +261,7 @@ async function checkExists(
   for (const [name, field] of Object.entries(fields)) {
     const uri = input[name];
     if (field.type !== "resource" || typeof uri !== "string" || (await read(uri))) continue;
-    throw noContent(`--${name}`, field, placeOf(root, uri));
+    throw noContent(`--${name}`, field, placeOf(root, uri), nearby(root, uri));
   }
 }
 

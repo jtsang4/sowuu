@@ -564,11 +564,27 @@ test("content is named by its directory, from wherever somebody is", async () =>
   expect(text.split("\n").slice(0, 2)).toEqual(["# Plan", laptop.at("personal/note/plan")]);
   expect(await laptop.cli("read", join(plan, "index.md"))).toBe(text);
   expect(await from(plan, "read", ".")).toBe(text);
+  expect(await laptop.cli("read", "personal/note/plan")).toBe(text);
+  expect(await laptop.cli("history", "note/plan")).toBe(await laptop.cli("history", plan));
+  expect(await laptop.cli("search", "laptop", "--in", "note/plan/index.md")).toContain(
+    laptop.at("personal/note/plan"),
+  );
+  await expect(laptop.cli("read", "note/plna")).rejects.toThrow("personal/note/plan");
+  laptop.write("personal/draft/note/plan/index.md", "# Draft");
+  expect(await from(join(laptop.root, "personal/draft"), "read", "note/plan")).toMatch(/^# Draft/);
+  expect(await from(dirname(laptop.root), "read", "context/personal/note/plan")).toBe(text);
+  fs.mkdirSync(join(dir, "note/plan"), { recursive: true });
+  fs.writeFileSync(join(dir, "note/plan/index.md"), "# Outside");
+  await expect(from(dir, "rm", "note/plan/index.md")).rejects.toThrow("There can be no content");
   expect(await from(join(laptop.root, "personal"), "read", "note/plan/")).toBe(text);
   expect(await laptop.cli("ls", join(laptop.root, "personal/note"))).toBe(
     await laptop.cli("ls", "note"),
   );
-  await laptop.cli("rm", plan);
+  await laptop.cli("rm", "note/plan");
+  expect(await laptop.cli("history", "note/plan")).toContain("deleted");
+  expect(await laptop.cli("ls", "--deleted", "note/plan")).toContain(
+    laptop.at("personal/note/plan"),
+  );
   expect(await from(join(laptop.root, "personal"), "undelete", "note/plan/index.md")).toBe(
     "1 resource restored.",
   );
@@ -608,7 +624,10 @@ test("a task goes from the list to the end with the commands of its skill", asyn
   const inProject = ["ls", "todo", "--where", "status=open", "--where", `project=${website}`];
   expect(await laptop.cli(...inProject)).toBe(`${task}  Fix the login`);
 
-  expect(await laptop.script("todo/claim", "--task", task)).toBe(
+  expect(
+    await laptop.cli("ls", "todo", "--where", `project=${website.split("/personal/")[1]}`),
+  ).toBe(`${task}  Fix the login`);
+  expect(await laptop.script("todo/claim", "--task", task.split("/personal/")[1]!)).toBe(
     `${task}\nClaimed by tester@laptop`,
   );
   // Another agent of the same kind on the same device has the same name.

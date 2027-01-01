@@ -18,7 +18,7 @@ import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
 import type { Reader } from "@sowuu/core/reader";
-import { isWithin, pathOf, URI_PREFIX } from "@sowuu/core/names";
+import { isAddressPath, isWithin, pathOf, URI_PREFIX } from "@sowuu/core/names";
 import {
   GONE,
   inactive,
@@ -58,6 +58,7 @@ import {
   stopDaemon,
 } from "./launch.ts";
 import {
+  nearby,
   pathAt,
   pathIn,
   placeOf,
@@ -256,9 +257,10 @@ const place = (uri: string) => placeOf(root(), uri);
 function content(text: string): string {
   const uri = uriAt(root(), text);
   if (uri) return uri;
-  throw new Error(
-    `There can be no content at ${text}. Give the path of its directory, as \`sowuu ls\` and \`sowuu search\` print it`,
-  );
+  const hint = isAddressPath(text)
+    ? nearby(root(), text)
+    : "Give a path in the context directory, as `sowuu ls` prints it";
+  throw new Error(`There can be no content at ${text}. ${hint}`);
 }
 
 /** The resource that an argument means, and the file in it, if it names one. */
@@ -923,11 +925,7 @@ program
   .addHelpText("after", CHANGES_HELP)
   .action(
     withClient(async (client, path: string | undefined, { since }: { since?: string }) => {
-      const prefix =
-        path &&
-        below(path)
-          ?.replace(/#.*$/, "")
-          .replace(/\/index\.md$/, "");
+      const prefix = below(path);
       const found = await client.changes({ prefix, since });
       const next = path && isAbsolute(path) && shown(path) === path ? path : prefix;
       print(found, () => describeChanges(found, prefix && next, prefix));
@@ -1004,7 +1002,7 @@ program
         return readFile(client, uri, file ?? "index.md", version);
       }
       const r = await client.read({ uri, preview: !program.opts().json });
-      if (!r) throw new Error(`There is no content at ${path}`);
+      if (!r) throw new Error(`There is no content at ${path}. ${nearby(root(), uri)}`);
       if (file && r.files.length > 1) return readFile(client, uri, file);
       const source = r.kind === "synced" ? await ifKnown(client.sourceOf({ uri })) : null;
       print({ ...r, source }, () => {
@@ -1085,6 +1083,8 @@ program
       if (max !== undefined && (!Number.isSafeInteger(max) || max < 1))
         throw new Error("Give a positive whole number for --limit");
       const history = await client.history({ ...of, limit: max && max + 1, files: json });
+      if (!history.length)
+        throw new Error(`There is no history at ${path}. ${nearby(root(), of.uri)}`);
       if (max && history.length > max) {
         history.pop();
         console.error(`Showing the newest ${max} versions. Show more with --limit.`);
@@ -1204,7 +1204,8 @@ program
       if (use !== "current" && use !== "copy") throw new Error("Use `current` or `copy`");
       const uri = content(path);
       const resource = await client.read({ uri });
-      const conflict = resource?.conflicts[0];
+      if (!resource) throw new Error(`There is no content at ${path}. ${nearby(root(), uri)}`);
+      const conflict = resource.conflicts[0];
       if (!conflict) throw new Error("This resource has no conflict");
       await client.resolve({ uri, conflict: conflict.id, use, actor: actor() });
     }),
@@ -1269,7 +1270,7 @@ With - instead of a path, it reads the output of other commands:
       const { revision } = await client.remove({ uri, actor: actor() });
       if (revision === null) {
         throw new Error(
-          `There is no content at ${place(uri)}. For all that a source brought in, see \`sowuu clear\`.`,
+          `There is no content at ${place(uri)}. ${nearby(root(), uri)} For all that a source brought in, see \`sowuu clear\`.`,
         );
       }
       print({ uri, revision }, () => `Deleted. Undo it with \`sowuu undelete ${place(uri)}\``);
@@ -1463,7 +1464,7 @@ async function valuesFor(
     const field = fields[name];
     if (field?.type !== "resource" || value === "") continue;
     const uri = addressFor(name, field, value, root());
-    if (!(await client.read({ uri }))) throw noContent(name, field, value);
+    if (!(await client.read({ uri }))) throw noContent(name, field, value, nearby(root(), uri));
     values[name] = uri;
   }
   return values;
@@ -2032,8 +2033,11 @@ agents
     withClient(async (client, page: string | undefined, { all = false }: { all?: boolean }) => {
       if (inBackground()) throw new Error("Only the user can select a page for agents");
       if (!page && !(await client.agents()).page) throw new Error(NO_PAGE);
+      const uri = page && content(page);
+      if (uri && !(await client.read({ uri })))
+        throw new Error(`There is no content at ${page}. ${nearby(root(), uri)}`);
       await client.addAgents({
-        uri: page && content(page),
+        uri,
         everywhere: all,
         moved: movedAgents(),
       });

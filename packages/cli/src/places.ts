@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { INDEX, isResourcePath, uriOf } from "@sowuu/core";
+import { INDEX, isAddressPath, isResourcePath, isSpaceName, uriOf } from "@sowuu/core";
 import { pathOf, URI_PREFIX } from "@sowuu/core/names";
 
 /**
@@ -38,15 +38,57 @@ function within(root: string, text: string): string | null {
   return below(root, path) ?? below(real(root), real(path));
 }
 
-/**
- * The address of the content that somebody means by its directory, by the `index.md` in it, or by an address
- * from a link. Null if nothing can be there.
- */
+const directory = (path: string) => path.replace(/\/+$/, "").replace(/\/index\.md$/, "");
+
+function directories(dir: string): string[] {
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+/** A real path from here wins. Otherwise a short address can begin at the context or at a space. */
+function locate(root: string, text: string, prefix = false): string | null {
+  if (text.startsWith(URI_PREFIX))
+    return directory(text.slice(URI_PREFIX.length).replace(/#.*$/, ""));
+  if (isPath(text) || fs.existsSync(text)) {
+    const path = within(root, text);
+    return path === null ? null : directory(path);
+  }
+
+  const path = directory(text.replaceAll(sep, "/").replace(/#.*$/, ""));
+  if (!path.includes("/") || !isAddressPath(path)) {
+    if (prefix) return path;
+    const here = within(root, text);
+    return here === null ? null : directory(here);
+  }
+  const spaces = directories(root).filter(isSpaceName);
+  const matches = [path, ...spaces.map((space) => `${space}/${path}`)].filter(
+    (candidate) => isResourcePath(candidate) && fs.existsSync(join(root, candidate, INDEX)),
+  );
+  if (matches.length > 1) {
+    throw new Error(
+      `${text} is ambiguous. Give the full address: ${matches.map(uriOf).join(" or ")}`,
+    );
+  }
+  if (matches[0]) return matches[0];
+
+  // History and recovery work even when the directory is gone.
+  const first = path.slice(0, path.indexOf("/"));
+  if (first === "personal" || spaces.includes(first)) return path;
+  const here = directory(within(root, text) ?? "");
+  return isResourcePath(here) && fs.existsSync(join(root, dirname(here)))
+    ? here
+    : `personal/${path}`;
+}
+
+/** Null if the argument cannot name a resource. */
 export function uriAt(root: string, given: string): string | null {
-  const text = unquoted(given);
-  const path = text.startsWith(URI_PREFIX)
-    ? text.slice(URI_PREFIX.length).replace(/#.*$/, "").replace(/\/+$/, "")
-    : within(root, text)?.replace(new RegExp(`/${INDEX}$`), "");
+  const path = locate(root, unquoted(given));
   return path && isResourcePath(path) ? uriOf(path) : null;
 }
 
@@ -65,15 +107,58 @@ export function pathIn(root: string, given: string): string | null {
 /** The same for a part of the context: a type such as `todo`, a directory, or the beginning of an address. */
 export function prefixAt(root: string, given: string): string {
   const text = unquoted(given);
-  if (!isPath(text)) return text.replace(URI_PREFIX, "").replace(/\/+$/, "");
-  const path = within(root, text);
+  const path = locate(root, text, true);
   if (path === null) throw new Error(`${text} is not in the context directory, ${root}`);
   return path;
 }
 
-/** The value of a field. One that refers to other content has its address. */
-export const valueAt = (root: string, text: string): string =>
-  (isPath(unquoted(text)) && uriAt(root, text)) || text;
+/** A filter can also contain ordinary text such as a repository name, `acme/shop`. */
+export function valueAt(root: string, text: string): string {
+  const uri = uriAt(root, text);
+  return uri && (isPath(unquoted(text)) || fs.existsSync(join(root, pathOf(uri), INDEX)))
+    ? uri
+    : text;
+}
+
+/** The number of edits between two names. */
+function distance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (const letter of a) {
+    const next = [row[0]! + 1];
+    for (let i = 0; i < b.length; i++) {
+      next.push(Math.min(next[i]! + 1, row[i + 1]! + 1, row[i]! + Number(letter !== b[i])));
+    }
+    row = next;
+  }
+  return row[b.length]!;
+}
+
+/** Suggest a neighbour without ever acting on a guess. */
+export function nearby(root: string, uri: string): string {
+  const path = pathOf(uri);
+  const parent = dirname(path).replaceAll(sep, "/");
+  const id = basename(path);
+  if (isResourcePath(path)) {
+    const closest = directories(join(root, parent))
+      .filter(
+        (name) => isAddressPath(name) && name !== id && Math.abs(name.length - id.length) <= 2,
+      )
+      .map((name) => ({ name, edits: distance(name, id) }))
+      .filter(({ edits }) => edits <= 2)
+      .sort((a, b) => a.edits - b.edits)
+      .find(({ name }) => fs.existsSync(join(root, parent, name, INDEX)));
+    if (closest) return `Did you mean ${uriOf(`${parent}/${closest.name}`)}?`;
+  }
+  if (parent === "." || dirname(parent) === "personal") {
+    const same = directories(join(root, "personal"))
+      .filter(
+        (type) => isAddressPath(type) && fs.existsSync(join(root, "personal", type, id, INDEX)),
+      )
+      .map((type) => uriOf(`personal/${type}/${id}`));
+    if (same.length) return `Did you mean ${same.join(" or ")}?`;
+  }
+  return parent === "." ? "See `sowuu ls`" : `See \`sowuu ls ${parent}\``;
+}
 
 /** A path as every shell takes it, on Windows too. */
 export function shown(path: string): string {

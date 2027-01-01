@@ -15,17 +15,43 @@ test("content is meant by its directory, its index.md, or a link", () => {
     join(root, "personal/todo/k3f9x2"),
     `${join(root, "personal/todo/k3f9x2")}/`,
     join(root, "personal/todo/k3f9x2/index.md"),
+    "todo/k3f9x2",
+    "personal/todo/k3f9x2",
+    "todo/k3f9x2/index.md",
+    "personal/todo/k3f9x2/index.md",
     task,
+    `${task}/index.md#part`,
     `${task}/#part`,
   ]) {
     expect(uriAt(root, text)).toBe(task);
   }
   // What was deleted has no directory any more.
   expect(uriAt(root, join(root, "personal/todo/gone"))).toBe("sowuu://personal/todo/gone");
-  for (const text of ["k3f9x2", "personal/todo/k3f9x2", root, join(root, "personal/todo"), "", "/"])
+  for (const text of ["k3f9x2", root, join(root, "personal/todo"), "", "/"])
     expect(uriAt(root, text)).toBeNull();
   expect(uriAt(root, join(root, "skills/todo/scripts"))).toBeNull();
   expect(uriAt(root, join(root, "personal/todo/k3f9x2/notes/a.md"))).toBeNull();
+});
+
+test("a short address names just one resource, even for a type with several parts", () => {
+  const at = (path: string) => {
+    fs.mkdirSync(join(root, path), { recursive: true });
+    fs.writeFileSync(join(root, path, "index.md"), "# Boat");
+  };
+  at("personal/log/sea/boat");
+  const uri = "sowuu://personal/log/sea/boat";
+  expect(uriAt(root, "log/sea/boat")).toBe(uri);
+  expect(prefixAt(root, "log/sea/boat/index.md")).toBe("personal/log/sea/boat");
+  expect(valueAt(root, "log/sea/boat")).toBe(uri);
+  at("log/sea/boat");
+  expect(() => uriAt(root, "log/sea/boat")).toThrow(
+    /sowuu:\/\/log\/sea\/boat.*sowuu:\/\/personal\/log\/sea\/boat/,
+  );
+  expect(uriAt(root, uri)).toBe(uri);
+  at("other/todo/k3f9x2");
+  fs.writeFileSync(join(root, "personal/todo/k3f9x2/index.md"), "# Task");
+  expect(() => uriAt(root, "todo/k3f9x2")).toThrow("other/todo/k3f9x2");
+  expect(uriAt(root, "personal/todo/k3f9x2")).toBe(task);
 });
 
 test("a home directory is found also where no shell has replaced it", () => {
@@ -47,7 +73,8 @@ test.skipIf(process.platform === "win32")("a link to the context leads to the sa
 
 test("a part of the context is a type or a directory", () => {
   expect(prefixAt(root, "todo")).toBe("todo");
-  expect(prefixAt(root, "agent-session/codex/")).toBe("agent-session/codex");
+  expect(prefixAt(root, "agent-session/codex/")).toBe("personal/agent-session/codex");
+  expect(prefixAt(root, "wood/ash")).toBe("personal/wood/ash");
   expect(prefixAt(root, "sowuu://personal/todo")).toBe("personal/todo");
   expect(prefixAt(root, join(root, "personal/todo"))).toBe("personal/todo");
   expect(prefixAt(root, root)).toBe("");

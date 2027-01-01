@@ -57,7 +57,7 @@ test("one command lets the agents know a page, and one takes it back", async () 
   await expect(cli("agents", "add")).rejects.toThrow("sowuu agents add <page>");
   write(PAGE, TEXT);
   write(join(home, ".claude/CLAUDE.md"), "Use tabs.\n");
-  expect(await cli("agents", "add", dirname(PAGE))).toBe(
+  expect(await cli("agents", "add", "personal/note/me")).toBe(
     [
       "Laptop (this device)",
       "  Claude Code  ~/.claude/CLAUDE.md  ready for the next session",

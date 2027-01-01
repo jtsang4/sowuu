@@ -1142,8 +1142,8 @@ sowuu run ~/sowuu/skills/chat/scripts/search.ts --query invoice --out ./found.md
 
 `--help` comes from `description` and `input`. Sowuu checks the options before `run`, as with the [input of an action](#types-and-actions).
 A `list` is written with commas, or as the same option several times. A `boolean` is `--name`, or `--no-name`. For a
-`resource`, people give the path of its directory, as `sowuu ls` prints it, and the script gets the address. Sowuu refuses
-what does not exist.
+`resource`, people can give any path or address that `sowuu read` takes, including `feed/3f2a91c07be4d518`.
+Sowuu checks that the resource exists and gives the script its full address.
 
 `run` gets these:
 

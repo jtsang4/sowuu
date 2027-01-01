@@ -70,7 +70,10 @@ use paths for everything else in a terminal. Every command prints and takes it.
 
 The context directory can be somewhere else on another device. So what is stored refers to `sowuu://personal/todo/k3f9x2`,
 the address, which begins at the context directory. It is in links and in fields such as `project`. The command line
-turns a path into the address, since only it knows the present directory. It takes an address too, for example from a link.
+turns a path into the address, since only it knows the present directory. It accepts the address, the directory or its `index.md`.
+An existing path from the present directory takes precedence. A path can also begin at the context directory
+(`personal/todo/k3f9x2`) or leave out the space (`todo/k3f9x2`). When several resources fit, the command names them
+and asks for the full address.
 
 ```text
 ~/sowuu/
