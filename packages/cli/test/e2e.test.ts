@@ -166,6 +166,7 @@ test("the detail command shows new attachments as they were, and the next comman
 });
 
 test("work continues offline, survives a killed process and arrives later", async () => {
+  await laptop.cli("sync");
   server.kill();
   laptop.write("personal/note/offline/index.md", "# Written offline\n");
   await eventually(async () => {

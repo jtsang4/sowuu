@@ -107,6 +107,8 @@ test("the palette and the list name the file containing a match", async () => {
     .getByRole("option", { name: /files\/booking.eml.*CC418/ })
     .waitFor();
   await page.keyboard.press("Escape");
+  // While it fades out, it still has an option of the same name.
+  await page.getByRole("dialog").waitFor({ state: "detached" });
   const search = page.getByLabel(/^Search in/);
   await search.fill("CC418");
   await entry("files/booking.eml").waitFor();
