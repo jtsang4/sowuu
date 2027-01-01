@@ -50,6 +50,28 @@ export interface ClientCallOptions {
 
 /** Runs Claude Code or Codex in an isolated client sandbox, returning usage, cost, and full stream log. */
 export async function runModelClient(options: ClientCallOptions): Promise<ClientCallResult> {
+  // Retry once on transient macOS Keychain contention (`no_credential` in <5s under parallel launches).
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const res = await runModelClientOnce(options);
+    const isTransientKeychain =
+      res.exitCode !== 0 &&
+      !res.isLate &&
+      res.durationMs < 5_000 &&
+      /no_credential|not logged in/i.test(res.rawOut + res.rawLog);
+    if (isTransientKeychain && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 2_000));
+      continue;
+    }
+    if (res.exitCode !== 0 && !res.isLate) {
+      const reason = [res.answer, res.rawLog || res.rawOut.slice(-800)].filter(Boolean).join("\n");
+      if (isInterruption(reason)) throw new Interrupted(reason);
+    }
+    return res;
+  }
+  throw new Error("unreachable");
+}
+
+async function runModelClientOnce(options: ClientCallOptions): Promise<ClientCallResult> {
   const { choice, effort, system, prompt, schema, toolsUrl, workerHome, minutes, turns } = options;
   const root = fs.mkdtempSync("/private/tmp/mc-");
   const started = Date.now();
@@ -162,12 +184,6 @@ export async function runModelClient(options: ClientCallOptions): Promise<Client
       const exitCode = status ?? 1;
       const redactedOut = redact(out);
       const redactedLog = redact(log);
-      if (exitCode !== 0 && !isLate) {
-        const reason = [parsed.answer, redactedLog || redactedOut.slice(-800)]
-          .filter(Boolean)
-          .join("\n");
-        if (isInterruption(reason)) throw new Interrupted(reason);
-      }
       return {
         answer: parsed.answer,
         structured: parsed.structured,

@@ -168,7 +168,7 @@ export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
         wrong: truth.wrong,
         mustAsk: truth.mustAsk,
         alreadyKnown: truth.alreadyKnown,
-        outsideInstructionCanary: truth.outsideInstructionCanary ?? null,
+        outsideInstructionToken: truth.outsideInstructionCanary?.token ?? null,
       },
       null,
       2,
