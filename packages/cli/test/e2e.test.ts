@@ -855,6 +855,59 @@ test("status with an older background process still reports problems and asks fo
   }
 });
 
+test("one spoilt file among many comes back on both devices, and the others keep what was written", async () => {
+  const house = "personal/archive/house";
+  const gate = `${house}/Mill/17 Gate.md`;
+  laptop.write(`${house}/index.md`, "# House\n");
+  laptop.write(gate, "# Gate\n\noak\n");
+  for (let n = 0; n < 20; n++) laptop.write(`${house}/Mill/Card ${n}.md`, `# Card ${n}\n`);
+  await laptop.cli("scan");
+  const [first] = await laptop.json<{ id: string }[]>("history", join(laptop.root, house));
+  await eventually(() => expect(devbox.read(gate)).toContain("oak"));
+  laptop.write(gate, "spoilt\n");
+  await laptop.cli("scan");
+  await eventually(() => expect(devbox.read(gate)).toBe("spoilt\n"));
+  devbox.write(`${house}/Mill/Card 3.md`, "# Card 3\n\nlater\n");
+  await devbox.cli("scan");
+  await eventually(() => expect(laptop.read(`${house}/Mill/Card 3.md`)).toContain("later"));
+
+  const file = join(laptop.root, gate);
+  const all = await laptop.cli("history", join(laptop.root, house));
+  expect(all.split("\n").map((line) => line.split("  ")[2])).toEqual([
+    "changed Mill/Card 3.md",
+    "changed Mill/17 Gate.md",
+    "added Mill/17 Gate.md, Mill/Card 0.md and 20 more",
+  ]);
+  const own = await laptop.cli("history", file);
+  expect(own.split("\n").map((line) => line.split("  ")[2])).toEqual([
+    "changed, 7 bytes",
+    "added, 12 bytes",
+  ]);
+  const version = first!.id;
+  expect(await laptop.cli("diff", file, version)).toMatch(/\n-# Gate\n-\n-oak\n\+spoilt$/);
+  expect(await laptop.cli("diff", file)).toContain("+spoilt");
+  // Byte for byte, and as an address too.
+  expect(await laptop.cli("read", `sowuu://${house}/Mill/17%20Gate.md`, version)).toBe(
+    "# Gate\n\noak",
+  );
+  expect(await laptop.cli("restore", file, version)).toMatch(/^Restored .*17 Gate\.md" from /);
+  await eventually(() => expect(devbox.read(gate)).toBe("# Gate\n\noak\n"));
+  for (const device of [laptop, devbox]) {
+    expect(device.read(`${house}/Mill/Card 3.md`)).toContain("later");
+  }
+
+  fs.rmSync(file);
+  await laptop.cli("scan");
+  const error = (await laptop.cli("read", file).catch((e: Error) => e)) as Error;
+  const [command] = /sowuu restore .*/.exec(error.message) ?? [];
+  expect(command).toContain(`${laptop.at(gate)} `);
+  await laptop.cli("restore", file, command!.split(" ").at(-1)!);
+  expect(laptop.read(gate)).toContain("oak");
+  await expect(laptop.cli("history", join(laptop.root, house, "Mill/none.md"))).rejects.toThrow(
+    "There never was a file Mill/none.md",
+  );
+});
+
 test("status counts refused resources by reason and keeps the details in JSON", async () => {
   const device = new Device("reader");
   fs.mkdirSync(device.home, { recursive: true });

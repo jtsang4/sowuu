@@ -304,7 +304,7 @@ test("a script creates and changes content of its extension, and nothing else", 
   const content = { title: "A", meta: { status: "open" }, body: "Text", files: { "a.txt": "a" } };
   const made = await ask<Outcome>("create", { type: "bookmark", content, actor: "codex" });
   expect(made).toMatchObject({ dir: core.store.placeOf(pathOfUri(made.uri)), tentative: false });
-  expect(core.history({ uri: made.uri })).toMatchObject([{ actor: "codex" }]);
+  expect(await core.history({ uri: made.uri })).toMatchObject([{ actor: "codex" }]);
 
   // Of two that saw the same version, the second one has to look again.
   const { uri } = made;

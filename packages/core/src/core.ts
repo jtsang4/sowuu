@@ -13,10 +13,15 @@ import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
 import { NOT_RUNNING, ONLY_MIRRORS, PROBLEMS } from "./messages.ts";
+import { compareFile, textOf } from "./compare.ts";
+import type { FileDiff } from "./compare.ts";
+import { differences } from "./history.ts";
+import type { FileChange, FileVersion, Version } from "./history.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
-import type { Revision } from "./model.ts";
+import type { FileEntry, Revision } from "./model.ts";
 import { mergeDocument } from "./merge.ts";
 import {
+  fold,
   INDEX,
   isPause,
   isResourcePath,
@@ -72,9 +77,27 @@ export interface RevisionSummary {
   device: string;
   actor: string | null;
   deleted: boolean;
-  files: { path: string; size: number }[];
-  /** False when this device would have to download the content first. */
-  available: boolean;
+  /** It joins what two devices changed. What each of them did is in the versions before it. */
+  merged: boolean;
+  /** How many files it has. */
+  count: number;
+  /** How many of them are different from the version before, and the first of those. */
+  changed: number;
+  changes: FileChange[];
+  /** All of them, if somebody asked for that. */
+  files?: { path: string; size: number }[];
+  /** Comes with `files`. False when this device would have to download the content first. */
+  available?: boolean;
+  /** In the history of one file, what became of it. */
+  file?: {
+    name: string;
+    change: FileVersion["change"];
+    /** Its name before, or after, if it was moved away. */
+    other?: string;
+    size: number | null;
+    /** Whether its content is on this device. */
+    available: boolean;
+  };
 }
 
 /** The same trouble on another device. */
@@ -295,6 +318,11 @@ export interface CoreOptions {
   env?: () => NodeJS.ProcessEnv;
 }
 
+const READ_ONLY = "This content comes from an extension and is read-only. Write a note instead.";
+/** How many of the files that a version changed `history` names. */
+const NAMED = 20;
+/** After so many lines, a comparison only names the other files. */
+const MOST_LINES = 2000;
 const SPACE_SECRET = "space:";
 const SIGNING_SECRET = "signing";
 const LONGEST_GOODBYE = 5000;
@@ -908,18 +936,254 @@ export class Core {
     return stops.reduce((a, b) => (b && (a?.since ?? 0) >= (b.since ?? 0) ? a : b));
   }
 
-  history({ uri }: { uri: string }): RevisionSummary[] {
-    return this.store.history(pathOf(uri)).map((r) => ({
-      id: r.id,
-      parent: r.parent,
-      merged: r.merged,
-      time: r.time,
-      device: r.device,
-      actor: r.actor,
-      deleted: r.deleted,
-      files: r.files.map(({ path, size }) => ({ path, size })),
-      available: r.files.every((f) => this.store.blobs.missing(f).length === 0),
-    }));
+  /**
+   * What a path in the context directory means: a resource, or a file in one, also if it was deleted. Null if
+   * nothing was ever there.
+   */
+  locate({ path }: { path: string }): { uri: string; file: string | null } | null {
+    const segments = path.split("/");
+    // The longest one, because earlier versions of Sowuu could have a resource inside another.
+    const places = segments
+      .map((_, i) => segments.slice(0, segments.length - i).join("/"))
+      .filter((place) => isResourcePath(place));
+    const find = () => places.find((place) => this.store.row(place));
+    let found = find();
+    if (!found) {
+      for (const place of places) this.#lookFor(place);
+      found = find();
+    }
+    if (!found) return null;
+    return { uri: uriOf(found), file: path.slice(found.length + 1).normalize("NFC") || null };
+  }
+
+  /**
+   * The versions of a resource with what each one changed, or of one file in it, newest first. `before` is a
+   * version to go on after. `files` adds the complete list for each version, which takes long if there are many.
+   */
+  async history({
+    uri,
+    file,
+    limit,
+    before,
+    files,
+  }: {
+    uri: string;
+    file?: string;
+    limit?: number;
+    before?: string;
+    files?: boolean;
+  }): Promise<RevisionSummary[]> {
+    const path = pathOf(uri);
+    await this.#lookAtVersions(path);
+    const { versions } = this.store;
+    const summary = ({ id, time, device, actor, deleted, merged, count }: Version) => {
+      return { id, time, device, actor, deleted, merged, count };
+    };
+    if (file !== undefined) {
+      const steps = this.#stepsOf(path, file);
+      const from = before === undefined ? 0 : steps.findIndex((s) => s.id === before) + 1;
+      return steps.slice(from, limit === undefined ? undefined : from + limit).map((step) => ({
+        ...summary(step),
+        changed: 1,
+        changes: [],
+        file: {
+          name: step.file,
+          change: step.change,
+          ...(step.other !== undefined && { other: step.other }),
+          size: step.entry?.size ?? null,
+          available: step.entry !== null && this.store.blobs.missing(step.entry).length === 0,
+        },
+      }));
+    }
+    const isHere = new Map<string, boolean>();
+    const has = (entry: FileEntry) => {
+      const known = isHere.get(entry.hash) ?? this.store.blobs.missing(entry).length === 0;
+      isHere.set(entry.hash, known);
+      return known;
+    };
+    return versions.versions(path, { limit, before }).map((version) => {
+      const all = files ? (this.store.revision(version.id)?.files ?? []) : null;
+      return {
+        ...summary(version),
+        ...versions.changes(path, version, files ? -1 : NAMED),
+        ...(all && {
+          files: all.map(({ path: name, size }) => ({ path: name, size })),
+          available: all.every(has),
+        }),
+      };
+    });
+  }
+
+  /** How many versions `history` can list. */
+  async countVersions({ uri, file }: { uri: string; file?: string }): Promise<number> {
+    const path = pathOf(uri);
+    await this.#lookAtVersions(path);
+    return file === undefined
+      ? this.store.versions.countOf(path)
+      : this.#stepsOf(path, file).length;
+  }
+
+  async #lookAtVersions(path: string): Promise<void> {
+    if (!isSystemPath(path)) this.store.lookAt(path);
+    await this.store.versions.complete(path);
+  }
+
+  #stepsOf(path: string, file: string): FileVersion[] {
+    const name = this.store.versions.nameOf(path, file);
+    if (name === null) {
+      const isDir = this.store
+        .head(path)
+        ?.files.some((f) => fold(f.path).startsWith(`${fold(file)}/`));
+      throw new Error(
+        isDir
+          ? `${file} is a directory in ${this.store.placeOf(path)}. Name one file, or the whole resource`
+          : `There never was a file ${file} in ${this.store.placeOf(path)}`,
+      );
+    }
+    return this.store.versions.ofFile(path, name);
+  }
+
+  /**
+   * One file, now or in a version. Without a version, `gone` tells about a file that was there once. Null if
+   * there is none.
+   */
+  async readFile({ uri, file, revision }: { uri: string; file: string; revision?: string }) {
+    const path = pathOf(uri);
+    await this.#lookAtVersions(path);
+    const row = this.store.row(path);
+    const head = row && this.store.revision(row.head);
+    if (!row || !head) return null;
+    const name = this.store.versions.nameOf(path, file);
+    const copy = head.conflicts
+      .flatMap((c) =>
+        c.files.map((f) => ({ file: `conflicts/${copyName(c)}/${f.path}`, entry: f })),
+      )
+      .find((c) => c.file === file);
+    if (name === null && !copy) return null;
+    const steps = name === null ? [] : this.store.versions.ofFile(path, name);
+    const at =
+      steps.length > 0 ? this.store.versions.fileIn(path, steps, revision ?? head.id) : null;
+    const entry = copy && revision === undefined ? copy.entry : at?.entry;
+    const last = steps.find((s) => s.entry !== null);
+    const skipped = new Set(JSON.parse(row.skipped) as string[]);
+    const base = {
+      uri: uriOf(path),
+      dir: this.store.placeOf(path),
+      file: copy?.file ?? at?.file ?? (name as string),
+      kind: head.kind,
+      revision: revision ?? head.id,
+    };
+    if (!entry) {
+      return {
+        ...base,
+        size: null,
+        /** The last version that had it, and its new name if it was moved. */
+        gone: last && {
+          revision: last.id,
+          time: (steps[0] as FileVersion).time,
+          ...(steps[0]?.other !== undefined && { to: steps[0].other }),
+        },
+      };
+    }
+    return {
+      ...base,
+      size: entry.size,
+      ...textOf(this.store.blobs, entry),
+      /** Whether exactly this is on the disk, under this name. */
+      onDisk:
+        row.disk !== null &&
+        !skipped.has(base.file) &&
+        (copy !== undefined ||
+          head.files.some((f) => f.path === base.file && f.hash === entry.hash)),
+      /** The same file in the other versions of a conflict, in the directory of the resource. */
+      conflicts: head.conflicts
+        .filter((c) => c.files.some((f) => f.path === base.file))
+        .map((c) => ({ device: c.device, file: `conflicts/${copyName(c)}/${base.file}` })),
+    };
+  }
+
+  /**
+   * What differs between two versions, in a resource or in one file. Without `to`, it is the present. Without
+   * `from`, it is the version before, so that the answer is what `to` changed. Texts come with the first files
+   * only, because there can be thousands.
+   */
+  async compare({
+    uri,
+    file,
+    from,
+    to,
+  }: {
+    uri: string;
+    file?: string;
+    from?: string;
+    to?: string;
+  }) {
+    const path = pathOf(uri);
+    await this.#lookAtVersions(path);
+    const { versions, blobs } = this.store;
+    const now = to ?? this.store.row(path)?.head;
+    if (now === undefined) throw new Error("No such resource");
+    const side = (version: Version | null | undefined, available: boolean) =>
+      version ? { id: version.id, time: version.time, available } : null;
+    const isHere = (entry: FileEntry) => blobs.missing(entry).length === 0;
+    if (file !== undefined) {
+      const steps = this.#stepsOf(path, file);
+      // Without a version, it is about the last change of the file, not of the resource.
+      const last = from === undefined && to === undefined ? steps[0]!.id : now;
+      const at = steps.findIndex((s) => s.id === last);
+      const first =
+        from ??
+        (at >= 0 ? steps[at + 1]?.id : versions.before(path, versions.version(path, last))?.id);
+      const [old, next] = [first, last].map((id) => id && versions.fileIn(path, steps, id));
+      const [a, b] = [old ? old.entry : undefined, next ? next.entry : undefined];
+      const name = b?.path ?? a?.path ?? file;
+      const change: FileChange = !b
+        ? { file: name, change: "deleted" }
+        : !a
+          ? { file: name, change: "added" }
+          : a.path === name
+            ? { file: name, change: "changed" }
+            : { file: name, change: "moved", from: a.path };
+      const isSame = a?.hash === b?.hash && change.change !== "moved";
+      return {
+        from: side(first ? versions.version(path, first) : null, a !== undefined && isHere(a)),
+        to: side(versions.version(path, last), b !== undefined && isHere(b)),
+        files: isSame ? [] : [compareFile(blobs, change, a, b)],
+      };
+    }
+    let lines = 0;
+    const compared = (change: FileChange, a: FileEntry | undefined, b: FileEntry | undefined) => {
+      if (lines > MOST_LINES) {
+        return { ...change, sizes: [a?.size ?? null, b?.size ?? null] } satisfies FileDiff;
+      }
+      const diff = compareFile(blobs, change, a, b);
+      // A file without text has a line too.
+      lines += 1 + (diff.hunks ?? []).reduce((sum, hunk) => sum + hunk.lines.length, 0);
+      return diff;
+    };
+    const filesOf = (version: Version | null) =>
+      (version && this.store.revision(version.id)?.files) ?? [];
+    if (from === undefined) {
+      const version = to === undefined ? versions.lastChange(path) : versions.version(path, to);
+      if (!version) return { from: null, to: null, files: [] };
+      return {
+        from: side(versions.before(path, version), true),
+        to: side(version, filesOf(version).every(isHere)),
+        files: versions
+          .entries(path, version)
+          .map(({ before, after, ...change }) => compared(change, before, after)),
+      };
+    }
+    const [before, after] = [from, now].map((id) => versions.version(path, id));
+    const [old, next] = [filesOf(before!), filesOf(after!)];
+    const [a, b] = [old, next].map((list) => new Map(list.map((f) => [f.path, f])));
+    return {
+      from: side(before, old.every(isHere)),
+      to: side(after, next.every(isHere)),
+      files: differences(old, next).map((change) =>
+        compared(change, a!.get(change.from ?? change.file), b!.get(change.file)),
+      ),
+    };
   }
 
   /** Whoever has just written the file asks before the watcher has seen it. */
@@ -947,6 +1211,33 @@ export class Core {
     this.store.restore(contentPath(uri), revision, actor ?? null);
   }
 
+  /** Brings back one file from a version, under the name given. Nothing else changes. */
+  async restoreFile({
+    uri,
+    file,
+    revision,
+    actor,
+  }: {
+    uri: string;
+    file: string;
+    revision: string;
+    actor?: string;
+  }): Promise<{ file: string; was: string; time: number; changed: boolean }> {
+    const path = contentPath(uri);
+    if (this.store.policy.mirror) throw new Error(ONLY_MIRRORS);
+    await this.#lookAtVersions(path);
+    const head = this.store.head(path);
+    if (!head || head.deleted) throw new Error("The resource is deleted. Bring it back first.");
+    if (head.kind !== "authored") throw new Error(READ_ONLY);
+    const steps = this.#stepsOf(path, file);
+    const old = this.store.versions.fileIn(path, steps, revision);
+    if (!old) throw new Error(`${file} is not in this version`);
+    const name = head.files.find((f) => fold(f.path) === fold(file))?.path ?? steps[0]!.file;
+    const next = this.store.restoreFile(path, name, old.entry, actor ?? null);
+    const { time } = this.store.versions.version(path, revision);
+    return { file: name, was: old.file, time, changed: next.id !== head.id };
+  }
+
   /**
    * Creates or replaces files of a resource the user writes. Other files stay as they are. With
    * `base`, the revision the text was written on, changes made since then are kept or refused.
@@ -970,9 +1261,7 @@ export class Core {
         if (base === null && head && !head.deleted)
           throw new Error("The page has changed again. Look at it first");
         if (head && !head.deleted && head.kind !== "authored") {
-          throw new Error(
-            "This content comes from an extension and is read-only. Write a note instead.",
-          );
+          throw new Error(READ_ONLY);
         }
         const started = base ? this.store.revision(base) : null;
         // Whoever continues a text that was deleted meanwhile keeps its attachments too.

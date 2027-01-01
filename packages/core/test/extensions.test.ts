@@ -87,7 +87,7 @@ test("a source from a Git subdirectory pulls, retries what failed and survives a
   fs.writeFileSync(file, JSON.stringify({ a: "two", b: "fixed" }));
   expect(await core.runSubscription({ id })).toMatchObject({ error: null });
   expect(core.read({ uri: "sowuu://personal/feed/b" })?.body).toBe("fixed\n");
-  expect(core.history({ uri: "sowuu://personal/feed/a" })).toHaveLength(2);
+  expect(await core.history({ uri: "sowuu://personal/feed/a" })).toHaveLength(2);
 
   // What disappears upstream stays here with a mark, until it is back.
   const gone = () => {
@@ -307,7 +307,7 @@ export default defineCollector((ctx) => ctx.processor({
   await core.scan();
   expect(core.status().problems).toMatchObject([{ path: "personal/digest/of/mine" }]);
   await new Promise((resolve) => setTimeout(resolve, 2500));
-  expect(core.history({ uri })).toHaveLength(1);
+  expect(await core.history({ uri })).toHaveLength(1);
 });
 
 test("a processor with an interval runs without a change, and again after a pause", async () => {
@@ -358,7 +358,9 @@ export default defineCollector((ctx) => ctx.processor({
     expect(core.read({ uri })?.body).toBe("two\n");
   });
   // The run in between gave the same text, which is not a version.
-  expect(core.history({ uri }).filter((r) => r.available).length).toBeLessThanOrEqual(2);
+  expect(
+    (await core.history({ uri, files: true })).filter((r) => r.available).length,
+  ).toBeLessThanOrEqual(2);
 });
 
 test("what a source notices while a pull is ending is not put off until the next check", async () => {

@@ -2,14 +2,15 @@ import { existsSync, writeSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
+import { styleText } from "node:util";
 import { createConfig, defaultHome, NotSetUpError, readConfig, VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
-import type { Collected, ContentSource, Need, Outdated, OverviewItem } from "@sowuu/core/core";
+import type { Collected, ContentSource, Need, Outdated, OverviewItem, RevisionSummary } from "@sowuu/core/core";
 import { dateOfType, dateText, localDay, standingOf } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
-import { isWithin, URI_PREFIX } from "@sowuu/core/names";
+import { isWithin, pathOf, URI_PREFIX } from "@sowuu/core/names";
 import { GONE, inactive, PROBLEMS, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import type { Fields, Json } from "@sowuu/sdk";
@@ -33,7 +34,7 @@ import {
 import type { Trial } from "./dev.ts";
 import { describeAgents, describeDevice, movedAgents, NO_PAGE, troublesOf } from "./agents.ts";
 import { connect, isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
-import { pathAt, placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "./places.ts";
+import { pathAt, pathIn, placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "./places.ts";
 import {
   addressFor,
   describeOutcome,
@@ -218,6 +219,15 @@ function content(text: string): string {
   );
 }
 
+/** The resource that an argument means, and the file in it, if it names one. */
+async function located(client: Client, text: string): Promise<{ uri: string; file?: string }> {
+  const path = pathIn(root(), text);
+  const found = path ? await client.locate({ path }) : null;
+  if (!found) return { uri: content(text) };
+  return { uri: found.uri, ...(found.file !== null && { file: found.file }) };
+}
+const fileAt = (uri: string, file: string) => shown(join(root(), pathOf(uri), file));
+
 /** The same for a part of the context that is deleted or brought back. */
 function part(text: string): string {
   const prefix = prefixAt(root(), text);
@@ -327,6 +337,7 @@ async function sayOutdated(client: Client, list: { uri: string }[]): Promise<voi
 }
 
 const amount = (n: number) => `${n} ${n === 1 ? "resource" : "resources"}`;
+const size = (bytes: number) => (bytes < 1e5 ? `${bytes} bytes` : megabytes(bytes));
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
 
 /** Whether the user agrees. The text before the question is on the standard error output, like it. */
@@ -773,12 +784,62 @@ program
     }),
   );
 
+/** The text goes to the standard output as it is, and everything about it to the other one. */
+async function readFile(client: Client, uri: string, file: string, revision?: string) {
+  const found = await client.readFile({ uri, file, revision });
+  if (!found) {
+    const all = (await client.read({ uri }))?.files ?? [];
+    const below = all.filter((f) => f.path.startsWith(`${file}/`));
+    if (below.length === 0) throw new Error(`There is no file ${file} in ${place(uri)}`);
+    return print(below, () =>
+      below.map((f) => `${fileAt(uri, f.path)}  ${size(f.size)}`).join("\n"),
+    );
+  }
+  const path = fileAt(uri, found.file);
+  if (found.size === null) {
+    const { gone } = found;
+    if (revision !== undefined || !gone) throw new Error(`${path} is not in this version`);
+    const date = new Date(gone.time).toLocaleString();
+    throw new Error(
+      [
+        gone.to
+          ? `${path} was moved on ${date}. It is ${fileAt(uri, gone.to)} since then.`
+          : `${path} was deleted on ${date}.`,
+        `Its last version:  sowuu read ${path} ${gone.revision}`,
+        `Bring it back:     sowuu restore ${path} ${gone.revision}`,
+      ].join("\n"),
+    );
+  }
+  for (const c of found.conflicts) {
+    console.error(`CONFLICT with ${c.device}. The other version: ${fileAt(uri, c.file)}`);
+  }
+  if ("text" in found) {
+    if (program.opts<{ json?: boolean }>().json) return print(found, () => "");
+    return writeAll(found.text);
+  }
+  const why = {
+    missing: revision
+      ? "Its content in this version is not on this device."
+      : `It is not on this device. Download it with \`sowuu fetch ${place(uri)}\`.`,
+    binary: found.onDisk
+      ? "It is no text. Open it with a program for such files."
+      : "It is no text. `sowuu restore` brings it back, to open it with a program for such files.",
+    large: found.onDisk
+      ? "It is too long to print. Open the file."
+      : "It is too long to print. `sowuu restore` brings it back.",
+  }[found.why];
+  print(found, () => `${path}  ${size(found.size ?? 0)}\n${why}`);
+}
+
 program
-  .command("read <path>")
-  .description("Print a resource and preview its text files")
+  .command("read <path> [version]")
+  .description("Print a resource or one of its files, as it is or as it was in a version")
   .action(
-    withClient(async (client, path: string) => {
-      const uri = content(path);
+    withClient(async (client, path: string, version: string | undefined) => {
+      const { uri, file } = await located(client, path);
+      if (version !== undefined || (file !== undefined && file !== "index.md")) {
+        return readFile(client, uri, file ?? "index.md", version);
+      }
       const r = await client.read({ uri, preview: !program.opts().json });
       if (!r) throw new Error(`There is no content at ${path}`);
       const source = r.kind === "synced" ? await ifKnown(client.sourceOf({ uri })) : null;
@@ -804,29 +865,146 @@ program
     }),
   );
 
+/** What a version did, as short as possible. */
+function describeVersion({
+  deleted,
+  merged,
+  count,
+  changed,
+  changes,
+  file,
+}: RevisionSummary): string {
+  if (file) {
+    const { name, change, other, size: bytes, available } = file;
+    const what = {
+      added: "added",
+      changed: "changed",
+      deleted: deleted ? "deleted with the whole resource" : "deleted",
+      back: "back with the whole resource",
+      moved: bytes === null ? `moved to ${other}` : `moved from ${other} to ${name}`,
+    }[change];
+    return [
+      what,
+      bytes !== null && size(bytes),
+      bytes !== null && !available && "not on this device",
+    ]
+      .filter(Boolean)
+      .join(", ");
+  }
+  if (deleted) return "deleted";
+  const isOnlyText = changes.every((c) => c.file === "index.md");
+  if (count === 1 && isOnlyText) return "1 file";
+  if (changed === 0) return merged ? "merged from two devices" : `${count} files, none changed`;
+  const kinds = new Set(changes.map((c) => c.change));
+  const verb = kinds.size === 1 ? changes[0]!.change : "changed";
+  const few = changes.slice(0, changed > 3 ? 2 : 3);
+  const names = few.map((c) => {
+    const name = c.from === undefined ? c.file : `${c.from} to ${c.file}`;
+    return c.change === verb ? name : `${name} (${c.change})`;
+  });
+  const rest = changed > few.length ? ` and ${changed - few.length} more` : "";
+  return `${verb} ${names.join(", ")}${rest}`;
+}
+
 program
   .command("history <path>")
-  .description("List the versions of a resource")
+  .description(
+    "List the versions of a resource with the files that each one changed, or those of one file",
+  )
+  .option("-n, --limit <count>", "", "50")
   .action(
-    withClient(async (client, path: string) => {
-      const history = await client.history({ uri: content(path) });
+    withClient(async (client, path: string, { limit }: { limit: string }) => {
+      const of = await located(client, path);
+      const { json } = program.opts<{ json?: boolean }>();
+      const history = await client.history({ ...of, limit: Number(limit), files: json });
       print(history, () =>
         history
-          .map((r) => {
-            const what = r.deleted ? "deleted" : `${r.files.length} files`;
-            return `${r.id}  ${new Date(r.time).toLocaleString()}  ${what}  ${r.actor ?? ""}`.trimEnd();
+          .map((r) =>
+            [r.id, new Date(r.time).toLocaleString(), describeVersion(r), r.actor ?? ""]
+              .join("  ")
+              .trimEnd(),
+          )
+          .join("\n"),
+      );
+      if (history.length === Number(limit)) sayRest(history.length, await client.countVersions(of));
+    }),
+  );
+
+/** Where nothing is, the format names the line before it. */
+const range = (start: number, lines: number) => `${lines === 0 ? start - 1 : start},${lines}`;
+
+program
+  .command("diff <path> [version] [other]")
+  .description("Show what changed in a resource, or in one of its files")
+  .addHelpText(
+    "after",
+    `
+  sowuu diff <path>                       what the last change did
+  sowuu diff <path> <version>             from this version until now
+  sowuu diff <path> <version> <other>     from one version to another`,
+  )
+  .action(
+    withClient(async (client, path: string, from?: string, to?: string) => {
+      const { uri, file } = await located(client, path);
+      const found = await client.compare({ uri, file, from, to });
+      const label = (side: (typeof found)["from"]) =>
+        side ? `${side.id}  ${new Date(side.time).toLocaleString()}` : "";
+      print(found, () =>
+        found.files
+          .flatMap(({ file: name, from: old, change, sizes, hunks, why }) => {
+            const bytes = sizes.map((n) => (n === null ? "none" : size(n))).join(" to ");
+            const title = `${old === undefined ? name : `${old} to ${name}`}  ${change}`;
+            if (!hunks) {
+              const reason =
+                why &&
+                { binary: "no text", missing: "not on this device", large: "too long to compare" }[
+                  why
+                ];
+              return [[title, bytes, reason].filter(Boolean).join(", ")];
+            }
+            if (hunks.length === 0) return [title];
+            return [
+              `--- ${change === "added" ? "/dev/null" : `${old ?? name}\t${label(found.from)}`}`,
+              `+++ ${change === "deleted" ? "/dev/null" : `${name}\t${label(found.to)}`}`,
+              ...hunks.flatMap((h) => [
+                styleText(
+                  "cyan",
+                  `@@ -${range(h.oldStart, h.oldLines)} +${range(h.newStart, h.newLines)} @@`,
+                ),
+                ...h.lines.map((line) =>
+                  line.startsWith("+")
+                    ? styleText("green", line)
+                    : line.startsWith("-")
+                      ? styleText("red", line)
+                      : line,
+                ),
+              ]),
+            ];
           })
           .join("\n"),
       );
+      if (found.files.length === 0) console.error("No difference.");
+      const named = found.files.filter((f) => !f.hunks && !f.why).length;
+      if (named > 0) {
+        console.error(`${named} more files are only named. Compare one with its own path.`);
+      }
     }),
   );
 
 program
   .command("restore <path> <version>")
-  .description("Make an earlier version current again")
+  .description("Make an earlier version current again, of a resource or of one file only")
   .action(
     withClient(async (client, path: string, revision: string) => {
-      await client.restore({ uri: content(path), revision, actor: actor() });
+      const { uri, file } = await located(client, path);
+      if (file === undefined) return client.restore({ uri, revision, actor: actor() });
+      const result = await client.restoreFile({ uri, file, revision, actor: actor() });
+      const was = result.was === result.file ? "" : `, when it was ${result.was}`;
+      print({ uri, ...result }, () =>
+        result.changed
+          ? `Restored ${fileAt(uri, result.file)} from ${new Date(result.time).toLocaleString()}${was}. Other files stay as they are.`
+          : `${fileAt(uri, result.file)} is already like that.`,
+      );
     }),
   );
 

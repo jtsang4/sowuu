@@ -211,6 +211,9 @@ importers:
       '@sowuu/ui':
         specifier: workspace:*
         version: link:../ui
+      diff:
+        specifier: 10.0.1
+        version: 10.0.1
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -2031,6 +2034,9 @@ packages:
   devalue@6.0.4:
     resolution: {integrity: sha512-8L3d5HaKt6/wnWKRtwmJu7qrLM6YiGb6mxktIFfgjQzQzIAR5vAZdHioZv/252Pp4SN/xu47oxe7RlwoZzWTTA==}
     engines: {node: '>=18'}
+
+  diff@10.0.1:
+    resolution: {integrity: sha512-fWUzbsVHDNoW/++dd0s3nrRiidk2uU12VJYV+km5D1KrDmYeBytG2aNcdHQqB/M2dHGBtrKAV2/sFVCvk1392w==}
 
   dir-compare@4.2.0:
     resolution: {integrity: sha512-2xMCmOoMrdQIPHdsTawECdNPwlVFB9zGcz3kuhmBO6U3oU+UQjsue0i8ayLKpgBcm+hcXPMVSGUN9d+pvJ6+VQ==}
@@ -4902,6 +4908,8 @@ snapshots:
     optional: true
 
   devalue@6.0.4: {}
+
+  diff@10.0.1: {}
 
   dir-compare@4.2.0:
     dependencies:

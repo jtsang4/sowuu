@@ -95,6 +95,18 @@ WHEN NEW.kind != 'system' AND NEW.head IS NOT OLD.head BEGIN
   INSERT INTO moves (path, revision, deleted, time)
   VALUES (NEW.path, NEW.head, NEW.deleted, CAST(unixepoch('subsec') * 1000 AS INTEGER));
 END;
+-- What follows from the revisions, completed for a resource when somebody asks for its history.
+-- entry: the file from then on, or null if it went. other: its name before, or after if it went.
+CREATE TABLE IF NOT EXISTS versions (
+  seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, path TEXT NOT NULL, time REAL NOT NULL,
+  device TEXT NOT NULL, actor TEXT, deleted INTEGER NOT NULL, merged INTEGER NOT NULL, count INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS versions_path ON versions(path);
+CREATE TABLE IF NOT EXISTS changed_files (
+  path TEXT NOT NULL, file TEXT NOT NULL, seq INTEGER NOT NULL, entry TEXT, other TEXT,
+  PRIMARY KEY (path, file, seq)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS changed_files_seq ON changed_files(seq);
 `;
 
 /** `gone`: the item no longer exists at its source. Programs without the column still work with it. */

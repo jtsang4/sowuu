@@ -7,6 +7,7 @@ import { Blobs } from "./blobs.ts";
 import { dateText, inOrder, localDay } from "./dates.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
+import { History } from "./history.ts";
 import { mergeRevisions, remainingCopy, sortFiles } from "./merge.ts";
 import type { Reason } from "./messages.ts";
 import { GONE, NOTICES, notSaved, ONLY_MIRRORS, PROBLEMS, REASONS } from "./messages.ts";
@@ -225,6 +226,8 @@ const FEW = 3;
 export class Store {
   readonly db: Db;
   readonly blobs: Blobs;
+  /** Which files each version changed. `complete` has to come before anything else. */
+  readonly versions: History;
   readonly root: string;
   readonly home: string;
   readonly device: Device;
@@ -264,6 +267,7 @@ export class Store {
     this.#dateFor = options.dateFor ?? (() => undefined);
     fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
     this.db = new Db(join(this.home, "state.db"));
+    this.versions = new History(this.db);
     this.blobs = new Blobs(join(this.home, "blobs"), (hash) => {
       this.db.run("INSERT OR IGNORE INTO unflushed VALUES (?)", hash);
       this.#flushContent();
@@ -886,6 +890,31 @@ export class Store {
     this.#absorb(path);
     const snapshot = edited(this.head(path), old, "restore");
     return this.#commitAndWrite(path, snapshot, actor, revisionId);
+  }
+
+  /**
+   * Gives one file the content that it had in some version, under the name that it should have now. The other
+   * files and open conflicts stay. Returns the head, which is the same if nothing was different.
+   */
+  restoreFile(path: string, name: string, old: FileEntry, actor: string | null = null): Revision {
+    this.#requireContent([old]);
+    this.#absorb(path);
+    const head = this.head(path);
+    if (!head || head.deleted) throw new Error("No such resource");
+    if (head.files.some((f) => f.path === name && f.hash === old.hash)) return head;
+    const others = head.files.filter((f) => f.path !== name);
+    const names = new NameSet();
+    for (const f of others) names.add(f.path);
+    const problem = contentNameProblem(name) ?? names.add(name);
+    if (problem) throw new Error(`Cannot store ${name}: ${problem}`);
+    const files = sortFiles([...others, { ...old, path: name }]);
+    const snapshot = edited(head, { kind: head.kind, deleted: false, files });
+    return this.#commitAndWrite(path, snapshot, actor);
+  }
+
+  /** Records what somebody has just done to the files, before the watcher sees it. */
+  lookAt(path: string): void {
+    this.#attempt(path, () => this.#absorb(path));
   }
 
   #requireContent(files: FileEntry[]): void {
@@ -2620,6 +2649,7 @@ export class Store {
       );
       this.db.run("DELETE FROM revisions WHERE id IN (SELECT id FROM superseded)");
       this.#forgetMoves();
+      this.versions.collectGarbage();
       for (const { data } of this.db.sql.prepare("SELECT data FROM revisions").iterate()) {
         for (const entry of allFiles(JSON.parse(data as string) as Revision)) {
           for (const hash of chunksOf(entry)) keep.add(hash);

@@ -5,6 +5,7 @@ import { expect, test } from "vite-plus/test";
 import { changesSince } from "../src/changes.ts";
 import { allFiles, isHeld } from "../src/model.ts";
 import { copyName, filesOf } from "../src/store.ts";
+import type { FileEntry } from "../src/model.ts";
 import type { Store } from "../src/store.ts";
 import { random, read, savedEdits, write } from "./helpers.ts";
 import { publish, World } from "./sync-helpers.ts";
@@ -116,7 +117,7 @@ async function simulate(seed: number): Promise<void> {
   const leftOut = new Set<Machine>();
   /** Tokens in files that were deleted, and of actions that were taken back. */
   const mayGo = new Set<string>();
-  /** Resolving copies text by hand. Without it, no text may appear twice either. */
+  /** Resolving copies text by hand, and restoring a file repeats it. Without them, no text may appear twice either. */
   const resolves = seed % 2 === 1;
   const tokens = new Map<string, string[]>(paths.map((p) => [p, []]));
   let count = 0;
@@ -327,6 +328,24 @@ async function simulate(seed: number): Promise<void> {
       fs.rmSync(dir, { recursive: true });
     }
   };
+  /** Brings back one file from any version. What was written in it since then is meant to go. */
+  const restoreFile = async ({ store }: Machine) => {
+    const path = pick(paths);
+    store.lookAt(path);
+    await store.versions.complete(path);
+    const head = store.head(path);
+    if (!head || head.deleted) return;
+    const { path: file, hash } = pick(head.files);
+    const steps = store.versions.ofFile(path, file).filter((s) => s.entry !== null);
+    const { entry } = pick(steps);
+    if (store.blobs.missing(entry!).length > 0) return;
+    const now = store.blobs.read(head.files.find((f) => f.path === file)!)?.toString() ?? "";
+    if (entry!.hash !== hash) for (const t of tokensIn(now)) mayGo.add(t);
+    const next = store.restoreFile(path, file, entry!);
+    const others = (files: FileEntry[]) => files.filter((f) => f.path !== file);
+    // Somebody can change more while the files are written. This is about the version itself.
+    if (next.parent === head.id) expect(others(next.files)).toEqual(others(head.files));
+  };
   /** Leaves out notes or large files, or takes them back. Files that someone puts there meanwhile are kept. */
   const changePolicy = (m: Machine) => {
     const isLimited = Object.keys(m.store.policy).length > 0;
@@ -400,6 +419,7 @@ async function simulate(seed: number): Promise<void> {
       "sync",
       "restart",
       "resolve",
+      "restore",
       "remove",
       "reshape",
       "move",
@@ -416,7 +436,7 @@ async function simulate(seed: number): Promise<void> {
       "api",
       "exclusive",
     ]);
-    if (action === "resolve" && !resolves) continue;
+    if (["resolve", "restore"].includes(action) && !resolves) continue;
     if (action === "disk") swapDisk(m);
     else if (action === "policy") changePolicy(m);
     else if (isAway(m) && !["scan", "sync", "restart"].includes(action)) continue;
@@ -435,6 +455,7 @@ async function simulate(seed: number): Promise<void> {
     else if (action === "file") ifPossible(() => removeFile(m));
     else if (action === "api") apiWrite(m);
     else if (action === "exclusive") await exclusive(m);
+    else if (action === "restore") await restoreFile(m);
     else if (action === "resolve") ifPossible(() => resolve(m));
     else if (chance(0.2)) ifPossible(() => remove(m));
     if (step % 10 === 9) {
@@ -472,6 +493,11 @@ async function simulate(seed: number): Promise<void> {
     for (const read of readers) read();
     for (const path of paths) {
       const head = m.store.head(path);
+      await m.store.versions.complete(path);
+      for (const { path: file, hash } of head?.files ?? []) {
+        const [last] = m.store.versions.ofFile(path, file);
+        expect(last?.entry?.hash, `history of ${path}/${file} on ${m.name}`).toBe(hash);
+      }
       // Attachments of what passed by while a type was left out were never downloaded.
       const all = m.store.history(path);
       for (const revision of leftOut.has(m) ? all.filter((r) => r.id === head?.id) : all) {

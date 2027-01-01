@@ -50,6 +50,18 @@ export function uriAt(root: string, given: string): string | null {
   return path && isResourcePath(path) ? uriOf(path) : null;
 }
 
+/** The same for anything in there, also a file of a resource. In an address, its name is encoded. */
+export function pathIn(root: string, given: string): string | null {
+  const text = unquoted(given);
+  if (!text.startsWith(URI_PREFIX)) return within(root, text);
+  const path = text.slice(URI_PREFIX.length).replace(/#.*$/, "").replace(/\/+$/, "");
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
 /** The same for a part of the context: a type such as `todo`, a directory, or the beginning of an address. */
 export function prefixAt(root: string, given: string): string {
   const text = unquoted(given);

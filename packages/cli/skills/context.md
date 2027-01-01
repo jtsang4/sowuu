@@ -115,8 +115,19 @@ preferences. Leave out what the code or its history already says. Never save pas
 - Link to other resources as `[the plan](sowuu://personal/note/plan)`: the path with `sowuu://` in the place of the context
   directory, which can be somewhere else on another device.
 
-Every change is kept as a version, so correcting a file is safe. `sowuu history <path>` and
-`sowuu restore <path> <version>` bring back an earlier one.
+Every change is kept as a version, so correcting a file is safe. These commands take the path of a resource, or of one file in
+it. Then they concern only this file, also when it was deleted:
+
+```sh
+sowuu history <path>                  # the versions, and which files each one changed
+sowuu diff <path>                     # what the last change did
+sowuu diff <path> <version>           # what is different since that version
+sowuu read <path> <version>           # the text as it was
+sowuu restore <path> <version>        # bring it back. Other files stay as they are
+```
+
+In a resource with several files, restore the one file that is wrong. Restoring the whole resource also takes back what was
+written in all others since then.
 
 ## Hand over
 

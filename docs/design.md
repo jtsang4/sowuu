@@ -159,6 +159,27 @@ Each change is a revision with all files, so any earlier version can come back. 
 a new revision. Authored resources keep all revisions. For synced and derived resources, only the
 current version is worth keeping, because the source holds the rest.
 
+A resource can hold many files that have a history of their own, such as 10,000 notes in one folder. So whatever shows or
+restores a version also takes the path of one file: `sowuu history`, `read`, `diff`, and `restore`.
+
+- The history of a resource names the files that each version changed. That of a file has only its own changes, and goes on
+  under its old name where it was moved. A file counts as moved when exactly the same content left one name and appeared
+  under one other.
+- Restoring a file makes a new revision in which only this file is different. Other files, and open conflicts, stay. The next
+  device merges it like any other change, so what somebody wrote there in the other files stays too.
+- A file returns under the name that somebody gives, also when it was called something else then. If a file with a name that
+  cannot exist beside it is there now, nothing happens.
+- What is on the disk is recorded first. An edit from a moment ago is then a version of its own, and can come back as well.
+- Content of an extension can be read and compared by file, but not put back, because its source would overwrite it.
+- A revision has the complete list of files. With 1,000 revisions of 10,000 files, that is a gigabyte to read. So the database has
+  a table with the changed files of each revision (`packages/core/src/history.ts`). It follows from the revisions, stays on
+  the device, and is completed when somebody asks for a history: about six seconds for so many revisions once, in small steps, and
+  then a fraction of a second. Saving and syncing do not wait for it, and an older Sowuu that adds revisions does no harm.
+- A version that only joins what two devices changed names no files. Each side names its own.
+
+**Limit.** A device receives one change for all that happened since the last sync. When a file was moved and edited in between, the other
+devices see one file that is gone and a new one.
+
 **Limit.** History belongs to a device. A device sends one change on top of what the server has, not
 each step in between. It receives only the latest revision of each resource. A new device therefore
 starts without old versions.
