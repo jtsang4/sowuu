@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, onTestFinished, test } from "vite-plus/test";
 import { markNow } from "../src/changes.ts";
+import { Core } from "../src/core.ts";
 import { read, startCore, startServer, tempDir, write } from "./helpers.ts";
 
 describe("undo", () => {
@@ -244,9 +245,10 @@ describe("undo", () => {
 
   test("two devices: handles synced history, names missing history, and undoes 120 pages while syncing", async () => {
     const dir = tempDir();
+    const none = { builtinDir: join(dir, "none") };
     const { server, token } = await startServer(dir);
-    const a = await startCore(dir, "laptop", {}, "Laptop");
-    const b = await startCore(dir, "desktop", {}, "Desktop");
+    const a = await startCore(dir, "laptop", none, "Laptop");
+    let b = await startCore(dir, "desktop", none, "Desktop");
     await a.connect({ server, token });
     const invite = await a.invite();
     await b.join({ invite });
@@ -285,14 +287,21 @@ describe("undo", () => {
       "# Shared\n\nOriginal figure 500.\nUnchanged footer.\n\nAdded on B.\n",
     );
 
-    // Page created and edited on A before B ever synced: B lacks earlier history and leaves it alone
+    // Page created and edited on A while B is offline: B lacks earlier history and leaves it alone
+    const bBeforeLate = markNow(b.store);
+    const bHome = b.home;
+    await b.stop();
     write(a.store, "personal/note/late/index.md", "# Late\n\nv1\n");
     await a.scan();
     await a.sync();
     write(a.store, "personal/note/late/index.md", "# Late\n\nv2\n");
     await a.scan();
     await a.sync();
-    const bBeforeLate = markNow(b.store);
+    b = new Core(bHome, { userHome: join(dir, "desktop-user"), ...none });
+    onTestFinished(async () => {
+      if (b.store.db.sql.isOpen) await b.stop();
+    });
+    await b.start();
     await b.sync();
     const bAfterLate = markNow(b.store);
     const resLate = await b.undo({ since: bBeforeLate, until: bAfterLate });
@@ -316,5 +325,5 @@ describe("undo", () => {
     await b.sync();
     expect(read(b.store, "personal/plot/p1/index.md")).toContain("Fee EUR 201.");
     expect(read(b.store, "personal/plot/p120/index.md")).toContain("Fee EUR 320.");
-  }, 30_000);
+  });
 });
