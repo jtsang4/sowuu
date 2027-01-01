@@ -320,7 +320,8 @@ export type JudgeOutcome =
   | {
       kind: "judged";
       verdict: JudgeVerdict;
-      actualModel: string | null;
+      /** Exact `provider:model` that actually produced the verdict (e.g. after any fallback). */
+      actualModel: string;
       fallback: JudgeModelFallback | null;
     }
   | {

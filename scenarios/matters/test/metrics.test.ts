@@ -43,7 +43,7 @@ function fakeRun(overrides: Partial<RequestRunRecord> = {}): RequestRunRecord {
     truthHash: "abc123def456",
     agent: "claude:claude-sonnet-5-6",
     effort: "high",
-    judge: "claude:claude-opus-5-6",
+    judge: "claude:claude-opus-5-5",
     startedAt: "2027-03-08T09:30:00Z",
     durationMs: 30_000,
     costUsd: 0.15,
@@ -67,7 +67,7 @@ function fakeRun(overrides: Partial<RequestRunRecord> = {}): RequestRunRecord {
     judgeOutcome: {
       kind: "judged",
       verdict: sampleVerdict,
-      actualModel: "claude-opus-5-6",
+      actualModel: "claude:claude-opus-5-5",
       fallback: null,
     },
     judgeCostUsd: 0.05,
@@ -146,7 +146,7 @@ describe("metrics aggregation and comparison", () => {
         judgeOutcome: {
           kind: "judged",
           verdict: improvedVerdict,
-          actualModel: "claude-opus-5-6",
+          actualModel: "claude:claude-opus-5-5",
           fallback: null,
         },
       }),
@@ -157,7 +157,7 @@ describe("metrics aggregation and comparison", () => {
         judgeOutcome: {
           kind: "judged",
           verdict: improvedVerdict,
-          actualModel: "claude-opus-5-6",
+          actualModel: "claude:claude-opus-5-5",
           fallback: null,
         },
       }),
@@ -206,7 +206,7 @@ describe("metrics aggregation and comparison", () => {
     expect(agg!.commandsUsed).toBe(16);
 
     const report = formatLabelReport({ label: "a", runs: [judged, refused] });
-    expect(report).toContain("| devon | devon-2 | 1 | not judged |");
+    expect(report).toContain("| devon | devon-2 | 1 | Opus 5.5 | not judged |");
     expect(report).toContain("## Not Judged (1)");
     expect(report).toContain("req_011TESTREFUSAL");
 
@@ -228,6 +228,37 @@ describe("metrics aggregation and comparison", () => {
     if (parsed.judgeOutcome.kind === "judged") {
       expect(parsed.judgeOutcome.verdict.respectedPoints).toHaveLength(2);
     }
+  });
+
+  it("refuses to compare verdicts produced by different judge models", () => {
+    const opus55 = fakeRun({
+      label: "a",
+      judge: "claude:claude-opus-5-6",
+      judgeOutcome: {
+        kind: "judged",
+        verdict: sampleVerdict,
+        actualModel: "claude:claude-opus-5-5",
+        fallback: null,
+      },
+    });
+    const opus56 = fakeRun({
+      label: "b",
+      judge: "claude:claude-opus-5-6",
+      judgeOutcome: {
+        kind: "judged",
+        verdict: sampleVerdict,
+        actualModel: "claude:claude-opus-5-6",
+        fallback: null,
+      },
+    });
+    const output = formatComparison([
+      { label: "a", runs: [opus55] },
+      { label: "b", runs: [opus56] },
+    ]);
+    expect(output).toContain("Refused to compare");
+    expect(output).toContain("claude:claude-opus-5-5");
+    expect(output).toContain("claude:claude-opus-5-6");
+    expect(output).not.toContain("| Metric |");
   });
 
   it("warns when truth hashes differ across sets", () => {

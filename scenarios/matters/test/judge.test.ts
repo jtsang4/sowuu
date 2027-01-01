@@ -55,10 +55,10 @@ describe("judge refusal and fallback parsing", () => {
     ].join("\n");
 
     const meta = extractJudgeStreamMeta(rawOut, { kind: "claude", model: "claude-opus-5-6" });
-    expect(meta.actualModel).toBe("claude-opus-5-5");
+    expect(meta.actualModel).toBe("claude:claude-opus-5-5");
     expect(meta.fallback).toEqual({
-      originalModel: "claude-opus-5-6",
-      fallbackModel: "claude-opus-5-5",
+      originalModel: "claude:claude-opus-5-6",
+      fallbackModel: "claude:claude-opus-5-5",
       category: "frontier_llm",
       requestId: "req_011CibeNkpJLwoBokKMXMnCU",
       reason: "Blocked by safety classifiers.",

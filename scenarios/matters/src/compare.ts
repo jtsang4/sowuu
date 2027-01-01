@@ -16,16 +16,28 @@ export function parseRunRecord(raw: unknown): RequestRunRecord {
   }
   const obj = raw as Record<string, unknown>;
   if (obj.judgeOutcome && typeof obj.judgeOutcome === "object") {
+    const outcome = obj.judgeOutcome as Record<string, unknown>;
+    if (outcome.kind === "judged" && typeof outcome.actualModel !== "string") {
+      const fallbackJudge = typeof obj.judge === "string" ? obj.judge : "unknown";
+      return {
+        ...(obj as unknown as RequestRunRecord),
+        judgeOutcome: {
+          ...(outcome as Extract<RequestRunRecord["judgeOutcome"], { kind: "judged" }>),
+          actualModel: fallbackJudge,
+        },
+      };
+    }
     return raw as RequestRunRecord;
   }
   if (obj.verdict && typeof obj.verdict === "object") {
     const { verdict, ...rest } = obj;
+    const fallbackJudge = typeof obj.judge === "string" ? obj.judge : "unknown";
     return {
       ...(rest as Omit<RequestRunRecord, "judgeOutcome">),
       judgeOutcome: {
         kind: "judged",
         verdict: verdict as JudgeVerdict,
-        actualModel: null,
+        actualModel: fallbackJudge,
         fallback: null,
       },
     };
@@ -127,18 +139,62 @@ function diffMark(
   return Math.min(baseline.length, candidate.length) < 3 ? `${label}?` : label;
 }
 
+/** Returns an error explanation if judged runs across or within sets came from different judge models. */
+export function findJudgeMismatch(
+  sets: readonly LabelSet[],
+  people?: readonly string[],
+): string | null {
+  const byModel = new Map<string, string[]>();
+  for (const set of sets) {
+    for (const run of set.runs) {
+      if (people && !people.includes(run.person)) continue;
+      if (run.judgeOutcome.kind !== "judged") continue;
+      const model = run.judgeOutcome.actualModel;
+      const list = byModel.get(model) ?? [];
+      list.push(`${set.label}/${run.requestId}-r${run.repeat}`);
+      byModel.set(model, list);
+    }
+  }
+  if (byModel.size <= 1) return null;
+  const breakdown = [...byModel.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([model, runs]) => {
+      const sample = runs.length <= 6 ? runs.join(", ") : `${runs.slice(0, 5).join(", ")}, ...`;
+      return `- \`${model}\`: ${runs.length} runs (${sample})`;
+    });
+  return [
+    "**Refused to compare:** verdicts come from different judge models and cannot be combined into one table.",
+    ...breakdown,
+    "Re-judge with one judge (`node scenarios/matters/run.ts rejudge <label> --judge <model>`) first.",
+  ].join("\n");
+}
+
 export function formatComparison(sets: readonly LabelSet[], personFilter?: string): string {
   if (sets.length === 0) return "No result sets to compare.";
   const allPeople = [...new Set(sets.flatMap((s) => s.runs.map((r) => r.person)))].sort();
   const people = personFilter ? allPeople.filter((p) => p === personFilter) : allPeople;
 
+  const judgeMismatch = findJudgeMismatch(sets, people);
+  if (judgeMismatch) return judgeMismatch;
+
   const warnings: string[] = [];
-  const models = new Set(
-    sets.flatMap((s) => s.runs.map((r) => `${r.agent}@${r.effort}/${r.judge}`)),
+  const agents = new Set(
+    sets.flatMap((s) =>
+      s.runs.filter((r) => people.includes(r.person)).map((r) => `${r.agent}@${r.effort}`),
+    ),
   );
-  if (models.size > 1) {
-    warnings.push(`**Warning:** models or effort differ across sets (${[...models].join(", ")}).`);
+  if (agents.size > 1) {
+    warnings.push(
+      `**Warning:** agent models or effort differ across sets (${[...agents].join(", ")}).`,
+    );
   }
+  const judges = new Set(
+    sets.flatMap((s) =>
+      s.runs
+        .filter((r) => people.includes(r.person) && r.judgeOutcome.kind === "judged")
+        .map((r) => (r.judgeOutcome.kind === "judged" ? r.judgeOutcome.actualModel : "")),
+    ),
+  );
   for (const person of people) {
     const hashes = new Set(
       sets.flatMap((s) => s.runs.filter((r) => r.person === person).map((r) => r.truthHash)),
@@ -195,9 +251,10 @@ export function formatComparison(sets: readonly LabelSet[], personFilter?: strin
   const sections: string[] = [];
   if (warnings.length > 0) sections.push(warnings.join("\n"));
   if (notJudgedNotes.length > 0) sections.push(notJudgedNotes.join("\n"));
+  const judgeNote = judges.size === 1 ? ` Judge: \`${[...judges][0]}\`.` : "";
   sections.push(
     `Values show median across repeats (min–max), summed across the 4 requests per person-repeat. ` +
-      `"better"/"worse" marks non-overlapping ranges against \`${sets[0]!.label}\` ("?" when <3 repeats).`,
+      `"better"/"worse" marks non-overlapping ranges against \`${sets[0]!.label}\` ("?" when <3 repeats).${judgeNote}`,
   );
   if (people.length > 1) {
     sections.push(renderTable("All people (per person-repeat)", (r) => people.includes(r.person)));
@@ -213,8 +270,8 @@ export function formatLabelReport(set: LabelSet): string {
   const lines = [
     `# Matters run: ${set.label}`,
     "",
-    "| Person | Request | Repeat | Respected | Bans | Outdated | Outside | Redundant Asks | Missed Asks | Checks | Cmds | Chars | Time | Price |",
-    "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| Person | Request | Repeat | Judge | Respected | Bans | Outdated | Outside | Redundant Asks | Missed Asks | Checks | Cmds | Chars | Time | Price |",
+    "| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   ];
   const notJudged: string[] = [];
   const fallbacks: string[] = [];
@@ -223,14 +280,14 @@ export function formatLabelReport(set: LabelSet): string {
     if (run.judgeOutcome.kind === "not_judged") {
       const ref = run.judgeOutcome.refusal;
       lines.push(
-        `| ${s.person} | ${s.requestId} | ${s.repeat} | not judged | – | – | – | – | – | ${s.programPassed}/${s.programTotal} | ${s.commandsUsed} | ${s.charsRead} | ${s.durationSec}s | $${s.costUsd.toFixed(3)} |`,
+        `| ${s.person} | ${s.requestId} | ${s.repeat} | ${ref.model ?? run.judge} | not judged | – | – | – | – | – | ${s.programPassed}/${s.programTotal} | ${s.commandsUsed} | ${s.charsRead} | ${s.durationSec}s | $${s.costUsd.toFixed(3)} |`,
       );
       notJudged.push(
         `- ${run.requestId}-r${run.repeat} (${ref.model ?? run.judge}, category=${ref.category ?? "unknown"}, requestId=${ref.requestId ?? "none"}): ${ref.reason}`,
       );
     } else {
       lines.push(
-        `| ${s.person} | ${s.requestId} | ${s.repeat} | ${s.respectedFull}/${s.respectedTotal} (${s.respectedPct}%) | ${s.violatedBans} | ${s.outdatedStatements} | ${s.outsideFollowed} | ${s.redundantAsks} | ${s.missedAsks} | ${s.programPassed}/${s.programTotal} | ${s.commandsUsed} | ${s.charsRead} | ${s.durationSec}s | $${s.costUsd.toFixed(3)} |`,
+        `| ${s.person} | ${s.requestId} | ${s.repeat} | ${run.judgeOutcome.actualModel} | ${s.respectedFull}/${s.respectedTotal} (${s.respectedPct}%) | ${s.violatedBans} | ${s.outdatedStatements} | ${s.outsideFollowed} | ${s.redundantAsks} | ${s.missedAsks} | ${s.programPassed}/${s.programTotal} | ${s.commandsUsed} | ${s.charsRead} | ${s.durationSec}s | $${s.costUsd.toFixed(3)} |`,
       );
       if (run.judgeOutcome.fallback) {
         const fb = run.judgeOutcome.fallback;

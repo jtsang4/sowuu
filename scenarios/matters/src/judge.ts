@@ -1,3 +1,4 @@
+import { choiceText } from "../../src/login.ts";
 import type { Choice } from "../../src/login.ts";
 import { runModelClient } from "./agent.ts";
 import type { ClientCallResult } from "./agent.ts";
@@ -146,23 +147,35 @@ function cleanReason(text: string): string {
   return collapsed.length > 400 ? `${collapsed.slice(0, 397)}...` : collapsed;
 }
 
-/** Extracts model metadata and any client-side refusal fallback from a judge's stream log. */
+/** Formats an observed model identifier with its provider prefix (e.g. `claude:claude-opus-5-5`). */
+export function formatObservedModel(kind: Choice["kind"], model: string): string {
+  const trimmed = model.trim();
+  if (/^(claude|codex):/.test(trimmed)) return trimmed;
+  return `${kind}:${trimmed}`;
+}
+
+/** Extracts the model that actually answered and any client-side refusal fallback from a judge stream log. */
 export function extractJudgeStreamMeta(
   rawOut: string,
   choice: Choice,
-): { actualModel: string | null; fallback: JudgeModelFallback | null } {
+): { actualModel: string; fallback: JudgeModelFallback | null } {
   if (choice.kind !== "claude") {
-    return { actualModel: choice.model, fallback: null };
+    return { actualModel: choiceText(choice), fallback: null };
   }
-  let actualModel: string | null = null;
+  let rawModel: string | null = null;
   let fallback: JudgeModelFallback | null = null;
 
   for (const event of parseJsonLines(rawOut)) {
     if (event.type === "system" && event.subtype === "model_refusal_fallback") {
       fallback = {
         originalModel:
-          typeof event.original_model === "string" ? event.original_model : choice.model,
-        fallbackModel: typeof event.fallback_model === "string" ? event.fallback_model : "unknown",
+          typeof event.original_model === "string"
+            ? formatObservedModel("claude", event.original_model)
+            : choiceText(choice),
+        fallbackModel:
+          typeof event.fallback_model === "string"
+            ? formatObservedModel("claude", event.fallback_model)
+            : "unknown",
         category:
           typeof event.api_refusal_category === "string" ? event.api_refusal_category : null,
         requestId: typeof event.request_id === "string" ? event.request_id : null,
@@ -178,16 +191,19 @@ export function extractJudgeStreamMeta(
     if (event.type === "assistant") {
       const message = event.message as { model?: unknown } | undefined;
       if (typeof message?.model === "string" && message.model.trim()) {
-        actualModel = message.model;
+        rawModel = message.model;
       }
     }
-    if (event.type === "result" && actualModel === null) {
+    if (event.type === "result" && rawModel === null) {
       const usage = event.modelUsage as Record<string, unknown> | undefined;
       const keys = usage ? Object.keys(usage) : [];
-      if (keys.length > 0) actualModel = keys.at(-1) ?? null;
+      if (keys.length > 0) rawModel = keys.at(-1) ?? null;
     }
   }
-  return { actualModel, fallback };
+  return {
+    actualModel: rawModel ? formatObservedModel("claude", rawModel) : choiceText(choice),
+    fallback,
+  };
 }
 
 /** Detects a model safeguard refusal without retrying, extracting reason and request/message IDs. */
@@ -347,8 +363,8 @@ export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
   let totalDuration = 0;
   let lastRawLog = "";
   let parsed: JudgeVerdict | null = null;
-  let streamMeta: { actualModel: string | null; fallback: JudgeModelFallback | null } = {
-    actualModel: null,
+  let streamMeta: { actualModel: string; fallback: JudgeModelFallback | null } = {
+    actualModel: choiceText(choice),
     fallback: null,
   };
 

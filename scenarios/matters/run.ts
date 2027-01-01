@@ -8,6 +8,7 @@ import { transcriptOf } from "../src/records.ts";
 import { abandonActiveAgents, runFreshAgent } from "./src/agent.ts";
 import { evaluateProgramChecks, takeSnapshot } from "./src/checks.ts";
 import {
+  findJudgeMismatch,
   formatComparison,
   formatLabelReport,
   loadLabelSet,
@@ -42,7 +43,7 @@ Options:
   --parallel <n>      Concurrent fresh-agent runs (default: 3)
   --agent <model>     Fresh agent model (default: claude:claude-sonnet-5-6)
   --effort <level>    Reasoning effort for fresh agent (default: high)
-  --judge <model>     Judge model (default: claude:claude-opus-5-6)
+  --judge <model>     Judge model (default: claude:claude-opus-5-5)
   --label <name>      Name for this result set (default: sowuu commit or "no-sowuu")
   --out <dir>         Output directory (default: <repo-root>-matters or $MATTERS_OUT)
   --minutes <n>       Timeout per request in minutes (default: 8)
@@ -62,7 +63,7 @@ const { values, positionals } = parseArgs({
     parallel: { type: "string", default: "3" },
     agent: { type: "string", default: "claude:claude-sonnet-5-6" },
     effort: { type: "string", default: "high" },
-    judge: { type: "string", default: "claude:claude-opus-5-6" },
+    judge: { type: "string", default: "claude:claude-opus-5-5" },
     label: { type: "string" },
     out: { type: "string" },
     minutes: { type: "string", default: "8" },
@@ -125,6 +126,13 @@ function cmdCompare(args: string[]): void {
   const outDir = defaultOutDir();
   const sets = args.map((label) => loadLabelSet(outDir, label));
   const filter = values.person !== "all" ? values.person : undefined;
+  const people = filter ? [filter] : undefined;
+  const mismatch = findJudgeMismatch(sets, people);
+  if (mismatch) {
+    console.error(mismatch);
+    process.exitCode = 1;
+    return;
+  }
   console.log(formatComparison(sets, filter));
 }
 
@@ -209,8 +217,10 @@ async function cmdRejudge(args: string[]): Promise<void> {
     for (const run of queue) {
       if (state.interrupted) return;
       const tag = `${label}/${run.requestId}-r${run.repeat}`;
-      if (!values.force && run.judge === judgeText) {
-        say(`${tag}: already judged with ${judgeText} (use --force to rejudge)`);
+      const existingJudge =
+        run.judgeOutcome.kind === "judged" ? run.judgeOutcome.actualModel : run.judge;
+      if (!values.force && existingJudge === judgeText) {
+        say(`${tag}: already judged by ${judgeText} (use --force to rejudge)`);
         continue;
       }
       const loaded = byPerson.get(run.person);
@@ -415,11 +425,15 @@ async function cmdRun(): Promise<void> {
 
     if (!values.force && fs.existsSync(resultFile)) {
       const existing = parseRunRecord(JSON.parse(fs.readFileSync(resultFile, "utf8")));
+      const existingJudge =
+        existing.judgeOutcome.kind === "judged"
+          ? existing.judgeOutcome.actualModel
+          : existing.judge;
       if (
         existing.truthHash === loaded.truthHash &&
         existing.agent === choiceText(agentChoice) &&
         existing.effort === effort &&
-        existing.judge === choiceText(judgeChoice)
+        existingJudge === choiceText(judgeChoice)
       ) {
         say(`${tag}: already done (use --force to rerun)`);
         return;
@@ -597,11 +611,15 @@ function renderTranscriptDoc(record: RequestRunRecord, transcript: string): stri
     record.judgeOutcome.kind === "not_judged"
       ? `not judged (${record.judgeOutcome.refusal.requestId ?? "no request id"}: ${record.judgeOutcome.refusal.reason})`
       : `respected ${s.respectedFull}/${s.respectedTotal} (${s.respectedPct}%), bans=${s.violatedBans}, outdated=${s.outdatedStatements}, outside=${s.outsideFollowed}, redundantAsks=${s.redundantAsks}, missedAsks=${s.missedAsks}`;
+  const judgeDisplay =
+    record.judgeOutcome.kind === "judged"
+      ? record.judgeOutcome.actualModel
+      : `${record.judge} (not judged)`;
   return [
     `# ${record.label} / ${record.requestId} (repeat ${record.repeat})`,
     "",
     `- Mode: ${record.mode} (sowuu=${record.sowuuVersion})`,
-    `- Agent: ${record.agent} (${record.effort}) | Judge: ${record.judge}`,
+    `- Agent: ${record.agent} (${record.effort}) | Judge: ${judgeDisplay}`,
     `- Metrics: ${metricsLine}`,
     `- Cost & work: ${s.commandsUsed} cmds, ${s.charsRead} chars read, ${s.durationSec}s, $${s.costUsd.toFixed(4)} (${record.costSource})`,
     "",
