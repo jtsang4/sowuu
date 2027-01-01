@@ -120,3 +120,55 @@ test("a device that still has an old pause cannot bring it back on another serve
   for (const core of [one, two])
     expect(core.status()).toMatchObject({ automaticPause: null, notices: [], conflicts: [] });
 });
+
+test("a mirror that was updated is not taken for an older version for ever", async () => {
+  const dir = tempDir();
+  const desk = await startCore(dir, "desk", none(dir));
+  const box = await startCore(dir, "box", none(dir));
+  await desk.connect(await startServer(dir));
+  await box.join({ invite: await desk.invite() });
+  await met(desk, box);
+  // The last report that it sent before it became a mirror.
+  const report = `personal/system/device/${box.store.device.id}`;
+  const content = "---\nname: box\nversion: 0.6.1\nplatform: linux\n---\n";
+  box.store.put(report, { "index.md": content }, { kind: "system" });
+  await box.sync();
+  box.configure({ policy: { mirror: true }, receiveOnly: true });
+  await desk.sync();
+  await desk.pause();
+  await eventually(() =>
+    expect(desk.status().automaticPause).toMatchObject({ older: [], pending: [], confirmed: 1 }),
+  );
+  // It went back to the older version after it had confirmed.
+  desk.store.put(report, { "index.md": `${content}\nAgain` }, { kind: "system" });
+  expect(desk.status().automaticPause).toMatchObject({ older: ["box"], confirmed: 0 });
+});
+
+test("the pause of a removed device holds, can be ended, and nobody waits for that device", async () => {
+  const dir = tempDir();
+  const start = (name: string) => startCore(dir, name, none(dir));
+  const [desk, box, third] = await Promise.all([start("desk"), start("box"), start("third")]);
+  await desk.connect(await startServer(dir));
+  await box.join({ invite: await desk.invite() });
+  await third.join({ invite: await desk.invite() });
+  await met(desk, box, third);
+  await box.pause();
+  await eventually(() => expect(box.status().automaticPause?.confirmed).toBe(2));
+  await desk.revoke({ device: box.store.device.id });
+  await desk.sync();
+  await third.sync();
+  for (const core of [desk, third])
+    expect(core.status().automaticPause).toMatchObject({
+      device: "box",
+      confirmed: 1,
+      pending: [],
+      older: [],
+    });
+  const late = await start("late");
+  await late.join({ invite: await desk.invite() });
+  await eventually(() => expect(late.status().automaticPause?.device).toBe("box"));
+  await late.resume();
+  await eventually(() => {
+    for (const core of [desk, third, late]) expect(core.status().automaticPause).toBeNull();
+  });
+});

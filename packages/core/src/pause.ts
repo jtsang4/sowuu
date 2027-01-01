@@ -112,6 +112,12 @@ export class Pause {
     }
   }
 
+  /** Whether a device has confirmed since its last report. Both times come from its own clock. */
+  #isLatest(device: string): boolean {
+    const time = (name: string) => this.#store.head(`personal/system/${name}/${device}`)?.time ?? 0;
+    return time("paused") > time("device");
+  }
+
   status(
     others: Map<string, DeviceReport>,
     members?: { id: string; name: string }[],
@@ -136,8 +142,11 @@ export class Pause {
       const report = others.get(id);
       if (id === this.#store.device.id || report?.left) continue;
       const seen = replies.get(id)?.requests;
-      if (report && !report.canPause) older.push(name);
-      else if (ids.every((request) => seen?.includes(request))) confirmed++;
+      const hasStopped = ids.every((request) => seen?.includes(request));
+      // A device that only receives sends no report after an update, but it still confirms.
+      const isOlder = report && !report.canPause && !(hasStopped && this.#isLatest(id));
+      if (isOlder) older.push(name);
+      else if (hasStopped) confirmed++;
       else pending.push(name);
     }
     return { ...first, stopping: !!this.#stopping, sending, confirmed, pending, older };

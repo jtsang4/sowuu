@@ -482,7 +482,10 @@ export class SpaceSync {
     const controls = unsent.filter(({ path }) => isPause(path));
     await each(controls, send);
     if (!complete) return false;
-    if (controls.length) await this.devices();
+    // Whoever asks who has stopped must not miss a new device, or wait for a removed one.
+    const { name } = this.membership;
+    if (this.#store.list(`${name}/system/pause`, { system: true, limit: 1 }).length > 0)
+      await this.devices();
     // A device that still collects would bring back what was cleared with the subscription, so it hears
     // of the subscription first.
     await each(
