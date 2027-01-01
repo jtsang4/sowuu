@@ -592,9 +592,16 @@ test("content is named by its directory, from wherever somebody is", async () =>
   fs.mkdirSync(join(dir, "note/plan"), { recursive: true });
   fs.writeFileSync(join(dir, "note/plan/index.md"), "# Outside");
   await expect(from(dir, "rm", "note/plan/index.md")).rejects.toThrow("There can be no content");
+  expect(await from(dir, "ls", "note")).toBe(await laptop.cli("ls", "note"));
   expect(await from(join(laptop.root, "personal"), "read", "note/plan/")).toBe(text);
   expect(await laptop.cli("ls", join(laptop.root, "personal/note"))).toBe(
     await laptop.cli("ls", "note"),
+  );
+  // The second time, it must not go on with the page that the same words mean elsewhere.
+  laptop.write("personal/draft/other/index.md", "# Other");
+  await from(join(laptop.root, "personal/draft"), "rm", "note/plan");
+  await expect(from(join(laptop.root, "personal/draft"), "rm", "note/plan")).rejects.toThrow(
+    "Did you mean sowuu://personal/note/plan?",
   );
   await laptop.cli("rm", "note/plan");
   expect(await laptop.cli("history", "note/plan")).toContain("deleted");
@@ -684,7 +691,7 @@ test("a task goes from the list to the end with the commands of its skill", asyn
   // Who guesses learns what is right.
   for (const wrong of ["k3f9x2", website, join(laptop.root, "personal/todo/k3f9x2")]) {
     await expect(laptop.script("todo/claim", "--task", wrong)).rejects.toThrow(
-      "Give the path of its directory, as `sowuu ls todo` prints it",
+      /`sowuu ls (personal\/)?todo`/,
     );
   }
   await expect(laptop.script("todo/claim")).rejects.toThrow('"task" is required');

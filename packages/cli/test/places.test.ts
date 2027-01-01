@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, expect, test } from "vite-plus/test";
-import { placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "../src/places.ts";
+import { afterAll, expect, onTestFinished, test } from "vite-plus/test";
+import { nearby, placeOf, prefixAt, shown, uriAt, urisIn, valueAt } from "../src/places.ts";
 
 const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-places-"));
 const root = join(dir, "My context");
@@ -33,25 +33,38 @@ test("content is meant by its directory, its index.md, or a link", () => {
   expect(uriAt(root, join(root, "personal/todo/k3f9x2/notes/a.md"))).toBeNull();
 });
 
-test("a short address names just one resource, even for a type with several parts", () => {
-  const at = (path: string) => {
-    fs.mkdirSync(join(root, path), { recursive: true });
-    fs.writeFileSync(join(root, path, "index.md"), "# Boat");
-  };
-  at("personal/log/sea/boat");
-  const uri = "sowuu://personal/log/sea/boat";
-  expect(uriAt(root, "log/sea/boat")).toBe(uri);
-  expect(prefixAt(root, "log/sea/boat/index.md")).toBe("personal/log/sea/boat");
-  expect(valueAt(root, "log/sea/boat")).toBe(uri);
-  at("log/sea/boat");
-  expect(() => uriAt(root, "log/sea/boat")).toThrow(
-    /sowuu:\/\/log\/sea\/boat.*sowuu:\/\/personal\/log\/sea\/boat/,
-  );
-  expect(uriAt(root, uri)).toBe(uri);
-  at("other/todo/k3f9x2");
-  fs.writeFileSync(join(root, "personal/todo/k3f9x2/index.md"), "# Task");
-  expect(() => uriAt(root, "todo/k3f9x2")).toThrow("other/todo/k3f9x2");
+test("a short address means the same whatever exists, so that a command given twice stays with it", () => {
+  const here = process.cwd();
+  onTestFinished(() => process.chdir(here));
+  const draft = "sowuu://personal/draft/todo/k3f9x2";
+  const at = (path: string) => fs.mkdirSync(join(dir, path), { recursive: true });
+  at("My context/personal/draft/todo/k3f9x2");
+  process.chdir(join(root, "personal/draft"));
+  expect(uriAt(root, "todo/k3f9x2")).toBe(draft);
+  fs.rmSync("todo", { recursive: true });
+  expect(uriAt(root, "todo/k3f9x2")).toBe(draft);
   expect(uriAt(root, "personal/todo/k3f9x2")).toBe(task);
+  process.chdir(root);
+  expect(uriAt(root, "log/sea/boat")).toBe("sowuu://personal/log/sea/boat");
+
+  // A real directory elsewhere is what somebody means, and it is no content. A type is never a directory there.
+  at("project/todo/k3f9x2");
+  process.chdir(join(dir, "project"));
+  expect(uriAt(root, "todo/k3f9x2")).toBeNull();
+  expect(prefixAt(root, "todo")).toBe("todo");
+  expect(() => prefixAt(root, "./todo")).toThrow("is not in the context directory");
+  // Names that no address can have are not taken for one that is similar.
+  at("My context/personal/todo/k3f9x2#old");
+  expect(uriAt(root, join(root, "personal/todo/k3f9x2#old"))).toBeNull();
+});
+
+test("what is not there is answered with what has the same ID or nearly so", () => {
+  const plan = "sowuu://personal/note/plan";
+  fs.mkdirSync(join(root, "personal/note/plan"), { recursive: true });
+  fs.writeFileSync(join(root, "personal/note/plan/index.md"), "# Plan");
+  for (const text of ["plan", "todo/plan", "personal/note/plna", "personal/todo/k3f9x2/note/plan"])
+    expect(nearby(root, text)).toBe(`Did you mean ${plan}?`);
+  expect(nearby(root, "personal/note/boat")).toBe("See `sowuu ls personal/note`");
 });
 
 test("a home directory is found also where no shell has replaced it", () => {
@@ -74,7 +87,7 @@ test.skipIf(process.platform === "win32")("a link to the context leads to the sa
 test("a part of the context is a type or a directory", () => {
   expect(prefixAt(root, "todo")).toBe("todo");
   expect(prefixAt(root, "agent-session/codex/")).toBe("personal/agent-session/codex");
-  expect(prefixAt(root, "wood/ash")).toBe("personal/wood/ash");
+  expect(prefixAt(root, "note/plan/index.md")).toBe("personal/note/plan");
   expect(prefixAt(root, "sowuu://personal/todo")).toBe("personal/todo");
   expect(prefixAt(root, join(root, "personal/todo"))).toBe("personal/todo");
   expect(prefixAt(root, root)).toBe("");

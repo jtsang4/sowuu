@@ -247,8 +247,7 @@ export function addressFor(name: string, field: Field, path: string, root: strin
 export const noContent = (name: string, { of }: Field, path: string, hint?: string) =>
   new Error(
     `${name}: There is no ${of ?? "content"} at ${path}. ` +
-      `Give the path of its directory, as \`sowuu ls${of ? ` ${of}` : ""}\` prints it` +
-      (hint ? `. ${hint}` : ""),
+      (hint ?? `Give the path of its directory, as \`sowuu ls${of ? ` ${of}` : ""}\` prints it`),
   );
 
 /** Whoever names content means something that exists. */

@@ -71,9 +71,11 @@ use paths for everything else in a terminal. Every command prints and takes it.
 The context directory can be somewhere else on another device. So what is stored refers to `sowuu://personal/todo/k3f9x2`,
 the address, which begins at the context directory. It is in links and in fields such as `project`. The command line
 turns a path into the address, since only it knows the present directory. It accepts the address, the directory or its `index.md`.
-An existing path from the present directory takes precedence. A path can also begin at the context directory
-(`personal/todo/k3f9x2`) or leave out the space (`todo/k3f9x2`). When several resources fit, the command names them
-and asks for the full address.
+An address can also be short: `personal/todo/k3f9x2` or `todo/k3f9x2`. A path that exists in the present directory comes
+before that, and below `personal` every other path is relative too, also when nothing is there. So what a command means
+does not depend on what was deleted, and `sowuu rm note/plan`, given twice, never reaches a second page. A command that
+finds nothing names what is similar and does nothing. Where a command takes a type, as `sowuu ls` does, `note` and
+`agent-session/codex` are always types, and a directory begins with `./`.
 
 ```text
 ~/sowuu/

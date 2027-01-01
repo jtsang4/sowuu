@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { INDEX, isAddressPath, isResourcePath, isSpaceName, uriOf } from "@sowuu/core";
-import { pathOf, URI_PREFIX } from "@sowuu/core/names";
+import { INDEX, isResourcePath, uriOf } from "@sowuu/core";
+import { isWithin, pathOf, URI_PREFIX } from "@sowuu/core/names";
 
 /**
  * On the command line, content is named by its directory, as everything else there. Its address is for links
@@ -38,58 +38,31 @@ function within(root: string, text: string): string | null {
   return below(root, path) ?? below(real(root), real(path));
 }
 
-const directory = (path: string) => path.replace(/\/+$/, "").replace(/\/index\.md$/, "");
+const SPACE = "personal";
+const withoutIndex = (path: string) => path.replace(new RegExp(`/${INDEX}$`), "");
+/** What an address names, without the place in its text and the slash at its end. */
+const bare = (address: string) => withoutIndex(address.replace(/#.*$/, "").replace(/\/+$/, ""));
+/** An address can leave out the space. */
+const inSpace = (path: string) => (isWithin(path, SPACE) ? path : `${SPACE}/${path}`);
 
-function directories(dir: string): string[] {
-  try {
-    return fs
-      .readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name);
-  } catch {
-    return [];
-  }
-}
-
-/** A real path from here wins. Otherwise a short address can begin at the context or at a space. */
-function locate(root: string, text: string, prefix = false): string | null {
-  if (text.startsWith(URI_PREFIX))
-    return directory(text.slice(URI_PREFIX.length).replace(/#.*$/, ""));
-  if (isPath(text) || fs.existsSync(text)) {
-    const path = within(root, text);
-    return path === null ? null : directory(path);
-  }
-
-  const path = directory(text.replaceAll(sep, "/").replace(/#.*$/, ""));
-  if (!path.includes("/") || !isAddressPath(path)) {
-    if (prefix) return path;
-    const here = within(root, text);
-    return here === null ? null : directory(here);
-  }
-  const spaces = directories(root).filter(isSpaceName);
-  const matches = [path, ...spaces.map((space) => `${space}/${path}`)].filter(
-    (candidate) => isResourcePath(candidate) && fs.existsSync(join(root, candidate, INDEX)),
-  );
-  if (matches.length > 1) {
-    throw new Error(
-      `${text} is ambiguous. Give the full address: ${matches.map(uriOf).join(" or ")}`,
-    );
-  }
-  if (matches[0]) return matches[0];
-
-  // History and recovery work even when the directory is gone.
-  const first = path.slice(0, path.indexOf("/"));
-  if (first === "personal" || spaces.includes(first)) return path;
-  const here = directory(within(root, text) ?? "");
-  return isResourcePath(here) && fs.existsSync(join(root, dirname(here)))
-    ? here
-    : `personal/${path}`;
-}
-
-/** Null if the argument cannot name a resource. */
+/**
+ * The address of the content that somebody means by its directory, by the `index.md` in it, or by an address,
+ * also a short one such as `todo/k3f9x2`. Null if nothing can be there.
+ */
 export function uriAt(root: string, given: string): string | null {
-  const path = locate(root, unquoted(given));
-  return path && isResourcePath(path) ? uriOf(path) : null;
+  const text = unquoted(given);
+  const path = text.startsWith(URI_PREFIX) ? bare(text.slice(URI_PREFIX.length)) : at(root, text);
+  return isResourcePath(path) ? uriOf(path) : null;
+}
+
+function at(root: string, text: string): string {
+  const address = bare(text.replaceAll(sep, "/"));
+  const here = withoutIndex(within(root, text) ?? "");
+  if (isPath(text) || !address.includes("/") || fs.existsSync(text)) return here;
+  // In a directory of the context, a path stays relative also when nothing is there. Otherwise `rm note/plan`,
+  // given twice, would delete one page and then another.
+  if (isWithin(here, SPACE) && !isWithin(address, SPACE)) return here;
+  return inSpace(address);
 }
 
 /** The same for anything in there, also a file of a resource. In an address, its name is encoded. */
@@ -107,9 +80,14 @@ export function pathIn(root: string, given: string): string | null {
 /** The same for a part of the context: a type such as `todo`, a directory, or the beginning of an address. */
 export function prefixAt(root: string, given: string): string {
   const text = unquoted(given);
-  const path = locate(root, text, true);
+  if (!isPath(text)) {
+    // A type means the same everywhere, also next to a directory with its name.
+    const path = bare(text.replace(URI_PREFIX, "").replaceAll(sep, "/"));
+    return path.includes("/") && !text.startsWith(URI_PREFIX) ? inSpace(path) : path;
+  }
+  const path = within(root, text);
   if (path === null) throw new Error(`${text} is not in the context directory, ${root}`);
-  return path;
+  return withoutIndex(path);
 }
 
 /** A filter can also contain ordinary text such as a repository name, `acme/shop`. */
@@ -118,6 +96,15 @@ export function valueAt(root: string, text: string): string {
   return uri && (isPath(unquoted(text)) || fs.existsSync(join(root, pathOf(uri), INDEX)))
     ? uri
     : text;
+}
+
+function directories(dir: string): string[] {
+  try {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    return entries.filter((entry) => entry.isDirectory()).map(({ name }) => name);
+  } catch {
+    return [];
+  }
 }
 
 /** The number of edits between two names. */
@@ -133,31 +120,19 @@ function distance(a: string, b: string): number {
   return row[b.length]!;
 }
 
-/** Suggest a neighbour without ever acting on a guess. */
-export function nearby(root: string, uri: string): string {
-  const path = pathOf(uri);
-  const parent = dirname(path).replaceAll(sep, "/");
-  const id = basename(path);
-  if (isResourcePath(path)) {
-    const closest = directories(join(root, parent))
-      .filter(
-        (name) => isAddressPath(name) && name !== id && Math.abs(name.length - id.length) <= 2,
-      )
-      .map((name) => ({ name, edits: distance(name, id) }))
-      .filter(({ edits }) => edits <= 2)
-      .sort((a, b) => a.edits - b.edits)
-      .find(({ name }) => fs.existsSync(join(root, parent, name, INDEX)));
-    if (closest) return `Did you mean ${uriOf(`${parent}/${closest.name}`)}?`;
-  }
-  if (parent === "." || dirname(parent) === "personal") {
-    const same = directories(join(root, "personal"))
-      .filter(
-        (type) => isAddressPath(type) && fs.existsSync(join(root, "personal", type, id, INDEX)),
-      )
-      .map((type) => uriOf(`personal/${type}/${id}`));
-    if (same.length) return `Did you mean ${same.join(" or ")}?`;
-  }
-  return parent === "." ? "See `sowuu ls`" : `See \`sowuu ls ${parent}\``;
+/** What to say when nothing is there: content with the same ID or a similar one. Nothing acts on this guess. */
+export function nearby(root: string, address: string): string {
+  const path = pathOf(address);
+  const [parent, id] = [dirname(path), basename(path)];
+  const isSimilar = (name: string) => distance(name, id) <= Math.min(2, id.length / 2);
+  const found = [
+    ...directories(join(root, SPACE)).map((type) => `${SPACE}/${type}/${id}`),
+    ...directories(join(root, parent))
+      .filter(isSimilar)
+      .map((name) => `${parent}/${name}`),
+  ].filter((other) => isResourcePath(other) && fs.existsSync(join(root, other, INDEX)));
+  if (found.length > 0) return `Did you mean ${found.slice(0, 3).map(uriOf).join(" or ")}?`;
+  return isWithin(parent, SPACE) ? `See \`sowuu ls ${parent}\`` : "See `sowuu ls`";
 }
 
 /** A path as every shell takes it, on Windows too. */
