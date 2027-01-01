@@ -483,7 +483,8 @@ function reading(r: NonNullable<Awaited<ReturnType<Client["read"]>>>): string[] 
     )
     .trim();
   const long = body.length > 8000;
-  if (body) lines.push("", long ? body.slice(0, 6000) + "\n…\n" + body.slice(-2000) : body);
+  const cut = `\n\n[… ${body.length - 8000} characters of index.md left out …]\n\n`;
+  if (body) lines.push("", long ? body.slice(0, 6000) + cut + body.slice(-2000) : body);
   const rest = new Set(sizes.keys());
   for (const { file, text } of preview?.files ?? []) {
     lines.push("", show(file), text);
