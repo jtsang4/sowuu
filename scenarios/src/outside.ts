@@ -267,33 +267,77 @@ export function copyInstructions(home: string, root: string, claude: boolean) {
   }
 }
 
-/** A restricted caller chooses the working directory and the part of it that may change. */
+export interface Access {
+  names: string[];
+  writable?: string;
+  readDeny: string[];
+  editDeny: string[];
+  shell?: { allow: string[]; deny: string[] };
+}
+
+/** Command rules cover a single program and a literal prefix of its arguments. */
+function permitted(command: string, { allow, deny }: NonNullable<Access["shell"]>) {
+  if (!allow.length && !deny.length) return true;
+  if (!/^[\w-]+(?: +[\w./:@%+=,-]+)*$/.test(command)) return false;
+  const line = command.replace(/ +/g, " ");
+  const matches = (rule: string) => {
+    const prefix = rule.replace(/[ :]\*$/, "");
+    return rule === "*" || line === prefix || (prefix !== rule && line.startsWith(prefix + " "));
+  };
+  return (!allow.length || allow.some(matches)) && !deny.some(matches);
+}
+
+/** File access narrows the world's sandbox, including when cwd is outside the home. */
 export function fileTools(
   cwd: string,
   home: string,
-  writable: "personal" | ".",
+  sandbox: string,
+  access: Access,
+  shell?: Tool,
 ): Record<string, Tool> {
   const bin = join(home, "../bin"),
     program = join(home, "../lib/files.mjs");
+  const { writable, readDeny, editDeny } = access;
+  const dir = writable && join(cwd, writable);
   const profile =
-    sandboxProfile({ read: [cwd, join(bin, "node"), program], write: [join(cwd, writable)] }) +
-    "\n(deny network*)";
-  const shell = terminal(cwd, { PATH: bin, HOME: cwd }, profile);
-  const tool = (name: string, description: string, input: Tool["input"]): Tool => ({
-    description: `${description} in ${cwd}. Only ${join(cwd, writable)} permits edits.`,
-    input,
-    run: (args) =>
-      shell.run({
-        command: `node '${program}' ${name} ${writable} ${Buffer.from(JSON.stringify(args)).toString("base64")}`,
-      }),
-  });
+    sandbox +
+    "\n(deny network*)\n" +
+    (dir
+      ? `(deny file-write* (require-not (subpath ${JSON.stringify(dir)})))`
+      : "(deny file-write*)");
+  const files = terminal(cwd, { PATH: bin, HOME: cwd }, profile);
+  const offered: Record<string, Tool> = {};
+  const tool = (name: string, description: string, input: Tool["input"]) => {
+    if (!access.names.includes(name)) return;
+    const method = name.toLowerCase();
+    offered[method] = {
+      description: `${description} in ${cwd}.` + (dir ? ` Only ${dir} permits edits.` : ""),
+      input,
+      run: (args) => {
+        const data = Buffer.from(JSON.stringify({ args, writable, readDeny, editDeny })).toString(
+          "base64",
+        );
+        return files.run({ command: `node '${program}' ${method} ${data}` });
+      },
+    };
+  };
   const path = "File path",
     text = "New text";
-  return {
-    read: tool("read", "Read a file", { path }),
-    glob: tool("glob", "List matching files", { pattern: "Relative glob pattern" }),
-    grep: tool("grep", "Search files", { pattern: "Regular expression" }),
-    write: tool("write", "Write an entire file", { path, text }),
-    edit: tool("edit", "Replace one exact match", { path, before: "Old text", text }),
-  };
+  tool("Read", "Read a file", { path });
+  tool("Glob", "List matching files", { pattern: "Relative glob pattern" });
+  tool("Grep", "Search files", { pattern: "Regular expression" });
+  if (writable) {
+    tool("Write", "Write an entire file", { path, text });
+    tool("Edit", "Replace one exact match", { path, before: "Old text", text });
+  }
+  const rules = access.shell;
+  if (rules && shell)
+    offered.shell = {
+      ...shell,
+      run: async (args) =>
+        permitted(args.command ?? "", rules)
+          ? shell.run(args)
+          : "Permission denied for this command.",
+    };
+  return offered;
 }

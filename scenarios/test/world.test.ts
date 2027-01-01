@@ -20,8 +20,9 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { afterAll, beforeAll, expect, test } from "vite-plus/test";
+import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { sandboxProfile } from "../src/login.ts";
+import * as outside from "../src/outside.ts";
 import { copyInstructions, fileTools, terminal } from "../src/outside.ts";
 import { timeOf } from "../src/dates.ts";
 import { Hub, planOf } from "../src/hub.ts";
@@ -78,11 +79,13 @@ test("the login client receives only the prompt, schema and bounded turn count",
     turns: 80,
   });
   expect(planOf("codex", ["exec", "-"], "hello", 80).prompt).toBe("hello");
-  expect(() => planOf("claude", ["-p", "--settings", "file"], "", 80)).toThrow("Unknown option");
-  expect(() => planOf("claude", ["-p", "--restricted", "--mcp-config", "{}"], "", 80)).toThrow(
-    "Unsupported",
+  expect(() => planOf("claude", ["-p", "--settings", "file"], "", 80)).toThrow(
+    "Settings file not found",
   );
-  expect(() => planOf("codex", ["exec", "-c", "alt"], "", 80)).toThrow("Unknown option");
+  expect(() => planOf("claude", ["-p", "--restricted", "--mcp-config", "{}"], "", 80)).toThrow(
+    "error: unknown option '--mcp-config'",
+  );
+  expect(() => planOf("codex", ["exec", "-c", "alt"], "", 80)).toThrow("unexpected argument");
 });
 
 test("a copy at another path has the new path everywhere, and what a link leads to stays as it is", () => {
@@ -258,11 +261,14 @@ test
         });
         expect((await world.run("garage", ["fly"])).code).toBe(1);
 
-        expect((await world.run("claude", ["-p", "--no-such-option"])).log).toContain(
-          "no-such-option",
-        );
+        expect(await world.run("claude", ["-p", "--no-such-option"])).toEqual({
+          code: 1,
+          out: "",
+          log: "error: unknown option '--no-such-option'\n",
+        });
+        expect((await world.run("claude", ["--version"])).out).toMatch(/^[0-9.]+ \(Claude Code\)/);
         expect(ended).toHaveLength(0);
-        expect(errors).toEqual(["Agent call failed: Unknown option: --no-such-option"]);
+        expect(errors).toEqual(["Agent call failed: error: unknown option '--no-such-option'"]);
 
         const inside = (command: string) => world.run("/bin/sh", ["-c", command]);
         expect((await inside(`cat ${import.meta.filename}`)).log).toContain("not permitted");
@@ -450,6 +456,77 @@ test.skipIf(!canRun)(
 );
 
 test.skipIf(!canRun)(
+  "a script in the temporary directory gets just the result of a file-only call",
+  async () => {
+    const w = makeWorld(sowuu);
+    const errors: string[] = [];
+    const hub = new Hub({
+      socket: w.socket,
+      worker: w.options.worker,
+      sessions: w.sessions,
+      sandbox: w.sandbox,
+      clock: w.clock,
+      services: new Services([]),
+      env: w.env,
+      processes: () => [],
+      milliseconds: () => 20000,
+      turns: 20,
+      step: () => 1,
+      onRefused: (message) => errors.push(message),
+      onSession: () => {},
+    });
+    const answer = "Writing is not permitted.";
+    const result = {
+      type: "result",
+      result: answer,
+      is_error: false,
+      structured_output: { ok: true },
+    };
+    const client = vi.spyOn(outside, "askClient").mockImplementation(async (task) => {
+      const response = await fetch(task.tools!, {
+        method: "POST",
+        body: JSON.stringify({ id: 1, method: "tools/list" }),
+      });
+      const {
+        result: { tools },
+      } = (await response.json()) as { result: { tools: { name: string }[] } };
+      expect(tools.map((t) => t.name)).toEqual(["read", "grep"]);
+      return {
+        answer,
+        text: answer,
+        code: 0,
+        log: "",
+        isLate: false,
+        out: '{"type":"system"}\n' + JSON.stringify(result) + "\n",
+      };
+    });
+    try {
+      await hub.start();
+      const call = await w.run("/bin/sh", [
+        "-c",
+        `cd "$TMPDIR" && echo hello | claude -p --tools Read,Grep --output-format json --model ignored --json-schema '{"type":"object"}' --no-session-persistence`,
+      ]);
+      expect(call).toEqual({ code: 0, out: JSON.stringify(result) + "\n", log: "" });
+      expect(client).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: "hello\n",
+          choice: w.options.worker,
+          schema: { type: "object" },
+          workerHome: undefined,
+          limited: true,
+        }),
+      );
+      expect(hub.sessions[0]!.cwd).toBe(w.env.TMPDIR);
+      expect(w.sessions.size).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      client.mockRestore();
+      await hub.stop();
+    }
+  },
+);
+
+test.skipIf(!canRun)(
   "restricted calls can search their directory and edit only the declared content",
   async () => {
     const w = makeWorld(sowuu);
@@ -457,7 +534,54 @@ test.skipIf(!canRun)(
     mkdirSync(join(cwd, "personal"), { recursive: true });
     writeFileSync(join(cwd, "README.md"), "violet");
     writeFileSync(join(w.home, "sibling"), "outside");
-    const files = fileTools(cwd, w.home, "personal");
+    const run = (...args: string[]) => {
+      const plan = planOf("claude", ["-p", ...args], "go", 80);
+      return fileTools(cwd, w.home, w.sandbox, plan.access!, terminal(cwd, w.env, w.sandbox));
+    };
+    const read = run("--tools", "Read,Grep", "--dangerously-skip-permissions");
+    expect(Object.keys(read)).toEqual(["read", "grep"]);
+    expect(await read.read!.run({ path: "README.md" })).toBe("violet");
+    expect(Object.keys(run("--tools="))).toEqual([]);
+    expect(Object.keys(run("--permission-mode", "plan", "--allowedTools", "Edit", "Bash"))).toEqual(
+      ["read", "glob", "grep"],
+    );
+    expect(Object.keys(run("--permission-mode", "dontAsk", "--allowedTools", "Read"))).toEqual([
+      "read",
+      "glob",
+      "grep",
+    ]);
+    expect(
+      Object.keys(run("--disallowedTools", "Bash,Edit,Write", "--dangerously-skip-permissions")),
+    ).toEqual(["read", "glob", "grep"]);
+    const shell = run("--permission-mode", "dontAsk", "--allowedTools", "Bash(echo:*)").shell!;
+    expect(await shell.run({ command: "echo hello" })).toBe("hello\n");
+    for (const command of ["echo hello; touch bad", "echo $(touch bad)", "touch bad"])
+      expect(await shell.run({ command })).toContain("Permission denied");
+    const limited = run("--dangerously-skip-permissions", "--disallowedTools", "Bash(garage *)");
+    expect(await limited.shell!.run({ command: "garage list" })).toContain("Permission denied");
+    expect(await limited.shell!.run({ command: "echo yes" })).toBe("yes\n");
+    const files = run(
+      "--restricted",
+      "--safe-mode",
+      "--strict-mcp-config",
+      "--tools",
+      "Read,Glob,Grep,Edit,Write",
+      "--model",
+      "ignored",
+      "--permission-mode=dontAsk",
+      "--permission-prompts",
+      "none",
+      "--settings",
+      JSON.stringify({
+        disableAllHooks: true,
+        env: {},
+        permissions: { deny: ["Edit(locked.md)", "Read(hidden.md)"] },
+      }),
+      "--allowedTools",
+      "Edit(personal/**)",
+      "--disallowedTools",
+      "mcp__*",
+    );
     expect(Object.keys(files)).toEqual(["read", "glob", "grep", "write", "edit"]);
     expect(await files.read!.run({ path: "README.md" })).toBe("violet");
     expect(await files.grep!.run({ pattern: "violet" })).toContain("README.md");
@@ -473,7 +597,18 @@ test.skipIf(!canRun)(
       await files.write!.run({ path: file, text: "bad" });
       expect(existsSync(join(cwd, file)) && readFileSync(join(cwd, file), "utf8")).not.toBe("bad");
     }
-    const sub = fileTools(join(cwd, "personal/note"), w.home, ".");
+    writeFileSync(join(cwd, "hidden.md"), "unlisted");
+    expect(await files.read!.run({ path: "hidden.md" })).not.toContain("unlisted");
+    expect(await files.grep!.run({ pattern: "unlisted" })).not.toContain("unlisted");
+    await files.write!.run({ path: "personal/locked.md", text: "bad" });
+    expect(existsSync(join(cwd, "personal/locked.md"))).toBe(false);
+    const access = planOf(
+      "claude",
+      ["-p", "--restricted", "--allowedTools=Edit(**)"],
+      "go",
+      80,
+    ).access!;
+    const sub = fileTools(join(cwd, "personal/note"), w.home, w.sandbox, access);
     expect(await sub.read!.run({ path: "dye/index.md" })).toBe("amber");
     expect(await sub.read!.run({ path: "../../README.md" })).toContain(
       "Outside the working directory",

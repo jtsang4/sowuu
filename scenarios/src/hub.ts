@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import { text } from "node:stream/consumers";
-import { isDeepStrictEqual } from "node:util";
+import type { Access } from "./outside.ts";
 import type { Clock } from "./clock.ts";
 import { randomUUID } from "node:crypto";
 import { join, resolve, sep } from "node:path";
@@ -114,16 +114,10 @@ export class Hub {
 
   #answer(path: string, body: unknown): unknown {
     if (path === "/agent") {
-      const { kind, args } = body as Begin;
-      if (kind === "claude") {
-        if (isDeepStrictEqual(args, ["--help"])) return { code: 0, out: CLAUDE_HELP };
-        if (isDeepStrictEqual(args, ["auth", "status"]))
-          return { code: 0, out: '{"loggedIn":true}\n' };
-      }
-      return this.#begin(body as Begin, false).catch((error: Error) => {
-        const message = `Agent call failed: ${error.message}`;
-        this.#options.onRefused?.(message);
-        return { error: message };
+      const request = body as Begin;
+      return this.#agent(request).catch((error: Error) => {
+        this.#options.onRefused?.(`Agent call failed: ${error.message}`);
+        return { error: error.message, code: error instanceof UsageError ? error.code : 1 };
       });
     }
     if (path === "/service") {
@@ -140,16 +134,18 @@ export class Hub {
   }
 
   tell(input: string, resume?: string) {
-    const { worker, env } = this.#options;
+    const { worker, env, turns } = this.#options;
     return this.#begin(
       { kind: worker.kind, cwd: env.HOME!, ppid: 0, args: [], input },
+      { prompt: input, format: "text", turns, more: "" },
       true,
       resume,
     );
   }
 
-  async #begin({ kind, args, cwd, ppid, input }: Begin, person: boolean, resume?: string) {
-    const { clock, env, sandbox, milliseconds, step, onSession, worker, turns } = this.#options;
+  async #agent(request: Begin) {
+    const { kind, args, input } = request;
+    const { worker, turns, env, sandbox } = this.#options;
     if (
       kind !== worker.kind ||
       typeof input !== "string" ||
@@ -157,12 +153,27 @@ export class Hub {
       !args.every((it) => typeof it === "string")
     )
       throw new Error("Invalid agent request");
-    cwd = resolve(cwd);
-    if (cwd !== env.HOME && !cwd.startsWith(env.HOME + sep))
-      throw new Error("Outside the home directory");
-    const plan = person
-      ? { prompt: input, format: "text", turns, schema: undefined, more: "", writable: undefined }
-      : planOf(kind, args, input, turns);
+    const check = probe(kind, args);
+    if (check) return { code: 0, ...check };
+    const plan = planOf(kind, args, input, turns);
+    const cwd = resolve(request.cwd);
+    if (cwd !== env.HOME && !cwd.startsWith(env.HOME + sep)) {
+      // The caller may also work in temporary files or the installation. Ask the world's sandbox.
+      try {
+        execFileSync(
+          "/usr/bin/sandbox-exec",
+          ["-p", sandbox, "/bin/test", "-d", cwd, "-a", "-r", cwd],
+          { env, stdio: "ignore" },
+        );
+      } catch {
+        throw new Error(`Cannot access working directory: ${cwd}`);
+      }
+    }
+    return this.#begin({ ...request, cwd }, plan, false);
+  }
+
+  async #begin({ kind, args, cwd, ppid }: Begin, plan: Plan, person: boolean, resume?: string) {
+    const { clock, env, sandbox, milliseconds, step, onSession, worker } = this.#options;
     const parent = this.#sessionOf(ppid);
     const session: Session = {
       id: `a${++this.#count}`,
@@ -188,7 +199,7 @@ export class Hub {
     const conversation = resume ?? randomUUID();
     const history = this.#history.get(conversation) ?? "";
     const system = [
-      !plan.writable &&
+      (!plan.access || plan.access.shell) &&
         `Use the shell to work on the user's computer, whose home directory is ${env.HOME}.`,
       clock.told(),
       plan.more,
@@ -198,14 +209,16 @@ export class Hub {
       .join("\n\n");
     try {
       const shell = terminal(cwd, env, sandbox, (pid) => this.#pids.set(pid, session));
-      const offered = plan.writable ? fileTools(cwd, env.HOME!, plan.writable) : { shell };
+      const offered = plan.access
+        ? fileTools(cwd, env.HOME!, sandbox, plan.access, shell)
+        : { shell };
       const result = await withTools(
         offered,
         (tools) =>
           askClient({
             choice: worker,
-            workerHome: plan.writable ? undefined : env.HOME,
-            limited: !!plan.writable,
+            workerHome: plan.access ? undefined : env.HOME,
+            limited: !!plan.access,
             system,
             prompt: plan.prompt,
             schema: plan.schema,
@@ -223,8 +236,9 @@ export class Hub {
       if (!args.includes("--no-session-persistence") && !args.includes("--ephemeral")) {
         this.#remember(session, conversation, answer);
       }
-      const line = out.trim().split("\n").at(-1) ?? "";
-      const reply = plan.format === "stream-json" ? out : plan.format === "json" ? line : answer;
+      const line = out.split("\n").findLast((line) => line.includes('"type":"result"')) ?? "";
+      const reply =
+        plan.format === "stream-json" ? out.trimEnd() : plan.format === "json" ? line : answer;
       return {
         id: session.id,
         conversation,
@@ -322,98 +336,207 @@ function listProcesses(
   };
 }
 
-/** Interpret an agent call as data. No flags from inside are passed through to a logged-in client. */
-export function planOf(kind: AgentKind, args: string[], input: string, turns: number) {
-  let format = "text",
-    more = "",
-    schema: object | undefined;
-  const rest = [...args];
-  const writable =
-    kind === "claude" && rest.includes("--restricted") ? restricted(rest) : undefined;
-  if (kind === "codex" && rest.shift() !== "exec")
-    throw new Error(`Unsupported codex command: ${args[0] ?? "(none)"}`);
-  if (kind === "claude" && !rest.includes("-p") && !rest.includes("--print"))
-    throw new Error(`Unsupported Claude command: ${args[0] ?? "(none)"}`);
-  const prompts = [];
-  while (rest.length) {
-    const arg = rest.shift()!;
-    const name = arg.split("=")[0]!;
-    const take = () => (arg.includes("=") ? arg.slice(name.length + 1) : (rest.shift() ?? ""));
-    if (
-      [
-        "-p",
-        "--print",
-        "--no-session-persistence",
-        "--ephemeral",
-        "--dangerously-skip-permissions",
-        "--dangerously-bypass-approvals-and-sandbox",
-        "--skip-git-repo-check",
-        "--verbose",
-        "-",
-      ].includes(arg)
-    )
-      continue;
-    if (kind === "codex" && name === "--color" && take() === "never") continue;
-    if (kind === "codex" && name === "--json") format = "stream-json";
-    else if (name === "--output-format") format = take();
-    else if (name === "--json-schema") schema = JSON.parse(take()) as object;
-    else if (name === "--append-system-prompt") more = take();
-    else if (name === "--max-turns") turns = Math.min(turns, Number(take()));
-    else if (name === "--model" || name === "-m") take();
-    else if (name.startsWith("-")) throw new Error(`Unknown option: ${name}`);
-    else prompts.push(arg);
+class UsageError extends Error {
+  readonly code: number;
+  constructor(message: string, code = 1) {
+    super(message);
+    this.code = code;
   }
-  if (!["text", "json", "stream-json"].includes(format))
-    throw new Error("Unsupported output format");
-  if (!Number.isInteger(turns) || turns < 1) throw new Error("Invalid turn count");
-  return {
-    format,
-    more,
-    schema,
-    turns,
-    writable,
-    prompt: [...prompts, input].filter(Boolean).join("\n"),
-  };
+}
+
+function probe(kind: AgentKind, args: string[]) {
+  const claude = kind === "claude";
+  if (args.length === 1 && ["--version", claude ? "-v" : "-V"].includes(args[0]!))
+    return { out: claude ? "2.1.358 (Claude Code)\n" : "codex-cli 0.180.0\n" };
+  if (args.includes("--help") || args.includes("-h"))
+    return { out: claude ? CLAUDE_HELP : "Usage: codex exec [OPTIONS] [PROMPT]\n" };
+  if (claude && args[0] === "auth" && args[1] === "status") return { out: '{"loggedIn":true}\n' };
 }
 
 const CLAUDE_HELP =
-  "claude -p --model --output-format --json-schema --no-session-persistence --dangerously-skip-permissions " +
+  "claude -p --print --version --model --output-format --json-schema --no-session-persistence --dangerously-skip-permissions " +
   "--restricted --strict-mcp-config --tools --permission-mode --permission-prompts --settings --allowedTools --safe-mode --disallowedTools\n";
 
-/** Accept only the file-only policy that agent-providers declares. */
-function restricted(args: string[]): "personal" | "." {
-  const at = args.indexOf("--restricted");
-  const json = args[at + 9] ?? "";
-  const personal = args[at + 11] === "Edit(personal/**)";
-  const policy = [
-    "--restricted",
-    "--strict-mcp-config",
-    "--tools",
-    "Read,Glob,Grep,Edit,Write",
-    "--permission-mode",
-    "dontAsk",
-    "--permission-prompts",
-    "none",
-    "--settings",
-    json,
-    "--allowedTools",
-    personal ? "Edit(personal/**)" : "Edit(**)",
-    "--safe-mode",
-    "--disallowedTools",
-    "mcp__*",
-  ];
-  const deny = [
-    ".*",
-    "CLAUDE.md",
-    "CLAUDE.local.md",
-    "AGENTS.md",
-    "AGENTS.override.md",
-    "GEMINI.md",
-  ].map((name) => `Edit(${name})`);
-  if (
-    !isDeepStrictEqual(args.splice(at, policy.length), policy) ||
-    !isDeepStrictEqual(JSON.parse(json), { disableAllHooks: true, permissions: { deny }, env: {} })
+interface Plan {
+  prompt: string;
+  format: string;
+  more: string;
+  turns: number;
+  schema?: object;
+  access?: Access;
+}
+
+const files = ["Read", "Glob", "Grep", "Edit", "Write"];
+
+/** Interpret an agent call as data. No flags from inside are passed through to a logged-in client. */
+export function planOf(kind: AgentKind, args: string[], input: string, turns: number): Plan {
+  const claude = kind === "claude";
+  const rest = [...args];
+  if (!claude && rest.shift() !== "exec") throw new UsageError("Error: stdin is not a terminal");
+  const plan: Plan = { prompt: "", format: "text", more: "", turns };
+  const prompts: string[] = [],
+    allow: string[] = [],
+    deny: string[] = [];
+  let tools: string[] | undefined;
+  let restricted = false,
+    limited = false,
+    bypass = false,
+    mode = "",
+    verbose = false,
+    print = false;
+  while (rest.length) {
+    const arg = rest.shift()!;
+    const name = arg.split("=")[0]!;
+    const take = (what: string, choices?: string) => {
+      const value = arg.includes("=") ? arg.slice(name.length + 1) : rest.shift();
+      const option = `error: option '${name} <${what}>' argument`;
+      if (value === undefined) throw new UsageError(`${option} missing`);
+      if (choices && !choices.split(", ").includes(value))
+        throw new UsageError(`${option} '${value}' is invalid. Allowed choices are ${choices}.`);
+      return value;
+    };
+    const list = () => {
+      const values = [take("tools...")];
+      while (rest[0] && /^(?:Read|Glob|Grep|Edit|Write|Bash|mcp__\S+)(?:\(.*\))?$/.test(rest[0]))
+        values.push(rest.shift()!);
+      return values.flatMap((value) => value.match(/[^,\s(]+(?:\([^)]*\))?/g) ?? []);
+    };
+    if (arg === "--") {
+      prompts.push(...rest);
+      break;
+    }
+    if (name === "--model" || name === "-m") take("model");
+    else if (name === "--json-schema") plan.schema = JSON.parse(take("schema")) as object;
+    else if (!claude) {
+      if (
+        [
+          "--ephemeral",
+          "--skip-git-repo-check",
+          "--dangerously-bypass-approvals-and-sandbox",
+          "-",
+        ].includes(arg)
+      )
+        continue;
+      if (name === "--color") take("color");
+      else if (arg === "--json") plan.format = "stream-json";
+      else if (arg.startsWith("-"))
+        throw new UsageError(`error: unexpected argument '${name}' found`);
+      else prompts.push(arg);
+    } else if (arg === "-p" || arg === "--print") print = true;
+    else if (arg === "--no-session-persistence" || arg === "-") continue;
+    else if (arg === "--verbose") verbose = true;
+    else if (arg === "--dangerously-skip-permissions") bypass = true;
+    else if (name === "--output-format") plan.format = take("format", "text, json, stream-json");
+    else if (name === "--append-system-prompt") plan.more = take("prompt");
+    else if (name === "--max-turns") plan.turns = Math.min(turns, Number(take("turns")));
+    else if (arg === "--restricted") restricted = true;
+    else if (["--safe-mode", "--strict-mcp-config", "--disable-slash-commands"].includes(arg))
+      limited = true;
+    else if (name === "--permission-mode") {
+      mode = take("mode", "acceptEdits, auto, bypassPermissions, manual, dontAsk, plan, default");
+    } else if (name === "--permission-prompts") {
+      take("target", "host, none");
+      limited = true;
+    } else if (name === "--tools") tools = list();
+    else if (name === "--allowedTools" || name === "--allowed-tools") {
+      allow.push(...list());
+      limited = true;
+    } else if (name === "--disallowedTools" || name === "--disallowed-tools") deny.push(...list());
+    else if (name === "--settings") {
+      const settings = take("file-or-json");
+      if (!settings.trimStart().startsWith("{"))
+        throw new UsageError("Error: Settings file not found: " + settings);
+      const { permissions = {}, disableAllHooks, env = {}, ...other } = JSON.parse(settings);
+      const { allow: approved = [], deny: denied = [], ask = [], ...unknown } = permissions;
+      if (
+        Object.keys({ ...env, ...other, ...unknown }).length ||
+        (disableAllHooks !== undefined && disableAllHooks !== true)
+      )
+        throw new UsageError("error: unknown option '--settings'");
+      allow.push(...approved);
+      deny.push(...denied, ...ask);
+      limited = true;
+    } else if (name.startsWith("-")) throw new UsageError(`error: unknown option '${name}'`);
+    else prompts.push(arg);
+  }
+  if (!Number.isInteger(plan.turns) || plan.turns < 1)
+    throw new UsageError("error: invalid --max-turns");
+  plan.prompt = [...prompts, input].filter(Boolean).join("\n");
+  if (!claude) return plan;
+  if (!print) throw new UsageError("Error: stdin is not a terminal");
+  bypass ||= mode === "bypassPermissions";
+  if (restricted && bypass)
+    throw new UsageError("Error: bypassPermissions not supported in restricted mode");
+  if (!plan.prompt)
+    throw new UsageError(
+      "Error: Input must be provided either through stdin or as a prompt argument when using --print",
+    );
+  if (plan.format === "stream-json" && !verbose)
+    throw new UsageError(
+      "Error: When using --print, --output-format=stream-json requires --verbose",
+    );
+  if (tools || limited || restricted || deny.length || mode)
+    plan.access = accessOf(tools, allow, deny, mode, restricted, bypass);
+  return plan;
+}
+
+function accessOf(
+  tools: string[] | undefined,
+  allow: string[],
+  deny: string[],
+  mode: string,
+  restricted: boolean,
+  bypass: boolean,
+): Access {
+  const names =
+    !tools || tools.includes("default") ? [...files, ...(restricted ? [] : ["Bash"])] : tools;
+  const has = (name: string) =>
+    names.includes(name) &&
+    !deny.includes("*") &&
+    !deny.includes(name) &&
+    !deny.includes(`${name}(*)`);
+  const rules = (list: string[], name: string) =>
+    list.flatMap((rule) =>
+      rule.startsWith(`${name}(`) && rule.endsWith(")") ? [rule.slice(name.length + 1, -1)] : [],
+    );
+  const access: Access = {
+    names: files.filter(has),
+    readDeny: rules(deny, "Read"),
+    editDeny: rules(deny, "Edit"),
+  };
+  if (mode === "plan") return access;
+  const [edit] = rules(allow, "Edit");
+  if (edit && edit !== "**" && edit !== "*") {
+    if (!/^(?:\.\/)?[^/*]+(?:\/[^/*]+)*\/\*\*$/.test(edit) || edit.split("/").includes(".."))
+      throw new UsageError(`Error: Invalid permission rule Edit(${edit})`);
+    access.writable = edit.slice(0, -3);
+  } else if (
+    edit ||
+    bypass ||
+    mode === "acceptEdits" ||
+    allow.includes("Edit") ||
+    allow.includes("Write")
   )
-    throw new Error("Unsupported --restricted options");
-  return personal ? "personal" : ".";
+    access.writable = ".";
+  if (
+    !access.names.some((name) => name === "Edit" || name === "Write") ||
+    deny.includes("Edit") ||
+    deny.includes("Edit(*)")
+  )
+    access.writable = undefined;
+  const commands = rules(allow, "Bash");
+  const explicit = tools?.includes("Bash") && !mode && !restricted && !allow.length;
+  if (
+    has("Bash") &&
+    !edit &&
+    !access.editDeny.length &&
+    !access.readDeny.length &&
+    (bypass || allow.includes("Bash") || commands.length || explicit)
+  ) {
+    access.shell = {
+      allow: bypass || allow.includes("Bash") ? [] : commands,
+      deny: rules(deny, "Bash"),
+    };
+  }
+  return access;
 }

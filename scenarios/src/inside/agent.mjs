@@ -1,9 +1,21 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import { ask } from "./hub.mjs";
 
 const [, , kind, ...args] = process.argv;
 let output;
+if (kind === "claude") {
+  const at = args.indexOf("--settings");
+  const file = args[at + 1];
+  if (at >= 0 && file && !file.trimStart().startsWith("{")) {
+    try {
+      args[at + 1] = readFileSync(file, "utf8");
+    } catch {
+      args[at + 1] = resolve(file);
+    }
+  }
+}
 if (kind === "codex") {
   const take = (flag) => {
     const at = args.indexOf(flag);

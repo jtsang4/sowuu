@@ -102,8 +102,9 @@ What still differs from a real computer:
 
 - Workers use their own system prompt. At each start, the client loads a fresh copy of the home instruction file and skill descriptions.
   For reading, searching, editing and running programs, every version has the same shell tool in place of the clients' built-in tools.
-  With the standard Claude Code `--restricted` options from agent-providers, the worker gets just read, search and edit tools
-  in the declared directory. The client checks see the supported flags and a signed-in account without any identifying details.
+  For Claude Code print calls, `--tools` selects tools, including an empty set. Permission rules can limit edits to a directory
+  or shell commands to a program and a literal argument prefix. Compound shell commands require unrestricted shell access.
+  The client checks see the supported flags and a signed-in account without any identifying details.
   Custom MCP servers, hooks and restricted Codex calls are unavailable.
 - Node.js, Python, `date`, and the files that agents write have the time of the story, and agents are told the date. Other programs see the real one.
 - A session that takes longer than five minutes is stopped. The setup gets thirty.
