@@ -220,4 +220,10 @@ test("where each line is an entry, a list may grow from none or one", async () =
   await expect(convert(loses, line("a", "ann") + line("b", "cy"), one)).rejects.toThrow(
     /structure/,
   );
+  // A new field on a later JSON line is noticed, just as in a JSON array.
+  const base = await convert(code, line("a", "ann") + line("b", "cy"));
+  const withAttachment = JSON.stringify({ id: "c", to: ["dan"], attachment: "/docs/a.pdf" }) + "\n";
+  await expect(
+    convert(code, line("a", "ann") + line("b", "cy") + withAttachment, base),
+  ).rejects.toThrow(/structure/);
 });

@@ -107,7 +107,9 @@ const unit = /^(unit|units|currency)$/i;
 function structure(value: unknown, depth = 0): string {
   if (depth > 64) throw new Error("JSON is nested too deeply");
   if (Array.isArray(value))
-    return hash(JSON.stringify([...new Set(value.map((v) => structure(v, depth + 1)))].sort()));
+    return value.every((v) => !v || typeof v !== "object")
+      ? "array"
+      : hash(JSON.stringify([...new Set(value.map((v) => structure(v, depth + 1)))].sort()));
   if (value === null) return "null";
   if (typeof value === "string" && !value.trim()) return "blank";
   if (typeof value !== "object") return typeof value;
@@ -124,12 +126,12 @@ function structure(value: unknown, depth = 0): string {
 
 const plain = (text: string): Input => ({ forms: ["text"], unproven: hash(text) });
 
-function linesOf(text: string): number | undefined {
+function linesOf(text: string): unknown[] | undefined {
   const lines = text.split("\n").filter((line) => line.trim());
+  if (!lines.length) return undefined;
   try {
-    return lines.every((line) => line.startsWith("{") && JSON.parse(line))
-      ? lines.length
-      : undefined;
+    const rows = lines.map((line) => (line.startsWith("{") ? JSON.parse(line) : null));
+    return rows.every((r) => r && typeof r === "object" && !Array.isArray(r)) ? rows : undefined;
   } catch {
     return undefined;
   }
@@ -137,27 +139,27 @@ function linesOf(text: string): number | undefined {
 
 /** JSON with one list, or other text, such as one JSON value for each line. */
 function json(text: string): Input {
-  const lines = linesOf(text);
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return { ...plain(text), lines };
-  }
   const list = (rows: unknown[], around: unknown): Input => ({
     forms: [...new Set([structure(around), ...rows.map((row) => structure(row))])],
     count: rows.length,
   });
+  const parsed = linesOf(text);
+  const lines = parsed?.length;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return parsed ? { forms: list(parsed, []).forms, lines } : { ...plain(text), lines };
+  }
   if (Array.isArray(value)) return list(value, []);
   const object = value as Record<string, unknown>;
   const lists = Object.entries(object).filter((entry): entry is [string, unknown[]] =>
     Array.isArray(entry[1]),
   );
   const [name, rows] = lists[0] ?? [];
-  if (lists.length !== 1 || !name || !rows) return { forms: [structure(value)], lines };
-  // Words in a list can be the labels of one entry.
-  const isEntry = !rows.some((row) => typeof row === "object");
-  return { ...list(rows, { ...object, [name]: [] }), ...(isEntry && { lines }) };
+  if (lists.length !== 1 || !name || !rows || !rows.some((row) => typeof row === "object"))
+    return { forms: list([value], []).forms, lines };
+  return list(rows, { ...object, [name]: [] });
 }
 
 /** With `csv()`, a conversion says that the input is a table. Otherwise a comma can also be one in a sentence. */
@@ -368,10 +370,13 @@ export async function convert(
       const common = previous.common?.filter((form) =>
         list ? form.startsWith(`${list}:`) : !form.includes(":"),
       );
-      // One JSON object has a structure, and several lines are text. Growing from none or one is no change.
-      const isGrown = rows.length === input.lines && (rows.length > 1 || seen.has(named("text")));
+      // Growing from an empty text list into JSON lines is no change; losing a line or adding a field is.
+      const isFromEmpty =
+        !previous.rows.length && rows.length === input.lines && seen.has(named("text"));
+      const dropped = Boolean(input.lines && rows.length < input.lines && !seen.has(named("text")));
       if (
-        (!isGrown && forms.some((form) => !seen.has(form))) ||
+        dropped ||
+        (!isFromEmpty && forms.some((form) => !seen.has(form))) ||
         (rows.length && common?.some((form) => !has.has(form)))
       )
         throw new Error("Input structure changed");
