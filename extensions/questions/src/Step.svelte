@@ -12,6 +12,8 @@
     isAgreed: boolean;
     isChanged?: boolean;
     isPrimary?: boolean;
+    /** Fold full path, extra fields, and rights note behind the card's Details toggle. */
+    folded?: boolean;
     /** Agrees to the step, or says that the person has done their part. Absent once it is decided. */
     onclick?: () => void;
     /** Whether somebody would do the step. Unknown at first. */
@@ -24,6 +26,7 @@
     isAgreed,
     isChanged = false,
     isPrimary = true,
+    folded = false,
     onclick,
     runs,
   }: Props = $props();
@@ -64,6 +67,26 @@
   const exact = $derived(step && isScript(step) ? undefined : (step ?? yours)?.text);
   const words = $derived((step ?? yours)?.words);
 
+  const EXTRA = /^(reply[-_]?to|.*[-_]id|id|thread|event|payment)$/i;
+  const shownValues = $derived(
+    folded
+      ? values.filter(
+          ({ name, value }) =>
+            !EXTRA.test(name) || /\s/.test(value) || uses.some((uri) => isAt(value, uri)),
+        )
+      : values,
+  );
+  const programName = $derived.by(() => {
+    if (!script) return means ? t("with {program}", { program: means.name }) : "";
+    const [first, ...rest] = script.script.split("/");
+    if (!rest.length) return t("with {program}", { program: script.script });
+    const skill = first!.replace(
+      /(^|-)([a-z])/g,
+      (_, d: string, c: string) => (d && " ") + c.toUpperCase(),
+    );
+    return t("with {script} of {skill}", { script: rest.at(-1)!, skill });
+  });
+
   let isCopied = $state(false);
   async function copy(text: string) {
     await navigator.clipboard.writeText(text);
@@ -87,9 +110,9 @@
   {#if exact}
     <blockquote>{exact}</blockquote>
   {/if}
-  {#if values.length > 0}
+  {#if shownValues.length > 0}
     <dl>
-      {#each values as { name, value } (name)}
+      {#each shownValues as { name, value } (name)}
         {const used = $derived(uses.find((uri) => isAt(value, uri)))}
         <dt>{name}</dt>
         <dd>
@@ -107,7 +130,10 @@
       {/each}
     </dl>
   {/if}
-  {#if script || means?.path}<p class="program">{script?.script ?? means?.path}</p>{/if}
+  {#if programName}<p class="label program-name">{programName}</p>{/if}
+  {#if !folded && (script || means?.path)}
+    <p class="program">{script?.script ?? means?.path}</p>
+  {/if}
   {#if yours?.missing}
     <p class="missing">
       {t(
@@ -131,14 +157,16 @@
         <Button kind={isPrimary ? "primary" : "plain"} disabled={busy || !runs} {onclick}>
           {t("Do it")}
         </Button>
-        <p class="label">
-          {means
-            ? t(
-                "Your agent does this once with {program}. It gets full access for it and may make a mistake.",
-                { program: means.name },
-              )
-            : t("Run this script once with these exact values.")}
-        </p>
+        {#if !folded}
+          <p class="label">
+            {means
+              ? t(
+                  "Your agent does this once with {program}. It gets full access for it and may make a mistake.",
+                  { program: means.name },
+                )
+              : t("Run this script once with these exact values.")}
+          </p>
+        {/if}
       {/if}
       {#if exact}
         <Button kind="ghost" onclick={() => copy(exact)}>
@@ -209,8 +237,11 @@
   dt {
     line-height: 19px;
   }
+  .program-name,
   .program {
     margin-top: 8px;
+  }
+  .program {
     color: var(--faint);
     font-family: var(--mono);
     font-size: 11px;

@@ -74,6 +74,8 @@ export type ViewerProps = {
    * device. Absent until the app knows it, and without a `source`.
    */
   sourceRuns?: boolean;
+  /** True when the viewer is shown inside an Overview card rather than on its own full page. */
+  onOverview?: boolean;
 };
 
 export interface ViewerDefinition {

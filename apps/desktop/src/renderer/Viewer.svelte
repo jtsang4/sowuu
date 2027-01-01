@@ -50,7 +50,7 @@
 {#if isOffered && !isBefore}{@render offer()}{/if}
 <Mounted
   mount={viewer.mount}
-  props={viewerProps(viewer, resource, markdown, state.runs)}
+  props={viewerProps(viewer, resource, markdown, state.runs, onOverview)}
   {fallback}
   {onfailure}
 />

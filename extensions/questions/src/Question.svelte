@@ -3,11 +3,12 @@
   import { Button, Markdown, now, Problem, t } from "@sowuu/ui";
   import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
   import { agreedIn, LONGEST, troubleIn, troubleText, workingIn } from "./changes.ts";
-  import { askedIn, isOver, NEXT, partOf } from "./question.ts";
+  import { askedIn, isOver, isScript, NEXT, partOf, storedIn } from "./question.ts";
+  import type { Asked } from "./question.ts";
   import Said from "./Said.svelte";
   import Step from "./Step.svelte";
 
-  const { host, resource, markdown, sourceRuns }: ViewerProps = $props();
+  const { host, resource, markdown, sourceRuns, onOverview = false }: ViewerProps = $props();
   const { uri, meta } = $derived(resource);
   const asked = $derived(askedIn(resource));
   const agreed = $derived(agreedIn(resource));
@@ -23,6 +24,30 @@
   const canChange = $derived(
     isOpen && !isMissed && Boolean(asked?.step) && meta.consent === "asked" && sourceRuns === true,
   );
+  const programOf = (s?: Asked["step"]) => (s ? (isScript(s) ? s.script : s.with.name) : null);
+  let knownProgram = $state(false);
+  $effect(() => {
+    const id = onOverview ? programOf(asked?.step) : null;
+    const current = uri;
+    knownProgram = false;
+    if (id)
+      void host.list("question").then((all) => {
+        if (uri === current)
+          knownProgram = all.some(
+            (q) =>
+              q.uri !== current &&
+              q.meta.consent === "given" &&
+              programOf(storedIn(q)?.step) === id,
+          );
+      });
+  });
+  const compactStep = $derived(
+    Boolean(
+      onOverview && isOpen && !isMissed && asked?.step && !isChanged && !trouble && knownProgram,
+    ),
+  );
+  let openedDetails = $state<string | null>(null);
+  const detailsOpen = $derived(openedDetails === uri);
 
   const progress = $derived.by(() => {
     if (isMissed) return t("It is too late for an answer. Nothing was done.");
@@ -241,6 +266,7 @@
         {busy}
         isAgreed={meta.consent === "given"}
         {isChanged}
+        folded={compactStep && !detailsOpen}
         isPrimary={!(canChange && reply.trim())}
         onclick={decide}
         runs={sourceRuns}
@@ -249,7 +275,7 @@
 
     {#if isOpen && !isMissed}
       <Problem text={error} />
-      {#if asked.step}
+      {#if asked.step && (!compactStep || detailsOpen)}
         <p class="other">{t("Other answers won’t approve this step.")}</p>
       {:else if asked.yours && asked.choices?.length}
         <p class="other">{t("Or instead:")}</p>
@@ -261,16 +287,37 @@
           {/each}
         </div>
       {/if}
-      <div class="otherwise">
-        <p>{t("Without an answer: {otherwise}", { otherwise: asked.otherwise })}</p>
-      </div>
+      {#if !onOverview || !resource.body.trim()}
+        <p class="otherwise">
+          {t("Without an answer: {otherwise}", { otherwise: asked.otherwise })}
+        </p>
+      {/if}
     {/if}
 
     {#await places then list}
-      {#if list.length > 0}
+      {#if (onOverview && compactStep) || list.length > 0}
         <p class="about">
-          {t("To look it up:")}
-          {#each list as { address, href, title } (address)}<a {href}>{title}</a>{/each}
+          {#if onOverview}
+            <button
+              type="button"
+              class="quiet"
+              aria-expanded={detailsOpen}
+              onclick={() => (openedDetails = detailsOpen ? null : uri)}
+            >
+              {!list.length
+                ? t("Details")
+                : compactStep
+                  ? t("Details · {n}", { n: list.length })
+                  : list.length === 1
+                    ? t("1 source")
+                    : t("{n} sources", { n: list.length })}
+            </button>
+          {:else}
+            {t("To look it up:")}
+          {/if}
+          {#if !onOverview || detailsOpen}
+            {#each list as { address, href, title } (address)}<a {href}>{title}</a>{/each}
+          {/if}
         </p>
       {/if}
     {/await}
@@ -324,6 +371,18 @@
     color: var(--muted);
     font-size: 12px;
     line-height: 17px;
+  }
+  .quiet {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .quiet:hover {
+    color: var(--ink);
+    text-decoration: underline;
   }
   a {
     color: var(--accent);

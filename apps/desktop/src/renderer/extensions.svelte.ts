@@ -59,11 +59,13 @@ export function viewerProps(
   resource: ViewerProps["resource"],
   markdown: ViewerProps["markdown"],
   sourceRuns: ViewerProps["sourceRuns"],
+  onOverview?: boolean,
 ): ViewerProps {
   return {
     resource,
     markdown,
     sourceRuns,
+    ...(onOverview && { onOverview }),
     host: {
       ...host,
       act(target, action, input) {

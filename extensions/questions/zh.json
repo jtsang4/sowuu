@@ -81,5 +81,11 @@
   "Original proposal": "原提议",
   "Not done, because the program that does this was updated. What it sends is the same.": "没有做，因为执行这一步的程序更新了。要发送的内容没有变。",
   "Not done, because a page it names changed after you agreed.": "没有做，因为它提到的页面在你同意之后变了。",
-  "Not done, because a file it uses changed after you agreed.": "没有做，因为它用到的文件在你同意之后变了。"
+  "Not done, because a file it uses changed after you agreed.": "没有做，因为它用到的文件在你同意之后变了。",
+  "with {script} of {skill}": "用 {skill} 的 {script}",
+  "with {program}": "用 {program}",
+  "Details": "详情",
+  "Details · {n}": "详情 · {n}",
+  "1 source": "1 份参考",
+  "{n} sources": "{n} 份参考"
 }

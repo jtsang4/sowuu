@@ -922,6 +922,11 @@ test("card file links open files whose folder and name have other scripts, space
     about: join(demo.root("laptop"), file),
     otherwise: "按旧单子。",
   });
+  const sources = card(title).getByRole("button", { name: "1 source" });
+  await sources.waitFor();
+  expect(await sources.getAttribute("aria-expanded")).toBe("false");
+  await sources.click();
+  expect(await sources.getAttribute("aria-expanded")).toBe("true");
   await card(title).getByRole("link", { name: "妈妈 › 吃药 #1" }).click();
   await main().getByText("早上两片。").waitFor();
   await sidebar(/^Overview/).click();
@@ -1126,6 +1131,119 @@ test("typing on a step card offers 'Do it with this change', shows progress then
     await main().getByRole("button", { name: "Do it", exact: true }).waitFor();
     await main().getByRole("button", { name: "Dismiss" }).click();
     await main().getByText("Nobody has to answer this any more.").waitFor();
+  } finally {
+    await stopPretending(app);
+  }
+});
+
+test("overview cards omit Without an answer when there is text, and fold familiar programs behind Details", async () => {
+  const note = "personal/note/lynne-quote/index.md";
+  demo.write("laptop", note, "# Lynne quote\n\n$48 a head.\n");
+  await demo.cli("laptop", "scan");
+  const about = join(demo.root("laptop"), note);
+
+  const first = "Ask Lynne to hold $48?";
+  const firstPath = await ask({
+    title: first,
+    text: "Lynne raised the price to $55.",
+    about,
+    otherwise: "Dinner is billed at $55.",
+    "step-words": "Update dinner note",
+    "step-script": "todo/scripts/edit.ts",
+    "step-input": JSON.stringify({
+      to: "lynne@example.com",
+      subject: "Price",
+      text: "Please hold $48.",
+      "reply-to": "m6",
+    }),
+  });
+  await sidebar(/^Overview/).click();
+  await pretendRunning();
+  try {
+    const c1 = await opened(page, first);
+    await c1.getByText("with edit.ts of Todo").waitFor();
+    // First-time program: not folded, shows full path, extra field, and rights note; Without an answer omitted.
+    await c1.getByText("todo/scripts/edit.ts").waitFor();
+    await c1.getByText("m6").waitFor();
+    await c1.getByText("Run this script once with these exact values.").waitFor();
+    expect(await c1.getByText(/Without an answer/).count()).toBe(0);
+    // Still shown on the card's own page.
+    await c1.getByRole("button", { name: first }).click();
+    await main().getByText("Without an answer: Dinner is billed at $55.").waitFor();
+    await sidebar(/^Overview/).click();
+
+    // Record prior consent to todo/scripts/edit.ts and settle first card.
+    fs.writeFileSync(
+      join(firstPath, "index.md"),
+      fs
+        .readFileSync(join(firstPath, "index.md"), "utf8")
+        .replace("status: open", "status: done")
+        .replace("consent: asked", "consent: given"),
+    );
+    await demo.cli("laptop", "scan");
+    await card(first).waitFor({ state: "hidden" });
+
+    // Second card using the same familiar program IS folded on Overview.
+    const second = "Confirm Sue is on the dinner list?";
+    await ask({
+      title: second,
+      text: "Sue asked whether she and Jim are on Bev's list.",
+      about,
+      otherwise: "Sue does not know.",
+      "step-words": "Update Sue note",
+      "step-script": "todo/scripts/edit.ts",
+      "step-input": JSON.stringify({
+        to: "sue@example.com",
+        subject: "Dinner",
+        text: "Yes, you and Jim are on the list.",
+        "reply-to": "m9",
+      }),
+    });
+    const c2 = await opened(page, second);
+    await c2.getByText("with edit.ts of Todo").waitFor();
+    await c2.getByText("sue@example.com").waitFor();
+    await c2.getByText("Yes, you and Jim are on the list.").waitFor();
+    const details = c2.getByRole("button", { name: "Details · 1" });
+    await details.waitFor();
+    expect(await details.getAttribute("aria-expanded")).toBe("false");
+    expect(await c2.getByText("todo/scripts/edit.ts").count()).toBe(0);
+    expect(await c2.getByText("m9").count()).toBe(0);
+    expect(await c2.getByText("Run this script once with these exact values.").count()).toBe(0);
+    expect(await c2.getByRole("link", { name: "Lynne quote" }).count()).toBe(0);
+
+    // Expanding Details reveals full path, extra value, rights note, and source link in place.
+    await details.click();
+    expect(await details.getAttribute("aria-expanded")).toBe("true");
+    await c2.getByText("todo/scripts/edit.ts").waitFor();
+    await c2.getByText("m9").waitFor();
+    await c2.getByText("Run this script once with these exact values.").waitFor();
+    await c2.getByRole("link", { name: "Lynne quote" }).waitFor();
+
+    await c2.getByRole("button", { name: "Dismiss" }).click();
+    await c2.waitFor({ state: "hidden" });
+
+    // Trouble (e.g. changed after consent) is NOT folded even for a familiar program.
+    const third = "Resend updated mail to Sue?";
+    const thirdPath = await ask({
+      title: third,
+      text: "The script changed since you agreed.",
+      otherwise: "Nothing goes out.",
+      "step-words": "Update Sue note",
+      "step-script": "todo/scripts/edit.ts",
+      "step-input": JSON.stringify({ to: "sue@example.com", text: "Updated.", "reply-to": "m10" }),
+    });
+    fs.writeFileSync(
+      join(thirdPath, "index.md"),
+      fs
+        .readFileSync(join(thirdPath, "index.md"), "utf8")
+        .replace("status: open", "status: open\ntrouble:\n  kind: changed\n  what: script"),
+    );
+    await demo.cli("laptop", "scan");
+    const c3 = await opened(page, third);
+    await c3.getByText("todo/scripts/edit.ts").waitFor();
+    await c3.getByText("m10").waitFor();
+    await c3.getByRole("button", { name: "Dismiss" }).click();
+    await c3.waitFor({ state: "hidden" });
   } finally {
     await stopPretending(app);
   }
