@@ -1,7 +1,7 @@
 // What can happen to a question. The buttons of the app and the scripts of the skill share these rules.
 import type { Action, Json, Resource, Values } from "@sowuu/sdk";
 import { ANSWER, writeAnswer } from "./answer.ts";
-import { askedIn, codeOf, isOver } from "./question.ts";
+import { askedIn, codeOf, isOver, NEXT } from "./question.ts";
 import type { Asked, Step } from "./question.ts";
 
 /** What the person agreed to. */
@@ -69,6 +69,10 @@ export function newAnswers(question: Pick<Resource, "files" | "meta">): string[]
   const { answers = [] } = (question.meta.handled ?? {}) as { answers?: string[] };
   return answerFiles(question).filter((file) => !answers.includes(file));
 }
+
+/** A step is done, and what the one who asked left for afterwards is still to do. */
+export const isLeftAfterStep = ({ meta }: Pick<Resource, "meta">): boolean =>
+  (meta.handled as { step?: string } | undefined)?.step === "new";
 
 const codeNow = (question: Question): Promise<string> => {
   const { title, body: text, meta } = question;
@@ -176,7 +180,7 @@ export const takeAnswers = (who: Who): Action => ({
   run({ resource, actor }) {
     const { meta } = resource;
     refuseBusy(resource);
-    if (newAnswers(resource).length === 0) {
+    if (newAnswers(resource).length === 0 && !isLeftAfterStep(resource)) {
       throw new Error(
         meta.status === "open"
           ? "Nobody has answered yet"
@@ -251,19 +255,20 @@ const mine = (meta: Values, id: string): Working => {
   return working;
 };
 
-/** What came of it. Answers that came meanwhile are still new. */
+/** What came of it. Answers that came meanwhile are still new, and after a step, what remains is next. */
 export const finish = (id: string, result: string): Action => ({
   exclusive: true,
   run({ resource: { meta, files }, actor }) {
-    const { answers } = mine(meta, id);
+    const { answers, kind } = mine(meta, id);
     const isAnswered = newAnswers({ files, meta: { handled: { answers } } }).length > 0;
+    const isLeft = kind === "step" && files.some(({ path }) => path === NEXT);
     return {
       set: {
-        status: isAnswered ? "answered" : "done",
+        status: isAnswered || isLeft ? "answered" : "done",
         consent: meta.consent === "given" ? "given" : "",
         working: null,
         trouble: null,
-        handled: { answers },
+        handled: { answers, ...(isLeft && { step: "new" }) },
       },
       files: resultFile(result, actor),
       message: "Done",

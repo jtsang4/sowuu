@@ -45,7 +45,8 @@ is good if a friend of theirs could explain it after reading nothing else.
 - **Use everyday words in the language of the user.** Paths, addresses, names from programs, and your own words for
   parts of your work do not belong in it. What one could want to look at belongs in what it is about.
 - **What the next agent needs belongs in next**, which the user does not have to read: what this is part of, what was
-  tried, what remains, and where the files are.
+  tried, what remains, and where the files are. An agent gets it after an answer, and also after a step was done. Leave it
+  out if nothing remains then. Do not promise the user anything that is not in there.
 
 **A step** is what will be done once the user has clicked “Do it”. Add one for everything that reaches others, costs
 money, or cannot be undone. Nothing but that click agrees to it. A sentence is an answer, even if it says yes.

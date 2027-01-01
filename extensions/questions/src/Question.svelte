@@ -6,7 +6,7 @@
   import type { ViewerProps } from "@sowuu/sdk/ui";
   import { Button, Markdown, Problem, t } from "@sowuu/ui";
   import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
-  import { troubleIn } from "./changes.ts";
+  import { troubleIn, workingIn } from "./changes.ts";
   import { askedIn, isOver, NEXT } from "./question.ts";
   import Said from "./Said.svelte";
   import Step from "./Step.svelte";
@@ -25,6 +25,11 @@
     switch (meta.status) {
       case "answered":
         if (!isLeft) return t("Answered.");
+        if (meta.consent === "given") {
+          return goesOn
+            ? t("It is done. An agent goes on with what remains.")
+            : t("It is done. What remains is here for the next agent that works on this.");
+        }
         return goesOn
           ? t(
               "Answered. An agent goes on from here as soon as the device where this was asked is awake.",
@@ -37,7 +42,7 @@
             )
           : t("You agreed. It is done once, when an agent takes it up.");
       case "doing":
-        return meta.consent === "given"
+        return workingIn(resource)?.kind === "step"
           ? t("It is being done now.")
           : t("An agent goes on from here now.");
       case "withdrawn":

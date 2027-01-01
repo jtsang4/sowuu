@@ -30,6 +30,8 @@
   "Status": "状态",
   "Consent": "同意",
   "About": "关于",
+  "It is done. An agent goes on with what remains.": "已经做了。Agent 会接着处理剩下的事。",
+  "It is done. What remains is here for the next agent that works on this.": "已经做了。剩下的事留给下一个处理它的 Agent。",
   "Asked after that:": "之后又问了：",
   "To look it up:": "可以查看：",
   "From": "来自",

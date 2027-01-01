@@ -1,6 +1,6 @@
 import { defineScript } from "@sowuu/sdk/script";
 import { saidIn } from "../../src/answers.ts";
-import { finish, newAnswers, takeAnswers, workingIn } from "../../src/changes.ts";
+import { finish, takeAnswers, workingIn } from "../../src/changes.ts";
 import { describeQuestion } from "../../src/describe.ts";
 import { isScript, NEXT } from "../../src/question.ts";
 import { begin, runScript, tidy, workId } from "../../src/step.ts";
@@ -38,6 +38,11 @@ export default defineScript({
       if (isScript(begun.agreed.step)) {
         console.log(await runScript(uri, begun, call));
         console.log("The step was done as it was shown. There is nothing left to do for it.");
+        if (question.files.some(({ path }) => path === NEXT)) {
+          console.log(
+            `What remains after it is in ${question.dir}/${NEXT}. Take the question again for that.`,
+          );
+        }
         return;
       }
       console.log(describeQuestion(question, await saidIn(question)));
@@ -46,9 +51,8 @@ export default defineScript({
       );
       return;
     }
-    const isNew = newAnswers(question).length > 0;
     await resources.update(uri, takeAnswers({ id: workId(), device: device.slug }));
-    if (isNew) console.log(describeQuestion(question, await saidIn(question)));
+    console.log(describeQuestion(question, await saidIn(question)));
     if (question.files.some(({ path }) => path === NEXT)) {
       console.log(`\nWhat remains to be done: ${question.dir}/${NEXT}`);
     }

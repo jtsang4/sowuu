@@ -61,6 +61,21 @@ test("an answer and an agreement are acted on, each once", async () => {
   expect((await laptop.question(third)).meta.status).toBe("answered");
 });
 
+test("what remains after a step goes to an agent, and the step is not done again", async () => {
+  agentSays(place, { result: "Ben knows it too.", questions: [] });
+  const path = await askToSend(laptop, mail, { next: "Then ask how Ben should hear of it." });
+  await agree(laptop, path);
+  await arrives(laptop, path, "done");
+  const [job, ...others] = asked(place);
+  expect(others).toEqual([]);
+  expect(job!.prompt).toContain("the step is done. It must not be done or proposed again");
+  expect(job!.prompt).toContain("Then ask how Ben should hear of it.");
+  expect(job!.prompt).toContain("Sent to jo@example.org");
+  await new Promise((resolve) => setTimeout(resolve, 6000));
+  expect(asked(place)).toHaveLength(1);
+  expect(sent(place)).toEqual([mail]);
+});
+
 test("what does not work is said, and it goes on when the person has changed something", async () => {
   agentSays(place, () => {
     throw new Error("Not logged in");

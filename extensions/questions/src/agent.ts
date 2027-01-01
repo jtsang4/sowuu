@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Resource } from "@sowuu/sdk";
 import { answeredAbout, saidIn } from "./answers.ts";
-import { finish, newAnswers, release, reopen, takeAnswers } from "./changes.ts";
+import { finish, isLeftAfterStep, newAnswers, release, reopen, takeAnswers } from "./changes.ts";
 import { describeQuestion } from "./describe.ts";
 import { rootOf } from "./places.ts";
 import { Failed, sowuu } from "./program.ts";
@@ -181,7 +181,9 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
   const skill = await readFile(join(skillDir, "SKILL.md"), "utf8");
   const [, howToAsk = ""] = /^## How to ask\n([\s\S]*?)(?=^## )/m.exec(skill) ?? [];
   return [
-    "An agent before you asked the person something and ended. The person has answered. Go on from there, as if the answer had been known from the beginning.",
+    isLeftAfterStep(question)
+      ? "An agent before you proposed a step to the person and ended. The person agreed, and the step is done. It must not be done or proposed again. Go on with what remains after it."
+      : "An agent before you asked the person something and ended. The person has answered. Go on from there, as if the answer had been known from the beginning.",
     describeQuestion(question, await saidIn(question)),
     places.some(Boolean) && places.filter(Boolean).join("\n"),
     next && `What the agent before you left for you:\n\n${next}`,
@@ -246,4 +248,5 @@ export async function doInWords(
 }
 
 export const hasAnswers = (question: Resource): boolean =>
-  newAnswers(question).length > 0 && question.files.some(({ path }) => path === NEXT);
+  (newAnswers(question).length > 0 || isLeftAfterStep(question)) &&
+  question.files.some(({ path }) => path === NEXT);
