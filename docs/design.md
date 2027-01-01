@@ -481,6 +481,10 @@ include later edits, carries its own ID as the optional sealed `firstWrite` fiel
 a reset of sync or an unknown origin leaves the two versions separate.
 
 When both versions are kept, the version from the server stays in place, and the other one appears in
+The device where a file was deleted gets a notice when another device brings it back in a merge. It looks for the
+deletion in its last 20 versions of the resource. More than three files with the same notice count as one event, named
+by the directory they share.
+
 `conflicts/<device>-<revision>/` inside the resource. The copies are part of the revision, so
 they reach every device. A person or an agent merges the files and deletes that directory. This
 settles only the files that the device showed. The others stay in the copy, even when another device

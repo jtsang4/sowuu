@@ -209,6 +209,10 @@ const isGenerated = (file: string) => fs.readFileSync(file, "utf8").startsWith(G
 const NOTED = "movesNoted";
 /** Fewer disappearances than this are ordinary deletions. */
 const MASS_DELETE_MIN = 10;
+/** How many versions to look back for a file that was deleted here. */
+const RETURNS = 20;
+/** More files than this with the same notice are one event, named by their directory. */
+const FEW = 3;
 
 /**
  * Resources, their history, and the files that agents see.
@@ -994,6 +998,7 @@ export class Store {
     if (!!this.db.kv(key) !== complete) this.db.setKv(key, complete || undefined);
   }
 
+  /** Later edits before the first upload do not change that it began with nothing. */
   isFirstWrite(revision: Revision): boolean {
     const first = this.db.kv(`new:${revision.path}`);
     if (!first) return false;
@@ -1002,7 +1007,6 @@ export class Store {
     return at?.id === first && !at.merged;
   }
 
-  /** Later edits before the first upload do not change that it began with nothing. */
   unsent(space: string): ResourceRow[] {
     return this.db.all<ResourceRow>(
       "SELECT * FROM resources WHERE server IS NOT head AND path LIKE ? || '/%'",
@@ -1021,8 +1025,8 @@ export class Store {
       if (row && this.#buildsOn(row, theirs.id)) {
         // Our own earlier revision, whose acceptance we had not heard of.
       } else if (!row || row.head === row.server || row.head === theirs.id) {
-        if (theirs.merged && theirs.kind === "authored" && row?.head === theirs.parent) {
-          this.#reportReturns(theirs);
+        if (row && theirs.merged && theirs.kind === "authored") {
+          this.#reportReturns(this.revision(row.head)!, theirs);
         }
         this.#setHead(theirs);
       } else {
@@ -1046,19 +1050,40 @@ export class Store {
   }
 
   /** The other device did the merge, but the person who deleted the file is here. */
-  #reportReturns(merged: Revision): void {
-    const sent = this.revision(merged.parent!);
-    if (!sent?.parent || sent.device !== this.device.id || sent.deleted) return;
-    const before = this.revision(sent.parent);
-    if (!before) return;
-    const missing = new Map(before.files.map((f) => [fold(f.path), f.hash]));
-    for (const file of sent.files) missing.delete(fold(file.path));
-    for (const file of merged.files) {
-      const hash = missing.get(fold(file.path));
-      if (hash && file.hash !== hash) {
-        this.notice("delete-undone", `${merged.path}/${file.path}`, NOTICES["delete-undone"]);
+  #reportReturns(head: Revision, merged: Revision): void {
+    if (head.deleted) return;
+    const here = new Set(head.files.map((f) => fold(f.path)));
+    const added = new Map(merged.files.map((f) => [fold(f.path), f]));
+    for (const key of here) added.delete(key);
+    const returned: string[] = [];
+    // The deletion can be older than the last upload, for example when the folder was edited again.
+    let after = head;
+    for (let i = 0; i < RETURNS && added.size > 0 && after.parent; i++) {
+      const before = this.revision(after.parent);
+      if (!before) break;
+      const kept = new Set(after.files.map((f) => fold(f.path)));
+      for (const file of before.files) {
+        const key = fold(file.path);
+        const now = added.get(key);
+        if (!now || kept.has(key)) continue;
+        added.delete(key);
+        if (after.device === this.device.id && now.hash !== file.hash) returned.push(now.path);
       }
+      after = before;
     }
+    this.#noticeFiles("delete-undone", merged.path, returned);
+  }
+
+  /** A folder with many files is one event. */
+  #noticeFiles(kind: keyof typeof NOTICES, path: string, files: string[]): void {
+    if (files.length <= FEW) {
+      for (const file of files) this.notice(kind, `${path}/${file}`, NOTICES[kind]);
+      return;
+    }
+    const [first, ...others] = files.map((file) => file.split("/").slice(0, -1));
+    const same = first!.findIndex((name, i) => others.some((dir) => dir[i] !== name));
+    const shared = same < 0 ? first! : first!.slice(0, same);
+    this.notice(kind, [path, ...shared].join("/"), NOTICES[kind]);
   }
 
   /** Whether the server already replaced this revision with the one this device builds on. */
@@ -1089,10 +1114,12 @@ export class Store {
     else {
       this.#commit(path, snapshot, { parent: theirs.id, merged: ours.id, actor: null }, time);
     }
+    const files = new Map<keyof typeof NOTICES, string[]>();
     for (const note of notes) {
       if (typeof note === "string") this.notice(note, path, NOTICES[note]);
-      else this.notice(note.kind, `${path}/${note.file}`, NOTICES[note.kind]);
+      else if (!files.get(note.kind)?.push(note.file)) files.set(note.kind, [note.file]);
     }
+    for (const [kind, list] of files) this.#noticeFiles(kind, path, list);
   }
 
   /** Whether the unsent local revisions already contain the given one. */

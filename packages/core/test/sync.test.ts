@@ -171,6 +171,23 @@ test("two devices starting the same page after sync keep both complete entries",
   }
 });
 
+test("a page that was saved several times before the first sync is still a first write", async () => {
+  const { world, a, b } = await twoMachines();
+  const page = "personal/note/log";
+  for (const m of [a, b]) {
+    for (const text of ["# Log\n", `# Log\n${m.name}\n`]) {
+      write(m.store, `${page}/index.md`, text);
+      await m.store.scan();
+    }
+  }
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${page}/index.md`)).toBe("# Log\nlaptop\ndesktop\n");
+    expect(store.head(page)?.conflicts).toEqual([]);
+  }
+  expect(b.store.notices()).toMatchObject([{ kind: "both-added", path: `${page}/index.md` }]);
+});
+
 test("a file that both devices moved and edited is no first write", async () => {
   const { world, a, b } = await twoMachines();
   const [from, to] = [`${NOTE}/Anna.md`, `${NOTE}/Anna B.md`];
@@ -205,21 +222,35 @@ test("a file moved to a name that the other device has just used is no first wri
   expect(b.store.head(NOTE)!.conflicts[0]!.files.map((f) => f.path)).toEqual(["final"]);
 });
 
-test("a page that was saved several times before the first sync is still a first write", async () => {
+test("a device hears that its deletion was undone, even when it changed or synced more since", async () => {
   const { world, a, b } = await twoMachines();
-  const page = "personal/note/log";
-  for (const m of [a, b]) {
-    for (const text of ["# Log\n", `# Log\n${m.name}\n`]) {
-      write(m.store, `${page}/index.md`, text);
-      await m.store.scan();
-    }
+  for (const name of ["x", "y"]) write(a.store, `${NOTE}/${name}`, "old\n");
+  await world.settle();
+  for (const name of ["x", "y"]) {
+    fs.unlinkSync(a.store.dirOf(`${NOTE}/${name}`));
+    await (name === "x" ? a.cycle() : a.store.scan());
+    write(a.store, `${NOTE}/after-${name}`, "later\n");
+    await a.store.scan();
+    write(b.store, `${NOTE}/${name}`, "new\n");
   }
   await world.settle();
-  for (const { store } of [a, b]) {
-    expect(read(store, `${page}/index.md`)).toBe("# Log\nlaptop\ndesktop\n");
-    expect(store.head(page)?.conflicts).toEqual([]);
-  }
-  expect(b.store.notices()).toMatchObject([{ kind: "both-added", path: `${page}/index.md` }]);
+  expect(
+    a.store
+      .notices()
+      .map((n) => `${n.kind} ${n.path}`)
+      .toSorted(),
+  ).toEqual([`delete-undone ${NOTE}/x`, `delete-undone ${NOTE}/y`]);
+});
+
+test("a folder with many files gives one notice", async () => {
+  const { world, a, b } = await twoMachines();
+  for (let n = 0; n < 9; n++) write(a.store, `${NOTE}/old/${n % 3}/${n}`, `${n}\n`);
+  await world.settle();
+  fs.renameSync(a.store.dirOf(`${NOTE}/old`), a.store.dirOf(`${NOTE}/new`));
+  fs.rmSync(b.store.dirOf(`${NOTE}/old`), { recursive: true });
+  await world.settle();
+  expect(b.store.notices()).toMatchObject([{ kind: "move-delete", path: `${NOTE}/new` }]);
+  expect(read(b.store, `${NOTE}/new/2/5`)).toBe("5\n");
 });
 
 test.each([true, false])("only a revision with its own ID is a first write: %s", async (isOwn) => {
