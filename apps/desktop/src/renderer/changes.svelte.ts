@@ -1,4 +1,5 @@
 import type { OverviewChanges } from "@sowuu/core/core";
+import { plain } from "@sowuu/core/lines";
 import type { ChangeCounts, ResourceChange } from "@sowuu/sdk";
 import { count, t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
@@ -10,12 +11,17 @@ export interface Since {
 }
 
 /** What has changed since then, as live data. */
-export function changesSince(input: () => Since, overview: () => OverviewChanges) {
-  const key = $derived(JSON.stringify(overview()));
+export function changesSince(input: () => Since, overview: () => OverviewChanges | null) {
+  const key = $derived.by(() => {
+    const value = overview();
+    return value === null ? null : JSON.stringify(value);
+  });
   function ask(since: () => string | null) {
     const mark = $derived(since());
     const request = $derived(
-      mark === null ? null : { since: mark, overview: JSON.parse(key) as OverviewChanges },
+      mark === null || key === null
+        ? null
+        : { since: mark, overview: JSON.parse(key) as OverviewChanges },
     );
     const answer = live("changes", () => request);
     return {
@@ -63,11 +69,6 @@ export const writtenAt = ({ written, time }: ResourceChange): number => written 
 
 /** A field of the frontmatter, or the lines around it. A text says "Breakfast: for two" with a capital. */
 const FIELD = /^(---|[a-z][\w-]*:(\s.*)?|\s*-\s+sowuu:.*)$/;
-const plain = (line: string) =>
-  line
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^[\s#>*+-]+|[*_`]/g, "")
-    .trim();
 
 /** The lines that somebody reads, without the fields of a page. */
 function textsOf(path: string, lines: string[]): string[] {

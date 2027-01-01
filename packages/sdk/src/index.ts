@@ -130,7 +130,12 @@ export interface ResourceChanges {
    * sources and processors brought in is then only counted in `collected`, because it can be thousands.
    */
   changes: ResourceChange[];
-  /** What sources and processors brought in, if there was no `prefix`. */
+  /**
+   * What a source with `authored` wrote for the user, the latest first. Absent if there is nothing, and with a
+   * `prefix`, because `changes` has it then.
+   */
+  authored?: AuthoredChange[];
+  /** What other sources and processors brought in, if there was no `prefix`. */
   collected: CollectedChanges[];
   /**
    * What did not fit in this answer, counted by where it lies. Empty if `changes` has everything. Pass each `request` to
@@ -183,6 +188,14 @@ export interface ResourceChange extends Omit<ResourceSummary, "meta" | "updated"
   moreFiles?: number;
   /** Something is left out here. An answer about this resource alone has it, and a new file can be read itself. */
   shortened?: boolean;
+}
+
+/** A text that exists nowhere else, so nobody has seen it before they see it here. */
+export interface AuthoredChange extends ResourceChange {
+  /** Its first sentence. Empty if there is no text. */
+  begins: string;
+  /** The title of the source. */
+  sourceTitle: string;
 }
 
 export interface ChangeAuthor {
@@ -289,6 +302,12 @@ export interface SourceDefinition {
   interval: number;
   /** `own`: the user's own activity. `followed`: other people's content the user follows. */
   relation: "own" | "followed";
+  /**
+   * It writes something for the user that exists nowhere else, such as a weekly summary, a warning or a draft. Allowed
+   * only with `relation: "own"`. The app then shows it right after what waits for the user, and `sowuu changes` lists it.
+   * Leave it out for what somebody else wrote, such as mail, and for what the user can see elsewhere.
+   */
+  authored?: boolean;
   /** Resource path prefix written by this source. It must be inside the manifest's `owns`. */
   writes: string;
   /**

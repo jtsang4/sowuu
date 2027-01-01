@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { dirname } from "node:path/posix";
 import type {
+  AuthoredChange,
   ChangeAuthor,
   ChangeCounts,
   ChangeKind,
@@ -12,7 +13,8 @@ import type {
   TextChange,
   UnlistedChanges,
 } from "@sowuu/sdk";
-import { differences, hunksOf, type Hunk } from "./lines.ts";
+import { parse } from "./document.ts";
+import { differences, hunksOf, plain, type Hunk } from "./lines.ts";
 import { decode } from "./search.ts";
 import type { Blobs } from "./blobs.ts";
 import type { FileChange as HistoryChange } from "./history.ts";
@@ -88,11 +90,19 @@ export interface OverviewChanges {
   earlier?: string[];
 }
 
+/** The title of a source that writes for the user, or null for any other. */
+export type AuthoredBy = (origin: {
+  extension: string;
+  source?: string;
+  relation?: "own" | "followed";
+}) => string | null;
+
 /** Compares what is here now with what was here before. `nameOf` gives the name of a device by its ID. */
 export function changesSince(
   store: Store,
   { since = yesterday(), prefix: given, overview }: ChangesRequest & { overview?: OverviewChanges },
   nameOf: (device: string) => string | null,
+  authoredBy: AuthoredBy = () => null,
 ): ResourceChanges & { own?: number; missed?: number; answered?: boolean } {
   const prefix = given ? pathOf(given) : "";
   const span = spanOf(store, since, prefix);
@@ -121,6 +131,7 @@ export function changesSince(
       )?.position ?? 0);
   const found: Found[] = [];
   const collected: Found[] = [];
+  const authored: (Found & { written: number; sourceTitle: string })[] = [];
   const same: number[] = [];
   const shown = new Set(overview?.shown);
   const cards = new Set(overview?.cards);
@@ -142,7 +153,20 @@ export function changesSince(
     }
     const item = { row, change, isConflicted: Boolean(now?.conflicts.length) };
     if (now && isPulled(now) && !prefix) {
-      collected.push(item);
+      const sourceTitle =
+        change === "deleted"
+          ? null
+          : authoredBy({
+              ...originOf(now),
+              ...(now.origin?.relation && { relation: now.origin.relation }),
+            });
+      if (sourceTitle === null) collected.push(item);
+      else
+        authored.push({
+          ...item,
+          written: Math.min(writtenAt(store, now), row.time),
+          sourceTitle,
+        });
       continue;
     }
     if (overview && now) {
@@ -196,6 +220,9 @@ export function changesSince(
           : compareFiles(store, before.revision, now, title, limits)),
     };
   };
+  authored.sort((a, b) => b.written - a.written || b.row.position - a.row.position);
+  // What does not fit is at least counted.
+  collected.push(...authored.splice(MAX_CHANGES));
   // Below a path, the order has to be that of the positions, because the next part begins at one.
   const order = prefix ? found : inTurn(found);
   const listed: { position: number; entry: ResourceChange }[] = [];
@@ -219,6 +246,13 @@ export function changesSince(
   return {
     ...(overview && { own, missed, answered }),
     changes: listed.sort((a, b) => b.position - a.position).map(({ entry }) => entry),
+    ...(authored.length > 0 && {
+      authored: authored.map((item) => ({
+        ...describe(item),
+        begins: beginningOf(store, item.row),
+        sourceTitle: item.sourceTitle,
+      })),
+    }),
     collected: collectedOf(store, collected),
     same: goesOn ? same.filter((position) => position > last).length : same.length,
     rest: goesOn
@@ -244,6 +278,25 @@ const titleOf = (
   { path, position, revision, head, title }: Row,
   now: Revision | null,
 ) => (head === revision ? title : store.titleAt(path, position, now));
+
+const SENTENCES = new Intl.Segmenter(undefined, { granularity: "sentence" });
+
+/** The first sentence after the title. A heading is one only if there is nothing else. */
+function beginningOf(store: Store, { revision, title }: Row): string {
+  const now = store.revision(revision);
+  const index = now?.files.find(({ path }) => path === INDEX);
+  const found = index && textOf(store.blobs, index);
+  if (!found || !("text" in found)) return "";
+  const lines = parse(found.text)
+    .body.split("\n")
+    .filter((line) => /[\p{L}\p{N}]/u.test(line) && plain(line) !== title);
+  const line = plain(lines.find((line) => !/^\s*(#|\||```)/.test(line)) ?? lines[0] ?? "").replace(
+    /^\d+[.)]\s+/,
+    "",
+  );
+  const [first] = SENTENCES.segment(line);
+  return first ? clip(first.segment.trim(), 0, 200) : "";
+}
 
 /** The first folder of a space, whether or not an extension knows it. */
 const folderOf = ({ row }: Found) => row.path.split("/", 2).join("/");

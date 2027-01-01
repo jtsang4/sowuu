@@ -1113,7 +1113,9 @@ export class Core {
 
   /** What is different on this device since an earlier answer or a day. */
   changes(request: ChangesRequest & { overview?: OverviewChanges } = {}) {
-    return changesSince(this.store, request, this.#deviceNames());
+    return changesSince(this.store, request, this.#deviceNames(), (origin) =>
+      this.subscriptions.authoredBy(origin),
+    );
   }
 
   #deviceNames() {

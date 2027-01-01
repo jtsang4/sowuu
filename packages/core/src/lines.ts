@@ -2,6 +2,13 @@
 type Range = [from: number, to: number];
 
 /** Lines of the old text that the new one has others for. */
+/** A line of Markdown as somebody reads it, without the signs. */
+export const plain = (line: string): string =>
+  line
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^[\s#>*+-]+|[*_`]/g, "")
+    .trim();
+
 export interface Difference {
   old: Range;
   now: Range;

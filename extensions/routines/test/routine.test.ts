@@ -289,7 +289,7 @@ test("another time, limit or text leaves what is new, and the next time follows 
 });
 
 test("another device goes on after the last report, without what only arrived there later", async () => {
-  const { device, edit, work, files, log, subscription } = example();
+  const { device, edit, work, log, subscription } = example();
   const pine = device()(evening);
   await pine.poll();
   edit("note/promise");
@@ -301,10 +301,8 @@ test("another device goes on after the last report, without what only arrived th
   // All of the context arrives on a new device at once.
   for (const name of ["old", "fresh"]) {
     edit("note/" + name);
-    log.at(-1)!.change = "new";
-    const uri = `sowuu://personal/note/${name}`;
-    const updated = name === "old" ? start - 3 * today : Date.now();
-    files.set(uri, { uri, updated, meta: {} } as unknown as Resource);
+    const written = name === "old" ? start - 3 * today : Date.now();
+    Object.assign(log.at(-1)!, { change: "new", written });
   }
   subscription.mockResolvedValue({ id: "daily", device: "birch", moves: false });
   const birch = device("birch")(evening);

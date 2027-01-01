@@ -5,8 +5,8 @@ import { dayBefore } from "./moments.ts";
 
 /** What has changed since the person looked last, or in the period that they chose. */
 export class News {
-  readonly #overview: () => OverviewChanges;
-  constructor(overview: () => OverviewChanges) {
+  readonly #overview: () => OverviewChanges | null;
+  constructor(overview: () => OverviewChanges | null) {
     this.#overview = overview;
   }
 

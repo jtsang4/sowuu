@@ -30,7 +30,7 @@ const CONTENT = new Set<string>([
 ]);
 
 /** What belongs on the Overview changes with the content, and when an extension is there that says so. */
-const BOTH = "overview";
+const BOTH = new Set(["overview", "changes"]);
 
 /** The last answers, so that a view that was open before appears complete at once. */
 const recent = new Map<string, unknown>();
@@ -191,7 +191,7 @@ class App {
         for (const listener of listeners) listener(event.uris);
         refreshWhere((method) => CONTENT.has(method));
       } else if (event.type === "status") {
-        refreshWhere((method) => method === BOTH || !CONTENT.has(method));
+        refreshWhere((method) => BOTH.has(method) || !CONTENT.has(method));
       } else if (event.type === "preferences") {
         this.preferences = event.preferences;
       } else if (event.type === "settings") {

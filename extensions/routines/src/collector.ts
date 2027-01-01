@@ -257,12 +257,7 @@ async function lookedElsewhere(
 }
 
 /** On a device that joined lately, everything arrived lately. Then it counts when it was written. */
-async function writtenSince(ctx: Context, from: number) {
-  const begins = new Date(from).setHours(0, 0, 0, 0);
-  const updated = new Map((await ctx.resources.list("personal")).map((r) => [r.uri, r.updated]));
-  return ({ change, time, uri }: ResourceChange) =>
-    time > from && (change !== "new" || (updated.get(uri) ?? time) >= begins);
-}
+const isSince = ({ written, time }: ResourceChange, from: number) => (written ?? time) > from;
 
 async function run(job: Run, start: NonNullable<Run["start"]>, notify: () => void) {
   try {
@@ -287,6 +282,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
     interval: 30,
     relation: "own",
     writes: "report",
+    authored: true,
     params: {
       wish: { type: "resource", label: "Wish", required: true, description: ACCESS },
       approved: {
@@ -407,9 +403,9 @@ export function routine(ctx: Context, use = services): SourceDefinition {
 
       if (!state.retry && now < next) return nothing(state);
       const batch = await use.changes(ctx, state.mark, plan.when);
-      const isLater = state.from ? await writtenSince(ctx, state.from) : () => true;
       const news = batch.changes.filter(
-        (c) => material(c, plan.when) && c.uri !== wish.uri && isLater(c),
+        (c) =>
+          material(c, plan.when) && c.uri !== wish.uri && (!state.from || isSince(c, state.from)),
       );
       const outputs = new Set(state.own);
       if (news.length) {

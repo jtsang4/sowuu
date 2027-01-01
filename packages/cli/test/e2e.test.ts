@@ -201,6 +201,45 @@ test("a change says when it was written, if it arrived on another day", () => {
   expect(say(time - 60_000)).toMatch(/\(new on Theatre\)$/);
 });
 
+test("what was written for the user comes first, three of them, with the first sentence and the source", () => {
+  const time = Date.parse("2027-01-02T08:00");
+  const authored = Array.from({ length: 5 }, (_, n) => ({
+    uri: `sowuu://personal/report/r${n}`,
+    dir: `/c/report/r${n}`,
+    type: n === 4 ? "draft/mail" : "report",
+    revision: `r${n}`,
+    title: `Report ${n}`,
+    change: "new" as const,
+    time,
+    by: [{ actor: null, device: "Theatre" }],
+    origin: { extension: "routines", source: "routine" },
+    shortened: true,
+    begins: n === 1 ? "" : `Begins\n${n}.`,
+    sourceTitle: "Routine",
+  }));
+  const by = [{ actor: "codex", device: "Theatre" }];
+  const cue = { uri: "sowuu://personal/note/cue", dir: "/c/cue", type: "note", revision: "r" };
+  const text = describeChanges({
+    authored,
+    changes: [{ ...cue, title: "Cue", change: "changed", time, by }],
+    collected: [],
+    rest: [],
+    same: 0,
+    mark: "home-2",
+    since: "home-1",
+  });
+  expect(text.split("\n").slice(0, 8)).toEqual([
+    "Written for the user:",
+    expect.stringContaining("Report 0  (new from routines/routine on Theatre)"),
+    "    Begins 0.",
+    expect.stringContaining("Report 1  (new from routines/routine on Theatre)"),
+    expect.stringContaining("Report 2  (new from routines/routine on Theatre)"),
+    "    Begins 2.",
+    "    2 more. One by one: sowuu changes report --since home-1, sowuu changes draft --since home-1",
+    expect.stringContaining("Cue  (changed by codex on Theatre)"),
+  ]);
+});
+
 test("what does not fit is named with a command for it right above the next mark", async () => {
   const device = new Device("kitchen");
   await device.cli("init", "--root", device.root, "--name", "Kitchen");
@@ -1178,6 +1217,72 @@ test("status does not say that nothing waits while a change to the page about th
       throw new Error("Unavailable");
     };
     expect(await device.cli("status")).not.toContain("Nothing known waits");
+  } finally {
+    await new Promise((resolve) => ipc.close(resolve));
+  }
+});
+
+test("changes waits for starting extensions before listing what was written for the user", async () => {
+  const device = new Device("cold-changes");
+  fs.mkdirSync(device.home, { recursive: true });
+  const { spaces: _, ...status } = await laptop.json<ReturnType<Core["status"]>>("status");
+  let ready = false;
+  let waited = 0;
+  const item = {
+    uri: "sowuu://personal/report/morning",
+    dir: join(device.root, "personal/report/morning"),
+    type: "report",
+    title: "Morning check",
+    revision: "r1",
+    change: "new" as const,
+    time: Date.now(),
+    by: [],
+    begins: "Everything looks calm.",
+    sourceTitle: "Routine",
+  };
+  const core = {
+    home: device.home,
+    status: () => ({ ...status, spaces: [], needs: [], conflicts: [], problems: [], paused: null }),
+    sources: async ({ complete }: { complete?: boolean } = {}) => {
+      if (complete) {
+        waited++;
+        ready = true;
+      }
+      return [];
+    },
+    changes: () => ({
+      changes: [],
+      ...(ready
+        ? { authored: [item], collected: [] }
+        : {
+            collected: [
+              {
+                origin: { extension: "routines", source: "reports" },
+                type: "report",
+                new: 1,
+                changed: 0,
+                deleted: 0,
+                back: 0,
+                conflicted: 0,
+                titles: ["Morning check"],
+              },
+            ],
+          }),
+      same: 0,
+      rest: [],
+      since: "desk-0-000000",
+      mark: "desk-1-111111",
+    }),
+  } as unknown as Core;
+  const ipc = await serve(core, () => {});
+  try {
+    const text = await device.cli("changes");
+    expect(waited).toBe(1);
+    expect(text).toContain("Written for the user:");
+    expect(text).toContain("Morning check");
+    // `--since now` and scoped changes do not need to wait for extensions.
+    await device.cli("changes", "--since", "now");
+    expect(waited).toBe(1);
   } finally {
     await new Promise((resolve) => ipc.close(resolve));
   }

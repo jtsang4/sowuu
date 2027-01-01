@@ -960,6 +960,77 @@ test("counts what is news to the person, each thing once", async () => {
   await stopPretending(app);
 });
 
+test("what was written for the person comes after what waits, whole, and is gone with the next visit", async () => {
+  const time = Date.now() - HOUR;
+  const long =
+    "The gutter above the blue room leaks again, and the roofer can only come in the week of the fair";
+  const report = (n: number) => ({
+    uri: `sowuu://personal/letter/w${n}`,
+    type: "letter",
+    revision: `w${n}`,
+    title: n === 0 ? long : `Report ${n}`,
+    begins: n === 0 ? "Two rooms are wet." : "",
+    sourceTitle: "Booking mail",
+    change: "new",
+    time: time - n,
+    by: [],
+  });
+  const cue = { ...report(9), uri: "sowuu://personal/guest/x", type: "guest", title: "Cue" };
+  const none = { changed: 0, deleted: 0, back: 0, conflicted: 0 };
+  const origin = { extension: "guesthouse", source: "mail" };
+  const letters = [{ ...none, new: 41, type: "letter", origin, titles: [] }];
+  const status = await page.evaluate(() => window.sowuu.call("status"));
+  const quiet = { ...status, needs: [], conflicts: [], problems: [], unseen: [], retrying: [] };
+  const show = async (answer: object, now: object = {}) => {
+    await pretend(app, "status", { ...quiet, ...now });
+    await pretend(app, "changes", {
+      changes: [],
+      collected: [],
+      rest: [],
+      same: 0,
+      since: "a",
+      mark: "b",
+      ...answer,
+    });
+    await page.evaluate(
+      (value) => localStorage.setItem("looked", value),
+      JSON.stringify({ since: null, seen: { mark: "a", time: Date.now() - 2 * HOUR } }),
+    );
+    await page.reload();
+  };
+  const written = page.getByRole("region", { name: "Written for you" });
+  const changes = page.getByRole("region", { name: "Changes" });
+  const all = [0, 1, 2, 3, 4].map(report);
+
+  // Nothing waits, so it is the first line, and is not said twice.
+  await show({ authored: all.slice(0, 1), collected: letters });
+  await headline("One thing was written for you").waitFor();
+  await changes.getByRole("heading", { name: "Otherwise only imports are new" }).waitFor();
+  expect(await written.getByRole("heading").count()).toBe(0);
+
+  await show(
+    { authored: all, changes: [cue], collected: letters },
+    { conflicts: [{ ...cue, uri: "sowuu://personal/guest/torn", revision: "t", title: "Torn" }] },
+  );
+  await headline("One thing is waiting for you").waitFor();
+  await written.getByRole("heading", { name: "5 things were written for you" }).waitFor();
+  expect(await written.getByRole("button").count()).toBe(4);
+  await written.getByText("Two rooms are wet.").waitFor();
+  const title = written.getByText(long);
+  expect(await title.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  expect(await title.evaluate((e) => getComputedStyle(e).textOverflow)).toBe("clip");
+  const top = async (part: Locator) => (await part.boundingBox())!.y;
+  expect(await top(page.getByText("Torn"))).toBeLessThan(await top(written));
+  expect(await top(written)).toBeLessThan(await top(changes));
+  await written.getByRole("button", { name: "2 more" }).click();
+  await written.getByText("Report 4").waitFor();
+
+  await show({ changes: [cue] });
+  await headline("One change").waitFor();
+  expect(await written.count()).toBe(0);
+  await stopPretending(app);
+});
+
 test("a page that an agent saved again and again is one change", async () => {
   const { mark } = JSON.parse(await demo.cli("desk", "changes", "--since", "now", "--json"));
   for (const text of ["One line", "One line\nAnother", "One line\nAnother\nA third"]) {

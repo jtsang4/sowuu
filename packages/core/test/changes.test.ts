@@ -5,7 +5,7 @@ import type { ChangesRequest, ResourceChange } from "@sowuu/sdk";
 import { expect, test } from "vite-plus/test";
 import { changesSince } from "../src/changes.ts";
 import type { Store } from "../src/store.ts";
-import { install, publish } from "./mail.ts";
+import { install, met, publish, twoDevices } from "./mail.ts";
 import { eventually, openStore, startCore, tempDir, write } from "./helpers.ts";
 import { twoMachines } from "./sync-helpers.ts";
 
@@ -221,6 +221,144 @@ test("content from sources is counted, and listed one by one below a prefix", ()
   // The version from before is gone, so nobody can say what changed.
   expect(one.files).toBeUndefined();
   expect(one.shortened).toBeUndefined();
+});
+
+test("what a source wrote for the person is listed by when it was written, with its first sentence", () => {
+  const store = openStore(tempDir());
+  const since = markOf(store);
+  const put = (type: string, id: string, text: string, source: string) =>
+    store.put(
+      `personal/${type}/${id}`,
+      { "index.md": `---\ntitle: ${id}\n---\n${text}\n` },
+      { kind: "synced", origin: { extension: "garden", source } },
+    );
+  put(
+    "report",
+    "week",
+    "## Beds\n\n**Water** the [beans](sowuu://personal/bed/a) today. Rain on 3.5.",
+    "week",
+  );
+  put("report", "frost", "# frost\n\n今晚有霜。把盆栽搬进来。", "week");
+  put("report", "empty", "", "week");
+  put("letter", "post", "Dear gardener. Hello.", "post");
+  const by = (origin: { extension: string; source?: string }) =>
+    origin.source === "week" ? "Garden week" : null;
+  const answer = (request: ChangesRequest = {}) =>
+    changesSince(store, { since, ...request }, (device) => device, by);
+
+  const { authored = [], collected } = answer();
+  expect(authored.map(({ title, begins, sourceTitle }) => [title, begins, sourceTitle])).toEqual([
+    ["empty", "", "Garden week"],
+    ["frost", "今晚有霜。", "Garden week"],
+    ["week", "Water the beans today.", "Garden week"],
+  ]);
+  expect(authored[0]).toMatchObject({ change: "new", origin: { extension: "garden" } });
+  expect(collected).toMatchObject([{ type: "letter", new: 1 }]);
+  // Somebody who asks about a place gets everything there in one list.
+  const below = answer({ prefix: "report" });
+  expect(below.authored).toBeUndefined();
+  expect(below.changes).toHaveLength(3);
+  // It goes with the next answer, and nobody has to read what was deleted.
+  expect(answer({ since: answer().mark }).authored).toBeUndefined();
+  store.delete("personal/report/frost", "desktop");
+  expect(answer().authored).toHaveLength(2);
+  // Deleting an older report after the mark counts as a deletion, never as written for the person.
+  const after = answer().mark;
+  store.delete("personal/report/week", "desktop");
+  expect(answer({ since: after }).authored).toBeUndefined();
+  expect(answer({ since: after }).collected).toMatchObject([
+    { actor: "desktop", type: "report", deleted: 1 },
+  ]);
+  // A numbered list begins with its first sentence, not its number.
+  const beforeList = answer().mark;
+  put("report", "ordered", "1. Prepare the blue room. Check the heater.\n2. Order towels.", "week");
+  expect(answer({ since: beforeList }).authored).toMatchObject([
+    { title: "ordered", begins: "Prepare the blue room." },
+  ]);
+
+  for (let n = 0; n < 220; n++) put("report", `n${n}`, "One.", "week");
+  const many = answer();
+  const counted = many.collected.filter(({ type }) => type === "report");
+  expect(many.authored!.length + counted.reduce((sum, c) => sum + c.new, 0)).toBe(222);
+});
+
+test("a device without the extension counts as an import what was written for the person", async () => {
+  const dir = tempDir();
+  const { laptop, server, join } = await twoDevices(dir);
+  await join();
+  await met(laptop, server);
+  const since = markOf(server.store);
+  const source = publish(dir, {
+    name: "garden",
+    owns: ["watering"],
+    types: `import { defineTypes } from "@sowuu/sdk"; export default defineTypes((ctx) => ctx.type({ id: "watering", title: "Watering" }));`,
+    collector: `
+      import { defineCollector } from "@sowuu/sdk";
+      export default defineCollector((ctx) => ctx.source({
+        id: "week", title: "Garden week", interval: 3600, relation: "own", authored: true, writes: "watering",
+        changes: async () => ({ items: [{ id: "one", version: "1" }] }),
+        fetch: async () => ({ title: "The week", body: "Water the beans." }),
+      }));`,
+  });
+  await install(laptop, source);
+  await laptop.subscribe({ extension: "garden", source: "week" });
+  await eventually(() => expect(laptop.changes().authored).toHaveLength(1));
+  expect(laptop.changes().authored).toMatchObject([
+    { title: "The week", begins: "Water the beans.", sourceTitle: "Garden week" },
+  ]);
+  expect(laptop.changes().collected).toEqual([]);
+
+  // Nothing about it is in the content, so an older version has nothing to misunderstand.
+  const head = () => server.store.head("personal/watering/one");
+  await eventually(() => expect(head()).toBeTruthy());
+  expect(Object.keys(head()!.origin!)).not.toContain("authored");
+  expect(server.changes({ since }).authored).toBeUndefined();
+  expect(server.changes({ since }).collected).toMatchObject([{ type: "watering", new: 1 }]);
+  await laptop.enableExtension({ id: "garden", enabled: false });
+  expect(laptop.changes().authored).toBeUndefined();
+  expect(laptop.changes().collected).toMatchObject([{ type: "watering", new: 1 }]);
+});
+
+test("a source for other people's content cannot claim authored, and bulk authored imports warn in check", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const followed = publish(dir, {
+    name: "postbox",
+    owns: ["letter"],
+    types: `import { defineTypes } from "@sowuu/sdk"; export default defineTypes(() => {});`,
+    collector: `
+      import { defineCollector } from "@sowuu/sdk";
+      export default defineCollector((ctx) => ctx.source({
+        id: "mail", title: "Postbox", interval: 3600, relation: "followed", authored: true, writes: "letter",
+        changes: async () => ({ items: [{ id: "m1", version: "1" }] }),
+        fetch: async () => ({ title: "Stranger", body: "Hello." }),
+      }));`,
+  });
+  await expect(install(core, followed)).rejects.toThrow("followed");
+
+  const bulk = publish(dir, {
+    name: "flood",
+    owns: ["digest"],
+    types: `import { defineTypes } from "@sowuu/sdk"; export default defineTypes(() => {});`,
+    collector: `
+      import { defineCollector } from "@sowuu/sdk";
+      export default defineCollector((ctx) => ctx.source({
+        id: "many", title: "Flood", interval: 3600, relation: "own", authored: true, writes: "digest",
+        changes: async () => ({ items: Array.from({ length: 12 }, (_, i) => ({ id: "d" + i, version: "1" })) }),
+        fetch: async ({ id }) => ({ title: id, body: "One sentence." }),
+      }));`,
+  });
+  await install(core, bulk);
+  const report = await core.checkExtension({ id: "flood" });
+  expect(report.warnings.some((w) => w.includes("authored"))).toBe(true);
+  // Even if a subscription overrode relation to followed, those items are counted as imports.
+  const sub = core.listSubscriptions().find((s) => s.extension === "flood")!;
+  await core.unsubscribe({ id: sub.id, clear: true });
+  const since = markOf(core.store);
+  const { id } = await core.subscribe({ extension: "flood", source: "many", relation: "followed" });
+  await core.runSubscription({ id });
+  expect(core.changes({ since }).authored).toBeUndefined();
+  expect(core.changes({ since }).collected).toMatchObject([{ type: "digest", back: 12 }]);
 });
 
 test("all parts of a long answer are about one moment, and the next answer begins there", () => {

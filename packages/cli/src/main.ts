@@ -1023,6 +1023,7 @@ program
   .action(
     withClient(async (client, path: string | undefined, { since }: { since?: string }) => {
       const prefix = below(path);
+      if (!prefix && since !== "now") await client.sources({ complete: true });
       const found = await client.changes({ prefix, since });
       const next = path && isAbsolute(path) && shown(path) === path ? path : prefix;
       print(found, () => describeChanges(found, prefix && next, prefix));

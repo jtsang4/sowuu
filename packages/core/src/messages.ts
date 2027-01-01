@@ -12,6 +12,9 @@ export class OutOfReach extends Error {
  * contain no names or numbers. The path that comes with each one says what it is about.
  */
 
+/** So much of what was written for the user is shown at once, in the app and by `sowuu changes`. */
+export const AUTHORED_FIRST = 3;
+
 /** Why a file cannot be saved as it is. */
 export const REASONS = {
   long: "the path is too long",

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Button, count, Glyph, Row, Rows, Section, t } from "@sowuu/ui";
+  import Authored from "./Authored.svelte";
   import AutomaticRuns from "./AutomaticRuns.svelte";
   import Card from "./Card.svelte";
   import { chosen } from "./chosen.svelte.ts";
@@ -41,7 +42,11 @@
 
   // Only a direct answer to a card shown on this visit can disappear with it.
   const cards = { visit: 0, revisions: new Set<string>() };
+  // Only an extension can say that it writes for the person. One that starts again later must not empty the page.
+  let hasStarted = false;
   const news = new News(() => {
+    hasStarted ||= overview?.starting === false;
+    if (!hasStarted) return null;
     if (cards.visit !== looked.since.time) cards.revisions.clear();
     cards.visit = looked.since.time;
     for (const { revision } of more ? open : open.slice(0, FIRST)) cards.revisions.add(revision);
@@ -95,6 +100,13 @@
     return n === 1 ? t("One deadline was missed") : null;
   });
 
+  const authored = $derived(news.answer?.authored ?? []);
+  const written = $derived.by(() => {
+    if (authored.length > 1)
+      return t("{n} things were written for you", { n: count(authored.length) });
+    return authored.length === 1 ? t("One thing was written for you") : null;
+  });
+
   /** Something that another device has can be missing here. */
   const alone = $derived(status?.spaces.find((space) => space.state !== "idle" || !space.lastSync));
   /** One that only missed its last check alarms nobody, and still is no reason to say that this is all. */
@@ -116,9 +128,13 @@
     if (n > 1)
       return isSoFar ? t("{n} changes so far", { n: count(n) }) : t("{n} changes", { n: count(n) });
     if (n === 1) return isSoFar ? t("One change so far") : t("One change");
+    if (news.answer.collected.length > 0 && authored.length > 0)
+      return isSoFar
+        ? t("Otherwise only imports are new so far")
+        : t("Otherwise only imports are new");
     if (news.answer.collected.length > 0)
       return isSoFar ? t("Only imports are new so far") : t("Only imports are new");
-    if (news.changes.length > 0 || news.answer.answered)
+    if (news.changes.length > 0 || news.answer.answered || authored.length > 0)
       return isSoFar ? t("Nothing else has changed so far") : t("Nothing else has changed");
     return isSoFar ? t("No changes so far") : t("No changes");
   });
@@ -129,12 +145,15 @@
       !news.byDay &&
       !news.answer.answered &&
       !page?.change &&
+      !authored.length &&
       !news.changes.length &&
       !news.answer.rest.length &&
       !news.answer.collected.length,
   );
   const headline = $derived(
-    empty && waiting.known && !waits ? t("Nothing here yet") : (waits ?? missed ?? changed),
+    empty && waiting.known && !waits
+      ? t("Nothing here yet")
+      : (waits ?? missed ?? (news.byDay ? null : written) ?? changed),
   );
 
   $effect(() => {
@@ -222,7 +241,9 @@
         </div>
       {/if}
       {#if missed}{@render missedList()}{/if}
-      <!-- What an agent left for the person belongs here: after what waits, and before what has changed. -->
+      {#if written !== null}
+        <Authored items={authored} heading={headline === written ? null : written} />
+      {/if}
       {#if empty}
         <Setup empty />
       {:else}

@@ -235,6 +235,11 @@ async function checkSubscription(
     errors.push(`${name}: "${invalid.id}" is not a valid ID. \`ctx.safeId(text)\` makes one`);
     return;
   }
+  if (source.authored && (first.more || first.items.length > 10)) {
+    warnings.push(
+      `${name}: sets \`authored: true\` and returned ${first.items.length} items at once. Use \`authored\` only for texts written for the user, not imports`,
+    );
+  }
   await subscriptions.run(id);
 
   const changed = (await ask()).items.filter(

@@ -170,6 +170,25 @@ export class Subscriptions {
     return list.sort((a, b) => a.title.localeCompare(b.title, "en") || (a.id < b.id ? -1 : 1));
   }
 
+  /**
+   * The title of a source that writes for the user. Only the extension on this device says so, and not the content, so
+   * everything that it wrote before counts too, and a device without it counts that as any other import. Content marked
+   * `followed` never counts as written for the user.
+   */
+  authoredBy({
+    extension,
+    source,
+    relation,
+  }: {
+    extension: string;
+    source?: string;
+    relation?: "own" | "followed";
+  }): string | null {
+    if (relation === "followed") return null;
+    const found = source && this.#find({ extension, source })?.source;
+    return found && found.authored && found.relation !== "followed" ? found.title : null;
+  }
+
   titleOf(of: Pick<Subscription, "extension" | "source">): string {
     return this.#find(of)?.source.title ?? `${of.extension}/${of.source}`;
   }

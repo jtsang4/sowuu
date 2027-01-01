@@ -1,4 +1,5 @@
 import type {
+  AuthoredChange,
   ChangeAuthor,
   ChangeCounts,
   CollectedChanges,
@@ -8,6 +9,7 @@ import type {
 } from "@sowuu/sdk";
 import { INDEX, uriOf } from "@sowuu/core";
 import { localDay } from "@sowuu/core/dates";
+import { AUTHORED_FIRST } from "@sowuu/core/messages";
 import { shown } from "./places.ts";
 
 export const CHANGES_HELP = `
@@ -24,7 +26,7 @@ const inLine = (text: string) => text.replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
 
 /** The answer for people and agents. They asked about `path`, which is at the address `prefix`. */
 export function describeChanges(found: ResourceChanges, path?: string, prefix?: string): string {
-  const { changes, collected, rest, same, mark, since, notedFrom } = found;
+  const { authored = [], changes, collected, rest, same, mark, since, notedFrom } = found;
   const command = (at: string | undefined, from: string) =>
     `sowuu changes ${at ? `${shown(at)} ` : ""}--since ${shown(from)}`;
   const lines = [
@@ -33,12 +35,13 @@ export function describeChanges(found: ResourceChanges, path?: string, prefix?: 
       : [
           `Before ${new Date(notedFrom).toLocaleString()} only edit dates are known. Late arrivals may be missing.`,
         ]),
+    ...describeAuthored(authored, (type) => command(type, since)),
     ...changes.flatMap((change) =>
       describeChange(change, !!prefix && change.uri === uriOf(prefix), (at) => command(at, since)),
     ),
     ...describeHidden(changes, (at) => command(at, since)),
     ...collected.flatMap((group) => describeCollected(group, command(group.type, since))),
-    ...(changes.length + collected.length === 0 ? ["Nothing is different."] : []),
+    ...(authored.length + changes.length + collected.length === 0 ? ["Nothing is different."] : []),
     ...(same > 0 ? [`${plural(same, "resource")} changed and ended up the same.`] : []),
     ...rest.flatMap(({ place, request, ...counts }) => [
       `Not shown in ${shown(place)}: ${describeCounts(counts)}`,
@@ -70,6 +73,27 @@ function describeChange(
     ...files.flatMap((file) => describeFile(file, isOnlyText)),
     ...(moreFiles > 0 ? [`    … ${plural(moreFiles, "more file")}`] : []),
     ...(shortened && change.files ? [`    ${rest}`] : []),
+  ];
+}
+
+/** The same ones as on the first page of the app, in the same order. */
+function describeAuthored(all: AuthoredChange[], command: (type: string) => string): string[] {
+  const hidden = all.slice(AUTHORED_FIRST);
+  return [
+    ...(all.length > 0 ? ["Written for the user:"] : []),
+    ...all.slice(0, AUTHORED_FIRST).flatMap((change) => {
+      const [head = ""] = describeChange(change, false, command);
+      return [head, ...(change.begins ? [`    ${inLine(change.begins)}`] : [])];
+    }),
+    ...(hidden.length > 0
+      ? [
+          `    ${hidden.length} more. One by one: ${[
+            ...new Set(hidden.map(({ type }) => type.split("/")[0]!)),
+          ]
+            .map(command)
+            .join(", ")}`,
+        ]
+      : []),
   ];
 }
 

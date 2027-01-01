@@ -1031,6 +1031,13 @@ without a type, waits too, and no program can tell.
   somebody wrote by hand in such a folder would ask for an answer.
 - **`sowuu status` says the same** in the same words to agents and to people without a window.
 
+Then comes what a source wrote for the person (`authored` in its definition), such as the report of a routine. Nobody else has
+seen it, so it must not vanish in the count of thousands of imports. It is the latest three with the whole title and the first
+sentence, and the number of the others. It goes with the next visit, as the changes do, and asks for nothing.
+`sowuu changes` lists the same ones in the same order. Each device looks the word up in the extension that it has. The
+content does not contain it, so what is there already counts too, and a device with an older version or without the extension
+counts these texts among the imports.
+
 Below it is what has happened since the person last looked, in groups by kind, the latest first by the time of writing. It is
 the answer that `sowuu changes` gives, which compares two states, so a page that an agent saved twenty times is one change. The
 number leaves out imports and changes of blank lines or line endings alone. A page changed only in the window on this

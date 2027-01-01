@@ -395,6 +395,14 @@ gives the same ID. `ctx.safeFileName(name)` does the same for the name of an att
 **Relation.** `own` is for the user's own activity. `followed` is for content by other people, and
 Sowuu writes it into the frontmatter as `relation: followed`. Agents can then tell the two apart.
 
+**Written for the user.** Set `authored: true` if the source itself writes something for the user that exists nowhere else,
+such as a weekly summary, a warning or a prepared draft. It is allowed only with `relation: "own"`. The Overview then shows
+its title and first sentence right after
+what waits for them, until their next visit, and `sowuu changes` lists the same. Leave it out for anything that somebody
+else sent or that the user can see elsewhere, such as a letter, a calendar entry or a copy of a web page: that is only
+counted, and with the word it would hide what nobody has told them yet. If a source brings in both, make two sources.
+Say what matters in the title and the first sentence.
+
 ### Secrets
 
 Secrets are for credentials. They stay on this device, in a file that only this user can read, and

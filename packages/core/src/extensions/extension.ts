@@ -105,6 +105,12 @@ export class Extension {
     ];
     const foreign = prefixes.find((p) => !owns.some((o) => isWithin(p, o)));
     if (foreign) throw new Error(`It writes "${foreign}" without listing it in "owns"`);
+    const followed = offered.sources.find((s) => s.authored && s.relation === "followed");
+    if (followed) {
+      throw new Error(
+        `Source "${followed.id}" cannot set "authored" when "relation" is "followed"`,
+      );
+    }
     return (this.contributions = offered);
   }
 
