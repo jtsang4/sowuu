@@ -13,6 +13,7 @@ import type { Outcome } from "@sowuu/sdk/script";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
 import { changesSince } from "./changes.ts";
+import { typeForPrefix } from "./dates.ts";
 import { NOT_RUNNING, ONLY_MIRRORS, PROBLEMS } from "./messages.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
 import type { Revision } from "./model.ts";
@@ -269,6 +270,7 @@ export class Core {
   #config: Config;
   #maintenance: NodeJS.Timeout | undefined;
   #away = new Set<string>();
+  #typeDates = "[]";
 
   constructor(home: string, options: CoreOptions = {}) {
     const config = readConfig(home);
@@ -284,6 +286,7 @@ export class Core {
       policy: config.policy,
       isReserved: (path) => this.#isReserved(path),
       skillFor: (path) => this.#skills.for(path),
+      dateFor: (prefix) => typeForPrefix(this.actions?.types(), prefix)?.date,
     });
     this.#skills = new SkillFiles(this.store);
     this.extensions = new ExtensionManager({
@@ -292,6 +295,13 @@ export class Core {
       host: (extension) => this.#hostFor(extension),
       onChange: () => {
         this.#skills.update(this.extensions.skills());
+        const typeDates = JSON.stringify(
+          this.actions.types().map(({ id, date }) => [id, date ?? null]),
+        );
+        if (typeDates !== this.#typeDates) {
+          this.#typeDates = typeDates;
+          this.store.refreshLists();
+        }
         this.subscriptions.reconcile();
         this.processors.kick();
         this.events.emit("status");

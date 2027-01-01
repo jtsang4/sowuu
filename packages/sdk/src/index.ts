@@ -322,6 +322,20 @@ export interface Creation {
   run(call: { input: Values; actor: string }): ResourceContent | Promise<ResourceContent>;
 }
 
+/**
+ * Which frontmatter field holds the date that matters for a type, such as `due` or `start`. Lists
+ * and `LIST.md` show it in place of the last change. With `order: "asc"`, the earliest comes first
+ * and resources without a valid date follow by last change. With `overdue`, a date in the past
+ * counts as overdue while the frontmatter matches (in the same form as `when` on an action), and
+ * non-matching resources follow at the end of the list by last change.
+ */
+export interface TypeDate {
+  field: string;
+  order?: "asc" | "desc";
+  /** When a past date counts as overdue, in the same form as `when` on an action. */
+  overdue?: Record<string, readonly Json[]>;
+}
+
 export interface TypeDefinition {
   /** Resource path prefix, for example `todo`. Resources live at `<prefix>/<random id>`. */
   id: string;
@@ -329,6 +343,11 @@ export interface TypeDefinition {
   /** Name for many of them, for example "Tasks". */
   plural?: string;
   description?: string;
+  /**
+   * Frontmatter field holding the date that matters in lists and `LIST.md`, how lists order by it,
+   * and optionally when a past date counts as overdue.
+   */
+  date?: TypeDate;
   /**
    * Fields by which users narrow down a long list, for example `["date", "directory"]`. `date`
    * offers a period, and all others the values that occur.

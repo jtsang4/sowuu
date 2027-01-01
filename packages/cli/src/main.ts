@@ -5,6 +5,7 @@ import { Writable } from "node:stream";
 import { createConfig, defaultHome, NotSetUpError, readConfig, VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
 import type { Collected, Need, Outdated } from "@sowuu/core/core";
+import { dateOf, isOverdue, typeForName } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
@@ -462,7 +463,9 @@ const reasonForOmission = {
 
 program
   .command("ls [prefix]")
-  .description("List resources, newest first. Without a prefix, list the types")
+  .description(
+    "List resources, ordered by the type's date or newest first. Without a prefix, list the types",
+  )
   .option("-n, --limit <count>", "", "50")
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
   .option("--since <date>", "only from this day on, such as 2027-01-31")
@@ -512,8 +515,22 @@ program
         );
         return;
       }
+      const types = await client.types({ complete: true });
       const list = await client.list({ ...filter, limit: Number(limit) });
-      print(list, () => list.map((r) => `${shown(r.dir)}  ${titleOf(r)}`).join("\n"));
+      print(list, () =>
+        list
+          .map((r) => {
+            const typeDate = typeForName(types, r.type)?.date;
+            const found = dateOf(r.meta, typeDate);
+            const details = [
+              ...(found ? [`${typeDate!.field}: ${found.day}`] : []),
+              ...(isOverdue(r.meta, typeDate) ? ["overdue"] : []),
+              ...(r.gone ? ["gone at its source"] : []),
+            ];
+            return `${shown(r.dir)}  ${r.title}${details.length > 0 ? `  (${details.join(", ")})` : ""}`;
+          })
+          .join("\n"),
+      );
       await sayOutdated(client, list);
       if (list.length === 0) console.error("Nothing found.");
       else if (list.length === Number(limit)) sayRest(list.length, await client.countOf(filter));

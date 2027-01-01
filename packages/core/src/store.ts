@@ -2,8 +2,9 @@ import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { FileContent, Resource, ResourceSummary, Values } from "@sowuu/sdk";
+import type { FileContent, Resource, ResourceSummary, TypeDate, Values } from "@sowuu/sdk";
 import { Blobs } from "./blobs.ts";
+import { compareByTypeDate, dateOf, localDay } from "./dates.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
 import { mergeRevisions, remainingCopy, sortFiles } from "./merge.ts";
@@ -74,6 +75,8 @@ export interface StoreOptions {
   isReserved?: (path: string) => boolean;
   /** The skill that says how to work with the resources in a directory, by its ID. */
   skillFor?: (path: string) => string | undefined;
+  /** The date field and list order of the type at a prefix, if it defines one. */
+  dateFor?: (prefix: string) => TypeDate | undefined;
 }
 
 /** What Sowuu has put into the directory of one skill. */
@@ -228,6 +231,7 @@ export class Store {
   policy: DiskPolicy;
   readonly #isReserved: (path: string) => boolean;
   readonly #skillFor: (path: string) => string | undefined;
+  readonly #dateFor: (prefix: string) => TypeDate | undefined;
   readonly #problems: Record<Noticed, Map<string, Problem[]>> = {
     scan: new Map(),
     list: new Map(),
@@ -248,6 +252,7 @@ export class Store {
     this.policy = options.policy ?? {};
     this.#isReserved = options.isReserved ?? (() => false);
     this.#skillFor = options.skillFor ?? (() => undefined);
+    this.#dateFor = options.dateFor ?? (() => undefined);
     fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
     this.db = new Db(join(this.home, "state.db"));
     this.blobs = new Blobs(join(this.home, "blobs"), (hash) => {
@@ -439,6 +444,20 @@ export class Store {
   ): ResourceSummary[] {
     const { limit = -1, system = false, ...rest } = options;
     const { sql, values } = matching({ prefix, ...rest }, system);
+    const typeDate = system ? undefined : this.#dateFor(prefix);
+    if (typeDate) {
+      const rows = this.db.all<ResourceRow>(`SELECT r.* ${sql}`, ...values);
+      const parsed = rows.map((row) => ({ row, meta: JSON.parse(row.meta) as Values }));
+      parsed.sort((a, b) =>
+        compareByTypeDate(
+          { meta: a.meta, updated: a.row.updated, path: a.row.path },
+          { meta: b.meta, updated: b.row.updated, path: b.row.path },
+          typeDate,
+        ),
+      );
+      const shown = limit < 0 ? parsed : parsed.slice(0, limit);
+      return shown.map(({ row, meta }) => this.#summary(row, meta));
+    }
     const rows = this.db.all<ResourceRow>(
       `SELECT r.* ${sql} ORDER BY r.updated DESC, r.path LIMIT ?`,
       ...values,
@@ -662,7 +681,7 @@ export class Store {
     return titleOf(parse(text ?? ""), path.split("/").at(-1)!);
   }
 
-  #summary(row: ResourceRow): ResourceSummary {
+  #summary(row: ResourceRow, meta?: Values): ResourceSummary {
     return {
       uri: uriOf(row.path),
       dir: this.placeOf(row.path),
@@ -672,7 +691,7 @@ export class Store {
       updated: row.updated,
       ...(row.conflicts > 0 && { conflicted: true }),
       ...(row.gone > 0 && { gone: true }),
-      meta: JSON.parse(row.meta) as Values,
+      meta: meta ?? (JSON.parse(row.meta) as Values),
     };
   }
 
@@ -2424,15 +2443,26 @@ export class Store {
       }
       return;
     }
-    const lines = rows.map((r) => {
-      const meta = JSON.parse(r.meta) as Values;
+    const typeDate = this.#dateFor(group);
+    const parsed = rows.map((row) => ({ row, meta: JSON.parse(row.meta) as Values }));
+    if (typeDate) {
+      parsed.sort((a, b) =>
+        compareByTypeDate(
+          { meta: a.meta, updated: a.row.updated, path: a.row.path },
+          { meta: b.meta, updated: b.row.updated, path: b.row.path },
+          typeDate,
+        ),
+      );
+    }
+    const lines = parsed.map(({ row: r, meta }) => {
       const status = ["status", "assignee", "project"]
         .filter((key) => typeof meta[key] === "string" && meta[key] !== "")
         .map((key) => `${key}: ${meta[key] as string}`);
       if (r.conflicts > 0) status.push("CONFLICT");
       if (r.gone > 0) status.push(GONE);
       const id = r.path.slice(group.length + 1);
-      const date = localDate(r.updated);
+      const found = dateOf(meta, typeDate);
+      const date = found ? `${typeDate!.field}: ${found.day}` : localDay(r.updated);
       const title = r.title.replace(/[[\]\n]/g, " ").slice(0, 160);
       return `- [${title}](${id}/${INDEX}) ${[date, ...status].join(" · ")}`;
     });
@@ -2764,10 +2794,4 @@ function contentKey(file: string): string {
 function contentTime(meta: Values): number | null {
   const time = typeof meta.date === "string" ? Date.parse(meta.date) : Number.NaN;
   return Number.isNaN(time) ? null : time;
-}
-
-function localDate(time: number): string {
-  const d = new Date(time);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
