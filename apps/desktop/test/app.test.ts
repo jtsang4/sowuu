@@ -629,6 +629,44 @@ test("shows where a file is that had to be moved aside", async () => {
   });
 });
 
+test("lets the agents here know a page, and shows what changes in it until it was seen", async () => {
+  const claude = join(demo.user("MacBook"), ".claude/CLAUDE.md");
+  const known = () => fs.readFileSync(claude, "utf8");
+  fs.mkdirSync(join(claude, ".."), { recursive: true });
+  fs.writeFileSync(claude, "Use tabs.\n");
+  await sidebar("Settings").click();
+  await page.getByRole("tab", { name: "This device" }).click();
+  await button("Let them know you…").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("~/.claude/CLAUDE.md").waitFor();
+  await dialog.getByLabel("Text").fill("# About me\n\nI keep bees.\n");
+  await dialog.getByText("What they get, word for word").click();
+  await dialog.locator("pre").getByText("I keep bees.").waitFor();
+  expect(known()).toBe("Use tabs.\n");
+  await dialog.getByRole("button", { name: "Let them know you" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await page.getByText("knows you").waitFor();
+  expect(known()).toMatch(/^Use tabs\.\n[^]*I keep bees\./);
+
+  demo.write("MacBook", "personal/note/me/index.md", "# About me\n\nI keep goats.\n");
+  await sidebar("Overview").click();
+  await page.getByText("Your agents know something new").waitFor();
+  await page.getByText("I keep goats.").waitFor();
+  expect(known()).toContain("I keep goats.");
+  await button("Undo").click();
+  await page.getByText("Your agents know something new").waitFor({ state: "detached" });
+  await eventually(() => expect(known()).toContain("I keep bees."));
+  demo.write("MacBook", "personal/note/me/index.md", "# About me\n\nI keep sheep.\n");
+  await button("Seen").click();
+  await page.getByText("Your agents know something new").waitFor({ state: "detached" });
+  expect(known()).toContain("I keep sheep.");
+
+  await sidebar("Settings").click();
+  await page.getByRole("tab", { name: "This device" }).click();
+  await page.getByRole("switch", { name: "On this device" }).click();
+  await eventually(() => expect(known()).toBe("Use tabs.\n"));
+});
+
 test("connects to a server, adds a device and settles a conflict", async () => {
   const { url, token } = await demo.startServer();
   await page.getByRole("button", { name: "Only on this device" }).click();

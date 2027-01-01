@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Client } from "@sowuu/core/ipc";
   import { Button, fileSize, Glyph, Row, Rows, Section, Switch, t } from "@sowuu/ui";
-  import CopyBox from "./CopyBox.svelte";
+  import Agents from "./Agents.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
 
@@ -62,12 +62,7 @@
       </Row>
     </Rows>
   </Section>
-  <Section
-    title={t("Your agents")}
-    hint={t("Run this once in a terminal, and your agents know how to use Sowuu")}
-  >
-    <CopyBox text="npx skills add jtsang4/sowuu" />
-  </Section>
+  <Agents />
   <Section title={t("Sync mode")}>
     {#each MODES as [id, label, hint] (id)}
       <label class="flex items-start gap-3 py-1.5">

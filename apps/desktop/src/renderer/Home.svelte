@@ -4,6 +4,7 @@
   import AutomaticRuns from "./AutomaticRuns.svelte";
   import { live } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
+  import KnownChange from "./KnownChange.svelte";
   import Lattice from "./Lattice.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import Paused from "./Paused.svelte";
@@ -59,6 +60,7 @@
         <div class="mt-8"><Paused {paused} /></div>
       {/if}
       <Setup empty={total === 0} />
+      <KnownChange />
       <figure class="mt-9">
         <Lattice
           days={overview.data.days}

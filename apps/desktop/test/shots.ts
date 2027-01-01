@@ -197,6 +197,30 @@ try {
     await page.getByRole("tab").nth(i).click();
     await shot(`12-${name}`);
   }
+  for (const agent of [".claude", ".codex"]) {
+    fs.mkdirSync(join(demo.user("MacBook"), agent), { recursive: true });
+  }
+  await page.getByRole("button", { name: zh ? "让它们了解你…" : "Let them know you…" }).click();
+  await shot("12-let-know");
+  await page.getByRole("dialog").locator("button[type=submit]").click();
+  await page
+    .getByText(zh ? "了解你" : "knows you", { exact: true })
+    .first()
+    .waitFor();
+  await shot("12-known");
+  demo.write(
+    "MacBook",
+    "personal/note/me/index.md",
+    zh ? "# 关于我\n\n请用中文回答，尽量简短。\n" : "# About me\n\nShort answers, please.\n",
+  );
+  await page.waitForTimeout(1500);
+  await sidebar
+    .getByRole("button", { name: zh ? "概览" : "Overview" })
+    .first()
+    .click();
+  await shot("12-known-change");
+  await page.getByRole("button", { name: zh ? "知道了" : "Seen", exact: true }).click();
+  await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
 
   // The other device has a login that this one lacks, and then loses it.
   const mail = writeMail(demo.dir, zh);
