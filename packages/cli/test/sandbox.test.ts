@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
@@ -696,6 +697,26 @@ test("a missing socket in a writable home is no reason to start a process in the
     );
     expect(fs.readdirSync(copy)).toEqual(before);
   }
+});
+
+test("a search with many results says too that files are still being indexed", async () => {
+  await outside("daemon", "stop");
+  const copy = join(work, "indexing");
+  fs.mkdirSync(copy);
+  for (const name of ["state.db", "lock.db", "config.json"])
+    fs.copyFileSync(join(home, name), join(copy, name));
+  const search = () =>
+    start(process.execPath, [CLI, "search", "a", "--json"], {
+      SOWUU_HOME: copy,
+      SANDBOX_RUNTIME: "1",
+    });
+  const before = await search();
+  expect(JSON.parse(before.out).length).toBeGreaterThan(3);
+  expect(before.err).not.toContain("Still indexing");
+  const db = new DatabaseSync(join(copy, "state.db"));
+  db.exec("UPDATE kv SET value = json_set(value, '$.indexing', json('true')) WHERE key = 'known'");
+  db.close();
+  expect((await search()).err).toContain("Still indexing files. Results may be incomplete.");
 });
 
 test.runIf(process.platform === "darwin")(

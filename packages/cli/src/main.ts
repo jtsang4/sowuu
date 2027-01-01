@@ -886,7 +886,8 @@ program
         found
           .map((r, i) => {
             const lines = r.matches?.map(({ path, snippet, conflict, similar }) => {
-              const tag = `${conflict ? "Other version: " : ""}${similar && !r.similar ? "Similar: " : ""}`;
+              // On each line, because agents often see only some of them, through `grep` or `head`.
+              const tag = `${conflict ? "Other version: " : ""}${similar ? "Similar: " : ""}`;
               return `    ${tag}${path}  ${snippet}`.trimEnd();
             });
             if (r.moreMatches) lines?.push(showMore(r.dir, r.matches.length, r.moreMatches));
@@ -909,7 +910,6 @@ program
       const total = found.length === (limit ?? 20) ? await client.countOf(filter) : found.length;
       if (total === 0) console.error("Nothing found. For recent edits, run `sowuu scan`.");
       else sayRest(found.length, total);
-      if (total > 3) return;
       const coverage = await client
         .unsearched({ prefix: filter.prefix, where, from, to, limit: 1 })
         .catch((error: unknown) => {

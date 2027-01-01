@@ -1695,6 +1695,9 @@ test("agents can work by name, and scan names any rejected folder at once", asyn
   expect(brakesOut).toContain("Similar words:");
   expect(brakesOut.indexOf("Brakes log")).toBeLessThan(brakesOut.indexOf("Similar words:"));
   expect(brakesOut.indexOf("Similar words:")).toBeLessThan(brakesOut.indexOf("Väinö Mäki"));
+  // Also whoever sees only the lines with the word can tell it from what was asked for.
+  expect(brakesOut).toMatch(/^ +Similar: index\.md +Check hydraulic brake pad\./m);
+  expect(brakesOut).toMatch(/^ +index\.md +Disc brakes replaced\./m);
   expect(await d.json("search", "brakes")).toMatchObject([
     { title: "Brakes log" },
     { title: "Väinö Mäki", similar: true },
