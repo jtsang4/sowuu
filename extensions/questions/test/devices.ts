@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,8 +37,34 @@ export class Place {
     fs.mkdirSync(this.bin);
   }
 
-  program(name: string, code: string): void {
-    fs.writeFileSync(join(this.bin, name), `#!/bin/sh\n${code}\n`, { mode: 0o755 });
+  /** Limited runs on Windows require an executable. Forward the command line and pipes to Node.js. */
+  program(name: string, file: string): void {
+    const target = join(this.bin, name);
+    if (process.platform !== "win32") {
+      fs.writeFileSync(target, `#!/bin/sh\nexec "${process.execPath}" "${file}" "$@"\n`, {
+        mode: 0o755,
+      });
+      return;
+    }
+    const launcher = `
+Add-Type -OutputAssembly ${name}.exe -OutputType ConsoleApplication -TypeDefinition @'
+using System;
+using System.Diagnostics;
+class Agent {
+  public static int Main() {
+    var line = Environment.CommandLine;
+    var end = line[0] == '"' ? line.IndexOf('"', 1) + 1 : line.IndexOf(' ');
+    var start = new ProcessStartInfo(${JSON.stringify(process.execPath)}, ${JSON.stringify('"' + file + '"')} + line.Substring(end));
+    start.UseShellExecute = false;
+    var child = Process.Start(start);
+    child.WaitForExit();
+    return child.ExitCode;
+  }
+}
+'@`;
+    execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", launcher], {
+      cwd: this.bin,
+    });
   }
 
   /** The first one stands alone until `serve` was called, and the others join it. */
@@ -134,7 +160,10 @@ export class Device {
   async ask(draft: Record<string, unknown>): Promise<string> {
     const file = join(this.root, "skills/questions/scripts/ask.ts");
     const said = await this.type(JSON.stringify(draft), "run", file, "--stdin");
-    return said.split("\n")[0]!.slice(this.root.length + 1);
+    return said
+      .split("\n")[0]!
+      .slice(this.root.length + 1)
+      .replaceAll("\\", "/");
   }
   /** Where a path of another device is here. */
   at = (path: string): string => join(this.root, path);

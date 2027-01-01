@@ -77,7 +77,7 @@ fs.writeFileSync(dir + "/agent-answers", JSON.stringify(answers));
 `;
   const file = join(place.dir, "claude.cjs");
   fs.writeFileSync(file, code);
-  place.program("claude", `exec "${process.execPath}" "${file}" "$@"`);
+  place.program("claude", file);
 }
 export function agentSays(place: Place, ...answers: (object | ((prompt: string) => unknown))[]) {
   const all = answers.map((a) =>
