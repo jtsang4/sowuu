@@ -8,9 +8,10 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   return answer.value;
 }
 
-const { preferences, locale } = ipcRenderer.sendSync("look") as {
+const { preferences, locale, home } = ipcRenderer.sendSync("look") as {
   preferences: Preferences;
   locale: string;
+  home: string;
 };
 
 const bridge: Bridge = {
@@ -18,6 +19,7 @@ const bridge: Bridge = {
   cli: process.argv.find((arg) => arg.startsWith("--sowuu-cli="))?.slice(12) ?? "sowuu",
   preferences,
   locale,
+  home,
   prefer: (change) => invoke("prefer", change),
   startsWithSystem: () => invoke("startsWithSystem"),
   setStartsWithSystem: (on) => invoke("setStartsWithSystem", on),

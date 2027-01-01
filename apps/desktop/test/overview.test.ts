@@ -1,5 +1,8 @@
 import * as fs from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
+import { AGENT_VARIABLES } from "@sowuu/core/agent-files";
+import { _electron } from "playwright";
 import type { ElectronApplication, Locator, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { NOT_RESPONDING } from "@sowuu/core/messages";
@@ -25,6 +28,19 @@ const nothingWaits = () =>
   eventually(async () =>
     expect((await page.getByRole("heading", { level: 1 }).textContent())!.trim()).toMatch(NEWS),
   );
+const lookedKey = () =>
+  page.evaluate(() => (window.sowuu.home ? `looked:${window.sowuu.home}` : "looked"));
+const getLooked = () =>
+  page.evaluate(() =>
+    localStorage.getItem(window.sowuu.home ? `looked:${window.sowuu.home}` : "looked"),
+  );
+const setLooked = (value: string | null) =>
+  page.evaluate((value) => {
+    const key = window.sowuu.home ? `looked:${window.sowuu.home}` : "looked";
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  }, value);
+
 const card = (name: string) => page.getByRole("article", { name });
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 /** The local date and time so many hours from now, as people and agents write it. */
@@ -68,8 +84,8 @@ test("the first line says how much is new, and nothing that Sowuu cannot know", 
 });
 
 test("a refresh after the last click is still news in the morning", async () => {
-  const saved = await page.evaluate(() => localStorage.getItem("looked"));
-  const seen = () => page.evaluate(() => JSON.parse(localStorage.getItem("looked")!).seen);
+  const saved = await getLooked();
+  const seen = async () => JSON.parse((await getLooked())!).seen;
   await headline("One change").click();
   const last = await seen();
   expect(last.mark).toBeTruthy();
@@ -80,17 +96,11 @@ test("a refresh after the last click is still news in the morning", async () => 
   );
   await page.getByText("Now arriving at nine.").waitFor();
   expect(await seen()).toEqual(last);
-  await page.evaluate(
-    (last) => localStorage.setItem("looked", JSON.stringify({ since: null, seen: last })),
-    { ...last, time: Date.now() - 2 * HOUR },
-  );
+  await setLooked(JSON.stringify({ since: null, seen: { ...last, time: Date.now() - 2 * HOUR } }));
   await page.reload();
   await headline("One change").waitFor();
   await page.getByText("Now arriving at nine.").waitFor();
-  await page.evaluate(
-    (value) => (value ? localStorage.setItem("looked", value) : localStorage.removeItem("looked")),
-    saved,
-  );
+  await setLooked(saved);
   await page.reload();
 });
 
@@ -765,10 +775,10 @@ test("names a source whose content may be old, and says that this is all so far"
   const status = await page.evaluate(() => window.sowuu.call("status"));
   const since = Date.now() - 50 * HOUR;
   const about = { subject: "subscription", id: "s1", title: "Booking mail" };
-  const looked = await page.evaluate(() => localStorage.getItem("looked"));
+  const looked = await getLooked();
   // The missed date from before is no news any more.
   const seen = { mark: null, time: Date.now() - 2 * HOUR };
-  await page.evaluate((v) => localStorage.setItem("looked", v), JSON.stringify({ since: seen }));
+  await setLooked(JSON.stringify({ since: seen }));
   const soFar = () => page.getByRole("heading", { level: 1, name: / so far$/ }).waitFor();
   try {
     // Nobody has to do anything about one check that failed. Of a device that is away, nobody knows what it would bring.
@@ -795,7 +805,7 @@ test("names a source whose content may be old, and says that this is all so far"
       .waitFor();
   } finally {
     await stopPretending(app);
-    await page.evaluate((v) => localStorage.setItem("looked", v), looked!);
+    await setLooked(looked);
     await page.reload();
   }
 });
@@ -955,7 +965,7 @@ test("says what has happened since they last looked, and how much was collected"
   const look = (hours: number, mark: string) =>
     page.evaluate(
       (value) => {
-        localStorage.setItem("looked", value);
+        localStorage.setItem(window.sowuu.home ? `looked:${window.sowuu.home}` : "looked", value);
         // The page that is about to close notes its own visit when an answer arrives late.
         Storage.prototype.setItem = () => undefined;
       },
@@ -986,12 +996,13 @@ test("says what has happened since they last looked, and how much was collected"
   expect(await askedFor(app)).toMatchObject({ since: "desk-12" });
   // After a night it is what they saw this time.
   await page.evaluate((hour) => {
-    const { since, seen } = JSON.parse(localStorage.getItem("looked")!) as {
+    const key = window.sowuu.home ? `looked:${window.sowuu.home}` : "looked";
+    const { since, seen } = JSON.parse(localStorage.getItem(key)!) as {
       since: unknown;
       seen: { mark: string; time: number };
     };
     const earlier = { ...seen, time: seen.time - 10 * hour };
-    localStorage.setItem("looked", JSON.stringify({ since, seen: earlier }));
+    localStorage.setItem(key, JSON.stringify({ since, seen: earlier }));
     Storage.prototype.setItem = () => undefined;
   }, HOUR);
   await page.reload();
@@ -1019,7 +1030,7 @@ test("says what has happened since they last looked, and how much was collected"
   await page.reload();
   await happened.getByText("3,900 new, 40 changed, 6 deleted").waitFor();
   await headline("One thing is waiting for you").click();
-  const seen = await page.evaluate(() => localStorage.getItem("looked"));
+  const seen = await getLooked();
   expect(JSON.parse(seen!)).toMatchObject({
     since: { mark: "desk-12" },
     seen: { mark: "desk-90" },
@@ -1060,10 +1071,7 @@ test("shows when and where something was written, in that order, and says what a
   const answer = { changes, collected: [], rest: [], same: 0, since: "desk-1", mark: "desk-2" };
   await pretend(app, "changes", answer);
   const look = (time: number) =>
-    page.evaluate(
-      (value) => localStorage.setItem("looked", value),
-      JSON.stringify({ since: null, seen: { mark: "desk-1", time } }),
-    );
+    setLooked(JSON.stringify({ since: null, seen: { mark: "desk-1", time } }));
   await look(day(2.5));
   await page.reload();
   const happened = page.getByRole("region", { name: "Changes" });
@@ -1121,7 +1129,7 @@ test("counts what is news to the person, each thing once", async () => {
     const answer = { changes, collected: [], rest: [], same: 0, since: "a", mark: "b", ...more };
     await pretend(app, "status", { ...quiet, ...now });
     await pretend(app, "changes", answer);
-    await page.evaluate((value) => localStorage.setItem("looked", value), last);
+    await setLooked(last);
     await page.reload();
   };
   const changes = page.getByRole("region", { name: "Changes" });
@@ -1231,8 +1239,7 @@ test("what was written for the person comes after what waits, whole, and is gone
       mark: "b",
       ...answer,
     });
-    await page.evaluate(
-      (value) => localStorage.setItem("looked", value),
+    await setLooked(
       JSON.stringify({ since: null, seen: { mark: "a", time: Date.now() - 2 * HOUR } }),
     );
     await page.reload();
@@ -1277,10 +1284,7 @@ test("a page that an agent saved again and again is one change", async () => {
     await demo.cli("desk", "scan");
   }
   const seen = { mark, time: Date.now() - 2 * HOUR };
-  await page.evaluate(
-    (v) => localStorage.setItem("looked", v),
-    JSON.stringify({ since: null, seen }),
-  );
+  await setLooked(JSON.stringify({ since: null, seen }));
   await page.reload();
   const changes = page.getByRole("region", { name: "Changes" });
   await changes.getByRole("heading", { name: "One change so far", exact: true }).waitFor();
@@ -1314,7 +1318,7 @@ test("a date ahead does not stand under today", async () => {
   demo.write("desk", "personal/visit/fern/index.md", `---\ntitle: Fern\ndate: ${day}\n---\n`);
   await page
     .getByRole("navigation")
-    .getByRole("button", { name: /^visit/ })
+    .getByRole("button", { name: /^Visit/ })
     .click();
   await page.getByRole("option", { name: /Fern/ }).waitFor();
   await page.getByText("Next 7 days", { exact: true }).waitFor();
@@ -1463,3 +1467,76 @@ test("puts what is settled below what is not", async () => {
   expect(await top("Bench")).toBeLessThan(await top("Closed offer"));
   await stopPretending(app);
 });
+
+test("keeps last visit separate for each SOWUU_HOME even with a shared user-data directory", async () => {
+  const sharedApp = join(demo.dir, "shared-app");
+  const APP = join(import.meta.dirname, "..");
+  const packaged = process.env.SOWUU_APP;
+  const openShared = async (device: string) => {
+    fs.mkdirSync(demo.user(device), { recursive: true });
+    const own = Object.entries(process.env).filter(([name]) => !AGENT_VARIABLES.includes(name));
+    const child = await _electron.launch({
+      executablePath: packaged ?? (createRequire(import.meta.url)("electron") as string),
+      args: [
+        ...(packaged ? [] : [APP]),
+        `--user-data-dir=${sharedApp}`,
+        "--lang=en",
+        "--disable-backgrounding-occluded-windows",
+        ...(process.env.CI && process.platform === "linux" ? ["--no-sandbox"] : []),
+      ],
+      env: {
+        ...(Object.fromEntries(own) as Record<string, string>),
+        HOME: demo.user(device),
+        USERPROFILE: demo.user(device),
+        SOWUU_HOME: demo.home(device),
+        CLAUDE_CONFIG_DIR: join(demo.dir, device, "claude"),
+        CODEX_HOME: join(demo.dir, device, "codex"),
+      },
+      colorScheme: "light",
+    });
+    return { child, view: await child.firstWindow() };
+  };
+
+  await demo.cli("home-a", "init", "--root", demo.root("home-a"), "--name", "Home A");
+  demo.write("home-a", "personal/note/a/index.md", "# Note A\n\nFirst context.\n");
+  await demo.cli("home-a", "scan");
+  await demo.cli("home-b", "init", "--root", demo.root("home-b"), "--name", "Home B");
+  demo.write("home-b", "personal/note/b/index.md", "# Note B\n\nSecond context.\n");
+  await demo.cli("home-b", "scan");
+
+  const first = await openShared("home-a");
+  let firstKey = "";
+  try {
+    await first.view.getByRole("heading", { level: 1, name: "One change", exact: true }).waitFor();
+    await first.view.getByRole("heading", { level: 1, name: "One change", exact: true }).click();
+    firstKey = await first.view.evaluate((hour) => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith("looked"))!;
+      const saved = JSON.parse(localStorage.getItem(key)!) as {
+        since: unknown;
+        seen: { mark: string; time: number };
+      };
+      localStorage.setItem(
+        key,
+        JSON.stringify({ since: null, seen: { ...saved.seen, time: saved.seen.time - 2 * hour } }),
+      );
+      return key;
+    }, HOUR);
+  } finally {
+    await first.child.close();
+  }
+
+  const second = await openShared("home-b");
+  try {
+    await second.view.getByRole("heading", { level: 1, name: "One change", exact: true }).waitFor();
+    expect(await second.view.getByText("Could not compare with your last visit").count()).toBe(0);
+    await second.view.getByRole("heading", { level: 1, name: "One change", exact: true }).click();
+    const keys = await second.view.evaluate(() =>
+      Object.keys(localStorage).filter((k) => k.startsWith("looked")),
+    );
+    expect(keys.length).toBe(2);
+    expect(keys).toContain(firstKey);
+    expect(await lookedKey()).not.toBe(firstKey);
+  } finally {
+    await second.child.close();
+  }
+}, 45_000);

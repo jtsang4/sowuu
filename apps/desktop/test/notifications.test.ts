@@ -109,7 +109,10 @@ test.skipIf(process.env.SOWUU_APP)(
     await card("Which towels?").waitFor();
     const waiting = () =>
       page.evaluate(async () => (await window.sowuu.call("notifyHere", { inUse: false })).waiting);
-    const visit = () => page.evaluate(() => localStorage.getItem("looked"));
+    const visit = () =>
+      page.evaluate(() =>
+        localStorage.getItem(window.sowuu.home ? `looked:${window.sowuu.home}` : "looked"),
+      );
     const before = await visit();
     const headline = page.getByRole("heading", { name: "One thing is waiting for you" });
     await headline.hover();

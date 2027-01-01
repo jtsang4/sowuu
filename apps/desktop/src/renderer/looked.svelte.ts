@@ -4,7 +4,7 @@ import type { Since } from "./changes.svelte.ts";
 import { call } from "./core.svelte.ts";
 import { weekAgo } from "./moments.ts";
 
-const KEY = "looked";
+const KEY = window.sowuu.home ? `looked:${window.sowuu.home}` : "looked";
 /** Whoever comes back after this long looks anew. Until then, they still see what was new before. */
 const AWAY = 3_600_000;
 /** Do not repeat the same mark on every wheel tick. */

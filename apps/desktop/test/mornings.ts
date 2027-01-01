@@ -230,7 +230,7 @@ async function main(out: string, language: string, dark: boolean, only: string[]
     if (ago > 0) {
       const seen = { mark, time: Date.now() - ago * HOUR };
       await page.evaluate(
-        (look) => localStorage.setItem("looked", look),
+        (look) => localStorage.setItem(window.sowuu.home ? `looked:${window.sowuu.home}` : "looked", look),
         JSON.stringify({ since: null, seen }),
       );
     }

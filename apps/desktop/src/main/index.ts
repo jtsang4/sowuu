@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import {
@@ -230,8 +232,12 @@ handle("call", (method: string, params: unknown) => {
   if (!isForApp(method)) throw new Error(`Unknown method: ${method}`);
   return call(home, method, params);
 });
+const homeKey =
+  home === resolve(homedir(), ".sowuu")
+    ? ""
+    : createHash("sha256").update(home).digest("hex").slice(0, 16);
 ipcMain.on("look", (event) => {
-  event.returnValue = { preferences: preferences(), locale: locale() };
+  event.returnValue = { preferences: preferences(), locale: locale(), home: homeKey };
 });
 handle("prefer", prefer);
 handle("startsWithSystem", () => core.startsWithSystem());

@@ -17,6 +17,8 @@ export interface Bridge {
   preferences: Preferences;
   /** The language in effect, such as `zh-CN`. The page is loaded again when it changes. */
   locale: string;
+  /** Identifies this SOWUU_HOME on this computer, empty for the default one. */
+  home: string;
   prefer(change: Partial<Preferences>): Promise<void>;
   /** `null`: this copy of the app cannot start with the system, because it is not installed. */
   startsWithSystem(): Promise<boolean | null>;
