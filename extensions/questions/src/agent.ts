@@ -131,11 +131,14 @@ async function fileAll(
     const next = draft.next || remaining;
     const input = JSON.stringify({ ...draft, next, from: before.uri });
     try {
-      await sowuu(["run", script, "--stdin"], { input, signal });
+      // The agent works there, so its paths begin there.
+      await sowuu(["run", script, "--stdin"], { input, signal, cwd: root });
     } catch (error) {
       const why = (error as Error).message;
       // Of an attempt that ended in the middle.
-      if (!why.startsWith("This is asked already")) refused.push({ draft, why });
+      if (why.startsWith("This is asked already")) continue;
+      console.error(`Could not ask “${draft.title as string}”: ${why}`);
+      refused.push({ draft, why });
     }
   }
   return refused;

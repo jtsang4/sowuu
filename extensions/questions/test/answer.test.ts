@@ -34,7 +34,8 @@ test("what the agent cannot decide is asked, and what nobody could answer goes b
   const question = {
     title: `May Jo get this, number ${number()}?`,
     text: "You wanted to see it first.",
-    about: [],
+    // It works in the context directory, so its paths begin there.
+    about: ["personal/note/days"],
     choices: ["No"],
     otherwise: "Nothing is sent.",
     until: "",
@@ -63,6 +64,7 @@ test("what the agent cannot decide is asked, and what nobody could answer goes b
   expect(followUp.meta).toMatchObject({
     consent: "asked",
     from: `sowuu://${path}`,
+    about: ["sowuu://personal/note/days"],
     asked: { step: { words: "Send this to Jo.", text: "Doors open at 18:00." } },
   });
   // What remains is handed on, although the agent forgot it.

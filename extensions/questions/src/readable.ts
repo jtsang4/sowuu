@@ -49,7 +49,9 @@ export function problemsOf({ title, choices = [], otherwise }: Shown): string[] 
     ].filter((problem) => typeof problem === "string");
   });
   if (choices.length > 4)
-    problems.push("There can be at most four --choices. Ask for one decision at a time");
+    problems.push(
+      "There can be at most four --choices, and a comma begins another one. Ask for one decision at a time, and use --stdin for commas",
+    );
   if (new Set(choices).size < choices.length) problems.push("Two of --choices are the same");
   return problems;
 }

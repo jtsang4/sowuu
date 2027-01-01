@@ -16,6 +16,7 @@ export class Failed extends Error {
 
 interface Options {
   input?: string;
+  cwd?: string;
   env?: Record<string, string>;
   signal?: AbortSignal;
 }
@@ -23,7 +24,7 @@ interface Options {
 /** What a command of Sowuu prints. If it fails, the message says what the person can do. */
 export async function sowuu(
   args: string[],
-  { input = "", env, signal }: Options = {},
+  { input = "", cwd, env, signal }: Options = {},
 ): Promise<string> {
   signal?.throwIfAborted();
   // Windows starts it only through its shell, which would change some texts.
@@ -32,6 +33,7 @@ export async function sowuu(
   const child = spawn("sowuu", WINDOWS ? args.map((arg) => `"${arg}"`) : args, {
     shell: WINDOWS,
     windowsHide: true,
+    cwd,
     env: { ...process.env, ...env },
   });
   const stop = () => child.kill("SIGTERM");
