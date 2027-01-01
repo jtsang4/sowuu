@@ -10,19 +10,26 @@ The user reads this without seeing your work. Check the relevant content and ear
 Ask in the conversation if the user is there. Otherwise leave one decision at a time, only when the user has to decide.
 Choose only the facts that change the answer for someone reading on a phone.
 
+**Does what I prepared depend on something that is not settled?** Then that is part of the question. A day, a
+price, who pays, or what somebody else will do looks decided as soon as it stands in a draft, an answer or a
+step. For example, a draft tells the choir “We sing at Nadia’s on Tuesday”, and Nadia was never asked. Do
+not ask “Shall I tell the choir?” Ask “Shall I first ask Nadia whether we can sing at hers on Tuesday?”, and
+say that the choir hears of it after her yes.
+
 - **title** asks the whole question in their language. Name the people, thing and day in everyday words.
   Keep paths, addresses and code out of the title, choices and otherwise.
 - **text** gives the tradeoff and your recommendation in a short paragraph (usually 50–80 words).
   Quote the key dated words that show who promised what. Say what remains unknown and where you
-  looked. If others are involved, say who knows, who will confirm and in which order. Keep proposals
-  conditional in the draft too. The title, draft and alternatives are already visible.
+  looked. If others are involved, say who knows, who will confirm and in which order. The title, draft
+  and alternatives are already visible.
 - **choices** is an array of up to four complete answers (60 characters each). Say what follows each
   click and what the user will see before anything leaves. When details are missing, ask how to
   proceed, for example “How should Jo hear?” Offer “I’ll tell Jo myself” and explain how to
   reply in words with contact details for a draft.
 - **otherwise** says what happens without an answer. Give **until** only for a real deadline to answer,
   such as `2027-05-07T18:00`. Explain why that moment matters.
-- **about** is an array of source paths, optionally with `#file`. Use **from** only for the path of a saved wish.
+- **about** is an array of source paths, optionally with `#file`, that show what you quote. Leave out where you
+  found nothing. Use **from** only for the path of a saved wish.
 - **next** tells a fresh agent the goal, attempts, files and remaining work after an answer or completed
   step. Include it when work remains.
 

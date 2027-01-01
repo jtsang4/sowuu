@@ -7,12 +7,8 @@ import type { Reading } from "./places.ts";
 
 /** Of a script below `skills`, or null if it is not there. */
 export async function versionOf(root: string, script: string): Promise<string | null> {
-  try {
-    const file = realFile(root, `skills/${script}`);
-    return await sowuu(["run", "--show-version", file]);
-  } catch {
-    return null;
-  }
+  if (!existsSync(join(root, "skills", script))) return null;
+  return sowuu(["run", "--show-version", realFile(root, `skills/${script}`)]);
 }
 
 /** The revisions of the content that values name, because it can change after somebody has seen it. */

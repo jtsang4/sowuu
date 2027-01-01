@@ -112,22 +112,20 @@ export async function claimAnswers(
 /** The script, and the content that its values name, as they are now. */
 async function asNow(step: StepByScript, { resources, skillDir }: Call): Promise<StepByScript> {
   const root = rootOf(skillDir);
-  const version = await versionOf(root, step.script);
-  if (!version) {
-    const [skill = ""] = step.script.split("/");
-    throw new NotAgreed({
-      kind: "refused",
-      text: `The program for it is not on this device. It belongs to the extension ${skill}.`,
-    });
-  }
   const { uses: _, ...rest } = step;
   try {
     checkScript(step.script, step.input);
+    const version = await versionOf(root, step.script);
     const uses = await usedBy(step.input, root, resources);
-    return { ...rest, version, ...(Object.keys(uses).length > 0 && { uses }) };
+    if (version) return { ...rest, version, ...(Object.keys(uses).length > 0 && { uses }) };
   } catch {
     throw new NotAgreed({ kind: "changed" });
   }
+  const [skill = ""] = step.script.split("/");
+  throw new NotAgreed({
+    kind: "refused",
+    text: `The program for it is not on this device. It belongs to the extension ${skill}.`,
+  });
 }
 
 const isSame = (a: StepByScript, b: StepByScript) => {

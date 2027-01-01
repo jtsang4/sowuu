@@ -146,12 +146,16 @@ test("a step is either words or a script that exists, and never half of both", a
 
 test("a question is asked even if nobody can say whether somebody goes on by itself", async () => {
   const command = fs.readFileSync(join(place.bin, "sowuu"), "utf8");
-  place.program("sowuu", "exit 127");
+  place.program("sowuu", "echo 'Out of order' >&2; exit 127");
   const path = await laptop.ask({
     ...draft,
     title: "Does Jo bring the chairs?",
     next: "Write to Jo.",
   });
+  // A step needs it, and the message names the cause.
+  await expect(
+    laptop.ask({ ...draft, title: "With a step?", "step-script": "questions/scripts/ask.ts" }),
+  ).rejects.toThrow("Out of order");
   fs.writeFileSync(join(place.bin, "sowuu"), command);
   expect((await laptop.question(path)).meta).toMatchObject({ status: "open" });
 });

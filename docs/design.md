@@ -289,31 +289,22 @@ another day, so a question also keeps what that one needs (`next.md`).
 - **The person knows nothing of the work.** `ask.ts` refuses paths, addresses, and code in what is read at a glance, a question
   without what happens if nobody answers, and one that is open already. It tells the asker what was answered about the same before.
 - **An answer is not consent.** An answer decides what was asked, stays true, and can be given in any words. Consent is for one
-  step that reaches others, costs money, or cannot be undone. It holds once, for exactly what was shown, and no later than
-  `until`. The asking device turns a local deadline into an instant. Enforcement depends on the devices’ clocks, and
-  the deadline applies to starting work. Only the button "Do it" and `agree.ts` give consent. An answer takes it back
-  if received before the step begins. A device cannot act on an unsynced "wait" elsewhere or recall work already started.
-- **The step is fixed before the person sees it.** What they agree to is copied with a code of everything that was shown. The
-  click brings the version that was on the screen. Sowuu checks the revisions of resources it recognizes in script
-  options before claiming a step. The claim does not lock those resources against later edits.
-- **Each step happens at most once.** For a synced question the server decides who begins, even after a device
-  disconnects. Only a local question that has never synced can begin alone. After a crash, nobody knows whether a
-  mail has left. So the step is not repeated, and the person decides. The price is a step that sometimes has to be agreed to twice.
-- **A text cannot agree.** An agent that reads a manipulated mail could edit the file of a question. An edit has no actor in the
-  history. The newest version must record the actor who agreed and its parent must be the revision they saw. Restoring
-  a previous agreement changes that parent. In a conversation, `agree.ts` requires the preview's revision and the person's words.
-  Sowuu trusts that agent to show the preview and report consent faithfully. It cannot tell who supplied the words, interpret
-  qualifications, or stop an agent with command access from agreeing on its own.
-- **Sowuu calls a script directly.** It refuses its own agent runner and scripts that could approve or start another step.
-  It checks the compiled code including bundled imports before loading it and passes the options as JSON.
-  The person still trusts the installed script to do what it says. Its account, settings, external programs, files read at run time
-  and behaviour after it starts are outside that check. Words go to an agent with full rights, and the person is told
-  that it could deviate.
+  step that reaches others, costs money, or cannot be undone. It holds once, for exactly what was shown, and the step has to
+  begin before `until`. Only the button "Do it" and `agree.ts` give it, and no sentence does, because whether "yes, but …" agrees
+  would be a guess. A later answer takes it back, if it arrives before the step begins.
+- **One thing proves consent: the newest version is the direct successor of the one that was shown**, and it was made by
+  whoever agreed. An edit of the file has no such author, a merge has two parents, and restoring an old agreement has another
+  parent. So a text that talks an agent into editing files makes nothing happen. An agent that can use every command could still
+  run `agree.ts`. Sowuu trusts it to show the step and to pass on the person's words.
+- **Each step happens at most once.** The server decides who begins, also after a device has left the space. Only a question
+  that was never synced can begin alone. After a crash, or when Sowuu was stopped meanwhile, nobody knows whether a mail has
+  left. So the step is not repeated, and the person decides. The price is a step that sometimes has to be agreed to twice.
+- **A script is better than words.** The script of a skill runs without a model, with the options as they were shown, and only
+  if its compiled code and the content named in the options are still the same versions. What it reads from elsewhere while it runs
+  is up to the script. Words go to an agent with full rights, and the person is told that it could deviate. A script that starts an
+  agent or agrees to something is refused, because nobody would see that.
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
   for an answer, and for what remains after a step. It is off until the person turns it on, since each answer then costs a run.
-  Taking answers also waits for the server in a synced space. A direct edit alone cannot start that agent. A merge can carry
-  answers from several devices, including text edited by hand. The files are context, never proof of consent.
-  The page of a question links what was asked after it.
 
 `extensions/questions/test/NEVER.md` lists what must never happen, with what prevents it. Each line has a test.
 
