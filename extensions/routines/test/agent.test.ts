@@ -235,7 +235,7 @@ test("only three questions can be open for the wish, including earlier ones", as
   const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
   expect(ask).toHaveBeenCalledOnce();
   expect(result.body).not.toContain("sowuu://personal/question/new");
-  expect(result.body).toContain("2 more");
+  expect(result.body).toContain("3 questions are open. 2 more not put on a card:");
   expect(result.body).toContain(`- ${q.title}`);
 });
 
