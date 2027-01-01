@@ -704,7 +704,8 @@ that do the same for agents.
 | A concert, an offer that ends | `{ field: "start" }`                                       | It has passed   |
 | A task, a bill                | `{ field: "due", overdue: { status: ["open", "doing"] } }` | It is overdue   |
 
-Lists, `sowuu ls`, and `LIST.md` then show this date, with the name of the field in front of it. What is overdue or comes
+Lists, `sowuu ls`, and `LIST.md` then show this date, with the name of the field in front of it, and a period
+(`--since`, `--until`, or the time filter) checks the same date. What is overdue or comes
 next is first, then what has no date, then what has passed, the latest first. `overdue` has the form of `when` of an
 action. With other values, such as for a task that is done, the date does not count any more, and the task is at the end.
 

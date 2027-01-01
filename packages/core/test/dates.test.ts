@@ -10,7 +10,7 @@ import { install, publish } from "./mail.ts";
 const TYPES = `
 import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
-  ctx.type({ id: "bill", title: "Bill", date: { field: "截止", overdue: { paid: [false] } } });
+  ctx.type({ id: "bill", title: "Bill", filters: ["date", "paid"], date: { field: "截止", overdue: { paid: [false] } } });
   ctx.type({ id: "concert", title: "Concert", date: { field: "start" } });
 });`;
 const collector = `import { defineCollector } from "@sowuu/sdk"; export default defineCollector(() => {});`;
@@ -119,6 +119,57 @@ test("a list keeps its order while the extension of its type cannot start", asyn
       `Later | ${localDay(Date.parse("2026-01-01T00:00:01Z"))}`,
     ),
   );
+});
+
+test("a period filters by the date that a type names, not when the resource was opened or saved", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, plans));
+  await eventually(() => expect(core.dates().some(({ id }) => id === "bill")).toBe(true));
+
+  // All resources share meta.date in 2026-01-01, while their declared dates are in 2027.
+  put(core, "bill", {
+    June: "截止: 2027-06-15\npaid: false",
+    July: "截止: 2027-07-02 14:00\npaid: false",
+    Paid: "截止: 2027-06-20\npaid: true",
+    Undated: "paid: false",
+    Rough: "截止: next Friday\npaid: false",
+  });
+  const june = { prefix: "bill", from: "2027-06-01", to: "2027-06-30" };
+  expect(core.list(june).map((r) => r.title)).toEqual(["June", "Paid"]);
+  expect(core.countOf(june)).toBe(2);
+  expect(core.addresses(june)).toEqual([
+    "sowuu://personal/bill/june",
+    "sowuu://personal/bill/paid",
+  ]);
+  expect(core.search({ ...june, query: "June" }).map((r) => r.title)).toEqual(["June"]);
+  expect(core.filters(june).fields).toEqual([
+    {
+      field: "paid",
+      values: [
+        { value: "false", count: 1, latest: expect.any(Number) },
+        { value: "true", count: 1, latest: expect.any(Number) },
+      ],
+    },
+  ]);
+  // Filtering by when they were opened (2026-01-01) does not match bills due in 2027.
+  expect(core.list({ prefix: "bill", from: "2026-01-01", to: "2026-01-01" })).toEqual([]);
+  expect(core.list({ prefix: "bill", from: "2027-07-01" }).map((r) => r.title)).toEqual(["July"]);
+  expect(core.list({ prefix: "bill", to: "2027-06-15" }).map((r) => r.title)).toEqual(["June"]);
+
+  // A concert with an ISO timestamp with a zone also matches its local day.
+  put(core, "concert", {
+    Hall: "start: 2027-08-10T12:00:00Z",
+    Later: "start: 2027-09-01",
+  });
+  expect(
+    core.list({ prefix: "concert", from: "2027-08-01", to: "2027-08-31" }).map((r) => r.title),
+  ).toEqual(["Hall"]);
+
+  // A list of several types stays with the content/save time (2026-01-01).
+  expect(
+    core.list({ prefix: "personal", from: "2026-01-01", to: "2026-01-01" }).map((r) => r.title),
+  ).toContain("June");
 });
 
 test("the most specific type says which date matters", () => {

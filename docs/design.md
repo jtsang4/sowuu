@@ -412,8 +412,8 @@ Sources bring in thousands of resources, so nothing may assume that somebody goe
 - A type can name the date that matters for its resources (`date`), such as when a task is due. Lists, `sowuu ls`, and
   `LIST.md` then show it instead of the last change and are in its order: what comes next is first. For what still has
   to be done after that date, the type says when that is so (`overdue`). Without it, a date just passes.
-  - A day without a time lasts until midnight where the person is. Periods, the overview, and a list of several
-    types stay with the last change.
+  - A day without a time lasts until midnight where the person is. The overview and a list of several types stay
+    with the last change.
   - `LIST.md` does not say "overdue", because the file stays the same when a day passes.
   - Each device remembers what its types say, so that lists keep their order while an extension starts.
 - Deleting and restoring take many addresses. Sowuu does it in small steps, so that it answers other requests

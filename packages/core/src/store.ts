@@ -504,8 +504,8 @@ export class Store {
     options: Omit<Filter, "prefix" | "query"> & { limit?: number; system?: boolean } = {},
   ): ResourceSummary[] {
     const { limit = -1, system = false, ...rest } = options;
-    const { sql, values } = matching({ prefix, ...rest }, system);
     const date = this.#dateFor(prefix);
+    const { sql, values } = matching({ prefix, ...rest }, system, date);
     const rows = this.db.all<ResourceRow>(
       `SELECT r.* ${sql} ORDER BY ${RESOURCE_TIME} DESC, r.path LIMIT ?`,
       ...values,
@@ -538,7 +538,7 @@ export class Store {
     const { limit = 20, ...rest } = options;
     const terms = termsOf(query);
     if (terms.length === 0) return [];
-    const { sql, values } = matching({ query, ...rest });
+    const { sql, values } = matching({ query, ...rest }, false, this.#dateFor(rest.prefix ?? ""));
     // Sort only row numbers. A common word can match thousands of long documents.
     const rows = this.db.all<ResourceRow & { body: string; parts: string | null }>(
       `SELECT r.*, c.c2 AS body, f.parts FROM (
@@ -614,7 +614,7 @@ export class Store {
   }
 
   #unsearched(filter: Omit<Filter, "query">) {
-    const { sql, values } = matching(filter);
+    const { sql, values } = matching(filter, false, this.#dateFor(filter.prefix ?? ""));
     const from = `FROM search_files f
       JOIN (SELECT r.path, r.head, ${RESOURCE_TIME} AS updated ${sql}) r ON f.path = r.path AND f.head = r.head,
       json_each(f.omitted) j WHERE f.omitted IS NOT NULL`;
@@ -648,19 +648,19 @@ export class Store {
 
   /** The addresses of everything that a list or a search would find without a limit. */
   addresses(filter: Filter): string[] {
-    const { sql, values } = matching(filter);
+    const { sql, values } = matching(filter, false, this.#dateFor(filter.prefix ?? ""));
     const rows = this.db.all<{ path: string }>(`SELECT r.path ${sql} ORDER BY r.path`, ...values);
     return rows.map(({ path }) => uriOf(path));
   }
 
   countOf(filter: Filter): number {
-    const { sql, values } = matching(filter);
+    const { sql, values } = matching(filter, false, this.#dateFor(filter.prefix ?? ""));
     return this.db.get<{ n: number }>(`SELECT count(*) AS n ${sql}`, ...values)!.n;
   }
 
   /** The values of a field, the most frequent first. */
   valuesOf(field: string, filter: Filter, limit = 500): FieldValue[] {
-    const { sql, values } = matching(filter);
+    const { sql, values } = matching(filter, false, this.#dateFor(filter.prefix ?? ""));
     return this.db.all(
       `SELECT ${VALUE} AS value, count(DISTINCT r.path) AS count, max(r.updated) AS latest
        FROM (SELECT r.path, r.meta, ${RESOURCE_TIME} AS updated ${sql}) r, json_each(r.meta, ?) j
@@ -673,7 +673,7 @@ export class Store {
 
   /** How many there are, and the time of the latest. Null if there is none. */
   latestOf(filter: Filter): { count: number; latest: number } | null {
-    const { sql, values } = matching(filter);
+    const { sql, values } = matching(filter, false, this.#dateFor(filter.prefix ?? ""));
     const found = this.db.get<{ count: number; latest: number }>(
       `SELECT count(*) AS count, max(${RESOURCE_TIME}) AS latest ${sql}`,
       ...values,
@@ -3135,7 +3135,7 @@ const likeInJson = (term: string) =>
 const MOVED = "moved";
 
 /** The part of a query after its columns. `s` has the text, if there are words to look for. */
-function matching(filter: Filter, system = false) {
+function matching(filter: Filter, system = false, date?: TypeDate) {
   const { prefix = "", query = "", between, where = {}, among = {}, authored } = filter;
   const terms = termsOf(query);
   const values: (string | number)[] = [];
@@ -3152,7 +3152,19 @@ function matching(filter: Filter, system = false) {
     values.push(...of);
   };
   if (prefix) and(BELOW, ...Array<string>(4).fill(prefix.normalize()));
-  if (between) and(`${RESOURCE_TIME} >= ? AND ${RESOURCE_TIME} < ?`, ...between);
+  if (between) {
+    if (date) {
+      and(
+        "date_ms(r.meta ->> ?) >= ? AND date_ms(r.meta ->> ?) < ?",
+        jsonPath(date.field),
+        between[0],
+        jsonPath(date.field),
+        between[1],
+      );
+    } else {
+      and(`${RESOURCE_TIME} >= ? AND ${RESOURCE_TIME} < ?`, ...between);
+    }
+  }
   for (const [field, value] of Object.entries(where)) {
     if (value === "")
       and(`NOT EXISTS (SELECT 1 FROM json_each(r.meta, ?) j WHERE ${HAS_VALUE})`, jsonPath(field));
