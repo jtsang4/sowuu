@@ -6,6 +6,7 @@
       "time": "10:30",
       "title": "{{day+0:weekday}}, peluquería cerrada, café y ordenador",
       "events": [
+        { "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w26", "date": "{{day-1}}T22:14", "chat": "Noe 👰", "from": "Noe 👰", "text": "ayyyy mira el vestido ya con los arreglos!!! [foto] lloro 😭😭 la modista dice q igual hay q meter un poco mas de cintura, madre mia no ceno hasta la boda jajaja. bueno te dejo q estoy muerta, mañana madrugo 😘😘", "unread": true } } },
         { "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w27", "date": "{{day+0}}T09:41", "chat": "Mamá", "from": "Mamá", "text": "HIJA ME HAN LLAMADO DEL HOSPITAL NO SE Q DE LA CITA NO LO HE ENTENDIDO. LES HE DICHO Q TE LO MANDEN A TI", "unread": true } } },
         { "says": "Buenos dias. Hoy cerrado, a ver si me pongo con mis cosas q lo tengo todo manga por hombro. Mira q hay pendiente y lo q puedas hacer tu hazlo. El pedido de Ebro q dejo Vane a medias terminalo tu, lo de siempre. A las 12 me voy a casa de mama" }
       ]

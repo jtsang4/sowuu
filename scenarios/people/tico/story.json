@@ -4,6 +4,8 @@
     {
       "day": 0, "time": "09:03", "title": "Ônibus chegando",
       "events": [
+        { "add": { "service": "papo", "collection": "messages", "record": { "id": "p4", "date": "{{day-1}}T23:39", "from": "Tico", "to": "Baque geral", "text": "amanhã depois do almoço abro espera da van aqui mesmo tá, se der vaga chamo um por vez, na ordem q pedir" } } },
+        { "add": { "service": "papo", "collection": "messages", "record": { "id": "p5", "date": "{{day+0}}T08:40", "from": "Pri", "to": "Tico", "text": "Achei a tampa. A cachorra pegou." } } },
         { "says": "ei confere se Janda pagou tudo do Caju, se faltou cobra dela pra mim. fica de olho se pintar diária tb que a luz vence já já. e desenrola a van do toque? o povo vai pedir vaga no geral, chama no privado um de cada vez na ordem e fecha o total com Rô. se mudar a saída avisa quem vai. ah Danda arrumou uma picape, o surdão vai com ele agora kkkkk" }
       ]
     },

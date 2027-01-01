@@ -236,15 +236,6 @@
         "to": "Caminhoneiros Oeste SC 🚛",
         "text": "vendo 4 pneu 295/80 meia vida, 900 cada, chamar no pv",
         "unread": false
-      },
-      {
-        "id": "z20",
-        "date": "{{day-1}}T20:05",
-        "chat": "Rô ❤️",
-        "from": "Rô ❤️",
-        "to": "Josué",
-        "text": "como ta a estrada? a mãe ligou perguntando se tu vem no almoço de {{day+6:weekday}}",
-        "unread": false
       }
     ]
   },

@@ -14,7 +14,7 @@
       },
       {
         "id": "m2",
-        "date": "{{day-1}}T19:02",
+        "date": "{{day-1}}T18:02",
         "from": "orders@example.net",
         "to": "tove@example.com",
         "subject": "Brod & Co: birthday cakes",

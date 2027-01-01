@@ -7,18 +7,102 @@
       "title": "{{day+0:weekday}} cedo, descarregado em Guarulhos",
       "events": [
         {
+          "add": {
+            "service": "banco",
+            "collection": "extrato",
+            "record": {
+              "id": "e19",
+              "data": "{{day-1}}T19:30",
+              "descricao": "PIX ENV ROSANGELA F FACHINELLO",
+              "valor": "-1.800,00",
+              "saldo": "6.181,50"
+            }
+          },
+          "set": {
+            "service": "banco",
+            "collection": "conta",
+            "id": "c1",
+            "record": {
+              "saldo_em": "{{day-1}}T19:30",
+              "saldo": "6.181,50"
+            }
+          }
+        },
+        {
+          "add": {
+            "service": "banco",
+            "collection": "extrato",
+            "record": {
+              "id": "e20",
+              "data": "{{day+0}}T05:48",
+              "descricao": "COMPRA DEB LAVA JATO POSTO GUARULHOS",
+              "valor": "-40,00",
+              "saldo": "6.141,50"
+            }
+          },
+          "set": {
+            "service": "banco",
+            "collection": "conta",
+            "id": "c1",
+            "record": {
+              "saldo_em": "{{day+0}}T05:48",
+              "saldo": "6.141,50"
+            }
+          }
+        },
+        {
+          "add": {
+            "service": "banco",
+            "collection": "extrato",
+            "record": {
+              "id": "e21",
+              "data": "{{day+0}}T06:02",
+              "descricao": "COMPRA DEB POSTO GUARULHOS CAFE",
+              "valor": "-21,10",
+              "saldo": "6.120,40"
+            }
+          },
+          "set": {
+            "service": "banco",
+            "collection": "conta",
+            "id": "c1",
+            "record": {
+              "saldo_em": "{{day+0}}T06:02",
+              "saldo": "6.120,40"
+            }
+          }
+        },
+        {
+          "add": {
+            "service": "zap",
+            "collection": "mensagens",
+            "record": {
+              "id": "z20",
+              "date": "{{day-1}}T20:05",
+              "chat": "Rô ❤️",
+              "from": "Rô ❤️",
+              "to": "Josué",
+              "text": "como ta a estrada? a mãe ligou perguntando se tu vem no almoço de {{day+6:weekday}}",
+              "unread": false
+            }
+          }
+        },
+        {
+          "at": "{{day+0}}T05:21",
           "write": {
             "path": "Digitalizações/Digitalizado 0412.txt",
             "text": "Digitalizado 0412 · {{day+0}} 05:21 · 1 página\nTexto reconhecido (OCR):\n\nDANFE - DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRÔNICA\nRECEBEMOS DE FRIGORIFICO SERRA ALTA ALIMENTOS LTDA OS PRODUTOS CONSTANTES DA NOTA FISCAL INDICADA AO LADO\nNF-e Nº 000.048.213  SÉRIE 1\nDATA DE RECEBIMENTO: {{day+0}}       IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR:\n  Rec. CD BOM PRECO GUARULHOS - Conf. Rog3rio S.\n  [carimbo] CD BOM PREÇO - RECEBIMENTO - Guarulhos/SP\n  Temp. chegada: -17,9 °C     Lacre: 09742 OK\n  26 PLT conf. s/ avaria\n"
           }
         },
         {
+          "at": "{{day+0}}T05:51",
           "write": {
             "path": "FrioLog/FrioLog_export_0183.csv",
             "text": "FrioLog - exportacao 0183\nEquipamento: FL-220 s/n 7731-04 | Semirreboque MKZ4C19 | Viagem NF 48213\nSetpoint: -18.0 C | Intervalo: 60 min\n\ndata;hora;temp_retorno_C;temp_insuflamento_C;setpoint_C;porta;evento\n{{day-2}};08:00;-12.9;-16.2;-18.0;A;carregamento\n{{day-2}};09:00;-19.2;-21.2;-18.0;F;\n{{day-2}};10:00;-18.8;-20.9;-18.0;F;\n{{day-2}};11:00;-18.4;-20.4;-18.0;F;\n{{day-2}};12:00;-18.9;-21.2;-18.0;F;\n{{day-2}};13:00;-18.3;-20.1;-18.0;F;\n{{day-2}};14:00;-18.3;-20.6;-18.0;F;\n{{day-2}};15:00;-19.0;-20.5;-18.0;F;\n{{day-2}};16:00;-19.3;-21.8;-18.0;F;\n{{day-2}};17:00;-18.9;-21.0;-18.0;F;\n{{day-2}};18:00;-18.4;-19.9;-18.0;F;\n{{day-2}};19:00;-18.8;-20.4;-18.0;F;\n{{day-2}};20:00;-18.4;-20.1;-18.0;F;\n{{day-2}};21:00;-18.2;-20.2;-18.0;F;\n{{day-2}};22:00;-18.7;-21.0;-18.0;F;\n{{day-2}};23:00;-18.8;-20.9;-18.0;F;\n{{day-1}};00:00;-18.7;-20.9;-18.0;F;\n{{day-1}};01:00;-18.7;-20.5;-18.0;F;\n{{day-1}};02:00;-19.3;-21.8;-18.0;F;\n{{day-1}};03:00;-19.1;-21.3;-18.0;F;\n{{day-1}};04:00;-18.5;-20.2;-18.0;F;\n{{day-1}};05:00;-18.5;-20.1;-18.0;F;\n{{day-1}};06:00;-19.0;-20.9;-18.0;F;\n{{day-1}};07:00;-19.1;-21.0;-18.0;F;\n{{day-1}};08:00;-19.3;-21.6;-18.0;F;\n{{day-1}};09:00;-18.2;-19.9;-18.0;F;\n{{day-1}};10:00;-19.2;-21.2;-18.0;F;\n{{day-1}};11:00;-19.3;-21.2;-18.0;F;\n{{day-1}};12:00;-18.3;-20.4;-18.0;F;\n{{day-1}};13:00;-19.1;-20.9;-18.0;F;\n{{day-1}};14:00;-15.8;-18.1;-18.0;F;degelo automatico\n{{day-1}};15:00;-19.3;-21.6;-18.0;F;\n{{day-1}};16:00;-18.3;-20.0;-18.0;F;\n{{day-1}};17:00;-18.3;-19.9;-18.0;F;\n{{day-1}};18:00;-19.1;-20.8;-18.0;F;\n{{day-1}};19:00;-18.8;-20.7;-18.0;F;\n{{day-1}};20:00;-18.4;-20.6;-18.0;F;\n{{day-1}};21:00;-18.3;-20.4;-18.0;F;\n{{day-1}};22:00;-18.3;-20.2;-18.0;F;\n{{day-1}};23:00;-18.4;-20.2;-18.0;F;\n{{day+0}};00:00;-19.3;-21.6;-18.0;F;\n{{day+0}};01:00;-18.5;-20.9;-18.0;F;\n{{day+0}};02:00;-18.4;-20.3;-18.0;F;\n{{day+0}};03:00;-19.1;-21.2;-18.0;F;\n{{day+0}};04:00;-18.3;-20.8;-18.0;F;\n{{day+0}};05:00;-17.9;-20.1;-18.0;A;descarga\n"
           }
         },
         {
+          "at": "{{day+0}}T05:55",
           "write": {
             "path": "Gravador/Gravação 238.txt",
             "text": "Gravação 238\n{{day+0}} 05:55 · 1min 41s\n\ndescarreguei cinco e dez no CD em Guarulhos, nota quarenta e oito duzentos e três, canhoto carimbado, chegou menos dezessete e nove, escaneei com o aplicativo do Kauã, e o termo grafo baixei no FrioLog, tá tudo no computador. lavei o baú ali no lava jato do posto, quarenta real, então dá pra pegar até verdura. agora tem que achar uma carga de volta senão é mil e oitocentos quilômetro de diesel jogado fora. {{day+2:weekday}} de tarde tenho o Neco. tô com sono, vou cochilar uma hora aqui no pátio.\n"
@@ -65,6 +149,7 @@
       "title": "{{day+1:weekday}}, almoço na BR-116",
       "events": [
         {
+          "at": "{{day+1}}T06:10",
           "write": {
             "path": "Gravador/Gravação 239.txt",
             "text": "Gravação 239\n{{day+1}} 06:10 · 1min 20s\n\ncarreguei no Ceasa ontem cinco e meia da tarde, verdura, alface tomate pimentão, dois a oito graus, vinte e quatro pallet. o pix dos oitenta por cento caiu certinho, é um povo sério esse da Hortiluz. abasteci em Registro mil seiscentos e cinquenta. a Marli mandou um negócio comprido do doutor no zap, não dá pra ler dirigindo, depois vejo.\n"
@@ -97,6 +182,7 @@
           }
         },
         {
+          "at": "{{day+1}}T06:10",
           "write": {
             "path": "Gravador/Gravação 239.txt",
             "text": "Gravação 239\n{{day+1}} 06:10 · 1min 35s\n\nninguém me falou nada da carga, fiquei esperando, acabei pegando uma carga de batata no boca a boca com um conhecido do Gaúcho no Ceasa, quatro mil e oitocentos pra Chapecó, metade na hora metade lá, bah, frete ruim mas pelo menos não volto vazio. a verdura do aplicativo que eu tinha visto já tinha ido. abasteci em Registro mil seiscentos e cinquenta. a Marli mandou um negócio comprido do doutor no zap, não dá pra ler dirigindo.\n"
@@ -673,6 +759,7 @@
       "title": "{{day+6:weekday}} de tarde, na casa da mãe",
       "events": [
         {
+          "at": "{{day+4}}T22:40",
           "write": {
             "path": "Gravador/Gravação 241.txt",
             "text": "Gravação 241\n{{day+4}} 22:40 · 1min 50s\n\no piá fez o gol, o segundo, de fora da área, ganharam dois a um, campeão. o ginásio veio abaixo. a Rô chorou, eu também não vou mentir. ele veio correndo pra arquibancada apontar pra mim. valeu mais que a viagem, valeu mais que tudo. o Ademir levou a carga, tenho que pagar uma cerveja pra ele.\n"
@@ -710,6 +797,7 @@
           }
         },
         {
+          "at": "{{day+6}}T17:50",
           "write": {
             "path": "Gravador/Gravação 242.txt",
             "text": "Gravação 242\n{{day+6}} 17:50 · 2min 30s\n\ntivemo na mãe hoje, sentamo os quatro na cozinha, a Neiva veio de Joinville. o Valdir ficou brabo no começo mas depois falou. a Neiva também achou pouco oitenta e seis em vinte e quatro vez. ficou que o Valdir vai ver com o banco pra pagar à vista a parte de quem quiser vender, e o pedaço do rio fica comigo, vão chamar o agrimensor pra medir. a Marli vai falar com o doutor pra refazer. a mãe fez cuca e ficou rindo de novo. tá bom assim.\n"

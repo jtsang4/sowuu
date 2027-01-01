@@ -8,8 +8,8 @@
         "titular": "JOSUE FACHINELLO",
         "agencia": "3301",
         "conta": "20418-6",
-        "saldo_em": "{{day+0}}T06:02",
-        "saldo": "6.120,40",
+        "saldo_em": "{{day-1}}T14:41",
+        "saldo": "7.981,50",
         "limite_cheque_especial": "2.000,00"
       }
     ],
@@ -139,27 +139,6 @@
         "descricao": "COMPRA DEB RESTAURANTE MIRACATU",
         "valor": "-39,90",
         "saldo": "7.981,50"
-      },
-      {
-        "id": "e19",
-        "data": "{{day-1}}T19:30",
-        "descricao": "PIX ENV ROSANGELA F FACHINELLO",
-        "valor": "-1.800,00",
-        "saldo": "6.181,50"
-      },
-      {
-        "id": "e20",
-        "data": "{{day+0}}T05:48",
-        "descricao": "COMPRA DEB LAVA JATO POSTO GUARULHOS",
-        "valor": "-40,00",
-        "saldo": "6.141,50"
-      },
-      {
-        "id": "e21",
-        "data": "{{day+0}}T06:02",
-        "descricao": "COMPRA DEB POSTO GUARULHOS CAFE",
-        "valor": "-21,10",
-        "saldo": "6.120,40"
       }
     ],
     "pagamentos": [],

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { timeOf } from "./dates.ts";
+import { stamp, timeOf } from "./dates.ts";
 import { parseChecks, runCheck } from "./checks.ts";
 import { listFiles, loadScenario, ScenarioError } from "./scenario.ts";
 import type { Condition, Item, Scenario } from "./scenario.ts";
@@ -89,7 +89,7 @@ function lintStory({ services, story, home }: Scenario, { mistakes, doubts }: Fi
       ids.set(`${name} ${collection}`, new Set(items.map(({ id }) => id)));
     }
   }
-  let before = -Infinity;
+  let before = timeOf(-1, "19:00");
   let said = 0;
   for (const [n, step] of steps.entries()) {
     const where = `story.json: step ${n + 1} (${step.title})`;
@@ -100,7 +100,7 @@ function lintStory({ services, story, home }: Scenario, { mistakes, doubts }: Fi
     for (const event of step.events) {
       if (event.at) {
         const at = Date.parse(`${event.at}Z`);
-        if (at <= prev || at > time) {
+        if (!Number.isFinite(at) || stamp(at) !== event.at || at <= prev || at > time) {
           mistakes.push(`${where}: ${event.at} is not between the previous step and this one`);
         }
       }

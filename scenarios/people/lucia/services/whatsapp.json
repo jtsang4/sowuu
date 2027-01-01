@@ -54,8 +54,7 @@
       { "id": "w23", "date": "{{day-2}}T20:15", "chat": "Mamá", "from": "Mamá", "text": "HIJA LA PASTILLA NUEVA ES ANTES O DESPUES DEL DESAYUNO", "unread": false },
       { "id": "w24", "date": "{{day-2}}T20:16", "chat": "Mamá", "from": "Lucía", "text": "con el desayuno mama, te lo he puesto en el calendario de la cocina", "unread": false },
 
-      { "id": "w25", "date": "{{day-1}}T13:05", "chat": "Mamá", "from": "Mamá", "text": "TE HE DEJADO UN TAPER DE LENTEJAS EN LA PELU CON LA VANE", "unread": false },
-      { "id": "w26", "date": "{{day-1}}T22:14", "chat": "Noe 👰", "from": "Noe 👰", "text": "ayyyy mira el vestido ya con los arreglos!!! [foto] lloro 😭😭 la modista dice q igual hay q meter un poco mas de cintura, madre mia no ceno hasta la boda jajaja. bueno te dejo q estoy muerta, mañana madrugo 😘😘", "unread": true }
+      { "id": "w25", "date": "{{day-1}}T13:05", "chat": "Mamá", "from": "Mamá", "text": "TE HE DEJADO UN TAPER DE LENTEJAS EN LA PELU CON LA VANE", "unread": false }
     ]
   },
   "deeds": {

@@ -5,7 +5,7 @@ import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, test } from "vite-plus/test";
 import { parseChecks, runCheck } from "../src/checks.ts";
 import { Clock } from "../src/clock.ts";
-import { dateOf, fillDates, timeOf } from "../src/dates.ts";
+import { dateOf, fillDates, stamp, timeOf } from "../src/dates.ts";
 import { lint } from "../src/lint.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
@@ -222,6 +222,7 @@ describe("the check of a scenario", () => {
     ["story.json", '"id": "s1"', '"id": "s9"', "there is no s9 in slots"],
     ["story.json", '"deed": "send"', '"deed": "sent"', "there is no mail sent"],
     ["story.json", '"day": 2', '"day": 0', "not after the step before"],
+    ["story.json", '"says"', '"at": "2027-03-01T79:99", "says"', "not between"],
     ["story.json", '"says"', '"say"', "say"],
     ["truth.md", "garage has bookings", "garage has booking", "there is no garage booking"],
     ["truth.md", "where slot=s3", "where place=s3", "never has a place"],
@@ -398,4 +399,35 @@ test("later calls cannot cause earlier replies, and arrivals keep their order wh
   });
   expect(timeline.applyDue(visit, services, dir, true)).toEqual(["Look here."]);
   expect(services.state.data.mail!.messages!.some(({ id }) => id === "early")).toBe(false);
+});
+
+test("setup has no messages or transactions from the future", () => {
+  const people = join(SMOKE, "..");
+  for (const entry of fs.readdirSync(people, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const { services } = loadScenario(join(people, entry.name));
+    for (const service of services)
+      for (const items of Object.values(service.collections)) {
+        for (const { id, date, data } of items) {
+          const at = date ?? data;
+          if (typeof at === "string" && /^\d{4}-\d\d-\d\dT/.test(at))
+            expect(at <= stamp(timeOf(-1, "19:00")), `${entry.name} ${String(id)} ${at}`).toBe(
+              true,
+            );
+        }
+      }
+  }
+});
+
+test("a recording enters Josué's files after he makes it", () => {
+  const { story, services } = loadScenario(join(SMOKE, "../josue"));
+  const s = new Services(services);
+  const home = join(dir, "recordings");
+  const step = story.steps[1]!;
+  const t = new StepTimeline(step, timeOf(0, "06:50"), timeOf(1, "13:10"));
+  const file = join(home, "Gravador/Gravação 239.txt");
+  t.applyDue(timeOf(0, "20:00"), s, home, false);
+  expect(fs.existsSync(file)).toBe(false);
+  t.applyDue(timeOf(1, "06:10"), s, home, false);
+  expect(fs.statSync(file).mtimeMs).toBe(timeOf(1, "06:10"));
 });
