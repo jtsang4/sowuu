@@ -143,7 +143,7 @@ async function run(given: string[]): Promise<void> {
   const version = new Version(values.version ?? join(HERE, ".."));
   if (version.isBehind) {
     console.warn(
-      `${version.dir} was built before its last commit. Run \`pnpm build\` there if that changed Sowuu.`,
+      `${version.dir} has a CLI or desktop build older than its last commit. Run \`pnpm build\` there if that changed Sowuu.`,
     );
   }
   const began = Date.now();

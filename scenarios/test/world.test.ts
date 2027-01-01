@@ -33,7 +33,7 @@ import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
 import { StepTimeline } from "../src/story.ts";
 import { Stage } from "../src/stage.ts";
-import { Version } from "../src/version.ts";
+import { builtAt, Version } from "../src/version.ts";
 import { controlMark } from "../src/visit.ts";
 import { Window } from "../src/window.ts";
 import { relocate, World } from "../src/world.ts";
@@ -1148,3 +1148,19 @@ test.skipIf(!canRun)(
     }
   },
 );
+
+test("a new CLI cannot conceal a missing or stale desktop build", () => {
+  const dir = mkdtempSync(join(installed, "build-"));
+  const touch = (path: string, time: number) => {
+    const file = join(dir, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "");
+    utimesSync(file, time, time);
+  };
+  touch("packages/cli/dist/main.mjs", 2000);
+  touch("apps/desktop/out/main/index.js", 2000);
+  touch("apps/desktop/out/preload/index.cjs", 2000);
+  expect(() => builtAt(dir)).toThrow("renderer");
+  touch("apps/desktop/out/renderer/index.html", 1000);
+  expect(builtAt(dir)).toBe(1000000);
+});

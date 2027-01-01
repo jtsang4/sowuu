@@ -11,28 +11,23 @@ import type { World } from "./world.ts";
  */
 export class Version {
   readonly dir: string;
-  /** The last commit that changed it, with `+` if its files have changed since. */
+  /** The last commit that changed it, with `+` for local changes or a stale build. */
   readonly name: string;
   /** Its last commit came after it was built, so what runs may be older than its name says. */
   readonly isBehind: boolean;
 
   constructor(dir: string) {
     this.dir = resolve(dir);
-    for (const built of ["packages/cli/dist/main.mjs", "apps/desktop/out/main/index.js"]) {
-      if (!fs.existsSync(join(this.dir, built))) {
-        throw new Error(`${this.dir} is not built: ${built} is missing. Run \`pnpm build\` there`);
-      }
-    }
+    const built = builtAt(this.dir);
     const git = (...args: string[]) =>
       execFileSync("git", ["--no-optional-locks", "-C", this.dir, ...args], {
         encoding: "utf8",
       }).trim();
     // Only what belongs to Sowuu. A new story changes nothing about it, so setups stay usable.
     const parts = ["--", "packages", "apps", "extensions", "skills"];
-    const isChanged = git("status", "--porcelain", ...parts) !== "";
-    this.name = `${git("log", "-1", "--format=%h", "--abbrev=8", ...parts)}${isChanged ? "+" : ""}`;
-    const built = fs.statSync(join(this.dir, "packages/cli/dist/main.mjs")).mtimeMs;
     this.isBehind = built < Number(git("log", "-1", "--format=%ct", ...parts)) * 1000;
+    const isChanged = this.isBehind || git("status", "--porcelain", ...parts) !== "";
+    this.name = `${git("log", "-1", "--format=%h", "--abbrev=8", ...parts)}${isChanged ? "+" : ""}`;
   }
 
   /**
@@ -51,6 +46,8 @@ export class Version {
     const options = ["--prod", "--prefer-offline", "--ignore-workspace", "--ignore-scripts"];
     execFileSync("pnpm", ["install", ...options, "--config.node-linker=hoisted"], {
       cwd: temp,
+      timeout: 120_000,
+      killSignal: "SIGKILL",
       env: {
         PATH: process.env.PATH,
         HOME: process.env.HOME,
@@ -119,4 +116,22 @@ export class Version {
   /** What somebody who uses it knows about the app. Not what it can do for them. */
   readonly known =
     "Sowuu is an app on your computer. It keeps your things, your agents work with it, and you can open it and look.";
+}
+
+/** A fresh command line program can sit beside a window built from a different checkout. */
+export function builtAt(dir: string) {
+  const files = [
+    "packages/cli/dist/main.mjs",
+    "apps/desktop/out/main/index.js",
+    "apps/desktop/out/preload/index.cjs",
+    "apps/desktop/out/renderer/index.html",
+  ];
+  return Math.min(
+    ...files.map((file) => {
+      const built = fs.statSync(join(dir, file), { throwIfNoEntry: false });
+      if (!built)
+        throw new Error(`${dir} is not built: ${file} is missing. Run \`pnpm build\` there`);
+      return built.mtimeMs;
+    }),
+  );
 }
