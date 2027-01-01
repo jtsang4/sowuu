@@ -76,12 +76,18 @@ const MARK =
 const NOW = "now";
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+/** The window shows these versions elsewhere and has already shown the cards that it answered. */
+export interface OverviewChanges {
+  shown: string[];
+  cards: string[];
+}
+
 /** Compares what is here now with what was here before. `nameOf` gives the name of a device by its ID. */
 export function changesSince(
   store: Store,
-  { since = yesterday(), prefix: given }: ChangesRequest,
+  { since = yesterday(), prefix: given, overview }: ChangesRequest & { overview?: OverviewChanges },
   nameOf: (device: string) => string | null,
-): ResourceChanges {
+): ResourceChanges & { own?: number } {
   const prefix = given ? pathOf(given) : "";
   const span = spanOf(store, since, prefix);
   const isAlone = isResourcePath(prefix) && store.row(prefix) !== undefined;
@@ -110,14 +116,42 @@ export function changesSince(
   const found: Found[] = [];
   const collected: Found[] = [];
   const same: number[] = [];
+  const shown = new Set(overview?.shown);
+  const cards = new Set(overview?.cards);
+  let own = 0;
   for (const row of rows) {
+    if (shown.has(row.revision)) continue;
     const now = store.revision(row.revision);
-    const { change } = compare(store, row, now, span.base, lastGap);
-    if (!change) same.push(row.position);
-    else {
-      const isConflicted = Boolean(now?.conflicts.length);
-      (now && isPulled(now) && !prefix ? collected : found).push({ row, change, isConflicted });
+    const { change, before } = compare(store, row, now, span.base, lastGap);
+    if (!change) {
+      same.push(row.position);
+      continue;
     }
+    const item = { row, change, isConflicted: Boolean(now?.conflicts.length) };
+    if (now && isPulled(now) && !prefix) {
+      collected.push(item);
+      continue;
+    }
+    if (overview && now) {
+      if (change === "changed" && before.revision && onlySpacing(store, before.revision, now))
+        continue;
+      if (now.device === store.device.id && now.actor === "desktop" && !now.merged) {
+        if (now.parent && cards.has(now.parent)) continue;
+        // An edit in this window can follow one by an agent, or a merge with another device.
+        const other = store.db.get(
+          `SELECT 1 FROM moves m LEFT JOIN revisions v ON m.revision = v.id
+           WHERE m.path = ? AND m.position > ? AND m.position <= ?
+           AND (v.data ->> 'actor' IS NOT 'desktop' OR v.data ->> 'device' IS NOT ?
+             OR v.data ->> 'merged' IS NOT NULL) LIMIT 1`,
+          row.path,
+          span.base,
+          span.upto,
+          store.device.id,
+        );
+        if (!other) own++;
+      }
+    }
+    found.push(item);
   }
 
   const describe = ({ row, change }: Found): ResourceChange => {
@@ -167,6 +201,7 @@ export function changesSince(
     DAY.test(since) ? Date.parse(`${since}T00:00`) : undefined,
   );
   return {
+    ...(overview && { own }),
     changes: listed.sort((a, b) => b.position - a.position).map(({ entry }) => entry),
     collected: collectedOf(store, collected),
     same: goesOn ? same.filter((position) => position > last).length : same.length,
@@ -405,6 +440,21 @@ function isAlike(a: Revision, b: Revision): boolean {
     Boolean(a.origin?.goneUpstream) === Boolean(b.origin?.goneUpstream) &&
     files.size === others.length &&
     others.every(([path, { hash }]) => files.get(path)?.hash === hash)
+  );
+}
+
+/** A save that only changed blank lines or line endings. */
+function onlySpacing(store: Store, before: Revision, head: Revision): boolean {
+  const files = pairs(before, head);
+  return (
+    files.length > 0 &&
+    files.every(({ old, now, from }) => {
+      if (!old || !now || from) return false;
+      const a = readLines(store, old);
+      const b = readLines(store, now);
+      const text = (lines: string[]) => lines.filter((line) => line.trim()).join("\n");
+      return Array.isArray(a) && Array.isArray(b) && text(a) === text(b);
+    })
   );
 }
 

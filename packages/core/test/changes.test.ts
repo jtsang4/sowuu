@@ -389,6 +389,37 @@ test("what is too long is shortened and says so, and is complete for one resourc
   expect(all!.files![40]).toMatchObject({ added: 30, removed: 30 });
 });
 
+test("the Overview counts every author before it groups the rest, and only hides the answer itself", async () => {
+  const { a, b } = await twoMachines();
+  const spacing = "personal/log/spacing";
+  b.store.put(spacing, { "index.md": "line\n" });
+  const since = markOf(b.store);
+  b.store.put(spacing, { "index.md": "\nline\r\n" });
+  a.store.put(DIARY, { "index.md": "elsewhere" }, { actor: "desktop" });
+  await a.cycle();
+  await b.sync.sync();
+  const overview = { shown: [] as string[], cards: [] as string[] };
+  const put = (id: string, actor: string, text = id) =>
+    b.store.put(`personal/log/${id}`, { "index.md": text }, { actor });
+  for (let i = 0; i < 220; i++) {
+    const { id } = put(`open${i}`, "helper");
+    overview.shown.push(id);
+  }
+  const question = put("ask", "helper");
+  overview.cards.push(question.id);
+  put("ask", "desktop", "yes");
+  put("mixed", "helper");
+  put("mixed", "desktop", "edited");
+  for (let i = 0; i < 210; i++) put(`entry${i}`, "desktop");
+  const count = () => {
+    const { changes, rest, own } = changesSince(b.store, { since, overview }, () => "Same name");
+    return [changes.length + rest.reduce((n, r) => n + r.new, 0), own];
+  };
+  expect(count()).toEqual([212, 210]);
+  put("ask", "helper", "new information");
+  expect(count()).toEqual([213, 210]);
+});
+
 test("a new page with many fields still shows its first words, each line once", () => {
   const store = openStore(tempDir());
   const mark = markOf(store);

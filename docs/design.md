@@ -931,8 +931,8 @@ without a type, waits too, and no program can tell.
   with the reason and the time until which it is complete. Its name and the words are those on the page of what it brought in.
   A failed check never leaves a previous number on screen. Folders that no extension describes are not listed: they are the
   normal case, and nobody can do anything about the list.
-- **Everything is there once.** What waits, what was missed, and a conflict are not among the changes below. A card that the
-  person has answered, or that nobody needs any more, does not come back as a change before their next visit.
+- **Everything is there once.** What waits, what was missed, and a conflict are not among the changes below. An answer in
+  this window disappears with its card for this visit. A later edit to the same page is news again.
 - **It is answered there,** without scrolling where possible. The page shows the text, the actions of the type, and then the
   pictures in small. A click shows one in full. An action that is refused keeps what was typed.
 - **Nobody agrees to what they have not seen.** Sowuu does not know which action matters, so this holds for all. Content that is
@@ -952,9 +952,9 @@ without a type, waits too, and no program can tell.
 
 Below it is what has happened since the person last looked, in groups by kind, the latest first by the time of writing. It is
 the answer that `sowuu changes` gives, which compares two states, so a page that an agent saved twenty times is one change. The
-number is for somebody who wants to know what is new to them. It leaves out what they did in the window themselves, what an
-extension noted for itself, what sources brought in, and a file that differs only in white space. The list shows the first
-of these too, so that they find their own work again. Beside each title are the first words that are new, and the name of a file
+number leaves out imports and changes of blank lines or line endings alone. A page changed only in the window on this
+device stays in the list but does not count. The command line reserves the name `desktop` for the window. An edit by
+an agent, an extension or another device counts even if the person edited the same page afterwards. Beside each title are the first words that are new, and the name of a file
 only where people know it by that, such as a photo. Every kind has the number of all that is different, and its next look begins after everything that
 was shown or counted. What sources brought in is only counted, because it can be thousands. The app keeps the time of the last look on this device only: it says what somebody
 saw in this window, and is no content. Only what the person does counts as a look, because a window can be open all night.

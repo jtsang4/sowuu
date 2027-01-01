@@ -237,13 +237,13 @@ test("a question with pictures is answered without scrolling, and only when they
   await page.keyboard.press("Escape");
   await yes.click();
   await nothingWaits();
-  // They have just dealt with it, so it does not come back below as a change. At the next visit it is one.
+  // The answer disappears with the card. An edit after the answer is news.
   const changes = page.getByRole("region", { name: "Changes" });
   await changes.waitFor();
   await page.waitForTimeout(500);
   expect(await page.getByText("Lift the lid?", { exact: true }).count()).toBe(0);
-  await page.reload();
-  await changes.getByText("Lift the lid?", { exact: true }).waitFor();
+  ask("piano", "Lift the lid?", "The owner has a spare set.", { stage: "yes" });
+  await changes.getByText("The owner has a spare set.").waitFor();
 });
 
 test("a cut also covers buttons inside a viewer, including for the keyboard", async () => {
@@ -702,7 +702,7 @@ test("says what has happened since they last looked, and how much was collected"
   await happened.getByText("40 changed").waitFor();
   await happened.getByText("37 more").waitFor();
   await happened.getByText("4,300 new").waitFor();
-  expect(await askedFor(app)).toEqual({ since: "desk-12" });
+  expect(await askedFor(app)).toMatchObject({ since: "desk-12" });
   const period = happened.getByRole("combobox");
   expect(await period.locator("option:checked").textContent()).toContain("Since your last visit");
 
@@ -710,7 +710,7 @@ test("says what has happened since they last looked, and how much was collected"
   await headline("One thing is waiting for you").click();
   await page.reload();
   await happened.getByText("4,300 new").waitFor();
-  expect(await askedFor(app)).toEqual({ since: "desk-12" });
+  expect(await askedFor(app)).toMatchObject({ since: "desk-12" });
   // After a night it is what they saw this time.
   await page.evaluate((hour) => {
     const { since, seen } = JSON.parse(localStorage.getItem("looked")!) as {
@@ -723,7 +723,7 @@ test("says what has happened since they last looked, and how much was collected"
   }, HOUR);
   await page.reload();
   await happened.getByText("4,300 new").waitFor();
-  await eventually(async () => expect(await askedFor(app)).toEqual({ since: "desk-90" }));
+  await eventually(async () => expect(await askedFor(app)).toMatchObject({ since: "desk-90" }));
 
   // Today is one of the seven, as in the library.
   for (const [label, before] of [
@@ -734,7 +734,7 @@ test("says what has happened since they last looked, and how much was collected"
     const first = new Date();
     first.setDate(first.getDate() - before);
     const since = first.toLocaleDateString("sv");
-    await eventually(async () => expect(await askedFor(app)).toEqual({ since }));
+    await eventually(async () => expect(await askedFor(app)).toMatchObject({ since }));
   }
 
   // Of thousands, the answer lists some and counts the rest. All of it is seen then, and is not new on the next day.
@@ -762,7 +762,7 @@ test("says what has happened since they last looked, and how much was collected"
   await page.reload();
   await happened.getByText("4,300 new").waitFor();
   const day = new Date(Date.now() - 30 * HOUR).toLocaleDateString("sv");
-  expect(await askedFor(app)).toEqual({ since: day });
+  expect(await askedFor(app)).toMatchObject({ since: day });
 });
 
 test("shows when and where something was written, in that order, and says what arrived late", async () => {
@@ -818,24 +818,23 @@ test("counts what is news to the person, each thing once", async () => {
   const change = (title: string, actor: string | null, rest: object = {}) => ({
     uri: `sowuu://personal/rehearsal/${title}`,
     type: "rehearsal",
+    revision: title,
     title,
     change: "changed",
     time: Date.now(),
     by: [{ actor, device: "Desk" }],
     ...rest,
   });
-  const index = { path: "index.md", change: "changed", size: 9, places: [] };
   const cue = change("Cue", "codex");
   const byHand = change("Curtain", null);
   const own = change("Lid", "desktop");
   const noted = change("Lamp", null, {
     by: [
       { actor: "desktop", device: "Desk" },
-      // The extension noted that it has read the answer.
+      // The name alone does not tell us what an extension did.
       { actor: "guesthouse", device: "Desk" },
     ],
   });
-  const reformatted = change("Programme", "codex", { files: [{ ...index, added: 0, removed: 0 }] });
   const torn = change("Torn", "codex", { conflicted: true });
   const none = { new: 0, changed: 0, deleted: 0, back: 0, conflicted: 0 };
   const origin = { extension: "guesthouse", source: "mail" };
@@ -851,10 +850,9 @@ test("counts what is news to the person, each thing once", async () => {
     await page.reload();
   };
   const changes = page.getByRole("region", { name: "Changes" });
-  await show([cue, byHand, own, noted, reformatted], { collected: letters });
-  await headline("2 changes").waitFor();
+  await show([cue, byHand, own, noted], { collected: letters, own: 1 });
+  await headline("3 changes").waitFor();
   await changes.getByText("Lid").waitFor();
-  expect(await changes.getByText("Programme").count()).toBe(0);
   // The first line is the heading of the list.
   expect(await changes.getByRole("heading", { level: 2 }).count()).toBe(0);
   const place = "personal/rehearsal";
@@ -862,7 +860,7 @@ test("counts what is news to the person, each thing once", async () => {
     rest: [{ ...none, new: 300, place, request: { prefix: place, since: "a" } }],
   });
   await headline("301 changes").waitFor();
-  await show([own, noted]);
+  await show([own], { own: 1 });
   await headline("Nothing else has changed").waitFor();
   await show([], { collected: letters });
   await headline("Only imports are new").waitFor();
@@ -911,9 +909,12 @@ test("counts what is news to the person, each thing once", async () => {
   ]);
 
   // While something waits, that is the first line. What is shown there is not among the changes.
-  await show([torn, cue], {}, { conflicts: [torn] });
+  await show([cue], {}, { conflicts: [torn] });
   await headline("One thing is waiting for you").waitFor();
   await changes.getByRole("heading", { level: 2, name: "One change" }).waitFor();
+  expect(await askedFor(app)).toMatchObject({
+    overview: { shown: expect.arrayContaining(["Torn"]) },
+  });
   expect(await page.getByText("Torn").count()).toBe(1);
   await stopPretending(app);
 });

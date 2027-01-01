@@ -907,6 +907,20 @@ test("status does not say that nothing waits while a change to the page about th
   }
 });
 
+test("a command cannot take the name of the window and make an agent’s work look like the user’s", async () => {
+  const device = new Device("author");
+  await device.cli("init", "--root", device.root, "--name", "Desk");
+  try {
+    const file = join(device.root, "skills/todo/scripts/add.ts");
+    await run(process.execPath, [CLI, "run", file, "--title", "Bring the charts"], {
+      env: { ...device.env, SOWUU_ACTOR: "desktop" },
+    });
+    expect(await device.cli("changes")).not.toContain("by desktop");
+  } finally {
+    await device.cli("daemon", "stop");
+  }
+});
+
 test("status begins with what waits for the user, for agents and for people without a window", async () => {
   const device = new Device("pottery");
   await device.cli("init", "--root", device.root, "--name", "Pottery");

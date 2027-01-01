@@ -146,7 +146,7 @@ test("names all that waits, also what the page does not show yet", async () => {
   const core = await pottery();
   for (let n = 0; n < 5; n++) ask(core, `cup${n}`, {});
   const { open } = await core.overview({ limit: 2 });
-  expect([open.items.length, open.uris.length]).toEqual([2, 5]);
+  expect([open.items.length, open.revisions.length]).toEqual([2, 5]);
 });
 
 test("what waits is gone while its extension is off, and there again after that", async () => {

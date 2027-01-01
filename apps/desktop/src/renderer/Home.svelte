@@ -38,32 +38,22 @@
   );
   const page = $derived(waiting.agents?.page);
 
-  /**
-   * The cards of this visit. After an answer, or when nobody needs one any more, a card goes away and does not come back
-   * as a change a few lines below.
-   */
-  const cards = { visit: 0, uris: new Set<string>() };
-  const seenCards = $derived.by(() => {
-    if (cards.visit !== looked.since.time) cards.uris.clear();
+  // Only a direct answer to a card shown on this visit can disappear with it.
+  const cards = { visit: 0, revisions: new Set<string>() };
+  const news = new News(() => {
+    if (cards.visit !== looked.since.time) cards.revisions.clear();
     cards.visit = looked.since.time;
-    for (const { uri } of more ? open : open.slice(0, FIRST)) cards.uris.add(uri);
-    return [...cards.uris];
+    for (const { revision } of more ? open : open.slice(0, FIRST)) cards.revisions.add(revision);
+    return {
+      shown: [
+        ...(overview?.open.revisions ?? open.map(({ revision }) => revision)),
+        ...ended.map(({ revision }) => revision),
+        ...(status?.conflicts ?? []).map(({ revision }) => revision),
+        ...(page?.change ? [page.change.revision] : []),
+      ],
+      cards: [...cards.revisions],
+    };
   });
-  /** What is shown outside of the changes, so that nothing is there twice. */
-  const above = $derived(
-    new Set([
-      ...(overview?.open.uris ?? []),
-      ...seenCards,
-      ...[...ended, ...(status?.conflicts ?? []), ...(page?.change ? [page] : [])].map(
-        ({ uri }) => uri,
-      ),
-    ]),
-  );
-  const extensions = live("listExtensions");
-  const news = new News(
-    () => above,
-    () => new Set(extensions.data?.map(({ id }) => id)),
-  );
 
   /**
    * After a change, for a moment: a second click of a double click must not answer what moved up, and nobody can have
@@ -111,7 +101,7 @@
     if (!news.answer) return t("Checking…");
     const isSoFar = alone !== undefined || old.length > 0;
     // The page that the agents read is shown among the changes, until the person has seen it.
-    const isPageNews = page?.change && !page.change.waiting && page.change.actor !== "desktop";
+    const isPageNews = page?.change && !page.change.waiting;
     const n = news.count + (isPageNews ? 1 : 0);
     if (n > 1)
       return isSoFar ? t("{n} changes so far", { n: count(n) }) : t("{n} changes", { n: count(n) });

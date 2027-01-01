@@ -1,4 +1,5 @@
-import type { ChangeCounts, ResourceChange, ResourceChanges } from "@sowuu/sdk";
+import type { OverviewChanges } from "@sowuu/core/core";
+import type { ChangeCounts, ResourceChange } from "@sowuu/sdk";
 import { count, t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
 
@@ -9,14 +10,12 @@ export interface Since {
 }
 
 /** What has changed since then, as live data. */
-export function changesSince(input: () => Since): {
-  readonly data: ResourceChanges | undefined;
-  readonly failed: boolean;
-} {
+export function changesSince(input: () => Since, overview: () => OverviewChanges) {
+  const key = $derived(JSON.stringify(overview()));
   const ask = (since: () => string | null) =>
     live("changes", () => {
       const mark = since();
-      return mark === null ? null : { since: mark };
+      return mark === null ? null : { since: mark, overview: JSON.parse(key) };
     });
   const day = () => new Date(input().time).toLocaleDateString("sv");
   const exact = ask(() => input().mark ?? day());

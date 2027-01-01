@@ -127,7 +127,8 @@ async function askForInvitation(): Promise<string> {
 /** Lets history tell which agent made a change, as far as the environment reveals it. */
 function actor(): string {
   const { env } = process;
-  if (env.SOWUU_ACTOR) return env.SOWUU_ACTOR;
+  // Only a write in the window tells the Overview that the person has seen it.
+  if (env.SOWUU_ACTOR && env.SOWUU_ACTOR !== "desktop") return env.SOWUU_ACTOR;
   if (env.CLAUDECODE) return "claude-code";
   return Object.keys(env).some((key) => key.startsWith("CODEX_")) ? "codex" : "cli";
 }

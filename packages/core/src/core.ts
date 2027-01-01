@@ -13,7 +13,7 @@ import type {
 import type { Outcome } from "@sowuu/sdk/script";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
-import { changesSince } from "./changes.ts";
+import { changesSince, type OverviewChanges } from "./changes.ts";
 import type { DateValue } from "@sowuu/ui/dates";
 import { dateAt, standingOf } from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
@@ -62,6 +62,8 @@ import { decodeFiles } from "./wire.ts";
 import type { SentFiles } from "./wire.ts";
 import { currentZone, newestFirst, setZone, zoneName } from "./zone.ts";
 import type { Zone } from "./zone.ts";
+
+export type { OverviewChanges };
 
 export interface CoreEvents {
   /** Addresses of changed resources. */
@@ -724,6 +726,7 @@ export class Core {
     const now = Date.now();
     const found = this.actions.onOverview().map(({ item, type }) => ({
       uri: item.uri,
+      revision: item.revision,
       updated: item.updated,
       date: overviewDate(type, item.meta, now),
     }));
@@ -735,7 +738,7 @@ export class Core {
     const ended = found.filter(missed).sort((a, b) => byEnd(b) - byEnd(a));
     const withText = (items: typeof found) => ({
       count: items.length,
-      uris: items.map(({ uri }) => uri),
+      revisions: items.map(({ revision }) => revision),
       items: items.slice(0, limit).flatMap(({ uri, date }): OverviewItem[] => {
         const resource = this.store.read(uri);
         const skill = this.#skills.for(pathOf(uri));
@@ -768,7 +771,9 @@ export class Core {
   }
 
   /** What is different on this device since an earlier answer or a day. */
-  changes(request: ChangesRequest = {}): ResourceChanges {
+  changes(
+    request: ChangesRequest & { overview?: OverviewChanges } = {},
+  ): ResourceChanges & { own?: number } {
     const { id, name } = this.store.device;
     const others = this.#others();
     return changesSince(this.store, request, (device) =>
