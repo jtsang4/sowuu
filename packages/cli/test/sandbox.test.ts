@@ -13,6 +13,7 @@ const root = join(dir, "context");
 const work = join(dir, "work");
 const env: NodeJS.ProcessEnv = {
   ...process.env,
+  SOWUU_BACKGROUND: undefined,
   CODEX_SANDBOX: undefined,
   SANDBOX_RUNTIME: undefined,
   HOME: dir,
@@ -31,7 +32,7 @@ interface Result {
 }
 const start = (command: string, args: string[], more: NodeJS.ProcessEnv = {}) =>
   new Promise<Result>((done) => {
-    const options = { cwd: work, env: { ...env, ...more } };
+    const options = { cwd: args.includes("init") ? dir : work, env: { ...env, ...more } };
     const child = execFile(command, args, options, (error, out, err) =>
       done({ code: error ? Number(error.code) : 0, out, err }),
     );
@@ -148,6 +149,7 @@ const TRIED: Record<string, { reads?: string[][]; asks?: string[][]; not?: strin
       ["--input-json", script("todo/scripts/due.ts")],
       ["--show-version", script("todo/scripts/add.ts")],
       ["--if-version", "abc", script("todo/scripts/due.ts")],
+      ["--if-version", "<version>", script("todo/scripts/due.ts")],
     ],
     asks: [[script("todo/scripts/add.ts"), "--title", "Buy a valve's seal"]],
   },
@@ -261,6 +263,7 @@ beforeAll(async () => {
   );
   await sure("ext", "new", join(dir, "feed"));
   await sure("ext", "add", join(dir, "feed"), "--yes");
+  named.set("<version>", await sure("run", "--show-version", script("todo/scripts/due.ts")));
   await sure("sub", "add", "feed/list");
   await vi.waitFor(
     async () => expect(await sure("ls", "feed")).toContain("First observation"),
@@ -362,6 +365,21 @@ describe.each(Object.keys(ways))("in %s", (name) => {
     // Nobody has asked for the changes outside yet, so nothing but the background process can have named the mark.
     await expectSame(way, ["changes", "--since", "2020-01-01"]);
   });
+});
+
+test("a limited agent can run a reading script but cannot start another agent", async () => {
+  const run = (file: string) =>
+    start(process.execPath, ["--import", join(dir, "blocked.mjs"), CLI, "run", script(file)], {
+      SOWUU_BACKGROUND: "1",
+    });
+  const answer = await run("todo/scripts/due.ts");
+  expect(answer).toEqual({
+    ...(await outside("run", script("todo/scripts/due.ts"))),
+    err: SNAPSHOT,
+  });
+  const startAgent = await run("agent-providers/scripts/run.ts");
+  expect(startAgent.code).toBe(1);
+  expect(startAgent.err).toContain("outside the sandbox");
 });
 
 test("without the background process, the last state is there and says so", async () => {

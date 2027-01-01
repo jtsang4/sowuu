@@ -124,6 +124,8 @@ export async function buildPart(
 ): Promise<string> {
   if (write) fs.mkdirSync(dirname(outfile), { recursive: true });
   const { outputFiles } = await run({
+    // Paths in the compiled script, and thus its version, must agree across working directories.
+    absWorkingDir: part === "script" ? packageDir : undefined,
     entryPoints: [join(packageDir, entry)],
     // The source map has relative paths, which a link in between would make wrong.
     outfile: join(fs.realpathSync(dirname(outfile)), basename(outfile)),

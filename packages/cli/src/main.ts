@@ -1371,7 +1371,10 @@ Extensions bring scripts to work with their content. \`sowuu skills\` lists the 
           return finish(0);
         }
         try {
-          const done = await runScript(client, root(), file, ownOptions, actor(), flags);
+          const done = await runScript(client, root(), file, ownOptions, actor(), {
+            ...flags,
+            readOnly: !!reader,
+          });
           if (trial && done) noteScript(trial, pathAt(file));
           if (done?.outcome) {
             await drain();

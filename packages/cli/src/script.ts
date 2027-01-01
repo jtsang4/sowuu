@@ -97,7 +97,11 @@ export async function runScript(
   file: string,
   args: string[],
   actor: string,
-  { ifVersion, inputJson }: { ifVersion?: string; inputJson?: boolean } = {},
+  {
+    ifVersion,
+    inputJson,
+    readOnly,
+  }: { ifVersion?: string; inputJson?: boolean; readOnly?: boolean } = {},
 ): Promise<{ outcome: Outcome | null } | null> {
   // In the trial space, an error shows the line in the source.
   const inTrial = process.env.SOWUU_DEV === "1";
@@ -124,7 +128,8 @@ export async function runScript(
   // Whoever reads the output may have had enough, such as `head`. The script still finishes its work.
   for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
   const inherited = inBackground();
-  const background = inherited || definition.background;
+  // A limited agent's parent has already registered the background work with Sowuu.
+  const background = definition.background || (inherited && !readOnly);
   if (background) await client.working({ pid: process.pid, running: true });
   try {
     if (background && !inherited) process.env[BACKGROUND] = "1";
