@@ -1,17 +1,6 @@
 import { Marked, type Token } from "marked";
 
-/** Somewhere a link can lead. */
-export interface Place {
-  href: string;
-  /** What tells it apart from others with the same name. */
-  label: string;
-}
-
-/**
- * Finds what a link means that is no web address. Several places: each of them has this name. None: it leads
- * nowhere, and the text says so. `undefined`: it is about something else, and looks as if nobody had asked.
- */
-export type FindLink = (target: string, by: "path" | "name") => Place[] | undefined;
+export type { FindLink, Place } from "@sowuu/sdk/ui";
 
 /** `[[name]]`, `[[name|shown instead]]`, or `![[name]]` for a picture. */
 export interface NameLink {

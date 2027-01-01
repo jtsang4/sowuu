@@ -25,7 +25,7 @@
   import Mounted from "./Mounted.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import { forType, possible } from "./possible.ts";
-  import { checkPictures, type Pictures, textBelowTitle } from "./resource.ts";
+  import { checkPictures, type Pictures, markdownOf } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
   interface Props {
@@ -39,8 +39,8 @@
   const types = live("types");
   const type = $derived(forType(item.type, types.data, (type) => type.id));
   const viewer = $derived(forType(item.type, extensionUi.viewers, (viewer) => viewer.type));
-  const text = $derived(textBelowTitle(item));
-  const pictures = $derived(viewer ? [] : imagesIn(text, uri));
+  const content = $derived(markdownOf(item, true));
+  const pictures = $derived(viewer ? [] : imagesIn(content.text, content));
 
   /** The name of the input, if one sentence is all that an action takes. */
   function sentenceOf(input: Record<string, Field> = {}): string | null {
@@ -109,7 +109,7 @@
   let expanded = $state<string>();
   const isCut = $derived(
     expanded !== item.revision &&
-      (viewer || text.trim() ? height : 0) + (pictures.length ? picturesHeight : 0) > TALL,
+      (viewer || content.text.trim() ? height : 0) + (pictures.length ? picturesHeight : 0) > TALL,
   );
   let body = $state<HTMLElement>();
   async function expand() {
@@ -163,7 +163,7 @@
       {title}
     </button>
   </h2>
-  {#if viewer || text.trim()}
+  {#if viewer || content.text.trim()}
     <div
       bind:this={body}
       tabindex="-1"
@@ -180,7 +180,7 @@
           {#key item.revision}
             <Mounted
               mount={viewer.mount}
-              props={viewerProps(viewer, item)}
+              props={viewerProps(viewer, item, content)}
               fallback={plain}
               onfailure={() => (broken = item.revision)}
             />
@@ -267,7 +267,7 @@
 </article>
 
 {#snippet plain()}
-  {#if text.trim()}<Markdown {text} {uri} complete onlyText={!viewer} />{/if}
+  {#if content.text.trim()}<Markdown {...content} complete onlyText={!viewer} />{/if}
 {/snippet}
 
 {#if asked?.input && asking}

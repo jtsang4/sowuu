@@ -33,7 +33,33 @@ export interface Mounted<Props> {
 }
 
 export type PageProps = { host: UiHost };
-export type ViewerProps = { host: UiHost; resource: Resource };
+/** Somewhere a link can lead. */
+export interface Place {
+  href: string;
+  /** What tells it apart from others with the same name. */
+  label: string;
+}
+
+/**
+ * Finds what a link means that is no web address. Several places: each of them has this name. None: it leads
+ * nowhere, and the text says so. `undefined`: it is about something else, and looks as if nobody had asked.
+ */
+export type FindLink = (target: string, by: "path" | "name") => Place[] | undefined;
+
+/** How Markdown in this version can refer to other files. */
+export interface MarkdownSource {
+  uri: string;
+  revision?: string;
+  authored?: boolean;
+  links?: FindLink;
+}
+
+export type ViewerProps = {
+  host: UiHost;
+  resource: Resource;
+  /** Pass to Markdown to show the same pictures and links as the page. */
+  markdown?: MarkdownSource;
+};
 
 export interface UiContext {
   /** A page of its own, listed in the sidebar. */

@@ -3,52 +3,49 @@
   import Code from "./Code.svelte";
   import { decode, type Extra, withoutHtml } from "./html.ts";
   import Lead from "./Lead.svelte";
-  import { type FindLink, imageSource, isImage, type NameLink, type Place } from "./links.ts";
+  import type { MarkdownSource } from "@sowuu/sdk/ui";
+  import { isPicture, pictureOf } from "./images.ts";
+  import type { NameLink } from "./links.ts";
   import Self from "./Tokens.svelte";
 
   interface Props {
     tokens?: Token[];
-    base?: string;
-    links?: FindLink;
+    source?: MarkdownSource;
+    onlyText?: boolean;
   }
-  const { tokens = [], base, links }: Props = $props();
+  const { tokens = [], source, onlyText }: Props = $props();
   const list = $derived(withoutHtml(tokens) as (MarkedToken | Extra | NameLink)[]);
 
   const link = (href: string) =>
-    href.startsWith("sowuu://") || (base && /^(https?|mailto):/i.test(href));
+    href.startsWith("sowuu://") || (source?.authored && /^(https?|mailto):/i.test(href));
 </script>
-
-{#snippet picture(places: Place[], alt: string)}
-  {const one = $derived(places.length === 1 ? places[0] : undefined)}
-  {#if base && one && one.href.startsWith(`${base}/`) && isImage(one.label)}
-    <img src={imageSource(base, one.label)} {alt} loading="lazy" />
-  {:else}
-    <Lead {places}>{alt}</Lead>
-  {/if}
-{/snippet}
 
 {#each list as token, i (i)}
   {#if token.type === "text"}
-    {#if token.tokens}<Self tokens={token.tokens} {base} {links} />{:else}{decode(token.text)}{/if}
+    {#if token.tokens}
+      <Self tokens={token.tokens} {source} {onlyText} />
+    {:else}
+      {decode(token.text)}
+    {/if}
   {:else if token.type === "paragraph"}
-    <p><Self tokens={token.tokens} {base} {links} /></p>
+    <p><Self tokens={token.tokens} {source} {onlyText} /></p>
   {:else if token.type === "heading"}
     <svelte:element this={`h${Math.min(token.depth, 4)}`}>
-      <Self tokens={token.tokens} {base} {links} />
+      <Self tokens={token.tokens} {source} {onlyText} />
     </svelte:element>
   {:else if token.type === "code"}
     <Code text={token.text} language={token.lang} />
   {:else if token.type === "codespan"}
     <code>{token.text}</code>
   {:else if token.type === "strong"}
-    <strong><Self tokens={token.tokens} {base} {links} /></strong>
+    <strong><Self tokens={token.tokens} {source} {onlyText} /></strong>
   {:else if token.type === "em"}
-    <em><Self tokens={token.tokens} {base} {links} /></em>
+    <em><Self tokens={token.tokens} {source} {onlyText} /></em>
   {:else if token.type === "del"}
-    <del><Self tokens={token.tokens} {base} {links} /></del>
+    <del><Self tokens={token.tokens} {source} {onlyText} /></del>
   {:else if token.type === "link"}
     {const href = $derived(decode(token.href))}
-    {const places = $derived(links?.(href, "path"))}
+    {const places = $derived(source?.links?.(href, "path"))}
     {#if places}
       <Lead {places}><Self tokens={token.tokens} /></Lead>
     {:else if link(href)}
@@ -56,39 +53,39 @@
     {:else}
       <Self tokens={token.tokens} />
     {/if}
-  {:else if token.type === "name"}
-    {const places = $derived(links?.(decode(token.target), "name"))}
-    {#if !places}
-      {token.raw}
-    {:else if token.embed && places[0] && isImage(token.target)}
-      {@render picture(places, token.target)}
+  {:else if isPicture(token)}
+    {const { src, alt, places } = $derived(pictureOf(token, source))}
+    {#if src}
+      {#if !onlyText}<img {src} {alt} loading="lazy" />{/if}
+    {:else if places}
+      <span data-missing-picture><Lead {places}>{alt}</Lead></span>
     {:else}
-      <Lead {places}>{decode(token.text)}</Lead>
+      <span class="text-muted">[{alt}]</span>
     {/if}
-  {:else if token.type === "image"}
-    {const places = $derived(links?.(decode(token.href), "path"))}
+  {:else if token.type === "name"}
+    {const places = $derived(source?.links?.(decode(token.target), "name"))}
     {#if places}
-      {@render picture(places, decode(token.text) || token.href)}
+      <Lead {places}>{decode(token.text)}</Lead>
     {:else}
-      <span class="text-muted">[{decode(token.text) || token.href}]</span>
+      {token.raw}
     {/if}
   {:else if token.type === "list"}
     <svelte:element this={token.ordered ? "ol" : "ul"} start={token.start || undefined}>
       {#each token.items as item, n (n)}
         <li>
           {#if item.task}<input type="checkbox" checked={item.checked} disabled />{/if}
-          <Self tokens={item.tokens} {base} {links} />
+          <Self tokens={item.tokens} {source} {onlyText} />
         </li>
       {/each}
     </svelte:element>
   {:else if token.type === "blockquote"}
-    <blockquote><Self tokens={token.tokens} {base} {links} /></blockquote>
+    <blockquote><Self tokens={token.tokens} {source} {onlyText} /></blockquote>
   {:else if token.type === "table"}
     <table>
       <thead>
         <tr>
           {#each token.header as cell, n (n)}
-            <th style:text-align={cell.align}><Self tokens={cell.tokens} {base} {links} /></th>
+            <th style:text-align={cell.align}><Self tokens={cell.tokens} {source} {onlyText} /></th>
           {/each}
         </tr>
       </thead>
@@ -96,7 +93,9 @@
         {#each token.rows as row, n (n)}
           <tr>
             {#each row as cell, c (c)}
-              <td style:text-align={cell.align}><Self tokens={cell.tokens} {base} {links} /></td>
+              <td style:text-align={cell.align}>
+                <Self tokens={cell.tokens} {source} {onlyText} />
+              </td>
             {/each}
           </tr>
         {/each}
@@ -113,7 +112,7 @@
   {:else if token.type === "element"}
     {#if token.tokens.length > 0}
       <svelte:element this={token.name}>
-        <Self tokens={token.tokens} {base} {links} />
+        <Self tokens={token.tokens} {source} {onlyText} />
       </svelte:element>
     {:else if token.name === "br" || token.name === "hr"}
       <svelte:element this={token.name} />

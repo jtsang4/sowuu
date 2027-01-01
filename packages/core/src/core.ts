@@ -6,7 +6,13 @@ import type { ActionResult, ChangesRequest, Resource, ResourceContent, Values } 
 import type { Outcome } from "@sowuu/sdk/script";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
-import { changesSince, compareFile, textOf, type FileDiff, type OverviewChanges } from "./changes.ts";
+import {
+  changesSince,
+  compareFile,
+  textOf,
+  type FileDiff,
+  type OverviewChanges,
+} from "./changes.ts";
 import type { DateValue } from "@sowuu/ui/dates";
 import { dateAt, standingOf } from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
@@ -181,6 +187,7 @@ interface PossibleSource {
 
 /** A resource that its type puts on the Overview. */
 export interface OverviewItem extends Resource {
+  kind: Revision["kind"];
   /** The date that its type names, if it matters now. Overdue means that it has passed and the thing still waits. */
   date: (DateValue & { isOverdue: boolean }) | null;
   /** The instructions for agents that say how to work with it, or null if there are none. */
@@ -753,9 +760,11 @@ export class Core {
       count: items.length,
       items: items.slice(0, limit).flatMap(({ uri, date }): OverviewItem[] => {
         const resource = this.store.read(uri);
-        const skill = this.#skills.for(pathOf(uri));
+        if (!resource) return [];
+        const path = pathOf(uri);
+        const skill = this.#skills.for(path);
         const file = skill === undefined ? null : this.store.placeOf(`${SKILLS}/${skill}/SKILL.md`);
-        return resource ? [{ ...resource, date, skill: file }] : [];
+        return [{ ...resource, kind: this.store.row(path)!.kind, date, skill: file }];
       }),
     });
     return {

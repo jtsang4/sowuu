@@ -11,7 +11,7 @@
   import Said from "./Said.svelte";
   import Step from "./Step.svelte";
 
-  const { host, resource }: ViewerProps = $props();
+  const { host, resource, markdown }: ViewerProps = $props();
   const { uri, meta } = $derived(resource);
   const asked = $derived(askedIn(resource));
   const trouble = $derived(troubleIn(resource));
@@ -100,7 +100,7 @@
 {#if asked}
   <div class="question">
     {#if resource.body.trim()}
-      <div class="text"><Markdown text={resource.body} {uri} complete /></div>
+      <div class="text"><Markdown {...markdown} text={resource.body} {uri} complete /></div>
     {/if}
     {#await places then list}
       {#if list.length > 0}
@@ -170,7 +170,7 @@
   </div>
 {:else if resource.body.trim()}
   <!-- Somebody wrote the file by hand. -->
-  <Markdown text={resource.body} {uri} complete />
+  <Markdown {...markdown} text={resource.body} {uri} complete />
 {/if}
 
 <style>

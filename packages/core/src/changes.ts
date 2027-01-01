@@ -459,12 +459,15 @@ function isAlike(a: Revision, b: Revision): boolean {
   );
 }
 
+const changesBetween = (before: Revision | null, head: Revision) =>
+  changedFiles(new Map(filesOf(before)), new Map(head.deleted ? [] : filesOf(head)));
+
 /** A save that only changed blank lines or line endings. */
 function onlySpacing(store: Store, before: Revision, head: Revision): boolean {
-  const files = pairs(before, head);
+  const files = changesBetween(before, head);
   return (
     files.length > 0 &&
-    files.every(({ old, now, from }) => {
+    files.every(({ before: old, after: now, from }) => {
       if (!old || !now || from) return false;
       const a = readLines(store, old);
       const b = readLines(store, now);
@@ -566,7 +569,7 @@ function compareFiles(
   limits: Limits,
 ): Pick<ResourceChange, "files" | "moreFiles" | "shortened"> {
   const left = { ...limits };
-  const all = changedFiles(new Map(filesOf(before)), new Map(head.deleted ? [] : filesOf(head)));
+  const all = changesBetween(before, head);
   const index = all.findIndex(({ file }) => file === INDEX);
   if (index > 0) all.unshift(...all.splice(index, 1));
   const files: FileChange[] = [];

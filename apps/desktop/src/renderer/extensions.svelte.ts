@@ -28,9 +28,14 @@ interface Loaded {
 }
 
 /** A viewer acts on the version it was given, even if a newer one has already arrived. */
-export function viewerProps({ host }: Viewer, resource: ViewerProps["resource"]): ViewerProps {
+export function viewerProps(
+  { host }: Viewer,
+  resource: ViewerProps["resource"],
+  markdown: ViewerProps["markdown"],
+): ViewerProps {
   return {
     resource,
+    markdown,
     host: {
       ...host,
       act(target, action, input) {

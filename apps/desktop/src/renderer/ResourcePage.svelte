@@ -19,9 +19,7 @@
   import { tick, untrack } from "svelte";
   import { draftOf } from "./drafts.ts";
   import { remove } from "./remove.ts";
-  import { checkPictures, type Pictures, textBelowTitle } from "./resource.ts";
-  import { linksIn } from "./links.ts";
-  import type { FullResource } from "./resource.ts";
+  import { checkPictures, type Pictures, markdownOf, type FullResource } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
   const { resource, file }: { resource: FullResource; file?: string } = $props();
@@ -82,9 +80,7 @@
     { label: t("Delete"), danger: true, run: () => void removal.run() },
   ]);
 
-  const text = $derived(textBelowTitle(resource));
-  /** Text that stands alone has nothing that its links could mean. */
-  const links = $derived(resource.files.length > 1 ? linksIn(uri, resource.files) : undefined);
+  const content = $derived(markdownOf(resource, !!type?.overview));
   let heading: HTMLElement;
   $effect(() => {
     // It can be open already when the user comes here from a search.
@@ -177,7 +173,7 @@
         {#key type?.overview && resource.revision}
           <Mounted
             mount={viewer.mount}
-            props={viewerProps(viewer, resource)}
+            props={viewerProps(viewer, resource, content)}
             fallback={plain}
             onfailure={() => (broken = resource.revision)}
           />
@@ -195,15 +191,7 @@
 </main>
 
 {#snippet plain()}
-  {#if text.trim()}
-    <Markdown
-      authored={resource.kind === "authored"}
-      {text}
-      {uri}
-      {links}
-      complete={!!type?.overview}
-    />
-  {/if}
+  {#if content.text.trim()}<Markdown {...content} complete={!!type?.overview} />{/if}
 {/snippet}
 
 {#snippet addNote()}

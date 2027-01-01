@@ -2,6 +2,7 @@ import { INDEX } from "@sowuu/core/names";
 import type { FileMatch } from "@sowuu/core/search";
 import type { Client } from "@sowuu/core/ipc";
 import { t } from "@sowuu/ui";
+import { linksIn } from "./links.ts";
 
 /** A resource with everything the core knows about it. */
 export type FullResource = NonNullable<Awaited<ReturnType<Client["read"]>>>;
@@ -19,14 +20,18 @@ export function checkPictures(report: (state: Pictures) => void) {
   return (element: HTMLElement) => {
     function check() {
       const images = [...element.querySelectorAll("img")];
-      if (images.some((image) => image.complete && !image.naturalWidth)) report("failed");
+      if (
+        element.querySelector("[data-missing-picture]") ||
+        images.some((image) => image.complete && !image.naturalWidth)
+      )
+        report("failed");
       else report(images.every((image) => image.complete) ? "ready" : "loading");
     }
     const observer = new MutationObserver(check);
     observer.observe(element, {
       childList: true,
       subtree: true,
-      attributeFilter: ["src", "srcset"],
+      attributeFilter: ["src", "srcset", "data-missing-picture"],
     });
     element.addEventListener("load", check, true);
     element.addEventListener("error", check, true);
@@ -38,6 +43,22 @@ export function checkPictures(report: (state: Pictures) => void) {
     };
   };
 }
+
+/** A card and its page show the same text, links and pictures. */
+export function markdownOf(
+  resource: Pick<FullResource, "title" | "body" | "uri" | "files" | "kind" | "revision">,
+  overview = false,
+) {
+  const { uri, files, kind } = resource;
+  return {
+    text: textBelowTitle(resource),
+    uri,
+    authored: kind === "authored",
+    revision: resource.revision,
+    links: overview || files.length > 1 ? linksIn(uri, files) : undefined,
+  };
+}
+
 export type Versions = Awaited<ReturnType<Client["history"]>>;
 
 /** What a file is, in a word or two, as far as its name tells. */

@@ -3,25 +3,21 @@
   Images load only from the resource itself. The app opens links, wherever they are.
 -->
 <script lang="ts">
-  import { marked } from "marked";
+  import type { MarkdownSource } from "@sowuu/sdk/ui";
   import Button from "./Button.svelte";
   import { linkDefinitions } from "./html.ts";
   import { count, t } from "./i18n.svelte.ts";
-  import { type FindLink, lexWithNames } from "./links.ts";
+  import { tokensOf } from "./images.ts";
   import Tokens from "./Tokens.svelte";
 
-  interface Props {
+  interface Props extends MarkdownSource {
     text: string;
     /** The caller controls how much to show, for example before offering an action. */
     complete?: boolean;
-    /** The user wrote it. Web links can open and images can appear in the text. */
-    authored?: boolean;
-    /** Address of the resource, for its images. */
-    uri: string;
-    /** Makes links of `[[name]]` and of paths, also those of images. Without it, both are only text. */
-    links?: FindLink;
+    /** The caller shows the pictures separately, with imagesIn. */
+    onlyText?: boolean;
   }
-  const { text, uri, links, authored = false, complete = false }: Props = $props();
+  const { text, complete = false, onlyText = false, ...source }: Props = $props();
 
   const FIRST = 40_000;
   let all = $state(false);
@@ -32,11 +28,11 @@
   const shown = $derived(
     cut < text.length ? `${text.slice(0, cut)}\n\n${linkDefinitions(text.slice(cut))}` : text,
   );
-  const tokens = $derived(links ? lexWithNames(shown) : marked.lexer(shown, { gfm: true }));
+  const tokens = $derived(tokensOf(shown, source));
 </script>
 
 <div class="prose">
-  <Tokens {tokens} base={authored ? uri : undefined} {links} />
+  <Tokens {tokens} {source} {onlyText} />
   {#if cut < text.length}
     <Button onclick={() => (all = true)}>
       {t("Show the rest ({n} characters)", { n: count(text.length - cut) })}
