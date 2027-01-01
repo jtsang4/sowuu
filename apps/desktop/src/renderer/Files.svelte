@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { FileText, Image, Search } from "@lucide/svelte";
   import { Button, count, fileSize, isImage, t } from "@sowuu/ui";
-  import { addressOf, linksIn } from "./links.ts";
+  import { addressOf } from "./links.ts";
   import Note from "./Note.svelte";
   import type { FullResource } from "./resource.ts";
 
@@ -17,15 +17,16 @@
   const files = $derived(
     resource.files.filter((f) => f.path !== "index.md" && f.path.startsWith(inside)),
   );
-  const notes = $derived(
-    dir === undefined ? files.filter((f) => /^notes\/.*\.md$/.test(f.path)) : [],
-  );
+  const FEW = 8;
+  const notes = $derived.by(() => {
+    const added = dir === undefined ? files.filter((f) => /^notes\/.*\.md$/.test(f.path)) : [];
+    return added.length <= FEW ? added : [];
+  });
   const others = $derived.by(() => {
     const shown = new Set(notes);
     return files.filter((f) => !shown.has(f));
   });
 
-  const FEW = 8;
   const FOUND = 30;
   const MORE = 200;
   // Not `resource.uri` itself, because the resource is new after every change.
@@ -54,13 +55,8 @@
       <ol class="space-y-3">
         {#each notes as { path } (path)}
         <li>
-          <Note
-            authored={resource.kind === "authored"}
-            uri={resource.uri}
-            revision={resource.revision}
-            file={path}
-            links={linksIn(resource.uri, resource.files, path)}
-          />
+          <a class="data text-accent hover:underline" href={addressOf(uri, path)}>{path}</a>
+          <Note {resource} file={path} />
         </li>
         {/each}
       </ol>

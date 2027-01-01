@@ -1,3 +1,4 @@
+import type { FileMatch } from "@sowuu/core/search";
 import type { Client } from "@sowuu/core/ipc";
 import { t } from "@sowuu/ui";
 
@@ -46,3 +47,12 @@ export function kindOfFile(file: string): string {
 
 export const INDEX = "index.md";
 export const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** A click can choose any excerpt. The keyboard opens the first. A conflict belongs beside the current file. */
+export function matchedFile(matches?: FileMatch[], event?: MouseEvent) {
+  const at = (event?.target as Element | undefined)?.closest<HTMLElement>("[data-match]")?.dataset
+    .match;
+  const match = matches?.find((m) => m.file === at) ?? matches?.[0];
+  const file = match?.conflict ? match.file.split("/").slice(2).join("/") : match?.file;
+  return file === INDEX ? undefined : file;
+}

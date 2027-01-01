@@ -240,3 +240,38 @@ test("collected links and pictures cannot act as app controls or reach outside",
   );
   expect(await main().locator("a img, button img, svg text").count()).toBe(0);
 });
+
+test("search hits open the matching file, including notes in a large folder", async () => {
+  const dir = "personal/archive/forest";
+  demo.write("laptop", `${dir}/index.md`, "# Forest\n");
+  for (let n = 0; n < 120; n++)
+    demo.write("laptop", `${dir}/notes/tree ${n}.md`, `Oak grove ${n}\n`);
+  demo.write("laptop", `${dir}/notes/wood.md`, "Birch bark\n");
+  await demo.cli("laptop", "scan");
+  await entry("Forest").click();
+  await main().getByLabel("Find a file by its name").fill("wood");
+  await link("notes/wood.md").click();
+  await title("wood").waitFor();
+  await link("Forest").click();
+  const search = page.getByLabel(/^Search in/);
+  await search.fill("Birch");
+  await entry("notes/wood.md").click();
+  await title("wood").waitFor();
+  await search.fill("");
+  await link("Forest").click();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Birch");
+  await dialog()
+    .getByRole("option", { name: /notes\/wood.md/ })
+    .waitFor();
+  await page.keyboard.press("Enter");
+  await title("wood").waitFor();
+  await link("Forest").click();
+  await openVersions();
+  await dialog()
+    .getByRole("button", { name: /more files/ })
+    .click();
+  await dialog().getByRole("button", { name: "notes/wood.md" }).click();
+  await dialog().getByText("Birch bark").waitFor();
+  await page.keyboard.press("Escape");
+});

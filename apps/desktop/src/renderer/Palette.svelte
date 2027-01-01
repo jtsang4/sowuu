@@ -10,6 +10,8 @@
   import { extensionUi } from "./extensions.svelte.ts";
   import { detailOf, deviceNames } from "./kinds.svelte.ts";
   import Highlight from "./Highlight.svelte";
+  import { addressOf } from "./links.ts";
+  import { matchedFile } from "./resource.ts";
   import Matches from "./Matches.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import type { View } from "./navigation.svelte.ts";
@@ -55,14 +57,15 @@
     dialog.close();
     onclose();
   }
-  function choose(index: number) {
+  function choose(index: number, event?: MouseEvent) {
     const place = places[index];
     const resource = found.data?.[index];
     const all = isCut && index === LIMIT;
     if (words ? !resource && !all : !place) return;
     close();
     if (all) navigation.go({ name: "browse", prefix: "", uri: null, query: words });
-    else if (words) navigation.open(resource!.uri);
+    else if (words)
+      navigation.open(addressOf(resource!.uri, matchedFile(resource!.matches, event) ?? ""));
     else navigation.go(place!.view);
   }
   function onkeydown(event: KeyboardEvent) {
@@ -148,7 +151,7 @@
     aria-selected={i === at}
     tabindex="-1"
     onpointermove={() => (at = i)}
-    onclick={() => choose(i)}
+    onclick={(event) => choose(i, event)}
     class={[
       "flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left",
       i === at && "bg-select",

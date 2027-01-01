@@ -1,6 +1,8 @@
 <script lang="ts">
   import { ArrowLeft, Ellipsis, Search, Trash2 } from "@lucide/svelte";
   import { dateAt, dateOfType } from "@sowuu/core/dates";
+  import type { FileMatch } from "@sowuu/core/search";
+  import { matchedFile } from "./resource.ts";
   import type { ResourceSummary } from "@sowuu/sdk";
   import { Button, IconButton, longDay, Menu, t, Tabs } from "@sowuu/ui";
   import { tick } from "svelte";
@@ -21,7 +23,7 @@
 
   const { view }: { view: View & { name: "browse" } } = $props();
 
-  type Item = ResourceSummary & { snippet?: string };
+  type Item = ResourceSummary & { matches?: FileMatch[]; snippet?: string };
   const PAGE = 300;
 
   const words = $derived(view.query?.trim() ?? "");
@@ -92,11 +94,11 @@
   /** It shows the focus of the list, if it is in there. */
   const selected = $derived(items?.some((item) => item.uri === view.uri));
 
-  const select = (uri: string | null) => navigation.go({ ...view, uri, file: undefined });
+  const select = (uri: string | null, file?: string) => navigation.go({ ...view, uri, file });
   const search = (query: string) => navigation.amend({ ...view, query: query || undefined });
   const order = () => items?.map(({ uri }) => uri) ?? [];
 
-  function onclick(event: MouseEvent, uri: string, mark: boolean) {
+  function onclick(event: MouseEvent, { uri, matches }: Item, mark: boolean) {
     if (event.shiftKey) {
       if (selection.size === 0) selection.startAt(selected ? view.uri : uri);
       selection.extend(uri, order());
@@ -108,7 +110,7 @@
       selection.toggle(uri);
     } else {
       selection.startAt(uri);
-      select(uri);
+      select(uri, matchedFile(matches, event));
     }
   }
   async function openGroup(field: string, value: string) {
@@ -150,7 +152,7 @@
       if (selection.size === 0) selection.startAt(selected ? view.uri : next.uri);
       selection.extend(next.uri, order());
     }
-    select(next.uri);
+    select(next.uri, matchedFile(next.matches));
     document.getElementById(next.uri)?.scrollIntoView({ block: "nearest" });
   }
   /** The keys that mean something else in the field for the search. */
@@ -280,7 +282,7 @@
               {words}
               selected={item.uri === view.uri}
               checked={selection.size > 0 ? selection.has(item.uri) : null}
-              onclick={(event, mark) => onclick(event, item.uri, mark)}
+              onclick={(event, mark) => onclick(event, item, mark)}
             />
           {/each}
         </div>

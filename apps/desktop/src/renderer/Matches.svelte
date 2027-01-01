@@ -11,7 +11,10 @@
 </script>
 
 {#each matches as match (match.file)}
-  <span class={["text-small text-muted", compact ? "block truncate" : "mt-0.5 line-clamp-2"]}>
+  <span
+    data-match={match.file}
+    class={["text-small text-muted", compact ? "block truncate" : "mt-0.5 line-clamp-2"]}
+  >
     {#if match.conflict}
       <span class="mr-1.5 font-medium text-warn">{t("Other version")}</span>
     {/if}

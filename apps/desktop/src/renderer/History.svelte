@@ -45,6 +45,7 @@
     return found < 0 && !isOther ? 0 : found;
   });
   const selected = $derived(list[at]);
+  let shownFiles = $derived((void selected?.id, 100));
   /** Whether the right side shows one text, or a list of files with what changed in each. */
   const name = $derived(only ?? (hasFiles ? undefined : INDEX));
 
@@ -198,7 +199,7 @@
     {:else}
       {const files = $derived(compared?.files ?? [])}
       <div class="min-h-0 flex-1 space-y-5 overflow-y-auto">
-        {#each files.slice(0, 100) as change (change.file)}
+        {#each files.slice(0, shownFiles) as change (change.file)}
           {const [before, after] = $derived(change.sizes)}
           <section>
             <h3 class="mb-1.5 flex items-baseline gap-2.5">
@@ -237,8 +238,10 @@
             </p>
           {/if}
         {/each}
-        {#if files.length > 100}
-          <p class="text-muted">{t("And {n} more files", { n: count(files.length - 100) })}</p>
+        {#if files.length > shownFiles}
+          <Button kind="ghost" onclick={() => (shownFiles += 200)}>
+            {t("And {n} more files", { n: count(files.length - shownFiles) })}
+          </Button>
         {/if}
       </div>
     {/if}
