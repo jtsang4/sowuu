@@ -407,6 +407,8 @@ test("changing what every device collects changes both entries that count as one
   await eventually(() => {
     expect([all(laptop), all(server)]).toEqual([2, 2]);
     expect(laptop.listSubscriptions()).toHaveLength(1);
+    // A device that has not collected the old folder yet would never do it.
+    for (const core of [laptop, server]) expect(names(core, "sent")).toEqual(["a", "a"]);
   });
   const [shown] = laptop.listSubscriptions();
   laptop.updateSubscription({ id: shown!.id, params: { folder: "home" } });
