@@ -476,10 +476,11 @@ a numbered list. Sowuu cannot know this. The device that combines them names the
 When a file was absent in the shared version, two first writes can start with the same complete lines.
 Sowuu keeps that opening once and combines the remaining additions unless either version matches a vanished file. It also keeps both versions when a shared
 file is gone from both sides: both may have moved and edited it, and a line that one of them replaced would return.
-Two new resources at the same address can do this only for a single `index.md` with matching frontmatter.
-Each device must have completed a sync before creating its first revision. Only its first upload, which can
-include later edits, carries its own ID as the optional sealed `firstWrite` field. An older device can carry it along safely because a different ID,
-a reset of sync or an unknown origin leaves the two versions separate.
+A new resource can do this too, only for a single `index.md` on both sides with the same frontmatter. It is enough that
+the offline device knows that its page began with nothing: it created the page after a complete sync that showed
+nothing at this address, and no other device has ever had it. It does not matter how often the page changed on
+the other devices meanwhile. This proof stays on the device. Connecting to another space and a server that was
+restored from a backup erase it, and then both versions stay.
 
 The device where a file was deleted gets a notice when another device brings it back in a merge. It looks for the
 deletion in its last 20 versions of the resource. More than three files with the same notice count as one event, named

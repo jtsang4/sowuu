@@ -253,19 +253,40 @@ test("a folder with many files gives one notice", async () => {
   expect(read(b.store, `${NOTE}/new/2/5`)).toBe("5\n");
 });
 
-test.each([true, false])("only a revision with its own ID is a first write: %s", async (isOwn) => {
-  const { a, b } = await twoMachines();
-  const page = "personal/note/log";
-  for (const m of [a, b]) {
-    write(m.store, `${page}/index.md`, `${m.name}\n`);
-    await m.store.scan();
+test("a page begun offline joins what another device has written there meanwhile", async () => {
+  const { world, a, b } = await twoMachines();
+  const page = "personal/note/monday";
+  write(b.store, `${page}/index.md`, "# Monday\n- desktop\n");
+  await b.store.scan();
+  for (const line of ["one", "two", "three"]) {
+    const file = `${page}/index.md`;
+    write(a.store, file, `${read(a.store, file) ?? "# Monday\n"}- ${line}\n`);
+    await a.cycle();
   }
-  const sent = a.store.head(page)!;
-  b.store.blobs.put(Buffer.from("laptop\n"));
-  // An older device carries the field along, and can lose what the server has seen since.
-  b.store.integrate({ ...sent, firstWrite: isOwn ? sent.id : "earlier" });
-  expect(read(b.store, `${page}/index.md`)).toBe(isOwn ? "laptop\ndesktop\n" : "laptop\n");
-  expect(b.store.head(page)!.conflicts).toHaveLength(isOwn ? 0 : 1);
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${page}/index.md`)).toBe("# Monday\n- one\n- two\n- three\n- desktop\n");
+    expect(store.head(page)?.conflicts).toEqual([]);
+  }
+});
+
+test("a page that another device has had is no first write, even if nobody here heard of it", async () => {
+  const { world, a, b } = await twoMachines();
+  const page = "personal/note/monday";
+  const file = `${page}/index.md`;
+  write(b.store, file, "# Monday\nPhone: 1\n");
+  world.fault = (when, url) => {
+    if (when === "after" && url.endsWith("/commits")) throw new Error("cut off");
+  };
+  await expect(b.cycle()).rejects.toThrow("cut off");
+  world.fault = () => {};
+  await a.cycle();
+  write(a.store, file, "# Monday\nPhone: 2\n");
+  await a.cycle();
+  write(b.store, file, "# Monday\nPhone: 1\nmail\n");
+  await world.settle();
+  expect(read(b.store, file)).toBe("# Monday\nPhone: 2\n");
+  expect(b.store.head(page)?.conflicts).toHaveLength(1);
 });
 
 test("a missing base alone cannot establish two first writes", async () => {
@@ -275,7 +296,7 @@ test("a missing base alone cannot establish two first writes", async () => {
   for (const m of [a, b]) write(m.store, `${NOTE}/index.md`, m.name + "\n");
   await world.settle();
   expect(b.store.head(NOTE)?.conflicts).toHaveLength(1);
-  for (const name of ["reset", "headers", "extra", "later"]) {
+  for (const name of ["reset", "headers", "extra"]) {
     const path = `personal/note/${name}`;
     for (const m of [a, b]) {
       const header = name === "headers" ? `---\ntitle: ${m.name}\n---\n` : "";
@@ -284,10 +305,6 @@ test("a missing base alone cannot establish two first writes", async () => {
     }
     await b.store.scan();
     if (name === "reset") b.store.startOver("personal", b.membership.space);
-    if (name === "later") {
-      await a.cycle();
-      write(a.store, `${path}/index.md`, "another version\n");
-    }
     await world.settle();
     expect(b.store.head(path)?.conflicts, name).toHaveLength(1);
   }

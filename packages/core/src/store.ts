@@ -998,8 +998,11 @@ export class Store {
     if (!!this.db.kv(key) !== complete) this.db.setKv(key, complete || undefined);
   }
 
-  /** Later edits before the first upload do not change that it began with nothing. */
-  isFirstWrite(revision: Revision): boolean {
+  /**
+   * Whether it began with nothing, at an address that no device used, and never left this one. Whatever
+   * another device has there now, the two have nothing in common. Later edits here do not change that.
+   */
+  #isFirstWrite(revision: Revision): boolean {
     const first = this.db.kv(`new:${revision.path}`);
     if (!first) return false;
     let at: Revision | null = revision;
@@ -1032,12 +1035,8 @@ export class Store {
       } else {
         const base = row.server ? this.revision(row.server) : null;
         const ours = this.revision(row.head) as Revision;
-        const bothNew =
-          !row.server &&
-          theirs.parent === null &&
-          theirs.firstWrite === theirs.id &&
-          this.isFirstWrite(ours);
-        this.#merge(base, ours, theirs, base ? "shared" : bothNew ? "empty" : undefined);
+        const isNew = !row.server && this.#isFirstWrite(ours);
+        this.#merge(base, ours, theirs, base ? "shared" : isNew ? "empty" : undefined);
       }
       if (row && !row.server) this.db.setKv(`new:${path}`, undefined);
       this.db.run(
@@ -2298,7 +2297,6 @@ export class Store {
       device: this.device.id,
       time,
     };
-    delete revision.firstWrite;
     this.db.transaction(() => {
       if (
         !meta.parent &&

@@ -9,7 +9,7 @@ import { digestOf, isHeld, isWanted, matchingFile, sameSnapshot, unknownFields }
 import { fold, INDEX, isPause, isSystemPath, NameSet, spell, spellingOf, typeOf } from "./names.ts";
 
 export interface MergeIo {
-  /** A common server revision, two first writes, or neither (including interrupted disk writes). */
+  /** A common server revision, a first write here, or neither (including interrupted disk writes). */
   from?: "shared" | "empty" | "disk";
   /** Returns null when the content is no longer available. */
   read(entry: FileEntry): Buffer | null;

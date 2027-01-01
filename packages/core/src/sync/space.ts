@@ -508,9 +508,6 @@ export class SpaceSync {
     const { keyring, space, signing, device } = this.membership;
     // Intermediate local revisions stay local. The server gets one change on top of what it has.
     const revision: Revision = { ...head, path: canonicalPath(path), parent: row.server, device };
-    // A reset or a change of space also sends with a null parent. Neither proves a first write.
-    delete revision.firstWrite;
-    if (!row.server && this.#store.isFirstWrite(head)) revision.firstWrite = head.id;
     const ids = {
       resource: this.#resourceId(path),
       revision: revision.id,
