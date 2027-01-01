@@ -294,6 +294,18 @@ test("an attachment edited on disk without scanning or outside the context still
     trouble: { kind: "changed", what: "file" },
   });
 
+  // Scanning the attachment edit still reports a changed file, not a changed page.
+  await agree(laptop, insideQ);
+  laptop.write(inside, "Amount: 88888");
+  await laptop.cli("scan");
+  await expect(goOn(laptop, insideQ)).rejects.toThrow("changed");
+  expect(sent(place)).toEqual([]);
+  expect((await laptop.question(insideQ)).meta).toMatchObject({
+    status: "open",
+    consent: "asked",
+    trouble: { kind: "changed", what: "file" },
+  });
+
   // File outside the context directory edited after consent.
   const outside = join(place.dir, "outside-quote.txt");
   fs.writeFileSync(outside, "Amount: 100");

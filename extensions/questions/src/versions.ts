@@ -106,6 +106,15 @@ export async function usedBy(
   return used;
 }
 
+const isAttachmentKey = (key: string, allKeys: string[]): boolean => {
+  if (!key.startsWith("disk:")) return false;
+  const rel = key.slice("disk:".length);
+  if (rel.endsWith("/index.md")) return false;
+  return allKeys.some(
+    (other) => other.startsWith("sowuu://") && rel.startsWith(`${other.slice("sowuu://".length)}/`),
+  );
+};
+
 /** What differs between the script version shown to the person and what is on disk now. */
 export function whatChanged(
   before: { version: string; uses?: Record<string, string> },
@@ -118,7 +127,19 @@ export function whatChanged(
   const scriptChanged = before.version !== after.version;
   if (diff.length === 0) return scriptChanged ? "script" : undefined;
   if (scriptChanged) return undefined;
-  if (diff.some((k) => k.startsWith("sowuu://"))) return "page";
+  const attachments = diff.filter((k) => isAttachmentKey(k, keys));
+  const hasPage = diff.some((k) => {
+    if (k.startsWith("sowuu://")) {
+      const path = k.slice("sowuu://".length);
+      const tracksPage = keys.includes(`disk:${path}`) || keys.includes(`disk:${path}/index.md`);
+      const fromAttachment = attachments.some((a) => a.startsWith(`disk:${path}/`));
+      return tracksPage || !fromAttachment;
+    }
+    if (!k.startsWith("disk:") || attachments.includes(k)) return false;
+    const rel = k.slice("disk:".length).replace(/\/index\.md$/, "");
+    return keys.includes(`sowuu://${rel}`);
+  });
+  if (hasPage) return "page";
   if (diff.some((k) => k.startsWith("file:") || k.startsWith("disk:"))) return "file";
   return undefined;
 }
