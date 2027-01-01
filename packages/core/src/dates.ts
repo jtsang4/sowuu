@@ -1,4 +1,4 @@
-import type { Json, TypeDate, TypeDefinition, Values } from "@sowuu/sdk";
+import type { Json, OverviewCondition, TypeDate, TypeDefinition, Values } from "@sowuu/sdk";
 import { parseDate } from "@sowuu/ui/dates";
 import type { DateValue } from "@sowuu/ui/dates";
 import { isWithin } from "./names.ts";
@@ -23,12 +23,23 @@ export function matches(meta: Values, when: Record<string, readonly Json[]>): bo
   });
 }
 
+/** Normalize a single condition or list of conditions into an array of clauses. */
+export function overviewConditions(
+  condition: OverviewCondition,
+): readonly Record<string, readonly Json[]>[] {
+  return Array.isArray(condition)
+    ? (condition as readonly Record<string, readonly Json[]>[])
+    : [condition as Record<string, readonly Json[]>];
+}
+
 /** As in `overview`, an unset field does not match unless `null` is listed. */
-export function matchesAmong(meta: Values, among: Record<string, readonly Json[]>): boolean {
-  return Object.entries(among).every(([field, values]) => {
-    const value = meta[field];
-    return value === undefined ? values.includes(null) : values.includes(value);
-  });
+export function matchesAmong(meta: Values, among: OverviewCondition): boolean {
+  return overviewConditions(among).some((condition) =>
+    Object.entries(condition).every(([field, values]) => {
+      const value = meta[field];
+      return value === undefined ? values.includes(null) : values.includes(value);
+    }),
+  );
 }
 
 /**

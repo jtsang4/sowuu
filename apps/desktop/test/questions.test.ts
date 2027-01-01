@@ -422,3 +422,35 @@ test("a step being carried out stays visible without counting as waiting until i
   await demo.cli("laptop", "scan");
   await shown.waitFor({ state: "hidden" });
 });
+
+test("older-device answers without follow-up work do not stick on the Overview or offer go-on", async () => {
+  const title = "Which bench should we paint first?";
+  const path = await ask({
+    title,
+    choices: "North bench,South bench",
+    otherwise: "Neither is painted.",
+  });
+  // Simulate an answer written by an older version before status: done existed.
+  const file = join(path, "index.md");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("status: open", "status: answered"));
+  await demo.cli("laptop", "scan");
+  await card(title).waitFor({ state: "hidden" });
+  expect(await demo.cli("laptop", "status")).not.toContain(title);
+
+  // Opening its page shows "Answered.", not pending work or a source offer.
+  await sidebar(/^Questions/).click();
+  await open(title);
+  await main().getByRole("heading", { level: 1, name: title }).waitFor();
+  await main().getByText("Answered.", { exact: true }).waitFor();
+  expect(await main().getByText("Work is still pending.").count()).toBe(0);
+  expect(await main().getByRole("button", { name: enable }).count()).toBe(0);
+
+  // A question file without a status field does not trigger the source offer either.
+  fs.writeFileSync(file, "---\ntitle: Manual note\n---\nJust text.\n");
+  await demo.cli("laptop", "scan");
+  await main().getByRole("heading", { level: 1, name: "Manual note" }).waitFor();
+  expect(await main().getByText("Could not check whether this runs automatically.").count()).toBe(
+    0,
+  );
+  await sidebar(/^Overview/).click();
+});

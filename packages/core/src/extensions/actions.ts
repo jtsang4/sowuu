@@ -1,6 +1,7 @@
 import { Unavailable } from "@sowuu/sdk";
 import type { ActionResult, ResourceContent, Values } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
+import { overviewConditions } from "../dates.ts";
 import { format, update } from "../document.ts";
 import { CANNOT_ACT, ONLY_MIRRORS } from "../messages.ts";
 import { INDEX, isWithin, pathOf, randomId, typeOf, uriOf } from "../names.ts";
@@ -50,14 +51,21 @@ export class Actions implements Place {
   /** The resources that belong on the Overview, as their types say. */
   onOverview() {
     const types = this.types().sort((a, b) => b.id.length - a.id.length);
-    return types.flatMap((type) =>
-      type.overview
-        ? this.#store
-            .list(type.id, { among: type.overview })
-            .filter((item) => types.find(({ id }) => isWithin(item.type, id)) === type)
-            .map((item) => ({ item, type }))
-        : [],
-    );
+    return types.flatMap((type) => {
+      if (!type.overview) return [];
+      const seen = new Set<string>();
+      return overviewConditions(type.overview).flatMap((among) =>
+        this.#store
+          .list(type.id, { among })
+          .filter((item) => {
+            if (seen.has(item.uri)) return false;
+            if (types.find(({ id }) => isWithin(item.type, id)) !== type) return false;
+            seen.add(item.uri);
+            return true;
+          })
+          .map((item) => ({ item, type })),
+      );
+    });
   }
 
   /** `target` is a resource, or a type such as `todo` for the action `create`. */

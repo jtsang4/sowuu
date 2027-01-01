@@ -79,6 +79,7 @@ export const newQuestion = (draft: Draft, device: string): Creation => ({
         ...(from && { from }),
         date: new Date().toISOString(),
         ...(until && { until }),
+        ...(next && { hasNext: true }),
         device,
         asked: asked as unknown as Json,
       },

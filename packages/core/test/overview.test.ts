@@ -10,7 +10,8 @@ const TYPES = `
 import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
   ctx.type({
-    id: "firing", title: "Firing", date: { field: "pickup" }, overview: { stage: ["asked", "firing", 2], paid: [true, null] },
+    id: "firing", title: "Firing", date: { field: "pickup" },
+    overview: [{ stage: ["asked", "firing", 2], paid: [true, null] }, { stage: ["review"], urgent: [true] }],
     inProgress: { when: { stage: ["firing"] }, until: "firingUntil" },
     create: { run: () => ({ title: "Firing", body: "" }) },
     actions: { accept: { title: "Accept", when: { stage: ["asked"] }, run: () => ({ set: { stage: "accepted" } }) } },
@@ -275,4 +276,14 @@ test("in-progress items stay on the Overview without counting as waiting until t
   // Missing timestamp counts as waiting, never hidden.
   put(core, "firing/kiln1", { stage: "firing" });
   expect((await core.overview()).open.waiting).toBe(2);
+});
+
+test("an array overview condition matches any clause without duplicates", async () => {
+  const core = await pottery();
+  put(core, "firing/normal", { stage: "review", date: "2026-05-01" });
+  put(core, "firing/rush", { stage: "review", urgent: "true", date: "2026-05-01" });
+  put(core, "firing/both", { stage: "asked", urgent: "true", date: "2026-05-02" });
+  const { open } = await core.overview();
+  expect(ids(open)).toEqual(["rush", "both"]);
+  expect(open.count).toBe(2);
 });

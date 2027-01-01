@@ -6,7 +6,7 @@
   import { Ellipsis } from "@lucide/svelte";
   import type { OverviewItem } from "@sowuu/core/core";
   import type { Field, Values } from "@sowuu/sdk";
-  import { matches } from "@sowuu/core/dates";
+  import { matchesAmong } from "@sowuu/core/dates";
   import {
     Button,
     Dialog,
@@ -191,7 +191,7 @@
       <div bind:clientHeight={height}>
         {#if viewer}
           {#key item.revision}
-            {#if !isPartial && viewer.source && matches(item.meta, viewer.source.when ?? {})}
+            {#if !isPartial && viewer.source && matchesAmong(item.meta, viewer.source.when ?? {})}
               <SourceOffer
                 extension={viewer.extension}
                 offer={viewer.source}

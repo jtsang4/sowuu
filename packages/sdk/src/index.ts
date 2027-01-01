@@ -367,6 +367,10 @@ export interface TypeDate {
   overdue?: Record<string, readonly Json[]>;
 }
 
+export type OverviewCondition =
+  | Record<string, readonly Json[]>
+  | readonly Record<string, readonly Json[]>[];
+
 export interface TypeDefinition {
   /** Resource path prefix, for example `todo`. Resources live at `<prefix>/<random id>`. */
   id: string;
@@ -388,14 +392,15 @@ export interface TypeDefinition {
   groupBy?: { field: string; plural: string };
   /**
    * Which of its resources the person has to see, such as a request that waits for an answer: those whose
-   * frontmatter has one of these values, for example `{ status: ["open"] }`. Unlike in `when` of an action, a field
-   * that is not set is no match, unless the list has `null`: `{ answer: [null] }` are those without an answer. They
-   * are the first thing on the Overview of the app, with their text and their actions, and in `sowuu status`.
+   * frontmatter has one of these values, for example `{ status: ["open"] }`, or a list of such conditions
+   * where any one matches. Unlike in `when` of an action, a field that is not set is no match, unless the
+   * list has `null`: `{ answer: [null] }` are those without an answer. They are the first thing on the
+   * Overview of the app, with their text and their actions, and in `sowuu status`.
    *
    * The earliest declared date comes first. Past dates still matching the type's overdue condition
    * stay on the Overview. The rest are shown as missed. Without a declared date there is no end.
    */
-  overview?: Record<string, readonly Json[]>;
+  overview?: OverviewCondition;
   /**
    * Resources on the Overview that are already being handled and need nothing from the person, such
    * as `{ when: { status: ["doing"] }, until: "workingUntil" }`. They stay visible on the Overview
@@ -403,7 +408,7 @@ export interface TypeDefinition {
    * listed. When `until` names a frontmatter timestamp, they wait again once that moment passes.
    */
   inProgress?: {
-    when: Record<string, readonly Json[]>;
+    when: OverviewCondition;
     until?: string;
   };
   /** Omit when users cannot create this type directly. */

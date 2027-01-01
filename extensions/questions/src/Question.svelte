@@ -3,7 +3,7 @@
   import { Button, Markdown, now, Problem, t } from "@sowuu/ui";
   import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
   import { LONGEST, troubleIn, troubleText, workingIn } from "./changes.ts";
-  import { askedIn, isOver, partOf } from "./question.ts";
+  import { askedIn, isOver, NEXT, partOf } from "./question.ts";
   import Said from "./Said.svelte";
   import Step from "./Step.svelte";
 
@@ -13,11 +13,13 @@
   const trouble = $derived(troubleIn(resource));
   const isOpen = $derived(meta.status === "open");
   const isMissed = $derived(isOpen && isOver(meta));
+  const isLeft = $derived(resource.files.some(({ path }) => path === NEXT));
 
   const progress = $derived.by(() => {
     if (isMissed) return t("It is too late for an answer. Nothing was done.");
     switch (meta.status) {
       case "answered":
+        if (!isLeft) return t("Answered.");
         return meta.consent === "given"
           ? t("The step is done. The remaining work is waiting.")
           : t("Your answer is saved. Work is still pending.");

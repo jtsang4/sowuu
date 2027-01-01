@@ -94,10 +94,12 @@ export const answer = {
         message: "It has begun already. Your answer is kept, and looked at afterwards",
       };
     }
+    const isLeft = resource.files.some(({ path }) => path === NEXT);
     return {
       files,
       set: {
-        status: resource.files.some(({ path }) => path === NEXT) ? "answered" : "done",
+        status: isLeft ? "answered" : "done",
+        ...(isLeft && { hasNext: true }),
         until: null,
         consent: "",
         agreed: null,
@@ -251,6 +253,7 @@ export const finish = (id: string, result: string, { blocked = false } = {}): Ac
     return {
       set: {
         status: more ? "answered" : blocked ? "blocked" : "done",
+        ...(isLeft && { hasNext: true }),
         until: null,
         consent: meta.consent === "given" ? "given" : "",
         working: null,
@@ -287,10 +290,13 @@ export const reopen = (
     const answers = workingIn(resource)?.answers ?? answerFiles(resource);
     const isAnswered =
       newAnswers({ files: resource.files, meta: { handled: { answers } } }).length > 0;
+    const isLeft = resource.files.some(({ path }) => path === NEXT);
+    const more = isAnswered && isLeft;
     return {
       set: {
-        status: isAnswered ? "answered" : "open",
-        ...(isAnswered && { until: null }),
+        status: more ? "answered" : "open",
+        ...(more && { until: null }),
+        ...(isLeft && { hasNext: true }),
         consent: asked.step ? "asked" : "",
         agreed: null,
         working: null,

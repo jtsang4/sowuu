@@ -3,7 +3,7 @@
 
   import { ArrowLeft, Copy, Ellipsis, Lock } from "@lucide/svelte";
   import type { Values } from "@sowuu/sdk";
-  import { matches } from "@sowuu/core/dates";
+  import { matchesAmong } from "@sowuu/core/dates";
   import { Button, Dialog, FieldsForm, IconButton, Markdown, Menu, t } from "@sowuu/ui";
   import type { MenuItem } from "@sowuu/ui";
   import Backlinks from "./Backlinks.svelte";
@@ -183,7 +183,7 @@
         <Editor {resource} onclose={leaveEditor} />
       {:else if viewer}
         {#key type?.overview && resource.revision}
-          {#if available && viewer.source && matches(resource.meta, viewer.source.when ?? {})}
+          {#if available && viewer.source && matchesAmong(resource.meta, viewer.source.when ?? {})}
             <SourceOffer extension={viewer.extension} offer={viewer.source} meta={resource.meta} />
           {/if}
           <Mounted

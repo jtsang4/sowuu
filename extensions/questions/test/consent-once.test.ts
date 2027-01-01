@@ -107,3 +107,17 @@ test("a preview cannot be replayed after a step with an unknown outcome", async 
   expect(await laptop.script("agree", ...args)).toContain("may already");
   expect(sent(place)).toHaveLength(1);
 });
+
+test("a failed step with a concurrent answer and no follow-up reopens with its warning", async () => {
+  const path = await askToSend(laptop, { to: "fail@example.org", slow: true });
+  await agree(laptop, path);
+  const running = goOn(laptop, path);
+  await eventually(() => expect(sent(place)).toHaveLength(1));
+  await laptop.script("answer", "--question", laptop.at(path), "--text", "Wait, hold off");
+  fs.writeFileSync(join(place.dir, "mail-go"), "");
+  await expect(running).rejects.toThrow("The mail server did not answer");
+  expect((await laptop.question(path)).meta).toMatchObject({
+    status: "open",
+    trouble: { kind: "unknown", text: "The mail server did not answer" },
+  });
+});

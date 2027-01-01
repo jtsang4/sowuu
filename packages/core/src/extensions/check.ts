@@ -1,5 +1,6 @@
 import { Unavailable } from "@sowuu/sdk";
 import type { Fields, Values } from "@sowuu/sdk";
+import { overviewConditions } from "../dates.ts";
 import { INDEX, isResourcePath, uriOf } from "../names.ts";
 import type { Store } from "../store.ts";
 import { checkChanges } from "./answers.ts";
@@ -96,14 +97,24 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
     }
   }
 
-  for (const { id: type, overview = {} } of types) {
+  for (const { id: type, overview } of types) {
+    if (!overview) continue;
     const some = parts.store.list(type);
-    for (const [field, values] of Object.entries(overview)) {
-      if (some.length === 0 || values.includes(null)) continue;
-      if (some.some(({ meta }) => meta[field] !== undefined)) continue;
-      report.warnings.push(
-        `\`overview\` of ${type} asks for \`${field}\`, which none of its resources has, so none of them waits`,
-      );
+    if (some.length === 0) continue;
+    const conditions = overviewConditions(overview);
+    const missing = (condition: Record<string, readonly unknown[]>) =>
+      Object.entries(condition)
+        .filter(
+          ([field, values]) =>
+            !values.includes(null) && !some.some(({ meta }) => meta[field] !== undefined),
+        )
+        .map(([field]) => field);
+    if (conditions.every((condition) => missing(condition).length > 0)) {
+      for (const field of new Set(conditions.flatMap(missing))) {
+        report.warnings.push(
+          `\`overview\` of ${type} asks for \`${field}\`, which none of its resources has, so none of them waits`,
+        );
+      }
     }
   }
 

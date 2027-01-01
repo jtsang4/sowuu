@@ -1,4 +1,10 @@
-import type { Action, Resource, ResourceSummary, SettingsReader, Values } from "./index.ts";
+import type {
+  OverviewCondition,
+  Resource,
+  ResourceSummary,
+  SettingsReader,
+  Values,
+} from "./index.ts";
 
 /** Host services available to extension UI. All of them go through the local core. */
 export interface UiHost {
@@ -72,7 +78,8 @@ export interface ViewerDefinition {
   /** Offer to turn on one of this extension's sources with its defaults. Only the app can take the click. */
   source?: {
     id: string;
-    when?: Action["when"];
+    /** As in `overview`, an unset field does not match unless `null` is listed. */
+    when?: OverviewCondition;
     /** Field with the slug of the device where this source is needed. Defaults to this device. */
     device?: string;
   };
