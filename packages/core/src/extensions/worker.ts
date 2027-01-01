@@ -1,4 +1,7 @@
 import { subscribe } from "node:diagnostics_channel";
+import dgram from "node:dgram";
+import dns from "node:dns";
+import net from "node:net";
 import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import type {
@@ -6,6 +9,7 @@ import type {
   ChangesRequest,
   CollectorContext,
   CollectorSetup,
+  ExtractorDefinition,
   NotifierDefinition,
   ProcessorDefinition,
   Setting,
@@ -16,16 +20,33 @@ import type {
 } from "@sowuu/sdk";
 import { sharedNameOf } from "../folder.ts";
 import { safeFileName, safeId } from "../names.ts";
+import { NO_NETWORK } from "./process.ts";
 import { Peer } from "./protocol.ts";
 import { automaticFlag, endPrograms, processGroups } from "./programs.ts";
 import type { Contributions, HostApi, Message, Observed, PartInit, WorkerApi } from "./protocol.ts";
 
 /** Entry point of the process that runs one extension. Each part is loaded when it is needed. */
 
+if (process.env[NO_NETWORK] === "1") {
+  const denied = () => {
+    throw new Error("Network access is disabled in extractor workers");
+  };
+  globalThis.fetch = denied as typeof fetch;
+  net.Socket.prototype.connect = denied as never;
+  dgram.createSocket = denied as never;
+  dns.lookup = ((...args: unknown[]) => {
+    const cb = args.at(-1);
+    if (typeof cb === "function") cb(new Error("Network access is disabled in extractor workers"));
+    else denied();
+  }) as never;
+  dns.promises.lookup = denied as never;
+}
+
 const sources = new Map<string, SourceDefinition>();
 const notifiers = new Map<string, NotifierDefinition>();
 const types = new Map<string, TypeDefinition>();
 const processors = new Map<string, ProcessorDefinition>();
+const extractors = new Map<string, ExtractorDefinition>();
 /** Every notifier has it. What it excludes never reaches `send`. */
 const SHOWS: Setting = {
   type: "enum",
@@ -95,6 +116,8 @@ const handlers: Handlers = {
     return result;
   },
   process: ({ processor, changed }, signal) => find(processors, processor).run({ changed, signal }),
+  extract: ({ extractor, path, name, size }, signal) =>
+    find(extractors, extractor).extract({ path, name, size, signal }),
   zone: (name) => void (process.env.TZ = name),
   observed: (): Observed => ({ hosts: [...hosts], secrets: [...secrets], actions: [...acted] }),
   stopping: () => new Promise<void>((resolve) => setImmediate(resolve)),
@@ -180,6 +203,7 @@ async function load({ part, bundle, device }: PartInit): Promise<void> {
     source: (definition) => void sources.set(definition.id, definition),
     notifier: (definition) => void notifiers.set(definition.id, definition),
     processor: (definition) => void processors.set(definition.id, definition),
+    extractor: (definition) => void extractors.set(definition.id, definition),
     action(type, name, definition) {
       const others = deviceActions.get(type) ?? new Map<string, ActionDefinition>();
       deviceActions.set(type, others.set(name, definition));
@@ -219,6 +243,10 @@ function describe(): Contributions {
       actions: actionsOf(t),
     })),
     processors: [...processors.values()],
+    extractors: [...extractors.values()].map((e) => ({
+      ...e,
+      methods: e.methods ?? ["text"],
+    })),
   };
   // Only data can cross to the other process, so the functions are left out.
   return JSON.parse(JSON.stringify(all)) as Contributions;

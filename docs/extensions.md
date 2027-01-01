@@ -20,15 +20,16 @@ once, chooses the device that collects, and reads and works on all of them.
 
 They can add these things:
 
-| It adds     | Part        | Purpose                                                | Section                                 |
-| ----------- | ----------- | ------------------------------------------------------ | --------------------------------------- |
-| a source    | `collector` | pulls content from a service or from files             | [Sources](#sources)                     |
-| a processor | `collector` | writes new resources when other resources change       | [Processors](#processors)               |
-| a notifier  | `collector` | reaches the person on their phone or elsewhere         | [Notifiers](#notifiers)                 |
-| a type      | `types`     | says how to create a resource and which actions it has | [Types and actions](#types-and-actions) |
-| a page      | `ui`        | a screen of its own in the desktop app                 | [Pages and viewers](#pages-and-viewers) |
-| a viewer    | `ui`        | shows one type of resource in the desktop app          | [Pages and viewers](#pages-and-viewers) |
-| a skill     | `skill`     | instructions and scripts for agents                    | [Skill and scripts](#skill-and-scripts) |
+| It adds      | Part        | Purpose                                                | Section                                 |
+| ------------ | ----------- | ------------------------------------------------------ | --------------------------------------- |
+| a source     | `collector` | pulls content from a service or from files             | [Sources](#sources)                     |
+| a processor  | `collector` | writes new resources when other resources change       | [Processors](#processors)               |
+| an extractor | `collector` | turns binary files into searchable text                | [Extractors](#extractors)               |
+| a notifier   | `collector` | reaches the person on their phone or elsewhere         | [Notifiers](#notifiers)                 |
+| a type       | `types`     | says how to create a resource and which actions it has | [Types and actions](#types-and-actions) |
+| a page       | `ui`        | a screen of its own in the desktop app                 | [Pages and viewers](#pages-and-viewers) |
+| a viewer     | `ui`        | shows one type of resource in the desktop app          | [Pages and viewers](#pages-and-viewers) |
+| a skill      | `skill`     | instructions and scripts for agents                    | [Skill and scripts](#skill-and-scripts) |
 
 If an agent writes it for you, install the [skill](../README.md#skill-for-agents) and say what you want.
 The agent then gets this guide and a way of working from `sowuu skills extensions`.
@@ -938,6 +939,36 @@ const { changes, rest, mark: next } = await ctx.resources.changes({ since: mark,
 - Without `prefix`, content from sources is only counted in `collected`, because it can be thousands of resources.
 - A mark counts only on the device that gave it, and only for the same `prefix` or a part of it. `changes` throws an error otherwise. So
   do not put a mark into a resource that other devices use, or keep one for each `ctx.device.slug`.
+
+## Extractors
+
+An extractor turns files that Sowuu cannot search directly into plain text per page. Sowuu keeps the result in the local index of this device and never changes the original file:
+
+```ts
+import { defineCollector } from "@sowuu/sdk";
+
+export default defineCollector((ctx) => {
+  ctx.extractor({
+    id: "pdf",
+    title: "PDF documents",
+    extensions: [".pdf"],
+    methods: ["text"],
+    version: "1",
+    async extract({ path, signal }) {
+      const text = await readPdf(path, signal);
+      return text
+        ? { status: "ok", pages: [{ page: 1, method: "text", text }] }
+        : { status: "empty" };
+    },
+  });
+});
+```
+
+- `extensions` lists lowercase file extensions with a leading dot. `methods` declares whether this device can read directly (`"text"`), recognise from pictures (`"ocr"`), or neither (`[]`), so other devices know which computer can read a file.
+- Every page carries `method: "text"` or `method: "ocr"`. Sowuu marks recognised pages in search and `read` so agents do not treat misread digits or dates as certain.
+- Return `{ status: "empty" }`, `{ status: "password-protected" }`, `{ status: "unreadable", reason }`, `{ status: "too-large" }`, or `{ status: "unavailable", reason }` instead of throwing for expected file problems.
+- Extractors run in an isolated process with capped memory (256 MB V8 heap) and no network access, and are recycled periodically. Pass `signal` to child programs so timeouts and `sowuu pause` stop them at once.
+- Bump `version` (or the package version) when reading improves; Sowuu re-extracts cached files automatically.
 
 ## Notifiers
 

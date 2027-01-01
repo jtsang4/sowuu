@@ -1,7 +1,9 @@
 import { Unavailable } from "@sowuu/sdk";
+import type { ExtractionResult } from "@sowuu/sdk";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { isWithin, randomId } from "../names.ts";
+import { checkExtraction } from "./answers.ts";
 import { buildPart, buildUi } from "./build.ts";
 import type { Part } from "./build.ts";
 import type { Skill } from "./skills.ts";
@@ -13,6 +15,8 @@ import { checkSummary } from "../summary.ts";
 
 /** An author sees what their extension has done as long as they try it. */
 const IDLE = process.env.SOWUU_DEV === "1" ? null : 5 * 60_000;
+const EXTRACT_IDLE = 60_000;
+const EXTRACT_RECYCLE = 10;
 
 export interface ExtensionOptions {
   package: ExtensionPackage;
@@ -31,6 +35,7 @@ interface Running {
   process: ExtensionProcess;
   loaded: Map<Part, Promise<unknown>>;
   calls: number;
+  completed: number;
   idle?: NodeJS.Timeout;
 }
 
@@ -45,7 +50,7 @@ export class Extension {
   /** What Sowuu answers to its code, wherever that runs. */
   readonly host: HostApi;
   /** What it offers, once that is known. */
-  contributions: Contributions = { sources: [], types: [], processors: [] };
+  contributions: Contributions = { sources: [], types: [], processors: [], extractors: [] };
   /** Another one after each reload, so that whoever used the old code knows. */
   readonly build = randomId(12);
   readonly #options: ExtensionOptions;
@@ -54,6 +59,8 @@ export class Extension {
   #running: Running | undefined;
   /** Stopping a source must never interrupt an action in the same extension. */
   #automatic: Running | undefined;
+  /** Runs extractors with capped memory and no network; recycled periodically. */
+  #extractor: Running | undefined;
   #calls = 0;
   #stopped = false;
   /** Until every process that it had is gone. */
@@ -117,7 +124,37 @@ export class Extension {
       if (setup !== undefined && !/^.{1,200}$/.test(setup))
         throw new Error(`The setup sentence of source "${id}" must be one short line`);
     }
+    for (const { id, extensions } of offered.extractors) {
+      if (extensions.length === 0 || extensions.some((ext) => !/^\.[a-z0-9]+$/.test(ext))) {
+        throw new Error(
+          `Extractor "${id}" must list lowercase extensions with a leading dot, such as ".pdf"`,
+        );
+      }
+    }
     return (this.contributions = offered);
+  }
+
+  /** Runs one file through an extractor in an isolated, network-free process. */
+  async extract(
+    call: { extractor: string; path: string; name: string; size: number },
+    options: { timeout?: number; signal?: AbortSignal } = {},
+  ): Promise<ExtractionResult> {
+    const raw = await this.#use(async (running) => {
+      const problem = platformProblem(this.package);
+      if (problem) throw new Unavailable(problem);
+      await this.#load(running, "collector");
+      try {
+        return await running.process.call("extract", call, options);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          (error.name === "TimeoutError" || error.name === "AbortError")
+        )
+          this.#stop(running);
+        throw error;
+      }
+    }, "extractor");
+    return checkExtraction(raw);
   }
 
   call<M extends keyof WorkerApi>(
@@ -138,25 +175,28 @@ export class Extension {
     work: (process: ExtensionProcess) => Promise<T>,
     automatic = false,
   ): Promise<T> {
-    return this.#use(async (running) => {
-      const problem = part === "collector" && platformProblem(this.package);
-      if (problem) throw new Unavailable(problem);
-      await this.#load(running, part);
-      return work(running.process);
-    }, automatic);
+    return this.#use(
+      async (running) => {
+        const problem = part === "collector" && platformProblem(this.package);
+        if (problem) throw new Unavailable(problem);
+        await this.#load(running, part);
+        return work(running.process);
+      },
+      automatic ? "automatic" : "normal",
+    );
   }
 
   /** A source that watches can keep its process for weeks. Others start with the present zone. */
   setZone(name: string): void {
     // One that ends just now needs it no more.
-    for (const running of [this.#running, this.#automatic])
+    for (const running of [this.#running, this.#automatic, this.#extractor])
       running?.process.call("zone", name).catch(() => {});
   }
 
   /** What it has done since its process started. */
   async observed(): Promise<Observed> {
     const all = await Promise.all(
-      [this.#running, this.#automatic].flatMap((r) =>
+      [this.#running, this.#automatic, this.#extractor].flatMap((r) =>
         r ? [r.process.call("observed", null)] : [],
       ),
     );
@@ -209,28 +249,39 @@ export class Extension {
     return (["types", "collector"] as const).filter((part) => this.package.manifest[part]);
   }
 
-  async #use<T>(work: (running: Running) => Promise<T>, automatic = false): Promise<T> {
+  async #use<T>(
+    work: (running: Running) => Promise<T>,
+    mode: "normal" | "automatic" | "extractor" = "normal",
+  ): Promise<T> {
     if (this.#stopped) throw new Error("The extension was stopped");
-    const running = automatic
-      ? (this.#automatic ??= this.#start(true))
-      : (this.#running ??= this.#start(false));
+    const running =
+      mode === "extractor"
+        ? (this.#extractor ??= this.#start("extractor"))
+        : mode === "automatic"
+          ? (this.#automatic ??= this.#start("automatic"))
+          : (this.#running ??= this.#start("normal"));
     clearTimeout(running.idle);
     running.calls++;
     this.#calls++;
     try {
       return await work(running);
     } finally {
-      const { idle = IDLE } = this.#options;
-      // A source that watches keeps its process, but not the one for actions.
-      if (--running.calls === 0 && idle !== null)
-        running.idle = setTimeout(() => this.#stop(running), idle).unref();
+      running.completed++;
+      const idle = mode === "extractor" ? EXTRACT_IDLE : (this.#options.idle ?? IDLE);
+      if (--running.calls === 0) {
+        if (mode === "extractor" && running.completed >= EXTRACT_RECYCLE) this.#stop(running);
+        else if (idle !== null) running.idle = setTimeout(() => this.#stop(running), idle).unref();
+      }
       if (--this.#calls === 0 && this.#stopped) this.#finished.resolve();
     }
   }
 
-  #start(automatic: boolean): Running {
-    const process = new ExtensionProcess(this.host, automatic ? this.device.id : undefined);
-    const running: Running = { process, loaded: new Map(), calls: 0 };
+  #start(mode: "normal" | "automatic" | "extractor"): Running {
+    const process =
+      mode === "extractor"
+        ? new ExtensionProcess(this.host, this.device.id, { isolated: { memoryMB: 256 } })
+        : new ExtensionProcess(this.host, mode === "automatic" ? this.device.id : undefined);
+    const running: Running = { process, loaded: new Map(), calls: 0, completed: 0 };
     void process.exited.then(() => this.#forget(running));
     return running;
   }
@@ -240,6 +291,7 @@ export class Extension {
     clearTimeout(running.idle);
     if (this.#running === running) this.#running = undefined;
     if (this.#automatic === running) this.#automatic = undefined;
+    if (this.#extractor === running) this.#extractor = undefined;
   }
 
   #stop(running: Running): void {
@@ -249,6 +301,7 @@ export class Extension {
 
   async stopAutomatic(): Promise<void> {
     if (this.#automatic) this.#stop(this.#automatic);
+    if (this.#extractor) this.#stop(this.#extractor);
     await this.#ended;
   }
 

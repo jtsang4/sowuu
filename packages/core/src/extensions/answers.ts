@@ -1,6 +1,7 @@
 import type {
   ActionResult,
   Changes,
+  ExtractionResult,
   ProcessorOutput,
   ResourceContent,
   SourceContent,
@@ -46,6 +47,25 @@ const outputsSchema = z.array(
     z.strictObject({ path: z.string(), deleted: z.literal(false).optional(), ...content }),
   ]),
 );
+const pageSchema = z.strictObject({
+  page: z.number().int().positive(),
+  label: z.string().optional(),
+  method: z.enum(["text", "ocr"]),
+  text: z.string(),
+});
+const extractionSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("ok"),
+    pages: z.array(pageSchema),
+    truncated: z.boolean().optional(),
+  }),
+  z.strictObject({ status: z.literal("empty") }),
+  z.strictObject({ status: z.literal("unavailable"), reason: z.string().min(1) }),
+  z.strictObject({
+    status: z.enum(["password-protected", "unreadable", "too-large"]),
+    reason: z.string().optional(),
+  }),
+]);
 
 function check<T>(schema: z.ZodType, value: unknown, what: string): T {
   const { error } = schema.safeParse(value);
@@ -69,3 +89,5 @@ export const checkResult = (value: unknown, what: string): ActionResult =>
   check(actionSchema, value, what);
 export const checkOutputs = (value: unknown): ProcessorOutput[] =>
   check(outputsSchema, value, "`run` of the processor");
+export const checkExtraction = (value: unknown): ExtractionResult =>
+  check(extractionSchema, value, "`extract` of the extractor");

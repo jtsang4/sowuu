@@ -522,6 +522,48 @@ export interface ProcessorDefinition {
   run(call: { changed: ChangedResource[]; signal: AbortSignal }): Promise<ProcessorOutput[]>;
 }
 
+/** `"text"` when read directly from the file; `"ocr"` when recognised from an image. */
+export type ExtractionMethod = "text" | "ocr";
+
+/** One page or sheet of text read from a file. */
+export interface ExtractedPage {
+  /** 1-based page or sheet number. */
+  page: number;
+  /** Optional sheet or section name, for example a spreadsheet tab. */
+  label?: string;
+  method: ExtractionMethod;
+  text: string;
+}
+
+/** What an extractor returns for one file. */
+export type ExtractionResult =
+  | { status: "ok"; pages: ExtractedPage[]; truncated?: boolean }
+  | { status: "empty" }
+  | { status: "unavailable"; reason: string }
+  | { status: "password-protected" | "unreadable" | "too-large"; reason?: string };
+
+export interface ExtractorCall {
+  /** Absolute path to the file bytes on disk. Read-only. */
+  path: string;
+  /** File name with extension, for example `Scan_20261104_001.pdf`. */
+  name: string;
+  /** File size in bytes. */
+  size: number;
+  signal: AbortSignal;
+}
+
+export interface ExtractorDefinition {
+  id: string;
+  title: string;
+  /** Lowercase file extensions with a leading dot, for example `[".pdf"]`. */
+  extensions: readonly string[];
+  /** How this device can read matching files. Empty when this device lacks the required tool. */
+  methods?: readonly ExtractionMethod[];
+  /** Bumped when reading improves, so Sowuu refreshes cached results automatically. */
+  version?: string;
+  extract(call: ExtractorCall): Promise<ExtractionResult>;
+}
+
 /** What all parts of an extension can use. */
 export interface Context {
   /** This device. `slug` is safe to use inside resource paths. */
@@ -581,6 +623,7 @@ export interface CollectorContext extends Context {
   source(definition: SourceDefinition): void;
   notifier(definition: NotifierDefinition): void;
   processor(definition: ProcessorDefinition): void;
+  extractor(definition: ExtractorDefinition): void;
   /**
    * An action that needs something of the device, such as a login to send an answer. It runs on the device
    * where someone starts it. `type` is one that the other part defines. It cannot be `exclusive`,

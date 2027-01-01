@@ -1,4 +1,4 @@
-import { fork } from "node:child_process";
+import { execFileSync, fork, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { automaticFlag, endPrograms, processGroups } from "./programs.ts";
@@ -9,8 +9,49 @@ const FILE = fileURLToPath(
   new URL(import.meta.url.endsWith(".ts") ? "./worker.ts" : "./worker.mjs", import.meta.url),
 );
 const TIMEOUT = 5 * 60_000;
+const NO_NETWORK_PROFILE = "(version 1)(allow default)(deny network*)";
 /** Tells a command that an extension started it, so perhaps nobody watches. */
 export const BACKGROUND = "SOWUU_BACKGROUND";
+/** Tells a worker to block Node network APIs in-process (paired with OS sandbox on macOS). */
+export const NO_NETWORK = "SOWUU_NO_NETWORK";
+
+export interface ProcessOptions {
+  /** Caps memory and keeps network access out of the worker (and child processes on macOS). */
+  isolated?: { memoryMB?: number };
+}
+
+let canSandboxMac: boolean | undefined;
+function useMacSandbox(): boolean {
+  if (process.platform !== "darwin") return false;
+  if (canSandboxMac !== undefined) return canSandboxMac;
+  try {
+    execFileSync("/usr/bin/sandbox-exec", ["-p", NO_NETWORK_PROFILE, "/usr/bin/true"], {
+      stdio: "ignore",
+      timeout: 3000,
+    });
+    canSandboxMac = true;
+  } catch {
+    canSandboxMac = false;
+  }
+  return canSandboxMac;
+}
+
+function workerEnv(isolated: boolean): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1", [BACKGROUND]: "1" };
+  if (isolated) {
+    env[NO_NETWORK] = "1";
+    for (const key of [
+      "http_proxy",
+      "https_proxy",
+      "all_proxy",
+      "HTTP_PROXY",
+      "HTTPS_PROXY",
+      "ALL_PROXY",
+    ])
+      delete env[key];
+  }
+  return env;
+}
 
 /** Runs the code of one extension, apart from Sowuu so that it cannot take it down. */
 export class ExtensionProcess {
@@ -22,16 +63,29 @@ export class ExtensionProcess {
   readonly exited: Promise<void>;
 
   /** With the ID of this device for automatic runs, which can be stopped together with their programs. */
-  constructor(host: HostApi, device?: string) {
+  constructor(host: HostApi, device?: string, options: ProcessOptions = {}) {
     const automatic = device !== undefined;
+    const isolated = options.isolated !== undefined;
     this.#automatic = automatic;
-    this.#child = fork(FILE, automatic ? [automaticFlag(device)] : [], {
+    const args = automatic ? [automaticFlag(device)] : [];
+    const execArgv = [
+      "--no-warnings",
+      ...(isolated ? [`--max-old-space-size=${options.isolated?.memoryMB ?? 256}`] : []),
+    ];
+    const common = {
       detached: automatic && process.platform !== "win32",
-      serialization: "advanced",
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", [BACKGROUND]: "1" },
-      execArgv: ["--no-warnings"],
-      stdio: ["ignore", "pipe", "pipe", "ipc"],
-    });
+      serialization: "advanced" as const,
+      env: workerEnv(isolated),
+      stdio: ["ignore", "pipe", "pipe", "ipc"] as ["ignore", "pipe", "pipe", "ipc"],
+    };
+    this.#child =
+      isolated && useMacSandbox()
+        ? spawn(
+            "/usr/bin/sandbox-exec",
+            ["-p", NO_NETWORK_PROFILE, process.execPath, ...execArgv, FILE, ...args],
+            common,
+          )
+        : fork(FILE, args, { ...common, execArgv });
     for (const stream of [this.#child.stdout, this.#child.stderr]) {
       stream?.on("data", (data: Buffer) => host.log(data.toString().trimEnd()));
     }

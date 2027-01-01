@@ -41,7 +41,7 @@ const rowSchema = z.object({
       lockfile: z.string().optional(),
       /** What it offers, so that other devices know it without running its collector. */
       offers: z
-        .object({ sources: offered, types: offered, processors: offered })
+        .object({ sources: offered, types: offered, processors: offered, extractors: offered })
         .transform((all) => all as unknown as Contributions)
         .optional(),
     })

@@ -5,6 +5,9 @@ import type {
   ChangedResource,
   Changes,
   ChangesRequest,
+  ExtractionMethod,
+  ExtractionResult,
+  ExtractorDefinition,
   Fields,
   Json,
   ProcessorDefinition,
@@ -38,11 +41,15 @@ export interface TypeInfo extends Omit<TypeDefinition, "create" | "actions"> {
   actions: Record<string, ActionInfo>;
 }
 export type ProcessorInfo = Omit<ProcessorDefinition, "run">;
+export interface ExtractorInfo extends Omit<ExtractorDefinition, "extract" | "methods"> {
+  methods: readonly ExtractionMethod[];
+}
 
 export interface Contributions {
   sources: SourceInfo[];
   types: TypeInfo[];
   processors: ProcessorInfo[];
+  extractors: ExtractorInfo[];
 }
 
 export interface PartInit {
@@ -79,6 +86,7 @@ export interface WorkerApi {
     seen?: string;
   }): ActionResult;
   process(call: { processor: string; changed: ChangedResource[] }): ProcessorOutput[];
+  extract(call: { extractor: string; path: string; name: string; size: number }): ExtractionResult;
   /** The time zone for everything from here on. */
   zone(name: string): void;
   /** What the extension has done since it started, for `sowuu dev check`. */

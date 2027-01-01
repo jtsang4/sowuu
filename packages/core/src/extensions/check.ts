@@ -57,7 +57,7 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
   if (unset.length > 0) {
     report.untried.push(`ext set ${id}${unset.map(([name]) => ` ${name}=…`).join("")}`);
   }
-  const { sources, types, processors } = extension.contributions;
+  const { sources, types, processors, extractors } = extension.contributions;
   // The author renamed or removed a source, such as the one that a new extension begins with.
   for (const { id: old, extension: owner, source } of parts.subscriptions.list()) {
     if (owner === id && !sources.some((s) => s.id === source)) parts.subscriptions.remove(old);
@@ -95,6 +95,11 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
     }
   }
 
+  for (const extractor of extractors) {
+    report.passed.push(
+      `Extractor ${extractor.id} handles ${extractor.extensions.join(", ")} (${extractor.methods.join(", ") || "unavailable on this device"})`,
+    );
+  }
   const { hosts, secrets, actions } = await extension.observed();
   const done = new Set(actions);
   for (const type of types) {
