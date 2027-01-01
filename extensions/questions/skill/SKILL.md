@@ -1,6 +1,6 @@
 ---
 name: questions
-description: Ask for a decision the user can make later on any device, pass on an answer or consent, or continue after an answer.
+description: Ask for a decision that the user can make later, pass on an answer or consent, or go on after it.
 ---
 
 # Questions to the user

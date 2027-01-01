@@ -1,5 +1,5 @@
 ---
-description: Find, save, and change what the user and their agents should remember
+description: Find, save and change content
 ---
 
 # Work with the user's context
