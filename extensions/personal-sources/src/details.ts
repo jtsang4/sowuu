@@ -11,6 +11,8 @@ const MOST = 8_000_000;
 const LATER = "It was not read yet.";
 
 type Details = Record<string, Detail>;
+/** An ID from outside can be the name of something that every object has. */
+const at = (details: Details, id: string) => (Object.hasOwn(details, id) ? details[id] : undefined);
 
 /** What the list says about each entry that a second command reads, by its ID there. */
 function listed(rows: Row[]): Map<string, string> {
@@ -22,9 +24,9 @@ function listed(rows: Row[]): Map<string, string> {
 
 /** Keeps of what was read before only what still fits the list. */
 export function current(rows: Row[], details: Details = {}): Details {
-  const all = [...listed(rows)];
+  const of = listed(rows);
   return Object.fromEntries(
-    all.flatMap(([id, of]) => (details[id]?.of === of ? [[id, details[id]]] : [])),
+    Object.entries(details).filter(([id, detail]) => detail.of === of.get(id)),
   );
 }
 
@@ -39,11 +41,11 @@ export async function finish(
   const done = new Map(before?.rows.map((row) => [row.id, row]));
   for (const row of result.rows) {
     const { detail } = row;
-    const whole = detail && details[detail];
+    const whole = detail && at(details, detail);
     if (!detail) rows.push(row);
     else if (!whole) rows.push({ ...row, unread: unread.get(detail) ?? LATER });
     // Its text and what the list says are the same as before.
-    else if (whole === before?.details?.[detail]) rows.push(done.get(row.id)!);
+    else if (whole === at(before?.details ?? {}, detail)) rows.push(done.get(row.id)!);
     else {
       const named = (error: Error) => {
         throw new Error(`${JSON.stringify(detail)}: ${error.message}`, { cause: error });
@@ -76,14 +78,15 @@ export async function entriesOf(
     return result;
   }
   // In a preview, the sample stays and only the conversion changes.
-  if (!live) for (const [id, of] of wanted) if (cache[id]) cache[id].of = of;
+  if (!live)
+    for (const [id, detail] of Object.entries(cache)) detail.of = wanted.get(id) ?? detail.of;
   const details = current(result.rows, cache);
   const failed = new Set(
     live?.good.rows.map((row) => row.unread !== LATER && row.unread && row.detail),
   );
   // One that failed before comes last, so that it does not keep the others waiting.
   const waiting = [...wanted.keys()]
-    .filter((id) => !details[id])
+    .filter((id) => !at(details, id))
     .sort((a, b) => Number(failed.has(a)) - Number(failed.has(b)));
   const unread = new Map<string, string>();
   const end = Date.now() + DURATION;

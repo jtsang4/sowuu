@@ -253,6 +253,11 @@ test.skipIf(process.platform === "win32")(
     const items = `function items() { return [{ id: "a", title: "A", body: "b", detail: "m1" }] }`;
     const cache = {};
     const preview = (code: string) => entriesOf({ input, context, empty: false }, code, "x", cache);
+    // Every object has something with this name.
+    const named =
+      items.replace("m1", "constructor") + "function detail(text) { return { body: text } }";
+    expect((await preview(named)).rows[0]?.body).toBe("text\n");
+    rmSync(join(dir, "log"));
     for (const detail of ["", "JSON.parse(text)", "return text", "return {body: Math.random()+''}"])
       await expect(preview(`${items} function detail(text) { ${detail} }`)).rejects.toThrow(/"m1"/);
     await expect(preview(items)).rejects.toThrow(/detail/);
