@@ -4,6 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import { pathOf } from "../src/names.ts";
 import { copyName } from "../src/store.ts";
 import type { Store } from "../src/store.ts";
 import { Api, SpaceApi } from "../src/sync/api.ts";
@@ -1535,4 +1536,55 @@ test("only downloaded text is searchable, including after fetching and excluding
   b.store.applyPolicy({});
   await world.settle();
   expect(b.store.search("Changed")).toHaveLength(1);
+});
+
+test.each([
+  "rename mine",
+  "rename mine to theirs",
+  "delete mine",
+  "delete theirs",
+  "delete mine in the app",
+])("two folders that differ only by case: %s", async (way) => {
+  const world = new World();
+  const [a, b] = [await world.add("laptop"), await world.add("desktop")];
+  write(a.store, "personal/Family/Mum/index.md", "A");
+  write(b.store, "personal/Family/mum/index.md", "B");
+  await world.settle();
+  const [theirs, mine] = ["personal/Family/Mum", "personal/Family/mum"];
+  for (const [m, other] of [
+    [a, mine],
+    [b, theirs],
+  ] as const) {
+    expect(m.store.problems()).toEqual([
+      { path: other, message: expect.stringContaining("Rename that folder") },
+    ]);
+  }
+  const at = (path: string) => join(b.store.root, path);
+  const isSame = fs.existsSync(at(theirs));
+  if (way === "rename mine") fs.renameSync(at(mine), at("personal/Family/Mother"));
+  if (way === "rename mine to theirs") fs.renameSync(at(mine), at(theirs));
+  if (way === "delete mine") fs.rmSync(at(mine), { recursive: true });
+  if (way === "delete theirs") b.store.delete(theirs);
+  if (way === "delete mine in the app") b.store.delete(mine);
+  b.restart();
+  await world.settle();
+
+  const bodies = (m: Machine) =>
+    Object.fromEntries(m.store.addresses({}).map((uri) => [pathOf(uri), m.store.read(uri)?.body]));
+  const copies = (m: Machine) =>
+    (m.store.head(theirs)?.conflicts ?? []).map((c) => String(m.store.blobs.read(c.files[0]!)));
+  for (const m of [a, b]) {
+    if (way === "rename mine")
+      expect(bodies(m)).toEqual({ [theirs]: "A", "personal/Family/Mother": "B" });
+    else if (way === "delete theirs") expect(bodies(m)).toEqual({ [mine]: "B" });
+    else if (way !== "rename mine to theirs") expect(bodies(m)).toEqual({ [theirs]: "A" });
+    // Where both names lead to one directory, only its looks changed. Elsewhere the two are merged.
+    else if (isSame) expect(bodies(m)).toEqual({ [theirs]: "A", [mine]: "B" });
+    else expect([bodies(m), copies(m)]).toEqual([{ [theirs]: "A" }, ["B"]]);
+    if (way !== "rename mine to theirs" || !isSame) expect(m.store.problems()).toEqual([]);
+    for (const [path, body] of Object.entries(bodies(m))) {
+      if (way !== "rename mine to theirs") expect(read(m.store, `${path}/index.md`)).toBe(body);
+    }
+    expect(savedEdits(m.store)).toEqual({});
+  }
 });

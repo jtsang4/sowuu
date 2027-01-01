@@ -28,6 +28,7 @@ export const REASONS = {
   ignored: "the name marks a hidden or temporary file",
   conflicts: "the directory conflicts is for the other versions of a conflict",
   twin: "another name differs from it only by case or accents",
+  double: "two folders here have this name. Rename one of them",
   directory: "a file and a directory have the same name",
   link: "links are not followed",
   permission: "there is no permission to read it",
@@ -47,6 +48,8 @@ export const PROBLEMS = {
     "Not saved. Add index.md as the first page for agents to read. Sowuu will save this folder and its subfolders together.",
   loose:
     "Not saved. Put these files in a folder such as personal/note/archive and add index.md there as the first page for agents to read.",
+  sameName:
+    "Not on this disk: a folder here has a name that differs only by case or accents. Rename that folder, and this one appears.",
   similar: "Two folders here look alike. Check the spelling before choosing one.",
   taken: "This name is already in use. Choose another name.",
   hasIndex: "This folder already has an index.md or belongs to an existing resource.",

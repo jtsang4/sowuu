@@ -609,6 +609,35 @@ async function differentDisks(world: World, seed: number) {
       expect(m.store.problems().find((p) => p.path === other)?.message).toContain("only by case");
     }
     if (process.platform !== "win32") expect(read(b.store, page(invalid))).toBe("outside");
+
+    // Somebody follows the advice while the network fails and programs stop. Both pages end up everywhere.
+    lookups.clear();
+    const own = b.store.dirOf(second);
+    const away = pick(["personal/人物/Mother", "personal/人物/母 2"]);
+    const isRenamed = chance(0.7);
+    if (isRenamed) fs.renameSync(own, join(b.store.root, away));
+    else fs.rmSync(own, { recursive: true });
+    for (let round = 0; round < 4; round++) {
+      const m = pick([a, b]);
+      world.fault = () => {
+        if (chance(0.3)) throw new Error("offline");
+      };
+      const { db } = m.store;
+      const run = db.run.bind(db);
+      db.run = (sql, ...params) => (chance(0.03) ? m.kill() : run(sql, ...params));
+      await m.cycle().catch(() => {});
+      world.fault = () => {};
+      m.restart();
+    }
+    await world.settle();
+    for (const m of world.machines) {
+      expect(m.store.row(second)?.deleted).toBe(1);
+      expect(read(m.store, page(first))).toBe("A");
+      expect(read(m.store, page(otherName))).toBe("D");
+      if (isRenamed) expect(read(m.store, page(away))).toBe("B");
+      expect(m.store.problems().filter((p) => p.path !== invalid)).toEqual([]);
+      expect(savedEdits(m.store)).toEqual({});
+    }
   } finally {
     lookups.clear();
   }

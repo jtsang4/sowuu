@@ -1111,6 +1111,7 @@ export class Store {
       );
     });
     this.#show(path, state);
+    if (theirs.deleted) this.#retryBlocked();
   }
 
   /** The other device did the merge, but the person who deleted the file is here. */
@@ -1366,6 +1367,7 @@ export class Store {
       });
     }
     this.db.setKv("paused", undefined);
+    this.#retryBlocked();
     this.#writeLists(new Set([...this.#problems.list.keys(), ...this.#groups()]));
   }
 
@@ -1375,9 +1377,10 @@ export class Store {
     const paths = new Set<string>();
     const lists = new Set<string>();
     for (const file of files) {
-      const segments = file.normalize().split("/");
-      if (segments.at(-1) === LIST) lists.add(segments.slice(0, -1).join("/"));
-      const above = segments.map((_, i) => segments.slice(0, i + 1).join("/"));
+      const segments = file.split("/");
+      let at = "";
+      const above = segments.map((name) => (at = this.#addressOf(at, name)));
+      if (segments.at(-1) === LIST) lists.add(above.at(-2) ?? "");
       const path = above.find((p) => this.#isResource(p));
       if (path) for (const p of above) if (p === path || this.#isHere(this.row(p))) paths.add(p);
       if (path || segments.at(-1) === LIST) continue;
@@ -1456,6 +1459,12 @@ export class Store {
     this.db.setKv("paused", paused);
   }
 
+  /** Writes what waited for a folder with almost the same name, if that is gone now. */
+  #retryBlocked(): void {
+    for (const [path, [problem]] of [...this.#problems.scan])
+      if (problem?.message === PROBLEMS.sameName) this.#attempt(path, () => this.#absorb(path));
+  }
+
   /** Finds directories to look into. `places` gets what there is to say about any others. */
   #findResources(path: string, found: Set<string>, places: Map<string, string>): void {
     const row = path ? this.row(path) : undefined;
@@ -1477,7 +1486,7 @@ export class Store {
     const loose: string[] = [];
     const seen = new Map<string, string>();
     for (const entry of entries) {
-      const child = (path ? `${path}/${entry.name}` : entry.name).normalize();
+      const child = this.#addressOf(path, entry.name);
       if (GUIDES.has(child)) continue;
       if (fold(child) === SKILLS) {
         this.#findStrangers(child, places);
@@ -1501,7 +1510,7 @@ export class Store {
             : null);
         if (reason) places.set(child, notSaved(reason));
         else {
-          this.#spell(child, entry.name);
+          if (child.endsWith(entry.name.normalize())) this.#spell(child, entry.name);
           this.#findResources(child, found, places);
         }
       } else if (entry.isSymbolicLink()) places.set(child, notSaved(REASONS.link));
@@ -1758,32 +1767,97 @@ export class Store {
     return names;
   }
 
-  /** A successful lookup can actually be another directory, also under an alias unknown to Unicode. */
-  #diskProblem(path: string): Reason | null {
+  /**
+   * The address of a directory. The first release knew only lowercase names, so one of those stays what it
+   * was when somebody capitalises it on a disk where both spellings lead there.
+   */
+  #addressOf(above: string, name: string): string {
+    const at = (part: string) => (above ? `${above}/${part}` : part);
+    const own = at(name.normalize());
+    const key = addressKey(name);
+    if (key === name || !legacy(key)) return own;
+    const dir = this.dirOf(above);
+    const isOlder = isSameFile(join(dir, name), join(dir, key)) && this.#holds(at(key));
+    return isOlder && !this.#holds(own) ? at(key) : own;
+  }
+
+  /** Whether the address, or one below it, is on this disk. */
+  #holds(path: string): boolean {
+    const below = this.db.get(
+      `SELECT 1 FROM resources WHERE path > ? || '/' AND path < ? || '0'
+         AND deleted = 0 AND disk IS NOT NULL AND kind != 'system' LIMIT 1`,
+      path,
+      path,
+    );
+    return below !== undefined || this.#isHere(this.row(path));
+  }
+
+  /**
+   * Why the directory of a resource cannot be used. A successful lookup can actually be another directory,
+   * also under an alias unknown to Unicode. `MOVED` means that it was here, and has another name now.
+   */
+  #placeProblem(path: string): Reason | typeof MOVED | null {
     let parent = this.root,
       prefix = "";
     if (!fs.existsSync(parent)) return null;
     for (const part of path.split("/")) {
+      const above = prefix;
       prefix = prefix ? prefix + "/" + part : part;
       const same = this.#siblings(parent).get(addressKey(part)) ?? [];
       const exact = same.filter((name) => name.normalize() === part);
-      const spelling = exact[0] ?? this.#spellings.get(prefix) ?? part;
+      const own = exact[0] ?? same.find((name) => this.#addressOf(above, name) === prefix);
+      // Commands take a path only as its address has it, and where an older one is capitalised, both lead there.
+      const spelling = exact[0] ?? (own ? part : (this.#spellings.get(prefix) ?? part));
       this.#spell(prefix, spelling);
-      parent = join(parent, spelling);
-      const stat = fs.lstatSync(parent, { throwIfNoEntry: false });
+      const dir = join(parent, spelling);
+      const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
       if (stat?.isSymbolicLink()) return REASONS.link;
-      if (exact.length > 1 || (!exact.length && (same.length || stat))) {
-        this.#directories.delete(dirname(parent));
-        return REASONS.twin;
+      if (exact.length > 1) return REASONS.double;
+      if (own ? this.#addressOf(above, own) !== prefix : same.length || stat) {
+        this.#directories.delete(parent);
+        if (!this.#wasHere(path)) return REASONS.twin;
+        if (!stat) return MOVED;
+        const now = same.find((name) => isSameFile(join(parent, name), dir));
+        if (now === undefined) return REASONS.twin;
+        const rest = path.slice(prefix.length + 1);
+        const isElsewhere = this.#isHere(
+          this.row([this.#addressOf(above, now), rest].filter(Boolean).join("/")),
+        );
+        return isElsewhere || (rest && !fs.existsSync(join(parent, now, rest)))
+          ? MOVED
+          : REASONS.twin;
       }
-      if (!stat) return null;
+      parent = dir;
+      if (!stat) {
+        // The place is free only after the deletion of who had it is recorded. Otherwise a crash while this
+        // one is written would leave its files where the other one is looked for.
+        const key = addressKey(part);
+        const older = above ? `${above}/${key}` : key;
+        const isTaken = key !== part && legacy(key) && this.#holds(older) && !this.#wasHere(path);
+        return isTaken ? REASONS.twin : null;
+      }
       if (!stat.isDirectory()) return REASONS.directory;
     }
     return null;
   }
 
+  #wasHere(path: string): boolean {
+    const disk = this.row(path)?.disk;
+    return !!disk && !this.revision(disk)!.deleted;
+  }
+
+  #diskProblem(path: string): Reason | null {
+    const problem = this.#placeProblem(path);
+    return problem === MOVED ? REASONS.twin : problem;
+  }
+
+  /** The directory, or one above it, is a link. Nothing is read or written through it. */
   isLinked(path: string): boolean {
-    return this.#diskProblem(path) !== null;
+    const segments = path.split("/");
+    return segments.some((_, i) => {
+      const dir = this.dirOf(segments.slice(0, i + 1).join("/"));
+      return fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+    });
   }
 
   /** A resource on this disk whose directory contains the given one, or the other way round. */
@@ -1838,17 +1912,19 @@ export class Store {
     const row = this.row(path);
     if (row?.kind === "system") return "ok";
     this.unfinished.delete(path);
-    const issue = this.#diskProblem(path);
-    if (issue) {
-      this.#report(path, [{ path, message: notSaved(issue) }]);
+    const issue = this.#placeProblem(path);
+    if (issue && issue !== MOVED) {
+      this.#report(path, [{ path, message: blocked(issue) }]);
       return "none";
     }
     const before = row?.disk ? (this.revision(row.disk) as Revision) : null;
     const recorded = [...(before?.files ?? [])];
-    const { files, unusable, inner } = this.#read(
-      path,
-      recorded.map((f) => f.path),
-    );
+    const { files, unusable, inner }: OnDisk = issue
+      ? { files: new Map(), unusable: new Map(), inner: new Set() }
+      : this.#read(
+          path,
+          recorded.map((f) => f.path),
+        );
     this.#recoverPieces(before, files.values());
     const isEmpty = files.size === 0 && unusable.size === 0;
     const skipped = new Set(JSON.parse(row?.skipped ?? "[]") as string[]);
@@ -2259,13 +2335,15 @@ export class Store {
     }
     // The head stays marked as not written, until the directory is back.
     if (!this.rootIsPresent()) return true;
-    const issue = this.#diskProblem(path);
-    if (issue) {
-      this.#report(path, [{ path, message: notSaved(issue) }]);
-      return true;
-    }
+    const issue = this.#placeProblem(path);
     const before = row.disk ? (this.revision(row.disk) as Revision) : null;
     const isHere = before !== null && !before.deleted;
+    if (issue) {
+      const isDone = head.deleted && (!isHere || issue === MOVED);
+      if (isDone) this.#markWritten(path, null, []);
+      this.#report(path, isDone ? [] : [{ path, message: blocked(issue) }]);
+      return true;
+    }
     const isAway = this.#isExcluded(path) || (!isHere && !!this.#overlapping(path));
     const shown = this.#shown(row, before);
     if (isAway && shown.size === 0) {
@@ -2961,6 +3039,9 @@ const likeInJson = (term: string) =>
       c === "%" || c.toLowerCase() !== c.toUpperCase() ? "_" : c,
     )}%`;
 
+/** The directory of a resource has another name now, and the one it had is free or leads to that. */
+const MOVED = "moved";
+
 /** The part of a query after its columns. `s` has the text, if there are words to look for. */
 function matching(filter: Filter, system = false) {
   const { prefix = "", query = "", between, where = {}, among = {}, authored } = filter;
@@ -3170,6 +3251,18 @@ function moveTo(from: string, to: string): void {
     fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true });
     fs.rmSync(from, { recursive: true });
   }
+}
+
+/** Why a resource that Sowuu has is not on this disk, and what to do about it. */
+function blocked(issue: Reason | typeof MOVED): string {
+  return issue === REASONS.twin || issue === MOVED ? PROBLEMS.sameName : notSaved(issue);
+}
+
+function isSameFile(one: string, other: string): boolean {
+  const [a, b] = [one, other].map((file) =>
+    fs.lstatSync(file, { bigint: true, throwIfNoEntry: false }),
+  );
+  return !!a && !!b && a.ino === b.ino && a.dev === b.dev;
 }
 
 function statKey(file: string): string {

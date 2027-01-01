@@ -142,7 +142,12 @@ Each part fits in 100 Unicode code points and 255 UTF-8 bytes, the full path in 
 Names must work on macOS, Linux and Windows. Reserved names, a final dot or space, control characters
 and text direction overrides are reported by `scan`, `status` and the app. Look-alikes keep distinct addresses.
 Sowuu checks case folding and the actual directory at each level. A conflicting incoming folder stays
-readable in the store without replacing the local one. Ambiguous spellings never imply a deletion.
+readable in the store without replacing the local one. It is reported with what to do: when the person renames the
+local one, and that deletion is recorded, the other is written. A folder renamed only by case moves like any
+other. It counts as deleted under the old name only when nothing is there any more or its content is saved under the
+new one. An address in the original lowercase form stays the same when somebody capitalises its directory on a disk
+where both names lead to it, so `Note` is still `note` and older devices keep it. Any other ambiguous spelling
+never implies a deletion.
 A file and a directory cannot have the same name. The same rules apply to files found on disk, to what an extension
 writes, and to the result of a merge. Sowuu checks them when content is written, not when another
 device fails to download it. It reports files that it does not save, also those outside of any resource.

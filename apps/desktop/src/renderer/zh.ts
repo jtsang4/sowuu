@@ -416,6 +416,10 @@ export default {
   "Put this folder inside a collection, for example personal/Family/Mum.":
     "请把文件夹放在一个分类下，例如 personal/家人/妈妈。",
   "New in {folder}": "在「{folder}」中新建",
+  "Not on this disk: a folder here has a name that differs only by case or accents. Rename that folder, and this one appears.":
+    "不在本机磁盘上：这里有个文件夹的名称与它只有大小写或重音形式不同。把那个文件夹改名，这一个就会出现。",
+  "Not saved: two folders here have this name. Rename one of them.":
+    "未保存：这里有两个文件夹都叫这个名称，请给其中一个改名。",
   "Two folders here look alike. Check the spelling before choosing one.":
     "这里有两个名称相似的文件夹，请核对名称再选择。",
   "This name is already in use. Choose another name.": "这个名称已经用过，请换一个。",

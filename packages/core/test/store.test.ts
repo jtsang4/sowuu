@@ -16,6 +16,7 @@ import {
 } from "../src/names.ts";
 import { linksIn } from "../src/document.ts";
 import { copyName } from "../src/store.ts";
+import type { Store } from "../src/store.ts";
 import { eventually, openStore, read, savedEdits, tempDir, write } from "./helpers.ts";
 
 const NOTE = "personal/note/a1";
@@ -788,6 +789,62 @@ test("creating a page preserves the name a person entered and never claims a sib
   expect(() => create("nested/id")).toThrow("slash");
   await store.scan();
   expect(store.history(first.path)).toHaveLength(1);
+});
+
+/** Whether this disk finds a directory under another case too, as on macOS and Windows. */
+const anyCase = (store: Store, path: string) => fs.existsSync(join(store.root, path));
+const places = (store: Store) => store.addresses({}).map(pathOf);
+const rename = (store: Store, from: string, to: string) =>
+  fs.renameSync(join(store.root, from), join(store.root, to));
+
+test("a folder renamed only by case moves like any other and leaves nothing behind", async () => {
+  const store = openStore(tempDir());
+  write(store, "personal/Family/Mum/index.md", "blue");
+  write(store, "personal/Family/Dad/index.md", "green");
+  await store.scan();
+  rename(store, "personal/Family/Mum", "personal/Family/mum");
+  await store.scan();
+  expect(store.row("personal/Family/Mum")?.deleted).toBe(1);
+  expect(store.read("personal/Family/mum")?.body).toBe("blue");
+  rename(store, "personal/Family", "personal/family");
+  await store.scan();
+  expect(places(store).sort()).toEqual(["personal/family/Dad", "personal/family/mum"]);
+  expect(store.problems()).toEqual([]);
+  expect(read(store, "personal/family/mum/index.md")).toBe("blue");
+  expect(savedEdits(store)).toEqual({});
+});
+
+test("an older folder that somebody capitalised stays what it was where both names lead to it", async () => {
+  const dir = tempDir();
+  let store = openStore(dir);
+  store.put("personal/note/plan", { "index.md": "one" });
+  store.close();
+  rename(store, "personal/note", "personal/Note");
+  store = openStore(dir);
+  await store.scan();
+  const isSame = anyCase(store, "personal/note");
+  const address = isSame ? "personal/note/plan" : "personal/Note/plan";
+  expect(places(store)).toEqual([address]);
+  write(store, "personal/Note/plan/index.md", "two");
+  write(store, "personal/Note/next/index.md", "three");
+  if (isSame) expect(store.scanFiles(["personal/Note/plan/index.md"])).toBe(true);
+  await store.scan();
+  expect(store.read(address)?.body).toBe("two");
+  expect(places(store)).toHaveLength(2);
+  expect(store.history(address)).toHaveLength(2);
+  // What commands print goes into the next one.
+  expect(store.read(address)?.dir.endsWith(`/${address}`)).toBe(true);
+  expect(store.head(address)?.minFormat).toBe(isSame ? undefined : 2);
+  // Another device has both collections. Here the second one has no place, and that is no deletion.
+  if (isSame) {
+    store.put("personal/Note/plan", { "index.md": "other" });
+    await store.scan();
+    expect(store.read(address)?.body).toBe("two");
+    expect(store.read("personal/Note/plan")?.body).toBe("other");
+    expect(store.problems()).toEqual([
+      { path: "personal/Note/plan", message: expect.stringContaining("Rename that folder") },
+    ]);
+  }
 });
 
 test("a title becomes the nearest name that every system can store", () => {
