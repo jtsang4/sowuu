@@ -10,7 +10,7 @@ import type { Store } from "../store.ts";
 import { checkContent, checkResult } from "./answers.ts";
 import { validate } from "./fields.ts";
 import type { ExtensionManager } from "./manager.ts";
-import { perform, refuse } from "./perform.ts";
+import { perform, refuse, refuseUnseen } from "./perform.ts";
 import type { ChangeRequest, Latest, Place, Written } from "./perform.ts";
 import type { TypeInfo } from "./protocol.ts";
 
@@ -65,8 +65,10 @@ export class Actions implements Place {
     action: string;
     input?: Values;
     actor?: string;
+    /** The version that the person had in front of them. The action is refused if there is a newer one. */
+    shown?: string;
   }): Promise<Outcome> {
-    const { target, action, input = {}, actor = "user" } = request;
+    const { target, action, input = {}, actor = "user", shown } = request;
     const path = pathOf(target);
     const isKnown =
       action === "create" ? this.#creatable(path) : this.#typeOf(path)?.actions[action];
@@ -94,12 +96,13 @@ export class Actions implements Place {
     };
     const uri = uriOf(path);
     if (!definition.byCollector) {
-      return perform({ ...definition, run }, { uri, input, actor }, this, what);
+      return perform({ ...definition, run }, { uri, input, actor, shown }, this, what);
     }
     this.#refuseOnMirror();
     // What a collector did outside of Sowuu, such as sending an answer, must not happen twice.
     const valid = validate(definition.input ?? {}, input);
     const resource = this.#read(path);
+    refuseUnseen(resource, shown);
     refuse(resource, definition.when ?? {}, definition.title);
     const result = checkResult(await run({ resource, input: valid, actor }), what);
     this.#store.refresh(path);

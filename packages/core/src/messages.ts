@@ -93,6 +93,8 @@ export const NOT_RUNNING = "Sowuu is not running";
 
 export const ONLY_MIRRORS = "This device only mirrors, so it keeps no changes of its own.";
 
+export const CHANGED = "It has changed since it was shown. Look at it again.";
+
 /** In front of the reason. */
 export const CANNOT_ACT = "This device cannot do it: ";
 

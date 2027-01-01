@@ -66,6 +66,23 @@ test("a type says which of its resources belong on the Overview", async () => {
   expect(ids((await core.overview()).open)).toEqual(["bowl"]);
 });
 
+test("an action does not apply to a version that the person has not seen", async () => {
+  const core = await pottery();
+  const target = "personal/firing/vase";
+  put(core, "firing/vase", { stage: "asked" }, "It costs 20 €.");
+  const shown = (await core.overview()).open.items[0]!.revision;
+  put(core, "firing/vase", { stage: "asked" }, "It costs 200 €.");
+  const accept = (version?: string) =>
+    core.act({ target, action: "accept", ...(version && { shown: version }) });
+  await expect(accept(shown)).rejects.toThrow("It has changed since it was shown");
+  expect(core.read({ uri: target })!.meta.stage).toBe("asked");
+  await accept((await core.overview()).open.items[0]!.revision);
+  expect(core.read({ uri: target })!.meta.stage).toBe("accepted");
+  // A script or an older program says nothing about what it saw.
+  put(core, "firing/bowl", { stage: "asked" });
+  await core.act({ target: "personal/firing/bowl", action: "accept" });
+});
+
 test("what ends first is first, then the oldest, and what has ended is apart", async () => {
   const core = await pottery();
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T12:00") });
