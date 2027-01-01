@@ -1,0 +1,193 @@
+<!--
+  All that one has to know to answer, and what came of it. The app draws the title, and the buttons for the actions of
+  the type: a sentence of one's own, and "Do it".
+-->
+<script lang="ts">
+  import type { ViewerProps } from "@sowuu/sdk/ui";
+  import { Button, Markdown, Problem, t } from "@sowuu/ui";
+  import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
+  import { troubleIn } from "./changes.ts";
+  import { askedIn, isOver, NEXT } from "./question.ts";
+  import Said from "./Said.svelte";
+  import Step from "./Step.svelte";
+
+  const { host, resource }: ViewerProps = $props();
+  const { uri, meta } = $derived(resource);
+  const asked = $derived(askedIn(resource));
+  const trouble = $derived(troubleIn(resource));
+  const isOpen = $derived(meta.status === "open");
+  const isMissed = $derived(meta.status === "missed" || (isOpen && isOver(meta)));
+  const isLeft = $derived(resource.files.some(({ path }) => path === NEXT));
+
+  const progress = $derived.by(() => {
+    if (isMissed) return t("It is too late for an answer. Nothing was done.");
+    const goesOn = asked.goesOn === true;
+    switch (meta.status) {
+      case "answered":
+        if (!isLeft) return t("Answered.");
+        return goesOn
+          ? t(
+              "Answered. An agent goes on from here as soon as the device where this was asked is awake.",
+            )
+          : t("Answered. The next agent that works on this finds it here.");
+      case "agreed":
+        return goesOn
+          ? t(
+              "You agreed. It is done once, as soon as the device where this was asked is awake and online.",
+            )
+          : t("You agreed. It is done once, when an agent takes it up.");
+      case "doing":
+        return meta.consent === "given"
+          ? t("It is being done now.")
+          : t("An agent goes on from here now.");
+      case "withdrawn":
+        return t("Nobody has to answer this any more.");
+      default:
+        return "";
+    }
+  });
+
+  /** About whom or what, by title, because an address says nothing. */
+  const places = $derived.by(() => {
+    const { about } = meta;
+    const all = (Array.isArray(about) ? about : []).filter((a) => typeof a === "string");
+    return Promise.all(
+      all.map(async (address) => {
+        const [target = "", file] = address.split("#");
+        const found = await host.read(target);
+        const title = found?.title ?? t("Something that was deleted");
+        const name = file?.replace(/^.*\//, "").replace(/\.md$/, "");
+        return { address, title: name ? `${title} › ${name}` : title };
+      }),
+    );
+  });
+  const said = $derived.by(async () => {
+    const files = resource.files.map((f) => f.path).filter((f) => ANSWER.test(f) || RESULT.test(f));
+    const all = files.map(async (file) => {
+      const text = await host.readFile(resource, file);
+      return text === null ? [] : [readAnswer(file, text)];
+    });
+    return inOrder((await Promise.all(all)).flat());
+  });
+
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+  async function choose(text: string) {
+    busy = true;
+    error = null;
+    try {
+      const { message } = await host.act(uri, "answer", { text });
+      if (message) host.toast(message);
+    } catch (failure) {
+      ({ message: error } = failure as Error);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#if asked}
+  <div class="question">
+    {#if resource.body.trim()}
+      <div class="text"><Markdown text={resource.body} {uri} /></div>
+    {/if}
+    {#await places then list}
+      {#if list.length > 0}
+        <p class="about">
+          {t("About")}
+          {#each list as { address, title } (address)}<a href={address}>{title}</a>{/each}
+        </p>
+      {/if}
+    {/await}
+
+    {#if trouble && isOpen}
+      <div class="trouble">
+        {#if trouble.kind === "unknown"}
+          <p>
+            {t(
+              "This was begun, and nobody knows whether it was done. Look whether it was, before you let it be done again.",
+            )}
+          </p>
+        {:else if trouble.kind === "refused"}
+          <p>{t("This was not done.")}</p>
+        {:else if trouble.kind === "changed"}
+          <p>
+            {t(
+              "This was not done, because something in it changed after you agreed. Look at it again.",
+            )}
+          </p>
+        {:else}
+          <p>
+            {t(
+              "This was not done, because somebody changed the file of this question. Look at it again.",
+            )}
+          </p>
+        {/if}
+        {#if trouble.text}<p class="why">{t(trouble.text)}</p>{/if}
+      </div>
+    {/if}
+
+    {#if asked.step}<Step step={asked.step} {isOpen} />{/if}
+
+    {#if isOpen && !isMissed}
+      {#if asked.choices?.length}
+        <div class="choices">
+          {#each asked.choices as choice (choice)}
+            <Button disabled={busy} onclick={() => choose(choice)}>{choice}</Button>
+          {/each}
+        </div>
+      {/if}
+      <Problem text={error} />
+      <p class="otherwise">{t("Without an answer: {otherwise}", { otherwise: asked.otherwise })}</p>
+    {/if}
+
+    {#await said then list}
+      {#if list.length > 0}<Said {list} {uri} />{/if}
+    {/await}
+    {#if progress}<p class="progress">{progress}</p>{/if}
+  </div>
+{:else if resource.body.trim()}
+  <!-- Somebody wrote the file by hand. -->
+  <Markdown text={resource.body} {uri} />
+{/if}
+
+<style>
+  .question {
+    display: grid;
+    gap: 12px;
+  }
+  .about {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 17px;
+  }
+  a {
+    color: var(--accent);
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+  .trouble {
+    padding: 10px 14px;
+    border-radius: 9px;
+    background: var(--warn-soft);
+    box-shadow: inset 0 0 0 1px var(--warn-line);
+  }
+  .why {
+    margin-top: 4px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .otherwise,
+  .progress {
+    color: var(--muted);
+  }
+</style>

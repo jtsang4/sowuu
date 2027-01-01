@@ -1,5 +1,6 @@
 <script lang="ts">
   import { dateOfType, standingOf } from "@sowuu/core/dates";
+  import type { Json } from "@sowuu/sdk";
   import { isStatus, now, STATUS_NAME, StatusMark, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { fieldName } from "./dates.ts";
@@ -10,9 +11,11 @@
   const { resource }: { resource: FullResource } = $props();
   const devices = deviceNames();
   const HIDDEN = new Set(["title", "type", "uri"]);
+  /** Fields of a field are for programs. Who wants to see them opens the file. */
+  const isObject = (value: Json) => typeof value === "object" && !Array.isArray(value);
   const entries = $derived(
     Object.entries(resource.meta).filter(
-      ([key, value]) => !HIDDEN.has(key) && value !== null && value !== "",
+      ([key, value]) => !HIDDEN.has(key) && value !== null && value !== "" && !isObject(value),
     ),
   );
   const dates = live("dates");
