@@ -19,3 +19,11 @@ Instead of `--file` use `--url https://club.example/events`, or `--command '["ca
 for a trusted program with fixed arguments. It runs with full user rights. For a request header, first have
 the person run `sowuu ext secret personal-sources club` in their terminal, then use `--header X-Key`.
 The header value comes from the secret with the same name as the source.
+
+After the person approves this preview and hourly collection on this device, run:
+
+    sowuu run <directory of this skill>/scripts/keep.ts --name club --preview <token>
+    sowuu sub add personal-sources/file name=club
+
+Use the exact subscription command printed by keep. `sowuu sub ls` shows its ID. Pause it with
+`sowuu sub set <id> --pause`. Entries are under `personal-source`. A previous entry is kept when the list changes.

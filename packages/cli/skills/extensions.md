@@ -4,7 +4,9 @@ description: Write, try and install a Sowuu extension for a source, a type, acti
 
 # Write an extension
 
-Choose a short lowercase name with hyphens. Work outside the context directory.
+For one website, file or trusted program on this device, check `sowuu skills personal-sources` first.
+It can collect a list with a conversion that has no access to the computer.
+For a package, choose a short lowercase name with hyphens. Work outside the context directory.
 
 ```sh
 sowuu ext new my-list

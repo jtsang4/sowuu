@@ -15,6 +15,9 @@ export interface Source {
   sample?: string;
   preview?: { code: string; token: string; result: Result };
   live?: {
+    device: string;
+    prefix: string;
+    shapes: string[];
     code: string;
     good: Sample;
     failed?: { text: string; reason: string };

@@ -1,0 +1,115 @@
+import { randomUUID } from "node:crypto";
+import { defineCollector, Unavailable } from "@sowuu/sdk";
+import type { CollectorContext, SourceContent, SourceDefinition } from "@sowuu/sdk";
+import { convert, hash } from "./convert.ts";
+import { readInput } from "./input.ts";
+import type { Input } from "./input.ts";
+import { open } from "./state.ts";
+import type { Sample } from "./state.ts";
+
+const titles = { web: "Web address", file: "File", program: "Program output" };
+const changed = {
+  web: "The page has changed. Ask one of your agents to repair it.",
+  file: "The file has changed. Ask one of your agents to repair it.",
+  program: "The program’s output has changed. Ask one of your agents to repair it.",
+};
+const missing = "This source has not been approved on this device. Ask an agent to set it up here.";
+const unreachable =
+  "The source could not be read. Check that it is still available on this device.";
+
+function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
+  const batches = new Map<string, Map<string, SourceContent>>();
+  return {
+    id: kind,
+    title: titles[kind],
+    writes: "personal-source",
+    relation: "followed",
+    interval: 3600,
+    retry: "interval",
+    params: {
+      name: {
+        type: "string",
+        required: true,
+        label: "Source name",
+        description: "The name in the preview you approved on this device",
+      },
+    },
+    async changes({ params, cursor, signal }) {
+      const name = params.name as string;
+      const db = open(await ctx.localDir(), name);
+      const saved = db.source;
+      const live = saved?.live;
+      if (!saved || !live || live.device !== ctx.device.id || saved.input.kind !== kind)
+        throw new Unavailable(missing);
+
+      // Sowuu returns the receipt only after storing every entry. A crash replays the same batch.
+      if (live.pending && cursor === live.pending.receipt) {
+        live.good = live.pending.sample;
+        delete live.pending;
+        delete live.failed;
+        db.save(saved);
+        return { items: [] };
+      }
+      if (!live.pending) {
+        let text: string;
+        try {
+          text = await readInput(saved.input, name, ctx.secrets, signal);
+        } catch {
+          throw new Error(unreachable);
+        }
+        signal.throwIfAborted();
+        let sample: Sample;
+        try {
+          const result = await convert(live.code, text, live.good, saved.empty, live.shapes);
+          sample = { text, ...result };
+        } catch (error) {
+          if (!live.failed) {
+            live.failed = { text, reason: (error as Error).message.slice(0, 300) };
+            db.save(saved);
+          }
+          throw new Error(changed[kind]);
+        }
+        signal.throwIfAborted();
+        if (text !== live.good.text || live.failed) {
+          live.pending = { receipt: randomUUID(), sample };
+          db.save(saved);
+        }
+      }
+
+      const found = new Map<string, SourceContent>();
+      const idOf = (key: string) => live.prefix + "/" + hash(key);
+      const items = (live.pending?.sample ?? live.good).rows.map((row) => {
+        const id = idOf(row.id);
+        const entry = {
+          title: row.title,
+          meta: { source: name, reference: row.id, ...(row.date && { date: row.date }) },
+          body: `External material · ${name} · Reference ${row.id}\n\n${row.body}`,
+        };
+        found.set(id, entry);
+        return { id, version: hash(JSON.stringify(entry)) };
+      });
+      batches.set(name, found);
+      const deleted = live.good.rows.map((row) => idOf(row.id)).filter((id) => !found.has(id));
+      return { items, deleted, ...(live.pending && { cursor: live.pending.receipt, more: true }) };
+    },
+    async fetch({ params, id, stored }) {
+      const entry = batches.get(params.name as string)?.get(id);
+      if (!entry) throw new Error("The source changed during collection. Try again.");
+      if (!stored) return entry;
+      const previous = JSON.stringify({
+        title: stored.title,
+        meta: stored.meta,
+        body: stored.body,
+      });
+      return {
+        ...entry,
+        keepsFiles: true,
+        files: { [`original/${hash(previous)}.json`]: previous },
+      };
+    },
+  };
+}
+
+export default defineCollector((ctx) => {
+  for (const kind of ["web", "file", "program"] as const) ctx.source(source(ctx, kind));
+});

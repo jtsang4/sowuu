@@ -735,6 +735,12 @@ should not have to follow the versions of either.
   one answer need no session, and what matters here differs for each agent: no questions, and no session. It is
   also what Google permits for Antigravity: its own unmodified program, and its login nowhere else.
 
+Personal sources is an optional extension. A person agrees to the exact web address, file or program,
+local repair samples and the schedule. Only the device with the approved input can read it. A program
+runs with the user’s rights. A conversion runs in a fresh JavaScript interpreter in WebAssembly with
+text and inert data only. Neither a file edit nor a synced parameter can supply a program or address.
+The regular subscription controls stop it. A rejected response leaves the last good entries in place.
+
 ### Development
 
 Most extensions will be written by an agent that starts without knowledge of Sowuu, on a computer that

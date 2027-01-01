@@ -194,11 +194,12 @@ export async function convert(
   text: string,
   previous?: Result,
   allowEmpty = false,
+  shapes: string[] = previous ? [previous.shape] : [],
 ): Promise<Result> {
   const input = prepare(text);
   const rows = validate(await run(code, text, input), input, allowEmpty);
   if (previous && rows.length) {
-    if (previous.shape !== input.shape) throw new Error("Input structure changed");
+    if (!shapes.includes(input.shape)) throw new Error("Input structure changed");
     if (rows.length * 2 <= previous.rows.length) throw new Error("The list shrank by half or more");
   }
   return { shape: input.shape, rows };

@@ -59,7 +59,7 @@ test("holds changes of structure, missing fields, partial results and empty list
   await expect(convert(code, JSON.stringify([{ ...row, body: "" }]))).rejects.toThrow(/body/);
   await expect(convert(code, JSON.stringify([row, row]))).rejects.toThrow(/Duplicate/);
   await expect(convert(make('"one"'), two)).rejects.toThrow(/2/);
-  await expect(convert(code, JSON.stringify([row]), first)).rejects.toThrow(/fewer/);
+  await expect(convert(code, JSON.stringify([row]), first)).rejects.toThrow(/half/);
   await expect(convert(code, "[]", first)).rejects.toThrow(/empty/);
   expect((await convert(code, "[]", first, true)).rows).toEqual([]);
 });
