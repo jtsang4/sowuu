@@ -1071,7 +1071,7 @@ second one. A day that was missed is looked at after sleep, unless the next time
 clear what a time costs, and the setup and the list of sources say it in one sentence (`summary`).
 
 An agent that comes every evening must not say the same thing every evening. It gets the last seven reports in short, the
-open cards and up to twenty settled ones, and repeats something only if it has changed or has become urgent. The open cards are
+open cards (including open cards whose deadline passed in the last seven days, marked as missed) and up to twenty settled ones, and repeats something only if it has changed or has become urgent. Sources that need an agent repair stand at the top of its task so it knows which content may be old. The open cards are
 those of any agent, with what they offer and why a step was not done, because the person sees one Overview and not one
 for each agent. All of them share a fixed number of characters: those of the same wish come first, then those about what is new,
 then what ends soonest. What does not fit goes along by title.
@@ -1081,16 +1081,16 @@ The agent always has limited rights. The device chooses the agent independently 
 skill asks for consent if the model provider differs or is unknown. The wish is the instruction. Changes, earlier reports
 and answers are material. Each question links to the wish and carries what a fresh agent needs to continue from an answer when
 `questions/go-on` is enabled. Setup asks for both together, because an answer that nobody takes up helps nobody. Without
-`questions`, the report includes the questions. When later news settles an open card or makes it wrong, the run takes it back
+`questions`, the report includes the questions. When later news settles an open or missed card or makes it wrong, the run takes it back
 or replaces it, whoever asked. The reason stays with the card, and the report names it. It never takes back one that the
-person has answered meanwhile. If a program that the run named is not there, the card is for the person, because nobody is
+person has answered meanwhile. Card links are not appended to reports. If a program that the run named is not there, the card is for the person, because nobody is
 left who could ask better.
 
 A report lists the files that changed during the run. A direct edit by the person at the same time can also be among
 them, but not what came from another device or through a command. The listed revisions can inform the next run but
 cannot start one by themselves. They are in a field of the report that the app does not show. Each run has a report of its own, because Sowuu brings nothing back that the person
 deleted, and a later result must not get lost with an earlier one. For the same reason no count depends on reports. A
-run that changed nothing and has nothing to tell leaves none.
+run that changed nothing and has nothing to tell leaves none. When a run only edited files, its report has no text of its own and lists the changed pages as a field, so it appears among the changes below instead of under what was written for the person.
 
 News that waits is not lost when somebody corrects a routine. The source keeps its place when its words, time or limit
 change. The next time follows from the last look, so an evening moved from 19:00 to 18:00 is caught up at once if that
@@ -1152,15 +1152,16 @@ Content from outside is never trusted:
 ### What waits for the person
 
 The Overview of the app begins with one sentence. Somebody who reads only this sentence has to be able to rely on it, so it
-says only what Sowuu knows: how many things wait for them. If it knows of none, it says which deadline was missed since they
-last looked, or else how many things have changed. It never says that nothing waits: a question in a note, or in a folder
+says only what Sowuu knows: how many things wait for them, or else what was written for them or how many things have changed. It never says that nothing waits: a question in a note, or in a folder
 without a type, waits too, and no program can tell.
 
 - **All of it is in one place:** resources that their type puts there, conflicts, sources, extensions and a background process that do not work, refused
   changes, sync errors the server answered with (such as a full disk or lost access, not being offline or a transient 429/502/503/504),
   files that are not saved, a paused directory, and a change to [the page about them](#what-agents-know-from-the-start)
   that waits for approval. All count, because a source that fails can hide the one
-  message that matters.
+  message that matters. What only an agent can repair (`SourceError`) does not count as waiting for the person: it travels
+  in `quiet` so older devices are not alarmed either, agents learn of it in `sowuu status` and routines, and after two days
+  without a good check the Overview adds one plain sentence naming what is old.
 - **What is not known is not claimed.** During the first scan and while extensions start, the page says that it is still
   checking. Offline, or with a source that may be old, it counts the changes "so far", and names the last sync, the source
   with the reason and the time until which it is complete. Its name and the words are those on the page of what it brought in.
@@ -1168,7 +1169,8 @@ without a type, waits too, and no program can tell.
   normal case, and nobody can do anything about the list.
 - **Everything is there once.** What waits, what was missed, and a conflict are not among the changes below. An answer in
   this window disappears with its card for this visit. A later edit to the same page is news again.
-  When a request has two versions, the person compares them first. A deadline that arrives already missed is news too.
+  When a request has two versions, the person compares them first. Missed deadlines stay in a quiet section at the bottom
+  for seven days (or since the last visit) and do not take the first line.
 - **One is open, and the others have a line.** What ends first is open. The line of each other one has its title and its end, in
   the color of a warning on the last day, so nothing urgent is out of sight. A click or Enter opens it instead. After an answer, the next one
   opens and has the focus. Nothing else closes what the person is reading, also if something more urgent arrives. A line

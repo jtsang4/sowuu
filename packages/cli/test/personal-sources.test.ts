@@ -126,7 +126,9 @@ test("a named file needs no further yes, the preview is pinned, and a normal sub
   expect(JSON.parse(await run("--json", "status"))).toMatchObject({
     needs: [],
     retrying: [],
-    forAgent: [{ id, kind: "agent", message: "The file has changed. Ask one of your agents to repair it." }],
+    forAgent: [
+      { id, kind: "agent", message: "The file has changed. Ask one of your agents to repair it." },
+    ],
   });
   const draft = join(dir, "fix.js");
   const samples = await script("sample", "--out", draft);

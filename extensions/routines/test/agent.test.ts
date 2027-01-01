@@ -666,7 +666,9 @@ test("recently expired open cards are shown to the routine as missed and can be 
     "Pete fitted the cylinder and Jess has hot water.",
     signal,
   );
-  expect(result.body).toContain("No longer asked: [Text Pete for a time?](sowuu://personal/question/pete)");
+  expect(result.body).toContain(
+    "No longer asked: [Text Pete for a time?](sowuu://personal/question/pete)",
+  );
 });
 
 test("agent-repairable source troubles are placed at the start of a routine task", async () => {

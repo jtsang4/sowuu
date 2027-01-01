@@ -21,9 +21,9 @@ let logOut: () => void;
 const eventually = (check: () => void | Promise<void>) =>
   vi.waitFor(check, { timeout: process.env.CI ? 20_000 : 8000, interval: 100 });
 const headline = (name: string) => page.getByRole("heading", { level: 1, name, exact: true });
-/** Then the first line says what is new, or that a date has passed. */
+/** Then the first line says what is new. */
 const NEWS =
-  /^(No changes|(One|\d+) changes?|Nothing else has changed|Only imports are new|One deadline was missed)( so far)?$/;
+  /^(No changes|(One|\d+) changes?|Nothing else has changed|Only imports are new)( so far)?$/;
 const nothingWaits = () =>
   eventually(async () =>
     expect((await page.getByRole("heading", { level: 1 }).textContent())!.trim()).toMatch(NEWS),
@@ -548,23 +548,25 @@ test("the end arrives in the open window, even when nobody writes anything", asy
   await nothingWaits();
 });
 
-test("counts missed deadlines past the first page without repeating them below", async () => {
+test("keeps missed deadlines below changes without repeating them or taking the headline", async () => {
   const numbers = Array.from({ length: 23 }, (_, n) => n);
   for (const n of numbers) ask(`late${n}`, `Late booking ${n}`, "", { until: at(-1) });
-  await headline("23 deadlines were missed").waitFor();
+  await nothingWaits();
   const changes = page.getByRole("region", { name: "Changes" });
   await changes.getByText("Family Brandt").waitFor();
   expect(await changes.getByText(/^Late booking/).count()).toBe(0);
+  await page.getByRole("heading", { name: "Missed deadlines" }).waitFor();
   await button("Show more").click();
   await eventually(async () => expect(await page.getByText(/^Late booking/).count()).toBe(23));
   for (const n of numbers) ask(`late${n}`, `Late booking ${n}`, "", { stage: "no" });
-  await nothingWaits();
+  await eventually(async () => expect(await page.getByText("Ended ").count()).toBe(0));
   await page.reload();
 });
 
-test("says what is too late, and does not ask for it any more", async () => {
+test("says what is too late at the bottom, and does not lead with it or ask for it any more", async () => {
   ask("choir", "May the choir come?", "They look elsewhere.", { until: at(-30) });
-  await headline("One deadline was missed").waitFor();
+  await page.getByText("May the choir come?").waitFor();
+  await nothingWaits();
   expect(await page.getByRole("article").count()).toBe(0);
   await page.getByText("Ended ").waitFor();
   await button("Show").click();
@@ -803,6 +805,34 @@ test("names a source whose content may be old, and says that this is all so far"
     await page
       .getByText(/^Booking mail on Attic · May be old · Last seen by the sync server · /)
       .waitFor();
+    // Agent-only repairs stay out of troubles; quiet at first, then one plain sentence after two days.
+    const freshAgent = [
+      {
+        subject: "subscription",
+        id: "ps1",
+        title: "Program output",
+        values: ["agenda"],
+        device: null,
+        kind: "agent",
+        message: "The program’s output has changed.",
+        since: Date.now() - 3600_000,
+        failedSince: Date.now() - 3600_000,
+      },
+    ];
+    await pretend(app, "status", { ...status, forAgent: freshAgent });
+    await page.reload();
+    await nothingWaits();
+    expect(await page.getByText(/agenda|Program output/i).count()).toBe(0);
+    const oldSince = Date.now() - 4 * 86_400_000;
+    const staleAgent = [
+      { ...freshAgent[0]!, since: oldSince, failedSince: oldSince },
+      { ...freshAgent[0]!, id: "ps2", values: ["ebro"], since: oldSince, failedSince: oldSince },
+    ];
+    await pretend(app, "status", { ...status, forAgent: staleAgent });
+    await page.reload();
+    await soFar();
+    await page.getByText(/^agenda and ebro haven’t updated since /).waitFor();
+    expect(await page.getByText(/Program output|output has changed/i).count()).toBe(0);
   } finally {
     await stopPretending(app);
     await setLooked(looked);
@@ -843,10 +873,10 @@ test("a change to the page about the person waits for them, or is news, and the 
   const news = happened.locator("section", { hasText: "“About me” changed" });
   await news.getByText("I keep goats.").waitFor();
   await nothingWaits();
-  // Until every source has been checked, the first line says so.
+  // It asks for nothing, so it is the first of the changes, directly below the headline.
   await eventually(async () => {
     const headings = (await happened.getByRole("heading").allTextContents()).map((h) => h.trim());
-    expect(headings.slice(0, 2)).toEqual([expect.stringMatching(NEWS), "“About me” changed"]);
+    expect(headings[0]).toBe("“About me” changed");
   });
   expect(await happened.getByText("About me").count()).toBe(1);
   await button("Seen").click();

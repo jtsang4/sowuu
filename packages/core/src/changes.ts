@@ -88,8 +88,6 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export interface OverviewChanges {
   shown: string[];
   cards: string[];
-  /** Older deadlines that may have arrived only now. */
-  earlier?: string[];
   /** Count from the latest Overview visit across devices, not only this one. */
   lastVisit?: boolean;
 }
@@ -111,7 +109,6 @@ export function changesSince(
   seenSeq?: number,
 ): Omit<ResourceChanges, "changes"> & {
   changes: OverviewChange[];
-  missed?: number;
   answered?: boolean;
 } {
   const prefix = given ? pathOf(given) : "";
@@ -141,13 +138,11 @@ export function changesSince(
       )?.position ?? 0);
   const found: Found[] = [];
   const collected: Found[] = [];
-  const authored: (Found & { written: number; sourceTitle: string })[] = [];
+  const authored: (Found & { written: number; begins: string; sourceTitle: string })[] = [];
   const same: number[] = [];
   const shown = new Set(overview?.shown);
   const cards = new Set(overview?.cards);
-  const earlier = new Set(overview?.earlier);
   let answered = false;
-  let missed = 0;
   for (const row of rows) {
     if (shown.has(row.revision)) continue;
     if (
@@ -156,10 +151,6 @@ export function changesSince(
       row.seq <= seenSeq &&
       isWithin(row.path, "personal")
     ) {
-      continue;
-    }
-    if (earlier.has(row.revision)) {
-      missed++;
       continue;
     }
     const now = store.revision(row.revision);
@@ -199,14 +190,20 @@ export function changesSince(
               ...originOf(now),
               ...(now.origin?.relation && { relation: now.origin.relation }),
             });
-      if (sourceTitle === null) collected.push(item);
-      else
+      if (sourceTitle === null) {
+        collected.push(item);
+        continue;
+      }
+      const begins = beginningOf(store, row);
+      if (begins) {
         authored.push({
           ...item,
+          begins,
           written: Math.min(writtenAt(store, now), row.time),
           sourceTitle,
         });
-      continue;
+        continue;
+      }
     }
     if (overview && now) {
       if (change === "changed" && before.revision && onlySpacing(store, before.revision, now))
@@ -292,12 +289,12 @@ export function changesSince(
     DAY.test(since) ? Date.parse(`${since}T00:00`) : undefined,
   );
   return {
-    ...(overview && { missed, answered }),
+    ...(overview && { answered }),
     changes: listed.sort((a, b) => b.position - a.position).map(({ entry }) => entry),
     ...(authored.length > 0 && {
       authored: authored.map((item) => ({
         ...describe(item),
-        begins: beginningOf(store, item.row),
+        begins: item.begins,
         sourceTitle: item.sourceTitle,
       })),
     }),

@@ -348,7 +348,10 @@ test("the repair hint stays on the collecting device and clears on recovery", as
   });
   const report = server.store.list(`personal/system/device/${core.status().device.id}`, {
     system: true,
-  })[0]?.meta as { subscriptions: Record<string, unknown>; quiet: Record<string, { kind: string }> };
+  })[0]?.meta as {
+    subscriptions: Record<string, unknown>;
+    quiet: Record<string, { kind: string }>;
+  };
   expect(report.subscriptions[id]).toBeUndefined();
   expect(report.quiet[id]?.kind).toBe("agent");
   expect(old(server, "a")[0]?.hint).not.toContain("sowuu skills mail");

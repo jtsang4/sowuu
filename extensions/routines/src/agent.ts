@@ -391,10 +391,7 @@ export async function work(
   );
   const task = [
     ...(repairLines.length > 0
-      ? [
-          "Sources needing an agent repair (their content may be old):",
-          repairLines.join("\n"),
-        ]
+      ? ["Sources needing an agent repair (their content may be old):", repairLines.join("\n")]
       : []),
     instructions,
     today(),

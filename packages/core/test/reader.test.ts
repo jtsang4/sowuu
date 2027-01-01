@@ -226,7 +226,7 @@ test("a later page of changes still describes what the reader saw before cleanup
   });
 });
 
-test("the Overview and its changes agree on shown, missed and answered requests", async () => {
+test("the Overview and its changes agree on shown and answered requests", async () => {
   const core = await startCore(tempDir(), "studio");
   const ask = (id: string, until: string) =>
     core.write({
@@ -269,15 +269,13 @@ test("the Overview and its changes agree on shown, missed and answered requests"
     const request = {
       since,
       overview: {
-        shown: overview.open.revisions,
-        earlier: [earlier.revision],
+        shown: [...overview.open.revisions, earlier.revision],
         cards: [card.revision],
       },
     };
     const changes = await reader.client.changes(request);
     expect(changes).toEqual(core.changes(request));
     expect(changes).toMatchObject({
-      missed: 1,
       answered: true,
       changes: [{ revision: note.revision, written: expect.any(Number) }],
     });

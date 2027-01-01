@@ -1,5 +1,6 @@
 <script lang="ts">
   import { needsPerson } from "@sowuu/core/dates";
+  import { isStaleAgent } from "@sowuu/core/messages";
   import { Button, count, Glyph, Row, Rows, Section, t } from "@sowuu/ui";
   import Authored from "./Authored.svelte";
   import AutomaticRuns from "./AutomaticRuns.svelte";
@@ -46,7 +47,6 @@
     ).filter(({ end }) => end > Math.min(looked.since.time, weekAgo())),
   );
   const ended = $derived(overview?.ended.items.slice(0, deadlines.length) ?? []);
-  const recent = $derived(deadlines.filter(({ end }) => end > looked.since.time));
   const page = $derived(waiting.agents?.page);
 
   // Only a direct answer to a card shown on this visit can disappear with it.
@@ -63,12 +63,11 @@
     return {
       shown: [
         ...(overview?.open.revisions ?? open.map(({ revision }) => revision)),
-        ...recent.map(({ revision }) => revision),
+        ...deadlines.map(({ revision }) => revision),
         ...(status?.conflicts ?? []).map(({ revision }) => revision),
         ...(page?.change ? [page.change.revision] : []),
       ],
       cards: [...cards.revisions],
-      earlier: deadlines.slice(recent.length).map(({ revision }) => revision),
     };
   });
 
@@ -118,17 +117,6 @@
     if (waiting.count > 1) return t("{n} things are waiting for you", { n: count(waiting.count) });
     return waiting.count === 1 ? t("One thing is waiting for you") : null;
   });
-  /** It stays for a week, and is the news of one morning. */
-  const missed = $derived.by(() => {
-    // Only a mark or synced visit can distinguish a late arrival from a deadline the person already saw that day.
-    const n =
-      recent.length +
-      (news.isLast && (news.since.mark || news.since.seq) && !news.byDay
-        ? (news.answer?.missed ?? 0)
-        : 0);
-    if (n > 1) return t("{n} deadlines were missed", { n: count(n) });
-    return n === 1 ? t("One deadline was missed") : null;
-  });
 
   const authored = $derived(news.answer?.authored ?? []);
   const written = $derived.by(() => {
@@ -141,6 +129,8 @@
   const alone = $derived(status?.spaces.find((space) => space.state !== "idle" || !space.lastSync));
   /** One that only missed its last check alarms nobody, and still is no reason to say that this is all. */
   const old = $derived(status ? [...status.unseen, ...status.retrying] : []);
+  /** Agent-only repairs stay out of troubles, but after two days the person hears what is old. */
+  const staleAgent = $derived((status?.forAgent ?? []).filter((need) => isStaleAgent(need)));
 
   /** The only thing that is always known: how much is different here. */
   const changed = $derived.by(() => {
@@ -150,6 +140,7 @@
     const isSoFar =
       alone !== undefined ||
       old.length > 0 ||
+      staleAgent.length > 0 ||
       !!status?.needs.length ||
       news.answer.notedFrom !== undefined;
     // The page that the agents read is shown among the changes, until the person has seen it.
@@ -197,7 +188,7 @@
   const headline = $derived(
     empty && waiting.known && !waits
       ? t("Nothing here yet")
-      : (waits ?? missed ?? (news.byDay ? null : written) ?? changed),
+      : (waits ?? (news.byDay ? null : written) ?? changed),
   );
 
   /** The headline is enough for the changes only while they stand right below it. */
@@ -255,7 +246,7 @@
               : t("Other devices are out of reach. Changes may be missing.")}
           </p>
         {/if}
-        <MayBeOld sources={old} class="text-lead" />
+        <MayBeOld sources={old} stale={staleAgent} class="text-lead" />
       </header>
       {#if status.paused}
         <div class="mt-7"><Paused paused={status.paused} /></div>
@@ -273,7 +264,6 @@
           {#if troubles.length > 0}<Troubles items={troubles} />{/if}
         </div>
       {/if}
-      {#if missed}{@render missedList()}{/if}
       {#if overview.overdue}<Overdue {...overview.overdue} />{/if}
       {#if off.length > 0}
         <div class="mt-7">
@@ -316,27 +306,25 @@
           {/if}
         </Since>
       {/if}
-      {#if !missed && ended.length > 0}{@render missedList()}{/if}
+      {#if ended.length > 0}
+        <div class="mt-11">
+          <Section title={t("Missed deadlines")}>
+            <Rows>
+              {#each ended as item (item.uri)}
+                <Row title={item.title} detail={t("Ended {time}", { time: end(item.date!) })}>
+                  {#snippet icon()}<Glyph kind={item.type} />{/snippet}
+                  <Button onclick={() => navigation.open(item.uri)}>{t("Show")}</Button>
+                </Row>
+              {/each}
+            </Rows>
+            {#if deadlines.length > ended.length}
+              <Button onclick={() => (waiting.limit += 20)}>{t("Show more")}</Button>
+            {/if}
+          </Section>
+        </div>
+      {/if}
     </div>
   {/if}
 </main>
 
 {#if bringing}<BringFolder onclose={() => (bringing = false)} />{/if}
-
-{#snippet missedList()}
-  <div class="mt-11">
-    <Section title={t("Missed deadlines")}>
-      <Rows>
-        {#each ended as item (item.uri)}
-          <Row title={item.title} detail={t("Ended {time}", { time: end(item.date!) })}>
-            {#snippet icon()}<Glyph kind={item.type} />{/snippet}
-            <Button onclick={() => navigation.open(item.uri)}>{t("Show")}</Button>
-          </Row>
-        {/each}
-      </Rows>
-      {#if deadlines.length > ended.length}
-        <Button onclick={() => (waiting.limit += 20)}>{t("Show more")}</Button>
-      {/if}
-    </Section>
-  </div>
-{/snippet}

@@ -246,13 +246,16 @@ test("what a source wrote for the person is listed by when it was written, with 
   const answer = (request: ChangesRequest = {}) =>
     changesSince(store, { since, ...request }, (device) => device, by);
 
-  const { authored = [], collected } = answer();
+  const { authored = [], changes, collected } = answer();
   expect(authored.map(({ title, begins, sourceTitle }) => [title, begins, sourceTitle])).toEqual([
-    ["empty", "", "Garden week"],
     ["frost", "今晚有霜。", "Garden week"],
     ["week", "Water the beans today.", "Garden week"],
   ]);
   expect(authored[0]).toMatchObject({ change: "new", origin: { extension: "garden" } });
+  // A page with an empty body has nothing written for the person and belongs among the changes below.
+  expect(changes).toMatchObject([
+    { title: "empty", change: "new", origin: { extension: "garden" } },
+  ]);
   expect(collected).toMatchObject([{ type: "letter", new: 1 }]);
   // Somebody who asks about a place gets everything there in one list.
   const below = answer({ prefix: "report" });
@@ -261,7 +264,7 @@ test("what a source wrote for the person is listed by when it was written, with 
   // It goes with the next answer, and nobody has to read what was deleted.
   expect(answer({ since: answer().mark }).authored).toBeUndefined();
   store.delete("personal/report/frost", "desktop");
-  expect(answer().authored).toHaveLength(2);
+  expect(answer().authored).toHaveLength(1);
   // Deleting an older report after the mark counts as a deletion, never as written for the person.
   const after = answer().mark;
   store.delete("personal/report/week", "desktop");
@@ -279,7 +282,7 @@ test("what a source wrote for the person is listed by when it was written, with 
   for (let n = 0; n < 220; n++) put("report", `n${n}`, "One.", "week");
   const many = answer();
   const counted = many.collected.filter(({ type }) => type === "report");
-  expect(many.authored!.length + counted.reduce((sum, c) => sum + c.new, 0)).toBe(222);
+  expect(many.authored!.length + counted.reduce((sum, c) => sum + c.new, 0)).toBe(221);
 });
 
 test("what was written for the person counts as an import once the extension is off", async () => {
@@ -582,10 +585,6 @@ test("the Overview counts every author before it groups the rest, and only hides
   expect(count()).toEqual([212, true]);
   put("ask", "helper", "new information");
   expect(count()).toEqual([213, false]);
-  const earlier = [b.store.head("personal/log/ask")!.id];
-  expect(
-    changesSince(b.store, { since, overview: { ...overview, earlier } }, () => null).missed,
-  ).toBe(1);
 });
 
 test("a new page with many fields still shows its first words, each line once", () => {
