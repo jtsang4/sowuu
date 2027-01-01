@@ -796,24 +796,20 @@ export class Core {
       const about = { subscription: id, title };
       if (!enabled && this.#config.receiveOnly && collectors.some((c) => c.here)) {
         // Other devices can still send newer content than the last successful check here.
-        return [
-          {
-            ...about,
-            device: null,
-            kind: "paused",
-            message: "Paused on this device",
-          } satisfies Outdated,
-        ];
+        const message = "Paused on this device";
+        return [{ ...about, device: null, kind: "paused", message } satisfies Outdated];
       }
       if (collectors.length === 0) {
         const kind = enabled ? "nobody" : "paused";
         return [{ ...about, device: null, kind } satisfies Outdated];
       }
       return collectors.map(({ name, here, stopped }): Outdated | null => {
-        // The other device may not have heard of it yet.
-        const since = stopped?.since === undefined ? {} : { since: stopped.since };
-        if (!enabled) return { ...about, device: null, kind: "paused", ...since };
-        return stopped && { ...about, device: here ? null : name, ...stopped };
+        const device = here ? null : name;
+        if (enabled) return stopped && { ...about, device, ...stopped };
+        // The pause applies everywhere. The last successful check belongs to one device.
+        return stopped?.since === undefined
+          ? { ...about, kind: "paused", device: null }
+          : { ...about, kind: "paused", device, since: stopped.since };
       });
     });
     if (stops.length === 0) {

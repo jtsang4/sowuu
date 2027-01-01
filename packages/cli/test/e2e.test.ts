@@ -351,7 +351,9 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
   expect(await laptop.cli("read", item)).toContain("Paused on this device");
   await laptop.cli("config", "--mode", "full");
   await eventually(async () =>
-    expect(await devbox.cli("read", item)).toContain("Resume it on all devices"),
+    expect(await devbox.cli("read", item)).toMatch(
+      /on Laptop: The source is paused .*Resume it on all devices/,
+    ),
   );
   await laptop.cli("sub", "set", scale, "--resume");
   fs.writeFileSync(visits, '["two"]');

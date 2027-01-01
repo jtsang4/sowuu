@@ -490,9 +490,8 @@ test("a source can be stopped from another device, unless that one sends nothing
 
   server.updateSubscription({ id, enabled: false });
   await eventually(() => expect(from(laptop, "a")?.stopped?.kind).toBe("paused"));
-  await eventually(() =>
-    expect(server.listSubscriptions()[0]!.collectors[0]!.stopped).toBeTruthy(),
-  );
+  await eventually(() => expect(from(server, "a")?.stopped?.since).toBeTruthy());
+  expect(from(server, "a")?.stopped).toMatchObject({ kind: "paused", device: "laptop" });
   // What the laptop said about the pause does not count any more.
   server.updateSubscription({ id, enabled: true });
   expect(from(server, "a")?.stopped).toBeNull();
