@@ -88,7 +88,7 @@ function checkWish(wish: Resource | null, params: Values, id: string): asserts w
   const approved = approval(wish);
   if (params.approved !== approved)
     throw new Unavailable(
-      `The wish “${wish.title}” changed. Read it first. To approve these words, run sowuu sub set ${id} approved=${approved}`,
+      `The wish “${wish.title}” changed. Read it first. To approve these words, run sowuu sub set ${id} approved=${approved}. It then starts with what is new from that moment`,
     );
 }
 

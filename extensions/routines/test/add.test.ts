@@ -14,6 +14,9 @@ function example() {
   const output = vi.spyOn(console, "log").mockImplementation(() => {});
   const sowuu = vi.spyOn(cli, "sowuu").mockImplementation(async (args) => {
     if (args.includes("--check")) return "Codex can start with limited rights";
+    if (args.includes("read")) return '{"kind":"authored"}';
+    if (args.includes("ls")) return "[]";
+    if (args.includes("status") && !args.includes("service")) return '{"automaticPause":null}';
     if (args.includes("service")) return '{"installed":false}';
     if (args.includes("add")) return '{"id":"t1"}';
     return "";
@@ -33,7 +36,7 @@ function example() {
       settings: { get: async () => 24 },
       device: { name: "Pine" },
       resources: {
-        changes: async () => {},
+        list: async () => [],
         write,
         read: async (uri: string) => ({ ...note, uri }),
       },
@@ -81,6 +84,49 @@ test("bad input leaves no note, and an existing wish is never rewritten", async 
     "when=personal/card",
   );
   expect(said()).toContain("five minutes");
+});
+
+test("words that a source brought in are not the person's", async () => {
+  const { run, sowuu, note } = example();
+  const usual = sowuu.getMockImplementation()!;
+  sowuu.mockImplementation(async (args) =>
+    args.includes("read") ? '{"kind":"synced"}' : usual(args),
+  );
+  await expect(run({ wish: note.uri, at: "19:00" })).rejects.toThrow("not the person's");
+  expect(sowuu.mock.calls.some(([args]) => args.includes("add"))).toBe(false);
+});
+
+test("setting up the same again does not give it a second device", async () => {
+  const { run, sowuu, note } = example();
+  const usual = sowuu.getMockImplementation()!;
+  const same = {
+    extension: "routines",
+    source: "routine",
+    id: "t1",
+    enabled: true,
+    params: { wish: note.uri, approved: approval(note), limit: 6, at: "19:00", days: ["mon"] },
+    collectors: [{ name: "Birch" }],
+  };
+  sowuu.mockImplementation(async (args) =>
+    args.includes("ls") ? JSON.stringify([same]) : usual(args),
+  );
+  await expect(run({ wish: note.uri, at: "19:00", days: ["mon"] })).rejects.toThrow(
+    "on Birch. To run it on this device instead, use sowuu sub set t1 --on here",
+  );
+  same.enabled = false;
+  await expect(run({ wish: note.uri, at: "19:00", days: ["mon"] })).rejects.toThrow("--resume");
+  expect(sowuu.mock.calls.some(([args]) => args.includes("add"))).toBe(false);
+});
+
+test("say when a routine would wait without a reason that anybody sees", async () => {
+  const { run, sowuu, said } = example();
+  const usual = sowuu.getMockImplementation()!;
+  sowuu.mockImplementation(async (args) =>
+    args[1] === "status" ? '{"automaticPause":{"device":"Birch"}}' : usual(args),
+  );
+  await run({ text: "Check the cards", when: "crad" });
+  expect(said()).toContain("nothing under personal/crad yet");
+  expect(said()).toContain("sowuu resume");
 });
 
 test("refuse an unavailable agent before creating a note or a subscription", async () => {

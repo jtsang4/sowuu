@@ -32,23 +32,29 @@ type Subscription = {
   params: Values;
   id: string;
   devices: string[];
+  collectors: { name: string }[];
   enabled: boolean;
 };
 
-/** A source can have several collectors, including the former one during a move. Only one may act. */
-export async function subscription(params: Values, signal: AbortSignal) {
-  const all = JSON.parse(await sowuu(["--json", "sub", "ls"], signal)) as Subscription[];
-  const sub = all.find(
+export const LIST = ["--json", "sub", "ls"];
+
+/** The routine with exactly these parameters in the output of `LIST`. */
+export function find(list: string, params: Values) {
+  return (JSON.parse(list) as Subscription[]).find(
     (s) =>
       s.extension === "routines" &&
       s.source === "routine" &&
-      s.enabled &&
       Object.keys(s.params).length === Object.keys(params).length &&
       Object.keys(params).every(
         (name) => JSON.stringify(s.params[name]) === JSON.stringify(params[name]),
       ),
   );
-  if (!sub || sub.devices.length !== 1)
+}
+
+/** A source can have several collectors, including the former one during a move. Only one may act. */
+export async function subscription(params: Values, signal: AbortSignal) {
+  const sub = find(await sowuu(LIST, signal), params);
+  if (!sub?.enabled || sub.devices.length !== 1)
     throw new Unavailable("Choose one device for this routine in Sources");
   return { id: sub.id, device: sub.devices[0]! };
 }

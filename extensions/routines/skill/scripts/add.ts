@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
+import type { Values } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
 import { ACCESS, check } from "../../src/agent.ts";
 import { approval, directory, schedule } from "../../src/schedule.ts";
-import { sowuu } from "../../src/sowuu.ts";
+import { find, LIST, sowuu } from "../../src/sowuu.ts";
 
 export default defineScript({
   description: `Let an agent look after a wish on this device when there is news. ${ACCESS}`,
@@ -21,6 +22,14 @@ export default defineScript({
     if (!!text?.trim() === !!wish) throw new Error("Give either --text or --wish <path>");
     const root = resolve(skillDir, "../..");
     const when = input.when && directory(root, input.when);
+    if (wish) {
+      const { kind } = JSON.parse(await sowuu(["--json", "read", wish]));
+      // What a source brought in, such as a mail or a report, was written by somebody else.
+      if (kind !== "authored")
+        throw new Error(
+          "These words came in through a source, so they are not the person's. Read them out, and pass what the person approves with --text",
+        );
+    }
     const plan = schedule({ at: at ?? null, days: days ?? [], when: when ?? null, limit });
     console.log(ACCESS);
     console.log(await check(root));
@@ -36,14 +45,31 @@ export default defineScript({
       ).uri;
     const note = await resources.read(uri);
     if (!note || note.conflicted) throw new Error("Choose an existing wish without conflicts");
-    const args = [`wish=${uri}`, `approved=${approval(note)}`, `limit=${limit}`];
-    if (at) args.push(`at=${at}`);
-    if (days) args.push(`days=${days.join(",")}`);
-    if (plan.when) args.push(`when=${plan.when}`);
+    const params: Values = { wish: uri, approved: approval(note), limit };
+    if (at) params.at = at;
+    if (days) params.days = days;
+    if (plan.when) params.when = plan.when;
+    // Adding it again would give it a second device, and then it runs on neither.
+    const same = wish && find(await sowuu(LIST), params);
+    if (same) {
+      const where = same.collectors.map(({ name }) => name).join(", ") || "no device";
+      throw new Error(
+        `This routine exists already, on ${where}${same.enabled ? "" : ", and is paused"}. ` +
+          (same.enabled
+            ? `To run it on this device instead, use sowuu sub set ${same.id} --on here`
+            : `To continue it, use sowuu sub set ${same.id} --resume`),
+      );
+    }
+    const args = Object.entries(params).map(([name, value]) => `${name}=${String(value)}`);
     const { id } = JSON.parse(await sowuu(["--json", "sub", "add", "routines/routine", ...args]));
     console.log(note.dir);
     console.log(`“${note.body.trim() || note.title}”`);
     console.log(`Runs on ${device.name} ${plan.text}, starting with new changes only.`);
+    if (plan.when && !(await resources.list(plan.when)).length)
+      console.log(`There is nothing under ${plan.when} yet. Check that this is the right place.`);
+    const { automaticPause } = JSON.parse(await sowuu(["--json", "status"]));
+    if (automaticPause)
+      console.log("Automatic runs are paused on all devices, so it waits for sowuu resume.");
     console.log(
       `Your agent can edit your context and use any extra tools you allowed. It asks before sending, spending or doing anything irreversible.`,
     );

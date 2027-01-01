@@ -16,8 +16,8 @@ sowuu run <directory of this skill>/scripts/add.ts --at 09:00 --days mon,wed,fri
 sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check relatives' cards for contradictions. Ask me when unsure."
 ```
 
-- `--text` makes an ordinary note. `--wish` takes any existing resource. Read its title and text to the person before
-  using it. If the words change, show the new words and wait for their approval before running the command in Sources.
+- `--text` makes an ordinary note. `--wish` takes any existing text of the person, not what a source brought in. Read its
+  title and text to the person before using it. If the words change, show the new words and wait for their approval before running the command in Sources.
 - `--at` follows this device's clock. It looks at new changes to the person's own content. `--when` takes a type,
   a directory below it or its full path, including content from a source. It waits for five quiet minutes.
   Both start from now. After sleep there is one check. Without news there is no agent. Without anything to tell, there is no report.
@@ -31,9 +31,10 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
 - Setup checks whether the agent can start with limited rights. If it cannot, the command gives the reason and creates
   nothing. If this happens later, Sources and `sowuu sub ls` show the reason. Sowuu keeps the news and checks again
   hourly, without a report or a counted start. Work resumes automatically when the check succeeds.
-- `sowuu sub ls` shows which device runs it and whether it is paused. `sowuu sub set <id> --pause`
-  stops it, `--resume` lets it continue. Choose only one device. A run stops after 20 minutes. After a failure it tries
-  once more, and only a second failure is reported. If news waits because of the daily limit, Sources says so, and checks
-  resume at the next scheduled time for `--at` or at midnight for `--when`.
-  `--limit` sets the number of starts per day, including retries (six by default). All routines together
-  can start 24 times a day on this device. Change that with `sowuu ext set routines dailyLimit=12`.
+- `sowuu sub ls` shows which device runs it and whether it is paused. `sowuu sub set <id> --pause` stops it,
+  `--resume` lets it continue. After a change to its words, time or limit, it starts with what is new from then on.
+  Choose only one device, for example `sowuu sub set <id> --on here`. A run stops after 20 minutes. After a failure it
+  tries once more, and only a second failure is reported. If news waits because of the daily limit, Sources says so,
+  and checks resume at the next scheduled time for `--at` or at midnight for `--when`. `--limit` sets the number of
+  starts per day, including retries (six by default). All routines together can start 24 times a day on this device.
+  Change that with `sowuu ext set routines dailyLimit=12`.
