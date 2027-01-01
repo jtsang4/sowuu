@@ -216,7 +216,7 @@ test("only three questions can be open for the wish, including earlier ones", as
   const ask = vi.fn(async () => "sowuu://personal/question/new");
   const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
   expect(ask).toHaveBeenCalledOnce();
-  expect(result.body).toContain("sowuu://personal/question/new");
+  expect(result.body).not.toContain("sowuu://personal/question/new");
   expect(result.body).toContain("2 more");
 });
 
@@ -467,9 +467,8 @@ test("a decision leaves a card with enough for a fresh agent, even if the draft 
     }),
     signal,
   );
-  expect(report.body).toContain(
-    "[Should I cancel your appointment?](sowuu://personal/question/one)",
-  );
+  expect(report.body).not.toContain("sowuu://personal/question/one");
+  expect(report.body).toBe("Nothing sent.");
   expect(report.body).not.toContain(wish.body);
 });
 
@@ -555,7 +554,7 @@ test("a question that nothing changes stays out of the report, and one without i
     if (draft["step-with"]) throw new Error("post is not here", { cause: 69 });
     return "sowuu://personal/question/theirs";
   });
-  expect(handed.body).toBe(`[${q.title}](sowuu://personal/question/theirs)`);
+  expect(handed.body).toBe("");
   const refused = await run(async (draft) => {
     throw new Error(draft["step-with"] ? "The first reason" : "The second");
   });
@@ -615,4 +614,57 @@ test("a card that takes the place of another needs no place of its own", async (
   await work(ctx, wish, [], signal, { agent, ask, withdraw });
   expect(ask).toHaveBeenCalledOnce();
   expect(ask).toHaveBeenCalledWith(expect.any(String), wish.uri, next, signal);
+});
+
+test("recently expired open cards are shown to the routine as missed and can be withdrawn", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 2, 4, 16, 40) });
+  onTestFinished(() => void vi.useRealTimers());
+  const recent = {
+    title: "Text Pete for a time?",
+    uri: "sowuu://personal/question/pete",
+    dir: "/context/personal/question/pete",
+    updated: 1,
+    body: "Jess still needs a time.",
+    files: [],
+    meta: { from: wish.uri, status: "open", until: new Date(2027, 2, 4, 12, 0).toISOString() },
+  };
+  const ancient = {
+    ...recent,
+    title: "Ancient expired?",
+    uri: "sowuu://personal/question/ancient",
+    meta: { from: wish.uri, status: "open", until: "2027-02-01T12:00:00.000Z" },
+  };
+  const all = [recent, ancient];
+  const ctx = {
+    resources: {
+      list: async (prefix: string) => (prefix === "personal/question" ? all : []),
+      read: async (uri: string) => all.find((item) => item.uri === uri) ?? null,
+    },
+  } as unknown as Context;
+  const agent = vi.fn(async (_root: string, task: string) => {
+    const shown = JSON.parse(/^Open cards.*\n(.*)$/m.exec(task)![1]!) as {
+      uri: string;
+      status: string;
+    }[];
+    expect(shown).toEqual([expect.objectContaining({ uri: recent.uri, status: "missed" })]);
+    return {
+      title: "",
+      report: "",
+      questions: [],
+      settled: [{ card: recent.uri, because: "Pete fitted the cylinder and Jess has hot water." }],
+    };
+  });
+  const takeBack = vi.fn(async () => {});
+  const result = await work(ctx, wish, [], signal, {
+    agent,
+    ask: fileQuestion,
+    withdraw: takeBack,
+  });
+  expect(takeBack).toHaveBeenCalledWith(
+    expect.any(String),
+    recent,
+    "Pete fitted the cylinder and Jess has hot water.",
+    signal,
+  );
+  expect(result.body).toContain("No longer asked: [Text Pete for a time?](sowuu://personal/question/pete)");
 });

@@ -5,6 +5,7 @@
   "Report": "报告",
   "Reports": "报告",
   "Wish": "你的要求",
+  "Changed in this run": "这次改动的页面",
   "Local time": "当地时间",
   "For example, 19:00. Your agent starts once on each chosen day, also without changes. If today’s look has already happened, a later time starts on the next chosen day.": "例如 19:00。每个选定的日子到点启动一次 Agent，没有新变化也会。如果今天已经查过，改晚后的时间从下一个选定的日子起生效。",
   "Days of the week": "每周哪几天",

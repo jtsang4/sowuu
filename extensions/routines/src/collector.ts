@@ -246,11 +246,13 @@ async function record(
   const failure = "error" in result ? result.error : undefined;
   const revisions = changed.map(version);
   const next = after(state, attempt, plan, now, revisions, failure, manual);
+  const edited = changed.filter((c) => material(c));
   const files = during(changed);
   // The person has nothing to read or do after a run without a result, or before the second try.
   if (!files.length && ("body" in result ? !result.body : next.retry)) return { id, next };
 
   const zh = attempt.chinese;
+  const editsOnly = "body" in result && !result.body;
   const title =
     "body" in result
       ? result.title || (zh ? "已修改你的内容" : "Your content was edited")
@@ -274,18 +276,21 @@ async function record(
       : zh
         ? plan.chinese
         : `Next check ${plan.text}.`;
-  const body = [
-    "body" in result ? result.body : sentence(say(result.error, zh)),
-    files.length &&
-      `${zh ? "运行期间修改的文件" : "Changed during this run"}\n\n${files.join("\n")}`,
-    goesOn,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const body = editsOnly
+    ? ""
+    : [
+        "body" in result ? result.body : sentence(say(result.error, zh)),
+        files.length &&
+          `${zh ? "运行期间修改的文件" : "Changed during this run"}\n\n${files.join("\n")}`,
+        goesOn,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
   const meta: Values = {
     date: new Date(attempt.start).toISOString(),
     device: ctx.device.slug,
     wish: uri,
+    ...(editsOnly && { "changed in this run": edited.map((c) => c.uri) }),
   };
   const run: OfRun = { ...(revisions.length && { revisions }), ...(failure && { failure }) };
   if (Object.keys(run).length) meta.run = run;

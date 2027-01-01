@@ -594,7 +594,14 @@ test("a run with nothing to say leaves no report, unless it changed something", 
   await a.poll();
   await a.finish();
   expect(reports()).toHaveLength(1);
-  expect(reports()[0]?.body).toContain("card/wang");
+  expect(reports()[0]).toMatchObject({
+    title: "Your content was edited",
+    body: "",
+    meta: {
+      "changed in this run": ["sowuu://personal/card/wang"],
+      run: { revisions: [expect.any(String)] },
+    },
+  });
   later(QUIET);
   await a.poll();
   expect(work).toHaveBeenCalledTimes(2);

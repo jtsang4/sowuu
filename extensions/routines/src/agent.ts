@@ -69,7 +69,7 @@ const schema = object({
   settled: {
     type: "array",
     items: object({
-      card: text("Address of an open card that nobody has to answer any more"),
+      card: text("Address of an open or missed card that nobody has to answer any more"),
       because: text("What settled it and where that stands, in one sentence for the person"),
     }),
   },
@@ -204,7 +204,7 @@ Return a short report with a one-sentence title and the most important questions
 If nothing new that the person should know came of it, leave title and report empty. Nobody is told then. Do not report that all is well or unchanged.
 Ask only what the person has to decide. Give enough context for someone new, quote the relevant words and list their sowuu:// addresses in about (append #file when useful).
 One event has one card. The open cards below come from any agent. What one of them covers needs no other card and no line in your report, also if you would word it better. Another matter on the same page is a new one.
-If the news or the person has settled an open card, put it into settled. An open card is wrong only if a yes to it would now do the wrong thing, and not because something else has to be done too. Then ask the right question and name the old one in replaces. The person may have seen the old card, so because says what changed and where that stands. If a text below ends with …, read the card before you build on it.
+If the news or the person has settled an open or missed card, or a missed card only had a good moment, put it into settled. An open card is wrong only if a yes to it would now do the wrong thing, and not because something else has to be done too. If missing a deadline did harm and needs the person now, ask what to do now and name the old card in replaces. If unsure about a missed card, leave it. The person may have seen the old card, so because says what changed and where that stands. If a text below ends with …, read the card before you build on it.
 If they agreed and it was not done, the card says why. Propose the same again only if you can change what was missing, with only that difference, and let text say just that.
 They have five minutes for everything. Say each thing once on a card, and keep a message as short as a person would write it, with all that the recipient needs.
 Keep title, instead and otherwise free of paths, code and addresses. If a yes also gives something up, such as an earlier appointment, the title says so. Say what happens otherwise, and in next what a fresh agent needs to continue.
@@ -249,11 +249,22 @@ function today() {
   return `It is ${weekday}, ${local(now)}, local time. Trust this over any other date that you were given.`;
 }
 
-function statusOf({ status, until }: Values) {
-  if (status !== "open" || typeof until !== "string") return status;
-  const end = /^\d{4}-\d{2}-\d{2}$/.test(until) ? until + "T23:59:59.999" : until;
-  return Date.parse(end) < Date.now() ? "missed" : status;
+const MISSED_WINDOW = 7 * 24 * 3600_000;
+const endOf = (until: unknown) =>
+  typeof until === "string"
+    ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(until) ? until + "T23:59:59.999" : until)
+    : Number.NaN;
+
+function statusOf({ status, until }: Values, now = Date.now()) {
+  if (status !== "open") return status;
+  return endOf(until) < now ? "missed" : status;
 }
+
+const isRecentMissed = ({ status, until }: Values, now = Date.now()) => {
+  if (status !== "open") return false;
+  const end = endOf(until);
+  return end < now && end >= now - MISSED_WINDOW;
+};
 
 /** As many as fit, in this order. */
 function fitting<T>(items: T[], most: number): T[] {
@@ -288,7 +299,7 @@ async function openCard(item: Resource) {
   return {
     uri: item.uri,
     title: clip(item.title, SETTLED),
-    status: item.meta.status,
+    status: statusOf(item.meta),
     ...(until && { until }),
     ...(answers.length > 0 && { answers }),
     ...(result && { result: part(result) }),
@@ -335,12 +346,14 @@ export async function work(
     }
     return false;
   });
-  const isOpen = (q: ResourceSummary) => statusOf(q.meta) === "open";
+  const now = Date.now();
+  const isOpen = (q: ResourceSummary) => statusOf(q.meta, now) === "open";
+  const isMissed = (q: ResourceSummary) => isRecentMissed(q.meta, now);
   const ours = new Set(related);
   const going = questions
     .filter(
       (q) =>
-        GOES_ON.includes(statusOf(q.meta) as string) &&
+        (GOES_ON.includes(statusOf(q.meta, now) as string) || isMissed(q)) &&
         // Nothing is left to do after this answer.
         (q.meta.status !== "answered" || q.meta.hasNext === true),
     )
@@ -404,7 +417,7 @@ export async function work(
   const result = await services.agent(root, task, signal);
   const parts = [result.report, result.notice ?? ""];
   let open = related.filter(isOpen).length;
-  const known = new Map(going.filter(isOpen).map((q) => [q.uri, q]));
+  const known = new Map(going.filter((q) => isOpen(q) || isMissed(q)).map((q) => [q.uri, q]));
   for (const { card, because } of result.settled) {
     signal.throwIfAborted();
     const q = known.get(card);
@@ -422,12 +435,15 @@ export async function work(
     parts.push(
       `${zh ? "不用再回答：" : "No longer asked: "}[${q.title}](${q.uri})${zh ? "。" : ". "}${because.trim()}`,
     );
-    if (ours.has(q)) open--;
+    if (ours.has(q) && isOpen(q)) open--;
   }
   let left = 0;
   for (const q of result.questions) {
     signal.throwIfAborted();
-    const freed = [...new Set(q.replaces)].filter((uri) => ours.has(known.get(uri)!)).length;
+    const freed = [...new Set(q.replaces)].filter((uri) => {
+      const old = known.get(uri);
+      return old && ours.has(old) && isOpen(old);
+    }).length;
     if (open - freed >= 3) {
       left++;
       continue;
@@ -439,7 +455,6 @@ export async function work(
         `Use the answer to continue the approved wish.\n\n${wish.title}\n${wish.body}`;
       const uri = await askOrHandOver(services.ask, root, wish.uri, { ...q, next }, signal);
       if (uri) {
-        parts.push(`[${q.title}](${uri})`);
         open += 1 - freed;
         for (const old of q.replaces) known.delete(old);
       } else parts.push(inReport(q, zh));

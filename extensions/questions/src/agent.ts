@@ -7,13 +7,14 @@ import {
   newAnswers,
   release,
   reopen,
+  takeBack,
   troubleIn,
   troubleText,
 } from "./changes.ts";
 import { describeQuestion, describeStep, describeYours } from "./describe.ts";
-import { realFile, rootOf } from "./places.ts";
+import { addressOf, realFile, rootOf } from "./places.ts";
 import { ASKED, Failed, sowuu } from "./program.ts";
-import { askedIn, isOver, NEXT, partOf } from "./question.ts";
+import { askedIn, endOf, isOver, NEXT, partOf } from "./question.ts";
 import { LONGEST } from "./readable.ts";
 import type { StepInWords } from "./question.ts";
 import { claimAnswers, note } from "./step.ts";
@@ -91,14 +92,25 @@ const QUESTION = object({
 });
 type FollowUp = Record<string, string | string[]>;
 
+type Settled = { card: string; because: string };
 const RESULT = object({
   result: text(
     "What you did and what the person has to know now, in one or two sentences in their language. They have not seen your work. A program shows your questions beside it, so do not promise any here",
   ),
   questions: { type: "array", items: QUESTION },
+  settled: {
+    type: "array",
+    items: object({
+      card: text("Path of another open or missed question that nobody has to answer any more"),
+      because: text("What settled it and where that stands, in one sentence for the person"),
+    }),
+  },
 });
 
 const MINUTES = 20;
+const MISSED_WINDOW = 7 * 24 * 3600_000;
+const isRecentMissed = (meta: ResourceSummary["meta"], now: number) =>
+  typeof meta.until === "string" && isOver(meta, now) && endOf(meta.until) >= now - MISSED_WINDOW;
 
 /** Gives the answers of a question to a fresh agent, and notes what came of it. */
 export async function goOn(question: Resource, call: Call, signal: AbortSignal): Promise<string> {
@@ -109,10 +121,21 @@ export async function goOn(question: Resource, call: Call, signal: AbortSignal):
   try {
     const task = await taskFrom(question, call);
     const job = { schema: RESULT, rights: "limited", minutes: MINUTES, signal } as const;
-    let { result, questions } = await askAgent<{ result: string; questions: FollowUp[] }>(root, {
+    let {
+      result,
+      questions,
+      settled = [],
+    } = await askAgent<{ result: string; questions: FollowUp[]; settled?: Settled[] }>(root, {
       ...job,
       task,
     });
+    for (const { card, because } of settled) {
+      if (!card.trim() || !because.trim()) continue;
+      const target = await addressOf(card, root, resources).catch(() => null);
+      if (!target || target === uri) continue;
+      if ((await resources.read(target))?.meta.status !== "open") continue;
+      await resources.update(target, takeBack(because.trim())).catch(() => {});
+    }
     let refused = await fileAll(questions, question, root, signal);
     if (refused.length > 0) {
       // It keeps no session, so it has to hear everything again.
@@ -187,7 +210,10 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
   const next = await readNext(question);
   const all = await resources.list("question");
   const others = all.filter(({ uri }) => uri !== question.uri);
-  const open = others.filter(({ meta }) => meta.status === "open" && !isOver(meta));
+  const now = Date.now();
+  const open = others.filter(
+    ({ meta }) => meta.status === "open" && (!isOver(meta, now) || isRecentMissed(meta, now)),
+  );
   const earlier = await answeredAbout(
     named.filter((address) => address !== from),
     others,
@@ -213,7 +239,8 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
 - The answer decides what was asked. It is no permission for anything that reaches others, cannot be undone, or costs money, even if it sounds like one. Return a question with a step for that, with the exact text. You cannot do it yourself.
 - Keep lasting preferences in the person's words, linked to [${question.title.replace(/[[\]]/g, "")}](${question.uri}). Follow their existing arrangement. Never edit the wish that this serves: an agent may follow its exact words, and it gets this answer anyway. If there is no established place for a broader preference, leave it in the answer and mention it in your result. Record a standing permission only if the person explicitly gave it for the future and defined its scope.
 - Ask only what nobody but the person can decide, at most three things. Usually nothing is left to ask.
-- Do not ask again what is open already, also not in better words. Only if a yes to an open question would now do the wrong thing, ask the right one and name the old one in replaces.`,
+- Do not ask again what is open already, also not in better words. Only if a yes to an open question would now do the wrong thing, ask the right one and name the old one in replaces.
+- If the answer settles another open or missed question, or a missed one only had a good moment, list it in settled with a one-sentence because. If missing a deadline did harm and needs the person now, ask what to do now and name the old one in replaces.`,
     `How to ask:\n${howToAsk}`,
   ]
     .filter(Boolean)
@@ -240,7 +267,9 @@ const describeOpen = (question: ResourceSummary): string => {
   const more = [trouble && troubleText(trouble), act].filter(Boolean).join("\n");
   const part = more.length > LONGEST_OPEN ? `${more.slice(0, LONGEST_OPEN).trimEnd()} …` : more;
   const lines = [question.dir, ...part.split("\n")].map((line) => line && `  ${line}`);
-  return [`- ${question.title}`, ...lines].join("\n").trimEnd();
+  return [`- ${question.title}${isOver(question.meta) ? " (missed)" : ""}`, ...lines]
+    .join("\n")
+    .trimEnd();
 };
 
 /** Lets an agent with all rights do what the person agreed to. */
