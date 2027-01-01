@@ -26,15 +26,8 @@ interface Job {
 async function askAgent<T>(root: string, job: Job): Promise<T> {
   const { task, schema, rights, minutes, signal } = job;
   const script = realFile(root, "skills/agent-providers/scripts/run.ts");
-  const args = [
-    "--rights",
-    rights,
-    "--minutes",
-    String(minutes),
-    "--schema",
-    JSON.stringify(schema),
-  ];
-  return JSON.parse(await sowuu(["run", script, ...args], { input: task, signal })) as T;
+  const input = JSON.stringify({ task, rights, minutes, schema: JSON.stringify(schema) });
+  return JSON.parse(await sowuu(["run", "--input-json", script], { input, signal })) as T;
 }
 
 const text = (description: string) => ({ type: "string", description });

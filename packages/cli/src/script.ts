@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import type { Field, Fields, Json, Values } from "@sowuu/sdk";
 import type { InputOf, Outcome, ScriptCall, ScriptDefinition } from "@sowuu/sdk/script";
 import { INDEX, safeFileName, safeId } from "@sowuu/core";
@@ -87,7 +88,7 @@ export async function runScript(
   file: string,
   args: string[],
   actor: string,
-  expected?: string,
+  { ifVersion, inputJson }: { ifVersion?: string; inputJson?: boolean } = {},
 ): Promise<{ outcome: Outcome | null } | null> {
   // In the trial space, an error shows the line in the source.
   const inTrial = process.env.SOWUU_DEV === "1";
@@ -101,10 +102,12 @@ export async function runScript(
         "the directory of that file, so put that in front",
     );
   }
-  const { id, device, skillDir, definition } = await loadScript(client, path, expected);
+  const { id, device, skillDir, definition } = await loadScript(client, path, ifVersion);
   const { description, input: fields = {} } = definition;
   const command = `sowuu run ${shown(file)}`;
-  const input = readOptions({ command, description, fields }, args, root);
+  const input = inputJson
+    ? await jsonOptions(fields, args, root)
+    : readOptions({ command, description, fields }, args, root);
   if (!input) return null;
   const services = servicesFor(client, id, actor);
   await checkExists(fields, input, root, services.resources);
@@ -180,6 +183,23 @@ export function readOptions(
   } catch (error) {
     throw new Error(`${(error as Error).message}\n\n${help}`, { cause: error });
   }
+}
+
+/** Arrays stay arrays, including commas inside an entry. Only resource paths change into addresses. */
+async function jsonOptions(fields: Fields, args: string[], root: string): Promise<Values> {
+  if (args.length) throw new Error("With --input-json put all script options in the JSON object");
+  const given = z.record(z.string(), z.json()).parse(JSON.parse(await text(process.stdin)));
+  for (const [name, value] of Object.entries(given)) {
+    if (fields[name]?.type === "resource" && typeof value === "string") {
+      given[name] = uriAt(root, value) ?? value;
+    }
+  }
+  const valid = validate(fields, given);
+  for (const [name, value] of Object.entries(given)) {
+    if (!isDeepStrictEqual(valid[name], value))
+      throw new Error(`Use the declared JSON type for "${name}"`);
+  }
+  return valid;
 }
 
 /** `--name value` for each input. A list is written with commas, or as the same option several times. */

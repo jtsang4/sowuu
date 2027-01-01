@@ -1129,6 +1129,9 @@ Sowuu supplies the program that runs it, so it works on a computer without Node.
 script gets nothing from Sowuu. It has to call `sowuu … --json`, cannot read credentials, and needs its own program on
 every computer.
 
+**Passing options from a program.** `sowuu run --input-json <file>` takes one JSON object on standard input
+with the declared types. List entries keep commas and spaces. Resource paths become addresses.
+
 **Running a particular version.** `sowuu run --show-version <file>` compiles without loading the script.
 `sowuu run --if-version <version> <file> [options]` checks that same version before loading. It covers the compiled
 file including bundled imports. Files read at run time, settings and external programs are up to the script.

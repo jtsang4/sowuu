@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { Json, Resource } from "@sowuu/sdk";
+import type { Resource } from "@sowuu/sdk";
 import type { ScriptCall } from "@sowuu/sdk/script";
 import {
   agreedIn,
@@ -180,16 +180,6 @@ export async function begin(uri: string, call: Call, waits: boolean): Promise<Be
   throw new Error("The connection was lost. Nothing was done. Ask for consent again");
 }
 
-/** Every value as one option, as the person saw it. */
-export const optionsFrom = (step: StepByScript): string[] =>
-  Object.entries(step.input).flatMap(([name, value]) => {
-    const option = (one: Json) =>
-      typeof one === "boolean"
-        ? `--${one ? "" : "no-"}${name}`
-        : `--${name}=${one as string | number}`;
-    return Array.isArray(value) ? value.map(option) : [option(value)];
-  });
-
 const MINUTES = 10;
 
 /** Runs the script of a step that was begun, without any model, and notes what came of it. */
@@ -199,7 +189,8 @@ export async function runScript(uri: string, { id, agreed }: Begun, call: Call):
   const signal = AbortSignal.timeout(MINUTES * 60_000);
   let said: string;
   try {
-    said = await sowuu(["run", `--if-version=${step.version}`, file, ...optionsFrom(step)], {
+    said = await sowuu(["run", `--if-version=${step.version}`, "--input-json", file], {
+      input: JSON.stringify(step.input),
       signal,
     });
   } catch (error) {

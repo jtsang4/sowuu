@@ -38,6 +38,7 @@ sowuu run ~/sowuu/skills/todo/scripts/add.ts --title "Fix the login"
 Paths in a `SKILL.md` begin at the directory of that file, and paths in a command at your present directory. So write
 the full path of the script, and do not change into its directory.
 
+To pass options as one JSON object on standard input, use `sowuu run --input-json <file>`.
 When the version matters, `sowuu run --show-version <file>` prints the version without running it.
 `sowuu run --if-version <version> <file> [options]` runs only that compiled code.
 

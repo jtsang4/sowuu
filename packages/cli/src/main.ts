@@ -994,6 +994,7 @@ program
   .command("run <file>")
   .description("Run a script of a skill, with the options that follow the file")
   .usage("[options] <file> [options of the script]")
+  .option("--input-json", "Read script options as a JSON object on standard input")
   .option("--show-version", "Print the version of the compiled script without running it")
   .option("--if-version <version>", "Run only that version of the script")
   .addHelpText(
@@ -1011,14 +1012,14 @@ Extensions bring scripts to work with their content. \`sowuu skills\` lists the 
       async (
         client,
         file: string,
-        { showVersion, ifVersion }: { showVersion?: boolean; ifVersion?: string },
+        flags: { showVersion?: boolean; ifVersion?: string; inputJson?: boolean },
       ) => {
-        if (showVersion) {
+        if (flags.showVersion) {
           const version = await scriptVersion(client, file);
           return print(version, () => version);
         }
         try {
-          const done = await runScript(client, root(), file, ownOptions, actor(), ifVersion);
+          const done = await runScript(client, root(), file, ownOptions, actor(), flags);
           if (trial && done) noteScript(trial, pathAt(file));
           if (done?.outcome) {
             await drain();

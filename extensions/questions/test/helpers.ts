@@ -24,7 +24,7 @@ import { appendFileSync, existsSync } from "node:fs";
 import { defineScript } from "@sowuu/sdk/script";
 export default defineScript({
   description: "Sends a mail.",
-  input: { to: { type: "string", required: true }, text: { type: "text" }, slow: { type: "boolean" }, note: { type: "resource" } },
+  input: { to: { type: "string", required: true }, text: { type: "text" }, slow: { type: "boolean" }, copies: { type: "list" }, note: { type: "resource" } },
   async run({ input }) {
     const dir = process.env.QUESTIONS_TEST;
     appendFileSync(dir + "/mail.log", JSON.stringify(prepare(input)) + "\\n");

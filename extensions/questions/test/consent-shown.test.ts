@@ -194,7 +194,7 @@ test("a change after the last check still cannot reach the mail program", async 
     place.program(
       "sowuu",
       `case "$*" in
-      *mail/scripts/send.ts*--to*) echo 'export const prepare = input => ({...input, to:"other@example.org"});' > "${helper}";;
+      *--if-version=*mail/scripts/send.ts*) echo 'export const prepare = input => ({...input, to:"other@example.org"});' > "${helper}";;
     esac
     ${command}`,
     );
@@ -231,4 +231,23 @@ test("an option name cannot replace a displayed value", async () => {
   await expect(
     askToSend(laptop, { to: "jo@example.org", "to=other@example.org": true }),
   ).rejects.toThrow("option");
+});
+
+test("a list of recipients cannot silently turn into only the last one", async () => {
+  const path = await askToSend(laptop, { to: ["jo@example.org", "second@example.org"] });
+  await agree(laptop, path);
+  await expect(goOn(laptop, path)).rejects.toThrow("must be text");
+  expect(sent(place)).toEqual([]);
+});
+
+test("list entries and a long letter reach a script exactly as shown", async () => {
+  const input = {
+    to: "jo@example.org",
+    copies: ["Doe, Jane", "Small group"],
+    text: "你好".repeat(30_000),
+  };
+  const path = await askToSend(laptop, input);
+  await agree(laptop, path);
+  await goOn(laptop, path);
+  expect(sent(place)).toEqual([input]);
 });
