@@ -564,3 +564,25 @@ test("the card explains offline and older-version remote devices in plain senten
     await card(title).waitFor({ state: "hidden" });
   }
 });
+
+test("card file links open files whose folder and name have other scripts, spaces, or #", async () => {
+  const dir = "personal/家人/妈妈 #2";
+  const file = `${dir}/吃药 #1.md`;
+  fs.mkdirSync(demo.at("laptop", dir), { recursive: true });
+  fs.writeFileSync(demo.at("laptop", `${dir}/index.md`), "# 妈妈\n");
+  fs.writeFileSync(demo.at("laptop", file), "早上两片。\n");
+  await demo.cli("laptop", "scan");
+
+  const title = "要按新单子备药吗？";
+  await ask({
+    title,
+    text: "请先看一下药单。",
+    about: [demo.at("laptop", file)],
+    otherwise: "按旧单子。",
+  });
+  await card(title).getByRole("link", { name: "妈妈 › 吃药 #1" }).click();
+  await main().getByText("早上两片。").waitFor();
+  await sidebar(/^Overview/).click();
+  await card(title).getByRole("button", { name: "No longer needed" }).click();
+  await card(title).waitFor({ state: "hidden" });
+});

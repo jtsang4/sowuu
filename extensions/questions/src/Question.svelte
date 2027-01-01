@@ -52,16 +52,38 @@
   });
 
   /** About whom or what, by title, because an address says nothing. */
+  const decodePart = (part: string) => {
+    try {
+      return decodeURIComponent(part);
+    } catch {
+      return part;
+    }
+  };
+  const encodePath = (path: string) =>
+    path
+      .split("/")
+      .map((part) =>
+        encodeURIComponent(part).replace(
+          /[!'()*]/g,
+          (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),
+        ),
+      )
+      .join("/");
   const places = $derived.by(() => {
     const { about } = meta;
     const all = (Array.isArray(about) ? about : []).filter((a) => typeof a === "string");
     return Promise.all(
       all.map(async (address) => {
-        const { place, part: file } = partOf(address);
+        const { place, part } = partOf(address);
         const found = await host.read(place);
+        const decoded = part ? decodePart(part) : undefined;
+        const file = part
+          ? (found?.files.find((f) => f.path === part || f.path === decoded)?.path ?? decoded)
+          : undefined;
+        const href = file ? `${place}/${encodePath(file)}` : place;
         const title = found?.title ?? t("Something that was deleted");
         const name = file?.replace(/^.*\//, "").replace(/\.md$/, "");
-        return { address, title: name ? `${title} › ${name}` : title };
+        return { address, href, title: name ? `${title} › ${name}` : title };
       }),
     );
   });
@@ -165,7 +187,7 @@
       {#if list.length > 0}
         <p class="about">
           {t("To look it up:")}
-          {#each list as { address, title } (address)}<a href={address}>{title}</a>{/each}
+          {#each list as { address, href, title } (address)}<a {href}>{title}</a>{/each}
         </p>
       {/if}
     {/await}
