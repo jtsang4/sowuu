@@ -47,7 +47,7 @@
     const device = stopped?.device ?? (checked ? null : collectedBy);
     const last = checked
       ? t("Checked {time}", { time: ago(checked) })
-      : t("Collected {time}", { time: ago(collected) });
+      : collected && t("Collected {time}", { time: ago(collected) });
     return [
       device ? t("From {name} on {device}", { name, device }) : t("From {name}", { name }),
       ...(running ? [t("Checking…")] : [stopped && staleness(stopped), !stopped?.since && last]),

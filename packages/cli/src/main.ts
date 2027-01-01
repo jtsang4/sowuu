@@ -390,7 +390,7 @@ function describeSource(source: ContentSource): string {
   const name = sourceName(source);
   const last = checked
     ? `checked ${ago(checked)}`
-    : `collected ${ago(collected)}${collectedBy === null ? "" : ` on ${collectedBy}`}`;
+    : collected && `collected ${ago(collected)}${collectedBy === null ? "" : ` on ${collectedBy}`}`;
   const state = [stopped ? describeOutdated(stopped) : `"${name}"`, !stopped?.since && last];
   const isPaused = stopped?.kind === "paused";
   const sub = `${program.name()} sub`;

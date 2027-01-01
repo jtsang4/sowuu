@@ -86,6 +86,7 @@ export default defineCollector((ctx) => {
     description: "Checks the pages that you keep while they are in use",
     writes: "kept",
     relation: "followed",
+    selective: true,
     interval: 4 * 3600,
     params: {
       program: {

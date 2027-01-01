@@ -572,6 +572,26 @@ test("an item names its source in words, and what can be done about it here", as
   expect(from(core, "a")).toMatchObject(removed);
 });
 
+test("a source that looks at only some items says nothing about the time of one", async () => {
+  const dir = tempDir();
+  says(dir, "laptop", { a: "41 kg" });
+  const core = await startCore(dir, "laptop");
+  const collector = COLLECTOR.replace("params: {", "selective: true, params: {");
+  await install(core, publish(dir, { collector }));
+  const { id } = await core.subscribe(SCALE);
+  await core.runSubscription({ id });
+  const silent = { title: "Scale", canCheck: true, checked: null, collected: null };
+  expect(from(core, "a")).toMatchObject({ ...silent, stopped: null });
+  says(dir, "laptop", null);
+  await fails(core, id);
+  const { stopped, ...others } = from(core, "a")!;
+  expect(others).toMatchObject(silent);
+  expect(stopped).toMatchObject(FAILED);
+  expect(stopped?.since).toBeUndefined();
+  // The source itself is as old as its last run.
+  expect(old(core, "a")).toMatchObject([{ since: stateOf(core, id).lastSuccess }]);
+});
+
 test("an item that two subscriptions list goes on with the other one when its own is paused", async () => {
   const dir = tempDir();
   says(dir, "laptop", { a: "41 kg" });

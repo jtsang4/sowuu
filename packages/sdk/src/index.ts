@@ -332,6 +332,11 @@ export interface SourceDefinition {
    * Leave it out for what somebody else wrote, such as mail, and for what the user can see elsewhere.
    */
   authored?: boolean;
+  /**
+   * A run looks at only some of its items, so its success says nothing about the others. Sowuu then names the source of
+   * an item without a time, and the item has to say itself how old it is.
+   */
+  selective?: boolean;
   /** Resource path prefix written by this source. It must be inside the manifest's `owns`. */
   writes: string;
   /**

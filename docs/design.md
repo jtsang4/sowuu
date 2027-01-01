@@ -948,7 +948,8 @@ page said on a day, and never say more than it knows. So a copy has every text t
 time, and the times of the checks. There is no list besides the files. Each device remembers what it found itself and adds
 what is missing, because the content pulled last replaces the other as a whole. An answer that could be something
 else than the page, such as a login or an error, replaces nothing. The copy then says why it is not up to date. What a person
-hands in is marked as that.
+hands in is marked as that. Checks end when nobody has named a page for 30 days, unless the person wanted it kept up to
+date. So a run says nothing about the pages that it leaves out, and each copy has its own time.
 
 A public page needs no consent beyond naming it. A program with the login of the person needs a yes for that program on that
 device. Addresses to check, rules and consent do not sync, so nothing from another device starts a program or a request. An

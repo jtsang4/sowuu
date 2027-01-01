@@ -191,6 +191,10 @@ export class Subscriptions {
     return found && found.authored && found.relation !== "followed" ? found.title : null;
   }
 
+  isSelective(of: Pick<Subscription, "extension" | "source">): boolean {
+    return this.#find(of)?.source.selective === true;
+  }
+
   titleOf(of: Pick<Subscription, "extension" | "source">): string {
     return this.#find(of)?.source.title ?? `${of.extension}/${of.source}`;
   }

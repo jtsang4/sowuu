@@ -26,10 +26,11 @@
   const isChecking = $derived(meta.checking !== "Off" && details.quiet !== true);
   // A missing program login is already reported by the subscription in the page header.
   const hasHeaderLogin = $derived(isChecking && Boolean(trouble?.login));
-  const pageTrouble = $derived(isChecking && trouble && !trouble.login ? trouble : undefined);
+  const pageTrouble = $derived(hasHeaderLogin ? undefined : trouble);
 
   const statusLine = $derived.by(() =>
     [
+      checked && t("Checked {time}", { time: ago(Date.parse(checked)) }),
       latest?.handed && handedLabel(latest),
       details.quiet === true &&
         t(
@@ -286,9 +287,6 @@
   {:else if pageTrouble}
     <section class="trouble" aria-label={t("Problem checking this link")}>
       <p class="trouble-title">{troubleHeading}</p>
-      {#if checked}
-        <p class="trouble-hint">{t("Checked {time}", { time: ago(Date.parse(checked)) })}</p>
-      {/if}
       {#if pageTrouble.to}
         <p class="trouble-hint">
           {t("New address:")}

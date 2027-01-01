@@ -431,6 +431,10 @@ happens, give single-line sentences (up to 200 characters) with shared parameter
 value. Say above all what starts by itself and can cost something. Translations need the same names in braces; values of
 parameters with `options` are translated too.
 
+**Not every item each time.** Sowuu shows with an item when its source was last checked. Set `selective: true` if a run looks
+at only some of the items, such as the pages that are in use. Then Sowuu names the source without a time, and the
+item has to say itself how old it is.
+
 ### Secrets
 
 Secrets are for credentials. They stay on this device, in a file that only this user can read, and

@@ -185,8 +185,8 @@ export interface ContentSource {
   automaticPause: PauseStatus | null;
   /** When this device saw last that it is current. Null if only another device can tell. */
   checked: number | null;
-  /** When this version was stored. */
-  collected: number;
+  /** When this version was stored. Without this and `checked`, only the item itself says how old it is. */
+  collected: number | null;
   /** Name of the device that stored it, or null for this one and for one that is unknown. */
   collectedBy: string | null;
   running: boolean;
@@ -1279,16 +1279,19 @@ export class Core {
     const { subscription, collectors = [] } = (possible.length === 1 && possible[0]) || {};
     const here = collectors.find((c) => c.here);
     const { time, device } = this.store.head(path)!;
+    const stopped = this.#outdated({ extension, source }, possible);
+    const isSelective = this.subscriptions.isSelective({ extension, source });
     return {
       extension,
       source,
       title: this.subscriptions.titleOf({ extension, source }),
       values: subscription?.values ?? [],
       subscription: subscription?.id ?? null,
-      stopped: this.#outdated({ extension, source }, possible),
+      stopped: isSelective && stopped ? { ...stopped, since: undefined } : stopped,
       automaticPause: this.#pauseStatus(),
-      checked: here && !here.stopped ? (subscription?.state.lastSuccess ?? null) : null,
-      collected: time,
+      checked:
+        here && !here.stopped && !isSelective ? (subscription?.state.lastSuccess ?? null) : null,
+      collected: isSelective ? null : time,
       collectedBy: this.#others().get(device)?.name ?? null,
       running: Boolean(here && subscription?.state.running),
       canCheck: Boolean(here && subscription?.enabled && !subscription.blocked),
