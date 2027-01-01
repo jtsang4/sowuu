@@ -1024,7 +1024,11 @@ service. It decides when something is said and what, or every extension would re
   A device connected to a space must sync successfully before sending outside it. A pause, a mute, seeing the item
   or changing it cancels a pending send. A service may already have accepted it. If the sender crashes before
   recording that, or clocks or reports disagree, two messages can arrive.
-- **Quiet hours are set on the receiving device.** For a 07:00 deadline, the first phone message can arrive at 03:10.
+- **Night follows the person's time zone.** Reminders due between 22:00 and 08:00 move to 20:00 the evening before,
+  or immediately if they arrive between 20:00 and 22:00. The phone's ten-minute wait ends by 21:59.
+  For a new item overnight that ends before 10:00,
+  an active computer speaks immediately. A phone waits until 07:00 and skips anything that has ended.
+  Other reminders and retries wait until 08:00.
 - **A notifier is a kind of source.** It uses the same device selection, pause and failure reporting. It sends messages on demand.
 - **Nothing is on before a person has read the first message.** It has an invented example, who else can read it, and a
   number that has to be given back. So they have seen that it arrives, and what it shows. An agent that can read the messages

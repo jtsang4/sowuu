@@ -91,7 +91,7 @@ by default. Use `sowuu status --limit 50` to see more.
 - `Waiting:` needs the user, also if it is a source that stopped or a resource with two versions. When they ask what there
   is to do, begin with these. Tell them what it says, not its path.
 - `Missed:` came too late. An answer is of no use any more, so mention it, and do not respond for them.
-- Sowuu notifies the user of what ends within four hours, unless they have seen it. When they do not want that for
+- Sowuu reminds the user about unseen items, usually four hours before the deadline or earlier to avoid the night. When they do not want that for
   something, run `sowuu notify off <type or path>`, and `on` to undo it. `sowuu notify` shows what they chose. To reach them on their
   phone, follow `sowuu notify add --help`. `sowuu sub sources` lists services under `notify add`. Use the address and
   service they chose. Explain who can read the messages and what they include. Ask before sending the test.

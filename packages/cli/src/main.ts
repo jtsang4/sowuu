@@ -489,8 +489,8 @@ const notify = program
               ? "提醒已暂停。运行 sowuu resume 恢复自动运行和提醒。"
               : describePause(automaticPause)
             : zh
-              ? "截止前 4 小时，如果还没在任何设备上看过，Sowuu 会在你使用电脑时提醒你。请保持应用运行。"
-              : "Sowuu reminds you 4 hours before a deadline if you haven’t seen the item on any device. Keep the app running on a computer you’re using.",
+              ? "未查看的事项通常在截止前 4 小时提醒，夜间的提醒提前到晚上 8 点。请保持 Sowuu 运行。"
+              : "Sowuu reminds you about unseen items 4 hours before the deadline, moving overnight reminders to 20:00. Keep the app running.",
           ...ways.map((way) => {
             const senders = way.collectors.map((c) => c.name ?? c.id).join(", ");
             const state = !way.enabled
@@ -502,8 +502,8 @@ const notify = program
           }),
           ways.length
             ? zh
-              ? "10 分钟后仍未查看时，由已启用的服务发送。用 sowuu sub set <id> --pause 暂停，或用 sowuu sub rm <id> 移除。"
-              : "After 10 minutes, enabled services take turns if you still haven’t seen it. Use sowuu sub set <id> --pause or sowuu sub rm <id>."
+              ? "仍未查看时，通常晚 10 分钟发送，仅限 07:00 至 22:00。用 sowuu sub set <id> --pause 暂停，或用 sowuu sub rm <id> 移除。"
+              : "If still unseen, reminders go out about 10 minutes later, only between 07:00 and 22:00. Use sowuu sub set <id> --pause or sowuu sub rm <id>."
             : zh
               ? "仅在电脑上提醒。设置手机提醒请运行 sowuu notify add --help。"
               : "Desktop only. For phone reminders, see sowuu notify add --help.",

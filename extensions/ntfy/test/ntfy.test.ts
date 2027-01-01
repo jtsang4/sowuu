@@ -38,6 +38,8 @@ function device(language = "en_US.UTF-8") {
   const dir = fs.mkdtempSync(join(tmpdir(), "sowuu-ntfy-"));
   const clock = join(dir, "clock");
   const shim = join(dir, "clock.mjs");
+  const start = new Date().setHours(10, 0, 0, 0);
+  const shift = start - Date.now();
   fs.writeFileSync(
     shim,
     `import { readFileSync } from "node:fs";
@@ -62,15 +64,16 @@ globalThis.setInterval = (run, time, ...rest) => every(run, time === 60_000 ? 20
     await sowuu("daemon", "stop").catch(() => {});
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
   });
-  const later = (minutes: number) => fs.writeFileSync(clock, String(minutes * MINUTE));
-  return { root: join(dir, "context"), sowuu, later };
+  const later = (minutes: number) => fs.writeFileSync(clock, String(shift + minutes * MINUTE));
+  later(0);
+  return { root: join(dir, "context"), sowuu, later, start };
 }
 const soon = (check: () => Promise<void> | void) =>
   vi.waitFor(check, { timeout: 20_000, interval: 100 });
 
 test("somebody connects their phone, and hears there of what ends soon", async () => {
   const { got, state, host } = await service();
-  const { root, sowuu, later } = device();
+  const { root, sowuu, later, start } = device();
   await sowuu("init", "--root", root, "--name", "shelf");
   expect(await sowuu("notify")).toContain("Desktop only");
   expect(await sowuu("sub", "sources")).toContain("notify add ntfy/phone");
@@ -107,7 +110,7 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   );
   await sowuu("ext", "add", extension, "--yes");
   const ask = async (id: string, title: string, text: string) => {
-    const by = new Date(Date.now() + 200 * MINUTE).toISOString();
+    const by = new Date(start + 200 * MINUTE).toISOString();
     fs.mkdirSync(join(root, "personal/repair", id), { recursive: true });
     fs.writeFileSync(
       join(root, "personal/repair", id, "index.md"),

@@ -196,11 +196,11 @@ sowuu sub set <id> --on "Home server"       # takes over once it has succeeded t
 
 What an extension lets you set is under **Settings** in its row, or in `sowuu ext set <id>`.
 
-While you use a computer with Sowuu running, you get a reminder four hours before a deadline on the Overview,
+While you use a computer with Sowuu running, you usually get a reminder four hours before a deadline on the Overview,
 unless you’ve seen the item on any device. **Mute** on a card or `sowuu notify off repair` turns off reminders
 for a type. Use `sowuu notify on repair` to turn them back on.
 
-If you still haven’t seen the item ten minutes later, Sowuu can send a reminder to your phone. In
+If you still haven’t seen the item, Sowuu can remind you on your phone about ten minutes later. In
 [ntfy](https://ntfy.sh), subscribe with a long, random name. Use the same name after `topic=` below.
 **The server and anyone who knows the name can read your reminders.** To use your own server, add `server=https://…`.
 
@@ -210,8 +210,11 @@ sowuu notify confirm <code>
 ```
 
 Check the test message before entering its code. By default each reminder includes the title and deadline.
-`shows=all` adds the text. `shows=nothing` leaves out the title. Choose a device that stays awake
-and set quiet hours on your phone. A 07:00 deadline can trigger a message at 03:10.
+`shows=all` adds the text. `shows=nothing` leaves out the title. Choose a device that stays awake.
+
+Reminders due between 22:00 and 08:00 move to 20:00 the evening before. If something new comes up overnight
+and ends before 10:00, a computer you’re using can tell you right away. Your phone waits until 07:00 and
+skips anything that has already ended.
 
 **Pause automatic runs** on the Overview or `sowuu pause` stops automatic runs and notifications. Saving and sync continue.
 `sowuu status` shows which devices have yet to confirm. Use `sowuu resume` to start again.

@@ -20,10 +20,12 @@ const eventually = <T>(check: () => T | Promise<T>) =>
 const card = (name: string) => page.getByRole("article", { name });
 const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const clock = join(demo.dir, "clock");
+const start = new Date().setHours(24 + 10, 0, 0, 0);
+const shift = start - Date.now();
 /** The background process takes it for that much later. */
-const later = (minutes: number) => fs.writeFileSync(clock, String(minutes * MINUTE));
+const later = (minutes: number) => fs.writeFileSync(clock, String(shift + minutes * MINUTE));
 const ask = (id: string, title: string, hours: number) => {
-  const until = new Date(Date.now() + hours * 60 * MINUTE).toISOString();
+  const until = new Date(start + hours * 60 * MINUTE).toISOString();
   const index = `---\ntitle: ${title}\nstage: asked\nuntil: ${until}\n---\nIt is 180 €.\n`;
   demo.write("desk", `personal/request/${id}/index.md`, index);
 };
@@ -42,6 +44,7 @@ const said = (): Promise<Said[]> =>
   );
 
 beforeAll(async () => {
+  later(0);
   const shim = join(demo.dir, "clock.mjs");
   fs.writeFileSync(
     shim,
@@ -124,7 +127,7 @@ test.skipIf(process.env.SOWUU_APP)(
     );
     await button(/^Overview/).click();
     await card("Can the plumber come?")
-      .getByText(/^Desktop reminder today/)
+      .getByText(/^Desktop reminder (today|tomorrow)/)
       .waitFor();
     expect(await card("Which towels?").getByText("Desktop reminder").count()).toBe(0);
     await app.evaluate(() => (globalThis as Global).said[1]!.fail("Not allowed"));
@@ -137,6 +140,7 @@ test.skipIf(process.env.SOWUU_APP)(
     expect(await demo.cli("desk", "notify")).toContain("Muted: request");
     await button("Settings").click();
     await page.getByText("Muted · Requests").waitFor();
+    await page.getByText(/at 20:00 to avoid waking you/).waitFor();
     await demo.cli("desk", "pause");
     await page.getByText("Notifications are paused with automatic runs.").waitFor();
     await demo.cli("desk", "resume");
@@ -184,7 +188,7 @@ test("says on the card what was sent to a phone, and lets people choose who send
   await eventually(() => expect(got[1]?.title).toBe("Sowuu · May the boiler be off?"));
   await button(/^Overview/).click();
   await card("May the boiler be off?")
-    .getByText(/^Sent to Phone \(ntfy\) today/)
+    .getByText(/^Sent to Phone \(ntfy\) (today|tomorrow)/)
     .waitFor();
   expect(await page.getByText(/sources have been checked|was last checked/).count()).toBe(0);
 });

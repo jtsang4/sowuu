@@ -182,20 +182,25 @@ export class Notifications {
       }
     }
     if (now < Math.max(...times) + HOUR * 2 ** (times.size - 1)) return [];
+    const tomorrowNoon = new Date(now).setHours(24 + 12, 0, 0, 0);
     return waiting.filter(({ uri, date, said }) => {
-      if (date.end - LEAD > now) return false;
-      const written = this.#store.head(pathOf(uri))?.time ?? 0;
+      if (date.end >= tomorrowNoon) return false;
       const own = reports[0]![uri];
       const tried = own?.end === date.end ? own.said[way] : undefined;
-      const start = Math.max(date.end - LEAD, written <= now ? written + MINUTE : 0);
       for (const [id, attempt] of said)
         if (!attempt.error && (!turn || id !== COMPUTER)) return false;
-      if (!turn) return now >= start && !tried;
       const desktop = said.get(COMPUTER);
+      const after = desktop && !desktop.error && desktop.at <= now ? desktop.at : 0;
+      const written = this.#store.head(pathOf(uri))?.time ?? 0;
+      const start = reminderAt(
+        date.end,
+        written <= now ? written : 0,
+        now,
+        turn ? after : undefined,
+      );
+      if (!turn) return !tried && now >= start;
       if (tried && tried.at <= now && now < tried.at + STEP * turn.of) return false;
-      const after =
-        desktop && !desktop.error && desktop.at <= now ? Math.max(start, desktop.at) : start;
-      const slot = Math.floor((now - after) / STEP) - 1;
+      const slot = Math.floor((now - start) / STEP);
       return slot >= 0 && slot % turn.of === turn.place;
     });
   }
@@ -249,6 +254,30 @@ export class Notifications {
     this.#store.db.setKv("notified", all);
     this.#onChange();
   }
+}
+
+/** Calendar hours follow the person's zone, even on nights when the clocks change. */
+function reminderAt(end: number, written: number, now: number, desktop?: number): number {
+  const morning = new Date(now);
+  const hour = morning.getHours();
+  if (hour >= 22 || hour < 8) {
+    if (hour >= 22) morning.setDate(morning.getDate() + 1);
+    if (end >= morning.setHours(10, 0, 0, 0)) return Infinity;
+    const seven = morning.setHours(7);
+    if (written < morning.setHours(22 - 24)) return Infinity;
+    return desktop === undefined ? written : Math.max(written, seven);
+  }
+
+  const due = new Date(end - LEAD);
+  const at = due.getHours();
+  let start = Math.max(due.getTime(), written + MINUTE);
+  if (at >= 22 || at < 8) {
+    if (at < 8) due.setDate(due.getDate() - 1);
+    start = Math.max(written + (hour >= 20 ? 0 : MINUTE), due.setHours(20, 0, 0, 0));
+  }
+  if (desktop === undefined) return start;
+  const phone = Math.max(start, desktop) + STEP;
+  return Math.min(phone, new Date(phone).setHours(21, 59, 0, 0));
 }
 
 const midnight = () => new Date(Date.now()).setHours(0, 0, 0, 0);

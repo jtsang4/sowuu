@@ -916,7 +916,9 @@ export class Core {
     };
     this.events.on("change", check);
     this.events.on("status", check);
-    const timer = setTimeout(() => cancel.abort(), due[0]!.date.end - Date.now());
+    const now = Date.now();
+    const until = Math.min(due[0]!.date.end, new Date(now).setHours(22, 0, 0, 0));
+    const timer = setTimeout(() => cancel.abort(), until - now);
     try {
       const error = await this.subscriptions.send(
         id,

@@ -80,7 +80,7 @@
   hint={
     status.data?.automaticPause
       ? t("Notifications are paused with automatic runs.")
-      : t("Sowuu reminds you 4 hours before a deadline if you haven’t seen the item on any device.")
+      : t("Sowuu reminds you about unseen items 4 hours ahead, or at 20:00 to avoid waking you.")
   }
 >
   <Rows>
@@ -107,7 +107,7 @@
             ? t("Paused")
             : !collectors.length
               ? t("No sending device")
-              : content + " · " + t("After 10 minutes if you still haven’t seen it")
+              : content + " · " + t("Usually 10 minutes later, between 07:00 and 22:00")
         }
       />
     {/each}

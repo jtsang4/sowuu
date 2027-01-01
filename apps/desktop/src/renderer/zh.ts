@@ -679,12 +679,13 @@ export default {
   "In the background": "后台运行",
   Notifications: "通知",
   "Notifications are paused with automatic runs.": "自动运行暂停期间不会发出通知。",
-  "Sowuu reminds you 4 hours before a deadline if you haven’t seen the item on any device.":
-    "截止前 4 小时，如果你在所有设备上都还没看过这条内容，Sowuu 会提醒你。",
+  "Sowuu reminds you about unseen items 4 hours ahead, or at 20:00 to avoid waking you.":
+    "还没看过的事项，通常提前 4 小时提醒。夜间的提醒提前到晚上 8 点。",
   "On this computer": "在这台电脑上",
   "While you’re using this computer and Sowuu is running, even with the window closed":
     "使用这台电脑且 Sowuu 在运行时提醒，关闭窗口也能收到",
-  "After 10 minutes if you still haven’t seen it": "10 分钟后仍未查看时提醒",
+  "Usually 10 minutes later, between 07:00 and 22:00":
+    "通常晚 10 分钟，仅在 07:00 至 22:00 之间发送",
   "While you’re using this computer and Sowuu is open": "使用这台电脑且 Sowuu 已打开时提醒",
   "Always include {kind}": "{kind}也通知",
   "Mute {kind}": "关闭“{kind}”的提醒",

@@ -64,13 +64,16 @@ const later = (time: number) => vi.setSystemTime(Date.now() + time);
 const at = (time: number) => new Date(time).toLocaleString("sv").slice(0, 16).replace(" ", "T");
 
 async function workshop(dir = tempDir()): Promise<Core> {
-  const core = await startCore(dir, "laptop");
+  const core = await startCore(dir, "laptop", { builtinDir: join(dir, "none") });
   await install(core, publish(dir, shape));
   await eventually(() => expect(core.extensions.get("workshop")).toBeDefined());
   return core;
 }
 async function restart(dir: string) {
-  const core = new Core(join(dir, "laptop"), { userHome: join(dir, "laptop-user") });
+  const core = new Core(join(dir, "laptop"), {
+    userHome: join(dir, "laptop-user"),
+    builtinDir: join(dir, "none"),
+  });
   onTestFinished(() => core.stop());
   await core.start();
   await core.extensions.started();
@@ -463,21 +466,26 @@ test("a fast writer cannot move a notification past its end", async () => {
   expect(said(core)).toBe("kiln");
 });
 
-test("twenty at once make one message, even across a restart", async () => {
+test("twenty 07:00 deadlines make one evening reminder, even across a restart", async () => {
   const dir = tempDir();
   const core = await workshop(dir);
   await add(core, dir);
-  vi.setSystemTime(new Date(2027, 1, 11, 2));
-  for (let i = 0; i < 20; i++) ask(core, "repair/kiln-" + i, 5);
-  later(69 * MINUTE);
+  core.here({ zone: "Asia/Shanghai", language: "en" });
+  vi.setSystemTime(new Date("2027-02-11T11:00Z"));
+  for (let i = 0; i < 20; i++) ask(core, "repair/kiln-" + i, 12);
+  later(59 * MINUTE);
+  expect(said(core)).toBeNull();
+  later(MINUTE);
+  expect(core.notifyHere({ inUse: true }).show?.text).toBe("Due tomorrow at 07:00 · 19 more");
+  later(9 * MINUTE);
   await core.tell();
   expect(sent(dir)).toEqual([]);
   later(MINUTE);
   await core.tell();
-  expect(sent(dir)).toMatchObject([{ text: "Due today at 07:00 · 19 more" }]);
+  expect(sent(dir)).toMatchObject([{ text: "Due tomorrow at 07:00 · 19 more" }]);
   await core.stop();
   const after = await restart(dir);
-  later(2 * HOUR);
+  later(7 * HOUR);
   await after.tell();
   expect(sent(dir)).toHaveLength(1);
   expect(said(after)).toBe(null);
@@ -601,4 +609,87 @@ test("a pending phone message and the desktop cannot both claim the same reminde
   later(10 * MINUTE);
   await core.tell();
   expect(titles(dir)).toEqual(["door"]);
+});
+
+test("the evening includes a 22:00 reminder but leaves 08:00 for the morning", async () => {
+  const core = await workshop();
+  vi.setSystemTime(new Date(2027, 1, 10, 21, 30));
+  ask(core, "repair/early", 4.5);
+  ask(core, "repair/noon", 14.5);
+  expect(said(core)).toBe("early");
+  later(10.5 * HOUR - MINUTE);
+  expect(said(core)).toBeNull();
+  later(MINUTE);
+  expect(said(core)).toBe("noon");
+});
+
+test("overnight, only an active computer speaks before 07:00 and the phone skips what expired", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir);
+  vi.setSystemTime(new Date(2027, 1, 11, 1));
+  ask(core, "repair/expired", 6);
+  ask(core, "repair/early", 6.5);
+  ask(core, "repair/later", 9);
+  expect(core.notifyHere({ inUse: false }).show).toBeNull();
+  expect(core.notifyHere({ inUse: true }).show?.text).toBe("Due today at 07:00 · 1 more");
+  later(3 * HOUR);
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+  later(3 * HOUR - MINUTE);
+  ask(core, "repair/last", 6 / 60);
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+  later(MINUTE);
+  await core.tell();
+  expect(sent(dir)).toMatchObject([{ title: "last", text: "Due today at 07:05 · 1 more" }]);
+  expect((await core.overview()).ended.items.map((i) => i.title)).toEqual(["expired"]);
+  expect(said(core)).toBeNull();
+  later(HOUR);
+  expect(said(core)).toBe("later");
+});
+
+test("a question at 21:55 can still reach the phone before the night", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir);
+  vi.setSystemTime(new Date(2027, 1, 11, 21, 55));
+  ask(core, "repair/door", 9 + 5 / 60);
+  expect(said(core)).toBe("door");
+  later(3 * MINUTE);
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+  later(MINUTE);
+  await core.tell();
+  expect(sent(dir)).toMatchObject([{ text: "Due tomorrow at 07:00" }]);
+  later(MINUTE);
+  await core.tell();
+  expect(sent(dir)).toHaveLength(1);
+});
+
+test("a retry cannot cross 22:00, even if the deadline is the same evening", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir);
+  vi.setSystemTime(new Date(2027, 1, 11, 21, 39));
+  ask(core, "repair/tonight", 2);
+  fs.writeFileSync(join(dir, "refuse"), "");
+  later(11 * MINUTE);
+  await core.tell();
+  expect((await core.overview()).open.items[0]?.notified?.error).toBe("HTTP 503");
+  fs.rmSync(join(dir, "refuse"));
+  later(10 * MINUTE);
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+  expect(said(core)).toBeNull();
+});
+
+test("20:00 stays on the evening before a daylight saving change", async () => {
+  const core = await workshop();
+  core.here({ zone: "America/New_York", language: "en" });
+  vi.setSystemTime(new Date("2027-03-14T00:59Z"));
+  ask(core, "repair/door", 10 + 1 / 60);
+  expect(said(core)).toBeNull();
+  later(MINUTE);
+  expect(core.notifyHere({ inUse: true }).show?.text).toBe("Due tomorrow at 07:00");
 });
