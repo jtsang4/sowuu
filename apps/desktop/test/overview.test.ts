@@ -1129,3 +1129,70 @@ test("does not say that nothing waits while an extension starts", async () => {
   await page.reload();
   await headline("Checking…").waitFor();
 });
+
+test("shows overdue items compactly and puts settled changes below active ones", async () => {
+  const status = await page.evaluate(() => window.sowuu.call("status"));
+  const quiet = { ...status, needs: [], conflicts: [], problems: [], unseen: [], retrying: [] };
+  const none = { count: 0, items: [] };
+  const past = (days: number) => {
+    const start = Date.now() - days * 24 * HOUR;
+    return { start, end: start + 24 * HOUR, hasTime: false };
+  };
+  const overdue = {
+    count: 5,
+    items: Array.from({ length: 5 }, (_, i) => ({
+      uri: `sowuu://personal/book-loan/b${i}`,
+      dir: `/context/personal/book-loan/b${i}`,
+      type: "book-loan",
+      title: `Overdue loan ${i + 1}`,
+      revision: `ov${i}`,
+      date: past(6 - i),
+    })),
+  };
+  const now = Date.now();
+  const changes = [
+    {
+      uri: "sowuu://personal/offer/closed",
+      dir: "/context/personal/offer/closed",
+      type: "offer",
+      revision: "r-closed",
+      title: "Closed offer",
+      change: "changed",
+      time: now,
+      by: [{ actor: "codex", device: "Desk" }],
+      settled: true,
+    },
+    {
+      uri: "sowuu://personal/note/active",
+      dir: "/context/personal/note/active",
+      type: "note",
+      revision: "r-note",
+      title: "Active bench note",
+      change: "changed",
+      time: now - 60_000,
+      by: [{ actor: "codex", device: "Desk" }],
+    },
+  ];
+  await pretend(app, "status", quiet);
+  await pretend(app, "overview", { open: none, ended: none, overdue, next: null, starting: false });
+  await pretend(app, "changes", {
+    changes,
+    collected: [],
+    rest: [],
+    same: 0,
+    since: "a",
+    mark: "b",
+  });
+  await page.reload();
+  await headline("5 things are overdue").waitFor();
+  const section = page.getByRole("region", { name: "Overdue" });
+  await section.getByText("Overdue loan 1").waitFor();
+  expect(await section.getByText("Overdue loan 4").count()).toBe(0);
+  await section.getByRole("button", { name: "2 more" }).click();
+  await section.getByText("Overdue loan 5").waitFor();
+
+  const happened = page.getByRole("region", { name: "Changes" });
+  const top = async (text: string) => (await happened.getByText(text).boundingBox())!.y;
+  expect(await top("Active bench note")).toBeLessThan(await top("Closed offer"));
+  await stopPretending(app);
+});

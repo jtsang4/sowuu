@@ -1,7 +1,8 @@
 import { Unavailable } from "@sowuu/sdk";
-import type { ActionResult, ResourceContent, Values } from "@sowuu/sdk";
+import type { ActionResult, ResourceContent, ResourceSummary, Values } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
-import { overviewConditions } from "../dates.ts";
+import type { DateValue } from "@sowuu/ui/dates";
+import { matches, matchesAmong, overviewConditions, standingOf } from "../dates.ts";
 import { format, update } from "../document.ts";
 import { CANNOT_ACT, ONLY_MIRRORS } from "../messages.ts";
 import { INDEX, isWithin, pathOf, randomId, typeOf, uriOf } from "../names.ts";
@@ -66,6 +67,53 @@ export class Actions implements Place {
           .map((item) => ({ item, type })),
       );
     });
+  }
+
+  /**
+   * Resources whose type names a date that can be overdue and whose date has passed while still open.
+   * Also returns the earliest upcoming deadline among them, so the Overview refreshes when one turns overdue.
+   */
+  overdue(now = Date.now()): {
+    items: { item: ResourceSummary; type: TypeInfo & { extension: string }; date: DateValue }[];
+    next: number | null;
+  } {
+    const types = this.types().sort((a, b) => b.id.length - a.id.length);
+    const items: {
+      item: ResourceSummary;
+      type: TypeInfo & { extension: string };
+      date: DateValue;
+    }[] = [];
+    let next: number | null = null;
+    for (const type of types) {
+      if (!type.date?.overdue) continue;
+      for (const item of this.#store.list(type.id)) {
+        if (item.conflicted) continue;
+        if (types.find(({ id }) => isWithin(item.type, id)) !== type) continue;
+        const standing = standingOf(item.meta, type.date, now);
+        if (standing.state === "overdue") {
+          items.push({ item, type, date: standing.date });
+        } else if (standing.state === "ahead") {
+          next = next === null ? standing.date.end : Math.min(next, standing.date.end);
+        }
+      }
+    }
+    items.sort((a, b) => a.date.end - b.date.end || a.item.updated - b.item.updated);
+    return { items, next };
+  }
+
+  /**
+   * Whether the resource's most-specific ready type considers it settled: closed under `date.overdue`
+   * and no longer open under `overview`. Types without either lifecycle rule are never settled.
+   */
+  settledChecker(): (type: string, meta: Values) => boolean {
+    const types = this.types().sort((a, b) => b.id.length - a.id.length);
+    return (type, meta) => {
+      const def = types.find(({ id }) => isWithin(type, id));
+      if (!def || (def.overview === undefined && def.date?.overdue === undefined)) return false;
+      const isOpen = def.overview !== undefined && matchesAmong(meta, def.overview);
+      const isActive = def.date?.overdue !== undefined && matches(meta, def.date.overdue);
+      return !isOpen && !isActive;
+    };
   }
 
   /** `target` is a resource, or a type such as `todo` for the action `create`. */

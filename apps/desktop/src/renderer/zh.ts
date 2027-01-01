@@ -189,6 +189,9 @@ export default {
   "Could not check what has changed": "暂时无法查看变化",
   "One deadline was missed": "有一件事错过了截止时间",
   "{n} deadlines were missed": "有 {n} 件事错过了截止时间",
+  "One thing is overdue": "有一件事已逾期",
+  "{n} things are overdue": "有 {n} 件事已逾期",
+  "Due {time}": "原定{time}",
   "Last synced {time}. Newer changes may be on your other devices.":
     "上次同步是在{time}。其他设备上可能有更新的内容。",
   "Other devices are out of reach. Changes may be missing.":

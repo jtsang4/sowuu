@@ -17,6 +17,19 @@ export function kindNames(): (type: string) => string {
   };
 }
 
+/** Singular name for a resource's type, matching the most specific known type. */
+export function typeTitle(): (type: string) => string {
+  const types = live("types");
+  return (type) => {
+    const known = types.data
+      ?.filter((x) => type === x.id || type.startsWith(`${x.id}/`))
+      .sort((a, b) => b.id.length - a.id.length)[0];
+    if (known) return t(known.title);
+    const [kind = ""] = type.split("/");
+    return Object.hasOwn(PLAIN, kind) ? t(PLAIN[kind]!) : kind;
+  };
+}
+
 /** Names for what the field `device` says, which stays the same when the user changes the name. */
 export function deviceNames(): { nameOf: (slug: string) => string; matters: () => boolean } {
   const status = live("status");

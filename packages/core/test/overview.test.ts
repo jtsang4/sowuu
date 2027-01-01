@@ -179,6 +179,70 @@ test("what waits is gone while its extension is off, and there again after that"
   expect(await count()).toBe(1);
 });
 
+test("types with date.overdue surface late items on Overview and mark settled items in changes", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T12:00:00Z") });
+  onTestFinished(() => void vi.useRealTimers());
+  await install(core, publish(dir, shape));
+  await install(
+    core,
+    publish(dir, {
+      name: "shelf",
+      owns: ["book-loan"],
+      collector: shape.collector,
+      types: `
+import { defineTypes } from "@sowuu/sdk";
+export default defineTypes((ctx) => {
+  ctx.type({
+    id: "book-loan",
+    title: "Book loan",
+    plural: "Book loans",
+    date: { field: "return_by", overdue: { returned: [false] } },
+    create: { run: () => ({ title: "Loan", body: "" }) },
+  });
+});`,
+    }),
+  );
+  await eventually(() => {
+    expect(core.extensions.get("kiln")).toBeDefined();
+    expect(core.extensions.get("shelf")).toBeDefined();
+  });
+
+  const { mark: since } = core.changes({ since: "now" });
+  // Nothing overdue yet.
+  expect((await core.overview()).overdue).toEqual({ count: 0, items: [] });
+
+  put(core, "book-loan/older", { title: "Atlas", return_by: "2027-03-04", returned: "false" });
+  put(core, "book-loan/newer", { title: "Scores", return_by: "2027-03-08", returned: "false" });
+  put(core, "book-loan/done", { title: "Manual", return_by: "2027-03-01", returned: "true" });
+  put(core, "book-loan/soon", {
+    title: "Guide",
+    return_by: "2027-03-10T18:00:00Z",
+    returned: "false",
+  });
+  // Already has overview: {}, so it stays in open and is not duplicated in overdue.
+  put(core, "firing/order/late", { title: "Teapot", due: "2027-03-05", paid: "false" });
+  put(core, "note/plain", { title: "Bench log" }, "Checked kiln bricks.");
+  put(core, "firing/closed", { title: "Bowl firing", stage: "accepted" });
+
+  const view = await core.overview();
+  expect(view.overdue.count).toBe(2);
+  expect(ids(view.overdue)).toEqual(["older", "newer"]);
+  expect(ids(view.open)).toEqual(["late"]);
+  // Upcoming loan deadline schedules the next Overview refresh.
+  expect(view.next).toBe(Date.parse("2027-03-10T18:00:00Z"));
+
+  const diff = core.changes({ since, overview: { shown: [], cards: [] } });
+  const settledBy = Object.fromEntries(diff.changes.map((c) => [c.title, Boolean(c.settled)]));
+  expect(settledBy).toMatchObject({
+    "Bowl firing": true,
+    Manual: true,
+    Atlas: false,
+    "Bench log": false,
+  });
+});
+
 test("the first scan cannot report an all clear before it reaches the last folder", async () => {
   const dir = tempDir();
   const root = join(dir, "context");

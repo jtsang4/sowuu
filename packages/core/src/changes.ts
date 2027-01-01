@@ -12,6 +12,7 @@ import type {
   ResourceChanges,
   TextChange,
   UnlistedChanges,
+  Values,
 } from "@sowuu/sdk";
 import { parse } from "./document.ts";
 import { differences, hunksOf, plain, type Hunk } from "./lines.ts";
@@ -103,6 +104,7 @@ export function changesSince(
   { since = yesterday(), prefix: given, overview }: ChangesRequest & { overview?: OverviewChanges },
   nameOf: (device: string) => string | null,
   authoredBy: AuthoredBy = () => null,
+  isSettled?: (type: string, meta: Values) => boolean,
 ): ResourceChanges & { missed?: number; answered?: boolean } {
   const prefix = given ? pathOf(given) : "";
   const span = spanOf(store, since, prefix);
@@ -182,10 +184,14 @@ export function changesSince(
         continue;
       }
     }
-    found.push(item);
+    const settled =
+      overview && change !== "deleted" && isSettled
+        ? isSettled(row.type, store.summary(row.path)?.meta ?? {})
+        : false;
+    found.push(settled ? { ...item, settled: true } : item);
   }
 
-  const describe = ({ row, change }: Found): ResourceChange => {
+  const describe = ({ row, change, settled }: Found): ResourceChange => {
     const { path, revision, type } = row;
     const now = store.revision(revision);
     const { before } = compare(store, row, now, span.base, lastGap);
@@ -198,6 +204,7 @@ export function changesSince(
       revision,
       ...(now?.conflicts.length && { conflicted: true }),
       ...(now?.origin?.goneUpstream && { gone: true }),
+      ...(settled && { settled: true }),
       change,
       time: row.time,
       ...(now && { written: Math.min(writtenAt(store, now), row.time) }),
@@ -262,6 +269,7 @@ interface Found {
   row: Row;
   change: ChangeKind;
   isConflicted: boolean;
+  settled?: boolean;
 }
 
 const titleOf = (
@@ -295,7 +303,11 @@ const folderOf = ({ row }: Found) => row.path.split("/", 2).join("/");
 /** One of each folder after the other, so that thousands of notes do not hide three tasks. */
 function inTurn(found: Found[]): Found[] {
   return [...Map.groupBy(found, folderOf).values()]
-    .flatMap((group) => group.map((item, turn) => ({ item, turn })))
+    .flatMap((group) =>
+      group
+        .toSorted((a, b) => Number(Boolean(a.settled)) - Number(Boolean(b.settled)))
+        .map((item, turn) => ({ item, turn })),
+    )
     .sort((a, b) => a.turn - b.turn)
     .map(({ item }) => item);
 }

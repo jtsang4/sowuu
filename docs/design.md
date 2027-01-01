@@ -1081,7 +1081,9 @@ without a type, waits too, and no program can tell.
   refuses it when there is a newer one, for an exclusive action also when only the server has it. For a second after something
   on the page moved, its buttons do nothing, so that a double click does not answer the next one too.
 - **The earliest date comes first, then the oldest resource.** The type names the field with `date`. Without it,
-  nothing expires. Where a type says what is `overdue`, such a resource still waits after the date and is marked so. Of
+  nothing expires. Where a type says what is `overdue`, such a resource still waits after the date and is marked so; types
+  with `date.overdue` that do not put open items on `overview` appear in a compact overdue list once their date has passed,
+  keeping quiet mornings empty when nothing is late. Of
   a type that does not, it is shown as missed, never as done, and does not count. What the type calls closed has no date
   that matters, and then only `overview` decides. This also changes while the page is
   open. The clock of the device decides only how it is shown. Sowuu changes nothing in the resource.
@@ -1101,7 +1103,9 @@ sentence, and the number of the others. It goes with the next visit, as the chan
 content does not contain it, so what is there already counts too, and a device with an older version or without the extension
 counts these texts among the imports.
 
-Below it is what has happened since the person last looked, in groups by kind, the latest first by the time of writing. It is
+Below it is what has happened since the person last looked, in groups by kind, the latest first by the time of writing.
+Resources whose type considers them settled (no longer open under `overview` and closed under `date.overdue`) stay in the list
+and in the count, but sit below active changes so closed questions or finished tasks do not take the first place. It is
 the answer that `sowuu changes` gives, which compares two states, so a page that an agent saved twenty times is one change. The
 number leaves out imports, changes of blank lines or line endings alone, and direct answers to cards already shown on the Overview. Other pages edited in the window on this
 device stay in the list and count with it, so the number always agrees with what is shown. The command line reserves the name `desktop` for the window. Beside each title are the first words that are new, and the name of a file

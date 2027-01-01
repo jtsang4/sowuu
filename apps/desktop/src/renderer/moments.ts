@@ -1,4 +1,4 @@
-import type { OverviewItem } from "@sowuu/core/core";
+import type { DateValue } from "@sowuu/ui/dates";
 import { localDateFormat, locale, now, t } from "@sowuu/ui";
 
 const clock = localDateFormat({
@@ -28,7 +28,7 @@ export const moment = (time: number): string =>
   t("{day}, {time}", { day: dayOf(time), time: clock.format(time) });
 
 /** A whole day needs no clock time. */
-export const end = ({ start, hasTime }: NonNullable<OverviewItem["date"]>): string =>
+export const end = ({ start, hasTime }: Pick<DateValue, "start" | "hasTime">): string =>
   hasTime ? moment(start) : dayOf(start);
 
 /** The periods that lists and the Overview offer. Today is one of the days, so seven of them began six days ago. */

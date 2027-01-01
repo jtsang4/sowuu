@@ -6,6 +6,7 @@
   import Card from "./Card.svelte";
   import { chosen } from "./chosen.svelte.ts";
   import { live } from "./core.svelte.ts";
+  import { typeTitle } from "./kinds.svelte.ts";
   import KnownChange from "./KnownChange.svelte";
   import MayBeOld from "./MayBeOld.svelte";
   import { looked } from "./looked.svelte.ts";
@@ -21,15 +22,23 @@
 
   const { waiting }: { waiting: Waiting } = $props();
   const { overview, status, troubles } = $derived(waiting);
+  const titleOfType = typeTitle();
   const groups = live("groups");
   const total = $derived((groups.data ?? []).reduce((sum, group) => sum + group.count, 0));
   const open = $derived(overview?.open.items ?? []);
+  const overdue = $derived(overview?.overdue?.items ?? []);
+  const overdueCount = $derived(overview?.overdue?.count ?? 0);
   /** So many with everything that they say. The others have a line, until it is their turn. */
   const FIRST = 3;
   let more = $state(false);
+  let moreOverdue = $state(false);
   /** Kept here, because the rows that open it can go when the folder arrives, and its next step is still to do. */
   let bringing = $state(false);
   const rest = $derived(open.slice(FIRST));
+  const shownOverdue = $derived(
+    moreOverdue || overdue.length <= FIRST + 1 ? overdue : overdue.slice(0, FIRST),
+  );
+  const hiddenOverdue = $derived(overdueCount - shownOverdue.length);
 
   /** Count the whole period, even when only the first few fit on the page. */
   const deadlines = $derived(
@@ -102,6 +111,10 @@
     if (n > 1) return t("{n} deadlines were missed", { n: count(n) });
     return n === 1 ? t("One deadline was missed") : null;
   });
+  const overdueHeading = $derived.by(() => {
+    if (overdueCount > 1) return t("{n} things are overdue", { n: count(overdueCount) });
+    return overdueCount === 1 ? t("One thing is overdue") : null;
+  });
 
   const authored = $derived(news.answer?.authored ?? []);
   const written = $derived.by(() => {
@@ -148,6 +161,7 @@
       !news.byDay &&
       !news.answer.answered &&
       !page?.change &&
+      !overdueCount &&
       !authored.length &&
       !news.changes.length &&
       !news.answer.rest.length &&
@@ -156,7 +170,7 @@
   const headline = $derived(
     empty && waiting.known && !waits
       ? t("Nothing here yet")
-      : (waits ?? missed ?? (news.byDay ? null : written) ?? changed),
+      : (waits ?? missed ?? overdueHeading ?? (news.byDay ? null : written) ?? changed),
   );
 
   $effect(() => {
@@ -244,6 +258,7 @@
         </div>
       {/if}
       {#if missed}{@render missedList()}{/if}
+      {#if overdueCount > 0}{@render overdueList()}{/if}
       {#if written !== null}
         <Authored items={authored} heading={headline === written ? null : written} />
       {/if}
@@ -263,6 +278,44 @@
 </main>
 
 {#if bringing}<BringFolder onclose={() => (bringing = false)} />{/if}
+
+{#snippet overdueList()}
+  <section class={headline === overdueHeading ? "mt-5" : "mt-11"} aria-label={t("Overdue")}>
+    {#if headline !== overdueHeading}
+      <h2 class="wide text-lead font-semibold">{overdueHeading}</h2>
+    {/if}
+    <ol class="-mr-3 mt-2">
+      {#each shownOverdue as item (item.uri)}
+        <li>
+          <button
+            type="button"
+            onclick={() => navigation.open(item.uri)}
+            class="flex h-8 w-full items-center gap-3 rounded-lg pr-3 pl-1 text-left transition-colors duration-120 hover:bg-hover"
+          >
+            <span class="text-muted"><Glyph kind={item.type} /></span>
+            <span class="min-w-0 flex-1 truncate">{item.title}</span>
+            <span class="shrink-0 text-small text-faint">{titleOfType(item.type)}</span>
+            <span class="shrink-0 text-small text-danger">
+              {t("Due {time}", { time: end(item.date) })}
+            </span>
+          </button>
+        </li>
+      {/each}
+    </ol>
+    {#if hiddenOverdue > 0}
+      <button
+        type="button"
+        class="h-8 pl-6.5 text-accent hover:underline"
+        onclick={() => {
+          if (overdue.length > shownOverdue.length) moreOverdue = true;
+          else waiting.limit += 20;
+        }}
+      >
+        {t("{n} more", { n: count(hiddenOverdue) })}
+      </button>
+    {/if}
+  </section>
+{/snippet}
 
 {#snippet missedList()}
   <div class="mt-11">

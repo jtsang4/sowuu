@@ -205,6 +205,8 @@ export interface ResourceChange extends Omit<ResourceSummary, "meta" | "updated"
   moreFiles?: number;
   /** Something is left out here. An answer about this resource alone has it, and a new file can be read itself. */
   shortened?: boolean;
+  /** Its type considers this resource closed or no longer open. */
+  settled?: boolean;
 }
 
 /** A text that exists nowhere else, so nobody has seen it before they see it here. */

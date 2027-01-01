@@ -239,6 +239,16 @@ export interface OverviewItem extends Resource {
   inProgress?: boolean;
 }
 
+/** A resource whose type names an overdue date that has passed while still open, without an Overview card. */
+export interface OverdueItem {
+  uri: string;
+  dir: string;
+  type: string;
+  title: string;
+  revision: string;
+  date: DateValue;
+}
+
 /** What `tryNotifier` takes, as for a source. */
 type NewNotifier = Pick<
   Parameters<Subscriptions["add"]>[0],
@@ -933,10 +943,16 @@ export class Core {
         ];
       }),
     });
-    const nextEvents = open.flatMap(({ date, busyUntil, inProgress }) => [
-      ...(!inProgress && date && !date.isOverdue ? [date.end] : []),
-      ...(busyUntil !== null && Number.isFinite(busyUntil) ? [busyUntil] : []),
-    ]);
+    const shownUris = new Set([...open, ...ended].map(({ uri }) => uri));
+    const late = this.actions.overdue(now);
+    const overdueItems = late.items.filter(({ item }) => !shownUris.has(item.uri));
+    const nextEvents = [
+      ...open.flatMap(({ date, busyUntil, inProgress }) => [
+        ...(!inProgress && date && !date.isOverdue ? [date.end] : []),
+        ...(busyUntil !== null && Number.isFinite(busyUntil) ? [busyUntil] : []),
+      ]),
+      ...(late.next !== null ? [late.next] : []),
+    ];
     return {
       open: {
         ...withText(open),
@@ -946,6 +962,17 @@ export class Core {
       ended: {
         ...withText(ended),
         deadlines: ended.map(({ revision, date }) => ({ revision, end: date!.end })),
+      },
+      overdue: {
+        count: overdueItems.length,
+        items: overdueItems.slice(0, limit).map(({ item, date }): OverdueItem => ({
+          uri: item.uri,
+          dir: item.dir,
+          type: item.type,
+          title: item.title,
+          revision: item.revision,
+          date,
+        })),
       },
       next: nextEvents.length ? Math.min(...nextEvents) : null,
       starting: this.#known?.starting ?? this.#isStarting(),
@@ -1208,8 +1235,12 @@ export class Core {
 
   /** What is different on this device since an earlier answer or a day. */
   changes(request: ChangesRequest & { overview?: OverviewChanges } = {}) {
-    return changesSince(this.store, request, this.#deviceNames(), (origin) =>
-      this.subscriptions.authoredBy(origin),
+    return changesSince(
+      this.store,
+      request,
+      this.#deviceNames(),
+      (origin) => this.subscriptions.authoredBy(origin),
+      request.overview ? this.actions.settledChecker() : undefined,
     );
   }
 

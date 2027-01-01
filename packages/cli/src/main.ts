@@ -722,13 +722,13 @@ program
           return null;
         throw error;
       });
-      const { open, ended, starting } = found ?? {};
+      const { open, ended, overdue, starting } = found ?? {};
       // A failed start must be in the status too.
       const s = await client.status();
       // After an update, an older process can still be running. The next lines say so.
       const known = await client.agents().catch(() => null);
       const { page = null } = known ? withPlace(known, s.root) : {};
-      print({ ...s, page, overview: open ? { open, ended, starting } : null }, () => {
+      print({ ...s, page, overview: open ? { open, ended, overdue, starting } : null }, () => {
         const lines = [`${s.root}  ${amount(s.resources)}  (${s.device.name}, ${s.version})`];
         if (s.version !== VERSION) lines.push("Updated. Apply it with `sowuu daemon restart`.");
         if (s.automaticPause) lines.push(describePause(s.automaticPause));
@@ -763,6 +763,7 @@ program
         const waiting = open ? (open.waiting ?? open.count) : undefined;
         const isQuiet =
           waiting === 0 &&
+          !overdue?.count &&
           [s.needs, s.conflicts, s.problems, refusals].every((x) => x.length === 0) &&
           known !== null &&
           !known.page?.change?.waiting &&
@@ -800,6 +801,13 @@ program
         if (ended && ended.count > ended.items.length)
           lines.push(
             `Missed: ${ended.count - ended.items.length} more. See \`sowuu status --limit ${ended.count}\`.`,
+          );
+        for (const { dir, title, date } of overdue?.items ?? []) {
+          lines.push(`Overdue: ${shown(dir)}  ${title}  (due ${moment(date)})`);
+        }
+        if (overdue && overdue.count > overdue.items.length)
+          lines.push(
+            `Overdue: ${overdue.count - overdue.items.length} more. See \`sowuu status --limit ${overdue.count}\`.`,
           );
         for (const need of s.needs) lines.push(describeNeed(need));
         const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
@@ -1698,7 +1706,10 @@ function describeSettings(
 const describeElsewhere = (elsewhere: Extensions[number]["elsewhere"]) =>
   elsewhere.map((trouble) => `    on ${trouble.device}: ${describeTrouble(trouble)}`);
 
-const moment = ({ start, hasTime }: NonNullable<OverviewItem["date"]>): string =>
+const moment = ({
+  start,
+  hasTime,
+}: Pick<NonNullable<OverviewItem["date"]>, "start" | "hasTime">): string =>
   `${localDay(start)}${hasTime ? ` ${new Date(start).toTimeString().slice(0, 5)}` : ""}`;
 
 /** Enough to decide whether to look at it, or even to answer. */
