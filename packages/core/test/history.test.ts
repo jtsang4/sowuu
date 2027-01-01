@@ -635,3 +635,16 @@ test.each(["move", "edit"])(
     }
   },
 );
+
+test("whole-resource restore refuses an unscanned disk edit by default", async () => {
+  const core = await house({ "index.md": "# House\n\nFirst.\n" });
+  const [first] = await core.history({ uri });
+  await change(core, { "index.md": "# House\n\nSecond.\n" });
+  // Edit on disk without scanning: default restore must not silently replace it.
+  put(core.store, { "index.md": "# House\n\nUnsaved.\n" });
+  expect(() => core.restore({ uri, revision: first!.id })).toThrow("changed");
+  expect(now(core.store, "index.md")).toBe("# House\n\nUnsaved.\n");
+  // Now that the edit is recorded in history, restore succeeds.
+  core.restore({ uri, revision: first!.id });
+  expect(now(core.store, "index.md")).toBe("# House\n\nFirst.\n");
+});

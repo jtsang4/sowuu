@@ -2068,7 +2068,8 @@ export class Core {
     actor?: string;
     base?: string;
   }): void {
-    this.store.restore(contentPath(uri), revision, actor ?? null, base);
+    const path = contentPath(uri);
+    this.store.restore(path, revision, actor ?? null, base ?? this.store.row(path)?.head);
   }
 
   previewUndo(request: Omit<UndoRequest, "dryRun" | "actor">): Promise<UndoResult> {

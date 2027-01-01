@@ -72,6 +72,12 @@ test("a link leads to a file, and says when there is none or more than one", asy
 test("one spoilt file comes back, and the others keep what is new", async () => {
   await link("The mill by the brook").click();
   await openVersions();
+  // Selecting an earlier version of a multi-file resource warns that restoring replaces later edits.
+  await version(1).click();
+  await dialog()
+    .getByText(/Restoring replaces later edits\./)
+    .waitFor();
+  await version(0).click();
   // The newest version changed two files. Its changes lead to the versions of one.
   await dialog().getByText("Checked.").waitFor();
   await version(0).getByText("Cards/01 Beam.md and 1 more").waitFor();

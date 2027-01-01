@@ -293,7 +293,9 @@
         {#if restore.error ?? takeBack.error}
           <span class="text-danger" role="alert">{restore.error ?? takeBack.error}</span>
         {:else if name === undefined}
-          {t("Choose a file to see its versions and bring back only this one")}
+          {t("Choose a file to see its versions and bring back only this one")}{#if canRestore}
+            &nbsp;· {t("Restoring replaces later edits.")}
+          {/if}
         {:else}
           {const hint = $derived(
             isMarked("removed")
