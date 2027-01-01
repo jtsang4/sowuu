@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { eventually, openStore, startCore, tempDir } from "./helpers.ts";
 import { install, publish } from "./mail.ts";
 
@@ -356,4 +356,38 @@ test("text of a mail or a calendar is found however it is encoded, or named as n
     { file: "pdf.eml", reason: "encoded" },
     { file: "strange.eml", reason: "encoded" },
   ]);
+});
+
+test("the index notices when an older version wrote its text for the same revision", async () => {
+  const dir = tempDir();
+  let store = openStore(dir);
+  const path = "personal/papers/a";
+  store.put(path, { "index.md": "# Trip", "a.md": "zebra", "b.txt": "walrus" });
+  // That is what 0.9.1 does after it downloaded a skipped file.
+  store.db.run("DELETE FROM search");
+  store.db.run("INSERT INTO search VALUES (?, 'Trip', '# Trip\n\n\nzebra')", path);
+  store.close();
+  store = openStore(dir);
+  await eventually(() => expect(store.indexing).toBe(false));
+  expect(store.search("walrus")).toMatchObject([{ matches: [{ file: "b.txt" }] }]);
+});
+
+test("one file that cannot be read does not keep the others out of the search", async () => {
+  const dir = tempDir();
+  let store = openStore(dir);
+  for (const id of ["a", "b", "c"])
+    store.put(`personal/papers/${id}`, { "index.md": "# Title", text: `rucksack ${id}` });
+  const { hash } = store.head("personal/papers/a")!.files.find((f) => f.path === "text")!;
+  const blob = join(store.home, "blobs", hash.slice(0, 2), hash);
+  fs.rmSync(blob);
+  fs.mkdirSync(blob);
+  store.db.sql.exec("UPDATE search SET body = ''; DROP TABLE search_files; DELETE FROM unflushed");
+  store.close();
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  store = openStore(dir);
+  await eventually(() => expect(store.countOf({ query: "rucksack" })).toBe(2));
+  // The one that is missing is still tried, and said to be.
+  expect(store.indexing).toBe(true);
+  expect(log.mock.calls[0]![0]).toContain("personal/papers/a");
 });

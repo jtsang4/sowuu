@@ -2060,9 +2060,10 @@ export class Store {
     const text = deleted || kind === "system" ? null : this.#textForSearch(revision, body);
     if (text) {
       this.db.run(
-        "INSERT OR REPLACE INTO search_files VALUES (?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO search_files VALUES (?, ?, ?, ?, ?)",
         path,
         id,
+        text.size,
         text.parts,
         text.omitted,
       );
@@ -2084,16 +2085,21 @@ export class Store {
   }
 
   /** Older versions indexed only Markdown. Leave their results available between small batches.
-   * Comparing heads also catches changes made by an older program since the last run. */
-  #indexOthers(after = "", changed = 0): void {
+   * Comparing heads and sizes also catches what an older program did since the last run. */
+  #indexOthers(after = "", changed = 0, unreadable: readonly string[] = []): void {
     if (!this.db.sql.isOpen) return;
     const rows = this.db.all<{ path: string; title: string; head: string }>(
       `SELECT r.path, r.title, r.head FROM resources r LEFT JOIN search_files f ON f.path = r.path
-       WHERE r.path > ? AND r.deleted = 0 AND r.kind != 'system' AND f.head IS NOT r.head
+       WHERE r.path > ? AND r.deleted = 0 AND r.kind != 'system'
+         AND (f.head IS NOT r.head
+           OR f.size IS NOT (SELECT octet_length(c2) FROM search_content WHERE c0 = r.path))
+         AND r.path NOT IN (SELECT value FROM json_each(?))
        ORDER BY r.path LIMIT 64`,
       after,
+      JSON.stringify(unreadable),
     );
     if (!rows.length) {
+      if (unreadable.length) return void setTimeout(() => this.#indexOthers(), 60_000).unref();
       if (!this.db.kv("indexed-files")) this.db.setKv("indexed-files", true);
       if (this.#indexing) {
         this.#indexing = false;
@@ -2104,21 +2110,27 @@ export class Store {
     }
     this.#indexing = true;
     const until = Date.now() + 10;
+    const before = after;
+    let current = "";
     try {
       this.db.transaction(() => {
         for (const row of rows) {
+          current = row.path;
           if (this.#index(this.revision(row.head)!, row.title)) changed++;
           after = row.path;
           if (Date.now() >= until) break;
         }
       });
     } catch (error) {
-      // A full disk rolls the whole batch back. Pick up at the first entry still missing.
-      console.error("Could not index files", error);
-      setTimeout(() => this.#indexOthers(), 60_000).unref();
+      // The whole batch was rolled back. A full disk needs time, but one file that cannot be read
+      // must not keep everything after it out of the search.
+      console.error(`Could not index ${current}`, error);
+      if ((error as NodeJS.ErrnoException).code === "ERR_SQLITE_ERROR")
+        setTimeout(() => this.#indexOthers(), 60_000).unref();
+      else setImmediate(() => this.#indexOthers(before, changed, [...unreadable, current]));
       return;
     }
-    setImmediate(() => this.#indexOthers(after, changed));
+    setImmediate(() => this.#indexOthers(after, changed, unreadable));
   }
 
   /** Fold the old FTS entries into the new ones a few pages at a time. A merge that

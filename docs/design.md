@@ -266,7 +266,9 @@ write or upload is not finished.
 
 - The search index belongs to the device. Each entry records the revision it covers and where each
   file ends, so a search can show excerpts without opening files. After an update, Sowuu fills gaps in
-  small batches while it answers requests. A restart continues with the revisions still missing.
+  small batches while it answers requests. A restart continues with the revisions still missing. An older version
+  that opens the same database changes the text without that record. The size of the text shows it afterwards, and
+  Sowuu indexes the resource again. A file that cannot be read is tried again every minute, after all others.
 - Sowuu waits until a file is quiet before it reads it. File events only say where to look. A full
   scan every five minutes finds what they missed.
 - A new version is marked as not yet written in the same step that makes it current. A crash, a full

@@ -90,6 +90,7 @@ export function indexedText(blobs: Blobs, body: string, files: [string, FileEntr
   }
   return {
     body,
+    size: Buffer.byteLength(body),
     parts: JSON.stringify(parts),
     omitted: omitted.length ? JSON.stringify(omitted) : null,
   };
