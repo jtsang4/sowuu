@@ -5,7 +5,7 @@ description: Find, save and change content
 # Work with the user's context
 
 Resources live in `~/sowuu/<space>/<type>/<id>/index.md`. Commands take these paths.
-Read `LIST.md` and attachments with file tools or `rg`.
+`LIST.md`, text: file tools. PDFs, Office, pictures: `sowuu read`.
 
 **Look first.** Follow the user's organization, format and language.
 
