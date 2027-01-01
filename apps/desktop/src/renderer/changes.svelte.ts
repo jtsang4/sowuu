@@ -97,7 +97,10 @@ const GREETING =
   /^(?:(?:dear|hi|hey|hello|greetings|good (?:morning|afternoon|evening))\b[^,.:!?\n]{0,60}[,:!]?|(?:你好|您好|嗨|亲爱的|尊敬的|各位)[^,，.。:：!！?？\n]{0,30}[,，:：!！]?)$/i;
 
 /** What is different, in a few words. What was lost is named, so that a small edit doesn't hide it. */
-export function gistOf({ change, files = [] }: ResourceChange, onlyNew = false): string {
+export function gistOf(
+  { change, files = [], settled }: ResourceChange & { settled?: boolean },
+  onlyNew = false,
+): string {
   if (change === "deleted") return t("Deleted");
   const lost = change === "changed" ? lostText(files) : null;
   if (lost?.now) return t("{text} (before: {old})", { text: lost.now, old: lost.text });
@@ -106,7 +109,10 @@ export function gistOf({ change, files = [] }: ResourceChange, onlyNew = false):
       ? t("Removed {n} lines: {text}", { n: count(lost.lines), text: lost.text })
       : t("Removed: {text}", { text: lost.text });
   }
-  for (const { path, places = [] } of files) {
+  const ordered = settled
+    ? [...files.filter((f) => f.path !== "index.md"), ...files.filter((f) => f.path === "index.md")]
+    : files;
+  for (const { path, places = [] } of ordered) {
     const texts = proseLines(
       path,
       places.flatMap(({ added }) => added),

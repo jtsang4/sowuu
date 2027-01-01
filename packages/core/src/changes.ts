@@ -205,22 +205,21 @@ export function changesSince(
         continue;
       }
     }
+    const meta = change === "deleted" ? undefined : store.summary(row.path)?.meta;
+    const settled = Boolean(meta && isSettled?.(row.type, meta));
     if (overview && now) {
       if (change === "changed" && before.revision && onlySpacing(store, before.revision, now))
         continue;
       if (
-        now.device === store.device.id &&
         now.actor === "desktop" &&
         !now.merged &&
-        now.parent &&
-        cards.has(now.parent)
+        (settled || (now.device === store.device.id && now.parent && cards.has(now.parent)))
       ) {
         answered = true;
         continue;
       }
     }
-    const meta = change === "deleted" ? undefined : store.summary(row.path)?.meta;
-    found.push({ ...item, settled: meta && isSettled?.(row.type, meta) });
+    found.push({ ...item, ...(settled && { settled: true }) });
   }
 
   const describe = ({ row, change, settled }: Found): OverviewChange => {

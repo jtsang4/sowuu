@@ -229,6 +229,8 @@ export default {
   "Some of this was written earlier and has only now arrived.":
     "有些内容早就写好了，现在才同步到这里。",
   "In progress": "进行中",
+  "1 in progress": "1 项进行中",
+  "{n} in progress": "{n} 项进行中",
   "Waiting for an agent": "等 Agent 继续",
   "Waiting for {name}": "等“{name}”继续",
   "Nobody has gone on since {time}.": "从{time}起，一直没有人接着做。",

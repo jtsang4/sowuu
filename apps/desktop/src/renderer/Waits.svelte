@@ -1,7 +1,7 @@
 <!-- The things that wait, with one of them open. Each other one has a line that opens it. -->
 <script lang="ts">
   import type { OverviewItem } from "@sowuu/core/core";
-  import { Glyph, Rows, t } from "@sowuu/ui";
+  import { count, Glyph, Rows, t } from "@sowuu/ui";
   import Card from "./Card.svelte";
   import { live } from "./core.svelte.ts";
   import Left from "./Left.svelte";
@@ -12,15 +12,40 @@
 
   const { turn, moving }: { turn: Turn; moving: boolean } = $props();
   const { items, place } = $derived(turn);
+  const openItem = $derived(items[place]);
+  const isWorking = (item: OverviewItem) => Boolean(item.inProgress) && !item.left;
+  const active = $derived(items.filter((item) => !isWorking(item)));
+  const working = $derived(items.filter(isWorking));
+  let showWorking = $derived(Boolean(openItem && isWorking(openItem)));
   const types = live("types");
   const kindOf = ({ type }: OverviewItem) => forType(type, types.data, ({ id }) => id)?.title;
 </script>
 
-{@render lines(items.slice(0, Math.max(place, 0)))}
-{#each items.slice(place, place + 1) as item (item.uri)}
-  <Card {item} {moving} />
-{/each}
-{@render lines(items.slice(place + 1))}
+{@render group(active)}
+{#if working.length > 0}
+  <button
+    type="button"
+    aria-expanded={showWorking}
+    onclick={() => (showWorking = !showWorking)}
+    class="justify-self-start text-small text-muted hover:text-ink hover:underline"
+  >
+    {working.length === 1 ? t("1 in progress") : t("{n} in progress", { n: count(working.length) })}
+  </button>
+  {#if showWorking}
+    {@render group(working)}
+  {/if}
+{/if}
+
+{#snippet group(some: OverviewItem[])}
+  {const at = $derived(openItem ? some.indexOf(openItem) : -1)}
+  {#if at >= 0}
+    {@render lines(some.slice(0, at))}
+    <Card item={some[at]!} {moving} />
+    {@render lines(some.slice(at + 1))}
+  {:else}
+    {@render lines(some)}
+  {/if}
+{/snippet}
 
 {#snippet lines(some: OverviewItem[])}
   {#if some.length > 0}

@@ -596,9 +596,16 @@ esac
     const [gate, meadow, shed] = titles as [string, string, string];
     for (const title of titles) await ask({ ...draft, title });
     await card(gate).getByRole("button", { name: "Yes" }).click();
-    await lineOf(page, gate).getByText("In progress").waitFor({ timeout: 30_000 });
+    await main().getByRole("button", { name: "1 in progress" }).waitFor({ timeout: 30_000 });
+    expect(await lineOf(page, gate).count()).toBe(0);
     // The next one is open by now.
     await card(meadow).getByRole("button", { name: "Yes" }).click();
+    const working = main().getByRole("button", { name: "2 in progress" });
+    await working.waitFor();
+    expect(await working.getAttribute("aria-expanded")).toBe("false");
+    await working.click();
+    expect(await working.getAttribute("aria-expanded")).toBe("true");
+    await lineOf(page, gate).getByText("In progress").waitFor();
     await lineOf(page, meadow).getByText("In progress").waitFor();
     await card(shed).waitFor();
     await (await opened(page, gate)).getByText("An agent goes on from here now.").waitFor();
@@ -725,6 +732,9 @@ test("a step being carried out stays visible without counting as waiting until i
       ),
   );
   await demo.cli("laptop", "scan");
+  const working = main().getByRole("button", { name: "1 in progress" });
+  await working.waitFor();
+  await working.click();
   const shown = await opened(page, title);
   await shown.getByText("It is being done now.").waitFor();
   await eventually(async () => {
@@ -953,8 +963,9 @@ test("after a step finishes, the Overview change line shows the result instead o
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("status: open", "status: done"));
   await demo.cli("laptop", "scan");
   await card(title).waitFor({ state: "hidden" });
-  const row = main().getByRole("button", { name: new RegExp(title) });
-  await row.getByText("I sent the email to Nessa.").waitFor();
+  const row = main().getByRole("button", { name: /I sent the email to Nessa\./ });
+  await row.waitFor();
+  expect(await row.getByText(title).count()).toBe(0);
   expect(await row.getByText(/On 28 December/).count()).toBe(0);
 });
 

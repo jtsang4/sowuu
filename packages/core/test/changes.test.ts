@@ -1351,3 +1351,45 @@ test("overview shows a newly created and deleted page when deleted by the user, 
     ["note/by-user", "deleted"],
   ]);
 });
+
+test("overview omits items the person settled themselves, and keeps agent-settled results", () => {
+  const store = openStore(tempDir());
+  const isSettled = (_type: string, meta: Record<string, unknown>) =>
+    meta.status === "answered" || meta.status === "done";
+  store.put(
+    "personal/question/own",
+    { "index.md": "---\nstatus: open\n---\n# Own question\n" },
+    { actor: "claude-code" },
+  );
+  store.put(
+    "personal/question/agent",
+    { "index.md": "---\nstatus: open\n---\n# Agent question\n" },
+    { actor: "claude-code" },
+  );
+  const since = markOf(store);
+  store.put(
+    "personal/question/own",
+    { "index.md": "---\nstatus: answered\n---\n# Own question\n" },
+    { actor: "desktop" },
+  );
+  store.put(
+    "personal/question/agent",
+    {
+      "index.md": "---\nstatus: done\n---\n# Agent question\n",
+      "results/2027-03-03.md": "Ring them on 03 555 0158.\n",
+    },
+    { actor: "questions" },
+  );
+
+  const overview = changesSince(
+    store,
+    { since, overview: { shown: [], cards: [] } },
+    (id) => id,
+    undefined,
+    isSettled,
+  );
+  expect(overview.answered).toBe(true);
+  expect(overview.changes.map((c) => [c.uri.replace("sowuu://personal/", ""), c.settled])).toEqual([
+    ["question/agent", true],
+  ]);
+});
