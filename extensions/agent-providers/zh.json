@@ -1,5 +1,9 @@
 {
   "Agent providers": "Agent Providers",
+  "Claude Code is not logged in on this device, so run `claude` and enter `/login`.": "这台设备上的 Claude Code 尚未登录，请运行 `claude`，然后输入 `/login`。",
+  "Codex is not logged in on this device, so run `codex login`.": "这台设备上的 Codex 尚未登录，请运行 `codex login`。",
+  "Antigravity is not logged in on this device, so run `agy login`.": "这台设备上的 Antigravity 尚未登录，请运行 `agy login`。",
+  "Pi is not logged in on this device, so run `pi` and enter `/login`.": "这台设备上的 Pi 尚未登录，请运行 `pi`，然后输入 `/login`。",
   "Agent": "Agent",
   "Without a choice, the first one that is installed": "不选时，使用第一个已安装的",
   "claude-code": "Claude Code",

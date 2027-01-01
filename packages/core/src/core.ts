@@ -116,7 +116,7 @@ export interface Outdated extends Trouble {
 
 /** Something that does not work and that only the user can repair. */
 export interface Need extends Trouble {
-  subject: "device" | "extension" | "subscription";
+  subject: "device" | "extension" | "script" | "subscription";
   id: string;
   title: string;
   /** Name of the device where it does not work, or null for this one. */
@@ -265,6 +265,7 @@ export interface ScriptApi extends Pick<
     actor: string;
   }): Outcome;
   write(call: { uri: string; files: SentFiles; actor: string }): { uri: string; dir: string };
+  availability(call: { file: string; message: string | null }): void;
   latest: Place["latest"];
   change(
     call: Omit<ChangeRequest, "result"> & {
@@ -1111,7 +1112,7 @@ export class Core {
 
   /** What a script asks for. It reads as the other code of its extension does, and changes only what is its own. */
   async answerScript({ id, method, params }: { id: string; method: string; params: unknown }) {
-    const { host, package: found } = await this.extensions.whenReady(id);
+    const { host, package: found, unavailableScripts } = await this.extensions.whenReady(id);
     const check = (path: string) => {
       if (found.manifest.owns.some((own) => isWithin(path, own))) return;
       throw new Error(
@@ -1120,6 +1121,12 @@ export class Core {
     };
     const checkUri = (uri: string) => check(pathOf(uri).split("/").slice(1).join("/"));
     const api: ScriptApi = {
+      availability: ({ file, message }) => {
+        if ((unavailableScripts.get(file) ?? null) === message) return;
+        if (message === null) unavailableScripts.delete(file);
+        else unavailableScripts.set(file, message);
+        this.events.emit("status");
+      },
       secret: (name) => host.secret(name),
       setting: (name) => host.setting(name),
       list: (prefix) => host.list(prefix),
@@ -1321,6 +1328,18 @@ export class Core {
         message:
           "Sowuu started without the login shell’s settings. Check the shell and run `sowuu daemon restart`.",
       });
+    }
+    for (const extension of this.extensions.ready()) {
+      for (const [file, message] of extension.unavailableScripts) {
+        needs.push({
+          subject: "script",
+          id: `${extension.id}/${file}`,
+          title: extension.package.manifest.title,
+          device: null,
+          kind: "unavailable",
+          message,
+        });
+      }
     }
     const processing = this.processors.troubles();
     for (const { id, title, processorsOn } of this.extensions.list()) {

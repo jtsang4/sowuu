@@ -368,9 +368,17 @@ test.skipIf(onWindows)("a failure says what the user can do", async () => {
   );
   const failure = run({ task: "x" });
   await expect(failure).rejects.toThrow(
-    "Claude Code is not logged in on this device. Run `claude`",
+    "Claude Code is not logged in on this device, so run `claude` and enter `/login`.",
   );
   await expect(failure).rejects.toMatchObject({ name: "Unavailable" });
+  put(
+    "codex",
+    `console.error("ERROR: unexpected status 401 Unauthorized: private diagnostic"); process.exit(1)`,
+  );
+  await expect(run({ task: "x" }, { agent: "codex" })).rejects.toMatchObject({
+    name: "Unavailable",
+    message: "Codex is not logged in on this device, so run `codex login`.",
+  });
   put("codex", `console.error("warning: x\\nERROR: The model is not supported"); process.exit(1)`);
   await expect(run({ task: "x" }, { agent: "codex" })).rejects.toThrow(
     "Codex: The model is not supported",

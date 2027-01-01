@@ -80,7 +80,8 @@ sowuu ext set agent-providers model=<name>
 sowuu ext set agent-providers rights=limited   # or full
 ```
 
-Without a choice, it uses the first one that is installed. If it is not logged in, the error says what the user has to do.
+Without a choice, it uses the first agent installed. If a login is missing, `sowuu status` and the app on
+that device show the login command. Have the user log in there, then repeat the check.
 
 The user can let a limited run use a particular MCP tool. For example, for an installed server called `mailbox`
 that offers `lookup`, use the line for the chosen agent:

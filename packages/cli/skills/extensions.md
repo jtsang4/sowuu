@@ -104,7 +104,8 @@ prints anyway.
 One script does one thing, and its name says what: `add.ts`, `finish.ts`. A script that changes content uses the rules of
 the button for the same thing: put them into a file that `types.ts` and the script both import, and pass them to
 `resources.create` or `resources.update`. For everything else, such as asking a service or printing a report, it is an
-ordinary program with the SDK, in the present directory of whoever runs it.
+ordinary program with the SDK, in the present directory of whoever runs it. For a missing login or program,
+throw `Unavailable` with what to run on this device. The message also appears in `sowuu status` and the app.
 
 Delete the script that `sowuu ext new` wrote if you need none, and its mention in `SKILL.md`.
 

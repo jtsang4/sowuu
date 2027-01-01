@@ -156,6 +156,9 @@ test("the script of the chat example uses its settings and credentials", async (
   await expect(search("--query", "invoice")).rejects.toThrow(
     "Not logged in. Run `sowuu ext secret",
   );
+  expect(await cli("status")).toContain("Not logged in. Run `sowuu ext secret");
+  await search("--help");
+  expect(await cli("status")).toContain("Not logged in. Run `sowuu ext secret");
 
   const secret = run(process.execPath, [CLI, "ext", "secret", "chat", "server"], { env });
   secret.child.stdin!.end(`${url}\n`);
@@ -166,6 +169,7 @@ test("the script of the chat example uses its settings and credentials", async (
   const printed = await search("--query", "发票");
   expect(printed).toBe("- 2026-01-02 **Ann**: The invoice — 发票");
   expect(printed).not.toContain("t0ken");
+  expect(await cli("--json", "status")).not.toMatch(/Not logged in|t0ken/);
   expect(requests.at(-1)).toBe("/search?query=%E5%8F%91%E7%A5%A8&most=2 Bearer t0ken");
 
   // Relative to whoever runs it, and not to the script or the background process.

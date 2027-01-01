@@ -1053,6 +1053,8 @@ Everything else is as in any program:
 - **Print the result with `console.log`, and anything else with `console.error`.** An agent reads both, so never print a
   credential.
 - **To fail, throw an `Error`.** The caller sees the message, and the command ends with 1. `process.exitCode` sets another code.
+  When this device lacks a login or a program, throw `Unavailable` with the command that fixes it.
+  The message also appears in `sowuu status` and the app here until the script succeeds or the extension restarts.
 - **It runs with the rights of whoever starts it**, and inside the sandbox of an agent if there is one.
 
 Sowuu supplies the program that runs it, so it works on a computer without Node.js. Other languages are possible, but such a

@@ -58,7 +58,7 @@ export interface Agent {
 const claude: Agent = {
   title: "Claude Code",
   command: "claude",
-  login: "Run `claude` and enter `/login`",
+  login: "Claude Code is not logged in on this device, so run `claude` and enter `/login`.",
   async limited({ settings, writable, cwd, model }) {
     const own = await providerOfClaude(cwd);
     const deny = [".*", ...INSTRUCTIONS].map((name) => `Edit(${name})`);
@@ -116,7 +116,7 @@ const claude: Agent = {
 const codex: Agent = {
   title: "Codex",
   command: "codex",
-  login: "Run `codex login`",
+  login: "Codex is not logged in on this device, so run `codex login`.",
   async limited({ settings, writable, model, ask }) {
     const own = await providerOfCodex(ask);
     const at = writable === "." ? "" : `${writable}/`;
@@ -193,7 +193,7 @@ const codex: Agent = {
 const antigravity: Agent = {
   title: "Antigravity",
   command: "agy",
-  login: "Run `agy login`",
+  login: "Antigravity is not logged in on this device, so run `agy login`.",
   start({ prompt, model, schema, scratch }) {
     // The first event has the ID of the session, also when the run does not get to its end.
     const args = ["--output-format", "stream-json"];
@@ -236,7 +236,7 @@ function eventsIn(out: string): AntigravityEvent[] {
 const pi: Agent = {
   title: "Pi",
   command: "pi",
-  login: "Run `pi` and enter `/login`",
+  login: "Pi is not logged in on this device, so run `pi` and enter `/login`.",
   start({ prompt, model, schema }) {
     // It never asks for permission.
     const args = ["-p", "--no-session"];
