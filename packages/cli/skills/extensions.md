@@ -31,8 +31,11 @@ sowuu dev ls my-list
 sowuu dev sub run
 ```
 
-Run after edits. Read a result with `sowuu dev read <path>` using the directory from the list.
-`sowuu dev pause` stops automatic runs in this trial space until `sowuu dev resume`.
+Run after edits. `sowuu dev check` runs sources (twice) and processors for real — it skips
+notifiers, actions, and scripts, so keep sending or other outside effects out of sources and
+processors. Read a result with `sowuu dev read <path>` using the directory from the list.
+`sowuu dev pause` stops automatic runs and keeps `sowuu dev check` to compilation, types, and
+the skill until `sowuu dev resume`.
 Verify a second pull stores nothing. Fix errors and try the commands listed for anything untested.
 
 Installed code runs with the user's full rights. Ask once for any missing approval of the code, its inputs

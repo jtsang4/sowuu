@@ -34,8 +34,8 @@ const SAMPLE = 20;
 
 /**
  * Runs whatever an extension offers and looks for the mistakes that only show later: versions that
- * change on each check, cursors that stand still, or hosts that the manifest does not mention. It writes
- * resources, so it is meant for a trial space.
+ * change on each check, cursors that stand still, or hosts that the manifest does not mention. It
+ * runs sources and processors for real unless paused, and never runs notifiers, actions, or scripts.
  */
 export async function checkExtension(id: string, parts: Parts): Promise<CheckReport> {
   const report: CheckReport = { id, passed: [], errors: [], warnings: [], untried: [] };
@@ -63,13 +63,14 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
     if (owner === id && !sources.some((s) => s.id === source)) parts.subscriptions.remove(old);
   }
   const params: Values[] = [];
+  const paused = parts.subscriptions.isPaused;
   for (const source of sources) {
     if (source.notifies)
       report.untried.push(`notify add ${id}/${source.id}${paramsOf(source.params ?? {})}`);
-    else params.push(...(await checkSource(source, extension, parts, report)));
+    else if (!paused) params.push(...(await checkSource(source, extension, parts, report)));
   }
 
-  if (processors.length > 0) {
+  if (!paused && processors.length > 0) {
     const failed = await parts.processors.runNow(extension);
     for (const { id: name, watches, interval } of processors) {
       const error = failed.get(name);
@@ -79,6 +80,18 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
           `Processor ${name} was not tried, because there is nothing below ${watches.join(", ")} yet`,
         );
       } else report.passed.push(`Processor ${name} runs`);
+    }
+  }
+  if (paused) {
+    const what = [
+      sources.some((s) => !s.notifies) && "sources",
+      processors.length > 0 && "processors",
+    ]
+      .filter(Boolean)
+      .join(" and ");
+    if (what) {
+      report.warnings.push(`Automatic runs are paused, so ${what} did not run`);
+      report.untried.push("resume");
     }
   }
 
@@ -170,11 +183,18 @@ async function checkSource(
   report: CheckReport,
 ): Promise<Values[]> {
   const name = `${extension.id}/${source.id}`;
-  const mine = () =>
+  const allMine = () =>
     subscriptions
       .list()
-      .filter((s) => s.extension === extension.id && s.source === source.id && s.enabled && s.here);
-  if (mine().length === 0) {
+      .filter((s) => s.extension === extension.id && s.source === source.id && s.here);
+  const paused = allMine().filter((s) => !s.enabled);
+  const enabled = () => allMine().filter((s) => s.enabled);
+  if (enabled().length === 0) {
+    if (paused.length > 0) {
+      report.warnings.push(`Source ${name} is paused, so it did not run`);
+      for (const s of paused) report.untried.push(`sub set ${s.id} --resume`);
+      return [];
+    }
     const missing = paramsOf(source.params ?? {});
     if (missing) {
       report.untried.push(`sub add ${name}${missing}`);
@@ -182,7 +202,7 @@ async function checkSource(
     }
     subscriptions.add({ extension: extension.id, source: source.id });
   }
-  const tried = mine();
+  const tried = enabled();
   for (const subscription of tried) {
     const before = report.errors.length;
     try {

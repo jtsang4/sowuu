@@ -7,7 +7,7 @@ interface Row {
   body: string;
 }
 
-/** Read the whole list. Keep each key stable and reject unexpected fields or units. */
+/** Read-only: `sowuu dev check` runs this for real and calls it twice. Keep each key stable and reject unexpected fields or units. */
 export async function rows(ctx: CollectorContext, signal: AbortSignal): Promise<Row[]> {
   return [
     {

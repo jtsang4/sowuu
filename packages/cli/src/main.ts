@@ -109,10 +109,12 @@ import {
 import { describeUpdate, update } from "./update.ts";
 
 const DEV_HELP = `
-Try the extension in this directory in a separate space without sync. Its code still runs with your rights.
+Try the extension in this directory in a separate space without sync. Its code still runs with your rights:
+network calls, files outside Sowuu, and external programs act for real.
 Commands that load the extension recompile changed code. Extension logs go to standard error.
 
-  sowuu dev check                            types, start, sources, and processors
+  sowuu dev check                            types, skill, and live sources and processors
+  sowuu dev pause                            skip sources and processors in automatic runs and \`dev check\`
   sowuu dev sub run                          check the sources again
   sowuu dev ls my-list                       what arrived in the starter
   sowuu dev run <script>                     run a script of the skill
@@ -1588,7 +1590,7 @@ ext
         "",
         `  cd ${shown(directory)}`,
         "  npm install        # types for the editor. pnpm and Bun work too",
-        "  sowuu dev check    # runs it, apart from your own context",
+        "  sowuu dev check    # checks types and runs sources and processors for real (separate from your context)",
         "",
         "Read AGENTS.md there next. It says how to write, try, and finish the extension.",
       ].join("\n"),
@@ -2387,7 +2389,9 @@ function addTrialCommands(trial: Trial): void {
 
   program
     .command("check")
-    .description("Compile the extension, check its types, and run its sources and processors")
+    .description(
+      "Compile, check types and skill, and run sources and processors for real (not notifiers; pause to skip runs)",
+    )
     .action(
       withClient(async (client) => {
         const report = await checkAll(trial, client, id);

@@ -987,10 +987,13 @@ if the changes have been quiet for five minutes.
 Most extensions will be written by an agent that starts without knowledge of Sowuu, on a computer that
 holds the user's real context.
 
-- **The trial space** (`sowuu dev`) is a second Sowuu with its own directories and process. An agent can
-  try unfinished code there without asking, and cannot damage real content.
-- **One command tells whether it works.** `sowuu dev check` runs what the extension offers. It looks for
-  mistakes that otherwise show only after days, and it says what it could not try.
+- **The trial space** (`sowuu dev`) is a second Sowuu with its own directories, credentials, and process, so
+  unfinished code cannot damage real Sowuu content. It is not a sandbox: code still runs with the user's
+  rights, so agents ask before running external programs, using keys, or reaching outside services.
+- **One command tells whether it works.** `sowuu dev check` checks compilation, types, and the skill, and
+  runs sources and processors for real while skipping notifiers, actions, and scripts. It looks for mistakes
+  that otherwise show only after days, and says what it could not try. With `sowuu dev pause`, it skips
+  running sources and processors too.
 - **Everything an author needs comes with the program**: guide, types, examples, and a way of working. It
   needs no checkout and always fits the installed version. The skill in `skills/sowuu` therefore only
   names the command `sowuu skills`, which prints the present instructions.

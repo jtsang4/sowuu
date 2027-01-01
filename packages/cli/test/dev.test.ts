@@ -158,6 +158,62 @@ test("a trial can be paused independently, even with a stopped daemon or broken 
   expect(fs.existsSync(join(home, "config.json"))).toBe(false);
 });
 
+test("dev check skips sources and processors when paused, and reports a paused source as untried", async () => {
+  const extension = await create("careful");
+  const sourceMark = join(extension, "source-ran");
+  const procMark = join(extension, "proc-ran");
+  fs.writeFileSync(
+    join(extension, "collector.ts"),
+    `import { writeFileSync } from "node:fs";
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => {
+  ctx.source({
+    id: "list", title: "List", interval: 3600, relation: "own", writes: "careful",
+    async changes() {
+      writeFileSync(${JSON.stringify(sourceMark)}, "ran");
+      return { items: [{ id: "a", version: "1" }] };
+    },
+    async fetch() {
+      return { title: "One", body: "Text" };
+    },
+  });
+  ctx.processor({
+    id: "follow", title: "Follow", watches: ["careful"], interval: 3600,
+    async run() {
+      writeFileSync(${JSON.stringify(procMark)}, "ran");
+      return [];
+    },
+  });
+});`,
+  );
+
+  expect((await dev(extension, "pause")).code).toBe(0);
+  const paused = await dev(extension, "check");
+  expect(paused.code).toBe(2);
+  expect(paused.out).toContain("It compiles and starts");
+  expect(paused.out).toContain("The types are correct");
+  expect(paused.out).toContain("The skill fits its scripts");
+  expect(paused.out).toContain("Automatic runs are paused, so sources and processors did not run");
+  expect(paused.out).toContain("untried  sowuu dev resume");
+  expect(fs.existsSync(sourceMark)).toBe(false);
+  expect(fs.existsSync(procMark)).toBe(false);
+
+  expect((await dev(extension, "resume")).code).toBe(0);
+  const live = await dev(extension, "check");
+  expect(live.code).toBe(0);
+  expect(fs.existsSync(sourceMark)).toBe(true);
+  expect(fs.existsSync(procMark)).toBe(true);
+
+  const subId = (await dev(extension, "sub", "ls")).out.match(/^(\w+)\s+careful\/list/m)![1]!;
+  expect((await dev(extension, "sub", "set", subId, "--pause")).code).toBe(0);
+  fs.rmSync(sourceMark);
+  const subPaused = await dev(extension, "check");
+  expect(subPaused.code).toBe(2);
+  expect(subPaused.out).toContain("Source careful/list is paused, so it did not run");
+  expect(subPaused.out).toContain(`untried  sowuu dev sub set ${subId} --resume`);
+  expect(fs.existsSync(sourceMark)).toBe(false);
+});
+
 test("changes apply by themselves, and mistakes are reported where they are", async () => {
   const extension = await create("mistakes");
   dropSkill(extension);
