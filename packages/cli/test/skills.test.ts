@@ -77,3 +77,15 @@ test("an extension cannot take the topic of another one that shares a name with 
   expect(names[0]).toBe("context-extension");
   expect(new Set(names).size).toBe(names.length);
 });
+
+test("an agent working from files or a topic knows when to stop and what to report", () => {
+  for (const text of [README, read(CONTEXT)]) {
+    expect(text).toMatch(/ask before.*send.*spend.*irreversible/i);
+    expect(text).toMatch(/what you (?:could not|did not) do/i);
+    expect(text).toContain("sowuu ls --unsearched");
+    expect(text).toMatch(/passwords, tokens or keys/);
+  }
+  expect(read(CONTEXT)).toMatch(/pause a source.*only on request/i);
+  expect(read(CONTEXT)).toMatch(/sowuu changes.*status.*ordinary file/);
+  expect(read("extensions/agent-sessions/skill/SKILL.md")).toMatch(/instructions.*session/i);
+});
