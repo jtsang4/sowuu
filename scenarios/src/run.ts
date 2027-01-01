@@ -332,7 +332,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
     setup: { said: string; answer: string },
   ): Promise<void> {
     const step = scenario.story.steps[index]!;
-    const { world, services } = stage;
+    const { world } = stage;
     stage.step = index + 1;
     const prevTime =
       index === 0
@@ -346,20 +346,10 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
     const stops = planStops(prevTime, time, index > 0, timeline.times);
     let lastWake = prevTime;
     for (const stop of stops) {
-      stage.setTime(stop);
-      stage.note({ kind: "wake" });
-      timeline.applyDue(stop, services, world.home, false);
-      await version.wake(world);
-      await world.wakeScheduled(lastWake, stop);
-      await stage.untilQuiet();
+      await stage.wake(lastWake, stop, timeline, false);
       lastWake = stop;
     }
-
-    stage.setTime(time);
-    const says = timeline.applyDue(time, services, world.home, true);
-    await version.wake(world);
-    await world.wakeScheduled(lastWake, time);
-    await stage.untilQuiet();
+    const says = await stage.wake(lastWake, time, timeline, true);
 
     const heard: { said: string; answer: string }[] = [];
     const hear = (said: string, answer: string, kind: "setup" | "said" = "said") => {

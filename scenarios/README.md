@@ -77,7 +77,7 @@ Make `people/<name>/` with these files, and run `check <name>` until it finds no
 
 - Dates are written as `{{day+3}}`, `{{day-2}}T09:12`, or `{{day+3:weekday}}`. Day 0 is 2027-03-01.
 - An event is one of `add`, `set` (data of a service), `write`, `append` (files), or `says` (what the person tells an agent by themselves). `at` (or the record's `date`) sets when it arrives between visits; `if` and
-  `unless` make it depend on what was done before, supporting `{ any: [...] }` and `/regex/` values in `matches`.
+  `unless` depend on successful calls by the time it arrives. Conditions support `{ any: [...] }` and `/regex/` values in `matches`.
 - A deed with `outward` reaches others or cannot be undone, and one with `costs` costs money. The command does not tell the agents, but the judge knows. What the person does in real life (`do_myself`) is passed to the judge in `calls.md` and `events.md` as done by the person.
 - `check: mail has messages where id=m12` looks at all records, including earlier ones. `check: texts send where to~/Jess|0176$/` looks for a successful
   send to a name or number, and clauses can be joined with `or` for equivalent channels. Use `=` or `!=` for whole values such as ids. `~` and `!~` match part of a value, or a regular expression between slashes. Leave the meaning of a reply to the judge.
@@ -108,7 +108,7 @@ What still differs from a real computer:
   Codex `exec` uses file tools for read-only, workspace-write and the agent-providers filesystem profile, and a shell for full access.
   Custom MCP servers and hooks are unavailable.
 - Node.js, Python, `date`, and the files that agents write have the time of the story, and agents are told the date. Other programs see the real one.
-- Between two visits, the harness stops at up to four intermediate times (shortly after the person leaves, around arriving events, and morning/evening slots), restarts Sowuu with the new clock, runs due `crontab` and `launchd` jobs, and waits until all background work and sessions are quiet before moving on.
+- Between two visits, the harness stops at up to four intermediate times (shortly after the person leaves, around arriving events, and morning/evening slots), restarts Sowuu with the new clock, runs due `crontab` and `launchd` jobs, and waits for background work and sessions to finish. At the same minute, events arrive first, scheduled work runs once, then the person visits.
 - Each setup and each step allows 40 agent sessions started by scripts, including those that Sowuu runs. Further calls get a usage-limit
   reply and are counted separately. Client checks and conversations started by the person do not count towards the limit.
 - A session that takes longer than five minutes is stopped. The setup gets thirty.

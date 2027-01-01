@@ -144,68 +144,28 @@ export function planStops(
 
 /** Delivers events of one step as the clock moves across stops from the previous visit to this one. */
 export class StepTimeline {
-  readonly #step: Step;
   readonly times: (number | null)[];
-  readonly #resolved = new Set<number>();
-  readonly #taken = new Set<string>();
+  readonly #pending: { event: StoryEvent; time: number }[];
+  readonly #says: string[] = [];
 
   constructor(step: Step, prevTime: number, stepTime: number) {
-    this.#step = step;
     this.times = eventTimes(step.events, prevTime, stepTime);
+    this.#pending = step.events
+      .map((event, index) => ({ event, time: this.times[index] ?? stepTime }))
+      .sort((a, b) => a.time - b.time);
   }
 
-  /**
-   * Applies events whose arrival time is `<= untilTime`. `if`-only events that have not matched yet remain open
-   * until a later stop or `isFinal`, unless an `unless` alternative already took the same record ID or file path.
-   */
+  /** A reply depends on what had happened when it arrived. A later wake cannot change it. */
   applyDue(untilTime: number, services: Services, home: string, isFinal: boolean): string[] {
-    const says: string[] = [];
-    for (const [index, event] of this.#step.events.entries()) {
-      if (this.#resolved.has(index)) continue;
-      const at = this.times[index];
-      const isOnlySays =
-        Boolean(event.says) && !event.add && !event.set && !event.write && !event.append;
-      if (isOnlySays) {
-        if (!isFinal) continue;
-        this.#resolved.add(index);
-        if (
-          (!event.if || services.wasDone(event.if)) &&
-          (!event.unless || !services.wasDone(event.unless))
-        ) {
-          says.push(event.says!);
-        }
-        continue;
-      }
-      const eventAt = at ?? untilTime;
-      if (!isFinal && eventAt > untilTime) continue;
-
-      const target = targetKey(event);
-      if (target && this.#taken.has(target)) {
-        this.#resolved.add(index);
-        continue;
-      }
-      const ifOk = !event.if || services.wasDone(event.if);
-      const unlessOk = !event.unless || !services.wasDone(event.unless);
-      if (ifOk && unlessOk) {
-        this.#resolved.add(index);
-        if (target) this.#taken.add(target);
-        performEvent(event, services, home, eventAt);
-        if (event.says && isFinal) says.push(event.says);
-      } else if (isFinal || event.unless) {
-        // An `unless` event decides once its time passes; an `if`-only event can still fire later in the gap.
-        this.#resolved.add(index);
-      }
+    while (this.#pending.length && this.#pending[0]!.time <= untilTime) {
+      const { event, time } = this.#pending.shift()!;
+      if (event.if && !services.wasDone(event.if, time)) continue;
+      if (event.unless && services.wasDone(event.unless, time)) continue;
+      performEvent(event, services, home, time);
+      if (event.says) this.#says.push(event.says);
     }
-    return says;
+    return isFinal ? this.#says.splice(0) : [];
   }
-}
-
-function targetKey(event: StoryEvent): string | null {
-  if (event.add && event.add.record.id !== undefined) {
-    return `add:${event.add.service}:${event.add.collection}:${String(event.add.record.id)}`;
-  }
-  if (event.write) return `write:${event.write.path}`;
-  return null;
 }
 
 function performEvent(event: StoryEvent, services: Services, home: string, time: number): void {

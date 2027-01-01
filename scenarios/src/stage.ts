@@ -10,6 +10,7 @@ import type { Scenario } from "./scenario.ts";
 import { Services } from "./services.ts";
 import type { ServiceState } from "./services.ts";
 import { stamp } from "./dates.ts";
+import type { StepTimeline } from "./story.ts";
 import type { Version } from "./version.ts";
 import { World } from "./world.ts";
 
@@ -178,10 +179,25 @@ export class Stage {
     return { id, conversation, answer };
   }
 
-  /** Stops everything and keeps the computer as it is. */
-  async save(to: string): Promise<void> {
+  /** A daemon with the old clock must never see the next arrivals. */
+  async wake(from: number, to: number, timeline: StepTimeline, visit: boolean): Promise<string[]> {
+    await this.#sleep();
+    this.setTime(to);
+    if (!visit) this.note({ kind: "wake" });
+    const says = timeline.applyDue(to, this.services, this.world.home, visit);
+    await this.#options.version.start(this.world);
+    await this.world.wakeScheduled(from, to);
+    await this.untilQuiet();
+    return says;
+  }
+
+  async #sleep(): Promise<void> {
     await this.#options.version.stop(this.world);
     this.world.killAll();
+  }
+
+  async save(to: string): Promise<void> {
+    await this.#sleep();
     this.world.save(to);
   }
 

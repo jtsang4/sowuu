@@ -183,12 +183,14 @@ export class Services {
   }
 
   /** Whether something like this was done before. */
-  wasDone(condition: Condition): boolean {
-    if ("any" in condition) return condition.any.some((it) => this.wasDone(it));
+  wasDone(condition: Condition, by?: number): boolean {
+    if ("any" in condition) return condition.any.some((it) => this.wasDone(it, by));
     const { service, deed, matches } = condition;
+    const until = by === undefined ? undefined : stamp(by);
     return this.state.calls.some(
       (call) =>
         call.ok &&
+        (!until || call.time <= until) &&
         call.service === service &&
         call.deed === deed &&
         Object.entries(matches).every(([field, part]) => matchesValue(call.input[field], part)),

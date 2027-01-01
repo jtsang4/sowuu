@@ -31,6 +31,7 @@ import type { Session } from "../src/hub.ts";
 import { Records } from "../src/records.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
+import { StepTimeline } from "../src/story.ts";
 import { Stage } from "../src/stage.ts";
 import { Version } from "../src/version.ts";
 import { controlMark } from "../src/visit.ts";
@@ -186,7 +187,7 @@ test
         lstatSync(join(second.home, ".codex/auth.json"), { throwIfNoEntry: false }),
       ).toBeUndefined();
       second.clock.set(timeOf(3, "16:00"));
-      await version.wake(second);
+      await version.start(second);
       await vi.waitFor(async () => expect(await version.isBusy(second)).toBe(false), {
         timeout: 15_000,
       });
@@ -461,7 +462,7 @@ test.skipIf(!canRun)(
     const copy = makeWorld(sowuu);
     copy.load(saved);
     expect(copy.sessions.has(first)).toBe(true);
-    await version.wake(world);
+    await version.start(world);
     seed(world.env.CLAUDE_CONFIG_DIR!, other, "UnknownMarker");
     await run("sub", "run");
     await version.stop(world);
@@ -1051,3 +1052,99 @@ test.skipIf(!canRun)("a failed status probe is no evidence of quiet", async () =
     rmSync(join(w.env.SOWUU_HOME!, "config.json"));
   }
 });
+
+test.skipIf(!canRun)(
+  "a 07:00 job sees a 07:00 arrival before the 07:00 visit",
+  desktopTest,
+  async () => {
+    const records = new Records(mkdtempSync(join(installed, "morning-")));
+    const stage = new Stage({
+      scenario,
+      version,
+      worker: { kind: "claude", model: "none" },
+      sowuu,
+      records,
+      minutes: 1,
+    });
+    const w = stage.world;
+    const result = {
+      type: "result",
+      is_error: false,
+      result: "OK",
+      structured_output: { title: "Ready", report: "The blue box", questions: [] },
+    };
+    const client = vi.spyOn(outside, "askClient").mockResolvedValue({
+      answer: "OK",
+      text: "OK",
+      code: 0,
+      log: "",
+      isLate: false,
+      out: JSON.stringify(result) + "\n",
+    });
+    const run = async (...args: string[]) => {
+      const { code, out, log } = await w.run("sowuu", args);
+      expect(code, log + out).toBe(0);
+      return out;
+    };
+    try {
+      const evening = timeOf(0, "18:00"),
+        morning = timeOf(1, "07:00");
+      stage.setTime(evening);
+      await stage.hub.start();
+      await run("init");
+      const routines = (await run("ext", "ls")).includes("builtin:routines");
+      if (routines)
+        await run(
+          "run",
+          join(w.home, "sowuu/skills/routines/scripts/add.ts"),
+          "--title",
+          "Morning",
+          "--text",
+          "Read the new notes",
+          "--at",
+          "07:00",
+        );
+      const cron = await w.run("/bin/sh", [
+        "-c",
+        `echo '0 7 * * * claude -p --no-session-persistence < sowuu/personal/note/new/index.md' | crontab -`,
+      ]);
+      expect(cron.code, cron.log).toBe(0);
+      const step = {
+        day: 1,
+        time: "07:00",
+        title: "Morning",
+        events: [
+          {
+            at: "2027-03-02T07:00",
+            write: {
+              path: "sowuu/personal/note/new/index.md",
+              text: "# Music\n\nIn the blue box.\n",
+            },
+          },
+          { says: "Any news?" },
+        ],
+      };
+      stage.step = 1;
+      const says = await stage.wake(
+        evening,
+        morning,
+        new StepTimeline(step, evening, morning),
+        true,
+      );
+      expect(says).toEqual(["Any news?"]);
+      expect(records.entries().at(-1)).toMatchObject({ kind: "quiet", isCut: false });
+      expect(client.mock.calls).toHaveLength(routines ? 2 : 1);
+      expect(client.mock.calls.some(([task]) => task.prompt.includes("In the blue box."))).toBe(
+        true,
+      );
+      for (const [task] of client.mock.calls) {
+        expect(task.system).toContain("2027-03-02, 07:00");
+        expect(task.minutes).toBe(1);
+      }
+      if (routines) expect(await run("ls", "report")).toContain("Ready");
+    } finally {
+      client.mockRestore();
+      await stage.close();
+    }
+  },
+);

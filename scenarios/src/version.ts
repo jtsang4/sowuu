@@ -75,9 +75,8 @@ export class Version {
   isSetUp = (world: World): boolean => fs.existsSync(join(world.home, ".sowuu/config.json"));
 
   /** Starts the background process again, as the computer would in the morning. So it notices the new time. */
-  async wake(world: World): Promise<void> {
+  async start(world: World): Promise<void> {
     if (!this.isSetUp(world)) return;
-    await world.run("sowuu", ["daemon", "stop"]);
     const { code, log } = await world.run("sowuu", ["daemon", "start"]);
     if (code !== 0) throw new Error(`The background process did not start: ${log}`);
   }

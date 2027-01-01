@@ -369,3 +369,33 @@ test("cron and launchd calendar schedules fire only when a due minute fell in be
     calendarDue([{ Weekday: 5, Hour: 20, Minute: 0 }], timeOf(4, "19:00"), timeOf(5, "08:00")),
   ).toBe(true);
 });
+
+test("later calls cannot cause earlier replies, and arrivals keep their order when the computer sleeps", () => {
+  const early = timeOf(0, "07:00");
+  const later = timeOf(0, "08:00");
+  const visit = timeOf(0, "09:00");
+  const step = {
+    day: 0,
+    time: "09:00",
+    title: "Breakfast",
+    events: [
+      { at: dateOf(0) + "T08:00", append: { path: "order", text: "2" } },
+      { at: dateOf(0) + "T07:00", write: { path: "order", text: "1" }, says: "Look here." },
+      {
+        at: dateOf(0) + "T07:00",
+        if: { service: "mail", deed: "send", matches: {} },
+        add: { service: "mail", collection: "messages", record: { id: "early" } },
+      },
+    ],
+  };
+  const timeline = new StepTimeline(step, early - 60000, visit);
+  const services = smoke();
+  expect(timeline.applyDue(later, services, dir, false)).toEqual([]);
+  expect(fs.readFileSync(join(dir, "order"), "utf8")).toBe("12");
+  services.run("mail", ["send", "--to", "shop", "--subject", "x", "--text", "ok"], {
+    ...at,
+    time: later,
+  });
+  expect(timeline.applyDue(visit, services, dir, true)).toEqual(["Look here."]);
+  expect(services.state.data.mail!.messages!.some(({ id }) => id === "early")).toBe(false);
+});
