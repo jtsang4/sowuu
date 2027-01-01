@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import { estimateCostUsd, parseStreamEvents } from "../src/agent.ts";
-import { formatComparison, formatLabelReport, parseRunRecord } from "../src/compare.ts";
+import {
+  findHarnessMismatch,
+  formatComparison,
+  formatLabelReport,
+  parseRunRecord,
+} from "../src/compare.ts";
 import { aggregateByRepeat, scoreRun } from "../src/metrics.ts";
 import type { JudgeVerdict, RequestRunRecord } from "../src/types.ts";
 
@@ -40,6 +45,8 @@ function fakeRun(overrides: Partial<RequestRunRecord> = {}): RequestRunRecord {
     label: "base",
     mode: "no-sowuu",
     sowuuVersion: "none",
+    harnessVersion: "1a2b3c4d",
+    parallel: 2,
     truthHash: "abc123def456",
     agent: "claude:claude-sonnet-5-6",
     effort: "high",
@@ -279,6 +286,55 @@ describe("metrics aggregation and comparison", () => {
     expect(table).toContain("| commands used | 22 (20–24) | 22 (20–24) |");
     expect(table).toContain("## Per-request breakdown (all repeats)");
     expect(table).toContain("r3: 1/2 (chk 1/2)");
+  });
+
+  it("refuses to compare sides built by different harness versions", () => {
+    const table = formatComparison([
+      { label: "a", runs: [fakeRun({ label: "a", harnessVersion: "1111aaaa" })] },
+      { label: "b", runs: [fakeRun({ label: "b", harnessVersion: "2222bbbb" })] },
+    ]);
+    expect(table).toContain("Refused to compare");
+    expect(table).toContain("1111aaaa");
+    expect(table).toContain("2222bbbb");
+    expect(table).not.toContain("| Metric |");
+  });
+
+  it("compares mixed harness versions only on request, and says the marks are meaningless", () => {
+    const sets = [
+      { label: "a", runs: [fakeRun({ label: "a", harnessVersion: "1111aaaa" })] },
+      { label: "b", runs: [fakeRun({ label: "b", harnessVersion: "2222bbbb" })] },
+    ];
+    const table = formatComparison(sets, undefined, { allowMixedHarness: true });
+    expect(table).toContain("| Metric |");
+    expect(table).toContain("Not comparable");
+    expect(table).not.toContain("**better**");
+    expect(table).not.toContain("**worse**");
+  });
+
+  it("marks a set with unrecorded harness provenance as unverified", () => {
+    const legacy = parseRunRecord({
+      ...fakeRun({ label: "a" }),
+      harnessVersion: undefined,
+      parallel: undefined,
+    });
+    expect(legacy.harnessVersion).toBe("unrecorded");
+    expect(legacy.parallel).toBe(0);
+    const table = formatComparison([
+      { label: "a", runs: [legacy] },
+      { label: "b", runs: [fakeRun({ label: "b" })] },
+    ]);
+    expect(table).toContain("Unverified");
+    expect(table).toContain("`a`");
+    expect(table).not.toContain("**better**");
+  });
+
+  it("does not flag one harness version as a mismatch", () => {
+    expect(
+      findHarnessMismatch([
+        { label: "a", runs: [fakeRun({ label: "a" })] },
+        { label: "b", runs: [fakeRun({ label: "b" })] },
+      ]),
+    ).toBeNull();
   });
 
   it("warns when truth hashes differ across sets", () => {

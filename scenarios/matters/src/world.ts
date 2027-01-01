@@ -10,6 +10,7 @@ import { sandboxProfile } from "../../src/login.ts";
 import { listFiles, walk } from "../../src/scenario.ts";
 import type { ServiceSpec } from "../../src/scenario.ts";
 import { CLI_CLIENT_SOURCE, ServiceCliServer } from "./service-cli.ts";
+import { UNRECORDED_HARNESS } from "./types.ts";
 import type { GitRepoSpec, PersonFixture, RawSessionSpec } from "./types.ts";
 import { LocalWebServer } from "./webserver.ts";
 
@@ -90,6 +91,27 @@ export function installSowuuCli(checkout: SowuuCheckout, cacheRoot: string): str
   fs.rmSync(target, { recursive: true, force: true });
   fs.renameSync(temp, target);
   return target;
+}
+
+/**
+ * Git fingerprint of the harness itself. Two sides of a comparison must be built by the same harness: a change to how
+ * a world is laid out (folders, session files, what each side is given) silently decides the result otherwise.
+ */
+export function harnessVersion(): string {
+  const here = join(import.meta.dirname, "..");
+  const parts = ["--", here, join(here, "../src")];
+  try {
+    const git = (...args: string[]) =>
+      execFileSync("git", ["--no-optional-locks", "-C", here, ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+    const dirty = git("status", "--porcelain", ...parts) !== "";
+    const commit = git("log", "-1", "--format=%h", "--abbrev=8", ...parts);
+    return commit ? `${commit}${dirty ? "+" : ""}` : UNRECORDED_HARNESS;
+  } catch {
+    return UNRECORDED_HARNESS;
+  }
 }
 
 const openWorlds = new Set<MatterWorld>();

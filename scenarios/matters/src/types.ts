@@ -336,6 +336,9 @@ export interface TokenUsage {
   cacheCreateTokens: number;
 }
 
+/** Marks a saved run whose harness build was not recorded, so its comparison cannot be verified as fair. */
+export const UNRECORDED_HARNESS = "unrecorded";
+
 export interface RequestRunRecord {
   person: string;
   requestId: string;
@@ -344,6 +347,10 @@ export interface RequestRunRecord {
   label: string;
   mode: "sowuu" | "no-sowuu";
   sowuuVersion: string;
+  /** Git fingerprint of the harness that built this world. `unrecorded` for runs saved before it was tracked. */
+  harnessVersion: string;
+  /** Concurrent fresh-agent runs this result was produced under, since it moves the time column. */
+  parallel: number;
   truthHash: string;
   agent: string;
   effort: string;

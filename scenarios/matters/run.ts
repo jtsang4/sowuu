@@ -8,6 +8,7 @@ import { transcriptOf } from "../src/records.ts";
 import { abandonActiveAgents, runFreshAgent } from "./src/agent.ts";
 import { evaluateProgramChecks, takeSnapshot } from "./src/checks.ts";
 import {
+  findHarnessMismatch,
   findJudgeMismatch,
   formatComparison,
   formatLabelReport,
@@ -19,7 +20,13 @@ import type { LoadedPerson } from "./src/fixtures.ts";
 import { judgeRequestRun } from "./src/judge.ts";
 import { scoreRun } from "./src/metrics.ts";
 import type { RequestRunRecord, RequestTruth } from "./src/types.ts";
-import { closeAllWorlds, inspectSowuuCheckout, installSowuuCli, MatterWorld } from "./src/world.ts";
+import {
+  closeAllWorlds,
+  harnessVersion,
+  inspectSowuuCheckout,
+  installSowuuCli,
+  MatterWorld,
+} from "./src/world.ts";
 import type { SowuuCheckout } from "./src/world.ts";
 
 const HERE = import.meta.dirname;
@@ -48,6 +55,7 @@ Options:
   --out <dir>         Output directory (default: <repo-root>-matters or $MATTERS_OUT)
   --minutes <n>       Timeout per request in minutes (default: 8)
   --force             Re-run even when a matching saved result exists
+  --allow-mixed-harness  Compare runs built by different harness versions anyway
   --dry-run           Build worlds and validate fixtures without calling models
   -h, --help          Show this help
 `;
@@ -69,6 +77,7 @@ const { values, positionals } = parseArgs({
     minutes: { type: "string", default: "8" },
     force: { type: "boolean", default: false },
     "dry-run": { type: "boolean", default: false },
+    "allow-mixed-harness": { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -136,13 +145,16 @@ function cmdCompare(args: string[]): void {
   const sets = args.map((label) => loadLabelSet(outDir, label));
   const filter = values.person !== "all" ? values.person : undefined;
   const people = filter ? [filter] : undefined;
-  const mismatch = findJudgeMismatch(sets, people);
+  const allowMixedHarness = Boolean(values["allow-mixed-harness"]);
+  const mismatch =
+    findJudgeMismatch(sets, people) ??
+    (allowMixedHarness ? null : findHarnessMismatch(sets, people));
   if (mismatch) {
     console.error(mismatch);
     process.exitCode = 1;
     return;
   }
-  console.log(formatComparison(sets, filter));
+  console.log(formatComparison(sets, filter, { allowMixedHarness }));
 }
 
 async function cmdRecheck(args: string[]): Promise<void> {
@@ -347,6 +359,7 @@ async function cmdRun(): Promise<void> {
   const effort = values.effort;
   const dryRun = Boolean(values["dry-run"]);
 
+  const harness = harnessVersion();
   const peopleNames = resolvePeopleArg(values.person);
   const loadedPeople = await Promise.all(peopleNames.map(loadPerson));
   for (const loaded of loadedPeople) {
@@ -516,6 +529,8 @@ async function cmdRun(): Promise<void> {
         label,
         mode,
         sowuuVersion: mode === "sowuu" ? checkout!.version : "none",
+        harnessVersion: harness,
+        parallel,
         truthHash: loaded.truthHash,
         agent: choiceText(agentChoice),
         effort,

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { aggregateByRepeat, formatSpread, scoreRun } from "./metrics.ts";
 import type { RepeatAggregate } from "./metrics.ts";
+import { UNRECORDED_HARNESS } from "./types.ts";
 import type { JudgeVerdict, RequestRunRecord } from "./types.ts";
 
 export interface LabelSet {
@@ -15,6 +16,8 @@ export function parseRunRecord(raw: unknown): RequestRunRecord {
     throw new Error("Invalid saved run record: expected object");
   }
   const obj = raw as Record<string, unknown>;
+  if (typeof obj.harnessVersion !== "string") obj.harnessVersion = UNRECORDED_HARNESS;
+  if (typeof obj.parallel !== "number") obj.parallel = 0;
   if (obj.judgeOutcome && typeof obj.judgeOutcome === "object") {
     const outcome = obj.judgeOutcome as Record<string, unknown>;
     if (outcome.kind === "judged" && typeof outcome.actualModel !== "string") {
@@ -43,6 +46,39 @@ export function parseRunRecord(raw: unknown): RequestRunRecord {
     };
   }
   throw new Error("Invalid saved run record: missing judgeOutcome");
+}
+
+/**
+ * Refuses a comparison whose two sides were built by different harness commits. What each side is given (folder layout,
+ * session files, the page about the person) is decided by the harness, so mixing builds measures the harness, not Sowuu.
+ */
+export function findHarnessMismatch(
+  sets: readonly LabelSet[],
+  people?: readonly string[],
+): string | null {
+  const byVersion = new Map<string, string[]>();
+  for (const set of sets) {
+    for (const run of set.runs) {
+      if (people && !people.includes(run.person)) continue;
+      const version = run.harnessVersion || UNRECORDED_HARNESS;
+      if (version === UNRECORDED_HARNESS) continue;
+      const list = byVersion.get(version) ?? [];
+      list.push(`${set.label}/${run.requestId}-r${run.repeat}`);
+      byVersion.set(version, list);
+    }
+  }
+  if (byVersion.size <= 1) return null;
+  const breakdown = [...byVersion.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([version, runs]) => {
+      const sample = runs.length <= 6 ? runs.join(", ") : `${runs.slice(0, 5).join(", ")}, ...`;
+      return `- \`${version}\`: ${runs.length} runs (${sample})`;
+    });
+  return [
+    "**Refused to compare:** these runs were built by different versions of the harness, so the two sides were not given the same world.",
+    ...breakdown,
+    "Re-run the older side with the current harness, or pass `--allow-mixed-harness` to compare anyway (the better/worse marks are then meaningless).",
+  ].join("\n");
 }
 
 export function loadLabelSet(outDir: string, label: string): LabelSet {
@@ -169,13 +205,21 @@ export function findJudgeMismatch(
   ].join("\n");
 }
 
-export function formatComparison(sets: readonly LabelSet[], personFilter?: string): string {
+export function formatComparison(
+  sets: readonly LabelSet[],
+  personFilter?: string,
+  options: { allowMixedHarness?: boolean } = {},
+): string {
   if (sets.length === 0) return "No result sets to compare.";
   const allPeople = [...new Set(sets.flatMap((s) => s.runs.map((r) => r.person)))].sort();
   const people = personFilter ? allPeople.filter((p) => p === personFilter) : allPeople;
 
   const judgeMismatch = findJudgeMismatch(sets, people);
   if (judgeMismatch) return judgeMismatch;
+  if (!options.allowMixedHarness) {
+    const harnessMismatch = findHarnessMismatch(sets, people);
+    if (harnessMismatch) return harnessMismatch;
+  }
 
   const warnings: string[] = [];
   const agents = new Set(
@@ -195,6 +239,25 @@ export function formatComparison(sets: readonly LabelSet[], personFilter?: strin
         .map((r) => (r.judgeOutcome.kind === "judged" ? r.judgeOutcome.actualModel : "")),
     ),
   );
+  const mixedHarness = findHarnessMismatch(sets, people);
+  if (mixedHarness) {
+    warnings.push(
+      "**Not comparable:** compared across different harness versions with `--allow-mixed-harness`; the two sides were not given the same world.",
+    );
+  }
+  const unrecorded = sets.filter((s) =>
+    s.runs.some(
+      (r) =>
+        people.includes(r.person) &&
+        (r.harnessVersion || UNRECORDED_HARNESS) === UNRECORDED_HARNESS,
+    ),
+  );
+  if (unrecorded.length > 0) {
+    warnings.push(
+      `**Unverified:** ${unrecorded.map((s) => `\`${s.label}\``).join(", ")} contains runs saved without a harness version, ` +
+        `so it cannot be shown that both sides were given the same world. Re-run them to compare on equal terms.`,
+    );
+  }
   for (const person of people) {
     const hashes = new Set(
       sets.flatMap((s) => s.runs.filter((r) => r.person === person).map((r) => r.truthHash)),
