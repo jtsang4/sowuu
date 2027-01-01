@@ -150,7 +150,7 @@ export interface ResourceChanges {
 /** `back`: it had been deleted. */
 export type ChangeKind = "new" | "changed" | "deleted" | "back";
 
-export interface ResourceChange extends ResourceSummary {
+export interface ResourceChange extends Omit<ResourceSummary, "meta" | "updated"> {
   change: ChangeKind;
   /** Milliseconds. When it last changed on this device, which can be later than when somebody wrote it. */
   time: number;
@@ -161,8 +161,8 @@ export interface ResourceChange extends ResourceSummary {
   /** The revision from before, if there was one and it is still on this device. */
   before?: string;
   /**
-   * The files that differ. Absent if nobody can tell, because the version from before is not on this device any
-   * more. That is usual for content that a source brings in. An answer about many resources also leaves them out for
+   * The files that differ. Absent if a version is missing, as often happens with content from a source.
+   * An answer about many resources also leaves them out for
    * such content and for what was deleted, and then `shortened` is true.
    */
   files?: FileChange[];

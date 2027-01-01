@@ -12,7 +12,7 @@ import type {
 import { differences } from "./lines.ts";
 import { isPulled, isText, MAX_TEXT } from "./merge.ts";
 import type { FileEntry, Revision } from "./model.ts";
-import { CONFLICTS, INDEX, isResourcePath, isWithin, pathOf } from "./names.ts";
+import { CONFLICTS, INDEX, isResourcePath, isWithin, pathOf, uriOf } from "./names.ts";
 import { BELOW, filesOf } from "./store.ts";
 import type { ResourceRow, Store } from "./store.ts";
 
@@ -83,9 +83,8 @@ export function changesSince(
   const span = spanOf(store, since, prefix);
   const isAlone = isResourcePath(prefix) && store.row(prefix) !== undefined;
   const limits = isAlone ? ALONE : AMONG_MANY;
-  const rows = store.db.all<ResourceRow & Pick<Move, "position" | "time">>(
-    // What the resource was after the span counts, and not what it is now.
-    `SELECT r.*, m.position, m.revision AS head, m.deleted, m.time
+  const rows = store.db.all<Move & Pick<ResourceRow, "type" | "title" | "head">>(
+    `SELECT m.*, r.type, r.title, r.head
      FROM (SELECT max(position) AS last FROM moves WHERE position > ? AND position <= ? GROUP BY path)
        JOIN moves m ON m.position = last JOIN resources r ON r.path = m.path
      WHERE last > ? AND r.kind != 'system' ${prefix && `AND ${BELOW}`} ORDER BY last`,
@@ -101,30 +100,39 @@ export function changesSince(
   let after = span.after;
   let more = 0;
   for (const [i, row] of rows.entries()) {
-    const now = store.revision(row.head);
-    // Only of what a source brings in, a version can be gone already.
-    const known = now ?? (store.head(row.path) as Revision);
+    const { path, revision, type } = row;
+    const now = store.revision(revision);
     const { change, before } = compare(store, row, now, span.base);
-    if (!change) same++;
-    else if (isPulled(known) && !prefix) count(collected, row, known, now?.actor, change);
+    if (!change) {
+      same++;
+      after = row.position;
+      continue;
+    }
+    const title = row.head === revision ? row.title : store.titleAt(path, row.position, now);
+    if (now && isPulled(now) && !prefix) count(collected, type, title, now, change);
     else {
       if (changes.length > 0 && (changes.length >= MAX_CHANGES || size >= MAX_TEXTS)) {
         more = rows.length - i;
         break;
       }
-      const isListed = isAlone || (change !== "deleted" && !isPulled(known));
       const entry: ResourceChange = {
-        ...store.summary(row),
+        uri: uriOf(path),
+        dir: store.placeOf(path),
+        type,
+        title,
+        revision,
+        ...(now?.conflicts.length && { conflicted: true }),
+        ...(now?.origin?.goneUpstream && { gone: true }),
         change,
         time: row.time,
-        by: authorsOf(store, row.path, span, nameOf),
-        ...(isPulled(known) && known.origin && { origin: originOf(known) }),
+        by: authorsOf(store, path, span, nameOf),
+        ...(now?.origin && isPulled(now) && { origin: originOf(now) }),
         ...(before.revision && { before: before.revision.id }),
-        ...(!isListed
-          ? { shortened: true }
-          : before.isGone || !now
-            ? {}
-            : compareFiles(store, before.revision, now, row.title, limits)),
+        ...(!now || before.isGone
+          ? {}
+          : !isAlone && (change === "deleted" || isPulled(now))
+            ? { shortened: true }
+            : compareFiles(store, before.revision, now, title, limits)),
       };
       changes.push(entry);
       size += ENTRY + sizeOf(entry);
@@ -250,7 +258,7 @@ interface Before {
  */
 function compare(
   store: Store,
-  { path, deleted, head }: ResourceRow,
+  { path, deleted, revision: head }: Move,
   now: Revision | null,
   base: number,
 ): { change?: ChangeKind; before: Before } {
@@ -308,8 +316,8 @@ function authorsOf(
     if (!version.merged || version.device !== store.device.id) add(version);
     else {
       for (const id of [version.parent, version.merged]) {
-        const isCurrent = "SELECT 1 FROM moves WHERE path = ? AND revision = ?";
-        const side = id && !store.db.get(isCurrent, path, id) ? store.revision(id) : null;
+        const isCurrent = "SELECT 1 FROM moves WHERE path = ? AND revision = ? AND position <= ?";
+        const side = id && !store.db.get(isCurrent, path, id, upto) ? store.revision(id) : null;
         if (side) add(side);
       }
     }
@@ -324,11 +332,12 @@ function originOf({ origin }: Revision): { extension: string; source?: string } 
 
 function count(
   all: Map<string, CollectedChanges>,
-  { type, title, deleted }: ResourceRow,
+  type: string,
+  title: string,
   head: Revision,
-  actor: string | null | undefined,
   change: ChangeKind,
 ): void {
+  const { actor, deleted } = head;
   const origin = originOf(head);
   const key = JSON.stringify([origin, actor, type.split("/")[0]]);
   const group = all.get(key) ?? {

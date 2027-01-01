@@ -444,7 +444,7 @@ export class Store {
       ...values,
       limit,
     );
-    return rows.map((row) => this.summary(row));
+    return rows.map((row) => this.#summary(row));
   }
 
   count(): number {
@@ -499,7 +499,7 @@ export class Store {
 
   conflicted(): ResourceSummary[] {
     const sql = "SELECT * FROM resources WHERE deleted = 0 AND conflicts > 0 ORDER BY path";
-    return this.db.all<ResourceRow>(sql).map((row) => this.summary(row));
+    return this.db.all<ResourceRow>(sql).map((row) => this.#summary(row));
   }
 
   search(query: string, options: Omit<Filter, "query"> & { limit?: number } = {}) {
@@ -523,7 +523,7 @@ export class Store {
         ? { body: r.body, parts: r.parts }
         : this.#textForSearch(this.revision(r.head)!);
       const matches = excerpts(indexed.body, indexed.parts, r.title, terms);
-      return { ...this.summary(r), snippet: matches[0]?.snippet ?? "", matches };
+      return { ...this.#summary(r), snippet: matches[0]?.snippet ?? "", matches };
     });
   }
 
@@ -606,7 +606,7 @@ export class Store {
     const index = head.files.find((f) => f.path === INDEX);
     const doc = parse((index && this.blobs.read(index)?.toString("utf8")) ?? "");
     return {
-      ...this.summary(row),
+      ...this.#summary(row),
       meta: doc.meta,
       body: doc.body,
       files: head.files.map(({ path: file, size }) => ({ path: file, size })),
@@ -634,7 +634,7 @@ export class Store {
        WHERE l.target = ? AND r.deleted = 0 ORDER BY r.updated DESC`,
       path,
     );
-    return rows.map((row) => this.summary(row));
+    return rows.map((row) => this.#summary(row));
   }
 
   dirOf(path: string): string {
@@ -646,7 +646,21 @@ export class Store {
     return this.dirOf(path).replaceAll(sep, "/");
   }
 
-  summary(row: ResourceRow): ResourceSummary {
+  /** The title at an earlier position, including the one a deletion kept. */
+  titleAt(path: string, position: number, version: Revision | null): string {
+    if (version?.deleted) {
+      const last = this.db.get<{ revision: string }>(
+        "SELECT revision FROM moves WHERE path = ? AND position < ? AND deleted = 0 ORDER BY position DESC LIMIT 1",
+        path,
+        position,
+      );
+      version = last ? this.revision(last.revision) : null;
+    }
+    const text = version && this.#indexText(version);
+    return titleOf(parse(text ?? ""), path.split("/").at(-1)!);
+  }
+
+  #summary(row: ResourceRow): ResourceSummary {
     return {
       uri: uriOf(row.path),
       dir: this.placeOf(row.path),

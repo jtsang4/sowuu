@@ -249,7 +249,7 @@ test("a version that a source replaced while somebody read a long answer is stil
   const first = ask(store, { since, prefix: "article" });
   expect(first.more).toBeGreaterThan(0);
   pull(0, "two");
-  pull(249, "two");
+  pull(249, "# Later title");
   store.db.setKv("compact", true);
   store.collectGarbage();
   const second = ask(store, { since: first.mark, prefix: "article" });
@@ -257,12 +257,31 @@ test("a version that a source replaced while somebody read a long answer is stil
   expect(second.changes.at(-1)).toMatchObject({
     uri: "sowuu://personal/article/n249",
     change: "changed",
+    title: "n249",
   });
+  expect(second.changes.at(-1)?.shortened).toBeUndefined();
   const next = ask(store, { since: second.mark, prefix: "article" });
   expect(brief(next.changes)).toEqual([
     ["article/n0", "changed"],
     ["article/n249", "changed"],
   ]);
+});
+
+test("a later part has the title and fields from then, without a second copy of the metadata", () => {
+  const store = openStore(tempDir());
+  const since = markOf(store);
+  const put = (title: string) =>
+    store.put(DIARY, {
+      "index.md": `---\ntitle: ${title}\nexcerpt: ${"z".repeat(30_000)}\n---\n`,
+    });
+  const shown = put("Morning");
+  const first = ask(store, { since });
+  expect(JSON.stringify(first).length).toBeLessThan(2000);
+  put("Evening");
+  const detail = ask(store, { since: first.since, prefix: DIARY });
+  expect(detail.changes[0]).toMatchObject({ title: "Morning", revision: shown.id });
+  expect(JSON.stringify(detail)).not.toContain("Evening");
+  expect(ask(store, { since: first.mark }).changes[0]?.title).toBe("Evening");
 });
 
 test("reading the rest of a shortened change compares the same versions", () => {
