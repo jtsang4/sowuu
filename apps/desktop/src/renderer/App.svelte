@@ -19,46 +19,32 @@
 
   /** Times without a zone are read where the person is, also by devices that are somewhere else. */
   let reported: string | undefined;
-  let wanted: string | undefined;
-  let reporting = false;
-  let generation = 0;
-  function here(interactive = false) {
-    if (app.state.phase !== "ready" || (!interactive && !document.hasFocus())) return;
-    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-    if (!reporting && reported === timeZone) return;
-    wanted = timeZone;
-    if (!reporting) void flushHere();
-  }
-  /** Sends one report at a time so an earlier slow call cannot overwrite a later zone. */
-  async function flushHere() {
-    reporting = true;
+  let isReporting = false;
+  const zoneHere = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  async function here() {
+    // A window that somebody else uses in the background does not say where the person is.
+    if (app.state.phase !== "ready" || !document.hasFocus()) return;
+    if (isReporting || reported === zoneHere()) return;
+    isReporting = true;
     try {
-      while (wanted !== undefined && app.state.phase === "ready") {
-        const zone = wanted;
-        wanted = undefined;
-        const turn = ++generation;
-        try {
-          // A background process from before an update does not know it.
-          await window.sowuu.call("here", { zone, language: locale });
-          if (generation === turn) reported = zone;
-        } catch {
-          reported = undefined;
-          break;
-        }
-      }
+      let zone: string;
+      // One at a time, so that a slow report cannot arrive after the one that follows it.
+      do {
+        zone = reported = zoneHere();
+        await window.sowuu.call("here", { zone, language: locale });
+      } while (zone !== zoneHere() && document.hasFocus());
+    } catch {
+      // A background process from before an update does not know it.
+      reported = undefined;
     } finally {
-      reporting = false;
+      isReporting = false;
     }
   }
   $effect(() => {
-    generation++;
     reported = undefined;
-    here();
+    void here();
     // A report from another device can arrive while this window still has focus.
-    return onResourceChange(() => {
-      generation++;
-      reported = undefined;
-    });
+    return onResourceChange(() => (reported = undefined));
   });
 
   /** Links work the same wherever they are: in texts, in extension pages and in the app itself. */
@@ -72,11 +58,7 @@
   }
 </script>
 
-<svelte:window
-  onfocus={() => here(true)}
-  onpointerdown={() => here(true)}
-  onkeydown={() => here(true)}
-/>
+<svelte:window onfocus={here} onpointerdown={here} onkeydown={here} />
 <svelte:document onclick={followLink} />
 
 {#if app.state.phase === "ready"}

@@ -156,6 +156,9 @@ test("a journey moves a local deadline but keeps a fixed appointment at its inst
   const session = await page.context().newCDPSession(page);
   const travel = (timezoneId: string) =>
     session.send("Emulation.setTimezoneOverride", { timezoneId });
+  /** Another window can cover this one during the tests. */
+  const focus = (has: boolean) =>
+    page.evaluate((value) => void (document.hasFocus = () => value), has);
   const until = (title: string) =>
     card(title)
       .getByText(/^Until /)
@@ -167,14 +170,23 @@ test("a journey moves a local deadline but keeps a fixed appointment at its inst
       const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })
         ._invokeHandlers;
       const call = real.get("call")!;
-      (globalThis as { realCall?: Handler }).realCall ??= call;
+      const shared = globalThis as { realCall?: Handler; zones?: (string | undefined)[] };
+      shared.realCall ??= call;
+      const zones: (string | undefined)[] = (shared.zones = []);
       real.set("call", async (event, name, ...rest) => {
-        if (name === "here" && (rest[0] as { zone?: string } | undefined)?.zone === "UTC") {
-          await new Promise((resolve) => setTimeout(resolve, 250));
+        if (name === "here") {
+          const { zone } = rest[0] as { zone?: string };
+          zones.push(zone);
+          if (zone === "UTC") await new Promise((resolve) => setTimeout(resolve, 250));
         }
         return call(event, name, ...rest);
       });
     });
+    // A program can press keys in a window that the person does not use. That is no journey.
+    await focus(false);
+    await travel("Pacific/Auckland");
+    await page.keyboard.press("Tab");
+    await focus(true);
     await travel("UTC");
     await page.keyboard.press("Tab");
     await eventually(async () => expect(await until("Meet the train?")).toMatch(/17:00$/));
@@ -186,8 +198,12 @@ test("a journey moves a local deadline but keeps a fixed appointment at its inst
       const { next } = await page.evaluate(() => window.sowuu.call("overview", {}));
       expect(next).toBe(Date.parse(`${day}T11:30Z`));
     });
+    const zones = await app.evaluate(() => (globalThis as { zones?: string[] }).zones);
+    expect(zones).toContain("UTC");
+    expect(zones).not.toContain("Pacific/Auckland");
   } finally {
     await stopPretending(app);
+    await page.evaluate(() => Reflect.deleteProperty(document, "hasFocus"));
     await travel("");
     await session.detach();
     await headline("2 things are waiting for you").click();
