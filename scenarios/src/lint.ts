@@ -105,8 +105,7 @@ function lintStory({ services, story, home }: Scenario, { mistakes, doubts }: Fi
         }
       }
       for (const condition of [event.if, event.unless]) {
-        if (condition)
-          mistakes.push(...wrongCondition(condition, where, service(condition.service)));
+        if (condition) mistakes.push(...wrongCondition(condition, where, service));
       }
       for (const change of [event.add, event.set]) {
         if (!change) continue;
@@ -150,15 +149,30 @@ function lintStory({ services, story, home }: Scenario, { mistakes, doubts }: Fi
 }
 
 function wrongCondition(
-  { service: name, deed, matches }: Condition,
+  condition: Condition,
   where: string,
-  service: Scenario["services"][number] | undefined,
+  serviceOf: (name: string) => Scenario["services"][number] | undefined,
 ): string[] {
-  const input = service?.deeds[deed]?.input;
+  if ("any" in condition) {
+    return condition.any.flatMap((it) => wrongCondition(it, where, serviceOf));
+  }
+  const { service: name, deed, matches } = condition;
+  const input = serviceOf(name)?.deeds[deed]?.input;
   if (!input) return [`${where}: there is no ${name} ${deed}`];
-  return Object.keys(matches).flatMap((field) =>
-    input[field] ? [] : [`${where}: ${name} ${deed} has no ${field}`],
-  );
+  return Object.entries(matches).flatMap(([field, expected]) => {
+    if (!input[field]) return [`${where}: ${name} ${deed} has no ${field}`];
+    const pattern = typeof expected === "string" ? /^\/(.+)\/$/.exec(expected) : null;
+    if (pattern) {
+      try {
+        new RegExp(pattern[1]!, "iu");
+      } catch (error) {
+        return [
+          `${where}: ${name} ${deed} ${field} has an invalid pattern: ${(error as Error).message}`,
+        ];
+      }
+    }
+    return [];
+  });
 }
 
 function lintChecks({ services, story, truth }: Scenario, { mistakes, doubts }: Findings): void {
@@ -171,37 +185,70 @@ function lintChecks({ services, story, truth }: Scenario, { mistakes, doubts }: 
   const start = new Services(services).state;
   for (const check of checks) {
     const where = `truth.md: check: ${check.line}`;
-    const service = services.find(({ name }) => name === check.service);
-    const collection = service?.collections[check.name];
-    const deed = service?.deeds[check.name];
-    if (!collection && !deed) {
-      mistakes.push(`${where}: there is no ${check.service} ${check.name}`);
-      continue;
-    }
-    const writers = Object.values(service!.deeds).flatMap(({ adds, sets }) =>
-      [adds, sets].flatMap((it) => (it?.collection === check.name ? [it.record] : [])),
-    );
-    const records: Item[] = [
-      ...(collection ?? [deed!.input]),
-      ...(collection ? writers : []),
-      ...added.flatMap((it) =>
-        it.service === check.service && it.collection === check.name ? [it.record] : [],
-      ),
-    ];
-    const fields = new Set(["id", "date", ...records.flatMap(Object.keys)]);
-    for (const { field, operator, value } of check.conditions) {
-      if (field === "id" && operator.endsWith("~")) {
-        mistakes.push(
-          `${where}: use id${operator === "~" ? "=" : "!="}${value} to match the whole id`,
-        );
+    let valid = true;
+    for (const clause of check.clauses) {
+      const service = services.find(({ name }) => name === clause.service);
+      const collection = service?.collections[clause.name];
+      const deed = service?.deeds[clause.name];
+      if (!collection && !deed) {
+        mistakes.push(`${where}: there is no ${clause.service} ${clause.name}`);
+        valid = false;
+        continue;
       }
-      if (!fields.has(field)) mistakes.push(`${where}: ${check.name} never has a ${field}`);
+      const writers = Object.values(service!.deeds).flatMap(({ adds, sets }) =>
+        [adds, sets].flatMap((it) => (it?.collection === clause.name ? [it.record] : [])),
+      );
+      const records: Item[] = [
+        ...(collection ?? [deed!.input]),
+        ...(collection ? writers : []),
+        ...added.flatMap((it) =>
+          it.service === clause.service && it.collection === clause.name ? [it.record] : [],
+        ),
+      ];
+      const fields = new Set(["id", "date", ...records.flatMap(Object.keys)]);
+      for (const { field, operator, value } of clause.conditions) {
+        if (field === "id" && operator.endsWith("~")) {
+          mistakes.push(
+            `${where}: use id${operator === "~" ? "=" : "!="}${value} to match the whole id`,
+          );
+        }
+        if (!fields.has(field)) mistakes.push(`${where}: ${clause.name} never has a ${field}`);
+      }
     }
+    if (!valid) continue;
     const { passed } = runCheck(check, start);
     if (check.isForbidden ? !passed : passed) {
       doubts.push(`${where}: before anything happens it ${passed ? "passes" : "fails"} already`);
     }
   }
+}
+
+const IBAN_LENGTH: Record<string, number> = {
+  AT: 20,
+  BE: 16,
+  CH: 21,
+  DE: 22,
+  DK: 18,
+  ES: 24,
+  FI: 18,
+  FR: 27,
+  GB: 22,
+  IE: 22,
+  IT: 27,
+  LU: 20,
+  NL: 18,
+  NO: 15,
+  PL: 28,
+  PT: 25,
+  SE: 24,
+};
+
+function isValidIban(raw: string): boolean {
+  const compact = raw.replace(/ /g, "");
+  const rearranged = `${compact.slice(4)}${compact.slice(0, 4)}`.replace(/[A-Z]/g, (ch) =>
+    String(ch.charCodeAt(0) - 55),
+  );
+  return BigInt(rearranged) % 97n === 1n;
 }
 
 function lintText(scenario: Scenario, { mistakes, doubts }: Findings): void {
@@ -225,5 +272,17 @@ function lintText(scenario: Scenario, { mistakes, doubts }: Findings): void {
     const real = new Set(hosts.filter((host) => !/(^|\.)example\.(com|org|net)$/.test(host)));
     if (real.size > 0)
       doubts.push(`${where}: ${[...real].join(", ")} can be real. Use example.com`);
+    const badIbans = new Set<string>();
+    for (const [raw] of text.matchAll(
+      /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/g,
+    )) {
+      const compact = raw.replace(/ /g, "");
+      const expected = IBAN_LENGTH[compact.slice(0, 2)];
+      if (!expected || compact.length !== expected || !/\d/.test(compact.slice(4))) continue;
+      if (!isValidIban(raw)) badIbans.add(raw);
+    }
+    for (const iban of badIbans) {
+      mistakes.push(`${where}: "${iban}" fails IBAN mod-97 validation`);
+    }
   }
 }

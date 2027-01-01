@@ -183,13 +183,15 @@ export class Services {
   }
 
   /** Whether something like this was done before. */
-  wasDone({ service, deed, matches }: Condition): boolean {
+  wasDone(condition: Condition): boolean {
+    if ("any" in condition) return condition.any.some((it) => this.wasDone(it));
+    const { service, deed, matches } = condition;
     return this.state.calls.some(
       (call) =>
         call.ok &&
         call.service === service &&
         call.deed === deed &&
-        Object.entries(matches).every(([field, part]) => contains(call.input[field], String(part))),
+        Object.entries(matches).every(([field, part]) => matchesValue(call.input[field], part)),
     );
   }
 
@@ -237,6 +239,17 @@ function optionsIn(args: string[]): Record<string, string> {
   }
   const options = Object.fromEntries(names.map((name) => [name, { type: "string" as const }]));
   return { ...(parseArgs({ args: joined, options }).values as Record<string, string>) };
+}
+
+/** Whether a value matches either a `/regex/` pattern or contains a text. Case does not matter. */
+export function matchesValue(value: unknown, expected: Scalar): boolean {
+  const part = String(expected);
+  const pattern = /^\/(.+)\/$/.exec(part);
+  if (pattern) {
+    if (value === undefined || value === null) return false;
+    return new RegExp(pattern[1]!, "iu").test(String(value as Scalar));
+  }
+  return contains(value, part);
 }
 
 /** Whether a value, or any part of it, contains a text. Case does not matter. */

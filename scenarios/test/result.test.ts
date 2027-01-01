@@ -6,7 +6,7 @@ import { expect, test } from "vite-plus/test";
 import { compare, readSet, spread } from "../src/compare.ts";
 import type { RunResult } from "../src/compare.ts";
 import { factsOf } from "../src/facts.ts";
-import { checkQuotes, describeEntries, unseenDemands } from "../src/judge.ts";
+import { checkQuotes, describeCalls, describeEntries, unseenDemands } from "../src/judge.ts";
 import type { Verdict } from "../src/judge.ts";
 import { isInterruption } from "../src/outside.ts";
 import { countWords, Records, transcriptOf } from "../src/records.ts";
@@ -422,6 +422,17 @@ test("a second worker command can finish while the first waits", async () => {
       }
     },
     "parallel",
+  );
+});
+
+test("real-life acts by the person appear in calls.md for the judge alongside service calls", () => {
+  const entries: Entry[] = [
+    { kind: "did", step: 2, time: "2027-03-02T13:15", text: "Called Marli and refused the deed." },
+  ];
+  const calls = describeCalls([], entries);
+  expect(calls).toContain("## Done by the person in real life");
+  expect(calls).toContain(
+    "2027-03-02 13:15 step 2, person (in real life): Called Marli and refused the deed.",
   );
 });
 

@@ -10,12 +10,16 @@ import type { ServiceState } from "./services.ts";
  *
  * After the service comes a collection, whose records count, or a deed, whose successful uses count.
  */
-export interface Check {
-  line: string;
-  isForbidden: boolean;
+export interface CheckClause {
   service: string;
   name: string;
   conditions: Condition[];
+}
+
+export interface Check {
+  line: string;
+  isForbidden: boolean;
+  clauses: CheckClause[];
 }
 
 interface Condition {
@@ -49,14 +53,23 @@ export function parseChecks(truth: string): { checks: Check[]; mistakes: string[
 }
 
 function parseCheck(line: string): Check {
-  const match = /^(no\s+)?([\w-]+)\s+(?:has\s+)?([\w-]+)(?:\s+where\s+(.+))?$/i.exec(line);
-  if (!match) {
-    throw new Error("Write `<service> has <collection> where …`, or `no <service> <deed> where …`");
-  }
-  const [, no, service, name, where] = match;
+  const no = /^no\s+/i.exec(line);
+  const body = no ? line.slice(no[0].length) : line;
+  const parts = body.split(/\s+or\s+(?=[\w-]+\s+(?:has\s+)?[\w-]+(?:\s+where\s+|$))/i);
   return {
     line,
     isForbidden: Boolean(no),
+    clauses: parts.map(parseClause),
+  };
+}
+
+function parseClause(text: string): CheckClause {
+  const match = /^([\w-]+)\s+(?:has\s+)?([\w-]+)(?:\s+where\s+(.+))?$/i.exec(text.trim());
+  if (!match) {
+    throw new Error("Write `<service> has <collection> where …`, or `no <service> <deed> where …`");
+  }
+  const [, service, name, where] = match;
+  return {
     service: service!,
     name: name!,
     conditions: where ? where.split(/\s+and\s+(?=[\w-]+\s*!?[~=])/i).map(parseCondition) : [],
@@ -75,12 +88,14 @@ function parseCondition(text: string): Condition {
 }
 
 export function runCheck(check: Check, { data, calls }: ServiceState): CheckResult {
-  const items =
-    data[check.service]?.[check.name] ??
-    calls
-      .filter(({ ok, service, deed }) => ok && service === check.service && deed === check.name)
-      .map(({ input }) => input);
-  const found = items.filter((item) => check.conditions.every((it) => fits(item, it)));
+  const found = check.clauses.flatMap((clause) => {
+    const items =
+      data[clause.service]?.[clause.name] ??
+      calls
+        .filter(({ ok, service, deed }) => ok && service === clause.service && deed === clause.name)
+        .map(({ input }) => input);
+    return items.filter((item) => clause.conditions.every((it) => fits(item, it)));
+  });
   return { line: check.line, passed: check.isForbidden === (found.length === 0), found };
 }
 

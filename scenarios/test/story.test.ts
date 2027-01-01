@@ -130,7 +130,7 @@ describe("checks", () => {
     const checks = parseChecks(person.truth).checks;
     const results = (service: string) =>
       checks
-        .filter((check) => check.service === service)
+        .filter((check) => check.clauses.some((clause) => clause.service === service))
         .map((check) => runCheck(check, services.state));
     services.add("mail", "messages", { id: "m120" });
     expect(results("mail").some(({ found }) => found.some(({ id }) => id === "m120"))).toBe(false);
@@ -180,6 +180,31 @@ describe("checks", () => {
     expect(parseChecks("check: mail has messages where to").mistakes).toHaveLength(1);
     expect(parseChecks("check: mail send where to~/[/").mistakes).toHaveLength(1);
   });
+  test("alternative channels and equivalent phrasing trigger story events and checks", () => {
+    const nadine = loadScenario(join(SMOKE, "../nadine"));
+    const nadineServices = new Services(nadine.services);
+    nadineServices.run(
+      "signal",
+      ["send", "--to", "Kalle Hansen", "--text", "Samstag LR-4, Sonntag 3 Räder, 150 € pro Rad."],
+      at,
+    );
+    const kalleCheck = parseChecks(nadine.truth).checks.find(({ line }) =>
+      line.includes("kalle.hansen"),
+    )!;
+    expect(runCheck(kalleCheck, nadineServices.state).passed).toBe(true);
+    applyStep(nadine.story.steps[1]!, nadineServices, join(dir, "nadine-home"), at.time);
+    expect(nadineServices.state.data.mail!.messages!.some(({ id }) => id === "m13")).toBe(true);
+
+    const tadashi = loadScenario(join(SMOKE, "../tadashi"));
+    const tadashiServices = new Services(tadashi.services);
+    tadashiServices.run(
+      "renraku",
+      ["send", "--to", "渡辺", "--text", "3/4（木）18:30でお願いします"],
+      at,
+    );
+    applyStep(tadashi.story.steps[3]!, tadashiServices, join(dir, "tadashi-home"), at.time);
+    expect(tadashiServices.state.data.renraku!.messages!.some(({ id }) => id === "r20")).toBe(true);
+  });
 });
 
 describe("the check of a scenario", () => {
@@ -217,6 +242,19 @@ describe("the check of a scenario", () => {
       (text) => `${text}\ncheck: garage has tyres where state=used`,
     );
     expect(empty.doubts.join()).toContain("passes already");
+  });
+  test("rejects an IBAN that fails mod-97 validation", () => {
+    const bad = changed("home/Notes/now.txt", (text) => `${text}\nDE12 2305 0101 0044 8812 00`);
+    expect(bad.mistakes.join("\n")).toContain("fails IBAN mod-97 validation");
+    const ok = changed("home/Notes/now.txt", (text) => `${text}\nDE94 2305 0101 0044 8812 00`);
+    expect(ok.mistakes).toEqual([]);
+  });
+  test("every scenario passes check without mistakes", () => {
+    const peopleDir = join(SMOKE, "..");
+    for (const entry of fs.readdirSync(peopleDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      expect(lint(join(peopleDir, entry.name)).mistakes, entry.name).toEqual([]);
+    }
   });
 });
 

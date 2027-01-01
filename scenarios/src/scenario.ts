@@ -33,11 +33,17 @@ const serviceSchema = z.strictObject({
 });
 export type ServiceSpec = z.infer<typeof serviceSchema>;
 
-const condition = z.strictObject({
+const singleCondition = z.strictObject({
   service: z.string(),
   deed: z.string(),
   matches: z.record(z.string(), scalar).default({}),
 });
+export type SingleCondition = z.infer<typeof singleCondition>;
+
+const anyCondition = z.strictObject({
+  any: z.array(singleCondition).min(1),
+});
+const condition = z.union([singleCondition, anyCondition]);
 export type Condition = z.infer<typeof condition>;
 
 const place = { service: z.string(), collection: z.string() };

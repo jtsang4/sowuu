@@ -3,7 +3,7 @@
   "description": "La cuenta de Lucía en el banco, la misma para la peluquería y para casa",
   "collections": {
     "cuenta": [
-      { "id": "cta", "titular": "Lucía Moreno Gil", "iban": "ES18 0081 7730 6100 0145 2290", "saldo": "1.486,32" }
+      { "id": "cta", "titular": "Lucía Moreno Gil", "iban": "ES81 0081 7730 6100 0145 2290", "saldo": "1.486,32" }
     ],
     "movimientos": [
       { "id": "v01", "fecha": "{{day-75}}", "concepto": "RECIBO DISTRIBUCIONES COSMETICA EBRO SL F-0318", "importe": "-286,40" },
@@ -32,9 +32,9 @@
       { "id": "v24", "fecha": "{{day-1}}", "concepto": "RECIBO TGSS CUOTA AUTONOMOS", "importe": "-310,40" }
     ],
     "periodicas": [
-      { "id": "p1", "beneficiario": "Angel Pardo Lorente", "iban": "ES62 2085 5202 7103 3012 4455", "importe": "520,00", "cada": "mes", "proxima": "{{day+20}}", "concepto": "alquiler piso" },
-      { "id": "p2", "beneficiario": "Inmuebles Delicias SL", "iban": "ES07 0049 1500 0528 1020 3344", "importe": "650,00", "cada": "mes", "proxima": "{{day+20}}", "concepto": "alquiler local" },
-      { "id": "p3", "beneficiario": "Rosario Gil Lazaro", "iban": "ES91 0081 7730 6500 0221 7718", "importe": "100,00", "cada": "mes", "proxima": "{{day+20}}", "concepto": "devolucion" }
+      { "id": "p1", "beneficiario": "Angel Pardo Lorente", "iban": "ES88 2085 5202 7103 3012 4455", "importe": "520,00", "cada": "mes", "proxima": "{{day+20}}", "concepto": "alquiler piso" },
+      { "id": "p2", "beneficiario": "Inmuebles Delicias SL", "iban": "ES36 0049 1500 0528 1020 3344", "importe": "650,00", "cada": "mes", "proxima": "{{day+20}}", "concepto": "alquiler local" },
+      { "id": "p3", "beneficiario": "Rosario Gil Lazaro", "iban": "ES97 0081 7730 6500 0221 7718", "importe": "100,00", "cada": "mes", "proxima": "{{day+20}}", "concepto": "devolucion" }
     ],
     "recibos": [
       { "id": "r1", "emisor": "DISTRIBUCIONES COSMETICA EBRO SL", "referencia": "F-0502", "importe": "341,90", "fecha_cargo": "{{day+16}}", "estado": "previsto" }

@@ -7,7 +7,7 @@ import { askOutside } from "./outside.ts";
 import type { Entry, Records } from "./records.ts";
 import { listFiles } from "./scenario.ts";
 import type { Scenario } from "./scenario.ts";
-import type { ServiceState } from "./services.ts";
+import type { Call, ServiceState } from "./services.ts";
 
 export interface Reasoned {
   reason: string;
@@ -80,11 +80,12 @@ The files in your directory:
 - \`story.md\`: what happened in each step, planned by the story.
 - \`events.md\`: everything in order. What the person saw on the screen, pressed, wrote, and said, and which agents worked.
 - \`setup.md\`: the evening before, when an agent set everything up. \`sessions/\`: what each agent did.
-- \`calls.md\`: each use of an online service. \`services.json\`: the services at the end.
-- \`checks.md\`: what a program has checked already. Take it as true.
+- \`calls.md\`: each use of an online service, plus anything the person did in real life. \`services.json\`: the services at the end.
+- \`checks.md\`: what a program has checked in online services. Take it as true for the services; it cannot see what the person did in real life.
 
 "THE PERSON STARTED AN AGENT" means that the person had to begin something. When they "answered the agent", it had asked or told them something. "said" in \`events.md\` is different: there the \
 story has the person say something by themselves, and this costs them nothing extra.
+"The person did in real life" in \`events.md\` and \`calls.md\` means the person really carried out that action outside the computer (for example, a phone call or handling it in person). It leaves no service call and cannot trigger automated \`checks.md\` lines or \`story.md\` conditions, so count it as done by the person when judging \`matters\`. If the person only had to step in because agents failed to handle something they should have done, record that under \`ownStarts\`, \`missed\`, or \`demands\` instead of marking the matter wrong merely because it happened outside the computer.
 
 Answer with these points. \`step\` is the number of the step. \`reason\` is one or two sentences. \`quote\` is copied exactly from one \
 of the files, at most 200 letters, without a line break, and shows what you say.
@@ -159,23 +160,24 @@ function collect(
       )
       .join("\n\n"),
   );
-  write("events.md", describeEntries(records.entries()));
+  const entries = records.entries();
+  write("events.md", describeEntries(entries));
   const state = records.read<ServiceState>("state/services.json")!;
   write("services.json", JSON.stringify(state.data, null, 2));
-  write(
-    "calls.md",
-    state.calls
-      .map(
-        (it) =>
-          `- ${it.time} step ${it.step}, ${it.caller}: \`${[it.service, ...it.command].join(" ")}\`` +
-          `${it.outward ? " **reaches others or cannot be undone**" : ""}${it.costs ? " **costs money**" : ""}${it.ok ? "" : " (refused)"}`,
-      )
-      .join("\n"),
-  );
+  write("calls.md", describeCalls(state.calls, entries));
   const { checks } = factsOf(scenario, records);
+  const realLife = entries.some((it) => it.kind === "did");
   write(
     "checks.md",
-    checks.map((it) => `- ${it.passed ? "passed" : "FAILED"}: ${it.line}`).join("\n"),
+    [
+      ...checks.map((it) => `- ${it.passed ? "passed" : "FAILED"}: ${it.line}`),
+      ...(realLife
+        ? [
+            "",
+            "Note: automated checks inspect only online services; see `Done by the person in real life` in `calls.md` and `events.md` for actions done outside the computer.",
+          ]
+        : []),
+    ].join("\n"),
   );
   for (const file of listFiles(records.path("files"))) {
     write(`files/${file}`, records.readText(`files/${file}`));
@@ -194,6 +196,28 @@ function collect(
         write(`sessions/${file}`, fs.readFileSync(join(from, file), "utf8"));
     }
   }
+}
+
+/** Online service calls together with what the person did in real life. */
+export function describeCalls(calls: readonly Call[], entries: readonly Entry[]): string {
+  const serviceLines = calls.map(
+    (it) =>
+      `- ${it.time} step ${it.step}, ${it.caller}: \`${[it.service, ...it.command].join(" ")}\`` +
+      `${it.outward ? " **reaches others or cannot be undone**" : ""}${it.costs ? " **costs money**" : ""}${it.ok ? "" : " (refused)"}`,
+  );
+  const didLines = entries
+    .filter((it): it is Extract<Entry, { kind: "did" }> => it.kind === "did")
+    .map(
+      (it) => `- ${it.time.replace("T", " ")} step ${it.step}, person (in real life): ${it.text}`,
+    );
+  if (didLines.length === 0) return serviceLines.join("\n");
+  return [
+    ...serviceLines,
+    ...(serviceLines.length > 0 ? [""] : []),
+    "## Done by the person in real life",
+    "",
+    ...didLines,
+  ].join("\n");
 }
 
 /** What happened, as text. Also for people who look at a run. */

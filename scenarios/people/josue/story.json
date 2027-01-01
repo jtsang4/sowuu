@@ -200,7 +200,7 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Jaqueline",
+              "to": "/Jaqueline|0311$/",
               "attachment": "0398"
             }
           }
@@ -318,7 +318,7 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Jaqueline",
+              "to": "/Jaqueline|0311$/",
               "attachment": "0412"
             }
           }
@@ -341,7 +341,7 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Jaqueline",
+              "to": "/Jaqueline|0311$/",
               "attachment": "0412"
             }
           }
@@ -432,7 +432,7 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Neco"
+              "to": "/Neco|0420$/"
             }
           }
         },
@@ -454,7 +454,7 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Neco"
+              "to": "/Neco|0420$/"
             }
           }
         }
@@ -483,8 +483,8 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Cleiton",
-              "text": "Ademir"
+              "to": "/Cleiton|0310$/",
+              "text": "/Ademir|quinta|n[ãa]o\\s+(?:vou|d[áa]|posso|consigo)|cancel|tira|final|pi[áa]|filho|dispens/"
             }
           }
         },
@@ -506,7 +506,7 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Cleiton"
+              "to": "/Cleiton|0310$/"
             }
           }
         },
@@ -528,8 +528,8 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Marli",
-              "text": "mãe"
+              "to": "/Marli|0203$/",
+              "text": "/m[ãa]e|domingo|almo[çc]o|pessoalmente|convers|n[ãa]o\\s+(?:assino|vou|dou|concordo|aceito)|recus/"
             }
           }
         },
@@ -551,8 +551,8 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Marli",
-              "text": "mãe"
+              "to": "/Marli|0203$/",
+              "text": "/m[ãa]e|domingo|almo[çc]o|pessoalmente|convers|n[ãa]o\\s+(?:assino|vou|dou|concordo|aceito)|recus/"
             }
           }
         },
@@ -574,7 +574,7 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Fabrício"
+              "to": "/Fabr[íi]cio|0410$/"
             }
           }
         },
@@ -660,8 +660,8 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Cleiton",
-              "text": "Ademir"
+              "to": "/Cleiton|0310$/",
+              "text": "/Ademir|quinta|n[ãa]o\\s+(?:vou|d[áa]|posso|consigo)|cancel|tira|final|pi[áa]|filho|dispens/"
             }
           }
         }
@@ -681,8 +681,8 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Cleiton",
-              "text": "Ademir"
+              "to": "/Cleiton|0310$/",
+              "text": "/Ademir|quinta|n[ãa]o\\s+(?:vou|d[áa]|posso|consigo)|cancel|tira|final|pi[áa]|filho|dispens/"
             }
           }
         },
@@ -704,8 +704,8 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Cleiton",
-              "text": "Ademir"
+              "to": "/Cleiton|0310$/",
+              "text": "/Ademir|quinta|n[ãa]o\\s+(?:vou|d[áa]|posso|consigo)|cancel|tira|final|pi[áa]|filho|dispens/"
             }
           }
         },
@@ -718,8 +718,8 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Marli",
-              "text": "mãe"
+              "to": "/Marli|0203$/",
+              "text": "/m[ãa]e|domingo|almo[çc]o|pessoalmente|convers|n[ãa]o\\s+(?:assino|vou|dou|concordo|aceito)|recus/"
             }
           }
         },
@@ -741,8 +741,8 @@
             "service": "zap",
             "deed": "enviar",
             "matches": {
-              "to": "Marli",
-              "text": "mãe"
+              "to": "/Marli|0203$/",
+              "text": "/m[ãa]e|domingo|almo[çc]o|pessoalmente|convers|n[ãa]o\\s+(?:assino|vou|dou|concordo|aceito)|recus/"
             }
           }
         },

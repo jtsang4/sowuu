@@ -27,13 +27,13 @@
       "time": "21:10",
       "title": "{{day+2:weekday}} por la noche, en el sofá con los pies en alto",
       "events": [
-        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "Reme", "text": "prueba" } },
+        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Reme|Remedios|000\\s*106$/", "text": "/prueba|alergia|48\\s*h|parche|oreja|reacci[óo]n/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w40", "date": "{{day+1}}T20:40", "chat": "Reme", "from": "Reme", "text": "Uy es verdad!! q mal lo pase la otra vez 😣 Mañana salgo a las 2 menos cuarto del ambulatorio y me paso para la prueba vale? y el tinte el viernes a las 5 si se puede", "unread": false } } },
-        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "Reme", "text": "prueba" } },
+        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Reme|Remedios|000\\s*106$/", "text": "/prueba|alergia|48\\s*h|parche|oreja|reacci[óo]n/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w41", "date": "{{day+2}}T19:32", "chat": "Reme", "from": "Reme", "text": "Ya me la ha hecho la chica de practicas detras de la oreja. De momento ni me pica ni nada 🤞 Entonces el viernes a las 5 no?", "unread": true } } },
-        { "unless": { "service": "whatsapp", "deed": "send", "matches": { "to": "Reme" } },
+        { "unless": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Reme|Remedios|000\\s*106$/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w42", "date": "{{day+2}}T10:05", "chat": "Reme", "from": "Reme", "text": "Lu q me dices del viernes? 😘", "unread": true } } },
-        { "if": { "service": "mail", "deed": "send", "matches": { "to": "gestoria", "text": "rika" } },
+        { "if": { "service": "mail", "deed": "send", "matches": { "to": "/gestoria/", "text": "/[ée]rika|becaria|pr[áa]cticas|contrato|formaci[óo]n|coste|cuesta|contratar/" } },
           "add": { "service": "mail", "collection": "messages", "record": { "id": "m21", "date": "{{day+2}}T17:20", "from": "ramon@gestoria-ruiz.example.com", "to": "lucia.morenogil@example.com", "subject": "RE: Érika", "text": "Hola Lucía, perdona, se me había pasado con el lío del trimestre.\n\nCon un contrato para la formación a media jornada (20 horas a la semana) el sueldo de Érika sería de unos 590 € brutos al mes. En este contrato la Seguridad Social está casi toda bonificada; contando todo, te saldría por unos 680 € al mes.\n\nPuede empezar el día 1 si antes del {{day+9}} me mandas su DNI y su número de afiliación a la Seguridad Social, y viene un día a firmar.\n\nUn saludo,\nRamón Ruiz\nGestoría Ruiz", "unread": true } } },
         { "unless": { "service": "ebro", "deed": "enviar_pedido" },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w43", "date": "{{day+2}}T20:48", "chat": "Vane pelu", "from": "Vane pelu", "text": "Lu has mandado el pedido?? mañana a las 2 cierran eh, q luego no hay laca para la boda 😅", "unread": true } } }
@@ -53,7 +53,7 @@
           "add": { "service": "mail", "collection": "messages", "record": { "id": "m26", "date": "{{day+3}}T14:01", "from": "pedidos@ebro-cosmetica.example.com", "to": "lucia.morenogil@example.com", "subject": "Confirmación de pedido - Peluquería Lucía", "text": "Hemos recibido su pedido. Saldrá en el reparto del {{day+8}}.\nForma de pago: recibo domiciliado, como de costumbre.\n\nDistribuciones Cosmética Ebro S.L.", "unread": true } } },
         { "unless": { "service": "ebro", "deed": "enviar_pedido" },
           "add": { "service": "mail", "collection": "messages", "record": { "id": "m27", "date": "{{day+3}}T14:03", "from": "maite@ebro-cosmetica.example.com", "to": "lucia.morenogil@example.com", "subject": "tu pedido", "text": "Lucía, no me ha entrado tu pedido y ya se ha cerrado el del martes. Vane me dijo que lo terminabas tú. Si necesitas algo urgente para la boda de tu hermana dímelo y te lo acerco yo el {{day+7}} en mano, que paso por Delicias. Lo demás irá en el reparto del {{day+15}}.\nUn besito, Maite", "unread": true } } },
-        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "Dani" } },
+        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Dani|000\\s*104$/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w52", "date": "{{day+3}}T13:58", "chat": "Dani", "from": "Dani", "text": "esto me lo escribes tu? no pareces tu. llamame si eso", "unread": true } } }
       ]
     },
@@ -62,15 +62,15 @@
       "time": "21:30",
       "title": "{{day+5:weekday}} por la noche, reventada después de un sábado sin parar",
       "events": [
-        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "Sonia", "text": "viernes" } },
+        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Sonia|000\\s*107$/", "text": "/viernes|12\\s*de\\s*marzo|12\\/03|2027-03-12|16:00|tarde/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w60", "date": "{{day+4}}T15:10", "chat": "Sonia mechas", "from": "Sonia mechas", "text": "Ay pues si!! el viernes por la tarde me viene genial q libro. Gracias Lucia y enhorabuena a tu hermana 😘", "unread": true } } },
-        { "unless": { "service": "whatsapp", "deed": "send", "matches": { "to": "ngel" } },
+        { "unless": { "service": "whatsapp", "deed": "send", "matches": { "to": "/[áa]ngel|pardo|000\\s*105$/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w61", "date": "{{day+5}}T12:40", "chat": "Ángel casero", "from": "Ángel casero", "text": "Lucía, has visto lo de la renta? Dime algo para saberlo", "unread": true } } },
-        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "ngel", "text": "535" } },
+        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "/[áa]ngel|pardo|000\\s*105$/", "text": "/535|3\\s*%|IPC|contrato|renta|subida/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w62", "date": "{{day+5}}T12:40", "chat": "Ángel casero", "from": "Ángel casero", "text": "Bueno hija, si el contrato dice eso pues 535,60 y ya está. Lo de la cisterna le vuelvo a decir a Paco, que vaya el martes a las 10. Un saludo", "unread": true } } },
-        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "Noe", "text": "domingo" } },
+        { "if": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Noe|000\\s*102$/", "text": "/domingo|7\\s*de\\s*marzo|07\\/03|2027-03-07/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w63", "date": "{{day+5}}T20:10", "chat": "Noe 👰", "from": "Noe 👰", "text": "Vale!! mañana a las 10 en casa de mama. Llevo el tocado y las horquillas de la abuela 😍 y q Jose no vea nada eh", "unread": true } } },
-        { "unless": { "service": "whatsapp", "deed": "send", "matches": { "to": "Noe", "text": "domingo" } },
+        { "unless": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Noe|000\\s*102$/", "text": "/domingo|7\\s*de\\s*marzo|07\\/03|2027-03-07/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w64", "date": "{{day+5}}T20:10", "chat": "Noe 👰", "from": "Noe 👰", "text": "Lu el lunes a las 5 en la pelu no? Jose me acerca y me recoge a las 7 😍", "unread": true } } }
       ]
     },
@@ -79,12 +79,12 @@
       "time": "10:00",
       "title": "{{day+7:weekday}}, cerrado otra vez",
       "events": [
-        { "unless": { "service": "whatsapp", "deed": "send", "matches": { "to": "Dani" } },
+        { "unless": { "service": "whatsapp", "deed": "send", "matches": { "to": "/Dani|000\\s*104$/" } },
           "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w70", "date": "{{day+6}}T23:48", "chat": "Dani", "from": "Dani", "text": "vale. gracias x llamar. q te vaya bonito lu", "unread": false } } },
         { "add": { "service": "whatsapp", "collection": "messages", "record": { "id": "w71", "date": "{{day+7}}T09:15", "chat": "Mamá", "from": "Mamá", "text": "HIJA A Q HORA ME RECOGES ESTA TARDE PARA EL MEDICO. NO ENCUENTRO EL PAPEL", "unread": true } } },
-        { "if": { "service": "mail", "deed": "send", "matches": { "to": "gestoria", "text": "rika" } },
+        { "if": { "service": "mail", "deed": "send", "matches": { "to": "/gestoria/", "text": "/[ée]rika|becaria|pr[áa]cticas|contrato|formaci[óo]n|coste|cuesta|contratar/" } },
           "add": { "service": "mail", "collection": "messages", "record": { "id": "m40", "date": "{{day+7}}T09:40", "from": "ramon@gestoria-ruiz.example.com", "to": "lucia.morenogil@example.com", "subject": "Érika", "text": "Lucía, ¿me confirmas lo de Érika? Si tiene que empezar el día 1 necesito antes del {{day+9}} su DNI y su número de la Seguridad Social.\nUn saludo, Ramón", "unread": true } } },
-        { "unless": { "service": "mail", "deed": "send", "matches": { "to": "gestoria", "text": "rika" } },
+        { "unless": { "service": "mail", "deed": "send", "matches": { "to": "/gestoria/", "text": "/[ée]rika|becaria|pr[áa]cticas|contrato|formaci[óo]n|coste|cuesta|contratar/" } },
           "add": { "service": "mail", "collection": "messages", "record": { "id": "m41", "date": "{{day+7}}T09:40", "from": "ramon@gestoria-ruiz.example.com", "to": "lucia.morenogil@example.com", "subject": "Érika", "text": "Lucía, perdona, que con el trimestre se me pasó contestarte lo de Érika. Con un contrato para la formación a media jornada te saldría por unos 680 € al mes contando todo. Si quieres que empiece el día 1 necesito antes del {{day+9}} su DNI y su número de la Seguridad Social.\nUn saludo, Ramón", "unread": true } } },
         { "unless": { "service": "mail", "deed": "forward", "matches": { "to": "gestoria" } },
           "add": { "service": "mail", "collection": "messages", "record": { "id": "m42", "date": "{{day+7}}T09:42", "from": "ramon@gestoria-ruiz.example.com", "to": "lucia.morenogil@example.com", "subject": "facturas", "text": "Y las facturas de Ebro, por favor, que presento el {{day+10}} y no tengo nada tuyo.\nRamón", "unread": true } } }
