@@ -313,6 +313,7 @@ describe("undo", () => {
       write(a.store, `personal/plot/p${i}/index.md`, `# Plot ${i}\n\nFee EUR ${200 + i}.\n`);
     }
     await a.scan();
+    await a.sync();
     const before120 = markNow(a.store);
     for (let i = 1; i <= 120; i++) {
       write(a.store, `personal/plot/p${i}/index.md`, `# Plot ${i}\n\nFee EUR 0.\n`);
