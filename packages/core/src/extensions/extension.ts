@@ -201,8 +201,11 @@ export class Extension {
 
   /** What it has done since its process started. */
   async observed(): Promise<Observed> {
+    const empty: Observed = { hosts: [], secrets: [], actions: [] };
     const all = await Promise.all(
-      [...this.#running.values()].map(({ process }) => process.call("observed", null)),
+      [...this.#running.values()].map(({ process }) =>
+        process.call("observed", null).catch(() => empty),
+      ),
     );
     const seen = (key: keyof Observed) => [...new Set(all.flatMap((o) => o[key]))];
     return { hosts: seen("hosts"), secrets: seen("secrets"), actions: seen("actions") };

@@ -754,6 +754,29 @@ export default defineCollector((ctx) => {
   expect(exited.out).toMatch(/process\.exit\(0\)/);
   expect(exited.out).toContain("collector.ts:6");
   expect(await readLog()).toMatch(/process\.exit\(0\)[\s\S]*collector\.ts:6/);
+
+  // 4. An automatic run that exits while dev check finishes still leaves the check report intact.
+  fs.writeFileSync(
+    file,
+    `import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => {
+  ctx.source({
+    id: "list", title: "List", interval: 3600, relation: "own", writes: "crasher",
+    async changes() {
+      if (process.argv.some((arg) => arg.startsWith("--automatic"))) {
+        const end = Date.now() + 800;
+        while (Date.now() < end) {}
+      }
+      process.exit(0);
+    },
+    async fetch() { return null; },
+  });
+});
+`,
+  );
+  const raced = expectCode(await dev(extension, "check"), 1);
+  expect(raced.out).toMatch(/process\.exit\(0\)/);
+  expect(raced.out).toContain("collector.ts:10");
 });
 
 test("ext rm removes the extension's automatic runs and says its content stays", async () => {
