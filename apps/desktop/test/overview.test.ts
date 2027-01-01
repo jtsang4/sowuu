@@ -633,8 +633,11 @@ test("a change to the page about the person waits for them, or is news, and the 
   const news = happened.locator("section", { hasText: "Your page changed" });
   await news.getByText("I keep goats.").waitFor();
   await nothingWaits();
-  const headings = (await happened.getByRole("heading").allTextContents()).map((h) => h.trim());
-  expect(headings.slice(0, 2)).toEqual([expect.stringMatching(NEWS), "Your page changed"]);
+  // Until every source has been checked, the first line says so.
+  await eventually(async () => {
+    const headings = (await happened.getByRole("heading").allTextContents()).map((h) => h.trim());
+    expect(headings.slice(0, 2)).toEqual([expect.stringMatching(NEWS), "Your page changed"]);
+  });
   expect(await happened.getByText("About me").count()).toBe(1);
   await button("Seen").click();
   await news.waitFor({ state: "detached" });
