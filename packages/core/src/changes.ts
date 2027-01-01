@@ -76,11 +76,11 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** Compares what is here now with what was here before. `nameOf` gives the name of a device by its ID. */
 export function changesSince(
   store: Store,
-  { since, prefix: given }: ChangesRequest,
+  { since = yesterday(), prefix: given }: ChangesRequest,
   nameOf: (device: string) => string | null,
 ): ResourceChanges {
   const prefix = given ? pathOf(given) : "";
-  const span = spanOf(store, since ?? yesterday(), prefix);
+  const span = spanOf(store, since, prefix);
   const isAlone = isResourcePath(prefix) && store.row(prefix) !== undefined;
   const limits = isAlone ? ALONE : AMONG_MANY;
   const rows = store.db.all<ResourceRow & Pick<Move, "position" | "time">>(
@@ -132,7 +132,10 @@ export function changesSince(
     after = row.position;
   }
   const { base, upto } = span;
-  const notedFrom = store.movesNotedFrom(base);
+  const notedFrom = store.movesNotedFrom(
+    base,
+    DAY.test(since) ? Date.parse(`${since}T00:00`) : undefined,
+  );
   return {
     changes,
     collected: [...collected.values()],

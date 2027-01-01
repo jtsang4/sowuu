@@ -332,9 +332,11 @@ export class Store {
   }
 
   /** From when on it is known when changes arrived, if that was not so up to this position. */
-  movesNotedFrom(position: number): number | undefined {
+  movesNotedFrom(position: number, day?: number): number | undefined {
     const noted = this.db.kv<{ position: number; time: number }>(NOTED);
-    return noted && position < noted.position ? noted.time : undefined;
+    if (!noted?.position) return;
+    // A late arrival can predate the requested day in the reconstructed history.
+    if (position < noted.position || (day !== undefined && day < noted.time)) return noted.time;
   }
 
   /** Earlier versions did not record what a write that was interrupted had put on the disk. */

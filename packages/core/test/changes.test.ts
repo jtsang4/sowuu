@@ -531,6 +531,22 @@ test("an older store knows from its history what changed, and an older program k
   expect(later.notedFrom).toBeUndefined();
 });
 
+test("a day can miss a late arrival before the upgrade, even when the answer is empty", () => {
+  const dir = tempDir();
+  const before = openStore(dir);
+  before.put(DIARY, { "index.md": "arrived today" });
+  before.db.run("UPDATE revisions SET data = json_set(data, '$.time', 1000, '$.device', 'phone')");
+  before.db.setKv("movesNoted", undefined);
+  before.close();
+
+  const store = openStore(dir);
+  const answer = ask(store, { since: day(-1) });
+  expect(answer.changes).toEqual([]);
+  expect(answer.notedFrom).toBeGreaterThan(1000);
+  expect(ask(store, { since: answer.mark }).notedFrom).toBeUndefined();
+  expect(ask(store, { since: day(1) }).notedFrom).toBeUndefined();
+});
+
 test("an older store does not take a side of a merge for what was there", async () => {
   const { a, b } = await twoMachines();
   const text = "one\ntwo\nthree\nfour\nfive\n";
