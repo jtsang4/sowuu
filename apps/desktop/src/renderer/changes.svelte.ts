@@ -12,21 +12,33 @@ export interface Since {
 /** What has changed since then, as live data. */
 export function changesSince(input: () => Since, overview: () => OverviewChanges) {
   const key = $derived(JSON.stringify(overview()));
-  const ask = (since: () => string | null) =>
-    live("changes", () => {
-      const mark = since();
-      return mark === null ? null : { since: mark, overview: JSON.parse(key) };
-    });
+  function ask(since: () => string | null) {
+    const mark = $derived(since());
+    const request = $derived(
+      mark === null ? null : { since: mark, overview: JSON.parse(key) as OverviewChanges },
+    );
+    const answer = live("changes", () => request);
+    return {
+      get data() {
+        return request && answer.answered === request && !answer.failed ? answer.data : undefined;
+      },
+      get failed() {
+        return request !== null && answer.answered === request && answer.failed;
+      },
+    };
+  }
   const day = () => new Date(input().time).toLocaleDateString("sv");
   const exact = ask(() => input().mark ?? day());
-  // The core can have forgotten a mark, for example after it was set up again. The day is less exact, and still right.
-  const byDay = ask(() => (exact.failed ? day() : null));
+  const fallback = ask(() => (exact.failed && input().mark ? day() : null));
   return {
     get data() {
-      return exact.failed ? byDay.data : exact.data;
+      return exact.data ?? fallback.data;
+    },
+    get byDay() {
+      return exact.failed && !!input().mark;
     },
     get failed() {
-      return exact.failed && byDay.failed;
+      return exact.failed && (!input().mark || fallback.failed);
     },
   };
 }

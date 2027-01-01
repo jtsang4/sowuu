@@ -66,6 +66,33 @@ test("the first line says how much is new, and nothing that Sowuu cannot know", 
   );
 });
 
+test("a refresh after the last click is still news in the morning", async () => {
+  const saved = await page.evaluate(() => localStorage.getItem("looked"));
+  const seen = () => page.evaluate(() => JSON.parse(localStorage.getItem("looked")!).seen);
+  await headline("One change").click();
+  const last = await seen();
+  expect(last.mark).toBeTruthy();
+  demo.write(
+    "desk",
+    "personal/guest/brandt/index.md",
+    "# Family Brandt\n\nNow arriving at nine.\n",
+  );
+  await page.getByText("Now arriving at nine.").waitFor();
+  expect(await seen()).toEqual(last);
+  await page.evaluate(
+    (last) => localStorage.setItem("looked", JSON.stringify({ since: null, seen: last })),
+    { ...last, time: Date.now() - 2 * HOUR },
+  );
+  await page.reload();
+  await headline("One change").waitFor();
+  await page.getByText("Now arriving at nine.").waitFor();
+  await page.evaluate(
+    (value) => (value ? localStorage.setItem("looked", value) : localStorage.removeItem("looked")),
+    saved,
+  );
+  await page.reload();
+});
+
 test("shows what an extension asks the person, what ends first at the top, and takes an answer there", async () => {
   ask("plumber", "Can the plumber come?", "The water is off for **two hours**.");
   ask("towels", "Which towels?", "The shop closes.", { until: at(50) });
@@ -763,6 +790,7 @@ test("says what has happened since they last looked, and how much was collected"
   await happened.getByText("4,300 new").waitFor();
   const day = new Date(Date.now() - 30 * HOUR).toLocaleDateString("sv");
   expect(await askedFor(app)).toMatchObject({ since: day });
+  await happened.getByText("Could not compare with your last visit").waitFor();
 });
 
 test("shows when and where something was written, in that order, and says what arrived late", async () => {
@@ -844,8 +872,8 @@ test("counts what is news to the person, each thing once", async () => {
   const last = JSON.stringify({ since: null, seen: { mark: null, time: Date.now() - 2 * HOUR } });
   const show = async (changes: object[], more: object = {}, now: object = {}) => {
     const answer = { changes, collected: [], rest: [], same: 0, since: "a", mark: "b", ...more };
-    await pretend(app, "changes", answer);
     await pretend(app, "status", { ...quiet, ...now });
+    await pretend(app, "changes", answer);
     await page.evaluate((value) => localStorage.setItem("looked", value), last);
     await page.reload();
   };
@@ -866,6 +894,8 @@ test("counts what is news to the person, each thing once", async () => {
   await headline("Only imports are new").waitFor();
   await show([]);
   await headline("No changes").waitFor();
+  await show([], { notedFrom: Date.now() - HOUR });
+  await headline("No changes so far").waitFor();
   const space = {
     name: "personal",
     state: "offline",
@@ -932,7 +962,7 @@ test("a page that an agent saved again and again is one change", async () => {
   );
   await page.reload();
   const changes = page.getByRole("region", { name: "Changes" });
-  await changes.getByRole("heading", { name: "One change", exact: true }).waitFor();
+  await changes.getByRole("heading", { name: "One change so far", exact: true }).waitFor();
 });
 
 test("a date ahead does not stand under today", async () => {
@@ -990,7 +1020,7 @@ test("the changes include later rows and separate what came in from what was del
 
 test("does not say that nothing waits while an extension starts", async () => {
   const none = { count: 0, items: [] };
-  const overview = { open: none, ended: none, starting: true, first: null, days: [] };
+  const overview = { open: none, ended: none, starting: true };
   await pretend(app, "overview", overview, "complete");
   await page.reload();
   await headline("Checking…").waitFor();

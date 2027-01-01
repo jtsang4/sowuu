@@ -9,7 +9,6 @@
   import { navigation } from "./navigation.svelte.ts";
   import type { News } from "./news.svelte.ts";
   import type { Snippet } from "svelte";
-  import { untrack } from "svelte";
 
   interface Props {
     news: News;
@@ -24,16 +23,13 @@
   const { answer, changes, since } = $derived(news);
 
   const KINDS_OF_CHANGE = ["new", "changed", "deleted", "back"] as const;
-  $effect(() => {
-    // Another period says nothing about what they saw of the newest.
-    if (!answer || news.before !== null) return;
-    const { mark } = answer;
-    untrack(() => looked.shows(mark));
-  });
-
   const nameOf = kindNames();
   const kindOf = (type: string) => type.split("/")[0] as string;
-  const isLate = $derived(changes.some((change) => writtenAt(change) < since.time));
+  const isLate = $derived(
+    changes.some(
+      ({ written, time }) => written !== undefined && written < since.time && time >= since.time,
+    ),
+  );
   const groups = $derived.by(() => {
     const items = Map.groupBy(changes, ({ type }) => kindOf(type));
     const rest = new Map((answer?.rest ?? []).map((r) => [r.place.split("/")[1]!, r]));
@@ -59,28 +55,29 @@
   const browse = (prefix: string) => navigation.go({ name: "browse", prefix, uri: null });
 </script>
 
-{#if answer}
-  <section class={heading === null ? "mt-3" : "mt-12"} aria-label={t("Changes")}>
-    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-      {#if heading !== null}<h2 class="wide text-lead font-semibold">{heading}</h2>{/if}
-      <select
-        class="period field max-w-full"
-        aria-label={t("Time")}
-        value={news.isLast ? "" : String(news.before ?? 6)}
-        onchange={({ currentTarget: { value } }) =>
-          (news.before = value === "" ? null : Number(value))
-        }
-      >
-        {#if looked.last}
-          <option value="">
-            {t("Since your last visit · {time}", { time: moment(looked.last.time) })}
-          </option>
-        {/if}
-        {#each PERIODS.slice(0, 3) as { name, before } (before)}
-          <option value={String(before)}>{t(name)}</option>
-        {/each}
-      </select>
-    </div>
+<section class={heading === null ? "mt-3" : "mt-12"} aria-label={t("Changes")}>
+  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+    {#if heading !== null}<h2 class="wide text-lead font-semibold">{heading}</h2>{/if}
+    <select
+      class="period field max-w-full"
+      aria-label={t("Time")}
+      value={news.isLast ? "" : String(news.before ?? 6)}
+      onchange={({ currentTarget: { value } }) =>
+        (news.before = value === "" ? null : Number(value))
+      }
+    >
+      {#if looked.last}
+        <option value="">
+          {t("Since your last visit · {time}", { time: moment(looked.last.time) })}
+        </option>
+      {/if}
+      {#each PERIODS.slice(0, 3) as { name, before } (before)}
+        <option value={String(before)}>{t(name)}</option>
+      {/each}
+    </select>
+  </div>
+  {@render children()}
+  {#if answer}
     {#if answer.notedFrom !== undefined}
       <p class="mt-3 text-muted">
         {t("Some changes may be missing before {time}.", { time: moment(answer.notedFrom) })}
@@ -91,7 +88,6 @@
         {t("Some of this was written earlier and has only now arrived.")}
       </p>
     {/if}
-    {@render children()}
     {#each groups as { kind, items, unlisted, amounts } (kind)}
       {const shown = $derived(shownOf(kind, items))}
       {const hidden = $derived(items.length - shown.length + sizeOf(unlisted))}
@@ -164,8 +160,8 @@
         {/each}
       </ul>
     {/if}
-  </section>
-{/if}
+  {/if}
+</section>
 
 <style>
   .period {

@@ -149,6 +149,8 @@ export default {
   "{n} changes so far": "目前有 {n} 项变化",
   "Nothing else has changed": "没有其他变化",
   "Nothing else has changed so far": "暂时没有其他变化",
+  "Could not compare with your last visit": "无法与上次查看时的内容比较",
+  "Only imports are new so far": "目前只有自动导入的内容有更新",
   "Only imports are new": "只有自动导入的内容有更新",
   "Could not check what has changed": "暂时无法查看变化",
   "One deadline was missed": "有一件事错过了截止时间",

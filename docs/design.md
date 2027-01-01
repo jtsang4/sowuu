@@ -957,7 +957,9 @@ device stays in the list but does not count. The command line reserves the name 
 an agent, an extension or another device counts even if the person edited the same page afterwards. Beside each title are the first words that are new, and the name of a file
 only where people know it by that, such as a photo. Every kind has the number of all that is different, and its next look begins after everything that
 was shown or counted. What sources brought in is only counted, because it can be thousands. The app keeps the time of the last look on this device only: it says what somebody
-saw in this window, and is no content. Only what the person does counts as a look, because a window can be open all night.
+saw in this window, and is no content. Only interaction with the loaded Overview counts as a look. An update after the last click can arrive in an empty room.
+If a restored backup no longer knows the mark, the list starts at the beginning of that day and says that it cannot compare
+with the last visit.
 
 ## 9. Access for agents
 

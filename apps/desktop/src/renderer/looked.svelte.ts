@@ -18,8 +18,6 @@ interface Look {
  */
 class Looked {
   #look = $state.raw<Look>(read());
-  /** Of the newest answer on the screen. */
-  #mark: string | null = null;
 
   /** Null if this is the first time. */
   readonly last = $derived(this.#look.since);
@@ -27,24 +25,18 @@ class Looked {
   readonly since = $derived<Since>(this.last ?? { mark: null, time: weekAgo() });
 
   /** They did something while the Overview was there. */
-  here(): void {
+  here(mark: string): void {
     this.rest();
-    this.#save({ ...this.#look, seen: { mark: this.#mark, time: Date.now() } });
+    this.#save({ ...this.#look, seen: { mark, time: Date.now() } });
   }
 
   /** Nobody was here for a while, so what they saw then is now what they saw last. */
   rest(): void {
     const { since, seen } = this.#look;
-    if (!seen || Date.now() - seen.time < AWAY || since?.time === seen.time) return;
+    if (!seen || (since?.time === seen.time && since.mark === seen.mark)) return;
+    const away = Date.now() - seen.time;
+    if (away >= 0 && away < AWAY) return;
     this.#save({ since: seen, seen });
-  }
-
-  /** An answer arrived. Somebody who did something a moment ago sees it. */
-  shows(mark: string): void {
-    this.#mark = mark || null;
-    const { seen } = this.#look;
-    if (seen && Date.now() - seen.time < 60_000)
-      this.#save({ ...this.#look, seen: { ...seen, mark: this.#mark } });
   }
 
   #save(look: Look): void {

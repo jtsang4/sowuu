@@ -98,32 +98,51 @@
   /** The only thing that is always known: how much is different here. */
   const changed = $derived.by(() => {
     if (news.failed) return t("Could not check what has changed");
-    if (!news.answer) return t("Checking…");
-    const isSoFar = alone !== undefined || old.length > 0;
+    if (!waiting.known || !news.answer) return t("Checking…");
+    if (news.byDay) return t("Could not compare with your last visit");
+    const isSoFar =
+      alone !== undefined ||
+      old.length > 0 ||
+      !!status?.needs.length ||
+      news.answer.notedFrom !== undefined;
     // The page that the agents read is shown among the changes, until the person has seen it.
     const isPageNews = page?.change && !page.change.waiting;
     const n = news.count + (isPageNews ? 1 : 0);
     if (n > 1)
       return isSoFar ? t("{n} changes so far", { n: count(n) }) : t("{n} changes", { n: count(n) });
     if (n === 1) return isSoFar ? t("One change so far") : t("One change");
-    if (news.answer.collected.length > 0) return t("Only imports are new");
+    if (news.answer.collected.length > 0)
+      return isSoFar ? t("Only imports are new so far") : t("Only imports are new");
     if (news.changes.length > 0)
       return isSoFar ? t("Nothing else has changed so far") : t("Nothing else has changed");
     return isSoFar ? t("No changes so far") : t("No changes");
   });
+  const empty = $derived(
+    total === 0 &&
+      news.before === null &&
+      news.answer &&
+      !news.byDay &&
+      !page?.change &&
+      !news.changes.length &&
+      !news.answer.rest.length &&
+      !news.answer.collected.length,
+  );
   const headline = $derived(
-    total === 0 && waiting.known && !waits ? t("Nothing here yet") : (waits ?? missed ?? changed),
+    empty && waiting.known && !waits ? t("Nothing here yet") : (waits ?? missed ?? changed),
   );
 
-  const here = () => looked.here();
+  function here() {
+    if (waiting.known && !groups.failed && groups.data && news.before === null && news.answer?.mark)
+      looked.here(news.answer.mark);
+  }
   $effect(() => {
-    untrack(here);
+    untrack(() => looked.rest());
     const timer = setInterval(() => looked.rest(), 60_000);
     return () => clearInterval(timer);
   });
 </script>
 
-<svelte:window onpointerdown={here} onkeydown={here} onwheel={here} onfocus={here} />
+<svelte:window onpointerdown={here} onkeydown={here} onwheel={here} />
 
 <main class="min-w-0 flex-1 overflow-y-auto">
   <div class="drag h-10"></div>
@@ -142,7 +161,7 @@
         >
           {headline}
         </h1>
-        {#if total === 0}
+        {#if empty}
           <p class="mt-2 text-lead text-muted">
             {t("You’ll see what your agents did and what they need from you here.")}
           </p>
@@ -196,7 +215,7 @@
       {/if}
       {#if missed}{@render deadlines()}{/if}
       <!-- What an agent left for the person belongs here: after what waits, and before what has changed. -->
-      {#if total === 0}
+      {#if empty}
         <Setup empty />
       {:else}
         {#if chosen.folder}<Setup empty={false} />{/if}

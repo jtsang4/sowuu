@@ -1,5 +1,5 @@
 import type { OverviewItem } from "@sowuu/core/core";
-import { localDateFormat, locale, t } from "@sowuu/ui";
+import { localDateFormat, locale, now, t } from "@sowuu/ui";
 
 const clock = localDateFormat({
   hour: "2-digit",
@@ -9,15 +9,15 @@ const clock = localDateFormat({
 const date = localDateFormat({ weekday: "short", month: "short", day: "numeric" });
 const long = localDateFormat({ weekday: "long", month: "long", day: "numeric" });
 
-export const today = (): string => long.format(Date.now());
+export const today = (): string => long.format(now());
 
 function dayOf(time: number): string {
   const day = new Date(time);
-  if (day.toDateString() === new Date().toDateString()) return t("today");
+  if (day.toDateString() === new Date(now()).toDateString()) return t("today");
   const local = day.toLocaleDateString("sv");
   if (local === dayBefore(1)) return t("yesterday");
   if (local === dayBefore(-1)) return t("tomorrow");
-  if (day.getFullYear() !== new Date().getFullYear())
+  if (day.getFullYear() !== new Date(now()).getFullYear())
     return day.toLocaleDateString(locale, { dateStyle: "medium" });
   // A weekday alone can be the one before or the one after.
   return date.format(time);
@@ -44,7 +44,7 @@ export const weekAgo = (): number => new Date(`${dayBefore(6)}T00:00`).getTime()
 
 /** The local date some days ago, as `2027-01-31`. */
 export function dayBefore(days: number): string {
-  const day = new Date();
+  const day = new Date(now());
   day.setDate(day.getDate() - days);
   return day.toLocaleDateString("sv");
 }

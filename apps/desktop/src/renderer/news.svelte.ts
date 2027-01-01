@@ -5,10 +5,15 @@ import { dayBefore } from "./moments.ts";
 
 /** What has changed since the person looked last, or in the period that they chose. */
 export class News {
-  readonly #answer;
+  readonly #overview: () => OverviewChanges;
   constructor(overview: () => OverviewChanges) {
-    this.#answer = changesSince(() => this.since, overview);
+    this.#overview = overview;
   }
+
+  readonly #answer = changesSince(
+    () => this.since,
+    () => this.#overview(),
+  );
 
   /** Days before today, or null for the last look. Who was never here sees a week. */
   before = $state<number | null>(null);
@@ -20,6 +25,7 @@ export class News {
   );
 
   readonly answer = $derived(this.#answer.data);
+  readonly byDay = $derived(this.#answer.byDay);
   readonly failed = $derived(this.#answer.failed);
   /** In the order in which they were written, because that is the time beside them. */
   readonly changes = $derived(
