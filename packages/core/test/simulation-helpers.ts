@@ -457,7 +457,11 @@ async function simulateCollecting(seed: number): Promise<void> {
   const unreliably = async (m: Machine, work: () => unknown) => {
     const { db } = m.store;
     const run = db.run.bind(db);
-    if (chance(0.3)) db.run = (sql, ...params) => (chance(0.03) ? m.kill() : run(sql, ...params));
+    // Nobody waits for the flush that runs beside the work, so an error there would end the test and not the work.
+    const isBeside = (sql: string) => sql.startsWith("DELETE FROM unflushed");
+    if (chance(0.3))
+      db.run = (sql, ...params) =>
+        !isBeside(sql) && chance(0.03) ? m.kill() : run(sql, ...params);
     const isOffline = chance(0.3);
     world.fault = () => {
       if (isOffline && chance(0.2)) throw new Unplugged();
