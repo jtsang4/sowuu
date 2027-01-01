@@ -1,4 +1,4 @@
-import type { Resource, ResourceSummary, SettingsReader, Values } from "./index.ts";
+import type { Action, Resource, ResourceSummary, SettingsReader, Values } from "./index.ts";
 
 /** Host services available to extension UI. All of them go through the local core. */
 export interface UiHost {
@@ -69,6 +69,13 @@ export interface ViewerDefinition {
   actions?: readonly string[];
   /** Frontmatter fields the viewer shows in its own words. */
   fields?: readonly string[];
+  /** Offer to turn on one of this extension's sources with its defaults. Only the app can take the click. */
+  source?: {
+    id: string;
+    when?: Action["when"];
+    /** Field with the slug of the device where this source is needed. Defaults to this device. */
+    device?: string;
+  };
 }
 
 export interface UiContext {

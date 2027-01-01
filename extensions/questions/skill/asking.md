@@ -31,7 +31,8 @@ say that the choir hears of it after her yes.
 For anything that reaches others, costs money or cannot be undone, ask for **one step**. Show exactly
 what will happen, to whom, for how much and every word that leaves. If details are missing, ask for
 them first without a step. Prefer the script of a skill with its exact options. Otherwise put instructions
-for an agent in `step-words` and the exact outgoing text in `step-text`. An agent could deviate.
+for an agent in `step-words` and the exact outgoing text in `step-text`. The person sees both. Name the
+program, recipient and subject once, in plain language. An agent could deviate.
 
 For a step, the title asks whether to do it. Sowuu adds **Do it** for consent. Leave choices for
 alternatives only. A sentence, even “yes, but …”, is an answer. Consent holds once. A changed step

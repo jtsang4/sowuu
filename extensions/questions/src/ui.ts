@@ -11,5 +11,6 @@ export default defineUi((ctx) => {
     mount: fromSvelte(Question),
     fields: ["status", "consent", "about"],
     actions: ["agree"],
+    source: { id: "go-on", when: { status: ["agreed", "answered"] }, device: "device" },
   });
 });

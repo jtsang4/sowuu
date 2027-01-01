@@ -45,6 +45,10 @@ const TROUBLES: Record<Trouble["kind"], string> = {
   edited: "The step was not done, because the file of the question was edited.",
 };
 
+/** The result kept alongside a warning, so that the next agent sees it too. */
+export const troubleText = (trouble: Trouble) =>
+  TROUBLES[trouble.kind] + (trouble.text ? ` ${trouble.text}` : "");
+
 /** Whoever works longer than this is gone. */
 export const LONGEST = 30 * 60_000;
 
@@ -74,7 +78,8 @@ const answerInput = { text: { type: "text", label: "Your answer", required: true
 export const answer = {
   input: answerInput,
   exclusive: true,
-  run({ resource: { meta }, input: { text }, actor }) {
+  run({ resource, input: { text }, actor }) {
+    const { meta } = resource;
     if (meta.status === "open" && isOver(meta))
       throw new Error("It is too late for this. Nothing was done");
     if (meta.status === "withdrawn") {
@@ -90,7 +95,13 @@ export const answer = {
     }
     return {
       files,
-      set: { status: "answered", consent: "", agreed: null, trouble: null },
+      set: {
+        status: resource.files.some(({ path }) => path === NEXT) ? "answered" : "done",
+        until: null,
+        consent: "",
+        agreed: null,
+        trouble: null,
+      },
       message: "Answered",
     };
   },
@@ -223,14 +234,16 @@ export const finish = (id: string, result: string): Action => ({
   run({ resource: { meta, files }, actor }) {
     const { answers, kind } = mine(meta, id);
     const isAnswered = newAnswers({ files, meta: { handled: { answers } } }).length > 0;
-    const isLeft = kind === "step" && files.some(({ path }) => path === NEXT);
+    const isLeft = files.some(({ path }) => path === NEXT);
+    const afterStep = kind === "step" && isLeft;
     return {
       set: {
-        status: isAnswered || isLeft ? "answered" : "done",
+        status: isLeft && (isAnswered || kind === "step") ? "answered" : "done",
+        until: null,
         consent: meta.consent === "given" ? "given" : "",
         working: null,
         trouble: null,
-        handled: { answers, ...(isLeft && { step: "new" }) },
+        handled: { answers, ...(afterStep && { step: "new" }) },
       },
       files: resultFile(result, actor),
       message: "Done",
@@ -264,6 +277,7 @@ export const reopen = (
     return {
       set: {
         status: isAnswered ? "answered" : "open",
+        ...(isAnswered && { until: null }),
         consent: asked.step ? "asked" : "",
         agreed: null,
         working: null,
@@ -271,7 +285,7 @@ export const reopen = (
         trouble: json(trouble),
       },
       // An answer removes the trouble, and whoever goes on from it has to know.
-      files: resultFile(TROUBLES[trouble.kind] + (trouble.text ? ` ${trouble.text}` : ""), actor),
+      files: resultFile(troubleText(trouble), actor),
     };
   },
 });

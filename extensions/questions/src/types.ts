@@ -8,7 +8,7 @@ export default defineTypes((ctx) => {
     plural: "Questions",
     filters: ["date", "status"],
     date: { field: "until" },
-    overview: { status: ["open"] },
+    overview: { status: ["open", "agreed", "answered", "doing"] },
     actions: {
       agree: {
         title: "Do it",

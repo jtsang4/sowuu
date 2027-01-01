@@ -108,13 +108,12 @@ export default defineCollector((ctx) => {
 
   ctx.source({
     id: "go-on",
-    title: "Go on from answers",
+    title: "Let my agent go on from answers on this computer",
     description:
-      "After you have answered, your agent goes on from there, with limited rights. What you agreed to is done, once. It happens on the device where the question was asked.",
+      "For questions asked here, your agent can update your files after any answer and carry out each approved step once, including sending messages.",
     interval: 300,
     relation: "own",
     writes: "question",
-    perDevice: true,
 
     /** It brings in nothing. The work is in `watch`, which has no end, and this says what does not work. */
     async changes() {

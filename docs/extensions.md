@@ -1250,6 +1250,12 @@ in `fields` and the actions it offers itself in `actions`, for example `fields: 
 Overview and the resource page, the app leaves these to the viewer. Call `host.act` with the resource address to act
 on exactly the version the person saw.
 
+A viewer can offer one of its extension’s sources, for example
+`source: { id: "deliver", when: { status: ["ready"] }, device: "printer" }`. The app shows the state and offers to turn
+it on with its defaults if no input is required. Write the title and description so the person knows what they are
+starting. Only the app takes the click. Omit `when` to offer it always. If the source must run on a particular device,
+`device` names the field with its slug. Other devices show where to turn it on.
+
 ```ts bookmarks/ui.ts
 import { defineUi } from "@sowuu/sdk/ui";
 import { addTranslations, fromSvelte } from "@sowuu/ui";

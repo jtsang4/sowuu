@@ -64,7 +64,7 @@ test("one click answers, and the page says what happens then", async () => {
   await main().getByRole("button", { name: "19:00" }).click();
   await main().getByText("Your answer").waitFor();
   await main().getByText("19:00", { exact: true }).waitFor();
-  expect(await state(time)).toMatchObject({ status: "answered", consent: "" });
+  expect(await state(time)).toMatchObject({ status: "done", consent: "" });
 });
 
 test("all of a step is on the page, and one click agrees to exactly that", async () => {
@@ -90,6 +90,9 @@ test("all of a step is on the page, and one click agrees to exactly that", async
   expect(await main().getByText("About", { exact: true }).count()).toBe(0);
   await main().getByRole("button", { name: "Do it" }).click();
   await main().getByText("You agreed.").waitFor();
+  await main()
+    .getByRole("button", { name: "Let my agent go on from answers on this computer" })
+    .waitFor();
   expect(
     await main()
       .getByText(/^(agreed|given)$/)
@@ -111,8 +114,17 @@ test("a ten-line draft and its only approval button fit together before other an
     otherwise: "Jo might arrive too early.",
     text: "The group moved the meeting to six. Jo still has the first invitation. The last time we met, Jo asked for a reminder before leaving home. I suggest sending a note today so there is time to change the train ticket.",
     choices: "I’ll tell Jo myself,Write a shorter note",
-    "step-words": "Send Jo a mail about the new time.",
-    "step-text": LINES.slice(0, 10).join("\n"),
+    about: join(demo.root("laptop"), "personal/note/post"),
+    "step-words":
+      "Send Jo a mail about the new time with the subject “Change of plans for Saturday”. Use post with the exact message below. Leave the tickets as they are and let me handle any reply.",
+    "step-text": LINES.slice(0, 10)
+      .map((line, i) =>
+        i === 2 || i === 4
+          ? line +
+            " Please call if you would like me to meet you at the station before the rehearsal."
+          : line,
+      )
+      .join("\n"),
   });
   await sidebar(/^Overview/).click();
   const shown = card(title);
@@ -124,6 +136,7 @@ test("a ten-line draft and its only approval button fit together before other an
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(800);
     expect(bounds!.y).toBeLessThan(other!.y);
     expect(await button.isEnabled()).toBe(true);
+    expect(await shown.getByText("Show all of it").count()).toBe(0);
   });
   expect(
     await shown
@@ -204,4 +217,83 @@ test("the card on the Overview agrees to what it shows, and to nothing that chan
   await page.getByText("The latest version is not what you saw.").waitFor();
   await stopPretending(app);
   expect(await state(second)).toMatchObject({ status: "open", consent: "asked" });
+  await card("May Jo come at six?").getByRole("button", { name: "No longer needed" }).click();
+  await shown.getByRole("button", { name: "No longer needed" }).click();
+});
+
+const enable = "Let my agent go on from answers on this computer";
+const list = () => page.evaluate(() => window.sowuu.call("listSubscriptions"));
+
+test("work stays on the card until the person lets it run here, once", async () => {
+  const title = "Add a reminder for the keys?";
+  const path = await ask({
+    title,
+    otherwise: "You might forget the keys.",
+    "step-script": "todo/scripts/add.ts",
+    "step-input": JSON.stringify({ title: "Take the keys" }),
+  });
+  const shown = card(title);
+  await shown.getByRole("button", { name: "Do it" }).click();
+  await shown.getByText("Nobody will pick this up automatically.").waitFor();
+  const start = shown.getByRole("button", { name: enable });
+  await start.evaluate((button) => (button as HTMLButtonElement).click());
+  expect(await list()).toHaveLength(0);
+  expect(await state(path)).toMatchObject({ status: "agreed" });
+  expect(await demo.cli("laptop", "status")).toContain(title);
+  await start.click();
+  await shown.waitFor({ state: "hidden", timeout: 30_000 });
+  expect(await state(path)).toMatchObject({ status: "done" });
+  expect(await demo.cli("laptop", "status")).not.toContain(title);
+  expect((await demo.cli("laptop", "ls", "todo")).match(/Take the keys/g)).toHaveLength(1);
+  const [subscription] = await list();
+  expect(subscription?.devices).toEqual([subscription?.collectors[0]?.id]);
+});
+
+test("an answer with work left can resume its source, show a failure and be withdrawn", async () => {
+  const [subscription] = await list();
+  await demo.cli("laptop", "sub", "set", subscription!.id, "--pause");
+  await demo.cli(
+    "laptop",
+    "ext",
+    "set",
+    "agent-providers",
+    "agent=codex",
+    "program=" + join(demo.dir, "missing-agent"),
+  );
+  const title = "When should the rehearsal begin?";
+  const path = await ask({
+    title,
+    choices: "At six,At seven",
+    otherwise: "The time stays open.",
+    next: "Write the time in the calendar.",
+    until: "2999-01-01",
+  });
+  const shown = card(title);
+  await shown.getByRole("button", { name: "At six" }).click();
+  await shown.getByText("The source is paused").waitFor();
+  expect((await state(path)).until).toBeUndefined();
+  expect((await state(path)).status).toBe("answered");
+  await shown.getByRole("button", { name: enable }).click();
+  await shown.getByText(/missing-agent|Codex:/).waitFor({ timeout: 30_000 });
+  expect(await list()).toHaveLength(1);
+  await shown.getByRole("button", { name: "No longer needed" }).click();
+  await shown.waitFor({ state: "hidden" });
+  expect((await state(path)).status).toBe("withdrawn");
+});
+
+test("only the device that can do the work offers to turn it on", async () => {
+  const title = "Which room should I reserve?";
+  const path = await ask({
+    title,
+    choices: "The study,The hall",
+    otherwise: "No room reserved.",
+    next: "Make a draft.",
+  });
+  const file = join(path, "index.md");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("device: laptop", "device: studio"));
+  await demo.cli("laptop", "scan");
+  const shown = card(title);
+  await shown.getByRole("button", { name: "The hall" }).click();
+  await shown.getByText("Open Sowuu on studio to turn this on there.").waitFor();
+  expect(await shown.getByRole("button", { name: enable }).count()).toBe(0);
 });

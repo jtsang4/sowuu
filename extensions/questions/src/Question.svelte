@@ -2,8 +2,8 @@
   import type { ViewerProps } from "@sowuu/sdk/ui";
   import { Button, Markdown, Problem, t } from "@sowuu/ui";
   import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
-  import { troubleIn, workingIn } from "./changes.ts";
-  import { askedIn, isOver, NEXT, partOf } from "./question.ts";
+  import { troubleIn, troubleText, workingIn } from "./changes.ts";
+  import { askedIn, isOver, partOf } from "./question.ts";
   import Said from "./Said.svelte";
   import Step from "./Step.svelte";
 
@@ -13,30 +13,20 @@
   const trouble = $derived(troubleIn(resource));
   const isOpen = $derived(meta.status === "open");
   const isMissed = $derived(isOpen && isOver(meta));
-  const isLeft = $derived(resource.files.some(({ path }) => path === NEXT));
 
   const progress = $derived.by(() => {
     if (isMissed) return t("It is too late for an answer. Nothing was done.");
-    const goesOn = asked.goesOn === true;
     switch (meta.status) {
       case "answered":
-        if (!isLeft) return t("Answered.");
-        if (meta.consent === "given") {
-          return goesOn
-            ? t("It is done. An agent goes on with what remains.")
-            : t("It is done. What remains is here for the next agent that works on this.");
-        }
-        return goesOn
-          ? t(
-              "Answered. An agent goes on from here as soon as the device where this was asked is awake.",
-            )
-          : t("Answered. The next agent that works on this finds it here.");
+        return meta.consent === "given"
+          ? t("The step is done. The remaining work is waiting.")
+          : t("Your answer is saved. The work hasn’t started yet.");
       case "agreed":
-        return goesOn
-          ? t(
-              "You agreed. It is done once, as soon as the device where this was asked is awake and online.",
-            )
-          : t("You agreed. It is done once, when an agent takes it up.");
+        return isOver(meta)
+          ? t("Your approval expired before the step began.")
+          : t("You agreed. This step hasn’t started yet.");
+      case "done":
+        return resource.files.some(({ path }) => RESULT.test(path)) ? t("Done") : t("Answered.");
       case "doing":
         return workingIn(resource)?.kind === "step"
           ? t("It is being done now.")
@@ -74,7 +64,11 @@
       const text = await host.readFile(resource, file);
       return text === null ? [] : [readAnswer(file, text)];
     });
-    return inOrder((await Promise.all(all)).flat());
+    const warning = isOpen && trouble ? troubleText(trouble) : null;
+    const list = inOrder((await Promise.all(all)).flat());
+    const last = list.at(-1);
+    if (last && RESULT.test(last.file) && last.text === warning) list.pop();
+    return list;
   });
 
   let busy = $state(false);
@@ -96,9 +90,10 @@
 
 {#if asked}
   <div class="question">
-    {#if resource.body.trim()}
-      <div class="text"><Markdown {...markdown} text={resource.body} {uri} complete /></div>
-    {/if}
+    {#if progress}<p class="progress">{progress}</p>{/if}
+    {#await said then list}
+      {#if list.length > 0}<Said {list} {uri} />{/if}
+    {/await}
     {#if trouble && isOpen}
       <div class="trouble">
         {#if trouble.kind === "unknown"}
@@ -124,6 +119,10 @@
         {/if}
         {#if trouble.text}<p class="why">{t(trouble.text)}</p>{/if}
       </div>
+    {/if}
+
+    {#if resource.body.trim()}
+      <Markdown {...markdown} text={resource.body} {uri} complete />
     {/if}
 
     {#if asked.step}
@@ -158,9 +157,6 @@
       {/if}
     {/await}
 
-    {#await said then list}
-      {#if list.length > 0}<Said {list} {uri} />{/if}
-    {/await}
     {#await next then list}
       {#if list.length > 0}
         <p class="about">
@@ -169,7 +165,6 @@
         </p>
       {/if}
     {/await}
-    {#if progress}<p class="progress">{progress}</p>{/if}
   </div>
 {:else if resource.body.trim()}
   <!-- Somebody wrote the file by hand. -->

@@ -80,7 +80,7 @@ test("done on two devices: nothing begins while the server cannot be asked", asy
   } finally {
     await place.serve();
   }
-  await arrives(laptop, path, "answered");
+  await arrives(laptop, path, "done");
   await expect(goOn(laptop, path)).rejects.toThrow("There is no new answer");
   expect(sent(place)).toEqual([]);
 });
@@ -92,7 +92,7 @@ test('done after "wait": any later sentence takes the agreement back', async () 
   await phone.script("answer", "--question", phone.at(path), "--text", "Wait, yes, but later");
   await expect(goOn(laptop, path)).rejects.toThrow();
   expect(sent(place)).toEqual([]);
-  expect((await laptop.question(path)).meta).toMatchObject({ status: "answered", consent: "" });
+  expect((await laptop.question(path)).meta).toMatchObject({ status: "done", consent: "" });
   expect((await laptop.question(path)).meta.agreed).toBeUndefined();
 });
 

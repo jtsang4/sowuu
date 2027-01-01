@@ -40,11 +40,17 @@ test("nothing goes on by itself before the person wants it, and the one who asks
   const script = join(laptop.root, "skills/questions/scripts/ask.ts");
   const ask = (title: string) =>
     laptop.type(JSON.stringify({ title, otherwise: "x", next: "More." }), "run", script, "--stdin");
-  expect(await ask("Before?")).toContain("sowuu sub add questions/go-on");
+  const before = await ask("Before?");
+  expect(before).toContain("In your final reply");
+  expect(before).toContain("Nobody goes on automatically");
+  expect(before).not.toContain("sub add");
   await laptop.cli("sub", "add", "questions/go-on");
   const [row] = await laptop.json<{ id: string }[]>("sub", "ls");
   id = row!.id;
-  expect(await ask("After?")).not.toContain("sub add");
+  expect(await ask("After?")).toContain("continue automatically");
+  await laptop.cli("sub", "set", id, "--pause");
+  expect(await ask("Paused?")).toContain("Nobody goes on automatically");
+  await laptop.cli("sub", "set", id, "--resume");
 });
 
 test("an answer and an agreement are acted on, each once", async () => {
@@ -61,7 +67,7 @@ test("an answer and an agreement are acted on, each once", async () => {
   await new Promise((resolve) => setTimeout(resolve, 6000));
   expect(asked(place)).toHaveLength(1);
   expect(sent(place)).toEqual([mail]);
-  expect((await laptop.question(third)).meta.status).toBe("answered");
+  expect((await laptop.question(third)).meta.status).toBe("done");
 });
 
 test("what remains after a step goes to an agent, and the step is not done again", async () => {

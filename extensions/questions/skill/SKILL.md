@@ -11,8 +11,10 @@ To ask something, first read `<directory of this skill>/asking.md`. It says what
 - Pass on the user's own words with `answer.ts --question <path> --text "<their words>"`.
 - For consent, run `agree.ts --question <path>`, show the entire preview, then wait for the user.
   Only after their explicit agreement to exactly that step, repeat with `--shown <code> --said "<their words>"`.
-- With the user's permission, `sowuu sub add questions/go-on` continues automatically on this device.
-  Otherwise find `answered` or `agreed` questions and use `take.ts --question <path>`. This runs an agreed
-  script itself. For work you do, repeat with `--result "<what came of it>"`.
+- In your final reply after asking, pass on what `ask.ts` says will happen after the answer. If work
+  will wait, explain how the person can turn on automatic work from the card on the asking computer.
+  Only the person turns this on. You can offer to continue when they return.
+- To continue in a session, find `answered` or `agreed` questions and use `take.ts --question <path>`.
+  This runs an agreed script itself. For work you do, repeat with `--result "<what came of it>"`.
 
 Use `sowuu run <directory of this skill>/scripts/<name>.ts` for changes. Each script has `--help`.

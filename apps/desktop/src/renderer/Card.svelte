@@ -6,6 +6,7 @@
   import { Ellipsis } from "@lucide/svelte";
   import type { OverviewItem } from "@sowuu/core/core";
   import type { Field, Values } from "@sowuu/sdk";
+  import { matches } from "@sowuu/core/dates";
   import {
     Button,
     Dialog,
@@ -28,6 +29,7 @@
   import { navigation } from "./navigation.svelte.ts";
   import { forType, possible } from "./possible.ts";
   import { checkPictures, type Pictures, markdownOf } from "./resource.ts";
+  import SourceOffer from "./SourceOffer.svelte";
   import { toast } from "./toasts.svelte.ts";
 
   interface Props {
@@ -101,17 +103,17 @@
   }
 
   /**
-   * A letter of fifteen lines with a question above it is shown whole. What is longer is cut off, so that the next one
-   * is not far. Then there is no action but to see the rest: nobody agrees to what they have not seen in full. The
-   * height is measured all the time, so this also holds when more pictures or a new version make it longer.
+   * Leave room for a letter, and for controls and explanations when a viewer draws its own actions.
+   * On a longer card the only action is to see the rest. Measure it continuously, since a picture or
+   * a new version can make it longer while it is open.
    */
-  const TALL = 560;
+  const limit = $derived(viewer?.actions?.length ? 760 : 560);
   let height = $state(0);
   let picturesHeight = $state(0);
   let expanded = $state<string>();
   const isCut = $derived(
     expanded !== item.revision &&
-      (viewer || content.text.trim() ? height : 0) + (pictures.length ? picturesHeight : 0) > TALL,
+      (viewer || content.text.trim() ? height : 0) + (pictures.length ? picturesHeight : 0) > limit,
   );
   let body = $state<HTMLElement>();
   async function expand() {
@@ -184,11 +186,14 @@
         "text mt-1.5 select-text outline-none",
         isCut ? "cut overflow-hidden" : "overflow-x-auto",
       ]}
-      style:max-height={isCut ? `${TALL}px` : undefined}
+      style:max-height={isCut ? `${limit}px` : undefined}
     >
       <div bind:clientHeight={height}>
         {#if viewer}
           {#key item.revision}
+            {#if !isPartial && viewer.source && matches(item.meta, viewer.source.when ?? {})}
+              <SourceOffer extension={viewer.extension} offer={viewer.source} meta={item.meta} />
+            {/if}
             <Mounted
               mount={viewer.mount}
               props={viewerProps(viewer, item, content)}

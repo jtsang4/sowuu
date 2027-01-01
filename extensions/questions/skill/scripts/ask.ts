@@ -90,7 +90,6 @@ export default defineScript({
       otherwise: otherwise.trim(),
       step: await stepOf(given, root, resources),
       next,
-      goesOn: await goesOn(),
       from: given.from && (await address(given.from)),
     };
     const problems = problemsOf(draft);
@@ -110,14 +109,10 @@ export default defineScript({
     const outcome = await resources.create("question", newQuestion(draft, device.slug));
     const { choices = [] } = draft;
     const before = await answeredAbout(draft.about ?? [], all, resources);
-    // Something is left to do after the answer. Nobody knows that better than the one who asks.
-    const isLeft = (next ?? draft.step) !== undefined;
     const message = [
       "Asked. Nobody has answered yet, so go on with what does not depend on it, or end here.",
       choices.length > 0 && `Answers to click: ${choices.map((c) => `[${c}]`).join(" ")}`,
-      isLeft &&
-        draft.goesOn === false &&
-        "On this device, nobody goes on from the answer by itself. If the person wants that, run: sowuu sub add questions/go-on",
+      await afterAnswer(draft),
       before.length > 0 &&
         `Answered earlier about the same. If one of these settles it, take the question back with withdraw.ts:\n${before.join("\n")}`,
     ];
@@ -125,20 +120,34 @@ export default defineScript({
   },
 });
 
-/** Whether the person has chosen that answers are acted on here. */
-async function goesOn(): Promise<boolean | undefined> {
-  // Without the command nobody can tell, and the question is worth more than that.
-  const list = await sowuu(["--json", "sub", "ls"]).catch(() => null);
-  if (list === null) return undefined;
-  const all = JSON.parse(list) as {
-    extension: string;
-    source: string;
-    enabled: boolean;
-    here: boolean;
-  }[];
-  return all.some(
-    (s) => s.extension === "questions" && s.source === "go-on" && s.enabled && s.here,
-  );
+/** What the asker needs to pass on even if the person never opens the question. */
+async function afterAnswer({ step, next }: Draft): Promise<string> {
+  const tell = "In your final reply, tell the person what happens after they answer.";
+  if (!step && !next) return `${tell} Their answer is saved. No more work is planned.`;
+  try {
+    const [list, status] = await Promise.all([
+      sowuu(["--json", "sub", "ls"]),
+      sowuu(["--json", "status"]),
+    ]);
+    const all = JSON.parse(list) as {
+      extension: string;
+      source: string;
+      enabled: boolean;
+      here: boolean;
+      blocked: string | null;
+      state: { error: string | null };
+    }[];
+    const source = all.find((s) => s.extension === "questions" && s.source === "go-on" && s.here);
+    if ((JSON.parse(status) as { automaticPause: unknown }).automaticPause)
+      return `${tell} Automatic runs are paused. Their answer will wait on the Overview.`;
+    if (!source?.enabled)
+      return `${tell} Nobody goes on automatically here. ${step ? "Even after “Do it”, the step" : "Work after their answer"} waits until they turn it on from the card on this computer or ask an agent to continue. Only offer this choice.`;
+    const problem = source.blocked ?? source.state.error;
+    if (problem) return `${tell} Automatic work is on here but has a problem: ${problem}`;
+    return `${tell} Their agent will continue automatically on this computer when it is online.${step ? " Only “Do it” approves this step, once." : ""}`;
+  } catch {
+    return `${tell} It is unknown whether anyone will continue automatically. They can check on the Overview.`;
+  }
 }
 
 type Given = Partial<

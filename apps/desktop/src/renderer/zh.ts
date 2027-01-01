@@ -28,6 +28,15 @@ export default {
   "The extension did not start": "扩展没能启动",
   "The extension is not installed": "没有安装这个扩展",
   "The extension no longer offers this": "扩展不再提供这个来源",
+  "Could not check whether this runs automatically.": "无法确认是否已开启自动处理。",
+  "Nobody will pick this up automatically.": "目前没有人会自动接手。",
+  "This computer will pick this up automatically.": "这台电脑会自动处理。",
+  "This runs automatically on {device}.": "“{device}”会自动处理。",
+  "Open Sowuu on {device} to turn this on there.": "请在“{device}”上打开 Sowuu，开启自动处理。",
+  "This applies to all devices, including new ones.":
+    "这项设置适用于所有设备，也包括以后加入的设备。",
+  "This also resumes the source on other selected devices.":
+    "其他已选设备上的这个来源也会恢复运行。",
   "The source is paused": "来源已暂停",
   "The source was removed": "来源已移除",
   "Last seen by the sync server": "上次连接同步服务器",

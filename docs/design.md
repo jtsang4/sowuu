@@ -363,7 +363,10 @@ another day, so a question also keeps what that one needs (`next.md`).
   is up to the script. Words go to an agent with full rights, and the person is told that it could deviate. A script that starts an
   agent or agrees to something is refused, because nobody would see that.
 - **It goes on where it was asked**, because the logins and files are there. The source `go-on` starts an agent with limited rights
-  for an answer, and for what remains after a step. It is off until the person turns it on, since each answer then costs a run.
+  for an answer, and for what remains after a step. An answer with nothing left to do finishes the question. Otherwise the
+  card stays on the Overview until the work is done or withdrawn. It says where the work waits and why it failed.
+  The person can turn on the source there for questions asked on this computer. It is off by default, since each answer
+  can cost a run. The agent that asks tells the person what will happen after they answer.
 
 `extensions/questions/test/NEVER.md` lists what must never happen, with what prevents it. Each line has a test.
 

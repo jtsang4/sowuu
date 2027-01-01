@@ -40,8 +40,6 @@ export interface Asked {
   choices?: string[];
   otherwise: string;
   step?: Step;
-  /** The source `go-on` was there when it was asked, so nobody has to do anything after the answer. */
-  goesOn?: boolean;
 }
 
 export interface Draft {
@@ -54,7 +52,6 @@ export interface Draft {
   step?: Step;
   next?: string;
   from?: string;
-  goesOn?: boolean;
 }
 
 /** For the next agent: what this is part of, what was tried, what remains. */
@@ -65,13 +62,12 @@ export const askedIn = ({ meta }: Pick<Resource, "meta">) => meta.asked as unkno
 /** `device` is where it is asked. An agent there goes on, because the logins and the files of the work are there. */
 export const newQuestion = (draft: Draft, device: string): Creation => ({
   run({ actor }) {
-    const { title, text = "", until, next, choices, otherwise, step, about, from, goesOn } = draft;
+    const { title, text = "", until, next, choices, otherwise, step, about, from } = draft;
     const asked: Asked = {
       by: actor,
       ...(choices?.length && { choices }),
       otherwise,
       ...(step && { step }),
-      ...(goesOn && { goesOn }),
     };
     return {
       title,

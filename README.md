@@ -167,7 +167,8 @@ sowuu run ~/sowuu/skills/todo/scripts/claim.ts --task ~/sowuu/personal/todo/k3f9
 When devices are connected, only one agent can claim a task.
 
 **Questions for you.** An agent that works without you asks what only you can decide. You answer on any device, with one click
-or one sentence, and agree there to what may be sent, paid, or deleted. With this, an agent goes on from your answer by itself:
+or one sentence, and agree there to what may be sent, paid, or deleted. Work that remains stays on the Overview.
+On the computer where the question was asked, you can let your agent continue automatically from the card or with:
 
 ```sh
 sowuu sub add questions/go-on

@@ -24,6 +24,7 @@ export interface Page {
   host: UiHost;
 }
 export interface Viewer extends ViewerDefinition {
+  extension: string;
   host: UiHost;
 }
 interface Loaded {
@@ -101,7 +102,7 @@ async function load(id: string): Promise<Loaded> {
     const host = hostFor(id);
     const context: UiContext = {
       page: (page) => loaded.pages.push({ ...page, id: `${id}/${page.id}`, host }),
-      viewer: (viewer) => loaded.viewers.push({ ...viewer, host }),
+      viewer: (viewer) => loaded.viewers.push({ ...viewer, extension: id, host }),
     };
     module.default(context);
   } finally {
