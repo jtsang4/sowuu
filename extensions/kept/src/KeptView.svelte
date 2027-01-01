@@ -6,7 +6,8 @@
 <script lang="ts">
   import type { ViewerProps } from "@sowuu/sdk/ui";
   import { Button, Markdown, t } from "@sowuu/ui";
-  import type { ChangedPassage, DiffReport } from "./diff.ts";
+  import { describePassage } from "./diff.ts";
+  import type { ChangedPassage, DiffReport, PassageDetail } from "./diff.ts";
   import type { VersionManifest } from "./versions.ts";
 
   const { host, resource, markdown }: ViewerProps = $props();
@@ -151,11 +152,119 @@
     }
   });
 
-  function passagePlace(p: ChangedPassage): string {
-    const fileLabel = p.file === "comments.md" ? t("Comments") : "";
-    return [fileLabel, p.section, t("line {n}", { n: p.line })].filter(Boolean).join(" · ");
+  function commentStatusLabel(status: string | undefined): string {
+    switch (status) {
+      case "resolved":
+        return t("Resolved");
+      case "approved":
+        return t("Approved");
+      case "changes_requested":
+        return t("Changes requested");
+      case "dismissed":
+        return t("Dismissed");
+      default:
+        return "";
+    }
+  }
+
+  function passagePlace(p: ChangedPassage, details: PassageDetail[]): string {
+    if (p.file === "comments.md") return t("Comments");
+    if (p.section && p.section.trim().toLowerCase() !== resource.title.trim().toLowerCase()) {
+      return p.section;
+    }
+    if (details.length === 0) return t("line {n}", { n: p.line });
+    return "";
   }
 </script>
+
+{#snippet renderPassage(passage: ChangedPassage)}
+  {const details = $derived(describePassage(passage))}
+  {const place = $derived(passagePlace(passage, details))}
+  <div class="passage">
+    {#if place}<p class="place">{place}</p>{/if}
+    {#if details.length > 0}
+      <div class="detail-list">
+        {#each details as detail, di (di)}
+          {#if detail.kind === "cell"}
+            {const label = $derived([detail.row, detail.column].filter(Boolean).join(" · "))}
+            <p class="cell-change">
+              {#if label}<span class="cell-label">{label}:</span>{/if}
+              <del class="mark-del">{detail.before}</del>
+              <span class="arrow" aria-hidden="true">→</span>
+              <ins class="mark-add">{detail.after}</ins>
+            </p>
+          {:else if detail.kind === "row"}
+            <p class="cell-change">
+              <span class={detail.op === "added" ? "mark-add" : "mark-del"}>
+                {detail.op === "added" ? t("Added row") : t("Removed row")}
+              </span>
+              <span class="row-summary">
+                {detail.cells
+                  .map((c) => (c.column ? `${c.column}: ${c.value}` : c.value))
+                  .join(" · ")}
+              </span>
+            </p>
+          {:else if detail.kind === "sentence"}
+            <p class="sentence-diff">
+              {#each detail.tokens as tok, ti (ti)}
+                {#if tok.op === "del"}
+                  <del class="mark-del">{tok.text}</del>
+                {:else if tok.op === "add"}
+                  <ins class="mark-add">{tok.text}</ins>
+                {:else}
+                  {tok.text}
+                {/if}
+              {/each}
+            </p>
+          {:else if detail.kind === "comment"}
+            {const statusWord = $derived(commentStatusLabel(detail.status))}
+            <div class="comment-diff">
+              <p class="comment-head">
+                {#if detail.author}<span class="comment-author">{detail.author}</span>{/if}
+                {#if detail.time}<span class="comment-meta">{detail.time}</span>{/if}
+                {#if statusWord}<span class="comment-badge">{statusWord}</span>{/if}
+              </p>
+              {#if detail.quote}
+                <blockquote class="comment-quote">{detail.quote}</blockquote>
+              {/if}
+              {#if detail.tokens}
+                <p class="sentence-diff">
+                  {#each detail.tokens as tok, ti (ti)}
+                    {#if tok.op === "del"}
+                      <del class="mark-del">{tok.text}</del>
+                    {:else if tok.op === "add"}
+                      <ins class="mark-add">{tok.text}</ins>
+                    {:else}
+                      {tok.text}
+                    {/if}
+                  {/each}
+                </p>
+              {:else if detail.body}
+                <p class={["comment-body", detail.op === "removed" && "mark-del"]}>
+                  {detail.body}
+                </p>
+              {/if}
+            </div>
+          {/if}
+        {/each}
+      </div>
+    {:else}
+      <div class="lines">
+        {#if passage.tableHeader}
+          {#each passage.tableHeader as headerLine, hi (hi)}
+            <div class="line ctx">{headerLine}</div>
+          {/each}
+        {/if}
+        {#each passage.removed.slice(0, 6) as line, ri (ri)}
+          <div class="line del">- {line}</div>
+        {/each}
+        {#each passage.added.slice(0, 6) as line, ai (ai)}
+          <div class="line add">+ {line}</div>
+        {/each}
+      </div>
+    {/if}
+  </div>
+{/snippet}
 
 <div class="kept">
   <div class="bar">
@@ -226,22 +335,7 @@
               ":" +
               idx)
             }
-              <div class="passage">
-                <p class="place">{passagePlace(passage)}</p>
-                <div class="lines">
-                  {#if passage.tableHeader}
-                    {#each passage.tableHeader as headerLine, hi (hi)}
-                      <div class="line ctx">{headerLine}</div>
-                    {/each}
-                  {/if}
-                  {#each passage.removed.slice(0, 6) as line, ri (ri)}
-                    <div class="line del">- {line}</div>
-                  {/each}
-                  {#each passage.added.slice(0, 6) as line, ai (ai)}
-                    <div class="line add">+ {line}</div>
-                  {/each}
-                </div>
-              </div>
+              {@render renderPassage(passage)}
             {/each}
             {#if diff.passages.length > 8}
               <p class="more">
@@ -255,17 +349,7 @@
               {#each
                 diff.smallEdits.slice(0, 8) as edit, idx (edit.file + ":s:" + edit.line + ":" + idx)
               }
-                <div class="passage">
-                  <p class="place">{passagePlace(edit)}</p>
-                  <div class="lines">
-                    {#each edit.removed as line, ri (ri)}
-                      <div class="line del">- {line}</div>
-                    {/each}
-                    {#each edit.added as line, ai (ai)}
-                      <div class="line add">+ {line}</div>
-                    {/each}
-                  </div>
-                </div>
+                {@render renderPassage(edit)}
               {/each}
             </div>
           {/if}
@@ -286,17 +370,7 @@
             {#each
               diff.smallEdits.slice(0, 8) as edit, idx (edit.file + ":so:" + edit.line + ":" + idx)
             }
-              <div class="passage">
-                <p class="place">{passagePlace(edit)}</p>
-                <div class="lines">
-                  {#each edit.removed as line, ri (ri)}
-                    <div class="line del">- {line}</div>
-                  {/each}
-                  {#each edit.added as line, ai (ai)}
-                    <div class="line add">+ {line}</div>
-                  {/each}
-                </div>
-              </div>
+              {@render renderPassage(edit)}
             {/each}
           </div>
         {/if}
@@ -427,6 +501,100 @@
     font-size: 12px;
     line-height: 17px;
     color: var(--muted);
+  }
+  .detail-list {
+    display: grid;
+    gap: 8px;
+  }
+  .cell-change {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: var(--sunken);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--ink);
+  }
+  .cell-label {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .arrow {
+    color: var(--faint);
+  }
+  .row-summary {
+    color: var(--muted);
+  }
+  .sentence-diff {
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: var(--sunken);
+    font-size: 13px;
+    line-height: 21px;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .mark-del {
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in oklch, var(--danger) 70%, transparent);
+    background: color-mix(in oklch, var(--danger) 15%, transparent);
+    color: var(--ink);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  .mark-add {
+    text-decoration: none;
+    background: color-mix(in oklch, var(--ok) 18%, transparent);
+    color: var(--ink);
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-weight: 500;
+  }
+  .comment-diff {
+    display: grid;
+    gap: 6px;
+    padding: 9px 11px;
+    border-radius: 7px;
+    background: var(--sunken);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--ink);
+  }
+  .comment-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    line-height: 17px;
+  }
+  .comment-author {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .comment-meta {
+    color: var(--faint);
+  }
+  .comment-badge {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 99px;
+    background: color-mix(in oklch, var(--ok) 16%, transparent);
+    color: var(--ink);
+  }
+  .comment-quote {
+    margin: 0;
+    padding-left: 10px;
+    border-left: 2px solid var(--line-strong);
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .comment-body {
+    color: var(--ink);
+    overflow-wrap: anywhere;
   }
   .lines {
     border-radius: 7px;

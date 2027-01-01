@@ -203,9 +203,7 @@ describe("kept end-to-end flows", () => {
     pageVersion = 2;
     const updated = await dev.script("keep", "--url", url, "--force");
     expect(updated).toContain("Changed on");
-    expect(updated).toContain("| Drug | Dose |");
-    expect(updated).toContain("- | Amlodipine | 5 mg |");
-    expect(updated).toContain("+ | Amlodipine | 10 mg |");
+    expect(updated).toContain("Amlodipine · Dose: 5 mg → 10 mg");
     expect(updated).toContain("1 small edit counted");
 
     // diff.ts --all exposes the small edit (never hidden)

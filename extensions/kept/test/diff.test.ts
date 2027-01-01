@@ -66,25 +66,52 @@ describe("small-edit vs notable classification", () => {
       "| Tier | Requests/min | Burst | Timeout |",
       "| --- | --- | --- | --- |",
     ]);
+    expect(res.passages[0]!.details).toEqual([
+      { kind: "cell", row: "Pro", column: "Requests/min", before: "600", after: "300" },
+    ]);
 
     const formatted = formatPassages(res.passages);
     expect(formatted.text).toContain("3.2 Rate limits");
-    expect(formatted.text).toContain("| Tier | Requests/min | Burst | Timeout |");
-    expect(formatted.text).toContain("- | Pro | 600 | 100 | 10s |");
-    expect(formatted.text).toContain("+ | Pro | 300 | 100 | 10s |");
+    expect(formatted.text).toContain("Pro · Requests/min: 600 → 300");
   });
 
-  test("tracks comments.md changes independently even when index.md did not change", () => {
+  test("extracts sentence-level word diffs for prose and structured details for comments", () => {
+    const prose = diffFile(
+      "index.md",
+      "Clients must not retry HTTP 4xx responses. Retry 5xx responses with backoff.",
+      "Clients must not retry HTTP 4xx responses. Retry 502 and 503 responses with backoff.",
+    );
+    expect(prose.passages).toHaveLength(1);
+    const detail = prose.passages[0]!.details?.[0];
+    expect(detail?.kind).toBe("sentence");
+    if (detail?.kind === "sentence") {
+      expect(detail.tokens.some((t) => t.op === "del" && t.text === "5xx")).toBe(true);
+      expect(detail.tokens.some((t) => t.op === "add" && t.text === "502 and 503")).toBe(true);
+      expect(detail.tokens.map((t) => t.text).join("")).not.toContain("4xx");
+    }
+
     const report = compareDocuments(
       { body: "# Spec\n\nMax retries: 3.", comments: "" },
       {
         body: "# Spec\n\nMax retries: 3.",
-        comments: "### Lin · 2027-01-05 · resolved\n\nKeep retries at 3, do not retry 4xx.",
+        comments:
+          "### Lin · 2027-01-05 09:10 · resolved\n> Pro | 300\n\nKeep retries at 3, do not retry 4xx.",
       },
       { fromVersion: "v1", toVersion: "v2", at: "2027-01-05T10:00:00.000Z" },
     );
     expect(report.passages).toHaveLength(1);
     expect(report.passages[0]!.file).toBe("comments.md");
+    expect(report.passages[0]!.details).toEqual([
+      {
+        kind: "comment",
+        op: "added",
+        author: "Lin",
+        time: "2027-01-05 09:10",
+        status: "resolved",
+        quote: "Pro | 300",
+        body: "Keep retries at 3, do not retry 4xx.",
+      },
+    ]);
     expect(report.smallEdits).toHaveLength(0);
   });
 });
