@@ -938,7 +938,11 @@ test("says what is gone at its source, and that content can be old when its sour
   const bees = writeBees(demo.dir);
   await cli("ext", "add", bees.source, "--yes");
   const { id: calendar } = JSON.parse(await cli("--json", "sub", "add", "bees/calendar"));
-  const { id: scale } = JSON.parse(await cli("--json", "sub", "add", "bees/scale"));
+  demo.write("MacBook", "personal/note/apiary/index.md", "# Apiary\n");
+  demo.write("MacBook", "personal/note/orchard/index.md", "# Orchard\n");
+  await cli("scan");
+  const about = `about=${join(demo.root("MacBook"), "personal/note/apiary")}`;
+  const { id: scale } = JSON.parse(await cli("--json", "sub", "add", "bees/scale", about));
   await cli("sub", "run");
   const main = page.getByRole("main");
 
@@ -958,11 +962,14 @@ test("says what is gone at its source, and that content can be old when its sour
   await sidebar("Hive").click();
   await entry("Meadow hive").click();
   await main.getByText("41.2 kg").waitFor();
-  expect(await main.getByText("May be old.").count()).toBe(0);
+  await main.getByText(/^From Hive scale · Apiary · Checked /).waitFor();
+  expect(await main.getByText("May be old").count()).toBe(0);
   bees.weight(null);
   await expect(cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
   await main
-    .getByText(/May be old\.\s+Hive scale: The scale did not answer · Last up to date: /)
+    .getByText(
+      /^From Hive scale · Apiary · May be old · The scale did not answer · Last up to date: /,
+    )
     .waitFor();
 
   // One failure alarms nobody, and a second one does.
@@ -975,13 +982,32 @@ test("says what is gone at its source, and that content can be old when its sour
   await page.getByText(/^The scale did not answer · Last up to date: /).waitFor();
 
   bees.weight("42 kg");
-  await cli("sub", "run", scale);
-  await attention.waitFor({ state: "detached" });
-  await cli("sub", "set", scale, "--pause");
   await sidebar("Hive").click();
   await entry("Meadow hive").click();
-  await main.getByText(/The source is paused/).waitFor();
-  expect(await main.textContent()).not.toContain("May be old.");
+  const choose = async (name: string | RegExp) => {
+    await main.getByRole("button", { name: "Change this source" }).click();
+    await page.getByRole("menuitem", { name }).click();
+  };
+  await choose("Check now");
+  await main.getByText("42 kg").waitFor();
+  const paused = main.getByText(/^From Hive scale · Apiary · The source is paused · Last up to /);
+  await choose(/^Pause this source on /);
+  await paused.waitFor();
+  expect(await main.textContent()).not.toContain("May be old");
+  await page.getByText("Nothing new arrives. What it brought in stays.").waitFor();
+  await button("Undo").last().click();
+  await main.getByText(/Apiary · Checked /).waitFor();
+  await choose(/^Pause this source on /);
+  await paused.waitFor();
+  await main.getByRole("button", { name: "Resume this source" }).click();
+  await main.getByText(/Apiary · Checked /).waitFor();
+
+  await choose("Change what it collects…");
+  await page.getByRole("dialog").getByLabel("Notes").selectOption({ label: "Orchard" });
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await main.getByText(/^From Hive scale · Orchard · Checked /).waitFor();
+  await choose("All sources");
+  await page.getByText("Hive scale · Orchard", { exact: true }).waitFor();
   await cli("ext", "rm", "bees");
   for (const id of [calendar, scale]) await cli("sub", "rm", id, "--clear", "--yes");
 });

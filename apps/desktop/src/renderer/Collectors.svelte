@@ -20,9 +20,6 @@
         ? t("Checked {time}", { time: ago(state.lastRun) })
         : t("Not checked yet"),
   );
-  /** What was chosen for one device, such as a directory. */
-  const chosenFor = ({ params }: (typeof collectors)[number]) =>
-    Object.values(params).filter((value) => typeof value === "string" && value !== "");
   function stateOf({ here, stopped, leaving }: (typeof collectors)[number]): string {
     if (leaving) return t("Stops once {device} has succeeded", { device: next });
     // Only what stays has the colour of a warning, so that one lost connection alarms nobody.
@@ -36,9 +33,7 @@
   {t("Paused")}
 {:else}
   {#each collectors as collector (collector.id)}
-    {const text = $derived(
-      [...chosenFor(collector), stateOf(collector)].filter(Boolean).join(" · "),
-    )}
+    {const text = $derived([...collector.values, stateOf(collector)].filter(Boolean).join(" · "))}
     <span class="block">
       {#if named}
         {collector.name ?? t("another device")}{text && " · "}

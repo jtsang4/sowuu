@@ -1,12 +1,12 @@
 <script lang="ts">
   import { ArrowLeft, Copy, Ellipsis, Lock } from "@lucide/svelte";
   import { matches } from "@sowuu/core/dates";
-  import { inactive } from "@sowuu/core/messages";
   import type { Values } from "@sowuu/sdk";
   import { Button, Dialog, FieldsForm, IconButton, Markdown, Menu, t } from "@sowuu/ui";
   import type { MenuItem } from "@sowuu/ui";
   import Backlinks from "./Backlinks.svelte";
   import Conflict from "./Conflict.svelte";
+  import ContentSource from "./ContentSource.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import Editor from "./Editor.svelte";
   import { extensionUi } from "./extensions.svelte.ts";
@@ -20,7 +20,6 @@
   import { remove } from "./remove.ts";
   import type { FullResource } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
-  import { textOf } from "./troubles.ts";
 
   const { resource }: { resource: FullResource } = $props();
   const uri = $derived(resource.uri);
@@ -30,7 +29,6 @@
 
   const isA = (id: string) => resource.type === id || resource.type.startsWith(`${id}/`);
   const types = live("types");
-  const outdated = live("outdated", () => (resource.kind === "synced" ? { uris: [uri] } : null));
   const type = $derived(types.data?.find((x) => isA(x.id)));
   const viewer = $derived(extensionUi.viewers.find((v) => isA(v.type)));
   /** What makes sense in the present state. A field that is not set rules nothing out. */
@@ -151,19 +149,7 @@
     {#if resource.gone}
       <p class="mt-2 font-medium text-muted">{t("Gone at its source")}</p>
     {/if}
-    {#each resource.kind === "synced" ? (outdated.data ?? []) : [] as source (source.title)}
-      {const why = $derived(textOf(source))}
-      <p class="mt-2 text-muted select-text">
-        {#if !inactive(source.kind)}{t("May be old.")}{/if}
-        {source.device === null
-          ? t("{title}: {text}", { title: t(source.title), text: why })
-          : t("{title} on {device}: {text}", {
-              title: t(source.title),
-              device: source.device,
-              text: why,
-            })}
-      </p>
-    {/each}
+    {#if resource.kind === "synced" && resource.origin?.source}<ContentSource {uri} />{/if}
     <Properties {resource} />
     {#each resource.conflicts as conflict (conflict.id)}
       <Conflict {uri} revision={resource.revision} {conflict} />

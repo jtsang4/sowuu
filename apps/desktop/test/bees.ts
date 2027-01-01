@@ -39,6 +39,7 @@ export default defineCollector((ctx) => {
   ctx.source({
     id: "scale", title: ${JSON.stringify(say("Hive scale", "蜂箱秤"))},
     interval: 3600, relation: "own", writes: "hive",
+    params: { about: { type: "resource", of: "note", label: ${JSON.stringify(say("Notes", "笔记"))} } },
     async changes() {
       try {
         return { items: [{ id: "meadow", version: readFileSync(${JSON.stringify(weight)}, "utf8") }] };

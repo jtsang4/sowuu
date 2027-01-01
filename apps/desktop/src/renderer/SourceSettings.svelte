@@ -9,7 +9,9 @@
   import { DeviceFields } from "./deviceFields.ts";
   import DeviceChoice from "./DeviceChoice.svelte";
   import Collectors from "./Collectors.svelte";
+  import EditSource from "./EditSource.svelte";
   import RemoveSource from "./RemoveSource.svelte";
+  import { nameOf } from "./troubles.ts";
 
   type Source = Awaited<ReturnType<Client["sources"]>>[number];
   type Subscription = Awaited<ReturnType<Client["listSubscriptions"]>>[number];
@@ -26,17 +28,13 @@
   let moving = $state.raw<Subscription | null>(null);
   let removing = $state.raw<Subscription | null>(null);
   /** The subscription whose parameters are open. */
-  let editing = $state.raw<{ item: Subscription; form: DeviceFields; initial: Values } | null>(
-    null,
-  );
+  let editing = $state.raw<Subscription | null>(null);
   /** IDs of the devices in the open dialog. */
   let chosen = $state.raw<string[]>([]);
 
-  const formFor = (params: Record<string, Setting> = {}, of: typeof devices) =>
-    new DeviceFields(params, of, t);
   /** Which devices the open dialog asks about. */
   const adders = $derived(devices.filter((d) => adding?.perDevice || chosen.includes(d.id)));
-  const addForm = $derived(formFor(adding?.params, adders));
+  const addForm = $derived(new DeviceFields(adding?.params ?? {}, adders, t));
 
   const subscribe = new Task(async (source: Source, values: Values = {}) => {
     const { extension, id, perDevice } = source;
@@ -58,14 +56,6 @@
       await call("updateSubscription", { id, devices: chosen });
       moving = null;
       if (!wasHere && chosen.includes(here)) await complete(extension);
-    },
-    { inForm: true },
-  );
-
-  const edit = new Task(
-    async ({ item, form, initial }: NonNullable<typeof editing>, after: Values) => {
-      await call("updateSubscription", { id: item.id, ...form.changes(initial, after) });
-      editing = null;
     },
     { inForm: true },
   );
@@ -94,19 +84,11 @@
   /** What can be changed about a subscription, unless its extension is not ready. */
   const fieldsOf = ({ extension, source }: Subscription): Record<string, Setting> =>
     sources.data?.find((s) => s.extension === extension && s.id === source)?.params ?? {};
-  function open(item: Subscription) {
-    const collecting = item.collectors.filter(({ leaving }) => !leaving);
-    const form = formFor(fieldsOf(item), collecting);
-    const own = Object.fromEntries(item.collectors.map(({ id, params }) => [id, params]));
-    editing = { item, form, initial: form.initial(item.params, own) };
-  }
   /** Without those that this device does not know yet, because nobody could see or change them. */
   const idsOf = ({ collectors }: Subscription) =>
     collectors.flatMap(({ id, leaving }) =>
       !leaving && devices.some((d) => d.id === id) ? [id] : [],
     );
-  const nameOf = ({ title, params }: Subscription) =>
-    [t(title), ...Object.values(params).filter((value) => typeof value === "string")].join(" · ");
 </script>
 
 {#if subscriptions.data && sources.data}
@@ -125,7 +107,7 @@
               </Button>
             {/if}
             {#if Object.keys(fieldsOf(item)).length > 0}
-              <Button kind="ghost" onclick={() => open(item)}>
+              <Button kind="ghost" onclick={() => (editing = item)}>
                 {t("Settings")}
               </Button>
             {/if}
@@ -172,35 +154,8 @@
 {#if removing}
   <RemoveSource id={removing.id} name={nameOf(removing)} onclose={() => (removing = null)} />
 {/if}
-{#snippet outdated(form: DeviceFields)}
-  {#if form.outdated.length > 0}
-    <p class="mb-4 text-small text-muted">
-      {t("Update Sowuu on {names} to choose something of its own there.", {
-        names: form.outdated.join(", "),
-      })}
-    </p>
-  {/if}
-{/snippet}
 {#if editing}
-  {const present = $derived(editing)}
-  <Dialog title={nameOf(present.item)} onclose={() => (editing = null)}>
-    <p class="mb-4 text-muted">
-      {present.form.isMixed
-        ? t(
-            "What names a device applies only there, and the rest to all of them. What is already there stays as it is.",
-          )
-        : t("For all devices that collect it. What is already there stays as it is.")}
-    </p>
-    {@render outdated(present.form)}
-    <FieldsForm
-      fields={present.form.fields}
-      initial={present.initial}
-      submit={t("Save")}
-      busy={edit.busy}
-      error={edit.error}
-      onsubmit={(after) => edit.run(present, after)}
-    />
-  </Dialog>
+  <EditSource item={editing} params={fieldsOf(editing)} onclose={() => (editing = null)} />
 {/if}
 {#if moving}
   {const item = $derived(moving)}
@@ -239,7 +194,13 @@
 {#if adding}
   {const source = $derived(adding)}
   <Dialog title={t(source.title)} onclose={() => (adding = null)}>
-    {@render outdated(addForm)}
+    {#if addForm.outdated.length > 0}
+      <p class="mb-4 text-small text-muted">
+        {t("Update Sowuu on {names} to choose something of its own there.", {
+          names: addForm.outdated.join(", "),
+        })}
+      </p>
+    {/if}
     <FieldsForm
       fields={addForm.fields}
       submit={t("Add")}
