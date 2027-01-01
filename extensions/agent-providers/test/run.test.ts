@@ -229,6 +229,22 @@ test.skipIf(onWindows)("limited runs refuse a directory that is not content", as
   ]);
 });
 
+test.skipIf(onWindows)(
+  "an older agent that does not know the limits has to be updated",
+  async () => {
+    put("claude", `console.error("error: unknown option '--restricted'"); process.exit(1)`);
+    put(
+      "codex",
+      `console.error("error: unexpected argument '--no-subagents' found"); process.exit(2)`,
+    );
+    for (const agent of ["claude-code", "codex"]) {
+      const failure = run({ task: "x" }, { agent });
+      await expect(failure).rejects.toThrow("Update it");
+      await expect(failure).rejects.toMatchObject({ name: "Unavailable" });
+    }
+  },
+);
+
 test.skipIf(onWindows)("Codex does not start if it does not say what it can do", async () => {
   const program = put("codex", CODEX);
   fs.writeFileSync(program, fs.readFileSync(program, "utf8").replaceAll("shell_tool", "other"));
@@ -246,7 +262,9 @@ test.skipIf(onWindows)("agents without a boundary never start with limited right
       "limited rights",
     );
   }
-  await expect(run({ task: "x" })).rejects.toThrow("limited rights");
+  // Somebody who had it work before there were limits learns how to go on, unless the caller wants them.
+  await expect(run({ task: "x" })).rejects.toThrow("rights=full");
+  await expect(run({ task: "x", rights: "limited" })).rejects.not.toThrow("rights=full");
   expect(fs.existsSync(join(dir, "calls"))).toBe(false);
 });
 

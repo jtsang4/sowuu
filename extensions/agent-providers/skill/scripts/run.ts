@@ -55,8 +55,12 @@ export default defineScript({
     let guide = GUIDE;
     if (limited) {
       if (!agent.limited) {
+        const problem = `${agent.title} cannot run with limited rights. Choose Claude Code or Codex on this device`;
+        // Whoever used it before there were limits finds out here.
         throw new Unavailable(
-          `${agent.title} cannot run with limited rights. Choose Claude Code or Codex on this device`,
+          rights
+            ? problem
+            : `${problem}, or let it act as you without asking: \`sowuu ext set agent-providers rights=full\``,
         );
       }
       if (process.platform === "win32" && /\.(cmd|bat)$/i.test(program)) {
@@ -115,6 +119,12 @@ export default defineScript({
         )
       ) {
         throw new Unavailable(`${agent.title} is not logged in on this device. ${agent.login}`);
+      }
+      // An older version stops at the first option that it does not know, and so never works without the limits.
+      if (limited && /unexpected argument|unknown option|unknown feature/i.test(message)) {
+        throw new Unavailable(
+          `This version of ${agent.title} is too old for limited rights. Update it`,
+        );
       }
       throw new Error(`${agent.title}: ${message}`, { cause: error });
     } finally {
