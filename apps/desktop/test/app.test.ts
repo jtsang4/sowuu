@@ -588,9 +588,15 @@ test("connects to a server, adds a device and settles a conflict", async () => {
 });
 
 test("one click pauses automatic runs and shows when the other device has stopped", async () => {
-  await demo.cli("devbox", "daemon", "stop");
   await sidebar("Overview").click();
-  await button("Pause all").click();
+  await page.getByRole("heading", { level: 1 }).waitFor();
+  // Nothing runs by itself yet.
+  expect(await button("Pause automatic runs").count()).toBe(0);
+  const added = await demo.cli("devbox", "--json", "sub", "add", "agent-sessions/codex");
+  const { id } = JSON.parse(added) as { id: string };
+  await button("Pause automatic runs").waitFor();
+  await demo.cli("devbox", "daemon", "stop");
+  await button("Pause automatic runs").click();
   await page.getByText(/Paused from MacBook at/).waitFor();
   await page.getByText(/No confirmation yet from Dev Box/).waitFor();
   await demo.cli("devbox", "sync");
@@ -598,12 +604,14 @@ test("one click pauses automatic runs and shows when the other device has stoppe
   await sidebar("Everything").click();
   await button("Automatic runs paused").click();
   await button("Resume").click();
-  await button("Pause all").waitFor();
+  await button("Pause automatic runs").waitFor();
   await eventually(async () => {
     expect(JSON.parse(await demo.cli("devbox", "--json", "status"))).toMatchObject({
       automaticPause: null,
     });
   });
+  await demo.cli("devbox", "sub", "rm", id);
+  await button("Pause automatic runs").waitFor({ state: "detached" });
 });
 
 test("an extension and a source are set up in the settings, here and on the other device", async () => {

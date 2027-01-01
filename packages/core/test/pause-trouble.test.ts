@@ -172,3 +172,32 @@ test("the pause of a removed device holds, can be ended, and nobody waits for th
     for (const core of [desk, third, late]) expect(core.status().automaticPause).toBeNull();
   });
 });
+
+test("it says whether anything runs by itself, here or on another device", async () => {
+  const dir = tempDir();
+  const quiet = await startCore(dir, "quiet", none(dir));
+  expect(quiet.status().runsByItself).toBe(false);
+  const options = fixture(dir, `ctx.source({ ...source, changes: () => ({ items: [] }) });`);
+  const desk = await startCore(dir, "desk", options);
+  const box = await startCore(dir, "box", options);
+  await desk.connect(await startServer(dir));
+  await box.join({ invite: await desk.invite() });
+  await met(desk, box);
+  expect(desk.status().runsByItself).toBe(false);
+  const { id } = await box.subscribe(ticks);
+  await eventually(() => expect(desk.status().runsByItself).toBe(true));
+  desk.updateSubscription({ id, enabled: false });
+  expect(desk.status().runsByItself).toBe(false);
+  desk.updateSubscription({ id, enabled: true });
+  await desk.extensions.setEnabled("clock", false);
+  expect(desk.status().runsByItself).toBe(false);
+});
+
+test("a processor that is on counts as something that runs by itself", async () => {
+  const dir = tempDir();
+  const options = fixture(dir, `ctx.processor({ id: "count", watches: ["note"], run: () => [] });`);
+  const core = await startCore(dir, "desk", options);
+  expect(core.status().runsByItself).toBe(true);
+  await core.extensions.setEnabled("clock", false);
+  expect(core.status().runsByItself).toBe(false);
+});

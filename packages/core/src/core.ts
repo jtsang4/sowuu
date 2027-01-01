@@ -429,6 +429,17 @@ export class Core {
 
   // Overview
 
+  /** Whether a pause would stop anything, on whichever device. */
+  #runsByItself(): boolean {
+    return (
+      this.extensions.hasProcessors((device) => this.#present(device)) ||
+      this.listSubscriptions().some(
+        ({ enabled, extension, collectors }) =>
+          enabled && collectors.length > 0 && this.extensions.whyNot(extension) !== "off",
+      )
+    );
+  }
+
   #pauseStatus() {
     return this.#pause.status(this.#others(), this.#spaces.get("personal")?.space.members());
   }
@@ -467,6 +478,7 @@ export class Core {
       resources: this.store.count(),
       paused: this.store.paused() ?? null,
       automaticPause: this.#pauseStatus(),
+      runsByItself: this.#runsByItself(),
       conflicts: this.store.conflicted(),
       problems: this.store.problems(),
       notices: this.store.notices(),

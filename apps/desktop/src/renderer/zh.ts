@@ -46,7 +46,7 @@ export default {
   Undo: "撤销",
   Paused: "已暂停",
   "Deletions paused": "已暂停删除",
-  "Pause all": "全部暂停",
+  "Pause automatic runs": "暂停自动运行",
   Resume: "恢复自动运行",
   "Automatic runs paused": "已暂停自动运行",
   "Stopping automatic runs…": "正在停止自动运行…",

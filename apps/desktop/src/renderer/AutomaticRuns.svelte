@@ -5,7 +5,8 @@
   import { call, Task } from "./core.svelte.ts";
 
   type Status = Awaited<ReturnType<Client["status"]>>;
-  const { pause }: { pause: Status["automaticPause"] } = $props();
+  const { status }: { status: Status } = $props();
+  const pause = $derived(status.automaticPause);
   const change = new Task(() => call(pause ? "resume" : "pause"));
 </script>
 
@@ -53,13 +54,14 @@
       <Play size={14} />{t("Resume")}
     </Button>
   </section>
-{:else}
+{:else if status.runsByItself}
   <Button
-    class="float-right mt-1 ml-4 @2xl:mt-2.5"
+    kind="ghost"
+    class="float-right -mr-2.5 ml-4 text-small"
     title={t("Stop automatic sources and processors on all devices. Saving and sync continue.")}
     disabled={change.busy}
     onclick={change.run}
   >
-    <Pause size={14} />{t("Pause all")}
+    <Pause size={14} />{t("Pause automatic runs")}
   </Button>
 {/if}

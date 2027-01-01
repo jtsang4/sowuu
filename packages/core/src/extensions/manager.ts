@@ -255,6 +255,16 @@ export class ExtensionManager {
     );
   }
 
+  /** Whether any processor is on, wherever it runs. */
+  hasProcessors(present: (device: string) => string): boolean {
+    return [...this.#entries.values()].some(
+      ({ wanted: { enabled, processorsOn, offers }, extension }) =>
+        enabled &&
+        present(processorsOn) !== NOBODY &&
+        Boolean((extension?.contributions ?? offers)?.processors.length),
+    );
+  }
+
   /** Whether processors of this extension run on this device. */
   processesHere(id: string): boolean {
     const device = this.#entries.get(id)?.wanted.processorsOn;

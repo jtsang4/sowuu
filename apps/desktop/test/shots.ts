@@ -99,14 +99,14 @@ try {
   await page.mouse.move(0, 0);
   await shot("04-home");
   await demo.cli("devbox", "daemon", "stop");
-  await page.getByRole("button", { name: zh ? "全部暂停" : "Pause all" }).click();
+  await page.getByRole("button", { name: zh ? "暂停自动运行" : "Pause automatic runs" }).click();
   await page.getByText(zh ? /尚未确认/ : /No confirmation yet/).waitFor();
   await shot("04-paused");
   await demo.cli("devbox", "sync");
   await page.getByText(zh ? /均已确认暂停/ : /All known devices have confirmed/).waitFor();
   await shot("04-confirmed");
   await page.getByRole("button", { name: zh ? "恢复自动运行" : "Resume" }).click();
-  await page.getByRole("button", { name: zh ? "全部暂停" : "Pause all" }).waitFor();
+  await page.getByRole("button", { name: zh ? "暂停自动运行" : "Pause automatic runs" }).waitFor();
   const lattice = await page.locator("figure svg").boundingBox();
   if (lattice)
     await page.mouse.move(lattice.x + lattice.width * 0.7, lattice.y + lattice.height * 0.5);
