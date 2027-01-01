@@ -118,6 +118,7 @@ export const GONE = "gone at its source";
 /** Why an extension, or something that it does, does not work on a device, or brings in nothing new. */
 export const TROUBLES = {
   error: "It failed",
+  agent: "Needs an agent to repair it",
   unavailable: "This device cannot do it",
   off: "The extension is turned off",
   failed: "The extension did not start",
@@ -161,12 +162,23 @@ type Automatic = Pick<ListedSubscription, "notifies" | "startsAgent" | "enabled"
 export const roleOf = ({ notifies, startsAgent }: Pick<Automatic, "notifies" | "startsAgent">) =>
   ROLES[notifies ? "message" : startsAgent ? "agent" : "content"];
 
+/** Days before an unrepaired agent-only source failure tells the person that its content is old. */
+export const STALE_AGENT = 2 * 86_400_000;
+export const isStaleAgent = (
+  { failedSince, since }: Pick<Trouble, "failedSince" | "since">,
+  now = Date.now(),
+) => {
+  const from = failedSince ?? since;
+  return from !== undefined && now - from >= STALE_AGENT;
+};
+
 /** Where it does not work and why, unless the person paused it. */
 export function brokenAt({ enabled, collectors }: Automatic) {
   if (!enabled) return null;
   if (collectors.length === 0) return { name: null, trouble: { kind: "nobody" } as Trouble };
-  const { name, trouble } = collectors.find((c) => !c.leaving && c.trouble) ?? {};
-  return trouble ? { name, trouble } : null;
+  const found = collectors.find((c) => !c.leaving && (c.trouble || c.stopped?.kind === "agent"));
+  const trouble = found?.trouble ?? (found?.stopped?.kind === "agent" ? found.stopped : null);
+  return trouble ? { name: found!.name, trouble } : null;
 }
 
 /** All that runs by itself, in groups. What does not work comes first. */

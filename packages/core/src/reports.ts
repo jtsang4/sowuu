@@ -18,6 +18,7 @@ export const troubleSchema = z.object({
   kind: z
     .enum([
       "error",
+      "agent",
       "unavailable",
       "off",
       "failed",
@@ -38,6 +39,8 @@ export const troubleSchema = z.object({
   offer: z.record(z.string(), z.json()).optional().catch(undefined),
   /** For a source: when everything that it had was here the last time, if that is known. */
   since: z.number().optional(),
+  /** For a source that fails: when the current unbroken run of failures began. */
+  failedSince: z.number().optional(),
   /** For a source that failed: it has never completed a check on this device. */
   neverSucceeded: z.boolean().optional(),
   /** When the server last saw the collecting device, independently of any checks. */

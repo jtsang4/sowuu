@@ -652,7 +652,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         try {
           await requireAuthored(current, stop);
           checkWish(current, params, sub.id);
-          const result = await use.work(ctx, current, news, stop);
+          const result = await use.work(ctx, current, news, stop, undefined, sub.repairs);
           stop.throwIfAborted();
           return result;
         } catch (error) {

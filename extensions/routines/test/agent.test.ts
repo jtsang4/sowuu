@@ -668,3 +668,25 @@ test("recently expired open cards are shown to the routine as missed and can be 
   );
   expect(result.body).toContain("No longer asked: [Text Pete for a time?](sowuu://personal/question/pete)");
 });
+
+test("agent-repairable source troubles are placed at the start of a routine task", async () => {
+  const ctx = { resources: { list: async () => [], read: async () => null } } as unknown as Context;
+  const agent = vi.fn(async (_root: string, _task: string) => ({
+    title: "",
+    report: "",
+    questions: [],
+    settled: [],
+  }));
+  await work(ctx, wish, [], signal, { agent, ask: fileQuestion, withdraw }, [
+    {
+      name: "Program output · agenda",
+      message: "The program’s output has changed.",
+      hint: "sowuu run ~/sowuu/skills/personal-sources/scripts/sample.ts --name agenda",
+      since: new Date(2027, 2, 1, 10, 30).getTime(),
+    },
+  ]);
+  const task = agent.mock.calls[0]![1];
+  expect(task.startsWith("Sources needing an agent repair")).toBe(true);
+  expect(task).toContain("Program output · agenda");
+  expect(task).toContain("sample.ts --name agenda");
+});

@@ -38,6 +38,7 @@ import {
   byRole,
   GONE,
   inactive,
+  isStaleAgent,
   MAX_FILES_OF_ONE,
   NotSetUpError,
   OutOfReach,
@@ -662,7 +663,10 @@ program
           const isAlone =
             (s.unseen ?? []).length > 0 ||
             s.spaces.some(({ state, lastSync }) => state !== "idle" || !lastSync);
-          const soFar = isAlone || (s.retrying ?? []).length > 0;
+          const soFar =
+            isAlone ||
+            (s.retrying ?? []).length > 0 ||
+            (s.forAgent ?? []).some((need) => isStaleAgent(need));
           lines.push(
             `Nothing known waits for the user${soFar ? " so far" : ""}.${isAlone ? " Another device may have more." : ""}`,
           );
@@ -703,6 +707,8 @@ program
             `Turned off: ${title} (${count} ${kind === "overdue" ? "overdue" : "open"}, such as ${titles[0]}). Turn on with \`sowuu ext enable ${id}\`.`,
           );
         for (const need of s.needs) lines.push(describeNeed(need));
+        for (const need of s.forAgent ?? [])
+          lines.push(`Needs an agent: ${describeSubject(need)}`);
         const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
         for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);
         for (const need of s.unseen ?? []) lines.push(describeSubject(need));

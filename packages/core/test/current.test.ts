@@ -331,20 +331,31 @@ test("the repair hint stays on the collecting device and clears on recovery", as
   await core.runSubscription({ id });
   says(dir, "laptop", null);
   await fails(core, id);
-  const failure = { ...FAILED, hint: "sowuu skills mail" };
+  const failure = { ...FAILED, kind: "agent", hint: "sowuu skills mail" };
   expect(old(core, "a")).toMatchObject([failure]);
-  expect(core.status()).toMatchObject({ needs: [], retrying: [failure] });
+  expect(core.status()).toMatchObject({ needs: [], retrying: [], forAgent: [failure] });
   await fails(core, id);
-  expect(core.status()).toMatchObject({ needs: [failure] });
+  expect(core.status()).toMatchObject({ needs: [], retrying: [], forAgent: [failure] });
   await eventually(() =>
     expect(old(server, "a")).toMatchObject([
-      { ...FAILED, hint: expect.stringContaining("sowuu auto ls") },
+      { ...FAILED, kind: "agent", hint: expect.stringContaining("sowuu auto ls") },
     ]),
   );
+  // Synced in `quiet`, not `subscriptions`, so an older device does not alarm the person.
+  expect(server.status()).toMatchObject({
+    needs: [],
+    forAgent: [{ id, device: "laptop", kind: "agent" }],
+  });
+  const report = server.store.list(`personal/system/device/${core.status().device.id}`, {
+    system: true,
+  })[0]?.meta as { subscriptions: Record<string, unknown>; quiet: Record<string, { kind: string }> };
+  expect(report.subscriptions[id]).toBeUndefined();
+  expect(report.quiet[id]?.kind).toBe("agent");
   expect(old(server, "a")[0]?.hint).not.toContain("sowuu skills mail");
   says(dir, "laptop", { a: "42 kg" });
   await core.runSubscription({ id });
   expect(stateOf(core, id).hint).toBeUndefined();
+  expect(core.status().forAgent).toEqual([]);
 });
 
 test("content of a source that is paused or removed can be old, until it is collected again", async () => {

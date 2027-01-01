@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { defineCollector, SourceError, Unavailable } from "@sowuu/sdk";
+import { defineCollector, SourceError } from "@sowuu/sdk";
 import type { CollectorContext, SourceContent, SourceDefinition } from "@sowuu/sdk";
 import { hash } from "./convert.ts";
 import { entriesOf } from "./details.ts";
@@ -45,7 +45,7 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
       const live = saved?.live;
       const hint = `sowuu run ~/sowuu/skills/personal-sources/scripts/sample.ts --name ${name}`;
       if (!saved || !live || live.device !== ctx.device.id || saved.input.kind !== kind)
-        throw new Unavailable(missing, "sowuu skills personal-sources");
+        throw new SourceError(missing, "sowuu skills personal-sources");
 
       // Sowuu returns the receipt only after storing every entry. A crash replays the same batch.
       if (live.pending && cursor === live.pending.receipt) {

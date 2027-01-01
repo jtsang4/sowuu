@@ -2793,12 +2793,13 @@ export class Core {
     if (!enabled) return { kind: "paused", ...since };
     if (blocked) return { kind: blocked, ...since };
     if (state.error === null || !hasFailed(state)) return null;
-    const kind = state.unavailable ? "unavailable" : "error";
-    const { error, hint, offer } = state;
+    const kind = state.unavailable ? "unavailable" : state.forAgent ? "agent" : "error";
+    const { error, hint, offer, failedSince } = state;
     return {
       kind,
       ...(error && { message: error }),
       ...since,
+      ...(kind === "agent" && failedSince && { failedSince }),
       ...(!notifies && state.lastSuccess === null && { neverSucceeded: true }),
       ...(hint && { hint }),
       ...(offer && { offer }),
@@ -2808,8 +2809,9 @@ export class Core {
   /** The same, if only the user can repair it. */
   #troubleOf(subscription: SubscriptionInfo): Trouble | null {
     const stopped = this.#stoppedHere(subscription);
-    // Turning something off is a decision and no trouble.
-    if (!stopped || stopped.kind === "paused" || stopped.kind === "off") return null;
+    // Turning something off is a decision, and agent-only repairs wait for the next agent instead.
+    if (!stopped || stopped.kind === "paused" || stopped.kind === "off" || stopped.kind === "agent")
+      return null;
     // One failure often passes by itself, such as a lost connection.
     return stopped.kind === "error" && subscription.state.failures < 2 ? null : stopped;
   }
@@ -2819,6 +2821,7 @@ export class Core {
     const needs: Need[] = [];
     const retrying: Need[] = [];
     const unseen: Need[] = [];
+    const forAgent: Need[] = [];
     if (this.loginShellFailed) {
       needs.push({
         subject: "device",
@@ -2857,6 +2860,10 @@ export class Core {
         const device = here ? null : name;
         // Nothing here is old because of it.
         if (!trouble && notifies) continue;
+        if (!trouble && stopped?.kind === "agent") {
+          forAgent.push({ ...about, device, ...stopped });
+          continue;
+        }
         if (!trouble && stopped?.kind === "error") retrying.push({ ...about, device, ...stopped });
         if (noneWorking && stopped?.kind === "unseen")
           unseen.push({ ...about, device, ...stopped });
@@ -2871,7 +2878,7 @@ export class Core {
       const said = error === null ? {} : { message: error };
       needs.push({ subject: "extension", id, title, device: null, kind: "failed", ...said });
     }
-    return { needs, retrying, unseen };
+    return { needs, retrying, unseen, forAgent };
   }
   /** `devices` are the IDs of those that collect it. This one unless said otherwise. */
   async subscribe(request: Parameters<Subscriptions["add"]>[0]) {

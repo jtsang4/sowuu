@@ -636,7 +636,11 @@ export interface CollectorContext extends Context {
   action(type: string, name: string, definition: Omit<ActionDefinition, "exclusive">): void;
 }
 
-/** A failed check with a next step for agents. Use only public, trusted text in the hint. */
+/**
+ * A failed check that only an agent can repair, with its next step. It does not count as waiting
+ * for the person: agents see it in `sowuu status` and routines, and after two days without a good
+ * check the Overview tells the person what is old. Use only public, trusted text in the hint.
+ */
 export class SourceError extends Error {
   override name = "SourceError";
   readonly hint: string;

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Context, Resource, ResourceChange, ResourceSummary, Values } from "@sowuu/sdk";
 import { local } from "./schedule.ts";
-import { sowuu } from "./sowuu.ts";
+import { sowuu, type AgentRepair } from "./sowuu.ts";
 import { FAILURES } from "./words.ts";
 
 const string = { type: "string" };
@@ -330,6 +330,7 @@ export async function work(
   news: ResourceChange[],
   signal: AbortSignal,
   services = { agent, ask, withdraw },
+  repairs: AgentRepair[] = [],
 ) {
   const root = contextOf(wish);
   const zh = isChinese(wish);
@@ -384,7 +385,17 @@ export async function work(
     ),
     ALL_SETTLED,
   );
+  const repairLines = repairs.map(
+    ({ name, message, since, hint }) =>
+      `- ${name}: ${message ?? "Needs an agent to repair it"}${since ? ` (last up to date ${local(since)})` : ""}${hint ? ` — ${hint}` : ""}`,
+  );
   const task = [
+    ...(repairLines.length > 0
+      ? [
+          "Sources needing an agent repair (their content may be old):",
+          repairLines.join("\n"),
+        ]
+      : []),
     instructions,
     today(),
     "The person's wish",

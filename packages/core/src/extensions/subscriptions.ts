@@ -65,6 +65,10 @@ export interface SubscriptionState {
   offer?: Values;
   /** The error is not a failure: this device cannot do it, for example because nobody is logged in. */
   unavailable: boolean;
+  /** Only an agent can repair it (`SourceError`). */
+  forAgent?: boolean;
+  /** When the current unbroken run of failures began. */
+  failedSince?: number;
   /** Attempts that failed since the last one that worked. */
   failures: number;
 }
@@ -848,6 +852,8 @@ export class Subscriptions {
           hint: undefined,
           offer: undefined,
           unavailable: false,
+          forAgent: false,
+          failedSince: undefined,
           failures: 0,
         };
         this.#save(id, { lastRun: now, lastSuccess: now, ...fine });
@@ -864,19 +870,23 @@ export class Subscriptions {
           throw error;
         }
         const unavailable = error instanceof Unavailable;
+        const forAgent = error instanceof SourceError;
         // It costs little to ask again, and the user may log in at any time.
         job.failures = unavailable ? 0 : job.failures + 1;
         const fields = this.fieldsOf(job.subscription);
-        const { lastSuccess, stored } = this.#state(id);
+        const { lastSuccess, stored, error: prevError, failedSince } = this.#state(id);
         // Another device collected it before.
         const workedElsewhere = lastSuccess === null && !stored && this.#store.hasContentOf(id);
+        const now = Date.now();
         this.#save(id, {
-          lastRun: Date.now(),
+          lastRun: now,
           ...(workedElsewhere && { lastSuccess: undefined }),
           error: (error as Error).message,
-          hint: unavailable || error instanceof SourceError ? error.hint : undefined,
+          hint: unavailable || forAgent ? error.hint : undefined,
           offer: unavailable ? validOffer(fields, error.offer) : undefined,
           unavailable,
+          forAgent,
+          failedSince: prevError !== null ? (failedSince ?? now) : now,
           failures: job.failures,
         });
         throw error;

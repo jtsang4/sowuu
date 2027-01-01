@@ -100,11 +100,12 @@ test("a named file needs no further yes, the preview is pinned, and a normal sub
   const stale = await run("read", saved.uri);
   expect(stale.split("\n")).toContain(`  ${hint}`);
   expect(stale).toContain('"File · pond" may be old');
-  expect(await run("status")).toContain("File · pond: The file has changed.");
+  expect(await run("status")).toContain("Needs an agent: File · pond: The file has changed.");
   expect(stale).toContain("last up to date");
   expect(JSON.parse(await run("--json", "status"))).toMatchObject({
     needs: [],
-    retrying: [{ id }],
+    retrying: [],
+    forAgent: [{ id, kind: "agent" }],
   });
   // A source that has never succeeded says so instead of reporting the failure time.
   const { id: neverId } = JSON.parse(
@@ -123,8 +124,9 @@ test("a named file needs no further yes, the preview is pinned, and a normal sub
   fs.writeFileSync(file, "name,mm\nReed,900\nPine,250\n");
   await expect(run("sub", "run", id)).rejects.toThrow();
   expect(JSON.parse(await run("--json", "status"))).toMatchObject({
-    needs: [{ id, message: "The file has changed. Ask one of your agents to repair it." }],
+    needs: [],
     retrying: [],
+    forAgent: [{ id, kind: "agent", message: "The file has changed. Ask one of your agents to repair it." }],
   });
   const draft = join(dir, "fix.js");
   const samples = await script("sample", "--out", draft);
@@ -166,9 +168,10 @@ test("a named file needs no further yes, the preview is pinned, and a normal sub
   expect(kept).not.toContain("Reed");
   await expect(run("sub", "run", id)).rejects.toThrow();
   expect(await run("status")).toContain("has not been approved on this device");
-  expect(JSON.parse(await run("--json", "status")).needs).toMatchObject([
-    { id, kind: "unavailable", hint: "sowuu skills personal-sources" },
-  ]);
+  expect(JSON.parse(await run("--json", "status"))).toMatchObject({
+    needs: [],
+    forAgent: [{ id, kind: "agent", hint: "sowuu skills personal-sources" }],
+  });
   expect(await run("read", saved.uri)).toContain("25 cm");
 });
 

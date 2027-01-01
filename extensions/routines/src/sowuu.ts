@@ -29,13 +29,27 @@ export function sowuu(
 type Subscription = {
   extension: string;
   source: string;
+  title?: string;
+  values?: string[];
   params: Values;
   id: string;
   devices: string[];
   leaving: string[];
-  collectors: { name: string; here?: boolean; leaving?: boolean }[];
+  collectors: {
+    name: string;
+    here?: boolean;
+    leaving?: boolean;
+    stopped?: { kind: string; message?: string; hint?: string; since?: number } | null;
+  }[];
   enabled: boolean;
 };
+
+export interface AgentRepair {
+  name: string;
+  message?: string;
+  hint?: string;
+  since?: number;
+}
 
 export const LIST = ["--json", "auto", "ls"];
 
@@ -64,9 +78,27 @@ export const goesOn = (list: string) =>
 
 /** During a move the former device goes on until the new one has asked once. Only one may act. */
 export async function subscription(params: Values, signal: AbortSignal) {
-  const sub = find(await sowuu(LIST, signal), params);
+  const raw = await sowuu(LIST, signal);
+  const sub = find(raw, params);
   if (!sub?.enabled || sub.devices.length !== 1) throw new Unavailable(REASONS.device);
-  return { id: sub.id, device: sub.leaving[0] ?? sub.devices[0]!, moves: sub.leaving.length > 0 };
+  const repairs: AgentRepair[] = (JSON.parse(raw) as Subscription[])
+    .filter((s) => s.enabled)
+    .flatMap((s) =>
+      (s.collectors ?? [])
+        .filter((c) => !c.leaving && c.stopped?.kind === "agent")
+        .map(({ stopped }) => ({
+          name: [s.title, ...(s.values ?? [])].filter(Boolean).join(" · ") || s.id,
+          ...(stopped?.message && { message: stopped.message }),
+          ...(stopped?.hint && { hint: stopped.hint }),
+          ...(stopped?.since && { since: stopped.since }),
+        })),
+    );
+  return {
+    id: sub.id,
+    device: sub.leaving[0] ?? sub.devices[0]!,
+    moves: sub.leaving.length > 0,
+    ...(repairs.length > 0 && { repairs }),
+  };
 }
 
 /** Whether a resource is the person's own, and not something a source brought in. */
