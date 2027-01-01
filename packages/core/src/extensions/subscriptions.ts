@@ -806,7 +806,15 @@ export class Subscriptions {
   ): Promise<void> {
     const { db } = this.#store;
     const known = db.get<{ version: string }>("SELECT version FROM upstream WHERE path = ?", path);
-    if (known?.version === item.version) return this.#store.markGone(path, false);
+    if (known?.version === item.version) {
+      const origin = this.#store.head(path)?.origin;
+      const previous = origin?.subscription;
+      // Two subscriptions can share an item. Keep its owner while it still exists.
+      if (previous && previous !== id && !this.#settings.get(previous)) {
+        this.#store.markGone(path, false, id);
+      } else if (origin?.goneUpstream) this.#store.markGone(path, false);
+      return;
+    }
     // The user deleted it. New upstream activity does not bring it back.
     if (this.#store.isHeld(path)) return;
     // Somebody has written something of their own there.

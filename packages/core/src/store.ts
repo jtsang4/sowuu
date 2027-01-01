@@ -866,13 +866,15 @@ export class Store {
   }
 
   /** Where the collected ones of these resources came from. */
-  origins(paths: string[]): { path: string; origin: Origin }[] {
-    const sql = `SELECT json_extract(v.data, '$.origin') AS origin
+  origins(paths: string[]): { path: string; origin: Origin; device: string | null }[] {
+    const sql = `SELECT json_extract(v.data, '$.origin') AS origin, json_extract(r.meta, '$.device') AS device
       FROM resources r JOIN revisions v ON v.id = r.head
       WHERE r.path = ? AND r.deleted = 0 AND r.kind = 'synced'`;
     return paths.flatMap((path) => {
-      const { origin } = this.db.get<{ origin: string | null }>(sql, path) ?? {};
-      return origin ? [{ path, origin: JSON.parse(origin) as Origin }] : [];
+      const row = this.db.get<{ origin: string | null; device: string | null }>(sql, path);
+      return row?.origin
+        ? [{ path, origin: JSON.parse(row.origin) as Origin, device: row.device }]
+        : [];
     });
   }
 
@@ -883,12 +885,14 @@ export class Store {
     return this.rootIsPresent();
   }
 
-  /** Records whether the item still exists upstream. */
-  markGone(path: string, gone = true): void {
-    const { origin, deleted } = this.head(path) ?? {};
-    if (!origin || deleted || Boolean(origin.goneUpstream) === gone) return;
+  /** A subscription that replaces a removed one can offer the same version again. */
+  markGone(path: string, gone = true, subscription?: string): void {
+    const { origin, deleted, kind } = this.head(path) ?? {};
+    if (kind !== "synced" || !origin || deleted) return;
+    if (!subscription && Boolean(origin.goneUpstream) === gone) return;
     if (this.#absorb(path) === "missing") return;
     const { goneUpstream: _, ...rest } = origin;
+    if (subscription) rest.subscription = subscription;
     const next = gone ? { ...rest, goneUpstream: true } : rest;
     this.#commitAndWrite(path, { ...(this.head(path) as Revision), origin: next }, null);
   }

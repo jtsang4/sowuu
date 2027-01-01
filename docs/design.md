@@ -476,7 +476,8 @@ Most differences between devices then need no rules at all:
   When several devices collect the same, one that succeeds is enough. For data of each device, only that device counts.
   The files do not say it, because every change of a file is a new version that syncs.
 - Each revision of collected content names its subscription (`subscription` in its origin), so that one feed that fails does not
-  cast doubt on another one. Without that, such as for content from Sowuu 0.9.1, all subscriptions to its source have to fail.
+  cast doubt on another one. If the subscription is removed, another one has to offer the item before it counts.
+  Without an ID, such as for content from Sowuu 0.9.1, all subscriptions to its source have to fail.
 - `Unavailable` says that a device cannot do something. This is no failure. Each device writes a report as
   a system resource: its name, its short name in addresses, system, version, and what does not work. The others show it. Reports do not
   count as unsent changes, and repeated errors do not create new versions. What nobody has to repair, such as

@@ -648,18 +648,20 @@ export class Core {
   outdated({ uris }: { uris: string[] }): Outdated[] {
     const all = this.listSubscriptions();
     const found = new Map<string, Outdated | null>();
-    for (const { path, origin } of this.store.origins(uris.map(pathOf))) {
+    for (const { path, origin, device } of this.store.origins(uris.map(pathOf))) {
       const { extension, source } = origin;
       if (!source) continue;
-      const exact = all.filter((s) => s.id === origin.subscription);
-      // It can have been added again, or an older version did not say which one it was.
-      const possible =
-        exact.length > 0
-          ? exact
-          : all.filter((s) => s.extension === extension && s.source === source);
+      // Subscriptions to each device's own data can have twins from before they were connected.
+      const matching = all.filter((s) => s.extension === extension && s.source === source);
+      const exact = matching.find((s) => s.id === origin.subscription);
+      const possible = exact
+        ? [exact]
+        : matching.filter((s) => !origin.subscription || s.devices === "all");
       const collected = possible.map((s) => ({
         subscription: s,
-        collectors: s.collectors.filter((c) => collectsAt(s, c, path)),
+        collectors: s.collectors.filter((c) =>
+          s.devices === "all" && device ? c.slug === device : collectsAt(s, c, path),
+        ),
       }));
       const parts = collected.map(({ subscription: { id }, collectors }) => [
         id,

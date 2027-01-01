@@ -236,6 +236,47 @@ test("of two subscriptions to one source, only the content of the one that fails
   expect(old(core, "a", "b")).toMatchObject([{ subscription: forest.id }]);
 });
 
+test("another subscription to the same source cannot vouch for what a removed one collected", async () => {
+  const dir = tempDir();
+  says(dir, "laptop", { a: "41 kg" });
+  says(dir, "laptop", { b: "39 kg" }, "forest");
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: COLLECTOR }));
+  const meadow = await core.subscribe(SCALE);
+  const forest = await core.subscribe({ ...SCALE, params: { place: "forest" } });
+  await core.runSubscription({ id: meadow.id });
+  await core.runSubscription({ id: forest.id });
+  await core.unsubscribe({ id: meadow.id });
+  expect(old(core, "a")).toMatchObject([{ kind: "removed" }]);
+  expect(old(core, "b")).toEqual([]);
+  const again = await core.subscribe(SCALE);
+  await core.runSubscription({ id: again.id });
+  expect(old(core, "a")).toEqual([]);
+  says(dir, "laptop", null);
+  await fails(core, again.id);
+  expect(old(core, "a")).toMatchObject([{ subscription: again.id, kind: "error" }]);
+});
+
+test("another device's name in an item ID does not make it a collector", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  says(dir, "laptop", { "laptop/server": "41 kg" });
+  says(dir, "server", { "server/laptop": "39 kg" });
+  const collector = COLLECTOR.replace('writes: "mail"', 'writes: "mail", perDevice: true');
+  await install(laptop, publish(dir, { collector }));
+  await connect();
+  await met(laptop, server);
+  const { id } = await laptop.subscribe(SCALE);
+  await eventually(() => expect(laptop.list({ prefix: "mail" })).toHaveLength(2));
+  says(dir, "laptop", null);
+  await fails(laptop, id);
+  expect(old(laptop, "laptop/server")).toMatchObject([{ ...FAILED }]);
+  expect(old(laptop, "server/laptop")).toEqual([]);
+  await eventually(() =>
+    expect(old(server, "laptop/server")).toMatchObject([{ device: "laptop" }]),
+  );
+});
+
 test("a state from an older version does not say when it succeeded if it failed since", async () => {
   const dir = tempDir();
   says(dir, "laptop", { a: "41 kg" });

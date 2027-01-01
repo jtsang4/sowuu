@@ -214,6 +214,7 @@ export function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
     isWanted(a) === isWanted(b) &&
     (!a.deleted || a.content === b.content) &&
     a.origin?.goneUpstream === b.origin?.goneUpstream &&
+    a.origin?.subscription === b.origin?.subscription &&
     isDeepStrictEqual(unknownFields("revision", a), unknownFields("revision", b)) &&
     isDeepStrictEqual(unknownFields("origin", a.origin), unknownFields("origin", b.origin)) &&
     sameFiles(a.files, b.files) &&
