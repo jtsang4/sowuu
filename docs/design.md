@@ -1031,7 +1031,8 @@ service. It decides when something is said and what, or every extension would re
   or to what a message contains needs a new confirmation, even if an older device changes it.
   A device taken off the list stops sending as soon as it hears of the change. A pause also blocks test messages.
 - **What is not wanted outside never reaches the extension.** By default it gets the title and the end. `shows=all` adds the text, and
-  `shows=nothing` takes away the title.
+  `shows=nothing` takes away the title. A destination can grant access to the messages. Sowuu uses the subscription
+  ID to identify it in lists and errors. Older versions can still show the address in their list of sources.
 - **Sent is not read.** No service says whether somebody read it. A message on a phone stays there after the answer. Nobody can answer there,
   because whoever knows the address of a topic could then speak for the person.
 - While all chosen devices sleep, nothing is sent. Choose one that is always on.

@@ -170,7 +170,7 @@ test("says on the card what was sent to a phone, and lets people choose who send
   await demo.cli("desk", "sub", "set", ways[0].id, "--resume");
   await page.getByText(/Title and deadline/).waitFor();
   await page.getByRole("tab", { name: "Sources" }).click();
-  const row = `Phone (ntfy) · guests-51ce80d2 · http://${host}`;
+  const row = `Phone (ntfy) · ${ways[0].id.slice(-6)}`;
   await page.getByText(row, { exact: true }).waitFor();
   await page.getByText(/No message yet/).waitFor();
   // It brings nothing in, and the command asks for the number.

@@ -87,7 +87,7 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   await expect(sowuu("notify", "confirm", "12")).rejects.toThrow("not the number");
   const number = /\d{4}$/.exec(got[0]!.message)![0];
   expect(await sowuu("notify", "confirm", number)).toMatch(
-    /^Phone \(ntfy\) is on: \w+, sent by shelf/,
+    /^Phone \(ntfy\) is on: [\w-]+, sent by shelf/,
   );
   expect(await sowuu("notify")).toContain("shows=all");
   expect(await sowuu("notify")).not.toContain("kiln-4f7a91c2");
@@ -118,6 +118,13 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   state.status = 503;
   later(11);
   await soon(async () => expect(await sowuu("status", "--json")).toContain("HTTP 503"));
+  for (const args of [
+    ["notify", "--json"],
+    ["sub", "ls"],
+    ["sub", "ls", "--json"],
+    ["status", "--json"],
+  ])
+    expect(await sowuu(...args)).not.toContain("kiln-4f7a91c2");
   state.status = 200;
   later(22);
   await soon(() => expect(got).toHaveLength(2));

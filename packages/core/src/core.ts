@@ -1911,11 +1911,13 @@ export class Core {
   listSubscriptions(): ListedSubscription[] {
     return this.subscriptions.list().map((subscription) => ({
       ...subscription,
-      // What a message shows does not tell two notifiers apart.
-      values: this.#inWords({
-        ...subscription.params,
-        ...(subscription.notifies && { shows: null }),
-      }),
+      // A destination can itself grant access to the messages.
+      params: subscription.notifies
+        ? { shows: subscription.params.shows ?? "title" }
+        : subscription.params,
+      values: subscription.notifies
+        ? [subscription.id.slice(-6)]
+        : this.#inWords(subscription.params),
       collectors: this.#collectors(subscription),
     }));
   }
@@ -2158,7 +2160,7 @@ export class Core {
     for (const subscription of this.listSubscriptions()) {
       const { id, title, values, enabled, devices, collectors, extension, notifies } = subscription;
       if (!enabled) continue;
-      const about = { subject: "subscription", id, title, values: notifies ? [] : values } as const;
+      const about = { subject: "subscription", id, title, values } as const;
       if (collectors.length === 0) needs.push({ ...about, device: null, kind: "nobody" });
       const noneWorking = collectors.every((c) => c.stopped);
       for (const { name, here, leaving, trouble, stopped } of collectors) {

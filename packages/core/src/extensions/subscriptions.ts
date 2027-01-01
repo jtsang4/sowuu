@@ -89,7 +89,7 @@ const SPACE = "personal";
 const NO_DEVICE = "Choose at least one device, or pause it";
 /** The ID survives edits by older devices, including ones that do not know about confirmation. */
 const destination = (extension: string, source: string, params: Values) =>
-  sha256(canonical([extension, source, params])).slice(0, 24);
+  "notify-" + sha256(canonical([extension, source, params])).slice(0, 24);
 const PARALLEL = 4;
 const MAX_BACKOFF = 6 * 3600;
 
@@ -160,7 +160,7 @@ export class Subscriptions {
       params: split(this.#fieldsOf(s), s.params).shared,
       title: this.titleOf(s),
       here: this.#isHere(s),
-      notifies: this.#find(s)?.source.notifies ?? false,
+      notifies: id.startsWith("notify-") || !!this.#find(s)?.source.notifies,
       blocked: this.#blocked(s),
       state: this.#state(id),
     }));
