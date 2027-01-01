@@ -2,9 +2,11 @@
   import type { MarkedToken, Token } from "marked";
   import Code from "./Code.svelte";
   import { decode, type Extra, withoutHtml } from "./html.ts";
+  import { isElsewhere, sourceOf } from "./images.ts";
   import Self from "./Tokens.svelte";
 
-  const { tokens = [], base }: { tokens?: Token[]; base: string } = $props();
+  /** `base` is where the images are, or null to leave them out. */
+  const { tokens = [], base }: { tokens?: Token[]; base: string | null } = $props();
   const list = $derived(withoutHtml(tokens) as (MarkedToken | Extra)[]);
 
   const link = (href: string) => (/^(https?|mailto|sowuu):/i.test(href) ? href : undefined);
@@ -32,10 +34,10 @@
   {:else if token.type === "link"}
     <a href={link(decode(token.href))}><Self tokens={token.tokens} {base} /></a>
   {:else if token.type === "image"}
-    {#if /^[a-z]+:/i.test(token.href)}
+    {#if isElsewhere(token.href)}
       <span class="text-muted">[{decode(token.text) || token.href}]</span>
-    {:else}
-      <img src="{base}/{token.href.replace(/^\.\//, '')}" alt={decode(token.text)} loading="lazy" />
+    {:else if base !== null}
+      <img src={sourceOf(base, token.href)} alt={decode(token.text)} loading="lazy" />
     {/if}
   {:else if token.type === "list"}
     <svelte:element this={token.ordered ? "ol" : "ul"} start={token.start || undefined}>

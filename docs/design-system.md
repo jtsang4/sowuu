@@ -111,6 +111,7 @@ Beauty that delays reading is a fault.
 - Everything works from the keyboard, and the focus goes where the user goes.
 - A message says what happened and what the user can do. No praise and no exclamation marks.
 - The overview begins with what the person can do, and ends with what has changed. Its first sentence is true by itself.
+- What is needed for an answer comes before its buttons, and pictures after them, small (`onlyText` of `Markdown` leaves them out).
 - A button says what it does: "Show" goes to another page, "Show them" unfolds here.
 - `StatusMark` shows progress by shape: dashed, half, full.
 

@@ -34,6 +34,8 @@ const ask = (id: string, title: string, text: string, fields: Record<string, str
   const file = `personal/request/${id}/index.md`;
   demo.write("desk", file, `---\n${lines.join("\n")}\n---\n${text}\n`);
 };
+const drawing = (width: number, height: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="teal"/></svg>`;
 const read = (id: string) => demo.read("desk", `personal/request/${id}/index.md`);
 
 beforeAll(async () => {
@@ -196,13 +198,52 @@ test("offers an action only beside all that it is about", async () => {
   expect(await yes("Buy these?").count()).toBe(0);
   ask("grows", "Buy these?", lines(3), { until: at(1) });
   await yes("Buy these?").waitFor();
-  const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="500" height="1200"/>';
-  demo.write("desk", "personal/request/grows/files/plan.svg", picture);
-  ask("grows", "Buy these?", `${lines(3)}\n\n![Plan](files/plan.svg)`, { until: at(1) });
+  const plans = Array.from({ length: 30 }, (_, n) => `![Plan](files/plan${n}.svg)`);
+  for (const [n] of plans.entries())
+    demo.write("desk", `personal/request/grows/files/plan${n}.svg`, drawing(900, 700));
+  ask("grows", "Buy these?", `${lines(3)}\n\n${plans.join("\n")}`, { until: at(1) });
   await showAll("Buy these?").waitFor();
   expect(await yes("Buy these?").count()).toBe(0);
   ask("grows", "Buy these?", "", { stage: "no" });
   await nothingWaits();
+});
+
+test("a question with pictures is answered without scrolling, and only when they are all there", async () => {
+  const text =
+    "“Can we lift the lid?”\n\n![Keys](keys.svg)\n\nA small chip.\n\n![Strings](strings.svg)";
+  const file = (name: string) => `personal/request/piano/${name}.svg`;
+  demo.write("desk", file("keys"), drawing(2400, 1600));
+  ask("piano", "Lift the lid?", text, { until: at(1) });
+  const piano = card("Lift the lid?");
+  await piano.getByText("Some details couldn’t be shown. Actions are unavailable.").waitFor();
+  expect(await piano.getByRole("button", { name: "Yes" }).count()).toBe(0);
+  expect(await piano.getByRole("textbox").count()).toBe(0);
+
+  demo.write("desk", file("strings"), drawing(2400, 1600));
+  const yes = piano.getByRole("button", { name: "Yes" });
+  await yes.waitFor();
+  const { height: bottom } = await page.evaluate(() => ({ height: window.innerHeight }));
+  const answer = (await yes.boundingBox())!;
+  for (const name of ["Keys", "Strings"]) {
+    const box = (await piano.getByRole("img", { name }).boundingBox())!;
+    expect(box.y).toBeGreaterThan(answer.y + answer.height);
+    expect(box.y + box.height).toBeLessThan(bottom);
+  }
+  expect((await piano.getByText("A small chip.").boundingBox())!.y).toBeLessThan(answer.y);
+  // In full, for who wants to see more.
+  await piano.getByRole("button", { name: "Strings" }).click();
+  const large = page.getByRole("dialog").getByRole("img", { name: "Strings" });
+  expect((await large.boundingBox())!.width).toBeGreaterThan(600);
+  await page.keyboard.press("Escape");
+  await yes.click();
+  await nothingWaits();
+  // The row does not say that something was removed: a field has another value.
+  const row = page.getByRole("region", { name: "Changes" }).getByRole("listitem", { name: "" });
+  await eventually(async () => {
+    const rows = await row.allTextContents();
+    expect(rows.find((r) => r.includes("Lift the lid?"))).toBeDefined();
+    expect(rows.join()).not.toContain("Something was removed");
+  });
 });
 
 test("a cut also covers buttons inside a viewer, including for the keyboard", async () => {

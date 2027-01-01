@@ -72,9 +72,12 @@ export function gistOf({ change, files = [] }: ResourceChange): string {
     }
     if (!isIndex) return path.split("/").at(-1)!;
   }
-  if (files.some(({ places = [] }) => places.some(({ removed }) => removed.some(plain)))) {
-    return t("Something was removed");
-  }
+  // A field that got another value is no text that somebody removed.
+  const isText = (path: string, line: string) => !(path === "index.md" && FIELD.test(line));
+  const isLess = files.some(({ path, places = [] }) =>
+    places.some(({ removed }) => removed.some((line) => isText(path, line) && plain(line))),
+  );
+  if (isLess) return t("Something was removed");
   return change === "new" ? t("New") : change === "back" ? t("Brought back") : "";
 }
 

@@ -6,7 +6,17 @@
   import { Ellipsis } from "@lucide/svelte";
   import type { OverviewItem } from "@sowuu/core/core";
   import type { Field, Values } from "@sowuu/sdk";
-  import { Button, Dialog, FieldsForm, Glyph, Markdown, Menu, Problem, t } from "@sowuu/ui";
+  import {
+    Button,
+    Dialog,
+    FieldsForm,
+    Glyph,
+    imagesIn,
+    Markdown,
+    Menu,
+    Problem,
+    t,
+  } from "@sowuu/ui";
   import { tick, untrack } from "svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import { draftOf, keepDraft } from "./drafts.ts";
@@ -90,12 +100,13 @@
   /**
    * A letter of fifteen lines with a question above it is shown whole. What is longer is cut off, so that the next one
    * is not far. Then there is no action but to see the rest: nobody agrees to what they have not seen in full. The
-   * height is measured all the time, so this also holds when a picture or a new version makes it longer.
+   * height is measured all the time, so this also holds when more pictures or a new version make it longer.
    */
   const TALL = 560;
   let height = $state(0);
+  let picturesHeight = $state(0);
   let expanded = $state<string>();
-  const isCut = $derived(expanded !== item.revision && height > TALL);
+  const isCut = $derived(expanded !== item.revision && height + picturesHeight > TALL);
   let body = $state<HTMLElement>();
   async function expand() {
     expanded = item.revision;
@@ -106,8 +117,29 @@
   /** A viewer shows more than the text, so without it nobody knows what an action is about. */
   let broken = $state<string>();
   const ui = $derived(type ? extensionUi.stateOf(type.extension) : "loading");
-  const isPartial = $derived(broken === item.revision || ui === "failed");
-  const unavailable = $derived(isCut || isPartial || ui === "loading");
+
+  /**
+   * Small and below the actions, so that one can read and answer without scrolling. They belong to what is asked, so
+   * nothing can be answered before all of them are there. A click shows one in full.
+   */
+  const pictures = $derived(
+    (viewer ? [] : imagesIn(text, uri)).map((picture) => ({
+      ...picture,
+      key: `${item.revision} ${picture.src}`,
+    })),
+  );
+  let loaded = $state<Record<string, boolean>>({});
+  let enlarged = $state.raw<{ src: string; alt: string } | null>(null);
+
+  const isPartial = $derived(
+    broken === item.revision ||
+      ui === "failed" ||
+      pictures.some(({ key }) => loaded[key] === false),
+  );
+  const isLoading = $derived(
+    ui === "loading" || pictures.some(({ key }) => loaded[key] === undefined),
+  );
+  const unavailable = $derived(isCut || isPartial || isLoading);
   const isSoon = $derived(item.date !== null && item.date.end - Date.now() < 24 * 3_600_000);
 </script>
 
@@ -170,7 +202,7 @@
     {:else}
       {#each others.slice(0, FIRST) as [name, action] (name)}
         <Button
-          disabled={act.busy || moving || ui === "loading"}
+          disabled={act.busy || moving || isLoading}
           title={action.description && t(action.description)}
           onclick={() => choose(name)}
         >
@@ -210,13 +242,38 @@
       <Button onclick={() => navigation.open(uri)}>{t("Show")}</Button>
     {/if}
   </div>
+  {#if pictures.length > 0}
+    <div class={["mt-4", isCut && "max-h-30 overflow-hidden"]} inert={isCut} aria-hidden={isCut}>
+      <ul class="flex flex-wrap gap-2" bind:clientHeight={picturesHeight}>
+        {#each pictures as { key, src, alt } (key)}
+          <li>
+            <button
+              type="button"
+              class="block rounded-lg"
+              aria-label={alt || t("Picture")}
+              title={alt}
+              onclick={() => (enlarged = { src, alt })}
+            >
+              <img
+                {src}
+                {alt}
+                class="h-30 max-w-full rounded-lg object-contain"
+                onload={() => (loaded[key] = true)}
+                onerror={() => (loaded[key] = false)}
+              />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
   {#if !asked}
     <div class="mt-2 empty:hidden"><Problem text={act.error} /></div>
   {/if}
 </article>
 
 {#snippet plain()}
-  {#if text.trim()}<Markdown {text} {uri} complete />{/if}
+  {#if text.trim()}<Markdown {text} {uri} complete onlyText={!viewer} />{/if}
 {/snippet}
 
 {#if asked?.input && asking}
@@ -229,6 +286,12 @@
       error={act.error}
       onsubmit={(input) => !unavailable && act.run(name, seen, input)}
     />
+  </Dialog>
+{/if}
+
+{#if enlarged}
+  <Dialog title={enlarged.alt || title} wide onclose={() => (enlarged = null)}>
+    <img src={enlarged.src} alt={enlarged.alt} class="mx-auto max-w-full" />
   </Dialog>
 {/if}
 

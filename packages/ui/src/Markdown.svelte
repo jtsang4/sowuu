@@ -6,6 +6,7 @@
   import { marked } from "marked";
   import Button from "./Button.svelte";
   import { linkDefinitions } from "./html.ts";
+  import { baseOf } from "./images.ts";
   import { count, t } from "./i18n.svelte.ts";
   import Tokens from "./Tokens.svelte";
 
@@ -15,8 +16,10 @@
     complete?: boolean;
     /** Address of the resource, for its images. */
     uri: string;
+    /** Leaves out its images, for a caller that shows them in another place with `imagesIn`. */
+    onlyText?: boolean;
   }
-  const { text, uri, complete = false }: Props = $props();
+  const { text, uri, complete = false, onlyText = false }: Props = $props();
 
   const FIRST = 40_000;
   let all = $state(false);
@@ -28,7 +31,7 @@
     cut < text.length ? `${text.slice(0, cut)}\n\n${linkDefinitions(text.slice(cut))}` : text,
   );
   const tokens = $derived(marked.lexer(shown, { gfm: true }));
-  const base = $derived(uri.replace("sowuu://", "sowuu-file://"));
+  const base = $derived(onlyText ? null : baseOf(uri));
 </script>
 
 <div class="prose">

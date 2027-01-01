@@ -158,6 +158,7 @@ export default {
   "Other devices are out of reach. Changes may be missing.":
     "无法连接其他设备，可能有些变化还没同步过来。",
   Changes: "变化",
+  Picture: "图片",
   "Show them": "展开",
   "One thing is waiting for you": "有一件事在等你",
   "{n} things are waiting for you": "有 {n} 件事在等你",

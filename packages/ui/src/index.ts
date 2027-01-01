@@ -21,5 +21,6 @@ export { provideContent } from "./content.ts";
 export * from "./dates.ts";
 export * from "./from-svelte.svelte.ts";
 export * from "./i18n.svelte.ts";
+export { imagesIn } from "./images.ts";
 export * from "./kinds.ts";
 export * from "./logo.ts";

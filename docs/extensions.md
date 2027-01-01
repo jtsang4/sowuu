@@ -689,6 +689,8 @@ the actions that are possible now. One click or one sentence should be enough, s
 - Write the text for somebody who knows nothing of the work behind it: what it is about, and what happens without an answer.
 - Name actions by their result, such as "Move to Thursday". The first action with a single input of the type `string` or
   `text` becomes a field on the page. Actions with more inputs open a form.
+- Pictures of the resource appear small below the actions, and in full on a click. So say in the text what matters in them.
+  While one is missing or cannot be read, there are no actions.
 - A [viewer](#pages-and-viewers) of the type draws the text there too. The app adds the title and the actions, so a viewer
   repeats neither. What is longer than about twenty lines is cut, and the actions appear only when the person has opened all
   of it. So put everything that an action is about into the text or the viewer, and hide nothing there. If a

@@ -370,6 +370,10 @@
     border-radius: 9px;
     max-width: 100%;
   }
+  /* Of an image that is shown in another place. */
+  p:empty {
+    display: none;
+  }
   hr {
     border-color: var(--line);
     margin-block: 2em;
