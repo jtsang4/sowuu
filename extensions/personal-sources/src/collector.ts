@@ -61,7 +61,7 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
         signal.throwIfAborted();
         let sample: Sample;
         try {
-          const result = await convert(live.code, text, live.good, saved.empty, live.shapes);
+          const result = await convert(live.code, text, live.good, saved.empty, live.forms);
           sample = { text, ...result };
         } catch (error) {
           if (!live.failed) {

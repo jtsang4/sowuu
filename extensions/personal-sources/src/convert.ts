@@ -18,14 +18,18 @@ export interface Row {
 }
 export interface Result {
   rows: Row[];
-  shape: string;
-  /** The same list with no rows, when the input identifies the list. */
-  emptyShape?: string;
+  /** The forms that occur in the input, such as the fields of a row. One that is not known yet is held back. */
+  forms: string[];
+  /** Forms that every entry seems to have. An entry without one of them has lost something. */
+  common?: string[];
 }
 
 interface Input {
-  shape: string;
-  emptyShape?: string;
+  forms: string[];
+  /** Stands for the whole input where it does not show by itself that its list is empty. */
+  unproven?: string;
+  /** How often each form occurs, where entries are not separate. */
+  times?: Map<string, number>;
   count?: number;
   csv?: { header: string[]; records: string[][] };
   html?: Element[];
@@ -36,15 +40,18 @@ interface Element {
   children: (string | Element)[];
 }
 
+const isFeed = (text: string) => /^\s*<(\?xml|rss|feed)\b/i.test(text) && !/<html\b/i.test(text);
+
 // Compare paths, including attributes, independently of repeated cards and their order.
 function page(text: string): Input {
-  const paths = new Set<string>();
+  const times = new Map<string, number>();
   let count = 0;
   function visit(nodes: ChildNode[], parent: string, depth: number): (string | Element)[] {
     if (depth > 64) throw new Error("HTML is nested too deeply");
     const out: (string | Element)[] = [];
     for (const node of nodes) {
       if (node.type === "text") out.push(node.data);
+      if (node.type === "cdata") out.push(...visit(node.children, parent, depth));
       if (node.type !== "tag" || ["script", "style", "template"].includes(node.name)) continue;
       if (++count > 15000) throw new Error("Too many HTML elements");
       const attrs = Object.fromEntries(
@@ -52,16 +59,17 @@ function page(text: string): Input {
       );
       const path = hash(
         JSON.stringify([parent, node.name, Object.keys(attrs).sort(), attrs.class]),
-      );
-      paths.add(path);
+      ).slice(0, 16);
+      times.set(path, (times.get(path) ?? 0) + 1);
       out.push({ tag: node.name, attrs, children: visit(node.children, path, depth + 1) });
     }
     return out;
   }
-  const html = visit(parseDocument(text).children, "", 0).filter(
+  const html = visit(parseDocument(text, { xmlMode: isFeed(text) }).children, "", 0).filter(
     (v): v is Element => typeof v !== "string",
   );
-  return { html, shape: hash(JSON.stringify([...paths].sort())) };
+  const forms = [...times.keys()].sort();
+  return { html, forms, times, unproven: hash(JSON.stringify(forms)) };
 }
 
 function table(text: string, delimiter: string): Input {
@@ -72,17 +80,15 @@ function table(text: string, delimiter: string): Input {
   }) as string[][];
   if (!header?.length || header.some((x) => !x.trim()) || new Set(header).size !== header.length)
     throw new Error("Expected distinct CSV column names");
-  const emptyShape = hash(JSON.stringify([delimiter, header]));
-  const columns = header.map((name, i) => {
-    if (unit.test(name)) return [...new Set(records.map((row) => row[i]!))].sort();
-    return records.some((row) => !row[i]!.trim());
-  });
-  return {
-    csv: { header, records },
-    shape: records.length ? hash(JSON.stringify([emptyShape, columns])) : emptyShape,
-    emptyShape,
-    count: records.length,
-  };
+  const columns = hash(JSON.stringify([delimiter, header]));
+  const forms = new Set([columns]);
+  for (const row of records)
+    for (const [i, value] of row.entries()) {
+      const name = header[i]!;
+      if (unit.test(name)) forms.add(hash(JSON.stringify([columns, name, value])));
+      else if (!value.trim()) forms.add(hash(JSON.stringify([columns, name])));
+    }
+  return { csv: { header, records }, forms: [...forms], count: records.length };
 }
 
 const unit = /^(unit|units|currency)$/i;
@@ -105,28 +111,44 @@ function structure(value: unknown, depth = 0): string {
   );
 }
 
-function prepare(text: string): Input {
+const plain = (text: string): Input => ({ forms: ["text"], unproven: hash(text) });
+
+/** JSON with one list, or null for other text, such as one JSON value for each line. */
+function json(text: string): Input | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const list = (rows: unknown[], around: unknown): Input => ({
+    forms: [...new Set([structure(around), ...rows.map((row) => structure(row))])],
+    count: rows.length,
+  });
+  if (Array.isArray(value)) return list(value, []);
+  const object = value as Record<string, unknown>;
+  const lists = Object.entries(object).filter((entry): entry is [string, unknown[]] =>
+    Array.isArray(entry[1]),
+  );
+  const [name, rows] = lists[0] ?? [];
+  if (lists.length !== 1 || !name || !rows) return { forms: [structure(value)] };
+  return list(rows, { ...object, [name]: [] });
+}
+
+/** With `csv()`, a conversion says that the input is a table. Otherwise a comma can also be one in a sentence. */
+function prepare(text: string, asTable: boolean): Input {
   const start = text.trimStart();
   if (start.startsWith("<")) return page(text);
-  if (start.startsWith("[") || start.startsWith("{")) {
-    const value = JSON.parse(start) as unknown;
-    const shape = structure(value);
-    if (Array.isArray(value)) return { shape, count: value.length, emptyShape: structure([]) };
-    const object = value as Record<string, unknown>;
-    const lists = Object.keys(object).filter((k) => Array.isArray(object[k]));
-    if (lists.length !== 1) return { shape };
-    const key = lists[0]!;
-    return {
-      shape,
-      count: (object[key] as unknown[]).length,
-      emptyShape: structure({ ...object, [key]: [] }),
-    };
-  }
-  const first = start.split(/\r?\n/, 1)[0]!;
+  if (/^[[{]/.test(start)) return json(start) ?? plain(text);
+  const first = start.split(/\r?\n/, 1)[0]!.replace(/"[^"]*"/g, "");
   const delimiter = first.match(/[;,\t]/)?.[0];
-  return delimiter && (start.includes("\n") || /^[\w,;\t ]+$/.test(first))
-    ? table(text, delimiter)
-    : { shape: "text" };
+  if (!delimiter) return plain(text);
+  try {
+    return table(text, delimiter);
+  } catch (error) {
+    if (asTable) throw error;
+    return plain(text);
+  }
 }
 
 // These helpers run in the guest. No DOM, module loader or callback reaches the host.
@@ -160,13 +182,13 @@ function html(tag) {
 }
 `;
 
-let engine: ReturnType<typeof newQuickJSWASMModuleFromVariant> | undefined;
 async function run(code: string, text: string, input: Input): Promise<unknown> {
-  const module = await (engine ??= newQuickJSWASMModuleFromVariant(variant));
+  // One that ran out of memory or stack can be damaged. Another one takes two milliseconds.
+  const module = await newQuickJSWASMModuleFromVariant(variant);
   const vm = module.newContext();
   try {
     vm.runtime.setMemoryLimit(32 * 1024 * 1024);
-    vm.runtime.setMaxStackSize(512 * 1024);
+    vm.runtime.setMaxStackSize(128 * 1024);
     vm.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + 500));
     for (const [key, value] of [
       ["sourceText", text],
@@ -184,7 +206,9 @@ ${code}
     );
     if (result.error) {
       const error = result.error.consume((e) => vm.dump(e)) as { message?: string } | null;
-      throw new Error(String(error?.message ?? "The reader failed").slice(0, 300));
+      // It can repeat what the source says, so it must not read like a message from Sowuu.
+      const said = JSON.stringify(String(error?.message ?? "no message").slice(0, 300));
+      throw new Error(`The conversion stopped with ${said}`);
     }
     const json = result.value.consume((v) => {
       if (vm.typeof(v) !== "string") throw new Error("items must return a list");
@@ -193,31 +217,45 @@ ${code}
     if (json.length > 2_000_000) throw new Error("Too much text in the result");
     return JSON.parse(json) as unknown;
   } finally {
-    vm.dispose();
+    try {
+      vm.dispose();
+    } catch {
+      // The module goes with it.
+    }
   }
 }
+
+const MOST = 5000;
+/** `Date.parse` takes 31 February for a day in March. */
+const isDay = (day: string) => {
+  const time = Date.parse(day);
+  return Number.isFinite(time) && new Date(time).toISOString().startsWith(day);
+};
 
 function validate(value: unknown, input: Input, allowEmpty: boolean): Row[] {
   if (!Array.isArray(value)) throw new Error("items must return a list");
   if (!value.length && !allowEmpty) throw new Error("Unexpected empty list");
+  if (value.length > MOST) throw new Error(`More than ${MOST} entries`);
   if (input.count !== undefined && value.length !== input.count)
     throw new Error(`Expected ${input.count} entries, received ${value.length}`);
   const keys = new Set<string>();
   return value.map((item: unknown, i) => {
-    const { id, title, body, date } = (item ?? {}) as Partial<Row>;
+    const { id, title: said, body, date } = (item ?? {}) as Partial<Row>;
+    // It becomes one line in lists and in a terminal.
+    const title = typeof said === "string" ? said.replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
     if (
       typeof id !== "string" ||
       !id.trim() ||
-      /[\r\n]|^(undefined|null|NaN)$/.test(id) ||
-      typeof title !== "string" ||
-      !title.trim() ||
-      /[\r\n]|\b(undefined|NaN)\b/.test(title) ||
+      /\p{Cc}|^(undefined|null|NaN)$/u.test(id) ||
+      !title ||
+      /\b(undefined|NaN)\b/.test(title) ||
       typeof body !== "string" ||
       !body.trim() ||
       /\b(undefined|NaN)\b/.test(body) ||
       (date !== undefined &&
         (typeof date !== "string" ||
           !/^\d{4}-\d\d-\d\d(?:T|$)/.test(date) ||
+          !isDay(date.slice(0, 10)) ||
           !Number.isFinite(Date.parse(date))))
     )
       throw new Error(`Entry ${i + 1} needs a string id, title and body, and an ISO date if given`);
@@ -235,22 +273,46 @@ export async function trial(code: string, text: string, allowEmpty: boolean) {
   return result;
 }
 
+/** Whether an entry is now under another ID, while its own one means something else, as with row numbers. */
+function isMoved(before: Row[], after: Row[]): boolean {
+  const content = ({ title, body, date }: Row) => JSON.stringify([title, body, date]);
+  const titles = new Map(after.map((row) => [row.id, row.title]));
+  const present = new Set(after.map(content));
+  return before.some((row) => {
+    const title = titles.get(row.id);
+    return title !== undefined && title !== row.title && present.has(content(row));
+  });
+}
+
 export async function convert(
   code: string,
   text: string,
   previous?: Result,
   allowEmpty = false,
-  shapes: string[] = previous ? [previous.shape] : [],
+  known: string[] = previous?.forms ?? [],
 ): Promise<Result> {
-  const input = prepare(text);
-  const rows = validate(await run(code, text, input), input, allowEmpty);
-  if (
-    previous &&
-    !shapes.includes(input.shape) &&
-    !(allowEmpty && input.shape === previous.emptyShape)
-  )
-    throw new Error("Input structure changed");
-  if (previous && rows.length && rows.length * 2 <= previous.rows.length)
-    throw new Error("The list shrank by half or more");
-  return { shape: input.shape, emptyShape: input.emptyShape, rows };
+  const asTable = /\bcsv\s*\(/.test(code);
+  let input = prepare(text, asTable);
+  const answer = await run(code, text, input);
+  // Lines that only look like a table, such as an export with a heading above it.
+  if (input.csv && !asTable && Array.isArray(answer) && answer.length !== input.count)
+    input = plain(text);
+  const rows = validate(answer, input, allowEmpty);
+  const forms = [...input.forms, ...(!rows.length && input.unproven ? [input.unproven] : [])];
+  const common = [...(input.times ?? [])].flatMap(([form, n]) =>
+    rows.length && n >= rows.length ? [form] : [],
+  );
+  if (previous) {
+    const seen = new Set(known);
+    const has = new Set(forms);
+    if (
+      forms.some((form) => !seen.has(form)) ||
+      (rows.length && previous.common?.some((form) => !has.has(form)))
+    )
+      throw new Error("Input structure changed");
+    if (rows.length && rows.length * 2 <= previous.rows.length)
+      throw new Error("The list shrank by half or more");
+    if (isMoved(previous.rows, rows)) throw new Error("Entries moved to other ids");
+  }
+  return { rows, forms, common };
 }

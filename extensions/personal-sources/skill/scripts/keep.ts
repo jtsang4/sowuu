@@ -31,7 +31,7 @@ export default defineScript({
         prefix: name + "-" + randomUUID().slice(0, 12),
         code,
         good,
-        shapes: [good.shape],
+        forms: good.forms,
         pending: { receipt: randomUUID(), sample: good },
       },
     });

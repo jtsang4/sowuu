@@ -35,7 +35,7 @@ export default defineScript({
         `Expected ${expect} entries in the failed input, received ${fixed.rows.length}.`,
       );
     live.code = code;
-    if (!live.shapes.includes(fixed.shape)) live.shapes.push(fixed.shape);
+    live.forms = [...new Set([...live.forms, ...fixed.forms])];
     live.pending = { receipt: randomUUID(), sample: { text, ...fixed } };
     db.save(source);
     console.log(

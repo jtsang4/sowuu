@@ -18,7 +18,8 @@ export interface Source {
   live?: {
     device: string;
     prefix: string;
-    shapes: string[];
+    /** All that a check or a repair has accepted. */
+    forms: string[];
     code: string;
     good: Sample;
     failed?: { text: string; reason: string };

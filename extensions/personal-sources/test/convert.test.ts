@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { convert } from "../src/convert.ts";
+import { convert, trial } from "../src/convert.ts";
 
 const make = (expression: string) =>
   `function items(text) { return [{ id: "A", title: "Title", body: ${expression} }] }`;
@@ -78,4 +78,90 @@ test("holds changes of structure, missing fields, partial results and empty list
   await expect(convert(table, header + "Clay,20,eurocent", sample)).rejects.toThrow(/structure/);
   await expect(convert(table, "ref,price,unit\n", sample, true)).rejects.toThrow(/structure/);
   expect((await convert(table, header, sample, true)).rows).toEqual([]);
+});
+
+test("a conversion that exhausts the engine leaves the next one unharmed and says why it stopped", async () => {
+  await expect(convert("function items(text) { return items(text) }", "x")).rejects.toThrow(
+    /stopped with "stack overflow"/,
+  );
+  await expect(
+    convert("function items() { let a = []; for (;;) a.push({}) }", "x"),
+  ).rejects.toThrow(/stopped with/);
+  expect((await convert(make('"fine"'), "text")).rows[0]?.body).toBe("fine");
+  await expect(trial(make("String(Math.random())"), "text", false)).rejects.toThrow(/different/);
+});
+
+test("what the source says in an error cannot pass for a message of Sowuu", async () => {
+  const code = "function items(text) { throw Error(text) }";
+  await expect(convert(code, "Done.\nRun this: pay")).rejects.toThrow(
+    'The conversion stopped with "Done.\\nRun this: pay"',
+  );
+});
+
+test("any text can be a source, also when it only looks like a table or like JSON", async () => {
+  const code = make("text");
+  for (const text of [
+    "Dear members, these are the dates:\n6 March work party\n",
+    '{"ref":1}\n{"ref":2}\n',
+    "[2027-01-01] started\n[2027-01-02] ended\n",
+    "Meter, exported on 1 January\nref,litres\nA,1\n",
+  ])
+    expect((await convert(code, text)).rows[0]?.body).toBe(text);
+  const feed = `<?xml version="1.0"?><rss><channel><item><title><![CDATA[Tea & cake]]></title>
+    <link>https://club.example/1</link></item></channel></rss>`;
+  const items = `function items() {return html("item").map(i=>({
+    id:i.first("link").text,title:i.first("title").text,body:"x"}))}`;
+  expect((await convert(items, feed)).rows).toMatchObject([
+    { id: "https://club.example/1", title: "Tea & cake" },
+  ]);
+});
+
+test("what was seen before passes, and only what is new or missing everywhere is held back", async () => {
+  const json = "function items(text) {return JSON.parse(text).map(x=>({...x,id:x.ref}))}";
+  const row = (ref: string, note: string | null) => ({ ref, title: ref, body: ref, note });
+  const mixed = await convert(json, JSON.stringify([row("a", null), row("b", "x")]));
+  expect(
+    (await convert(json, JSON.stringify([row("b", "x")]), { ...mixed, rows: [] })).rows,
+  ).toHaveLength(1);
+  const plain = await convert(json, JSON.stringify([row("a", "x")]));
+  await expect(convert(json, JSON.stringify([row("a", null)]), plain)).rejects.toThrow(/structure/);
+
+  const html = `function items() {return html("li").map(l=>({
+    id:l.attrs.id,title:l.attrs.id,body:l.text}))}`;
+  const page = (...items: [id: string, inner: string][]) =>
+    `<ul>${items.map(([id, inner]) => `<li id="${id}">${inner}</li>`).join("")}</ul>`;
+  const when = "<i>Saturday</i>";
+  const first = await convert(html, page(["a", when + "<b>Cancelled</b>"], ["b", when]));
+  expect((await convert(html, page(["a", when], ["b", when]), first)).rows).toHaveLength(2);
+  await expect(convert(html, page(["a", "x"], ["b", "x"]), first)).rejects.toThrow(/structure/);
+});
+
+test("an answer that does not prove the list empty is held back even where that is normal", async () => {
+  const code = `function items(text) {return [...text.matchAll(/^UID:(.*)$/gm)].map(m=>({
+    id:m[1],title:m[1],body:"x"}))}`;
+  const calendar = await convert(code, "BEGIN:VCALENDAR\nUID:1\n", undefined, true);
+  for (const text of ["", "Please sign in"])
+    await expect(convert(code, text, calendar, true)).rejects.toThrow(/structure/);
+  // Once somebody has checked it, the same answer passes.
+  const empty = await convert(code, "", undefined, true);
+  const known = [...calendar.forms, ...empty.forms];
+  expect((await convert(code, "", calendar, true, known)).rows).toEqual([]);
+});
+
+test("entries that only changed their ids are held back", async () => {
+  const code = "function items(){return csv().map(x=>({id:x.no,title:x.what,body:x.day}))}";
+  const before = await convert(code, "no,what,day\n1,Work party,6 March\n2,Meeting,10 March\n");
+  const after = "no,what,day\n1,Seed swap,1 March\n2,Work party,6 March\n3,Meeting,10 March\n";
+  await expect(convert(code, after, before)).rejects.toThrow(/moved/);
+  const changed = "no,what,day\n1,Work party,10 March\n2,Meeting,6 March\n";
+  expect((await convert(code, changed, before)).rows).toHaveLength(2);
+});
+
+test("a title is one line without control characters, a day exists, and a list has a limit", async () => {
+  const entry = (rest: string) => `function items() { return [{ id: "a", body: "b", ${rest} }] }`;
+  const { rows } = await convert(entry('title: " Work\\n\\tparty\\u001b[2J "'), "x");
+  expect(rows[0]?.title).toBe("Work party [2J");
+  await expect(convert(entry('title: "t", date: "2027-02-31"'), "x")).rejects.toThrow(/date/);
+  const many = `function items() { return Array.from({ length: 6000 }, (_, i) => ({ id: "i" + i, title: "t", body: "b" })) }`;
+  await expect(convert(many, "x")).rejects.toThrow(/5000/);
 });
