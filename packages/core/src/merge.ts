@@ -6,7 +6,7 @@ import { isSeq } from "yaml";
 import { canonical, commentsIn, join, sameJson, setField, split } from "./document.ts";
 import type { ConflictCopy, FieldOwner, FileEntry, Revision, Snapshot } from "./model.ts";
 import { digestOf, isHeld, isWanted, matchingFile, sameSnapshot, unknownFields } from "./model.ts";
-import { INDEX, isPause, isSystemPath, NameSet, spell, spellingOf, typeOf } from "./names.ts";
+import { fold, INDEX, isPause, isSystemPath, NameSet, spell, spellingOf, typeOf } from "./names.ts";
 
 export interface MergeIo {
   /** A common server revision, two first writes, or neither (including interrupted disk writes). */
@@ -21,7 +21,13 @@ export type MergeNote =
   | "delete-undone"
   | "edit-restored"
   | {
-      kind: "delete-undone" | "edit-restored" | "move-apart" | "move-delete" | "move-taken";
+      kind:
+        | "delete-undone"
+        | "edit-restored"
+        | "move-apart"
+        | "move-delete"
+        | "move-taken"
+        | "move-folder";
       file: string;
     };
 
@@ -275,12 +281,26 @@ function followMoves(
   const other = fileMoves(before, [...theirs.values()]);
   const follow = (
     moves: Map<string, string>,
+    moved: Map<string, FileEntry>,
     opposite: Map<string, FileEntry>,
     oppositeMoves: Map<string, string>,
   ) => {
     if (!moves.size) return;
     const names = new NameSet();
-    for (const path of opposite.keys()) names.add(path);
+    const oldNames = spellingOf(moves.keys());
+    const newNames = spellingOf(moved.keys());
+    for (const path of opposite.keys()) {
+      names.add(path);
+      // A file just added under the old directory has no counterpart to follow.
+      if (base.has(path) || moved.has(path)) continue;
+      for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) {
+        const dir = fold(path.slice(0, i));
+        if (oldNames.has(dir) && !newNames.has(dir)) {
+          notes.push({ kind: "move-folder", file: path });
+          break;
+        }
+      }
+    }
     for (const [from, to] of moves) {
       const there = oppositeMoves.get(from);
       if (there) {
@@ -303,8 +323,8 @@ function followMoves(
       opposite.set(to, { ...file, path: to });
     }
   };
-  follow(mine, theirs, other);
-  follow(other, ours, mine);
+  follow(mine, ours, theirs, other);
+  follow(other, theirs, ours, mine);
 }
 
 /** Renaming `Docs` to `docs` is a change like any other: the side that did it decides. */

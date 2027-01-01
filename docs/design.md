@@ -463,6 +463,7 @@ Within an authored resource, a move pairs a vanished file with a newly named fil
 There must be just one of each. A directory move works file by file. The first page stays at `index.md`.
 If the bytes changed during the move or several paths match, an edit at the old name stays there with a notice.
 Different destinations stay separate. A taken destination follows the usual conflict rules.
+If the other device added a new file under the old directory, it stays there with a notice asking where it belongs.
 
 Sowuu combines additions to authored text when every original line, including its ending, has exactly one
 place in order on both sides. At each gap it keeps identical additions once. Partial overlaps, ambiguous

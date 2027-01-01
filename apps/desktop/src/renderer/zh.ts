@@ -340,6 +340,8 @@ export default {
   "Sowuu started without the login shell’s settings. Check the shell and run `sowuu daemon restart`.":
     "Sowuu 已启动，但未能读取登录 shell 的环境变量。请检查 shell，然后运行 `sowuu daemon restart`。",
   "Other version": "另一版本",
+  "Other files moved out of this folder. Check whether this new file should follow them.":
+    "这个文件夹里的其他文件已移走。请确认新文件是否也要一起移动。",
   "Two devices moved the same file to different places. Both paths were kept.":
     "两台设备把同一文件移到了不同位置。两处都保留了。",
   "One device moved this file and another deleted it. The moved file was kept.":

@@ -65,6 +65,8 @@ export const NOTICES = {
   "move-apart": "Two devices moved the same file to different places. Both paths were kept.",
   "move-delete": "One device moved this file and another deleted it. The moved file was kept.",
   "move-taken": "Another file is in the way of this move. Check both versions.",
+  "move-folder":
+    "Other files moved out of this folder. Check whether this new file should follow them.",
   "read-only": "Content from an extension is read-only. The edit was moved to saved-edits.",
   "agent-section": "An agent instruction file changed. Sowuu kept the edit in saved-edits.",
   mirror: "This device only mirrors. The edit was moved to saved-edits.",

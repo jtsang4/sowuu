@@ -539,6 +539,20 @@ test("different moves, deletion and a taken destination leave the alternatives a
   for (const file of ["left", "right", "away"]) expect(paths).toContain(`${NOTE}/${file}`);
 });
 
+test("a new file at a moved folder's old location needs a decision", async () => {
+  const { world, a, b } = await twoMachines();
+  write(a.store, `${NOTE}/old/book/one.md`, "page\n");
+  await world.settle();
+  fs.renameSync(a.store.dirOf(`${NOTE}/old`), a.store.dirOf(`${NOTE}/new`));
+  write(b.store, `${NOTE}/old/two.md`, "another page\n");
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/old/two.md`)).toBe("another page\n");
+    expect(read(store, `${NOTE}/new/book/one.md`)).toBe("page\n");
+  }
+  expect(b.store.notices()).toMatchObject([{ kind: "move-folder", path: `${NOTE}/old/two.md` }]);
+});
+
 test("one changed copy among duplicate files stays separate when a move is uncertain", async () => {
   const { world, a, b } = await twoMachines();
   for (const name of ["x", "y"]) write(a.store, `${NOTE}/old/${name}`, "same\n");
