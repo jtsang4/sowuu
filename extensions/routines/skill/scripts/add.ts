@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { defineScript } from "@sowuu/sdk/script";
+import { check } from "../../src/agent.ts";
 import { approval, directory, schedule } from "../../src/schedule.ts";
 import { sowuu } from "../../src/sowuu.ts";
 
@@ -21,8 +22,7 @@ export default defineScript({
     const root = resolve(skillDir, "../..");
     const when = input.when && directory(root, input.when);
     const plan = schedule({ at: at ?? null, days: days ?? [], when: when ?? null, limit });
-    if (!("changes" in resources))
-      throw new Error("Update Sowuu to track changes before starting a routine");
+    await check(root);
     const daily = (await settings.get("dailyLimit")) as number;
     const { installed } = JSON.parse(await sowuu(["--json", "service", "status"]));
     const uri =

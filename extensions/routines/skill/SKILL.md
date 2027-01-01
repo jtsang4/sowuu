@@ -24,7 +24,11 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
   spending or doing anything irreversible. What it reads can go to the model provider.
 - `sowuu ls report` finds the daily reports. Each gives the latest result first, the files that changed during
   the run and the next check. Questions are there too when there is no questions skill.
-- `sowuu sub ls` shows which device runs it, whether it is paused and what stopped it. `sowuu sub set <id> --pause`
+- Setup checks whether the agent can start with limited rights. If it cannot, the command gives the reason and creates
+  nothing. If this happens later, Sources and `sowuu sub ls` show the reason. Sowuu keeps the news and checks again
+  hourly, without a report or a counted start. Work resumes automatically when the check succeeds.
+- `sowuu sub ls` shows which device runs it and whether it is paused. `sowuu sub set <id> --pause`
   stops it, `--resume` lets it continue. Choose only one device. A run stops after 20 minutes. It retries a failure
-  once that day. `--limit` sets the number of starts per day, including retries (six by default). All routines together
+  once that day. After the daily limit, checks resume at the next scheduled time for `--at` or at midnight for `--when`.
+  `--limit` sets the number of starts per day, including retries (six by default). All routines together
   can start 24 times a day on this device. Change that with `sowuu ext set routines dailyLimit=12`.

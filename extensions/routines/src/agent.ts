@@ -44,19 +44,30 @@ const schema = object({
 
 export const MINUTES = 20;
 
+export function contextOf(wish: Resource) {
+  return resolve(
+    wish.dir,
+    ...wish.uri
+      .slice("sowuu://".length)
+      .split("/")
+      .map(() => ".."),
+  );
+}
+
+const limited = (root: string) => [
+  "run",
+  join(root, "skills/agent-providers/scripts/run.ts"),
+  "--rights",
+  "limited",
+];
+
+export async function check(root: string, signal?: AbortSignal) {
+  await sowuu([...limited(root), "--check"], signal);
+}
+
 export async function agent(root: string, task: string, signal: AbortSignal): Promise<Result> {
-  const run = join(root, "skills/agent-providers/scripts/run.ts");
   const output = await sowuu(
-    [
-      "run",
-      run,
-      "--rights",
-      "limited",
-      "--minutes",
-      String(MINUTES),
-      "--schema",
-      JSON.stringify(schema),
-    ],
+    [...limited(root), "--minutes", String(MINUTES), "--schema", JSON.stringify(schema)],
     signal,
     task,
   );
@@ -122,13 +133,7 @@ export async function work(
   signal: AbortSignal,
   services = { agent, ask },
 ) {
-  const root = resolve(
-    wish.dir,
-    ...wish.uri
-      .slice("sowuu://".length)
-      .split("/")
-      .map(() => ".."),
-  );
+  const root = contextOf(wish);
   // A follow-up refers to the question it follows, which can itself be a follow-up.
   const questions = await ctx.resources.list("personal/question");
   const byUri = new Map(questions.map((q) => [q.uri, q]));

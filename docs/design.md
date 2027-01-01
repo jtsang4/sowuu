@@ -756,10 +756,15 @@ are material. The program files the questions, or includes them in the daily rep
 extension. The report lists the files that changed during the run. A direct edit by the person at the same time can
 also be among them. These revisions can inform the next run but cannot start one by themselves.
 
+Sowuu checks that a limited agent can start before creating anything and again when there is news to handle.
+If the check fails, Sources shows why. The news waits without a report or a counted attempt. The check repeats
+hourly until the agent is available.
+
 The source saves the attempt in its cursor before it starts. Its watch stays open while the agent works and wakes the
 source for the result. Pausing cancels the work. A failure, an interruption or the 20-minute timeout leaves the input
 for one retry that day. By default each routine can start six times a day and all routines on one device together 24.
-The reports and Sources say when something stops the work.
+A new day clears retries. After reaching a limit, timed routines wait for the next scheduled time. Routines watching
+a directory can start at midnight if the changes have been quiet for five minutes.
 
 ### Development
 

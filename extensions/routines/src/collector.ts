@@ -9,7 +9,7 @@ import type {
   SourceDefinition,
   Values,
 } from "@sowuu/sdk";
-import { MINUTES, work } from "./agent.ts";
+import { check, contextOf, MINUTES, work } from "./agent.ts";
 import { approval, day, local, MINUTE, QUIET, schedule } from "./schedule.ts";
 import { changes, sowuu, subscription } from "./sowuu.ts";
 
@@ -26,7 +26,7 @@ type Attempt = {
 type State = {
   mark: string;
   next: number;
-  quiet?: { stamp: string; due: number };
+  unavailable?: { reason: string; checkAt: number };
   day: string;
   count: number;
   failures: number;
@@ -40,11 +40,13 @@ type Plan = ReturnType<typeof schedule>;
 type Run = {
   signal: AbortSignal;
   attempt: Attempt;
+  inputs: Set<string>;
   start?: () => Promise<{ title: string; body: string }>;
   result?: Result;
 };
 
 const services = {
+  check,
   changes,
   subscription,
   work,
@@ -61,6 +63,8 @@ const keyOf = (params: Values) =>
 const version = (c: ResourceChange) => c.revision;
 
 const nothing = (cursor: State, more = false) => ({ items: [], cursor, more });
+const resumes = (next: number) =>
+  next ? `Next check on ${local(next)}.` : "Checks resume at midnight.";
 
 function checkWish(wish: Resource | null, params: Values, id: string): asserts wish is Resource {
   if (!wish || wish.conflicted)
@@ -102,8 +106,7 @@ function after(state: State, attempt: Attempt, plan: Plan, now: number, error?: 
   if (own || attempt.deviceCount >= attempt.deviceLimit) {
     const where = own ? "" : " across all routines on this device";
     const limit = own ? plan.limit : attempt.deviceLimit;
-    next.error = `${error ? error + ". " : ""}Daily limit of ${limit}${where} reached. Will continue tomorrow.`;
-    if (error) next.retry = new Date(now).setHours(24, 0, 0, 0);
+    next.error = `${error ? error + ". " : ""}Daily limit of ${limit}${where} reached. ${resumes(next.next)}`;
   } else if (error) {
     next.retry = now + MINUTE;
     next.error = `${error}. ${next.failures >= 2 ? "Stopped until tomorrow." : "Will try once more in a minute."}`;
@@ -118,8 +121,9 @@ async function record(
   attempt: Attempt,
   plan: Plan,
   uri: string,
-  result: Result,
+  job: Run | undefined,
 ) {
+  const result = job?.result ?? { error: "The agent was interrupted" };
   const id = `${attempt.subscription}/${day(attempt.start)}`;
   const previous = await ctx.resources.read(`sowuu://personal/report/${id}`);
   const now = Date.now();
@@ -130,7 +134,8 @@ async function record(
   }
   // A direct edit may still be waiting for the file watcher.
   await use.scan();
-  const { changes: changed, since } = await use.changes(ctx, attempt.before);
+  const { changes: observed, since } = await use.changes(ctx, attempt.before);
+  const changed = observed.filter((c) => !job?.inputs.has(c.revision));
   for (const row of changed) {
     if (!row.moreFiles && row.files) continue;
     const detail = await use.changes(ctx, since, row.uri);
@@ -201,7 +206,13 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         label: "After changes under",
         description: "Instead of a time, wait for five quiet minutes",
       },
-      limit: { type: "number", label: "Starts per day", default: 6 },
+      limit: {
+        type: "number",
+        label: "Starts per day",
+        default: 6,
+        description:
+          "If the agent cannot start, Sources shows why and checks again in an hour. This does not count as a start.",
+      },
       approved: { type: "string", label: "Approved text", required: true },
     },
     watch({ params, signal, notify }) {
@@ -243,8 +254,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         }
         if (job && !job.result) return nothing(state);
 
-        const result = job?.result ?? { error: "The agent was interrupted" };
-        const { id, content, next } = await record(ctx, use, state, attempt, plan, uri, result);
+        const { id, content, next } = await record(ctx, use, state, attempt, plan, uri, job);
         reports.set(key, { title: content.title, body: content.body, meta: content.meta });
         if (job && running === job) running = undefined;
         return { items: [{ id, version: attempt.id }], cursor: next, more: !!next.error };
@@ -254,7 +264,10 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         state.day = today;
         state.count = state.failures = 0;
         delete state.error;
+        delete state.retry;
       }
+      if (state.unavailable && (now < state.unavailable.checkAt || running))
+        throw new Unavailable(state.unavailable.reason);
       if (
         state.error &&
         (state.count >= plan.limit ||
@@ -290,29 +303,40 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         delete state.retry;
         delete state.error;
         state.failures = 0;
-        delete state.quiet;
+        delete state.unavailable;
         if (!news.length) state.mark = batch.mark;
         state.next = plan.next?.(now) ?? 0;
         return nothing(state);
       }
-      if (plan.when && !state.retry) {
-        const stamp = ctx.safeId(fresh.map(version).sort().join("\n"));
-        if (state.quiet?.stamp !== stamp) state.quiet = { stamp, due: now + QUIET };
-        if (now < state.quiet.due) return nothing(state);
-      }
+      if (plan.when && !state.retry && fresh.some((c) => c.time > now - QUIET))
+        return nothing(state);
 
-      // A mark for one directory cannot account for edits elsewhere.
-      const before = plan.when ? (await use.changes(ctx)).mark : batch.mark;
       const sub = await use.subscription(params, signal);
       signal.throwIfAborted();
       if (running || sub.device !== ctx.device.id || watch.signal.aborted) return nothing(state);
       const deviceLimit = await ctx.settings.get("dailyLimit");
       if (typeof deviceLimit !== "number" || !Number.isSafeInteger(deviceLimit) || deviceLimit < 1)
         throw new Unavailable("Set the daily limit for all routines to a positive whole number");
-      if (deviceCount >= deviceLimit)
-        throw new Unavailable(
-          `This device reached its daily limit of ${deviceLimit} starts across all routines. Will continue tomorrow.`,
-        );
+      if (deviceCount >= deviceLimit) {
+        state.next = plan.next?.(now) ?? 0;
+        state.error = `This device reached its daily limit of ${deviceLimit} starts across all routines. ${resumes(state.next)}`;
+        delete state.retry;
+        delete state.unavailable;
+        return nothing(state, true);
+      }
+      if (running || signal.aborted || watch.signal.aborted) return nothing(state);
+      try {
+        await use.check(contextOf(wish), signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        const reason = error instanceof Error ? error.message : String(error);
+        state.unavailable = { reason, checkAt: Date.now() + 60 * MINUTE };
+        // The host saves the cursor only when the call succeeds. The next call shows the reason.
+        return nothing(state, true);
+      }
+      delete state.unavailable;
+      // The agent can also edit files outside the watched directory.
+      const before = (await use.changes(ctx)).mark;
       if (running || signal.aborted || watch.signal.aborted) return nothing(state);
       const begun = {
         deviceCount: deviceCount + 1,
@@ -327,6 +351,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       running = {
         signal: watch.signal,
         attempt: begun,
+        inputs: new Set(news.map(version)),
         async start() {
           const timeout = AbortSignal.timeout(MINUTES * MINUTE);
           const stop = AbortSignal.any([timeout, watch.signal]);

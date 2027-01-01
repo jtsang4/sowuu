@@ -46,7 +46,7 @@ test("a new wish is an ordinary note, the subscription and stop command belong t
     body: note.body,
   });
   const uri = write.mock.calls[0]![0];
-  expect(sowuu.mock.calls[1]![0]).toEqual([
+  expect(sowuu.mock.calls.find(([args]) => args.includes("add"))?.[0]).toEqual([
     "--json",
     "sub",
     "add",
@@ -71,6 +71,26 @@ test("bad input leaves no note, and an existing wish is never rewritten", async 
   expect(sowuu).not.toHaveBeenCalled();
   await run({ wish: note.uri, when: "/context/personal/card" });
   expect(write).not.toHaveBeenCalled();
-  expect(sowuu.mock.calls[1]![0]).toContain("when=personal/card");
+  expect(sowuu.mock.calls.find(([args]) => args.includes("add"))?.[0]).toContain(
+    "when=personal/card",
+  );
   expect(said()).toContain("five minutes");
+});
+
+test("refuse an unavailable agent before creating a note or a subscription", async () => {
+  const { run, sowuu, write } = example();
+  sowuu.mockImplementation(async (args) => {
+    if (args.includes("--check")) throw new Error("Codex is not logged in. Run codex login");
+    return "{}";
+  });
+  await expect(run({ text: "Look for promises", at: "19:00" })).rejects.toThrow("Run codex login");
+  expect(write).not.toHaveBeenCalled();
+  expect(sowuu).toHaveBeenCalledOnce();
+  expect(sowuu.mock.calls[0]![0]).toEqual([
+    "run",
+    expect.stringMatching(/agent-providers[\\/]scripts[\\/]run\.ts$/),
+    "--rights",
+    "limited",
+    "--check",
+  ]);
 });
