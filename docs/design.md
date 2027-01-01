@@ -748,7 +748,8 @@ Sowuu interrupts as rarely as it can:
   cannot invent urgency; explicit "Tell me right away" rules store `{ on: true, now: true, since, why }` in
   `personal/system/notify/<path>` (folder, type, routine `report/<id>`, or single resource), changeable only in the app
   or foreground `sowuu auto notify` (never by files, extensions, or background/limited runs). Items before `since`, older
-  than 1 day, edited in the app, or already seen/answered do not ring; a single-resource rule rings on each new revision.
+  than 1 day, edited in the app, or already seen/answered do not ring; a single-resource rule rings on each new revision
+  for undated resources (dated Overview items stay deduplicated by `date.end`).
 - **Seen suppression, deduplication, and backoff.** Interacting with the loaded Overview or an open page marks visible
   titles seen across devices (conflicted items wait for comparison). Each device records seen/sent acknowledgements in its
   report for the item's `date.end` (changing `date.end` counts as a new deadline; undated immediate items use 1 day),
