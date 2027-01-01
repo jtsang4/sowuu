@@ -18,7 +18,7 @@ const MAX_DELAY = 3000;
 export class SyncRunner {
   readonly space: SpaceSync;
   readonly #abort = new AbortController();
-  readonly #onStatus: () => void;
+  readonly #onStatus: (state: SpaceStatus["state"]) => void;
   #state: SpaceStatus["state"] = "idle";
   #error: string | null = null;
   #lastSync: number | null = null;
@@ -33,7 +33,7 @@ export class SyncRunner {
   /** Ends the wait before the next attempt to listen for news. */
   #listenNow = () => {};
 
-  constructor(space: SpaceSync, onStatus: () => void) {
+  constructor(space: SpaceSync, onStatus: (state: SpaceStatus["state"]) => void) {
     this.space = space;
     this.#onStatus = onStatus;
   }
@@ -146,7 +146,7 @@ export class SyncRunner {
     if (this.#abort.signal.aborted) return;
     this.#state = state;
     this.#error = error;
-    this.#onStatus();
+    this.#onStatus(state);
   }
 
   async #listen(): Promise<void> {

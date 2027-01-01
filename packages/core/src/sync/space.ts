@@ -155,7 +155,7 @@ export class SpaceSync {
   #retried?: number;
   /** When content that this device wants was last asked for in vain, by resource and revision. */
   readonly #lacking = new Map<string, { revision: string; time: number }>();
-  #devices = new Map<string, DeviceRecord>();
+  #devices = new Map<string, DeviceRecord & { lastSeen: number }>();
 
   constructor(store: Store, membership: SpaceMembership, fetch?: Fetch) {
     this.membership = membership;
@@ -599,6 +599,13 @@ export class SpaceSync {
     return this.#store.db.kv<{ id: string; name: string }[]>(`${this.#key}:members`) ?? [];
   }
 
+  /** Compare two observations on the same server clock. Neither device needs the right time. */
+  unseenSince(device: string, duration: number): number | undefined {
+    const now = this.#devices.get(this.membership.device)?.lastSeen;
+    const seen = this.#devices.get(device)?.lastSeen;
+    return now && seen && now - seen >= duration ? seen : undefined;
+  }
+
   async devices() {
     const { keyring, space } = this.membership;
     const devices = [];
@@ -607,7 +614,7 @@ export class SpaceSync {
         const sealed = Buffer.from(record, "base64");
         const plain = crypto.open(keyring, `device|${space}|${id}`, sealed);
         const known = deviceRecordSchema.parse(JSON.parse(plain.toString()));
-        this.#devices.set(id, known);
+        this.#devices.set(id, { ...known, lastSeen: rest.lastSeen });
         devices.push({ id, name: known.name, slug: known.slug, ...rest });
       } catch {
         // Added by someone without the space key. Its commits will be refused.

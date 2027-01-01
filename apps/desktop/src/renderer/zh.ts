@@ -30,6 +30,7 @@ export default {
   "The extension no longer offers this": "扩展不再提供这个来源",
   "The source is paused": "来源已暂停",
   "The source was removed": "来源已移除",
+  "Last seen by the sync server": "上次连接同步服务器",
   "No device does this now. The one that did was removed or left":
     "现在没有设备在做这件事，原来负责的设备已移除或退出",
   // Sidebar and list

@@ -241,8 +241,8 @@ function sayRest(shown: number, all: number): void {
 const titleOf = (r: { title: string; gone?: boolean }) =>
   `${r.title}${r.gone ? `  (${GONE})` : ""}`;
 
-const describeTrouble = ({ kind, message, since }: Trouble) =>
-  `${message ?? TROUBLES[kind]}${since ? ` (last up to date ${dateAndTime(since)})` : ""}`;
+const describeTrouble = ({ kind, message, since, lastSeen }: Trouble) =>
+  `${message ?? TROUBLES[kind]}${lastSeen ? ` ${dateAndTime(lastSeen)}` : ""}${since ? ` (last up to date ${dateAndTime(since)})` : ""}`;
 
 const describeOutdated = (source: Outdated) => {
   const where = source.device === null ? "" : `. On ${source.device}`;
@@ -401,6 +401,7 @@ program
         for (const need of s.needs) lines.push(describeNeed(need));
         for (const need of s.retrying)
           lines.push(`Failed once, Sowuu tries again: ${describeSubject(need)}`);
+        for (const need of s.unseen) lines.push(describeSubject(need));
         for (const r of s.conflicts) lines.push(`Conflict: ${shown(r.dir)}  ${r.title}`);
         for (const p of s.problems) lines.push(`Problem: ${p.path}: ${p.message}`);
         for (const n of s.notices.slice(0, 10)) {

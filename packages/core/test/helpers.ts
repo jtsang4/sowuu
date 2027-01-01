@@ -72,7 +72,9 @@ export async function startCore(
   const home = join(dir, name);
   createConfig(home, { root: join(dir, `${name}-context`), name: deviceName });
   const core = new Core(home, options);
-  onTestFinished(() => core.stop());
+  onTestFinished(async () => {
+    if (core.store.db.sql.isOpen) await core.stop();
+  });
   await core.start();
   await core.extensions.reconcile();
   return core;

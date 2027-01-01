@@ -77,6 +77,7 @@ export const TROUBLES = {
   nobody: "No device does this now. The one that did was removed or left",
   paused: "The source is paused",
   removed: "The source was removed",
+  unseen: "Last seen by the sync server",
 } as const;
 
 export const NOT_RUNNING = "Sowuu is not running";

@@ -500,7 +500,13 @@ Each device chooses what it keeps:
 
 None of these choices deletes anything on other devices.
 
-**Limit.** A device that is off or offline cannot say that it collects nothing. The others show its content without a remark.
+A device that is off sends no report. For a remote collector, Sowuu checks the server's device list in the background
+after a sync every five minutes, and when a change arrives from an absent device. After a day and at least two check
+intervals without contact, it shows when the server last saw that device. Both times come from the server. This is no
+failed check and needs no alert.
+
+**Limit.** A connection says nothing about the success of a check. A device that still connects but sends nothing,
+such as one set to receive only, can stop bringing in content without anyone else learning of it.
 
 **Limit.** Sowuu refuses to connect when the context directory is inside iCloud Drive, Dropbox,
 OneDrive, or Google Drive. Two sync programs on the same files would undo each other's work. It

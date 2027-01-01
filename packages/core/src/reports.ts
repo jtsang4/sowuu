@@ -15,6 +15,7 @@ export const troubleSchema = z.object({
       "nobody",
       "paused",
       "removed",
+      "unseen",
     ])
     // Another version of Sowuu may know more of them.
     .catch("error"),
@@ -22,6 +23,8 @@ export const troubleSchema = z.object({
   message: z.string().optional(),
   /** For a source: when everything that it had was here the last time, if that is known. */
   since: z.number().optional(),
+  /** When the server last saw the collecting device, independently of any checks. */
+  lastSeen: z.number().optional(),
 });
 export type Trouble = z.infer<typeof troubleSchema>;
 

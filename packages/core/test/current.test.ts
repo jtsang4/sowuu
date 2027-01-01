@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
-import type { Core } from "../src/core.ts";
+import { Core } from "../src/core.ts";
 import { DeviceReports } from "../src/reports.ts";
 import type { DeviceReport } from "../src/reports.ts";
 import { eventually, openStore, read, savedEdits, startCore, tempDir, write } from "./helpers.ts";
@@ -11,6 +12,7 @@ import { extension, idOf, install, met, publish, twoDevices } from "./mail.ts";
 const COLLECTOR = `
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { defineCollector } from "@sowuu/sdk";
 export default defineCollector((ctx) => ctx.source({
   id: "scale", title: "Scale", interval: 3600, relation: "own", writes: "mail",
@@ -324,6 +326,55 @@ test("every device knows when none that collects succeeds, and one that does is 
   await eventually(() =>
     expect(old(laptop, "a")).toMatchObject([{ kind: "paused", since: last, device: null }]),
   );
+});
+
+test("a week without the only collector is visible on a receiving device, without an alert", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  says(dir, "laptop", { a: "41 kg" });
+  await install(laptop, publish(dir, { collector: COLLECTOR }));
+  const { id } = await laptop.subscribe(SCALE);
+  await laptop.runSubscription({ id });
+  await connect();
+  await met(laptop, server);
+  await eventually(() => expect(server.read({ uri: "sowuu://personal/mail/a" })).not.toBeNull());
+  server.configure({ receiveOnly: true });
+  const collector = idOf(laptop);
+  await laptop.stop();
+  const db = new DatabaseSync(join(dir, "sync", "server.db"));
+  onTestFinished(() => db.close());
+  const lastSeen = Date.now() - 7 * 86_400_000;
+  db.prepare("UPDATE devices SET last_seen = ? WHERE id = ?").run(lastSeen, collector);
+
+  // The receiver wakes up with unchanged content and no new report.
+  await server.stop();
+  const reader = new Core(server.home);
+  onTestFinished(() => reader.stop());
+  await reader.start();
+  await reader.sync();
+  await eventually(() =>
+    expect(old(reader, "a")).toMatchObject([{ kind: "unseen", device: "laptop", lastSeen }]),
+  );
+  expect(reader.status()).toMatchObject({
+    needs: [],
+    retrying: [],
+    unseen: [{ id, device: "laptop", lastSeen }],
+  });
+  reader.updateSubscription({ id, interval: 7 * 86_400 });
+  expect(old(reader, "a")).toEqual([]);
+  reader.updateSubscription({ id, interval: 3600 });
+  expect(old(reader, "a")).toHaveLength(1);
+  // New content from that device must not still say that it has been away.
+  says(dir, "laptop", { a: "43 kg" });
+  const back = new Core(laptop.home);
+  onTestFinished(() => back.stop());
+  await back.start();
+  await back.extensions.started();
+  await back.runSubscription({ id });
+  await eventually(() => {
+    expect(reader.read({ uri: "sowuu://personal/mail/a" })?.body).toBe("43 kg\n");
+    expect(old(reader, "a")).toEqual([]);
+  });
 });
 
 test("a source that fails now and then makes few reports, and its recovery does not wait", async () => {

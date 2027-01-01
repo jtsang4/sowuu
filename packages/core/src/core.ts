@@ -268,6 +268,7 @@ export class Core {
   #firstScan?: Promise<void>;
   #config: Config;
   #maintenance: NodeJS.Timeout | undefined;
+  #away = new Set<string>();
 
   constructor(home: string, options: CoreOptions = {}) {
     const config = readConfig(home);
@@ -327,6 +328,16 @@ export class Core {
       else if (paths.some((p) => this.subscriptions.ownsSetting(p))) this.subscriptions.reconcile();
       this.processors.kick();
       if (this.#state !== "running") return;
+      // A new revision from an absent device can mean it returned between checks.
+      const space = this.#spaces.get("personal")?.space;
+      if (
+        space &&
+        this.#away.size &&
+        paths.some((p) => this.#away.has(this.store.head(p)?.device ?? ""))
+      ) {
+        this.#away.clear();
+        void this.#checkContacts(space);
+      }
       for (const runner of this.#spaces.values()) {
         if (control && runner.space.membership.name === "personal") runner.kick(0);
         else if (runner.space.sends && this.store.unsent(runner.space.membership.name).length > 0) {
@@ -499,8 +510,7 @@ export class Core {
       policy: this.store.policy,
       receiveOnly: this.#config.receiveOnly,
       devices: this.#devices(),
-      needs: this.#needs(),
-      retrying: this.#retrying(),
+      ...this.#needs(),
       resources: this.store.count(),
       paused: this.store.paused() ?? null,
       automaticPause: this.#pauseStatus(),
@@ -1146,6 +1156,9 @@ export class Core {
       const here = device === this.store.device.id;
       if (!here && this.#present(device) === NOBODY) return [];
       const report = others.get(device);
+      const lastSeen = this.#spaces
+        .get("personal")
+        ?.space.unseenSince(device, Math.max(86_400_000, 2 * subscription.interval * 1000));
       return [
         {
           id: device,
@@ -1158,7 +1171,9 @@ export class Core {
           trouble: here ? this.#troubleOf(subscription) : (report?.subscriptions[id] ?? null),
           stopped: here
             ? this.#stoppedHere(subscription)
-            : (report?.subscriptions[id] ?? report?.quiet[id] ?? null),
+            : (report?.subscriptions[id] ??
+              report?.quiet[id] ??
+              (lastSeen ? { kind: "unseen", lastSeen } : null)),
         },
       ];
     });
@@ -1243,20 +1258,11 @@ export class Core {
     return stopped.kind === "error" && subscription.state.failures < 2 ? null : stopped;
   }
 
-  /** Sources that failed the last time. Sowuu tries them again by itself, so the user need not act yet. */
-  #retrying(): Need[] {
-    return this.listSubscriptions().flatMap(({ id, title, enabled, collectors }) =>
-      collectors.flatMap(({ name, here, leaving, trouble, stopped }): Need[] =>
-        enabled && !leaving && !trouble && stopped?.kind === "error"
-          ? [{ subject: "subscription", id, title, device: here ? null : name, ...stopped }]
-          : [],
-      ),
-    );
-  }
-
-  #needs(): Need[] {
+  #needs() {
     const others = this.#others();
     const needs: Need[] = [];
+    const retrying: Need[] = [];
+    const unseen: Need[] = [];
     const processing = this.processors.troubles();
     for (const { id, title, processorsOn } of this.extensions.list()) {
       if (!processorsOn) continue;
@@ -1276,13 +1282,19 @@ export class Core {
       if (!enabled) continue;
       const about = { subject: "subscription", id, title } as const;
       if (collectors.length === 0) needs.push({ ...about, device: null, kind: "nobody" });
-      for (const { name, here, leaving, trouble } of collectors) {
+      const noneWorking = collectors.every((c) => c.stopped);
+      for (const { name, here, leaving, trouble, stopped } of collectors) {
+        if (leaving) continue;
+        const device = here ? null : name;
+        if (!trouble && stopped?.kind === "error") retrying.push({ ...about, device, ...stopped });
+        if (noneWorking && stopped?.kind === "unseen")
+          unseen.push({ ...about, device, ...stopped });
         // Each device has its own data here, and one that has none is no problem.
-        if (!trouble || leaving || (devices === "all" && trouble.kind !== "error")) continue;
-        needs.push({ ...about, device: here ? null : name, ...trouble });
+        if (!trouble || (devices === "all" && trouble.kind !== "error")) continue;
+        needs.push({ ...about, device, ...trouble });
       }
     }
-    return needs;
+    return { needs, retrying, unseen };
   }
   /** `devices` are the IDs of those that collect it. This one unless said otherwise. */
   async subscribe(request: Parameters<Subscriptions["add"]>[0]) {
@@ -1373,19 +1385,35 @@ export class Core {
   #connect(membership: SpaceMembership): SyncRunner {
     const space = new SpaceSync(this.store, membership);
     space.sends = !this.#config.receiveOnly;
-    const runner = new SyncRunner(space, () => {
-      if (
-        membership.name === "personal" &&
-        this.#state === "running" &&
-        runner.status().state !== "syncing"
-      ) {
+    let nextCheck = 0;
+    const runner = new SyncRunner(space, (state) => {
+      if (membership.name === "personal" && this.#state === "running" && state !== "syncing") {
         this.#pause.synced();
       }
       this.events.emit("status");
+      // A device that stops syncing sends no report. Refresh its last contact in the background,
+      // never as part of a read, even when there was no new content to sync.
+      if (state !== "idle" || membership.name !== "personal" || performance.now() < nextCheck)
+        return;
+      nextCheck = performance.now() + 5 * 60_000;
+      const remote = this.listSubscriptions().some(
+        (s) => s.enabled && s.collectors.some((c) => !c.here),
+      );
+      if (remote) void this.#checkContacts(space);
     });
     this.#spaces.set(membership.name, runner);
     if (this.#state === "running") runner.start();
     return runner;
+  }
+
+  async #checkContacts(space: SpaceSync): Promise<void> {
+    const devices = await space.devices().catch(() => null);
+    if (!devices || this.#state !== "running" || this.#spaces.get("personal")?.space !== space)
+      return;
+    this.#away = new Set(
+      devices.filter((d) => space.unseenSince(d.id, 86_400_000)).map((d) => d.id),
+    );
+    this.events.emit("status");
   }
 
   #identity(): ConnectOptions {
