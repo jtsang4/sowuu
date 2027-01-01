@@ -1205,20 +1205,19 @@ test("a page shows what the person wrote about it, and a link finds their words"
 
   const added = await demo.cli("MacBook", "--json", "sub", "add", "agent-sessions/claude-code");
   const { id } = JSON.parse(added) as { id: string };
-  // The latest three, each by where it names the page.
+  // The latest three, each by where it names the page, plus what a program can have written.
   const words = (section: Locator) => section.locator("li a > span:nth-child(2)");
-  await eventually(async () =>
+  const unknown = main.locator("section").filter({ hasText: "by you or by a program" });
+  await eventually(async () => {
     expect(await words(theirs).allTextContents()).toEqual([
       `Read ${uri} and list the open questions.`,
       `Draw the flow for ${uri} as a picture.`,
       `Shorten ${uri}. Somebody who never saw the code should understand it.`,
-    ]),
-  );
-  // What a program can have written is never among the words of the person.
-  const unknown = main.locator("section").filter({ hasText: "by you or by a program" });
-  expect(await words(unknown).allTextContents()).toEqual([
-    `Check whether ${uri} still fits the code.`,
-  ]);
+    ]);
+    expect(await words(unknown).allTextContents()).toEqual([
+      `Check whether ${uri} still fits the code.`,
+    ]);
+  });
   // Nothing stands there twice.
   expect(await main.getByText("Referred to by").count()).toBe(0);
   await theirs.getByRole("button", { name: "Show all of it" }).click();
