@@ -5,10 +5,11 @@
   "File": "文件",
   "Program output": "程序输出",
   "Source name": "来源名称",
-  "The name in the preview you approved on this device": "在这台设备上确认预览时使用的名称",
   "The page has changed. Ask one of your agents to repair it.": "页面变了。请让你的智能体修复这个来源。",
   "The file has changed. Ask one of your agents to repair it.": "文件变了。请让你的智能体修复这个来源。",
   "The program’s output has changed. Ask one of your agents to repair it.": "程序的输出变了。请让你的智能体修复这个来源。",
   "This source has not been approved on this device. Ask an agent to set it up here.": "这台设备还没有获得读取此来源的许可。请让智能体在这里设置。",
-  "The source could not be read. Check that it is still available on this device.": "读取失败。请检查这台设备是否还能访问此来源。"
+  "The source could not be read. Check that it is still available on this device.": "读取失败。请检查这台设备是否还能访问此来源。",
+  "The name of what you approved with your agent on this device": "你和智能体在这台设备上确认过的来源的名称",
+  "Your agent connects one. Tell it what to keep up to date, and it shows you some entries first.": "由你的智能体来连接。告诉它要持续更新什么，它会先给你看几条内容。"
 }
