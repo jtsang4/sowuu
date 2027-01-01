@@ -15,6 +15,9 @@ import { planStops, StepTimeline } from "./story.ts";
 import type { Version } from "./version.ts";
 import { visit } from "./visit.ts";
 
+/** Bump whenever harness mechanics, judging, or fair-play rules change incompatibly. */
+export const HARNESS_VERSION = 2;
+
 export interface Config {
   /** The directory for everything that runs leave behind. */
   out: string;
@@ -33,6 +36,7 @@ export interface Config {
 
 /** What `run.json` knows, so that an interrupted run can go on. */
 export interface RunState {
+  harness?: number;
   person: string;
   /** Changes with every change to the files of this person. Only runs of the same story can be compared. */
   story: string;
@@ -78,7 +82,9 @@ export interface Setup {
 const EVENING = timeOf(-1, "19:00");
 
 const hashOf = (scenario: Scenario): string => {
-  const hash = createHash("sha256").update("agent command permissions");
+  const hash = createHash("sha256")
+    .update("agent command permissions")
+    .update(`harness:${HARNESS_VERSION}`);
   for (const { path, content } of scenario.home) hash.update(path).update(content);
   hash.update(JSON.stringify(scenario.services)).update(scenario.story.language);
   return hash.digest("hex").slice(0, 6);
@@ -134,7 +140,7 @@ async function makeBeginning(config: Config, scenario: Scenario, dir: string): P
     await hub.start();
     const text = await inLanguage(config, scenario, request(world.home));
     const { answer } = await stage.tell(text);
-    await stage.untilQuiet();
+    await stage.untilQuiet(minutes.session);
     const session = hub.sessions[0]!;
     if (session.isLate)
       say(`${scenario.name}: the setup was stopped after ${minutes.setup} minutes`);
@@ -143,6 +149,7 @@ async function makeBeginning(config: Config, scenario: Scenario, dir: string): P
     await stage.save(join(dir, "home"));
     records.write("services.json", stage.services.state);
     records.write("done.json", {
+      harness: HARNESS_VERSION,
       version: version.name,
       text,
       answer,
@@ -184,6 +191,11 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
   const records = new Records(join(config.out, "runs", label, `${scenario.name}-${n}`));
   const name = `${label}/${scenario.name}-${n}`;
   let state = records.read<RunState>("run.json");
+  if (state && (state.harness ?? 1) !== HARNESS_VERSION) {
+    throw new Error(
+      `${records.dir} is from harness version ${state.harness ?? 1}, not ${HARNESS_VERSION}. Choose another --label`,
+    );
+  }
   if (state && state.version !== version.name) {
     throw new Error(`${records.dir} is from version ${state.version}. Choose another --label`);
   }
@@ -241,6 +253,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
     });
     const { world, hub, services } = stage;
     const run: RunState = it.state ?? {
+      harness: HARNESS_VERSION,
       person: scenario.name,
       story: storyOf(scenario),
       label,

@@ -75,8 +75,11 @@ ${scenario.person}
 ${version.known} You also have an agent, ${agentName(world.options.worker.kind)}, which you can talk to. You have asked \
 your agents to carry your affairs on by themselves, and to come to you in Sowuu only when they really need you.
 
-You know only what is written above, what you remember, and what you see with your tools. Your mailbox, your files, and what \
-your agents do are not in front of you. So never claim to have seen something there.
+The description above tells you who you are, what you already know before this week starts, and how you would decide if \
+various situations come up later. You do not know that a message, reschedule, price change, or request has happened until it \
+actually reaches you in Sowuu, from your agent, or in what you remember. Your mailbox, your files, and what your agents do are \
+not in front of you: react only to what has reached you by now, and never bring up or act on developments from the description \
+that have not arrived yet.
 
 - \`look\` shows what is in the window of Sowuu right now. \`press\`, \`write\`, and \`scroll\` are your hands. They show \
 the window again afterwards. Use the full mark, including the frame prefix, such as [f1e12], to press or write.

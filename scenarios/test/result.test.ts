@@ -12,7 +12,7 @@ import { isInterruption } from "../src/outside.ts";
 import { countWords, Records, transcriptOf } from "../src/records.ts";
 import type { Entry, Happening } from "../src/records.ts";
 import { reportOf } from "../src/report.ts";
-import { storyOf } from "../src/run.ts";
+import { HARNESS_VERSION, storyOf } from "../src/run.ts";
 import type { RunState } from "../src/run.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { Services } from "../src/services.ts";
@@ -286,6 +286,8 @@ test("sets only count as different if no run of one lies among those of the othe
   expect(compare([before, after])).not.toContain("**worse");
   after.runs[0]!.story = "t";
   expect(compare([before, after])).toContain("Not comparable:** the files of _smoke");
+  after.runs[0]!.harness = HARNESS_VERSION;
+  expect(() => compare([before, after])).toThrow("different harness versions");
 });
 
 test("an old setup refusal outside home needs evidence that it was just a version check", () => {
@@ -423,6 +425,35 @@ test("a second worker command can finish while the first waits", async () => {
     },
     "parallel",
   );
+});
+
+test("readSet defaults legacy runs without a harness field to v1 and compare refuses mixing with current runs", () => {
+  withRecords([], (root) => {
+    const writeRun = (label: string, harness?: number) => {
+      const records = new Records(root.path("runs", label, "_smoke-1"));
+      records.write("run.json", {
+        ...(harness !== undefined && { harness }),
+        person: "_smoke",
+        story: "s",
+        version: "v",
+        phase: "judged",
+      });
+      records.write("facts.json", factsOf(scenario, root));
+      records.write("verdict.json", good());
+    };
+    writeRun("old");
+    writeRun("new", HARNESS_VERSION);
+    const oldRuns = readSet(root.dir, "old");
+    const newRuns = readSet(root.dir, "new");
+    expect(oldRuns[0]!.harness).toBe(1);
+    expect(newRuns[0]!.harness).toBe(HARNESS_VERSION);
+    expect(() =>
+      compare([
+        { label: "old", runs: oldRuns },
+        { label: "new", runs: newRuns },
+      ]),
+    ).toThrow(`v1 vs v${HARNESS_VERSION}`);
+  });
 });
 
 test("real-life acts by the person appear in calls.md for the judge alongside service calls", () => {

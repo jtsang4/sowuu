@@ -7,6 +7,7 @@ import { Records } from "./records.ts";
 import type { RunState } from "./run.ts";
 
 export interface RunResult {
+  harness?: number;
   person: string;
   story: string;
   version: string;
@@ -67,6 +68,7 @@ export function readSet(out: string, label: string): RunResult[] {
     if (run?.phase !== "judged" || !facts || !verdict) return [];
     return [
       {
+        harness: run.harness ?? 1,
         person: run.person,
         story: facts.checkedStory ?? run.story,
         version: run.version,
@@ -107,6 +109,14 @@ function difference(before: number[], after: number[], better: "more" | "less" |
 
 /** One table for all people together, and one for each of them. The first set is what the others are compared with. */
 export function compare(sets: { label: string; runs: RunResult[] }[]): string {
+  const harnesses = [
+    ...new Set(sets.flatMap(({ runs }) => runs.map((run) => run.harness ?? 1))),
+  ].sort((a, b) => a - b);
+  if (harnesses.length > 1) {
+    throw new Error(
+      `Cannot compare runs from different harness versions (${harnesses.map((v) => `v${v}`).join(" vs ")}).`,
+    );
+  }
   const [first] = sets;
   const differentModels =
     new Set(sets.flatMap(({ runs }) => runs.map((run) => run.models))).size > 1;

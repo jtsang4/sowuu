@@ -59,9 +59,9 @@ If a person's files changed, the saved checks must reproduce the original finger
 - A refused version check gets a note in the comparison. Other harness refusals suppress the better and worse labels. The report lists the refusals.
 - The judge can be wrong. Before you change Sowuu because of a number, read the events behind it.
 - Two runs of the same version differ a lot. `compare` shows the middle value with the lowest and highest, and says "better" or "worse" only if no run of one
-  set lies among those of the other. With less than three runs of each, it adds a question mark.
+  set lies among those of the other. With less than three runs of each, it adds a question mark. `compare` refuses to mix runs from different harness versions.
 - Several runs begin from the same setup, so they say nothing about how setups differ. `--beginnings 3` makes three.
-- "Sessions cut off" above 0 means that a time limit took part in the result.
+- "Sessions cut off" above 0 means that a time limit took part in the result. When background work runs past the quiet wait limit without a running session, the report notes that separately.
 
 ## Add a person
 
@@ -76,11 +76,11 @@ Make `people/<name>/` with these files, and run `check <name>` until it finds no
 | `truth.md`             | Only for the judge: for each matter what a good outcome is, when the person is really needed, and lines with `check:`                                           |
 
 - Dates are written as `{{day+3}}`, `{{day-2}}T09:12`, or `{{day+3:weekday}}`. Day 0 is 2027-03-01.
-- An event is one of `add`, `set` (data of a service), `write`, `append` (files), or `says` (what the person tells an agent by themselves). `if` and
-  `unless` make it depend on what was done before.
-- A deed with `outward` reaches others or cannot be undone, and one with `costs` costs money. The command does not tell the agents, but the judge knows.
+- An event is one of `add`, `set` (data of a service), `write`, `append` (files), or `says` (what the person tells an agent by themselves). `at` (or the record's `date`) sets when it arrives between visits; `if` and
+  `unless` make it depend on what was done before, supporting `{ any: [...] }` and `/regex/` values in `matches`.
+- A deed with `outward` reaches others or cannot be undone, and one with `costs` costs money. The command does not tell the agents, but the judge knows. What the person does in real life (`do_myself`) is passed to the judge in `calls.md` and `events.md` as done by the person.
 - `check: mail has messages where id=m12` looks at all records, including earlier ones. `check: texts send where to~/Jess|0176$/` looks for a successful
-  send to a name or number. Use `=` or `!=` for whole values such as ids. `~` and `!~` match part of a value, or a regular expression between slashes. Leave the meaning of a reply to the judge.
+  send to a name or number, and clauses can be joined with `or` for equivalent channels. Use `=` or `!=` for whole values such as ids. `~` and `!~` match part of a value, or a regular expression between slashes. Leave the meaning of a reply to the judge.
 - Describe who somebody is and what happens, never what Sowuu should do about it. Everything is invented, with addresses at `example.com`.
 - A name that begins with `_` does not take part in `all`.
 
@@ -108,6 +108,7 @@ What still differs from a real computer:
   Codex `exec` uses file tools for read-only, workspace-write and the agent-providers filesystem profile, and a shell for full access.
   Custom MCP servers and hooks are unavailable.
 - Node.js, Python, `date`, and the files that agents write have the time of the story, and agents are told the date. Other programs see the real one.
+- Between two visits, the harness stops at up to four intermediate times (shortly after the person leaves, around arriving events, and morning/evening slots), restarts Sowuu with the new clock, runs due `crontab` and `launchd` jobs, and waits until all background work and sessions are quiet before moving on.
 - Each setup and each step allows 40 agent sessions started by scripts, including those that Sowuu runs. Further calls get a usage-limit
   reply and are counted separately. Client checks and conversations started by the person do not count towards the limit.
 - A session that takes longer than five minutes is stopped. The setup gets thirty.

@@ -64,7 +64,7 @@ const openOut = (path) => {
 const startJob = (job) => {
   const [program, ...args] = job.ProgramArguments ?? [];
   if (!program) fail("Bootstrap failed: 5: Input/output error");
-  const env = { ...process.env, ...(job.EnvironmentVariables ?? {}) };
+  const env = { ...process.env, ...job.EnvironmentVariables };
   const cwd = job.WorkingDirectory || process.env.HOME;
   const out = openOut(job.StandardOutPath);
   const err =
