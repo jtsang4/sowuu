@@ -898,7 +898,8 @@ test("scripts of the skills that come with Sowuu work with what is there", async
   await devbox.script("todo/done", "--task", closed);
   const list = await devbox.script("todo/due");
   expect(list.match(/(Late|Soon|Far|Closed) /g)).toEqual(["Late ", "Soon "]);
-  expect(list).toContain(`(open, late)\n    ${late}`);
+  expect(list).toContain(`(open, overdue)\n    ${late}`);
+  expect(await devbox.script("todo/due", "--help")).toContain("overdue");
   expect(await devbox.script("todo/due", "--within=40")).toContain("Far");
   await expect(devbox.script("todo/due", "extra")).rejects.toThrow("Unexpected argument");
 

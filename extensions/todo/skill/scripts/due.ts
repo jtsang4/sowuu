@@ -12,8 +12,15 @@ function day(offset = 0): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
+function isOverdue(due: string, today: string): boolean {
+  const trimmed = due.trim();
+  if (trimmed.length === 10) return trimmed < today;
+  const at = Date.parse(trimmed.replace(" ", "T"));
+  return !Number.isNaN(at) && at <= Date.now();
+}
+
 export default defineScript({
-  description: "Lists tasks that are due soon or late, the most urgent first.",
+  description: "Lists tasks that are due soon or overdue, the most urgent first.",
   input: {
     within: { type: "number", default: 7, description: "Days from today" },
     project: { type: "resource", of: "project", description: "Only those of this project" },
@@ -36,8 +43,8 @@ export default defineScript({
       .sort((a, b) => dueOf(a).localeCompare(dueOf(b)));
     for (const task of soon) {
       const { status, assignee } = task.meta;
-      const late = dueOf(task).slice(0, 10) < today ? "late" : "";
-      const about = [status, assignee, late]
+      const overdue = isOverdue(dueOf(task), today) ? "overdue" : "";
+      const about = [status, assignee, overdue]
         .filter((v): v is string => typeof v === "string" && v !== "")
         .join(", ");
       console.log(`${dueOf(task)}  ${task.title}  (${about})\n    ${task.dir}`);

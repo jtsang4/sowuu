@@ -8,7 +8,7 @@ description: Tasks and projects, for users who keep them here or ask for one. Us
 Use only these scripts for changes. Claim before starting so two agents don't take the same task.
 
 ```sh
-sowuu ls todo --where status=open    # late and dated first. Filter with --where project=<path>
+sowuu ls todo --where status=open    # overdue and dated first. Filter with --where project=<path>
 sowuu run <directory of this skill>/scripts/claim.ts --task <path>
 sowuu run <directory of this skill>/scripts/note.ts --task <path> --text "Progress"
 sowuu run <directory of this skill>/scripts/done.ts --task <path>
