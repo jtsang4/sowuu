@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { ViewerProps } from "@sowuu/sdk/ui";
-  import { Button, Markdown, Problem, t } from "@sowuu/ui";
+  import { Button, Markdown, now, Problem, t } from "@sowuu/ui";
   import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
-  import { troubleIn, troubleText, workingIn } from "./changes.ts";
+  import { LONGEST, troubleIn, troubleText, workingIn } from "./changes.ts";
   import { askedIn, isOver, partOf } from "./question.ts";
   import Said from "./Said.svelte";
   import Step from "./Step.svelte";
@@ -31,10 +31,17 @@
         );
       case "done":
         return resource.files.some(({ path }) => RESULT.test(path)) ? t("Done") : t("Answered.");
-      case "doing":
-        return workingIn(resource)?.kind === "step"
+      case "doing": {
+        const working = workingIn(resource);
+        if (working && now() - Date.parse(working.time) > LONGEST) {
+          return working.kind === "step"
+            ? t("This has been running for too long and may have stopped.")
+            : t("Automatic work has been running for too long and may have stopped.");
+        }
+        return working?.kind === "step"
           ? t("It is being done now.")
           : t("An agent goes on from here now.");
+      }
       case "withdrawn":
         return t("Nobody has to answer this any more.");
       default:

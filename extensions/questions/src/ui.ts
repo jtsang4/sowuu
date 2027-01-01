@@ -9,7 +9,7 @@ export default defineUi((ctx) => {
   ctx.viewer({
     type: "question",
     mount: fromSvelte(Question),
-    fields: ["status", "consent", "about"],
+    fields: ["status", "consent", "about", "workingUntil"],
     actions: ["agree"],
     source: { id: "go-on", when: { status: ["agreed", "answered"] }, device: "device" },
   });

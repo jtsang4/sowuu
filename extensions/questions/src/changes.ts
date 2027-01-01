@@ -51,6 +51,7 @@ export const troubleText = (trouble: Trouble) =>
 
 /** Whoever works longer than this is gone. */
 export const LONGEST = 30 * 60_000;
+const workingUntil = () => new Date(Date.now() + LONGEST).toISOString();
 
 const json = (value: unknown) => value as Json;
 export const agreedIn = ({ meta }: Pick<Resource, "meta">) =>
@@ -100,6 +101,7 @@ export const answer = {
         until: null,
         consent: "",
         agreed: null,
+        workingUntil: null,
         trouble: null,
       },
       message: "Answered",
@@ -154,7 +156,7 @@ export const withdraw: Action = {
   when: { status: ["open", "answered", "agreed", "blocked"] },
   exclusive: true,
   run: () => ({
-    set: { status: "withdrawn", consent: "", agreed: null, trouble: null },
+    set: { status: "withdrawn", consent: "", agreed: null, workingUntil: null, trouble: null },
     message: "No longer asked",
   }),
 };
@@ -177,7 +179,11 @@ export const takeAnswers = (who: Who, checked: string): Action => ({
       );
     }
     return {
-      set: { status: "doing", working: json(workOf("answer", who, actor, answerFiles(resource))) },
+      set: {
+        status: "doing",
+        working: json(workOf("answer", who, actor, answerFiles(resource))),
+        workingUntil: workingUntil(),
+      },
     };
   },
 });
@@ -203,7 +209,11 @@ export const beginStep = (who: Who, checked: string): Action => ({
     if (resource.revision !== checked) throw new Error("It changed a moment ago. Try again");
     if (isOver(resource.meta)) throw new NotAgreed({ kind: "refused", text: "It was too late." });
     return {
-      set: { status: "doing", working: json(workOf("step", who, actor, answerFiles(resource))) },
+      set: {
+        status: "doing",
+        working: json(workOf("step", who, actor, answerFiles(resource))),
+        workingUntil: workingUntil(),
+      },
     };
   },
 });
@@ -244,6 +254,7 @@ export const finish = (id: string, result: string, { blocked = false } = {}): Ac
         until: null,
         consent: meta.consent === "given" ? "given" : "",
         working: null,
+        workingUntil: null,
         trouble: null,
         handled: { answers, ...(afterStep && { step: "new" }) },
       },
@@ -258,7 +269,7 @@ export const release = (id: string): Action => ({
   exclusive: true,
   run({ resource: { meta } }) {
     if (mine(meta, id).kind !== "answer") throw new Error("A step cannot be released");
-    return { set: { status: "answered", working: null } };
+    return { set: { status: "answered", working: null, workingUntil: null } };
   },
 });
 
@@ -283,6 +294,7 @@ export const reopen = (
         consent: asked.step ? "asked" : "",
         agreed: null,
         working: null,
+        workingUntil: null,
         ...(step && { asked: json({ ...asked, step }) }),
         trouble: json(trouble),
       },

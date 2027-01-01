@@ -9,6 +9,7 @@ export default defineTypes((ctx) => {
     filters: ["date", "status"],
     date: { field: "until" },
     overview: { status: ["open", "agreed", "answered", "doing", "blocked"] },
+    inProgress: { when: { status: ["doing"] }, until: "workingUntil" },
     actions: {
       agree: {
         title: "Do it",

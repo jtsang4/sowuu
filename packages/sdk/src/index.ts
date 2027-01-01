@@ -396,6 +396,16 @@ export interface TypeDefinition {
    * stay on the Overview. The rest are shown as missed. Without a declared date there is no end.
    */
   overview?: Record<string, readonly Json[]>;
+  /**
+   * Resources on the Overview that are already being handled and need nothing from the person, such
+   * as `{ when: { status: ["doing"] }, until: "workingUntil" }`. They stay visible on the Overview
+   * without counting as waiting. As in `overview`, an unset field does not match unless `null` is
+   * listed. When `until` names a frontmatter timestamp, they wait again once that moment passes.
+   */
+  inProgress?: {
+    when: Record<string, readonly Json[]>;
+    until?: string;
+  };
   /** Omit when users cannot create this type directly. */
   create?: Creation;
   actions?: Record<string, ActionDefinition>;

@@ -10,7 +10,8 @@ const TYPES = `
 import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
   ctx.type({
-    id: "firing", title: "Firing", date: { field: "pickup" }, overview: { stage: ["asked", 2], paid: [true, null] },
+    id: "firing", title: "Firing", date: { field: "pickup" }, overview: { stage: ["asked", "firing", 2], paid: [true, null] },
+    inProgress: { when: { stage: ["firing"] }, until: "firingUntil" },
     create: { run: () => ({ title: "Firing", body: "" }) },
     actions: { accept: { title: "Accept", when: { stage: ["asked"] }, run: () => ({ set: { stage: "accepted" } }) } },
   });
@@ -233,4 +234,45 @@ test("an extension that does not start is named, because what it would show is m
       message: expect.stringContaining("no clay"),
     },
   ]);
+});
+
+test("in-progress items stay on the Overview without counting as waiting until they stall", async () => {
+  const core = await pottery();
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T12:00:00Z") });
+  onTestFinished(() => void vi.useRealTimers());
+  put(core, "firing/kiln1", {
+    stage: "firing",
+    firingUntil: "2027-03-10T12:30:00Z",
+    pickup: "2027-03-10T12:15:00Z",
+  });
+  const during = await core.overview();
+  expect(during.open.count).toBe(1);
+  expect(during.open.waiting).toBe(0);
+  expect(ids(during.open)).toEqual(["kiln1"]);
+  expect(during.open.items[0]?.inProgress).toBe(true);
+  expect(during.next).toBe(Date.parse("2027-03-10T12:30:00Z"));
+
+  // Waiting items appear ahead of in-progress ones.
+  ask(core, "next", { date: "2027-03-10" });
+  const mixed = await core.overview();
+  expect(mixed.open.count).toBe(2);
+  expect(mixed.open.waiting).toBe(1);
+  expect(ids(mixed.open)).toEqual(["next", "kiln1"]);
+
+  // Passing the original deadline while running does not mark it missed.
+  vi.setSystemTime(new Date("2027-03-10T12:20:00Z"));
+  const stillRunning = await core.overview();
+  expect(stillRunning.open.waiting).toBe(1);
+  expect(stillRunning.ended.count).toBe(0);
+
+  // Once firingUntil passes, it stalls and waits again (or moves to ended if pickup passed).
+  put(core, "firing/kiln1", { stage: "firing", firingUntil: "2027-03-10T12:30:00Z" });
+  vi.setSystemTime(new Date("2027-03-10T12:31:00Z"));
+  const stalled = await core.overview();
+  expect(stalled.open.waiting).toBe(2);
+  expect(stalled.open.items.every((item) => !item.inProgress)).toBe(true);
+
+  // Missing timestamp counts as waiting, never hidden.
+  put(core, "firing/kiln1", { stage: "firing" });
+  expect((await core.overview()).open.waiting).toBe(2);
 });

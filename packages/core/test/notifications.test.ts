@@ -14,7 +14,12 @@ const TYPES = `
 import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
   const actions = { done: { title: "Done", run: () => ({ set: { stage: "done" } }) } };
-  const common = { date: { field: "by" }, overview: { stage: ["asked"] }, actions };
+  const common = {
+    date: { field: "by" },
+    overview: { stage: ["asked", "working"] },
+    inProgress: { when: { stage: ["working"] }, until: "workingUntil" },
+    actions,
+  };
   ctx.type({ id: "repair", title: "Repair", ...common });
   ctx.type({ id: "loan", title: "Loan", ...common });
 });`;
@@ -709,4 +714,25 @@ test("20:00 stays on the evening before a daylight saving change", async () => {
   expect(said(core)).toBeNull();
   later(MINUTE);
   expect(core.notifyHere({ inUse: true }).show?.text).toBe("Due tomorrow at 07:00");
+});
+
+test("something in progress does not remind until it stalls or waits again", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir);
+  const by = at(Date.now() + 2 * HOUR);
+  const workingUntil = new Date(Date.now() + 25 * MINUTE).toISOString();
+  core.write({
+    uri: "personal/repair/boiler",
+    files: {
+      "index.md": `---\ntitle: boiler\nstage: working\nby: ${by}\nworkingUntil: ${workingUntil}\n---\n`,
+    },
+  });
+  expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [] });
+  await core.tell();
+  expect(sent(dir)).toEqual([]);
+
+  // Once the in-progress timeout passes while the deadline is still ahead, it reminds again.
+  later(30 * MINUTE);
+  expect(said(core)).toBe("boiler");
 });

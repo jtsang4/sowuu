@@ -39,7 +39,7 @@ export class Waiting {
       this.overview?.starting === false,
   );
   readonly count = $derived(
-    (this.overview?.open.count ?? 0) +
+    (this.overview?.open.waiting ?? this.overview?.open.count ?? 0) +
       this.troubles.length +
       this.pageChange +
       (this.status?.paused ? 1 : 0),

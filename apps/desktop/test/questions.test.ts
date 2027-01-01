@@ -277,9 +277,12 @@ test("the card on the Overview agrees to what it shows, and to nothing that chan
   await shown.getByRole("button", { name: "Do it" }).click();
   await page.getByText("The latest version is not what you saw.").waitFor();
   await stopPretending(app);
+  await page.reload();
   expect(await state(second)).toMatchObject({ status: "open", consent: "asked" });
   await card("May Jo come at six?").getByRole("button", { name: "No longer needed" }).click();
+  await card("May Jo come at six?").waitFor({ state: "hidden" });
   await shown.getByRole("button", { name: "No longer needed" }).click();
+  await shown.waitFor({ state: "hidden" });
 });
 
 const enable = "Let my agent go on from answers on this computer";
@@ -363,4 +366,59 @@ test("only the device that can do the work offers to turn it on", async () => {
   await shown.getByRole("button", { name: "The hall" }).click();
   await shown.getByText("Open Sowuu on studio to turn this on there.").waitFor();
   expect(await shown.getByRole("button", { name: enable }).count()).toBe(0);
+  await shown.getByRole("button", { name: "No longer needed" }).click();
+  await shown.waitFor({ state: "hidden" });
+});
+
+test("a step being carried out stays visible without counting as waiting until it stalls", async () => {
+  const [subscription] = await list();
+  if (subscription?.enabled) {
+    await demo.cli("laptop", "sub", "set", subscription.id, "--pause");
+  }
+  const title = "Send the parcel slip to Mara?";
+  const path = await ask({
+    title,
+    otherwise: "Mara waits for the slip.",
+    "step-words": "Send Mara the parcel slip.",
+    "step-text": "Hi Mara, your parcel is on its way.",
+  });
+  const file = join(path, "index.md");
+  const until = new Date(Date.now() + 20 * 60_000).toISOString();
+  const started = new Date().toISOString();
+  fs.writeFileSync(
+    file,
+    fs
+      .readFileSync(file, "utf8")
+      .replace(
+        "status: open",
+        `status: doing\nworkingUntil: ${until}\nworking:\n  id: step1234\n  kind: step\n  by: questions\n  device: laptop\n  time: ${started}\n  answers: []`,
+      ),
+  );
+  await demo.cli("laptop", "scan");
+  const shown = card(title);
+  await shown.getByText("It is being done now.").waitFor();
+  await eventually(async () => {
+    const heading = (await main().getByRole("heading", { level: 1 }).textContent())!.trim();
+    expect(heading).not.toMatch(/waiting for you/);
+    expect((await sidebar(/^Overview/).textContent())!.trim()).toBe("Overview");
+  });
+  expect(await demo.cli("laptop", "status")).toContain("In progress:");
+  expect(await demo.cli("laptop", "status")).toContain("Nothing known waits for the user");
+
+  // Once the step stalls past its timeout, it waits again and is counted.
+  const old = new Date(Date.now() - 40 * 60_000).toISOString();
+  const expired = new Date(Date.now() - 10 * 60_000).toISOString();
+  fs.writeFileSync(
+    file,
+    fs.readFileSync(file, "utf8").replace(started, old).replace(until, expired),
+  );
+  await demo.cli("laptop", "scan");
+  await shown.getByText("This has been running for too long and may have stopped.").waitFor();
+  await main().getByRole("heading", { level: 1, name: "One thing is waiting for you" }).waitFor();
+  await sidebar(/^Overview\s*1$/).waitFor();
+
+  // Clean up: mark done so later tests start quiet.
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("status: doing", "status: done"));
+  await demo.cli("laptop", "scan");
+  await shown.waitFor({ state: "hidden" });
 });

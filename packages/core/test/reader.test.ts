@@ -240,6 +240,12 @@ test("the Overview and its changes agree on shown, missed and answered requests"
     actor: "desktop",
   });
   const shown = ask("ink", "2999-01-02");
+  const running = core.write({
+    uri: "personal/question/press",
+    files: {
+      "index.md": "---\nstatus: doing\nworkingUntil: 2999-01-01T00:00:00.000Z\n---\n# press\n",
+    },
+  });
   const earlier = ask("proof", "2000-01-01");
   const note = core.write({
     uri: "personal/note/order",
@@ -255,7 +261,9 @@ test("the Overview and its changes agree on shown, missed and answered requests"
     const options = { complete: true, limit: 1 };
     const overview = await reader.client.overview(options);
     expect(overview).toEqual(await core.overview(options));
-    expect(overview.open.revisions).toEqual([shown.revision]);
+    expect(overview.open.count).toBe(2);
+    expect(overview.open.waiting).toBe(1);
+    expect(overview.open.revisions).toEqual([shown.revision, running.revision]);
     expect(overview.ended.deadlines).toMatchObject([{ revision: earlier.revision }]);
     const request = {
       since,

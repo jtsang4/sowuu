@@ -397,6 +397,13 @@ beforeAll(async () => {
       files: { "index.md": `---\nstatus: open\nuntil: ${until}\n---\n# ${id} the valve?\n` },
     });
   }
+  await client.write({
+    uri: "personal/question/running",
+    files: {
+      "index.md":
+        "---\nstatus: doing\nworkingUntil: 2999-01-01T00:00:00.000Z\n---\n# running the valve?\n",
+    },
+  });
   await sure("rm", at("note/old"));
   await sure("agents", "add", at("note/me"));
   await sure(
@@ -505,7 +512,11 @@ describe.each(Object.keys(ways))("in %s", (name) => {
     expect((await way("read", at("note/plan"))).out).toContain("(2000 bytes, not downloaded)");
     const status = await way("status");
     expect(status.out).toContain("Waiting: ");
+    expect(status.out).toContain("In progress: ");
     expect(status.out).toContain("Missed: ");
+    expect(JSON.parse((await way("--json", "status")).out)).toMatchObject({
+      overview: { open: { count: 2, waiting: 1 } },
+    });
   });
 
   test("everything else names the command to ask for", { timeout: 120_000 }, async () => {

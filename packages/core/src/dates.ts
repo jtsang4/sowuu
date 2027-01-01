@@ -1,4 +1,4 @@
-import type { Json, TypeDate, Values } from "@sowuu/sdk";
+import type { Json, TypeDate, TypeDefinition, Values } from "@sowuu/sdk";
 import { parseDate } from "@sowuu/ui/dates";
 import type { DateValue } from "@sowuu/ui/dates";
 import { isWithin } from "./names.ts";
@@ -21,6 +21,29 @@ export function matches(meta: Values, when: Record<string, readonly Json[]>): bo
     const value = meta[field];
     return value === undefined || values.includes(value);
   });
+}
+
+/** As in `overview`, an unset field does not match unless `null` is listed. */
+export function matchesAmong(meta: Values, among: Record<string, readonly Json[]>): boolean {
+  return Object.entries(among).every(([field, values]) => {
+    const value = meta[field];
+    return value === undefined ? values.includes(null) : values.includes(value);
+  });
+}
+
+/**
+ * When an Overview item stops counting as in progress, or null when it waits now. `Infinity` means
+ * no timeout. Missing or invalid `until` values count as waiting so stalled work is never hidden.
+ */
+export function inProgressUntil(
+  meta: Values,
+  inProgress: TypeDefinition["inProgress"],
+  now: number = Date.now(),
+): number | null {
+  if (!inProgress || !matchesAmong(meta, inProgress.when)) return null;
+  if (!inProgress.until) return Infinity;
+  const date = parseDate(meta[inProgress.until]);
+  return date && date.end > now ? date.end : null;
 }
 
 export function standingOf(

@@ -747,8 +747,9 @@ program
             "  Undo with `sowuu undelete`, or record the deletion with `sowuu scan --confirm-deletions`.",
           );
         }
+        const waiting = open ? (open.waiting ?? open.count) : undefined;
         const isQuiet =
-          open?.count === 0 &&
+          waiting === 0 &&
           [s.needs, s.conflicts, s.problems, refusals].every((x) => x.length === 0) &&
           known !== null &&
           !known.page?.change?.waiting &&
@@ -767,10 +768,17 @@ program
             `Nothing known waits for the user${soFar ? " so far" : ""}.${isAlone ? " Another device may have more." : ""}`,
           );
         }
-        for (const item of open?.items ?? []) lines.push(describeWaiting(item));
-        if (open && open.count > open.items.length) {
+        for (const item of open?.items ?? []) {
           lines.push(
-            `Waiting: ${open.count - open.items.length} more. See \`sowuu status --limit ${open.count}\`.`,
+            item.inProgress
+              ? `In progress: ${shown(item.dir)}  ${item.title}`
+              : describeWaiting(item),
+          );
+        }
+        const shownWaiting = (open?.items ?? []).filter((item) => !item.inProgress).length;
+        if (open && waiting !== undefined && waiting > shownWaiting) {
+          lines.push(
+            `Waiting: ${waiting - shownWaiting} more. See \`sowuu status --limit ${open.count}\`.`,
           );
         }
         for (const { dir, title, date } of ended?.items ?? []) {

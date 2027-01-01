@@ -16,7 +16,7 @@ import {
   type OverviewChanges,
 } from "./changes.ts";
 import type { DateValue } from "@sowuu/ui/dates";
-import { dateAt, standingOf } from "./dates.ts";
+import { dateAt, inProgressUntil, standingOf } from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
@@ -209,6 +209,8 @@ export interface OverviewItem extends Resource {
    * a computer. `off`: they do not want to hear of it any more.
    */
   notified: { way: string | null; at: number; error: string | null; off: boolean } | null;
+  /** Work is already running, so it stays visible without counting as waiting. */
+  inProgress?: boolean;
 }
 
 /** What `tryNotifier` takes, as for a source. */
@@ -860,17 +862,23 @@ export class Core {
     const now = Date.now();
     const found = this.#onOverview(now);
     const byEnd = ({ date }: Pick<OverviewItem, "date">) => date?.end ?? Infinity;
-    const missed = (item: (typeof found)[number]) => byEnd(item) <= now && !item.date?.isOverdue;
+    const missed = (item: (typeof found)[number]) =>
+      !item.inProgress && byEnd(item) <= now && !item.date?.isOverdue;
     const open = found
       .filter((item) => !missed(item))
-      .sort((a, b) => byEnd(a) - byEnd(b) || a.updated - b.updated);
+      .sort(
+        (a, b) =>
+          Number(a.inProgress) - Number(b.inProgress) ||
+          byEnd(a) - byEnd(b) ||
+          a.updated - b.updated,
+      );
     const ended = found.filter(missed).sort((a, b) => byEnd(b) - byEnd(a));
     const reports = this.#notifications.reports();
     const rules = this.#notifications.rules();
     const names = new Map(this.subscriptions.list().map(({ id, title }) => [id, title]));
     const withText = (items: typeof found) => ({
       count: items.length,
-      items: items.slice(0, limit).flatMap(({ uri, date }): OverviewItem[] => {
+      items: items.slice(0, limit).flatMap(({ uri, date, inProgress }): OverviewItem[] => {
         const resource = this.store.read(uri);
         if (!resource) return [];
         const path = pathOf(uri);
@@ -881,16 +889,33 @@ export class Core {
         const way = !id || id === COMPUTER ? null : (names.get(id) ?? "Notification service");
         const off = !this.#notifications.isOn(barePath(uri), rules);
         const notified = last ? { way, at: last.at, error: last.error ?? null, off } : null;
-        return [{ ...resource, kind: this.store.row(path)!.kind, date, skill: file, notified }];
+        return [
+          {
+            ...resource,
+            kind: this.store.row(path)!.kind,
+            date,
+            skill: file,
+            notified,
+            ...(inProgress && { inProgress: true }),
+          },
+        ];
       }),
     });
+    const nextEvents = open.flatMap(({ date, busyUntil, inProgress }) => [
+      ...(!inProgress && date && !date.isOverdue ? [date.end] : []),
+      ...(busyUntil !== null && Number.isFinite(busyUntil) ? [busyUntil] : []),
+    ]);
     return {
-      open: { ...withText(open), revisions: open.map(({ revision }) => revision) },
+      open: {
+        ...withText(open),
+        waiting: open.filter((item) => !item.inProgress).length,
+        revisions: open.map(({ revision }) => revision),
+      },
       ended: {
         ...withText(ended),
         deadlines: ended.map(({ revision, date }) => ({ revision, end: date!.end })),
       },
-      next: open.find(({ date }) => date && !date.isOverdue)?.date?.end ?? null,
+      next: nextEvents.length ? Math.min(...nextEvents) : null,
       starting: this.#known?.starting ?? this.#isStarting(),
     };
   }
@@ -900,13 +925,23 @@ export class Core {
     return this.actions
       .onOverview()
       .filter(({ item }) => !item.conflicted)
-      .map(({ item, type }) => ({ ...item, date: overviewDate(type, item.meta, now) }));
+      .map(({ item, type }) => {
+        const busyUntil = inProgressUntil(item.meta, type.inProgress, now);
+        return {
+          ...item,
+          date: overviewDate(type, item.meta, now),
+          busyUntil,
+          inProgress: busyUntil !== null,
+        };
+      });
   }
 
   #endings(): Ending[] {
     const now = Date.now();
     return this.#onOverview(now)
-      .flatMap(({ date, ...item }) => (date && date.end > now ? [{ ...item, date }] : []))
+      .flatMap(({ date, inProgress, ...item }) =>
+        !inProgress && date && date.end > now ? [{ ...item, date }] : [],
+      )
       .sort((a, b) => a.date.end - b.date.end || a.updated - b.updated);
   }
 

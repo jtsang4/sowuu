@@ -61,5 +61,7 @@
   "A follow-up question could not be saved.": "未能保存后续问题。",
   "A follow-up question could not be saved. Reply to continue, or choose “No longer needed”.": "未能保存后续问题。你可以回答以继续处理，或选择“不用了”。",
   "You agreed. This step hasn’t started yet.": "你已同意，还没有开始执行。",
-  "Your approval expired before the step began.": "未能在授权到期前开始执行。"
+  "Your approval expired before the step began.": "未能在授权到期前开始执行。",
+  "This has been running for too long and may have stopped.": "这一步执行时间过长，可能已经中断。",
+  "Automatic work has been running for too long and may have stopped.": "自动处理时间过长，可能已经中断。"
 }
