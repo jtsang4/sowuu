@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Page } from "playwright";
+import type { ElectronApplication, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { Demo } from "./demo.ts";
 import { writeSessions } from "./sessions.ts";
@@ -10,6 +10,7 @@ import { writeSessions } from "./sessions.ts";
 const demo = new Demo();
 const errors: string[] = [];
 
+let app: ElectronApplication;
 let page: Page;
 let written = 0;
 
@@ -48,7 +49,7 @@ beforeAll(async () => {
   ) as { id: string };
   await demo.cli("laptop", "sub", "run", id);
   expect(await listed("agent-session")).toBe(written);
-  ({ page } = await demo.open("laptop"));
+  ({ app, page } = await demo.open("laptop"));
   page.setDefaultTimeout(process.env.CI ? 45_000 : 6000);
   page.on("pageerror", (error) => errors.push(error.message));
 }, 120_000);
@@ -229,7 +230,7 @@ test("the command that continues a session is copied", async () => {
   await rows().first().click();
   await button("Copy the command to continue").click();
   await page.getByText(/^Command copied/).waitFor();
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied).toMatch(/^cd '\/home\/me\/code\/[\w-]+' && claude --resume [0-9a-f-]{36}$/);
 });
 

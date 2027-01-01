@@ -23,6 +23,9 @@ pnpm test     # includes a simulation of several devices that edit, crash and go
 SIMULATION_SEED=189 SIMULATION_RUNS=1 SIMULATION_TRACE=1 pnpm test simulation   # replay one run
 ```
 
+On a Mac, tests of the app and `shots.ts` show no window and leave the clipboard alone, because somebody may be working
+there. `SHOW_WINDOWS=1` shows the windows. Start the app in tests only through `apps/desktop/test/demo.ts`.
+
 Changes to `store.ts` or `sync/` need a longer simulation: `SIMULATION_RUNS=400 pnpm test simulation`.
 
 ## User interface

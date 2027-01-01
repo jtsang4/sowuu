@@ -1,6 +1,6 @@
-// Loaded by Electron before the app of Sowuu. The window exists and draws, but nobody sees it, it never takes the
-// focus, and there is no icon in the Dock.
-const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, session } = require("electron");
+// Loaded by Electron before the app of Sowuu.
+require("../../apps/desktop/test/unseen.cjs");
+const { app, BrowserWindow, ipcMain, shell, dialog, session } = require("electron");
 const child = require("node:child_process");
 const { syncBuiltinESMExports } = require("node:module");
 const { join } = require("node:path");
@@ -16,7 +16,7 @@ for (const [name, dir] of [
 
 // A button in the window must not reach the real desktop or start an unsandboxed daemon.
 shell.openExternal = async () => {};
-shell.showItemInFolder = clipboard.writeText = () => {};
+shell.showItemInFolder = () => {};
 dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
 app.on("ready", () => {
   session.defaultSession.webRequest.onBeforeRequest((details, done) => {
@@ -46,14 +46,6 @@ BrowserWindow.prototype.loadFile = async function (...args) {
   await clock.promise;
   return load.apply(this, args);
 };
-
-for (const name of ["show", "showInactive", "focus", "moveTop", "restore", "maximize"]) {
-  BrowserWindow.prototype[name] = () => {};
-}
-app.focus = () => {};
-app.setActivationPolicy?.("prohibited");
-app.on("ready", () => app.dock?.hide());
-app.on("browser-window-created", (_, window) => window.webContents.setBackgroundThrottling(false));
 
 // How many questions of the page are open. On a busy computer it stands still for seconds while it waits for an answer,
 // and somebody who looks would wait too.

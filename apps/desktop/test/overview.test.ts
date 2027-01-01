@@ -7,7 +7,7 @@ import type { ElectronApplication, Locator, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { NOT_RESPONDING } from "@sowuu/core/messages";
 import type { ResourceChange, ResourceChanges } from "@sowuu/sdk";
-import { Demo, lineOf, opened } from "./demo.ts";
+import { Demo, lineOf, opened, START } from "./demo.ts";
 import { askedFor, LETTER, pretend, stopPretending, writeGuesthouse } from "./guesthouse.ts";
 
 // Somebody who opens the app for five minutes, and an extension that Sowuu has never heard of.
@@ -1583,7 +1583,6 @@ test("puts what is settled below what is not", async () => {
 
 test("keeps last visit separate for each SOWUU_HOME even with a shared user-data directory", async () => {
   const sharedApp = join(demo.dir, "shared-app");
-  const APP = join(import.meta.dirname, "..");
   const packaged = process.env.SOWUU_APP;
   const openShared = async (device: string) => {
     fs.mkdirSync(demo.user(device), { recursive: true });
@@ -1591,7 +1590,7 @@ test("keeps last visit separate for each SOWUU_HOME even with a shared user-data
     const child = await _electron.launch({
       executablePath: packaged ?? (createRequire(import.meta.url)("electron") as string),
       args: [
-        ...(packaged ? [] : [APP]),
+        ...(packaged ? [] : START),
         `--user-data-dir=${sharedApp}`,
         "--lang=en",
         "--disable-backgrounding-occluded-windows",
