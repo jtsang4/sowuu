@@ -123,7 +123,8 @@ test("new, deleted, back, taken back, and what came and went", () => {
   const back = put("back", "before\n");
   store.delete("personal/note/back");
   const since = markOf(store);
-  put("fresh", "---\ntitle: Fresh\ntags: [a]\n---\n\nhello\n");
+  put("fresh", "---\ntitle: Fresh\ntags: [a]\n---\n\n# Fresh\n\nhello\n");
+  put("other", '---\ntitle: "Other"\n---\n\n# A heading that says more\n');
   put("kept", "two\n");
   store.restore("personal/note/kept", first.id);
   put("short", "x\n");
@@ -134,7 +135,9 @@ test("new, deleted, back, taken back, and what came and went", () => {
   store.put("personal/system/thing/a", { "index.md": "x" }, { kind: "system" });
   const found = ask(store, { since });
   expect(brief(found.changes)).toEqual([
-    ["note/fresh", "new", "index.md new +hello"],
+    // Without the title, which is known. Nothing else shows the fields and another heading.
+    ["note/fresh", "new", "index.md new +tags: [a] +hello"],
+    ["note/other", "new", "index.md new +# A heading that says more"],
     ["note/gone", "deleted"],
     ["note/back", "back", "index.md changed -before +after"],
   ]);
@@ -180,6 +183,12 @@ test("content from sources is counted, and listed one by one below a prefix", ()
   }
   expect(uris).toHaveLength(152);
   expect(new Set(uris).size).toBe(152);
+  // Somebody else than the source did this.
+  store.delete("personal/article/old2", "codex");
+  expect(ask(store, { since }).collected).toMatchObject([
+    { new: 150, changed: 2, deleted: 0 },
+    { actor: "codex", type: "article", new: 0, changed: 0, deleted: 1 },
+  ]);
   const one = ask(store, { since, prefix: "personal/article/old0" }).changes[0]!;
   expect(one).toMatchObject({ change: "changed", origin: { source: "feed" } });
   // The version from before is gone, so nobody can say what changed.
@@ -187,37 +196,68 @@ test("content from sources is counted, and listed one by one below a prefix", ()
   expect(one.shortened).toBeUndefined();
 });
 
-test("a long answer goes on where it ended, whatever happens in between", () => {
+test("all parts of a long answer are about one moment, and the next answer begins there", () => {
   const store = openStore(tempDir());
   const put = (n: number, text: string) =>
     store.put(`personal/note/n${n}`, { "index.md": `${text} ${"x".repeat(1500)}\n` });
   for (let n = 0; n < 60; n++) put(n, "old");
+  const old = store.head("personal/note/n0")!;
   const since = markOf(store);
   for (let n = 0; n < 60; n++) put(n, "new");
-  const first = ask(store, { since });
-  expect(first.changes.length + first.more).toBe(60);
-  expect(first.more).toBeGreaterThan(20);
-  put(59, "newer");
-  put(0, "newest");
-  const seen = new Map<string, string>();
-  const see = (changes: ResourceChange[]) => {
-    for (const { uri, files } of changes) {
-      const { removed, added } = files![0]!.places![0]!;
-      const words = [...removed, ...added].map((line) => line.split(" ")[0]);
-      seen.set(uri.replace(/.*\//, ""), words.join(" "));
-    }
-  };
-  see(first.changes);
-  let part = first;
+  const say = (changes: ResourceChange[]) =>
+    changes.map(({ uri, change, files }) => {
+      const places = files?.flatMap((file) => file.places ?? []) ?? [];
+      const words = places.flatMap((p) => [...p.removed, ...p.added]).map((l) => l.split(" ")[0]);
+      return [uri.replace(/.*\//, ""), change, ...words].join(" ");
+    });
+  let part = ask(store, { since });
+  expect(part.changes.length + part.more).toBe(60);
+  expect(part.more).toBeGreaterThan(20);
+  const said = say(part.changes);
+  // The first part told of n0 and n1, and a later one will tell of n58 and n59.
+  store.restore("personal/note/n0", old.id);
+  store.delete("personal/note/n1");
+  put(58, "newer");
+  store.delete("personal/note/n59");
   while (part.more > 0) {
     part = ask(store, { since: part.mark });
-    see(part.changes);
+    expect(part.since).toBe(since);
+    expect(part.same).toBe(0);
+    said.push(...say(part.changes));
   }
-  expect(seen.size).toBe(60);
-  expect(seen.get("n40")).toBe("old new");
-  expect(seen.get("n59")).toBe("old newer");
-  expect(seen.get("n0")).toBe("old newest");
-  expect(ask(store, { since: part.mark }).changes).toEqual([]);
+  expect(said).toEqual(Array.from({ length: 60 }, (_, n) => `n${n} changed old new`));
+  const next = ask(store, { since: part.mark });
+  expect(say(next.changes)).toEqual([
+    "n0 changed new old",
+    "n1 deleted",
+    "n58 changed new newer",
+    "n59 deleted",
+  ]);
+  expect(ask(store, { since: next.mark }).changes).toEqual([]);
+});
+
+test("a version that a source replaced while somebody read a long answer is still mentioned", () => {
+  const store = openStore(tempDir());
+  const pull = (n: number, text: string) =>
+    store.put(`personal/article/n${n}`, { "index.md": `${text}\n` }, pulled);
+  const since = markOf(store);
+  for (let n = 0; n < 250; n++) pull(n, "one");
+  const first = ask(store, { since, prefix: "article" });
+  expect(first.more).toBeGreaterThan(0);
+  pull(0, "two");
+  pull(249, "two");
+  store.collectGarbage();
+  const second = ask(store, { since: first.mark, prefix: "article" });
+  expect(second.changes).toHaveLength(first.more);
+  expect(second.changes.at(-1)).toMatchObject({
+    uri: "sowuu://personal/article/n249",
+    change: "new",
+  });
+  const next = ask(store, { since: second.mark, prefix: "article" });
+  expect(brief(next.changes)).toEqual([
+    ["article/n0", "changed"],
+    ["article/n249", "changed"],
+  ]);
 });
 
 test("what is too long is shortened and says so, and is complete for one resource", () => {
@@ -264,10 +304,53 @@ test("a mark is refused where it does not count, and a day is not", () => {
   const tasks = ask(laptop, { prefix: "todo" }).mark;
   expect(() => ask(laptop, { since: tasks })).toThrow("only knows what was said about todo");
   expect(ask(laptop, { since: tasks, prefix: "personal/todo/a" }).changes).toEqual([]);
+  // The type `note/diary` has the same name as the end of an address.
+  const type = ask(laptop, { prefix: "note/diary" }).mark;
+  expect(() => ask(laptop, { since: type, prefix: DIARY })).toThrow("only knows what was said");
 
   expect(ask(laptop, { since: day(0) }).changes).toHaveLength(2);
   expect(ask(laptop).changes).toHaveLength(2);
   expect(ask(laptop, { since: day(1) }).changes).toHaveLength(0);
+});
+
+test("after a backup was restored, marks from before it count, and later ones do not", () => {
+  const dir = tempDir();
+  const backup = tempDir();
+  const home = join(dir, "home");
+  let store = openStore(dir);
+  const put = (id: string) => store.put(`personal/note/${id}`, { "index.md": `${id}\n` });
+  const pull = (text: string) => store.put("personal/article/a", { "index.md": text }, pulled);
+  const reopen = (between = () => {}) => {
+    store.close();
+    between();
+    store = openStore(dir);
+  };
+  put("a");
+  const early = markOf(store);
+  put("b");
+  const last = markOf(store);
+  reopen(() => fs.cpSync(home, backup, { recursive: true }));
+  for (let n = 0; n < 250; n++) pull(`${n}\n`);
+  for (let n = 0; n < 250; n++) put(`lost${n}`);
+  const { mark: part, more } = ask(store, { since: last });
+  expect(more).toBeGreaterThan(0);
+  const late = markOf(store);
+  // To start again is no reason to refuse a mark.
+  reopen();
+  expect(ask(store, { since: late }).changes).toEqual([]);
+  expect(ask(store, { since: part }).changes).not.toEqual([]);
+
+  reopen(() => {
+    for (const path of [home, store.root]) fs.rmSync(path, { recursive: true });
+    fs.cpSync(backup, home, { recursive: true });
+  });
+  // As many changes as before, and most of them forgotten.
+  for (let n = 0; n < 600; n++) pull(`again ${n}\n`);
+  store.collectGarbage();
+  for (const since of [part, late]) expect(() => ask(store, { since })).toThrow("does not fit");
+  for (const since of [early, last]) {
+    expect(ask(store, { since }).collected).toMatchObject([{ type: "article", new: 1 }]);
+  }
 });
 
 test("a change from another device counts when it arrives, however old it is", async () => {
@@ -391,6 +474,43 @@ test("an older store knows from its history what changed, and an older program k
   const later = ask(again, { since: mark });
   expect(brief(later.changes)).toEqual([["note/a", "changed", "index.md changed -two +one"]]);
   expect(later.notedFrom).toBeUndefined();
+});
+
+test("an older store does not take a side of a merge for what was there", async () => {
+  const { a, b } = await twoMachines();
+  const text = "one\ntwo\nthree\nfour\nfive\n";
+  const age = (store: Store, offset: number, path = DIARY) =>
+    store.db.run(
+      "UPDATE revisions SET data = json_set(data, '$.time', ?) WHERE path = ? AND id = (SELECT head FROM resources r WHERE r.path = revisions.path)",
+      new Date(`${day(offset)}T12:00`).getTime(),
+      path,
+    );
+  // What both devices began with.
+  age(b.store, -10, "personal/note/n");
+  write(a.store, `${DIARY}/index.md`, text);
+  await a.store.scan();
+  age(a.store, -9);
+  await a.cycle();
+  await b.cycle();
+  write(a.store, `${DIARY}/index.md`, text.replace("five", "five of a"));
+  await a.store.scan();
+  age(a.store, -4);
+  await a.cycle();
+  write(b.store, `${DIARY}/index.md`, text.replace("one", "one of b"));
+  await b.store.scan();
+  age(b.store, -3);
+  await b.cycle();
+  b.store.db.setKv("movesNoted", undefined);
+  b.store.close();
+  const [change] = ask(openStore(b.dir, "desktop-device"), {
+    since: day(-2),
+    prefix: DIARY,
+  }).changes;
+  // The line of b was there already.
+  expect(brief([change!])).toEqual([
+    ["note/diary", "changed", "index.md changed -five +five of a"],
+  ]);
+  expect(change!.by).toEqual([{ actor: null, device: a.store.device.id }]);
 });
 
 test("extensions and the app get the same answer", async () => {

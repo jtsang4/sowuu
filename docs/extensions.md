@@ -770,7 +770,8 @@ const { changes, more, mark: next } = await ctx.resources.changes({ since: mark,
 ```
 
 - It compares two states. A text that was saved twenty times is there once.
-- When `more` is not 0, ask again with the new mark. It goes on exactly there, so nothing is left out.
+- When `more` is not 0, ask again with the new mark. It goes on exactly there, so nothing is left out. What changes while
+  you read on is in the next answer after the last part.
 - Long texts are shortened, and `shortened` says so. With the address of one resource as `prefix`, you get all of it.
 - Without `prefix`, content from sources is only counted in `collected`, because it can be thousands of resources.
 - A mark counts only on the device that gave it, and only for the same `prefix` or a part of it. `changes` throws an error otherwise. So

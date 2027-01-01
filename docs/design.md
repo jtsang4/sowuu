@@ -165,23 +165,31 @@ compares two states of the same device, for any kind of content and down to sing
   change nor the order on the server could say it: a change from another device can be days old when it arrives, and a
   device also has changes that it did not send yet.
 - **Whoever asks keeps a mark**, such as `laptop-1857-3fa9c2`, which the last answer gave. Sowuu remembers no readers. The name of
-  the device in it is for people. The last part fits only what this device noted at that position, so a mark from another
-  device, or from before a backup was restored, is refused and not misunderstood. A day works too, for a start.
+  the device in it is for people. The last part belongs to what this device noted until that position. So a mark from
+  another device, or one that is younger than a backup that was restored, is refused and not misunderstood. To tell
+  them apart, each start of Sowuu gives a random name to what it notes from then on (`histories`). A day works too, for a start.
 - **A mark for a part is not one for the whole.** Who asked about tasks only has heard nothing of the notes, so the mark says
   what it is about, and a question about more is refused.
-- **Nothing is left out silently.** A long answer ends where it is full, and its mark goes on exactly there, also when
-  something changes in between. Whoever stops after the first part gets the rest the next time. A long text or a long
-  list of files is shortened, and the answer names the command that shows all of it.
-- **Content from sources is counted**, by type and source, because thousands can arrive at once. Below a path, each is
-  listed. Only its present version is kept, so what changed in it cannot always be said, and then the answer says that.
+- **Nothing is left out silently.** A long answer ends where it is full, and its mark goes on exactly there. All parts
+  are about the moment of the first one, so that no part has to correct an earlier one. What changes in between is in the
+  next answer. Whoever stops after the first part gets the rest the next time. A long text or a long list of files is
+  shortened, and the answer names the command that shows all of it.
+- **Content from sources is counted**, by type and source, because thousands can arrive at once. What a person or an
+  agent did to it, such as deleting it, is counted apart. Below a path, each is listed. Only its present version is kept, so
+  what changed in it cannot always be said, and then the answer says that.
+- **Comparing two texts has a limit of work**, because everything else waits meanwhile. Few differences are found exactly in a
+  text of any length. Where a long text is different almost everywhere, a whole part counts as replaced.
 - **An older Sowuu that opens the same database notes its changes too**, because triggers of the database do it.
   A database from before gets the order from its history. What arrived from other devices until then has no time of its
   arrival, and an answer that goes back so far says so.
 - Together with old versions of synced content, a device forgets the order between them, and keeps when the resource was
-  there or deleted. So the answers stay the same, and no mark becomes too old.
+  there or deleted. So no mark becomes too old, and nothing that is different is missing. Content that a source changed and
+  changed back then counts as changed, because nobody can compare it any more.
 
 **Limit.** For a change from another device, the answer names who made the last version that it sent, and not everybody who worked
-on it there in between. A file from the last seconds is missing until Sowuu has looked at it. It is then in the next answer.
+on it there in between. A file from the last seconds is missing until Sowuu has looked at it, and one that cannot be read
+until it can. It is then in the next answer, which goes by the order of changes here. Only a day as the start depends on the clock of
+this device.
 
 ### Deleting
 

@@ -128,7 +128,10 @@ export interface ResourceChanges {
   collected: CollectedChanges[];
   /** How many resources changed meanwhile and are now as they were, or came and went. */
   same: number;
-  /** How many changed resources did not fit in this answer. Ask again with `mark` for them. */
+  /**
+   * How many changed resources did not fit in this answer. Ask again with `mark` for them. All parts describe the moment
+   * of the first one, and what changed while you read is in the next answer after the last part.
+   */
   more: number;
   /**
    * Keep it, and pass it as `since` the next time. It goes on exactly where this answer ends, also when there is
@@ -185,8 +188,9 @@ export interface FileChange {
   /** Bytes now, or before it was deleted. */
   size: number;
   /**
-   * How many lines were added and removed, without blank ones, and without the fields and the title of a new
-   * resource. Absent if it is not compared, see `reason`.
+   * How many lines were added and removed, without blank ones, and without the title of a new resource. Where a
+   * long text is different in very many places, a whole part counts as replaced. Absent if it is not compared, see
+   * `reason`.
    */
   added?: number;
   removed?: number;
@@ -207,9 +211,11 @@ export interface TextChange {
   added: string[];
 }
 
-/** What was brought in of one type by one source, or by the processors of one extension. */
+/** What changed of one type that one source brings in, or the processors of one extension. */
 export interface CollectedChanges {
   origin: { extension: string; source?: string };
+  /** Who did it, for example `desktop` for what a person deleted in the app. Absent if it is not known, or nobody did. */
+  actor?: string;
   /** The type, which is also the `prefix` that lists them one by one. */
   type: string;
   new: number;

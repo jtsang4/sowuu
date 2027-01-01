@@ -35,6 +35,7 @@ export function describeChanges(found: ResourceChanges, path?: string, prefix?: 
     ...changes.flatMap((change) =>
       describeChange(change, change.uri === `sowuu://${prefix}`, (at) => command(at, since)),
     ),
+    ...describeHidden(changes, (at) => command(at, since)),
     ...collected.flatMap((group) => describeCollected(group, command(group.type, since))),
     ...(changes.length + collected.length === 0 ? ["Nothing is different."] : []),
     ...(same > 0
@@ -58,17 +59,28 @@ function describeChange(
     change.conflicted && "CONFLICT",
     change.gone && "gone at its source",
   ];
-  const isUnknown = !change.files && !shortened && change.change === "changed";
+  const isUnknown = !change.files && !shortened;
   const isOnlyText = files.length === 1 && moreFiles === 0 && files[0]!.path === INDEX;
   const isNew = change.change === "new" && moreFiles === 0;
   const all = isNew ? `sowuu read ${shown(dir)}` : command(dir);
   const rest = isAlone ? "The rest is in the new files themselves." : `All of it: ${all}`;
   return [
     `${shown(dir)}  ${inLine(title)}  (${notes.filter(Boolean).join(", ")})`,
-    ...(isUnknown ? ["    The version from before is not on this device any more."] : []),
+    ...(isUnknown
+      ? ["    What differs is not known, because a version of it is not on this device any more."]
+      : []),
     ...files.flatMap((file) => describeFile(file, isOnlyText)),
     ...(moreFiles > 0 ? [`    … ${plural(moreFiles, "more file")}`] : []),
     ...(shortened && change.files ? [`    ${rest}`] : []),
+  ];
+}
+
+/** Of these, only the title is there. One line for all of them says so. */
+function describeHidden(changes: ResourceChange[], command: (path: string) => string): string[] {
+  const hidden = changes.find(({ files, shortened }) => shortened && !files);
+  if (!hidden) return [];
+  return [
+    `The texts of what was deleted or came from sources are not shown here. To see one: ${command(hidden.dir)}`,
   ];
 }
 
@@ -108,13 +120,13 @@ function describeFile(file: FileChange, isOnlyText: boolean): string[] {
 }
 
 function describeCollected(group: CollectedChanges, command: string): string[] {
-  const { origin, type, titles } = group;
+  const { origin, actor, type, titles } = group;
   const counts = (["new", "changed", "deleted", "back"] as const).flatMap((kind) =>
     group[kind] > 0 ? [`${group[kind]} ${kind}`] : [],
   );
   const source = [origin.extension, origin.source].filter(Boolean).join("/");
   return [
-    `${type}: ${counts.join(", ")} from ${source}`,
+    `${type} from ${source}: ${counts.join(", ")}${actor ? ` by ${inLine(actor)}` : ""}`,
     ...titles.map((title) => `    ${inLine(title)}`),
     `    One by one: ${command}`,
   ];

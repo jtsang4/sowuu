@@ -9,7 +9,7 @@ import type {
   ResourceChanges,
   TextChange,
 } from "@sowuu/sdk";
-import { diffIndices } from "node-diff3";
+import { differences } from "./lines.ts";
 import { isPulled, isText, MAX_TEXT } from "./merge.ts";
 import type { FileEntry, Revision } from "./model.ts";
 import { CONFLICTS, INDEX, isResourcePath, isWithin, pathOf } from "./names.ts";
@@ -25,10 +25,15 @@ interface Move {
   time: number;
 }
 
-/** What an answer compares with, and from where on it reports. */
-interface Start {
+/**
+ * The part of `moves` that an answer is about. All parts of a long answer describe the same two states. Otherwise a
+ * later part would have to correct what an earlier one said about a resource that changed in between.
+ */
+interface Span {
   /** The state after this move is the one from before. */
   base: number;
+  /** The state after this move is the one that counts as the present. */
+  upto: number;
   /** What last changed until here was in an earlier part of the same answer. */
   after: number;
 }
@@ -62,11 +67,8 @@ const MAX_TEXTS = 16_000;
 const ENTRY = 120;
 const TITLES = 3;
 
-/** Two devices can have the same version at the same position, and still differ after it. */
-const codeOf = ({ device }: Store, revision = "") =>
-  createHash("sha256").update(`${device.id} ${revision}`).digest("hex").slice(0, 6);
 const MARK =
-  /^(?<slug>[^/]+)-(?<base>\d+)-(?<code>[0-9a-f]{6})(?:\+(?<after>\d+))?(?:\/(?<of>.+))?$/;
+  /^(?<slug>[^/]+)-(?<base>\d+)-(?<code>[0-9a-f]{6})(?:\+(?<after>\d+)-(?<upto>\d+))?(?:\/(?<of>.+))?$/;
 /** For whoever only needs a mark to begin with. */
 const NOW = "now";
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -78,65 +80,71 @@ export function changesSince(
   nameOf: (device: string) => string | null,
 ): ResourceChanges {
   const prefix = given ? pathOf(given) : "";
-  const start = startOf(store, since ?? yesterday(), prefix);
+  const span = spanOf(store, since ?? yesterday(), prefix);
   const isAlone = isResourcePath(prefix) && store.row(prefix) !== undefined;
   const limits = isAlone ? ALONE : AMONG_MANY;
-  const rows = store.db.all<ResourceRow & { last: number; time: number }>(
-    `SELECT r.*, m.last, t.time
-     FROM (SELECT path, max(position) AS last FROM moves WHERE position > ? GROUP BY path) m
-       JOIN resources r ON r.path = m.path JOIN moves t ON t.position = m.last
-     WHERE m.last > ? AND r.kind != 'system' ${prefix && `AND ${BELOW}`} ORDER BY m.last`,
-    start.base,
-    start.after,
-    ...(prefix ? [prefix, prefix, prefix, prefix] : []),
+  const rows = store.db.all<ResourceRow & Pick<Move, "position" | "time">>(
+    // What the resource was after the span counts, and not what it is now.
+    `SELECT r.*, m.position, m.revision AS head, m.deleted, m.time
+     FROM (SELECT max(position) AS last FROM moves WHERE position > ? AND position <= ? GROUP BY path)
+       JOIN moves m ON m.position = last JOIN resources r ON r.path = m.path
+     WHERE last > ? AND r.kind != 'system' ${prefix && `AND ${BELOW}`} ORDER BY last`,
+    span.base,
+    span.upto,
+    span.after,
+    ...below(prefix),
   );
   const changes: ResourceChange[] = [];
   const collected = new Map<string, CollectedChanges>();
   let same = 0;
   let size = 0;
-  let end = start.after;
+  let after = span.after;
   let more = 0;
   for (const [i, row] of rows.entries()) {
-    const head = store.revision(row.head) as Revision;
-    const { change, before } = compare(store, row, head, start.base);
+    const now = store.revision(row.head);
+    // Only of what a source brings in, a version can be gone already.
+    const known = now ?? (store.head(row.path) as Revision);
+    const { change, before } = compare(store, row, now, span.base);
     if (!change) same++;
-    else if (isPulled(head) && !prefix) count(collected, row, head, change);
+    else if (isPulled(known) && !prefix) count(collected, row, known, now?.actor, change);
     else {
       if (changes.length > 0 && (changes.length >= MAX_CHANGES || size >= MAX_TEXTS)) {
         more = rows.length - i;
         break;
       }
-      const isListed = isAlone || (change !== "deleted" && !isPulled(head));
+      const isListed = isAlone || (change !== "deleted" && !isPulled(known));
       const entry: ResourceChange = {
         ...store.summary(row),
         change,
         time: row.time,
-        by: authorsOf(store, row.path, start.base, nameOf),
-        ...(isPulled(head) && head.origin && { origin: originOf(head) }),
+        by: authorsOf(store, row.path, span, nameOf),
+        ...(isPulled(known) && known.origin && { origin: originOf(known) }),
         ...(before.revision && { before: before.revision.id }),
         ...(!isListed
           ? { shortened: true }
-          : before.isGone
+          : before.isGone || !now
             ? {}
-            : compareFiles(store, before.revision, head, limits)),
+            : compareFiles(store, before.revision, now, row.title, limits)),
       };
       changes.push(entry);
       size += ENTRY + sizeOf(entry);
     }
-    end = row.last;
+    after = row.position;
   }
-  const last = store.lastMove();
-  const notedFrom = store.movesNotedFrom(start.base);
+  const { base, upto } = span;
+  const notedFrom = store.movesNotedFrom(base);
   return {
     changes,
     collected: [...collected.values()],
     same,
     more,
-    mark: markAt(store, more > 0 ? { ...start, after: end } : { base: last, after: 0 }, prefix),
-    since: markAt(store, { ...start, after: 0 }, prefix),
+    mark: markAt(store, more > 0 ? { base, upto, after } : stateAt(upto), prefix),
+    since: markAt(store, stateAt(base), prefix),
     ...(notedFrom !== undefined && { notedFrom }),
   };
 }
+
+const below = (prefix: string) => (prefix ? [prefix, prefix, prefix, prefix] : []);
 
 // Marks
 
@@ -147,45 +155,58 @@ function yesterday(): string {
   return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
 }
 
-const moveAt = (store: Store, position: number) =>
-  store.db.get<Move>("SELECT * FROM moves WHERE position = ?", position);
+/** Nothing came after it yet. */
+const stateAt = (position: number): Span => ({ base: position, upto: position, after: 0 });
 
-/**
- * The name of the device is for people. The code belongs to what happened at this position, so a mark from elsewhere,
- * or from a store that was replaced by a backup, is not taken for one of ours.
- */
-function markAt(store: Store, { base, after }: Start, prefix: string): string {
-  const code = codeOf(store, moveAt(store, base)?.revision);
-  return `${store.device.slug}-${base}-${code}${after ? `+${after}` : ""}${prefix && `/${prefix}`}`;
+/** The name of the device is for people. The code says whether the mark is from here, and from this history. */
+function markAt(store: Store, span: Span, prefix: string): string {
+  const { base, after, upto } = span;
+  const rest = after ? `+${after}-${upto}` : "";
+  return `${store.device.slug}-${base}-${codeOf(store, span)}${rest}${prefix && `/${prefix}`}`;
 }
 
-function startOf(store: Store, since: string, prefix: string): Start {
-  if (since === NOW) return { base: store.lastMove(), after: 0 };
+/** Two devices can have noted the same, and still differ after it. */
+const codeOf = (store: Store, { base, after, upto }: Span) =>
+  createHash("sha256")
+    .update([store.device.id, store.historyAt(upto), base, after, upto].join(" "))
+    .digest("hex")
+    .slice(0, 6);
+
+function spanOf(store: Store, since: string, prefix: string): Span {
+  const last = store.lastMove();
+  if (since === NOW) return stateAt(last);
   const mark = MARK.exec(since)?.groups;
-  if (!mark) return { base: beforeDay(store, since), after: 0 };
+  if (!mark) return { base: beforeDay(store, since), upto: last, after: 0 };
   const { slug, code, of } = mark;
   const base = Number(mark.base);
-  const after = Number(mark.after ?? 0);
-  const isOwnName = slug === store.device.slug;
+  const isPart = mark.after !== undefined;
+  const span = isPart
+    ? { base, upto: Number(mark.upto), after: Number(mark.after) }
+    : stateAt(base);
   const instead = `Give a day instead, such as ${yesterday()}`;
-  const move = moveAt(store, base);
-  const last = store.lastMove();
-  // The move can be forgotten since then, like the version that it was about.
-  const isOurs = move ? codeOf(store, move.revision) === code : isOwnName && base <= last;
-  if (!isOurs || after > last) {
+  if (codeOf(store, span) !== code) {
     throw new Error(
-      isOwnName
+      slug === store.device.slug
         ? `The mark ${since} does not fit what this device has noted, as after a backup was restored. ${instead}`
         : `The mark ${since} is from the device "${slug}". It counts only there, because each device receives changes in an order of its own. ${instead}`,
     );
   }
-  const bare = prefix.split("/").slice(1).join("/");
-  if (of && !isWithin(prefix, of) && !isWithin(bare, of)) {
+  if (of && isMore(store, prefix, of)) {
     throw new Error(
       `The mark ${since} only knows what was said about ${of}. Ask for that again, or give a day, such as ${yesterday()}`,
     );
   }
-  return { base, after };
+  return isPart ? span : { ...span, upto: last };
+}
+
+/** Whether there is something at `prefix` that an answer about `of` did not mention. */
+function isMore(store: Store, prefix: string, of: string): boolean {
+  const found = store.db.get(
+    `SELECT 1 FROM resources r WHERE r.kind != 'system' AND NOT ${BELOW} ${prefix && `AND ${BELOW}`} LIMIT 1`,
+    ...below(of),
+    ...below(prefix),
+  );
+  return found !== undefined;
 }
 
 /** The last move before a day began on the clock of this device. */
@@ -197,7 +218,7 @@ function beforeDay(store: Store, day: string): number {
       `"${day}" is neither a mark that an earlier answer gave, nor a day such as ${yesterday()}`,
     );
   }
-  // The clock may have been wrong for a while. The first move of the day then finds more rather than less.
+  // Where the clock went back, this begins with the first move that has the day, and so finds more rather than less.
   return store.db.get<{ base: number }>(
     `SELECT ifnull(max(position), 0) AS base FROM moves
      WHERE position < ifnull((SELECT min(position) FROM moves WHERE time >= ?), ?)`,
@@ -215,11 +236,14 @@ interface Before {
   isGone: boolean;
 }
 
-/** How a resource differs from what it was after the move `base`. Without `change`, it does not. */
+/**
+ * How a resource differs from what it was after the move `base`. Without `change`, it does not. `now` is null if that
+ * version is gone.
+ */
 function compare(
   store: Store,
   { path, deleted, head }: ResourceRow,
-  now: Revision,
+  now: Revision | null,
   base: number,
 ): { change?: ChangeKind; before: Before } {
   const find = (condition: string) =>
@@ -236,7 +260,7 @@ function compare(
   if (deleted) return wasHere ? { change: "deleted", before } : { before };
   if (!was) return { change: "new", before };
   if (!wasHere) return { change: "back", before };
-  const isSame = was.revision === head || (revision && isAlike(revision, now));
+  const isSame = was.revision === head || (revision && now && isAlike(revision, now));
   return isSame ? { before } : { change: "changed", before };
 }
 
@@ -254,7 +278,7 @@ function isAlike(a: Revision, b: Revision): boolean {
 function authorsOf(
   store: Store,
   path: string,
-  base: number,
+  { base, upto }: Span,
   nameOf: (device: string) => string | null,
 ): ChangeAuthor[] {
   type Version = Pick<Revision, "id" | "parent" | "merged" | "device" | "actor">;
@@ -263,9 +287,10 @@ function authorsOf(
     .join(", ");
   const versions = store.db.all<Version>(
     `SELECT ${columns} FROM moves m JOIN revisions v ON v.id = m.revision
-     WHERE m.path = ? AND m.position > ? ORDER BY m.position`,
+     WHERE m.path = ? AND m.position > ? AND m.position <= ? ORDER BY m.position`,
     path,
     base,
+    upto,
   );
   const authors = new Map<string, ChangeAuthor>();
   const add = ({ device, actor }: Version) =>
@@ -293,12 +318,14 @@ function count(
   all: Map<string, CollectedChanges>,
   { type, title, deleted }: ResourceRow,
   head: Revision,
+  actor: string | null | undefined,
   change: ChangeKind,
 ): void {
   const origin = originOf(head);
-  const key = JSON.stringify([origin, type.split("/")[0]]);
+  const key = JSON.stringify([origin, actor, type.split("/")[0]]);
   const group = all.get(key) ?? {
     origin,
+    ...(actor && { actor }),
     type,
     new: 0,
     changed: 0,
@@ -329,6 +356,7 @@ function compareFiles(
   store: Store,
   before: Revision | null,
   head: Revision,
+  title: string,
   limits: Limits,
 ): Pick<ResourceChange, "files" | "moreFiles" | "shortened"> {
   const left = { ...limits };
@@ -348,8 +376,11 @@ function compareFiles(
       continue;
     }
     const isNew = change === "new" && !old;
-    const text = isNew && path === INDEX ? beginningOf(is as string[]) : 0;
-    const places = placesOf(was as string[], is as string[], text);
+    const text = is as string[];
+    const places = placesOf(
+      was as string[],
+      isNew && path === INDEX ? withoutTitle(text, title) : text,
+    );
     file.added = places.reduce((sum, { added }) => sum + added.length, 0);
     file.removed = places.reduce((sum, { removed }) => sum + removed.length, 0);
     const budget = isNew ? Math.min(left.heads, left.head) : left.edits;
@@ -419,24 +450,26 @@ function readLines(
   return lines;
 }
 
-/** Blank lines tell a reader nothing. `from` is the first line of the present text that counts. */
-function placesOf(old: string[], now: string[], from = 0): TextChange[] {
+/** Blank lines tell a reader nothing. */
+function placesOf(old: string[], now: string[]): TextChange[] {
   const hasText = (line: string) => line.trim() !== "";
-  return diffIndices(old, now.slice(from)).flatMap(
-    ({ buffer1Content, buffer2, buffer2Content }) => {
-      const [removed, added] = [buffer1Content.filter(hasText), buffer2Content.filter(hasText)];
-      if (removed.length + added.length === 0) return [];
-      const blank = Math.max(0, buffer2Content.findIndex(hasText));
-      return [{ line: from + buffer2[0] + blank + 1, removed, added }];
-    },
-  );
+  return differences(old, now).flatMap(({ old: [from, to], now: [start, end] }) => {
+    const all = now.slice(start, end);
+    const [removed, added] = [old.slice(from, to).filter(hasText), all.filter(hasText)];
+    if (removed.length + added.length === 0) return [];
+    return [{ line: start + Math.max(0, all.findIndex(hasText)) + 1, removed, added }];
+  });
 }
 
-/** A new resource begins with its fields and its title. The title is known, and the text says more than both. */
-function beginningOf(lines: string[]): number {
-  const end = lines[0] === "---" ? lines.indexOf("---", 1) + 1 : 0;
-  const title = lines.findIndex((line, i) => i >= end && line.trim() !== "");
-  return lines[title]?.startsWith("# ") ? title + 1 : end;
+/** The title of a new resource is known already. Its other fields and its text are not. */
+function withoutTitle(lines: string[], title: string): string[] {
+  const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
+  const heading = lines.findIndex((line, i) => i > end && line.trim() !== "");
+  const isKnown = (line: string, i: number) =>
+    i <= end
+      ? i === 0 || i === end || /^title: *(["']?)(.*)\1 *$/.exec(line)?.[2] === title
+      : i === heading && /^# +(.*?) *$/.exec(line)?.[1] === title;
+  return lines.map((line, i) => (isKnown(line, i) ? "" : line));
 }
 
 function shorten(places: TextChange[], lines: number, width: number): TextChange[] {

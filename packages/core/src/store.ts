@@ -263,6 +263,7 @@ export class Store {
     this.#indexOthers();
     if (!this.db.kv("recordsShown")) this.#recordShown();
     if (!this.db.kv(NOTED)) this.#noteMoves();
+    this.db.run("INSERT OR REPLACE INTO histories VALUES (?, ?)", this.lastMove(), randomId(12));
   }
 
   /**
@@ -273,13 +274,15 @@ export class Store {
     const now = Date.now();
     this.db.transaction(() => {
       this.db.run("DELETE FROM moves");
+      this.db.run("DELETE FROM histories");
       this.db.run(
         `WITH known AS (
            SELECT v.rowid AS n, v.path, v.id, json_extract(v.data, '$.deleted') AS deleted,
              json_extract(v.data, '$.time') AS time, json_extract(v.data, '$.parent') AS parent,
              json_extract(v.data, '$.device') = ? AS here, r.kind,
-             row_number() OVER (PARTITION BY v.path ORDER BY v.rowid) AS nth
+             row_number() OVER each AS nth, lead(v.data) OVER each AS next
            FROM revisions v JOIN resources r ON r.path = v.path WHERE r.kind != 'system'
+           WINDOW each AS (PARTITION BY v.path ORDER BY v.rowid)
          ), timed AS (
            SELECT *, max(iif(here AND time <= ?, time, 0)) OVER (ORDER BY n ROWS UNBOUNDED PRECEDING) AS past
            FROM known
@@ -291,10 +294,14 @@ export class Store {
            WHERE kind IN ('synced', 'derived') AND parent IS NOT NULL AND nth = 1
            UNION ALL
            SELECT n, path, id, deleted, CAST(iif(time > ?, past, max(time, past)) AS INTEGER) FROM timed
+           -- This device merged it as soon as it arrived, so it was never the current version here.
+           WHERE next IS NULL OR json_extract(next, '$.merged') IS NULL OR json_extract(next, '$.device') != ?
+             OR json_extract(next, '$.parent') != id
          ) ORDER BY n`,
         this.device.id,
         now,
         now,
+        this.device.id,
       );
       // After a change was taken back, the current version is not the last one in the history.
       this.db.run(
@@ -311,6 +318,12 @@ export class Store {
   lastMove(): number {
     return this.db.get<{ last: number }>("SELECT ifnull(max(position), 0) AS last FROM moves")!
       .last;
+  }
+
+  /** The name of the history that led to this position. The same position of another history has another name. */
+  historyAt(position: number): string | undefined {
+    const sql = "SELECT name FROM histories WHERE position < ? ORDER BY position DESC LIMIT 1";
+    return this.db.get<{ name: string }>(sql, position)?.name;
   }
 
   /** From when on it is known when changes arrived, if that was not so up to this position. */
