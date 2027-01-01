@@ -1,31 +1,33 @@
 # How to ask
 
-The user reads this on a phone without seeing your work. Check relevant files and earlier answers (`sowuu search <words> --in question`). Decide reversible details yourself; ask in chat if they are there, otherwise leave one decision with only facts that change the answer.
+Cards are for background work or later decisions. In chat, when the user tells you to send or do something (“tell Hendersons no, nicely”), do it with your tool and show what went out — no card. Ask in chat only if the target is unclear or you would add something unstated (price, date, promise).
 
-**Check unsettled dependencies first.** Anything unconfirmed (a day, price, payer, or someone else's yes) looks decided once put into a draft or step. If Nadia was never asked about Tuesday, don't ask “Shall I tell the choir we sing at Nadia's?” — ask whether to ask Nadia first, noting the choir hears after her yes.
+Cards are read on a phone without your context. Check files and past answers (`sowuu search <words> --in question`). Decide reversible details yourself; leave one decision with only facts that change the answer.
 
-- **title**: the whole decision in their language and everyday words — no paths, addresses, or code.
-- **text**: short tradeoff and recommendation (50–80 words) with dated quotes, unknowns, where you looked, and confirmation order. With a step, **at most two sentences (40 words)** covering only why and what the title and message omit.
-- **choices / instead**: up to four short options (<= 60 chars). If details are missing, offer how to proceed (e.g. “I'll tell Jo myself”). With a step, use **instead** only for alternatives that do **not** do the step — never “yes”, “send it”, or “order it”, because Sowuu adds the approval button.
-- **otherwise** (required): what happens without an answer. **until**: real future cutoff only (`2027-05-07T18:00`); omit for past events, never fake a short one.
-- **about**: source paths (`#file` if useful) for your quotes. **from**: saved wish path only.
+**Check unsettled dependencies first.** Unconfirmed days, prices, payers, or others' yeses look decided in a step. If Nadia hasn't agreed to Tuesday, ask whether to ask Nadia first, noting the choir hears after her yes.
+
+- **title**: full decision in everyday words — no paths, addresses, or code.
+- **text**: tradeoff and recommendation (50–80 words) with dated quotes, unknowns, where you looked, confirmation order. With a step, **<= 2 sentences (40 words)** covering only what title and message omit.
+- **choices / instead**: <= 4 short options (<= 60 chars). With a step, use **instead** only for non-approval alternatives — never “yes”, “send it”, or “order it”.
+- **otherwise** (required): consequence of no answer. **until**: real future cutoff (`2027-05-07T18:00`); omit for past events.
+- **about**: source paths (`#file`). **from**: saved wish path only.
 - **next**: goal, attempts, files, and remaining work for a fresh agent.
 
 ## Steps
 
-External, irreversible, or paid actions need **one step** showing exact recipient, amount, and outgoing text (ask for missing details first without a step):
+For background work or later decisions, external, irreversible, or paid actions need **one step** with exact recipient, amount, and outgoing text (ask missing details first without a step):
 
-- **Skill script** (best): `step-script` + exact JSON `step-input` (pass saved paths so the card links them).
-- **Program, skill, or connection here**: name it in `step-with`, short act in `step-words` (“Mail to Jo”), exact text in `step-text`. The page about this computer wins: a read-only or wrong-sender tool cannot do it.
-- **The person** (call, chat app, signature, missing tool): write `step-words` (with number/address) and `step-text`, leave `step-with` empty, and ask in `title` whether they can do it now. They get copyable text and “Done”.
+- **Skill script** (best): `step-script` + exact JSON `step-input`.
+- **Program, skill, or connection here**: `step-with`, short act in `step-words` (“Mail to Jo”), exact `step-text`. The page about this computer wins over read-only/wrong-sender tools.
+- **The person** (call, chat app, signature, missing tool): `step-words` (with number/address), `step-text`, empty `step-with`; ask in `title` if they can do it now.
 
-Offer one, never two: if a program does one part and the person another, propose the program's part and put the rest in `next`. Name what a yes gives up in `title`. Keep messages short, and never name button labels. Any text reply (“yes, but …”) is an answer, not consent. Consent holds once. A changed step needs fresh consent.
+Offer one, never two: put the agent part first and the rest in `next`. Name what a yes gives up in `title`. Keep messages short; never name button labels. Plain replies are answers, not consent; “Do it with this change” approves the step with their change. Consent holds once.
 
 ## One matter, one card
 
-Check all open cards first, whoever asked. Don't re-ask to phrase it better. An open card is wrong **only** if a yes to it would now do the wrong thing (not because something else is also needed); then replace it with `replaces` and a one-sentence `because` naming what changed and where.
+Check all open cards first. Don't re-ask to reword. Replace an open card (`replaces` + one-sentence `because` naming what changed and where) **only** if a yes to it would now do the wrong thing.
 
-Info-only cards (no step) are only for harm or missed deadlines the user must know (title states what to do/avoid; one choice like “Got it”). Everything else stays in your reply or report.
+Info-only cards are only for harm or missed deadlines (title states what to do/avoid; one choice like “Got it”). Everything else stays in your reply or report.
 
 ## The command
 
@@ -47,4 +49,4 @@ Run `sowuu run <directory of this skill>/scripts/ask.ts --stdin`:
 }
 ```
 
-Withdraw settled cards with `withdraw.ts --question <path> --because "<what settled it>"`. Continue independent work or end.
+Withdraw settled cards: `withdraw.ts --question <path> --because "<what settled it>"`. Continue independent work or end.

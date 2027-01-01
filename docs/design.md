@@ -414,8 +414,25 @@ another day, so a question also keeps what that one needs (`next.md`).
   day, it belongs there, without a card beforehand and with a trace afterwards.
 - **An answer is not consent.** An answer decides what was asked, stays true, and can be given in any words. Consent is for one
   step that reaches others, costs money, or cannot be undone. It holds once, for exactly what was shown, and the step has to
-  begin before `until`. Only the button "Do it" and `agree.ts` give it, and no sentence does, because whether "yes, but …" agrees
-  would be a guess. A later answer takes it back, if it arrives before the step begins.
+  begin before `until`. Only the button "Do it", "Do it with this change", and `agree.ts` give it, and no plain answer does,
+  because whether "yes, but …" agrees would be a guess. A later answer takes it back, if it arrives before the step begins.
+- **"Do it with this change" is checked by a program, not an agent.** When the person types words on an open step card and
+  presses "Do it with this change", a limited agent drafts the revised step (or turns it into a plain answer if their words are
+  not a yes). Before anything runs, a program normalises Unicode (`NFKC` and all decimal digits to 0–9) and checks: the script
+  and version or program and `words` are unchanged; no fields or list items are added, removed, or emptied; no unseen files are
+  referenced; every address (anything with `@`, `://`, a path, or a letter/digit and letter across a dot) and every run of 7+
+  digits (phone, account, IBAN) comes only from the same field of the original or the person's words; shorter numbers come from
+  the card or their words (with today's/next month and year free only inside dates, and `:00` and 12-hour `pm` offsets free
+  only inside times); and any changed short single-line value stands in their words as whole words (ignoring borders for CJK).
+  Uncovered changes never run and open a new card quoting their words and listing the uncovered parts. Once sent, the card shows
+  their words above what went out, not the old proposal. Limits: word numbers in prose ("sixty dollars"), rewritten semantics or
+  promises, negation polarity ("not the 15th"), informal names/places without an address pattern, and swapping values already in
+  the same field or short numbers on the card.
+- **A card that comes back says what changed.** When a script step cannot run because something changed after agreement,
+  Sowuu distinguishes whether the program was updated (noting that what it sends is the same), a named page changed, or a file
+  changed.
+- **In a live conversation, a direct instruction is consent.** When the person tells an agent to send or do something, the agent
+  does it with the tool it has and shows what went out, asking only if the target is unclear or it would add something unstated.
 - **One thing proves consent: the newest version is the direct successor of the one that was shown**, and it was not made
   by editing the file. An edit has no author, a merge has two parents, and restoring an old agreement has another
   parent. So a text that talks an agent into editing files makes nothing happen. An agent that can use every command could still

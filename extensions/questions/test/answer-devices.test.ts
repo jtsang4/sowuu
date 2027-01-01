@@ -58,8 +58,8 @@ test("a fresh agent with limited rights gets all that it needs to go on", async 
     "The draft is not written yet.",
     "“19:00, he only comes for the music”",
     "It is no permission for anything that reaches others",
-    "How to ask:\nThe user reads this",
-    "Consent holds once. A changed step",
+    "How to ask:\nCards are for",
+    "Consent holds once.",
   ]) {
     expect(job!.prompt).toContain(part);
   }
