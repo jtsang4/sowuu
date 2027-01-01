@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, rmdirSync, rmSync, statSync, writeSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
@@ -63,7 +64,7 @@ import {
   NO_PAGE,
   troublesOf,
 } from "./agents.ts";
-import { describeDeviceTools, scanDeviceTools } from "./tools.ts";
+import { describeTools, findTools } from "./tools.ts";
 import {
   connect as openClient,
   isDenied,
@@ -2432,8 +2433,8 @@ agents
   .command("tools")
   .description("List names of programs, skills and connectors agents can use here")
   .action(() => {
-    const tools = scanDeviceTools();
-    print(tools, () => describeDeviceTools(tools));
+    const tools = findTools(homedir());
+    print(tools, () => describeTools(tools));
   });
 
 // Running
