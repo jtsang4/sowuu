@@ -931,7 +931,7 @@ Several narrow each other, as words do.
 
 program
   .command("search <words-or-things...>")
-  .summary("Find resources by words, or all about a link, a path or a folder")
+  .summary("Find by words, link, path or folder")
   .description(
     "Find resources with every word in their text or fields, or all about a link, a path in the context, or a folder",
   )
