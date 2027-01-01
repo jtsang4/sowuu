@@ -61,9 +61,9 @@ the present directory is installed. Your real context stays untouched. Changed c
 started again by itself, and the log of the extension appears on the standard error output.
 
   sowuu dev check                            types, start, sources, and processors
-  sowuu dev sub add my-extension/source      subscribe, then: sowuu dev sub run
-  sowuu dev ls my-type                       what arrived
-  sowuu dev run skill/scripts/recent.ts      run a script of the skill
+  sowuu dev sub run                          check the sources again
+  sowuu dev ls my-list                       what arrived in the starter
+  sowuu dev run <script>                     run a script of the skill
   sowuu dev press my-type create --title A   do what a button of the app does
   sowuu dev shot my-page page.png            take a picture of a page
 
@@ -983,7 +983,7 @@ ext
       [
         `Created ${dir}`,
         "",
-        `  cd ${directory}`,
+        `  cd ${shown(directory)}`,
         "  npm install        # types for the editor. pnpm and Bun work too",
         "  sowuu dev check    # runs it, apart from your own context",
         "",
@@ -1100,7 +1100,9 @@ function describeNeed(need: Need): string {
 }
 
 async function installPlan(client: Client, plan: InstallPlan, yes?: boolean): Promise<void> {
-  const permissions = Object.entries(plan.permissions).map(([k, v]) => `  ${k}: ${v?.join(", ")}`);
+  const permissions = Object.entries(plan.permissions).flatMap(([k, v]) =>
+    v?.length ? [`  ${k}: ${v.join(", ")}`] : [],
+  );
   const about = [
     `${plan.title}  ${plan.name} ${plan.version}${plan.commit ? ` (${plan.commit.slice(0, 10)})` : ""}`,
     plan.description,
@@ -1108,7 +1110,9 @@ async function installPlan(client: Client, plan: InstallPlan, yes?: boolean): Pr
     `Writes to: ${plan.owns.join(", ") || "nothing"}`,
     ...(plan.skill === null ? [] : [`Instructs agents: ${plan.skill}`]),
     ...(permissions.length > 0 ? ["Says it uses:", ...permissions] : []),
-    "It runs with all of your user's rights, here and on your other devices. Install it only if you trust its author.",
+    plan.source.startsWith("file:")
+      ? "It runs with all of your user's rights on this device only. Install it only if you trust its author."
+      : "It runs with all of your user's rights, here and on your other devices. Install it only if you trust its author.",
   ];
   console.error(about.filter(Boolean).join("\n"));
   if (!yes && !(await confirm("Install?"))) {
@@ -1129,12 +1133,16 @@ ext
 Sources:
   @me/sowuu-crm@^1.2                                  npm, with the registries in your .npmrc
   git:git@example.com:me/ext.git:packages/crm#v1.0    Git, optionally a directory and a version
-  ./my-extension                                      a directory, on this device only`,
+  .                                                   the current directory, on this device only
+  ./my-extension                                      another directory on this device`,
   )
   .option("-y, --yes", "do not ask")
   .action(
     withClient(async (client, source: string, { yes }: { yes?: boolean }) => {
-      const absolute = /^\.{0,2}[\\/]/.test(source) ? resolve(source) : source;
+      const absolute =
+        source === "." || source === ".." || /^\.{0,2}[\\/]/.test(source)
+          ? resolve(source)
+          : source;
       await installPlan(client, await client.inspectExtension({ source: absolute }), yes);
     }),
   );

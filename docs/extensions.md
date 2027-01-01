@@ -32,13 +32,36 @@ They can add these things:
 If an agent writes it for you, install the [skill](../README.md#skill-for-agents) and say what you want.
 The agent then gets this guide and a way of working from `sowuu skills extensions`.
 
+## Start with a list
+
+```sh
+sowuu ext new my-list
+cd my-list
+npm install
+sowuu dev check
+sowuu dev ls my-list
+sowuu dev sub run
+```
+
+The starter collects one example row in a trial space. Replace the body of `rows` in `rows.ts` with the
+read you want. Return a stable `key`, a `title`, an ISO `date` and a searchable `body` per entry. Check the
+format and units first. Throw on a broken response. Use `signal` to stop slow work when the user cancels.
+The starter's `collector.ts` turns keys into IDs and hashes the content for versions. It rejects duplicate
+keys and empty lists. If an empty list is normal, check the response proves it before allowing it.
+Entries left out of the list stay where they are.
+
+Describe the source and its [permissions](#permissions) in `package.json`, and how agents use it in
+`skill/SKILL.md`. Test the real rows with the same three `dev` commands. Once you trust the code, run
+`sowuu ext add .` here and confirm. `sowuu sub add my-list/list` starts hourly collection on this device.
+Use `sowuu ext reload my-list` after changes and `sowuu sub run` to check now.
+
 ## A complete extension
 
 This extension follows websites that publish a [JSON feed](https://www.jsonfeed.org). The code is
 also in [examples/json-feed](../examples/json-feed).
 
-`sowuu ext new json-feed` creates a directory with everything that an extension needs. To understand the
-parts, look at the two files that matter:
+This source takes a feed address from each subscriber. It implements both parts of a source directly.
+These are the complete files for a new directory called `json-feed`:
 
 ```json json-feed/package.json
 {
@@ -115,8 +138,8 @@ sowuu dev ls feed
 ```
 
 `sowuu dev ls feed` prints one line for each article, with its directory in the context directory of the trial
-space. `sowuu dev read <path>` prints one. When it works, `sowuu ext add ./json-feed`
-installs it for real, and the same commands without `dev` use it there.
+space. `sowuu dev read <path>` prints one. When it works, `sowuu ext add .`
+installs it from the current directory, and the same commands without `dev` use it there.
 
 The name in these commands is the ID of the extension. Sowuu makes it from the package name:
 `@me/sowuu-crm` becomes `me-sowuu-crm`.
@@ -1405,7 +1428,8 @@ To let only errors fail the job, accept that code:
 ## Use it from a directory
 
 ```sh
-sowuu ext add ./bookmarks          # installs the directory itself, on this device only
+cd bookmarks
+sowuu ext add .                    # installs the directory itself, on this device only
 sowuu ext reload bookmarks         # compiles and starts it again after a change
 sowuu ext ls                       # state of each extension, with the error if it failed
 sowuu daemon logs                  # prints where the log is

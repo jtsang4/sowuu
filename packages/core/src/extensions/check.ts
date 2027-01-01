@@ -173,7 +173,9 @@ async function checkSource(
     }
     if (report.errors.length === before) {
       const { length } = store.list(`${SPACE}/${source.writes}`);
-      report.passed.push(`Source ${name} works. ${source.writes} has ${length} resources`);
+      report.passed.push(
+        `Source ${name} works. ${source.writes} has ${length} ${length === 1 ? "resource" : "resources"}`,
+      );
     }
   }
   return tried.map((s) => paramsHere(s, { store, subscriptions }));

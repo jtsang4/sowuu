@@ -1,14 +1,9 @@
-# {{title}}, an extension for Sowuu
+# {{title}}
 
-Sowuu keeps a person's long-lived context as Markdown files and gives it to their agents. This extension
-adds something to it. `skill/SKILL.md` tells agents how to work with that.
+Run `sowuu skills extensions` for the development steps. Edit `rows.ts` to read a list.
+`collector.ts` turns each row into a searchable entry. Explain access in `package.json`
+and how to use the entries in `skill/SKILL.md`.
 
-Run `sowuu skills extensions` before you change anything. It says how to plan, try, and finish an extension,
-and it fits the installed version. The complete guide is in `.sowuu/docs/extensions.md`.
-
-```sh
-sowuu dev check    # after each change. Uses a trial space, apart from the user's own context
-sowuu dev pause    # stop automatic runs in this trial space until `sowuu dev resume`
-```
-
-`sowuu dev` writes the directory `.sowuu` with the guide, types, and examples. Do not edit or commit it.
+Run `sowuu dev check` here after each change. It runs in a trial space.
+`sowuu dev pause` stops automatic runs in this trial space until `sowuu dev resume`.
+Sowuu generates `.sowuu/` with the full guide, examples and types.

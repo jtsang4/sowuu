@@ -25,10 +25,14 @@ interface Result {
   out: string;
   log: string;
 }
-function run(cwd: string, args: string[], input = ""): Promise<Result> {
+function run(cwd: string, args: string[], input = "", data = home): Promise<Result> {
   return new Promise((resolve) => {
-    const child = execFile(process.execPath, [CLI, ...args], { cwd, env }, (error, out, log) =>
-      resolve({ code: error ? Number(error.code) : 0, out: out.trim(), log: log.trim() }),
+    const child = execFile(
+      process.execPath,
+      [CLI, ...args],
+      { cwd, env: { ...env, SOWUU_HOME: data } },
+      (error, out, log) =>
+        resolve({ code: error ? Number(error.code) : 0, out: out.trim(), log: log.trim() }),
     );
     child.stdin!.end(input);
   });
@@ -71,22 +75,15 @@ test("a new extension works at once and leaves the user's own context alone", as
   const check = await dev(extension, "check");
   expect(check.out).toContain("The types are correct");
   expect(check.out).toContain("The skill fits its scripts");
-  expect(check.out).toContain("untried  sowuu dev run skill/scripts/recent.ts");
-  expect(check.code).toBe(2);
-  const script = await dev(extension, "run", "skill/scripts/recent.ts", "--limit", "3");
-  expect(script).toMatchObject({
-    code: 0,
-    out: expect.stringMatching(/^Hello\n +\S+\/personal\/star-list\//),
-  });
-  const again = await dev(extension, "check");
-  expect(again.out).toContain("Script skill/scripts/recent.ts ran");
-  expect(again.out).toContain("star-list works");
-  expect(again.code).toBe(0);
+  expect(check.code).toBe(0);
+  expect(check.out).toMatch(/Source star-list\/list works. star-list has 1 resource$/m);
+  expect(fs.existsSync(join(extension, "types.ts"))).toBe(false);
+  expect(fs.existsSync(join(extension, "skill/scripts"))).toBe(false);
 
   const { out } = await dev(extension, "--json", "ls", "star-list");
   const [{ uri }] = JSON.parse(out) as [{ uri: string }];
   const item = (await dev(extension, "read", uri)).out;
-  expect(item).toContain("This is the item");
+  expect(item).toContain("First observation");
   expect(item).toMatch(
     /sowuu dev sub run (\w+).*Pause it in this trial: `sowuu dev sub set \1 --pause/,
   );
@@ -100,10 +97,57 @@ test("a new extension works at once and leaves the user's own context alone", as
   expect((await run(dir, ["ext", "new", "star-list"])).log).toContain("is not empty");
 });
 
+test("the printed starter installs from its own directory with consent", async () => {
+  const extension = await create("my-list");
+  const skill = (await run(dir, ["skills", "extensions"])).out;
+  expect(skill).toContain("sowuu ext add .");
+  const local = (args: string[], input = "") => run(extension, args, input, join(dir, "local"));
+  await local(["init", "--root", join(dir, "context"), "--name", "Studio"]);
+  try {
+    const install = await local(["ext", "add", "."], "y\n");
+    expect(install).toMatchObject({ code: 0, out: "Installed my-list 0.1.0" });
+    expect(install.log).toContain("on this device only");
+    expect(install.log).not.toContain("Says it uses:");
+    for (const command of ["sub add my-list/list", "sub run", "ls my-list"]) {
+      expect(skill).toContain(`sowuu ${command}`);
+      const result = await local(command.split(" "));
+      expect(result.code).toBe(0);
+      if (command === "ls my-list") expect(result.out).toContain("First observation");
+    }
+    expect((await local(["sub", "run"])).out).toContain("Nothing new");
+  } finally {
+    await local(["daemon", "stop"]);
+  }
+});
+
+test("the list keeps the same address across edits and refuses a broken response", async () => {
+  const extension = await create("sightings");
+  const file = join(extension, "rows.ts");
+  const original = fs.readFileSync(file, "utf8");
+  const check = () => dev(extension, "check");
+  const list = async () => JSON.parse((await dev(extension, "--json", "ls", "sightings")).out);
+  expect((await check()).code).toBe(0);
+  const [{ uri }] = await list();
+  fs.writeFileSync(file, original.replaceAll("First observation", "Second observation"));
+  expect((await check()).code).toBe(0);
+  expect(await list()).toMatchObject([{ uri, title: "Second observation" }]);
+
+  const row = '{ key: "a", title: "A", body: "Text", date: "2027-01-01" }';
+  for (const [data, error] of [
+    ["[]", "empty"],
+    [`[${row}, ${row}]`, "Duplicate"],
+    [`[${row.replace('"Text"', '""')}]`, "body"],
+  ] as const) {
+    fs.writeFileSync(file, original.replace(/return \[([\s\S]*?)\];/, `return ${data};`));
+    expect(await check()).toMatchObject({ code: 1, out: expect.stringContaining(error) });
+    expect(await list()).toMatchObject([{ uri, title: "Second observation" }]);
+  }
+});
+
 test("a trial can be paused independently, even with a stopped daemon or broken extension", async () => {
   const extension = await create("quiet");
   expect((await dev(extension, "pause")).out).toContain("sowuu dev resume");
-  expect((await dev(extension, "sub", "add", "quiet/example")).code).toBe(0);
+  expect((await dev(extension, "sub", "add", "quiet/list")).code).toBe(0);
   expect((await dev(extension, "sub", "run")).code).toBe(0);
   await dev(extension, "daemon", "stop");
   fs.writeFileSync(join(extension, "collector.ts"), "export default (");
@@ -116,6 +160,21 @@ test("changes apply by themselves, and mistakes are reported where they are", as
   const extension = await create("mistakes");
   dropSkill(extension);
   const index = join(extension, "collector.ts");
+  fs.writeFileSync(
+    index,
+    `import { defineCollector } from "@sowuu/sdk";
+export default defineCollector(ctx => {
+  ctx.source({
+    id: "example", title: "Example", interval: 3600, relation: "own", writes: "mistakes",
+    async changes() {
+      return { items: [{ id: "a", version: "1" }] };
+    },
+    async fetch({ id }) {
+      return { title: id, body: "Some text" };
+    },
+  });
+});`,
+  );
   await dev(extension, "check");
 
   // Several mistakes that otherwise show only after days.
@@ -126,7 +185,7 @@ test("changes apply by themselves, and mistakes are reported where they are", as
         "async fetch({ id }) {",
         'async fetch({ id }) {\n      await ctx.secrets.get("key");',
       )
-      .replace("`This is the item ${id}.`", '""'),
+      .replace('"Some text"', '""'),
   );
   const warned = await dev(extension, "check");
   expect(warned.code).toBe(0);
@@ -179,6 +238,24 @@ test("changes apply by themselves, and mistakes are reported where they are", as
 test("instructions that do not fit the scripts are reported", async () => {
   const extension = await create("skilled");
   const file = join(extension, "skill/scripts/recent.ts");
+  fs.mkdirSync(dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    `import { defineScript } from "@sowuu/sdk/script";
+export default defineScript({
+  description: "Lists what changed last.",
+  input: { limit: { type: "number", default: 10 } },
+  run({ input }) { console.log(input.limit); },
+});`,
+  );
+  expect((await dev(extension, "check")).out).toContain(
+    "untried  sowuu dev run skill/scripts/recent.ts",
+  );
+  expect(await dev(extension, "run", "skill/scripts/recent.ts", "--limit", "3")).toMatchObject({
+    code: 0,
+    out: "3",
+  });
+  expect((await dev(extension, "check")).out).toContain("Script skill/scripts/recent.ts ran");
   const text = join(extension, "skill/SKILL.md");
   fs.appendFileSync(
     text,
@@ -241,9 +318,10 @@ test("a script finds its own files, and finishes its work when nobody reads on",
   const extension = await create("working");
   fs.mkdirSync(join(extension, "skill/assets"));
   fs.writeFileSync(join(extension, "skill/assets/form.txt"), "a form");
-  edit(
+  fs.mkdirSync(join(extension, "skill/scripts"), { recursive: true });
+  fs.writeFileSync(
     join(extension, "skill/scripts/recent.ts"),
-    () => `import { readFileSync, writeFileSync } from "node:fs";
+    `import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { defineScript } from "@sowuu/sdk/script";
@@ -283,8 +361,8 @@ test("credentials survive a reset, and the content does not", async () => {
   expect((await dev(extension, "ls", "reset-me")).out).toBe("");
   edit(join(extension, "collector.ts"), (text) =>
     text.replace(
-      "async changes() {",
-      'async changes() {\n      ctx.log(await ctx.secrets.get("token") ?? "none");',
+      "async changes({ signal }) {",
+      'async changes({ signal }) {\n      ctx.log(await ctx.secrets.get("token") ?? "none");',
     ),
   );
   expect((await dev(extension, "check")).log).toContain("t0ken");
@@ -294,8 +372,8 @@ test("credentials survive a reset, and the content does not", async () => {
     text
       .replace("defineCollector }", "defineCollector, Unavailable }")
       .replace(
-        "async changes() {",
-        'async changes() {\n      throw new Unavailable("Log in first");',
+        "async changes({ signal }) {",
+        'async changes({ signal }) {\n      throw new Unavailable("Log in first");',
       ),
   );
   const check = await dev(extension, "check");
@@ -319,8 +397,8 @@ test("settings can be tried from the command line, and have to be when they are 
   });
   edit(join(extension, "collector.ts"), (text) =>
     text.replace(
-      "async changes() {",
-      `async changes() {
+      "async changes({ signal }) {",
+      `async changes({ signal }) {
       const greeting = await ctx.settings.get("greeting");
       ctx.log(\`says \${String(greeting)} \${String(await ctx.settings.get("loud"))}\`);`,
     ),
