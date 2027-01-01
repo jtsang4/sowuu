@@ -21,7 +21,9 @@ with one kind of content, read its \`SKILL.md\`. \`LIST.md\` names the right one
 ## Finding things
 
 - Browse a type through its \`LIST.md\`, or search text with \`rg\`.
-- \`sowuu search <words>\` and \`sowuu read <path of a resource>\` do the same from a shell.
+- \`sowuu search <words>\` finds text across files and names the matching files. \`sowuu ls --unsearched\`
+  lists what it skips, including \`original/\`, and what it searches only in part.
+- \`sowuu read <path of a resource>\` shows its text and previews text attachments.
 
 ## Changing things
 

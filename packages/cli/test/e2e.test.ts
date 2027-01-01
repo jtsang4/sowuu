@@ -489,3 +489,65 @@ test("connect accepts an existing token beginning with -V and -V still prints th
     await other.cli("daemon", "stop");
   }
 });
+
+test("search names the file and says when the same selection has files it could not search", async () => {
+  const path = "personal/papers/move";
+  laptop.write(path + "/index.md", "# Moving day\n");
+  laptop.write(path + "/calls.txt", "Call the movers.");
+  laptop.write(path + "/booking.eml", "Subject: Booking CC418");
+  laptop.write(path + "/lunch.ics", "SUMMARY:Order a sandwich");
+  laptop.write(path + "/prices.csv", "firm,price\nEast,380");
+  laptop.write(path + "/saved.html", "<p>spare keys</p>");
+  laptop.write("personal/papers/older/original/log", "raw");
+  laptop.write("personal/papers/older/index.md", "# Earlier");
+  laptop.write(path + "/lease.pdf", "%PDF-1.7\n\0deadline");
+  laptop.write(path + "/notes/2026-12-30.md", "Recommend East. Lee must agree.");
+  await laptop.cli("scan");
+  const search = (...args: string[]) =>
+    run(process.execPath, [CLI, "search", ...args], { env: laptop.env });
+  const thin = await search("movers", "--in", "papers");
+  expect(thin.stdout).toContain("calls.txt  Call the movers.");
+  expect(thin.stderr).toContain("sowuu ls --unsearched papers");
+  expect((await search("deadline", "--in", "papers")).stderr).toContain("sowuu ls --unsearched");
+  expect((await search("deadline", "--in", "nonexistent")).stderr).not.toContain("--unsearched");
+  expect(await laptop.cli("ls", "--unsearched", "papers", "--limit", "1")).toContain("lease.pdf");
+  expect(await laptop.json("ls", "--unsearched", "papers")).toMatchObject([
+    { file: "lease.pdf", reason: "binary" },
+    { file: "original/log", reason: "original" },
+  ]);
+  expect(await laptop.json("search", "CC418")).toMatchObject([
+    {
+      title: "Moving day",
+      snippet: "Subject: Booking CC418",
+      matches: [{ file: "booking.eml" }],
+    },
+  ]);
+  await eventually(async () =>
+    expect(await devbox.cli("search", "sandwich")).toContain("lunch.ics"),
+  );
+  const read = await laptop.cli("read", laptop.at(path));
+  for (const text of ["movers", "East,380", "CC418", "sandwich", "spare keys", "Lee must agree."])
+    expect(read).toContain(text);
+  expect(read).not.toContain("deadline");
+  const json = await laptop.json("read", laptop.at(path));
+  expect(json).toMatchObject({ body: "# Moving day\n", files: { length: 8 } });
+  expect(json).not.toHaveProperty("preview");
+});
+
+test("read keeps dated notes legible beside many large files and points to the rest", async () => {
+  const path = "personal/archive/record";
+  laptop.write(path + "/index.md", "# Record\n");
+  for (let i = 1; i <= 31; i++)
+    laptop.write(
+      path + "/notes/2026-12-" + String(i).padStart(2, "0") + ".md",
+      "Start " + "x".repeat(1000) + "\nWaiting for approval " + i,
+    );
+  await laptop.cli("scan");
+  const text = await laptop.cli("read", laptop.at(path));
+  expect(text.length).toBeLessThan(8000);
+  expect(text).toContain("Waiting for approval 31");
+  expect(text).toContain("notes/2026-12-31.md");
+  expect(text).toContain("--json");
+  expect(text).toContain("full files");
+  expect(await laptop.json("read", laptop.at(path))).toMatchObject({ files: { length: 32 } });
+});

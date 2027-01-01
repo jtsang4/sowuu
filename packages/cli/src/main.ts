@@ -331,9 +331,18 @@ interface ListFlags {
   since?: string;
   until?: string;
   deleted?: boolean;
+  unsearched?: boolean;
 }
-type SearchFlags = Omit<ListFlags, "deleted"> & { in?: string };
+type SearchFlags = Omit<ListFlags, "deleted" | "unsearched"> & { in?: string };
 const below = (prefix?: string) => prefix && prefixAt(root(), prefix);
+
+const reasonForOmission = {
+  original: "raw source data",
+  binary: "binary or unsupported encoding",
+  missing: "not downloaded",
+  partial: "only the beginning was searched",
+  limit: "resource size limit",
+};
 
 program
   .command("ls [prefix]")
@@ -342,13 +351,14 @@ program
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
   .option("--since <date>", "only from this day on, such as 2027-01-31")
   .option("--until <date>", "only until this day")
+  .option("--unsearched", "files that text search skips or searches only in part")
   .option("--deleted", "what was deleted instead, and does not come back by itself")
   .action(
     withClient(async (client, prefix: string | undefined, flags: ListFlags) => {
-      const { limit, deleted, where, since: from, until: to } = flags;
+      const { limit, deleted, unsearched, where, since: from, until: to } = flags;
       const isNarrowed = where !== undefined || from !== undefined || to !== undefined;
       if (deleted) {
-        if (isNarrowed)
+        if (isNarrowed || unsearched)
           throw new Error("--deleted takes no other filter than a type or a directory");
         const found = await client.deleted({ prefix: below(prefix), limit: Number(limit) });
         print(found, () =>
@@ -364,6 +374,26 @@ program
         }
         return;
       }
+      const filter = { prefix: below(prefix), where, from, to };
+      if (unsearched) {
+        const n = Number(limit);
+        const { files, indexing } = await client.unsearched({
+          ...filter,
+          limit: n < 0 ? -1 : n + 1,
+        });
+        const more = n >= 0 && files.length > n;
+        if (more) files.pop();
+        print(files, () =>
+          files
+            .map(
+              ({ dir, file, reason }) => `${shown(dir + "/" + file)}  ${reasonForOmission[reason]}`,
+            )
+            .join("\n"),
+        );
+        if (more) console.error("Show more with --limit.");
+        if (indexing) console.error("Still indexing files. This list is incomplete.");
+        return;
+      }
       if (!prefix && !isNarrowed) {
         const groups = await client.groups();
         print(groups, () =>
@@ -371,7 +401,6 @@ program
         );
         return;
       }
-      const filter = { prefix: below(prefix), where, from, to };
       const list = await client.list({ ...filter, limit: Number(limit) });
       print(list, () =>
         list
@@ -385,7 +414,7 @@ program
 
 program
   .command("search <words...>")
-  .description("Find resources that contain every word")
+  .description("Find resources that contain every word and show the matching files")
   .option("--in <prefix>", "only this type or directory")
   .option("--where <field=value>", "only those with this value. Repeat it for several", condition)
   .option("--since <date>", "only from this day on, such as 2027-01-31")
@@ -398,26 +427,90 @@ program
       const filter = { query: words.join(" "), prefix: below(part), where, from, to };
       const found = await client.search({ ...filter, limit });
       print(found, () =>
-        found.map((r) => `${shown(r.dir)}  ${r.title}\n    ${r.snippet}`).join("\n"),
+        found
+          .map((r) => {
+            const lines = r.matches?.map(({ file, snippet, conflict }) =>
+              `    ${conflict ? "Other version: " : ""}${file}  ${snippet}`.trimEnd(),
+            );
+            return [
+              `${shown(r.dir)}  ${r.title}`,
+              ...(lines?.length ? lines : [`    ${r.snippet}`]),
+            ].join("\n");
+          })
+          .join("\n"),
       );
-      if (found.length === 0) {
-        console.error(
-          "Nothing found. A file from the last seconds may be missing until `sowuu scan`.",
-        );
-      } else if (found.length === limit) sayRest(limit, await client.countOf(filter));
+      const total = found.length === limit ? await client.countOf(filter) : found.length;
+      if (total === 0) console.error("Nothing found. For recent edits, run `sowuu scan`.");
+      else sayRest(found.length, total);
+      if (total <= 3) {
+        const coverage = await client
+          .unsearched({ prefix: filter.prefix, where, from, to, limit: 1 })
+          .catch((error: unknown) => {
+            if (error instanceof Error && error.message.startsWith("Unknown method: unsearched"))
+              return null;
+            throw error;
+          });
+        if (!coverage) return;
+        const { files, indexing } = coverage;
+        if (indexing) console.error("Still indexing files. Results may be incomplete.");
+        if (files.length) {
+          const list = `sowuu ls --unsearched${filter.prefix ? " " + shown(filter.prefix) : ""}`;
+          console.error(`Some files could not be searched in full. List them with \`${list}\`.`);
+        }
+      }
     }),
   );
 
+/** Keep the full file list in JSON. In a terminal, lead with the text the reader can use. */
+function reading(r: NonNullable<Awaited<ReturnType<Client["read"]>>>): string[] {
+  const { preview } = r;
+  const files = r.files.filter((f) => f.path !== "index.md");
+  if (!files.length) return ["", r.body];
+  const dir = shown(r.dir);
+  const sizes = new Map(files.map((f) => [f.path, f.size]));
+  const omitted = new Map(preview?.omitted.map(({ file, reason }) => [file, reason]));
+  const show = (file: string) => {
+    const reason = omitted.get(file);
+    return `file: ${file} (${sizes.get(file)} bytes${reason ? ", " + reasonForOmission[reason] : ""})`;
+  };
+  const lines: string[] = [];
+  const body = r.body
+    .replace(/^# ([^\n]+)\r?\n?/, (heading, title: string) =>
+      title.trim() === r.title ? "" : heading,
+    )
+    .trim();
+  const long = body.length > 8000;
+  if (body) lines.push("", long ? body.slice(0, 6000) + "\n…\n" + body.slice(-2000) : body);
+  const rest = new Set(sizes.keys());
+  for (const { file, text } of preview?.files ?? []) {
+    lines.push("", show(file), text);
+    rest.delete(file);
+  }
+  if (rest.size) lines.push("", ...[...rest].slice(0, 16).map(show));
+  if (rest.size > 16) lines.push(`${rest.size - 16} more files.`);
+  if (preview?.excluded)
+    lines.push(
+      "",
+      "This directory is excluded here. Open the full files on a device that keeps it.",
+    );
+  else {
+    if (files.some((f) => omitted.get(f.path) === "missing"))
+      lines.push(`Download missing files with sowuu fetch ${dir}`);
+    lines.push("", `Open the full files in ${dir}`);
+  }
+  if (rest.size > 16 || long) lines.push(`Full body and file list: sowuu read ${dir} --json`);
+  return lines;
+}
+
 program
   .command("read <path>")
-  .description("Print a resource")
+  .description("Print a resource and preview its text files")
   .action(
     withClient(async (client, path: string) => {
       const uri = content(path);
-      const r = await client.read({ uri });
+      const r = await client.read({ uri, preview: !program.opts().json });
       if (!r) throw new Error(`There is no content at ${path}`);
       print(r, () => {
-        const files = r.files.filter((f) => f.path !== "index.md");
         const meta = Object.entries(r.meta).map(
           ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`,
         );
@@ -426,15 +519,13 @@ program
           shown(r.dir),
           ...(r.gone ? ["It no longer exists at its source. Sowuu keeps it."] : []),
           ...meta,
-          ...files.map((f) => `file: ${f.path} (${f.size} bytes)`),
           ...r.backlinks.map((b) => `referred to by: ${shown(b.dir)}  ${b.title}`),
           ...r.conflicts.flatMap((c) => [
             `CONFLICT with ${c.device}: ${shown(c.dir)}`,
             ...(c.unshown ?? []).map((file) => `  Not shown on this device: ${file}`),
             ...(c.needsDownload ? [`  Download with sowuu fetch ${shown(r.dir)}`] : []),
           ]),
-          "",
-          r.body,
+          ...reading(r),
         ].join("\n");
       });
     }),

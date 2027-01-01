@@ -46,8 +46,12 @@ sowuu read ~/sowuu/personal/todo/k3f9x2
 
 - With access to the directory, `rg` and your file tools work as well. `LIST.md` in the directory of each
   type gives an overview.
-- Search for single, unusual words first. Every word has to occur in the same resource.
-- `read` also shows attachments and what refers to a resource. A link in the text, such as `sowuu://personal/note/plan`,
+- Search for single, unusual words first. Words can occur in different files of the same resource. Each excerpt
+  names its file. Check both versions when a match comes from a conflict copy.
+- `sowuu ls --unsearched [type]` lists files skipped or searched only in part, with the reason. Check there
+  for information that might be in a PDF, a picture or a long file. `sowuu fetch <path>` downloads skipped attachments.
+- `read` previews text attachments and shows what refers to the resource. Open the files in its directory for
+  the rest. `sowuu read <path> --json` gives the full body and file list. A link such as `sowuu://personal/note/plan`
   is another resource. `sowuu read` takes it as it is.
 - `ls` and `search` say when they show only a part. `--limit` shows more.
 - Say which resource you rely on, with its path. If nothing is found, say so, and do not guess.
@@ -60,7 +64,8 @@ preferences. Leave out what the code or its history already says. Never save pas
 - For content of an extension, such as a task, use the script that its skill names.
 - For anything else, write `personal/note/<id>/index.md` below the directory of the context. Use lowercase
   letters, digits, and hyphens for the ID. The file starts with a `# Title`. Other files in the same
-  directory are attachments. A search finds it after a few seconds, or at once after `sowuu scan`.
+  directory are attachments. Keep text files in their own format. Search finds them after a few seconds, or
+  at once after `sowuu scan`. Reserve `original/` for raw source data that stays out of search.
 - Search before you create, and extend what exists.
 - Link to other resources as `[the plan](sowuu://personal/note/plan)`: the path with `sowuu://` in the place of the context
   directory, which can be somewhere else on another device.
