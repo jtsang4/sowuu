@@ -1,5 +1,5 @@
 import { writeSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { createConfig, defaultHome, NotSetUpError, readConfig, VERSION } from "@sowuu/core";
@@ -562,17 +562,22 @@ function reading(r: NonNullable<Awaited<ReturnType<Client["read"]>>>): string[] 
 
 program
   .command("changes [path]")
-  .description("Show what is different since the last time: texts, files, and who changed them")
+  .description("Show changed files, lines and authors")
   .option(
     "--since <mark or day>",
-    "the mark that the last answer ended with, or a day. Yesterday by default",
+    "a previous mark, YYYY-MM-DD (default yesterday), or now for a starting mark",
   )
   .addHelpText("after", CHANGES_HELP)
   .action(
     withClient(async (client, path: string | undefined, { since }: { since?: string }) => {
-      const prefix = path && below(path)?.replace(/\/index\.md$/, "");
+      const prefix =
+        path &&
+        below(path)
+          ?.replace(/#.*$/, "")
+          .replace(/\/index\.md$/, "");
       const found = await client.changes({ prefix, since });
-      print(found, () => describeChanges(found, prefix && path, prefix));
+      const next = path && isAbsolute(path) && shown(path) === path ? path : prefix;
+      print(found, () => describeChanges(found, prefix && next, prefix));
       if (!prefix || found.changes.length + found.same > 0) return;
       const deleted = await client.deleted({ prefix, limit: 0 });
       if ((await client.countOf({ prefix })) + deleted.count + deleted.waiting === 0) {

@@ -147,6 +147,24 @@ test("whoever comes back sees what is different, also what another device did", 
   await expect(devbox.cli("changes", "--since", mark)).rejects.toThrow('from the device "laptop"');
 });
 
+test("the detail command shows new attachments as they were, and the next command works elsewhere", async () => {
+  const at = "personal/maps/bay";
+  const { mark } = await laptop.json<ResourceChanges>("changes", "--since", "now");
+  laptop.write(`${at}/index.md`, "# Bay\n");
+  laptop.write(`${at}/水位 readings.txt`, "low\n".repeat(12) + "high\n");
+  await laptop.cli("scan");
+  const runHere = (...args: string[]) =>
+    run(process.execPath, [CLI, "changes", ...args], { env: laptop.env, cwd: laptop.root });
+  const { stdout } = await runHere("./personal/maps", "--since", mark);
+  const detail = stdout.match(/^    .*?: sowuu (.*)$/m)?.[1];
+  expect(detail).toBeDefined();
+  laptop.write(`${at}/水位 readings.txt`, "later\n");
+  await laptop.cli("scan");
+  expect(await laptop.cli(...detail!.split(" "))).toContain("+ high");
+  const next = stdout.trim().split("Next time: sowuu ")[1]!;
+  expect(await laptop.cli(...next.split(" "))).toContain("+ later");
+});
+
 test("work continues offline, survives a killed process and arrives later", async () => {
   server.kill();
   laptop.write("personal/note/offline/index.md", "# Written offline\n");
