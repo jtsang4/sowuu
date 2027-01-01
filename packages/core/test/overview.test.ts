@@ -269,6 +269,24 @@ test("what is overdue is listed apart, the latest first, and does not wait", asy
   expect(await core.overview()).toMatchObject({ overdue: none, off: [] });
 });
 
+test("a device that joins while an extension is off says what waits there, and can turn it on", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await install(laptop, publish(dir, shape));
+  ask(laptop, "vase", { title: "Fire the vase?" });
+  await laptop.extensions.setEnabled("kiln", false);
+  await connect();
+  await met(laptop, server);
+  await eventually(async () =>
+    expect((await server.overview()).off).toMatchObject([{ id: "kiln", count: 1 }]),
+  );
+  await server.enableExtension({ id: "kiln", enabled: true });
+  expect(await server.overview()).toMatchObject({ open: { count: 1 }, off: [] });
+  await eventually(async () =>
+    expect(await laptop.overview()).toMatchObject({ open: { count: 1 }, off: [] }),
+  );
+});
+
 test("says of a change whether anything is left to do, as the type sees it", async () => {
   const core = await shelf();
   const { mark: since } = core.changes({ since: "now" });
