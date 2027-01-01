@@ -282,6 +282,9 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
   await row("On this computer").getByText("No reminders on this computer").waitFor();
   expect(await isOn("On this computer")).toBe("false");
   await row("On this computer").getByRole("switch").click();
+  await row("On this computer")
+    .getByText(/^On while Sowuu/)
+    .waitFor();
   expect(await isOn("On this computer")).toBe("true");
 });
 

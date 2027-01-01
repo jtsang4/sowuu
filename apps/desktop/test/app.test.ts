@@ -1227,7 +1227,7 @@ test("says what is gone at its source, and that content can be old when its sour
   await cli("sub", "run");
   const main = page.getByRole("main");
 
-  await sidebar("visit").click();
+  await sidebar("Visit").click();
   await entry(bees.cancelled).click();
   await main.getByRole("heading", { name: bees.cancelled }).waitFor();
   expect(await page.getByText("Gone at its source").count()).toBe(0);
@@ -1240,7 +1240,7 @@ test("says what is gone at its source, and that content can be old when its sour
   await entry(bees.replaced).waitFor();
   expect(await entry(bees.replaced).textContent()).not.toContain("Gone");
 
-  await sidebar("hive").click();
+  await sidebar("Hive").click();
   await entry("Meadow hive").click();
   await main.getByText("41.2 kg").waitFor();
   await main.getByText(/^From Hive scale · Apiary · Checked /).waitFor();
@@ -1266,7 +1266,7 @@ test("says what is gone at its source, and that content can be old when its sour
   expect(await main.getByText("May be old").count()).toBe(0);
 
   bees.weight("42 kg");
-  await sidebar("hive").click();
+  await sidebar("Hive").click();
   await entry("Meadow hive").click();
   const choose = async (name: string) => {
     await main.getByRole("button", { name: "Change this source" }).click();

@@ -276,9 +276,12 @@ test("what is overdue is listed apart, the latest first, and does not wait", asy
     "soon",
   ]);
 
-  // Whoever turned an extension off does not want to hear about old things. They are still on the disk.
+  // Turning the extension off hides its overdue items from the list, while noting them behind the off extension.
   await core.extensions.setEnabled("shelf", false);
-  expect(await core.overview()).toMatchObject({ overdue: none, off: [] });
+  expect(await core.overview()).toMatchObject({
+    overdue: none,
+    off: [{ id: "shelf", kind: "overdue", count: 3, titles: ["soon", "newer", "older"] }],
+  });
 });
 
 test("a device that joins while an extension is off says what waits there, and can turn it on", async () => {
