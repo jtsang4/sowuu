@@ -100,6 +100,118 @@ export type ResourceSummary = Pick<
   "uri" | "dir" | "type" | "title" | "revision" | "updated" | "conflicted" | "gone" | "meta"
 >;
 
+/** What to compare with the present. */
+export interface ChangesRequest {
+  /**
+   * The `mark` of an earlier answer, or a day such as `2027-01-31`, which counts from its beginning. Without it, the
+   * answer begins with yesterday. A mark counts only on the device that gave it, because each device receives
+   * changes in an order of its own. Any other device throws an error that says so.
+   */
+  since?: string;
+  /** A type such as `todo`, or an address and all below it. The address of one resource shows all of its changes. */
+  prefix?: string;
+}
+
+/**
+ * What is different on this device since then. It compares two states, so a resource that changed twenty times is
+ * there once.
+ */
+export interface ResourceChanges {
+  /**
+   * In the order in which they last changed here. Without a `prefix`, these are the resources that people and agents
+   * write. What sources and processors brought in is then only counted in `collected`, because it can be thousands.
+   */
+  changes: ResourceChange[];
+  /** What sources and processors brought in, if there was no `prefix`. */
+  collected: CollectedChanges[];
+  /** How many resources changed meanwhile and are now as they were, or came and went. */
+  same: number;
+  /** How many changed resources did not fit in this answer. Ask again with `mark` for them. */
+  more: number;
+  /**
+   * Keep it, and pass it as `since` the next time. It goes on exactly where this answer ends, also when there is
+   * more, so nothing is left out.
+   */
+  mark: string;
+  /** The mark of what this answer compares with. With a `prefix`, it shows one part of the answer in detail. */
+  since: string;
+  /**
+   * Milliseconds. Only when the answer begins before this device noted when changes arrive. Until then it goes by the
+   * time at which they were made, so a change that arrived late can be missing.
+   */
+  notedFrom?: number;
+}
+
+/** `back`: it had been deleted. */
+export type ChangeKind = "new" | "changed" | "deleted" | "back";
+
+export interface ResourceChange extends ResourceSummary {
+  change: ChangeKind;
+  /** Milliseconds. When it last changed on this device, which can be later than when somebody wrote it. */
+  time: number;
+  /** Who changed it since then, as far as this device knows. */
+  by: ChangeAuthor[];
+  /** For content that an extension brought in: the extension, and its source if it has one. */
+  origin?: { extension: string; source?: string };
+  /** The revision from before, if there was one and it is still on this device. */
+  before?: string;
+  /**
+   * The files that differ. Absent if nobody can tell, because the version from before is not on this device any
+   * more. That is usual for content that a source brings in. Also absent for such content in an answer about many
+   * resources.
+   */
+  files?: FileChange[];
+  /** How many more files differ. */
+  moreFiles?: number;
+  /** Something is left out here. An answer about this resource alone has it, and a new file can be read itself. */
+  shortened?: boolean;
+}
+
+export interface ChangeAuthor {
+  /** For example `claude-code` or `desktop`. Null if only the device is known, as for a file that was edited directly. */
+  actor: string | null;
+  /** The name of the device, or null if this one does not know it. */
+  device: string | null;
+}
+
+export interface FileChange {
+  /** Relative to the directory of the resource. */
+  path: string;
+  change: Exclude<ChangeKind, "back">;
+  /** For a new file: the name that the same content had before. */
+  from?: string;
+  /** Bytes now, or before it was deleted. */
+  size: number;
+  /** How many lines were added and removed. Absent if it is not compared, see `reason`. */
+  added?: number;
+  removed?: number;
+  /** The places of a text that differ. They can have fewer lines than `added` and `removed` say. */
+  places?: TextChange[];
+  /** Why there are no lines: it is not text, a version of it is not on this device, or it is too large to compare. */
+  reason?: "binary" | "missing" | "large";
+}
+
+/** One place in a text. */
+export interface TextChange {
+  /** The number of the first line there, in the present text. It begins with 1. */
+  line: number;
+  removed: string[];
+  added: string[];
+}
+
+/** What was brought in of one type by one source, or by the processors of one extension. */
+export interface CollectedChanges {
+  origin: { extension: string; source?: string };
+  /** The type, which is also the `prefix` that lists them one by one. */
+  type: string;
+  new: number;
+  changed: number;
+  deleted: number;
+  back: number;
+  /** Some of the titles, the latest first. */
+  titles: string[];
+}
+
 /** One upstream item. `version` changes whenever the item has to be fetched again. */
 export interface UpstreamItem {
   /** Resource path below the extension's own prefix, for example `codex/laptop/019e41`. */
@@ -260,6 +372,8 @@ export interface Context {
     list(prefix: string): Promise<ResourceSummary[]>;
     read(uri: string): Promise<Resource | null>;
     search(query: string, options?: { limit?: number }): Promise<ResourceSummary[]>;
+    /** What is different on this device since an earlier answer or a day. Whoever asks keeps the `mark`. */
+    changes(request?: ChangesRequest): Promise<ResourceChanges>;
   };
   /**
    * Read them while something runs, such as `changes` or an action, and not to decide what to register.

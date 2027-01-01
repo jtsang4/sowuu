@@ -4,11 +4,13 @@ import type {
   ActionResult,
   ChangedResource,
   Changes,
+  ChangesRequest,
   Fields,
   Json,
   ProcessorDefinition,
   ProcessorOutput,
   Resource,
+  ResourceChanges,
   ResourceContent,
   SourceContent,
   StoredContent,
@@ -94,6 +96,7 @@ export interface HostApi {
   list(prefix: string): ResourceSummary[];
   read(uri: string): Resource | null;
   search(call: { query: string; limit?: number }): ResourceSummary[];
+  changesSince(call: ChangesRequest): ResourceChanges;
 }
 
 export type Message =

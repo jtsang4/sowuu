@@ -224,6 +224,7 @@ function servicesFor(
       list: (prefix) => ask("list", prefix),
       read: (uri) => ask("read", uri),
       search: (query, options = {}) => ask("search", { query, ...options }),
+      changes: (request = {}) => ask("changesSince", request),
       async create(type, creation, input = {}) {
         const valid = validate(creation.input ?? {}, input as Values);
         const answer = await creation.run({ input: valid, actor });

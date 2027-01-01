@@ -2,7 +2,13 @@ import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { ActionResult, ResourceContent, Values } from "@sowuu/sdk";
+import type {
+  ActionResult,
+  ChangesRequest,
+  ResourceChanges,
+  ResourceContent,
+  Values,
+} from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
@@ -207,7 +213,7 @@ function contentPath(uri: string): string {
 /** What the process of a script can ask for. */
 export interface ScriptApi extends Pick<
   HostApi,
-  "secret" | "setting" | "list" | "read" | "search"
+  "secret" | "setting" | "list" | "read" | "search" | "changesSince"
 > {
   create(call: {
     type: string;
@@ -389,6 +395,7 @@ export class Core {
       list: (prefix) => this.store.list(prefix),
       read: (uri) => this.store.read(uri),
       search: ({ query, limit }) => this.store.search(query, { limit }),
+      changesSince: (request) => this.changes(request),
     };
   }
 
@@ -565,6 +572,11 @@ export class Core {
       ...this.store.countUnsearched(filter),
       indexing: this.store.indexing,
     };
+  }
+
+  /** What is different on this device since an earlier answer or a day. */
+  changes(_request: ChangesRequest = {}): ResourceChanges {
+    throw new Error("`changes` is not built yet");
   }
 
   read({ uri, preview }: { uri: string; preview?: boolean }) {
@@ -992,6 +1004,7 @@ export class Core {
         return host.read(uri);
       },
       search: (call) => host.search(call),
+      changesSince: (call) => host.changesSince(call),
       create: ({ type, content: { files = {}, ...content }, actor }) => {
         check(type);
         return this.actions.create(type, { ...content, files: decodeFiles(files) }, actor);

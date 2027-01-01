@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import type {
   ActionDefinition,
+  ChangesRequest,
   CollectorContext,
   CollectorSetup,
   ProcessorDefinition,
@@ -135,6 +136,7 @@ async function load({ part, bundle, device }: PartInit): Promise<void> {
       read: (uri: string) => host("read", uri),
       search: (query: string, options: { limit?: number } = {}) =>
         host("search", { query, ...options }),
+      changes: (request: ChangesRequest = {}) => host("changesSince", request),
     },
     settings: { get: (name: string) => host("setting", name) },
   };
