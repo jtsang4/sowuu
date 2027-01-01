@@ -1,17 +1,14 @@
-import { z } from "zod";
-
 /**
  * The time zone of a computer on which somebody used the app. The highest `turn` is the computer that was used last.
  * It counts up, so that no clock decides, and changes only with the zone or the language, so that nobody can read from
  * it when somebody was there.
  */
-export const zoneSchema = z.object({
-  name: z.string(),
-  turn: z.int().positive(),
+export interface Zone {
+  name: string;
+  turn: number;
   /** Of the app there, for what Sowuu itself says to the person. */
-  language: z.string().optional(),
-});
-export type Zone = z.infer<typeof zoneSchema>;
+  language?: string;
+}
 
 /** Intl accepts offsets and spelling variants that TZ reads differently. Only pass on a resolved name. */
 export function zoneName(name: string): string | undefined {

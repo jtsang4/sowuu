@@ -1,5 +1,4 @@
 import { caseFold } from "unicode-case-folding";
-import confusables from "unicode-confusables/data/confusables.json" with { type: "json" };
 import type { Reason } from "./messages.ts";
 import { REASONS } from "./messages.ts";
 
@@ -11,6 +10,9 @@ export const CONFLICTS = "conflicts";
 export const SAID = "said.jsonl";
 /** In the context directory, next to the spaces. Extensions keep their instructions for agents there. */
 export const SKILLS = "skills";
+export const SKILL_FILE = "SKILL.md";
+/** Tells a command that an extension started it, so perhaps nobody watches. */
+export const BACKGROUND = "SOWUU_BACKGROUND";
 
 /** Windows also reserves the superscript digits, and ignores what follows a dot. */
 const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³]) *(\..*)?$/i;
@@ -171,15 +173,6 @@ export function fold(name: string): string {
 export function addressKey(name: string): string {
   if (/^[\x20-\x7e]*$/.test(name)) return name.toLowerCase();
   return caseFold(name.normalize()).normalize();
-}
-
-/** For warnings only. Visually similar names still have different addresses. */
-export function appearance(name: string): string {
-  const map: Record<string, string> = confusables;
-  return Array.from(name.normalize("NFD"))
-    .map((c) => map[c] ?? c)
-    .join("")
-    .replace(/\p{Default_Ignorable_Code_Point}/gu, "");
 }
 
 /** Decides which files can exist side by side on every supported system. */

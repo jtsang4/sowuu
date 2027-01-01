@@ -13,7 +13,7 @@ export const MAX_FILE_MATCHES = 5;
 export const sharedLimit = (folders: number) =>
   Math.min(MAX_FILE_MATCHES, Math.max(2, Math.ceil(20 / folders)));
 /** The same for a search in a single resource. */
-export const MAX_FILES_OF_ONE = 50;
+export { MAX_FILES_OF_ONE } from "./messages.ts";
 
 // prettier-ignore
 const SPECIAL_FOLD: Record<string, string> = {

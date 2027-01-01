@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { constants, setPriority, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { BACKGROUND } from "../names.ts";
 import { automaticFlag, endPrograms, processGroups } from "./programs.ts";
 import { Peer } from "./protocol.ts";
 import type { HostApi, Message, WorkerApi } from "./protocol.ts";
@@ -11,8 +12,7 @@ const FILE = fileURLToPath(
   new URL(import.meta.url.endsWith(".ts") ? "./worker.ts" : "./worker.mjs", import.meta.url),
 );
 const TIMEOUT = 5 * 60_000;
-/** Tells a command that an extension started it, so perhaps nobody watches. */
-export const BACKGROUND = "SOWUU_BACKGROUND";
+export { BACKGROUND };
 /** Tells a worker to refuse the network to its own code. */
 export const NO_NETWORK = "SOWUU_NO_NETWORK";
 

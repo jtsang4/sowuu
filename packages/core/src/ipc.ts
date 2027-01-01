@@ -1,10 +1,13 @@
 import * as fs from "node:fs";
-import * as http from "node:http";
+import type * as http from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { sha256 } from "./blobs.ts";
 import type { Core } from "./core.ts";
 import { NOT_RESPONDING, NOT_RUNNING, OutOfReach } from "./messages.ts";
+
+// `import * as http from "node:http"` runs the ESM facade getters, which load undici on startup.
+const nodeHttp = () => process.getBuiltinModule("node:http");
+const sha256 = (data: string) => process.getBuiltinModule("node:crypto").hash("sha256", data);
 
 /**
  * How the command line and the desktop app reach the core of this device: HTTP over a Unix
@@ -147,7 +150,7 @@ export async function serve(
   const path = socketPath(core.home);
   let ready = Promise.resolve();
   let isPreparing = false;
-  const server = http.createServer((request, response) => {
+  const server = nodeHttp().createServer((request, response) => {
     // The profile would wait for this answer, and this process for the profile.
     const isInProfile = isPreparing && request.headers[IN_PROFILE] !== undefined;
     void (isInProfile ? Promise.reject(new Error("Sowuu is still reading this profile")) : ready)
@@ -244,7 +247,7 @@ export function call(home: string, method: string, params?: unknown): Promise<un
             ? new OutOfReach()
             : error,
       );
-    const request = http.request(
+    const request = nodeHttp().request(
       { socketPath: path, path: `/${method}`, method: "POST", headers, agent: false },
       (response) => {
         const chunks: Buffer[] = [];
@@ -278,7 +281,7 @@ export function subscribe(home: string, onEvent: (event: CoreEvent) => void): Pr
   if (!path) return Promise.resolve();
   const options = { socketPath: path, path: "/events", agent: false };
   return new Promise((resolve) => {
-    const request = http.request(options, (response) => {
+    const request = nodeHttp().request(options, (response) => {
       let buffer = "";
       response.setEncoding("utf8");
       response.on("data", (text: string) => {

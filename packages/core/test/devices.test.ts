@@ -88,6 +88,41 @@ test("what a device collects has a path that older devices accept, if its name a
   expect(slugOf("???")).toBe("device");
 });
 
+test("readConfig fills defaults and rejects damaged files", () => {
+  const dir = tempDir();
+  const home = join(dir, "home");
+  fs.mkdirSync(home, { recursive: true });
+  const file = join(home, "config.json");
+  const valid = { root: "/tmp/c", device: { id: "a", name: "Desk", slug: "desk" } };
+  fs.writeFileSync(file, JSON.stringify({ ...valid, extra: 1 }));
+  expect(readConfig(home)).toEqual({ ...valid, policy: {}, receiveOnly: false });
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      ...valid,
+      policy: { mirror: true, exclude: ["note"], maxFileSize: 1024 },
+      receiveOnly: true,
+    }),
+  );
+  expect(readConfig(home)).toEqual({
+    ...valid,
+    policy: { mirror: true, exclude: ["note"], maxFileSize: 1024 },
+    receiveOnly: true,
+  });
+  for (const bad of [
+    "{",
+    JSON.stringify({ root: "/tmp/c" }),
+    JSON.stringify({ ...valid, policy: null }),
+    JSON.stringify({ ...valid, policy: { maxFileSize: 0 } }),
+    JSON.stringify({ ...valid, policy: { maxFileSize: 1.5 } }),
+    JSON.stringify({ ...valid, policy: { exclude: [1] } }),
+    JSON.stringify({ ...valid, receiveOnly: "yes" }),
+  ]) {
+    fs.writeFileSync(file, bad);
+    expect(() => readConfig(home)).toThrow("is damaged");
+  }
+});
+
 test("a device can leave, come back, and move to another server", async () => {
   const dir = tempDir();
   const first = await startServer(dir);

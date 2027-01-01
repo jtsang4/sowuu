@@ -15,6 +15,7 @@ import type {
 } from "@sowuu/sdk";
 import { Blobs } from "./blobs.ts";
 import { parseDate } from "@sowuu/ui/dates";
+import confusables from "unicode-confusables/data/confusables.json" with { type: "json" };
 import { dateText, inOrder, localDate, localDay } from "./dates.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
@@ -39,7 +40,6 @@ import {
 import {
   addressKey,
   addressProblem,
-  appearance,
   encodePath,
   legacy,
   nameProblem,
@@ -83,6 +83,15 @@ import {
   wordFormRange,
 } from "./search.ts";
 import type { Extraction, FileMatch, Omission } from "./search.ts";
+
+/** For warnings only. Visually similar names still have different addresses. */
+function appearance(name: string): string {
+  const map: Record<string, string> = confusables;
+  return Array.from(name.normalize("NFD"))
+    .map((c) => map[c] ?? c)
+    .join("")
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "");
+}
 
 export interface Device {
   id: string;

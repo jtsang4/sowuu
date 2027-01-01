@@ -29,7 +29,7 @@ import { dateAt, inProgressUntil, matchesAmong, needsPerson, standingOf } from "
 import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
-import { NOT_RUNNING, ONLY_MIRRORS, OutOfReach, PROBLEMS } from "./messages.ts";
+import { NOT_RUNNING, NotSetUpError, ONLY_MIRRORS, OutOfReach, PROBLEMS } from "./messages.ts";
 import { byPath, changedFiles, type ChangedFile } from "./history.ts";
 import type { Changes, FileChange, FileVersion, Version } from "./history.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
@@ -410,13 +410,7 @@ const AWAY = 15 * 60_000;
 /** What the person has answered is quiet for so long. Then somebody has to hear that nobody went on. */
 const FRESH = 24 * 3600_000;
 
-export class NotSetUpError extends Error {
-  constructor() {
-    super(
-      "Sowuu is not set up on this device. Run `sowuu init`, or `sowuu join` with an invitation.",
-    );
-  }
-}
+export { NotSetUpError } from "./messages.ts";
 
 /** The path of something that people and agents may change. Settings have methods of their own. */
 function contentPath(uri: string): string {

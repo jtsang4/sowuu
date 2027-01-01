@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { ExtensionManifest } from "@sowuu/sdk";
 import { sha256 } from "../blobs.ts";
 import { parse } from "../document.ts";
-import { isIgnored, isWithin, randomId, SKILLS } from "../names.ts";
+import { isIgnored, isWithin, randomId, SKILL_FILE, SKILLS } from "../names.ts";
 import { removeEmptyDirs } from "../store.ts";
 import type { Store } from "../store.ts";
 
@@ -16,7 +16,7 @@ export interface Skill {
   owns: string[];
 }
 
-export const SKILL_FILE = "SKILL.md";
+export { SKILL_FILE };
 
 /** The skill of the extension in a directory. Says what is wrong with one that agents could not use. */
 export function readSkill(id: string, packageDir: string, manifest: ExtensionManifest) {

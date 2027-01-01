@@ -5,7 +5,13 @@ import type { Notified } from "./notifications.ts";
 import { Settings } from "./settings.ts";
 import { canonical as canonicalJson } from "./document.ts";
 import type { Store } from "./store.ts";
-import { zoneSchema } from "./zone.ts";
+import type { Zone } from "./zone.ts";
+
+const zoneSchema = z.object({
+  name: z.string(),
+  turn: z.int().positive(),
+  language: z.string().optional(),
+}) satisfies z.ZodType<Zone>;
 
 /** Why something that belongs to an extension does not happen on a device. */
 export const troubleSchema = z.object({

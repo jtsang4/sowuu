@@ -1,25 +1,55 @@
 import * as fs from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { z } from "zod";
 import { PROBLEMS } from "./messages.ts";
 import { deviceSlug, isIgnored, randomId } from "./names.ts";
 
-export const policySchema = z.object({
-  mirror: z.boolean().optional(),
-  exclude: z.array(z.string()).optional(),
-  maxFileSize: z.number().int().positive().optional(),
-});
-
-const configSchema = z.object({
-  root: z.string(),
-  device: z.object({ id: z.string(), name: z.string(), slug: z.string() }),
-  policy: policySchema.default({}),
+export interface Config {
+  root: string;
+  device: { id: string; name: string; slug: string };
+  policy: { mirror?: boolean; exclude?: string[]; maxFileSize?: number };
   /** Receive only: local changes stay on this device. */
-  receiveOnly: z.boolean().default(false),
-});
-export type Config = z.infer<typeof configSchema>;
+  receiveOnly: boolean;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function parseConfig(raw: unknown): Config {
+  if (!isRecord(raw) || typeof raw.root !== "string" || !isRecord(raw.device)) throw new Error();
+  const { id, name, slug } = raw.device;
+  const rawPolicy = raw.policy === undefined ? {} : raw.policy;
+  const receiveOnly = raw.receiveOnly === undefined ? false : raw.receiveOnly;
+  if (
+    typeof id !== "string" ||
+    typeof name !== "string" ||
+    typeof slug !== "string" ||
+    !isRecord(rawPolicy) ||
+    typeof receiveOnly !== "boolean"
+  ) {
+    throw new Error();
+  }
+  const { mirror, exclude, maxFileSize } = rawPolicy;
+  if (
+    (mirror !== undefined && typeof mirror !== "boolean") ||
+    (exclude !== undefined &&
+      (!Array.isArray(exclude) || exclude.some((item) => typeof item !== "string"))) ||
+    (maxFileSize !== undefined &&
+      (typeof maxFileSize !== "number" || !Number.isInteger(maxFileSize) || maxFileSize <= 0))
+  ) {
+    throw new Error();
+  }
+  return {
+    root: raw.root,
+    device: { id, name, slug },
+    policy: {
+      ...(mirror !== undefined && { mirror }),
+      ...(exclude !== undefined && { exclude }),
+      ...(maxFileSize !== undefined && { maxFileSize }),
+    },
+    receiveOnly,
+  };
+}
 
 export function defaultHome(): string {
   return resolve(process.env.SOWUU_HOME ?? join(homedir(), ".sowuu"));
@@ -49,7 +79,7 @@ export function readConfig(home: string): Config | null {
     throw error;
   }
   try {
-    return configSchema.parse(JSON.parse(text));
+    return parseConfig(JSON.parse(text));
   } catch (error) {
     throw new Error(`${configFile(home)} is damaged`, { cause: error });
   }
@@ -65,6 +95,7 @@ export function createConfig(home: string, options: { root?: string; name?: stri
   const database = join(home, "state.db");
   let adopted = false;
   if (fs.existsSync(database)) {
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
     const db = new DatabaseSync(database, { readOnly: true });
     try {
       adopted = !!db.prepare("SELECT 1 FROM kv WHERE key IN ('root', 'rootId')").get();

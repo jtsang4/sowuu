@@ -1,6 +1,5 @@
 import * as fs from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { sha256 } from "./blobs.ts";
 
 /**
  * The instruction file that an agent reads at the start of each session, and the one part of it that Sowuu
@@ -99,7 +98,10 @@ const DAMAGED =
 const UNSAFE = "This file is read-only, linked more than once or not a regular file";
 const CHANGING = "Another program keeps changing this file";
 const digest = (bytes: string) =>
-  sha256(Buffer.from(bytes.replaceAll("\r\n", "\n"), "latin1")).slice(0, 12);
+  process
+    .getBuiltinModule("node:crypto")
+    .hash("sha256", Buffer.from(bytes.replaceAll("\r\n", "\n"), "latin1"))
+    .slice(0, 12);
 
 type Save = (edit: Buffer) => void;
 

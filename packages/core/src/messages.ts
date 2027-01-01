@@ -9,6 +9,14 @@ export class OutOfReach extends Error {
   }
 }
 
+export class NotSetUpError extends Error {
+  constructor() {
+    super(
+      "Sowuu is not set up on this device. Run `sowuu init`, or `sowuu join` with an invitation.",
+    );
+  }
+}
+
 /**
  * What Sowuu tells the user about their content. The app translates these texts as a whole, so they
  * contain no names or numbers. The path that comes with each one says what it is about.
@@ -16,6 +24,8 @@ export class OutOfReach extends Error {
 
 /** So much of what was written for the user is shown at once, in the app and by `sowuu changes`. */
 export const AUTHORED_FIRST = 3;
+/** How many files a search in a single resource shows. */
+export const MAX_FILES_OF_ONE = 50;
 
 /** Why a file cannot be saved as it is. */
 export const REASONS = {
