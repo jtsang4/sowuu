@@ -25,6 +25,8 @@ export default defineConfig({
       ]),
       { from: "../../extensions/ntfy/{package,zh}.json", to: "dist/extensions/ntfy" },
       { from: "../../extensions/ntfy/src", to: "dist/extensions/ntfy" },
+      { from: "../../extensions/file-text/{package,zh}.json", to: "dist/extensions/file-text" },
+      { from: "../../extensions/file-text/src", to: "dist/extensions/file-text" },
     ],
     format: "esm",
     platform: "node",

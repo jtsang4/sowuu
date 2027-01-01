@@ -1,0 +1,26 @@
+{
+  "name": "file-text",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "unpdf": "3.1.1"
+  },
+  "devDependencies": {
+    "@sowuu/sdk": "workspace:*"
+  },
+  "sowuu": {
+    "title": "File text",
+    "description": "Reads text from PDFs, office documents, and pictures so search and agents can find what is in them.",
+    "api": 1,
+    "owns": [],
+    "collector": "src/collector.ts",
+    "translations": {
+      "zh": "zh.json"
+    }
+  }
+}
