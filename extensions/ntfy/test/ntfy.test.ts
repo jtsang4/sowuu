@@ -163,22 +163,26 @@ test("a confirmation stays on the chosen server, even when it redirects the post
   expect(chosen.got).toEqual([]);
 });
 
-test("the test message and the command explain what is shared in Chinese", async () => {
-  const { host, got } = await service();
-  const { root, sowuu } = device("zh_CN.UTF-8");
-  await sowuu("init", "--root", root, "--name", "desk");
-  expect(await sowuu("notify")).toContain("截止前 4 小时");
-  expect(await sowuu("notify", "add", "--help")).toContain("订阅名称");
-  const output = await sowuu(
-    "notify",
-    "add",
-    "ntfy/phone",
-    "topic=made-up-name",
-    "server=http://" + host,
-    "shows=nothing",
-  );
-  expect(output).toContain("验证码");
-  expect(got[0]?.title).toBe("Sowuu · 测试消息 · 有事项即将截止");
-  expect(got[0]?.message).toContain("今天 18:00 截止");
-  expect(got[0]?.message).not.toMatch(/水管|停水/);
-});
+// Windows takes the language from the system, never from `LANG`.
+test.skipIf(process.platform === "win32")(
+  "the test message and the command explain what is shared in Chinese",
+  async () => {
+    const { host, got } = await service();
+    const { root, sowuu } = device("zh_CN.UTF-8");
+    await sowuu("init", "--root", root, "--name", "desk");
+    expect(await sowuu("notify")).toContain("截止前 4 小时");
+    expect(await sowuu("notify", "add", "--help")).toContain("订阅名称");
+    const output = await sowuu(
+      "notify",
+      "add",
+      "ntfy/phone",
+      "topic=made-up-name",
+      "server=http://" + host,
+      "shows=nothing",
+    );
+    expect(output).toContain("验证码");
+    expect(got[0]?.title).toBe("Sowuu · 测试消息 · 有事项即将截止");
+    expect(got[0]?.message).toContain("今天 18:00 截止");
+    expect(got[0]?.message).not.toMatch(/水管|停水/);
+  },
+);

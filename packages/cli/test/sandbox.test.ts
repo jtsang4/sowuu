@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createClient } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 
@@ -75,7 +76,12 @@ const PROFILE = `(version 1)(allow default)(deny network*)(deny file-write*)
 
 const ways: Record<string, (...args: string[]) => Promise<Result>> = {
   "a process that is refused everything": (...args) =>
-    start(process.execPath, ["--import", join(dir, "blocked.mjs"), CLI, ...args]),
+    start(process.execPath, [
+      "--import",
+      pathToFileURL(join(dir, "blocked.mjs")).href,
+      CLI,
+      ...args,
+    ]),
   ...(process.platform === "darwin" && {
     "the sandbox of macOS": (...args) =>
       start("/usr/bin/sandbox-exec", ["-p", PROFILE, process.execPath, CLI, ...args]),
@@ -547,9 +553,13 @@ describe.each(Object.keys(ways))("in %s", (name) => {
 
 test("a limited agent can run a reading script but cannot start another agent", async () => {
   const run = (file: string) =>
-    start(process.execPath, ["--import", join(dir, "blocked.mjs"), CLI, "run", script(file)], {
-      SOWUU_BACKGROUND: "1",
-    });
+    start(
+      process.execPath,
+      ["--import", pathToFileURL(join(dir, "blocked.mjs")).href, CLI, "run", script(file)],
+      {
+        SOWUU_BACKGROUND: "1",
+      },
+    );
   const answer = await run("todo/scripts/due.ts");
   expect(answer).toEqual({
     ...(await outside("run", script("todo/scripts/due.ts"))),

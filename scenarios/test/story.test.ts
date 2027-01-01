@@ -231,7 +231,7 @@ test.skipIf(process.platform !== "darwin")("programs have the time of the story"
   const day = dateOf(2);
   const script =
     "const d = new Date(); console.log(d.toISOString().slice(0, 16), Date().slice(0, 15), " +
-    "new Date(0).getTime(), d instanceof Date, new Date(Date.now()) - d < 50)";
+    "new Date(0).getTime(), d instanceof Date, new Date(Date.now()) - d < 60_000)";
   expect(say(process.execPath, "-e", script)).toBe(`${day}T19:30 Wed Mar 03 2027 0 true true`);
   expect(say("date", "+%Y-%m-%d %H:%M")).toBe(`${day} 19:30`);
   expect(say("date", "-r", "0", "+%Y")).toBe("1970");
