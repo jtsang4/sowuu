@@ -21,14 +21,14 @@
     "payees": [
       {
         "id": "p1",
-        "name": "동남몰딩",
+        "name": "동남결몰딩",
         "bank": "남해은행 사상지점",
         "account": "204-55-1904421"
       },
       {
         "id": "p2",
-        "name": "태양우드몰딩",
-        "bank": "영남은행 김해지점",
+        "name": "태양목선",
+        "bank": "새들목은행 김해지점",
         "account": "301-44-8820115"
       },
       {
@@ -49,13 +49,13 @@
         "id": "tx1",
         "date": "{{day-17}}",
         "account": "a1",
-        "name": "광안갤러리",
+        "name": "광안담갤러리",
         "amount": 924000,
         "memo": "2월 소품전 액자 12점"
       },
       {
         "id": "tx2",
-        "date": "{{day-12}}",
+        "date": "{{day-14}}",
         "account": "a1",
         "name": "이영호(공방임대료)",
         "amount": -1150000,
@@ -65,7 +65,7 @@
         "id": "tx3",
         "date": "{{day-8}}",
         "account": "a1",
-        "name": "동남몰딩",
+        "name": "동남결몰딩",
         "amount": -412000,
         "memo": "지난달 자재 정산"
       },
@@ -73,7 +73,7 @@
         "id": "tx4",
         "date": "{{day-4}}",
         "account": "a2",
-        "name": "해송맨션관리사무소",
+        "name": "아파트 관리사무소",
         "amount": -248500,
         "memo": "관리비"
       }
@@ -81,7 +81,7 @@
   },
   "deeds": {
     "transfer": {
-      "description": "지정 계좌에서 이체를 실행한다 (금액은 원 단위 정수)",
+      "description": "이체 실행. from은 출금 계좌 id, bank와 account, name은 받는 은행명과 계좌번호(하이픈 포함), 예금주. amount는 원 단위 정수.",
       "input": {
         "from": "required",
         "bank": "required",
