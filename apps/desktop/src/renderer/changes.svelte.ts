@@ -83,10 +83,11 @@ export function authorOf({ by }: Pick<ResourceChange, "by">): string {
   return [...new Set(names)].join(t(", "));
 }
 
-/** The other devices that it came from. */
-export const devicesOf = ({ by }: Pick<ResourceChange, "by">, here: string): string[] => [
-  ...new Set(by.flatMap(({ device }) => (device && device !== here ? [device] : []))),
-];
+/** The devices that changed it, left out when all changes happened here. */
+export function devicesOf({ by }: Pick<ResourceChange, "by">, here: string): string[] {
+  const names = [...new Set(by.flatMap(({ device }) => (device ? [device] : [])))];
+  return names.some((name) => name !== here) ? names : [];
+}
 
 /** When somebody wrote it, as far as that is known. */
 export const writtenAt = ({ written, time }: ResourceChange): number => written ?? time;

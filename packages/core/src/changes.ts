@@ -221,7 +221,14 @@ export function changesSince(
       change,
       time: row.time,
       ...(now && { written: Math.min(writtenAt(store, now), row.time) }),
-      by: authorsOf(store, path, { ...span, base: Math.max(span.base, beforePos) }, nameOf),
+      by: authorsOf(
+        store,
+        path,
+        { ...span, base: Math.max(span.base, beforePos) },
+        nameOf,
+        change,
+        before.revision,
+      ),
       ...(now?.origin && isPulled(now) && { origin: originOf(now) }),
       ...(before.revision && { before: before.revision.id }),
       ...(!now || before.isGone
@@ -567,27 +574,63 @@ function onlySpacing(store: Store, before: Revision, head: Revision): boolean {
   );
 }
 
+/** What `isAlike` compares, as one key: deletion, goneUpstream, and sorted file paths with hashes. */
+function contentKey(rev: Revision): string {
+  if (rev.deleted) return "deleted";
+  const files = filesOf(rev)
+    .map(([path, { hash }]) => `${path}\0${hash}`)
+    .sort()
+    .join("\0");
+  return `${rev.origin?.goneUpstream ? 1 : 0}\0${files}`;
+}
+
 function authorsOf(
   store: Store,
   path: string,
   { base, upto }: Span,
   nameOf: (device: string) => string | null,
+  change: ChangeKind,
+  before: Revision | null,
 ): ChangeAuthor[] {
-  type Version = Pick<Revision, "id" | "parent" | "merged" | "device" | "actor">;
-  const columns = ["id", "parent", "merged", "device", "actor"]
-    .map((name) => `json_extract(v.data, '$.${name}') AS ${name}`)
-    .join(", ");
-  const versions = store.db.all<Version>(
-    `SELECT ${columns} FROM moves m JOIN revisions v ON v.id = m.revision
-     WHERE m.path = ? AND m.position > ? AND m.position <= ? ORDER BY m.position`,
-    path,
-    base,
-    upto,
-  );
+  const versions = store.db
+    .all<{ data: string }>(
+      `SELECT v.data FROM moves m JOIN revisions v ON v.id = m.revision
+       WHERE m.path = ? AND m.position > ? AND m.position <= ? ORDER BY m.position`,
+      path,
+      base,
+      upto,
+    )
+    .map(({ data }) => JSON.parse(data) as Revision);
+  // Drop intermediate versions whose state was undone back to an earlier one (e.g. resolving a conflict with --use current).
+  let effective = versions;
+  if (versions.length > 1) {
+    const beforeKey = change === "back" ? "deleted" : before ? contentKey(before) : null;
+    const kept: { version: Revision; key: string }[] = [];
+    const at = new Map<string, number>();
+    for (const version of versions) {
+      const key = contentKey(version);
+      if (key === beforeKey) {
+        kept.length = 0;
+        at.clear();
+        continue;
+      }
+      const same = at.get(key);
+      if (same !== undefined) {
+        for (let i = same + 1; i < kept.length; i++) {
+          const dropped = kept[i]!.key;
+          if (at.get(dropped) === i) at.delete(dropped);
+        }
+        kept.splice(same + 1);
+      }
+      if (!at.has(key)) at.set(key, kept.length);
+      kept.push({ version, key });
+    }
+    effective = kept.map(({ version }) => version);
+  }
   const authors = new Map<string, ChangeAuthor>();
-  const add = ({ device, actor }: Version) =>
+  const add = ({ device, actor }: Pick<Revision, "device" | "actor">) =>
     authors.set(JSON.stringify([device, actor]), { actor, device: nameOf(device) });
-  for (const version of versions) {
+  for (const version of effective) {
     // Nobody wrote a version that this device merged. Of its two sides, one or both were never current here.
     if (!version.merged || version.device !== store.device.id) add(version);
     else {

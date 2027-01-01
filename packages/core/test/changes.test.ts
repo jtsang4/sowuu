@@ -1218,3 +1218,83 @@ test("multi-file changes put the file changed last first, even for a new resourc
     "c-002.md",
   ]);
 });
+
+test("resolving a conflict with --use current attributes the change and history to the resolving device", async () => {
+  const { a: studio, b: field } = await twoMachines();
+  const start = markOf(studio.store);
+  write(studio.store, `${DIARY}/index.md`, "# Diary\n\ninitial\n");
+  await studio.cycle();
+  await field.cycle();
+
+  write(studio.store, `${DIARY}/index.md`, "# Diary\n\nstudio version\n");
+  await studio.cycle();
+  write(field.store, `${DIARY}/index.md`, "# Diary\n\nfield version\n");
+  await field.cycle();
+  await studio.cycle();
+
+  const beforeResolve = markOf(studio.store);
+  const conflict = studio.store.head(DIARY)!.conflicts[0]!;
+  studio.store.resolveConflict(DIARY, conflict.id, "current", "cli");
+
+  const [fromStart] = ask(studio.store, { since: start }).changes;
+  expect(fromStart!.by).toEqual([
+    { actor: null, device: studio.store.device.id },
+    { actor: "cli", device: studio.store.device.id },
+  ]);
+  const [afterConflict] = ask(studio.store, { since: beforeResolve }).changes;
+  expect(afterConflict!.by).toEqual([{ actor: "cli", device: studio.store.device.id }]);
+
+  await studio.store.versions.complete(DIARY);
+  const [latest, merged] = studio.store.versions.versions(DIARY);
+  expect(latest).toMatchObject({ device: studio.store.device.id, actor: "cli" });
+  expect(merged).toMatchObject({ device: field.store.device.id, merged: expect.any(String) });
+});
+
+test("deleted on the other device after an edit here, and brought back, still name the right device", async () => {
+  const { a: studio, b: field } = await twoMachines();
+  write(studio.store, `${DIARY}/index.md`, "# Diary\n\ninitial\n");
+  await studio.cycle();
+  await field.cycle();
+
+  const start = markOf(studio.store);
+  write(studio.store, `${DIARY}/index.md`, "# Diary\n\nstudio edit\n");
+  await studio.cycle();
+  await field.cycle();
+  const editedId = studio.store.head(DIARY)!.id;
+
+  const afterEdit = markOf(studio.store);
+  field.store.delete(DIARY, "cli");
+  await field.cycle();
+  await studio.cycle();
+
+  expect(ask(studio.store, { since: afterEdit }).changes).toMatchObject([
+    { change: "deleted", by: [{ actor: "cli", device: field.store.device.id }] },
+  ]);
+  expect(ask(studio.store, { since: start }).changes).toMatchObject([
+    {
+      change: "deleted",
+      by: [
+        { actor: null, device: studio.store.device.id },
+        { actor: "cli", device: field.store.device.id },
+      ],
+    },
+  ]);
+
+  const whileDeleted = markOf(studio.store);
+  studio.store.restore(DIARY, editedId, "desktop");
+  await studio.cycle();
+  await field.cycle();
+
+  expect(ask(studio.store, { since: whileDeleted }).changes).toMatchObject([
+    { change: "back", by: [{ actor: "desktop", device: studio.store.device.id }] },
+  ]);
+  expect(ask(studio.store, { since: start }).changes).toMatchObject([
+    {
+      change: "changed",
+      by: [
+        { actor: null, device: studio.store.device.id },
+        { actor: "desktop", device: studio.store.device.id },
+      ],
+    },
+  ]);
+});
