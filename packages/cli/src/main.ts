@@ -1614,7 +1614,7 @@ ext
   .description("List extensions")
   .action(
     withClient(async (client) => {
-      const list = await client.listExtensions();
+      const list = await client.listExtensions({ complete: true });
       print(list, () =>
         list
           .flatMap((e) => [
@@ -1850,7 +1850,7 @@ ext
   .description("Show settings or change them with name=value")
   .action(
     withClient(async (client, id: string, args: string[]) => {
-      const present = (await client.listExtensions()).find((e) => e.id === id);
+      const present = (await client.listExtensions({ complete: true })).find((e) => e.id === id);
       const change = await valuesFor(client, args, present?.settings.fields);
       const info =
         args.length > 0 ? await client.configureExtension({ id, values: change }) : present;
@@ -2020,7 +2020,7 @@ async function tryNotifier(client: Client, request: Parameters<Client["tryNotifi
 /** All that runs by itself, in the groups of the app, each with its next steps. */
 async function printAutomatic(client: Client): Promise<void> {
   const [subscriptions, { rules, automaticPause, here, pending }, known] = await Promise.all([
-    client.listSubscriptions(),
+    client.listSubscriptions({ complete: true }),
     client.notifications(),
     client.sources({ complete: true }),
   ]);
@@ -2162,7 +2162,7 @@ they show, and ask before the test. Only the user can read out the number in it.
     .action(
       withClient(async (client) =>
         program.opts().json
-          ? print(await client.listSubscriptions(), () => "")
+          ? print(await client.listSubscriptions({ complete: true }), () => "")
           : printAutomatic(client),
       ),
     );
@@ -2209,7 +2209,7 @@ they show, and ask before the test. Only the user can read out the number in it.
     )
     .action(
       withClient(async (client, id: string | undefined) => {
-        const listed = await client.listSubscriptions();
+        const listed = await client.listSubscriptions({ complete: true });
         const all = listed.filter(
           // Whoever turned the extension off does not expect it to pull, and bulk checks do not start paid routines.
           (s) => s.enabled && s.here && s.blocked !== "off" && !s.notifies && !s.startsAgent,
@@ -2266,7 +2266,9 @@ they show, and ask before the test. Only the user can read out the number in it.
           },
         ) => {
           const isChange = params.length > 0;
-          const present = isChange && (await client.listSubscriptions()).find((s) => s.id === id);
+          const present =
+            isChange &&
+            (await client.listSubscriptions({ complete: true })).find((s) => s.id === id);
           const fields = present ? await paramsOf(client, present.extension, present.source) : {};
           const values = isChange && (await valuesFor(client, params, fields));
           const devices = flags.on && (await findDevices(client, flags.on));

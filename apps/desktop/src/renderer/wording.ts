@@ -79,6 +79,29 @@ export function translateError(message: string, t: Translate): string {
       other: match[2]!,
     });
   }
+  if (
+    (match =
+      /^The extension "(.+)" is still starting after (\d+) seconds\. Try again shortly\.$/.exec(
+        message,
+      ))
+  ) {
+    return t(
+      "The extension “{name}” is still starting after {seconds} seconds. Try again shortly.",
+      {
+        name: t(match[1]!),
+        seconds: match[2]!,
+      },
+    );
+  }
+  if (
+    (match = /^Extensions are still starting after (\d+) seconds\. Try again shortly\.$/.exec(
+      message,
+    ))
+  ) {
+    return t("Extensions are still starting after {seconds} seconds. Try again shortly.", {
+      seconds: match[1]!,
+    });
+  }
   if ((match = /^No extension "([^"]+)"$/.exec(message))) {
     return t("No extension “{name}”", { name: match[1]! });
   }

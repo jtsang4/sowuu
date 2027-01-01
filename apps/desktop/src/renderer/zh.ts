@@ -986,5 +986,9 @@ export default {
   "Not a valid extension source: {source}": "扩展来源无效：{source}",
   "“{name}” is the name of an extension that comes with Sowuu": "“{name}”是 Sowuu 内置扩展的名称",
   "“{name}” is too similar to “{other}”, which is installed": "“{name}”与已安装的“{other}”过于相似",
+  "The extension “{name}” is still starting after {seconds} seconds. Try again shortly.":
+    "扩展“{name}”已启动超过 {seconds} 秒仍未就绪，请稍后再试。",
+  "Extensions are still starting after {seconds} seconds. Try again shortly.":
+    "扩展已启动超过 {seconds} 秒仍未就绪，请稍后再试。",
   "No extension “{name}”": "没有扩展“{name}”",
 } satisfies Record<string, string>;

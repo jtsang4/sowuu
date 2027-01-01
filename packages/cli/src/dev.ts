@@ -194,7 +194,9 @@ export async function prepare(trial: Trial): Promise<{ id: string; error: string
     isCurrent = true;
   }
   const plan = await client.inspectExtension({ source: dir });
-  const local = (await client.listExtensions()).filter((e) => e.source === plan.source);
+  const local = (await client.listExtensions({ complete: true })).filter(
+    (e) => e.source === plan.source,
+  );
   // The author gave it another name.
   for (const old of local) if (old.id !== plan.id) await client.removeExtension({ id: old.id });
   const present = local.find((e) => e.id === plan.id);
@@ -247,7 +249,7 @@ export async function checkAll(trial: Trial, client: Client, id: string): Promis
   const [report, types, all] = await Promise.all([
     client.checkExtension({ id }),
     checkTypes(trial.dir),
-    client.listExtensions(),
+    client.listExtensions({ complete: true }),
   ]);
   const skill = await checkSkill(trial, client, new Set(all.map((e) => e.id)));
   const { source, pictured } = readState(trial);

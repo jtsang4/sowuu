@@ -399,6 +399,8 @@ export interface CoreOptions {
   reader?: { db: Db; known: Known; isEnded: boolean };
   /** Environment for npm and Git, if not that of this process. */
   env?: () => NodeJS.ProcessEnv;
+  /** How long commands wait for extensions that are still starting. */
+  startTimeout?: number;
 }
 
 /** What only the background process knows. It stores this for a process that cannot ask it. */
@@ -1348,14 +1350,17 @@ export class Core {
     const trying = this.#tryingNotifier();
     if (!trying) throw new Error("No message waits for its number. Add it again.");
     const digest = createHash("sha256").update(`${trying.tried}:${number.trim()}`).digest("hex");
-    const isRight = digest === trying.digest;
-    const left = trying.left - 1;
-    this.store.db.setKv("tryingNotifier", isRight || left <= 0 ? undefined : { ...trying, left });
-    if (isRight || left <= 0) this.events.emit("status");
-    if (!isRight) throw new Error("That is not the number in the message.");
+    if (digest !== trying.digest) {
+      const left = trying.left - 1;
+      this.store.db.setKv("tryingNotifier", left <= 0 ? undefined : { ...trying, left });
+      if (left <= 0) this.events.emit("status");
+      throw new Error("That is not the number in the message.");
+    }
     const { replace, devices = [] } = trying.request;
     this.#assertKnown(devices);
     const added = this.subscriptions.add(trying.request, trying.tried);
+    this.store.db.setKv("tryingNotifier", undefined);
+    this.events.emit("status");
     // Only now, so that the old one works until the new one does.
     if (!replace || replace === added.id) return this.#listed(added);
     this.subscriptions.remove(replace);
@@ -2389,11 +2394,20 @@ export class Core {
    * the copy in the context directory, or the directory in which its author works on it.
    */
   async openScript({ file }: { file: string }) {
-    await this.extensions.started();
-    for (const [id, found] of this.extensions.skills()) {
+    const find = () =>
+      [...this.extensions.skills()].find(
+        ([id, found]) =>
+          pathBelow(this.#skills.dirOf(id), file) || (found && pathBelow(found.dir, file)),
+      );
+    let owner = find();
+    if (!owner) {
+      await this.extensions.started();
+      owner = find();
+    }
+    if (owner) {
+      const [id] = owner;
       const copy = this.#skills.dirOf(id);
       const inCopy = pathBelow(copy, file);
-      if (!inCopy && !(found && pathBelow(found.dir, file))) continue;
       const extension = await this.extensions.whenReady(id);
       const { skill } = extension;
       const path = inCopy ?? (skill && pathBelow(skill.dir, file));
@@ -2476,7 +2490,8 @@ export class Core {
   }
 
   /** Tries everything the extension offers. Only for a trial space, because it writes resources. */
-  checkExtension({ id }: { id: string }) {
+  async checkExtension({ id }: { id: string }) {
+    await this.extensions.waitReady();
     const { store, extensions: manager, subscriptions, processors } = this;
     return checkExtension(id, { store, manager, subscriptions, processors });
   }
@@ -2878,7 +2893,8 @@ export class Core {
     this.subscriptions.remove(id);
     return { cleared: (await this.#clear(items, actor)).count };
   }
-  runSubscription({ id }: { id: string }) {
+  async runSubscription({ id }: { id: string }) {
+    await this.extensions.waitReady();
     return this.subscriptions.run(id);
   }
 

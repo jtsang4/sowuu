@@ -116,6 +116,8 @@ test("core and sync failure reasons translate into Chinese, including patterned 
     "This is paused",
     "Watching failed: The extension's process stopped",
     'The extension "todo" is not ready: It is starting',
+    'The extension "todo" is still starting after 30 seconds. Try again shortly.',
+    "Extensions are still starting after 30 seconds. Try again shortly.",
     'The extension "Tasks" is not ready on this device: The extension is turned off',
     '"topic" is required',
     "Not a valid extension source: bad source",

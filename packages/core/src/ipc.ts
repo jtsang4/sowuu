@@ -37,109 +37,132 @@ function trustedSocket(home: string): string | undefined {
   return isSafe ? path : undefined;
 }
 
-/** Methods of the core that other processes may call. */
-const METHODS = [
-  "status",
-  "here",
-  "pause",
-  "resume",
-  "dismissNotice",
-  "list",
-  "groups",
-  "overview",
-  "seen",
-  "notifyHere",
-  "setNotifyHere",
-  "notifyFailed",
-  "notifications",
-  "notify",
-  "tryNotifier",
-  "confirmNotifier",
-  "search",
-  "about",
-  "unsearched",
-  "changes",
-  "read",
-  "outdated",
-  "sourceOf",
-  "locate",
-  "history",
-  "readFile",
-  "compare",
-  "readRevision",
-  "readConflict",
-  "restore",
-  "restoreFile",
-  "write",
-  "remove",
-  "deleted",
-  "deletedAddresses",
-  "removeAll",
-  "addresses",
-  "countOf",
-  "filters",
-  "undelete",
-  "collected",
-  "clear",
-  "resolve",
-  "fetch",
-  "scan",
-  "createIndex",
-  "storage",
-  "restoreMissing",
-  "configure",
-  "connect",
-  "join",
-  "sync",
-  "invite",
-  "renewRecoveryCode",
-  "devices",
-  "revoke",
-  "disconnect",
-  "listExtensions",
-  "inspectExtension",
-  "cancelExtension",
-  "installExtension",
-  "findExtensionUpdate",
-  "enableExtension",
-  "removeExtension",
-  "reloadExtension",
-  "checkExtension",
-  "skills",
-  "openScript",
-  "answerScript",
-  "processOn",
-  "extensionUi",
-  "configureExtension",
-  "setSecret",
-  "listSecrets",
-  "sources",
-  "listSubscriptions",
-  "subscribe",
-  "updateSubscription",
-  "unsubscribe",
-  "runSubscription",
-  "types",
-  "knownTypes",
-  "dates",
-  "act",
-  "agents",
-  "previewAgents",
-  "addAgents",
-  "removeAgents",
-  "acceptNote",
-  "undoNote",
-  "working",
-] as const satisfies readonly (keyof Core)[];
+/**
+ * What each RPC method needs before running:
+ * - "none": answers immediately (live UI reads, status, file/sync ops, pausing or removing).
+ * - "complete": waits for extensions only when `{ complete: true }` is passed.
+ * - "extensions": waits for extensions to finish starting, or fails honestly after the limit.
+ * - predicate: waits for extensions only when the given call needs them (e.g. editing source params).
+ * A script waits in the core, and only for its own extension: another one may run it while it starts.
+ */
+type Wait = "none" | "complete" | "extensions" | ((params: unknown) => boolean);
 
-type Method = (typeof METHODS)[number];
+const editsSubscription = (params: unknown): boolean => {
+  if (!params || typeof params !== "object") return false;
+  const p = params as Record<string, unknown>;
+  return Boolean(p.params || p.deviceParams || p.interval !== undefined || p.devices);
+};
+
+/** Methods of the core that other processes may call, with whether they wait for extensions to start. */
+const METHODS = {
+  status: "none",
+  here: "none",
+  pause: "none",
+  resume: "none",
+  dismissNotice: "none",
+  list: "none",
+  groups: "none",
+  overview: "complete",
+  seen: "none",
+  notifyHere: "none",
+  setNotifyHere: "none",
+  notifyFailed: "none",
+  notifications: "none",
+  notify: "extensions",
+  tryNotifier: "extensions",
+  confirmNotifier: "extensions",
+  search: "none",
+  about: "none",
+  unsearched: "none",
+  changes: "none",
+  read: "none",
+  outdated: "none",
+  sourceOf: "none",
+  locate: "none",
+  history: "none",
+  readFile: "none",
+  compare: "none",
+  readRevision: "none",
+  readConflict: "none",
+  restore: "none",
+  restoreFile: "none",
+  write: "none",
+  remove: "none",
+  deleted: "none",
+  deletedAddresses: "none",
+  removeAll: "none",
+  addresses: "none",
+  countOf: "none",
+  filters: "none",
+  undelete: "none",
+  collected: "none",
+  clear: "none",
+  resolve: "none",
+  fetch: "none",
+  scan: "none",
+  createIndex: "extensions",
+  storage: "none",
+  restoreMissing: "none",
+  configure: "none",
+  connect: "none",
+  join: "none",
+  sync: "none",
+  invite: "none",
+  renewRecoveryCode: "none",
+  devices: "none",
+  revoke: "none",
+  disconnect: "none",
+  listExtensions: "complete",
+  inspectExtension: "extensions",
+  cancelExtension: "none",
+  installExtension: "none",
+  findExtensionUpdate: "extensions",
+  enableExtension: "none",
+  removeExtension: "none",
+  reloadExtension: "none",
+  checkExtension: "extensions",
+  skills: "none",
+  openScript: "none",
+  answerScript: "none",
+  processOn: "none",
+  extensionUi: "extensions",
+  configureExtension: "extensions",
+  setSecret: "none",
+  listSecrets: "none",
+  sources: "complete",
+  listSubscriptions: "complete",
+  subscribe: "extensions",
+  updateSubscription: editsSubscription,
+  unsubscribe: "none",
+  runSubscription: "extensions",
+  types: "complete",
+  knownTypes: "none",
+  dates: "none",
+  act: "extensions",
+  agents: "none",
+  previewAgents: "none",
+  addAgents: "none",
+  removeAgents: "none",
+  acceptNote: "none",
+  undoNote: "none",
+  working: "none",
+} as const satisfies Partial<Record<keyof Core, Wait>>;
+
+type Method = keyof typeof METHODS;
 type Remote<F> = F extends (...args: infer A) => infer R
   ? (...args: A) => Promise<Awaited<R>>
   : never;
+type CompleteRemote<F> = F extends (...args: infer A) => infer R
+  ? A extends []
+    ? (params?: { complete?: boolean }) => Promise<Awaited<R>>
+    : (...args: A) => Promise<Awaited<R>>
+  : never;
 /** The core, called from another process. */
-export type Client = { [M in Method]: Remote<Core[M]> };
+export type Client = {
+  [M in Method]: (typeof METHODS)[M] extends "complete" ? CompleteRemote<Core[M]> : Remote<Core[M]>;
+};
 
-const isMethod = (name: string): name is Method => (METHODS as readonly string[]).includes(name);
+const isMethod = (name: string): name is Method => Object.hasOwn(METHODS, name);
 
 export type CoreEvent = { type: "change"; uris: string[] } | { type: "status" };
 
@@ -209,6 +232,13 @@ async function handle(
   else if (isMethod(name)) {
     const text = Buffer.concat(chunks).toString();
     const params = text ? (JSON.parse(text) as unknown) : undefined;
+    const wait: Wait = METHODS[name];
+    if (wait === "extensions" || (typeof wait === "function" && wait(params))) {
+      await core.extensions?.waitReady();
+    } else if (wait === "complete" && (params as { complete?: boolean } | undefined)?.complete) {
+      if (name === "overview") await core.extensions?.started();
+      else await core.extensions?.waitReady();
+    }
     result = await (core[name] as (params: unknown) => unknown).call(core, params);
   } else throw new Error(`Unknown method: ${name}. Restart Sowuu after an update.`);
   response.writeHead(200, { "content-type": "application/json" });
@@ -272,7 +302,9 @@ export function call(home: string, method: string, params?: unknown): Promise<un
 
 export function createClient(home: string): Client {
   const client: Record<string, unknown> = {};
-  for (const method of METHODS) client[method] = (params?: unknown) => call(home, method, params);
+  for (const method of Object.keys(METHODS)) {
+    client[method] = (params?: unknown) => call(home, method, params);
+  }
   return client as unknown as Client;
 }
 

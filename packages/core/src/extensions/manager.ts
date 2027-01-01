@@ -163,6 +163,8 @@ export interface ManagerOptions {
   onCollect?: (running: boolean) => void;
   builtinDir?: string;
   env?: () => NodeJS.ProcessEnv;
+  /** How long commands wait for extensions that are still starting. */
+  startTimeout?: number;
 }
 
 /** Installs extensions, gives access to their code, and follows changes made on other devices. */
@@ -287,8 +289,12 @@ export class ExtensionManager {
 
   /** The same, but waits while it starts, for example because one of its settings changed. */
   async whenReady(id: string): Promise<Extension> {
-    let work: Promise<void> | undefined;
-    while (this.whyNot(id) === "starting" && work !== this.#work) await (work = this.#work);
+    if (!this.get(id)) {
+      const settled = await this.#awaitReconcile();
+      if (!settled && !this.get(id) && this.whyNot(id) === "starting") {
+        throw new Error(this.#stillStarting([id]));
+      }
+    }
     const extension = this.get(id);
     if (!extension) throw new Error(`The extension "${id}" is not ready: ${this.explain(id)}`);
     return extension;
@@ -458,9 +464,9 @@ export class ExtensionManager {
 
   /** On all devices. */
   async setEnabled(id: string, enabled: boolean): Promise<void> {
-    const entry = this.#entries.get(id);
-    if (!entry) throw new Error(`No extension "${id}"`);
-    if (entry.wanted.origin === "local") throw new Error("Remove a local extension instead");
+    const wanted = this.#entries.get(id)?.wanted ?? this.#wanted().get(id);
+    if (!wanted) throw new Error(`No extension "${id}"`);
+    if (wanted.origin === "local") throw new Error("Remove a local extension instead");
     this.#change(id, { enabled });
     await this.reconcile();
   }
@@ -523,7 +529,7 @@ export class ExtensionManager {
 
   /** Resources written by the extension stay. */
   async remove(id: string): Promise<void> {
-    const origin = this.#entries.get(id)?.wanted.origin;
+    const origin = (this.#entries.get(id)?.wanted ?? this.#wanted().get(id))?.origin;
     if (!origin) throw new Error(`No extension "${id}"`);
     if (origin === "builtin") throw new Error("Built-in extensions can only be turned off");
     if (origin === "local") this.#setLocal(id, null);
@@ -535,8 +541,8 @@ export class ExtensionManager {
   /** Compiles and starts an extension again, for example after editing a local one. */
   async reload(id: string): Promise<ExtensionInfo> {
     const entry = this.#entries.get(id);
-    if (!entry) throw new Error(`No extension "${id}"`);
-    entry.wanted.key = "";
+    if (!entry && !this.#wanted().has(id)) throw new Error(`No extension "${id}"`);
+    if (entry) entry.wanted.key = "";
     await this.reconcile();
     return this.#info(id);
   }
@@ -648,9 +654,58 @@ export class ExtensionManager {
   }
 
   /** Sowuu answers before its extensions are ready. Whoever misses one waits here before giving up. */
-  started(): Promise<void> {
-    const limit = new Promise<void>((resolve) => setTimeout(resolve, LONGEST_START).unref());
-    return Promise.race([this.#first.promise, limit]);
+  async started(): Promise<void> {
+    await this.#within(this.#first.promise, Date.now() + this.#startTimeout);
+  }
+
+  /** Waits until extensions have finished starting, or fails honestly after the limit. */
+  async waitReady(): Promise<void> {
+    if (await this.#awaitReconcile()) return;
+    const starting = this.list()
+      .filter(({ state }) => state === "starting")
+      .map(({ id }) => id);
+    // Something else can take long, such as the installation of another one.
+    if (starting.length > 0) throw new Error(this.#stillStarting(starting));
+  }
+
+  get #startTimeout(): number {
+    return this.#options.startTimeout ?? LONGEST_START;
+  }
+
+  #stillStarting(starting: string[]): string {
+    const seconds = Math.max(1, Math.round(this.#startTimeout / 1000));
+    if (starting.length === 1) {
+      return `The extension "${starting[0]}" is still starting after ${seconds} seconds. Try again shortly.`;
+    }
+    return `Extensions are still starting after ${seconds} seconds. Try again shortly.`;
+  }
+
+  async #awaitReconcile(): Promise<boolean> {
+    const deadline = Date.now() + this.#startTimeout;
+    if (!(await this.#within(this.#first.promise, deadline))) return false;
+    let work: Promise<void> | undefined;
+    while (work !== this.#work) {
+      work = this.#work;
+      if (!(await this.#within(work, deadline))) return false;
+    }
+    return true;
+  }
+
+  async #within(work: Promise<void>, deadline: number): Promise<boolean> {
+    const left = deadline - Date.now();
+    if (left <= 0) return false;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        work.then(() => true),
+        new Promise<false>((resolve) => {
+          timer = setTimeout(() => resolve(false), left);
+          timer.unref();
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async #reconcile(): Promise<void> {

@@ -11,6 +11,7 @@ import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import type { CoreOptions } from "../src/core.ts";
 import { Installer } from "../src/extensions/installer.ts";
+import { createClient, serve } from "../src/ipc.ts";
 import { pathOf } from "../src/names.ts";
 import { Settings } from "../src/settings.ts";
 import {
@@ -820,4 +821,115 @@ test("startsAgent, setup, and hidden flow from SDK declarations, and invalid set
   const failed = await core.installExtension(await core.inspectExtension({ source: bad }));
   expect(failed.state).toBe("failed");
   expect(failed.error).toMatch(/setup sentence.*one short line/);
+});
+
+test("commands wait while extensions start, never block pausing, and say honestly when the limit passes", async () => {
+  const dir = tempDir();
+  const gate = join(dir, "go");
+  const extDir = join(dir, "slow-ext");
+  files(extDir, {
+    "package.json": {
+      name: "slow-ext",
+      version: "1.0.0",
+      sowuu: {
+        title: "Slow",
+        api: 1,
+        collector: "./collector.ts",
+        types: "./types.ts",
+        owns: ["slow"],
+      },
+    },
+    "types.ts": `
+      import { defineTypes } from "@sowuu/sdk";
+      export default defineTypes((ctx) => ctx.type({ id: "slow", title: "Slow" }));
+    `,
+    "collector.ts": `
+      import { existsSync } from "node:fs";
+      import { defineCollector } from "@sowuu/sdk";
+      while (!existsSync(${JSON.stringify(gate)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      export default defineCollector((ctx) => {
+        ctx.source({
+          id: "items", title: "Items", interval: 3600, relation: "own", writes: "slow",
+          changes: async () => ({ items: [{ id: "one", version: "1" }] }),
+          fetch: async () => ({ title: "One", body: "Hello" }),
+        });
+        ctx.notifier({
+          id: "bell", title: "Bell",
+          readers: () => "nobody",
+          send: async () => {},
+        });
+      });
+    `,
+  });
+
+  // First boot with gate open: install the extension, add a subscription, and start a notifier confirmation.
+  fs.writeFileSync(gate, "");
+  const home = join(dir, "home");
+  createConfig(home, { root: join(dir, "root"), name: "box" });
+  const first = new Core(home, { builtinDir: join(dir, "none") });
+  await first.start();
+  await first.installExtension(await first.inspectExtension({ source: extDir }));
+  const sub = await first.subscribe({ extension: "slow-ext", source: "items" });
+  await first.tryNotifier({ extension: "slow-ext", source: "bell" });
+  const trying = first.store.db.kv<{ tried: string; digest: string }>("tryingNotifier")!;
+  // Find the 4-digit confirmation code by checking its digest.
+  let code = "";
+  for (let n = 1000; n < 10_000; n++) {
+    if (createHash("sha256").update(`${trying.tried}:${n}`).digest("hex") === trying.digest) {
+      code = String(n);
+      break;
+    }
+  }
+  expect(code).toMatch(/^\d{4}$/);
+  await first.stop();
+
+  // Restart with gate closed so the extension stays in "starting".
+  fs.rmSync(gate);
+  const second = new Core(home, { builtinDir: join(dir, "none"), startTimeout: 400 });
+  const server = await serve(second, () => {});
+  await second.start();
+  const client = createClient(home);
+  onTestFinished(async () => {
+    fs.writeFileSync(gate, "");
+    await new Promise((resolve) => server.close(resolve));
+    if (second.store.db.sql.isOpen) await second.stop();
+  });
+
+  // Status, live lists, and pausing answer immediately without waiting for the stuck extension.
+  expect((await client.status()).device.name).toBe("box");
+  expect((await client.listExtensions()).find((e) => e.id === "slow-ext")?.state).toBe("starting");
+  expect((await client.listSubscriptions()).map((s) => s.id)).toEqual([sub.id]);
+  await expect(client.updateSubscription({ id: sub.id, enabled: false })).resolves.toBeTruthy();
+  await expect(client.updateSubscription({ id: sub.id, enabled: true })).resolves.toBeNull();
+
+  // While the extension stays stuck past the limit, commands fail with an honest sentence.
+  await expect(client.notify({ target: "slow", on: false })).rejects.toThrow(
+    /still starting after \d+ seconds\. Try again shortly\./,
+  );
+  await expect(client.runSubscription({ id: sub.id })).rejects.toThrow(
+    /still starting after \d+ seconds\. Try again shortly\./,
+  );
+  await expect(client.confirmNotifier({ number: code })).rejects.toThrow(
+    /still starting after \d+ seconds\. Try again shortly\./,
+  );
+  // The failed confirmation did not discard the pending code.
+  expect((await client.notifications()).pending).toBe("slow-ext/bell");
+
+  // Now let the extension finish starting while commands are waiting.
+  const waiting = Promise.all([
+    client.notify({ target: "slow", on: false }),
+    client.runSubscription({ id: sub.id }),
+    client.confirmNotifier({ number: code }),
+    client.checkExtension({ id: "slow-ext" }),
+    client.listExtensions({ complete: true }),
+    client.listSubscriptions({ complete: true }),
+  ]);
+  setTimeout(() => fs.writeFileSync(gate, ""), 100);
+  const [muted, state, confirmed, report, exts, subs] = await waiting;
+  expect(muted).toBe("slow");
+  expect(state.stored).toBe(1);
+  expect(confirmed.source).toBe("bell");
+  expect(report.errors).toEqual([]);
+  expect(exts.find((e) => e.id === "slow-ext")?.state).toBe("ready");
+  expect(subs.some((s) => s.id === sub.id)).toBe(true);
 });
