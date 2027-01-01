@@ -9,6 +9,7 @@ import { Db } from "../src/db.ts";
 import { createClient } from "../src/ipc.ts";
 import type { Client } from "../src/ipc.ts";
 import { OutOfReach } from "../src/messages.ts";
+import { uriOf } from "../src/names.ts";
 import { openReader, READING } from "../src/reader.ts";
 import { eventually, startCore, startServer, tempDir } from "./helpers.ts";
 
@@ -92,7 +93,7 @@ test("old, new and broken stores are left as they are", async () => {
   } finally {
     writer.close();
   }
-  change("PRAGMA user_version = 2");
+  change("PRAGMA user_version = 3");
   await check("newer version");
   change("PRAGMA user_version = 1; DELETE FROM kv WHERE key = 'known'; DROP TABLE marks");
   await check("sowuu daemon restart");
@@ -177,6 +178,20 @@ test("a reader sees uploads and new content between reports without the keys", a
   const next = await openReader(core.home);
   expect(await next.client.status()).toMatchObject({ resources: 1, spaces: [{ unsent: 0 }] });
   next.close();
+});
+
+test("a folder named in any script does not shut readers out", async () => {
+  const core = await startCore(tempDir(), "laptop");
+  const uri = uriOf("personal/家人/妈妈 #2");
+  core.write({ uri, files: { "index.md": "# Mum\n", "吃药.md": "早上\n" } });
+  await eventually(() => expect(core.store.db.kv(KNOWN)).toBeDefined());
+  const { client, close } = await openReader(core.home);
+  expect(await client.list({ prefix: "家人" })).toMatchObject([{ uri, title: "Mum" }]);
+  expect(await client.search({ query: "妈妈" })).toMatchObject([{ uri }]);
+  const path = "personal/家人/妈妈 #2/吃药.md";
+  expect(await client.locate({ path })).toEqual({ uri, file: "吃药.md" });
+  expect(await client.history({ uri, file: "吃药.md" })).toHaveLength(1);
+  close();
 });
 
 test("a later page of changes still describes what the reader saw before cleanup", async () => {

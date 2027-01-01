@@ -48,7 +48,10 @@ const bare = (link: string) => withoutIndex(link.replace(/#.*$/, "").replace(/\/
 /** An address can leave out the space. */
 const inSpace = (path: string) => (isWithin(path, SPACE) ? path : `${SPACE}/${path}`);
 
-/** A short address such as `todo/k3f9x2`, with the space. Nothing in it is encoded. Null for a path, which begins at the present directory. */
+/**
+ * A short address such as `todo/k3f9x2` or `家人/妈妈`, with the space. As in a path, nothing in it is encoded. Null for
+ * a path, which begins at the present directory.
+ */
 function shortAt(root: string, text: string): string | null {
   const address = text.replaceAll(sep, "/").normalize().replace(/\/+$/, "");
   if (isPath(text) || !address.includes("/") || fs.existsSync(text)) return null;

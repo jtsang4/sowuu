@@ -185,6 +185,9 @@ test("people choose what they do not want to hear of, and the more exact choice 
   core.notify({ target: "repair/kiln", on: true });
   expect(core.notifications().rules).toEqual([]);
   expect(() => core.notify({ target: "repairs", on: false })).toThrow(/no type/);
+  const mum = ask(core, "repair/妈妈 #2", 1);
+  expect(core.notify({ target: mum, on: false })).toBe("repair/妈妈 #2");
+  expect(said(core)).toBeNull();
 });
 
 test("a pause is silent, and a notification that the system refused is no message", async () => {

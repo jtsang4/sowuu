@@ -600,6 +600,20 @@ test("content is named by its directory, from wherever somebody is", async () =>
   );
   for (const part of ["note/plan#boat.md", "sowuu://personal/note/plan#boat.md"])
     await expect(laptop.cli("rm", part)).rejects.toThrow("names a part");
+  // The name of a folder can have a # too, also once it is deleted.
+  laptop.write("personal/家人/妈妈/index.md", "# Mum");
+  laptop.write("personal/家人/妈妈#2/index.md", "# Second");
+  expect(await laptop.cli("read", "家人/妈妈#2")).toContain("# Second");
+  expect(await laptop.cli("ls", "家人")).toContain("妈妈#2");
+  const [version] = await laptop.json<{ id: string }[]>("history", "家人/妈妈#2");
+  await laptop.cli("rm", "家人/妈妈#2");
+  expect(await laptop.cli("read", "家人/妈妈")).toContain("# Mum");
+  await expect(laptop.cli("read", "家人/妈妈#2")).rejects.toThrow("There is no content");
+  await laptop.cli("restore", "家人/妈妈#2", version!.id);
+  expect(laptop.read("personal/家人/妈妈#2/index.md")).toBe("# Second");
+  await expect(laptop.cli("rm", "sowuu://personal/家人/妈妈#2")).rejects.toThrow("names a part");
+  await expect(laptop.cli("read", "家人/爸爸")).rejects.toThrow('See `sowuu ls "personal/家人"`');
+  await laptop.cli("rm", "家人/妈妈", "家人/妈妈#2");
   // The second time, it must not go on with the page that the same words mean elsewhere.
   laptop.write("personal/draft/other/index.md", "# Other");
   await from(join(laptop.root, "personal/draft"), "rm", "note/plan");
@@ -1260,7 +1274,7 @@ test("read keeps dated notes legible beside many large files and points to the r
 });
 
 test("agents can work by name, and scan names any rejected folder at once", async () => {
-  const d = new Device("garden");
+  const d = new Device("teahouse");
   onTestFinished(async () => {
     await d.cli("daemon", "stop");
   });

@@ -310,7 +310,9 @@ async function eachOf(
   args: string[],
   meaning: (text: string) => string | Promise<string>,
 ): Promise<string[]> {
-  const given = await Promise.all(args.filter((arg) => arg !== "-").map(meaning));
+  const given = await Promise.all(
+    args.filter((arg) => arg !== "-").map(async (arg) => meaning(arg)),
+  );
   if (given.length === args.length) return given;
   let input = "";
   for await (const chunk of process.stdin.setEncoding("utf8")) input += String(chunk);
