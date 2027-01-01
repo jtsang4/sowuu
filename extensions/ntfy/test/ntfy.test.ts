@@ -153,7 +153,10 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   const [first] = JSON.parse(await sowuu("auto", "ls", "--json")) as { id: string }[];
   expect(await sowuu("auto", "set", first!.id, "shows=nothing")).toContain("auto confirm");
   const nextCode = /\d{4}$/.exec(got.at(-1)!.message)![0];
-  await sowuu("auto", "confirm", nextCode);
+  const replaced = await sowuu("auto", "confirm", nextCode);
+  expect(replaced).toContain(`It replaces ${first!.id}, which is gone.`);
+  const [now] = JSON.parse(await sowuu("auto", "ls", "--json")) as { id: string }[];
+  expect(replaced).toContain(`is on: ${now!.id}, `);
   expect(await sowuu("auto")).toContain("shows=nothing");
 });
 

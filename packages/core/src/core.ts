@@ -1182,7 +1182,8 @@ export class Core {
     return { readers };
   }
 
-  confirmNotifier({ number }: { number: string }): ListedSubscription {
+  /** `replaced` is the ID of the one that this took the place of. */
+  confirmNotifier({ number }: { number: string }): ListedSubscription & { replaced?: string } {
     const trying = this.#trying;
     if (!trying) throw new Error("No message waits for its number. Add it again.");
     const isRight = number.trim() === trying.number;
@@ -1192,8 +1193,9 @@ export class Core {
     this.#assertKnown(devices);
     const added = this.subscriptions.add(trying.request, trying.tried);
     // Only now, so that the old one works until the new one does.
-    if (replace && replace !== added.id) this.subscriptions.remove(replace);
-    return this.#listed(added);
+    if (!replace || replace === added.id) return this.#listed(added);
+    this.subscriptions.remove(replace);
+    return { ...this.#listed(added), replaced: replace };
   }
 
   /** The person has these in front of them. */

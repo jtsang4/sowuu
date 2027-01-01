@@ -855,7 +855,7 @@ test("the list of commands stays short, and the help of each has the details", a
     expect(await laptop.cli(name, "--help")).toMatch(/brings content in[\s\S]+--json/i);
   expect(await laptop.cli("auto", "--help")).toContain("Run `sowuu auto` to see everything");
   expect(await laptop.cli("auto", "add", "--help")).toMatch(/ask before the test/);
-  expect(list).toMatch(/^ {2}auto\b/m);
+  expect(list).toMatch(/^ {2}auto\b.*where reminders/m);
   for (const old of ["sub", "notify", "pause", "resume"])
     expect(list, `top-level help should not list ${old}`).not.toMatch(
       new RegExp(`^ {2}${old}\\b`, "m"),

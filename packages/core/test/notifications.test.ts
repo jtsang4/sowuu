@@ -805,6 +805,7 @@ test("a notifier works as before until the change of it is confirmed", async () 
   expect(core.listSubscriptions()).toMatchObject([{ id: first.id, params: { shows: "title" } }]);
   const replaced = core.confirmNotifier({ number: /\d{4}/.exec(testMsg.text)![0] });
   expect(replaced.id).not.toBe(first.id);
+  expect(replaced.replaced).toBe(first.id);
   expect(core.listSubscriptions()).toMatchObject([
     { id: replaced.id, values: [], params: { shows: "all" } },
   ]);

@@ -1911,7 +1911,7 @@ async function printAutomatic(client: Client): Promise<void> {
 for (const auto of [program.command("auto"), program.command("sub", { hidden: true })]) {
   const sources = `\`${program.name()} auto sources\``;
   auto
-    .summary("Show or change what runs by itself")
+    .summary("Show or change what runs by itself, and where reminders reach you")
     .description(
       "Show what starts your agent, brings content in, or sends you messages. Change, pause or remove it",
     )
@@ -1996,10 +1996,11 @@ they show, and ask before the test. Only the user can read out the number in it.
       withClient(async (client, number: string) => {
         const added = await client.confirmNotifier({ number });
         const by = describeCollectors(added);
+        const old = added.replaced;
         print(added, () =>
           say(
-            `${added.title} is on: ${added.id}, sent by ${by}`,
-            `提醒已开启，编号 ${added.id}，由 ${by} 发送。`,
+            `${added.title} is on: ${added.id}, sent by ${by}${old ? `. It replaces ${old}, which is gone.` : ""}`,
+            `提醒已开启，编号 ${added.id}，由 ${by} 发送。${old ? `它取代了原来的 ${old}。` : ""}`,
           ),
         );
       }),
