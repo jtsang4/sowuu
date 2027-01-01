@@ -805,6 +805,9 @@ test("connects to a server, adds a device and settles a conflict", async () => {
   await demo.cli("devbox", "join", invite!, "--root", demo.root("devbox"), "--name", "Dev Box");
   await page.keyboard.press("Escape");
   await page.getByText("Dev Box").waitFor();
+  await button("Remove").click();
+  await page.getByRole("dialog").getByText(/recovery code/i).waitFor();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await eventually(() => expect(demo.read("devbox", `${NOTE}/index.md`)).toContain("One line"));
 
   await demo.cli("devbox", "daemon", "stop");

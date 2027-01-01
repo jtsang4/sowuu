@@ -2468,6 +2468,9 @@ program
     withClient(async (client, { remove }: { remove?: string }) => {
       if (remove) {
         await client.revoke({ device: remove });
+        print({ removed: remove }, () =>
+          "Device removed. Run `sowuu recovery-code` as well if it may have known the recovery code.",
+        );
         return;
       }
       const devices = await client.devices();

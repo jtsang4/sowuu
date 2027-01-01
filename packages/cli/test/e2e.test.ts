@@ -1979,4 +1979,13 @@ test("sowuu connect and sowuu recovery-code print server address and recovery co
   const rotated = await d.cli("recovery-code");
   expect(rotated).toContain(`Server: ${serverUrl}`);
   expect(rotated).toMatch(/Recovery code: [A-Z0-9-]{39}/);
+
+  const other = new Device("lost-device");
+  onTestFinished(async () => void (await other.cli("daemon", "stop").catch(() => {})));
+  const { invite } = await d.json<{ invite: string }>("invite");
+  await other.cli("join", invite, "--root", other.root, "--name", "Lost Laptop");
+  const list = await d.json<{ id: string; name: string }[]>("devices");
+  const lost = list.find((item) => item.name === "Lost Laptop")!;
+  const removed = await d.cli("devices", "--remove", lost.id);
+  expect(removed).toContain("sowuu recovery-code");
 });

@@ -20,8 +20,8 @@ export default {
   "This device cannot do it: {reason}": "这台设备做不了：{reason}",
   "Choose at least one device, or pause it": "请至少选择一台设备，或者暂停它",
   "On {device}: {text}": "{device}：{text}",
-  "It stops receiving changes. What it already has stays on its disk. Sources that only it collected stop until you choose another device.":
-    "它不再收到更改，已有内容仍留在它的磁盘上。只由它采集的来源会停止，直到你换一台设备。",
+  "It stops receiving changes. What it already has stays on its disk. Sources that only it collected stop until you choose another device. If the recovery code was saved on it, create a new one afterwards.":
+    "它不再收到更改，已有内容仍留在它的磁盘上。只由它采集的来源会停止，直到你换一台设备。如果那台设备上保存过恢复码，移除后请生成新的恢复码。",
   "It failed": "运行失败",
   "The extension is turned off": "扩展已关闭",
   "The extension did not start": "扩展没能启动",
