@@ -8,8 +8,17 @@ import { compare, describePassage, diffWords, inWords } from "../src/diff.ts";
 import { doubt, read } from "../src/fetch.ts";
 import { isHtml, readPage } from "../src/html.ts";
 import { addRule, BUILT_IN, matchRule, removeRule } from "../src/rules.ts";
+import { isTime, State } from "../src/state.ts";
 import type { Resource } from "@sowuu/sdk";
-import { around, dayOf, mergeChecks, settle, sightings, versionsIn } from "../src/versions.ts";
+import {
+  around,
+  dayOf,
+  mergeChecks,
+  settle,
+  sightings,
+  stampOf,
+  versionsIn,
+} from "../src/versions.ts";
 
 const PLACE = "https://hospital.example/guide/";
 const html = (body: string) => `<!doctype html><title>Guide | Hospital</title><body>${body}</body>`;
@@ -357,6 +366,31 @@ describe("the history", () => {
       "cccccccc",
       "bbbbbbbb",
     ]);
+    // Local day order holds across midnight regardless of UTC offset.
+    const lateJan4 = stampOf(new Date(2027, 0, 4, 23, 0, 0).getTime());
+    const earlyJan5 = stampOf(new Date(2027, 0, 5, 1, 0, 0).getTime());
+    const ordered = sightings(
+      `${lateJan4} aaaaaaaa\n${earlyJan5} cccccccc\n`,
+      versionsIn(["original/v/20270105-bbbbbbbb.handed-for.md"]),
+    );
+    expect(ordered.map((s) => s.hash)).toEqual(["aaaaaaaa", "bbbbbbbb", "cccccccc"]);
+    expect(around(ordered, "2027-01-06").before!.hash).toBe("cccccccc");
+  });
+
+  test("recovers when the system clock jumps backwards", () => {
+    const dir = rules();
+    const state = new State(dir);
+    try {
+      const future = Date.now() + 365 * 86_400_000;
+      state.add("p", "https://a.example", "", future);
+      state.ask("p", future, false);
+      state.checked("p", Date.now(), null);
+      const row = state.page("p")!;
+      expect(row.due).toBeNull();
+      expect(isTime({ ...row, tried: future }, Date.now())).toBe(true);
+    } finally {
+      state.close();
+    }
   });
 });
 

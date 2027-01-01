@@ -60,6 +60,60 @@ describe.concurrent("a copy", () => {
     },
   );
 
+  test(
+    "keeps a check for each local day and lists every change when text reverts",
+    { timeout: 120_000 },
+    async ({ place, web }) => {
+      const now = Date.now();
+      const base = new Date(now);
+      const atLocal = (days: number, hour: number) =>
+        (new Date(base.getFullYear(), base.getMonth(), base.getDate() + days, hour).getTime() -
+          now) /
+        3600_000;
+      const d1 = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 2, 11);
+      const d2 = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 3, 7);
+      const d3 = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 4, 11);
+      const url = `${web.url}/local`;
+      web.pages["/local"] = page("Fees", "Fee 100");
+      const device = await place.device("mac");
+      place.clock(atLocal(2, 11));
+      await device.keep(url);
+      place.clock(atLocal(3, 7));
+      await device.check();
+      web.pages["/local"] = page("Fees", "Fee 200");
+      place.clock(atLocal(4, 11));
+      await device.check();
+      expect(await device.at(url, d2.toLocaleDateString("sv"))).toMatch(
+        /it said this \(checked[\s\S]*Fee 100/,
+      );
+      expect(d1.toLocaleDateString("sv")).not.toBe(d2.toLocaleDateString("sv"));
+      expect(d3.toLocaleDateString("sv")).not.toBe(d2.toLocaleDateString("sv"));
+
+      const gh = place.program("gh");
+      const longComment = "Detail about the decision. ".repeat(200);
+      const withBody = (b: string) =>
+        issue(b, [
+          { author: { login: "lin" }, createdAt: "2027-01-01T09:00:00Z", body: longComment },
+        ]);
+      place.clock(0);
+      gh.answer(withBody("State A"));
+      await device.keep(ISSUE, "--approved");
+      place.clock(24);
+      gh.answer(withBody("State B"));
+      await device.keep(ISSUE);
+      place.clock(48);
+      gh.answer(withBody("State A"));
+      await device.keep(ISSUE);
+      place.clock(72);
+      gh.answer(withBody("State C"));
+      await device.keep(ISSUE);
+      const back = await device.at(ISSUE, day(0));
+      expect(back).toContain("[Cut. All of it:");
+      const changesLine = back.split("\n").find((l) => l.includes("Changes were found on:"))!;
+      expect(changesLine.split(";")).toHaveLength(3);
+    },
+  );
+
   test("knows the text of each of 30 days", { timeout: 180_000 }, async ({ place, web }) => {
     const device = await place.device("mac");
     for (let n = 0; n < 30; n++) {
@@ -324,6 +378,10 @@ describe.concurrent("a text that the person hands in", () => {
     expect(await device.at(url, day(0))).toContain(
       "without saying from which day it is:\n\n# Fees",
     );
+    const earlier = place.file("earlier.md", "# Fees\n\nThe fee is 75.\n");
+    expect(await device.keep(url, "--from", earlier, "--date", day(-30))).toContain(
+      "Added: a text handed in by the person as the text of",
+    );
 
     // Given for today, it is newer than the check of this morning and older than the next one.
     const dated = place.file("today.md", "# Fees\n\nThe fee is 250.\n");
@@ -465,8 +523,12 @@ describe.concurrent("checks", () => {
     expect(await device.keep(url)).toMatch(
       /FAILED[\s\S]*The person deleted this copy[\s\S]*undelete/,
     );
+    expect(asked).toBe(0);
     const text = place.file("x.md", "# A\n\npaper");
     expect(await device.keep(url, "--from", text)).toMatch(/FAILED[\s\S]*nothing was saved/);
+    const dbAfter = database(device);
+    expect(dbAfter.prepare("SELECT path FROM found").all()).toEqual([]);
+    dbAfter.close();
 
     // If the person brings it back, its checks go on without anybody naming it again.
     await device.cli("undelete", dir);

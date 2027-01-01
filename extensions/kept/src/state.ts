@@ -41,7 +41,8 @@ export const isQuiet = (row: Row, now: number): boolean => now - row.used >= QUI
 
 /** A few times a day while somebody uses it, then once a day, then no more. */
 export const isTime = (row: Row, now: number): boolean =>
-  !isQuiet(row, now) && now - row.tried >= (now - row.used < IN_USE ? 4 * HOUR : DAY);
+  !isQuiet(row, now) &&
+  (now < row.tried || now - row.tried >= (now - row.used < IN_USE ? 4 * HOUR : DAY));
 
 export const troubleOf = (row: Row | undefined): Trouble | null =>
   row?.trouble ? (JSON.parse(row.trouble) as Trouble) : null;
@@ -116,13 +117,14 @@ export class State {
     this.#db.prepare("UPDATE pages SET stored = 1 WHERE id = ?").run(id);
   }
 
-  /** A check is over. What somebody asked for since it began stays due. */
+  /** A check is over. What somebody asked for since it began stays due, unless the clock jumped back. */
   checked(id: string, began: number, trouble: Trouble | null): void {
+    const finished = Date.now();
     this.#db
       .prepare(
-        "UPDATE pages SET tried = ?1, trouble = ?2, ok = iif(?2 IS NULL, ?1, ok), due = iif(due <= ?3, NULL, due) WHERE id = ?4",
+        "UPDATE pages SET tried = ?1, trouble = ?2, ok = iif(?2 IS NULL, ?1, ok), due = iif(due <= ?3 OR due > ?1, NULL, due) WHERE id = ?4",
       )
-      .run(Date.now(), trouble && JSON.stringify(trouble), began, id);
+      .run(finished, trouble && JSON.stringify(trouble), began, id);
   }
 
   tag(id: string, tagged: string, etag?: string, modified?: string): void {

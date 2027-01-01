@@ -11,7 +11,7 @@ import {
   warning,
 } from "../../src/report.ts";
 import { State } from "../../src/state.ts";
-import { around, fileOf, sightings, timeOf } from "../../src/versions.ts";
+import { around, commentsOf, fileOf, sightings, timeOf } from "../../src/versions.ts";
 import type { Sighting } from "../../src/versions.ts";
 
 const MOST = 4000;
@@ -38,9 +38,17 @@ export default defineScript({
     const all = sightings(copy.checks, copy.versions);
     const { on, before, after } = around(all, day);
     const asked = dayInWords(day);
-    const versionOf = (s: Sighting) =>
-      copy.versions.findLast((v) => v.hash === s.hash && v.handed === (s.how !== "checked")) ??
-      copy.versions.find((v) => v.hash === s.hash);
+    const versionOf = (s: Sighting) => {
+      const same = copy.versions.filter(
+        (v) => v.hash === s.hash && v.handed === (s.how !== "checked"),
+      );
+      return (
+        same.find((v) => timeOf(v) === s.at) ??
+        same.findLast((v) => timeOf(v) <= s.at) ??
+        same[0] ??
+        copy.versions.find((v) => v.hash === s.hash)
+      );
+    };
     const show = (s: Sighting) => {
       const version = versionOf(s);
       const text = copy.textOf(version);
@@ -50,7 +58,11 @@ export default defineScript({
       console.log(`\n${text.slice(0, MOST)}`);
       if (text.length > MOST)
         console.log(`[Cut. All of it: ${resource.dir}/${fileOf(version.name)}]`);
-      if (comments) console.log(`\nComments then:\n\n${comments.slice(0, MOST)}`);
+      if (comments) {
+        console.log(`\nComments then:\n\n${comments.slice(0, MOST)}`);
+        if (comments.length > MOST)
+          console.log(`[Cut. All of it: ${resource.dir}/${commentsOf(version.name)}]`);
+      }
       console.log("");
     };
 

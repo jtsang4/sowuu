@@ -10,6 +10,7 @@ import { changesInWords, originInWords, stateInWords, warning } from "../../src/
 import { matchRule } from "../../src/rules.ts";
 import { collect, isDeleted } from "../../src/sowuu.ts";
 import { State, troubleOf } from "../../src/state.ts";
+import { fileOf } from "../../src/versions.ts";
 
 const today = () => new Date().toLocaleDateString("sv");
 
@@ -66,8 +67,16 @@ export default defineScript({
     const localDir = await call.localDir();
     const state = new State(localDir);
     const earlier = await call.resources.read(uri);
+    if (!earlier && (await isDeleted(uri))) {
+      state.markStored(id);
+      state.clear(id);
+      throw new Error(
+        `The person deleted this copy, so nothing was saved. If they want it again, run \`sowuu undelete personal/kept/${id}\` and then this.`,
+      );
+    }
     const known = new Copy(earlier).latest?.name;
     const now = Date.now();
+    let handedPath: string | undefined;
 
     if (from !== undefined) {
       if (date && (!/^\d{4}-\d\d-\d\d$/.test(date) || Number.isNaN(Date.parse(date))))
@@ -76,6 +85,7 @@ export default defineScript({
       const content = await handedIn(from, title, url, accept);
       const file = handedFile(now, content, date);
       const [path] = Object.keys(file);
+      handedPath = path;
       const program = state.page(id)?.program ?? "";
       state.add(id, url, program, now);
       state.remember(id, file);
@@ -144,7 +154,7 @@ export default defineScript({
       console.log(`${call.device.name} could not read it now: ${trouble.text}`);
     if (trouble?.kind === "doubt")
       console.log("If the page is right as it is now, run this again with --accept.");
-    const handed = from === undefined ? undefined : versions.findLast((v) => v.handed);
+    const handed = handedPath ? versions.find((v) => fileOf(v.name) === handedPath) : undefined;
     if (handed && handed !== latest) console.log(`Added: a text ${originInWords(handed)}`);
     if (latest && versions.length > 1) {
       const before = versions.at(-2)!;

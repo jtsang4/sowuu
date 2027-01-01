@@ -96,7 +96,13 @@ export function sightings(checks: string, versions: Version[]): Sighting[] {
       hash: v.hash,
       how: v.isDated ? "handed in for" : "handed in on",
     }));
-  return [...checked, ...handed].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  return [...checked, ...handed].sort((a, b) => {
+    const [da, db] = [dayOf(a.at), dayOf(b.at)];
+    if (da !== db) return da < db ? -1 : 1;
+    const [ta, tb] = [Number(a.at.includes("T")), Number(b.at.includes("T"))];
+    if (ta !== tb) return ta - tb;
+    return a.at < b.at ? -1 : a.at > b.at ? 1 : 0;
+  });
 }
 
 /** The day on this device. */

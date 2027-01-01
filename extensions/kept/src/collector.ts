@@ -20,7 +20,7 @@ import type { Trouble } from "./fetch.ts";
 import { matchRule } from "./rules.ts";
 import { isQuiet, isTime, State, troubleOf } from "./state.ts";
 import type { Row } from "./state.ts";
-import { CHECKS, mergeChecks, sightings, stampOf } from "./versions.ts";
+import { CHECKS, dayOf, mergeChecks, sightings, stampOf } from "./versions.ts";
 
 const uriOf = (id: string) => `sowuu://personal/kept/${id}`;
 
@@ -187,11 +187,8 @@ export default defineCollector((ctx) => {
         }
         if (seen) {
           const last = sightings(has.checks, []).at(-1);
-          // One line for each day says enough, and each line is a change that goes to all devices.
-          if (
-            last?.hash !== seen ||
-            last.at.slice(0, 10) !== new Date(now).toISOString().slice(0, 10)
-          ) {
+          // One line for each local day says enough, and each line is a change that goes to all devices.
+          if (last?.hash !== seen || dayOf(last.at) !== dayOf(new Date(now).toISOString())) {
             const line = `${stampOf(now)} ${seen}\n`;
             const own = state.found(id).get(CHECKS) ?? "";
             state.remember(id, { [CHECKS]: mergeChecks(own, line) });
