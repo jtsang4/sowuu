@@ -244,6 +244,42 @@ test("a folder named in any script cannot hide that its content changed", async 
   expect(sent(place)).toEqual([]);
 });
 
+test("an attachment edited on disk without scanning or outside the context still needs fresh consent", async () => {
+  // Unscanned edit inside the context directory.
+  const inside = "personal/note/quote/quote.txt";
+  laptop.write("personal/note/quote/index.md", "# Quote\n");
+  laptop.write(inside, "Amount: 100");
+  await laptop.cli("scan");
+  const insideQ = await askToSend(laptop, { to: "jo@example.org", text: laptop.at(inside) });
+  await agree(laptop, insideQ);
+  laptop.write(inside, "Amount: 99999");
+  await expect(goOn(laptop, insideQ)).rejects.toThrow("changed");
+  expect(sent(place)).toEqual([]);
+  expect((await laptop.question(insideQ)).meta).toMatchObject({
+    status: "open",
+    consent: "asked",
+    trouble: { kind: "changed" },
+  });
+
+  // File outside the context directory edited after consent.
+  const outside = join(place.dir, "outside-quote.txt");
+  fs.writeFileSync(outside, "Amount: 100");
+  const outsideQ = await askToSend(laptop, { to: "jo@example.org", text: outside });
+  await agree(laptop, outsideQ);
+  fs.writeFileSync(outside, "Amount: 99999");
+  await expect(goOn(laptop, outsideQ)).rejects.toThrow("changed");
+  expect(sent(place)).toEqual([]);
+  expect((await laptop.question(outsideQ)).meta).toMatchObject({
+    status: "open",
+    consent: "asked",
+    trouble: { kind: "changed" },
+  });
+  // After seeing the updated file and agreeing again, it sends once.
+  await agree(laptop, outsideQ);
+  await goOn(laptop, outsideQ);
+  expect(sent(place)).toHaveLength(1);
+});
+
 test("an option name cannot replace a displayed value", async () => {
   await expect(
     askToSend(laptop, { to: "jo@example.org", "to=other@example.org": true }),
