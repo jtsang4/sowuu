@@ -118,6 +118,21 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
 
+  extensions/questions:
+    devDependencies:
+      '@sowuu/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@sowuu/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      svelte:
+        specifier: 5.63.0
+        version: 5.63.0
+      svelte-check:
+        specifier: 4.8.2
+        version: 4.8.2(picomatch@4.0.7)(svelte@5.63.0)(typescript@7.1.2)
+
   extensions/routines:
     devDependencies:
       '@sowuu/sdk':

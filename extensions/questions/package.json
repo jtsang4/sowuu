@@ -1,0 +1,29 @@
+{
+  "name": "questions",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@sowuu/sdk": "workspace:*",
+    "@sowuu/ui": "workspace:*",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2"
+  },
+  "sowuu": {
+    "title": "Questions",
+    "description": "What only you can decide. Any agent can ask, and you answer with one click or one sentence, on any device.",
+    "api": 1,
+    "types": "src/types.ts",
+    "skill": "skill",
+    "translations": {
+      "zh": "zh.json"
+    },
+    "owns": [
+      "question"
+    ]
+  }
+}

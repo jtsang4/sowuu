@@ -1,0 +1,135 @@
+import { join } from "node:path";
+import { afterAll, beforeAll, expect, test } from "vite-plus/test";
+import { Place } from "./devices.ts";
+import type { Device } from "./devices.ts";
+
+const place = new Place();
+let laptop: Device;
+beforeAll(async () => {
+  laptop = await place.device("laptop");
+  laptop.write("personal/note/days/index.md", "# Days\n\n## 3 May\n\nHall, 4 May. Tell Jo.\n");
+  laptop.write("personal/note/kin/index.md", "# 家谱\n");
+  laptop.write("personal/note/kin/陈家/陈冬.md", "阿岚借了我的琴。\n");
+  await laptop.cli("ls", "note");
+});
+afterAll(() => place.remove());
+
+const draft = {
+  title: "Should I tell Jo that the doors open at 18:00?",
+  otherwise: "Jo is told nothing.",
+};
+
+test("a question has what somebody needs to answer it, and what the next agent needs", async () => {
+  const said = await laptop.script(
+    "ask",
+    ...["--title", draft.title, "--otherwise", draft.otherwise],
+    ...[
+      "--text",
+      "Your diary has “doors 18:00, music 19:00”.",
+      "--about",
+      laptop.at("personal/note/days"),
+    ],
+    ...["--about", laptop.at("personal/note/kin/陈家/陈冬.md")],
+    ...["--choices", "18:00", "--choices", "19:00", "--until", "2999-05-04T12:00"],
+    ...["--next", "Write to Jo."],
+  );
+  const [path = "", ...rest] = said.split("\n");
+  expect(rest.join("\n")).toContain("Answers to click: [18:00] [19:00]");
+  const question = await laptop.json<{ title: string; body: string; meta: object }>("read", path);
+  expect(question).toMatchObject({
+    title: draft.title,
+    body: "Your diary has “doors 18:00, music 19:00”.\n",
+    meta: {
+      status: "open",
+      consent: "",
+      about: ["sowuu://personal/note/days", "sowuu://personal/note/kin#陈家/陈冬.md"],
+      until: "2999-05-04T12:00",
+      device: "laptop",
+      asked: { by: "tester", choices: ["18:00", "19:00"], otherwise: draft.otherwise },
+    },
+  });
+  expect(laptop.read(`${path.slice(laptop.root.length + 1)}/next.md`)).toBe("Write to Jo.\n");
+  expect(await laptop.cli("ls", "question", "--where", "status=open")).toBe(
+    `${path}  ${draft.title}`,
+  );
+  // Who reads the diary sees that something is open about it.
+  expect(await laptop.cli("read", laptop.at("personal/note/days"))).toContain(path);
+
+  await expect(
+    laptop.script(
+      "ask",
+      "--title",
+      "should I tell Jo that the doors open at 18:00",
+      "--otherwise",
+      "x",
+    ),
+  ).rejects.toThrow(`This is asked already, and nobody has answered yet: ${path}`);
+});
+
+test("what nobody could answer is not asked", async () => {
+  const ask = (...args: string[]) => laptop.script("ask", ...args);
+  const before = await laptop.cli("ls", "question");
+  await expect(ask("--otherwise", "x")).rejects.toThrow("--title is missing");
+  await expect(ask("--title", "Yes?")).rejects.toThrow("--otherwise is missing");
+  await expect(ask("--title", "Merge `a`?", "--otherwise", "x")).rejects.toThrow(
+    "--title has code: `a`",
+  );
+  await expect(ask("--title", "Yes?", "--otherwise", "x", "--about", "/nowhere/a")).rejects.toThrow(
+    "There is no content at /nowhere/a",
+  );
+  for (const until of ["2001-01-01", "soon"]) {
+    await expect(ask("--title", "Yes?", "--otherwise", "x", "--until", until)).rejects.toThrow(
+      "--until has to be a later moment",
+    );
+  }
+  expect(await laptop.cli("ls", "question")).toBe(before);
+});
+
+test("a program passes everything on as JSON, and a comma stays where it is", async () => {
+  const path = await laptop.ask({
+    title: "Both?",
+    otherwise: "Nothing.",
+    choices: ["Yes, both", "No"],
+    until: null,
+  });
+  expect((await laptop.question(path)).meta.asked).toMatchObject({ choices: ["Yes, both", "No"] });
+  await expect(laptop.ask({ titel: "Both?" })).rejects.toThrow('There is no "titel"');
+  await expect(laptop.ask({ ...draft, choices: "a" })).rejects.toThrow(
+    '"choices" has to be a list',
+  );
+});
+
+test("a step is either words or a script that exists, and never half of both", async () => {
+  const step = (extra: object) =>
+    laptop.ask({ title: `Step ${Math.random()}?`, otherwise: "x", ...extra });
+  const words = await laptop.question(
+    await step({ "step-words": "Send it.", "step-text": "Hello" }),
+  );
+  expect(words.meta).toMatchObject({
+    consent: "asked",
+    asked: { step: { words: "Send it.", text: "Hello" } },
+  });
+  const script = join(laptop.root, "skills/questions/scripts/ask.ts");
+  const program = await laptop.question(
+    await step({
+      "step-script": script,
+      "step-input": { to: "a", note: laptop.at("personal/note/days") },
+    }),
+  );
+  const days = await laptop.question("personal/note/days");
+  expect(program.meta.asked).toMatchObject({
+    step: {
+      script: "questions/scripts/ask.ts",
+      input: { to: "a" },
+      version: expect.stringMatching(/^\w{16}$/),
+      uses: { [days.uri]: days.revision },
+    },
+  });
+  await expect(step({ "step-text": "Hello" })).rejects.toThrow("--step-text needs --step-words");
+  await expect(step({ "step-input": { to: "a" } })).rejects.toThrow("needs --step-script");
+  await expect(step({ "step-script": "/bin/sh" })).rejects.toThrow("has to be a script of a skill");
+  await expect(step({ "step-script": `${script}x` })).rejects.toThrow("There is no script");
+  await expect(step({ "step-script": script, "step-input": "[1]" })).rejects.toThrow(
+    "has to be an object",
+  );
+});

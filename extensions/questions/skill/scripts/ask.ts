@@ -1,0 +1,246 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { text as textOf } from "node:stream/consumers";
+import type { ResourceSummary, Values } from "@sowuu/sdk";
+import { defineScript } from "@sowuu/sdk/script";
+import { answersOf } from "../../src/answers.ts";
+import { addressOf, rootOf, within } from "../../src/places.ts";
+import type { Reading } from "../../src/places.ts";
+import { endOf, newQuestion } from "../../src/question.ts";
+import type { Draft, Step } from "../../src/question.ts";
+import { plain, problemsOf } from "../../src/readable.ts";
+
+const input = {
+  title: {
+    type: "string",
+    description: "Required. The question in one sentence, for somebody who has not seen the work",
+  },
+  text: {
+    type: "text",
+    description:
+      "What one has to know to answer it, with the quoted words if it is about a place in a text",
+  },
+  about: {
+    type: "list",
+    description: "Path of what it is about, such as a note, or one file in it. Repeat it for more",
+  },
+  choices: {
+    type: "list",
+    description: "A short answer that one click gives. Repeat it for more, up to four",
+  },
+  otherwise: {
+    type: "string",
+    description: "Required. What happens if nobody answers, in one sentence",
+  },
+  until: {
+    type: "string",
+    description: "When an answer is of no use any more, such as 2027-01-31 or 2027-01-31T18:00",
+  },
+  "step-words": {
+    type: "text",
+    description:
+      'What will be done after "Do it", for an agent that gets only this and --step-text',
+  },
+  "step-text": { type: "text", description: "The exact text that leaves, if one does" },
+  "step-script": {
+    type: "string",
+    description:
+      "Path of a script of a skill that does it. Then nothing can differ from what is shown",
+  },
+  "step-input": {
+    type: "text",
+    description: 'Its options as JSON, such as {"to": "jo@example.com"}',
+  },
+  next: {
+    type: "text",
+    description:
+      "For the agent that goes on from the answer: what this is part of, what was tried, what remains",
+  },
+  from: { type: "string", description: "Path of the wish or the question that it serves" },
+  stdin: {
+    type: "boolean",
+    description:
+      "Read all of this as JSON from the standard input, for texts with commas or many lines",
+  },
+} as const;
+const LISTS = ["about", "choices"];
+
+export default defineScript({
+  description:
+    "Asks the person for a decision. They answer with one click or one sentence, on any device.",
+  input,
+  async run({ input: options, resources, skillDir, device }) {
+    const given = options.stdin ? await readAll() : options;
+    const { title = "", otherwise = "", until, next } = given;
+    if (!title.trim()) throw new Error("--title is missing: the question in one sentence");
+    if (!otherwise.trim()) {
+      throw new Error(
+        "--otherwise is missing: what happens if nobody answers. Without it, nobody can tell whether it can wait",
+      );
+    }
+    const root = rootOf(skillDir);
+    const address = (path: string) => addressOf(path, root, resources);
+    const draft: Draft = {
+      title: title.replace(/\s+/g, " ").trim(),
+      text: given.text?.trim(),
+      about: await Promise.all((given.about ?? []).map(address)),
+      choices: given.choices?.map((choice) => choice.trim()).filter(Boolean),
+      otherwise: otherwise.trim(),
+      until,
+      step: await stepOf(given, root, resources),
+      next,
+      from: given.from && (await address(given.from)),
+    };
+    const problems = problemsOf(draft);
+    if (problems.length > 0) throw new Error(problems.join("\n"));
+    if (until !== undefined && !(endOf(until) > Date.now())) {
+      throw new Error(
+        `--until has to be a later moment, such as 2027-01-31T18:00, and not ${until}`,
+      );
+    }
+
+    const all = await resources.list("question");
+    const same = all.find((q) => q.meta.status === "open" && plain(q.title) === plain(draft.title));
+    if (same) throw new Error(`This is asked already, and nobody has answered yet: ${same.dir}`);
+
+    const outcome = await resources.create("question", newQuestion(draft, device.slug));
+    const { choices = [] } = draft;
+    const before = await answeredAbout(draft.about ?? [], all, resources);
+    const message = [
+      "Asked. Nobody has answered yet, so go on with what does not depend on it, or end here.",
+      choices.length > 0 && `Answers to click: ${choices.map((c) => `[${c}]`).join(" ")}`,
+      before.length > 0 &&
+        `Answered earlier about the same. If one of these settles it, take the question back with withdraw.ts:\n${before.join("\n")}`,
+    ];
+    return { ...outcome, message: message.filter(Boolean).join("\n") };
+  },
+});
+
+type Given = Partial<
+  Record<Exclude<keyof typeof input, "about" | "choices" | "stdin">, string> &
+    Record<"about" | "choices", string[]>
+>;
+
+/** The same names as the options. `step-input` can be an object there. */
+async function readAll(): Promise<Given> {
+  let all: Values;
+  try {
+    all = JSON.parse(await textOf(process.stdin)) as Values;
+  } catch (error) {
+    throw new Error("The standard input is not JSON", { cause: error });
+  }
+  const entries = Object.entries(all).filter(([, value]) => value !== null && value !== "");
+  return Object.fromEntries(
+    entries.map(([name, value]) => {
+      if (!Object.hasOwn(input, name) || name === "stdin") {
+        throw new Error(
+          `There is no "${name}". Use the names of the options, without the hyphens in front`,
+        );
+      }
+      if (name === "step-input" && typeof value === "object") return [name, JSON.stringify(value)];
+      const isRight = LISTS.includes(name)
+        ? Array.isArray(value) && value.every((item) => typeof item === "string")
+        : typeof value === "string";
+      if (!isRight)
+        throw new Error(
+          `"${name}" has to be ${LISTS.includes(name) ? "a list of texts" : "a text"}`,
+        );
+      return [name, value];
+    }),
+  ) as Given;
+}
+
+async function stepOf(given: Given, root: string, resources: Reading): Promise<Step | undefined> {
+  const { "step-words": words, "step-text": text, "step-script": script } = given;
+  if (!script) {
+    if (given["step-input"]) throw new Error("--step-input needs --step-script");
+    if (!words && text)
+      throw new Error("--step-text needs --step-words: what is done with the text");
+    return words ? { words: words.trim(), ...(text && { text }) } : undefined;
+  }
+  if (text) throw new Error("With --step-script, the text belongs in --step-input");
+  const path = within(join(root, "skills"), script);
+  if (!path)
+    throw new Error(`--step-script has to be a script of a skill, in ${join(root, "skills")}`);
+  const version = versionOf(root, path);
+  if (!version) throw new Error(`There is no script at ${script}`);
+  let values: unknown;
+  try {
+    values = JSON.parse(given["step-input"] ?? "{}");
+  } catch (error) {
+    throw new Error("--step-input is not JSON", { cause: error });
+  }
+  const isPlain = (value: unknown) => ["string", "number", "boolean"].includes(typeof value);
+  if (
+    typeof values !== "object" ||
+    values === null ||
+    Array.isArray(values) ||
+    !Object.values(values).every((v) => isPlain(v) || (Array.isArray(v) && v.every(isPlain)))
+  ) {
+    throw new Error(
+      "--step-input has to be an object with the options of the script and their values",
+    );
+  }
+  const uses = await usedBy(values as Values, root, resources);
+  return {
+    ...(words && { words: words.trim() }),
+    script: path,
+    input: values as Values,
+    version,
+    ...(Object.keys(uses).length > 0 && { uses }),
+  };
+}
+
+/** Of a script, or null if it is not there. */
+function versionOf(root: string, script: string): string | null {
+  try {
+    const code = readFileSync(join(root, "skills", script));
+    return createHash("sha256").update(code).digest("hex").slice(0, 16);
+  } catch {
+    return null;
+  }
+}
+
+/** Content that a value names can change after the person has seen it. */
+async function usedBy(
+  values: Values,
+  root: string,
+  { read }: Reading,
+): Promise<Record<string, string>> {
+  const used: Record<string, string> = {};
+  for (const value of Object.values(values).flat()) {
+    if (typeof value !== "string" || !/^(sowuu:\/\/|[~/.]|[A-Z]:)\S+$/.test(value)) continue;
+    const address = await addressOf(value, root, { read }).catch(() => null);
+    const resource = address && (await read(address.split("#")[0] as string));
+    if (resource) used[resource.uri] = resource.revision;
+  }
+  return used;
+}
+
+const MOST = 5;
+
+/** What was answered about the same content, the latest first, as the lines of a list. */
+async function answeredAbout(
+  about: string[],
+  all: ResourceSummary[],
+  { read }: Reading,
+): Promise<string[]> {
+  const bare = (address: string) => address.split("#")[0] as string;
+  const wanted = new Set(about.map(bare));
+  const candidates = all
+    .filter(
+      ({ meta }) =>
+        Array.isArray(meta.about) &&
+        meta.about.some((a) => typeof a === "string" && wanted.has(bare(a))),
+    )
+    .sort((a, b) => b.updated - a.updated);
+  const lines: string[] = [];
+  for (const { uri } of candidates) {
+    if (lines.length === MOST) break;
+    const question = await read(uri);
+    const last = question && (await answersOf(question)).at(-1);
+    if (last) lines.push(`- ${question.title} → “${last.text}”\n  ${question.dir}`);
+  }
+  return lines;
+}

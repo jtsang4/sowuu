@@ -9,13 +9,18 @@ export default defineConfig({
     copy: [
       // Extension pages are compiled against it when they are opened.
       { from: "../ui/src", to: "dist", rename: "ui" },
-      ...["agent-providers", "agent-sessions", "personal-sources", "routines", "todo"].flatMap(
-        (name) => [
-          { from: `../../extensions/${name}/{package,zh}.json`, to: `dist/extensions/${name}` },
-          { from: `../../extensions/${name}/src`, to: `dist/extensions/${name}` },
-          { from: `../../extensions/${name}/skill`, to: `dist/extensions/${name}` },
-        ],
-      ),
+      ...[
+        "agent-providers",
+        "agent-sessions",
+        "personal-sources",
+        "questions",
+        "routines",
+        "todo",
+      ].flatMap((name) => [
+        { from: `../../extensions/${name}/{package,zh}.json`, to: `dist/extensions/${name}` },
+        { from: `../../extensions/${name}/src`, to: `dist/extensions/${name}` },
+        { from: `../../extensions/${name}/skill`, to: `dist/extensions/${name}` },
+      ]),
     ],
     format: "esm",
     platform: "node",
