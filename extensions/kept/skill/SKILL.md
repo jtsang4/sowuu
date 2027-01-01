@@ -1,12 +1,15 @@
 ---
 name: kept
-description: Keep what a page says that the user names by its link, and look up what it said before. Use it when they give a link to work with, ask what changed in a page, or have the text of one that you cannot open. For web pages, Feishu/Lark documents, GitHub and GitLab.
+description: Keep one web page or document whole and up to date, with what changed in it. Use it when the user gives a link to work with, asks what a page said before, or has the text of one that you cannot open. For web pages, Feishu/Lark documents, GitHub and GitLab.
 ---
 
 # Saved copies
 
 A page on the web can change or close. A saved copy stays, with every text that Sowuu has seen of it, on all devices of
 the person and for all their agents.
+
+`kept` keeps one page whole, with what changed in it; `personal-sources` turns a feed, a list, a file or the output of a
+program into separate entries.
 
 ## Save a page, or check it now
 
@@ -17,6 +20,9 @@ sowuu run <directory of this skill>/scripts/keep.ts --url "https://hospital.exam
 Do this when the person names a page for their work, and again when they need what it says now. It prints where the copy
 is, how current it is, and what changed. Read the file that it names.
 
+- If the person wants the page kept up to date, or to know when something in it changes, add `--watch`. Then it is checked
+  every 4 hours until they stop that, and each change is shown with the cell or sentence. Otherwise the checks end when
+  nobody has named the page for 30 days. Either way, the page needs no second source.
 - Save a public page that the person named without asking, and tell them in one sentence. Do not save pages that they did
   not name, such as links inside a page.
 - Some pages need a program with the login of the person: `lark-cli`, `gh` or `glab`. The script then says what to ask.

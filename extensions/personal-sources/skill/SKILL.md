@@ -1,9 +1,12 @@
 ---
 name: personal-sources
-description: Keep a web page, a feed, a file or the output of a program up to date here. Use it to connect or repair one.
+description: Turn a feed, a list, a file or the output of a program into separate entries that stay up to date. Use it to connect or repair one.
 ---
 
 # Personal sources
+
+`kept` keeps one page whole, with what changed in it; `personal-sources` turns a feed, a list, a file or the output of a
+program into separate entries.
 
 Ask once before the first read in these cases. Cover the exact input, risk and schedule on this device.
 

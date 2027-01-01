@@ -24,7 +24,7 @@ could read it (`checked`), how the newest text came (`origin`), and why the last
 ## Numbers
 
 - A page is checked every 4 hours. If nobody named it for 14 days, once a day, and after 30 days no more until somebody names
-  it again in any resource.
+  it again in any resource. With `--watch`, it is checked every 4 hours until the person stops that.
 - `checks.txt` gets one line for each day, and one for each new text.
 - At most 60 texts stay. The first, the newest 30 and all that were handed in are among them. Of the others, those go first
   that are closest to their neighbours in time. Their lines in `checks.txt` stay, so `at.ts` can say that a text is missing.

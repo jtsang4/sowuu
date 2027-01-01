@@ -502,6 +502,29 @@ describe.concurrent("checks", () => {
     },
   );
 
+  test(
+    "go on without an end when the person wants that",
+    { timeout: 60_000 },
+    async ({ place, web }) => {
+      let asked = 0;
+      web.pages["/a"] = (_, r) =>
+        void (asked++, r.setHeader("content-type", "text/html"), r.end(page("A", "x")));
+      const device = await place.device("mac");
+      place.clock(0);
+      expect(await device.keep(`${web.url}/a`, "--watch")).toContain("every 4 hours");
+      place.clock(90 * 24);
+      await device.check();
+      // Another look at the page does not end it.
+      await device.keep(`${web.url}/a`);
+      place.clock(180 * 24);
+      await device.check();
+      place.clock(180 * 24 + 5);
+      await device.check();
+      expect(asked).toBe(5);
+      expect((await device.copy("/a")).meta.details).not.toHaveProperty("quiet");
+    },
+  );
+
   test("leave alone what the person deleted", { timeout: 60_000 }, async ({ place, web }) => {
     Object.assign(web.pages, { "/a": page("A", "text") });
     const url = `${web.url}/a`;

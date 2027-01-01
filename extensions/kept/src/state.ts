@@ -26,6 +26,7 @@ export interface Row {
   tried: number;
   /** The last check that got an answer. */
   ok: number;
+  /** When somebody named it last. Far in the future if it is watched. */
   used: number;
   /** Sowuu had it at some time. If it is gone then, the person deleted it. */
   stored: number;
@@ -98,9 +99,14 @@ export class State {
   add(id: string, url: string, program: string, now: number): void {
     this.#db
       .prepare(
-        "INSERT INTO pages (id, url, program, used) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET used = excluded.used, program = excluded.program",
+        "INSERT INTO pages (id, url, program, used) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET used = max(used, excluded.used), program = excluded.program",
       )
       .run(id, url, program, now);
+  }
+
+  /** The person wants it current for good, so it counts as used until they stop the checks. */
+  watch(id: string): void {
+    this.use(id, Number.MAX_SAFE_INTEGER);
   }
 
   ask(id: string, now: number, accept: boolean): void {

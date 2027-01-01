@@ -54,6 +54,10 @@ export default defineScript({
     },
     title: { type: "string", description: "Title of a handed-in text" },
     approved: { type: "boolean", description: "The person allowed the program for this address" },
+    watch: {
+      type: "boolean",
+      description: "Check it until the person stops that, also if nobody names the page again",
+    },
     accept: {
       type: "boolean",
       description: "Take a text that looks like an error or a login page",
@@ -61,19 +65,21 @@ export default defineScript({
   },
 
   async run(call) {
-    const { url: given, from, date, title = "", approved, accept = false } = call.input;
+    const { url: given, from, date, title = "", approved, watch, accept = false } = call.input;
     const url = clean(given);
     const id = call.safeId(linkKey(url)!);
     const uri = `sowuu://personal/kept/${id}`;
     const localDir = await call.localDir();
     const state = new State(localDir);
+    const deleted = () =>
+      new Error(
+        `The person deleted this copy, so nothing was saved. If they want it again, run \`sowuu undelete personal/kept/${id}\` and then this.`,
+      );
     const earlier = await call.resources.read(uri);
     if (!earlier && (await isDeleted(uri))) {
       state.markStored(id);
       state.clear(id);
-      throw new Error(
-        `The person deleted this copy, so nothing was saved. If they want it again, run \`sowuu undelete personal/kept/${id}\` and then this.`,
-      );
+      throw deleted();
     }
     const known = new Copy(earlier).latest?.name;
     const now = Date.now();
@@ -123,14 +129,13 @@ export default defineScript({
       await collect(program, () => !state.page(id)?.due);
     }
 
+    if (watch) state.watch(id);
     const resource = await call.resources.read(uri);
     const trouble = from === undefined ? troubleOf(state.page(id)) : null;
     if (!resource) {
       if (await isDeleted(uri)) {
         state.markStored(id);
-        throw new Error(
-          `The person deleted this copy, so nothing was saved. If they want it again, run \`sowuu undelete personal/kept/${id}\` and then this.`,
-        );
+        throw deleted();
       }
       state.forget(id);
       const hint = trouble?.login
@@ -167,7 +172,7 @@ export default defineScript({
     }
     if (!earlier && resource.meta.checking === "")
       console.log(
-        "Sowuu checks it again while it is in use. The person can stop that on its page or in Subscriptions.",
+        `Sowuu checks it again ${watch ? "every 4 hours" : "while it is in use"}. The person can stop that on its page or in Subscriptions.`,
       );
     console.log(warning(url));
   },
