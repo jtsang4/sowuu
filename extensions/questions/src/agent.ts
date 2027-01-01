@@ -213,7 +213,8 @@ export async function doInWords(
   const task = [
     "The person has seen the following step and agreed to it. Do it once, exactly as it is written, and nothing else.",
     `The step: ${words}`,
-    exact && `The exact text, between the lines. Change nothing in it:\n-----\n${exact}\n-----`,
+    exact &&
+      `Use the decoded value of this JSON string as the exact outgoing text, including its line breaks. ${exact.endsWith("\n") ? "It ends with a newline." : "It has no final newline. For standard input, use printf '%s' or its equivalent."}\n${JSON.stringify(exact)}`,
     "If this is not possible with what you find on this device, for example because no program for it is there or nobody is logged in, do not look for another way. Do nothing, and say what is missing.",
   ];
   let said: { done: boolean; begun: boolean; result: string };

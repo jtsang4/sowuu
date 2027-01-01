@@ -120,7 +120,8 @@ test("a step in words goes to an agent with full rights, which gets nothing else
   const [job] = asked(place);
   expect(job!.args).toContain("--dangerously-skip-permissions");
   expect(job!.prompt).toContain("Send this mail to Jo.");
-  expect(job!.prompt).toContain("Doors at 18:00.");
+  expect(job!.prompt).toContain("no final newline");
+  expect(job!.prompt).toContain(JSON.stringify(words["step-text"]));
   expect(job!.prompt).not.toContain("SECRET PLAN");
 
   const other = await ask();
