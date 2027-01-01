@@ -183,6 +183,11 @@
       : (waits ?? missed ?? (news.byDay ? null : written) ?? changed),
   );
 
+  /** The headline is enough for the changes only while they stand right below it. */
+  const isApart = $derived(
+    turn.items.length + troubles.length + off.length + (overview?.overdue?.count ?? 0) > 0,
+  );
+
   $effect(() => {
     if (waiting.known && !groups.failed && groups.data && news.answer)
       return looked.watch(news.before === null ? news.answer.mark : undefined);
@@ -280,7 +285,11 @@
         <Setup empty onbring={() => (bringing = true)} />
       {:else}
         {#if chosen.folder}<Setup empty={false} onbring={() => (bringing = true)} />{/if}
-        <Since {news} device={status.device.name} heading={headline === changed ? null : changed}>
+        <Since
+          {news}
+          device={status.device.name}
+          heading={headline !== changed ? changed : isApart ? t("Changes") : null}
+        >
           {#if waiting.agents && !waiting.pageChange}
             <KnownChange known={waiting.agents} {moving} />
           {/if}

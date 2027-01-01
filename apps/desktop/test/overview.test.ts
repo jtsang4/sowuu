@@ -1353,6 +1353,9 @@ test("somebody with forty old things sees the latest four, and no alarm", async 
   for (let n = 1; n <= 40; n++) chore(n);
   const late = page.getByRole("region", { name: "Overdue" });
   await late.getByRole("heading", { name: "40 things are overdue" }).waitFor();
+  // They stand between the headline, which counts the changes, and the changes.
+  await page.getByRole("heading", { level: 1, name: /changes/ }).waitFor();
+  await page.getByRole("heading", { level: 2, name: "Changes", exact: true }).waitFor();
   await nothingWaits();
   expect(await late.getByRole("listitem").allTextContents()).toEqual(
     [1, 2, 3, 4].map((n) => expect.stringContaining(`Inspection ${n}`)),
