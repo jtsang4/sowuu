@@ -144,10 +144,10 @@ async function afterAnswer({ step, next }: Draft): Promise<string> {
       return `${tell} Automatic runs are paused. Their answer will wait on the Overview.`;
     if (!source?.enabled) {
       const start = source
-        ? `sowuu sub set ${source.id} --resume`
+        ? `sowuu auto resume ${source.id}`
         : existing && !existing.enabled
-          ? `sowuu sub add questions/go-on && sowuu sub set ${existing.id} --resume`
-          : "sowuu sub add questions/go-on";
+          ? `sowuu auto add questions/go-on && sowuu auto resume ${existing.id}`
+          : "sowuu auto add questions/go-on";
       const otherDevices =
         !source && existing && !existing.enabled
           ? " Note that resuming also resumes it on other selected devices."
@@ -164,7 +164,7 @@ async function afterAnswer({ step, next }: Draft): Promise<string> {
     const problem = source.blocked ?? source.state.error;
     if (problem) return `${tell} Automatic work is on here but has a problem: ${problem}`;
     const consent = step ? " Only the button on the card approves this step, once." : "";
-    return `${tell}${consent} Include the following sentence, translating it if needed.\nYour agent will continue automatically when this computer is online (pause with \`sowuu sub set ${source.id} --pause\`).`;
+    return `${tell}${consent} Include the following sentence, translating it if needed.\nYour agent will continue automatically when this computer is online (pause with \`sowuu auto pause ${source.id}\`).`;
   } catch {
     return `${tell} It is unknown whether anyone will continue automatically. They can check on the Overview.`;
   }

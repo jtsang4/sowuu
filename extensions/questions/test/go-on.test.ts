@@ -44,7 +44,7 @@ test("nothing goes on by itself before the person wants it, and the one who asks
   expect(before).toContain("In your final reply");
   expect(before).toContain("Nobody goes on automatically");
   expect(before).toContain("asked you directly in this conversation");
-  expect(before).toContain("sowuu sub add questions/go-on");
+  expect(before).toContain("sowuu auto add questions/go-on");
   expect(before).toContain("Never enable or resume it");
   expect(before).toContain("other collected content");
   expect(await laptop.json("sub", "ls")).toEqual([]);
@@ -53,11 +53,11 @@ test("nothing goes on by itself before the person wants it, and the one who asks
   id = row!.id;
   const after = await ask("After?");
   expect(after).toContain("continue automatically");
-  expect(after).toContain(`sowuu sub set ${id} --pause`);
+  expect(after).toContain(`sowuu auto pause ${id}`);
   await laptop.cli("sub", "set", id, "--pause");
   const paused = await ask("Paused?");
   expect(paused).toContain("Nobody goes on automatically");
-  expect(paused).toContain(`sowuu sub set ${id} --resume`);
+  expect(paused).toContain(`sowuu auto resume ${id}`);
   expect(await laptop.json("sub", "ls")).toMatchObject([{ enabled: false }]);
   await laptop.cli("sub", "set", id, "--resume");
 });

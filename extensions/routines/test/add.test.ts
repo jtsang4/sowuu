@@ -79,7 +79,7 @@ test("a new wish is an ordinary note, the subscription and stop command belong t
   );
   expect(said()).toContain("19:00");
   expect(said()).toContain("limited rights");
-  expect(said()).toContain("sowuu sub set t1 --pause");
+  expect(said()).toContain("sowuu auto pause t1");
   expect(said()).toContain("One start at each chosen time, and one more after a failure");
   vi.restoreAllMocks();
   const once = example();
@@ -92,14 +92,14 @@ test("a card shows only what the person needs to know of the setup, in the langu
   const { run, note, result } = example();
   await run({ wish: note.uri, at: "19:00" });
   expect(result()).toBe(
-    "Starts an agent on Pine at 19:00 every day, with or without changes.\nTo stop it, run sowuu sub set t1 --pause",
+    "Starts an agent on Pine at 19:00 every day, with or without changes.\nTo stop it, run sowuu auto pause t1",
   );
   vi.restoreAllMocks();
   const chinese = example();
   Object.assign(chinese.note, { title: "本子", body: "每天看一眼本子。" });
   await chinese.run({ wish: note.uri, at: "19:00" });
   expect(chinese.result()).toBe(
-    "检查时间为每天 19:00。到点就在“Pine”上启动一次 Agent，没有新变化也会。\n要停下来，运行 sowuu sub set t1 --pause",
+    "检查时间为每天 19:00。到点就在“Pine”上启动一次 Agent，没有新变化也会。\n要停下来，运行 sowuu auto pause t1",
   );
 });
 
@@ -142,10 +142,12 @@ test("setting up the same again does not give it a second device", async () => {
     args.includes("ls") ? JSON.stringify([same]) : usual(args),
   );
   await expect(run({ wish: note.uri, at: "19:00", days: ["mon"] })).rejects.toThrow(
-    "on Birch. To run it on this device instead, use sowuu sub set t1 --on here",
+    "on Birch. To run it on this device instead, use sowuu auto set t1 --on here",
   );
   same.enabled = false;
-  await expect(run({ wish: note.uri, at: "19:00", days: ["mon"] })).rejects.toThrow("--resume");
+  await expect(run({ wish: note.uri, at: "19:00", days: ["mon"] })).rejects.toThrow(
+    "sowuu auto resume t1",
+  );
   expect(sowuu.mock.calls.some(([args]) => args.includes("add"))).toBe(false);
 });
 
@@ -178,7 +180,7 @@ test("a routine that may ask says when nobody would go on from the answer", asyn
       const usual = sowuu.getMockImplementation()!;
       sowuu.mockImplementation(async (args) => (args.includes("ls") ? on : usual(args)));
       await run({ text: "Check the cards", at: "19:00" });
-      expect(said().includes("sowuu sub add questions/go-on")).toBe(hint);
+      expect(said().includes("sowuu auto add questions/go-on")).toBe(hint);
       vi.restoreAllMocks();
     }
   } finally {

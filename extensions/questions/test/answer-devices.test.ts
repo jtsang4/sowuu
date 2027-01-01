@@ -129,8 +129,8 @@ test("asking on a second device mentions resuming when go-on is paused elsewhere
       script,
       "--stdin",
     );
-    expect(out).toContain("sowuu sub add questions/go-on");
-    expect(out).toContain(`sowuu sub set ${sub!.id} --resume`);
+    expect(out).toContain("sowuu auto add questions/go-on");
+    expect(out).toContain(`sowuu auto resume ${sub!.id}`);
     expect(out).toContain("other selected devices");
   } finally {
     await laptop.cli("sub", "rm", sub!.id);

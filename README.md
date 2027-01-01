@@ -222,7 +222,8 @@ Reminders due between 22:00 and 08:00 move to 20:00 the evening before. If somet
 and ends before 10:00, a computer you’re using can tell you right away. Your phone waits until 07:00 and
 skips anything that has already ended.
 
-**Pause all** in **Automatic**, **Pause automatic runs** on the Overview, or `sowuu auto pause` stops automatic runs and notifications. Saving and sync continue.
+**Automatic** in the settings and `sowuu auto` show everything that runs by itself. **Pause all** there or `sowuu auto pause` stops
+all of it, also the notifications. Saving and sync continue.
 `sowuu status` shows which devices have yet to confirm. Use `sowuu auto resume` to start again.
 
 An extension runs with all rights of your user. Install only what you trust.

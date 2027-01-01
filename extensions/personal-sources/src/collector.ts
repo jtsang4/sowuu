@@ -24,7 +24,7 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
     id: kind,
     title: titles[kind],
     description: setup,
-    setup: "Track this page, file, or program…",
+    setup: "Collect in Sowuu what is new in this page, file or program: …",
     writes: "personal-source",
     relation: "followed",
     interval: 3600,

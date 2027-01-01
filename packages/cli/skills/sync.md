@@ -6,7 +6,7 @@ description: Set up a device, connect devices, run without a screen, and repair
 
 Begin with `sowuu status` for setup, sync, known problems and what waits for the user.
 
-When the user wants all automatic work to stop, run `sowuu auto pause`. Sources, routines and reminders stop here and on
+When the user wants all automatic work to stop, run `sowuu auto pause`. Sources and processors stop here and on
 the other devices as they sync. Check `sowuu status` for devices that have yet to confirm or need an update.
 Saving, history, sync and manual actions continue. Run `sowuu auto resume` when the user asks to start again.
 To pause one subscription on request, use `sowuu auto pause <id>`. Resume it with `sowuu auto resume <id>`.

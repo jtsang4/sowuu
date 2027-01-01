@@ -21,7 +21,7 @@ export default defineScript({
     const source = db.source;
     const live = source?.live;
     if (!source || !live || live.device !== call.device.id || !live.failed || live.pending)
-      throw new Error("No failed input awaiting repair here. Check sowuu sub ls.");
+      throw new Error("No failed input awaiting repair here. Check sowuu auto ls.");
     const code = reader(call.input.reader);
     const old = await trial(code, live.good.text, source.empty);
     const entries = (rows: typeof old.rows) =>
@@ -42,7 +42,7 @@ export default defineScript({
       `Both samples passed. The next check will apply ${expect} entries from the saved input.`,
     );
     console.log(
-      "Find the ID with sowuu sub ls. Run sowuu sub run <id> to apply it now, then again to check the source.",
+      "Find the ID with sowuu auto ls. Run sowuu auto run <id> to apply it now, then again to check the source.",
     );
   },
 });

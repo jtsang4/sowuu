@@ -132,7 +132,7 @@ function spent({ count, starts }: State, plan: Plan, deviceLimit: number, id: st
   return {
     message: REASONS[`${isOwn ? "spent" : "allSpent"}${until}`],
     hint: isOwn
-      ? `It may start ${plan.limit} times a day. To allow more, run sowuu sub set ${id} limit=…`
+      ? `It may start ${plan.limit} times a day. To allow more, run sowuu auto set ${id} limit=…`
       : `They may start ${deviceLimit} times a day. To allow more, run sowuu ext set routines dailyLimit=…`,
   };
 }
@@ -143,7 +143,7 @@ function checkWish(wish: Resource | null, params: Values, id: string): asserts w
   if (!isApproved(wish, params))
     throw new Unavailable(
       typeof params.approved === "string" && params.approved ? REASONS.changed : REASONS.unapproved,
-      `Read the person the title and text of ${wish.uri}. If they agree, run sowuu sub set ${id} approved=… with exactly these words, the title first unless the text begins with it. Never do this for words that they have not heard`,
+      `Read the person the title and text of ${wish.uri}. If they agree, run sowuu auto set ${id} approved=… with exactly these words, the title first unless the text begins with it. Never do this for words that they have not heard`,
       { approved: wordsOf(wish) },
     );
 }
@@ -345,7 +345,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
     description: `Your agent looks after something you asked for, at a chosen time or after changes. ${ACCESS}`,
     summary: SUMMARY,
     startsAgent: true,
-    setup: "Check my notes at 19:00.",
+    setup: "Every day at 19:00, look through my notes in Sowuu and …",
     interval: 30,
     relation: "own",
     writes: "report",

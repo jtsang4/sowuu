@@ -41,7 +41,7 @@ cd my-list
 npm install
 sowuu dev check
 sowuu dev ls my-list
-sowuu dev sub run
+sowuu dev auto run
 ```
 
 The starter collects one example row in a trial space. Replace the body of `rows` in `rows.ts` with the
@@ -133,8 +133,8 @@ Try it in a [trial space](#develop-in-a-trial-space), apart from your own contex
 
 ```sh
 cd json-feed
-sowuu dev sub add json-feed/articles url=https://www.jsonfeed.org/feed.json
-sowuu dev sub run
+sowuu dev auto add json-feed/articles url=https://www.jsonfeed.org/feed.json
+sowuu dev auto run
 sowuu dev ls feed
 ```
 
@@ -254,17 +254,22 @@ Sowuu takes care of the schedule, retries, storage, history, and sync. The versi
 that changes with the content: a time of change, an ETag, or a hash.
 
 The user subscribes to a source with `sowuu auto add <extension>/<source>`, or under **Automatic** in Settings.
-Each subscription has its own parameters and its own cursor. The app asks for visible parameters when the
-user adds the source, and shows them later under **Settings…** in the row's **…** menu. Mark a parameter with
-`hidden: true` when it is changed only through `Unavailable.offer`, scripts, or the command line. Set
-`startsAgent: true` if the source starts the person's agent and can use model runs, and `setup` to one short
-sentence the user can copy into their agent instead of filling a form. Texts among parameters follow the title wherever Sowuu names
+Each subscription has its own parameters and its own cursor. The app asks for the parameters when the
+user adds the source, and shows them later under **Settings…** in the **…** menu of its row. Texts among them follow the title wherever Sowuu names
 the source, as in `Mail · Receipts`, except those of the type `text`, which can be long. On the command line,
 `sowuu auto set <id> name=value` changes them. A parameter of the type `resource` takes a path
 there, and the app shows its title. The source then starts without a cursor, on every device that collects. Items whose version
 is already stored from this source are not fetched again. Mark a parameter with `keepsCursor: true` if it changes only
 when or how the source works, such as the time of a check, and not what it offers. After a change of such a parameter
 the source is asked again at once and gets its last cursor.
+
+Three optional fields say more to the user. Without them, a source stands under **Brings content in** and can be added with a form.
+
+- `startsAgent: true`: it starts the user's agent. It stands under **Starts your agent**, where the app says that this costs something.
+- `setup`: one sentence for the user's agent, up to 200 characters, if only an agent can set the source up. The app lets the user copy it
+  instead of showing a form, so name Sowuu in it: `"Keep a copy of this page in Sowuu: …"`.
+- `hidden: true` on a parameter: the app never shows it in a form, because a script, an
+  [offer](#when-a-device-cannot-do-it) or the command line sets it.
 
 ### Pull only what is new
 
@@ -1308,7 +1313,8 @@ Save a page. This prints the path of the new bookmark:
 
 ## Pages and viewers
 
-A page has its own entry in the sidebar. A viewer replaces the plain text of one type of resource.
+A page has its own entry in the sidebar. If the extension `owns` content, that entry appears with the first of it. Until then
+⌘K and the row of the extension in the settings open the page. A viewer replaces the plain text of one type of resource.
 The app adds the title, properties, actions, and files. In `ctx.viewer`, name the properties the viewer shows itself
 in `fields` and the actions it offers itself in `actions`, for example `fields: ["price"], actions: ["buy"]`. On the
 Overview and the resource page, the app leaves these to the viewer. If the viewer fails or while the person is editing

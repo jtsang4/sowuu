@@ -26,7 +26,13 @@ export default defineCollector((ctx) => {
     id: "phone",
     title: "Phone (ntfy)",
     params: {
-      topic: { type: "string", label: "Subscription name", required: true },
+      topic: {
+        type: "string",
+        label: "Subscription name",
+        description:
+          "The same as in the ntfy app. Everyone who knows it can read your reminders, so choose a long random one.",
+        required: true,
+      },
       server: { type: "string", label: "Server", default: "https://ntfy.sh" },
     },
     readers: ({ server, topic }) => address(server, topic).host,

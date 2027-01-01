@@ -47,7 +47,7 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
   nothing. If this happens later, Automatic and `sowuu auto ls` show the reason. Sowuu keeps the news and checks again
   hourly, without a report or a counted start. Work resumes automatically when the check succeeds.
 - `sowuu auto ls` shows which device runs it and whether it is paused. `sowuu auto pause <id>` stops it,
-  `sowuu auto resume <id>` lets it continue. After a change to its words, time or limit, such as `sowuu auto set <id> at=18:00`, it goes
+  `resume` lets it continue. After a change to its words, time or limit, such as `sowuu auto set <id> at=18:00`, it goes
   on with everything new since it looked last. Each chosen day gets one look: if today’s has already happened, a later
   time takes effect on the next chosen day. With another `when`, it starts from then on.
   Choose only one device, for example `sowuu auto set <id> --on here`. That one goes on after the last report, so the person

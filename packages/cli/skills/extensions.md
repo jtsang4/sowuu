@@ -33,7 +33,7 @@ sowuu dev auto run
 
 Run after edits. The check runs each source several times and each processor, for real, so they only read.
 What sends or changes something outside belongs in a notifier, an action or a script, which the check does not run.
-After `sowuu dev auto pause`, no source or processor runs by itself or in the check until `sowuu dev auto resume`.
+After `sowuu dev auto pause`, no source or processor runs, also in the check, until `sowuu dev auto resume`.
 Read a result with `sowuu dev read <path>` using the directory from the list.
 Verify a second pull stores nothing. Fix errors and try the commands listed for anything untested.
 

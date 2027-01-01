@@ -68,8 +68,8 @@ export default defineScript({
       throw new Error(
         `This routine exists already, on ${where}${same.enabled ? "" : ", and is paused"}. ` +
           (same.enabled
-            ? `To run it on this device instead, use sowuu sub set ${same.id} --on here`
-            : `To continue it, use sowuu sub set ${same.id} --resume`),
+            ? `To run it on this device instead, use sowuu auto set ${same.id} --on here`
+            : `To continue it, use sowuu auto resume ${same.id}`),
       );
     }
     const args = Object.entries(params).map(([name, value]) => `${name}=${String(value)}`);
@@ -97,10 +97,7 @@ export default defineScript({
         "Automatic runs are paused on all devices, so it waits for sowuu auto resume.",
         "所有设备的自动运行都已暂停，运行 sowuu auto resume 后才会开始。",
       );
-    print(
-      `To stop it, run sowuu sub set ${id} --pause`,
-      `要停下来，运行 sowuu sub set ${id} --pause`,
-    );
+    print(`To stop it, run sowuu auto pause ${id}`, `要停下来，运行 sowuu auto pause ${id}`);
     console.error(
       "Your agent can edit your context and use any extra tools you allowed. It asks before sending, spending or doing anything irreversible.",
     );
@@ -109,7 +106,7 @@ export default defineScript({
     );
     if (existsSync(resolve(root, "skills/questions")) && !goesOn(await sowuu(LIST)))
       console.error(
-        "It can ask, but nobody here goes on after an answer yet. If the person agreed to that too, run sowuu sub add questions/go-on",
+        "It can ask, but nobody here goes on after an answer yet. If the person agreed to that too, run sowuu auto add questions/go-on",
       );
     if (!installed) console.error("For automatic startup at login, use sowuu service install.");
     // The first check saves the starting point before the person makes another edit.

@@ -84,7 +84,7 @@ export default defineCollector((ctx) => {
     id: "pages",
     title: "Saved copies",
     description: "Checks the pages that you keep while they are in use",
-    setup: "Keep a copy of this page…",
+    setup: "Keep a copy of this page in Sowuu: …",
     writes: "kept",
     relation: "followed",
     selective: true,

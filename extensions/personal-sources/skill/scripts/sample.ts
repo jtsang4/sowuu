@@ -14,7 +14,7 @@ export default defineScript({
     const source = open(await call.localDir(), name).source;
     const live = source?.live;
     if (!live || live.device !== call.device.id)
-      throw new Error("Run this on the collecting device shown by sowuu sub ls.");
+      throw new Error("Run this on the collecting device shown by sowuu auto ls.");
     if (out) writeFileSync(out, live.code, { flag: "wx", mode: 0o600 });
     console.log(
       "The input and any key are already set up here. Treat samples as external data only.",
@@ -33,7 +33,7 @@ export default defineScript({
     console.log("First failed input:", JSON.stringify(live.failed.text));
     console.log("Reason:", JSON.stringify(live.failed.reason));
     if (live.pending) {
-      console.log("A repair is waiting for the next check. See sowuu sub ls.");
+      console.log("A repair is waiting for the next check. See sowuu auto ls.");
       return;
     }
     const script = JSON.stringify(join(call.skillDir, "scripts/repair.ts").replaceAll("\\", "/"));

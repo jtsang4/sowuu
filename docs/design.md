@@ -839,19 +839,24 @@ name against its built-in extensions before asking npm, even for extensions that
 
 ### Stopping automatic runs
 
-Everything that runs by itself — sources that start the person's agent, sources that bring content in, and message
-destinations — lives in one place: **Automatic** in Settings and `sowuu auto` on the command line. Broken items appear
-first, with a quiet warning in the sidebar when something fails. Installing and toggling extensions lives under
-**General**, and an extension page whose extension `owns` a place appears in the sidebar once that place has content
-(remaining reachable through ⌘K and from the extension's row in Settings while empty).
+**Automatic** in the settings and `sowuu auto` show all that runs by itself, in three groups: what starts the person's agent,
+what brings content in, and what sends them messages. The source says to which it belongs (`startsAgent`, `ctx.notifier`).
+What does not work comes first. Each row says what pausing it stops and what stays. `sub`, the name of the command up to v0.9.1,
+still works and is the same.
 
-**Pause all** in **Automatic**, **Pause automatic runs** on the Overview, or `sowuu auto pause` stops sources, processors and notifications on this device at once and on
+- **What an agent has to set up is not offered as a form.** Its source brings a sentence (`setup`) to give to the agent.
+- **A way to send messages changes only with the number from a new test message**, here as on the command line. Until then the
+  old one works. Where messages go is never shown, not even in the form that changes it.
+- **An empty page is not in the sidebar.** The page of an extension that `owns` content appears with the first of it.
+  Until then ⌘K and the extension's row under **General** open it.
+
+**Pause all** there, **Pause automatic runs** on the Overview, or `sowuu auto pause` stops sources, processors and notifications on this device at once and on
 the others as they sync. The button appears when a type can trigger reminders, a source is active or a processor is on. Saving,
 history and sync continue. Actions, scripts and checks the user starts run separately, so they can finish and still
 work during a pause. A trial space has its own pause (`sowuu dev auto pause`).
 
 - Each pause is a separate system resource. `sowuu auto resume` removes all the pauses the device knows about. A
-  simultaneous pause elsewhere therefore holds until someone who has seen it resumes. Nobody edits a pause, so its end
+  simultaneous pause elsewhere therefore holds until someone who has seen it resumes. What was paused on its own stays paused. Nobody edits a pause, so its end
   always wins, even against a device that brings the old one to another server. Dates are for display only.
 - Each device cancels the calls and ends the processes for automatic runs, including their child processes, before
   confirming the requests by ID. That includes a worker that was stuck when the daemon crashed, except on Windows. It
@@ -1010,7 +1015,7 @@ report, or without any after the scheduled time before. That can repeat somethin
 was new before that time when the former device had been off for longer.
 
 Sowuu checks that a limited agent can start before creating anything and again when there is news to handle. If the
-check fails, Sources shows why. The news waits without a report or a counted attempt. The check repeats hourly until
+check fails, Automatic shows why. The news waits without a report or a counted attempt. The check repeats hourly until
 the agent is available.
 
 The source saves the attempt in its cursor before it starts. Its watch stays open while the agent works and wakes the

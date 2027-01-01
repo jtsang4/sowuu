@@ -768,7 +768,7 @@ test("a changed wish needs fresh approval, also on the first check after losing 
   await expect(a.poll()).rejects.toMatchObject({
     name: "Unavailable",
     message: REASONS.changed,
-    hint: expect.stringContaining("sowuu sub set daily approved="),
+    hint: expect.stringContaining("sowuu auto set daily approved="),
     offer: { approved: wordsOf(wish) },
   });
   const b = device()(evening);
