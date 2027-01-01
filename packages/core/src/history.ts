@@ -242,20 +242,6 @@ export class History {
     return seq === null ? null : (this.versions(path, 1, seq + 1)[0] ?? null);
   }
 
-  countOf(path: string): number {
-    return this.#db.get<{ n: number }>("SELECT count(*) AS n FROM versions WHERE path = ?", path)!
-      .n;
-  }
-
-  /** How many versions a list has that ends with this one. */
-  countSince(path: string, id: string): number {
-    return this.#db.get<{ n: number }>(
-      "SELECT count(*) AS n FROM versions WHERE path = ? AND seq >= ?",
-      path,
-      this.#seqOf(path, id),
-    )!.n;
-  }
-
   #seqOf(path: string, id: string): number {
     const row = this.#db.get<{ seq: number }>(
       "SELECT seq FROM versions WHERE id = ? AND path = ?",
@@ -269,28 +255,15 @@ export class History {
   /** What a version changed: how many files, the first of them, and what it did if that is the same for all. */
   changes(path: string, { seq }: Version, limit = -1): Changes {
     const rows = this.#db.all<Row>(
-      `SELECT file, seq, entry, other FROM changed_files
-       WHERE seq = ? AND ${IS_CHANGE} ORDER BY file LIMIT ?`,
+      `SELECT file, seq, entry, other FROM changed_files WHERE seq = ? AND ${IS_CHANGE} ORDER BY file`,
       seq,
-      limit,
     );
-    const { n } = this.#db.get<{ n: number }>(
-      `SELECT count(*) AS n FROM changed_files WHERE seq = ? AND ${IS_CHANGE}`,
-      seq,
-    )!;
-    const changes = rows.map((row) => this.#change(path, row));
+    const changes = rows
+      .slice(0, limit < 0 ? undefined : limit)
+      .map((row) => this.#change(path, row));
     const kind = changes[0]?.change ?? null;
-    let isSame = changes.every(({ change }) => change === kind);
-    if (isSame && n > changes.length) {
-      const others = this.#db.all<Row>(
-        `SELECT file, seq, entry, other FROM changed_files
-         WHERE seq = ? AND ${IS_CHANGE} ORDER BY file LIMIT -1 OFFSET ?`,
-        seq,
-        changes.length,
-      );
-      isSame = others.every((row) => this.#change(path, row).change === kind);
-    }
-    return { changed: n, changes, all: isSame ? kind : null };
+    const same = rows.every((row, i) => (changes[i] ?? this.#change(path, row)).change === kind);
+    return { changed: rows.length, changes, all: same ? kind : null };
   }
 
   /** What a version changed, with each file before and after. */

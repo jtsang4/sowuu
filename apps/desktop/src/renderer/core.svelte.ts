@@ -25,7 +25,6 @@ const CONTENT = new Set<string>([
   "read",
   "readFile",
   "history",
-  "countVersions",
   "compare",
   "deleted",
 ]);
@@ -58,7 +57,9 @@ class Live<M extends keyof Client> {
       this.answered = null;
       if (params === null) return;
       const key = JSON.stringify([method, params]);
-      if (recent.has(key)) this.data = recent.get(key) as Result<M>;
+      // A previous file or version could make a restore button refer to the wrong text.
+      if (recent.has(key) || method === "history" || method === "compare" || method === "readFile")
+        this.data = recent.get(key) as Result<M> | undefined;
       let stopped = false;
       let running = false;
       let again = false;

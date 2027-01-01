@@ -956,19 +956,17 @@ export class Core {
     return { uri: uriOf(found), file: path.slice(found.length + 1).normalize("NFC") || null };
   }
 
-  /** Newest first, through at least `until`. Only `files` asks for the full list of files in each version. */
+  /** Newest first. Only `files` asks for the full list of files in each version. */
   async history({
     uri,
     file,
     limit,
     files,
-    until,
   }: {
     uri: string;
     file?: string;
     limit?: number;
     files?: boolean;
-    until?: string;
   }): Promise<RevisionSummary[]> {
     const path = pathOf(uri);
     await this.#lookAtVersions(path);
@@ -986,9 +984,7 @@ export class Core {
     });
     if (file !== undefined) {
       const steps = this.#stepsOf(path, file);
-      const most =
-        limit && until ? Math.max(limit, steps.findIndex((s) => s.id === until) + 1) : limit;
-      return steps.slice(0, most).map((step) => ({
+      return steps.slice(0, limit).map((step) => ({
         ...summary(step),
         changed: 1,
         changes: [],
@@ -1008,8 +1004,7 @@ export class Core {
       isHere.set(entry.hash, known);
       return known;
     };
-    const most = limit && until ? Math.max(limit, versions.countSince(path, until)) : limit;
-    return versions.versions(path, most).map((version) => {
+    return versions.versions(path, limit).map((version) => {
       const all = files ? (this.store.revision(version.id)?.files ?? []) : null;
       return {
         ...summary(version),
@@ -1020,15 +1015,6 @@ export class Core {
         }),
       };
     });
-  }
-
-  /** How many versions `history` can list, as of the last time that it was asked. */
-  async countVersions({ uri, file }: { uri: string; file?: string }): Promise<number> {
-    const path = pathOf(uri);
-    await this.store.versions.complete(path);
-    return file === undefined
-      ? this.store.versions.countOf(path)
-      : this.#stepsOf(path, file).length;
   }
 
   /** What is known about one `version` stays true, so nobody has to go through thousands of files for it. */

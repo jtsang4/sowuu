@@ -52,7 +52,6 @@ const METHODS = [
   "sourceOf",
   "locate",
   "history",
-  "countVersions",
   "readFile",
   "compare",
   "readRevision",

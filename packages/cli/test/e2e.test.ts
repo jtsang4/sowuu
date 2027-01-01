@@ -903,7 +903,11 @@ test("one spoilt file among many comes back on both devices, and the others keep
   expect(await laptop.cli("changes", join(laptop.root, house), "--since", mark)).toContain(
     "changed Mill/17 Gate.md",
   );
+  await expect(laptop.cli("history", file, "--limit", "0")).rejects.toThrow(
+    "positive whole number",
+  );
   const own = await laptop.cli("history", file);
+  expect(await laptop.cli("history", file, "-n", "1")).toBe(own.split("\n")[0]);
   expect(own.split("\n").map((line) => line.split("  ")[2])).toEqual([
     "changed, 7 bytes",
     "added, 12 bytes",

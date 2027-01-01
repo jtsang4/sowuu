@@ -483,13 +483,12 @@ test("a file that is saved while its history is completed does not disturb it", 
   expect((await asked)[0]!.id).toBe(core.store.head(HOUSE)!.id);
 });
 
-test("a list goes on until a version that it must have", async () => {
+test("a limit counts changes of the file, not other files in the folder", async () => {
   const core = await house();
   for (let n = 0; n < 6; n++) await change(core, { [GATE]: `${n}\n` });
   await change(core, { "Mill/18 Wheel.md": "later\n" });
-  const until = (await core.history({ uri })).at(-2)!.id;
-  expect(await core.history({ uri, limit: 2, until })).toHaveLength(7);
-  expect((await core.history({ uri, file: GATE, limit: 2, until })).at(-1)!.id).toBe(until);
+  expect(await core.history({ uri })).toHaveLength(8);
+  expect(await core.history({ uri, file: GATE })).toHaveLength(7);
   expect(await core.history({ uri, file: GATE, limit: 2 })).toHaveLength(2);
 });
 

@@ -916,12 +916,24 @@ program
   .description(
     "List the versions of a resource with the files that each one changed, or those of one file",
   )
-  .option("-n, --limit <count>", "", "50")
+  .option("-n, --limit <count>", "show the newest versions")
   .action(
-    withClient(async (client, path: string, { limit }: { limit: string }) => {
+    withClient(async (client, path: string, { limit }: { limit?: string }) => {
       const of = await located(client, path);
       const { json } = program.opts<{ json?: boolean }>();
-      const history = await client.history({ ...of, limit: Number(limit), files: json });
+      // The JSON of a folder includes the full file list of each version.
+      let max = limit === undefined ? undefined : Number(limit);
+      if (json && !of.file && max === undefined) {
+        const versions = await client.history(of);
+        if (versions.some((v) => v.count > 1)) max = 50;
+      }
+      if (max !== undefined && (!Number.isSafeInteger(max) || max < 1))
+        throw new Error("Give a positive whole number for --limit");
+      const history = await client.history({ ...of, limit: max && max + 1, files: json });
+      if (max && history.length > max) {
+        history.pop();
+        console.error(`Showing the newest ${max} versions. Show more with --limit.`);
+      }
       print(history, () =>
         history
           .map((r) =>
@@ -936,7 +948,6 @@ program
           )
           .join("\n"),
       );
-      if (history.length === Number(limit)) sayRest(history.length, await client.countVersions(of));
     }),
   );
 

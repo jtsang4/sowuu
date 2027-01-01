@@ -22,11 +22,7 @@
   const PAGE = 50;
   let limit = $state(PAGE);
   let chosen = $state<string | null>(null);
-  /** The version chosen before the list changed between the resource and one file. It must be in the new one. */
-  let until = $state<string>();
-
-  const versions = live("history", () => ({ uri, file: only, limit, until }));
-  const total = live("countVersions", () => ({ uri, file: only }));
+  const versions = live("history", () => ({ uri, file: only }));
   const list = $derived<Versions>(versions.data ?? []);
   const hasFiles = $derived(
     resource.files.length > 1 ||
@@ -40,11 +36,12 @@
         list.findIndex((v) => !hasFiles || v.changed > 0 || v.deleted),
       );
     }
-    const found = list.findIndex((v) => v.id === chosen);
-    // Until the list of the file is there, showing nothing is better than another version.
-    const isOther = (list[0]?.file === undefined) !== (only === undefined);
-    return found < 0 && !isOther ? 0 : found;
+    return Math.max(
+      0,
+      list.findIndex((v) => v.id === chosen),
+    );
   });
+  const shownVersions = $derived(Math.max(limit, at + 1));
   const selected = $derived(list[at]);
   let shownFiles = $derived((void selected?.id, 100));
   /** Whether the right side shows one text, or a list of files with what changed in each. */
@@ -79,8 +76,7 @@
   const isMarked = (mark: string) => lines.some((line) => line.mark === mark);
 
   function look(at?: string) {
-    until = selected?.id;
-    chosen = until ?? null;
+    chosen = selected?.id ?? null;
     only = at;
     limit = PAGE;
   }
@@ -162,7 +158,7 @@
 <div class="flex h-[60vh] gap-5">
   <div class="w-56 shrink-0 overflow-y-auto">
     <ol>
-      {#each list as version, i (version.id)}
+      {#each list.slice(0, shownVersions) as version, i (version.id)}
         {const summary = $derived(summaryOf(version))}
         <li>
           <button
@@ -197,8 +193,8 @@
         </li>
       {/each}
     </ol>
-    {#if (total.data ?? 0) > list.length && list.length > 0}
-      <Button kind="ghost" class="mt-1" onclick={() => (limit += PAGE * 4)}>
+    {#if shownVersions < list.length}
+      <Button kind="ghost" class="mt-1" onclick={() => (limit = shownVersions + PAGE * 4)}>
         {t("Show older ones")}
       </Button>
     {/if}
