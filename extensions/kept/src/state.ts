@@ -1,282 +1,146 @@
 /**
- * Device-local SQLite state in `localDir()/kept.db`.
- *
- * Stores what MUST stay on one device:
- * - Approved CLI services on this device (never synced, so synced edits cannot run programs).
- * - Per-URL watch schedule metadata, HTTP ETags, last errors, and staged snapshots awaiting
- *   collector storage.
- * - Incremental session-URL counts used to offer keeping links mentioned in a second conversation.
+ * What this device knows and never syncs: which addresses it checks, which programs it may run, and the
+ * texts that it found itself. Scripts and the collector write at the same time, so each change is one
+ * statement.
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { DiffReport } from "./diff.ts";
-import { urlKey } from "./urls.ts";
-import type { SnapshotOrigin, VersionEntry } from "./versions.ts";
+import type { Trouble } from "./fetch.ts";
 
-export const REVALIDATE_MS = 15 * 60_000;
-export const ACTIVE_DAYS = 14;
-export const COOLING_DAYS = 30;
-export const ACTIVE_INTERVAL_MS = 4 * 3600_000;
-export const COOLING_INTERVAL_MS = 24 * 3600_000;
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+/** Somebody named it in this time. */
+const IN_USE = 14 * DAY;
+const QUIET = 30 * DAY;
 
-export interface StagedSnapshot {
-  receipt: string;
-  at: string;
-  title: string;
-  body: string;
-  comments: string;
-  origin: SnapshotOrigin;
-  notes?: string[];
-  extraFiles?: Record<string, string>;
-}
-
-export interface StagedStatus {
-  receipt: string;
-  at: string;
-  status: WatchedItem["lastStatus"];
-  error?: string;
-  loginCommand?: string;
-  movedTo?: string;
-}
-
-export interface WatchedItem {
+export interface Row {
   id: string;
   url: string;
-  service: string;
-  ruleId: string;
-  /** False for handed-in-only copies that should not poll automatically. */
-  watch: boolean;
-  pinned: boolean;
-  keptAt: number;
-  lastChecked: number;
-  lastUsed: number;
-  etag?: string;
-  lastModified?: string;
-  lastStatus: "ok" | "login-expired" | "no-access" | "gone" | "moved" | "unavailable" | "error";
-  lastError?: string;
-  loginCommand?: string;
-  movedTo?: string;
-  staged?: StagedSnapshot;
-  stagedStatus?: StagedStatus;
-  /** Cached latest diff & versions written on last commit for quick script output. */
-  lastDiff?: DiffReport;
-  lastVersion?: VersionEntry;
+  /** When somebody asked for a check that has not happened yet. */
+  due: number | null;
+  /** Take the next answer, even if it looks like an error. */
+  accept: number;
+  tried: number;
+  /** The last check that got an answer. */
+  ok: number;
+  used: number;
+  /** Sowuu had it at some time. If it is gone then, the person deleted it. */
+  stored: number;
+  /** What the server calls the text with this hash. */
+  etag: string | null;
+  modified: string | null;
+  tagged: string | null;
+  /** Why the last check failed, as JSON. */
+  trouble: string | null;
 }
 
-export type WatchPhase = "active" | "cooling" | "stopped" | "pinned" | "manual";
+export const isQuiet = (row: Row, now: number): boolean => now - row.used >= QUIET;
 
-export function watchPhaseOf(
-  item: Pick<WatchedItem, "watch" | "pinned" | "lastUsed">,
-  now: number,
-): WatchPhase {
-  if (!item.watch) return "manual";
-  if (item.pinned) return "pinned";
-  const ageDays = Math.max(0, now - item.lastUsed) / 86400_000;
-  if (ageDays < ACTIVE_DAYS) return "active";
-  if (ageDays < COOLING_DAYS) return "cooling";
-  return "stopped";
-}
+/** A few times a day while somebody uses it, then once a day, then no more. */
+export const isTime = (row: Row, now: number): boolean =>
+  !isQuiet(row, now) && now - row.tried >= (now - row.used < IN_USE ? 4 * HOUR : DAY);
 
-export function isDueForBackgroundCheck(item: WatchedItem, now: number): boolean {
-  if (item.staged || item.stagedStatus) return true;
-  const phase = watchPhaseOf(item, now);
-  if (phase === "manual" || phase === "stopped") return false;
-  const interval = phase === "cooling" ? COOLING_INTERVAL_MS : ACTIVE_INTERVAL_MS;
-  return now - item.lastChecked >= interval;
-}
+export const troubleOf = (row: Row | undefined): Trouble | null =>
+  row?.trouble ? (JSON.parse(row.trouble) as Trouble) : null;
 
-export function isFreshOnRead(item: Pick<WatchedItem, "lastChecked">, now: number): boolean {
-  return item.lastChecked > 0 && now - item.lastChecked < REVALIDATE_MS;
-}
-
-export class LocalStore {
-  readonly #file: string;
+export class State {
+  readonly #db: DatabaseSync;
 
   constructor(localDir: string) {
     mkdirSync(localDir, { recursive: true, mode: 0o700 });
-    this.#file = join(localDir, "kept.db");
-    this.#withDb((db) => {
-      db.exec(`
-        PRAGMA journal_mode = WAL;
-        CREATE TABLE IF NOT EXISTS approvals (
-          service TEXT PRIMARY KEY,
-          approved_at INTEGER NOT NULL,
-          program TEXT NOT NULL
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS declined (
-          service TEXT PRIMARY KEY,
-          declined_at INTEGER NOT NULL
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS items (
-          id TEXT PRIMARY KEY,
-          service TEXT NOT NULL,
-          url TEXT NOT NULL UNIQUE,
-          data TEXT NOT NULL
-        ) STRICT;
-        CREATE INDEX IF NOT EXISTS items_service ON items(service);
-        CREATE TABLE IF NOT EXISTS mentions (
-          url_key TEXT NOT NULL,
-          full_url TEXT NOT NULL,
-          service TEXT NOT NULL,
-          session_uri TEXT NOT NULL,
-          seen_at INTEGER NOT NULL,
-          PRIMARY KEY (url_key, session_uri)
-        ) STRICT, WITHOUT ROWID;
-        CREATE INDEX IF NOT EXISTS mentions_service ON mentions(service);
-      `);
-    });
+    this.#db = new DatabaseSync(join(localDir, "kept.db"), { timeout: 5000 });
+    this.#db.exec(`
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS pages (
+        id TEXT PRIMARY KEY, url TEXT NOT NULL, due INTEGER, accept INTEGER NOT NULL DEFAULT 0,
+        tried INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL,
+        stored INTEGER NOT NULL DEFAULT 0, etag TEXT, modified TEXT, tagged TEXT, trouble TEXT
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS found (
+        id TEXT NOT NULL, path TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (id, path)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS allowed (program TEXT PRIMARY KEY, path TEXT NOT NULL) STRICT;
+    `);
   }
 
-  #withDb<T>(fn: (db: DatabaseSync) => T): T {
-    const db = new DatabaseSync(this.#file, { timeout: 5000 });
-    try {
-      db.exec("PRAGMA busy_timeout = 5000;");
-      return fn(db);
-    } finally {
-      db.close();
-    }
+  close(): void {
+    this.#db.close();
   }
 
-  isApproved(service: string): boolean {
-    if (service === "web") return true;
-    return this.#withDb((db) =>
-      Boolean(db.prepare("SELECT 1 FROM approvals WHERE service = ?").get(service)),
-    );
+  pages(): Row[] {
+    return this.#db.prepare("SELECT * FROM pages ORDER BY id").all() as unknown as Row[];
   }
 
-  approve(service: string, program: string): void {
-    this.#withDb((db) => {
-      db.prepare(
-        "INSERT OR REPLACE INTO approvals (service, approved_at, program) VALUES (?, ?, ?)",
-      ).run(service, Date.now(), program);
-      db.prepare("DELETE FROM declined WHERE service = ?").run(service);
-    });
+  page(id: string): Row | undefined {
+    return this.#db.prepare("SELECT * FROM pages WHERE id = ?").get(id) as Row | undefined;
   }
 
-  revokeApproval(service: string): void {
-    this.#withDb((db) => {
-      db.prepare("DELETE FROM approvals WHERE service = ?").run(service);
-    });
+  /** From now on, this device takes care of it. */
+  add(id: string, url: string, now: number): void {
+    this.#db
+      .prepare(
+        "INSERT INTO pages (id, url, used) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET used = excluded.used",
+      )
+      .run(id, url, now);
   }
 
-  isDeclined(service: string): boolean {
-    return this.#withDb((db) =>
-      Boolean(db.prepare("SELECT 1 FROM declined WHERE service = ?").get(service)),
-    );
+  ask(id: string, now: number, accept: boolean): void {
+    this.#db
+      .prepare("UPDATE pages SET due = ?, accept = ? WHERE id = ?")
+      .run(now, Number(accept), id);
   }
 
-  decline(service: string): void {
-    this.#withDb((db) => {
-      db.prepare("INSERT OR REPLACE INTO declined (service, declined_at) VALUES (?, ?)").run(
-        service,
-        Date.now(),
-      );
-    });
+  use(id: string, at: number): void {
+    this.#db.prepare("UPDATE pages SET used = ? WHERE id = ? AND used < ?").run(at, id, at);
   }
 
-  getByUrl(url: string): WatchedItem | null {
-    const key = urlKey(url);
-    return this.#withDb((db) => {
-      const row = db.prepare("SELECT data FROM items WHERE url = ?").get(key) as
-        | { data: string }
-        | undefined;
-      return row ? (JSON.parse(row.data) as WatchedItem) : null;
-    });
+  markStored(id: string): void {
+    this.#db.prepare("UPDATE pages SET stored = 1 WHERE id = ?").run(id);
   }
 
-  getById(id: string): WatchedItem | null {
-    return this.#withDb((db) => {
-      const row = db.prepare("SELECT data FROM items WHERE id = ?").get(id) as
-        | { data: string }
-        | undefined;
-      return row ? (JSON.parse(row.data) as WatchedItem) : null;
-    });
+  /** A check is over. What somebody asked for since it began stays due. */
+  checked(id: string, began: number, trouble: Trouble | null): void {
+    this.#db
+      .prepare(
+        "UPDATE pages SET tried = ?1, trouble = ?2, ok = iif(?2 IS NULL, ?1, ok), due = iif(due <= ?3, NULL, due) WHERE id = ?4",
+      )
+      .run(Date.now(), trouble && JSON.stringify(trouble), began, id);
   }
 
-  listByService(service: string): WatchedItem[] {
-    return this.#withDb((db) =>
-      (
-        db.prepare("SELECT data FROM items WHERE service = ? ORDER BY id").all(service) as {
-          data: string;
-        }[]
-      ).map((r) => JSON.parse(r.data) as WatchedItem),
-    );
+  tag(id: string, tagged: string, etag?: string, modified?: string): void {
+    this.#db
+      .prepare("UPDATE pages SET tagged = ?, etag = ?, modified = ? WHERE id = ?")
+      .run(tagged, etag ?? null, modified ?? null, id);
   }
 
-  listAll(): WatchedItem[] {
-    return this.#withDb((db) =>
-      (db.prepare("SELECT data FROM items ORDER BY service, id").all() as { data: string }[]).map(
-        (r) => JSON.parse(r.data) as WatchedItem,
-      ),
-    );
+  /** The files that this device added to a copy. Another device can replace the copy before it has seen them. */
+  found(id: string): Map<string, string> {
+    const rows = this.#db.prepare("SELECT path, text FROM found WHERE id = ?").all(id);
+    return new Map((rows as { path: string; text: string }[]).map((r) => [r.path, r.text]));
   }
 
-  saveItem(item: WatchedItem): void {
-    const key = urlKey(item.url);
-    this.#withDb((db) => {
-      db.prepare("INSERT OR REPLACE INTO items (id, service, url, data) VALUES (?, ?, ?, ?)").run(
-        item.id,
-        item.service,
-        key,
-        JSON.stringify(item),
-      );
-    });
+  remember(id: string, files: Record<string, string>): void {
+    const insert = this.#db.prepare("INSERT OR REPLACE INTO found VALUES (?, ?, ?)");
+    for (const [path, text] of Object.entries(files)) insert.run(id, path, text);
   }
 
-  deleteItem(id: string): void {
-    this.#withDb((db) => {
-      db.prepare("DELETE FROM items WHERE id = ?").run(id);
-    });
+  drop(id: string, path: string): void {
+    this.#db.prepare("DELETE FROM found WHERE id = ? AND path = ?").run(id, path);
   }
 
-  touchUsed(url: string, at: number): boolean {
-    const item = this.getByUrl(url);
-    if (!item || item.lastUsed >= at) return false;
-    item.lastUsed = at;
-    this.saveItem(item);
-    return true;
+  forget(id: string): void {
+    this.#db.prepare("DELETE FROM found WHERE id = ?").run(id);
+    this.#db.prepare("DELETE FROM pages WHERE id = ?").run(id);
   }
 
-  recordMention(url: string, service: string, sessionUri: string, seenAt: number): void {
-    const key = urlKey(url);
-    this.#withDb((db) => {
-      db.prepare(
-        "INSERT OR REPLACE INTO mentions (url_key, full_url, service, session_uri, seen_at) VALUES (?, ?, ?, ?, ?)",
-      ).run(key, url, service, sessionUri, seenAt);
-    });
+  /** Where the program is that the person allowed, by what they were asked about. */
+  allowed(program: string): string | undefined {
+    const row = this.#db.prepare("SELECT path FROM allowed WHERE program = ?").get(program);
+    return row?.path as string | undefined;
   }
 
-  removeSessionMentions(sessionUri: string): void {
-    this.#withDb((db) => {
-      db.prepare("DELETE FROM mentions WHERE session_uri = ?").run(sessionUri);
-    });
-  }
-
-  /**
-   * Returns URLs mentioned in at least 2 distinct conversations, grouped by service,
-   * excluding URLs already kept in `items`.
-   */
-  repeatedUnkeptByService(): Map<string, { url: string; sessions: number; lastSeen: number }[]> {
-    return this.#withDb((db) => {
-      const rows = db
-        .prepare(
-          `SELECT m.service, max(m.full_url) AS url, count(DISTINCT m.session_uri) AS sessions, max(m.seen_at) AS lastSeen
-           FROM mentions m
-           LEFT JOIN items i ON i.url = m.url_key
-           WHERE i.id IS NULL
-           GROUP BY m.service, m.url_key
-           HAVING count(DISTINCT m.session_uri) >= 2
-           ORDER BY lastSeen DESC, m.url_key ASC`,
-        )
-        .all() as { service: string; url: string; sessions: number; lastSeen: number }[];
-      const grouped = new Map<string, { url: string; sessions: number; lastSeen: number }[]>();
-      for (const row of rows) {
-        const list = grouped.get(row.service) ?? [];
-        list.push({ url: row.url, sessions: row.sessions, lastSeen: row.lastSeen });
-        grouped.set(row.service, list);
-      }
-      return grouped;
-    });
+  allow(program: string, path: string): void {
+    this.#db.prepare("INSERT OR REPLACE INTO allowed VALUES (?, ?)").run(program, path);
   }
 }

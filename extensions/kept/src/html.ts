@@ -1,245 +1,142 @@
-/**
- * HTML-to-Markdown extraction and login-wall detection for public web pages.
- * Strips navigation chrome, scripts, styles, hidden elements, and HTML comments so hidden
- * instructions cannot enter saved text. Preserves headings, lists, code, tables, and image alt text.
- */
+/** Turns a web page into Markdown: what a reader sees, without the frame around it and without hidden text. */
 import { parseDocument } from "htmlparser2";
 
-type HtmlNode = ReturnType<typeof parseDocument>["children"][number];
-interface ElementNode {
-  type: "tag" | "script" | "style";
-  name: string;
-  attribs?: Record<string, string>;
-  children?: HtmlNode[];
-}
+type Node = ReturnType<typeof parseDocument>["children"][number];
+type Element = Extract<Node, { attribs: unknown }>;
 
-const SKIP_TAGS = new Set([
-  "script",
-  "style",
-  "noscript",
-  "template",
-  "svg",
-  "iframe",
-  "canvas",
-  "nav",
-  "footer",
-  "aside",
-  "form",
-  "button",
-]);
-const SKIP_ROLE = /\b(?:navigation|banner|contentinfo|complementary|search|dialog)\b/i;
-const SKIP_CLASS_ID =
-  /\b(?:cookie|consent|banner|breadcrumb|sidebar|footer|navbar|nav-bar|menu|share|social|promo|advert|modal|popup|sr-only|visually-hidden)\b/i;
-const HIDDEN_STYLE =
-  /display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\s*;|$)|font-size\s*:\s*0(?:px)?(?:\s*;|$)/i;
+/** Nobody reads them as text. */
+const SILENT =
+  /^(?:script|style|noscript|template|svg|iframe|canvas|button|select|input|textarea|head|nav|footer)$/;
+const FRAME = /^(?:navigation|contentinfo|search|dialog|alertdialog)$/;
+const HIDDEN = /display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![.\d])/i;
+const EXTRA = /(?:^|\s)(?:cookie|consent|sr-only|visually-hidden|screen-reader-text)/i;
+const BLOCK =
+  /^(?:p|div|section|article|main|header|aside|figure|figcaption|address|details|summary|form|fieldset|dl|dt|dd|center|body|html)$/;
 
-function isElement(node: HtmlNode | ElementNode): node is ElementNode {
-  return node.type === "tag" || node.type === "script" || node.type === "style";
-}
+const isElement = (node: Node): node is Element => "attribs" in node;
 
-function isHidden(node: ElementNode): boolean {
-  const a = node.attribs ?? {};
-  if ("hidden" in a || a["aria-hidden"] === "true") return true;
-  if (a.style && HIDDEN_STYLE.test(a.style)) return true;
-  return false;
-}
+const isHidden = ({ attribs: a }: Element): boolean =>
+  "hidden" in a || a["aria-hidden"] === "true" || HIDDEN.test(a.style ?? "");
 
-function isChrome(node: ElementNode): boolean {
-  if (SKIP_TAGS.has(node.name)) return true;
-  const a = node.attribs ?? {};
-  if (a.role && SKIP_ROLE.test(a.role)) return true;
-  if (node.name === "header") return true;
-  const cls = `${a.class ?? ""} ${a.id ?? ""}`;
-  if (
-    node.name !== "main" &&
-    node.name !== "article" &&
-    node.name !== "body" &&
-    SKIP_CLASS_ID.test(cls)
-  ) {
-    return true;
-  }
-  return false;
-}
+const isSkipped = (node: Element): boolean =>
+  SILENT.test(node.name) ||
+  isHidden(node) ||
+  FRAME.test(node.attribs.role ?? "") ||
+  EXTRA.test(node.attribs.class ?? "") ||
+  EXTRA.test(node.attribs.id ?? "");
 
-function findAll(
-  nodes: HtmlNode[],
-  pred: (n: ElementNode) => boolean,
-  out: ElementNode[] = [],
-): ElementNode[] {
+function all(nodes: Node[], wanted: (node: Element) => boolean, found: Element[] = []): Element[] {
   for (const node of nodes) {
-    if (isElement(node)) {
-      if (pred(node)) out.push(node);
-      if (node.children) findAll(node.children, pred, out);
-    }
+    if (!isElement(node)) continue;
+    if (wanted(node)) found.push(node);
+    all(node.children, wanted, found);
   }
-  return out;
+  return found;
 }
 
-function plainText(node: HtmlNode | ElementNode): string {
-  if (node.type === "text") return node.data;
-  if (!isElement(node) || isHidden(node) || node.name === "script" || node.name === "style") {
-    return "";
-  }
-  return (node.children ?? []).map(plainText).join("");
-}
+const plain = (nodes: Node[]): string =>
+  nodes
+    .map((n) =>
+      n.type === "text" ? n.data : isElement(n) && !isSkipped(n) ? plain(n.children) : "",
+    )
+    .join("");
 
-function renderTable(node: ElementNode): string {
-  const rows = findAll(node.children ?? [], (n) => n.name === "tr");
-  if (!rows.length) return "";
-  const grid = rows
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+const indented = (text: string, by: string): string => text.replace(/\n(?=.)/g, `\n${by}`);
+
+function table(node: Element, base: string): string {
+  const rows = all(node.children, (n) => n.name === "tr")
     .map((tr) =>
-      (tr.children ?? [])
-        .filter(
-          (c): c is HtmlNode & ElementNode => isElement(c) && (c.name === "th" || c.name === "td"),
-        )
-        .map((cell) => plainText(cell).replace(/\s+/g, " ").trim().replace(/\|/g, "\\|")),
+      tr.children
+        .filter((c): c is Element => isElement(c) && /^t[hd]$/.test(c.name))
+        .map((cell) => oneLine(markdown(cell.children, base)).replace(/\|/g, "\\|")),
     )
     .filter((row) => row.length > 0);
-  if (!grid.length) return "";
-  const width = Math.max(...grid.map((row) => row.length));
-  const pad = (row: string[]) => Array.from({ length: width }, (_, i) => row[i] ?? "");
-  const [head, ...rest] = grid.map(pad);
-  const sep = head!.map(() => "---");
-  return "\n\n" + [head!, sep, ...rest].map((row) => `| ${row.join(" | ")} |`).join("\n") + "\n\n";
+  const width = Math.max(0, ...rows.map((row) => row.length));
+  const lines = rows.map(
+    (row) => `| ${Array.from({ length: width }, (_, i) => row[i] ?? "").join(" | ")} |`,
+  );
+  lines.splice(1, 0, `|${" --- |".repeat(width)}`);
+  return rows.length > 0 ? `\n\n${lines.join("\n")}\n\n` : "";
 }
 
-function toMarkdown(nodes: HtmlNode[], listDepth = 0): string {
+function list(node: Element, base: string): string {
+  const items = node.children.filter((c): c is Element => isElement(c) && c.name === "li");
+  const lines = items.map((li, i) => {
+    const mark = node.name === "ol" ? `${i + 1}. ` : "- ";
+    const text = markdown(li.children, base)
+      .trim()
+      .replace(/\n{2,}/g, "\n");
+    return text && mark + indented(text, " ".repeat(mark.length));
+  });
+  return `\n\n${lines.filter(Boolean).join("\n")}\n\n`;
+}
+
+function link(node: Element, base: string): string {
+  const text = oneLine(markdown(node.children, base));
+  const href = node.attribs.href ?? "";
+  if (!text || /^(?:#|javascript:)/i.test(href) || !URL.canParse(href, base)) return text;
+  const { protocol, origin, pathname, search } = new URL(href, base);
+  // What follows the question mark can be new in each answer, or belong to one reader.
+  const to = origin + pathname + (search.length < 40 ? search : "");
+  return /^https?:$/.test(protocol) && !text.includes("](") ? `[${text}](${to})` : text;
+}
+
+function markdown(nodes: Node[], base: string): string {
   let out = "";
   for (const node of nodes) {
-    if (node.type === "comment") continue;
-    if (node.type === "text") {
-      out += node.data.replace(/[ \t\r\n]+/g, " ");
-      continue;
-    }
-    if (!isElement(node) || isHidden(node) || isChrome(node)) continue;
-    const tag = node.name;
-    const children = node.children ?? [];
-    if (/^h[1-6]$/.test(tag)) {
-      const level = Number(tag[1]);
-      const text = toMarkdown(children).trim();
-      if (text) out += `\n\n${"#".repeat(level)} ${text}\n\n`;
-    } else if (tag === "p" || tag === "section" || tag === "article" || tag === "div") {
-      const inner = toMarkdown(children, listDepth).trim();
-      if (inner) out += tag === "p" ? `\n\n${inner}\n\n` : `\n${inner}\n`;
-    } else if (tag === "br") {
-      out += "\n";
-    } else if (tag === "pre") {
-      const code = plainText(node).replace(/^\n+|\n+$/g, "");
-      if (code) out += `\n\n\`\`\`\n${code}\n\`\`\`\n\n`;
-    } else if (tag === "code") {
-      const code = plainText(node).trim();
-      if (code) out += `\`${code}\``;
-    } else if (tag === "ul" || tag === "ol") {
-      const items = children.filter(
-        (c): c is HtmlNode & ElementNode => isElement(c) && c.name === "li",
-      );
-      const lines = items
-        .map((li, idx) => {
-          const prefix = tag === "ol" ? `${idx + 1}. ` : "- ";
-          const text = toMarkdown(li.children ?? [], listDepth + 1)
-            .replace(/\n+/g, " ")
-            .trim();
-          return `${"  ".repeat(listDepth)}${prefix}${text}`;
-        })
-        .filter((line) => line.trim().length > 2);
-      if (lines.length) out += `\n\n${lines.join("\n")}\n\n`;
-    } else if (tag === "table") {
-      out += renderTable(node);
-    } else if (tag === "blockquote") {
-      const inner = toMarkdown(children, listDepth).trim();
-      if (inner) out += `\n\n> ${inner.replace(/\n+/g, "\n> ")}\n\n`;
-    } else if (tag === "img") {
-      const alt = (node.attribs?.alt ?? "").trim();
-      if (alt) out += ` ![${alt.replace(/[[\]]/g, "")}]() `;
-    } else if (tag === "a") {
-      const text = toMarkdown(children, listDepth).trim();
-      if (text) out += text;
-    } else {
-      out += toMarkdown(children, listDepth);
-    }
+    if (node.type === "text") out += node.data.replace(/\s+/g, " ");
+    if (!isElement(node) || isSkipped(node)) continue;
+    const { name, children } = node;
+    const inner = () => markdown(children, base);
+    if (/^h[1-6]$/.test(name)) {
+      const text = oneLine(inner());
+      if (text) out += `\n\n${"#".repeat(Number(name[1]))} ${text}\n\n`;
+    } else if (name === "br") out += "\n";
+    else if (name === "hr") out += "\n\n---\n\n";
+    else if (name === "pre")
+      out += `\n\n\`\`\`\n${plain(children).replace(/^\n+|\s+$/g, "")}\n\`\`\`\n\n`;
+    else if (name === "code") out += `\`${oneLine(plain(children))}\``;
+    else if (name === "ul" || name === "ol") out += list(node, base);
+    else if (name === "table") out += table(node, base);
+    else if (name === "blockquote") out += `\n\n> ${inner().trim().replace(/\n/g, "\n> ")}\n\n`;
+    else if (name === "a") out += link(node, base);
+    else if (name === "img") out += node.attribs.alt ? ` ${oneLine(node.attribs.alt)} ` : "";
+    else if (BLOCK.test(name)) out += `\n\n${inner().trim()}\n\n`;
+    else out += inner();
   }
   return out;
 }
 
-export function isLoginRedirect(requestedUrl: string, targetUrl: string): boolean {
-  try {
-    const orig = new URL(requestedUrl);
-    const dest = new URL(targetUrl, requestedUrl);
-    if (dest.href === orig.href) return false;
-    const pathChanged = dest.pathname !== orig.pathname || dest.host !== orig.host;
-    if (!pathChanged) return false;
-    if (
-      /(?:^|\/)(?:login|signin|sign-in|sso|oauth|auth\/login|account\/login|passport)\b/i.test(
-        dest.pathname,
-      )
-    ) {
-      return true;
-    }
-    if (/^(?:login|signin|sso|auth|accounts|id)\./i.test(dest.host) && dest.host !== orig.host) {
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-export interface ExtractedHtml {
+export interface Page {
   title: string;
-  markdown: string;
-  loginWall: string | null;
+  text: string;
+  /** It asks for a password. */
+  asksForPassword: boolean;
 }
 
-export function extractHtml(
-  html: string,
-  requestedUrl: string,
-  finalUrl = requestedUrl,
-): ExtractedHtml {
-  const doc = parseDocument(html);
-  const titleNode = findAll(doc.children, (n) => n.name === "title")[0];
-  const title = (titleNode ? plainText(titleNode) : "").replace(/\s+/g, " ").trim();
-  const main = findAll(doc.children, (n) => n.name === "main" || n.attribs?.role === "main")[0] ??
-    findAll(doc.children, (n) => n.name === "article")[0] ??
-    findAll(doc.children, (n) => n.name === "body")[0] ?? {
-      type: "tag" as const,
-      name: "root",
-      children: doc.children,
-    };
-
-  const markdown = toMarkdown(main.children ?? [])
-    .replace(/[ \t]+\n/g, "\n")
+export function readPage(html: string, address: string): Page {
+  const { children } = parseDocument(html);
+  const named = (name: string) => all(children, (n) => n.name === name);
+  const articles = named("article");
+  const root =
+    all(children, (n) => n.name === "main" || n.attribs.role === "main")[0] ??
+    (articles.length === 1 ? articles[0] : undefined) ??
+    named("body")[0];
+  const text = markdown(root?.children ?? children, address)
+    .replace(/[ \t]+$/gm, "")
+    .replace(/^ (?! )/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-
-  let loginWall: string | null = null;
-  if (isLoginRedirect(requestedUrl, finalUrl)) {
-    loginWall = "The address redirected to a login page.";
-  } else {
-    const pwInputs = findAll(
-      doc.children,
-      (n) =>
-        n.name === "input" && (n.attribs?.type ?? "").toLowerCase() === "password" && !isHidden(n),
-    );
-    const loginForms = findAll(
-      doc.children,
-      (n) =>
-        n.name === "form" &&
-        !isHidden(n) &&
-        /(?:login|signin|sign-in|auth|sso)/i.test(n.attribs?.action ?? ""),
-    );
-    if (pwInputs.length > 0 && markdown.length < 1500) {
-      loginWall = "The page answered with a login form.";
-    } else if (loginForms.length > 0 && markdown.length < 600) {
-      loginWall = "The page answered with a login form.";
-    } else if (/^(?:sign in|log in|login|登录)\b/i.test(title) && markdown.length < 800) {
-      loginWall = "The page answered with a login screen.";
-    }
-  }
-
-  return { title, markdown, loginWall };
+  return {
+    title: oneLine(plain(named("title")[0]?.children ?? [])),
+    text,
+    asksForPassword: named("input").some((n) => n.attribs.type === "password" && !isHidden(n)),
+  };
 }
 
-/** True if raw text looks like an HTML document rather than Markdown or plain text. */
-export function looksLikeHtml(text: string): boolean {
-  return /^\s*(?:<!doctype\s+html|<html\b|<head\b|<body\b|<main\b|<article\b)/i.test(text);
-}
+/** Whether a text is a web page and not Markdown that contains some tags. */
+export const isHtml = (text: string): boolean =>
+  /^(?:\s|<!--[\s\S]*?-->|<\?xml[^>]*>)*<(?:!doctype\s+html|html|head|body|main|article)\b/i.test(
+    text,
+  );

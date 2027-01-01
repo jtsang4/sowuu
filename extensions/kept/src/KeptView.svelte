@@ -1,108 +1,74 @@
 <!--
-  Shows a saved copy of an external link: plain status and trouble banners (keeping last good text
-  visible), heading- and table-anchored changed passages, an inspectable count of small edits,
-  and an inline version picker reading `original/versions.json`.
+  A saved copy: where it is from and how current it is, what keeps it from being current, what changed
+  since the person last looked, and its earlier versions.
 -->
 <script lang="ts">
+  import type { Values } from "@sowuu/sdk";
   import type { ViewerProps } from "@sowuu/sdk/ui";
   import { ago, Button, Markdown, t } from "@sowuu/ui";
-  import { describePassage } from "./diff.ts";
-  import type { ChangedPassage, DiffReport, PassageDetail } from "./diff.ts";
-  import type { VersionManifest } from "./versions.ts";
+  import { compare, describePassage } from "./diff.ts";
+  import type { ChangedPassage, PassageDetail } from "./diff.ts";
+  import { commentsOf, fileOf, settle, timeOf, versionsIn } from "./versions.ts";
+  import type { Version } from "./versions.ts";
 
   const { host, resource, markdown }: ViewerProps = $props();
   const meta = $derived(resource.meta);
-  const details = $derived(
-    meta.details && typeof meta.details === "object" && !Array.isArray(meta.details)
-      ? (meta.details as Record<string, unknown>)
-      : meta,
-  );
-  const url = $derived(typeof meta.url === "string" ? meta.url : "");
-  const serviceId = $derived(
-    typeof details.service === "string"
-      ? details.service
-      : typeof meta.service === "string"
-        ? meta.service
-        : "",
-  );
-  const serviceName = $derived.by(() => {
-    const raw = typeof details.serviceTitle === "string" ? details.serviceTitle : "";
-    if (raw) return t(raw);
-    switch (serviceId) {
-      case "feishu":
-        return t("Feishu");
-      case "github":
-        return "GitHub";
-      case "gitlab":
-        return "GitLab";
-      case "web":
-        return t("Web");
-      default:
-        return serviceId;
-    }
-  });
-  const checkedAt = $derived(typeof details.checked === "string" ? details.checked : "");
-  const checkedLabel = $derived.by(() => {
-    if (origin === "handed-in" && watching === "manual") {
-      return fetchedAt ? t("Handed in on {date}", { date: formatDay(fetchedAt) }) : t("Handed in");
-    }
-    if (!checkedAt) return "";
-    const ms = Date.parse(checkedAt);
-    if (Number.isNaN(ms)) return "";
-    return t("Checked {time}", { time: ago(ms) });
-  });
-  const status = $derived(
-    typeof details.status === "string"
-      ? details.status
-      : typeof meta.status === "string"
-        ? meta.status
-        : "ok",
-  );
-  const errorText = $derived(typeof details.error === "string" ? details.error : "");
-  const loginCommand = $derived(
-    typeof details.loginCommand === "string" ? details.loginCommand : "",
-  );
-  const movedTo = $derived(typeof details.movedTo === "string" ? details.movedTo : "");
-  const note = $derived(typeof details.note === "string" ? details.note : "");
-  const watching = $derived(
-    meta.checking === "Off"
-      ? "stopped"
-      : typeof details.watching === "string"
-        ? details.watching
-        : typeof meta.watching === "string"
-          ? meta.watching
-          : "active",
-  );
-  const origin = $derived(typeof details.origin === "string" ? details.origin : "fetched");
-  const fetchedAt = $derived(typeof details.fetched === "string" ? details.fetched : "");
+  const details = $derived((meta.details ?? {}) as Values);
+  const trouble = $derived(details.trouble as Values | undefined);
+  const textIn = (values: Values | undefined, name: string): string => {
+    const value = values?.[name];
+    return typeof value === "string" ? value : "";
+  };
+  const url = $derived(textIn(meta, "url"));
+  const note = $derived(textIn(details, "note"));
+  const versions = $derived(settle(versionsIn(resource.files.map((f) => f.path))));
+  const latest = $derived(versions.at(-1));
 
-  // Seen happens by looking: keep an unread change visible for this visit, then remember its version
-  // so reopening the same version starts clean until a newer change arrives.
+  const sourceLabel = $derived.by(() => {
+    const checked = textIn(details, "checked");
+    return [
+      checked && t("Checked {time}", { time: ago(Date.parse(checked)) }),
+      latest?.handed && handedLabel(latest),
+      checked && meta.checking === "Off" && t("Automatic checks stopped"),
+      details.quiet === true &&
+        t(
+          "Automatic checks stopped because nobody named it for 30 days. Name it to your agent again.",
+        ),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  });
+
+  function handedLabel(version: Version): string {
+    const at = timeOf(version);
+    return at.includes("T")
+      ? t("Handed in on {date}", { date: formatDay(at) })
+      : t("Handed in as the text of {date}", { date: formatDay(at) });
+  }
+
+  // Seen happens by looking: a change stays for this visit and is not shown at the next one.
   const seenKey = (uri: string) => `sowuu:kept:seen:${uri}`;
-  const visitVisibility = new Map<string, boolean>();
+  const shownNow = new Map<string, boolean>();
 
-  function isUnseenVisit(uri: string, toVersion: string): boolean {
-    const key = `${uri}::${toVersion}`;
-    const cached = visitVisibility.get(key);
-    if (cached !== undefined) return cached;
-    let alreadySeen = false;
+  function isUnseen(uri: string, version: string): boolean {
+    const key = `${uri}::${version}`;
+    const known = shownNow.get(key);
+    if (known !== undefined) return known;
+    let isSeen = false;
     try {
-      alreadySeen = globalThis.localStorage?.getItem(seenKey(uri)) === toVersion;
-      if (!alreadySeen) globalThis.localStorage?.setItem(seenKey(uri), toVersion);
+      isSeen = localStorage.getItem(seenKey(uri)) === version;
+      if (!isSeen) localStorage.setItem(seenKey(uri), version);
     } catch {
-      // Storage unavailable; show once.
+      // Without a storage, it is shown each time.
     }
-    const show = !alreadySeen;
-    visitVisibility.set(key, show);
-    return show;
+    shownNow.set(key, !isSeen);
+    return !isSeen;
   }
 
   $effect(() => {
-    const uri = resource.uri;
+    const { uri } = resource;
     return () => {
-      for (const key of Array.from(visitVisibility.keys())) {
-        if (key.startsWith(`${uri}::`)) visitVisibility.delete(key);
-      }
+      for (const key of shownNow.keys()) if (key.startsWith(`${uri}::`)) shownNow.delete(key);
     };
   });
 
@@ -121,61 +87,46 @@
     return typeof document !== "undefined" && document.documentElement.lang.startsWith("zh");
   }
 
-  function formatDay(iso: string): string {
-    if (!iso) return "";
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) return iso.slice(0, 10);
+  const momentOf = (at: string) => new Date(at.includes("T") ? at : `${at}T12:00:00`);
+
+  function formatDay(at: string): string {
     return new Intl.DateTimeFormat(isChinese() ? "zh-CN" : "en-GB", {
       day: "numeric",
       month: "long",
-    }).format(date);
+    }).format(momentOf(at));
   }
 
-  function formatDateTime(iso: string): string {
-    if (!iso) return "";
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) return iso.slice(0, 16);
+  function formatVersion(version: Version): string {
+    const at = timeOf(version);
     return new Intl.DateTimeFormat(isChinese() ? "zh-CN" : "en-GB", {
       day: "numeric",
       month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
+      ...(at.includes("T") && { hour: "2-digit", minute: "2-digit" }),
+    }).format(momentOf(at));
   }
 
-  const diffPromise = $derived.by(async (): Promise<DiffReport | null> => {
-    if (!resource.files.some((f) => f.path === "original/diff.json")) return null;
-    const raw = await host.readFile(resource, "original/diff.json");
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as DiffReport;
-    } catch {
-      return null;
-    }
+  async function read(version: Version) {
+    const [text, comments] = await Promise.all([
+      host.readFile(resource, fileOf(version.name)),
+      resource.files.some((f) => f.path === commentsOf(version.name))
+        ? host.readFile(resource, commentsOf(version.name))
+        : "",
+    ]);
+    return text === null ? null : { text, comments: comments ?? "" };
+  }
+
+  const changePromise = $derived.by(async () => {
+    const before = versions.at(-2);
+    if (!latest || !before) return null;
+    const [old, now] = await Promise.all([read(before), read(latest)]);
+    return old && now ? { version: latest, passages: compare(old, now) } : null;
   });
 
-  const manifestPromise = $derived.by(async (): Promise<VersionManifest | null> => {
-    if (!resource.files.some((f) => f.path === "original/versions.json")) return null;
-    const raw = await host.readFile(resource, "original/versions.json");
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as VersionManifest;
-    } catch {
-      return null;
-    }
+  const selectedPromise = $derived.by(async () => {
+    const version = versions.find((v) => v.name === selectedId);
+    const found = version && (await read(version));
+    return version && found ? { version, text: found.text } : null;
   });
-
-  const selectedVersionPromise = $derived.by(
-    async (): Promise<{ text: string; at: string; origin: string } | null> => {
-      if (selectedId === "current") return null;
-      const manifest = await manifestPromise;
-      const entry = manifest?.versions.find((v) => v.id === selectedId);
-      if (!entry) return null;
-      const text = await host.readFile(resource, entry.file);
-      if (text === null) return null;
-      return { text, at: entry.at, origin: entry.origin };
-    },
-  );
 
   function stripLeadingTitle(text: string, heading: string): string {
     const lines = text.replace(/^\s+/, "").split(/\r?\n/);
@@ -189,33 +140,22 @@
     return lines.slice(i).join("\n");
   }
 
-  const watchLabel = $derived.by(() => {
-    switch (watching) {
-      case "cooling":
-        return t("Checking once a day");
-      case "stopped":
-        return t("Automatic checks stopped");
-      case "manual":
-        return origin === "handed-in" ? "" : t("Not checked automatically");
-      default:
-        return "";
-    }
-  });
-
   const troubleHeading = $derived.by(() => {
-    switch (status) {
-      case "login-expired":
-        return t("Login expired. Showing the last saved copy.");
-      case "no-access":
+    switch (trouble?.kind) {
+      case undefined:
+        return "";
+      case "login":
+        return t("Login needed. Showing the last saved copy.");
+      case "refused":
         return t("No access right now. Showing the last saved copy.");
+      case "gone":
+        return t("The page no longer exists there. Showing the last saved copy.");
       case "moved":
         return t("This page moved. Showing the last saved copy.");
-      case "unavailable":
-        return t("Cannot check on this device. Showing the last saved copy.");
-      case "error":
-        return t("Last check failed. Showing the last saved copy.");
+      case "doubt":
+        return t("The last answer looks wrong. Showing the last saved copy.");
       default:
-        return "";
+        return t("Last check failed. Showing the last saved copy.");
     }
   });
 
@@ -338,124 +278,92 @@
     {#if url}
       <a href={url} class="source-link">{url}</a>
     {/if}
-    <p class="source-meta">
-      {[serviceName, checkedLabel, watchLabel].filter(Boolean).join(" · ")}
-    </p>
+    <p class="source-meta">{sourceLabel}</p>
   </div>
 
-  {#if troubleHeading}
+  {#if trouble}
     <section class="trouble" aria-label={t("Problem checking this link")}>
       <p class="trouble-title">{troubleHeading}</p>
-      {#if
-        errorText &&
-        !(status === "login-expired" && loginCommand) &&
-        !(status === "moved" && movedTo)
-      }
-        <p class="trouble-detail">{t(errorText)}</p>
-      {/if}
-      {#if loginCommand}
+      {#if trouble.login}
         <p class="trouble-hint">
-          {t("Sign in again with:")}
-          <code>{loginCommand}</code>
+          {t("Sign in again on {device} with:", { device: textIn(trouble, "device") })}
+          <code>{trouble.login}</code>
         </p>
-      {/if}
-      {#if movedTo}
+      {:else if trouble.to}
         <p class="trouble-hint">
           {t("New address:")}
-          <code>{movedTo}</code>
+          <code>{trouble.to}</code>
         </p>
+      {:else if trouble.kind === "doubt" || trouble.kind === "failed"}
+        <p class="trouble-detail">{t(textIn(trouble, "text"))}</p>
       {/if}
-      {#if status === "login-expired" || status === "no-access"}
+      {#if trouble.kind !== "failed"}
         <p class="trouble-hint">
-          {t("If access stays blocked, you can still hand in a copy from a file.")}
+          {t("You can also give your agent the text of the page in a file.")}
         </p>
       {/if}
     </section>
   {/if}
 
   {#if note}
-    <p class="note">{note}</p>
+    <p class="note">{t(note)}</p>
   {/if}
 
-  {#await diffPromise then diff}
-    {#if diff}
-      {const allPassages = $derived([...diff.passages, ...(diff.smallEdits ?? [])])}
-      {#if allPassages.length > 0 && isUnseenVisit(resource.uri, diff.toVersion)}
-        <section class="changes" aria-label={t("Changed passages")}>
-          <div class="changes-head">
-            <span class="changes-title">
-              {t("Changed on {date}", { date: formatDay(diff.at) })}
-            </span>
-          </div>
-          <div class="passage-list">
-            {#each
-              allPassages.slice(0, 8) as passage, idx (passage.file +
-              ":" +
-              passage.line +
-              ":" +
-              idx)
-            }
-              {@render renderPassage(passage)}
-            {/each}
-            {#if allPassages.length > 8}
-              <p class="more">
-                {morePassagesLabel(allPassages.length - 8)}
-              </p>
-            {/if}
-          </div>
-        </section>
-      {/if}
+  {#await changePromise then change}
+    {#if change && change.passages.length > 0 && isUnseen(resource.uri, change.version.name)}
+      <section class="changes" aria-label={t("Changed passages")}>
+        <div class="changes-head">
+          <span class="changes-title">
+            {t("Changed on {date}", { date: formatDay(timeOf(change.version)) })}
+          </span>
+        </div>
+        <div class="passage-list">
+          {#each change.passages.slice(0, 8) as passage (`${passage.file}:${passage.line}`)}
+            {@render renderPassage(passage)}
+          {/each}
+          {#if change.passages.length > 8}
+            <p class="more">{morePassagesLabel(change.passages.length - 8)}</p>
+          {/if}
+        </div>
+      </section>
     {/if}
   {/await}
 
-  {#await manifestPromise then manifest}
-    {#if manifest && manifest.versions.length > 1}
-      <div class="versions">
-        <label class="versions-label">
-          <span>{t("Saved version")}</span>
-          <select
-            class="versions-select"
-            value={selectedId}
-            onchange={(e) => selectVersion(e.currentTarget.value)}
-          >
-            <option value="current">
-              {t("Current ({n} saved)", { n: manifest.versions.length })}
+  {#if versions.length > 1}
+    <div class="versions">
+      <label class="versions-label">
+        <span>{t("Saved version")}</span>
+        <select
+          class="versions-select"
+          value={selectedId}
+          onchange={(e) => selectVersion(e.currentTarget.value)}
+        >
+          <option value="current">{t("Current ({n} saved)", { n: versions.length })}</option>
+          {#each versions.toReversed() as version (version.name)}
+            <option value={version.name}>
+              {formatVersion(version)}{version.handed ? ` · ${t("Handed in")}` : ""}
             </option>
-            {#each manifest.versions.toReversed() as entry (entry.id)}
-              <option value={entry.id}>
-                {formatDateTime(entry.at)}{entry.origin === "handed-in"
-                  ? ` · ${t("Handed in")}`
-                  : ""}
-              </option>
-            {/each}
-          </select>
-        </label>
-        {#if selectedId !== "current"}
-          <Button kind="ghost" onclick={() => selectVersion("current")}>
-            {t("Back to current")}
-          </Button>
-        {/if}
-      </div>
-    {/if}
-  {/await}
+          {/each}
+        </select>
+      </label>
+      {#if selectedId !== "current"}
+        <Button kind="ghost" onclick={() => selectVersion("current")}>
+          {t("Back to current")}
+        </Button>
+      {/if}
+    </div>
+  {/if}
 
-  {#await selectedVersionPromise then historical}
-    {#if historical}
+  {#await selectedPromise then selected}
+    {#if selected}
       <p class="viewing-old">
-        {t("Viewing version from {date}", { date: formatDateTime(historical.at) })}
-        {#if historical.origin === "handed-in"}· {t("Handed in")}{/if}
+        {t("Viewing version from {date}", { date: formatVersion(selected.version) })}
+        {#if selected.version.handed}· {t("Handed in")}{/if}
       </p>
-      <Markdown
-        {...markdown}
-        text={stripLeadingTitle(historical.text, resource.title)}
-        uri={resource.uri}
-      />
-    {:else if resource.body.trim()}
-      <Markdown
-        {...markdown}
-        text={stripLeadingTitle(resource.body, resource.title)}
-        uri={resource.uri}
-      />
+    {/if}
+    {const text = $derived(stripLeadingTitle(selected?.text ?? resource.body, resource.title))}
+    {#if text.trim()}
+      <Markdown {...markdown} {text} uri={resource.uri} />
     {/if}
   {/await}
 </div>

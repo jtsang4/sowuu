@@ -1,350 +1,261 @@
-/**
- * Safe command execution (`execFile` without shell) and HTTP conditional fetching with login-wall
- * and redirect handling.
- */
+/** Reads one address. What comes back is either the text or the reason why there is none, never a guess. */
 import { execFile } from "node:child_process";
 import { accessSync, constants, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { extractHtml, isLoginRedirect, looksLikeHtml } from "./html.ts";
-import { buildArgs, formatCommentsList, parseCommandOutput } from "./rules.ts";
-import type { CommandRule, MatchedRule } from "./rules.ts";
+import { keyOf, withoutQuery } from "./address.ts";
+import { isHtml, readPage } from "./html.ts";
+import type { Page } from "./html.ts";
+import type { Match, Reading } from "./rules.ts";
 
 const run = promisify(execFile);
+const MOST_BYTES = 8 * 1024 * 1024;
+const MOST_TEXT = 1_000_000;
+const TIMEOUT = 30_000;
 
-/** Raw fetch cap (8 MB) so large HTML pages and 50-page specs succeed; stored text caps at 1 MB. */
-export const MAX_RAW_BYTES = 8 * 1024 * 1024;
-export const MAX_STORED_CHARS = 1_000_000;
-const FETCH_TIMEOUT_MS = 30_000;
+export type Trouble = {
+  kind: "login" | "refused" | "gone" | "moved" | "doubt" | "failed";
+  text: string;
+  /** The command that logs in again. */
+  login?: string;
+  /** Where the page is now. */
+  to?: string;
+};
 
-export type FetchOutcome =
-  | {
-      status: "ok";
-      title: string;
-      body: string;
-      comments: string;
-      etag?: string;
-      lastModified?: string;
-      notes?: string[];
-    }
-  | { status: "not-modified" }
-  | { status: "login-expired"; message: string; loginCommand?: string }
-  | { status: "no-access"; message: string }
-  | { status: "gone"; message: string }
-  | { status: "moved"; message: string; movedTo: string }
-  | { status: "unavailable"; message: string }
-  | { status: "error"; message: string };
+export type Answer =
+  | (Reading & { etag?: string; modified?: string })
+  | { same: true }
+  | { trouble: Trouble };
 
-/** Resolves a program name along PATH (or full path) without invoking a shell. */
-export function resolveProgram(program: string, envPath = process.env.PATH ?? ""): string | null {
-  const candidates = /[\\/]/.test(program)
-    ? [resolve(program)]
-    : envPath
-        .split(delimiter)
-        .filter(Boolean)
-        .map((dir) => join(dir, program));
-  for (const candidate of candidates) {
-    try {
-      accessSync(candidate, constants.X_OK);
-      return join(realpathSync.native(dirname(candidate)), basename(candidate));
-    } catch {
-      continue;
-    }
-  }
+export interface Known {
+  etag?: string | null;
+  modified?: string | null;
+  /** The text that Sowuu has. */
+  text?: string;
+  /** Take what looks like an error too. */
+  accept?: boolean;
+}
+
+const trouble = (kind: Trouble["kind"], text: string, more?: Partial<Trouble>): Answer => ({
+  trouble: { kind, text, ...more },
+});
+
+const LOGIN_TITLE = /\b(?:sign|log)[ -]?(?:in|on)\b|\blogin\b|登录|登陆|登入/i;
+const LOGIN_TEXT =
+  /(?:please|must|need to|have to) (?:sign|log) ?in|(?:sign|log) ?in to (?:continue|view|see|read|access)|session (?:has |is )?expired|请.{0,12}登录|登录后/i;
+const ERROR =
+  /something went wrong|try again later|access denied|too many requests|(?:temporarily|service) unavailable|maintenance|just a moment|checking your browser|enable javascript|you are (?:a )?human|not a robot|captcha|server error|bad gateway|page not found|系统繁忙|稍后再试|访问过于频繁|人机验证|出错了|页面不存在/i;
+const LOGIN_PLACE = /[/.](?:log-?in|sign-?in|sso|oauth2?|auth|passport|accounts?|cas)(?=[/.?]|$)/i;
+
+/** Why an answer is probably not the page that the person means. */
+export function doubt(
+  page: Omit<Page, "asksForPassword"> & Partial<Page>,
+  before = "",
+): Trouble | null {
+  const { title, text } = page;
+  const heading = `${title}\n${/^# .*/m.exec(text)?.[0] ?? ""}`;
+  const isShort = text.length < 1000;
+  if (!text.trim()) return { kind: "failed", text: "The page has no text that can be read." };
+  if (
+    (page.asksForPassword && text.length < 1500) ||
+    (isShort && (LOGIN_TITLE.test(heading) || LOGIN_TEXT.test(text)))
+  )
+    return { kind: "login", text: "The page asks for a login." };
+  const begin = `“${text.replace(/\s+/g, " ").slice(0, 120)}”`;
+  if (isShort && ERROR.test(heading + text))
+    return { kind: "doubt", text: `The answer looks like an error: ${begin}` };
+  if (before.length > 1000 && text.length * 5 < before.length)
+    return { kind: "doubt", text: `The page has much less text than before: ${begin}` };
   return null;
 }
 
-/** Rejects programs or path arguments that point inside the synced context directory. */
-export function checkOutsideContext(
-  programPath: string,
-  args: readonly string[],
-  contextDir: string,
-): void {
-  if (!contextDir) return;
-  let root: string;
-  try {
-    root = realpathSync.native(contextDir);
-  } catch {
-    return;
+/** A text that begins with its title. */
+export const titled = (title: string, text: string): string =>
+  /^# /m.test(text) || !title ? text : `# ${title}\n\n${text}`;
+
+async function body(response: Response): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MOST_BYTES) throw new Error("The page is larger than 8 MB.");
+    chunks.push(chunk);
   }
-  for (const part of [programPath, ...args]) {
+  const bytes = Buffer.concat(chunks);
+  const type = response.headers.get("content-type") ?? "";
+  const charset =
+    /charset=["']?([\w-]+)/i.exec(type)?.[1] ??
+    /<meta[^>]+charset=["']?([\w-]+)/i.exec(bytes.toString("latin1", 0, 2048))?.[1];
+  try {
+    return new TextDecoder(charset ?? "utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("The answer is not text that can be read.");
+  }
+}
+
+async function fetchPage(url: string, known: Known, signal: AbortSignal): Promise<Answer> {
+  const headers: Record<string, string> = {
+    "user-agent": "Mozilla/5.0 (compatible; Sowuu)",
+    accept: "text/html, text/markdown, text/plain;q=0.9, */*;q=0.1",
+    ...(known.etag && { "if-none-match": known.etag }),
+    ...(known.modified && { "if-modified-since": known.modified }),
+  };
+  let response = await fetch(url, { signal, headers, redirect: "manual" });
+  for (let hops = 0; response.status >= 300 && response.status !== 304 && response.status < 400;) {
+    await response.body?.cancel();
+    const to = new URL(response.headers.get("location") ?? "", response.url || url).href;
+    if (LOGIN_PLACE.test(withoutQuery(to)) && !LOGIN_PLACE.test(withoutQuery(url)))
+      return trouble("login", "The page leads to a login.");
+    if (keyOf(to) !== keyOf(url) || ++hops > 3) {
+      const place = withoutQuery(to);
+      return trouble("moved", `The page moved to ${place}`, { to: place });
+    }
+    response = await fetch(to, { signal, headers, redirect: "manual" });
+  }
+  const { status } = response;
+  if (status !== 200) {
+    await response.body?.cancel();
+    if (status === 304) return { same: true };
+    if (status === 401) return trouble("login", "The page asks for a login.");
+    if (status === 403) return trouble("refused", "The site refuses to show the page.");
+    if (status === 404 || status === 410)
+      return trouble("gone", "The site says that the page does not exist.");
+    return trouble("failed", `The site answered with HTTP ${status}.`);
+  }
+  const type = response.headers.get("content-type") ?? "text/html";
+  if (!/^\s*(?:text\/|application\/(?:json|xhtml\+xml|xml|yaml))/i.test(type)) {
+    await response.body?.cancel();
+    return trouble(
+      "failed",
+      `The address leads to a file (${type.split(";")[0]}), not to a page of text.`,
+    );
+  }
+  const answer = await body(response);
+  const page = isHtml(answer) ? readPage(answer, url) : { title: nameOf(url), text: answer.trim() };
+  const problem = known.accept ? null : doubt(page, known.text);
+  if (problem) return { trouble: problem };
+  return {
+    text: titled(page.title, page.text),
+    etag: response.headers.get("etag") ?? undefined,
+    modified: response.headers.get("last-modified") ?? undefined,
+  };
+}
+
+/** What to call a page without a title. */
+export function nameOf(url: string): string {
+  const { host, pathname } = new URL(url);
+  return pathname.split("/").filter(Boolean).at(-1) ?? host;
+}
+
+async function runProgram(
+  { rule, args, parts }: Match,
+  path: string,
+  known: Known,
+  signal: AbortSignal,
+): Promise<Answer> {
+  let answer: string;
+  try {
+    // The background service can have another PATH than the terminal where the person allowed the program.
+    const places = [dirname(path), dirname(process.execPath), process.env.PATH];
+    const child = run(path, args, {
+      cwd: homedir(),
+      env: { ...process.env, PATH: places.filter(Boolean).join(delimiter) },
+      maxBuffer: MOST_BYTES,
+      signal,
+      windowsHide: true,
+    });
+    child.child.stdin?.end();
+    answer = (await child).stdout.replace(/\r\n/g, "\n");
+  } catch (error) {
+    const {
+      code,
+      stderr = "",
+      message,
+    } = error as { code?: unknown; stderr?: string; message: string };
+    if (code === "ENOENT") return trouble("failed", `\`${rule.program}\` is no longer at ${path}.`);
+    if (rule.login?.isMissing(code, stderr)) {
+      return trouble("login", `\`${rule.program}\` is not logged in.`, {
+        login: rule.login.command,
+      });
+    }
+    const why = (stderr.trim() || message).replace(/\s+/g, " ").slice(0, 200);
+    return trouble("failed", `\`${rule.program}\` failed: ${why.replace(/\?[^\s"']*/g, "")}`);
+  }
+  let reading: Reading;
+  try {
+    reading = rule.read(answer, parts);
+  } catch (error) {
+    const why = error instanceof SyntaxError ? "It is not JSON." : (error as Error).message;
+    return trouble("failed", `\`${rule.program}\` gave an answer that Sowuu does not know. ${why}`);
+  }
+  if (!reading.text.trim()) return trouble("failed", `\`${rule.program}\` gave an empty answer.`);
+  return reading;
+}
+
+/** `path` is where the program is that the person allowed. */
+export async function read(
+  url: string,
+  match: Match | null,
+  path: string | undefined,
+  known: Known,
+  signal: AbortSignal,
+): Promise<Answer> {
+  if (match && !path) {
+    return trouble("failed", `Nobody has allowed \`${match.consent}\` on this device.`);
+  }
+  const limited = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]);
+  try {
+    const answer = match
+      ? await runProgram(match, path!, known, limited)
+      : await fetchPage(url, known, limited);
+    signal.throwIfAborted();
+    if ("text" in answer && answer.text.length > MOST_TEXT)
+      return trouble("failed", "The text is longer than 1,000,000 characters.");
+    return answer;
+  } catch (error) {
+    signal.throwIfAborted();
+    const { message, cause, name } = error as Error;
+    if (name === "TimeoutError") return trouble("failed", "There was no answer within 30 seconds.");
+    const why = cause instanceof Error && cause.message ? cause.message : message;
+    return trouble("failed", `The page could not be read: ${why}`);
+  }
+}
+
+/** The program as a full path, found as a terminal would find it. */
+export function findProgram(name: string): string | null {
+  const places = /[\\/]/.test(name)
+    ? [resolve(name)]
+    : (process.env.PATH ?? "")
+        .split(delimiter)
+        .filter(Boolean)
+        .map((dir) => join(dir, name));
+  return (
+    places.find((place) => {
+      try {
+        accessSync(place, constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    }) ?? null
+  );
+}
+
+/** Other devices can change what is in the context directory, and would decide what runs here. */
+export function checkOutside(context: string, parts: string[]): void {
+  const root = realpathSync.native(context);
+  for (const part of parts) {
     let target = resolve(homedir(), part);
     try {
       target = realpathSync.native(target);
     } catch {
-      // Not every argument is a filesystem path.
+      // Not every part is a path.
     }
-    const rel = relative(root, target);
-    const inside = rel === "" || (rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel));
-    if (inside || part.includes(contextDir) || part.includes(root)) {
+    const way = relative(root, target);
+    if (part.includes(root) || (way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way)))
       throw new Error(
-        "The program and its files must stay outside the context directory so synced content cannot choose what runs.",
+        "Keep the program and its files outside the context directory. Other devices can change what is in there.",
       );
-    }
   }
-}
-
-function boundText(text: string): { text: string; truncated: boolean } {
-  if (text.length <= MAX_STORED_CHARS) return { text, truncated: false };
-  return {
-    text: text.slice(0, MAX_STORED_CHARS) + "\n\n[Trimmed at 1,000,000 characters.]",
-    truncated: true,
-  };
-}
-
-function classifyCliError(rule: CommandRule, stderr: string, message: string): FetchOutcome {
-  const combined = `${stderr}\n${message}`.trim();
-  if (rule.authError && new RegExp(rule.authError, "i").test(combined)) {
-    const hint = rule.loginCommand ? ` Run \`${rule.loginCommand}\` and try again.` : "";
-    return {
-      status: "login-expired",
-      message: `${rule.title} login has expired or is missing.${hint}`,
-      loginCommand: rule.loginCommand,
-    };
-  }
-  if (rule.notFoundError && new RegExp(rule.notFoundError, "i").test(combined)) {
-    return {
-      status: "gone",
-      message: "This item could not be found at its source. It may have been deleted.",
-    };
-  }
-  if (rule.forbiddenError && new RegExp(rule.forbiddenError, "i").test(combined)) {
-    return {
-      status: "no-access",
-      message: "Your account does not have access to this item right now.",
-    };
-  }
-  const short = (stderr || message).replace(/\s+/g, " ").trim().slice(0, 240);
-  return { status: "error", message: `${rule.program} failed: ${short || "unknown error"}` };
-}
-
-async function execCommand(
-  programPath: string,
-  args: string[],
-  signal?: AbortSignal,
-): Promise<string> {
-  const combined = AbortSignal.any([
-    AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    ...(signal ? [signal] : []),
-  ]);
-  const child = run(programPath, args, {
-    cwd: homedir(),
-    encoding: "buffer",
-    maxBuffer: MAX_RAW_BYTES,
-    signal: combined,
-    windowsHide: true,
-  });
-  child.child.stdin?.end();
-  const { stdout } = await child;
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(stdout);
-  } catch {
-    throw new Error("The program returned data that is not UTF-8 text.");
-  }
-}
-
-async function fetchHttp(
-  url: string,
-  options: { etag?: string; lastModified?: string; signal?: AbortSignal },
-): Promise<FetchOutcome> {
-  const signal = AbortSignal.any([
-    AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    ...(options.signal ? [options.signal] : []),
-  ]);
-  const headers: Record<string, string> = {
-    "user-agent": "Sowuu/0.1 (personal saved copy)",
-    accept: "text/html, text/markdown, text/plain;q=0.9, */*;q=0.1",
-  };
-  if (options.etag) headers["if-none-match"] = options.etag;
-  if (options.lastModified) headers["if-modified-since"] = options.lastModified;
-
-  let currentUrl = url;
-  let response: Response;
-  try {
-    response = await fetch(currentUrl, { signal, redirect: "manual", headers });
-  } catch (error) {
-    if (options.signal?.aborted) throw error;
-    return {
-      status: "error",
-      message: `Could not reach ${new URL(url).host}: ${(error as Error).message}`,
-    };
-  }
-
-  // Follow only harmless same-host trailing-slash or http->https upgrades; report all other moves.
-  for (let hops = 0; hops < 2 && [301, 302, 303, 307, 308].includes(response.status); hops++) {
-    const location = response.headers.get("location");
-    await response.body?.cancel();
-    if (!location) break;
-    const nextUrl = new URL(location, currentUrl).href;
-    if (isLoginRedirect(url, nextUrl)) {
-      return {
-        status: "login-expired",
-        message: "The page redirected to a login screen. The last saved text was kept.",
-      };
-    }
-    const a = new URL(currentUrl);
-    const b = new URL(nextUrl);
-    const onlySlashOrHttps =
-      a.host === b.host &&
-      a.search === b.search &&
-      a.pathname.replace(/\/+$/, "") === b.pathname.replace(/\/+$/, "");
-    if (!onlySlashOrHttps) {
-      return {
-        status: "moved",
-        message: `The page moved to ${nextUrl}. Confirm if you want to follow the new address.`,
-        movedTo: nextUrl,
-      };
-    }
-    currentUrl = nextUrl;
-    response = await fetch(currentUrl, { signal, redirect: "manual", headers });
-  }
-
-  if (response.status === 304) {
-    await response.body?.cancel();
-    return { status: "not-modified" };
-  }
-  if (response.status === 401) {
-    await response.body?.cancel();
-    return { status: "login-expired", message: "The site asked for a login (HTTP 401)." };
-  }
-  if (response.status === 403) {
-    await response.body?.cancel();
-    return { status: "no-access", message: "Access was refused (HTTP 403)." };
-  }
-  if (response.status === 404 || response.status === 410) {
-    await response.body?.cancel();
-    return { status: "gone", message: `The page is gone (HTTP ${response.status}).` };
-  }
-  if (!response.ok || !response.body) {
-    await response.body?.cancel();
-    return { status: "error", message: `The site answered with HTTP ${response.status}.` };
-  }
-
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for await (const chunk of response.body) {
-    total += chunk.byteLength;
-    if (total > MAX_RAW_BYTES) {
-      await response.body.cancel();
-      return { status: "error", message: "The page is larger than 8 MB." };
-    }
-    chunks.push(chunk);
-  }
-  const bytes = Buffer.concat(chunks);
-  let raw: string;
-  try {
-    raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return { status: "error", message: "The page is not readable UTF-8 text." };
-  }
-
-  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
-  const etag = response.headers.get("etag") ?? undefined;
-  const lastModified = response.headers.get("last-modified") ?? undefined;
-
-  if (
-    contentType.includes("text/plain") ||
-    contentType.includes("text/markdown") ||
-    !looksLikeHtml(raw)
-  ) {
-    const clean = raw.replace(/\r\n/g, "\n").trim();
-    const h1 = /^#\s+(.+)$/m.exec(clean);
-    const title = (
-      h1?.[1] ??
-      new URL(url).pathname.split("/").filter(Boolean).at(-1) ??
-      new URL(url).host
-    ).trim();
-    const bounded = boundText(clean);
-    return { status: "ok", title, body: bounded.text, comments: "", etag, lastModified };
-  }
-
-  const extracted = extractHtml(raw, url, currentUrl);
-  if (extracted.loginWall) {
-    return { status: "login-expired", message: extracted.loginWall };
-  }
-  if (!extracted.markdown) {
-    return { status: "error", message: "No readable text was found on the page." };
-  }
-  const bounded = boundText(extracted.markdown);
-  return {
-    status: "ok",
-    title: extracted.title || new URL(url).host,
-    body: bounded.text,
-    comments: "",
-    etag,
-    lastModified,
-  };
-}
-
-export interface FetchOptions {
-  contextDir?: string;
-  etag?: string;
-  lastModified?: string;
-  signal?: AbortSignal;
-  envPath?: string;
-}
-
-/** Fetches a matched URL via plain HTTP or an approved CLI program without a shell. */
-export async function fetchMatched(
-  matched: MatchedRule,
-  options: FetchOptions = {},
-): Promise<FetchOutcome> {
-  const { rule, url, vars } = matched;
-  if (rule.kind === "http") {
-    return fetchHttp(url, options);
-  }
-  const programPath = resolveProgram(rule.program, options.envPath);
-  if (!programPath) {
-    return {
-      status: "unavailable",
-      message: `${rule.program} is not installed on this device.`,
-    };
-  }
-  const args = buildArgs(rule.args, vars);
-  checkOutsideContext(programPath, args, options.contextDir ?? "");
-
-  let stdout: string;
-  try {
-    stdout = await execCommand(programPath, args, options.signal);
-  } catch (error) {
-    if (options.signal?.aborted) throw error;
-    const err = error as Error & { stderr?: Buffer | string };
-    const stderr = Buffer.isBuffer(err.stderr) ? err.stderr.toString("utf8") : (err.stderr ?? "");
-    return classifyCliError(rule, stderr, err.message);
-  }
-
-  let parsed: { title: string; body: string; comments: string };
-  try {
-    parsed = parseCommandOutput(rule, stdout, vars);
-  } catch (error) {
-    return {
-      status: "error",
-      message: `Could not read ${rule.program} output: ${(error as Error).message}`,
-    };
-  }
-
-  const notes: string[] = [];
-  if (rule.commentsArgs?.length) {
-    try {
-      const cArgs = buildArgs(rule.commentsArgs, vars);
-      checkOutsideContext(programPath, cArgs, options.contextDir ?? "");
-      const cOut = await execCommand(programPath, cArgs, options.signal);
-      const cJson = JSON.parse(cOut) as unknown;
-      const formatted = formatCommentsList(cJson, rule.commentsPath ?? ["items", "comments"]);
-      if (formatted) parsed.comments = formatted;
-    } catch {
-      // Keep the document text even when a company admin blocks the comments scope.
-      notes.push("Comments could not be read on this check.");
-    }
-  }
-
-  const bounded = boundText(parsed.body);
-  return {
-    status: "ok",
-    title: parsed.title,
-    body: bounded.text,
-    comments: parsed.comments,
-    ...(notes.length > 0 && { notes }),
-  };
 }

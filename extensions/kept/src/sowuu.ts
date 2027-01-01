@@ -1,73 +1,65 @@
-/** Thin wrapper for invoking the running `sowuu` CLI without a shell. */
+/** Asks the collector of this device to do what is due. */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { sowuuCommand } from "@sowuu/sdk";
 
 const run = promisify(execFile);
 
-export interface SubInfo {
+interface Subscription {
   id: string;
   extension: string;
-  source: string;
-  params: Record<string, unknown>;
-  here: boolean;
   enabled: boolean;
-  devices: string[] | "all";
-  collectors?: {
-    id: string;
-    name: string;
-    here: boolean;
-    stopped?: { kind: string; since?: number } | null;
-  }[];
+  here: boolean;
 }
 
-export async function runSowuu(
-  args: readonly string[],
-  options: { signal?: AbortSignal; env?: Record<string, string> } = {},
-): Promise<string> {
-  const [cmd, argv] = sowuuCommand(args);
-  const { stdout } = await run(cmd, argv, {
-    encoding: "utf8",
-    signal: options.signal,
-    env: options.env ? { ...process.env, ...options.env } : process.env,
-    windowsHide: true,
-  });
-  return stdout.trim();
+async function sowuu<T>(...args: string[]): Promise<T> {
+  const [program, all] = sowuuCommand(["--json", ...args]);
+  const { stdout } = await run(program, all, { windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  return (stdout.trim() ? JSON.parse(stdout) : undefined) as T;
 }
 
-export async function statusRoot(signal?: AbortSignal): Promise<{ root: string; device: string }> {
-  const out = await runSowuu(["--json", "status"], { signal });
-  const parsed = JSON.parse(out) as { root: string; device: { name: string } };
-  return { root: parsed.root, device: parsed.device.name };
+/** Each device checks the pages that were kept on it, so each has a subscription of its own. */
+async function subscription(): Promise<string> {
+  const all = (await sowuu<Subscription[]>("sub", "ls")).filter((s) => s.extension === "kept");
+  const paused = all.find((s) => !s.enabled);
+  if (paused)
+    throw new Error(
+      `The person paused the saved copies. If they agree, \`sowuu sub set ${paused.id} --resume\` goes on.`,
+    );
+  const own = all.find((s) => s.here) ?? (await sowuu<Subscription>("sub", "add", "kept/pages"));
+  return own.id;
 }
 
-export async function listKeptSubscriptions(signal?: AbortSignal): Promise<SubInfo[]> {
-  const out = await runSowuu(["--json", "sub", "ls"], { signal });
-  const all = JSON.parse(out) as SubInfo[];
-  return all.filter((s) => s.extension === "kept" && s.source === "service");
+/** Runs the collector until `isDone`, because a run that had already begun can miss what was asked. */
+export async function collect(isDone: () => boolean): Promise<void> {
+  const id = await subscription();
+  let problem: unknown;
+  for (let i = 0; i < 4; i++) {
+    problem = undefined;
+    // It also fails when another page needs a login.
+    await sowuu("sub", "run", id).catch((error: unknown) => (problem = error));
+    if (isDone()) return;
+  }
+  if (problem) throw new Error(`Sowuu could not collect: ${said(problem)}`);
 }
 
-export async function findServiceSubscription(
-  service: string,
-  signal?: AbortSignal,
-): Promise<SubInfo | null> {
-  const all = await listKeptSubscriptions(signal);
-  return all.find((s) => s.params.service === service) ?? null;
-}
+const said = (error: unknown): string => {
+  const { stderr, stdout, message } = error as {
+    stderr?: string;
+    stdout?: string;
+    message: string;
+  };
+  return (stderr?.trim() || stdout?.trim() || message).slice(0, 400);
+};
 
-export async function ensureServiceSubscription(
-  service: string,
-  signal?: AbortSignal,
-): Promise<{ sub: SubInfo; created: boolean }> {
-  const existing = await findServiceSubscription(service, signal);
-  if (existing) return { sub: existing, created: false };
-  const out = await runSowuu(["--json", "sub", "add", "kept/service", `service=${service}`], {
-    signal,
-  });
-  const created = JSON.parse(out) as SubInfo;
-  return { sub: created, created: true };
-}
-
-export async function runSubscriptionNow(subId: string, signal?: AbortSignal): Promise<void> {
-  await runSowuu(["sub", "run", subId], { signal });
+/** Whether the person deleted it. Sowuu then does not store it again. */
+export async function isDeleted(uri: string): Promise<boolean> {
+  const { items } = await sowuu<{ items: { uri: string }[] }>(
+    "ls",
+    "kept",
+    "--deleted",
+    "--limit",
+    "5000",
+  );
+  return items.some((item) => item.uri === uri);
 }

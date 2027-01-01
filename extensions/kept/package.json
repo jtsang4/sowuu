@@ -18,7 +18,7 @@
   },
   "sowuu": {
     "title": "Saved copies",
-    "description": "Keeps readable copies of links you name, tracks versions and changed passages, and checks them while they are in use.",
+    "description": "Keeps readable copies of pages that you name, also what they said earlier, and checks them while they are in use",
     "api": 1,
     "owns": [
       "kept"

@@ -943,18 +943,16 @@ as with an update. The regular subscription controls stop it. A rejected respons
 place. The choice and the samples for repairs stay on this device, also after the subscription was removed, until the script
 `forget.ts` deletes them.
 
-Saved copies (`kept`) is an optional built-in extension that keeps readable Markdown copies of links the person names
-(Feishu/Lark, GitHub, GitLab, public web pages, or custom CLI rules stored locally as JSON data on the collecting
-device). Named public pages need no second yes; service programs require one yes per service and device. No rule ships
-for Google Workspace, whose AI tools terms forbid retaining copies after disconnecting. Each copy keeps up to 24 synced
-snapshots in `original/v/` with a manifest in `original/versions.json` (first version, newest 12, and deterministic
-thinning in between so devices agree) so every device can read what a link said on an earlier day and compare changed
-passages. Small edits (typos and spacing) are counted and inspectable without asking for attention; numbers, dates,
-negations, names, tables, and CJK edits always count as changes. Reading on a capable device rechecks after 15 minutes;
-background checks run every four hours while cited, daily after 14 quiet days, and stop after 30 quiet days. When
-access is blocked or login expires, the last good copy stays and the person can still hand in a copy from a file. Links
-named by the person's own messages in a second conversation trigger one grouped offer per service on the Overview, and
-declining is remembered.
+Saved copies (`kept`) keeps readable copies of pages that the person names by their link. It must be able to say what a
+page said on a day, and never say more than it knows. So a copy has every text that was seen, each in a file named by its
+time, and the times of the checks. There is no list besides the files. Each device remembers what it found itself and adds
+what is missing, because the content pulled last replaces the other as a whole. An answer that could be something
+else than the page, such as a login or an error, replaces nothing. The copy then says why it is not up to date. What a person
+hands in is marked as that.
+
+A public page needs no consent beyond naming it. A program with the login of the person needs a yes for that program on that
+device. Addresses to check, rules and consent do not sync, so nothing from another device starts a program or a request. An
+address with a secret in it is refused, because it would be in files, lists and messages.
 
 ### Routines
 
