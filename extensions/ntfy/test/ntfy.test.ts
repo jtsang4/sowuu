@@ -76,7 +76,8 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   const { root, sowuu, later, start } = device();
   await sowuu("init", "--root", root, "--name", "shelf");
   expect(await sowuu("auto")).toContain("On each computer where the Sowuu app runs");
-  expect(await sowuu("auto")).toContain("sowuu auto add ntfy/phone topic=… server=… shows=…\n");
+  expect(await sowuu("auto")).toContain("sowuu auto add ntfy/phone topic=… server=… shows=…");
+  expect(await sowuu("auto")).not.toContain("auto confirm");
   expect(await sowuu("auto", "sources")).toContain("ntfy/phone  (sends you messages)");
   const params = ["topic=kiln-4f7a91c2", `server=http://${host}`, "shows=all"];
   expect(await sowuu("auto", "add", "ntfy/phone", ...params)).toContain(
@@ -89,6 +90,10 @@ test("somebody connects their phone, and hears there of what ends soon", async (
       message: expect.stringContaining(`${host} can read these reminders.`),
     },
   ]);
+  expect(await sowuu("auto")).toContain("Waiting for confirmation");
+  expect(await sowuu("auto")).toContain("sowuu auto confirm <number>");
+  // Restarting the daemon keeps the pending confirmation code.
+  await sowuu("daemon", "stop");
   await expect(sowuu("auto", "confirm", "12")).rejects.toThrow("not the number");
   const number = /\d{4}$/.exec(got[0]!.message)![0];
   expect(await sowuu("auto", "confirm", number)).toMatch(
@@ -96,9 +101,9 @@ test("somebody connects their phone, and hears there of what ends soon", async (
   );
   const overview = await sowuu("auto");
   expect(overview).toContain("shows=all");
-  expect(overview).toMatch(
-    /sowuu auto set notify-\w+ topic=… server=… shows=…\n +sowuu auto confirm <number>/,
-  );
+  expect(overview).toMatch(/sowuu auto set notify-\w+ topic=… server=… shows=…/);
+  expect(overview).not.toContain("auto confirm");
+  expect(overview).not.toContain("Waiting for confirmation");
   expect(await sowuu("auto")).not.toContain("kiln-4f7a91c2");
 
   // A type of the person's own, without any other extension that would know of messages.

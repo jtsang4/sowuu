@@ -1913,6 +1913,7 @@ const describeSubscription = (
 function nextSteps(
   items: Subscriptions,
   notifiers: Awaited<ReturnType<Client["sources"]>> | null,
+  pending: string | null = null,
 ): string[] {
   const auto = `${program.name()} auto`;
   const idOf = (found: Subscriptions) => (found.length === 1 ? found[0]!.id : "<id>");
@@ -1931,12 +1932,18 @@ function nextSteps(
     );
     const present = items.filter((s) => s.extension === extension && s.source === id);
     const step = present.length > 0 ? `set ${idOf(present)}` : `add ${extension}/${id}`;
+    const isWaiting = pending === `${extension}/${id}`;
     return [
+      ...(isWaiting
+        ? [
+            `Waiting for confirmation for "${title}":`,
+            `  ${auto} confirm <number>  with the number in the test message`,
+          ]
+        : []),
       present.length > 0
         ? `To change where "${title}" sends them, which is not shown here, name what changes:`
         : `To send them to "${title}" too:`,
       `  ${[auto, step, ...values].join(" ")}`,
-      `  ${auto} confirm <number>  with the number in the test message`,
     ].join("\n");
   });
 }
@@ -1966,14 +1973,14 @@ async function tryNotifier(client: Client, request: Parameters<Client["tryNotifi
 
 /** All that runs by itself, in the groups of the app, each with its next steps. */
 async function printAutomatic(client: Client): Promise<void> {
-  const [subscriptions, { rules, automaticPause, here }, known] = await Promise.all([
+  const [subscriptions, { rules, automaticPause, here, pending }, known] = await Promise.all([
     client.listSubscriptions(),
     client.notifications(),
     client.sources({ complete: true }),
   ]);
   const fieldsOf = (s: Subscriptions[number]) =>
     known.find(({ extension, id }) => extension === s.extension && id === s.source)?.params;
-  print({ automaticPause, subscriptions, rules, here }, () =>
+  print({ automaticPause, subscriptions, rules, here, pending }, () =>
     [
       automaticPause && describePause(automaticPause),
       subscriptions.length === 0 &&
@@ -1995,7 +2002,7 @@ async function printAutomatic(client: Client): Promise<void> {
             ),
           );
         }
-        lines.push(...nextSteps(items, isMessage ? known.filter((s) => s.notifies) : null));
+        lines.push(...nextSteps(items, isMessage ? known.filter((s) => s.notifies) : null, pending));
         return lines.length > 0 && [title, hint, ...lines].join("\n").replace(/\n/g, "\n  ");
       }),
     ]

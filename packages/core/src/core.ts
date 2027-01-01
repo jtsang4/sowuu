@@ -1,6 +1,6 @@
 import { about, withWrote } from "./about.ts";
 import type { About, Thing, Wrote } from "./about.ts";
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { extname, join } from "node:path";
@@ -479,8 +479,6 @@ export class Core {
   #maintenance: NodeJS.Timeout | undefined;
   #telling: NodeJS.Timeout | undefined;
   #sending = false;
-  /** A notifier whose first message is on its way to the person. */
-  #trying?: { request: NewNotifier; number: string; left: number; tried: string };
   #away = new Set<string>();
   #dates: TypeDates | undefined;
   /** Of this device itself. */
@@ -1266,6 +1264,24 @@ export class Core {
     }
   }
 
+  #tryingNotifier():
+    | { request: NewNotifier; digest: string; left: number; tried: string; at: number }
+    | undefined {
+    const trying = this.store.db.kv<{
+      request: NewNotifier;
+      digest?: string;
+      left: number;
+      tried: string;
+      at?: number;
+    }>("tryingNotifier");
+    if (!trying) return undefined;
+    if (!trying.digest || typeof trying.at !== "number" || Date.now() - trying.at > 86_400_000) {
+      if (!this.#known) this.store.db.setKv("tryingNotifier", undefined);
+      return undefined;
+    }
+    return { ...trying, digest: trying.digest, at: trying.at };
+  }
+
   /**
    * Sends a first message with a number. Only whoever reads it can tell that it arrives, and that it may show what it
    * shows there. So nothing is on before they have given the number to `confirmNotifier`.
@@ -1286,16 +1302,24 @@ export class Core {
     const { readers, tried } = await this.subscriptions.try(request, ({ shows }, readers) =>
       this.#notifications.example(shows, this.#language, readers, number),
     );
-    this.#trying = { request, tried, number, left: 3 };
+    const digest = createHash("sha256").update(`${tried}:${number}`).digest("hex");
+    this.store.db.setKv("tryingNotifier", { request, tried, digest, left: 3, at: Date.now() });
+    this.events.emit("status");
     return { readers };
   }
 
   /** `replaced` is the ID of the one that this took the place of. */
   confirmNotifier({ number }: { number: string }): ListedSubscription & { replaced?: string } {
-    const trying = this.#trying;
+    const trying = this.#tryingNotifier();
     if (!trying) throw new Error("No message waits for its number. Add it again.");
-    const isRight = number.trim() === trying.number;
-    if (isRight || --trying.left === 0) this.#trying = undefined;
+    const digest = createHash("sha256").update(`${trying.tried}:${number.trim()}`).digest("hex");
+    const isRight = digest === trying.digest;
+    const left = trying.left - 1;
+    this.store.db.setKv(
+      "tryingNotifier",
+      isRight || left <= 0 ? undefined : { ...trying, left },
+    );
+    if (isRight || left <= 0) this.events.emit("status");
     if (!isRight) throw new Error("That is not the number in the message.");
     const { replace, devices = [] } = trying.request;
     this.#assertKnown(devices);
@@ -1355,10 +1379,12 @@ export class Core {
   }
 
   notifications() {
+    const trying = this.#tryingNotifier();
     return {
       rules: this.#notifications.rules(),
       automaticPause: this.#pauseStatus(),
       here: this.#notifyHereOn(),
+      pending: trying ? `${trying.request.extension}/${trying.request.source}` : null,
     };
   }
 

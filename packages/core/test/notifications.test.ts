@@ -1064,3 +1064,30 @@ test("desktop reminders on this computer stay on at first and can be switched of
   later(MINUTE);
   expect(said(after)).toBe("shelf");
 });
+
+test("a pending notifier confirmation survives a restart, hides the code in the database, and expires after a day", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await core.tryNotifier(pager);
+  const number = /\d{4}/.exec(sent(dir).at(-1)!.text)![0];
+  expect(core.notifications().pending).toBe("workshop/pager");
+  const stored = core.store.db.kv<Record<string, unknown>>("tryingNotifier");
+  expect(stored).toBeDefined();
+  expect("number" in stored!).toBe(false);
+  expect(JSON.stringify(stored)).not.toContain(number);
+  expect(() => core.confirmNotifier({ number: "0000" })).toThrow("not the number");
+
+  await core.stop();
+  const after = await restart(dir);
+  expect(after.notifications().pending).toBe("workshop/pager");
+  const added = after.confirmNotifier({ number });
+  expect(added.notifies).toBe(true);
+  expect(after.notifications().pending).toBeNull();
+
+  await after.tryNotifier({ ...pager, params: { number: "2" } });
+  const second = /\d{4}/.exec(sent(dir).at(-1)!.text)![0];
+  expect(after.notifications().pending).toBe("workshop/pager");
+  later(24 * 60 * MINUTE + MINUTE);
+  expect(after.notifications().pending).toBeNull();
+  expect(() => after.confirmNotifier({ number: second })).toThrow("No message waits");
+});
