@@ -543,6 +543,21 @@ test("of a conflict, one sees what the other side wrote", async () => {
   ]);
 });
 
+test("content from a source that changed back is not taken for what somebody saw in between", async () => {
+  const { a } = await twoMachines();
+  const pull = (text: string) => a.store.put("personal/article/a", { "index.md": text }, pulled);
+  pull("one\n");
+  await a.cycle();
+  // The server keeps the first version until the next exchange. Only the second one is dropped.
+  pull("two\n");
+  const since = markOf(a.store);
+  pull("one\n");
+  const answer = () => ask(a.store, { since }).collected;
+  expect(answer()).toMatchObject([{ changed: 1 }]);
+  a.store.collectGarbage();
+  expect(answer()).toMatchObject([{ changed: 1 }]);
+});
+
 test("collecting garbage and a compact database change no answer", () => {
   const store = openStore(tempDir());
   const marks: string[] = [];

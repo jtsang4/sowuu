@@ -2604,18 +2604,20 @@ export class Store {
 
   /**
    * For older versions of collected content, keep when it arrived or was deleted. Also keep the last move of each
-   * resource in a past answer, as a later part still has to mention it even when its text is gone.
+   * resource in a past answer, as a later part still has to mention it even when its text is gone. The same goes for
+   * the first one after a version that is still here, as that one would otherwise be taken for the state from then.
    */
   #forgetMoves(): void {
     this.db.run(
       `DELETE FROM moves WHERE position IN (
          SELECT position FROM (
            SELECT m.position, m.revision, m.deleted, lag(m.deleted) OVER each AS was,
-             lead(m.position) OVER each AS next
+             lag(m.revision) OVER each AS past, lead(m.position) OVER each AS next
            FROM moves m JOIN resources r ON r.path = m.path WHERE r.kind IN ('synced', 'derived')
            WINDOW each AS (PARTITION BY m.path ORDER BY m.position)
          ) m WHERE was IS deleted AND next IS NOT NULL
            AND revision NOT IN (SELECT id FROM revisions)
+           AND past NOT IN (SELECT id FROM revisions)
            AND NOT EXISTS (SELECT 1 FROM marks
              WHERE position >= m.position AND position < m.next AND base < m.position)
        )`,
