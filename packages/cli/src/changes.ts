@@ -66,7 +66,7 @@ function describeChange(
   ];
   const isUnknown = !change.files && !shortened;
   const isOnlyText = files.length === 1 && moreFiles === 0 && files[0]!.path === INDEX;
-  const rest = isAlone ? "Read the new files for the rest." : `More: ${command(change.uri)}`;
+  const rest = isAlone ? "Read the new files for the rest." : `More: ${command(dir)}`;
   return [
     `${shown(dir)}  ${inLine(title)}  (${notes.filter(Boolean).join(", ")})`,
     ...(isUnknown ? ["    Cannot compare. A version is missing on this device."] : []),
@@ -101,7 +101,7 @@ function describeAuthored(all: AuthoredChange[], command: (type: string) => stri
 function describeHidden(changes: ResourceChange[], command: (path: string) => string): string[] {
   const hidden = changes.find(({ files, shortened }) => shortened && !files);
   if (!hidden) return [];
-  return [`The text of what was deleted or collected is left out. For one: ${command(hidden.uri)}`];
+  return [`The text of what was deleted or collected is left out. For one: ${command(hidden.dir)}`];
 }
 
 export const describeAuthor = ({ actor, device }: ChangeAuthor) =>

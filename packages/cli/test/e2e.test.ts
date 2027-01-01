@@ -316,6 +316,26 @@ test("the detail command shows new attachments as they were, and the next comman
   expect(await laptop.cli(...detail!.split(" "))).toContain("+ high");
   const next = stdout.trim().split("Next time: sowuu ")[1]!;
   expect(await laptop.cli(...next.split(" "))).toContain("+ later");
+
+  // Non-ASCII names stay readable in "More:" and "For one:" commands, with no percent-encoding.
+  const choir = "personal/合唱团/槐荫档案";
+  const gone = "personal/合唱团/旧谱子";
+  laptop.write(`${gone}/index.md`, "# 旧谱子\n\n老版本。\n");
+  await laptop.cli("scan");
+  const beforeChoir = (await laptop.json<ResourceChanges>("changes", "--since", "now")).mark;
+  laptop.write(
+    `${choir}/index.md`,
+    "# 槐荫档案\n\n" + Array.from({ length: 25 }, (_, i) => `第 ${i + 1} 行`).join("\n") + "\n",
+  );
+  await laptop.cli("scan");
+  await laptop.cli("rm", join(laptop.root, gone));
+  const nonAscii = await laptop.cli("changes", "--since", beforeChoir);
+  expect(nonAscii).not.toMatch(/%[0-9A-F]{2}/);
+  expect(nonAscii).toContain(`More: sowuu changes ${shown(join(laptop.root, choir))}`);
+  expect(nonAscii).toContain(`For one: sowuu changes ${shown(join(laptop.root, gone))}`);
+  expect(await laptop.cli("changes", join(laptop.root, choir), "--since", beforeChoir)).toContain(
+    "第 25 行",
+  );
 });
 
 test("work continues offline, survives a killed process and arrives later", async () => {
