@@ -1794,6 +1794,11 @@ test("short authored reports stand whole on Overview and longer ones open in pla
     expect(await page.getByRole("listbox", { name: "Resources" }).count()).toBe(0);
     await collapse.click();
     expect(await written.getByText(/03 555 0199/).count()).toBe(0);
+    // Its own page has the history and what one can do with it.
+    await written.getByRole("button", { name: "Weekly summary" }).click();
+    await page.getByRole("heading", { level: 1, name: "Weekly summary" }).waitFor();
+    await page.getByRole("button", { name: "Overview" }).click();
+    await written.waitFor();
   } finally {
     await stopPretending(app);
     await page.reload();

@@ -6,6 +6,7 @@
   import { writtenAt } from "./changes.svelte.ts";
   import { call } from "./core.svelte.ts";
   import { looked } from "./looked.svelte.ts";
+  import { navigation } from "./navigation.svelte.ts";
   import { markdownOf, type FullResource } from "./resource.ts";
 
   const { items, heading }: { items: AuthoredChange[]; heading: string | null } = $props();
@@ -25,7 +26,14 @@
       <div class="flex w-full gap-3.5 px-4 py-3 text-left">
         <span class="mt-0.5 text-muted"><Glyph kind={item.type} /></span>
         <div class="min-w-0 flex-1">
-          <p class="font-medium break-words" {@attach looked.title(item.revision)}>{item.title}</p>
+          <button
+            type="button"
+            class="block max-w-full text-left font-medium break-words hover:underline"
+            onclick={() => navigation.open(item.uri)}
+            {@attach looked.title(item.revision)}
+          >
+            {item.title}
+          </button>
           {#await (reads[item.revision] ??= call("read", { uri: item.uri }).catch(() => null))}
             {#if item.begins}<p class="mt-0.5 break-words text-muted">{item.begins}</p>{/if}
           {:then full}

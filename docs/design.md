@@ -1224,10 +1224,14 @@ without a type, waits too, and no program can tell.
   them every morning is soon not read at all. So it is never the first sentence and not in the number: the four
   that became overdue last, and one line that opens the list with the rest. A type that says nothing of `overdue` has none.
 - **`sowuu status` says the same** in the same words to agents and to people without a window.
+- **What few people need is folded, and never what somebody agrees to.** What is in progress is one line with its number. A viewer
+  knows from `onOverview` that it stands in a card and may fold what its own page shows in full. A card that asks for consent
+  always shows what will be done, every value of it, and the program. Only the path of the program and the agent's rights fold,
+  once the person has agreed to the same program before. Nothing above the button moves after the card has appeared.
 
 Then comes what a source wrote for the person (`authored` in its definition), such as the report of a routine. Nobody else has
-seen it, so it must not vanish in the count of thousands of collected items. It is the latest three with the whole title and the first
-sentence, and the number of the others. It goes with the next visit, as the changes do, and asks for nothing.
+seen it, so it must not vanish in the count of thousands of collected items. It is the latest three, short ones whole and longer ones with their first
+sentence until somebody opens them in place, and the number of the others. It goes with the next visit, as the changes do, and asks for nothing.
 `sowuu changes` lists the same ones in the same order. Each device looks the word up in the extension that it has. The
 content does not contain it, so what is there already counts too, and a device with an older version or without the extension
 counts these texts among the collected items.
@@ -1236,7 +1240,7 @@ Below it is what has happened since the person last looked, in groups by kind, t
 Below the others is that about which nothing is left to do, as its type says, such as a question that was closed. It is
 the answer that `sowuu changes` gives, which compares two states, so a page that an agent saved twenty times is one change,
 except that pages created and deleted since the last look still appear unless the same known agent both made and deleted them. The
-number leaves out collected items, changes of blank lines or line endings alone, and direct answers to cards already shown on the Overview. Other pages edited in the window on this
+number leaves out collected items, changes of blank lines or line endings alone, direct answers to cards already shown on the Overview, and what the person settled in the window. Other pages edited in the window on this
 device stay in the list and count with it, so the number always agrees with what is shown. The command line reserves the name `desktop` for the window, and `changes` and `history` leave out the generic transport name `cli` rather than naming an unknown writer. Beside each title are the words that were lost if the change removed prose, or else the first words that are new, and the name of a file
 only where people know it by that, such as a photo. Every kind has the number of all that is different, and its next look begins after everything that
 was shown or counted. What sources brought in is only counted, because it can be thousands. The app keeps the mark of the last look on this device, and shares up to where its person has looked in the device's report (`looked: { time, seq, mark }`), with the server's number and random mark for the last change on screen so that differing clocks and restored backups decide nothing. A device sends it at most once in 30 minutes or with the next report that goes out anyway. The Overview counts from the latest look across devices, while anything not synced or that the other device could not show stays new; a remote clock in the future never hides missed deadlines. Only interaction with the loaded Overview counts as a look; `sowuu changes` and limited runs do not. An update after the last click can arrive in an empty room. An older Sowuu neither sends nor breaks on it.
