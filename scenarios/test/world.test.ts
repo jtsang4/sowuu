@@ -190,7 +190,8 @@ test
       const window = await Window.open(version, second, "en");
       try {
         const { text: view } = await window.look();
-        expect(view).toMatch(/# 1 piece/);
+        // What the Overview says differs between versions. The list beside it does not.
+        expect(view).toMatch(/button "Notes 1"/);
         const [, mark] = /\[(\w+)\] button "Where things are/.exec(view)!;
         await window.press(mark!);
         expect((await window.look()).reading.join("\n")).toContain("The open things are in");
