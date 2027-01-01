@@ -30,7 +30,7 @@
 {#if page && change}
   {const { revision, waiting, deleted, time } = $derived(change)}
   <div
-    class={["min-w-0", waiting ? "rounded-xl bg-raised px-5 pt-4 pb-4.5 shadow-raised" : "mt-12"]}
+    class={["min-w-0", waiting ? "rounded-xl bg-raised px-5 pt-4 pb-4.5 shadow-raised" : "mt-5"]}
   >
     <Section
       title={waiting ? t("Review changes to your page") : t("Your page changed")}

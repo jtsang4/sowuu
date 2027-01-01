@@ -108,10 +108,6 @@ try {
   await shot("04-confirmed");
   await page.getByRole("button", { name: zh ? "恢复自动运行" : "Resume" }).click();
   await page.getByRole("button", { name: zh ? "暂停自动运行" : "Pause automatic runs" }).waitFor();
-  const lattice = await page.locator("figure svg").boundingBox();
-  if (lattice)
-    await page.mouse.move(lattice.x + lattice.width * 0.7, lattice.y + lattice.height * 0.5);
-  await shot("04-home-hover");
   await page.keyboard.press("ControlOrMeta+k");
   await shot("04-palette");
   await page

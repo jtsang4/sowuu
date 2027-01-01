@@ -201,18 +201,6 @@ test("keeps unsaved text, and merges or asks when somebody else was faster", asy
   demo.write("MacBook", file, "# Design\n\nOne line\n");
 });
 
-test("a day of the overview opens what happened then", async () => {
-  await sidebar("Overview").click();
-  await page.getByRole("button", { name: /in the past year/ }).focus();
-  expect(await page.getByText("Connect your other devices").count()).toBe(0);
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab");
-  await page.getByRole("status").getByText("Notes").waitFor();
-  await page.keyboard.press("Enter");
-  await entry("Design").waitFor();
-  await page.getByRole("heading", { name: String(new Date().getFullYear()) }).waitFor();
-});
-
 test("the task board of an extension creates, completes and deletes tasks", async () => {
   await sidebar("Board").click();
   await page.getByLabel("Add a task").fill("Ship it");

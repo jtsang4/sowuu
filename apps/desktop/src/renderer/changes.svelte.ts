@@ -9,7 +9,10 @@ export interface Since {
 }
 
 /** What has changed since then, as live data. */
-export function changesSince(input: () => Since): { readonly data: ResourceChanges | undefined } {
+export function changesSince(input: () => Since): {
+  readonly data: ResourceChanges | undefined;
+  readonly failed: boolean;
+} {
   const ask = (since: () => string | null) =>
     live("changes", () => {
       const mark = since();
@@ -22,6 +25,9 @@ export function changesSince(input: () => Since): { readonly data: ResourceChang
   return {
     get data() {
       return exact.failed ? byDay.data : exact.data;
+    },
+    get failed() {
+      return exact.failed && byDay.failed;
     },
   };
 }

@@ -2,56 +2,41 @@
 <script lang="ts">
   import type { ResourceChange, UnlistedChanges } from "@sowuu/sdk";
   import { count, Glyph, shortDate, t } from "@sowuu/ui";
-  import {
-    amountsOf,
-    authorOf,
-    changesSince,
-    devicesOf,
-    gistOf,
-    writtenAt,
-  } from "./changes.svelte.ts";
+  import { amountsOf, authorOf, devicesOf, gistOf, writtenAt } from "./changes.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
   import { looked } from "./looked.svelte.ts";
-  import { dayBefore, moment, PERIODS } from "./moments.ts";
+  import { moment, PERIODS } from "./moments.ts";
   import { navigation } from "./navigation.svelte.ts";
+  import type { News } from "./news.svelte.ts";
+  import type { Snippet } from "svelte";
   import { untrack } from "svelte";
 
   interface Props {
-    /** Addresses of what the Overview shows already. */
-    above: Set<string>;
+    news: News;
     /** The name of this device. */
     device: string;
+    /** How much changed, unless the page says it already. */
+    heading: string | null;
+    /** What belongs to the changes and is shown in another way. */
+    children: Snippet;
   }
-  const { above, device }: Props = $props();
+  const { news, device, heading, children }: Props = $props();
+  const { answer, changes, since } = $derived(news);
 
   const KINDS_OF_CHANGE = ["new", "changed", "deleted", "back"] as const;
-  /** Days, or null for the last look. Who was never here sees a week. */
-  let days = $state<number | null>(null);
-  const isLast = $derived(days === null && looked.last !== null);
-  const startOf = (day: string) => new Date(`${day}T00:00`).getTime();
-  const since = $derived(
-    isLast ? looked.since : { mark: null, time: startOf(dayBefore(days ?? 6)) },
-  );
-  const answer = changesSince(() => since);
   $effect(() => {
     // Another period says nothing about what they saw of the newest.
-    if (!answer.data || days !== null) return;
-    const { mark } = answer.data;
+    if (!answer || news.before !== null) return;
+    const { mark } = answer;
     untrack(() => looked.shows(mark));
   });
 
   const nameOf = kindNames();
   const kindOf = (type: string) => type.split("/")[0] as string;
-  /** In the order in which they were written, because that is the time beside them. */
-  const changes = $derived(
-    (answer.data?.changes ?? [])
-      .filter(({ uri }) => !above.has(uri))
-      .sort((a, b) => writtenAt(b) - writtenAt(a)),
-  );
   const isLate = $derived(changes.some((change) => writtenAt(change) < since.time));
   const groups = $derived.by(() => {
     const items = Map.groupBy(changes, ({ type }) => kindOf(type));
-    const rest = new Map((answer.data?.rest ?? []).map((r) => [r.place.split("/")[1]!, r]));
+    const rest = new Map((answer?.rest ?? []).map((r) => [r.place.split("/")[1]!, r]));
     // Of a kind without any, the answer was full before its turn.
     return [...new Set([...items.keys(), ...rest.keys()])].map((kind) => {
       const listed = items.get(kind) ?? [];
@@ -70,19 +55,21 @@
     opened === kind || items.length <= few + 1 ? items : items.slice(0, few);
   const sizeOf = (rest: UnlistedChanges | undefined) =>
     KINDS_OF_CHANGE.reduce((sum, change) => sum + (rest?.[change] ?? 0), 0);
-  const collected = $derived(answer.data?.collected ?? []);
+  const collected = $derived(answer?.collected ?? []);
   const browse = (prefix: string) => navigation.go({ name: "browse", prefix, uri: null });
 </script>
 
-{#if answer.data}
-  <section class="mt-12" aria-labelledby="since">
+{#if answer}
+  <section class={heading === null ? "mt-3" : "mt-12"} aria-label={t("Changes")}>
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-      <h2 id="since" class="wide text-lead font-semibold">{t("What has happened")}</h2>
+      {#if heading !== null}<h2 class="wide text-lead font-semibold">{heading}</h2>{/if}
       <select
         class="period field max-w-full"
         aria-label={t("Time")}
-        value={isLast ? "" : String(days ?? 6)}
-        onchange={({ currentTarget: { value } }) => (days = value === "" ? null : Number(value))}
+        value={news.isLast ? "" : String(news.before ?? 6)}
+        onchange={({ currentTarget: { value } }) =>
+          (news.before = value === "" ? null : Number(value))
+        }
       >
         {#if looked.last}
           <option value="">
@@ -94,9 +81,9 @@
         {/each}
       </select>
     </div>
-    {#if answer.data.notedFrom !== undefined}
+    {#if answer.notedFrom !== undefined}
       <p class="mt-3 text-muted">
-        {t("Some changes may be missing before {time}.", { time: moment(answer.data.notedFrom) })}
+        {t("Some changes may be missing before {time}.", { time: moment(answer.notedFrom) })}
       </p>
     {/if}
     {#if isLate}
@@ -104,6 +91,7 @@
         {t("Some of this was written earlier and has only now arrived.")}
       </p>
     {/if}
+    {@render children()}
     {#each groups as { kind, items, unlisted, amounts } (kind)}
       {const shown = $derived(shownOf(kind, items))}
       {const hidden = $derived(items.length - shown.length + sizeOf(unlisted))}
@@ -143,12 +131,6 @@
         >
           {t("{n} more", { n: count(hidden) })}
         </button>
-      {/if}
-    {:else}
-      {#if !collected.length}
-        <p class="mt-3 text-muted">
-          {answer.data.changes.length ? t("Nothing else has changed.") : t("Nothing has changed.")}
-        </p>
       {/if}
     {/each}
     {#if collected.length > 0}

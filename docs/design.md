@@ -917,20 +917,21 @@ Content from outside is never trusted:
 
 ### What waits for the person
 
-The Overview of the app begins with one sentence: how many things wait, or that nothing does. Somebody who reads only this
-sentence has to be able to rely on it.
+The Overview of the app begins with one sentence. Somebody who reads only this sentence has to be able to rely on it, so it
+says only what Sowuu knows: how many things wait for them. If it knows of none, it says which deadline was missed since they
+last looked, or else how many things have changed. It never says that nothing waits: a question in a note, or in a folder
+without a type, waits too, and no program can tell.
 
 - **All of it is in one place:** resources that their type puts there, conflicts, sources, extensions and a background process that do not work, refused
   changes, files that are not saved, a paused directory, and a change to [the page about them](#what-agents-know-from-the-start)
   that waits for approval. All count, because a source that fails can hide the one
   message that matters.
-- **"Nothing" is said only when it is known.** During the first scan and while extensions start, the page shows what it
-  has found so far and says that it is still checking. Offline, it names the last sync because something can wait on
-  another device. If no active type describes a folder, nothing says which of its files are requests. When
-  nothing was found, the page says so in the line about the last check and links to the folder. Ordinary files and files
-  whose extension is missing or off can look alike.
-  A failed check never leaves a previous “nothing” on screen. A source whose content may be old is named with the reason
-  and the time until which it is complete. Its name and the words are those on the page of what it brought in.
+- **What is not known is not claimed.** During the first scan and while extensions start, the page says that it is still
+  checking. Offline, or with a source that may be old, it counts the changes "so far", and names the last sync or the source
+  with the reason and the time until which it is complete. Its name and the words are those on the page of what it brought in.
+  A failed check never leaves a previous number on screen. Folders that no extension describes are not listed: they are the
+  normal case, and nobody can do anything about the list.
+- **Everything is there once.** What waits, what was missed, and a conflict are not among the changes below.
 - **It is answered there.** The page shows the text and the actions of the type. An action that is refused keeps what was typed.
 - **Nobody agrees to what they have not seen.** Sowuu does not know which action matters, so this holds for all. Content that is
   too long is cut, and then the only button shows the rest. This also holds when it becomes longer while it is open.
@@ -943,10 +944,15 @@ sentence has to be able to rely on it.
   a type that does not, it is shown as missed, never as done, and does not count. What the type calls closed has no date
   that matters, and then only `overview` decides. This also changes while the page is
   open. The clock of the device decides only how it is shown. Sowuu changes nothing in the resource.
+- **Only what is set can wait.** `overview` of a type names values, and a field that is missing has none. Otherwise everything that
+  somebody wrote by hand in such a folder would ask for an answer.
 - **`sowuu status` says the same** in the same words to agents and to people without a window.
 
-Below it is what has happened since the person last looked, in groups by kind, the latest first. It is the answer that
-`sowuu changes` gives: every kind has the number of all that is different, and its next look begins after everything that
+Below it is what has happened since the person last looked, in groups by kind, the latest first by the time of writing. It is
+the answer that `sowuu changes` gives, which compares two states, so a page that an agent saved twenty times is one change. The
+number is for somebody who wants to know what is new to them. It leaves out what they did in the window themselves, what an
+extension noted for itself, what sources brought in, and a file that differs only in white space. The list shows the first
+of these too, so that they find their own work again. Every kind has the number of all that is different, and its next look begins after everything that
 was shown or counted. What sources brought in is only counted, because it can be thousands. The app keeps the time of the last look on this device only: it says what somebody
 saw in this window, and is no content. Only what the person does counts as a look, because a window can be open all night.
 

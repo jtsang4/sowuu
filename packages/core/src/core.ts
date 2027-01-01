@@ -722,13 +722,6 @@ export class Core {
   async overview({ limit = 20, complete = false }: { limit?: number; complete?: boolean } = {}) {
     if (complete) await Promise.all([this.#firstScan, this.extensions.started()]);
     const now = Date.now();
-    // Plain files and content from a missing extension can look exactly alike.
-    const types = this.actions.types();
-    const unchecked = new Set<string>();
-    for (const { path } of this.store.groups()) {
-      const name = path.slice(path.indexOf("/") + 1);
-      if (!types.some(({ id }) => isWithin(name, id))) unchecked.add(name.split("/")[0]!);
-    }
     const found = this.actions.onOverview().map(({ item, type }) => ({
       uri: item.uri,
       updated: item.updated,
@@ -742,6 +735,7 @@ export class Core {
     const ended = found.filter(missed).sort((a, b) => byEnd(b) - byEnd(a));
     const withText = (items: typeof found) => ({
       count: items.length,
+      uris: items.map(({ uri }) => uri),
       items: items.slice(0, limit).flatMap(({ uri, date }): OverviewItem[] => {
         const resource = this.store.read(uri);
         const skill = this.#skills.for(pathOf(uri));
@@ -750,14 +744,12 @@ export class Core {
       }),
     });
     return {
-      unchecked: [...unchecked],
       open: withText(open),
       ended: withText(ended),
       next: open.find(({ date }) => date && !date.isOverdue)?.date?.end ?? null,
       starting:
         this.#state === "starting" ||
         this.extensions.list().some(({ state }) => state === "starting"),
-      ...this.store.overview(),
     };
   }
 

@@ -480,23 +480,6 @@ export class Store {
     );
   }
 
-  /** When content came to be, by local day and type. */
-  overview(): { first: number | null; days: { day: string; type: string; count: number }[] } {
-    const live = "deleted = 0 AND kind != 'system'";
-    const first = this.db.get<{ first: number | null }>(
-      `SELECT min(updated) AS first FROM resources WHERE ${live}`,
-    );
-    return {
-      first: first?.first ?? null,
-      days: this.db.all(
-        `SELECT date(updated / 1000, 'unixepoch', 'localtime') AS day,
-           substr(type || '/', 1, instr(type || '/', '/') - 1) AS type, count(*) AS count
-         FROM resources WHERE ${live} AND updated > ? GROUP BY 1, 2`,
-        Date.now() - 372 * 86_400_000,
-      ),
-    };
-  }
-
   conflicted(): ResourceSummary[] {
     const sql = "SELECT * FROM resources WHERE deleted = 0 AND conflicts > 0 ORDER BY path";
     return this.db.all<ResourceRow>(sql).map((row) => this.#summary(row));

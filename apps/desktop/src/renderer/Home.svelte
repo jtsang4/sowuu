@@ -1,20 +1,18 @@
 <script lang="ts">
-  import { Button, count, Glyph, kindColor, Row, Rows, Section, t } from "@sowuu/ui";
+  import { Button, count, Glyph, Row, Rows, Section, t } from "@sowuu/ui";
   import AutomaticRuns from "./AutomaticRuns.svelte";
   import Card from "./Card.svelte";
   import { chosen } from "./chosen.svelte.ts";
   import { live } from "./core.svelte.ts";
-  import { kindNames } from "./kinds.svelte.ts";
   import KnownChange from "./KnownChange.svelte";
-  import Lattice from "./Lattice.svelte";
   import MayBeOld from "./MayBeOld.svelte";
   import { looked } from "./looked.svelte.ts";
   import { end, moment, today, weekAgo } from "./moments.ts";
   import { navigation } from "./navigation.svelte.ts";
+  import { News } from "./news.svelte.ts";
   import Paused from "./Paused.svelte";
   import Setup from "./Setup.svelte";
   import Since from "./Since.svelte";
-  import { nameOf as sourceName } from "./troubles.ts";
   import Troubles from "./Troubles.svelte";
   import { untrack } from "svelte";
   import type { Waiting } from "./waiting.svelte.ts";
@@ -22,23 +20,7 @@
   const { waiting }: { waiting: Waiting } = $props();
   const { overview, status, troubles } = $derived(waiting);
   const groups = live("groups");
-  const nameOf = kindNames();
-  let only = $state<string | null>(null);
-
-  const kinds = $derived.by(() => {
-    const totals: Record<string, number> = {};
-    for (const { path, count: n } of groups.data ?? []) {
-      const kind = path.split("/")[1] as string;
-      totals[kind] = (totals[kind] ?? 0) + n;
-    }
-    return Object.entries(totals).sort((a, b) => b[1] - a[1]);
-  });
-  const total = $derived(kinds.reduce((sum, [, n]) => sum + n, 0));
-
-  /** Folders where nothing says which files are requests, the largest first. */
-  const unchecked = $derived(
-    kinds.map(([kind]) => kind).filter((kind) => overview?.unchecked.includes(kind)),
-  );
+  const total = $derived((groups.data ?? []).reduce((sum, group) => sum + group.count, 0));
   const open = $derived(overview?.open.items ?? []);
   /** So many with everything that they say. The others have a line, until it is their turn. */
   const FIRST = 3;
@@ -55,8 +37,20 @@
     overview && ended.length === overview.ended.items.length && ended.length < overview.ended.count,
   );
   const page = $derived(waiting.agents?.page);
+
+  /** What is shown outside of the changes, so that nothing is there twice. */
   const above = $derived(
-    new Set([...open, ...ended, ...(page?.change ? [page] : [])].map(({ uri }) => uri)),
+    new Set([
+      ...(overview?.open.uris ?? []),
+      ...[...ended, ...(status?.conflicts ?? []), ...(page?.change ? [page] : [])].map(
+        ({ uri }) => uri,
+      ),
+    ]),
+  );
+  const extensions = live("listExtensions");
+  const news = new News(
+    () => above,
+    () => new Set(extensions.data?.map(({ id }) => id)),
   );
 
   /**
@@ -82,54 +76,42 @@
     return () => clearTimeout(timer);
   });
 
-  const headline = $derived.by(() => {
-    if (!waiting.known) return t("Checking for requests…");
-    const n = waiting.count;
-    if (n > 1) return t("{n} things are waiting for you", { n: count(n) });
-    if (n === 1) return t("One thing is waiting for you");
-    if (alone) return t("Nothing waiting on this device");
-    if (unchecked.length || status?.unseen.length) return t("No requests found");
-    return total === 0 ? t("Nothing here yet") : t("Nothing is waiting for you");
+  const waits = $derived.by(() => {
+    if (!waiting.known) return t("Checking…");
+    if (waiting.count > 1) return t("{n} things are waiting for you", { n: count(waiting.count) });
+    return waiting.count === 1 ? t("One thing is waiting for you") : null;
+  });
+  /** It stays for a week, and is the news of one morning. */
+  const missed = $derived.by(() => {
+    const n = ended.filter(({ date }) => date!.end > looked.since.time).length;
+    if (n > 1) return t("{n} deadlines were missed", { n: count(n) });
+    return n === 1 ? t("One deadline was missed") : null;
   });
 
-  /** One that only missed its last check alarms nobody, and still is no reason to say that all is checked. */
-  const old = $derived(status ? [...status.unseen, ...status.retrying] : []);
-  /** When all that is collected here was looked at, if all of it works. */
-  const checked = $derived.by(() => {
-    if (old.length || status?.needs.some(({ subject }) => subject === "subscription")) return null;
-    const here = (waiting.sources ?? []).filter((s) => s.enabled && s.here && !s.blocked);
-    const times = here.map(({ state }) => state.lastSuccess);
-    const isFine = here.every(({ state }) => !state.error);
-    if (times.length === 0 || !isFine || times.includes(null)) return null;
-    const time = moment(Math.min(...times.map(Number)));
-    return here.length === 1
-      ? t("{name} was last checked {time}.", { name: sourceName(here[0]!), time })
-      : t("All {n} sources have been checked since {time}.", { n: here.length, time });
-  });
   /** Something that another device has can be missing here. */
   const alone = $derived(status?.spaces.find((space) => space.state !== "idle" || !space.lastSync));
+  /** One that only missed its last check alarms nobody, and still is no reason to say that this is all. */
+  const old = $derived(status ? [...status.unseen, ...status.retrying] : []);
 
-  /** One line says how fresh all of this is. A part with a `prefix` is a link. */
-  const freshness = $derived.by((): { text: string; prefix?: string }[] => {
-    const parts = checked && !alone ? [{ text: checked }] : [];
-    // While something waits, it is of no use to the person. However many folders there are, two links are enough.
-    const [first, second, ...others] = waiting.known && waiting.count === 0 ? unchecked : [];
-    if (!first) return parts;
-    const link = (kind: string) => ({ text: nameOf(kind), prefix: `personal/${kind}` });
-    const last = others.length
-      ? { text: t("{n} other folders", { n: others.length + 1 }), prefix: "" }
-      : second && link(second);
-    const [before = "", after = ""] = t("Sowuu does not look for requests in {folders}.", {
-      folders: "\n",
-    }).split("\n");
-    return [
-      ...parts,
-      { text: (parts.length ? t(" ") : "") + before },
-      link(first),
-      ...(last ? [{ text: t(" or ") }, last] : []),
-      { text: after },
-    ];
+  /** The only thing that is always known: how much is different here. */
+  const changed = $derived.by(() => {
+    if (news.failed) return t("Could not check what has changed");
+    if (!news.answer) return t("Checking…");
+    const isSoFar = alone !== undefined || old.length > 0;
+    // The page that the agents read is shown among the changes, until the person has seen it.
+    const isPageNews = page?.change && !page.change.waiting && page.change.actor !== "desktop";
+    const n = news.count + (isPageNews ? 1 : 0);
+    if (n > 1)
+      return isSoFar ? t("{n} changes so far", { n: count(n) }) : t("{n} changes", { n: count(n) });
+    if (n === 1) return isSoFar ? t("One change so far") : t("One change");
+    if (news.answer.collected.length > 0) return t("Only imports are new");
+    if (news.changes.length > 0)
+      return isSoFar ? t("Nothing else has changed so far") : t("Nothing else has changed");
+    return isSoFar ? t("No changes so far") : t("No changes");
   });
+  const headline = $derived(
+    total === 0 && waiting.known && !waits ? t("Nothing here yet") : (waits ?? missed ?? changed),
+  );
 
   const here = () => looked.here();
   $effect(() => {
@@ -163,15 +145,6 @@
             {t("You’ll see what your agents did and what they need from you here.")}
           </p>
         {/if}
-        {#if ended.length > 0}
-          <p class="mt-2 text-lead text-muted">
-            {moreEnded
-              ? t("At least {n} deadlines have passed.", { n: count(ended.length) })
-              : ended.length === 1
-                ? t("One deadline was missed.")
-                : t("{n} deadlines were missed.", { n: count(ended.length) })}
-          </p>
-        {/if}
         {#if alone?.state === "syncing"}
           <p class="mt-2 text-lead text-muted">
             {t("Checking for changes on your other devices…")}
@@ -179,27 +152,10 @@
         {:else if alone}
           <p class="mt-2 text-lead text-warn">
             {alone.lastSync
-              ? t("Last synced {time}. Other devices may have newer requests.", {
+              ? t("Last synced {time}. Newer changes may be on your other devices.", {
                   time: moment(alone.lastSync),
                 })
-              : t("Other devices are out of reach. Requests may be missing.")}
-          </p>
-        {/if}
-        {#if freshness.length > 0}
-          <p class="mt-2 text-muted">
-            {#each freshness as { text, prefix }, i (i)}
-              {#if prefix === undefined}
-                {text}
-              {:else}
-                <button
-                  type="button"
-                  class="text-accent hover:underline"
-                  onclick={() => navigation.go({ name: "browse", prefix, uri: null })}
-                >
-                  {text}
-                </button>
-              {/if}
-            {/each}
+              : t("Other devices are out of reach. Changes may be missing.")}
           </p>
         {/if}
         <MayBeOld sources={old} class="text-lead" />
@@ -230,77 +186,43 @@
                   .map(({ title }) => title)
                   .join(" · ")}
               >
-                <Button onclick={() => (more = true)}>{t("Show")}</Button>
+                <Button onclick={() => (more = true)}>{t("Show them")}</Button>
               </Row>
             </Rows>
           {/if}
         </div>
       {/if}
-      {#if ended.length > 0}
-        <div class="mt-11">
-          <Section title={t("Missed deadlines")}>
-            <Rows>
-              {#each ended as item (item.uri)}
-                <Row title={item.title} detail={t("Ended {time}", { time: end(item.date!) })}>
-                  {#snippet icon()}<Glyph kind={item.type} />{/snippet}
-                  <Button onclick={() => navigation.open(item.uri)}>{t("Show")}</Button>
-                </Row>
-              {/each}
-            </Rows>
-            {#if moreEnded}
-              <Button onclick={() => (waiting.limit += 20)}>{t("Show more")}</Button>
-            {/if}
-          </Section>
-        </div>
-      {/if}
-      {#if waiting.agents && !waiting.pageChange}
-        <KnownChange known={waiting.agents} {moving} />
-      {/if}
+      {#if missed}{@render deadlines()}{/if}
+      <!-- What an agent left for the person belongs here: after what waits, and before what has changed. -->
       {#if total === 0}
         <Setup empty />
       {:else}
         {#if chosen.folder}<Setup empty={false} />{/if}
-        <Since {above} device={status.device.name} />
-        <section class="mt-12">
-          <h2 class="wide text-lead font-semibold">{t("The past year")}</h2>
-          <p class="mt-0.5 mb-4 text-muted">
-            {t("Larger dots mark days with more items.")}
-          </p>
-          <Lattice
-            days={overview.days}
-            {only}
-            {nameOf}
-            onopen={(day) => {
-              const prefix = groups.data?.find(({ path }) => path.split("/")[1] === only)?.path;
-              navigation.go({
-                name: "browse",
-                prefix: prefix?.split("/").slice(0, 2).join("/") ?? "",
-                uri: null,
-                from: day,
-                to: day,
-              });
-            }}
-          />
-          <div class="-mx-3 mt-4 flex flex-wrap gap-1">
-            {#each kinds as [kind, n] (kind)}
-              <button
-                type="button"
-                aria-pressed={only === kind}
-                onclick={() => (only = only === kind ? null : kind)}
-                class={[
-                  "flex h-7 items-center gap-2 rounded-full px-3 transition-[background-color,opacity] duration-120",
-                  only === kind ? "bg-select" : "hover:bg-hover",
-                  only && only !== kind && "opacity-50",
-                ]}
-              >
-                <span class="size-2 rounded-full bg-(--dot)" style:--dot={kindColor(kind)}></span>
-                {nameOf(kind)}
-                <span class="data text-muted">{count(n)}</span>
-              </button>
-            {/each}
-          </div>
-        </section>
+        <Since {news} device={status.device.name} heading={headline === changed ? null : changed}>
+          {#if waiting.agents && !waiting.pageChange}
+            <KnownChange known={waiting.agents} {moving} />
+          {/if}
+        </Since>
       {/if}
+      {#if !missed && ended.length > 0}{@render deadlines()}{/if}
     </div>
   {/if}
 </main>
+
+{#snippet deadlines()}
+  <div class="mt-11">
+    <Section title={t("Missed deadlines")}>
+      <Rows>
+        {#each ended as item (item.uri)}
+          <Row title={item.title} detail={t("Ended {time}", { time: end(item.date!) })}>
+            {#snippet icon()}<Glyph kind={item.type} />{/snippet}
+            <Button onclick={() => navigation.open(item.uri)}>{t("Show")}</Button>
+          </Row>
+        {/each}
+      </Rows>
+      {#if moreEnded}
+        <Button onclick={() => (waiting.limit += 20)}>{t("Show more")}</Button>
+      {/if}
+    </Section>
+  </div>
+{/snippet}

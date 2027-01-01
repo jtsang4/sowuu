@@ -142,21 +142,22 @@ test("only the date of the type counts, and some dates pass without ending the w
   expect(next).toBe(Date.parse("2027-03-10T16:01Z"));
 });
 
-test("the same old files are checked when the extension is here and named when it is off", async () => {
+test("names all that waits, also what the page does not show yet", async () => {
+  const core = await pottery();
+  for (let n = 0; n < 5; n++) ask(core, `cup${n}`, {});
+  const { open } = await core.overview({ limit: 2 });
+  expect([open.items.length, open.uris.length]).toEqual([2, 5]);
+});
+
+test("what waits is gone while its extension is off, and there again after that", async () => {
   const core = await pottery();
   ask(core, "vase", { date: "1996-05-10" });
-  put(core, "delivery/letter", { stage: "asked" });
-  expect(await core.overview()).toMatchObject({
-    unchecked: ["delivery"],
-    open: { count: 1, items: [{ title: "vase" }] },
-  });
+  const count = async () => (await core.overview()).open.count;
+  expect(await count()).toBe(1);
   await core.extensions.setEnabled("kiln", false);
-  expect(await core.overview()).toMatchObject({
-    unchecked: ["delivery", "firing"],
-    open: { count: 0 },
-  });
+  expect(await count()).toBe(0);
   await core.extensions.setEnabled("kiln", true);
-  expect((await core.overview()).open.count).toBe(1);
+  expect(await count()).toBe(1);
 });
 
 test("the first scan cannot report an all clear before it reaches the last folder", async () => {

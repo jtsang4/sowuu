@@ -8,7 +8,6 @@ stays. So one shape repeats everywhere: **a filled dot, the core, held by lines 
 
 - The logo is a core held by two arms, which together read as an S.
 - Every icon for a kind of content holds a core in the colour of that kind.
-- The overview ends with the past year as one core for each day. Its area shows how much the day left.
 
 Everything else stays quiet: cool greys, hairlines, much space, and one blue.
 
@@ -111,7 +110,8 @@ Beauty that delays reading is a fault.
   fields and keeps them. What is shown only once closes with its own button (`required`).
 - Everything works from the keyboard, and the focus goes where the user goes.
 - A message says what happened and what the user can do. No praise and no exclamation marks.
-- The overview begins with what the person can do, and ends with what is only nice to see. Its first sentence is true by itself.
+- The overview begins with what the person can do, and ends with what has changed. Its first sentence is true by itself.
+- A button says what it does: "Show" goes to another page, "Show them" unfolds here.
 - `StatusMark` shows progress by shape: dashed, half, full.
 
 ## In an extension

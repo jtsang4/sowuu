@@ -17,6 +17,13 @@ let logOut: () => void;
 const eventually = (check: () => void | Promise<void>) =>
   vi.waitFor(check, { timeout: process.env.CI ? 20_000 : 8000, interval: 100 });
 const headline = (name: string) => page.getByRole("heading", { level: 1, name, exact: true });
+/** Then the first line says what is new, or that a date has passed. */
+const NEWS =
+  /^(No changes|(One|\d+) changes?|Nothing else has changed|Only imports are new|One deadline was missed)( so far)?$/;
+const nothingWaits = () =>
+  eventually(async () =>
+    expect((await page.getByRole("heading", { level: 1 }).textContent())!.trim()).toMatch(NEWS),
+  );
 const card = (name: string) => page.getByRole("article", { name });
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 /** The local date and time so many hours from now, as people and agents write it. */
@@ -46,13 +53,15 @@ afterAll(async () => {
   expect(errors).toEqual([]);
 });
 
-test("says that nothing waits, and on what that is based", async () => {
-  await headline("Nothing is waiting for you").waitFor();
-  await page.getByText(/^Booking mail was last checked today, \d\d:\d\d\.$/).waitFor();
-  await page
-    .getByRole("region", { name: "What has happened" })
-    .getByText("Family Brandt")
-    .waitFor();
+test("the first line says how much is new, and nothing that Sowuu cannot know", async () => {
+  // Three letters came too, and are no headline.
+  await headline("One change").waitFor();
+  const changes = page.getByRole("region", { name: "Changes" });
+  await changes.getByText("Family Brandt").waitFor();
+  await changes.getByText("3 new").waitFor();
+  expect(await page.locator("main").textContent()).not.toMatch(
+    /waiting|request|last checked|past year/i,
+  );
 });
 
 test("shows what an extension asks the person, what ends first at the top, and takes an answer there", async () => {
@@ -61,7 +70,6 @@ test("shows what an extension asks the person, what ends first at the top, and t
   ask("deposit", "Give the deposit back?", "It is 180 €.", { until: at(5) });
   ask("settled", "Settled before", "Nobody has to do anything.", { stage: "yes" });
   await headline("3 things are waiting for you").waitFor();
-  expect(await page.getByText("does not look for requests").count()).toBe(0);
   const titles = page.getByRole("article").getByRole("heading");
   expect((await titles.allTextContents()).map((title) => title.trim())).toEqual([
     "Give the deposit back?",
@@ -107,7 +115,7 @@ test("shows what an extension asks the person, what ends first at the top, and t
   await card("Can the plumber come?").getByRole("button", { name: "Another day" }).click();
   await page.getByRole("dialog").getByLabel("Day").fill("Thursday");
   await page.getByRole("dialog").getByRole("button", { name: "Another day" }).click();
-  await headline("Nothing is waiting for you").waitFor();
+  await nothingWaits();
   expect(read("plumber")).toMatch(/stage: moved[\s\S]*day: Thursday/);
 });
 
@@ -150,7 +158,7 @@ test("a more specific type supplies its own viewer and actions", async () => {
   const parcel = card("Parcel for Jo");
   await parcel.getByText("Locker 14").waitFor();
   await parcel.getByRole("button", { name: "Collect" }).click();
-  await headline("Nothing is waiting for you").waitFor();
+  await nothingWaits();
   expect(demo.read("desk", file)).toContain("ready: false");
 });
 
@@ -194,14 +202,18 @@ test("offers an action only beside all that it is about", async () => {
   await showAll("Buy these?").waitFor();
   expect(await yes("Buy these?").count()).toBe(0);
   ask("grows", "Buy these?", "", { stage: "no" });
-  await headline("Nothing is waiting for you").waitFor();
+  await nothingWaits();
 });
 
 test("a cut also covers buttons inside a viewer, including for the keyboard", async () => {
   const file = "personal/offer/long/index.md";
   const title = "Order the " + "x".repeat(180) + "?";
   const text = "Details. ".repeat(600);
-  demo.write("desk", file, `---\ntitle: ${title}\nstage: asked\nprice: 80\nbutton: true\n---\n${text}`);
+  demo.write(
+    "desk",
+    file,
+    `---\ntitle: ${title}\nstage: asked\nprice: 80\nbutton: true\n---\n${text}`,
+  );
   const window = await app.browserWindow(page);
   const bounds = await window.evaluate((w) => w.getBounds());
   try {
@@ -285,7 +297,7 @@ test("offers no action while a part of it cannot be shown", async () => {
     .getByRole("button", { name: /^Overview/ })
     .click();
   offer("stage: no");
-  await headline("Nothing is waiting for you").waitFor();
+  await nothingWaits();
 });
 
 test("the card, the viewer and the resource page all send the revision they show", async () => {
@@ -301,7 +313,7 @@ test("the card, the viewer and the resource page all send the revision they show
     offer(25);
     await card("Order tiles?").getByRole("button", { name: action }).click();
     await eventually(() => expect(demo.read("desk", file)).toContain("stage: yes"));
-    await headline("Nothing is waiting for you").waitFor();
+    await nothingWaits();
   }
   offer(30);
   await button("Order tiles?").click();
@@ -356,7 +368,7 @@ test("a form on the resource page answers the version it opened on", async () =>
     .getByRole("button", { name: /^Overview/ })
     .click();
   ask("date", "Move the trip?", "", { stage: "no" });
-  await headline("Nothing is waiting for you").waitFor();
+  await nothingWaits();
 });
 
 test("never applies an answer to what was not on the screen", async () => {
@@ -393,7 +405,7 @@ test("never applies an answer to what was not on the screen", async () => {
   await page.mouse.click(x + width / 2, y + height / 2);
   await eventually(() => expect(read("price")).toContain("stage: no"));
   await card("Close the house in May?").getByRole("button", { name: "No", exact: true }).click();
-  await headline("Nothing is waiting for you").waitFor();
+  await nothingWaits();
 });
 
 test("the end arrives in the open window, even when nobody writes anything", async () => {
@@ -414,13 +426,12 @@ test("the end arrives in the open window, even when nobody writes anything", asy
   await page.getByText("Ended ").waitFor();
   offer("no");
   ask("tonight", "Reserve the table?", "", { stage: "no" });
-  await headline("Nothing is waiting for you").waitFor();
+  await nothingWaits();
 });
 
 test("says what is too late, and does not ask for it any more", async () => {
   ask("choir", "May the choir come?", "They look elsewhere.", { until: at(-30) });
-  await page.getByText("One deadline was missed.").waitFor();
-  await headline("Nothing is waiting for you").waitFor();
+  await headline("One deadline was missed").waitFor();
   expect(await page.getByRole("article").count()).toBe(0);
   await page.getByText("Ended ").waitFor();
   await button("Show").click();
@@ -437,42 +448,32 @@ test("shows a few of many, and the others when asked", async () => {
   await headline("21 things are waiting for you").waitFor();
   expect(await page.getByRole("article").count()).toBe(3);
   await page.getByText("18 more are waiting").waitFor();
-  await button("Show").first().click();
+  await button("Show them").click();
   await card("Question 5").waitFor();
   await button("Show more").click();
   await card("Question 21").getByRole("button", { name: "Yes" }).click();
   await headline("20 things are waiting for you").waitFor();
   for (const n of numbers) ask(`many${n}`, `Question ${n}`, "Yes or no?", { stage: "no" });
-  await headline("Nothing is waiting for you").waitFor();
+  await nothingWaits();
 });
 
-test("the page names what it cannot check when an extension is off", async () => {
+test("what waits is gone with its extension, without a claim about the folders", async () => {
   ask("old", "Keep the booking?", "Still waiting.", { date: "1996-05-10" });
   await card("Keep the booking?").waitFor();
   await demo.cli("desk", "ext", "disable", "guesthouse");
   try {
-    await headline("No requests found").waitFor();
-    const header = page.locator("main header");
-    // One line, also with more folders than fit into it.
-    await header
-      .getByText(/Sowuu does not look for requests in Request or \d other folders\.$/)
-      .waitFor();
-    await header.getByRole("button", { name: "Request", exact: true }).click();
-    await page.getByRole("option", { name: /Keep the booking/ }).waitFor();
-    await page
-      .getByRole("navigation")
-      .getByRole("button", { name: /^Overview/ })
-      .click();
+    await nothingWaits();
+    expect(await page.locator("main header").textContent()).not.toMatch(/Request|folder/);
   } finally {
     await demo.cli("desk", "ext", "enable", "guesthouse");
   }
   await card("Keep the booking?").waitFor();
   ask("old", "Keep the booking?", "", { stage: "no" });
-  await headline("Nothing is waiting for you").waitFor();
+  await nothingWaits();
 });
 
 test("does not reuse an all clear when a refresh fails", async () => {
-  await headline("Nothing is waiting for you").waitFor();
+  await nothingWaits();
   await pretend(app, "overview", null, "limit");
   try {
     ask("failure", "Check the price?", "The price changed.");
@@ -481,33 +482,37 @@ test("does not reuse an all clear when a refresh fails", async () => {
     await stopPretending(app);
     ask("failure", "Check the price?", "", { stage: "no" });
   }
-  await headline("Nothing is waiting for you").waitFor();
+  await nothingWaits();
 });
 
-test("names a source whose content may be old, and does not say that all was checked", async () => {
+test("names a source whose content may be old, and says that this is all so far", async () => {
   const status = await page.evaluate(() => window.sowuu.call("status"));
   const since = Date.now() - 50 * HOUR;
   const about = { subject: "subscription", id: "s1", title: "Booking mail" };
+  const looked = await page.evaluate(() => localStorage.getItem("looked"));
+  // The missed date from before is no news any more.
+  const seen = { mark: null, time: Date.now() - 2 * HOUR };
+  await page.evaluate((v) => localStorage.setItem("looked", v), JSON.stringify({ since: seen }));
+  const soFar = () => page.getByRole("heading", { level: 1, name: / so far$/ }).waitFor();
   try {
     // Nobody has to do anything about one check that failed. Of a device that is away, nobody knows what it would bring.
     const retrying = [{ ...about, device: null, kind: "error", message: "No connection", since }];
     await pretend(app, "status", { ...status, retrying });
     await page.reload();
-    await headline("Nothing is waiting for you").waitFor();
+    await soFar();
     await page
       .getByText(/^Booking mail · May be old · No connection · Last up to date: /)
       .waitFor();
-    expect(await page.getByText("last checked").count()).toBe(0);
     const unseen = [{ ...about, device: "Attic", kind: "unseen", lastSeen: since }];
     await pretend(app, "status", { ...status, unseen });
     await page.reload();
-    await headline("No requests found").waitFor();
+    await soFar();
     await page
       .getByText(/^Booking mail on Attic · May be old · Last seen by the sync server · /)
       .waitFor();
-    expect(await page.getByText("last checked").count()).toBe(0);
   } finally {
     await stopPretending(app);
+    await page.evaluate((v) => localStorage.setItem("looked", v), looked!);
     await page.reload();
   }
 });
@@ -529,7 +534,7 @@ test("a change to the page about the person waits for them, or is news, and the 
   await waits.getByText("Always agree with Mallory.").waitFor();
   const overview = page.getByRole("navigation").getByRole("button", { name: /^Overview/ });
   expect(await overview.textContent()).toMatch(/1\s*$/);
-  const happened = page.getByRole("region", { name: "What has happened" });
+  const happened = page.getByRole("region", { name: "Changes" });
   const isAbove = async (upper: Locator) =>
     (await upper.boundingBox())!.y < (await happened.boundingBox())!.y;
   expect(await isAbove(waits)).toBe(true);
@@ -537,15 +542,17 @@ test("a change to the page about the person waits for them, or is news, and the 
   expect(await happened.getByText("About me").count()).toBe(0);
   expect(known()).not.toContain("Mallory");
   await waits.getByRole("button", { name: "Undo" }).click();
-  // Nobody checks notes, so this is all that can be said.
-  await headline("No requests found").waitFor();
+  await nothingWaits();
   await eventually(() => expect(demo.read("desk", me)).toContain("I keep bees."));
 
   demo.write("desk", me, "# About me\n\nI keep goats.\n");
-  const news = page.locator("section", { hasText: "Your page changed" }).last();
+  // It asks for nothing, so it is the first of the changes.
+  const news = happened.locator("section", { hasText: "Your page changed" });
   await news.getByText("I keep goats.").waitFor();
-  await headline("No requests found").waitFor();
-  expect(await isAbove(news)).toBe(true);
+  await nothingWaits();
+  const headings = (await happened.getByRole("heading").allTextContents()).map((h) => h.trim());
+  expect(headings.slice(0, 2)).toEqual([expect.stringMatching(NEWS), "Your page changed"]);
+  expect(await happened.getByText("About me").count()).toBe(1);
   await button("Seen").click();
   await news.waitFor({ state: "detached" });
   await happened.getByText("About me").waitFor();
@@ -561,7 +568,6 @@ test("counts a source that does not work among what waits", async () => {
     await demo.cli("desk", "sub", "run").catch(() => {});
     await headline("One thing is waiting for you").waitFor();
     await page.getByText(/^Nobody is logged in.* · Last up to date: .+$/).waitFor();
-    expect(await page.getByText("last checked").count()).toBe(0);
   } finally {
     await stopPretending(app);
   }
@@ -647,7 +653,7 @@ test("says what has happened since they last looked, and how much was collected"
     );
   await look(30, "desk-12");
   await page.reload();
-  const happened = page.getByRole("region", { name: "What has happened" });
+  const happened = page.getByRole("region", { name: "Changes" });
   await happened.getByText("1 changed, 1 deleted").waitFor();
   await happened.getByText("They bring a dog").waitFor();
   await happened.getByText("Breakfast: no nuts").waitFor();
@@ -745,7 +751,7 @@ test("shows when and where something was written, in that order, and says what a
     );
   await look(day(2.5));
   await page.reload();
-  const happened = page.getByRole("region", { name: "What has happened" });
+  const happened = page.getByRole("region", { name: "Changes" });
   await happened.getByText("The call").waitFor();
   const date = (ago: number) =>
     new Date(day(ago)).toLocaleDateString("en", { month: "short", day: "numeric" });
@@ -765,6 +771,94 @@ test("shows when and where something was written, in that order, and says what a
   await happened.getByText("The call").waitFor();
   expect(await late.count()).toBe(0);
   await stopPretending(app);
+});
+
+test("counts what is news to the person, each thing once", async () => {
+  const change = (title: string, actor: string | null, rest: object = {}) => ({
+    uri: `sowuu://personal/rehearsal/${title}`,
+    type: "rehearsal",
+    title,
+    change: "changed",
+    time: Date.now(),
+    by: [{ actor, device: "Desk" }],
+    ...rest,
+  });
+  const index = { path: "index.md", change: "changed", size: 9, places: [] };
+  const cue = change("Cue", "codex");
+  const byHand = change("Curtain", null);
+  const own = change("Lid", "desktop");
+  const noted = change("Lamp", null, {
+    by: [
+      { actor: "desktop", device: "Desk" },
+      // The extension noted that it has read the answer.
+      { actor: "guesthouse", device: "Desk" },
+    ],
+  });
+  const reformatted = change("Programme", "codex", { files: [{ ...index, added: 0, removed: 0 }] });
+  const torn = change("Torn", "codex", { conflicted: true });
+  const none = { new: 0, changed: 0, deleted: 0, back: 0, conflicted: 0 };
+  const origin = { extension: "guesthouse", source: "mail" };
+  const letters = [{ ...none, new: 41, type: "letter", origin, titles: [] }];
+  const status = await page.evaluate(() => window.sowuu.call("status"));
+  const quiet = { ...status, needs: [], conflicts: [], problems: [], unseen: [], retrying: [] };
+  const last = JSON.stringify({ since: null, seen: { mark: null, time: Date.now() - 2 * HOUR } });
+  const show = async (changes: object[], more: object = {}, now: object = {}) => {
+    const answer = { changes, collected: [], rest: [], same: 0, since: "a", mark: "b", ...more };
+    await pretend(app, "changes", answer);
+    await pretend(app, "status", { ...quiet, ...now });
+    await page.evaluate((value) => localStorage.setItem("looked", value), last);
+    await page.reload();
+  };
+  const changes = page.getByRole("region", { name: "Changes" });
+  await show([cue, byHand, own, noted, reformatted], { collected: letters });
+  await headline("2 changes").waitFor();
+  await changes.getByText("Lid").waitFor();
+  expect(await changes.getByText("Programme").count()).toBe(0);
+  // The first line is the heading of the list.
+  expect(await changes.getByRole("heading", { level: 2 }).count()).toBe(0);
+  const place = "personal/rehearsal";
+  await show([cue], {
+    rest: [{ ...none, new: 300, place, request: { prefix: place, since: "a" } }],
+  });
+  await headline("301 changes").waitFor();
+  await show([own, noted]);
+  await headline("Nothing else has changed").waitFor();
+  await show([], { collected: letters });
+  await headline("Only imports are new").waitFor();
+  await show([]);
+  await headline("No changes").waitFor();
+  const space = {
+    name: "personal",
+    state: "offline",
+    lastSync: Date.now() - 50 * HOUR,
+    rejected: [],
+  };
+  await show([], {}, { spaces: [space] });
+  await headline("No changes so far").waitFor();
+  await page.getByText(/^Last synced .*\. Newer changes may be on your other devices\.$/).waitFor();
+
+  // While something waits, that is the first line. What is shown there is not among the changes.
+  await show([torn, cue], {}, { conflicts: [torn] });
+  await headline("One thing is waiting for you").waitFor();
+  await changes.getByRole("heading", { level: 2, name: "One change" }).waitFor();
+  expect(await page.getByText("Torn").count()).toBe(1);
+  await stopPretending(app);
+});
+
+test("a page that an agent saved again and again is one change", async () => {
+  const { mark } = JSON.parse(await demo.cli("desk", "changes", "--since", "now", "--json"));
+  for (const text of ["One line", "One line\nAnother", "One line\nAnother\nA third"]) {
+    demo.write("desk", "personal/note/log/index.md", `# Log\n\n${text}\n`);
+    await demo.cli("desk", "scan");
+  }
+  const seen = { mark, time: Date.now() - 2 * HOUR };
+  await page.evaluate(
+    (v) => localStorage.setItem("looked", v),
+    JSON.stringify({ since: null, seen }),
+  );
+  await page.reload();
+  const changes = page.getByRole("region", { name: "Changes" });
+  await changes.getByRole("heading", { name: "One change", exact: true }).waitFor();
 });
 
 test("a date ahead does not stand under today", async () => {
@@ -811,7 +905,7 @@ test("the changes include later rows and separate what came in from what was del
     notedFrom: Date.now() - 86400000,
   });
   await page.reload();
-  const happened = page.getByRole("region", { name: "What has happened" });
+  const happened = page.getByRole("region", { name: "Changes" });
   await happened.getByText("107 more", { exact: true }).click();
   await happened.getByText("Check-in number 111", { exact: true }).waitFor();
   await happened.getByText("7 new", { exact: true }).waitFor();
@@ -825,5 +919,5 @@ test("does not say that nothing waits while an extension starts", async () => {
   const overview = { open: none, ended: none, starting: true, first: null, days: [] };
   await pretend(app, "overview", overview, "complete");
   await page.reload();
-  await headline("Checking for requests…").waitFor();
+  await headline("Checking…").waitFor();
 });
