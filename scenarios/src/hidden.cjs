@@ -5,6 +5,15 @@ const child = require("node:child_process");
 const { syncBuiltinESMExports } = require("node:module");
 const { join } = require("node:path");
 
+for (const [name, dir] of [
+  ["CLAUDE_CONFIG_DIR", ".claude"],
+  ["CODEX_HOME", ".codex"],
+  ["SOWUU_HOME", ".sowuu"],
+]) {
+  if (process.env[name] !== join(process.env.HOME, dir))
+    throw new Error("The desktop environment is outside this story");
+}
+
 // A button in the window must not reach the real desktop or start an unsandboxed daemon.
 shell.openExternal = async () => {};
 shell.showItemInFolder = clipboard.writeText = () => {};

@@ -67,6 +67,7 @@ export class Stage {
     this.hub = new Hub({
       socket,
       worker,
+      sessions: this.world.sessions,
       sandbox,
       clock,
       services: this.services,
@@ -124,6 +125,7 @@ export class Stage {
     let since = began;
     for (;;) {
       await sleep(500);
+      this.world.checkSessions();
       const late = Date.now() - began > minutes * 60_000;
       if (late) {
         isCut = true;
@@ -147,7 +149,9 @@ export class Stage {
     text: string,
     resume?: string,
   ): Promise<{ id: string; conversation: string; answer: string }> {
+    this.world.checkSessions();
     const { id, conversation, answer, isLate, code, log } = await this.hub.tell(text, resume);
+    this.world.checkSessions();
     this.checkInterruption();
     if (isLate) return { id, conversation: "", answer: "(It took too long, so it was stopped.)" };
     if (code !== 0) throw new Error(`The agent stopped: ${answer || log}`);

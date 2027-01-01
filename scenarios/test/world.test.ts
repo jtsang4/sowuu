@@ -139,7 +139,7 @@ test
       const run = async (world: World, ...args: string[]) => {
         const { code, out, log } = await world.run("sowuu", args);
         expect(log + out, args.join(" ")).not.toMatch(/Error/);
-        expect(code, log).toBe(0);
+        expect(code, out + log).toBe(0);
         return out;
       };
       await run(first, "init");
@@ -215,6 +215,7 @@ test
       const hub = new Hub({
         socket: world.socket,
         worker: world.options.worker,
+        sessions: world.sessions,
         sandbox: world.sandbox,
         clock: world.clock,
         services,
@@ -368,3 +369,61 @@ test("each session gets current instructions and skills without taking over clie
     }
   }
 });
+
+test.skipIf(!canRun)(
+  "the daemon collects only from the invented home and a foreign session stops a story",
+  async () => {
+    const outer = mkdtempSync(join(installed, "outer-"));
+    const seed = (dir: string, id: string, content: string) => {
+      const project = join(dir, "projects", "van");
+      mkdirSync(project, { recursive: true });
+      writeFileSync(
+        join(project, id + ".jsonl"),
+        JSON.stringify({
+          type: "user",
+          cwd: dir,
+          timestamp: new Date().toISOString(),
+          message: { role: "user", content },
+        }),
+      );
+    };
+    const first = "11111111-1111-4111-8111-111111111111";
+    const other = "22222222-2222-4222-8222-222222222222";
+    seed(outer, other, "OuterMarker");
+    const previous = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = outer;
+    let world: World;
+    try {
+      world = makeWorld(sowuu);
+    } finally {
+      if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = previous;
+    }
+    expect(world.env.CLAUDE_CONFIG_DIR).toBe(join(world.home, ".claude"));
+    expect(world.env.CODEX_HOME).toBe(join(world.home, ".codex"));
+    seed(world.env.CLAUDE_CONFIG_DIR!, first, "InnerMarker");
+    world.sessions.add(first);
+    const run = async (...args: string[]) => {
+      const { out, log, code } = await world.run("sowuu", args);
+      expect(code, out + log).toBe(0);
+      return out;
+    };
+    await run("init");
+    await run("sub", "add", "agent-sessions/claude-code");
+    await run("sub", "run");
+    expect(await run("search", "InnerMarker")).toContain(first);
+    expect(await run("search", "OuterMarker")).not.toContain(other);
+    world.checkSessions();
+    await version.stop(world);
+    const saved = join(world.root, "saved");
+    world.save(saved);
+    const copy = makeWorld(sowuu);
+    copy.load(saved);
+    expect(copy.sessions.has(first)).toBe(true);
+    await version.wake(world);
+    seed(world.env.CLAUDE_CONFIG_DIR!, other, "UnknownMarker");
+    await run("sub", "run");
+    await version.stop(world);
+    expect(() => world.save(saved)).toThrow("not started in this story");
+  },
+);

@@ -43,6 +43,7 @@ export class World {
   /** Of every program in this world. */
   readonly env: Record<string, string>;
   readonly options: WorldOptions;
+  readonly sessions = new Set<string>();
 
   constructor(options: WorldOptions, id = newId()) {
     this.options = options;
@@ -213,18 +214,47 @@ export class World {
     }
   }
 
+  /** Only the IDs issued here or inherited from the saved setup may occur in the store, even in history. */
+  checkSessions(): void {
+    const file = join(this.home, ".sowuu/state.db");
+    if (!fs.existsSync(file)) return;
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'revisions'").get()) return;
+      const paths = db
+        .prepare("SELECT DISTINCT path FROM revisions WHERE path GLOB '*/agent-session/*'")
+        .iterate();
+      for (const { path } of paths) {
+        const id = String(path).split("/").at(-1)!;
+        if (!this.sessions.has(id))
+          throw new Error(
+            "Story stopped: the store contains a session that was not started in this story",
+          );
+      }
+    } finally {
+      db.close();
+    }
+  }
+
   /** Keeps a copy. Nothing may run meanwhile. */
   save(to: string): void {
+    this.checkSessions();
     copy(this.home, to);
-    fs.writeFileSync(`${to}.json`, JSON.stringify({ id: this.id }));
+    fs.writeFileSync(`${to}.json`, JSON.stringify({ id: this.id, sessions: [...this.sessions] }));
   }
 
   /** Makes the home directory what it was when it was saved, also if that was at another path. */
   load(from: string): void {
-    const before = (JSON.parse(fs.readFileSync(`${from}.json`, "utf8")) as { id: string }).id;
+    const { id: before, sessions = [] } = JSON.parse(fs.readFileSync(`${from}.json`, "utf8")) as {
+      id: string;
+      sessions?: string[];
+    };
+    this.sessions.clear();
+    for (const id of sessions) this.sessions.add(id);
     if (walk(from).some(({ entry }) => entry.isSymbolicLink()))
       throw new Error("A saved home contains a symbolic link. Start with a fresh setup.");
     copy(from, this.home);
+    this.checkSessions();
     if (before !== this.id) relocate(this.home, before, this.id);
   }
 

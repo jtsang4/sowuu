@@ -102,6 +102,7 @@ export async function visit(options: VisitOptions): Promise<{ visit: Visit; log:
 
   /** Counts a line only the first time, because nobody reads it again after each click. */
   const show = ({ text, reading }: View): string => {
+    world.checkSessions();
     const fresh = reading.filter((line) => !seen.has(line) && seen.add(line));
     names.clear();
     for (const [, ref, what] of text.matchAll(/\[(\w+)\] (.*)/g)) names.set(ref!, what!);

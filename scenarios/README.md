@@ -88,6 +88,8 @@ The official model clients run separately with temporary configurations and thei
 with the keychain. Codex uses a link in its private configuration and handles renewal itself. Only Codex 0.180.0 is supported, because how it enables tools
 depends on the version. The clients have network access. The harness gives each worker a shell over MCP, keeps the conversation for Sowuu and passes
 earlier exchanges along when somebody replies. The window of the app stays hidden.
+The daemon, extensions and desktop share the story's home and agent directories. If the store contains any session ID the harness did not issue
+for that story, the run stops before the next snapshot.
 
 What still differs from a real computer:
 

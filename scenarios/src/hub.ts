@@ -44,6 +44,7 @@ interface Begin {
 export interface HubOptions {
   socket: string;
   worker: Choice;
+  sessions: Set<string>;
   sandbox: string;
   clock: Clock;
   services: Services;
@@ -229,6 +230,7 @@ export class Hub {
   /** The session collector sees the conversation, without the login client's private state. */
   #remember({ kind, cwd, input, from }: Session, id: string, answer: string) {
     const { env, worker, clock } = this.#options;
+    this.#options.sessions.add(id);
     const claude = kind === "claude";
     const dir = claude
       ? join(env.CLAUDE_CONFIG_DIR!, "projects", cwd.replaceAll("/", "-"))

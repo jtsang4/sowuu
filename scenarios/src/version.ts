@@ -51,7 +51,12 @@ export class Version {
     const options = ["--prod", "--prefer-offline", "--ignore-workspace", "--ignore-scripts"];
     execFileSync("pnpm", ["install", ...options, "--config.node-linker=hoisted"], {
       cwd: temp,
-      env: { ...process.env, npm_config_userconfig: "/dev/null" },
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        TMPDIR: process.env.TMPDIR,
+        npm_config_userconfig: "/dev/null",
+      },
       stdio: "pipe",
     });
     fs.rmSync(to, { recursive: true, force: true });
