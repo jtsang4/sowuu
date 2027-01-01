@@ -42,9 +42,9 @@ the answer. Say in the task what it may change.
 - **Neither can use `sowuu`**, also not `sowuu search`. They search the files themselves. Pass what they would not find.
 - **Antigravity and Pi** refuse limited runs, and so do old versions of Claude Code and Codex. On Windows, limited runs
   need the agent's executable, and nobody has tried Codex there.
-- **The agent's own settings do not count**: no hooks, plugins, skills and MCP servers, and also **no provider, proxy or
-  model that the user has set there**. The run then uses the default provider of the agent with the login of this device.
-  If the user's content must not go there, do not use limited runs. Name the model with `model` below.
+- **The agent's own settings do not count**: no hooks, plugins, skills and MCP servers. Only the address and the model of
+  the user's provider are taken from there, so that content goes nowhere else. If the provider needs more, such as a key,
+  a proxy or Bedrock, the limited run is refused.
 - Settings of an administrator still apply, and can allow more.
 
 `--rights limited` requests these limits even on a device set to full. **`--rights full` lets the agent act as the user**

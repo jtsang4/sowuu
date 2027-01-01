@@ -681,8 +681,11 @@ should not have to follow the versions of either.
   Codex, and the places to write. Every other feature that Codex names is turned off. A version that does not know one of the
   options does not start. The agent enforces the limits, and a prompt alone could not.
 - **Exceptions are the user's own.** The usual permissions, hooks, plugins and MCP servers could send something even from a
-  sandbox, so they are left out, and with them a provider that the user set there. The user can allow single MCP tools on a device.
+  sandbox, so they are left out. The user can allow single MCP tools on a device.
   The servers themselves, settings of an administrator and the agent's connection to its provider remain trusted.
+- **Content goes only to the provider that the user set up.** It is in the settings that limited work leaves out. So the script
+  reads it there and hands over its address and model, which cannot start a program. A provider that needs a key, a helper or
+  a proxy from there makes the script refuse, as do settings that it cannot read.
 - **Full rights are a choice**, for one run or as the default on a device. The agent then works with its usual settings
   and tools and can act as the user without asking. A caller can request either mode, so installing an extension
   still means trusting its author.

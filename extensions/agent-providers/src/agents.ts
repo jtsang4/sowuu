@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Unavailable } from "@sowuu/sdk";
 import type { SettingsReader } from "@sowuu/sdk";
 import type { Ended, Start } from "./program.ts";
+import { providerOfClaude, providerOfCodex } from "./provider.ts";
 
 export interface Task {
   prompt: string;
@@ -19,8 +20,11 @@ export interface Bounds {
   settings: SettingsReader;
   /** Where it may change files: the content in the context directory, or all of a directory inside that. */
   writable: "personal" | ".";
+  cwd: string;
+  /** What the user chose for this extension. It comes before the model in the agent's own settings. */
+  model?: string;
   /** Runs the agent's own program, for what differs between its versions. */
-  ask(args: string[]): Promise<Ended>;
+  ask(start: Start): Promise<Ended>;
 }
 
 /**
@@ -64,12 +68,15 @@ const claude: Agent = {
   title: "Claude Code",
   command: "claude",
   login: "Run `claude` and enter `/login`",
-  async limited({ settings, writable }) {
+  async limited({ settings, writable, cwd, model }) {
+    const own = await providerOfClaude(cwd);
     const deny = [".*", ...INSTRUCTIONS].map((name) => `Edit(${name})`);
     const args = ["--restricted", "--strict-mcp-config", "--tools", "Read,Glob,Grep,Edit,Write"];
     // Whatever is not allowed here is refused.
     args.push("--permission-mode", "dontAsk", "--permission-prompts", "none");
-    args.push("--settings", JSON.stringify({ disableAllHooks: true, permissions: { deny } }));
+    const rules = { disableAllHooks: true, permissions: { deny }, env: own.values };
+    args.push("--settings", JSON.stringify(rules));
+    if (own.model && !model) args.push("--model", own.model);
     args.push("--allowedTools", writable === "." ? "Edit(**)" : `Edit(${writable}/**)`);
     const servers = (await settings.get("claudeMcp")) as string | undefined;
     const tools = (await settings.get("claudeAllow")) as string[] | undefined;
@@ -111,7 +118,8 @@ const codex: Agent = {
   title: "Codex",
   command: "codex",
   login: "Run `codex login`",
-  async limited({ settings, writable, ask }) {
+  async limited({ settings, writable, model, ask }) {
+    const own = await providerOfCodex(ask);
     const at = writable === "." ? "" : `${writable}/`;
     const hidden = ["**/.*", "**/.*/**", ...INSTRUCTIONS.map((name) => `**/${name}`)];
     const places = [
@@ -125,9 +133,11 @@ const codex: Agent = {
     const files = `{":root"="read",":project_roots"={${places.join(",")}}}`;
     args.push("-c", `permissions.sowuu.filesystem=${files}`);
     args.push("-c", "permissions.sowuu.network.enabled=false");
+    for (const [name, value] of Object.entries(own.values)) args.push("-c", `${name}="${value}"`);
+    if (own.model && !model) args.push("--model", own.model);
     if (process.platform === "win32") args.push("-c", 'windows.sandbox="mxc"');
     // These limits are for commands. Apps, browsers, plugins and hooks are features, which work outside of them.
-    const { out } = await ask(["features", "list"]);
+    const { out } = await ask({ args: ["features", "list"], input: "" });
     const features = out.split("\n").flatMap((line) => /^([a-z]\S*)\s{2,}\S/.exec(line)?.[1] ?? []);
     if (!features.includes("shell_tool")) {
       throw new Unavailable(

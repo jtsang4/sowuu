@@ -7,6 +7,8 @@ import { defineScript } from "@sowuu/sdk/script";
 import { AGENTS } from "../../src/agents.ts";
 import type { Agent, AgentId } from "../../src/agents.ts";
 import { find, run } from "../../src/program.ts";
+import type { Start } from "../../src/program.ts";
+import { OtherProvider } from "../../src/provider.ts";
 
 /** The first line tells the extension `agent-sessions` that this is no conversation of the user. */
 const GUIDE = `[sowuu:background]
@@ -53,6 +55,7 @@ export default defineScript({
     const limited = (rights ?? (await own("rights"))) !== "full";
     let limits = null;
     let guide = GUIDE;
+    const model = await own("model");
     if (limited) {
       if (!agent.limited) {
         const problem = `${agent.title} cannot run with limited rights. Choose Claude Code or Codex on this device`;
@@ -83,11 +86,18 @@ export default defineScript({
       // A sandbox on Linux cannot create it. It may exist, or the whole context directory may be away.
       if (writable === "personal") await mkdir(join(cwd, writable)).catch(() => {});
       guide += LIMITED + (writable === "personal" ? OWN_WORDS : "");
-      const ask = (args: string[]) =>
-        run(program, { args, input: "" }, { cwd, signal: AbortSignal.timeout(20_000) });
-      limits = await agent.limited({ settings, writable, ask });
+      const ask = (start: Start) =>
+        run(program, start, { cwd, signal: AbortSignal.timeout(20_000) });
+      try {
+        limits = await agent.limited({ settings, writable, cwd, model, ask });
+      } catch (error) {
+        if (!(error instanceof OtherProvider)) throw error;
+        throw new Unavailable(
+          `${agent.title} has a provider of its own in its settings (${error.message}), which limited rights leave out. ` +
+            "The content would go to another provider. Choose another agent, or let it act as you without asking: `sowuu ext set agent-providers rights=full`",
+        );
+      }
     }
-    const model = await own("model");
     const scratch = await mkdtemp(join(tmpdir(), "sowuu-agent-"));
     const stopped = new AbortController();
     const stop = () => stopped.abort(new Error("Stopped"));

@@ -7,6 +7,8 @@ export interface Start {
   args: string[];
   /** For the standard input, because an argument has a limit and others can see it. */
   input: string;
+  /** Keeps the input open until the output has this, for a program that ends with its input. */
+  until?: RegExp;
 }
 
 export interface Ended {
@@ -39,7 +41,7 @@ export function find(command: string, path = process.env.PATH ?? ""): string | n
 /** Runs a program to its end, with everything that it starts. If it is stopped, `out` has what came until then. */
 export async function run(
   program: string,
-  { args, input }: Start,
+  { args, input, until }: Start,
   { cwd, signal }: { cwd: string; signal: AbortSignal },
 ): Promise<Ended> {
   signal.throwIfAborted();
@@ -75,8 +77,15 @@ export async function run(
       child.once("error", reject).once("close", resolve);
     });
     // It may end without reading everything. The exit code tells more than that.
-    child.stdin.on("error", () => {}).end(input);
-    const [code, out, log] = await Promise.all([ended, text(child.stdout), text(child.stderr)]);
+    child.stdin.on("error", () => {});
+    if (until) child.stdin.write(input);
+    else child.stdin.end(input);
+    let out = "";
+    child.stdout.setEncoding("utf8").on("data", (part: string) => {
+      out += part;
+      if (until?.test(out)) child.stdin.end();
+    });
+    const [code, log] = await Promise.all([ended, text(child.stderr)]);
     return { code, out, log };
   } finally {
     signal.removeEventListener("abort", stop);

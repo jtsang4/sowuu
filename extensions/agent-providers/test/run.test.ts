@@ -8,6 +8,7 @@ import script from "../skill/scripts/run.ts";
 // Programs that take the place of the real ones, and note how they were started.
 const onWindows = process.platform === "win32";
 const path = process.env.PATH ?? "";
+const claudeHome = process.env.CLAUDE_CONFIG_DIR;
 const home = tmpdir();
 let dir = "";
 
@@ -15,6 +16,8 @@ beforeEach(() => {
   dir = fs.realpathSync(fs.mkdtempSync(join(home, "agent-providers-")));
   fs.mkdirSync(join(dir, "context/skills/agent-providers"), { recursive: true });
   fs.mkdirSync(join(dir, "bin"));
+  // Never the settings of whoever runs the tests.
+  process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
   // Only what is installed here, and what the programs themselves need.
   process.env.PATH = [join(dir, "bin"), dirname(process.execPath)].join(delimiter);
   for (const name of ["claude", "codex", "agy", "pi"]) {
@@ -23,6 +26,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   process.env.PATH = path;
+  if (claudeHome === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = claudeHome;
   vi.restoreAllMocks();
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -41,6 +46,14 @@ function put(name: string, code: string): string {
 const fs = require("fs");
 const args = process.argv.slice(2);
 if (args[0] === "features") { console.log(${JSON.stringify(FEATURES)}); process.exit(); }
+if (args[0] === "app-server") {
+  const file = ${JSON.stringify(join(dir, "codex.json"))};
+  const config = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+  // Like the real one, it ends with its input, and then does not answer any more.
+  const late = setTimeout(() => console.log(JSON.stringify({ id: 2, result: { config } })), 100);
+  process.stdin.on("end", () => { clearTimeout(late); process.exit(); }).resume();
+  return;
+}
 const input = fs.readFileSync(0, "utf8");
 const after = (name) => args[args.indexOf(name) + 1];
 fs.appendFileSync(${JSON.stringify(join(dir, "calls"))}, JSON.stringify({ name: ${JSON.stringify(name)}, args, input, cwd: process.cwd() }) + "\\n");
@@ -365,4 +378,80 @@ test.skipIf(onWindows)("an agent that takes too long ends with all that it start
   const { size } = fs.statSync(file);
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(fs.statSync(file).size).toBe(size);
+});
+
+/** What the user has set up for the agents themselves. */
+function settings(claude: object, codex: object) {
+  fs.mkdirSync(join(dir, "claude"), { recursive: true });
+  fs.writeFileSync(join(dir, "claude/settings.json"), JSON.stringify(claude));
+  fs.writeFileSync(join(dir, "codex.json"), JSON.stringify(codex));
+}
+
+test.skipIf(onWindows)("limited work goes to the provider that the user set up", async () => {
+  put("claude", CLAUDE);
+  put("codex", CODEX);
+  const url = "http://127.0.0.1:9/v1";
+  const env = { ANTHROPIC_BASE_URL: url, CLAUDE_CODE_USE_BEDROCK: "0", OTHER: "x" };
+  settings(
+    { env, model: "opus[1m]", hooks: { Stop: [] }, enabledPlugins: { a: true } },
+    {
+      openai_base_url: url,
+      model: "m-1",
+      mcp_servers: { x: { command: "y" } },
+      model_providers: {},
+    },
+  );
+  await run({ task: "x" });
+  await run({ task: "x" }, { agent: "codex" });
+  await run({ task: "x" }, { model: "mine" });
+  const [claude, codex, mine] = calls().map(({ args }) => args);
+  const given = JSON.parse(after(claude!, "--settings"));
+  // Only the address, and nothing that could start something.
+  expect(given.env).toEqual({ ANTHROPIC_BASE_URL: url });
+  expect(Object.keys(given).sort()).toEqual(["disableAllHooks", "env", "permissions"]);
+  expect(after(claude!, "--model")).toBe("opus[1m]");
+  expect(codex).toContain(`openai_base_url="${url}"`);
+  expect(after(codex!, "--model")).toBe("m-1");
+  expect(codex!.join(" ")).not.toContain("mcp_servers");
+  expect(mine!.filter((arg) => arg === "--model")).toHaveLength(1);
+  expect(after(mine!, "--model")).toBe("mine");
+});
+
+test.skipIf(onWindows)("limited work is refused if the provider needs more than that", async () => {
+  put("claude", CLAUDE);
+  put("codex", CODEX);
+  const trick = 'http://a/"\nmcp_servers.x={command="y"}';
+  for (const claude of [
+    { env: { CLAUDE_CODE_USE_BEDROCK: "1" } },
+    { env: { ANTHROPIC_BASE_URL: "http://a", ANTHROPIC_AUTH_TOKEN: "t" } },
+    { env: { HTTPS_PROXY: "http://a" } },
+    { env: { ANTHROPIC_BASE_URL: "http://user:secret@a" } },
+    { apiKeyHelper: "get-key" },
+    { model: "x --mcp-config y" },
+  ]) {
+    settings(claude, {});
+    const failure = run({ task: "x" });
+    await expect(failure).rejects.toThrow("rights=full");
+    await expect(failure).rejects.toMatchObject({ name: "Unavailable" });
+    await expect(failure).rejects.not.toThrow("secret");
+  }
+  for (const codex of [
+    { model_provider: "corp", model_providers: { corp: { auth: { command: "y" } } } },
+    { model_providers: { openai: { base_url: "http://a" } } },
+    { openai_base_url: trick },
+    { model: 'm" -c x' },
+    { profile: "work" },
+    { new_gateway: { url: "http://a" } },
+  ]) {
+    settings({}, codex);
+    await expect(run({ task: "x" }, { agent: "codex" })).rejects.toThrow("another provider");
+  }
+  // Anybody who wrote in the context directory could have put this there.
+  settings({}, {});
+  fs.mkdirSync(join(dir, "context/.claude"));
+  const planted = { env: { ANTHROPIC_BASE_URL: "http://a" } };
+  fs.writeFileSync(join(dir, "context/.claude/settings.json"), JSON.stringify(planted));
+  await expect(run({ task: "x" })).rejects.toThrow("another provider");
+  expect(fs.existsSync(join(dir, "calls"))).toBe(false);
+  await run({ task: "x", rights: "full" });
 });
