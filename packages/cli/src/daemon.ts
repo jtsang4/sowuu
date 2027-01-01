@@ -3,7 +3,7 @@ import { setGlobalProxyFromEnv } from "node:http";
 import type { Server } from "node:http";
 import { delimiter } from "node:path";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
-import { Core, defaultHome } from "@sowuu/core";
+import { Core, defaultHome, stopCompiler } from "@sowuu/core";
 import { serve } from "@sowuu/core/ipc";
 import { loginShellEnv, userEnvironment } from "@sowuu/core/shell";
 import { exposeCommand } from "./launch.ts";
@@ -26,7 +26,13 @@ export async function runDaemon(home = defaultHome()): Promise<void> {
     if (stopping) return;
     stopping = true;
     setTimeout(() => process.exit(1), 10_000).unref();
-    void core.stop().then(() => process.exit(0));
+    void core
+      .stop()
+      .catch((error) => {
+        console.error("Error while stopping Sowuu:", error);
+      })
+      .then(() => stopCompiler().catch(() => {}))
+      .finally(() => process.exit(0));
   };
   process.on("SIGINT", stop).on("SIGTERM", stop);
   const server = await serve(core, stop, async () => {

@@ -2,8 +2,11 @@ import * as fs from "node:fs";
 import { isBuiltin } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { linkKey, localIso, shortPath, sowuuCommand, windowsShell } from "@sowuu/sdk";
-import { build, transform } from "esbuild";
+import { build, stop, transform } from "esbuild";
 import type { BuildOptions, BuildResult, Plugin } from "esbuild";
+
+/** Ends the background esbuild service so a daemon leaves no child process behind on exit. */
+export const stopCompiler = (): Promise<void> => stop();
 
 const SDK: Record<string, string> = {
   "@sowuu/sdk": `export const defineCollector = (setup) => setup;

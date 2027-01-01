@@ -6,3 +6,4 @@ export type * from "./core.ts";
 export { RELEASES, VERSION } from "./version.ts";
 export { Store } from "./store.ts";
 export type * from "./store.ts";
+export { stopCompiler } from "./extensions/build.ts";

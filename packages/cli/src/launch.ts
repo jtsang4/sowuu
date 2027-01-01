@@ -114,7 +114,9 @@ export async function stopDaemon(home: string): Promise<boolean> {
   const status = await statusOf(home);
   if (!status) return false;
   const pid = typeof status.pid === "number" && status.pid !== process.pid ? status.pid : null;
-  await call(home, "shutdown");
+  await call(home, "shutdown").catch((error) => {
+    if (!(error instanceof NotRunningError)) throw error;
+  });
   // Wait past the daemon's own 10s shutdown limit and until the OS process has actually exited,
   // so deleting or moving the directory right after `daemon stop` does not hit locked files.
   const deadline = Date.now() + 15_000;

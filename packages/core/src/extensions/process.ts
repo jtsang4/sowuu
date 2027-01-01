@@ -163,7 +163,11 @@ export class ExtensionProcess {
       endPrograms(groups);
     }
     if (this.#child.connected) this.#child.disconnect();
-    const timer = setTimeout(() => this.#child.kill("SIGKILL"), 3000);
+    else if (this.#child.exitCode === null && this.#child.signalCode === null) this.#child.kill();
+    const timer = setTimeout(() => {
+      if (pid && process.platform === "win32") endPrograms(new Set([pid]));
+      else this.#child.kill("SIGKILL");
+    }, 3000);
     await this.exited;
     clearTimeout(timer);
   }

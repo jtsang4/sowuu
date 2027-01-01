@@ -738,7 +738,9 @@ export class ExtensionManager {
     const { known } = this.#options;
     if (this.#options.store.db.readOnly) return this.#recall(entry, known?.[id]);
     try {
+      if (this.#stopped) return;
       const dir = await wanted.locate();
+      if (this.#stopped) return;
       entry.dir = dir;
       entry.package = readPackage(dir);
       entry.translations = readTranslations(dir, entry.package.manifest);
@@ -747,10 +749,18 @@ export class ExtensionManager {
       try {
         // Others were compiled when they were installed. This one changes while its author works on it.
         if (origin === "local") await extension.compile();
+        if (this.#stopped) {
+          await extension.stop();
+          return;
+        }
         if (offers) extension.contributions = offers;
         // What an extractor can read depends on the programs of this device, not of the one that installed it.
         if (!offers || (offers.extractors.length && !platformProblem(entry.package)))
           await this.#describe(extension);
+        if (this.#stopped) {
+          await extension.stop();
+          return;
+        }
       } catch (error) {
         await extension.stop();
         throw error;
@@ -779,6 +789,7 @@ export class ExtensionManager {
   }
 
   async #describe(extension: Extension): Promise<Contributions> {
+    if (this.#stopped) throw new Error("The extension was stopped");
     this.#starting.add(extension);
     try {
       return await extension.describe();
@@ -845,8 +856,11 @@ export class ExtensionManager {
 
   #all(): Extension[] {
     return [
-      ...this.#retiring,
-      ...[...this.#entries.values()].flatMap(({ extension }) => extension ?? []),
+      ...new Set([
+        ...this.#starting,
+        ...this.#retiring,
+        ...[...this.#entries.values()].flatMap(({ extension }) => extension ?? []),
+      ]),
     ];
   }
 
@@ -858,6 +872,8 @@ export class ExtensionManager {
   async stop(): Promise<void> {
     this.#stopped = true;
     for (const token of this.#plans.keys()) this.cancel(token);
+    // Interrupt extensions already starting so `#work` does not wait out a slow startup.
+    await Promise.all([...this.#starting].map((extension) => extension.stop()));
     await this.#work;
     await Promise.all(this.#all().map((extension) => extension.stop()));
   }

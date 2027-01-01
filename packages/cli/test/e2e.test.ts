@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import type { ResourceChanges } from "@sowuu/sdk";
 import type { Core } from "@sowuu/core";
 import { PROBLEMS } from "@sowuu/core/messages";
-import { serve } from "@sowuu/core/ipc";
+import { call, serve } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vite-plus/test";
 import { shown } from "../src/places.ts";
 import { describeChanges } from "../src/changes.ts";
@@ -2120,4 +2120,54 @@ test("daemon stop waits until the background process has actually exited", async
   await d.cli("daemon", "stop");
   expect(() => process.kill(pid, 0)).toThrow();
   fs.rmSync(d.home, { recursive: true, force: true });
+});
+
+test("daemon stop ends a starting extension's worker before returning", async () => {
+  const d = new Device("stop-starting");
+  onTestFinished(async () => {
+    await d.cli("daemon", "stop").catch(() => {});
+  });
+  await d.cli("init", "--root", d.root, "--name", "StopStarting");
+  const extDir = join(dir, "slow-start-ext");
+  fs.mkdirSync(extDir, { recursive: true });
+  fs.writeFileSync(
+    join(extDir, "package.json"),
+    JSON.stringify({
+      name: "slow-start-ext",
+      version: "1.0.0",
+      sowuu: { title: "Slow Start", api: 1, collector: "collector.ts", owns: ["slowstart"] },
+    }),
+  );
+  fs.writeFileSync(
+    join(extDir, "collector.ts"),
+    'import { defineCollector } from "@sowuu/sdk";\nexport default defineCollector(() => {});\n',
+  );
+  await d.cli("ext", "add", extDir, "--yes");
+  await d.cli("daemon", "stop");
+
+  const pidFile = join(dir, "slow-start.pid");
+  fs.writeFileSync(
+    join(extDir, "collector.ts"),
+    `import { writeFileSync } from "node:fs";
+import { defineCollector } from "@sowuu/sdk";
+// Outlives an abrupt daemon exit long enough to catch ` + "`daemon stop`" + ` returning before the worker dies.
+process.prependListener("disconnect", () => {
+  const until = Date.now() + 500;
+  while (Date.now() < until) {}
+});
+export default defineCollector(async () => {
+  writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+  await new Promise(() => {});
+});\n`,
+  );
+  await d.cli("daemon", "start");
+  const { pid: daemonPid } = (await call(d.home, "status")) as { pid: number };
+  await eventually(() => expect(fs.existsSync(pidFile)).toBe(true));
+  const workerPid = Number(fs.readFileSync(pidFile, "utf8"));
+  expect(workerPid).toBeGreaterThan(0);
+  expect(() => process.kill(workerPid, 0)).not.toThrow();
+
+  await d.cli("daemon", "stop");
+  expect(() => process.kill(daemonPid, 0)).toThrow();
+  expect(() => process.kill(workerPid, 0)).toThrow();
 });
