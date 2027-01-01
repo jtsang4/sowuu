@@ -280,3 +280,28 @@ test("a step that delegates to an agent cannot be presented as a direct send", a
   ).rejects.toThrow("step-words");
   expect(asked(place)).toEqual([]);
 });
+
+test("when no agent is installed, a step in words reports not done instead of unknown", async () => {
+  const path = await laptop.ask({
+    title: `No agent here ${number()}?`,
+    otherwise: "Nothing is sent.",
+    "step-words": "Send Jo a note.",
+    "step-text": "See you Friday.",
+  });
+  await agree(laptop, path);
+  laptop.beforeCommand = 'process.env.PATH = "";';
+  try {
+    await expect(goOn(laptop, path)).rejects.toThrow("There is no agent on this device");
+    expect((await laptop.question(path)).meta).toMatchObject({
+      status: "open",
+      consent: "asked",
+      trouble: {
+        kind: "refused",
+        text: expect.stringContaining("There is no agent on this device"),
+      },
+    });
+    expect(asked(place)).toEqual([]);
+  } finally {
+    laptop.beforeCommand = "";
+  }
+});

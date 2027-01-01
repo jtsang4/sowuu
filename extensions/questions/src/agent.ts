@@ -22,6 +22,12 @@ interface Job {
   signal: AbortSignal;
 }
 
+/** Checks that an agent can start on this device before anything is begun. */
+async function checkAgent(root: string, rights: Rights, signal: AbortSignal): Promise<void> {
+  const script = realFile(root, "skills/agent-providers/scripts/run.ts");
+  await sowuu(["run", script, "--rights", rights, "--check"], { signal });
+}
+
 /** Gives a task to the agent of the person. Another way to start one only has to replace this. */
 async function askAgent<T>(root: string, job: Job): Promise<T> {
   const { task, schema, rights, minutes, signal } = job;
@@ -210,6 +216,14 @@ export async function doInWords(
   call: Call,
   signal: AbortSignal,
 ): Promise<string> {
+  const root = rootOf(call.skillDir);
+  try {
+    await checkAgent(root, "full", signal);
+  } catch (error) {
+    const why = (error as Failed).message;
+    await note(() => call.resources.update(uri, reopen({ kind: "refused", text: why }, { id })));
+    throw error;
+  }
   const task = [
     "The person has seen the following step and agreed to it. Do it once, exactly as it is written, and nothing else.",
     `The step: ${words}`,
@@ -219,7 +233,7 @@ export async function doInWords(
   ];
   let said: { done: boolean; begun: boolean; result: string };
   try {
-    said = await askAgent(rootOf(call.skillDir), {
+    said = await askAgent(root, {
       task: task.filter(Boolean).join("\n\n"),
       schema: DONE,
       rights: "full",

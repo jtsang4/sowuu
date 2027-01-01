@@ -1,7 +1,7 @@
 import { defineCollector } from "@sowuu/sdk";
 import type { ResourceSummary } from "@sowuu/sdk";
 import { hasAnswers } from "./agent.ts";
-import { isGone, workingIn } from "./changes.ts";
+import { isGone, troubleIn, workingIn } from "./changes.ts";
 import { Failed, SOON, sowuu } from "./program.ts";
 import { isAlive } from "./step.ts";
 
@@ -64,6 +64,11 @@ export default defineCollector((ctx) => {
       // keep the original reason and let the next scan check the revision.
       const current = await ctx.resources.read(uri).catch(() => null);
       if (signal.aborted) return;
+      // A step that reopened already shows the reason on its own card and waits for the person.
+      if (current?.meta.status === "open" && troubleIn(current)) {
+        failures.delete(uri);
+        return;
+      }
       failures.set(uri, {
         message: `“${title}” — ${message}`,
         count,
