@@ -264,12 +264,12 @@ try {
   await shot("15-sources-trouble");
   const more = page.getByRole("button", { name: zh ? "更多操作" : "More actions", exact: true });
   await more.last().click();
-  await page.getByRole("menuitem", { name: zh ? "设备…" : "Devices…", exact: true }).click();
+  await page.getByRole("menuitem", { name: zh ? "设置…" : "Settings…", exact: true }).click();
   await shot("15-choose-each");
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await more.first().click();
-  await page.getByRole("menuitem", { name: zh ? "设备…" : "Devices…", exact: true }).click();
+  await page.getByRole("menuitem", { name: zh ? "设置…" : "Settings…", exact: true }).click();
   await page.getByRole("dialog").getByLabel("Dev Box").uncheck();
   await page
     .getByRole("dialog")

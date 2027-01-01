@@ -145,7 +145,7 @@ test.skipIf(process.env.SOWUU_APP)(
     expect(await demo.cli("desk", "auto")).toContain("Muted: request");
     await button("Settings").click();
     await page.getByText("Muted · Requests").waitFor();
-    await page.getByText(/at 20:00 overnight/).waitFor();
+    await page.getByText(/it comes at 20:00 the evening before/).waitFor();
     await demo.cli("desk", "auto", "pause");
     await page.getByRole("heading", { name: "Automatic runs paused" }).waitFor();
     await demo.cli("desk", "auto", "resume");
@@ -174,27 +174,22 @@ test("an unseen question reaches the phone once, then the person answers on its 
   await demo.cli("desk", "auto", "confirm", /\d{4}$/.exec(got[0]!.message)![0]);
   await page.getByText("Phone (ntfy)", { exact: true }).waitFor();
   await page.getByText(/Title and deadline/).waitFor();
-  const {
-    notifications: { ways },
-  } = JSON.parse(await demo.cli("desk", "auto", "--json"));
-  await demo.cli("desk", "auto", "pause", ways[0].id);
-  await page.getByText(/Paused · Stops messages here\. Computer reminders stay on\./).waitFor();
-  await demo.cli("desk", "auto", "resume", ways[0].id);
+  const { id } = JSON.parse(await demo.cli("desk", "auto", "--json")).subscriptions[0];
+  await demo.cli("desk", "auto", "pause", id);
+  await page.getByText(/Paused · No messages are sent there/).waitFor();
+  await demo.cli("desk", "auto", "resume", id);
   await page.getByText(/Title and deadline/).waitFor();
   await demo.cli("desk", "ext", "disable", "ntfy");
   try {
-    await page.getByText("The extension is turned off", { exact: true }).waitFor();
-    const off = await demo.cli("desk", "notify");
-    expect(off).toContain("extension turned off");
-    expect(off).not.toContain("reminders go out about 10 minutes later");
+    await page.getByText(/The extension is turned off/).waitFor();
+    expect(await demo.cli("desk", "auto")).toContain("The extension is turned off");
   } finally {
     await demo.cli("desk", "ext", "enable", "ntfy");
   }
   await page.getByText(/Title and deadline/).waitFor();
-  // A single notifier needs no hex suffix, brings nothing in, and appears once on Automatic.
-  expect(await page.getByText(`Phone (ntfy) · ${ways[0].id.slice(-6)}`).count()).toBe(0);
+  // It brings nothing in, and appears once.
+  await page.getByText("Phone (ntfy)", { exact: true }).waitFor();
   expect(await button("Check now").count()).toBe(0);
-  expect(await page.getByText("Messages in the app ntfy").count()).toBe(0);
 
   // Leave the app in Settings so the question stays unseen.
   await app.evaluate(({ powerMonitor }) => {

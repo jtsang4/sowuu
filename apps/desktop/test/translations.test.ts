@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
-import { NOTICES, notSaved, PROBLEMS, REASONS, TROUBLES } from "@sowuu/core/messages";
+import { NOTICES, notSaved, PROBLEMS, REASONS, ROLES, TROUBLES } from "@sowuu/core/messages";
 import { KNOWN } from "../../../extensions/agent-sessions/src/known.ts";
 import { inWindow } from "../src/renderer/wording.ts";
 import zh from "../src/renderer/zh.ts";
@@ -46,6 +46,7 @@ test("every problem and notice of the core has a Chinese translation", () => {
     ...Object.values(PROBLEMS).map(inWindow),
     ...Object.values(NOTICES),
     ...Object.values(TROUBLES),
+    ...Object.values(ROLES).flatMap((role) => Object.values(role)),
     ...Object.values(REASONS).map(notSaved),
   ];
   expect(texts.filter((text) => !(text in zh))).toEqual([]);

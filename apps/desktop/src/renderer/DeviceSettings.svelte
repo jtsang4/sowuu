@@ -10,21 +10,14 @@
   const status = live("status");
   const groups = live("groups");
   const extensions = live("listExtensions");
-  const sources = live("sources");
   const nameOf = kindNames();
   let configuring = $state.raw<ExtensionInfo | null>(null);
-  /** Per-device helper extensions without sources or owned places (such as background agent setup). */
-  const deviceHelpers = $derived(
-    (extensions.data ?? []).filter((ext) => {
-      const fields = Object.values(ext.settings.fields);
-      return (
-        ext.state !== "disabled" &&
-        ext.owns.length === 0 &&
-        fields.length > 0 &&
-        fields.every((f) => f.perDevice) &&
-        !(sources.data ?? []).some((s) => s.extension === ext.id)
-      );
-    }),
+  /** Those whose settings all count only here, so nobody looks for them anywhere else. */
+  const own = $derived(
+    extensions.data?.filter(({ state, settings }) => {
+      const fields = Object.values(settings.fields);
+      return state !== "disabled" && fields.length > 0 && fields.every((f) => f.perDevice);
+    }) ?? [],
   );
   const configure = new Task((change: Parameters<Client["configure"]>[0]) =>
     call("configure", change),
@@ -81,16 +74,16 @@
     </Rows>
   </Section>
   <Agents />
-  {#if deviceHelpers.length > 0}
-    <div class="mt-4">
+  {#if own.length > 0}
+    <Section title={t("Extensions on this device")}>
       <Rows>
-        {#each deviceHelpers as ext (ext.id)}
-          <Row title={t(ext.title)} detail={t(ext.description)}>
-            <Button onclick={() => (configuring = ext)}>{t("Settings")}</Button>
+        {#each own as extension (extension.id)}
+          <Row title={t(extension.title)} detail={t(extension.description)}>
+            <Button onclick={() => (configuring = extension)}>{t("Settings")}</Button>
           </Row>
         {/each}
       </Rows>
-    </div>
+    </Section>
   {/if}
   <Section title={t("Sync mode")}>
     {#each MODES as [id, label, hint] (id)}

@@ -299,7 +299,6 @@ export default {
   "Resume this source": "恢复这个来源",
   "The source changed. Check its settings before resuming.":
     "来源已更改。请先检查设置，再恢复采集。",
-  "All sources": "所有来源",
   "Added notes": "备注",
   "Marked lines are new in this version": "标色的行是这个版本新增的",
   Files: "文件",
@@ -394,64 +393,55 @@ export default {
 
   // Settings
   Automatic: "自动运行",
-  Sources: "来源",
   Extensions: "扩展",
   Sync: "同步",
   "This device": "本机",
-  "Nothing runs yet": "还没有自动运行的内容",
-  "Ask your agent": "告诉你的 Agent",
+  "Starts your agent": "启动你的 Agent",
+  "Each start uses your agent’s quota or costs money.":
+    "每次启动都会消耗你的 Agent 额度，或产生费用。",
+  "Your agent is not started any more. What it wrote stays.":
+    "不再启动你的 Agent。它写下的内容会保留。",
+  "Brings content in": "自动收集内容",
+  "New content arrives by itself.": "新内容会自动进来。",
+  "Nothing new arrives. What is already there stays.": "不会再有新内容。已有的内容会保留。",
   "Messages to you": "发给你的消息",
+  "You get a reminder 4 hours before something is due, if you haven’t seen it yet. Instead of at night, it comes at 20:00 the evening before.":
+    "事项到期前 4 小时，如果你还没看过，就会提醒你。赶上夜里，就改在前一晚 20:00。",
+  "No messages are sent there. Reminders on your computers go on.":
+    "不再往那里发消息。电脑上的提醒照常。",
+  "Nothing runs by itself yet": "还没有自动运行的内容",
+  "You can stop all of this on all your devices. Saving and sync continue.":
+    "可以在所有设备上一起停下。保存和同步照常进行。",
+  "Goes on when you resume": "恢复后继续",
+  "Copied. Paste it to your agent.": "已复制，请粘贴给你的 Agent。",
+  "Copy a sentence, complete it, and give it to your agent.":
+    "复制一句话，补充完整后发给你的 Agent。",
+  "{name} and {n} more": "{name} 和另外 {n} 个",
+  "Test message sent. {readers} can read your reminders.":
+    "测试消息已发送。{readers} 能看到你的提醒。",
+  "The present one stays until you confirm.": "确认之前，仍按现在的方式发送。",
+  "If you agree, enter the number in the message": "如果同意，请输入消息里的数字",
+  "Messages come 10 minutes after the reminder on your computer, if you still haven’t seen it, and only between 07:00 and 22:00.":
+    "电脑提醒后 10 分钟你还没看，才会发出，而且只在 07:00 到 22:00 之间。",
+  "Empty stays as it is": "留空则保持不变",
+  "Needs a look: {name}": "需要看一下：{name}",
+  "{n} sources need a look": "{n} 个来源需要看一下",
+  "Extensions on this device": "这台设备上的扩展",
+  "Ask your agent": "告诉你的 Agent",
   "Add…": "添加…",
   "Automatic runs are on": "自动运行已开启",
-  "Stops automatic runs and messages on all devices. Saving and sync continue.":
-    "暂停所有设备上的自动运行和提醒。保存和同步照常进行。",
   "Pause all": "全部暂停",
-  "Starts your agent": "启动你的 Agent",
-  "Starts your agent and can use model runs. Pausing keeps what it wrote.":
-    "会启动你的 Agent，可能消耗模型额度。暂停后，它写下的内容仍会保留。",
-  "Brings content in": "自动带入内容",
-  "Content arrives by itself. Pausing keeps what arrived.":
-    "内容会自动同步进来。暂停后，已经收到的内容仍会保留。",
-  "4 hours before unseen deadlines, or at 20:00 overnight.":
-    "未看过的截止事项提前 4 小时提醒，夜间提前到 20:00。",
   "Always on while Sowuu runs, even with the window closed":
     "Sowuu 运行时始终开启，关掉窗口也能收到",
   "Always on while Sowuu is open": "Sowuu 打开时始终开启",
   "Add more": "添加更多",
-  "Paste copied sentences into your agent.": "把复制的句子粘贴给你的 Agent。",
-  "Paused · Stops messages here. Computer reminders stay on.":
-    "已暂停 · 停止发到这里。电脑提醒保持开启。",
-  "Paused · Won’t start your agent. What it wrote stays.":
-    "已暂停 · 不再启动你的 Agent。它写下的内容会保留。",
-  "Paused · Stops checking for updates. What arrived stays.":
-    "已暂停 · 不再检查更新。已经收到的内容会保留。",
-  "Paused {name}. Computer reminders stay on.": "已暂停“{name}”。电脑提醒保持开启。",
-  "Paused {name}. What it wrote stays.": "已暂停“{name}”。它写下的内容会保留。",
-  "Paused {name}. What arrived stays.": "已暂停“{name}”。已经收到的内容会保留。",
-  "Sent from {devices}": "由 {devices} 发送",
-  "Copied. Paste into your agent.": "已复制，请粘贴给你的 Agent。",
   "Repair my Sowuu source {name}: {hint}": "请帮我修复 Sowuu 来源“{name}”：{hint}",
-  "Devices…": "设备…",
-  "{name} settings…": "{name}设置…",
-  "Add message destination": "添加消息接收方式",
   "Copy for agent": "复制给 Agent",
   "More actions": "更多操作",
-  "{n} sources need attention": "{n} 个来源需要处理",
   "Built-in extensions ({n})": "内置扩展（{n}）",
   "Open {name}": "打开{name}",
-  "Stops messages here. Computer reminders stay on.": "停止发到这里。电脑提醒保持开启。",
-  "Won’t start your agent again. What it wrote stays.": "不再启动你的 Agent。它写下的内容会保留。",
-  "Stops checking for updates. What arrived stays.": "不再检查更新。已经收到的内容会保留。",
   "What a message shows": "消息显示什么",
-  "Send from": "发送设备",
-  "Choose a computer that stays awake. Nothing sends while all chosen computers sleep.":
-    "选一台保持开机的电脑。所有选中的电脑都休眠时，不会发送消息。",
-  "Changing what is sent asks for a new confirmation code.": "修改发送内容需要重新输入验证码确认。",
-  "Change destination address…": "修改接收地址…",
   "Send test message": "发送测试消息",
-  "Test message sent. {readers} can read your reminders. Enter the code from that message.":
-    "已发送测试消息。{readers} 可以看到你的提醒。请输入消息里的验证码。",
-  "Confirmation code": "验证码",
   Confirm: "确认",
   Storage: "存储空间",
   "Search index and records": "搜索索引和记录",
@@ -477,7 +467,6 @@ export default {
     "支持 npm（包括 .npmrc 中配置的私有仓库）、Git 仓库和本地目录。",
   "Downloading…": "正在下载…",
   Continue: "继续",
-  Installed: "已安装",
   "This extension is built in: ": "这是内置扩展：",
   "For another one from npm, give ": "如果要装 npm 上的另一个扩展，请填写 ",
   "Already up to date": "已是最新版本",
@@ -572,7 +561,6 @@ export default {
     "它会在你的所有设备上停用，已导入的内容仍会保留。",
   "What it brought in stays. Its directory is not touched.":
     "已导入的内容仍会保留，扩展目录不受影响。",
-  "Nothing new arrives. What it brought in stays.": "不再获取新内容，已导入的内容仍会保留。",
   "Synced {time}": "同步于{time}",
   Server: "服务器",
   "It stores only encrypted content and cannot read names or text.":
@@ -812,16 +800,7 @@ export default {
   System: "跟随系统",
   Size: "大小",
   "In the background": "后台运行",
-  Notifications: "通知",
-  "Notifications are paused with automatic runs.": "自动运行暂停期间不会发出通知。",
-  "Sowuu reminds you about unseen items 4 hours ahead, or at 20:00 to avoid waking you.":
-    "还没看过的事项，通常提前 4 小时提醒。夜间的提醒提前到晚上 8 点。",
   "On this computer": "在这台电脑上",
-  "While you’re using this computer and Sowuu is running, even with the window closed":
-    "使用这台电脑且 Sowuu 在运行时提醒，关闭窗口也能收到",
-  "Usually 10 minutes later, between 07:00 and 22:00":
-    "通常晚 10 分钟，仅在 07:00 至 22:00 之间发送",
-  "While you’re using this computer and Sowuu is open": "使用这台电脑且 Sowuu 已打开时提醒",
   "Always include {kind}": "{kind}也通知",
   "Mute {kind}": "关闭“{kind}”的提醒",
   "Notifications muted for {kind}": "已关闭“{kind}”的提醒",
@@ -835,7 +814,6 @@ export default {
   "Choose one that is always on. Nothing is sent while all of them sleep.":
     "请选一台一直开着的设备。所有选中的设备都休眠时，不会发送消息。",
   "Muted · {kind}": "已关闭提醒 · {kind}",
-  "No sending device": "未选择发送设备",
   "Deadline only": "仅截止时间",
   "Title and deadline": "标题和截止时间",
   "Title, deadline and text": "标题、截止时间和正文",

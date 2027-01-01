@@ -9,7 +9,7 @@
   import { sidebarGroups } from "./sidebar.ts";
   import SidebarItem from "./SidebarItem.svelte";
   import SyncState from "./SyncState.svelte";
-  import { nameOf as subscriptionName } from "./troubles.ts";
+  import { nameOf as sourceName } from "./troubles.ts";
 
   interface Props {
     /** How much waits for the person, so that they see it from everywhere. */
@@ -34,21 +34,23 @@
       t,
     ),
   );
-  const ownedPaths = $derived(
-    (groups.data ?? []).map(({ path }) => path.slice(path.indexOf("/") + 1)),
-  );
   const total = $derived(top.reduce((n, g) => n + g.count, 0));
   const broken = $derived(
     (status.data?.needs ?? []).filter(({ subject }) => subject === "subscription"),
   );
+  const isPaused = $derived(!!status.data?.automaticPause);
   const view = $derived(navigation.view);
-  const visiblePages = $derived(
-    extensionUi.pages.filter((page) => {
-      if (view.name === "page" && view.id === page.id) return true;
-      const owns = extensions.data?.find((e) => e.id === page.extension)?.owns ?? [];
-      return owns.length === 0 || owns.some((o) => ownedPaths.some((p) => isWithin(p, o)));
-    }),
-  );
+  /** A page about content of its extension shows nothing until there is some. ⌘K and the settings open it too. */
+  const isUseful = ({ id, extension }: { id: string; extension: string }) => {
+    const owns = extensions.data?.find((e) => e.id === extension)?.owns ?? [];
+    return (
+      owns.length === 0 ||
+      (view.name === "page" && view.id === id) ||
+      groups.data?.some(({ path }) =>
+        owns.some((own) => isWithin(path.slice(path.indexOf("/") + 1), own)),
+      )
+    );
+  };
   const selected = $derived(view.name === "browse" ? view.prefix : null);
   const browse = (prefix: string) => navigation.go({ name: "browse", prefix, uri: null });
   const mac = window.sowuu.platform === "darwin";
@@ -91,7 +93,7 @@
       active={view.name === "home"}
       onclick={() => navigation.go({ name: "home" })}
     />
-    {#each visiblePages as page (page.id)}
+    {#each extensionUi.pages.filter(isUseful) as page (page.id)}
       <SidebarItem
         icon={page.id}
         label={t(page.title)}
@@ -136,34 +138,25 @@
     {/if}
   </div>
   {#if
-    status.data?.automaticPause &&
+    (isPaused || broken.length > 0) &&
     view.name !== "home" &&
     !(view.name === "settings" && view.section === "automatic")
   }
     <Button
       kind="ghost"
-      class="mx-2.5 justify-start text-small"
-      onclick={() => navigation.go({ name: "home" })}
-    >
-      <Pause size={14} />{t("Automatic runs paused")}
-    </Button>
-  {:else if
-    !status.data?.automaticPause &&
-    broken.length > 0 &&
-    !(view.name === "settings" && view.section === "automatic")
-  }
-    <button
-      type="button"
+      class={["mx-2.5 justify-start text-small", !isPaused && "bg-warn-soft text-warn"]}
       onclick={() => navigation.go({ name: "settings", section: "automatic" })}
-      class="mx-2.5 mb-1 flex h-8 items-center gap-2 rounded-lg bg-warn-soft px-2.5 text-left text-small text-warn shadow-[inset_0_0_0_1px_var(--warn-line)] transition-colors duration-120 hover:brightness-95"
     >
-      <span class="h-2 w-2 shrink-0 rounded-full bg-warn"></span>
-      <span class="min-w-0 flex-1 truncate">
-        {broken.length === 1
-          ? subscriptionName(broken[0]!)
-          : t("{n} sources need attention", { n: count(broken.length) })}
-      </span>
-    </button>
+      {#if isPaused}
+        <Pause size={14} />{t("Automatic runs paused")}
+      {:else}
+        <span class="min-w-0 truncate">
+          {broken.length === 1
+            ? t("Needs a look: {name}", { name: sourceName(broken[0]!) })
+            : t("{n} sources need a look", { n: count(broken.length) })}
+        </span>
+      {/if}
+    </Button>
   {/if}
   <div class="flex h-13 shrink-0 items-center gap-1 px-2.5">
     <SyncState />

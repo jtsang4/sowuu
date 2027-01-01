@@ -7,6 +7,13 @@ import { count, fullDate, t } from "@sowuu/ui";
 import { navigation } from "./navigation.svelte.ts";
 import { inWindow } from "./wording.ts";
 
+/** How much a message shows, by the value of the parameter that core adds. */
+export const SHOWS = {
+  title: "Title and deadline",
+  all: "Title, deadline and text",
+  nothing: "Deadline only",
+};
+
 /** How people name a source. */
 export const nameOf = ({ title, values = [] }: { title: string; values?: string[] }): string =>
   [t(title), ...values].join(" · ");

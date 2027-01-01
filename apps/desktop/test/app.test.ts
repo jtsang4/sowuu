@@ -846,7 +846,8 @@ test("one click pauses automatic runs and shows when the other device has stoppe
   await sidebar("Everything").click();
   await button("Automatic runs paused").click();
   await button("Resume").click();
-  await button("Pause automatic runs").waitFor();
+  await button("Pause all").waitFor();
+  await sidebar("Overview").click();
   await eventually(async () => {
     expect(JSON.parse(await demo.cli("devbox", "--json", "status"))).toMatchObject({
       automaticPause: null,
@@ -933,7 +934,7 @@ test("an extension and a source are set up in the settings, here and on the othe
   await report("devbox", "lima", "Roof celsius s3cret short=true built-in");
 
   // What is right on one device only is asked for each of them by its name, and shown with it.
-  await more(row("Reports · lima"), "Devices…");
+  await more(row("Reports · lima"), "Settings…");
   await dialog.getByRole("checkbox", { name: "Dev Box" }).check();
   await save();
   // The form asks for the devices that the list names when it opens.

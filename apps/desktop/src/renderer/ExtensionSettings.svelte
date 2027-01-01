@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Client } from "@sowuu/core/ipc";
   import type { ExtensionInfo, InstallPlan } from "@sowuu/core/extensions/manager";
   import {
     Button,
@@ -15,7 +14,7 @@
   } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
   import Configure from "./Configure.svelte";
-  import { isIncomplete } from "./configure.ts";
+  import { hasSettings, isIncomplete } from "./configure.ts";
   import CopyBox from "./CopyBox.svelte";
   import DeviceChoice from "./DeviceChoice.svelte";
   import Elsewhere from "./Elsewhere.svelte";
@@ -25,16 +24,12 @@
   import { toast } from "./toasts.svelte.ts";
   import { textOf } from "./troubles.ts";
 
-  type ListedExtension = Awaited<ReturnType<Client["listExtensions"]>>[number];
   const extensions = live("listExtensions");
   const status = live("status");
   const devices = $derived(status.data?.devices ?? []);
   const all = $derived(extensions.data ?? []);
-  const thirdParty = $derived(all.filter((e) => e.origin !== "builtin"));
-  const builtins = $derived(all.filter((e) => e.origin === "builtin"));
-  const hasBuiltinTrouble = $derived(
-    builtins.some((e) => e.state === "failed" || e.elsewhere.length > 0),
-  );
+  const own = $derived(all.filter((e) => e.origin !== "builtin"));
+  const builtin = $derived(all.filter((e) => e.origin === "builtin"));
 
   let source = $state("");
   let configuring = $state.raw<ExtensionInfo | null>(null);
@@ -78,17 +73,13 @@
     const device = devices.find((d) => d.id === id)?.name ?? t("another device");
     return t("Works in the background on {device}", { device });
   }
-  const hasSettings = ({ permissions, settings }: ExtensionInfo) =>
-    Boolean(permissions.secrets?.length) || Object.keys(settings.fields).length > 0;
-  const pagesOf = (id: string) => extensionUi.pages.filter((p) => p.extension === id);
   const cancel = () => {
     if (plan && !install.busy) void call("cancelExtension", { token: plan.token });
     plan = null;
   };
 </script>
 
-{#snippet extRow(item: ListedExtension)}
-  {const pages = $derived(item.state === "disabled" ? [] : pagesOf(item.id))}
+{#snippet extRow(item: (typeof all)[number])}
   <Row error={item.state === "failed" ? item.error : null}>
     {#snippet title()}
       {t(item.title)} <span class="data font-normal text-faint">{item.version}</span>
@@ -101,7 +92,7 @@
       {#if item.state !== "disabled"}<Elsewhere items={item.elsewhere} />{/if}
       {#if workOf(item)}<span class="block">{workOf(item)}</span>{/if}
     {/snippet}
-    {#each pages as page (page.id)}
+    {#each extensionUi.pages.filter((p) => p.extension === item.id) as page (page.id)}
       <Button kind="ghost" onclick={() => navigation.go({ name: "page", id: page.id })}>
         {t("Open {name}", { name: t(page.title) })}
       </Button>
@@ -177,25 +168,19 @@
     </Button>
   </form>
   <div class="mt-3 empty:hidden"><Problem text={inspect.error} /></div>
-  {#if thirdParty.length > 0}
+  {#if own.length > 0}
     <div class="mt-4">
-      <Rows>
-        {#each thirdParty as item (item.id)}{@render extRow(item)}{/each}
-      </Rows>
+      <Rows>{#each own as item (item.id)}{@render extRow(item)}{/each}</Rows>
     </div>
   {/if}
-  {#if builtins.length > 0}
-    <details class="mt-4" open={hasBuiltinTrouble}>
-      <summary class="cursor-pointer py-1 text-small text-muted hover:text-ink">
-        {t("Built-in extensions ({n})", { n: count(builtins.length) })}
-      </summary>
-      <div class="mt-2">
-        <Rows>
-          {#each builtins as item (item.id)}{@render extRow(item)}{/each}
-        </Rows>
-      </div>
-    </details>
-  {/if}
+  <details class="mt-4" open={builtin.some((e) => e.state === "failed" || e.elsewhere.length > 0)}>
+    <summary class="cursor-pointer py-1 text-small text-muted hover:text-ink">
+      {t("Built-in extensions ({n})", { n: count(builtin.length) })}
+    </summary>
+    <div class="mt-2">
+      <Rows>{#each builtin as item (item.id)}{@render extRow(item)}{/each}</Rows>
+    </div>
+  </details>
   <details class="mt-3">
     <summary class="cursor-pointer py-1 text-small text-muted hover:text-ink">
       {t("Write your own")}

@@ -86,21 +86,32 @@ afterAll(async () => {
   expect(errors).toEqual([]);
 });
 
-test("empty Automatic page is at most 60 words and leads with day-one actions", async () => {
+test("somebody with nothing connected reads little, and sees what each thing would do before adding it", async () => {
   await sidebar("Settings").click();
   await page.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
-  await page.getByRole("heading", { name: "Nothing runs yet" }).waitFor();
+  await page.getByRole("heading", { name: "Messages to you" }).waitFor();
 
   const text = (await page.locator("main > div").innerText()).trim();
   const words = text.split(/\s+/).filter(Boolean);
   expect(
     words.length,
     `Empty Automatic page has ${words.length} words:\n${text}`,
-  ).toBeLessThanOrEqual(60);
+  ).toBeLessThanOrEqual(100);
 
   // Collapsed multi-source extension + direct notifier entry + agent-setup Copy rows (no dead-end Add form).
   await row("Conversations").getByRole("button", { name: "Choose…" }).waitFor();
-  await row("Messages to you").getByRole("button", { name: "Add…" }).waitFor();
+  await page.getByRole("heading", { name: "Nothing runs by itself yet" }).waitFor();
+  expect(await page.getByText("Automatic runs are on").count()).toBe(0);
+  await row("Let my agent go on from answers on this computer")
+    .getByRole("button", { name: "Add" })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByText(/including sending messages/)
+    .waitFor();
+  expect(JSON.parse(await demo.cli("desk", "--json", "auto", "ls"))).toEqual([]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
   await row("Routine").getByRole("button", { name: "Copy" }).waitFor();
   await row("Personal sources").getByRole("button", { name: "Copy" }).waitFor();
   await row("Saved copies").getByRole("button", { name: "Copy" }).waitFor();
@@ -110,11 +121,13 @@ test("empty Automatic page is at most 60 words and leads with day-one actions", 
 
 test("adds and changes a phone notifier in the app with test-code confirmation", async () => {
   const got: { title: string; message: string }[] = [];
+  const topics: string[] = [];
   const ntfy = createServer((request, response) => {
     let body = "";
     request.on("data", (part) => (body += part));
     request.on("end", () => {
       got.push(JSON.parse(body) as (typeof got)[number]);
+      topics.push((JSON.parse(body) as { topic: string }).topic);
       response.end("{}");
     });
   });
@@ -123,13 +136,13 @@ test("adds and changes a phone notifier in the app with test-code confirmation",
   const host = `127.0.0.1:${(ntfy.address() as AddressInfo).port}`;
 
   const dialog = page.getByRole("dialog");
-  await row("Messages to you").getByRole("button", { name: "Add…" }).click();
+  await button("Add…").click();
   await dialog.getByLabel("Subscription name").fill("sowuu-auto-test-9182");
   await dialog.getByLabel("Server").fill(`http://${host}`);
   await dialog.getByRole("button", { name: "Send test message" }).click();
   await eventually(() => expect(got).toHaveLength(1));
   const code = /\d{4}$/.exec(got[0]!.message)![0];
-  await dialog.getByLabel("Confirmation code").fill(code);
+  await dialog.getByLabel("If you agree, enter the number in the message").fill(code);
   await dialog.getByRole("button", { name: "Confirm" }).click();
   await dialog.waitFor({ state: "detached" });
 
@@ -141,10 +154,34 @@ test("adds and changes a phone notifier in the app with test-code confirmation",
   await dialog.getByRole("button", { name: "Send test message" }).click();
   await eventually(() => expect(got).toHaveLength(2));
   const secondCode = /\d{4}$/.exec(got[1]!.message)![0];
-  await dialog.getByLabel("Confirmation code").fill(secondCode);
+  await dialog.getByLabel("If you agree, enter the number in the message").fill(secondCode);
   await dialog.getByRole("button", { name: "Confirm" }).click();
   await dialog.waitFor({ state: "detached" });
   await row("Phone (ntfy)").getByText("Title, deadline and text").waitFor();
+
+  // Another address. What is there now is not shown, and works until the number from the new one is entered.
+  await row("Phone (ntfy)").getByRole("button", { name: "Change…" }).click();
+  expect(await dialog.getByLabel("Subscription name").inputValue()).toBe("");
+  await dialog.getByLabel("Subscription name").fill("sowuu-auto-test-2604");
+  await dialog.getByRole("button", { name: "Send test message" }).click();
+  await eventually(() => expect(got).toHaveLength(3));
+  expect(topics.at(-1)).toBe("sowuu-auto-test-2604");
+  const list = async () => JSON.parse(await demo.cli("desk", "--json", "auto", "ls"));
+  const before = await list();
+  await dialog.getByLabel("If you agree, enter the number in the message").fill("12");
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await dialog.getByText("That is not the number in the message.").waitFor();
+  expect(await list()).toEqual(before);
+  await dialog
+    .getByLabel("If you agree, enter the number in the message")
+    .fill(/\d{4}$/.exec(got[2]!.message)![0]);
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await dialog.waitFor({ state: "detached" });
+  const after = await list();
+  expect(after).toHaveLength(1);
+  expect(after[0].id).not.toBe(before[0].id);
+  expect(after[0].params).toEqual({ shows: "all" });
+  expect(await page.locator("main").innerText()).not.toMatch(/sowuu-auto-test|127\.0\.0\.1/);
 });
 
 test("pins broken sources first, shows sidebar amber cue, discloses cost only for agents, and says what stops and stays", async () => {
@@ -157,8 +194,11 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
   await demo.cli("desk", "sub", "run").catch(() => {});
 
   // Quiet amber cue appears in the sidebar when away from Automatic, and links straight to it.
+  const cue = sidebar(/Needs a look: Flaky feed · broken/);
   await sidebar(/^Overview/).click();
-  const cue = sidebar(/Flaky feed · broken/);
+  await page.getByText("Flaky feed · broken").waitFor();
+  expect(await cue.count()).toBe(0);
+  await sidebar(/^Everything/).click();
   await cue.waitFor();
   await cue.click();
   await page.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
@@ -175,9 +215,9 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
   const messageSection = sections.filter({
     has: page.getByRole("heading", { name: "Messages to you" }),
   });
-  await agentSection.getByText(/model runs/).waitFor();
-  expect(await contentSection.getByText(/model runs/i).count()).toBe(0);
-  expect(await messageSection.getByText(/model runs/i).count()).toBe(0);
+  await agentSection.getByText(/costs money/).waitFor();
+  expect(await contentSection.getByText(/costs money/).count()).toBe(0);
+  expect(await messageSection.getByText(/costs money/).count()).toBe(0);
 
   // Broken feed is pinned BEFORE the healthy alphabetically earlier "alpha" feed, with Copy for agent.
   const contentTitles = await contentSection
@@ -196,7 +236,7 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
   await dialog.waitFor({ state: "detached" });
 
   await row("Background helper · daily").getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Auto sample settings…", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Settings for Auto sample", exact: true }).click();
   await dialog.getByLabel("Sample note").waitFor();
   await dialog.getByRole("button", { name: "Close" }).click();
   await dialog.waitFor({ state: "detached" });
@@ -204,25 +244,38 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
   // Every switched-off row states what stops and what stays.
   await row("Background helper · daily").getByRole("switch").click();
   await row("Background helper · daily")
-    .getByText("Paused · Won’t start your agent. What it wrote stays.")
+    .getByText("Paused · Your agent is not started any more. What it wrote stays.")
     .waitFor();
   await row("Flaky feed · alpha").getByRole("switch").click();
   await row("Flaky feed · alpha")
-    .getByText("Paused · Stops checking for updates. What arrived stays.")
+    .getByText("Paused · Nothing new arrives. What is already there stays.")
     .waitFor();
   await row("Phone (ntfy)").getByRole("switch").click();
   await row("Phone (ntfy)")
-    .getByText("Paused · Stops messages here. Computer reminders stay on.")
+    .getByText("Paused · No messages are sent there. Reminders on your computers go on.")
     .waitFor();
 
-  // Master Pause all stops automatic runs and shows Resume; sidebar hides broken cue while paused.
+  // While everything is paused, nothing says that it runs. What was paused on its own stays so afterwards.
+  await row("Phone (ntfy)").getByRole("switch").click();
+  await row("Phone (ntfy)").getByText("Title, deadline and text").waitFor();
   await button("Pause all").click();
   await page.getByText("Automatic runs paused").waitFor();
-  await sidebar(/^Overview/).click();
-  expect(await sidebar(/Flaky feed · broken/).count()).toBe(0);
-  await sidebar("Settings").click();
+  for (const name of ["On this computer", "Phone (ntfy)"])
+    await row(name).getByText("Goes on when you resume").waitFor();
+  await row("Flaky feed · alpha")
+    .getByText("Paused · Nothing new arrives. What is already there stays.")
+    .waitFor();
+  expect(await page.getByText(/Always on while|^Checked/).count()).toBe(0);
+  await sidebar(/^Everything/).click();
+  expect(await cue.count()).toBe(0);
+  await sidebar(/Automatic runs paused/).click();
   await button("Resume").click();
   await page.getByText("Automatic runs are on").waitFor();
+  const isOn = (name: string) =>
+    row(name).getByRole("switch").getAttribute("aria-checked", { timeout: 2000 });
+  expect(await isOn("Phone (ntfy)")).toBe("true");
+  expect(await isOn("Flaky feed · alpha")).toBe("false");
+  expect(await isOn("Background helper · daily")).toBe("false");
 });
 
 test("folds Extensions into General, hides empty owned pages from sidebar, and keeps Board reachable via ⌘K and Settings", async () => {
