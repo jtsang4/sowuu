@@ -1491,7 +1491,7 @@ test("the changes include later rows and separate what came in from what was del
   await happened.getByText("Check-in number 111", { exact: true }).waitFor();
   await happened.getByText("7 new", { exact: true }).waitFor();
   await happened.getByText("2 deleted", { exact: true }).waitFor();
-  await happened.getByText(/Some changes may be missing/).waitFor();
+  await happened.getByText(/Change history starts/).waitFor();
   await stopPretending(app);
 });
 

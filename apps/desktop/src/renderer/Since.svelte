@@ -114,7 +114,9 @@
   {#if answer}
     {#if answer.notedFrom !== undefined}
       <p class="mt-3 text-muted">
-        {t("Some changes may be missing before {time}.", { time: moment(answer.notedFrom) })}
+        {t("Change history starts {time}; earlier items use edit dates.", {
+          time: moment(answer.notedFrom),
+        })}
       </p>
     {/if}
     {#if isLate}

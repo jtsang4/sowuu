@@ -185,6 +185,14 @@ test("uses one word per concept across app and built-in extensions", () => {
   expect(zh["Through a server of your own that only sees encrypted content."]).not.toContain(
     "密文",
   );
+  expect(
+    Object.entries(zh).filter(([, v]) =>
+      /[\u4e00-\u9fff]\{(?:time|duration|n|seconds)\}|\{(?:time|duration|n|seconds)\}[\u4e00-\u9fff]/.test(
+        v,
+      ),
+    ),
+    "missing space around time or number in zh.ts",
+  ).toEqual([]);
   expect(zh["Sowuu folder"]).toBe("Sowuu 文件夹");
   expect(zh["Read-only copy"]).toBe("只读副本");
   expect(zh["Messages to you"]).toBe("提醒");

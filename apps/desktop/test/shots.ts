@@ -133,7 +133,7 @@ try {
   await page.keyboard.press("Escape");
   await page.getByLabel(zh ? "在“全部”中搜索" : "Search in Everything").fill("");
   await shot("04-reader");
-  const wrote = page.getByRole("heading", { name: zh ? /^你谈到/ : /^What you wrote/ });
+  const wrote = page.getByRole("heading", { name: zh ? /^你提到/ : /^What you wrote/ });
   await wrote.scrollIntoViewIfNeeded();
   await page.locator("main:visible").evaluate((node) => node.scrollTo(0, node.scrollHeight));
   await shot("04-wrote");
