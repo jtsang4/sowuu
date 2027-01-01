@@ -981,7 +981,7 @@ test("a date ahead does not stand under today", async () => {
   demo.write("desk", "personal/visit/fern/index.md", `---\ntitle: Fern\ndate: ${day}\n---\n`);
   await page
     .getByRole("navigation")
-    .getByRole("button", { name: /^Visit/ })
+    .getByRole("button", { name: /^visit/ })
     .click();
   await page.getByRole("option", { name: /Fern/ }).waitFor();
   await page.getByText("Next 7 days", { exact: true }).waitFor();
