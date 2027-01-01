@@ -138,7 +138,7 @@ export class Demo {
     device: string,
     /** `null`: as the app itself decides. */
     options: { language?: string; dark?: boolean | null } = {},
-  ): Promise<{ app: ElectronApplication; page: Page }> {
+  ): Promise<{ app: ElectronApplication; page: Page; close: () => Promise<void> }> {
     const packaged = process.env.SOWUU_APP;
     const app = await _electron.launch({
       executablePath: packaged ?? (createRequire(import.meta.url)("electron") as string),
@@ -153,17 +153,43 @@ export class Demo {
       env: this.#env(device),
       colorScheme: options.dark === null ? null : options.dark ? "dark" : "light",
     });
-    // On Windows the background process inherits the output of the app. Playwright waits for that to
-    // end, and the background process outlives the app on purpose.
-    const exited = new Promise((resolve) => app.process().once("exit", resolve));
-    this.#cleanups.push(() => Promise.race([exited, app.close().catch(() => {})]));
+    // On Windows the background process inherits the output of the app, and under heavy load a
+    // stalled Electron main process can fail to acknowledge Playwright's request to quit.
+    let closed: Promise<void> | undefined;
+    const close = () =>
+      (closed ??= (async () => {
+        const child = app.process();
+        const exited = new Promise<void>((resolve) =>
+          child.exitCode !== null || child.signalCode !== null
+            ? resolve()
+            : child.once("exit", () => resolve()),
+        );
+        let timer: NodeJS.Timeout | undefined;
+        try {
+          await Promise.race([
+            exited,
+            app.close().catch(() => {}),
+            new Promise<void>((resolve) => {
+              timer = setTimeout(() => {
+                try {
+                  child.kill("SIGKILL");
+                } catch {}
+                resolve();
+              }, 10_000);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      })());
+    this.#cleanups.push(close);
     const page = await app.firstWindow();
     page.on("console", (msg) => {
       if (msg.type() !== "error" && msg.type() !== "warning") return;
       this.#console.push(`[${device} ${msg.type()}] ${msg.text()}`);
       if (this.#console.length > LOG_LINES) this.#console.shift();
     });
-    return { app, page };
+    return { app, page, close };
   }
 
   clearConsole(): void {

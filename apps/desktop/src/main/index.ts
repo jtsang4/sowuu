@@ -323,6 +323,7 @@ if (app.requestSingleInstanceLock()) {
       if (!window) createWindow();
     });
   });
+  app.on("before-quit", () => core.stop());
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });

@@ -276,9 +276,13 @@ export function createClient(home: string): Client {
 }
 
 /** Calls back for every event until the connection closes, or at once if there is nobody to reach. */
-export function subscribe(home: string, onEvent: (event: CoreEvent) => void): Promise<void> {
+export function subscribe(
+  home: string,
+  onEvent: (event: CoreEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
   const path = trustedSocket(home);
-  if (!path) return Promise.resolve();
+  if (!path || signal?.aborted) return Promise.resolve();
   const options = { socketPath: path, path: "/events", agent: false };
   return new Promise((resolve) => {
     const request = nodeHttp().request(options, (response) => {
@@ -291,7 +295,13 @@ export function subscribe(home: string, onEvent: (event: CoreEvent) => void): Pr
       });
       response.on("close", resolve);
     });
+    const stop = () => {
+      request.destroy();
+      resolve();
+    };
+    signal?.addEventListener("abort", stop, { once: true });
     request.on("error", () => resolve());
+    request.on("close", () => signal?.removeEventListener("abort", stop));
     request.end();
   });
 }

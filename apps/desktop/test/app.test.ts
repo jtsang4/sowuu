@@ -609,7 +609,7 @@ test("follows the chosen appearance and size, and remembers them", async () => {
   if (process.platform !== "linux") expect(reason).toMatch(/填写/);
   await studio.page.getByRole("button", { name: "English" }).click();
   await studio.page.getByRole("button", { name: "Create" }).waitFor();
-  await studio.app.close();
+  await studio.close();
 });
 
 test("says whether there is a newer version, and where", async () => {

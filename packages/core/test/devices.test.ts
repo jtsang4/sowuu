@@ -353,3 +353,21 @@ test("a file refused by name is listed and cannot be discarded by either choice"
   core.resolve({ uri: NOTE, conflict, use: "copy" });
   expect(fs.readFileSync(join(store.dirOf(path), "DRAFT"), "utf8")).toBe("DRAFT");
 });
+
+test("aborting a subscription closes the event connection promptly", async () => {
+  const core = await startCore(tempDir(), "laptop");
+  const server = await serve(core, () => {});
+  onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const stopping = new AbortController();
+  const seen: string[] = [];
+  await subscribe(
+    core.home,
+    (event) => {
+      seen.push(event.type);
+      stopping.abort();
+    },
+    stopping.signal,
+  );
+  expect(seen).toEqual(["status"]);
+  expect(server.listening).toBe(true);
+});

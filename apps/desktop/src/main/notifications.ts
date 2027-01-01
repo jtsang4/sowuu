@@ -59,6 +59,6 @@ export function watchNotifications(open: (uris: string[]) => void) {
       looking = false;
     }
   }
-  setInterval(() => void look(), 30_000);
+  setInterval(() => void look(), 30_000).unref();
   return look;
 }

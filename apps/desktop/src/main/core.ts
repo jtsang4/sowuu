@@ -60,10 +60,15 @@ export class CoreConnection {
   #terminal: Promise<boolean | null> | undefined;
   /** The system starts or stops the background process meanwhile, so the app must not do it too. */
   #handover: Promise<unknown> | null = null;
+  readonly #stopping = new AbortController();
 
   constructor(onEvent: (event: CoreEvent) => void, onState: (state: AppState) => void) {
     this.#onEvent = onEvent;
     this.#onState = onState;
+  }
+
+  stop(): void {
+    this.#stopping.abort();
   }
 
   #set(state: AppState): void {
@@ -107,10 +112,13 @@ export class CoreConnection {
   }
 
   async #follow(): Promise<void> {
-    await subscribe(home, this.#onEvent);
+    await subscribe(home, this.#onEvent, this.#stopping.signal);
+    if (this.#stopping.signal.aborted) return;
     // The process ended: an update from the command line, a crash, or the user stopped it.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, 500).unref());
+    if (this.#stopping.signal.aborted) return;
     await this.#handover?.catch(() => {});
+    if (this.#stopping.signal.aborted) return;
     await this.start();
   }
 
