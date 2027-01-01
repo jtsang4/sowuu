@@ -457,7 +457,7 @@ export default {
     "请把这些文件放进 personal/家人/妈妈 这样的文件夹，再选择“保存这个文件夹”。",
   "Put this folder inside a collection, for example personal/Family/Mum.":
     "请把文件夹放在一个分类下，例如 personal/家人/妈妈。",
-  "New in {folder}": "在「{folder}」中新建",
+  "New in {folder}": "在“{folder}”中新建",
   "Not on this disk: a folder here has a name that differs only by case or accents. Rename that folder, and this one appears.":
     "不在本机磁盘上：这里有个文件夹的名称与它只有大小写或重音形式不同。把那个文件夹改名，这一个就会出现。",
   "Not saved: two folders here have this name. Rename one of them.":

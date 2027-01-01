@@ -1498,8 +1498,9 @@ Review the list first. With - instead of a path, delete the resources on that li
       }
       const { revision } = await client.remove({ uri, actor: actor() });
       if (revision === null) {
+        const hint = nearby(root(), uri);
         throw new Error(
-          `There is no content at ${place(uri)}. ${nearby(root(), uri)} For all that a source brought in, see \`sowuu clear\`.`,
+          `There is no content at ${place(uri)}. ${/[.!?]$/.test(hint) ? hint : `${hint}.`} For all that a source brought in, see \`sowuu clear\`.`,
         );
       }
       print({ uri, revision }, () => `Deleted. Undo it with \`sowuu undelete ${place(uri)}\``);
@@ -1720,7 +1721,7 @@ function describeSettings(
     .map(([name, { label, options, required, perDevice }]) => {
       const value = values[name];
       const about = [
-        label,
+        label?.trim().replace(/\.+$/, ""),
         options && `one of ${options.join(", ")}`,
         required && value === undefined && "required",
         perDevice && "only on this device",

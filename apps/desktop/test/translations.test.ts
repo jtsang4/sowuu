@@ -25,6 +25,22 @@ test("a date that is over does not read like one that is ahead", () => {
   expect(zh["Ended {time}"]).not.toBe(zh["Until {time}"]);
 });
 
+test("Chinese translations use one kind of quotation marks throughout", () => {
+  const mixed = Object.entries(zh).filter(([, value]) => /[「」『』]/.test(value));
+  expect(mixed).toEqual([]);
+  const extensions = join(import.meta.dirname, "../../../extensions");
+  for (const name of fs.readdirSync(extensions)) {
+    const texts = JSON.parse(fs.readFileSync(join(extensions, name, "zh.json"), "utf8")) as Record<
+      string,
+      string
+    >;
+    expect(
+      Object.entries(texts).filter(([, value]) => /[「」『』]/.test(value)),
+      name,
+    ).toEqual([]);
+  }
+});
+
 test("every problem and notice of the core has a Chinese translation", () => {
   const texts = [
     ...Object.values(PROBLEMS).map(inWindow),

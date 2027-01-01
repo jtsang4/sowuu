@@ -150,18 +150,22 @@ export async function update(home: string, wanted: string | undefined): Promise<
     () => null,
     (error: Error) => error,
   );
+  const endSentence = (text: string) => {
+    const trimmed = text.trim();
+    return !trimmed || /[.!?…]["”’)]*$/.test(trimmed) ? trimmed : `${trimmed}.`;
+  };
   // The package in place decides. The wrapper of a version manager, such as mise, can fail afterwards.
   if (installed(root)?.version !== version) {
     const sudo = by === "npm" ? `, with sudo if ${root} belongs to root` : "";
     const [what, advice] = failure
-      ? [`${failure.message}.`, `Run the command yourself${sudo}`]
+      ? [endSentence(failure.message), `Run the command yourself${sudo}`]
       : [
           `\`${line}\` did not change ${join(root, "node_modules", "sowuu")}. That ${by} may install elsewhere.`,
           `Install ${version} there yourself`,
         ];
     const state = await startAgain(home, root, wasRunning, VERSION).then(
       () => `Sowuu ${VERSION} is still in use.`,
-      (error: Error) => `Sowuu ${VERSION} did not start again: ${error.message}.`,
+      (error: Error) => endSentence(`Sowuu ${VERSION} did not start again: ${error.message}`),
     );
     throw new Error(`${what} ${state}\n${advice}, then run \`sowuu update\` again.`);
   }
@@ -170,7 +174,7 @@ export async function update(home: string, wanted: string | undefined): Promise<
     return { ...result, to: version, daemon: await startAgain(home, root, wasRunning, version) };
   } catch (error) {
     throw new Error(
-      `Sowuu ${version} is installed, but the background process did not start: ${(error as Error).message}. ` +
+      `${endSentence(`Sowuu ${version} is installed, but the background process did not start: ${(error as Error).message}`)} ` +
         "Try `sowuu daemon restart`.",
       { cause: error },
     );

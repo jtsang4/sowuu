@@ -258,18 +258,22 @@ async function record(
   const stop =
     next.error ??
     (plan.next ? undefined : spent(next, plan, attempt.deviceLimit, attempt.subscription));
-  const end = zh ? "。" : ".";
+  const SENTENCE_END = /[.!?。！？…]["”’」』)]*$/;
+  const sentence = (text: string) => {
+    const trimmed = text.trim();
+    return !trimmed || SENTENCE_END.test(trimmed) ? trimmed : trimmed + (zh ? "。" : ".");
+  };
   const goesOn = next.retry
     ? zh
       ? "一分钟后重试一次。"
       : "It tries once more in a minute."
     : stop
-      ? say(stop.message, zh) + end
+      ? sentence(say(stop.message, zh))
       : zh
         ? plan.chinese
         : `Next check ${plan.text}.`;
   const body = [
-    "body" in result ? result.body : say(result.error, zh) + end,
+    "body" in result ? result.body : sentence(say(result.error, zh)),
     files.length &&
       `${zh ? "运行期间修改的文件" : "Changed during this run"}\n\n${files.join("\n")}`,
     goesOn,

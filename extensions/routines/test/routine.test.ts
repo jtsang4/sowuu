@@ -494,6 +494,40 @@ test("all that the program says to the person is in the language of the wish", a
   expect(reports()[0]?.title + reports()[0]!.body).not.toMatch(/[a-z]/i);
 });
 
+test("failure reports do not double sentence-ending punctuation in Chinese or English", async () => {
+  for (const [chinese, message, expected] of [
+    [
+      true,
+      "Codex: Model gpt-5.4-mini is not supported.",
+      "Codex: Model gpt-5.4-mini is not supported.",
+    ],
+    [true, "模型不可用。", "模型不可用。"],
+    [
+      false,
+      "Codex: Model gpt-5.4-mini is not supported.",
+      "Codex: Model gpt-5.4-mini is not supported.",
+    ],
+    [false, "Provider offline", "Provider offline."],
+  ] as const) {
+    vi.setSystemTime(start);
+    const { device, edit, work, wish, reports } = example();
+    if (chinese) {
+      wish.title = "晚间";
+      wish.body = "看看今天答应了谁什么事。";
+    }
+    work.mockRejectedValue(new Error(message));
+    const a = device()({ ...evening, limit: 1, approved: wordsOf(wish) });
+    await a.poll();
+    edit("note/diary");
+    later(3 * MINUTE);
+    await a.poll();
+    await expect(a.finish()).rejects.toThrow(REASONS.failedUntilTime);
+    const body = reports()[0]!.body;
+    expect(body.split("\n\n")[0]).toBe(expected);
+    expect(body).not.toMatch(/[.。!?！？][.。]/);
+  }
+});
+
 test("what only programs need is one field that nobody has to read", async () => {
   const { device, edit, work, reports } = example();
   work.mockImplementationOnce(async () => {

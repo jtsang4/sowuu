@@ -56,7 +56,8 @@ function check<T>(schema: z.ZodType, value: unknown, what: string): T {
     const at = [...path, ...(inner?.path ?? [])].join(".");
     return `${at ? `\`${at}\`: ` : ""}${inner?.message ?? message}`;
   });
-  throw new Error(`${what} returned something wrong. ${issues.join(". ")}`);
+  const clean = issues.map((issue) => issue.trim().replace(/\.+$/, ""));
+  throw new Error(`${what} returned something wrong. ${clean.join(". ")}`);
 }
 
 export const checkContent = (value: unknown, what: string): ResourceContent =>
