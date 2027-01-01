@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { README } from "../../core/src/readme.ts";
-import { describeArrangement } from "../src/skills.ts";
+import { describeArrangement, topicName } from "../src/skills.ts";
 
 const REPOSITORY = join(import.meta.dirname, "../../..");
 const read = (file: string) => fs.readFileSync(join(REPOSITORY, file), "utf8");
@@ -70,4 +70,10 @@ test("the arrangement of a user shows the largest types and leads to their skill
   expect(lines).toContain("13 more types. See `sowuu ls`.");
   expect(lines.at(-1)).toMatch(/^Other skills: other\./);
   expect(describeArrangement([], [])).toContain("Nothing yet.");
+});
+
+test("an extension cannot take the topic of another one that shares a name with Sowuu", () => {
+  const names = ["context", "context-extension", "context-extension-extension"].map(topicName);
+  expect(names[0]).toBe("context-extension");
+  expect(new Set(names).size).toBe(names.length);
 });

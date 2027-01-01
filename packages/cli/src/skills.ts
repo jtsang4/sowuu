@@ -34,8 +34,11 @@ export function readTopics(): Topic[] {
 }
 
 /** What `sowuu skills` calls the skill of an extension. Its own topics came first. */
-export const topicName = (extension: string): string =>
-  fs.existsSync(join(DIRECTORY, `${extension}.md`)) ? `${extension}-extension` : extension;
+export function topicName(extension: string): string {
+  // If both "sync" and "sync-extension" are installed, each still needs a name of its own.
+  const base = extension.replace(/(?:-extension)+$/, "");
+  return fs.existsSync(join(DIRECTORY, `${base}.md`)) ? `${extension}-extension` : extension;
+}
 
 const MOST_TYPES = 20;
 export const NOT_SET_UP =
