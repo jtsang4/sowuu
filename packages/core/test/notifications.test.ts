@@ -500,6 +500,16 @@ test("a fast writer cannot move a notification past its end", async () => {
   expect(said(core)).toBe("kiln");
 });
 
+test("what is due in a month is due on its last day", async () => {
+  const core = await workshop();
+  const index = "---\ntitle: fence\nstage: asked\nby: 2027-02\n---\n";
+  core.write({ uri: "personal/repair/fence", files: { "index.md": index } });
+  vi.setSystemTime(new Date(2027, 1, 28, 19, 59));
+  expect(said(core)).toBeNull();
+  later(2 * MINUTE);
+  expect(core.notifyHere({ inUse: true }).show?.text).toBe("Due today");
+});
+
 test("twenty 07:00 deadlines make one evening reminder, even across a restart", async () => {
   const dir = tempDir();
   const core = await workshop(dir);

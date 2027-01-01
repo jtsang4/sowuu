@@ -28,8 +28,12 @@ export const moment = (time: number): string =>
   t("{day}, {time}", { day: dayOf(time), time: clock.format(time) });
 
 /** A whole day, month, or year needs no clock time. */
-export const end = ({ start, precision }: Pick<DateValue, "start" | "precision">): string =>
-  precision === "time"
+export const end = ({
+  start,
+  hasTime,
+  precision,
+}: Pick<DateValue, "start" | "hasTime" | "precision">): string =>
+  hasTime
     ? moment(start)
     : precision === "month"
       ? monthName(start)

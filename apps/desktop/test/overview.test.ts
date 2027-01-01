@@ -1151,6 +1151,26 @@ test("a date ahead does not stand under today", async () => {
     .click();
 });
 
+test("what is due in a year stands where the year ends, and an order number is no month", async () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const days = Math.round(
+    (new Date(year + 1, 0, 1).getTime() - new Date(year, now.getMonth(), now.getDate()).getTime()) /
+      (24 * HOUR),
+  );
+  const navigation = page.getByRole("navigation");
+  ask("season", "Paint the fence", "", { stage: "yes", until: `"${year}"`, order: '"4711-08"' });
+  await navigation.getByRole("button", { name: /^Requests/ }).click();
+  const row = page.getByRole("option", { name: /Paint the fence/ });
+  await row.waitFor();
+  const heading = days === 1 ? "Today" : days <= 8 ? "Next 7 days" : "Later";
+  await page.getByText(heading, { exact: true }).waitFor();
+  await row.click();
+  const fields = page.getByRole("main").locator("dl dd");
+  await fields.getByText("4711-08", { exact: true }).waitFor();
+  await navigation.getByRole("button", { name: /^Overview/ }).click();
+});
+
 test("the changes include later rows and separate what came in from what was deleted", async () => {
   const batch = {
     type: "letter",

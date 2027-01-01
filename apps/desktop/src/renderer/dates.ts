@@ -1,4 +1,4 @@
-import { standingOf } from "@sowuu/core/dates";
+import { lastOf, standingOf } from "@sowuu/core/dates";
 import type { ResourceSummary, TypeDate, Values } from "@sowuu/sdk";
 import {
   fullDate,
@@ -87,7 +87,8 @@ export function sectionOf(
   if (standing.state === "overdue") return t("Overdue");
   if (standing.state === "undated") return t("No date");
   if (standing.state === "closed") return t("Closed");
-  const { start } = standing.date;
-  if (standing.state === "past") return periodOf(start, t("Earlier today"));
-  return periodOf(start);
+  return periodOf(
+    lastOf(standing.date),
+    standing.state === "past" ? t("Earlier today") : undefined,
+  );
 }

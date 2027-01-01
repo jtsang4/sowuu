@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { KNOWN } from "../src/core.ts";
+import { localDate } from "../src/dates.ts";
 import { openReader } from "../src/reader.ts";
 import { eventually, openStore, read, startCore, tempDir, write } from "./helpers.ts";
 import { install, publish } from "./mail.ts";
@@ -219,6 +220,12 @@ test("a date without a time belongs to that local day for matches and omitted fi
       "[Year issue](year/index.md) 2027",
     );
   }
+});
+
+test("a date from a background process before an update keeps its time", () => {
+  const start = new Date(2027, 2, 5, 14).getTime();
+  const old = { start, end: start, hasTime: true } as Parameters<typeof localDate>[0];
+  expect(localDate(old)).toBe("2027-03-05 14:00");
 });
 
 test("an old index gains files and their names without changing the resource", () => {

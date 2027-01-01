@@ -97,14 +97,18 @@ export function localDay(time: number): string {
 }
 
 /** The local date at its own precision: `2027`, `2027-03`, `2027-03-05`, or `2027-03-05 14:00`. */
-export function localDate({ start, precision }: DateValue): string {
+export function localDate({ start, hasTime, precision }: DateValue): string {
   const d = new Date(start);
   const year = String(d.getFullYear()).padStart(4, "0");
   if (precision === "year") return year;
   if (precision === "month") return `${year}-${two(d.getMonth() + 1)}`;
   const day = `${year}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-  return precision === "time" ? `${day} ${two(d.getHours())}:${two(d.getMinutes())}` : day;
+  // A background process from before an update says only whether there is a time.
+  return hasTime ? `${day} ${two(d.getHours())}:${two(d.getMinutes())}` : day;
 }
+
+/** The last moment that belongs to a date. What is due in March is due on the 31st. */
+export const lastOf = ({ start, end }: DateValue): number => Math.max(start, end - 1);
 
 /** The date that matters with the name of its field, for agents. What is there instead of a date is for them too. */
 export function dateText(meta: Values, date: TypeDate | undefined): string | null {

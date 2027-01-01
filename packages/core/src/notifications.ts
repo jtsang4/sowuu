@@ -1,6 +1,7 @@
 import type { ResourceSummary } from "@sowuu/sdk";
 import type { DateValue } from "@sowuu/ui/dates";
 import { z } from "zod";
+import { lastOf } from "./dates.ts";
 import { isWithin, pathOf } from "./names.ts";
 import { Settings } from "./settings.ts";
 import type { Store } from "./store.ts";
@@ -213,7 +214,7 @@ export class Notifications {
   compose(items: Ending[], language: string, shows: unknown): Notification {
     const first = items[0]!;
     const words = wordsFor(language);
-    const day = new Date(first.date.start);
+    const day = new Date(lastOf(first.date));
     const today = day.toDateString() === new Date(Date.now()).toDateString();
     const time = first.date.hasTime ? day.toLocaleTimeString("en-GB", { timeStyle: "short" }) : "";
     const until = words.deadline(today, time);
