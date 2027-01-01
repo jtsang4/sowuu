@@ -34,4 +34,4 @@ export async function withNote(dir: string, name?: string, agents?: string[]) {
   await edit(here.core, TEXT);
   return here;
 }
-export const change = (core: Core) => core.agents().note?.change ?? null;
+export const change = (core: Core) => core.agents().page?.change ?? null;

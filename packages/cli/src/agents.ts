@@ -14,11 +14,11 @@ how you like to work and where you keep things.`;
 
 /** `place` prints the directory of an address, and `here` is this device. */
 export function describeAgents(
-  { note, everywhere, devices }: KnowingAgents,
+  { page, everywhere, devices }: KnowingAgents,
   place: (uri: string) => string,
 ): string {
-  if (!note) return NO_PAGE;
-  const { uri, title, characters, deleted, change } = note;
+  if (!page) return NO_PAGE;
+  const { uri, title, characters, deleted, change } = page;
   const lines = [
     `${place(uri)}  ${title}  ${deleted ? "(deleted)" : `(${characters} characters)`}`,
     ...devices.flatMap((device) => ["", ...describeDevice(device)]),
@@ -70,14 +70,14 @@ export function describeDevice({ name, id, here, on, state, agents }: KnowingDev
 }
 
 /** What of it somebody has to know who asks how Sowuu is. */
-export function troublesOf({ note, devices }: KnowingAgents, place: (uri: string) => string) {
+export function troublesOf({ page, devices }: KnowingAgents, place: (uri: string) => string) {
   const [here] = devices;
-  if (!note) return [];
+  if (!page) return [];
   return [
-    note.change?.waiting && "Changes to your page are waiting for approval. See `sowuu agents`",
+    page.change?.waiting && "Changes to your page are waiting for approval. See `sowuu agents`",
     devices.some(({ on }) => on) &&
-      note.long &&
-      `The page about you has ${note.characters} characters, and every session reads it. Shorten it: ${place(note.uri)}`,
+      page.long &&
+      `The page about you has ${page.characters} characters, and every session reads it. Shorten it: ${place(page.uri)}`,
     ...(here?.agents ?? [])
       .filter(({ state }) => state !== "ready")
       .map(({ title }) => `${title}: check the instruction file. See \`sowuu agents\``),

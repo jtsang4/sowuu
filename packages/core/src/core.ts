@@ -218,7 +218,7 @@ export interface KnowingDevice extends KnownDevice {
   agents: ({ id: string } & AgentReport)[];
 }
 export interface KnowingAgents {
-  note: ReturnType<AgentNote["describe"]>;
+  page: ReturnType<AgentNote["describe"]>;
   /** Also on devices that join later. */
   everywhere: boolean;
   /** This one first. */
@@ -1416,17 +1416,17 @@ export class Core {
   // What agents know about the user
 
   agents(): KnowingAgents {
-    const note = this.#agentNote.describe();
+    const page = this.#agentNote.describe();
     const others = this.#others();
     const devices = this.#devices().map((device): KnowingDevice => {
-      const on = note !== null && this.#agentNote.isOn(device.id);
+      const on = page !== null && this.#agentNote.isOn(device.id);
       const report = device.here ? this.#agentNote.report : others.get(device.id)?.note;
       const agents = Object.entries(report?.agents ?? {}).map(([id, agent]) => ({ id, ...agent }));
       const wanted = on ? this.#agentNote.revision : null;
       const state = !report ? "unknown" : report.revision === wanted ? "current" : "older";
       return { ...device, on, state, agents };
     });
-    return { note, everywhere: this.#agentNote.isEverywhere, devices };
+    return { page, everywhere: this.#agentNote.isEverywhere, devices };
   }
   /** See `AgentNote.preview`. */
   previewAgents({ uri, text }: { uri: string; text?: string }) {

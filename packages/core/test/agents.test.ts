@@ -10,7 +10,7 @@ test("nothing is written without a yes, and taking it back leaves no trace", asy
   // Not valid UTF-8, no line at the end, Windows line ends: all of it is somebody's file.
   const mine = Buffer.from("# Mine\r\n\r\nAlways use tabs. \xe9\xff", "latin1");
   claude.write(mine);
-  expect(core.agents()).toMatchObject({ note: null, devices: [{ on: false, agents: [] }] });
+  expect(core.agents()).toMatchObject({ page: null, devices: [{ on: false, agents: [] }] });
   expect(codex.read()).toBeNull();
 
   const preview = core.previewAgents({ uri: NOTE });
@@ -25,7 +25,7 @@ test("nothing is written without a yes, and taking it back leaves no trace", asy
     );
   }
   expect(core.agents()).toMatchObject({
-    note: { uri: NOTE, title: "Me", change: null, long: false },
+    page: { uri: NOTE, title: "Me", change: null, long: false },
     everywhere: false,
     devices: [
       {
@@ -244,7 +244,7 @@ test("a long note asks for shortening and is not cut", async () => {
   expect(claude.read()).toMatch(
     /has grown to \d+ characters[^]*tell me what you moved and, one by one, what you dropped[^]*The end\./,
   );
-  expect(core.agents().note).toMatchObject({ long: true });
+  expect(core.agents().page).toMatchObject({ long: true });
 });
 
 test("only a page of the user can be the note, and nothing in it ends the section", async () => {

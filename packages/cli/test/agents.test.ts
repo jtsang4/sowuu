@@ -53,6 +53,7 @@ afterAll(async () => {
 
 test("one command lets the agents know a page, and one takes it back", async () => {
   expect(await cli("agents")).toContain("No page selected");
+  expect(JSON.parse(await cli("--json", "agents"))).toHaveProperty("page", null);
   await expect(cli("agents", "add")).rejects.toThrow("sowuu agents add <page>");
   write(PAGE, TEXT);
   write(join(home, ".claude/CLAUDE.md"), "Use tabs.\n");

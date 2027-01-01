@@ -78,7 +78,7 @@ test("a yes is for one device, or for all of them, and every device shows what i
   laptop.core.addAgents({ uri: NOTE });
   await eventually(() => {
     expect(devbox.core.agents()).toMatchObject({
-      note: { uri: NOTE },
+      page: { uri: NOTE },
       devices: [
         { here: true, on: false, agents: [] },
         { here: false, name: "laptop", on: true, state: "current", agents: [{}, {}] },

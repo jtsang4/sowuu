@@ -5,8 +5,8 @@
   import { navigation } from "./navigation.svelte.ts";
 
   const known = live("agents");
-  const note = $derived(known.data?.note);
-  const change = $derived(note?.change);
+  const page = $derived(known.data?.page);
+  const change = $derived(page?.change);
   const device = $derived(known.data?.devices.find(({ id }) => id === change?.device));
   const by = $derived([change?.actor, device?.name].filter(Boolean).join(" @ "));
 
@@ -18,7 +18,7 @@
   const undo = new Task((revision: string) => call("undoNote", { revision, actor: "desktop" }));
 </script>
 
-{#if note && change}
+{#if page && change}
   {const { revision, waiting, deleted, time } = $derived(change)}
   <div class="mt-9 min-w-0">
     <Section
@@ -26,10 +26,10 @@
       hint={
         waiting
           ? t("Your agents will use the changes to “{title}” only after you approve them.", {
-              title: note.title,
+              title: page.title,
             })
           : t("Your agents will read the updated “{title}” in their next session.", {
-              title: note.title,
+              title: page.title,
             })
       }
     >
@@ -62,7 +62,7 @@
           <button
             type="button"
             class="text-accent hover:underline"
-            onclick={() => navigation.open(note.uri)}
+            onclick={() => navigation.open(page.uri)}
           >
             {t("Show the page")}
           </button>

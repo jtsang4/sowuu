@@ -35,6 +35,8 @@
       return t("Waiting for this device to sync or update Sowuu");
     }
     if (on && state === "older") return t("Waiting for this device to sync");
+    const trouble = agents.map(troubleOf).find(Boolean);
+    if (trouble) return trouble;
     if (agents.length > 0) {
       return on
         ? t("{agents} · Page added", { agents: names })
@@ -45,29 +47,29 @@
 </script>
 
 {#if known.data && here}
-  {const { note, everywhere } = $derived(known.data)}
+  {const { page, everywhere } = $derived(known.data)}
   <Section
     title={t("Your agents")}
     hint={t("Choose one page about you. Your agents read it at the start of each session.")}
   >
     <Rows>
-      {#if note}
+      {#if page}
         <Row
-          title={note.title}
+          title={page.title}
           detail={
-            note.deleted
+            page.deleted
               ? t("This page is deleted")
-              : t("{n} characters, in every session", { n: count(note.characters) })
+              : t("{n} characters, in every session", { n: count(page.characters) })
           }
           error={
-            note.long
+            page.long
               ? t("That is a lot for every question. Shorten it, or ask an agent to do it")
               : null
           }
         >
           <Button kind="ghost" onclick={() => (choosing = true)}>{t("Change…")}</Button>
-          {#if !note.deleted}
-            <Button onclick={() => navigation.open(note.uri)}>{t("Show")}</Button>
+          {#if !page.deleted}
+            <Button onclick={() => navigation.open(page.uri)}>{t("Show")}</Button>
           {/if}
         </Row>
         <Row title={t("On this device")} detail={t("Also agents that you install later")}>
@@ -94,7 +96,7 @@
         </Row>
       {/if}
     </Rows>
-    {#if note && (here.on || here.agents.length > 0 || others.length > 0)}
+    {#if page && (here.on || here.agents.length > 0 || others.length > 0)}
       <div class="mt-3">
         <Rows>
           {#if here.on || here.agents.length > 0}
@@ -124,7 +126,7 @@
   </Section>
   {#if choosing}
     <LetKnow
-      uri={note && !note.deleted ? note.uri : null}
+      uri={page && !page.deleted ? page.uri : null}
       several={others.length > 0}
       {everywhere}
       onclose={() => (choosing = false)}

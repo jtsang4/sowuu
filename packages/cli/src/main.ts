@@ -1450,7 +1450,7 @@ agents
   .action(
     withClient(async (client, page: string | undefined, { all = false }: { all?: boolean }) => {
       if (inBackground()) throw new Error("Only the user can select a page for agents");
-      if (!page && !(await client.agents()).note) throw new Error(NO_PAGE);
+      if (!page && !(await client.agents()).page) throw new Error(NO_PAGE);
       await client.addAgents({
         uri: page && content(page),
         everywhere: all,
