@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { delimiter, dirname, join } from "node:path";
-import { call, createClient, DENIED, NotRunningError } from "@sowuu/core/ipc";
+import { call, createClient, DENIED, isAlive, NotRunningError } from "@sowuu/core/ipc";
 import type { Client } from "@sowuu/core/ipc";
 import { NotSetUpError, OutOfReach } from "@sowuu/core/messages";
 import type { Reader } from "@sowuu/core/reader";
@@ -108,15 +108,6 @@ async function statusOf(home: string): Promise<Status | null> {
 }
 
 export const isRunning = async (home: string): Promise<boolean> => (await statusOf(home)) !== null;
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
 
 export async function stopDaemon(home: string): Promise<boolean> {
   const status = await statusOf(home);

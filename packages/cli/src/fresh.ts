@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { OverviewItem } from "@sowuu/core/core";
-import { localTime, needsPerson } from "@sowuu/core/dates";
+import { localDay, localTime, needsPerson } from "@sowuu/core/dates";
 import type { Status } from "./launch.ts";
 
 export const OFFLINE_STALE = 60_000;
@@ -81,18 +81,8 @@ export const urgentWaiting = (items: readonly OverviewItem[], now = Date.now()) 
   );
 };
 
-const two = (n: number) => String(n).padStart(2, "0");
-const whenText = (end: number, now: number) => {
-  const a = new Date(now);
-  const b = new Date(end);
-  const day =
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-      ? "today"
-      : "tomorrow";
-  return `${day} ${two(b.getHours())}:${two(b.getMinutes())}`;
-};
+const whenText = (end: number, now: number) =>
+  `${localDay(end) === localDay(now) ? "today" : "tomorrow"} ${localTime(end).slice(11)}`;
 
 /** One factual line naming urgent items waiting for the person, or null if none end by the end of tomorrow. */
 export function urgentNotice(

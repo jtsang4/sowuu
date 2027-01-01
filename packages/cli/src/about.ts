@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { basename, dirname } from "node:path";
 import type { About, Thing, Wrote } from "@sowuu/core/about";
-import { localDay } from "@sowuu/core/dates";
+import { localDay, localTime } from "@sowuu/core/dates";
 import { namesOfFolder } from "@sowuu/core/folder";
 import { linkKey } from "@sowuu/sdk";
 import { pathOf } from "@sowuu/core/names";
@@ -51,19 +51,15 @@ export function repeatsTitle(title: string, text: string | undefined): boolean {
   if (first === heading) return true;
   return heading.endsWith("…") && first.startsWith(heading.slice(0, -1));
 }
-const two = (n: number) => String(n).padStart(2, "0");
-const timeOf = (date: Date) => `${two(date.getHours())}:${two(date.getMinutes())}`;
-const day = (time: number) => localDay(time);
-
 /** Each passage is one line, so none of them can look like something that Sowuu says. */
 function describePassages({ passages }: Wrote, indent: string): string[] {
-  let last = passages[0]?.at && day(Date.parse(passages[0].at));
+  let last = passages[0]?.at && localDay(Date.parse(passages[0].at));
   return passages.map(({ text, at, times, missing }) => {
-    const date = at ? new Date(at) : null;
-    const now = date && day(date.getTime());
+    const stamp = at ? localTime(Date.parse(at)) : null;
+    const now = stamp ? stamp.slice(0, 10) : null;
     const isOther = now !== null && now !== last;
     if (now) last = now;
-    const when = date && `${isOther ? `${now} ` : ""}${timeOf(date)}  `;
+    const when = stamp && `${isOther ? stamp : stamp.slice(11)}  `;
     const notes = [
       ...(times ? [`×${times}`] : []),
       ...(missing ? [`${missing.toLocaleString("en")} characters left out`] : []),
@@ -73,7 +69,7 @@ function describePassages({ passages }: Wrote, indent: string): string[] {
 }
 
 const firstDay = ({ passages, updated }: Wrote) =>
-  day(passages[0]?.at ? Date.parse(passages[0].at) : updated);
+  localDay(passages[0]?.at ? Date.parse(passages[0].at) : updated);
 
 const UNKNOWN = "Sent in the user's name, by them or by a program (the source does not say)";
 
@@ -106,7 +102,7 @@ export function describeAbout(found: About, again: string, hasFolder: boolean): 
     [
       hasFolder ? "Also belongs to it:" : "Also names it:",
       others.flatMap((r) => [
-        head(r, `  (${day(r.updated)})`),
+        head(r, `  (${localDay(r.updated)})`),
         ...(r.snippet
           ? [`    ${r.method === "recognised" ? "(OCR) " : ""}${oneLine(r.snippet)}`]
           : []),
@@ -114,7 +110,7 @@ export function describeAbout(found: About, again: string, hasFolder: boolean): 
       ]),
     ],
   ];
-  const until = left && day(left.latest);
+  const until = left && localDay(left.latest);
   const rest = [
     ...(shortened ? [`Shortened: ${plural(shortened, "long passage")}.`] : []),
     ...(left

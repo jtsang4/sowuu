@@ -83,14 +83,6 @@ export function findAgents(home: string, moved: NodeJS.ProcessEnv = {}): AgentFi
   });
 }
 
-/** The directory of the Git repository that a file is in. What is written there can end up in a commit. */
-export function repositoryOf(file: string): string | null {
-  for (let dir = dirname(file); ; dir = dirname(dir)) {
-    if (fs.existsSync(join(dir, ".git"))) return dir;
-    if (dirname(dir) === dir) return null;
-  }
-}
-
 const SECTION =
   /^<!-- sowuu:begin (\w+) (new|empty|append) ([a-f0-9]+) .*? -->(\r?\n)([\s\S]*?)\r?\n<!-- sowuu:end \1 -->(?:\r?\n|$)/m;
 const DAMAGED =

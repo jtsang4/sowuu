@@ -1,10 +1,12 @@
 import * as fs from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
-import { findAgents, repositoryOf, writeSection } from "./agent-files.ts";
+import { findAgents, writeSection } from "./agent-files.ts";
 import type { AgentFile } from "./agent-files.ts";
 import { parse } from "./document.ts";
+import { repositoryOf } from "./folder.ts";
+import { isAlive } from "./ipc.ts";
 import { differences } from "./lines.ts";
 import { NOTICES } from "./messages.ts";
 import type { Revision } from "./model.ts";
@@ -514,7 +516,7 @@ export class AgentNote {
   }
 
   #describe({ title, file, real, linked, limit }: AgentFile, end: number | Error): AgentReport {
-    const repository = repositoryOf(real);
+    const repository = repositoryOf(dirname(real))?.root ?? null;
     return {
       title,
       file: this.#short(file),
@@ -635,13 +637,4 @@ function changedLines(before: string, after: string) {
     removed: changes.flatMap((part) => old.slice(...part.old)).filter(Boolean),
     added: changes.flatMap((part) => now.slice(...part.now)).filter(Boolean),
   };
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }

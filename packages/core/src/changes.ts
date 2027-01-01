@@ -14,6 +14,7 @@ import type {
   UnlistedChanges,
   Values,
 } from "@sowuu/sdk";
+import { localDay } from "./dates.ts";
 import { parse } from "./document.ts";
 import { differences, hunksOf, plain, type Hunk } from "./lines.ts";
 import { decode } from "./search.ts";
@@ -414,8 +415,7 @@ const below = (prefix: string) => (prefix ? [prefix, prefix, prefix, prefix] : [
 function yesterday(): string {
   const day = new Date();
   day.setDate(day.getDate() - 1);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+  return localDay(day.getTime());
 }
 
 /** All that changed between the two. */

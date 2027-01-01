@@ -74,7 +74,7 @@ function nameOf(address: string): string | null {
 }
 
 /** The main directory of the repository, also for a worktree, and where Git keeps its own files. */
-function repositoryOf(directory: string): { root: string; git: string } | null {
+export function repositoryOf(directory: string): { root: string; git: string } | null {
   for (let at = directory; ; at = dirname(at)) {
     const git = join(at, ".git");
     try {

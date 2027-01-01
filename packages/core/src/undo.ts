@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ChangeAuthor, ChangeKind } from "@sowuu/sdk";
 import { compareFile, markNow, resolveMark } from "./changes.ts";
+import { localDay } from "./dates.ts";
 import { byPath, changedFiles } from "./history.ts";
 import { lostText } from "./lines.ts";
 import { isPulled, mergeRevisions, sortFiles } from "./merge.ts";
@@ -75,14 +76,8 @@ const STAMP =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})?)?$/;
 
 function parseTime(value: string, end: boolean): number {
-  const two = (n: number) => String(n).padStart(2, "0");
-  if (/^\d{2}:\d{2}(?::\d{2})?$/.test(value)) {
-    const d = new Date();
-    return parseTime(
-      `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${value}`,
-      end,
-    );
-  }
+  if (/^\d{2}:\d{2}(?::\d{2})?$/.test(value))
+    return parseTime(`${localDay(Date.now())}T${value}`, end);
   const m = STAMP.exec(value);
   if (m) {
     const [, y, mo, dd, hh, mm, ss, ms, zone] = m;
