@@ -193,8 +193,10 @@ test("a pause is silent, and a notification that the system refused is no messag
   expect(core.status().runsByItself).toBe(true);
   later(MINUTE);
   await core.pause();
+  expect(core.notifications().automaticPause).toMatchObject({ device: "laptop" });
   expect(said(core)).toBe(null);
   await core.resume();
+  expect(core.notifications().automaticPause).toBeNull();
   expect(said(core)).toBe("kiln");
   core.notifyFailed({ revisions: [version(core, kiln)] });
   const { open } = await core.overview();

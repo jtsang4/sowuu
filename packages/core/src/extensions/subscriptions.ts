@@ -93,8 +93,8 @@ const destination = (extension: string, source: string, params: Values) =>
 const PARALLEL = 4;
 const MAX_BACKOFF = 6 * 3600;
 
-/** What to send, as the parameters of the notifier want it. */
-type Compose = (params: Values) => Notification;
+/** Scheduled checks need neither an explicit request nor a message. */
+type Run = "manual" | { message: Notification; signal: AbortSignal };
 
 interface Job {
   key: string;
@@ -493,16 +493,12 @@ export class Subscriptions {
   }
 
   /** Gives a notifier a message. Returns null if it was sent, or why not, or nothing if it could not try. */
-  async send(
-    id: string,
-    compose: Compose,
-    signal: AbortSignal,
-  ): Promise<string | null | undefined> {
+  async send(id: string, message: Notification, signal: AbortSignal) {
     this.reconcile();
     const job = this.#jobs.get(id);
     if (!job?.notifies || job.run || this.isPaused) return undefined;
     try {
-      await this.#execute(id, job, false, { compose, signal });
+      await this.#execute(id, job, { message, signal });
       return null;
     } catch (error) {
       return signal.aborted || this.isPaused || job.abort.signal.aborted
@@ -534,7 +530,7 @@ export class Subscriptions {
     // A request from the user has its own lifetime, even when a scheduled check is in progress.
     while (job.run) await job.run.catch(() => {});
     job.abort.signal.throwIfAborted();
-    await this.#execute(id, job, true);
+    await this.#execute(id, job, "manual");
     return this.#state(id);
   }
 
@@ -763,29 +759,22 @@ export class Subscriptions {
     });
   }
 
-  #execute(
-    id: string,
-    job: Job,
-    manual = false,
-    message?: { compose: Compose; signal: AbortSignal },
-  ): Promise<void> {
+  #execute(id: string, job: Job, run?: Run): Promise<void> {
     if (job.run) {
       job.again = true;
       return job.run;
     }
-    const signal = manual
-      ? job.abort.signal
-      : AbortSignal.any([
-          job.abort.signal,
-          this.#automatic.signal,
-          ...(message ? [message.signal] : []),
-        ]);
+    const manual = run === "manual";
+    const signals = [job.abort.signal];
+    if (!manual) signals.push(this.#automatic.signal);
+    if (run && !manual) signals.push(run.signal);
+    const signal = AbortSignal.any(signals);
     const attempt = async () => {
       try {
         do {
           job.again = false;
           signal.throwIfAborted();
-          await this.#pull(id, job, signal, manual, message?.compose);
+          await this.#pull(id, job, signal, run);
           signal.throwIfAborted();
         } while (job.again && !manual);
         job.failures = 0;
@@ -826,21 +815,13 @@ export class Subscriptions {
     return job.run;
   }
 
-  async #pull(
-    id: string,
-    job: Job,
-    signal: AbortSignal,
-    manual: boolean,
-    compose?: Compose,
-  ): Promise<void> {
+  async #pull(id: string, job: Job, signal: AbortSignal, run?: Run): Promise<void> {
     const found = this.#find(job.subscription);
     if (!found) throw new Error("The extension is not ready");
     const missing = this.#missing(id, found, job.params);
     if (missing) throw new Unavailable(missing);
-    if (found.source.notifies) {
-      const { params } = job;
-      if (!compose) return;
-      const call = { notifier: found.source.id, params, message: compose(params) };
+    if (run && run !== "manual") {
+      const call = { notifier: found.source.id, params: job.params, message: run.message };
       try {
         await found.extension.call("collector", "send", call, { signal, automatic: true });
       } catch (error) {
@@ -856,7 +837,7 @@ export class Subscriptions {
       found.extension.with(
         "collector",
         (process) => this.#pullFrom(process, found, id, job, signal),
-        !manual,
+        run !== "manual",
       ),
     );
   }

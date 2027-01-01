@@ -480,9 +480,9 @@ const notify = program
   .description(zh ? "查看截止提醒和已关闭的类别" : "Show deadline reminders and muted items")
   .action(
     withClient(async (client) => {
-      const { rules, ways } = await client.notifications();
-      const { automaticPause } = await client.status();
-      print({ rules, ways, automaticPause }, () =>
+      const result = await client.notifications();
+      const { rules, ways, automaticPause } = result;
+      print(result, () =>
         [
           automaticPause
             ? zh
@@ -492,12 +492,7 @@ const notify = program
               ? "未查看的事项通常在截止前 4 小时提醒，夜间的提醒提前到晚上 8 点。请保持 Sowuu 运行。"
               : "Sowuu reminds you about unseen items 4 hours before the deadline, moving overnight reminders to 20:00. Keep the app running.",
           ...ways.map((way) => {
-            const senders = way.collectors.map((c) => c.name ?? c.id).join(", ");
-            const state = !way.enabled
-              ? zh
-                ? "已暂停"
-                : "paused"
-              : senders || (zh ? "未选择发送设备" : "no sending device");
+            const state = way.enabled ? describeCollectors(way) : zh ? "已暂停" : "paused";
             return `${way.extension}/${way.source}  ${way.id}  ${describeValues(way.params)}  ${state}`;
           }),
           ways.length
@@ -1711,7 +1706,7 @@ sub
 const describeCollectors = ({ collectors }: Subscriptions[number]) =>
   collectors
     .map(({ id, name, leaving }) => `${name ?? id}${leaving ? " (until another one can)" : ""}`)
-    .join(", ") || "no device";
+    .join(", ") || (zh ? "未选择发送设备" : "no device");
 
 /** An error that does not keep the source from being checked. It only notices changes later. */
 const watching = ({ state: { error } }: Subscriptions[number]): Trouble | null =>
@@ -1741,7 +1736,7 @@ sub
     withClient(async (client, id: string | undefined) => {
       const all = (await client.listSubscriptions()).filter(
         // Whoever turned the extension off does not expect it to pull.
-        (s) => s.enabled && s.here && s.blocked !== "off" && (!s.notifies || s.id === id),
+        (s) => s.enabled && s.here && s.blocked !== "off" && !s.notifies,
       );
       const results = await Promise.all(
         (id ? [id] : all.map((s) => s.id)).map(async (id) => {

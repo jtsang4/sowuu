@@ -865,15 +865,15 @@ export class Core {
   #nextMessage() {
     const ways = this.listSubscriptions()
       .filter(({ notifies, enabled }) => notifies && enabled)
-      .flatMap(({ id, collectors }) =>
-        collectors.filter((c) => !c.leaving).map(({ here }) => ({ id, here })),
+      .flatMap(({ id, params, collectors }) =>
+        collectors.filter((c) => !c.leaving).map(({ here }) => ({ id, here, shows: params.shows })),
       );
     if (!ways.some((way) => way.here)) return;
     const pending = this.#notifications.pending();
-    for (const [place, { id, here }] of ways.entries()) {
+    for (const [place, { id, here, shows }] of ways.entries()) {
       if (!here) continue;
       const due = this.#notifications.due(id, pending, { place, of: ways.length });
-      if (due.length) return { id, due };
+      if (due.length) return { id, due, shows };
     }
   }
 
@@ -887,21 +887,16 @@ export class Core {
       const runner = this.#spaces.get("personal");
       if (runner) {
         await runner.now().catch(() => {});
-        if (
-          this.#state !== "running" ||
-          runner.status().state !== "idle" ||
-          this.subscriptions.isPaused
-        )
-          return;
+        if (!this.#mayNotify() || runner.status().state !== "idle") return;
         next = this.#nextMessage();
       }
-      if (next) await this.#send(next.id, next.due);
+      if (next) await this.#send(next.id, next.due, next.shows);
     } finally {
       this.#sending = false;
     }
   }
 
-  async #send(id: string, due: Ending[]) {
+  async #send(id: string, due: Ending[], shows: unknown) {
     const cancel = new AbortController();
     const check = () => {
       const current = this.#nextMessage();
@@ -920,11 +915,8 @@ export class Core {
     const until = Math.min(due[0]!.date.end, new Date(now).setHours(22, 0, 0, 0));
     const timer = setTimeout(() => cancel.abort(), until - now);
     try {
-      const error = await this.subscriptions.send(
-        id,
-        ({ shows }) => this.#notifications.compose(due, this.#language, shows),
-        cancel.signal,
-      );
+      const message = this.#notifications.compose(due, this.#language, shows);
+      const error = await this.subscriptions.send(id, message, cancel.signal);
       if (error !== undefined) this.#notifications.said(due, id, error ?? undefined);
     } finally {
       this.events.off("change", check);
@@ -955,8 +947,7 @@ export class Core {
     if (isRight || --trying.left === 0) this.#trying = undefined;
     if (!isRight) throw new Error("That is not the number in the message.");
     this.#assertKnown(trying.request.devices ?? []);
-    const { id } = this.subscriptions.add(trying.request, trying.tried);
-    return this.listSubscriptions().find((s) => s.id === id) as ListedSubscription;
+    return this.#listed(this.subscriptions.add(trying.request, trying.tried));
   }
 
   /** The person has these in front of them. */
@@ -966,7 +957,7 @@ export class Core {
 
   notifications() {
     const ways = this.listSubscriptions().filter(({ notifies }) => notifies);
-    return { rules: this.#notifications.rules(), ways };
+    return { rules: this.#notifications.rules(), ways, automaticPause: this.#pauseStatus() };
   }
 
   /** `target` is a resource, or a type and all below it. Returns what that is. */
@@ -1917,17 +1908,17 @@ export class Core {
     return this.subscriptions.sources();
   }
   listSubscriptions(): ListedSubscription[] {
-    return this.subscriptions.list().map((subscription) => ({
-      ...subscription,
-      // A destination can itself grant access to the messages.
-      params: subscription.notifies
-        ? { shows: subscription.params.shows ?? "title" }
-        : subscription.params,
-      values: subscription.notifies
-        ? [subscription.id.slice(-6)]
-        : this.#inWords(subscription.params),
-      collectors: this.#collectors(subscription),
-    }));
+    return this.subscriptions.list().map((s) => this.#listed(s));
+  }
+
+  #listed(s: SubscriptionInfo): ListedSubscription {
+    // A destination can itself grant access to the messages.
+    return {
+      ...s,
+      params: s.notifies ? { shows: s.params.shows ?? "title" } : s.params,
+      values: s.notifies ? [s.id.slice(-6)] : this.#inWords(s.params),
+      collectors: this.#collectors(s),
+    };
   }
 
   /** The texts among the values of parameters, with titles instead of addresses. */
@@ -2196,10 +2187,7 @@ export class Core {
   async subscribe(request: Parameters<Subscriptions["add"]>[0]) {
     this.#assertKnown([...(request.devices ?? []), ...Object.keys(request.deviceParams ?? {})]);
     if (!this.extensions.get(request.extension)) await this.extensions.started();
-    const { id } = this.subscriptions.add(request);
-    return this.listSubscriptions().find((s) => s.id === id) as ReturnType<
-      Core["listSubscriptions"]
-    >[number];
+    return this.#listed(this.subscriptions.add(request));
   }
   /** `devices` are the IDs of those that collect it from now on. */
   updateSubscription(request: {
